@@ -84,6 +84,16 @@ impl DocumentEditor {
         }
     }
 
+    /// Whether `page` is a page of the document, as this editor has it.
+    pub(super) fn has_page(&self, page: ObjRef) -> bool {
+        match &self.page_order {
+            Some(order) => order.contains(&page),
+            None => pages::index_counted(&self.doc, self.work.as_deref())
+                .position(page)
+                .is_some(),
+        }
+    }
+
     pub(super) fn ensure_order(&mut self) -> &mut Vec<ObjRef> {
         self.changes();
         if self.page_order.is_none() {

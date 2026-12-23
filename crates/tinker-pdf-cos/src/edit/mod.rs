@@ -43,8 +43,10 @@ mod sanitise;
 mod save;
 mod signing;
 mod stamp;
+mod structure;
 #[cfg(test)]
 mod tests;
+mod threads;
 mod to_unicode;
 mod trailer;
 mod trees;
@@ -142,6 +144,10 @@ pub struct DocumentEditor {
     /// The objects this editor drew annotations' looks in, for a later look of the same
     /// annotation to be written over.
     drawings: looks::Drawings,
+    /// The page each annotation was on when the pages were last looked through for one.
+    /// A hint, which is looked at before it is believed, and so is no edit and is not
+    /// restored by a rollback.
+    whereabouts: HashMap<u32, ObjRef>,
     /// The tally [`DocumentEditor::count_work`] started, which the editor's
     /// page walks and decodes and every pass over it count into until it is
     /// dropped.
@@ -173,13 +179,14 @@ static REVISIONS: AtomicU64 = AtomicU64::new(1);
 /// Everything a rollback restores: an editor's state, taken as a value.
 ///
 /// Exhaustive by construction: [`DocumentEditor`] holds these nine fields and
-/// five more -- the `Arc<CosDocument>` it overlays, which is immutable and
+/// six more -- the `Arc<CosDocument>` it overlays, which is immutable and
 /// therefore has nothing to restore; how much of the file that document leaves
 /// out, which is as fixed as it is; the tally
 /// [`DocumentEditor::count_work`] starts, which a rollback keeps because the
 /// work it counted was done; the revision, which a rollback advances as any
-/// change does; and the faces [`DocumentEditor::set_stand_ins`] gave it, which
-/// are no edit. A field added to the editor without being added here is a silent
+/// change does; the faces [`DocumentEditor::set_stand_ins`] gave it, which are no
+/// edit; and where it last found each annotation, which is looked at again before
+/// it is used. A field added to the editor without being added here is a silent
 /// hole in every transaction, which is why the two declarations sit next to each
 /// other.
 ///
@@ -248,6 +255,7 @@ impl DocumentEditor {
             copies: BTreeMap::new(),
             grafted: HashMap::new(),
             drawings: looks::Drawings::default(),
+            whereabouts: HashMap::new(),
             work: None,
             revision: 0,
             left_out: None,

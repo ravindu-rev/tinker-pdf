@@ -16,7 +16,6 @@ use crate::appearance::{
     asked, corners, is_described, is_own, look_of, normal_form, rect_of, turned, Appearance, Art,
     Drawn, Frame, Turned,
 };
-use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::resolve::Resolve;
@@ -235,17 +234,30 @@ impl DocumentEditor {
         }
         let mut numbers = Numbers::default();
         if given || !matches!(look, Look::Stands) {
-            numbers.left = self.drawings.take(r);
-            numbers.left.reverse();
-            for gone in &numbers.left {
-                self.overlay.remove(gone);
-            }
+            numbers.left = self.undrawn(r);
         }
         self.write_look(&mut annotation, look, &mut numbers);
         self.put_stated(r, Object::Dict(annotation));
         self.drawings.own(r, numbers.used);
         self.drawings.spare.extend(numbers.left);
         true
+    }
+
+    /// Takes away the look this editor drew for `r`, and returns the numbers it had, the
+    /// first of them last.
+    fn undrawn(&mut self, r: ObjRef) -> Vec<u32> {
+        let mut numbers = self.drawings.take(r);
+        numbers.reverse();
+        for gone in &numbers {
+            self.overlay.remove(gone);
+        }
+        numbers
+    }
+
+    /// Takes away the look this editor drew for `r`, which is to be no more.
+    pub(super) fn remove_look(&mut self, r: ObjRef) {
+        let numbers = self.undrawn(r);
+        self.drawings.spare.extend(numbers);
     }
 
     /// The object that annotation `index` of page `page` is, counted as its `/Annots`
@@ -527,21 +539,6 @@ impl DocumentEditor {
             self.put_stream(written, form);
         }
         written
-    }
-
-    /// The dictionary `r` names, with the object it is: `r`, or the one that refers to.
-    fn dictionary_at(&self, mut r: ObjRef) -> Option<(ObjRef, Dict)> {
-        for _ in 0..limits::MAX_RESOLVE_DEPTH {
-            if self.is_stream(r) {
-                return None;
-            }
-            match self.get(r)? {
-                Object::Dict(dict) => return Some((r, dict)),
-                Object::Ref(further) => r = further,
-                _ => return None,
-            }
-        }
-        None
     }
 }
 

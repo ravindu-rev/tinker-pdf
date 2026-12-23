@@ -903,7 +903,8 @@ pub(crate) fn entries(doc: &dyn Resolve, version: (u8, u8), annotation: &Annotat
         if *kind == AnnotationKind::Widget {
             writer.referring(*parent).refused_if(true, Fault::Elsewhere)
         } else {
-            writer.referring(*parent).only_if(window)
+            // 12.5.6.14: a window "shall not appear alone".
+            writer.referring(*parent).only_if(window).required(window)
         },
     ));
     out.push((

@@ -2,7 +2,7 @@
 //! writes it: its points, where it is, and how it is turned.
 
 use tinker_pdf_content::PathSegment;
-use tinker_pdf_cos::{appearance, Rect};
+use tinker_pdf_cos::{appearance, ObjRef, Rect};
 use tinker_pdf_math::{atan2, cos, sin, to_degrees, to_radians};
 
 use super::create::PLACED;
@@ -384,12 +384,27 @@ impl Annotation {
             _ => None,
         }
     }
+
+    /// Whether a note or a pop-up window is open when its page is first shown (`/Open`,
+    /// Tables 172 and 183), each saying so of itself; `None` for any other annotation,
+    /// which is neither open nor closed.
+    pub fn open_mut(&mut self) -> Option<&mut bool> {
+        match &mut self.payload {
+            AnnotationPayload::Text { open, .. } | AnnotationPayload::Popup { open } => Some(open),
+            _ => None,
+        }
+    }
+
+    /// What the annotation replies to, where it does and is not grouped with it.
+    pub(crate) fn replies_to(&self) -> Option<ObjRef> {
+        let grouped = self.reply_type.as_deref() == Some("Group");
+        self.in_reply_to.filter(|_| !grouped)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tinker_pdf_cos::ObjRef;
 
     const RECT: (f64, f64, f64, f64) = (10.0, 20.0, 50.0, 40.0);
     /// The corners of [`RECT`] as a text markup has them, and as a link has.
@@ -743,10 +758,10 @@ mod tests {
         assert_eq!(points_of(&callout), [(5.0, 5.0), (14.0, 14.0)]);
     }
 
-    /// Each list is handed out by the annotations whose table has it, and by no other.
+    /// Each entry is handed out by the annotations whose table has it, and by no other.
     #[test]
     fn what_a_table_has_not_is_handed_out_by_none() {
-        type Holds = [bool; 6];
+        type Holds = [bool; 7];
         let holds = |annotation: &mut Annotation| -> Holds {
             [
                 annotation.vertices_mut().is_some(),
@@ -755,6 +770,7 @@ mod tests {
                 annotation.quads_mut().is_some(),
                 annotation.callout_mut().is_some(),
                 annotation.endings_mut().is_some(),
+                annotation.open_mut().is_some(),
             ]
         };
         let points = [(0.0, 0.0), (9.0, 9.0)];
@@ -769,9 +785,14 @@ mod tests {
             (Annotation::line(points[0], points[1]), "endings"),
             (Annotation::square(RECT), ""),
             (Annotation::sound(RECT, sound), ""),
+            (Annotation::text(RECT, "A"), "open"),
+            (Annotation::popup_window(sound, RECT), "open"),
+            (Annotation::link(RECT), "quads"),
         ] {
-            let lists = ["vertices", "strokes", "path", "quads", "callout", "endings"];
-            let stated = lists.map(|list| has.split(' ').any(|one| one == list));
+            let entries = [
+                "vertices", "strokes", "path", "quads", "callout", "endings", "open",
+            ];
+            let stated = entries.map(|entry| has.split(' ').any(|one| one == entry));
             assert_eq!(holds(&mut annotation), stated, "{:?}", annotation.kind);
         }
     }

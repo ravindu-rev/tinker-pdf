@@ -1,0 +1,839 @@
+//! How the annotations of a page belong together, and taking one away with what is only
+//! there for it.
+//!
+//! A markup annotation is answered by others, whose `/IRT` names it: replies, or, where
+//! their `/RT` is `Group`, the subordinates of the group it is the primary of (Table 170).
+//! It is read in a pop-up window, which its `/Popup` names and whose `/Parent` names it
+//! back (12.5.6.14). All of them are on its page.
+
+use std::collections::{HashMap, HashSet};
+
+use super::{without, DocumentEditor};
+use crate::name::Name;
+use crate::object::{Dict, ObjRef, Object};
+use crate::resolve::Resolve;
+
+/// The subtypes that are markup annotations (Table 169, and ISO 32000-2 12.5.6.24).
+const MARKUP: [&[u8]; 18] = [
+    b"Text",
+    b"FreeText",
+    b"Line",
+    b"Square",
+    b"Circle",
+    b"Polygon",
+    b"PolyLine",
+    b"Highlight",
+    b"Underline",
+    b"Squiggly",
+    b"StrikeOut",
+    b"Stamp",
+    b"Caret",
+    b"Ink",
+    b"FileAttachment",
+    b"Sound",
+    b"Redact",
+    b"Projection",
+];
+
+/// What an annotation is to the others on its page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Kind {
+    /// One that answers others and has a window.
+    Markup,
+    /// A pop-up window.
+    Window,
+    /// A form's.
+    Widget,
+    #[default]
+    Other,
+}
+
+/// What an annotation says of the others on its page. What refers to nothing says
+/// nothing (7.3.10).
+#[derive(Clone, Debug, Default)]
+struct Ties {
+    /// The object it is.
+    own: Option<ObjRef>,
+    kind: Kind,
+    /// The number of the annotation that a markup annotation answers.
+    answers: Option<u32>,
+    /// Whether it does as a subordinate of a group.
+    in_group: bool,
+    /// A markup annotation's window.
+    window: Option<ObjRef>,
+    /// Whose window a window is.
+    parent: Option<ObjRef>,
+    /// Its key in the structure tree's parent tree.
+    key: Option<i64>,
+}
+
+/// What tells one annotation of a page from another: the number of the object it is, or,
+/// of one the page holds in place, which nothing can refer to, where in the list it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Id {
+    Object(u32),
+    Entry(usize),
+}
+
+impl From<ObjRef> for Id {
+    fn from(r: ObjRef) -> Id {
+        Id::Object(r.num)
+    }
+}
+
+/// The names the ties of an annotation are read by.
+struct Keys {
+    subtype: Name,
+    irt: Name,
+    rt: Name,
+    group: Name,
+    popup: Name,
+    parent: Name,
+    struct_parent: Name,
+    widget: Name,
+    markup: [Name; 18],
+}
+
+/// Which of `members` go when `first` does: it, what answers it, what answers that, and
+/// the windows that are then nobody's.
+fn thread(members: &[(Id, Ties)], first: Id) -> HashSet<Id> {
+    // An annotation the page lists twice is one.
+    let known: HashMap<Id, &Ties> = members.iter().map(|(id, ties)| (*id, ties)).collect();
+    let mut answers: HashMap<u32, Vec<Id>> = HashMap::new();
+    // The windows of each, and how many each window is of.
+    let mut windows: HashMap<Id, Vec<Id>> = HashMap::new();
+    let mut owners: HashMap<Id, usize> = HashMap::new();
+    for (id, ties) in &known {
+        if let Some(to) = ties.answers {
+            answers.entry(to).or_default().push(*id);
+        }
+        // Its `/Parent` says whose a window is, and where it has none, whoever names it.
+        let owned = match ties.kind {
+            Kind::Window => ties.parent.map(|parent| (parent.into(), *id)),
+            _ => ties.window.map(Id::from).and_then(|window| {
+                let named = known.get(&window)?;
+                let loose = named.kind == Kind::Window && named.parent.is_none();
+                loose.then_some((*id, window))
+            }),
+        };
+        if let Some((owner, window)) = owned {
+            windows.entry(owner).or_default().push(window);
+            *owners.entry(window).or_default() += 1;
+        }
+    }
+
+    let mut gone = HashSet::new();
+    let mut going = vec![first];
+    while let Some(id) = going.pop() {
+        if !gone.insert(id) {
+            continue;
+        }
+        if let Id::Object(num) = id {
+            going.extend(answers.get(&num).into_iter().flatten());
+        }
+        for window in windows.get(&id).into_iter().flatten() {
+            let left = owners.entry(*window).or_default();
+            *left = left.saturating_sub(1);
+            if *left == 0 {
+                going.push(*window);
+            }
+        }
+    }
+    gone
+}
+
+impl DocumentEditor {
+    /// Removes the annotation `r` from its page and from the document, with what is there
+    /// only for it: what answers it — its replies, and, where it is the primary of a group,
+    /// the subordinates — and what answers that, and the pop-up window of each (12.5.6.2,
+    /// 12.5.6.14). Returns the objects those were, `r` the first; one that its page held in
+    /// place goes with them, and was none.
+    ///
+    /// One that answers another leaves that and the other answers to it as they are, and a
+    /// window leaves the annotation it is of, which then says it has none. An annotation of
+    /// a tagged document leaves the structure tree too: the element that had it no longer
+    /// has it, and goes where it was an `Annot`, a `Link` or a `Form` with nothing else in
+    /// it.
+    ///
+    /// The look this editor drew for one goes with it. What else it referred to — the
+    /// appearance the file came with, a file that was attached — is no longer reached by
+    /// anything, and a save that collects garbage leaves it out
+    /// ([`crate::WriteOptions::garbage_collect`]).
+    ///
+    /// `None`, with nothing changed, for an `r` that is no annotation of a page, and for a
+    /// widget, which is a field's.
+    pub fn remove_annotation(&mut self, r: ObjRef) -> Option<Vec<ObjRef>> {
+        let (r, own) = self.dictionary_at(r)?;
+        let own = self.ties(Some(r), &own, &self.keys());
+        // A window that no page lists is where whoever it is of is.
+        let page = match self.page_of_annotation(r) {
+            Some(page) => page,
+            None => self.page_of_annotation(own.parent?)?,
+        };
+        let (page, mut dict) = self.dictionary_at(page)?;
+        let list = self.annotations_of(&dict);
+        let members = self.members(&list);
+        let first = Id::from(r);
+        if own.kind == Kind::Widget || !members.iter().any(|(id, _)| *id == first) {
+            return None;
+        }
+
+        let gone = thread(&members, first);
+        let popup = self.intern(b"Popup");
+        let mut left = Vec::with_capacity(list.len());
+        for (mut entry, (id, ties)) in list.into_iter().zip(&members) {
+            if gone.contains(id) {
+                continue;
+            }
+            // A window that is taken away by itself.
+            if ties
+                .window
+                .is_some_and(|window| gone.contains(&window.into()))
+            {
+                match (ties.own, &mut entry) {
+                    (Some(r), _) => self.drop_entry(r, popup),
+                    (None, Object::Dict(held)) => *held = without(held, popup),
+                    (None, _) => {}
+                }
+            }
+            left.push(entry);
+        }
+        let annots = self.intern(b"Annots");
+        if left.is_empty() {
+            dict = without(&dict, annots);
+        } else {
+            dict.insert(annots, Object::Array(left));
+        }
+        self.put_stated(page, Object::Dict(dict));
+
+        let mut removed = Vec::new();
+        let mut seen = HashSet::new();
+        let own = std::iter::once((first, own));
+        for (id, ties) in own.chain(members) {
+            let Some(r) = ties.own.filter(|_| gone.contains(&id)) else {
+                continue;
+            };
+            if !seen.insert(id) {
+                continue;
+            }
+            self.remove_look(r);
+            self.delete(r);
+            if let Some(key) = ties.key {
+                self.leave_structure(r, key);
+            }
+            removed.push(r);
+        }
+        Some(removed)
+    }
+
+    /// Which entry of `annotation`, a dictionary to be added to page `page`, says something
+    /// of the page's other annotations that cannot be: its `/IRT`, its `/Popup` or its
+    /// `/Parent`. `None` where none does.
+    ///
+    /// What an annotation answers is on its page (Table 170), is not itself nor what
+    /// answers it, however far down, and, where the annotation is one of its group, answers
+    /// nothing: a group has one primary, which has no `/IRT`. A window is one that is
+    /// nobody else's, and whoever it is of has no other (12.5.6.14).
+    #[must_use]
+    pub fn unfit_tie(&self, page: ObjRef, annotation: &Dict) -> Option<&'static str> {
+        self.unfit(page, None, &Ties::default(), annotation)
+    }
+
+    /// [`DocumentEditor::unfit_tie`] of what the annotation `r`, which is `was`, is to be
+    /// made: of the ties that `annotation` changes.
+    pub fn unfit_change(
+        &mut self,
+        r: ObjRef,
+        was: &Dict,
+        annotation: &Dict,
+    ) -> Option<&'static str> {
+        let keys = self.keys();
+        let [before, now] = [was, annotation].map(|dict| self.ties(None, dict, &keys));
+        let changed = if (now.answers, now.in_group) != (before.answers, before.in_group) {
+            "IRT"
+        } else if now.window != before.window {
+            "Popup"
+        } else if now.parent != before.parent {
+            "Parent"
+        } else {
+            return None;
+        };
+        let r = self.object_behind(r).map_or(r, |(r, _)| r);
+        match self.page_of_annotation(r) {
+            Some(page) => self.unfit(page, Some(r), &before, annotation),
+            None => Some(changed),
+        }
+    }
+
+    fn unfit(
+        &self,
+        page: ObjRef,
+        own: Option<ObjRef>,
+        before: &Ties,
+        annotation: &Dict,
+    ) -> Option<&'static str> {
+        let now = self.ties(own, annotation, &self.keys());
+        let own = own.map(|own| own.num);
+        let list = self.dictionary_at(page);
+        let list = list.map(|(_, page)| self.annotations_of(&page));
+        let members = self.members(&list.unwrap_or_default());
+        let known: HashMap<u32, &Ties> = members
+            .iter()
+            .filter_map(|(_, ties)| Some((ties.own?.num, ties)))
+            .collect();
+
+        if let Some(to) = now.answers {
+            let same = (Some(to), now.in_group) == (before.answers, before.in_group);
+            let primary = members
+                .iter()
+                .any(|(_, ties)| ties.in_group && own.is_some() && ties.answers == own);
+            let fits = known
+                .get(&to)
+                .is_some_and(|answered| !primary && !(now.in_group && answered.answers.is_some()));
+            let mut above = Some(to);
+            let mut seen = HashSet::new();
+            while let Some(r) = above.filter(|r| own != Some(*r) && seen.insert(*r)) {
+                above = known.get(&r).and_then(|ties| ties.answers);
+            }
+            let circle = above.is_some() && above == own;
+            if !same && (!fits || circle) {
+                return Some("IRT");
+            }
+        }
+        if let Some(window) = now.window.filter(|_| now.window != before.window) {
+            let fits = known.get(&window.num).is_some_and(|ties| {
+                let others = members.iter().any(|(_, ties)| {
+                    ties.window.is_some_and(|other| other.num == window.num)
+                        && (own.is_none() || ties.own.map(|r| r.num) != own)
+                });
+                ties.kind == Kind::Window
+                    && match ties.parent {
+                        Some(parent) => Some(parent.num) == own,
+                        None => !others,
+                    }
+            });
+            if !fits {
+                return Some("Popup");
+            }
+        }
+        if let Some(parent) = now.parent.filter(|_| now.parent != before.parent) {
+            let fits = known.get(&parent.num).is_some_and(|ties| {
+                let another = ties.window.filter(|window| Some(window.num) != own);
+                let another = another.and_then(|window| known.get(&window.num));
+                ties.kind == Kind::Markup
+                    && another.is_none_or(|window| window.kind != Kind::Window)
+            });
+            if !fits {
+                return Some("Parent");
+            }
+        }
+        None
+    }
+
+    /// Has the other annotations of its page say what the annotation `r`, which was `was`
+    /// and is new where that is empty, now says of them: a window's `/Parent` is whoever
+    /// has it, and that one's `/Popup` is the window. A window that nobody has any more
+    /// goes, since one "shall not appear alone" (12.5.6.14).
+    pub fn tie(&mut self, r: ObjRef, was: &Dict) {
+        let Some((r, now)) = self.dictionary_at(r) else {
+            return;
+        };
+        let keys = self.keys();
+        let [before, now] = [was, &now].map(|dict| self.ties(Some(r), dict, &keys));
+        if now.window != before.window {
+            if let Some(window) = now.window {
+                self.put_entry(window, keys.parent, Object::Ref(r));
+            }
+            if let Some(window) = before.window.filter(|window| self.is_left_by(*window, r)) {
+                self.remove_annotation(window);
+            }
+        }
+        if now.parent != before.parent {
+            if let Some(parent) = now.parent {
+                self.put_entry(parent, keys.popup, Object::Ref(r));
+            }
+            if let Some((parent, above)) = before.parent.and_then(|r| self.dictionary_at(r)) {
+                let window = self.ties(Some(parent), &above, &keys).window;
+                if window.is_some_and(|window| window.num == r.num) {
+                    self.drop_entry(parent, keys.popup);
+                }
+            }
+        }
+    }
+
+    /// Whether `window`, which `r` has no more, is nobody's.
+    fn is_left_by(&mut self, window: ObjRef, r: ObjRef) -> bool {
+        let Some(page) = self.page_of_annotation(r) else {
+            return false;
+        };
+        let list = self.dictionary_at(page);
+        let list = list.map(|(_, page)| self.annotations_of(&page));
+        let mut members = self.members(&list.unwrap_or_default()).into_iter();
+        let Some((window, own)) = self.dictionary_at(window) else {
+            return false;
+        };
+        let own = self.ties(Some(window), &own, &self.keys());
+        own.kind == Kind::Window
+            && match own.parent {
+                Some(parent) => parent.num == r.num,
+                None => !members
+                    .any(|(_, ties)| ties.window.is_some_and(|other| other.num == window.num)),
+            }
+    }
+
+    fn keys(&self) -> Keys {
+        Keys {
+            subtype: self.intern(b"Subtype"),
+            irt: self.intern(b"IRT"),
+            rt: self.intern(b"RT"),
+            group: self.intern(b"Group"),
+            popup: self.intern(b"Popup"),
+            parent: self.intern(b"Parent"),
+            struct_parent: self.intern(b"StructParent"),
+            widget: self.intern(b"Widget"),
+            markup: MARKUP.map(|name| self.intern(name)),
+        }
+    }
+
+    /// The ties of `annotation`, which is `own` where it is an object.
+    fn ties(&self, own: Option<ObjRef>, annotation: &Dict, keys: &Keys) -> Ties {
+        let name = |key: Name| Resolve::resolve_key(self, annotation, key).as_name();
+        let referred = |key: Name| {
+            let (r, object) = self.object_behind(annotation.get_ref(key)?)?;
+            (!object.is_null()).then_some(r)
+        };
+        let kind = match name(keys.subtype) {
+            Some(kind) if keys.markup.contains(&kind) => Kind::Markup,
+            Some(kind) if kind == keys.popup => Kind::Window,
+            Some(kind) if kind == keys.widget => Kind::Widget,
+            _ => Kind::Other,
+        };
+        let markup = kind == Kind::Markup;
+        let answers = referred(keys.irt).filter(|_| markup).map(|r| r.num);
+        Ties {
+            own,
+            kind,
+            answers,
+            in_group: answers.is_some() && name(keys.rt) == Some(keys.group),
+            window: referred(keys.popup).filter(|_| markup),
+            parent: referred(keys.parent).filter(|_| kind == Kind::Window),
+            key: Resolve::resolve_key(self, annotation, keys.struct_parent).as_int(),
+        }
+    }
+
+    /// The annotations that are `list`, a page's, each in its place, and after them the
+    /// windows of theirs that it does not have.
+    fn members(&self, list: &[Object]) -> Vec<(Id, Ties)> {
+        let keys = self.keys();
+        let read = |own: Option<ObjRef>, object: &Object| {
+            let ties = object.as_dict().map(|dict| self.ties(own, dict, &keys));
+            ties.unwrap_or(Ties {
+                own,
+                ..Ties::default()
+            })
+        };
+        let mut members: Vec<(Id, Ties)> = list
+            .iter()
+            .enumerate()
+            .map(
+                |(i, entry)| match entry.as_objref().map(|r| self.object_behind(r)) {
+                    Some(Some((r, object))) => (r.into(), read(Some(r), &object)),
+                    Some(None) => (Id::Entry(i), Ties::default()),
+                    None => (Id::Entry(i), read(None, entry)),
+                },
+            )
+            .collect();
+        let listed: HashSet<Id> = members.iter().map(|(id, _)| *id).collect();
+        let mut others: Vec<ObjRef> = members
+            .iter()
+            .filter_map(|(_, ties)| ties.window)
+            .filter(|window| !listed.contains(&(*window).into()))
+            .collect();
+        others.sort_unstable();
+        others.dedup();
+        for window in others {
+            if let Some((r, object)) = self.object_behind(window) {
+                let ties = read(Some(r), &object);
+                if ties.kind == Kind::Window {
+                    members.push((r.into(), ties));
+                }
+            }
+        }
+        members
+    }
+
+    /// The page whose `/Annots` has the annotation `r`: the one its `/P` names, where that
+    /// is so, and otherwise the first that does.
+    pub(super) fn page_of_annotation(&mut self, r: ObjRef) -> Option<ObjRef> {
+        let (r, object) = self.object_behind(r)?;
+        let own = object.as_dict()?.get_ref(self.intern(b"P"));
+        let last = self.whereabouts.get(&r.num).copied();
+        for page in [own, last].into_iter().flatten() {
+            if self.has_page(page) && self.lists(page, r) {
+                return Some(page);
+            }
+        }
+        self.look_through();
+        self.whereabouts.get(&r.num).copied()
+    }
+
+    /// Whether the page `page` has the annotation `r`.
+    fn lists(&self, page: ObjRef, r: ObjRef) -> bool {
+        let Some((_, object)) = self.object_behind(page) else {
+            return false;
+        };
+        let list = object
+            .as_dict()
+            .map(|page| Resolve::resolve_key(self, page, self.intern(b"Annots")));
+        list.as_deref()
+            .and_then(Object::as_array)
+            .is_some_and(|list| {
+                list.contains(&Object::Ref(r))
+                    || list
+                        .iter()
+                        .any(|entry| self.number_of(entry) == Some(r.num))
+            })
+    }
+
+    /// Notes which page each annotation is on.
+    fn look_through(&mut self) {
+        let annots = self.intern(b"Annots");
+        let mut found = HashMap::new();
+        let mut read = HashSet::new();
+        for page in self.page_refs() {
+            let Some((_, object)) = self.object_behind(page) else {
+                continue;
+            };
+            let Some(dict) = object.as_dict() else {
+                continue;
+            };
+            // An array that many pages share is read for the first of them.
+            let shared = dict.get_ref(annots);
+            if shared.is_some_and(|array| !read.insert(array)) {
+                continue;
+            }
+            let list = Resolve::resolve_key(self, dict, annots);
+            for entry in list.as_array().unwrap_or_default() {
+                if let Some(num) = self.number_of(entry) {
+                    found.entry(num).or_insert(page);
+                }
+            }
+        }
+        self.whereabouts = found;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::appearance::tests::parsed;
+    use crate::doc::CosDocument;
+
+    /// A document of two pages, objects 3 and 4, whose `/Annots` are these, with `objects`
+    /// from the fifth on.
+    fn editor(annots: [&str; 2], objects: &[&str]) -> DocumentEditor {
+        let mut file = String::from(
+            "%PDF-2.0\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+             2 0 obj\n<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 \
+             /MediaBox [0 0 200 200] >>\nendobj\n",
+        );
+        let pages = annots
+            .map(|annots| format!("<< /Type /Page /Parent 2 0 R /Annots [{annots}] /Tabs /S >>"));
+        let objects = objects.iter().map(|object| (*object).to_string());
+        for (i, object) in pages.into_iter().chain(objects).enumerate() {
+            file.push_str(&format!("{} 0 obj\n{object}\nendobj\n", i + 3));
+        }
+        file.push_str("trailer\n<< /Size 40 /Root 1 0 R >>\n%%EOF\n");
+        DocumentEditor::new(Arc::new(
+            CosDocument::open(file.into_bytes()).expect("it opens"),
+        ))
+    }
+
+    const FIRST: ObjRef = ObjRef { num: 3, gen: 0 };
+    const SECOND: ObjRef = ObjRef { num: 4, gen: 0 };
+
+    fn r(num: u32) -> ObjRef {
+        ObjRef::new(num, 0)
+    }
+
+    /// The numbers of what `page` lists, zero for one it holds in place.
+    fn listed(editor: &DocumentEditor, page: ObjRef) -> Vec<u32> {
+        let (_, page) = editor.dictionary_at(page).expect("a page");
+        let list = editor.annotations_of(&page);
+        list.iter()
+            .map(|entry| entry.as_objref().map_or(0, |r| r.num))
+            .collect()
+    }
+
+    fn entry(editor: &DocumentEditor, of: u32, key: &[u8]) -> Option<u32> {
+        let (_, dict) = editor.dictionary_at(r(of))?;
+        dict.get_ref(editor.intern(key)).map(|r| r.num)
+    }
+
+    const THREAD: [&str; 9] = [
+        // 5 to 13.
+        "<< /Subtype /Text /Popup 6 0 R /P 3 0 R >>",
+        "<< /Subtype /Popup /Parent 5 0 R >>",
+        "<< /Subtype /Text /IRT 5 0 R /RT /R /Popup 8 0 R >>",
+        "<< /Subtype /Popup /Parent 7 0 R >>",
+        "<< /Subtype /Text /IRT 7 0 R >>",
+        "<< /Subtype /Square /IRT 5 0 R /RT /Group >>",
+        "<< /Subtype /Circle /Popup 12 0 R >>",
+        "<< /Subtype /Popup >>",
+        "<< /Subtype /Text /IRT 11 0 R >>",
+    ];
+
+    /// What goes with an annotation is what is there only for it, and what stays says
+    /// nothing of what has gone.
+    #[test]
+    fn an_annotation_goes_with_its_thread() {
+        let held = "<< /Subtype /Text /IRT 9 0 R >>";
+        let list = format!("5 0 R 6 0 R 7 0 R 8 0 R 9 0 R {held} 10 0 R 11 0 R 12 0 R 13 0 R");
+        let all = [5, 6, 7, 8, 9, 0, 10, 11, 12, 13];
+        for (removed, gone, left) in [
+            (5, &[5, 6, 7, 8, 9, 10][..], &[11, 12, 13][..]),
+            (6, &[6], &[5, 7, 8, 9, 0, 10, 11, 12, 13]),
+            (7, &[7, 8, 9], &[5, 6, 10, 11, 12, 13]),
+            (9, &[9], &[5, 6, 7, 8, 10, 11, 12, 13]),
+            (10, &[10], &[5, 6, 7, 8, 9, 0, 11, 12, 13]),
+            // One whose window does not say whose it is.
+            (11, &[11, 12, 13], &[5, 6, 7, 8, 9, 0, 10]),
+            (12, &[12], &[5, 6, 7, 8, 9, 0, 10, 11, 13]),
+        ] {
+            let mut editor = editor([&list, ""], &THREAD);
+            assert_eq!(listed(&editor, FIRST), all);
+            let went = editor.remove_annotation(r(removed)).expect("it is there");
+            let went: Vec<u32> = went.iter().map(|r| r.num).collect();
+            assert_eq!(went, gone, "with {removed}");
+            assert_eq!(listed(&editor, FIRST), left, "without {removed}");
+            for num in 5..14 {
+                let there = editor.dictionary_at(r(num)).is_some();
+                assert_eq!(there, !gone.contains(&num), "{num} without {removed}");
+                for key in [&b"IRT"[..], b"Popup", b"Parent"] {
+                    let named = entry(&editor, num, key);
+                    let named = named.filter(|named| gone.contains(named));
+                    assert_eq!(named, None, "{num} without {removed}");
+                }
+            }
+            assert!(editor.remove_annotation(r(removed)).is_none());
+        }
+    }
+
+    /// A page that is left with none has no list, and one that lists an annotation twice
+    /// lists it no more.
+    #[test]
+    fn nothing_is_left_of_the_last() {
+        let square = "<< /Subtype /Square >>";
+        let mut editor = editor(["5 0 R 5 0 R", "6 0 R"], &[square, square]);
+        assert_eq!(editor.remove_annotation(r(5)), Some(vec![r(5)]));
+        let (_, page) = editor.dictionary_at(FIRST).expect("the page");
+        assert!(!page.contains_key(editor.intern(b"Annots")));
+        assert!(page.contains_key(editor.intern(b"Tabs")));
+        assert_eq!(listed(&editor, SECOND), [6]);
+    }
+
+    /// Of what no page has, or is a field's, or is no annotation, nothing is taken away.
+    #[test]
+    fn what_is_no_pages_is_not_removed() {
+        let mut editor = editor(
+            ["5 0 R 7 0 R", ""],
+            &[
+                "<< /Subtype /Widget /FT /Tx /T (a) >>",
+                "<< /Subtype /Square >>",
+                "(no annotation)",
+                "<< /Subtype /Popup /Parent 6 0 R >>",
+            ],
+        );
+        for num in [5, 6, 7, 8, 9, 3, 1] {
+            assert_eq!(editor.remove_annotation(r(num)), None, "{num}");
+        }
+        assert!(!editor.is_dirty());
+    }
+
+    /// Where a page is not the one `/P` names, and where it was is not where it is.
+    #[test]
+    fn an_annotation_is_found_where_it_is() {
+        let square = "<< /Subtype /Square /P 3 0 R >>";
+        let bare = "<< /Subtype /Square >>";
+        let list = ["7 0 R 8 0 R", "5 0 R 6 0 R 9 0 R"];
+        let objects = [square, bare, bare, square, "8 0 R"];
+        let mut editor = editor(list, &objects);
+        // Object 9 is a reference to 8, which the first page has as well.
+        for (num, page) in [(5, SECOND), (6, SECOND), (7, FIRST), (8, FIRST), (9, FIRST)] {
+            assert_eq!(editor.page_of_annotation(r(num)), Some(page), "{num}");
+        }
+        assert!(editor.delete_page(0));
+        assert_eq!(editor.page_of_annotation(r(7)), None);
+        assert_eq!(editor.page_of_annotation(r(8)), Some(SECOND));
+        assert_eq!(editor.remove_annotation(r(7)), None);
+        assert_eq!(editor.remove_annotation(r(6)), Some(vec![r(6)]));
+        assert_eq!(listed(&editor, SECOND), [5, 9]);
+    }
+
+    /// A window is its `/Parent`'s, whoever else names it, and one that has none is
+    /// everybody's who does.
+    #[test]
+    fn a_window_that_two_name() {
+        let named = "<< /Subtype /Text /Popup 7 0 R >>";
+        let list = ["5 0 R 6 0 R 7 0 R", ""];
+        let mut one = editor(list, &[named, named, "<< /Subtype /Popup /Parent 6 0 R >>"]);
+        assert_eq!(one.remove_annotation(r(5)), Some(vec![r(5)]));
+        assert_eq!(one.remove_annotation(r(6)), Some(vec![r(6), r(7)]));
+
+        let mut one = editor(list, &[named, named, "<< /Subtype /Popup /Parent 6 0 R >>"]);
+        assert_eq!(one.remove_annotation(r(6)), Some(vec![r(6), r(7)]));
+        assert_eq!(listed(&one, FIRST), [5]);
+        assert_eq!(entry(&one, 5, b"Popup"), None);
+
+        let mut one = editor(list, &[named, named, "<< /Subtype /Popup >>"]);
+        assert_eq!(one.remove_annotation(r(5)), Some(vec![r(5)]));
+        assert_eq!(entry(&one, 6, b"Popup"), Some(7));
+        assert_eq!(one.remove_annotation(r(6)), Some(vec![r(6), r(7)]));
+    }
+
+    /// A window that its page does not list goes with whoever has it, and by itself.
+    #[test]
+    fn a_window_no_page_lists_goes_too() {
+        let objects = [
+            "<< /Subtype /Text /Popup 6 0 R >>",
+            "<< /Subtype /Popup /Parent 5 0 R >>",
+        ];
+        let mut one = editor(["5 0 R", ""], &objects);
+        assert_eq!(one.remove_annotation(r(5)), Some(vec![r(5), r(6)]));
+        let mut one = editor(["5 0 R", ""], &objects);
+        assert_eq!(one.remove_annotation(r(6)), Some(vec![r(6)]));
+        assert_eq!(entry(&one, 5, b"Popup"), None);
+        assert_eq!(listed(&one, FIRST), [5]);
+    }
+
+    /// Annotations that answer each other in a circle, and windows of each other, are
+    /// gone round once.
+    #[test]
+    fn a_circle_ends() {
+        let mut editor = editor(
+            ["5 0 R 6 0 R 7 0 R 8 0 R", ""],
+            &[
+                "<< /Subtype /Text /IRT 6 0 R >>",
+                "<< /Subtype /Text /IRT 5 0 R >>",
+                "<< /Subtype /Popup /Parent 8 0 R >>",
+                "<< /Subtype /Popup /Parent 7 0 R >>",
+            ],
+        );
+        assert_eq!(editor.remove_annotation(r(5)), Some(vec![r(5), r(6)]));
+        assert_eq!(editor.remove_annotation(r(8)), Some(vec![r(8), r(7)]));
+        assert_eq!(listed(&editor, FIRST), []);
+    }
+
+    /// The look that was drawn for an annotation is nowhere once it is gone, and what is
+    /// drawn next is written where it was.
+    #[test]
+    fn a_look_goes_with_its_annotation() {
+        let mut editor = editor(["", ""], &[]);
+        let square = "<< /Type /Annot /Subtype /Square /Rect [10 10 90 60] /C [1 0 0] >>";
+        let square = parsed(&editor.doc, square);
+        let added = editor.add_annotation(1, square.clone()).expect("added");
+        let (_, dict) = editor.dictionary_at(added).expect("the annotation");
+        let form = crate::appearance::normal_form(&editor, &dict).expect("a look");
+        assert_eq!(editor.remove_annotation(added), Some(vec![added]));
+        assert!(!editor.changed_numbers().contains(&form.num));
+        assert!(editor.get(form).is_none_or(|object| object.is_null()));
+
+        let next = editor.add_annotation(0, square).expect("added");
+        let (_, dict) = editor.dictionary_at(next).expect("the annotation");
+        let look = crate::appearance::normal_form(&editor, &dict);
+        assert_eq!(look, Some(form));
+    }
+
+    /// Which ties an annotation cannot have, and that those it had are nobody's concern.
+    #[test]
+    fn a_tie_that_cannot_be_is_told_by_its_entry() {
+        let list = "5 0 R 6 0 R 7 0 R 8 0 R 9 0 R 10 0 R 11 0 R 12 0 R 13 0 R 14 0 R";
+        let mut objects = THREAD.to_vec();
+        objects.push("<< /Subtype /Link >>");
+        objects.push("<< /Subtype /Text >>");
+        let mut editor = editor([list, "15 0 R"], &objects);
+        let text = |entries: &str| format!("<< /Subtype /Text {entries} >>");
+        let window = |parent: u32| format!("<< /Subtype /Popup /Parent {parent} 0 R >>");
+        for (annotation, refused) in [
+            (text("/IRT 5 0 R"), None),
+            (text("/IRT 5 0 R /RT /Group"), None),
+            (text("/IRT 10 0 R"), None),
+            (text("/IRT 10 0 R /RT /Group"), Some("IRT")),
+            // On the other page, and on none.
+            (text("/IRT 15 0 R"), Some("IRT")),
+            (text("/IRT 1 0 R"), Some("IRT")),
+            (text("/Popup 6 0 R"), Some("Popup")),
+            (text("/Popup 12 0 R"), Some("Popup")),
+            (text("/Popup 13 0 R"), Some("Popup")),
+            (window(5), Some("Parent")),
+            (window(9), None),
+            (window(14), Some("Parent")),
+            // A link answers nothing, whatever it says.
+            ("<< /Subtype /Link /IRT 15 0 R >>".into(), None),
+        ] {
+            let dict = parsed(&editor.doc, &annotation);
+            assert_eq!(editor.unfit_tie(FIRST, &dict), refused, "{annotation}");
+        }
+
+        for (num, annotation, refused) in [
+            // It has a subordinate, which a primary that answers another cannot.
+            (5, text("/Popup 6 0 R /IRT 11 0 R"), Some("IRT")),
+            // Itself, and what answers it.
+            (13, text("/IRT 13 0 R"), Some("IRT")),
+            (7, text("/IRT 9 0 R /Popup 8 0 R"), Some("IRT")),
+            (7, text("/IRT 11 0 R /Popup 8 0 R"), None),
+            (7, text("/IRT 5 0 R /RT /Group /Popup 8 0 R"), None),
+            (7, text("/IRT 5 0 R /RT /R"), None),
+            (7, text("/IRT 5 0 R /Popup 6 0 R"), Some("Popup")),
+            (
+                11,
+                "<< /Subtype /Circle /Popup 6 0 R >>".into(),
+                Some("Popup"),
+            ),
+            (6, window(9), None),
+            (6, window(7), Some("Parent")),
+            // What it had is not looked at.
+            (12, "<< /Subtype /Popup /Open true >>".into(), None),
+        ] {
+            let (_, was) = editor.dictionary_at(r(num)).expect("an annotation");
+            let now = parsed(&editor.doc, &annotation);
+            let told = editor.unfit_change(r(num), &was, &now);
+            assert_eq!(told, refused, "{num} as {annotation}");
+        }
+        assert!(!editor.is_dirty());
+    }
+
+    /// Both ends of a tie say it once one does, and a window that is let go of goes.
+    #[test]
+    fn a_window_and_its_annotation_name_each_other() {
+        let mut editor = editor(
+            ["5 0 R 6 0 R 7 0 R 8 0 R", ""],
+            &[
+                "<< /Subtype /Text /Popup 6 0 R >>",
+                "<< /Subtype /Popup /Parent 5 0 R >>",
+                "<< /Subtype /Text >>",
+                "<< /Subtype /Popup >>",
+            ],
+        );
+        let change = |editor: &mut DocumentEditor, num: u32, annotation: &str| {
+            let (at, was) = editor.dictionary_at(r(num)).expect("an annotation");
+            let now = parsed(&editor.doc, annotation);
+            assert_eq!(editor.unfit_change(at, &was, &now), None, "{annotation}");
+            editor.put_stated(at, Object::Dict(now));
+            editor.tie(at, &was);
+        };
+        // A window given to one that had none, from its own side and from the other.
+        change(&mut editor, 6, "<< /Subtype /Popup /Parent 7 0 R >>");
+        assert_eq!(entry(&editor, 5, b"Popup"), None);
+        assert_eq!(entry(&editor, 7, b"Popup"), Some(6));
+        change(&mut editor, 5, "<< /Subtype /Text /Popup 8 0 R >>");
+        assert_eq!(entry(&editor, 8, b"Parent"), Some(5));
+        assert_eq!(listed(&editor, FIRST), [5, 6, 7, 8]);
+        // One that is let go of.
+        change(&mut editor, 7, "<< /Subtype /Text >>");
+        assert_eq!(listed(&editor, FIRST), [5, 7, 8]);
+        assert!(editor.dictionary_at(r(6)).is_none());
+    }
+}

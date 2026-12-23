@@ -13,6 +13,7 @@ use super::DocumentEditor;
 use crate::appearance::StandIns;
 use crate::compare::Stored;
 use crate::doc::{CosDocument, CosError};
+use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::resolve::Resolve;
@@ -120,6 +121,29 @@ impl DocumentEditor {
             .filter(|num| *num > 0 && !self.deleted.contains(num))
             .collect();
         numbers.into_iter().collect()
+    }
+
+    /// The object `r` names, with where it is: `r`, or what an `r` that is itself a
+    /// reference refers to.
+    pub(super) fn object_behind(&self, mut r: ObjRef) -> Option<(ObjRef, Arc<Object>)> {
+        for _ in 0..limits::MAX_RESOLVE_DEPTH {
+            let object = Resolve::get(self, r).ok()?;
+            match object.as_ref() {
+                Object::Ref(further) => r = *further,
+                _ => return Some((r, object)),
+            }
+        }
+        None
+    }
+
+    /// The dictionary `r` names, with where it is, as [`DocumentEditor::object_behind`]
+    /// has it; `None` for a stream's.
+    pub(super) fn dictionary_at(&self, r: ObjRef) -> Option<(ObjRef, Dict)> {
+        let (r, object) = self.object_behind(r)?;
+        if self.is_stream(r) {
+            return None;
+        }
+        Some((r, object.as_dict()?.clone()))
     }
 
     /// The catalog's reference: the trailer's `/Root` (7.5.5).

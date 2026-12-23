@@ -6,10 +6,11 @@
 //! An annotation is an [`Annotation`], the type [`crate::Page::annotations`] answers
 //! with: made by the constructor of its subtype, its other entries set through its
 //! fields, and written by [`add`] with the appearance its entries describe. [`update`]
-//! writes one that was read and changed over the one it was. What is written is what the
-//! tables of 12.5 allow — a number out of its range, a name no table lists, a reference
-//! to nothing is an [`AnnotateError`] that names the entry, and then nothing is written
-//! at all.
+//! writes one that was read and changed over the one it was, and [`remove`] takes one
+//! away with what is there only for it. A link goes where [`add_link`] and
+//! [`set_link_target`] say. What is written is what the tables of 12.5 allow — a number
+//! out of its range, a name no table lists, a reference to nothing is an
+//! [`AnnotateError`] that names the entry, and then nothing is written at all.
 //!
 //! ```
 //! use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
@@ -28,14 +29,19 @@
 //! read.contents = Some("Check these figures.".into());
 //! read.move_by(0.0, -36.0);
 //! annotate::update(&mut editor, reference, &read)?;
+//!
+//! let answer = annotate::add(&mut editor, 0, &Annotation::reply(reference, "Done."))?;
+//! let gone = annotate::remove(&mut editor, reference)?;
+//! assert_eq!(gone, [reference, answer]);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
 use std::borrow::Cow;
 
 use tinker_pdf_cos::appearance::{self, Turned};
+use tinker_pdf_cos::dest::uri_of;
 use tinker_pdf_cos::edit::annot;
-use tinker_pdf_cos::{Dict, DocumentEditor, Name, ObjRef, Object, Rect, Resolve};
+use tinker_pdf_cos::{Dict, DocumentEditor, Name, ObjRef, Object, Rect, Resolve, Target};
 
 use crate::annotations::{self, sides, Annotation, AnnotationKind, AnnotationList};
 
@@ -122,6 +128,11 @@ fn invalid((key, fault): (&'static str, Fault)) -> AnnotateError {
     AnnotateError::Invalid { key, fault }
 }
 
+/// An `/IRT`, a `/Popup` or a `/Parent` that names what it cannot.
+fn unfit(key: &'static str) -> AnnotateError {
+    invalid((key, Fault::NotAllowed))
+}
+
 /// `/AP`, where an annotation cannot stand turned: what turns one is its appearance's
 /// matrix.
 fn no_turn(fault: Fault) -> AnnotateError {
@@ -164,7 +175,15 @@ fn standing(
 /// points place, to hold what is drawn of it with a unit to spare on every side. One
 /// that is given is written as it is, but that a text box's is widened to hold its
 /// callout, with `/RD` as much wider. Of one that is [`Annotation::turned`] it is not
-/// read: it is written with the rectangle round the box as it stands.
+/// read: it is written with the rectangle round the box as it stands. A reply needs none
+/// ([`Annotation::reply`]).
+///
+/// What it says of the page's other annotations they say of it: a window is written as the
+/// one its [`Annotation::parent`] has, and is the parent's of an annotation that names
+/// it. [`update`] says what it can name.
+///
+/// A link has to go somewhere, which an [`Annotation`] does not say: it is [`add_link`]
+/// that adds one, and here its `/Dest` is missing.
 ///
 /// [`Annotation::reference`], [`Annotation::has_appearance`], and the two dates read
 /// off the text beside them are not entries, and are not read.
@@ -173,6 +192,17 @@ fn standing(
 ///
 /// [`AnnotateError`], and then nothing was written.
 pub fn add(
+    editor: &mut DocumentEditor,
+    page: u32,
+    annotation: &Annotation,
+) -> Result<ObjRef, AnnotateError> {
+    if annotation.kind == AnnotationKind::Link {
+        return Err(invalid(("Dest", Fault::Missing)));
+    }
+    put_on(editor, page, annotation)
+}
+
+fn put_on(
     editor: &mut DocumentEditor,
     page: u32,
     annotation: &Annotation,
@@ -186,7 +216,7 @@ pub fn add(
     }
     whole(annotation)?;
     let (annotation, mut turned) = standing(annotation)?;
-    let rect = placed_rect(&annotation)?;
+    let rect = placed_rect(editor, &annotation)?;
 
     let mut dict = Dict::new();
     dict.insert(Name::TYPE, Object::Name(editor.intern(b"Annot")));
@@ -196,6 +226,9 @@ pub fn add(
     }
     let now = annotations::entries(editor, editor.text_version(), &annotation);
     let (mut dict, apart) = annotations::restated(editor, dict, &[], &now).map_err(invalid)?;
+    if let Some(key) = editor.unfit_tie(place, &dict) {
+        return Err(unfit(key));
+    }
     can_stand(editor, &dict, turned.as_ref())?;
     let given = rect.is_some();
     place_new(editor, &annotation, given, &mut dict, turned.as_mut())?;
@@ -204,6 +237,7 @@ pub fn add(
         .add_annotation_stated(page, dict, turned)
         .ok_or(missing)?;
     apart.write(editor);
+    editor.tie(added, &Dict::new());
     Ok(added)
 }
 
@@ -241,21 +275,30 @@ fn place_new(
 
 /// `/Rect` as `annotation` gives it, its corners ordered (7.9.5); `None` for one of
 /// zeros, which one that its own points place gives none by.
-fn placed_rect(annotation: &Annotation) -> Result<Option<Object>, AnnotateError> {
+///
+/// A reply is not shown by itself, and may have a rectangle of no width and no height,
+/// which has no appearance (12.5.2): one that gives none is at the upper left corner of
+/// what it answers.
+fn placed_rect(
+    editor: &DocumentEditor,
+    annotation: &Annotation,
+) -> Result<Option<Object>, AnnotateError> {
     let rect = |fault| invalid(("Rect", fault));
     let (x0, y0, x1, y1) = annotation.rect;
-    let corners = [x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)];
+    let mut corners = [x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)];
     if ![x0, y0, x1, y1].iter().all(|side| side.is_finite()) {
         return Err(rect(Fault::NotFinite));
     }
+    let answered = annotation.replies_to();
     if corners == [0.0; 4] {
-        return if annotation.is_placed_by_points() {
-            Ok(None)
-        } else {
-            Err(rect(Fault::Missing))
-        };
-    }
-    if x0 == x1 || y0 == y1 {
+        if annotation.is_placed_by_points() {
+            return Ok(None);
+        }
+        let answered = answered.ok_or(rect(Fault::Missing))?;
+        if let Some(Annotation { rect, .. }) = read(editor, answered) {
+            corners = [rect.0, rect.3, rect.0, rect.3];
+        }
+    } else if (x0 == x1 || y0 == y1) && !(x0 == x1 && y0 == y1 && answered.is_some()) {
         return Err(rect(Fault::OutOfRange));
     }
     Ok(Some(Object::Array(
@@ -270,7 +313,9 @@ fn placed_rect(annotation: &Annotation) -> Result<Option<Object>, AnnotateError>
 /// What is the same is left as it stands: an entry the model does not hold, one that
 /// could not be read, and one that is wrong and that nobody changed. What is said
 /// otherwise is written as [`add`] writes it, and is held to the same tables; and what
-/// a table requires cannot be cleared. A markup annotation can be made one of another
+/// a table requires cannot be cleared. What it is compared with is the annotation as this
+/// editor has it now: one that was read before another edit of it — before it was given a
+/// window, say — takes that back. A markup annotation can be made one of another
 /// subtype by its [`Annotation::kind`] and [`Annotation::payload`], and then loses the
 /// entries that were the old one's.
 ///
@@ -286,6 +331,17 @@ fn placed_rect(annotation: &Annotation) -> Result<Option<Object>, AnnotateError>
 /// the file drew — stays the picture it was, wherever the annotation goes and however
 /// large it is, until a stamp is given another name. A widget's is of its field's value,
 /// and stays too.
+///
+/// A window and the annotation it is of name each other. One that is given a window
+/// ([`Annotation::popup`]) is written as that window's `/Parent`, and the other way
+/// about; what is named has to be a window that is nobody else's, or a markup annotation
+/// that has no other, on the same page. A window that nobody has any more goes, since one
+/// "shall not appear alone" (12.5.6.14). What an annotation is said to answer
+/// ([`Annotation::in_reply_to`]) is on its page, and is not itself nor what answers it;
+/// and what it is grouped with answers nothing, since that is the primary of the group
+/// (12.5.6.2). A group is not changed as one: whoever takes a user's move of any of it
+/// moves each. A reply that is made a comment of its own is given a rectangle, if it had
+/// none.
 ///
 /// Rich text ([`Annotation::rich_text`]) that says something else than
 /// [`Annotation::contents`] is the caller's to change with it, and
@@ -315,11 +371,15 @@ pub fn update(
     let as_it_stood = annotation.turned == before.turned;
     // Of one that is turned, zeros give no rectangle either, its box being given.
     let none = stood.is_some() && annotation.rect == (0.0, 0.0, 0.0, 0.0);
-    let left_alone = as_it_stood && (none || annotation.rect == before.rect);
+    // What was shown only with what it answered, and is now to be shown by itself.
+    let (x0, y0, x1, y1) = annotation.rect;
+    let nowhere =
+        (x0, y0) == (x1, y1) && before.replies_to().is_some() && annotation.replies_to().is_none();
+    let left_alone = as_it_stood && !nowhere && (none || annotation.rect == before.rect);
     let (annotation, mut turned) = match stood.filter(|_| as_it_stood) {
         Some(stands) if left_alone => (within(annotation, before.rect), Some(stands)),
         Some(stands) => {
-            placed_rect(annotation)?;
+            placed_rect(editor, annotation)?;
             let stands = filling(&stands, before.rect, annotation.rect);
             (within(annotation, sides(stands.around())), Some(stands))
         }
@@ -328,13 +388,16 @@ pub fn update(
     let rect = if left_alone {
         None
     } else {
-        placed_rect(&annotation)?
+        placed_rect(editor, &annotation)?
     };
 
     let version = editor.text_version();
     let [said, says] = [&before, &*annotation].map(|a| annotations::entries(editor, version, a));
     let (mut dict, apart) =
         annotations::restated(editor, was.clone(), &said, &says).map_err(invalid)?;
+    if let Some(key) = editor.unfit_change(reference, &was, &dict) {
+        return Err(unfit(key));
+    }
     // What a line or a polygon measures by is an entry no other kind has.
     let measures = matches!(
         annotation.kind,
@@ -357,7 +420,104 @@ pub fn update(
         return Err(no_turn(Fault::Missing));
     }
     apart.write(editor);
+    editor.tie(reference, &was);
     Ok(())
+}
+
+/// Removes the annotation `reference` names from its page and from the document, and with
+/// it what is there only for it: the replies to it and the annotations grouped with it,
+/// what answers those, and each one's pop-up window. Returns the objects they were, the
+/// one that was asked for first; one that the page held in place goes with them, and was
+/// none.
+///
+/// A reply, or a subordinate of a group, that is removed by itself leaves what it answered
+/// and the others that do; a window leaves its annotation, which then has none. So whoever
+/// takes a user's cut of any of a group removes its primary, which takes the rest with it.
+/// A tagged document's structure tree loses its reference to each
+/// ([`crate::DocumentEditor::remove_annotation`]).
+///
+/// An annotation on another page that says it answers one of them, which Table 170 does
+/// not have it do, is left as it is: what it refers to is then nothing, and it reads as a
+/// comment of its own ([`Annotation::in_reply_to`]).
+///
+/// # Errors
+///
+/// [`AnnotateError::NoAnnotation`] where no page has it, and, for a form's widget, which
+/// is its field's, `/Subtype` and [`Fault::Elsewhere`]; and then nothing was removed.
+pub fn remove(
+    editor: &mut DocumentEditor,
+    reference: ObjRef,
+) -> Result<Vec<ObjRef>, AnnotateError> {
+    if read(editor, reference).is_some_and(|a| a.kind == AnnotationKind::Widget) {
+        return Err(invalid(("Subtype", Fault::Elsewhere)));
+    }
+    editor
+        .remove_annotation(reference)
+        .ok_or(AnnotateError::NoAnnotation)
+}
+
+/// Adds `link` ([`Annotation::link`]) to page `page` as [`add`] does, going to `target`
+/// as [`set_link_target`] has it, and returns it.
+///
+/// # Errors
+///
+/// As [`add`] and [`set_link_target`], and then nothing was written.
+pub fn add_link(
+    editor: &mut DocumentEditor,
+    page: u32,
+    link: &Annotation,
+    target: &Target,
+) -> Result<ObjRef, AnnotateError> {
+    if link.kind != AnnotationKind::Link {
+        return Err(unfit("Subtype"));
+    }
+    reached(editor, target)?;
+    let added = put_on(editor, page, link)?;
+    editor.set_link_target(added, target);
+    Ok(added)
+}
+
+/// Has the link `reference` names go to `target` and nowhere else (12.5.6.5): a page and
+/// a view of it, counted as this editor has the pages, a destination of the document's by
+/// its name, or a URI, an IRI's the URI it stands for ([`uri_of`]). [`crate::Page::links`]
+/// says where each goes. Everything else of a link — what it is over, its highlight, its
+/// border — is [`update`]'s, and [`remove`] takes it away.
+///
+/// # Errors
+///
+/// [`AnnotateError::NoAnnotation`]; [`AnnotateError::NoPage`] for a page there is not; and
+/// by its entry what is no link (`/Subtype`), a view that is none or a name that no
+/// destination has (`/Dest`), and what no URI stands for (`/A`). Then nothing was written.
+pub fn set_link_target(
+    editor: &mut DocumentEditor,
+    reference: ObjRef,
+    target: &Target,
+) -> Result<(), AnnotateError> {
+    let link = read(editor, reference).filter(|a| a.kind != AnnotationKind::Unnamed);
+    if link.ok_or(AnnotateError::NoAnnotation)?.kind != AnnotationKind::Link {
+        return Err(unfit("Subtype"));
+    }
+    reached(editor, target)?;
+    if editor.set_link_target(reference, target) {
+        Ok(())
+    } else {
+        Err(AnnotateError::NoAnnotation)
+    }
+}
+
+/// That `target` can be written and is somewhere.
+fn reached(editor: &DocumentEditor, target: &Target) -> Result<(), AnnotateError> {
+    match target {
+        Target::Page { index, .. } if *index >= editor.page_count() => Err(AnnotateError::NoPage),
+        Target::Page { view, .. } if !view.is_writable() => {
+            Err(invalid(("Dest", Fault::OutOfRange)))
+        }
+        Target::Named(name) if !editor.has_named_destination(name) => {
+            Err(invalid(("Dest", Fault::Missing)))
+        }
+        Target::Uri(iri) if uri_of(iri).is_none() => Err(unfit("A")),
+        _ => Ok(()),
+    }
 }
 
 /// `annotation` in `rect`.

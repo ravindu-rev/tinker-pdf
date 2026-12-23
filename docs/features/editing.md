@@ -1660,6 +1660,48 @@ rectangle becomes one over the quadrilateral the rectangle is turned into. A pop
 window stands upright, and a widget is turned by its field (`/MK /R`, Table 189):
 neither turns here, and a turn nothing is drawn to hold is refused.
 
+**Pop-ups, replies and links.** A pop-up window and the annotation it is of name each
+other (12.5.6.14), and it is enough to say it of one: `Annotation::popup_window(parent,
+rect)` makes a window for an annotation, `Annotation::parent` and `Annotation::popup`
+give one that is there to another, and whichever of the two is written, the other names
+it back. Both are on one page, a window is nobody else's and its annotation has no
+other, and a window that nobody has any more goes, since one "shall not appear alone".
+`Annotation::open_mut` says whether a note or a window is open when its page is first
+shown, each of itself (Tables 172 and 183).
+
+`Annotation::reply(to, contents)` answers an annotation (`/IRT`), and an `/RT` of
+`Group` makes one a subordinate of the group another is the primary of (12.5.6.2). A
+reply is shown with what it answers and not by itself, so it needs no rectangle: it is
+written with one of no width and no height at the upper left corner of what it answers,
+which has no appearance, and is an icon where it is given one. What an annotation
+answers is on its page and is neither itself nor below it, and the primary of a group
+answers nothing (`what_cannot_be_tied_is_refused`).
+
+`annotate::remove(&mut editor, reference)` takes an annotation off its page and out of
+the document with what is there only for it — what answers it, what answers that, and
+the window of each — and answers with the references that went
+(`popups_replies_and_links_edit`). Only the thread it begins goes: a reply, or a
+subordinate of a group, that is removed leaves what it answered and what else does, and
+a window leaves its annotation, which then has none. A group is therefore removed by its
+primary, and whoever takes a user's cut of any of it passes that. An **orphaned reply**,
+one whose `/IRT` refers to nothing because whatever deleted what it answered left it, or
+because it was on another page than Table 170 allows, is a comment of its own: it is
+read with no `in_reply_to`, and stays (`an_answer_to_nothing_is_a_comment`). In a tagged
+document the annotation leaves the structure tree: the `/OBJR` of the element that had
+it and its key in the parent tree go, and so does that element where it is an `Annot`, a
+`Link` or a `Form` with nothing else in it, so that a link's text is still read in its
+place (`a_tagged_link_leaves_its_text`). What only the annotation referred to and this
+editor did not draw — the appearance it came with, an attached file — is left out by a
+save that collects garbage. A form's widget is its field's, and is refused.
+
+A link is `Annotation::link(rect)`, which draws no border and is live over its
+quadrilaterals where it is given some (`quads_mut`). `annotate::add_link` adds one that
+goes to a `Target` — a page and a view of it, a named destination or a URI, an IRI as
+the URI it stands for — and `annotate::set_link_target` sends one elsewhere: `/Dest` or
+`/A` says where, one of them (12.5.6.5), and nothing is left of what it had. A page there
+is not, a name no destination has and a target that is no IRI are refused, and so is a
+link given to `annotate::add`, which would go nowhere.
+
 **Annotation looks.** What each reads from its dictionary; the looks themselves are
 stated in [annotation-looks](../design/annotation-looks.md):
 
@@ -2109,7 +2151,9 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `delete_unreached()`, `page_contents()`, `page_resources()`,
 `name_resource()`, `page_box()`, `flatten_annotations()`,
 `add_annotation()`, `add_annotation_stated()`, `update_annotation()`,
-`annotation_object()`, `add_image_stamp()`, `add_popup_window()`, `add_drawn()`,
+`annotation_object()`, `remove_annotation()`, `unfit_tie()`, `unfit_change()`, `tie()`,
+`set_link_target()`, `has_named_destination()`, `add_image_stamp()`,
+`add_popup_window()`, `add_drawn()`,
 `set_stand_ins()`, `add_uri_link()`,
 `link_regions()`,
 `add_to_unicode()`, `set_page_boundary()`, `set_trim_box()`,
@@ -2242,11 +2286,14 @@ rectangles at all)
 because glyph coverage needs both the content tokenizer and font metrics
 (ruling 8, [rulings.md](../rulings.md)).
 
-`annotate::{add, update, read, on_page, reference_of, AnnotateError, Fault}` are on the
+`annotate::{add, update, remove, add_link, set_link_target, read, on_page, reference_of,
+AnnotateError, Fault}` are on the
 facade, with `Annotation`'s constructors and what changes one, `Turned`, `Border`'s
 constructors and `AnnotationFlags`' setters. For a caller that works with dictionaries,
-`update_annotation()` and `annotation_object()` are the editor's, over
-`tinker_pdf_cos::appearance::turned`.
+`update_annotation()`, `annotation_object()`, `remove_annotation()` and
+`set_link_target()` are the editor's, over `tinker_pdf_cos::appearance::turned`; and
+`unfit_tie()` and `unfit_change()` say which of `/IRT`, `/Popup` and `/Parent` cannot be,
+and `tie()` has the other ends say what one now does.
 
 `measure::{Viewport, Measure, RectilinearMeasure, NumberFormat, FractionStyle,
 UnitPlace, Measured, MeasureError, Fault, add_viewport, set_viewport,
@@ -2675,7 +2722,16 @@ password that opens it.
   that is no object, `an_annotation_is_made_one_of_another_kind` turns a line into a
   polyline and into a square and lists the entries each then has, and
   `what_an_edit_does_not_allow_is_refused` clears what a table requires and turns what
-  cannot.
+  cannot. `popups_replies_and_links_edit` makes, changes and removes them in steps, each
+  a save of the last one's file, after which the page's list is told in one line, who
+  answers whom and whose window is whose: a window opened, closed, moved from one
+  annotation to another and let go of, answers to answers and one of a group, a link sent
+  to a page, to a name and to a URI; and with the first of them removed the page has the
+  pixels it began with. `what_cannot_be_tied_is_refused`,
+  `an_answer_to_nothing_is_a_comment` and `a_tagged_link_leaves_its_text`, whose tree is
+  read back with and without the annotation, are beside it, and the ties themselves, the
+  tree entries and the elements that go are unit tests in
+  `crates/tinker-pdf-cos/src/edit/threads.rs`, `trees.rs` and `structure.rs`.
 - `crates/tinker-pdf/tests/annotation_borders.rs` — a border's effect and its
   style, held to
   the geometry [annotation-looks](../design/annotation-looks.md) gives it, in the

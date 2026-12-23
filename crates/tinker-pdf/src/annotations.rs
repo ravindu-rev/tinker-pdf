@@ -654,7 +654,9 @@ pub struct Annotation {
     /// [`Annotation::created`] parsed as a 7.9.4 date, when it is one. Read from
     /// the text and never written: [`Annotation::set_created`] sets both.
     pub created_date: Option<Date>,
-    /// `/IRT` (Table 170): the annotation this one replies to.
+    /// `/IRT` (Table 170): the annotation of the same page that this one replies to, or
+    /// is grouped with. `None` for one whose `/IRT` refers to nothing, which is a comment
+    /// of its own.
     pub in_reply_to: Option<ObjRef>,
     /// `/RT` (Table 170): `R` for a reply (the default when `/IRT` is
     /// present) or `Group`.
@@ -771,8 +773,8 @@ fn read_one(read: &mut Read<'_>, entry: &Object) -> Annotation {
                 .as_int()
                 .unwrap_or(0),
         ),
-        popup: dict.get_ref(doc.intern(b"Popup")),
-        parent: dict.get_ref(doc.intern(b"Parent")),
+        popup: referred(doc, dict, b"Popup"),
+        parent: referred(doc, dict, b"Parent"),
         has_appearance: has_normal_appearance(doc, dict),
         appearance_state: read.name(dict, b"AS"),
         unique_name: read.text(dict, b"NM"),
@@ -799,7 +801,7 @@ fn read_one(read: &mut Read<'_>, entry: &Object) -> Annotation {
         created_date: created.as_deref().and_then(parse_date),
         created,
         in_reply_to: if markup {
-            dict.get_ref(doc.intern(b"IRT"))
+            referred(doc, dict, b"IRT")
         } else {
             None
         },
@@ -816,6 +818,13 @@ fn read_one(read: &mut Read<'_>, entry: &Object) -> Annotation {
     };
     annotation.incomplete = read.cut;
     annotation
+}
+
+/// The object an entry refers to. A reference to nothing is no entry (7.3.10): what
+/// answers an annotation that is gone is a comment of its own.
+fn referred(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Option<ObjRef> {
+    let r = dict.get_ref(doc.intern(key))?;
+    (!doc.resolve(&Object::Ref(r)).is_null()).then_some(r)
 }
 
 /// A number entry, where it is a finite one.

@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use super::trees::TreeKey;
 use super::DocumentEditor;
 use crate::dest::DestKind;
 use crate::object::{Dict, Object};
@@ -86,6 +87,19 @@ impl DocumentEditor {
                 catalog.insert(names_key, Object::Dict(names_dict));
             }),
         }
+    }
+
+    /// Whether one of the document's named destinations, those of the catalog's
+    /// `/Names /Dests` tree (12.3.2.3), is `name`: whether a
+    /// [`crate::build::Target::Named`] of that name goes anywhere.
+    #[must_use]
+    pub fn has_named_destination(&self, name: &[u8]) -> bool {
+        let find = || {
+            let names = Resolve::resolve_key(self, &self.catalog()?, self.intern(b"Names"));
+            let dests = names.as_dict()?.get(self.intern(b"Dests"))?;
+            self.tree_entry(dests, TreeKey::Name(name))
+        };
+        find().is_some()
     }
 
     /// The names the catalog's `/Names /Dests` tree holds as this editor has

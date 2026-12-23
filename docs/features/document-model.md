@@ -471,7 +471,9 @@ markup annotation — Table 169's, and ISO 32000-2's projection — `/RC`
 (a text string decoded, a stream named by
 reference and not decoded, since decoding would add to the document's
 warnings), `/Subj`, `/CreationDate` as text and as a date, `/IRT`, `/RT`, `/IT`
-and ISO 32000-2's `/ExData`, by reference. A pop-up's `/Contents`, `/T`, `/M` and
+and ISO 32000-2's `/ExData`, by reference. An `/IRT`, a `/Popup` or a `/Parent` that
+refers to nothing is as if it were not there (7.3.10), so that what answered an
+annotation that is gone is a comment of its own. A pop-up's `/Contents`, `/T`, `/M` and
 `/C` come from its `/Parent`
 (12.5.6.14 Table 183, whose list includes `/C`) — and only that way: a markup
 annotation's text is never read through its own `/Popup`, which the clause

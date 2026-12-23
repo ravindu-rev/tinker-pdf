@@ -1,13 +1,13 @@
-//! Adding annotations to a page and flattening them into its content, and
-//! the regions a page's links already make live.
+//! Adding annotations to a page and flattening them into its content, where its
+//! links go, and the regions they already make live.
 
 use std::collections::BTreeMap;
 
 use super::looks::Look;
 use super::{without, DocumentEditor, StampPlacement};
 use crate::appearance::{painted_by, unsaid, Appearance, Matrix, Turned};
-use crate::build::BlendMode;
-use crate::dest::{no_border, uri_action};
+use crate::build::{BlendMode, Target};
+use crate::dest::{no_border, uri_action, DestKind};
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::on_page;
@@ -284,6 +284,7 @@ impl DocumentEditor {
         list.push(Object::Ref(added));
         dict.insert(self.intern(b"Annots"), Object::Array(list));
         self.put(reference, Object::Dict(dict));
+        self.whereabouts.insert(added.num, reference);
         Some(added)
     }
 
@@ -344,6 +345,48 @@ impl DocumentEditor {
         dict.insert(self.intern(b"F"), Object::Int(4));
         dict.insert(self.intern(b"A"), Object::Dict(action));
         self.add_annotation(page, dict)
+    }
+
+    /// Has the link annotation `r` go to `target` (12.5.6.5), and nowhere else: its
+    /// `/Dest` or its `/A` says so, one of them, and what it had of either is gone, with
+    /// whatever its action went on to do. A page is counted as this editor has them.
+    ///
+    /// Returns false, changing nothing, for an `r` that is no link, and for a `target`
+    /// that cannot be written or is nowhere: a page past the last, a name that none of
+    /// the document's destinations has.
+    pub fn set_link_target(&mut self, r: ObjRef, target: &Target) -> bool {
+        let Some((r, link)) = self.dictionary_at(r) else {
+            return false;
+        };
+        let subtype = Resolve::resolve_key(self, &link, self.intern(b"Subtype"));
+        if subtype.as_name() != Some(self.intern(b"Link")) || !target.is_writable() {
+            return false;
+        }
+        let own = match target {
+            // The page alone, for one page not to cost a list of them all.
+            Target::Page { index, view } => self.page_ref(*index).map(|page| {
+                let view = *view;
+                (Target::Page { index: 0, view }, vec![page])
+            }),
+            other => Some((other.clone(), Vec::new())),
+        };
+        let Some((target, pages)) = own else {
+            return false;
+        };
+        let live = match &target {
+            Target::Named(name) if self.has_named_destination(name) => {
+                BTreeMap::from([(name.clone(), (0, DestKind::Fit))])
+            }
+            _ => BTreeMap::new(),
+        };
+        let keys = [self.intern(b"A"), self.intern(b"Dest")];
+        let mut link = keys.iter().fold(link, |link, key| without(&link, *key));
+        target.write(self.doc.names_table(), &pages, &live, &mut link);
+        let goes = keys.iter().any(|key| link.contains_key(*key));
+        if goes {
+            self.put_stated(r, Object::Dict(link));
+        }
+        goes
     }
 
     /// The regions a page's link annotations make live, as this editor has
@@ -479,6 +522,86 @@ mod tests {
             Some(vec![corners(quads[0]), corners(quads[1])])
         );
         assert_eq!(editor.link_regions(1), None, "no second page");
+    }
+
+    /// A link goes to one place, and what it had of another is gone from it alone: an
+    /// action that two links share is still the other's.
+    #[test]
+    fn a_link_is_sent_elsewhere() {
+        let text = concat!(
+            "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Names << /Dests << ",
+            "/Kids [9 0 R] >> >> >>\nendobj\n",
+            "2 0 obj\n<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>\nendobj\n",
+            "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] ",
+            "/Annots [5 0 R 6 0 R 7 0 R] >>\nendobj\n",
+            "4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] >>\nendobj\n",
+            "5 0 obj\n<< /Subtype /Link /Rect [0 0 9 9] /A 8 0 R /PA 8 0 R /H /N >>\nendobj\n",
+            "6 0 obj\n<< /Subtype /Link /Rect [0 9 9 18] /A 8 0 R >>\nendobj\n",
+            "7 0 obj\n<< /Subtype /Square /Rect [0 9 9 18] >>\nendobj\n",
+            "8 0 obj\n<< /S /URI /URI (https://example.org/) /Next << /S /Named /N /Print >> ",
+            ">>\nendobj\n",
+            "9 0 obj\n<< /Limits [(a) (c)] /Names [(a) [4 0 R /Fit] (c) [3 0 R /Fit]] >>\nendobj\n",
+            "trailer\n<< /Size 10 /Root 1 0 R >>\n%%EOF\n",
+        );
+        let doc = CosDocument::open(text.as_bytes()).expect("the fixture opens");
+        let mut editor = DocumentEditor::new(Arc::new(doc));
+        let r = |num: u32| ObjRef::new(num, 0);
+        let (_, was) = editor.dictionary_at(r(5)).expect("the link");
+        let entry = |editor: &DocumentEditor, key: &[u8]| {
+            let (_, now) = editor.dictionary_at(r(5)).expect("the link");
+            now.get(editor.intern(key)).cloned()
+        };
+        let page = |index: u32| Target::Page {
+            index,
+            view: DestKind::FitH { top: Some(40.0) },
+        };
+
+        assert!(editor.set_link_target(r(5), &page(1)));
+        let fit_h = Object::Name(editor.intern(b"FitH"));
+        let there = Object::Array(vec![Object::Ref(r(4)), fit_h, Object::Real(40.0)]);
+        assert_eq!(entry(&editor, b"Dest"), Some(there));
+        assert_eq!(entry(&editor, b"A"), None);
+        assert_eq!(
+            entry(&editor, b"PA"),
+            was.get(editor.intern(b"PA")).cloned()
+        );
+        assert_eq!(entry(&editor, b"H"), was.get(editor.intern(b"H")).cloned());
+
+        assert!(editor.set_link_target(r(5), &Target::Named(b"c".to_vec())));
+        let named = Object::String(crate::object::PdfString::literal(b"c".to_vec()));
+        assert_eq!(entry(&editor, b"Dest"), Some(named));
+
+        assert!(editor.set_link_target(r(5), &Target::Uri("mailto:a@example.org".into())));
+        assert_eq!(entry(&editor, b"Dest"), None);
+        let Some(Object::Dict(action)) = entry(&editor, b"A") else {
+            panic!("an action of its own");
+        };
+        assert!(!action.contains_key(editor.intern(b"Next")));
+        assert_eq!(editor.changed_numbers(), [5]);
+
+        // Nowhere, what cannot be written, and what is no link.
+        let kept = editor.dictionary_at(r(5));
+        for target in [
+            page(2),
+            Target::Named(b"b".to_vec()),
+            Target::Named(Vec::new()),
+            Target::Uri(String::new()),
+        ] {
+            assert!(!editor.set_link_target(r(5), &target), "{target:?}");
+        }
+        for other in [7, 4, 99] {
+            assert!(!editor.set_link_target(r(other), &page(0)), "{other}");
+        }
+        assert_eq!(editor.dictionary_at(r(5)), kept);
+        assert_eq!(editor.changed_numbers(), [5]);
+        // Counted as the editor has them.
+        assert!(editor.delete_page(0));
+        assert!(!editor.set_link_target(r(5), &page(1)));
+        assert!(editor.set_link_target(r(5), &page(0)));
+        let Some(Object::Array(there)) = entry(&editor, b"Dest") else {
+            panic!("a destination");
+        };
+        assert_eq!(there.first(), Some(&Object::Ref(r(4))));
     }
 
     /// No link is added where its target is no IRI, its quads are none or not

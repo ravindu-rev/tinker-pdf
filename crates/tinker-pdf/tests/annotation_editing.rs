@@ -15,8 +15,9 @@ mod written_support;
 use look_support::{bytes, curvy_objects, near, pdf_file, stream_object, Look, Point};
 use tinker_pdf::annotate::{self, AnnotateError, Fault};
 use tinker_pdf::{
-    Annotation, AnnotationPayload, Border, BorderEffect, Date, Document, FileSpec, LayerOptions,
-    Linked, PathSegment, RenderOptions, RichText, Turned,
+    Action, Annotation, AnnotationKind, AnnotationPayload, Border, BorderEffect, Date, DestKind,
+    Destination, Document, DocumentBuilder, FileSpec, LayerOptions, Linked, PathSegment,
+    RenderOptions, RichText, Target, Turned,
 };
 use tinker_pdf_cos::{CosDocument, Dict, DocumentEditor, ObjRef, Object, WriteMode, WriteOptions};
 
@@ -104,17 +105,10 @@ fn saved<T>(
     (written_support::rewritten(what, file, saved), edited)
 }
 
-/// Adds `annotation` to the page, with the pop-up for its own where it names it.
+/// Adds `annotation` to the page.
 #[track_caller]
 fn add(editor: &mut DocumentEditor, what: &str, annotation: &Annotation) -> ObjRef {
-    let added =
-        annotate::add(editor, 0, annotation).unwrap_or_else(|error| panic!("{what}: {error}"));
-    if annotation.popup == Some(POPUP) {
-        let mut popup = dictionary_of(editor, POPUP);
-        popup.insert(editor.intern(b"Parent"), Object::Ref(added));
-        editor.put(POPUP, Object::Dict(popup));
-    }
-    added
+    annotate::add(editor, 0, annotation).unwrap_or_else(|error| panic!("{what}: {error}"))
 }
 
 fn dictionary_of(editor: &DocumentEditor, of: ObjRef) -> Dict {
@@ -890,15 +884,14 @@ fn every_subtype_writes_reads_and_draws() {
         let (document, (added, read, again)) = saved(what, file, |editor| {
             let added = add(editor, what, &made);
             let read = annotate::read(editor, added).expect("it is there");
-            // What was read, made again.
-            let copy = annotate::add(editor, 0, &read)
+            // What was read, made again, without the window, which is the first one's.
+            let mut copy = read.clone();
+            copy.popup = None;
+            let copy = annotate::add(editor, 0, &copy)
                 .unwrap_or_else(|error| panic!("{what}, again: {error}"));
             let again = annotate::read(editor, copy).expect("it is there");
             // One is enough to look at.
-            let mut on_the_page = dictionary_of(editor, object(3));
-            let annotations = [NOTE, POPUP, added].map(Object::Ref).to_vec();
-            on_the_page.insert(editor.intern(b"Annots"), Object::Array(annotations));
-            editor.put(object(3), Object::Dict(on_the_page));
+            list_on_the_page(editor, &[NOTE, POPUP, added]);
             (added, read, again)
         });
 
@@ -922,7 +915,7 @@ fn every_subtype_writes_reads_and_draws() {
         let page = document.page(0).expect("the page");
         let listed = page.annotations();
         assert_eq!(listed.last(), Some(&want), "{what}: from the file");
-        want.reference = again.reference;
+        (want.reference, want.popup) = (again.reference, None);
         assert_eq!(again, want, "{what}: a copy");
 
         // As it is stated.
@@ -2474,6 +2467,535 @@ fn what_an_edit_does_not_allow_is_refused() {
         assert_eq!(answer, Err(why), "{of:?}");
     }
     assert!(!editor.is_dirty(), "nothing is written");
+}
+
+// ---- pop-ups, replies and links ---------------------------------------------------------
+
+/// The annotations of the page after the fixture's own two, which are `n` and `p`: each
+/// by its letter among `known`, and then what it says of the others. `>` is before what it
+/// replies to and `+` before what it is grouped with, its window is in brackets and what
+/// one is the window of in parentheses, and one that is open has a star.
+fn told(document: &Document, known: &[(char, ObjRef)]) -> String {
+    let letter = |r: ObjRef| {
+        let named = known.iter().find(|(_, one)| *one == r);
+        named.map_or('?', |(letter, _)| *letter)
+    };
+    let listed = document.page(0).expect("the page").annotations();
+    let told = listed.iter().map(|one| {
+        let mut said = one.reference.map_or('?', letter).to_string();
+        if let Some(to) = one.in_reply_to {
+            let grouped = one.reply_type.as_deref() == Some("Group");
+            said.extend([if grouped { '+' } else { '>' }, letter(to)]);
+        }
+        if let Some(window) = one.popup {
+            said.extend(['[', letter(window), ']']);
+        }
+        if let Some(parent) = one.parent {
+            said.extend(['(', letter(parent), ')']);
+        }
+        let open = match one.payload {
+            AnnotationPayload::Text { open, .. } | AnnotationPayload::Popup { open, .. } => open,
+            _ => false,
+        };
+        said.extend(open.then_some('*'));
+        said
+    });
+    told.collect::<Vec<_>>().join(" ")
+}
+
+/// A document that is edited in steps, each a save of what the one before it left.
+struct Steps {
+    file: Vec<u8>,
+    known: Vec<(char, ObjRef)>,
+}
+
+impl Steps {
+    fn of(file: Vec<u8>) -> Steps {
+        let known = vec![('n', NOTE), ('p', POPUP)];
+        Steps { file, known }
+    }
+
+    fn at(&self, letter: char) -> ObjRef {
+        let named = self.known.iter().find(|(name, _)| *name == letter);
+        named.expect("it was added").1
+    }
+
+    /// Makes `edit`, after which the page is as `left` tells it.
+    #[track_caller]
+    fn step<T>(
+        &mut self,
+        what: &str,
+        left: &str,
+        edit: impl FnOnce(&Steps, &mut DocumentEditor) -> T,
+    ) -> (Document, T) {
+        let (document, edited) = saved(what, self.file.clone(), |editor| edit(self, editor));
+        assert_eq!(told(&document, &self.known), left, "{what}");
+        self.file = document.cos().bytes().to_vec();
+        (document, edited)
+    }
+
+    /// Adds `made`, which is `letter` from here on, and is read as it was made.
+    #[track_caller]
+    fn add(&mut self, letter: char, left: &str, made: &Annotation) {
+        let what = format!("{letter} is added");
+        let (document, added) = saved(&what, self.file.clone(), |editor| add(editor, &what, made));
+        self.known.push((letter, added));
+        assert_eq!(told(&document, &self.known), left, "{what}");
+        self.file = document.cos().bytes().to_vec();
+        let read = annotate::read(&document.editor(), added).expect("it is there");
+        let entries = |a: &Annotation| (a.kind.clone(), a.payload.clone(), a.border.clone());
+        assert_eq!(entries(&read), entries(made), "{what}");
+        assert_eq!((read.parent, read.popup), (made.parent, made.popup));
+        let answers = |a: &Annotation| (a.in_reply_to, a.reply_type.clone());
+        assert_eq!(answers(&read), answers(made), "{what}");
+        assert_eq!(read.flags, made.flags, "{what}");
+    }
+
+    /// Changes `letter`.
+    #[track_caller]
+    fn change(&mut self, letter: char, left: &str, change: impl FnOnce(&Steps, &mut Annotation)) {
+        let what = format!("{letter} is changed: {left}");
+        let (document, mut asked) = self.step(&what, left, |steps, editor| {
+            let mut asked = annotate::read(editor, steps.at(letter)).expect("it is there");
+            change(steps, &mut asked);
+            annotate::update(editor, steps.at(letter), &asked)
+                .unwrap_or_else(|error| panic!("{what}: {error}"));
+            asked
+        });
+        let read = annotate::read(&document.editor(), self.at(letter)).expect("it is there");
+        if read.kind == AnnotationKind::Popup {
+            // Whose text and colour a window shows.
+            let parent = read.parent.expect("it is somebody's");
+            let parent = annotate::read(&document.editor(), parent).expect("it is there");
+            (asked.contents, asked.colour) = (parent.contents, parent.colour);
+        }
+        assert_eq!(read, asked, "{what}");
+    }
+
+    /// Removes `letter`, and with it the others `gone` names.
+    #[track_caller]
+    fn remove(&mut self, letter: char, gone: &str, left: &str) -> Document {
+        let what = format!("{letter} is removed");
+        let (document, went) = self.step(&what, left, |steps, editor| {
+            annotate::remove(editor, steps.at(letter))
+                .unwrap_or_else(|error| panic!("{what}: {error}"))
+        });
+        let went: String = went
+            .iter()
+            .map(|r| self.known.iter().find(|(_, one)| one == r))
+            .map(|named| named.map_or('?', |(letter, _)| *letter))
+            .collect();
+        assert_eq!(went, format!("{letter}{gone}"), "{what}");
+        for gone in went.chars() {
+            let editor = document.editor();
+            assert_eq!(
+                annotate::read(&editor, self.at(gone)),
+                None,
+                "{what}: {gone}"
+            );
+        }
+        document
+    }
+}
+
+const WINDOW: (f64, f64, f64, f64) = (110.0, 100.0, 170.0, 160.0);
+
+/// **A pop-up, a reply and a link are made, changed and taken away** (12.5.6.2,
+/// 12.5.6.5, 12.5.6.14), and after each edit the page reads as it was written: a window
+/// and its annotation name each other whichever was told, a reply is said to answer what
+/// it does, and a link goes to one place. An annotation that is removed takes with it what
+/// answers it, what answers that and the window of each, and nothing else.
+#[test]
+fn popups_replies_and_links_edit() {
+    // The page as it was, to the last pixel.
+    let before = Document::open(page("null")).expect("the fixture opens");
+    let shown = |document: &Document| {
+        let page = document.page(0).expect("the page");
+        page.render(&RenderOptions::default()).data
+    };
+    let as_it_was = shown(&before);
+
+    let mut steps = Steps::of(page("null"));
+    let mut square = Annotation::square((40.0, 40.0, 100.0, 90.0));
+    square.contents = Some("Which of these?".into());
+    square.colour = Some(RED.to_vec());
+    steps.add('a', "n p a", &square);
+
+    // A window, open; closed; and the note's own flag, which is another entry.
+    let mut window = Annotation::popup_window(steps.at('a'), WINDOW);
+    *window.open_mut().expect("a window opens") = true;
+    steps.add('b', "n p a[b] b(a)*", &window);
+    let open = |open: bool| {
+        move |_: &Steps, one: &mut Annotation| *one.open_mut().expect("it opens") = open
+    };
+    steps.change('b', "n p a[b] b(a)", open(false));
+    steps.change('n', "n* p a[b] b(a)", open(true));
+    steps.change('n', "n p a[b] b(a)", open(false));
+
+    // A window that was there and nobody's, given from its annotation's side, and one
+    // moved from its own, once its place is free: what nobody has any more is gone.
+    steps.change('n', "n[p] p(n) a[b] b(a)", |_, note| {
+        note.popup = Some(POPUP);
+    });
+    steps.change('n', "n a[b] b(a)", |_, note| note.popup = None);
+    steps.change('b', "n[b] a b(n)", |_, window| window.parent = Some(NOTE));
+    steps.change('b', "n a[b] b(a)", |steps, window| {
+        window.parent = Some(steps.at('a'));
+    });
+
+    // An answer, an answer to that with a window of its own, and one of a group.
+    let looked = |steps: &Steps| {
+        let document = Document::open(steps.file.clone()).expect("it opens");
+        shown(&document)
+    };
+    let with_a_square = looked(&steps);
+    let reply = Annotation::reply(steps.at('a'), "The second.");
+    steps.add('c', "n a[b] b(a) c>a", &reply);
+    let read = |steps: &Steps, letter: char| {
+        let document = Document::open(steps.file.clone()).expect("it opens");
+        annotate::read(&document.editor(), steps.at(letter)).expect("it is there")
+    };
+    let said = read(&steps, 'c');
+    assert_eq!(
+        said.rect,
+        (40.0, 90.0, 40.0, 90.0),
+        "where the square begins"
+    );
+    assert_eq!(said.contents.as_deref(), Some("The second."));
+    assert!(!said.has_appearance && looked(&steps) == with_a_square);
+    let reply = Annotation::reply(steps.at('c'), "And the third.");
+    steps.add('d', "n a[b] b(a) c>a d>c", &reply);
+    let window = Annotation::popup_window(steps.at('d'), WINDOW);
+    steps.add('e', "n a[b] b(a) c>a d>c[e] e(d)", &window);
+    let mut circle = Annotation::circle((120.0, 40.0, 160.0, 80.0));
+    circle.in_reply_to = Some(steps.at('a'));
+    circle.reply_type = Some("Group".into());
+    steps.add('f', "n a[b] b(a) c>a d>c[e] e(d) f+a", &circle);
+
+    // What an answer is to: another, a comment of its own, and again an answer.
+    steps.change('d', "n a[b] b(a) c>a d>f[e] e(d) f+a", |steps, reply| {
+        reply.in_reply_to = Some(steps.at('f'));
+        reply.reply_type = Some("R".into());
+    });
+    steps.change('d', "n a[b] b(a) c>a d[e] e(d) f+a", |_, reply| {
+        (reply.in_reply_to, reply.reply_type) = (None, None);
+        reply.rect = (170.0, 10.0, 190.0, 30.0);
+        reply.has_appearance = true;
+    });
+    steps.change('d', "n a[b] b(a) c>a d>c[e] e(d) f+a", |steps, reply| {
+        reply.in_reply_to = Some(steps.at('c'));
+    });
+    steps.change('f', "n a[b] b(a) c>a d>c[e] e(d) f>a", |_, circle| {
+        circle.reply_type = None;
+    });
+    steps.change('f', "n a[b] b(a) c>a d>c[e] e(d) f+a", |_, circle| {
+        circle.reply_type = Some("Group".into());
+    });
+
+    // Links: made, sent elsewhere and changed.
+    let whole_page = Target::Page {
+        index: 0,
+        view: DestKind::Fit,
+    };
+    let there = Target::Named(b"figures".to_vec());
+    let away = Target::Uri("https://example.org/figures?of=2".into());
+    let link = Annotation::link((20.0, 150.0, 80.0, 170.0));
+    let what = "a link is added";
+    let list = "n a[b] b(a) c>a d>c[e] e(d) f+a";
+    let (document, added) = steps.step(what, &format!("{list} ?"), |_, editor| {
+        assert!(editor.add_named_destination(b"figures", 0, DestKind::Fit));
+        annotate::add_link(editor, 0, &link, &whole_page).expect("a link")
+    });
+    steps.known.push(('l', added));
+    let fit = Destination::Explicit {
+        page_index: Some(0),
+        page_ref: Some(object(3)),
+        kind: DestKind::Fit,
+    };
+    let goes_to = |document: &Document, target: Action| {
+        let links = document.page(0).expect("the page").links();
+        let [link] = &links[..] else {
+            panic!("one link, and there are {links:?}");
+        };
+        assert_eq!(
+            (link.reference, link.target.clone()),
+            (Some(added), Some(target))
+        );
+        let editor = document.editor();
+        let dict = dictionary_of(&editor, added);
+        let says = [&b"A"[..], b"Dest"].map(|key| dict.contains_key(editor.intern(key)));
+        assert_ne!(says[0], says[1], "one entry says it");
+    };
+    goes_to(&document, Action::GoTo(fit.clone()));
+    let read = annotate::read(&document.editor(), added).expect("it is there");
+    let mut made = link.clone();
+    made.reference = Some(added);
+    assert_eq!(read, made);
+    let list = format!("{list} l");
+    for (target, wanted) in [
+        (
+            &away,
+            Action::Uri(b"https://example.org/figures?of=2".to_vec()),
+        ),
+        (
+            &there,
+            Action::GoTo(Destination::Named(b"figures".to_vec())),
+        ),
+        (&whole_page, Action::GoTo(fit)),
+        (
+            &Target::Uri("https://exämple.org/a b".into()),
+            Action::Uri(b"https://ex%C3%A4mple.org/a%20b".to_vec()),
+        ),
+        (
+            &away,
+            Action::Uri(b"https://example.org/figures?of=2".to_vec()),
+        ),
+    ] {
+        let what = format!("a link goes to {target:?}");
+        let (document, ()) = steps.step(&what, &list, |_, editor| {
+            annotate::set_link_target(editor, added, target).expect("it goes there");
+        });
+        goes_to(&document, wanted);
+    }
+    // Over two runs of text, in Table 173's order, the lower left corner first.
+    steps.change('l', &list, |_, link| {
+        *link.quads_mut().expect("a link has them") = vec![
+            [20.0, 150.0, 80.0, 150.0, 80.0, 170.0, 20.0, 170.0],
+            [20.0, 130.0, 50.0, 130.0, 50.0, 148.0, 20.0, 148.0],
+        ];
+        link.rect = (20.0, 130.0, 80.0, 170.0);
+        link.border = Some(Border::styled(1.0, "U"));
+        if let AnnotationPayload::Link { highlight, .. } = &mut link.payload {
+            *highlight = "P".into();
+        }
+    });
+    let document = Document::open(steps.file.clone()).expect("it opens");
+    goes_to(
+        &document,
+        Action::Uri(b"https://example.org/figures?of=2".to_vec()),
+    );
+    steps.remove('l', "", "n a[b] b(a) c>a d>c[e] e(d) f+a");
+
+    // A window and an answer alone, and then what began it with all that is left.
+    let kept = steps.file.clone();
+    steps.remove('b', "", "n a c>a d>c[e] e(d) f+a");
+    steps.remove('f', "", "n a c>a d>c[e] e(d)");
+    steps.remove('c', "de", "n a");
+    steps.file = kept;
+    let document = steps.remove('a', "bcdef", "n");
+    assert_eq!(shown(&document), as_it_was);
+}
+
+/// **What an annotation cannot say of another is refused, and so is a place no link goes
+/// to**: a window of nobody's, of two or of a link, an answer to itself, to what answers
+/// it and to what is on no page, an answer made a comment that is nowhere; and the
+/// document is then as it was.
+#[test]
+fn what_cannot_be_tied_is_refused() {
+    use Fault::{Elsewhere, Missing, NotAllowed, OutOfRange};
+    // The one stated is on no page.
+    let file = page("<< /Type /Annot /Subtype /Square /Rect [10 10 90 90] >>");
+    let what = "annotations that belong together";
+    let square = Annotation::square((40.0, 40.0, 100.0, 90.0));
+    let away = Target::Uri("https://example.org/".into());
+    let (document, added) = saved(what, file, |editor| {
+        let own = add(editor, what, &square);
+        let window = add(editor, what, &Annotation::popup_window(own, WINDOW));
+        let answer = add(editor, what, &Annotation::reply(own, "Yes"));
+        let below = add(editor, what, &Annotation::reply(answer, "No"));
+        let link = Annotation::link((20.0, 150.0, 80.0, 170.0));
+        let link = annotate::add_link(editor, 0, &link, &away).expect("a link");
+        [own, window, answer, below, link]
+    });
+    let [own, window, answer, below, link] = added;
+    let mut editor = document.editor();
+    let said = |key, fault| AnnotateError::Invalid { key, fault };
+
+    let mut nobodys = Annotation::popup_window(own, WINDOW);
+    nobodys.parent = None;
+    let mut taken = square.clone();
+    taken.popup = Some(window);
+    let mut no_window = square.clone();
+    no_window.popup = Some(answer);
+    let mut below_a_reply = square.clone();
+    below_a_reply.in_reply_to = Some(answer);
+    below_a_reply.reply_type = Some("Group".into());
+    for (made, key, fault) in [
+        (nobodys, "Parent", Missing),
+        (Annotation::popup_window(own, WINDOW), "Parent", NotAllowed),
+        (Annotation::popup_window(link, WINDOW), "Parent", NotAllowed),
+        (
+            Annotation::popup_window(STATED, WINDOW),
+            "Parent",
+            NotAllowed,
+        ),
+        (taken, "Popup", NotAllowed),
+        (no_window, "Popup", NotAllowed),
+        (Annotation::reply(STATED, "Where?"), "IRT", NotAllowed),
+        (Annotation::reply(object(99), "Who?"), "IRT", Missing),
+        (below_a_reply, "IRT", NotAllowed),
+    ] {
+        let answer = annotate::add(&mut editor, 0, &made);
+        assert_eq!(answer, Err(said(key, fault)), "{made:?}");
+        assert!(!editor.is_dirty(), "/{key}: nothing is written");
+    }
+
+    type Change<'a> = &'a dyn Fn(&mut Annotation);
+    let changes: [(ObjRef, &'static str, Fault, Change<'_>); 7] = [
+        (answer, "IRT", NotAllowed, &|a| a.in_reply_to = Some(answer)),
+        (answer, "IRT", NotAllowed, &|a| a.in_reply_to = Some(below)),
+        (own, "IRT", NotAllowed, &|a| a.in_reply_to = Some(below)),
+        (answer, "Rect", OutOfRange, &|a| a.in_reply_to = None),
+        (answer, "Popup", NotAllowed, &|a| a.popup = Some(window)),
+        (window, "Parent", Missing, &|a| a.parent = None),
+        (window, "Parent", NotAllowed, &|a| a.parent = Some(link)),
+    ];
+    for (of, key, fault, change) in changes {
+        let mut asked = annotate::read(&editor, of).expect("it is there");
+        change(&mut asked);
+        let answer = annotate::update(&mut editor, of, &asked);
+        assert_eq!(answer, Err(said(key, fault)), "{asked:?}");
+        assert!(!editor.is_dirty(), "/{key}: nothing is written");
+    }
+
+    // Where a link cannot go, what is no link, and what is no annotation.
+    let to = |index: u32, view: DestKind| Target::Page { index, view };
+    let nowhere = DestKind::FitH {
+        top: Some(f64::NAN),
+    };
+    let fit = to(0, DestKind::Fit);
+    let refused = [
+        (link, to(1, DestKind::Fit), AnnotateError::NoPage),
+        (link, to(0, nowhere), said("Dest", OutOfRange)),
+        (
+            link,
+            Target::Named(b"figures".to_vec()),
+            said("Dest", Missing),
+        ),
+        (
+            link,
+            Target::Uri("https://ex\u{fffd}mple.org/".into()),
+            said("A", NotAllowed),
+        ),
+        (own, fit.clone(), said("Subtype", NotAllowed)),
+        (object(99), fit.clone(), AnnotateError::NoAnnotation),
+        (object(3), fit.clone(), AnnotateError::NoAnnotation),
+    ];
+    for (of, target, why) in refused {
+        let answer = annotate::set_link_target(&mut editor, of, &target);
+        assert_eq!(answer, Err(why.clone()), "{of:?} to {target:?}");
+        if of == link {
+            let made = Annotation::link((20.0, 20.0, 80.0, 30.0));
+            let answer = annotate::add_link(&mut editor, 0, &made, &target);
+            assert_eq!(answer, Err(why), "a new one to {target:?}");
+        }
+        assert!(!editor.is_dirty(), "{target:?}: nothing is written");
+    }
+    let no_link = annotate::add_link(&mut editor, 0, &square, &fit);
+    assert_eq!(no_link, Err(said("Subtype", NotAllowed)));
+    let nowhere = annotate::add(&mut editor, 0, &Annotation::link(WINDOW));
+    assert_eq!(nowhere, Err(said("Dest", Missing)));
+    let no_page = annotate::add_link(&mut editor, 1, &Annotation::link(WINDOW), &fit);
+    assert_eq!(no_page, Err(AnnotateError::NoPage));
+
+    // What no page has is not removed, and a widget is its field's.
+    for of in [STATED, object(99), object(3), SOUND] {
+        let answer = annotate::remove(&mut editor, of);
+        assert_eq!(answer, Err(AnnotateError::NoAnnotation), "{of:?}");
+    }
+    assert!(!editor.is_dirty(), "nothing is written");
+    let field = "<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /Rect [10 10 90 30] >>";
+    let (document, ()) = saved("a field", page(field), |editor| {
+        list_on_the_page(editor, &[STATED]);
+    });
+    let mut editor = document.editor();
+    let answer = annotate::remove(&mut editor, STATED);
+    assert_eq!(answer, Err(said("Subtype", Elsewhere)));
+    assert!(!editor.is_dirty(), "nothing is written");
+}
+
+/// Has the page list `annotations`, and no other.
+fn list_on_the_page(editor: &mut DocumentEditor, annotations: &[ObjRef]) {
+    let mut on_the_page = dictionary_of(editor, object(3));
+    let list = annotations.iter().copied().map(Object::Ref).collect();
+    on_the_page.insert(editor.intern(b"Annots"), Object::Array(list));
+    editor.put(object(3), Object::Dict(on_the_page));
+}
+
+/// **What answered an annotation that is gone is a comment of its own**: its `/IRT`
+/// refers to nothing, which is as if it had none (7.3.10).
+#[test]
+fn an_answer_to_nothing_is_a_comment() {
+    let stated = "<< /Type /Annot /Subtype /Text /Rect [10 10 30 30] /Contents (Still here) \
+                  /IRT 99 0 R /RT /R /Popup 98 0 R >>";
+    let document = Document::open(page(stated)).expect("the fixture opens");
+    let read = annotate::read(&document.editor(), STATED).expect("a note");
+    assert_eq!((read.in_reply_to, read.popup), (None, None));
+    assert_eq!(read.contents.as_deref(), Some("Still here"));
+
+    // And is changed as one, and answered.
+    let (document, answer) = saved("an answer to nothing", page(stated), |editor| {
+        list_on_the_page(editor, &[NOTE, POPUP, STATED]);
+        let mut asked = annotate::read(editor, STATED).expect("a note");
+        asked.contents = Some("And here".into());
+        annotate::update(editor, STATED, &asked).expect("it is changed");
+        annotate::add(editor, 0, &Annotation::reply(STATED, "So it is")).expect("answered")
+    });
+    let known = [('n', NOTE), ('p', POPUP), ('s', STATED), ('a', answer)];
+    assert_eq!(told(&document, &known), "n p s a>s");
+}
+
+/// **A link that is removed leaves the structure tree** (14.7.4.3): the element that has
+/// its text keeps that, and one that had nothing else goes, with no reference left to
+/// either; and the page reads as it did.
+#[test]
+fn a_tagged_link_leaves_its_text() {
+    let mut builder = DocumentBuilder::new();
+    builder.add_base_font(b"F1", b"Helvetica");
+    let away = Target::Uri("https://example.org/".into());
+    builder.add_page(200.0, 200.0, |page| {
+        page.tagged(b"P", |page| {
+            page.text(b"F1", 12.0, 20.0, 150.0, "See ");
+            page.tagged(b"Link", |page| {
+                page.text(b"F1", 12.0, 50.0, 150.0, "the figures");
+                assert!(page.link(50.0, 145.0, 110.0, 165.0, &away));
+            });
+        });
+        // Over a picture, and with no text.
+        page.tagged(b"Link", |page| {
+            assert!(page.link(20.0, 20.0, 60.0, 60.0, &away));
+        });
+    });
+    let built = written_support::authored("a tagged page with two links", builder.finish());
+    let outline = |document: &Document| {
+        let tree = document.structure().expect("it is tagged");
+        assert!(tree.warnings.is_empty(), "{:?}", tree.warnings);
+        let types = tree.elements();
+        let types: Vec<_> = types.iter().map(|one| one.standard_type.clone()).collect();
+        let text = document.page(0).expect("the page").text();
+        let read = tree.text_for_page(0, &text);
+        assert_eq!((read.orphans, read.unmarked), (0, 0));
+        (types.join(" "), tree.object_count(), read.plain_text())
+    };
+    let before = outline(&built);
+    assert_eq!((before.0.as_str(), before.1), ("Document P Link Link", 2));
+
+    let links = built.page(0).expect("the page").annotations();
+    let mut file = built.cos().bytes().to_vec();
+    for (link, types, objects) in [
+        (&links[0], "Document P Link Link", 1),
+        (&links[1], "Document P Link", 0),
+    ] {
+        let link = link.reference.expect("it is an object");
+        let (document, gone) = saved("a tagged link is removed", file, |editor| {
+            annotate::remove(editor, link).expect("it is there")
+        });
+        assert_eq!(gone, [link]);
+        let after = outline(&document);
+        assert_eq!((after.0.as_str(), after.1), (types, objects));
+        assert_eq!(after.2, before.2, "the page reads as it did");
+        file = document.cos().bytes().to_vec();
+    }
 }
 
 /// How far `inner` is inside `outer`, at its left, top, right and bottom.

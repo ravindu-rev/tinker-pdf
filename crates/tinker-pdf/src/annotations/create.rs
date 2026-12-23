@@ -1,5 +1,6 @@
-//! The constructors of [`Annotation`]: one for each markup subtype of 12.5.6, with
-//! what its own table requires, and everything else at the table's default.
+//! The constructors of [`Annotation`]: one for each markup subtype of 12.5.6, a pop-up
+//! window and a link, with what its own table requires, and everything else at the
+//! table's default.
 
 use tinker_pdf_cos::edit::pdf_date;
 use tinker_pdf_cos::{Date, ObjRef};
@@ -107,6 +108,53 @@ impl Annotation {
         Annotation {
             contents: Some(contents.into()),
             ..Annotation::made(AnnotationKind::Text, rect, payload)
+        }
+    }
+
+    /// A reply that says `contents` to the annotation `to` (12.5.6.2): `/IRT`, and `/RT`
+    /// at its default, `/R`.
+    ///
+    /// A reply is shown with what it answers and not by itself, so this one has no
+    /// rectangle, and no look: [`crate::annotate::add`] puts it, with no width and no
+    /// height, at the upper left corner of the annotation it answers. One that is given a
+    /// [`Annotation::rect`] is an icon there.
+    #[must_use]
+    pub fn reply(to: ObjRef, contents: &str) -> Annotation {
+        Annotation {
+            in_reply_to: Some(to),
+            ..Annotation::text(PLACED, contents)
+        }
+    }
+
+    /// The pop-up window that the markup annotation `parent` is read in (12.5.6.14),
+    /// closed: its text, its title, its date and its colour are that annotation's.
+    ///
+    /// Written, the two name each other. A window has no appearance and is not printed;
+    /// [`crate::DocumentEditor::add_popup_window`] draws one for a page that shows it.
+    #[must_use]
+    pub fn popup_window(parent: ObjRef, rect: (f64, f64, f64, f64)) -> Annotation {
+        let payload = AnnotationPayload::Popup { open: false };
+        Annotation {
+            parent: Some(parent),
+            ..Annotation::saying(AnnotationKind::Popup, rect, payload)
+        }
+    }
+
+    /// A link over `rect` (12.5.6.5), or over the quadrilaterals it is given
+    /// ([`Annotation::quads_mut`]), with no border: Table 164's default is a box drawn
+    /// round it.
+    ///
+    /// Where it goes is said by [`crate::annotate::add_link`] and
+    /// [`crate::annotate::set_link_target`].
+    #[must_use]
+    pub fn link(rect: (f64, f64, f64, f64)) -> Annotation {
+        let payload = AnnotationPayload::Link {
+            highlight: "I".into(),
+            quads: Vec::new(),
+        };
+        Annotation {
+            border: Some(Border::solid(0.0).with_corner_radii(0.0, 0.0)),
+            ..Annotation::made(AnnotationKind::Link, rect, payload)
         }
     }
 
@@ -515,6 +563,30 @@ mod tests {
                 ..Annotation::made(kind.clone(), annotation.rect, annotation.payload.clone())
             };
             assert_eq!(annotation, silent, "{kind:?}");
+        }
+    }
+
+    /// A reply is a note that says what it answers and is nowhere, a window says whose it
+    /// is and is not printed, and a link has no border and is printed, like a markup.
+    #[test]
+    fn what_goes_with_others_is_made() {
+        let other = ObjRef { num: 9, gen: 0 };
+        let reply = Annotation::reply(other, "Yes");
+        let mut note = Annotation::text((0.0, 0.0, 0.0, 0.0), "Yes");
+        assert_eq!(reply.replies_to(), Some(other));
+        note.in_reply_to = Some(other);
+        assert_eq!(reply, note);
+        note.reply_type = Some("Group".into());
+        assert_eq!(note.replies_to(), None);
+
+        let window = Annotation::popup_window(other, RECT);
+        assert_eq!((window.parent, window.flags.raw()), (Some(other), 0));
+        let link = Annotation::link(RECT);
+        let border = link.border.as_ref().expect("a border");
+        assert_eq!((border.width, border.corner_radii), (0.0, Some((0.0, 0.0))));
+        assert_eq!(link.flags.raw(), 4);
+        for made in [window, link] {
+            assert!(!made.kind.is_markup() && made.payload.is_of(&made.kind));
         }
     }
 
