@@ -40,9 +40,6 @@ use crate::sfnt::Sfnt;
 
 /// How deep a composite may nest while the closure follows it.
 const MAX_DEPTH: u32 = 8;
-/// How many components the closure will follow in total, so a font whose
-/// glyphs refer to each other in a cycle cannot spin.
-const MAX_COMPONENTS: u32 = 4096;
 
 /// Tables kept in the subset, by tag.
 ///
@@ -178,18 +175,17 @@ pub fn components(sfnt: &Sfnt, glyph: u16) -> Vec<u16> {
 /// other glyphs. Keeping it without them draws nothing, which is how a
 /// subsetter turns "é" into blank space and nobody notices until the file
 /// reaches someone who reads a language that uses it.
+///
+/// Each glyph is followed once, whichever refer to it, so a font whose glyphs
+/// refer to each other in a cycle ends too and the work is bounded by how many
+/// glyphs a face numbers.
 fn close_over_components(sfnt: &Sfnt, glyphs: &mut BTreeSet<u16>) {
     let mut pending: Vec<u16> = glyphs.iter().copied().collect();
-    let mut budget = MAX_COMPONENTS;
     let mut depth = 0u32;
 
     while !pending.is_empty() && depth < MAX_DEPTH {
         let mut next = Vec::new();
         for glyph in pending {
-            if budget == 0 {
-                break;
-            }
-            budget -= 1;
             for component in components(sfnt, glyph) {
                 if glyphs.insert(component) {
                     next.push(component);
@@ -1631,12 +1627,36 @@ mod tests {
         );
     }
 
+    /// A page of a language with many glyphs asks for thousands of them, and
+    /// the last is built of others as much as the first.
+    #[test]
+    fn the_last_of_many_glyphs_keeps_its_components_too() {
+        let program = composite_of(4_700, 4_600, 4_650);
+        let wanted: BTreeSet<u16> = (1..=4_600).collect();
+        let subset = subset(&program, &wanted).expect("it subsets");
+        let reduced = Sfnt::parse(&subset).expect("the subset parses");
+        let whole = Sfnt::parse(&program).expect("it parses");
+
+        let outline = crate::glyf::outline(&reduced, 4_600).expect("an outline");
+        assert!(!outline.segments.is_empty());
+        assert_eq!(
+            outline.segments,
+            crate::glyf::outline(&whole, 4_600)
+                .expect("an outline")
+                .segments
+        );
+    }
+
     /// [`font`]`(8)` with glyph 6 a composite of glyph 3.
     fn composite_font() -> Vec<u8> {
-        let mut program = font(8);
+        composite_of(8, 6, 3)
+    }
 
-        // Rewrite glyph 6 as a composite referring to glyph 3, in place, and
-        // repoint `loca` at the new data appended to `glyf`.
+    /// [`font`]`(count)` with `glyph` a composite of `component`.
+    fn composite_of(count: u16, glyph: u16, component: u16) -> Vec<u8> {
+        let mut program = font(count);
+
+        // Rewritten in place, and `loca` still says where it is.
         let sfnt = Sfnt::parse(&program).expect("it parses");
         let glyf_at = {
             let table = sfnt.table(0x676C_7966).expect("glyf");
@@ -1647,7 +1667,7 @@ mod tests {
             let table = sfnt.table(0x6C6F_6361).expect("loca");
             table.as_ptr() as usize - program.as_ptr() as usize
         };
-        let (start, end) = glyph_range(&sfnt, 6).expect("a range");
+        let (start, end) = glyph_range(&sfnt, glyph).expect("a range");
         assert!(end - start >= 16, "room for a composite record");
 
         let mut composite = Vec::new();
@@ -1657,7 +1677,7 @@ mod tests {
         composite.extend_from_slice(&100i16.to_be_bytes()); // xMax
         composite.extend_from_slice(&100i16.to_be_bytes()); // yMax
         composite.extend_from_slice(&0x0002u16.to_be_bytes()); // ARGS_ARE_XY
-        composite.extend_from_slice(&3u16.to_be_bytes()); // component: glyph 3
+        composite.extend_from_slice(&component.to_be_bytes());
         composite.extend_from_slice(&[0, 0]); // byte offsets
         while composite.len() < end - start {
             composite.push(0);
@@ -1669,8 +1689,8 @@ mod tests {
 
         let sfnt = Sfnt::parse(&program).expect("it parses");
         assert_eq!(
-            components(&sfnt, 6),
-            vec![3],
+            components(&sfnt, glyph),
+            vec![component],
             "the fixture really is a composite now"
         );
         program
