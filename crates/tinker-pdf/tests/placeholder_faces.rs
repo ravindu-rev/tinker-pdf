@@ -541,8 +541,9 @@ fn a_value_goes_down_a_column_in_another_face() {
 }
 
 /// A value is as large as the letters beside it in a font whose procedures draw them
-/// at some other size than it is selected at: here ten units high at a size of 1, and
-/// as a face has them at the size it is shown at.
+/// at some other size than it is selected at, and its own stand as far apart as its face
+/// has them: here ten units high at a size of 1, and as a face has them at the size it is
+/// shown at.
 #[test]
 fn a_value_is_as_large_as_letters_drawn_by_procedures() {
     // Their widths are a sans serif's.
@@ -556,9 +557,13 @@ fn a_value_is_as_large_as_letters_drawn_by_procedures() {
     let names: String = (32..=125).map(|c| format!("/g{c} ")).collect();
     let says = "begincmap 1 begincodespacerange <00> <ff> endcodespacerange \
         1 beginbfrange <20> <7d> <0020> endbfrange endcmap";
-    for (matrix, wide, size) in [
-        ("0.1 0 0 0.1 0 0", 100.0, 1),
-        ("0.01 0 0 0.01 0 0", 100.0, 10),
+    // Pairs that are kerned.
+    let kerned = "\u{3A4}\u{3B1}\u{3A4}\u{3BF}\u{391}\u{3A5}";
+    for (matrix, wide, size, value) in [
+        ("0.1 0 0 0.1 0 0", 100.0, 1, GREEK),
+        ("0.1 0 0 0.1 0 0", 100.0, 1, kerned),
+        ("0.01 0 0 0.01 0 0", 100.0, 10, GREEK),
+        ("0.01 0 0 0.01 0 0", 100.0, 10, kerned),
     ] {
         let font = format!(
             "/Subtype /Type3 /FontBBox [0 0 100 100] /FontMatrix [{matrix}] \
@@ -569,8 +574,8 @@ fn a_value_is_as_large_as_letters_drawn_by_procedures() {
         let shows = format!("/T0 {size} Tf 0 Tc (A {{x}} b) Tj");
         let streams = ["500 0 d0 0 0 40 70 re f", says];
         let bytes = page_in(&font, &streams, &shows);
-        let values = [Placeholder::new("{x}", GREEK)];
-        let label = format!("at {size}");
+        let values = [Placeholder::new("{x}", value)];
+        let label = format!("{value} at {size}");
         let mut editor = open(&bytes).editor();
         let page = read(&editor, 0);
         let faces = [metrics(WHOLE)];
@@ -578,9 +583,9 @@ fn a_value_is_as_large_as_letters_drawn_by_procedures() {
         assert_eq!(made.expect("it is replaced").count(0), 1, "{label}");
         let is = open(&editor.save(&WriteOptions::default()));
         content_grammar_support::holds(&label, &is, 0);
-        assert_eq!(tight(&text(&is, 0)), format!("A{GREEK}b"), "{label}");
+        assert_eq!(tight(&text(&is, 0)), format!("A{value}b"), "{label}");
         let is = shown(&is, 0);
-        let (glyphs, _) = laid(WHOLE, GREEK, 10.0, |_| 0.0);
+        let (glyphs, _) = laid(WHOLE, value, 10.0, |_| 0.0);
         let begins = 60.0 + (width(&SANS, 'A') + width(&SANS, ' ')) * 10.0;
         for (is, (_, says, x, _)) in is[2..].iter().zip(&glyphs) {
             assert_eq!(&is.text, says, "{label}");

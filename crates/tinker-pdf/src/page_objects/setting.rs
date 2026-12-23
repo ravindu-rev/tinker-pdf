@@ -41,9 +41,12 @@ pub(super) struct SetGlyph {
     /// The font it is of, by its place among the ones added; `None` for the run's
     /// own.
     pub(super) font: Option<usize>,
+    /// How many ems of the run's own font one of that is.
+    em: f64,
     /// How far it moves the pen.
     pub(super) moves: Moves,
-    /// The number before it (9.4.3): none where it stands where the pen is.
+    /// The number before it (9.4.3), in thousandths of an em of its font: none where it
+    /// stands where the pen is.
     before: f64,
     /// Whether it is drawn and stands for nothing.
     inserted: bool,
@@ -77,7 +80,7 @@ impl SetGlyph {
     fn placed(&self, text: &TextState, pen: &Matrix, vertical: bool) -> Matrix {
         match self.before == 0.0 {
             true => *pen,
-            false => text.adjusted(pen, self.before, vertical),
+            false => text.adjusted(pen, self.before * self.em, vertical),
         }
     }
 }
@@ -612,6 +615,7 @@ impl<'s> Setter<'s> {
             text: glyph.text,
             cluster,
             font: None,
+            em: 1.0,
             before: 0.0,
             inserted: glyph.inserted,
             apart: false,
@@ -997,6 +1001,7 @@ impl<'s> Setter<'s> {
                 text: text.clone(),
                 cluster: begin,
                 font: None,
+                em: 1.0,
                 moves: Moves {
                     advance: 0.0,
                     spaced: false,
@@ -1124,6 +1129,7 @@ impl<'s> Setter<'s> {
             text: stands.iter().map(|(_, c)| *c).collect(),
             cluster: stands.first().map_or(0, |(at, _)| *at),
             font: None,
+            em: 1.0,
             before: 0.0,
             inserted: false,
             apart: false,
@@ -1258,6 +1264,7 @@ impl<'s> Setter<'s> {
             text,
             cluster,
             font: Some(font),
+            em: self.em,
             before: 0.0,
             inserted: false,
             apart: false,
@@ -1472,7 +1479,8 @@ fn bytes_of(said: &Said<'_>, characters: &[(usize, char)], places: &Range<usize>
 
 /// Gives each of `glyphs`, shown in the state `text`, the number that has it stand
 /// where it is to, the pen being where the glyphs before it leave it, and says how
-/// far on from there they end, in ems.
+/// far on from there they end, in ems. The number is in thousandths of the size the font
+/// it is of is selected at.
 ///
 /// A reader spaces glyphs by `Tc` and `Tw` whatever font they are of (9.3.2,
 /// 9.3.3), and moves the pen by the widths a font states, to a thousandth. What a
@@ -1504,11 +1512,10 @@ fn place(glyphs: &mut [SetGlyph], text: &TextState, vertical: bool, spaces: bool
             continue;
         }
         after = letter + if glyph.moves.spaced { word } else { 0.0 };
-        glyph.before = along(
-            off + glyph.stands.map_or(0.0, |stands| stands.offset),
-            vertical,
-        );
-        off -= glyph.before / if vertical { 1000.0 } else { -1000.0 };
+        let on = off + glyph.stands.map_or(0.0, |stands| stands.offset);
+        let number = along(on / glyph.em, vertical);
+        glyph.before = if number.is_finite() { number } else { 0.0 };
+        off -= glyph.before * glyph.em / if vertical { 1000.0 } else { -1000.0 };
         let own = glyph.font.is_none();
         if own && glyph.stands.is_none() && next.is_none_or(|next| next.is_none()) {
             continue;
@@ -1951,5 +1958,18 @@ mod tests {
         assert_eq!(before, [0.0, -100.0, 600.0, 200.0]);
         // It ends at 1.8, and at 2 with its spacing, where the reader is at 2.1.
         assert!((off + 0.1).abs() < 1e-9, "{off}");
+        // In a font selected at ten times the size a thousandth is ten times as much.
+        for glyph in &mut set.glyphs[1..] {
+            glyph.em = 10.0;
+        }
+        let off = place(&mut set.glyphs, &text, false, true);
+        let before: Vec<f64> = set.glyphs.iter().map(|glyph| glyph.before).collect();
+        assert_eq!(before, [0.0, -10.0, 60.0, 20.0]);
+        assert!((off + 0.1).abs() < 1e-9, "{off}");
+        let places = set.placed(&text, Matrix::IDENTITY, false);
+        let at: Vec<f64> = places.iter().map(|at| at.e / 9.0).collect();
+        for (at, stands) in at.iter().zip([0.0, 0.8, 0.9, 1.4]) {
+            assert!((at - stands).abs() < 1e-9, "{at} for {stands}");
+        }
     }
 }
