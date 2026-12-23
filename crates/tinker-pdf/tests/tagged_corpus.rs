@@ -143,6 +143,7 @@ fn kind(warning: &StructureWarning) -> &'static str {
         StructureWarning::KidCycle { .. } => "kid-cycle",
         StructureWarning::DepthCapped { .. } => "depth-capped",
         StructureWarning::ElementCapped => "element-capped",
+        StructureWarning::EntriesCapped => "entries-capped",
         StructureWarning::ValuesCapped => "values-capped",
         StructureWarning::BytesCapped { .. } => "bytes-capped",
         StructureWarning::KidsCapped { .. } => "kids-capped",

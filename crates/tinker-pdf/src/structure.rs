@@ -131,6 +131,21 @@ pub const MAX_STRUCTURE_BYTES: usize = 64 << 20;
 /// named it.
 pub(crate) const MAX_KIDS: usize = 1 << 16;
 
+/// How many entries of `/K` the whole walk reads, elements and content items
+/// alike.
+///
+/// [`MAX_KIDS`] bounds one element's and not the walk's, for the reason
+/// [`MAX_STRUCTURE_VALUES`] is there: one array of that many marked-content
+/// identifiers, shared by reference among [`MAX_STRUCTURE_ELEMENTS`]
+/// elements, is 2^34 content items from a file of a megabyte. Past this the
+/// rest of the tree is not read and [`StructureWarning::EntriesCapped`] says
+/// so.
+///
+/// Eight for each element there may be. A paragraph has one for each stretch
+/// of it that is marked apart, a line or a change of type, and most elements
+/// have one or two.
+const MAX_STRUCTURE_ENTRIES: usize = 1 << 21;
+
 /// How many `/RoleMap` hops one type name may take (14.7.3).
 ///
 /// `/RoleMap` maps a name to another name, and nothing stops a file mapping
@@ -169,6 +184,9 @@ pub enum StructureWarning {
     /// [`MAX_STRUCTURE_ELEMENTS`] was reached; the rest of the tree was not
     /// read.
     ElementCapped,
+    /// 2^21 entries of elements' `/K` were read; the rest of the tree was
+    /// not.
+    EntriesCapped,
     /// [`MAX_STRUCTURE_VALUES`] entries of elements' `/A`, `/Headers` and
     /// `/AF` arrays were read, and every entry after them was dropped.
     /// Reported once.
@@ -970,6 +988,7 @@ pub(crate) fn bind_counted(
         role_map: &role_map,
         path: HashSet::new(),
         budget: MAX_STRUCTURE_ELEMENTS,
+        entries: MAX_STRUCTURE_ENTRIES,
         values: MAX_STRUCTURE_VALUES,
         values_capped: false,
         copies: Copies::new(MAX_STRUCTURE_BYTES),
@@ -1657,6 +1676,8 @@ struct Walk<'a> {
     path: HashSet<u32>,
     /// Elements left before the walk stops.
     budget: usize,
+    /// Entries of `/K` left before it does; see [`MAX_STRUCTURE_ENTRIES`].
+    entries: usize,
     /// Array entries left to read from `/A`, `/Headers` and `/AF`; see
     /// [`MAX_STRUCTURE_VALUES`].
     values: usize,
@@ -1740,6 +1761,12 @@ impl Walk<'_> {
         page: Option<u32>,
         depth: u32,
     ) -> Option<StructKid> {
+        let Some(left) = self.entries.checked_sub(1) else {
+            self.stopped = true;
+            self.warn(StructureWarning::EntriesCapped);
+            return None;
+        };
+        self.entries = left;
         let reference = value.as_objref();
         let resolved = self.doc.resolve(value);
 
@@ -3390,6 +3417,35 @@ trailer\n<< /Size 400 /Root 1 0 R >>\n%%EOF\n"
             "and it says so: {:?}",
             tree.warnings
         );
+    }
+
+    /// Elements that share one array of content items read it once each, so
+    /// the array's own cap bounds none of what they hold together.
+    #[test]
+    fn a_shared_array_of_content_stops_on_the_entry_budget() {
+        let elements = MAX_STRUCTURE_ENTRIES / MAX_KIDS + 2;
+        let mut objects = format!("9 0 obj\n[{}]\nendobj\n", "0 ".repeat(MAX_KIDS));
+        let numbers = 10..10 + elements;
+        for number in numbers.clone() {
+            objects.push_str(&format!(
+                "{number} 0 obj\n<< /S /P /Pg 3 0 R /K 9 0 R >>\nendobj\n"
+            ));
+        }
+        let kids: Vec<String> = numbers.map(|number| format!("{number} 0 R")).collect();
+
+        let tree = tree(&format!("/K [{}]", kids.join(" ")), &objects);
+        let held: Vec<usize> = tree
+            .kids
+            .iter()
+            .map(|kid| match kid {
+                StructKid::Element(element) => element.kids.len(),
+                other => panic!("an element, got {other:?}"),
+            })
+            .collect();
+        assert_eq!(held.first(), Some(&MAX_KIDS), "one is read whole");
+        let read = held.len() + held.iter().sum::<usize>();
+        assert_eq!(read, MAX_STRUCTURE_ENTRIES, "{held:?}");
+        assert_eq!(tree.warnings, [StructureWarning::EntriesCapped]);
     }
 
     /// 14.7.3: the role map rewrites a type, and a type it does not mention
