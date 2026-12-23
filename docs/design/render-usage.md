@@ -290,8 +290,9 @@ an annotation to be active when its page is opened or seen is active there too
 - **The annotations its usage draws** (RC-13.3): what the usage hides is not
   recorded.
 - **An annotation with `/NoZoom` or `/NoRotate`** (RC-13.4) is kept prepared
-  rather than recorded, and interpreted at each replay under the placement the
-  render's magnification and `/Rotate` give.
+  beside its calls. A render that does not move it replays those, as it does any
+  annotation's; one that does interprets it under the placement its magnification
+  and `/Rotate` give.
 - **The parts** (RC-13.5): the content's calls and each annotation's, beside
   whether it is a widget, are kept apart, so a replay draws only the parts the
   render asks for. The one dependence between them is the group budget

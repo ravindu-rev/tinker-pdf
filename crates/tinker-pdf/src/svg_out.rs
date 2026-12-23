@@ -153,7 +153,7 @@ use tinker_pdf_render::{
     ImageRequest, PatternPaint, PixelRegion, Renderer, Shading,
 };
 
-use crate::annots::{self, AppearanceDevice, Kept};
+use crate::annots::{self, AppearanceDevice};
 use crate::resources::PageResources;
 use crate::{DisplayList, LayerOptions, Page, PixelFormat, RenderWarning, Sheet};
 
@@ -408,24 +408,10 @@ impl DisplayList {
                     continue;
                 };
                 writer.annotation(annotation.index, annotation.widget);
-                match kept {
-                    Kept::Calls { scope, events } => {
-                        writer.push_resources(resources.bind(scope));
-                        replay(events, &mut writer);
-                        writer.pop_resources();
-                    }
-                    // An SVG is the page at magnification 1, its `/Rotate`
-                    // applied: `/NoRotate` places an annotation, `/NoZoom`
-                    // does not move one.
-                    Kept::Placed(appearance) => annots::draw_prepared(
-                        &page.doc,
-                        appearance,
-                        page.fonts.as_ref(),
-                        &mut writer,
-                        resources.operation(),
-                        self.placement(1.0),
-                    ),
-                }
+                // An SVG is the page at magnification 1, its `/Rotate` applied:
+                // `/NoRotate` places an annotation, `/NoZoom` does not move one.
+                let (faces, placement) = (page.fonts.as_ref(), self.placement(1.0));
+                kept.draw(&page.doc, faces, placement, &resources, &mut writer);
             }
         }
         writer.finish_with(&resources, width, height)

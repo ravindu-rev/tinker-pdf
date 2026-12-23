@@ -272,19 +272,23 @@ impl Recorded {
         self.markup.is_none().then_some(&self.kept)
     }
 
-    /// Whether what a render of these kinds draws of it is the render's to make,
-    /// and not to be had from its calls: where `/NoZoom` or `/NoRotate` places it,
-    /// where its artwork is wanted, and where it is made for a view of another's.
-    pub(crate) fn is_placed(&self, kinds: Kinds) -> bool {
+    /// Whether what a render of these kinds draws of it takes the artwork of a 3D
+    /// annotation: its own, where that is wanted, or the one it is made for a view of.
+    pub(crate) fn takes_an_artwork(&self, kinds: Kinds) -> bool {
         let artwork = self.artwork.as_ref();
-        matches!(self.kept, Kept::Placed(_))
-            || artwork.is_some_and(|artwork| artwork.is_wanted(kinds.artwork))
-            || self.markup.is_some()
+        artwork.is_some_and(|artwork| artwork.is_wanted(kinds.artwork)) || self.markup.is_some()
+    }
+
+    /// What a render of these kinds under `placement` draws of it, where that is its
+    /// calls and no more.
+    pub(crate) fn calls(&self, kinds: Kinds, placement: Placement) -> Option<&Kept> {
+        let is_moved = self.kept.moved(placement).is_some();
+        (!is_moved && !self.takes_an_artwork(kinds)).then_some(&self.kept)
     }
 
     /// Draws it whole on `device`, as a direct render does: a 3D annotation's
     /// artwork, where that is asked for and can be drawn, and otherwise what was
-    /// recorded, its scope bound to the operation `resources` serve.
+    /// recorded ([`Kept::draw`]).
     pub(crate) fn draw(
         &self,
         sitting: &mut Sitting<'_>,
@@ -299,39 +303,55 @@ impl Recorded {
         if artwork.is_some_and(|artwork| artwork.draw(sitting, device)) {
             return;
         }
-        match &self.kept {
-            Kept::Calls { scope, events } => {
-                device.push_scope(resources.bind(scope));
-                replay(events, device);
-                device.pop_scope();
-            }
-            // 12.5.3: placed for this render's magnification and the page's
-            // turn, as the direct render places it.
-            Kept::Placed(appearance) => draw_prepared(
-                sitting.doc,
-                appearance,
-                sitting.provider,
-                device,
-                sitting.op,
-                sitting.placement,
-            ),
-        }
+        let (doc, provider, placement) = (sitting.doc, sitting.provider, sitting.placement);
+        self.kept.draw(doc, provider, placement, resources, device);
     }
 }
 
 /// What a retained page keeps of one annotation's appearance.
-pub(crate) enum Kept {
-    /// The calls its content makes, and the scope the renderer resolves its
-    /// names in.
-    Calls {
-        scope: Arc<PageResources>,
-        events: Vec<Event>,
-    },
-    /// An appearance `/NoZoom` or `/NoRotate` places at render time, kept
-    /// prepared and interpreted at each replay under the replay's
-    /// [`Placement`] (`docs/design/render-usage.md`), since where it draws
-    /// is the render's magnification's to say.
-    Placed(Appearance),
+pub(crate) struct Kept {
+    /// The scope the renderer resolves its names in.
+    pub(crate) scope: Arc<PageResources>,
+    /// The calls its content makes where nothing moves it.
+    pub(crate) events: Vec<Event>,
+    /// The appearance itself, prepared, where `/NoZoom` or `/NoRotate` places it at
+    /// render time: what a render that moves it interprets where that puts it, which
+    /// is the render's magnification's to say (`docs/design/render-usage.md`).
+    movable: Option<Appearance>,
+}
+
+impl Kept {
+    /// What moves it under `placement`, or `None` where nothing does.
+    pub(crate) fn moved_by(&self, placement: Placement) -> Option<Matrix> {
+        self.movable.as_ref()?.moved_by(placement)
+    }
+
+    /// The appearance itself, where `placement` moves it: what is drawn is that, and
+    /// not the calls.
+    pub(crate) fn moved(&self, placement: Placement) -> Option<&Appearance> {
+        let movable = self.movable.as_ref();
+        movable.filter(|movable| movable.moved_by(placement).is_some())
+    }
+
+    /// Draws it on `device`: its calls, its scope bound to the operation `resources`
+    /// serve, and where `placement` moves it, its content interpreted there, as a
+    /// direct render interprets it.
+    pub(crate) fn draw(
+        &self,
+        doc: &Arc<CosDocument>,
+        provider: Option<&Arc<Faces>>,
+        placement: Placement,
+        resources: &PageResources,
+        device: &mut impl AppearanceDevice,
+    ) {
+        if let Some(appearance) = self.moved(placement) {
+            let op = resources.operation();
+            return draw_prepared(doc, appearance, provider, device, op, placement);
+        }
+        device.push_scope(resources.bind(&self.scope));
+        replay(&self.events, device);
+        device.pop_scope();
+    }
 }
 
 /// Every annotation of a page that `op` draws, recorded rather than drawn.
@@ -345,15 +365,15 @@ pub(crate) enum Kept {
 /// states hide is not recorded; one a layer hides is recorded as the two
 /// calls that report that layer ([`note_hidden`]) and nothing else.
 ///
-/// One that `/NoZoom` or `/NoRotate` places is kept prepared
-/// ([`Recorded::Placed`]): where it draws is each render's magnification's to
-/// say. It is interpreted into the recorder all the same and its calls
-/// dropped, so the answers the recorder gives the annotations after it are
-/// the ones a renderer gives them once it has drawn it — the answers depend on
-/// the content and not on where it is placed. What a 3D annotation shows is kept
-/// beside its normal appearance ([`Recorded::artwork`]), since which of them is
-/// drawn is each render's to say; what it has on top of that is run here too, and
-/// its calls dropped, for the same answers.
+/// One that `/NoZoom` or `/NoRotate` places is kept prepared beside its calls
+/// ([`Kept`]), which are those of a render that does not move it: where another
+/// draws it is that one's magnification's to say. The answers the recorder gives
+/// the annotations after it are the ones a renderer gives them wherever it has
+/// drawn it, since they depend on the content and not on where it is placed. What
+/// a 3D annotation shows is kept beside its normal appearance
+/// ([`Recorded::artwork`]), since which of them is drawn is each render's to say;
+/// what it has on top of that is run here too, and its calls dropped, for the same
+/// answers.
 pub(crate) fn record(
     doc: &Arc<CosDocument>,
     page: &cos_pages::Page,
@@ -363,7 +383,7 @@ pub(crate) fn record(
 ) -> Vec<Recorded> {
     let mut out = Vec::new();
     // The calls of what draws nothing: none, or those that report a layer.
-    let bare = |events| Kept::Calls {
+    let bare = |events| Kept {
         scope: Arc::new(PageResources::from_dict_in(
             doc,
             Dict::new(),
@@ -371,6 +391,7 @@ pub(crate) fn record(
             Operation::none(),
         )),
         events,
+        movable: None,
     };
     let kinds = Kinds {
         artwork: ArtworkRendering::Always,
@@ -402,17 +423,6 @@ pub(crate) fn record(
             }
             return push(bare(recorder.take()), artwork, markup);
         };
-        if appearance.is_placed() {
-            let resources = PageResources::from_dict_in(
-                doc,
-                appearance.resources.clone(),
-                provider,
-                op.clone(),
-            );
-            appearance.interpret(appearance.transform, recorder, &resources, 0);
-            drop(recorder.take());
-            return push(Kept::Placed(appearance), artwork, markup);
-        }
         // Two resource objects over one dictionary, as `draw_prepared` makes
         // them: the interpreter's, used up here in the recording, and the
         // renderer's, kept past it and handed to each replay bound to the
@@ -426,8 +436,12 @@ pub(crate) fn record(
             Operation::none(),
         ));
         appearance.interpret(appearance.transform, recorder, &resources, 0);
-        let events = recorder.take();
-        push(Kept::Calls { scope, events }, artwork, markup);
+        let kept = Kept {
+            scope,
+            events: recorder.take(),
+            movable: appearance.is_placed().then_some(appearance),
+        };
+        push(kept, artwork, markup);
     });
     out
 }
@@ -840,10 +854,16 @@ impl Appearance {
     }
 
     /// Whether `/NoZoom` or `/NoRotate` places it at render time, so that a
-    /// retained page keeps it prepared and interprets it at each replay
-    /// rather than recording its calls once.
-    pub(crate) fn is_placed(&self) -> bool {
+    /// retained page keeps it prepared, and interprets it at each replay that
+    /// moves it.
+    fn is_placed(&self) -> bool {
         self.no_zoom || self.no_rotate
+    }
+
+    /// What moves it under `placement`, after 12.5.5's fit, or `None` where nothing
+    /// does.
+    fn moved_by(&self, placement: Placement) -> Option<Matrix> {
+        placement.matrix(self.rect, self.no_zoom, self.no_rotate)
     }
 
     /// Runs the appearance through `device`, placed by `transform` and clipped to its
@@ -875,7 +895,7 @@ impl Appearance {
     /// The transform the appearance is drawn through under `placement`:
     /// 12.5.5's fit, and then whatever [`Placement`] moves it by.
     fn transform_at(&self, placement: Placement) -> Matrix {
-        match placement.matrix(self.rect, self.no_zoom, self.no_rotate) {
+        match self.moved_by(placement) {
             Some(moved) => self.transform.then(&moved),
             None => self.transform,
         }

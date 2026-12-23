@@ -2166,10 +2166,12 @@ the view's clockwise turn undoes, so it stands upright on a turned page. Both
 are computed in the page's frame from the magnification and `/Rotate` alone,
 in exact quarter turns and an exact reciprocal, never from a region, so a tile
 draws the page's pixels (ruling 5). `Page::render_annotation`'s viewport is
-the placed `/Rect`; a display list keeps such an annotation prepared and
-interprets it at each replay where that render places it, and a page drawing
-one is drawn whole rather than in bands; `to_svg`, at magnification 1, places
-`/NoRotate`; a patch's rectangle is the placed one.
+the placed `/Rect`; a display list keeps such an annotation prepared beside its
+calls, which it replays where the render does not move it, and otherwise
+interprets it where that render places it, in each band of a page drawn in them
+(`render_regions.rs`'s `a_page_whose_annotation_is_placed_is_drawn_in_bands`);
+`to_svg`, at magnification 1, places `/NoRotate`; a patch's rectangle is the
+placed one.
 
 **The content, the widgets and the other annotations render separately.**
 Beside `RenderOptions::annotations`, which off still draws no annotation of
@@ -2412,8 +2414,8 @@ interprets it, into a stream of its own in the cell's resources or the
 asking scope's, to the depth the renderer reaches; and each form, soft
 mask's group and Type 3 font that brings resources, and each appearance, is
 a scope of its own, its record saying
-whether it is a widget's, an appearance `/NoZoom` or `/NoRotate` places at
-render time written placed as a render at magnification 1 places it. The
+whether it is a widget's, an appearance `/NoRotate` moves written where a
+render at magnification 1 places it. The
 page's crop box,
 rotation, unit, group space, usage and index lead the stream. What the
 interpretation met is written where a replay reaches it: a retained list's
@@ -3258,9 +3260,8 @@ from the page recorded for it; one through another soft proof, or simulating
 overprint where the list carries no colorants, from the recording
 `DisplayList::render` keeps for it; and a list that is not retained, a render
 leaving out a part recorded before one it draws on a page whose recording
-spent its group budget, an empty view, and a page drawing an annotation
-placed at render time or a 3D annotation's artwork are drawn whole, as
-`DisplayList::render` draws them,
+spent its group budget, an empty view, and a page drawing a 3D annotation's
+artwork are drawn whole, as `DisplayList::render` draws them,
 and handed over in bands of their rows. `PngSink<W: Write>` writes the file
 `Bitmap::to_png` writes as the bands arrive, through
 `tinker_pdf_filters::PngWriter`: the signature and IHDR at `begin`, with the
@@ -3774,7 +3775,7 @@ replay cursor (`tinker_pdf_content::Cursor`) — the content's calls, then each
 annotation's in its scope, through the render controls' filter where the
 options set one, its place kept between steps (`Culled::pause`,
 `Culled::resume`) — and hands back the `Progress`, `done` of `total`, the
-events of the parts the options draw, a placed annotation one. `partial` is
+events of the parts the options draw, an annotation the render moves one. `partial` is
 the renderer's snapshot taken through the one pipeline's end (`end_sheet`),
 so it is the finished bitmap's size and format with the warnings met so far;
 `finish` walks what is left and ends through the same end as a direct render,

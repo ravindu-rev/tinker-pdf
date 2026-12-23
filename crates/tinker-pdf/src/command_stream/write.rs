@@ -29,7 +29,7 @@ use super::tables::{
     ImageKey, Notes, OutlineEntry, PageRecord, PatternAnswer, PatternEntry, ScopeEntry,
     ShadingAnswer, ShadingEntry, Tables,
 };
-use crate::annots::{self, AppearanceDevice, Kept, Kinds};
+use crate::annots::{self, AppearanceDevice, Kinds};
 use crate::resources::{Frame, PageResources};
 use crate::{DisplayList, Usage};
 
@@ -559,8 +559,8 @@ pub(crate) fn write_list(list: &DisplayList) -> (Vec<u8>, Tables) {
             writer.note_repaired(name, repair);
         }
         // A stream is the drawing of its page at magnification 1: an
-        // appearance `/NoZoom` or `/NoRotate` places at render time is
-        // interpreted into the writer placed so, as a render at 1 places it.
+        // appearance `/NoRotate` moves in a render at 1 is interpreted into the
+        // writer where that puts it.
         let shown = list.page();
         let placed = PageResources::new_in(
             &shown.doc,
@@ -572,15 +572,16 @@ pub(crate) fn write_list(list: &DisplayList) -> (Vec<u8>, Tables) {
             let Some(kept) = annotation.plain() else {
                 continue;
             };
-            match kept {
-                Kept::Calls { scope, events } => {
-                    writer.begin_annotation(Held::Owned(Arc::clone(scope)), annotation.widget);
-                    for event in events {
+            match kept.moved(list.placement(1.0)) {
+                None => {
+                    let scope = Held::Owned(Arc::clone(&kept.scope));
+                    writer.begin_annotation(scope, annotation.widget);
+                    for event in &kept.events {
                         writer.event(event);
                     }
                     writer.end_annotation();
                 }
-                Kept::Placed(appearance) => {
+                Some(appearance) => {
                     let mut device = Interpreting::new(&mut writer, &placed);
                     device.annotation(annotation.index, annotation.widget);
                     annots::draw_prepared(

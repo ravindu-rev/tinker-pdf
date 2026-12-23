@@ -1157,14 +1157,12 @@ mod tests {
             let mut renderer = Renderer::new(canvas, base, &root);
             replay(list.content(), &mut renderer);
             for (k, annotation) in list.annotation_layers().iter().enumerate() {
-                // The page holds no appearance a render places.
-                if let crate::annots::Kept::Calls { scope, events } = &annotation.kept {
-                    renderer.push_resources(Arc::new(
-                        root.below(Step::Annotation(k), Arc::clone(scope)),
-                    ));
-                    replay(events, &mut renderer);
-                    renderer.pop_resources();
-                }
+                let kept = &annotation.kept;
+                renderer.push_resources(Arc::new(
+                    root.below(Step::Annotation(k), Arc::clone(&kept.scope)),
+                ));
+                replay(&kept.events, &mut renderer);
+                renderer.pop_resources();
             }
             let _ = renderer.finish_counted();
 

@@ -14,9 +14,9 @@
 //! stamped with the ordinal of the call that met them, so they merge into
 //! the list the page drawn whole reports ([`super::merged`]). A page the list
 //! cannot replay band by band — one it does not retain, one whose recorded
-//! parts do not replay alike, or one drawing an annotation placed at render
-//! time, whose calls are the render's to make — is drawn whole, as
-//! [`DisplayList::render`] draws it, and handed over in bands of its rows.
+//! parts do not replay alike, or one drawing the artwork of a 3D annotation — is
+//! drawn whole, as [`DisplayList::render`] draws it, and handed over in bands of
+//! its rows.
 
 use std::borrow::Cow;
 use std::io::{self, Write};
@@ -186,9 +186,9 @@ impl DisplayList {
     /// the list carries no colorants, from the recording
     /// [`DisplayList::render`] keeps for it. A list that is not retained, a
     /// render leaving out a part recorded before one it draws on a page whose
-    /// recording spent its group budget, and a page drawing an annotation
-    /// placed at render time are drawn whole, as [`DisplayList::render`]
-    /// draws them, and handed over in bands of their rows.
+    /// recording spent its group budget, and a page drawing the artwork of a 3D
+    /// annotation are drawn whole, as [`DisplayList::render`] draws them, and
+    /// handed over in bands of their rows.
     ///
     /// # Errors
     /// The first error the sink returns, which stops the render there.
@@ -230,7 +230,7 @@ impl DisplayList {
         if compared.as_ref().is_some_and(|(_, alike)| !alike) {
             return self.page.render_into(&serial, rows, sink);
         }
-        if !self.parts_replay_alike(options) || self.places_an_annotation(Kinds::of(options)) {
+        if !self.parts_replay_alike(options) || self.takes_an_artwork(Kinds::of(options)) {
             return self.whole_into(&serial, rows, sink);
         }
         let shared = compared

@@ -2254,6 +2254,41 @@ fn a_no_zoom_page_tiles_as_the_page_does() {
     }
 }
 
+/// **A page with such an annotation is drawn in bands**, wherever the render's
+/// magnification and the page's `/Rotate` put it: as many as there are threads, which
+/// are the page drawn whole, byte for byte.
+#[test]
+fn a_page_whose_annotation_is_placed_is_drawn_in_bands() {
+    for rotation in [0, 90, 180] {
+        let flags = 4 | 8 | 16;
+        let rect = render_support::PLACED_RECT;
+        let placed = render_support::placed_page(rotation, flags, rect, None);
+        let document = Document::open(placed).expect("it opens");
+        let page = document.page(0).expect("a page");
+        let list = page.display_list();
+        for magnification in [1.0, 2.0, 0.5] {
+            let what = format!("/Rotate {rotation} at magnification {magnification}");
+            let options = RenderOptions {
+                magnification,
+                stats: true,
+                ..RenderOptions::default()
+            };
+            let whole = page.render(&options);
+            for threads in [2, 3, 5] {
+                let banded = list.render(&RenderOptions {
+                    parallelism: tinker_pdf::Parallelism::Threads(threads),
+                    ..options.clone()
+                });
+                assert!(banded.data == whole.data, "{what}: {threads} bands");
+                assert_eq!(banded.warnings, whole.warnings, "{what}: {threads} bands");
+                let stats = banded.stats.expect("asked");
+                let bands = stats.pool_items_on_workers + stats.pool_items_on_caller;
+                assert_eq!(bands, threads as u64, "{what}: the bands drawn");
+            }
+        }
+    }
+}
+
 /// **A retained page tiles as the page does.** Every fixture here and the
 /// annotated page, recorded once with [`Page::display_list`], then drawn a
 /// tile at a time *from the recording* at two scales, each tile byte-equal to

@@ -39,13 +39,12 @@
 //! the list's usage draws (12.5.3, `annots::prepare`): an annotation its flags
 //! or its `/OC` keep off that usage is not, but for the two calls that report
 //! the layer an `/OC` hid it by, which every replay reports again. An
-//! annotation `/NoZoom` or `/NoRotate` places is kept prepared rather than
-//! recorded, and interpreted at each replay where the render's magnification
-//! and the page's `/Rotate` put it, as a direct render interprets it; a page
-//! drawing one is drawn whole rather than in bands, since its calls are only
-//! the render's to make. So is one drawing the artwork of a 3D annotation,
-//! which is kept beside the calls of its normal appearance and made ready for the
-//! pixels of the render that draws it (`three_d::on_page`). The content's calls
+//! annotation `/NoZoom` or `/NoRotate` places is kept prepared beside its calls,
+//! and interpreted at each replay whose magnification or whose page's `/Rotate`
+//! moves it, where that puts it, as a direct render interprets it. The artwork of a
+//! 3D annotation is kept beside the calls of its normal appearance and made ready
+//! for the pixels of the render that draws it (`three_d::on_page`), and a page
+//! drawing one is drawn whole rather than in bands. The content's calls
 //! and each annotation's, beside whether it is a widget, are kept apart, so a
 //! replay draws only the parts its render asks for (`RenderOptions::content`,
 //! `widgets`, `other_annotations`, `artwork`); the one state a part hands on to
@@ -126,7 +125,7 @@ use tinker_pdf_pool::{on_worker, Executor, MAX_THREADS};
 use tinker_pdf_raster::image::{image_bounds_in, Transform};
 use tinker_pdf_render::{DisplayRecorder, PixelFrame, Renderer};
 
-use crate::annots::{self, AppearanceDevice, Kept, Kinds, Placement, Recorded};
+use crate::annots::{self, AppearanceDevice, Kinds, Placement, Recorded};
 use crate::optional::OptionalContent;
 use crate::resources::PageResources;
 use crate::stats::Counter;
@@ -464,19 +463,8 @@ impl DisplayList {
                         continue;
                     };
                     device.annotation(annotation.index, annotation.widget);
-                    match kept {
-                        Kept::Calls { events, .. } => {
-                            replay(events, &mut device);
-                        }
-                        Kept::Placed(appearance) => annots::draw_prepared(
-                            &page.doc,
-                            appearance,
-                            page.fonts.as_ref(),
-                            &mut device,
-                            resources.operation(),
-                            self.placement(1.0),
-                        ),
-                    }
+                    let (faces, placement) = (page.fonts.as_ref(), self.placement(1.0));
+                    kept.draw(&page.doc, faces, placement, &resources, &mut device);
                 }
             }
         } else {
@@ -733,14 +721,13 @@ impl DisplayList {
         Placement::new(magnification, self.page.inner.rotation)
     }
 
-    /// Whether the list keeps an annotation of the `kinds` drawn whose calls
-    /// only a render makes: one that `/NoZoom` or `/NoRotate` places at render
-    /// time, a 3D annotation whose artwork is drawn, or a markup made for a view of
-    /// that.
-    fn places_an_annotation(&self, kinds: Kinds) -> bool {
+    /// Whether the list keeps an annotation of the `kinds` drawn that takes an
+    /// artwork, which only a render makes: a 3D annotation whose artwork is drawn, or a
+    /// markup made for a view of that.
+    fn takes_an_artwork(&self, kinds: Kinds) -> bool {
         self.annotations
             .iter()
-            .any(|annotation| annotation.is_drawn(kinds) && annotation.is_placed(kinds))
+            .any(|annotation| annotation.is_drawn(kinds) && annotation.takes_an_artwork(kinds))
     }
 
     /// Whether a render at `options`' magnification may bind other states
@@ -787,8 +774,7 @@ impl DisplayList {
     /// `options.parallelism` names (`docs/design/parallelism.md`, "Bands of
     /// one page"), or `None` where it is drawn whole: asked for no threads, or
     /// for one, a view of fewer than two rows, a page whose runs of images
-    /// leave no row to cut at, or one drawing an annotation `/NoZoom` or
-    /// `/NoRotate` places at render time or the artwork of a 3D one.
+    /// leave no row to cut at, or one drawing the artwork of a 3D annotation.
     ///
     /// Each band is the view's own rows drawn as a region of the page in its
     /// one frame (ruling 5), so it is byte-equal to those rows of the page
@@ -812,11 +798,9 @@ impl DisplayList {
             Parallelism::Threads(threads) if threads >= 2 => threads.min(MAX_THREADS),
             _ => return None,
         };
-        // An annotation placed at render time has no calls a cut could be
-        // planned around — its image runs are the render's to make — so the
-        // page is drawn whole: the same bitmap, on the caller. The threads
-        // draw the picture an artwork is, which costs more than all else.
-        if self.places_an_annotation(Kinds::of(options)) {
+        // The threads draw the picture an artwork is, which costs more than all
+        // else, so the page is drawn whole: the same bitmap, on the caller.
+        if self.takes_an_artwork(Kinds::of(options)) {
             return None;
         }
         let page = &self.page;
@@ -972,7 +956,8 @@ impl DisplayList {
     /// groups and soft masks, and the annotations after it where `options`
     /// draws them, in the order a replay delivers them — as the rows of the
     /// page its draws' unit squares reach (`image_bounds_in`'s rectangle,
-    /// under each draw's transform and the page's `base`).
+    /// under each draw's transform, what moves its annotation in the render and
+    /// the page's `base`).
     ///
     /// A superset of the runs the renderer holds: a draw a hidden layer hides,
     /// or that a change of state or an overlap makes the renderer start a run
@@ -987,15 +972,20 @@ impl DisplayList {
         page: (u32, u32),
     ) -> Vec<(u32, u32)> {
         let kinds = Kinds::of(options);
+        let placement = self.placement(options.magnification);
         let content: &[Event] = if options.content { &self.content } else { &[] };
+        let content = content.iter().map(|event| (event, None));
         let annotations = self
             .annotations
             .iter()
             .filter(|annotation| annotation.is_drawn(kinds))
-            .flat_map(|annotation| match &annotation.kept {
-                Kept::Calls { events, .. } => events.as_slice(),
-                // Refused bands by `render_in_bands`, so never reached there.
-                Kept::Placed(_) => &[],
+            .flat_map(|annotation| {
+                let moved = annotation.kept.moved_by(placement);
+                annotation
+                    .kept
+                    .events
+                    .iter()
+                    .map(move |event| (event, moved))
             });
         let mut runs = Vec::new();
         // The open sequence's first row, its row past the last, and its draws.
@@ -1007,16 +997,20 @@ impl DisplayList {
                 }
             }
         };
-        for event in content.iter().chain(annotations) {
+        for (event, moved) in content.chain(annotations) {
             match event {
                 Event::DrawImage { state, .. } => {
                     // A call recorded with no state is replayed in the
                     // initial one, and its square is placed by that.
                     let ctm = state.as_deref().map_or(Matrix::IDENTITY, |state| state.ctm);
+                    let ctm = moved.map_or(ctm, |moved| ctm.then(&moved));
+                    // The render that moves it takes the same products in another
+                    // order, which may round to a row more.
+                    let more = u32::from(moved.is_some());
                     let sequence = open.get_or_insert((u32::MAX, 0, 0));
                     if let Some((top, bottom)) = rows_of(&ctm.then(base), page) {
-                        sequence.0 = sequence.0.min(top);
-                        sequence.1 = sequence.1.max(bottom);
+                        sequence.0 = sequence.0.min(top.saturating_sub(more));
+                        sequence.1 = sequence.1.max((bottom + more).min(page.1));
                     }
                     sequence.2 += 1;
                 }
@@ -1611,7 +1605,7 @@ impl core::fmt::Debug for DisplayList {
 /// the events of its display list drawn or passed, of all it draws.
 ///
 /// The events are the list's content's calls and its annotations' — each
-/// annotation `/NoZoom` or `/NoRotate` places at render time one — of the
+/// annotation `/NoZoom` or `/NoRotate` moves in the render one — of the
 /// parts the options draw; a list that is not retained, or a render the
 /// list draws the direct way, counts one, the page.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -1894,6 +1888,7 @@ impl Stepping {
             |canvas, base| Renderer::new_owned(canvas, base, shared),
         );
         let kinds = Kinds::of(&options);
+        let placement = list.placement(options.magnification);
         let content: usize = if options.content {
             list.content.len()
         } else {
@@ -1903,12 +1898,11 @@ impl Stepping {
             .annotations
             .iter()
             .filter(|annotation| annotation.is_drawn(kinds))
-            .map(|annotation| match &annotation.kept {
-                Kept::Calls { events, .. } if !annotation.is_placed(kinds) => events.len(),
-                _ => 1,
+            .map(|annotation| {
+                let calls = annotation.calls(kinds, placement);
+                calls.map_or(1, |kept| kept.events.len())
             })
             .sum();
-        let placement = list.placement(options.magnification);
         Stepping {
             page,
             resources,
@@ -1966,18 +1960,16 @@ impl Stepping {
             };
             let events: &[Event] = match annotation {
                 None => &self.content,
-                Some(index) => match &self.annotations[index] {
-                    Recorded {
-                        kept: Kept::Calls { scope, events },
-                        ..
-                    } if !self.annotations[index].is_placed(self.kinds) => {
+                Some(index) => match self.annotations[index].calls(self.kinds, self.placement) {
+                    Some(kept) => {
                         if !self.pushed {
-                            self.renderer.push_resources(self.resources.bind(scope));
+                            let scope = self.resources.bind(&kept.scope);
+                            self.renderer.push_resources(scope);
                             self.pushed = true;
                         }
-                        events
+                        &kept.events
                     }
-                    placed => {
+                    None => {
                         // One event: its calls are this render's to make.
                         let (cull, black) = (self.options.cull, self.options.black);
                         let mut filter = tinker_pdf_content::Culled::resume(
@@ -1994,7 +1986,8 @@ impl Stepping {
                             asked: self.kinds.artwork,
                             scenes: &mut self.scenes,
                         };
-                        placed.draw(&mut sitting, &self.resources, &mut filter);
+                        let whole = &self.annotations[index];
+                        whole.draw(&mut sitting, &self.resources, &mut filter);
                         self.filter = filter.pause();
                         self.done += 1;
                         left -= 1;
@@ -2837,6 +2830,58 @@ trailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF\n",
         assert_eq!(runs(2.0), vec![(20, 80), (150, 200)]);
     }
 
+    /// The runs of an annotation's images are where the render draws them: that has
+    /// them by their calls where nothing moves the annotation, and where `/NoZoom` or
+    /// `/NoRotate` does, about its upper left corner, there and a row more on either
+    /// side. The calls are events one by one in the first, and one event in the other.
+    #[test]
+    fn the_runs_of_an_annotation_are_where_it_is_placed() {
+        // Two images, one under the other, from 10 to 30 below the corner at (20, 80).
+        let look = "q 40 0 0 10 0 20 cm /Im Do Q q 40 0 0 10 0 10 cm /Im Do Q";
+        let page = |rotation: u16| {
+            format!(
+                "%PDF-1.7\n\
+1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n\
+3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Rotate {rotation}\n\
+   /Annots [4 0 R] >>\nendobj\n\
+4 0 obj\n<< /Type /Annot /Subtype /Square /F 28 /Rect [20 40 60 80] /AP << /N 5 0 R >> >>\nendobj\n\
+5 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 40 40]\n\
+   /Resources << /XObject << /Im 6 0 R >> >> /Length {} >>\nstream\n{look}\nendstream\nendobj\n\
+6 0 obj\n<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray \
+   /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length 3 >>\nstream\n40>\nendstream\nendobj\n\
+trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n",
+                look.len()
+            )
+            .into_bytes()
+        };
+        for (rotation, magnification, run) in [
+            (0, 1.0, (30, 50)),
+            (0, 2.0, (24, 36)),
+            (0, 0.5, (39, 81)),
+            (90, 1.0, (29, 51)),
+            (90, 2.0, (24, 36)),
+        ] {
+            let document = Document::open(page(rotation)).expect("it opens");
+            let page = document.page(0).expect("a page");
+            let list = page.display_list();
+            let options = RenderOptions {
+                magnification,
+                ..RenderOptions::default()
+            };
+            let view = page.view(&options, None);
+            let base = page.base_at(view.applied);
+            let runs = list.image_runs(&options, &base, (view.full_width, view.full_height));
+            let what = format!("/Rotate {rotation} at {magnification}");
+            assert_eq!(runs, vec![run], "{what}");
+            let calls = list.annotation_layers()[0].kept.events.len();
+            let is_moved = (rotation, magnification) != (0, 1.0);
+            let render = list.render_progressively(&options);
+            let events = if is_moved { 1 } else { calls };
+            assert_eq!(render.progress().total, events, "{what}: {calls} calls");
+        }
+    }
+
     /// A band's render met with its stamps, for the merge.
     fn band(
         renderer: Vec<RenderWarning>,
@@ -3259,10 +3304,7 @@ trailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF\n",
         let annotations: Vec<(&Arc<PageResources>, &[Event])> = list
             .annotations
             .iter()
-            .map(|annotation| match &annotation.kept {
-                Kept::Calls { scope, events } => (scope, events.as_slice()),
-                Kept::Placed(_) => panic!("the annotation is not placed at render time"),
-            })
+            .map(|annotation| (&annotation.kept.scope, annotation.kept.events.as_slice()))
             .collect();
         assert_eq!(annotations.len(), 1, "the page's one annotation is kept");
         let stream = crate::CommandStream::parse(&list.command_stream()).expect("it reads");
