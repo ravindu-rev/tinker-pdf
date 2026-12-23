@@ -2885,8 +2885,10 @@ a number all read back as they were
 (`an_escaped_name_survives_the_rewrite`,
 `a_carriage_return_code_survives_the_rewrite`); and a `TJ` array a cut makes
 longer than one operator is handed is written as several, which show the same
-(`an_array_a_cut_makes_too_long_is_written_as_several`). Deciding which glyphs a
-rectangle covers needs the whole `Tm` and
+(`an_array_a_cut_makes_too_long_is_written_as_several`). The rectangle is given by
+any two of its opposite corners
+(`a_rectangle_covers_an_image_from_whichever_corner_it_is_given`). Deciding which
+glyphs it covers needs the whole `Tm` and
 `cm` matrices, not a translation — a scaled or rotated run measured as a
 translation cuts the wrong glyphs, which is the worst failure a redaction
 can have because it looks like it worked. Both matrices are carried whole,

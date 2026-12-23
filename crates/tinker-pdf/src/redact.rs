@@ -576,7 +576,7 @@ use crate::drawers::{Drawers, Way};
 /// What a redaction covers and how it is marked.
 #[derive(Clone, Copy, Debug)]
 pub struct Redaction {
-    /// The area to clear, in unrotated page space.
+    /// The area to clear, in unrotated page space, by any two of its opposite corners.
     pub area: Rect,
     /// Whether to paint the area black after clearing it.
     ///
@@ -3916,9 +3916,10 @@ fn covers_unit_square(used: &XObjectUse, areas: &[Redaction]) -> bool {
     let y0 = used.ctm.f.min(used.ctm.f + used.ctm.d);
     let y1 = used.ctm.f.max(used.ctm.f + used.ctm.d);
 
+    // Whichever of its corners the rectangle is given from, as [`quad_meets_rect`] has it.
     areas.iter().any(|redaction| {
         let a = redaction.area;
-        x1 > a.x0 && x0 < a.x1 && y1 > a.y0 && y0 < a.y1
+        x1 > a.x0.min(a.x1) && x0 < a.x0.max(a.x1) && y1 > a.y0.min(a.y1) && y0 < a.y0.max(a.y1)
     })
 }
 
@@ -6659,6 +6660,60 @@ trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n";
     /// the file for anyone who decompresses it.
     #[test]
     fn an_image_under_a_redaction_is_scrubbed() {
+        let doc = image_page();
+        assert!(
+            all_streams(&doc).contains("SECRETPIXEL"),
+            "the samples start present"
+        );
+
+        // The image occupies 60..160 by 50..150 on the page.
+        let over_the_image = Redaction {
+            area: Rect {
+                x0: 80.0,
+                y0: 70.0,
+                x1: 120.0,
+                y1: 110.0,
+            },
+            mark: false,
+        };
+        let (streams, report) = redact_to_streams(doc, &[over_the_image]);
+
+        assert_eq!(report.images, 1, "the image was scrubbed");
+        assert!(
+            !streams.contains("SECRETPIXEL"),
+            "and its samples are gone from every stream: {streams}"
+        );
+    }
+
+    /// The four numbers of a rectangle are two of its corners, whichever two they are
+    /// (7.9.5), and one that is given from any of them covers the images that it covers from
+    /// the lower left, as it covers the text: an image that is an object, and an inline one.
+    #[test]
+    fn a_rectangle_covers_an_image_from_whichever_corner_it_is_given() {
+        let inline = inline_image_page("/W 2 /H 2 /CS /G /BPC 8");
+        let inline = Arc::new(CosDocument::open(inline).expect("it opens"));
+        for [x0, y0, x1, y1] in [
+            [5.0, 5.0, 120.0, 110.0],
+            [120.0, 5.0, 5.0, 110.0],
+            [5.0, 110.0, 120.0, 5.0],
+            [120.0, 110.0, 5.0, 5.0],
+        ] {
+            let over = Redaction {
+                area: Rect { x0, y0, x1, y1 },
+                mark: false,
+            };
+            let (streams, report) = redact_to_streams(image_page(), &[over]);
+            assert_eq!(report.images, 1, "{over:?}");
+            assert!(!streams.contains("SECRETPIXEL"), "{over:?}: {streams}");
+            let (streams, report) = redact_to_streams(Arc::clone(&inline), &[over]);
+            assert_eq!((report.glyphs, report.images), (6, 1), "{over:?}");
+            assert!(!streams.contains("\u{10} 0@"), "{over:?}: {streams:?}");
+        }
+    }
+
+    /// A page that draws an image of sixteen gray samples, which spell a text, at
+    /// x 60..160, y 50..150.
+    fn image_page() -> Arc<CosDocument> {
         let mut bytes = Vec::new();
         bytes.extend_from_slice(b"%PDF-1.7\n");
         bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
@@ -6687,30 +6742,7 @@ trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n";
         bytes.extend_from_slice(samples);
         bytes.extend_from_slice(b"\nendstream\nendobj\n");
         bytes.extend_from_slice(b"trailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF\n");
-
-        let doc = Arc::new(CosDocument::open(bytes).expect("it opens"));
-        assert!(
-            all_streams(&doc).contains("SECRETPIXEL"),
-            "the samples start present"
-        );
-
-        // The image occupies 60..160 by 50..150 on the page.
-        let over_the_image = Redaction {
-            area: Rect {
-                x0: 80.0,
-                y0: 70.0,
-                x1: 120.0,
-                y1: 110.0,
-            },
-            mark: false,
-        };
-        let (streams, report) = redact_to_streams(doc, &[over_the_image]);
-
-        assert_eq!(report.images, 1, "the image was scrubbed");
-        assert!(
-            !streams.contains("SECRETPIXEL"),
-            "and its samples are gone from every stream: {streams}"
-        );
+        Arc::new(CosDocument::open(bytes).expect("it opens"))
     }
 
     /// A page with an inline image of four gray samples at x 100..150,
