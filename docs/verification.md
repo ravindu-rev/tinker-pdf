@@ -1222,7 +1222,7 @@ so the caps are properties of inputs, not of machines.
   `revisions`, `compare`, `check` and `probe`, and its write commands `create`,
   `merge`, `convert`, `split`, `collate`, `rotate`, `encrypt`, `decrypt`, `attach`,
   `stamp`, `overlay`, `impose`, `sanitise`, `clean`, `outline-text`, `recolour`,
-  `header-footer`, `bates`, `watermark`, `annots remove`, `attachments add` and
+  `trim`, `header-footer`, `bates`, `watermark`, `annots remove`, `attachments add` and
   `attachments remove`.
   `check --strict` runs the validator and exits by its verdict; `probe` is what the
   corpus runner spawns, and its record carries the strict pass.
@@ -1246,9 +1246,10 @@ so the caps are properties of inputs, not of machines.
   gone from every stream — each of its flags alone taking out only what it
   names, and no flag at all refused — `clean` writing the bytes the facade's
   cleaning saves, whole and a flag at a time, `outline-text` those its
-  conversion does, in the faces it is given, and `recolour` those of the facade's
-  recolouring to each space, with the output intents and without them. The image flags
-  are held the same way: no
+  conversion does, in the faces it is given, `recolour` those of the facade's
+  recolouring to each space, with the output intents and without them, and `trim` those
+  of its trimming to a rectangle and to boxes of the page, and of its auto-crop. The
+  image flags are held the same way: no
   flag leaves every stream as stored, `--images flate --bilevel g4` gives back
   exactly the samples written, and so does `--bilevel jbig2-symbols` of a page
   of print, naming the stream of its letters; `--max-ppi 36` halves a 72 ppi

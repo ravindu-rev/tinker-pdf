@@ -726,6 +726,16 @@ a profile, stated by operators, samples, a palette, ramps, a mesh and a spot. Wh
 function comes to is reckoned by the crate's own curves, so the bytes are the same wherever
 that is. Before it hashes, it holds the page to how much of it was converted.
 
+**A trimmed page is pinned as a file.**
+`a_trimmed_page_is_the_same_bytes_on_every_target` trims a page to its crop box with
+margins and crops it to what it draws ([editing](editing.md), "Trimming"), and holds the
+saved document the same way (`TRIMMED_DOCUMENT`): text at an angle whose runs are placed
+anew where one before them goes, paths, an image and a shading on each side of the edge
+and across it, and a form that is another at each of its two places. Where a glyph and a
+curve reach is read from their points by products and sums, and a run is placed by the
+matrices the page has. Before it hashes, it holds the page to how much of it was taken
+out.
+
 **An annotation's text is pinned by its JSON.**
 `annotation_text_is_stable_across_targets` reads every annotation of the
 subtype fixture page `annotation_text.rs` reads — one of each subtype but

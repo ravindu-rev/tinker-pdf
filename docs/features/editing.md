@@ -3877,7 +3877,11 @@ with the faces of `--fonts` and `--metric-matching`
 (`outline_text_writes_the_bytes_the_facade_does`), `recolour` is
 `recolour::apply` to the space of `--to gray|rgb|cmyk`, with
 `--remove-output-intents` the option of that name
-(`recolour_writes_the_bytes_the_facade_does`), `header-footer` is
+(`recolour_writes_the_bytes_the_facade_does`), `trim` is `trim::apply` to what
+`--area` names, a rectangle or a box of the page with the margins of `--margin`,
+kept or with `--exclude` taken out, and `trim::auto_crop` with `--auto`, each a page
+at a time where `--page` or `--pages` names some
+(`trim_writes_the_bytes_the_facade_does`), `header-footer` is
 `HeaderFooter::add`, and with `--update` or `--remove` the `replace` or the
 `remove` of what `recorded` finds, `bates` is one `BatesNumbering` over its files
 in the order they are given, or with `--remove` the `remove` of what its
@@ -3921,7 +3925,7 @@ are [document-model](document-model.md)'s.)
 rewrite and takes `--font-policy subset|keep`, defaulting to the facade's
 subset and printing the report above, a program left whole named with its
 reason; the image policy is there too, off unless asked
-([writing](writing.md)). `split`, `outline-text`, `recolour`, `annots remove`,
+([writing](writing.md)). `split`, `outline-text`, `recolour`, `trim --area`, `annots remove`,
 `attachments remove` and the three that flatten set `garbage_collect`, the
 option that the documentation of what each calls pairs with it, and `merge`, `convert --insert` and `collate` of two
 files `deduplicate_streams`, which writes once what two files both hold

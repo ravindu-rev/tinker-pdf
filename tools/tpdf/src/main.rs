@@ -5,8 +5,8 @@
 //! failure; it is the thing a corpus runner invokes, so every capability the
 //! runner needs has to be reachable from here; and its write half (`writing`)
 //! is how a person merges, converts, splits, rotates, encrypts, decrypts,
-//! attaches to, stamps, sanitises, cleans, recolours and puts headers, footers,
-//! Bates numbers and watermarks on a document, draws its text as outlines, and
+//! attaches to, stamps, sanitises, cleans, recolours, trims and puts headers,
+//! footers, Bates numbers and watermarks on a document, draws its text as outlines, and
 //! makes one out of the text of its pages, without writing Rust either — each a
 //! wrapper over the facade (ruling 11), with the two refusals of its own that
 //! `writing`'s documentation names and the facade does not make yet — `annots`
@@ -53,14 +53,15 @@ macro_rules! say {
 use tinker_pdf::clean::CleanOptions;
 use tinker_pdf::page_ranges::{PageNumber, PageRangeProblem, PageRanges};
 use tinker_pdf::recolour::DeviceSpace;
+use tinker_pdf::trim::{TrimArea, TrimMargins};
 use tinker_pdf::{
     BilevelCodec, Bitmap, ComparedDocument, CosDocument, Dict, Document, FlattenUsage, FontPolicy,
     FontProvider, HeaderEvidence, InferenceOptions, InferredOrder, InferredTable, JpegPreset,
-    LadderLevel, NetpbmKind, ObjRef, Object, OrderedText, Page, PageTables, Parallelism,
-    PixelFormat, ReadingOrder, Renaming, RenderOptions, Resampling, Sanitise, Screening,
-    SearchSources, SimpleFontProvider, StreamObj, StructureTree, TableEvidence, TableFormat,
-    TableOptions, TableSource, TableWriter, TextFormat, TextWriter, Tier, WriteMode, WriteOptions,
-    XrefEntry,
+    LadderLevel, NetpbmKind, ObjRef, Object, OrderedText, Page, PageBoundary, PageTables,
+    Parallelism, PixelFormat, ReadingOrder, Rect, Renaming, RenderOptions, Resampling, Sanitise,
+    Screening, SearchSources, SimpleFontProvider, StreamObj, StructureTree, TableEvidence,
+    TableFormat, TableOptions, TableSource, TableWriter, TextFormat, TextWriter, Tier, WriteMode,
+    WriteOptions, XrefEntry,
 };
 use tinker_pdf::{LayoutMode, LayoutOptions, LayoutText, LineEnding, PageBreak, TextEncoding};
 use tinker_pdf::{MathOptions, MathSource};
@@ -177,6 +178,12 @@ takes the image flags too):
                            [--metric-matching on|off]
   tpdf recolour <file.pdf> --to gray|rgb|cmyk --out FILE
                            [--remove-output-intents]
+  tpdf trim     <file.pdf> --area AREA --out FILE [--margin M] [--exclude]
+                           [--page N | --pages LIST] [--fonts PATH]
+                           [--metric-matching on|off]
+  tpdf trim     <file.pdf> --auto --out FILE [--margin M]
+                           [--page N | --pages LIST] [--fonts PATH]
+                           [--metric-matching on|off]
   tpdf annots remove <file.pdf> --out FILE [--page N | --pages LIST]
                            [--number LIST] [--subtype LIST] [--all]
   tpdf annots flatten <file.pdf> --out FILE [--page N | --pages LIST]
@@ -587,6 +594,16 @@ writing options:
   --remove-output-intents
                with recolour, what the document and its pages say of the device
                their colours were made for taken out
+  --area X0,Y0,X1,Y1|media|crop|bleed|trim|art
+               with trim, the part of each page that is kept: a rectangle, two
+               of its corners in points of the page's default user space, or one
+               of the page's boxes
+  --exclude    with trim --area, that part taken out rather than kept
+  --auto       with trim, the crop box of each page set to what the page draws,
+               and nothing taken out
+  --margin M|LEFT,BOTTOM,RIGHT,TOP
+               with trim and a box of the page or --auto, how many points around
+               it each side is, or inside it where that is negative (default 0)
 
 impose options:
   --n-up N     that many pages on each side of the paper, as large as fits: as
@@ -749,9 +766,9 @@ directory, which is the only thing here that pays for a font program: the
 listing itself reads names and never a stream.
 
 Do not confuse it with the `--fonts` flag above. `fonts` *reads* the faces a
-document carries; `--fonts` *supplies* faces to `render`, `probe` and
-`outline-text` for a document that carries none, which is the opposite
-direction.
+document carries; `--fonts` *supplies* faces to `render`, `probe`,
+`outline-text` and `trim` for a document that carries none, which is the
+opposite direction.
 
 `objects` is the view underneath every other command: what the engine
 actually parsed, object by object. It is what a corpus failure gets looked
@@ -835,11 +852,11 @@ split left out or the scripts a sanitise removed would still be in the file.
 A signature over the original bytes does not cover the new ones.
 
 A writing command refuses a flag it would ignore rather than writing the file
-without it — `--fonts` but with `outline-text` (faces to draw with; the font
-policy is `--font-policy`), another command's flags, or `--password` on an
-input that is not encrypted — and refuses a page `--pages` names twice, which
-`rotate` would turn twice and `stamp` stamp twice. `split` pieces may overlap;
-the same piece twice is refused.
+without it — `--fonts` but with `outline-text` and `trim` (faces to draw with;
+the font policy is `--font-policy`), another command's flags, or `--password`
+on an input that is not encrypted — and refuses a page `--pages` names twice,
+which `rotate` would turn twice and `stamp` stamp twice. `split` pieces may
+overlap; the same piece twice is refused.
 
 `create` makes a document of the text of its pages: the operators of their
 content as they are typed, and in comments that begin with %@ what a page has
@@ -895,6 +912,13 @@ spaces and no profile, and in gray the one that is as light. A spot colour stays
 on its plate, and what stands for it where there is none is converted. It prints
 how much it converted, how far the furthest of a shading's colours or a spot's
 is off, where any is, and each object that keeps its colours with the reason.
+
+`trim` takes out of each page what is not in the part of it that `--area` keeps,
+or what is in it with `--exclude`, and puts what crosses the edge of that under a
+clip: the page draws there what it drew. What crosses it is still in the file
+whole, so `trim` is not a redaction. With `--auto` the page's crop box is set to
+what the page draws. It prints how much was taken out, or each page's box, and
+what stays that it could not judge with the reason.
 
 `collate` puts the two sides of a stack of sheets together that a scanner read
 one side at a time: every front, and after them every back, in one file, or the
@@ -1008,6 +1032,7 @@ fn main() -> ExitCode {
         "clean" => writing::print(&options, writing::clean(&options)),
         "outline-text" => writing::print(&options, writing::outline_text(&options)),
         "recolour" => writing::print(&options, writing::recolour(&options)),
+        "trim" => writing::print(&options, writing::trim(&options)),
         "annots remove" => writing::print(&options, annots::remove(&options)),
         "annots flatten" => writing::print(&options, flatten::annotations(&options)),
         "forms flatten" => writing::print(&options, flatten::forms(&options)),
@@ -1227,6 +1252,15 @@ struct Options {
     to: Option<DeviceSpace>,
     /// `--remove-output-intents`, for `recolour`.
     remove_output_intents: bool,
+    /// `--area AREA`, for `trim`: the part of each page that is meant, a rectangle or
+    /// one of the page's boxes as it is.
+    area: Option<TrimArea>,
+    /// `--margin M`, for `trim`: how far around that box, or around what a page draws.
+    margins: Option<TrimMargins>,
+    /// `--exclude`, for `trim`: that part taken out rather than kept.
+    exclude: bool,
+    /// `--auto`, for `trim`: the crop box set to what the page draws.
+    auto: bool,
     /// `--images`, for every writing command: how a continuous-tone image is
     /// coded on the way out. With `--bilevel` and `--max-ppi`, the image
     /// policy; none of the three is the facade's default, keep every image.
@@ -1454,6 +1488,10 @@ impl Options {
             clean: CleanOptions::NONE,
             to: None,
             remove_output_intents: false,
+            area: None,
+            margins: None,
+            exclude: false,
+            auto: false,
             images: None,
             bilevel: None,
             max_ppi: None,
@@ -1803,6 +1841,26 @@ impl Options {
                     });
                 }
                 "--remove-output-intents" => options.remove_output_intents = true,
+                "--area" => {
+                    let raw = value()?;
+                    options.area = Some(trim_area(&raw).ok_or_else(|| {
+                        format!(
+                            "`--area {raw}`: an area is a rectangle `x0,y0,x1,y1` in points, or \
+                             one of `media`, `crop`, `bleed`, `trim` and `art`"
+                        )
+                    })?);
+                }
+                "--margin" => {
+                    let raw = value()?;
+                    options.margins = Some(margins(&raw).ok_or_else(|| {
+                        format!(
+                            "`--margin {raw}`: a margin is a number of points, or four of them, \
+                             `left,bottom,right,top`"
+                        )
+                    })?);
+                }
+                "--exclude" => options.exclude = true,
+                "--auto" => options.auto = true,
                 // The codings `ContinuousCodec` and `BilevelCodec` have, by
                 // their names, and refused otherwise for `--font-policy`'s
                 // reason.
@@ -2556,12 +2614,44 @@ const LAYOUT_ONLY: &str = "--pitch, --leading, --eol, --no-page-break, --encodin
 /// `--region`'s value, `x0,y0,x1,y1`: four finite numbers, a rectangle's
 /// corners in either order, or `None`.
 fn region(raw: &str) -> Option<TextRect> {
-    let numbers: Vec<f64> = raw
-        .split(',')
-        .map(|n| n.trim().parse::<f64>().ok().filter(|n| n.is_finite()))
-        .collect::<Option<_>>()?;
-    match numbers.as_slice() {
+    match finite_numbers(raw)?.as_slice() {
         [x0, y0, x1, y1] => Some(TextRect::new(*x0, *y0, *x1, *y1)),
+        _ => None,
+    }
+}
+
+/// The numbers `raw` lists with commas between them, where they all are finite.
+fn finite_numbers(raw: &str) -> Option<Vec<f64>> {
+    let number = |n: &str| n.trim().parse::<f64>().ok().filter(|n| n.is_finite());
+    raw.split(',').map(number).collect()
+}
+
+/// `--area`'s value: one of the page's boxes by its name, or a rectangle.
+fn trim_area(raw: &str) -> Option<TrimArea> {
+    let boundary = match raw {
+        "media" => PageBoundary::MediaBox,
+        "crop" => PageBoundary::CropBox,
+        "bleed" => PageBoundary::BleedBox,
+        "trim" => PageBoundary::TrimBox,
+        "art" => PageBoundary::ArtBox,
+        _ => match finite_numbers(raw)?.as_slice() {
+            &[x0, y0, x1, y1] => return Some(Rect { x0, y0, x1, y1 }.into()),
+            _ => return None,
+        },
+    };
+    Some(boundary.into())
+}
+
+/// `--margin`'s value: one for every side, or one for each.
+fn margins(raw: &str) -> Option<TrimMargins> {
+    match *finite_numbers(raw)?.as_slice() {
+        [all] => Some(TrimMargins::all(all)),
+        [left, bottom, right, top] => Some(TrimMargins {
+            left,
+            bottom,
+            right,
+            top,
+        }),
         _ => None,
     }
 }

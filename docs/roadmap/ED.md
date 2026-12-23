@@ -68,18 +68,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-06b.8 | build | The output intent as a target, and `tpdf recolour --profile`. | `tools/tpdf/src/main.rs`, `crates/tinker-pdf/src/recolour.rs` (new), `docs/features/editing.md` | `tpdf recolour --profile` runs over every `testdata/` fixture to the facade's output; converting to the document's output intent equals the transform to that profile. | ED-06b.7 |
 | ED-06b.9 | measure | The conversion's speed row and fingerprint: 100 generated pages converted to CMYK, and one converted page fingerprinted. | `crates/tinker-pdf/benches/write.rs`, `crates/tinker-pdf/tests/determinism.rs` | The operation runs in the benchmark set with its figure recorded; the fingerprint holds on every K-07 target. | ED-06b.8, MS-04, K-07 |
 
-## ED-07 — Clip, trim and auto-crop
-
-**Clip, trim and auto-crop**: remove content outside a rectangle; keep or exclude relative to a box with margins; crop to content with a tolerance
-
-**Exit criterion.** removed objects absent from the stream; the visible render unchanged; auto-crop box equals the bounding box of marks (RC-17); `tpdf trim` runs it on `testdata/` fixtures
-
-**Doc:** — · **Depends on:** ED-04
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-07.4 | build | `tpdf trim` (rectangle, box with margins, auto) and a fingerprint of one trimmed page. | `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/determinism.rs` | `tpdf trim` runs over every `testdata/` fixture to the facade's output; the fingerprint holds on every K-07 target. | ED-07.2, ED-07.3, K-07 |
-
 ## ED-08 — Imposition
 
 **Imposition**: N-up with order and borders, saddle-stitch booklet, grid, cut a page into tiles, poster with overlap and marks

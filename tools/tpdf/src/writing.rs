@@ -1,6 +1,6 @@
 //! The write half: `merge`, `convert`, `split`, `collate`, `rotate`,
 //! `encrypt`, `decrypt`, `attach`, `stamp`, `overlay`, `impose`, `sanitise`,
-//! `clean`, `outline-text`, `recolour`, `header-footer`, `bates` and
+//! `clean`, `outline-text`, `recolour`, `trim`, `header-footer`, `bates` and
 //! `watermark` — the commands that write a document out again — and `create`,
 //! which writes one that was not there. `header-footer`, `bates` and
 //! `watermark` are in a module of their own, [`furniture`], and `collate`,
@@ -15,7 +15,8 @@
 //! [`DocumentEditor::attach_file`],
 //! [`DocumentEditor::import_pages_as_forms`] with [`DocumentEditor::stamp`],
 //! [`DocumentEditor::sanitise`], [`tinker_pdf::clean::apply`],
-//! [`tinker_pdf::outline_text::apply`], [`tinker_pdf::recolour::apply`], or
+//! [`tinker_pdf::outline_text::apply`], [`tinker_pdf::recolour::apply`],
+//! [`tinker_pdf::trim::apply`] or [`tinker_pdf::trim::auto_crop`], or
 //! none at all for the two that only change the cipher — and saves through
 //! [`tinker_pdf::write::save`], the facade's save door. That door is the one
 //! that carries the font policy, so **every one of these takes
@@ -54,9 +55,10 @@
 //! unless asked otherwise, so without it every piece would carry every
 //! page's content, unreferenced and readable by anyone who scans the file,
 //! which is why [`DocumentEditor::keep_pages`]' documentation names that
-//! option as what makes its result a split. `outline-text` and `recolour` set
-//! it too: the fonts nothing is shown in any more, and what an image or a
-//! shading was in the colours it had, are objects of the file until then.
+//! option as what makes its result a split. `outline-text`, `recolour` and `trim`
+//! set it too: the fonts nothing is shown in any more, what an image or a
+//! shading was in the colours it had, and what was drawn outside of what a page
+//! keeps, are objects of the file until then.
 //! `merge` sets [`WriteOptions::deduplicate_streams`], and so do `convert
 //! --insert` and `collate` of two files: a [`Merge`], as
 //! [`DocumentEditor::import_pages`] does, copies what the pages of one
@@ -94,10 +96,12 @@ use std::io::Read;
 use std::path::Path;
 
 use tinker_pdf::clean::CleanOptions;
+use tinker_pdf::content_filter::FilterError;
 use tinker_pdf::epub::{BookLayout, BookOptionDefect};
 use tinker_pdf::outline_text::OutlineOptions;
 use tinker_pdf::page_ranges::{PageRangeProblem, PageRanges};
 use tinker_pdf::recolour::RecolourOptions;
+use tinker_pdf::trim::{self, CropOptions, TrimArea, TrimOptions};
 use tinker_pdf::write::{save, SaveOptions, Saved};
 use tinker_pdf::{
     BilevelCodec, ContinuousCodec, Document, DocumentBuilder, DocumentEditor, EmbeddedFile,
@@ -1047,7 +1051,129 @@ pub(crate) fn recolour(options: &Options) -> Result<Vec<String>, String> {
     Ok(lines)
 }
 
-/// The options `outline-text` and `recolour` write with: what nothing names any
+/// `tpdf trim <file.pdf> --area AREA --out FILE [--margin M] [--exclude]
+/// [--page N | --pages LIST] [--fonts PATH] [--metric-matching on|off]`: what is not in
+/// the area taken out of each page named, or of every page, and with `--exclude` what is
+/// in it.
+///
+/// With `--auto` in place of `--area`, the crop box of each is set to what the page draws
+/// and nothing is taken out. How far text reaches whose font the document does not embed
+/// is read from the faces `--fonts` names. What stays unjudged is named with the facade's
+/// reason.
+pub(crate) fn trim(options: &Options) -> Result<Vec<String>, String> {
+    const COMMAND: &str = "trim";
+    let own = [
+        "--area",
+        "--auto",
+        "--margin",
+        "--exclude",
+        "--page",
+        "--pages",
+        "--fonts",
+        "--metric-matching",
+    ];
+    takes(options, COMMAND, &own)?;
+    let area = match (options.area, options.auto) {
+        (None, false) => return Err("trim needs --area AREA or --auto".to_string()),
+        (Some(_), true) => return Err("choose one of --area and --auto".to_string()),
+        (None, true) if options.exclude => {
+            return Err("--exclude is for --area, and --auto takes nothing out".to_string())
+        }
+        (None, true) => None,
+        (Some(TrimArea::PageBox(boundary, _)), false) => Some(TrimArea::PageBox(
+            boundary,
+            options.margins.unwrap_or_default(),
+        )),
+        (Some(_), false) if options.margins.is_some() => {
+            return Err("--margin is for a box of the page and for --auto".to_string())
+        }
+        (Some(area), false) => Some(area),
+    };
+    let out = needs_out(options, COMMAND, "FILE")?;
+    let path = only_input(options, COMMAND)?;
+    let doc = open_input(path, options)?;
+    let named = write_pages(options, doc.page_count(), path)?;
+    // Every page at once where all are meant, so that what they share is trimmed once.
+    let some = options.listed.as_ref().map(|_| named.as_slice());
+    let mut editor = doc.editor();
+    let inputs = [(path, doc.is_encrypted())];
+    check(&editor, &rewrite(), &inputs, "trimming it")?;
+    let fonts = options.font_provider()?;
+    let failed = |error: FilterError| format!("{path}: {error}");
+
+    let (mut lines, write) = match area {
+        Some(area) => {
+            let asked = TrimOptions {
+                excludes: options.exclude,
+                fonts,
+                metric_matching: options.metric_matching,
+                ..TrimOptions::to(area)
+            };
+            let reports = match some {
+                None => vec![trim::apply(&mut editor, &asked).map_err(failed)?],
+                Some(some) => some
+                    .iter()
+                    .map(|index| trim::page(&mut editor, *index, &asked).map_err(failed))
+                    .collect::<Result<_, _>>()?,
+            };
+            let written: BTreeSet<_> = reports.iter().flat_map(|r| &r.written).collect();
+            let left: BTreeSet<_> = reports.iter().flat_map(|r| &r.left).collect();
+            let removed = reports.iter().map(|report| report.removed).sum();
+            let clipped: usize = reports.iter().map(|report| report.clipped).sum();
+            let mut lines = vec![
+                format!(
+                    "  {path}: {} trimmed, {} written",
+                    pages(named.len()),
+                    plural(written.len(), "object", "objects")
+                ),
+                format!(
+                    "  content: {} taken out, {clipped} put under a clip",
+                    plural(removed, "graphics object", "graphics objects"),
+                ),
+            ];
+            lines.extend(left.iter().map(|left| format!("  content: {left}")));
+            (lines, collected())
+        }
+        None => {
+            let asked = CropOptions {
+                margins: options.margins.unwrap_or_default(),
+                fonts,
+                metric_matching: options.metric_matching,
+                ..CropOptions::with_margin(0.0)
+            };
+            let reports = match some {
+                None => vec![trim::auto_crop(&mut editor, &asked).map_err(failed)?],
+                Some(some) => some
+                    .iter()
+                    .map(|index| trim::auto_crop_page(&mut editor, *index, &asked).map_err(failed))
+                    .collect::<Result<_, _>>()?,
+            };
+            let cropped: Vec<_> = reports.iter().flat_map(|r| &r.cropped).collect();
+            let mut lines = vec![format!(
+                "  {path}: {} of {} cropped to what is drawn",
+                cropped.len(),
+                pages(named.len())
+            )];
+            lines.extend(cropped.iter().map(|(index, to)| {
+                let tinker_pdf::Rect { x0, y0, x1, y1 } = to;
+                format!("  page {}: {x0:.2} {y0:.2} {x1:.2} {y1:.2}", index + 1)
+            }));
+            let left = reports.iter().flat_map(|report| &report.left);
+            lines.extend(left.map(|left| {
+                let page = left.within;
+                format!(
+                    "  {} {} R keeps its crop box: {}",
+                    page.num, page.gen, left.why
+                )
+            }));
+            (lines, rewrite())
+        }
+    };
+    lines.extend(save_to(options, &mut editor, out, write)?);
+    Ok(lines)
+}
+
+/// The options `outline-text`, `recolour` and `trim` write with: what nothing names any
 /// more is not written.
 fn collected() -> WriteOptions {
     WriteOptions {
@@ -1508,12 +1634,13 @@ pub(crate) mod tests {
     use tinker_pdf::bates::BatesNumbering;
     use tinker_pdf::pagination::{BatesCounter, HeaderFooter, PageSet, Parity, Tokens};
     use tinker_pdf::recolour::DeviceSpace;
+    use tinker_pdf::trim::TrimMargins;
     use tinker_pdf::typeset::{TextFont, TextStyle};
     use tinker_pdf::watermark::{Carrier, Occasion, Scale, Watermark, WatermarkSource};
     use tinker_pdf::{
         Artwork, AuthLevel, Date, DestKind, Destination, Dict, DocumentBuilder, ImageData,
-        NewField, NewFieldKind, NewOutputIntent, ObjRef, Object, OutlineEntry, PdfString, Rect,
-        Renaming, RenderOptions, Tag, Target, XrefEntry,
+        NewField, NewFieldKind, NewOutputIntent, ObjRef, Object, OutlineEntry, PageBoundary,
+        PdfString, Rect, Renaming, RenderOptions, Tag, Target, XrefEntry,
     };
 
     /// An empty directory of this test's own, named after it.
@@ -3034,6 +3161,7 @@ pub(crate) mod tests {
             ("clean", clean(&with(&[]))),
             ("outline-text", outline_text(&with(&[]))),
             ("recolour", recolour(&with(&["--to", "gray"]))),
+            ("trim", trim(&with(&["--auto"]))),
         ] {
             assert!(
                 refused
@@ -3201,6 +3329,12 @@ pub(crate) mod tests {
                 ]))),
                 "recolour takes no --fonts; it names faces to draw with, and what happens to \
                  the embedded programs is --font-policy subset|keep",
+            ),
+            (
+                refused(trim(&parse(&[
+                    &source, "--auto", "--region", "0,0,9,9", "--layout", "--out", &out,
+                ]))),
+                "trim takes no --region",
             ),
         ] {
             assert_eq!(got, want);
@@ -3956,6 +4090,220 @@ pub(crate) mod tests {
         );
     }
 
+    /// **`trim` writes what the facade does** (ED-07.4): the file its trimming saves,
+    /// or its auto-crop, byte for byte, for a rectangle and for boxes of the page, kept
+    /// and taken out, of every page and of those named; and it says what was done and
+    /// what stays.
+    #[test]
+    fn trim_writes_the_bytes_the_facade_does() {
+        let dir = scratch("trim");
+        let faces = write(&dir, "serif.ttf", &face());
+        let out = format!("{dir}/out.pdf");
+        let painted = {
+            let mut builder = DocumentBuilder::new();
+            builder.add_page(99.0, 99.0, |page| {
+                page.raw(b"1 0 0 rg 0 0 10 10 re f 20 20 10 10 re f 45 40 10 10 re f");
+            });
+            builder.add_page(99.0, 99.0, |page| {
+                page.raw(b"q 1 0 0 rg Q");
+            });
+            let bytes = builder.finish();
+            authored("squares, and a page that draws nothing", &bytes);
+            write(&dir, "painted.pdf", &bytes)
+        };
+        let sources = [
+            fixture("simple-text.pdf"),
+            fixture("form-fields.pdf"),
+            fixture("outline-3level.pdf"),
+            painted.clone(),
+        ];
+        let rect = Rect {
+            x0: 60.0,
+            y0: 500.0,
+            x1: 240.0,
+            y1: 730.0,
+        };
+        let by = TrimMargins {
+            left: -72.0,
+            bottom: -30.0,
+            right: 0.5,
+            top: -36.0,
+        };
+        // Two of them inward, by less than a line of text is high.
+        let uneven = TrimMargins {
+            left: -2.0,
+            bottom: 3.0,
+            right: 0.5,
+            top: -1.0,
+        };
+        let within = TrimArea::PageBox(PageBoundary::CropBox, by);
+        let art = PageBoundary::ArtBox;
+        let areas: [(&[&str], TrimOptions); 4] = [
+            (&["--area", "240,730,60,500"], TrimOptions::to(rect)),
+            (
+                &["--exclude", "--area", "60, 500, 240, 730"],
+                TrimOptions::without(rect),
+            ),
+            (
+                &["--area", "crop", "--margin", "-72,-30,.5,-36"],
+                TrimOptions::to(within),
+            ),
+            (&["--area", "art", "--exclude"], TrimOptions::without(art)),
+        ];
+        let wrote = |source: &str, facade: &[u8], what: &str| {
+            let written = std::fs::read(&out).expect("the output");
+            assert!(written == facade, "{source} {what}");
+            held(what, (source, None), &out, None);
+        };
+        let mut all = (0, 0);
+        for source in &sources {
+            let before = reopen(source, None);
+            for some in [None, Some("1")] {
+                let count = some.map_or(before.page_count(), |_| 1);
+                let command = |flags: &[&str]| {
+                    let mut args = vec![source.as_str(), "--fonts", &faces, "--out", &out];
+                    args.extend(flags);
+                    args.extend(some.iter().flat_map(|some| ["--pages", some]));
+                    let options = parse(&args);
+                    let lines = trim(&options).expect("it is trimmed");
+                    (options.font_provider().expect("the face is read"), lines)
+                };
+                for (flags, asked) in &areas {
+                    let (fonts, lines) = command(flags);
+                    let asked = TrimOptions {
+                        fonts,
+                        metric_matching: true,
+                        ..asked.clone()
+                    };
+                    let mut editor = before.editor();
+                    let report = match some {
+                        None => trim::apply(&mut editor, &asked),
+                        Some(_) => trim::page(&mut editor, 0, &asked),
+                    };
+                    let report = report.expect("the facade trims it");
+                    let write = collected();
+                    let facade = save(
+                        &mut editor,
+                        &SaveOptions {
+                            write,
+                            ..SaveOptions::default()
+                        },
+                    );
+                    wrote(source, &facade.bytes, "a trimmed file");
+                    let (removed, clipped) = (report.removed, report.clipped);
+                    all = (all.0 + removed, all.1 + clipped);
+                    let objects = plural(removed, "graphics object", "graphics objects");
+                    let done = [
+                        format!(
+                            "  {source}: {} trimmed, {} written",
+                            pages(count),
+                            plural(report.written.len(), "object", "objects")
+                        ),
+                        format!("  content: {objects} taken out, {clipped} put under a clip"),
+                    ];
+                    assert_eq!(lines[..2], done);
+                    assert_eq!(report.left, [], "{source} {flags:?}");
+                }
+                for (flags, margins) in [
+                    (&["--auto"][..], TrimMargins::default()),
+                    (&["--auto", "--margin", "9.5"], TrimMargins::all(9.5)),
+                    (&["--margin", "-2,3,.5,-1", "--auto"], uneven),
+                ] {
+                    let (fonts, lines) = command(flags);
+                    let asked = CropOptions {
+                        margins,
+                        fonts,
+                        metric_matching: true,
+                        ..CropOptions::with_margin(0.0)
+                    };
+                    let mut editor = before.editor();
+                    let report = match some {
+                        None => trim::auto_crop(&mut editor, &asked),
+                        Some(_) => trim::auto_crop_page(&mut editor, 0, &asked),
+                    };
+                    let report = report.expect("the facade crops it");
+                    let write = rewrite();
+                    let facade = save(
+                        &mut editor,
+                        &SaveOptions {
+                            write,
+                            ..SaveOptions::default()
+                        },
+                    );
+                    wrote(source, &facade.bytes, "a cropped file");
+                    let cropped = report.cropped.len();
+                    let of = pages(count);
+                    let done = format!("  {source}: {cropped} of {of} cropped to what is drawn");
+                    assert_eq!(lines[0], done);
+                    assert!(cropped > 0, "{source} {flags:?}");
+                }
+            }
+        }
+        assert!(all.0 > 20 && all.1 > 2, "{all:?}");
+
+        let lines = |flags: &[&str]| {
+            let mut args = vec![painted.as_str(), "--out", &out];
+            args.extend(flags);
+            trim(&parse(&args))
+        };
+        let trimmed = lines(&["--area", "15,15,50,50"]).expect("it is trimmed");
+        assert_eq!(
+            trimmed[..2],
+            [
+                format!("  {painted}: 2 pages trimmed, 1 object written"),
+                "  content: 1 graphics object taken out, 1 put under a clip".to_string(),
+            ]
+        );
+        let empty = reopen(&painted, None).editor().page_ref(1).expect("a page");
+        let cropped = lines(&["--auto", "--margin", "2"]).expect("it is cropped");
+        assert_eq!(
+            cropped[..3],
+            [
+                format!("  {painted}: 1 of 2 pages cropped to what is drawn"),
+                "  page 1: 0.00 0.00 57.00 52.00".to_string(),
+                format!(
+                    "  {} {} R keeps its crop box: the part of it that is meant has no area",
+                    empty.num, empty.gen
+                ),
+            ]
+        );
+        for (flags, why) in [
+            (
+                &["--area", "crop", "--auto"][..],
+                "choose one of --area and --auto",
+            ),
+            (
+                &["--auto", "--exclude"],
+                "--exclude is for --area, and --auto takes nothing out",
+            ),
+            (
+                &["--area", "0,0,9,9", "--margin", "5"],
+                "--margin is for a box of the page and for --auto",
+            ),
+        ] {
+            assert_eq!(lines(flags).err().as_deref(), Some(why));
+        }
+        let flat = lines(&["--area", "5,5,5,9"]).err().unwrap_or_default();
+        assert_eq!(flat, format!("{painted}: {}", FilterError::NoArea));
+        for (flag, value, why) in [
+            (
+                "--area",
+                "page",
+                "`--area page`: an area is a rectangle `x0,y0,x1,y1` in points, or one of \
+                 `media`, `crop`, `bleed`, `trim` and `art`",
+            ),
+            (
+                "--margin",
+                "1,2",
+                "`--margin 1,2`: a margin is a number of points, or four of them, \
+                 `left,bottom,right,top`",
+            ),
+        ] {
+            let args = ["x.pdf", flag, value, "--out", &out].map(String::from);
+            assert_eq!(Options::parse(&args).err().as_deref(), Some(why));
+        }
+    }
+
     /// A single-input command given two files refuses rather than write them
     /// both to one `--out`, and each says what it is missing.
     #[test]
@@ -3982,6 +4330,7 @@ pub(crate) mod tests {
             (clean(&bare), "clean needs --out FILE"),
             (outline_text(&bare), "outline-text needs --out FILE"),
             (recolour(&bare), "recolour needs --to gray|rgb|cmyk"),
+            (trim(&bare), "trim needs --area AREA or --auto"),
         ] {
             assert_eq!(refused.err().as_deref(), Some(why));
         }

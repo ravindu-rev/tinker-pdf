@@ -14250,3 +14250,86 @@ fn a_recoloured_page_is_the_same_bytes_on_every_target() {
          const RECOLOURED_DOCUMENT: &str = \"{hash}\";\n"
     );
 }
+
+/// What `a_trimmed_page_is_the_same_bytes_on_every_target` hashes: the saved file, recorded
+/// from the first target it runs on, which prints the line to paste, and held on every other.
+const TRIMMED_DOCUMENT: &str = "414621d38e9c4d42cffcb37937b83d3da0eb833b60641c4c7dda504038596089";
+
+/// **A trimmed page is the same bytes on every target** (ED-07.4): one page trimmed to its
+/// crop box with margins and then cropped to what it draws, by the SHA-256 of the file it is
+/// saved in. Text in an embedded face stands at an angle, and where a run of it goes the next
+/// one is placed anew; paths, an image and a shading are inside, outside and across the edge;
+/// and a form that is drawn twice is another at each place. Before it hashes, it holds the
+/// page to how much of it was taken out, so one that stays fails rather than becoming the
+/// pin.
+#[test]
+fn a_trimmed_page_is_the_same_bytes_on_every_target() {
+    use render_support::{raw_pdf, raw_stream};
+    use tinker_pdf::trim::{self, CropOptions, TrimArea, TrimMargins, TrimOptions};
+    use tinker_pdf::{PageBoundary, WriteOptions};
+
+    let content =
+        b"q .3 .4 .5 rg 5 5 20 20 re f 30.3 50 40 60.7 re f 100 70 m 175 75 l 130 90 l h S Q \
+        1 0 0 rg BT /F0 21.7 Tf .9 .3 -.3 .9 8 60 Tm (A) Tj (BC A) Tj [(BA) -120.5 (B)] TJ \
+        7.3 -90 Td (CAB) Tj ET \
+        q 30 0 0 30 2 150 cm /Im Do Q q 25.5 0 0 25.5 60 125 cm /Im Do Q \
+        /Fm Do q .5 .1 -.1 .5 90 20 cm /Fm Do Q \
+        q 100 120 90 30 re W n /Sh sh Q";
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /CropBox [10 10 190 195] \
+          /Contents 4 0 R /Resources << /Font << /F0 5 0 R >> /XObject << /Im 8 0 R /Fm 9 0 R >> \
+          /Shading << /Sh << /ShadingType 2 /Coords [100 0 190 0] /ColorSpace /DeviceRGB \
+          /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 .3 1] /N 1.5 >> >> >> >> >>"
+            .to_vec(),
+        raw_stream("", content),
+    ];
+    objects.extend(render_support::curvy_font_objects());
+    objects.extend([
+        raw_stream(
+            "/Type /XObject /Subtype /Image /Width 2 /Height 2 /BitsPerComponent 8 \
+             /ColorSpace /DeviceGray",
+            &[20, 90, 160, 230],
+        ),
+        raw_stream(
+            "/Type /XObject /Subtype /Form /BBox [0 0 150 120] /Matrix [1 0 0 1 3 0]",
+            b"0 .5 0 rg 2 30 20 9 re f 60.5 100 20 11.1 re f 0 0 .7 RG 3 w 40 60 m 60 30 80 90 99 60 c S",
+        ),
+    ]);
+    let input = raw_pdf(&objects);
+    let document = Document::open(input.clone()).expect("it opens");
+    let mut editor = document.editor();
+    let margins = TrimMargins {
+        left: -20.0,
+        bottom: -30.5,
+        right: -20.0,
+        top: -40.0,
+    };
+    let area = TrimArea::PageBox(PageBoundary::CropBox, margins);
+    let report = trim::apply(&mut editor, &TrimOptions::to(area)).expect("it reads back");
+    assert_eq!((report.removed, report.clipped), (4, 5), "{report:?}");
+    assert_eq!(report.left, []);
+    let report = trim::auto_crop(&mut editor, &CropOptions::with_margin(1.5));
+    let report = report.expect("it reads back");
+    assert_eq!(
+        (report.cropped.len(), report.left.len()),
+        (1, 0),
+        "{report:?}"
+    );
+
+    let saved = editor.save(&WriteOptions {
+        mode: tinker_pdf::WriteMode::Rewrite,
+        garbage_collect: true,
+        ..WriteOptions::default()
+    });
+    written_support::rewritten("a trimmed page", &input, saved.clone());
+    let hash = sha(&saved);
+    assert_eq!(
+        hash, TRIMMED_DOCUMENT,
+        "the trimmed document is not the bytes it was. If two targets disagree, \
+         this is a determinism bug; if what a trimming writes changed on purpose, \
+         read the content first, then paste:\n\n\
+         const TRIMMED_DOCUMENT: &str = \"{hash}\";\n"
+    );
+}
