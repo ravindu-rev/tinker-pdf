@@ -155,7 +155,9 @@ the drawing rather than off the file:
 1. **A transparency group**: the page's own `/Group` `/S /Transparency`, read
    by `pdfa/colour.rs`'s `is_transparency_group`, or a form the page draws
    whose group the interpreter offers (`begin_group`) — accepted or declined
-   by a render's budgets alike, since the page asked for it.
+   by a render's budgets alike, since the page asked for it. An annotation's
+   appearance is such a form: one whose group is painted element by element is
+   offered to no device, which is told of it instead (`appearance_group`).
 2. **A soft mask set by `gs`**: a paint made while one is in force, on the
    paint or on the result of a group that encloses it.
 3. **An `/SMask` on an XObject the page draws**: an image or a form whose

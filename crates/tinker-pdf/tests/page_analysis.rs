@@ -405,6 +405,25 @@ fn transparency_in_each_of_its_five_ways() {
         ..Page::default()
     };
     assert!(!uses(&plain_form), "a form with no group");
+    // An annotation's appearance is such a form, whatever its group says of
+    // how it is painted, and counts where it is drawn.
+    for (group, flags, want) in [
+        ("/Group << /S /Transparency >>", 4, true),
+        ("/Group << /S /Transparency /I true >>", 4, true),
+        ("/Group << /S /Transparency >>", 2, false),
+        ("/Group << /S /Reference >>", 4, false),
+        ("", 4, false),
+    ] {
+        let annotation = format!(
+            "<< /Type /Annot /Subtype /Stamp /Rect [10 10 60 60] /F {flags} /AP << /N 6 0 R >> >>"
+        );
+        let stamped = Page {
+            page: "/Annots [5 0 R]",
+            extra: vec![object(&annotation), form(group)],
+            ..Page::default()
+        };
+        assert_eq!(uses(&stamped), want, "a stamp of {group:?}, /F {flags}");
+    }
 
     // 2. A soft mask set by `gs`, and a paint under it; `/SMask /None`; and
     // a mask nothing is painted under.

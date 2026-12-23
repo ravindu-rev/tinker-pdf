@@ -1439,6 +1439,10 @@ impl AppearanceDevice for Analyser<'_> {
         }
     }
 
+    fn appearance_group(&mut self) {
+        self.transparency = true;
+    }
+
     fn pixels(&mut self) -> Option<PixelFrame> {
         self.frame.clone()
     }

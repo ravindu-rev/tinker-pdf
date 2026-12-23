@@ -88,6 +88,12 @@ pub(crate) trait AppearanceDevice: Device {
     /// handed, and is told nothing.
     fn annotation(&mut self, _index: usize, _widget: bool) {}
 
+    /// Told before an appearance is drawn that is a transparency group and is
+    /// painted element by element, which its group's being neither isolated nor
+    /// a knockout group lets it be: what a page's analysis counts beside the
+    /// groups the interpreter offers ([`Device::begin_group`]).
+    fn appearance_group(&mut self) {}
+
     /// The pixels it draws, for the artwork of a 3D annotation to be drawn in
     /// (`crate::three_d::on_page`). A device that has none is handed the normal
     /// appearance of every annotation.
@@ -126,6 +132,10 @@ impl<D: AppearanceDevice> AppearanceDevice for tinker_pdf_content::Culled<'_, D>
     fn push_scope(&mut self, scope: Arc<PageResources>) {
         self.begin_apart();
         self.inner_mut().push_scope(scope);
+    }
+
+    fn appearance_group(&mut self) {
+        self.inner_mut().appearance_group();
     }
 
     fn pop_scope(&mut self) {
@@ -319,6 +329,9 @@ pub(crate) struct Kept {
     pub(crate) scope: Arc<PageResources>,
     /// The calls its content makes where nothing moves it.
     pub(crate) events: Vec<Event>,
+    /// Whether those are of a transparency group painted element by element
+    /// ([`AppearanceDevice::appearance_group`]).
+    is_group: bool,
     /// The appearance itself, prepared, where `/NoZoom` or `/NoRotate` places it at
     /// render time: what a render that moves it interprets where that puts it, which
     /// is the render's magnification's to say (`docs/design/render-usage.md`).
@@ -354,6 +367,9 @@ impl Kept {
             return draw_prepared(doc, appearance, provider, device, op, placement);
         }
         device.push_scope(resources.bind(&self.scope));
+        if self.is_group {
+            device.appearance_group();
+        }
         replay(&self.events, device);
         device.pop_scope();
     }
@@ -396,6 +412,7 @@ pub(crate) fn record(
             Operation::none(),
         )),
         events,
+        is_group: false,
         movable: None,
     };
     let kinds = Kinds {
@@ -444,6 +461,7 @@ pub(crate) fn record(
         let kept = Kept {
             scope,
             events: recorder.take(),
+            is_group: appearance.is_group,
             movable: appearance.is_placed().then_some(appearance),
         };
         push(kept, artwork, markup);
@@ -835,6 +853,8 @@ pub(crate) struct Appearance {
     /// isolated nor a knockout group and is painted in `Normal`: its elements painted
     /// one by one are the group.
     composited: Option<Composited>,
+    /// Whether that group is one its form states (11.6.6), where it is painted so.
+    is_group: bool,
     /// The appearance stream's own reference, packed `num << 16 | gen` as a
     /// form's identity is ([`tinker_pdf_content::Form::stream`]): the stream
     /// a sequence it opens is in (14.7.4.2).
@@ -987,6 +1007,8 @@ pub(crate) fn prepare(
         .as_dict()
         .cloned()
         .unwrap_or_default();
+    let group = GroupAttributes::of(doc, form_dict);
+    let composited = composited(doc, annotation, form_dict, group.as_ref());
 
     Ok(Appearance {
         rect,
@@ -996,18 +1018,24 @@ pub(crate) fn prepare(
         resources,
         no_zoom: flags.no_zoom(),
         no_rotate: flags.no_rotate(),
-        composited: composited(doc, annotation, form_dict),
+        is_group: group.is_some() && composited.is_none(),
+        composited,
         stream: (u64::from(form.num) << 16) | u64::from(form.gen),
     })
 }
 
-/// How the appearance `form` of `annotation` is painted where it is as one group: where
-/// the annotation's `/BM` is a blend mode other than `Normal`, and where the form's
-/// `/Group` says it is isolated or a knockout group.
-fn composited(doc: &CosDocument, annotation: &Dict, form: &Dict) -> Option<Composited> {
+/// How the appearance `form` of `annotation` is painted where it is as one object: where
+/// the annotation's `/BM` is a blend mode other than `Normal`, and where `group`, what the
+/// form's `/Group` says, is an isolated or a knockout group.
+fn composited(
+    doc: &CosDocument,
+    annotation: &Dict,
+    form: &Dict,
+    group: Option<&GroupAttributes>,
+) -> Option<Composited> {
     let blend = blend_of(doc, annotation);
-    let apart = blend != BlendMode::Normal
-        || GroupAttributes::of(doc, form).is_some_and(|group| group.isolated || group.knockout);
+    let apart =
+        blend != BlendMode::Normal || group.is_some_and(|group| group.isolated || group.knockout);
     apart.then(|| Composited {
         blend,
         form: form.clone(),
@@ -1132,6 +1160,9 @@ pub(crate) fn draw_prepared(
         provider,
         op.clone(),
     )));
+    if appearance.is_group {
+        device.appearance_group();
+    }
     appearance.interpret(appearance.transform_at(placement), device, &resources, 0);
     device.pop_scope();
 }

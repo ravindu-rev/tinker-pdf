@@ -1209,8 +1209,11 @@ fn the_group_an_appearance_is_reaches_every_reading_of_its_page() {
             })
             .collect();
         assert_eq!(groups, Vec::from_iter(read), "{what}");
+        // One that is neither isolated nor a knockout group is painted as its elements
+        // are, and is a group all the same.
         let analysis = page.analysis(&RenderOptions::default());
-        assert_eq!(analysis.transparency, read.is_some(), "{what}");
+        let is_transparent = read.is_some() || !group.is_empty();
+        assert_eq!(analysis.transparency, is_transparent, "{what}");
 
         // Alone, its rectangle from (10, 10): each colour over white.
         let alone = page
