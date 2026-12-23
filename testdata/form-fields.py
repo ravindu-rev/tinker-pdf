@@ -5,9 +5,9 @@ all this program computes is where each one landed, so the cross-reference
 table (7.5.4) names real offsets. Ruling 13's line is between supplying and
 adjudicating -- nothing here says whether the result is right. What says that
 is `the_committed_form_fixture_is_the_document_these_tests_assume` in
-crates/tinker-pdf-ffi/src/lib.rs, which opens the committed bytes with this
-engine and checks the ladder level, the strict validator's verdict and the
-field shapes.
+crates/tinker-pdf-cos/tests/form_fixture.rs, which opens the committed bytes
+with this engine and checks the ladder level, the strict validator's verdict
+and the field shapes.
 
 The document: an /AcroForm with a text field, a checkbox whose on state is not
 /Yes, and a radio pair -- the shapes edit.rs's own inline fixture uses -- plus
