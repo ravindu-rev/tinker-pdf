@@ -1300,33 +1300,30 @@ impl Stretch {
 }
 
 /// The boxes of `stretches`, those that stand against each other on a line as
-/// one, in the order their lines are first met.
+/// one, in the order the first of each is met.
 pub(super) fn boxes<'s>(stretches: impl Iterator<Item = &'s Stretch>) -> Vec<ExportBox> {
-    let mut lines: BTreeMap<u32, usize> = BTreeMap::new();
-    let mut held: Vec<Vec<Stretch>> = Vec::new();
-    for stretch in stretches {
-        let at = *lines.entry(stretch.line).or_insert_with(|| {
-            held.push(Vec::new());
-            held.len() - 1
-        });
-        if let Some(line) = held.get_mut(at) {
-            line.push(*stretch);
-        }
+    let mut lines: BTreeMap<u32, Vec<(usize, Stretch)>> = BTreeMap::new();
+    for (at, stretch) in stretches.enumerate() {
+        lines.entry(stretch.line).or_default().push((at, *stretch));
     }
-    let mut out = Vec::new();
-    for mut line in held {
-        crate::sort::by_key(&mut line, |stretch| (stretch.first, stretch.last));
-        let mut whole: Option<Stretch> = None;
-        for stretch in line {
-            match whole.as_mut().filter(|whole| whole.touches(&stretch)) {
-                Some(whole) => whole.take(&stretch),
-                None => out.extend(whole.replace(stretch)),
+    let mut out: Vec<(usize, Stretch)> = Vec::new();
+    for mut line in lines.into_values() {
+        crate::sort::by_key(&mut line, |(_, stretch)| (stretch.first, stretch.last));
+        let mut whole: Option<(usize, Stretch)> = None;
+        for (at, stretch) in line {
+            match whole.as_mut().filter(|(_, whole)| whole.touches(&stretch)) {
+                Some((first, whole)) => {
+                    *first = at.min(*first);
+                    whole.take(&stretch);
+                }
+                None => out.extend(whole.replace((at, stretch))),
             }
         }
         out.extend(whole);
     }
+    crate::sort::by_key(&mut out, |(at, _)| *at);
     out.into_iter()
-        .map(|stretch| ExportBox {
+        .map(|(_, stretch)| ExportBox {
             page: stretch.page,
             quad: stretch.quad,
         })
@@ -1336,6 +1333,61 @@ pub(super) fn boxes<'s>(stretches: impl Iterator<Item = &'s Stretch>) -> Vec<Exp
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The boxes of a text stand in its order: that of a formula between those of
+    /// the words on its two sides, though these are of one line and it is of none;
+    /// and of a line whose parts read against each other, one box for what stands
+    /// together, where the first of it is read.
+    #[test]
+    fn boxes_stand_in_the_order_of_what_they_hold() {
+        let at = |line: u32, first: u32, last: u32| {
+            let x = |at: u32| 10.0 * f64::from(at);
+            let foot = -20.0 * f64::from(line);
+            Stretch {
+                sentence: 0,
+                page: 0,
+                line,
+                first,
+                last,
+                quad: Quad {
+                    ul: (x(first), foot + 10.0),
+                    ur: (x(last + 1), foot + 10.0),
+                    ll: (x(first), foot),
+                    lr: (x(last + 1), foot),
+                },
+            }
+        };
+        let read = |stretches: &[Stretch]| -> Vec<(f64, f64, f64)> {
+            let bounds = boxes(stretches.iter())
+                .into_iter()
+                .map(|at| at.quad.bounds());
+            bounds
+                .map(|(left, foot, right, _)| (foot, left, right))
+                .collect()
+        };
+        // Two words, a formula, two words of the first line and one of the next.
+        assert_eq!(
+            read(&[
+                at(1, 0, 1),
+                at(1, 2, 3),
+                at(7, 0, 0),
+                at(1, 6, 7),
+                at(1, 8, 9),
+                at(2, 0, 4)
+            ]),
+            [
+                (-20.0, 0.0, 40.0),
+                (-140.0, 0.0, 10.0),
+                (-20.0, 60.0, 100.0),
+                (-40.0, 0.0, 50.0),
+            ]
+        );
+        // One read from the right, with a word in it that is read from the left.
+        assert_eq!(
+            read(&[at(1, 6, 8), at(1, 2, 3), at(1, 4, 5), at(1, 0, 0)]),
+            [(-20.0, 20.0, 90.0), (-20.0, 0.0, 10.0)]
+        );
+    }
 
     /// A text is cut at its spaces and wherever a sentence may end, a mark
     /// folded into the character before it, so that each of its sentences is a
