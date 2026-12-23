@@ -176,8 +176,9 @@ pub struct Glyph {
     /// stands for. `None` everywhere else, and where no known face draws it.
     pub outline_match: Option<OutlineMatch>,
     /// The font's ascent and descent and the glyph's outline bounds, where
-    /// the device asked for them ([`GlyphQueries::extents`]); `None`
-    /// everywhere else, and for a Type 3 glyph, whose shape is a procedure.
+    /// the device asked for them ([`GlyphQueries::extents`],
+    /// [`GlyphQueries::unmapped_extents`]); `None` everywhere else, and for a
+    /// Type 3 glyph, whose shape is a procedure.
     ///
     /// Boxed, so that a glyph no device asks this of — every glyph a
     /// recording of a drawing keeps — carries a word for it and no more.
@@ -211,7 +212,8 @@ pub struct Glyph {
 pub struct GlyphExtent {
     /// The font's ascent and its descent, the second below the baseline and
     /// so normally negative ([`crate::FontSource::font_extent`]); `None`
-    /// where the font states neither.
+    /// where the font states neither, and where the device asked for the
+    /// glyph's bounds alone ([`GlyphQueries::unmapped_extents`]).
     pub ascent_descent: Option<(f64, f64)>,
     /// The bounds of the glyph's outline, `(x0, y0, x1, y1)`
     /// ([`crate::FontSource::glyph_ink`]); `None` for a glyph that draws
@@ -247,6 +249,10 @@ pub struct GlyphQueries {
     /// The font's ascent and descent and each glyph's outline bounds
     /// ([`Glyph::extent`]).
     pub extents: bool,
+    /// The outline bounds of each glyph whose code maps to no text, and of no
+    /// other ([`Glyph::extent`], whose [`GlyphExtent::ascent_descent`] is then
+    /// `None`), where [`GlyphQueries::extents`] does not ask for them all.
+    pub unmapped_extents: bool,
     /// Which text-showing operator showed each glyph ([`Glyph::show`]).
     pub shows: bool,
     /// The text of each glyph whose code the document states none for, read

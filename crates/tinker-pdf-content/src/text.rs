@@ -1622,6 +1622,21 @@ const MAX_NESTED_SPANS: usize = 8;
 /// never loses text.
 const MAX_MCID_PROPS: usize = 1 << 16;
 
+impl PendingLine {
+    /// Whether a glyph whose baseline runs as `direction` says runs another way
+    /// than this line does.
+    fn is_turned_from(&self, direction: (f64, f64)) -> bool {
+        (self.direction.0 * direction.1 - self.direction.1 * direction.0).abs() > 0.01
+    }
+
+    /// Whether `anchor`, a glyph of device size `size`'s place on its baseline,
+    /// is off the baseline of this line, a horizontal one.
+    fn is_off(&self, anchor: (f64, f64), size: f64) -> bool {
+        let across = self.frame.across(anchor) - self.frame.across(self.origin);
+        across.abs() > size.max(1.0) * 0.5
+    }
+}
+
 struct PendingLine {
     chars: Vec<TextChar>,
     wmode: WritingMode,
@@ -2376,22 +2391,12 @@ fn inserted_space(
     wmode: WritingMode,
     span: Option<u32>,
 ) -> Option<TextChar> {
-    if wmode != WritingMode::Horizontal || line.wmode != WritingMode::Horizontal {
+    if wmode != WritingMode::Horizontal {
         return None;
     }
-    let (word_near, word_far) = line.word_extent?;
+    let (from, to, start) = word_gap(line, quad, size)?;
     let last = line.chars.last()?;
     let frame = line.frame;
-    let (near, far) = frame.extent(quad, quad.bounds());
-    let threshold = INSERTED_SPACE_GAP * last.size.max(size);
-    // Along the line, from the word's edge the gap starts at to the glyph's.
-    let (from, to, start) = if near - word_far > threshold {
-        (word_far, near, word_far)
-    } else if word_near - far > threshold {
-        (far, word_near, word_near)
-    } else {
-        return None;
-    };
     let (low, high) = [last.quad.ll, last.quad.lr, last.quad.ul, last.quad.ur]
         .into_iter()
         .map(|corner| frame.across(corner))
@@ -2428,6 +2433,26 @@ fn inserted_space(
         // It reads as part of the word it follows.
         lang: last.lang.clone(),
     })
+}
+
+/// The gap along `line`, a horizontal one, between its word so far and a glyph
+/// of em box `quad` and device size `size`, where it is wide enough for a word
+/// space ([`INSERTED_SPACE_GAP`]): its nearer and further ends, and the one the
+/// word ends at.
+fn word_gap(line: &PendingLine, quad: &Quad, size: f64) -> Option<(f64, f64, f64)> {
+    if line.wmode != WritingMode::Horizontal {
+        return None;
+    }
+    let (word_near, word_far) = line.word_extent?;
+    let threshold = INSERTED_SPACE_GAP * line.chars.last()?.size.max(size);
+    let (near, far) = line.frame.extent(quad, quad.bounds());
+    if near - word_far > threshold {
+        Some((word_far, near, word_far))
+    } else if word_near - far > threshold {
+        Some((far, word_near, word_near))
+    } else {
+        None
+    }
 }
 
 fn enclosing(quads: impl Iterator<Item = Quad>) -> Option<Quad> {
@@ -2581,7 +2606,9 @@ impl Device for TextDevice {
 
     /// The glyph a code with no text selects, where a fallback stands for
     /// it ([`Unmapped::Glyph`]), each glyph's extent, where a box option
-    /// builds a box from it ([`CharBoxes`]), and what its outline reads as,
+    /// builds a box from it ([`CharBoxes`]), or that of each with no text,
+    /// where spaces are inserted in gaps
+    /// ([`ExtractionOptions::insert_spaces`]), and what its outline reads as,
     /// where the options match outlines
     /// ([`ExtractionOptions::match_outlines`]), so the default reading parses
     /// no font program; and always the operator that showed each glyph, which
@@ -2590,6 +2617,9 @@ impl Device for TextDevice {
         GlyphQueries {
             unmapped_glyph_ids: self.options.unmapped == Unmapped::Glyph,
             extents: self.options.boxes != CharBoxes::EmBox,
+            // What draws and reads as nothing is no gap between two words
+            // ([`TextDevice::pass_over`]).
+            unmapped_extents: self.options.insert_spaces,
             // Every character says which operator drew it
             // ([`TextChar::show`]), what a writer's unmerged spans read.
             shows: true,
@@ -2705,20 +2735,20 @@ impl TextDevice {
     /// no text, so that the line's pen moves over it as over one whose code
     /// does map to something.
     fn show_unread(&mut self, glyph: &Glyph, state: &GraphicsState, type3: bool, ordinal: u32) {
-        if self.options.as_drawn || !glyph.transform.is_finite() {
+        if !glyph.transform.is_finite() {
             return;
         }
-        let states_nothing = match self
+        let states_nothing = self
             .stated
             .first()
+            .filter(|_| !self.options.as_drawn)
             .and_then(|span| self.stated_texts.get(usize::try_from(*span).ok()?))
-        {
-            Some(text) => text.is_empty(),
-            None => return,
-        };
-        if !states_nothing && self.span_reads {
+            .map(String::is_empty);
+        let Some(states_nothing) = states_nothing.filter(|nothing| *nothing || !self.span_reads)
+        else {
+            self.pass_over(glyph);
             return;
-        }
+        };
         let shown = self.shown_here(glyph, state, type3, ordinal);
         if states_nothing {
             self.place(glyph, "", Reads::of(""), shown);
@@ -2729,6 +2759,37 @@ impl TextDevice {
                 ended: None,
             });
         }
+    }
+
+    /// Takes `glyph`, which reads as nothing and becomes no character, into
+    /// the word it stands beside, where it draws something: a syllable drawn
+    /// as several glyphs of which one says all of it has no gap where the
+    /// others stand ([`ExtractionOptions::insert_spaces`]). One past a gap of
+    /// its own leaves the gap as it is, and one that draws nothing is a gap.
+    fn pass_over(&mut self, glyph: &Glyph) {
+        let is_drawn = glyph.extent.as_ref().is_some_and(|it| it.ink.is_some());
+        if !self.options.insert_spaces || !is_drawn || glyph.vertical {
+            return;
+        }
+        let Some(line) = &mut self.current else {
+            return;
+        };
+        let t = &glyph.transform;
+        let quad = em_box(t, em_extent(glyph.advance, glyph.size, false));
+        let anchor = glyph.baseline.unwrap_or((t.e, t.f));
+        let clip = self.options.clip;
+        if !quad.is_finite()
+            || line.is_turned_from((t.a, t.b))
+            || line.is_off(anchor, t.expansion())
+            || !clip.is_none_or(|clip| inside(clip, &quad))
+            || word_gap(line, &quad, t.expansion()).is_some()
+        {
+            return;
+        }
+        let (near, far) = line.frame.extent(&quad, quad.bounds());
+        line.word_extent = line
+            .word_extent
+            .map(|(low, high)| (low.min(near), high.max(far)));
     }
 
     /// What `glyph`, the glyph at place `ordinal`, takes from where it is
@@ -2754,6 +2815,9 @@ impl TextDevice {
     fn drop_unread(&mut self) {
         self.span_reads = true;
         let held = std::mem::take(&mut self.unread);
+        for unread in &held {
+            self.pass_over(&unread.glyph);
+        }
         if let Some(ended) = held.iter().filter_map(|unread| unread.ended).max() {
             self.end(ended);
         }
@@ -2853,14 +2917,10 @@ impl TextDevice {
                 // near where the previous one ended — measured horizontally in
                 // the line's own frame ([`Frame`]): along it and across it.
                 let frame = line.frame;
-                let turned =
-                    (line.direction.0 * direction.1 - line.direction.1 * direction.0).abs() > 0.01;
+                let turned = line.is_turned_from(direction);
                 let expected_gap = size.max(1.0) * 3.0;
                 let far = match wmode {
-                    WritingMode::Horizontal => {
-                        (frame.across(anchor) - frame.across(line.origin)).abs()
-                            > size.max(1.0) * 0.5
-                    }
+                    WritingMode::Horizontal => line.is_off(anchor, size),
                     WritingMode::Vertical => (anchor.0 - line.origin.0).abs() > size.max(1.0) * 0.5,
                 };
                 let backwards = match wmode {
@@ -4566,6 +4626,15 @@ mod tests {
                 .glyph_queries()
                 .unmapped_glyph_ids
         );
+        let spacing = TextDevice::with_options(&ExtractionOptions {
+            insert_spaces: true,
+            ..ExtractionOptions::default()
+        });
+        let inks = GlyphQueries {
+            unmapped_extents: true,
+            ..operators
+        };
+        assert_eq!(spacing.glyph_queries(), inks, "for what stands in a gap");
     }
 
     /// A source that stands each byte for itself but `0x01` and `0x02`,
@@ -5111,8 +5180,20 @@ mod tests {
         /// A glyph reading as this text is shown at this `x`; one of a code
         /// that maps to none where it is empty.
         Show(&'a str, f64),
+        /// A glyph that draws something, of a code that maps to no text, is
+        /// shown at this `x`.
+        Draw(f64),
         /// The text object ends and another begins (9.4.1).
         NextObject,
+    }
+
+    /// The glyph of a code that maps to no text, which draws something, at `x`.
+    fn picture(x: f64) -> Glyph {
+        let extent = GlyphExtent {
+            ascent_descent: None,
+            ink: Some((0.0, 0.0, 0.5, 0.7)),
+        };
+        with_extent(unmapped(2, x), Some(extent))
     }
 
     /// The page a device under `options` makes of `steps`.
@@ -5137,6 +5218,7 @@ mod tests {
                 Step::Close => d.end_marked_content(),
                 Step::Artifact => d.begin_marked_content(b"Artifact", true, None, None),
                 Step::Show("", x) => d.show_glyph(&unmapped(1, *x), &state),
+                Step::Draw(x) => d.show_glyph(&picture(*x), &state),
                 Step::Show(text, x) => d.show_glyph(&glyph(text, *x, 700.0, 10.0), &state),
                 Step::NextObject => {
                     d.end_text();
@@ -5357,6 +5439,7 @@ mod tests {
                 steps.extend(inside.iter().map(|step| match step {
                     Show(_, x) if reads => Show("x", *x),
                     Show(text, x) => Show(text, *x),
+                    Step::Draw(x) => Step::Draw(*x),
                     Artifact => Artifact,
                     NextObject => NextObject,
                     Open(_) | Close => Close,
@@ -5484,7 +5567,8 @@ mod tests {
         assert_eq!(chars[3].quad, lone);
     }
 
-    /// A source that answers every glyph's extent and counts the questions.
+    /// A source that answers every glyph's extent and counts the questions; a
+    /// code under 32 of it stands for no text.
     struct Measuring {
         fonts: std::cell::Cell<usize>,
         inks: std::cell::Cell<usize>,
@@ -5492,7 +5576,13 @@ mod tests {
 
     impl crate::interpret::FontSource for Measuring {
         fn decode(&self, font: &[u8], bytes: &[u8]) -> Vec<(u32, String, f64)> {
-            crate::interpret::FontSource::decode(&Simple, font, bytes)
+            let mut decoded = crate::interpret::FontSource::decode(&Simple, font, bytes);
+            for (code, text, _) in &mut decoded {
+                if *code < 32 {
+                    text.clear();
+                }
+            }
+            decoded
         }
         fn vertical_metrics(&self, font: &[u8], code: u32) -> (f64, f64, f64) {
             crate::interpret::FontSource::vertical_metrics(&Simple, font, code)
@@ -5509,7 +5599,8 @@ mod tests {
 
     /// **The interpreter asks for extents only where the device wants
     /// them**: the font's once a showing operator and the ink once a glyph,
-    /// under a box option, and nothing by default.
+    /// under a box option; the ink of the glyphs that say nothing, where
+    /// spaces are inserted; and nothing by default.
     #[test]
     fn the_interpreter_asks_for_extents_only_where_the_device_wants_them() {
         let content = b"BT /F 10 Tf 100 700 Td (ab) Tj [(c) -100 ( d)] TJ ET";
@@ -5528,6 +5619,20 @@ mod tests {
         assert_eq!((source.fonts.get(), source.inks.get()), (3, 5));
         let outlined = outlined.finish();
         assert_eq!(outlined.plain_text(), em.plain_text());
+
+        let source = Measuring {
+            fonts: std::cell::Cell::new(0),
+            inks: std::cell::Cell::new(0),
+        };
+        let mut spacing = TextDevice::with_options(&ExtractionOptions {
+            insert_spaces: true,
+            ..ExtractionOptions::default()
+        });
+        let said = b"BT /F 10 Tf 100 700 Td (a\x01\x02b c) Tj ET";
+        crate::interpret::interpret(said, Matrix::IDENTITY, &mut spacing, &source);
+        assert_eq!((source.fonts.get(), source.inks.get()), (0, 2));
+        assert_eq!(spacing.finish().plain_text(), "ab c\n");
+
         let quads: Vec<Quad> = drawn_chars(&outlined).into_iter().map(|(_, q)| q).collect();
         let at_a = &quads[0];
         assert!(
@@ -6210,6 +6315,79 @@ mod tests {
             glyph("f", 8.0, 700.0, 10.0),
         ];
         assert_eq!(with_spaces(&apart, true).plain_text(), "e\u{301} f\n");
+    }
+
+    /// **What draws and reads as nothing is no gap between two words**
+    /// (FT-17.7): a syllable drawn as several glyphs, of which one says all of
+    /// it, is whole, whichever glyph that is, in an `/ActualText` span or out of
+    /// one and however the page is read. A glyph that draws nothing is a gap,
+    /// and so is the room before one that stands apart itself, or on another
+    /// baseline.
+    #[test]
+    fn what_draws_and_reads_as_nothing_is_no_gap() {
+        use Step::{Close, Draw, Open, Show};
+        let read = |as_drawn: bool, steps: &[Step<'_>]| {
+            let options = ExtractionOptions {
+                insert_spaces: true,
+                as_drawn,
+                ..ExtractionOptions::default()
+            };
+            let page = spanned(&options, steps);
+            let lines = page.lines();
+            assert_eq!(lines.len(), 1);
+            let drawn = lines[0].chars.iter().map(|c| c.text.as_str());
+            drawn.collect::<String>()
+        };
+        for as_drawn in [false, true] {
+            let read = |steps: &[Step<'_>]| read(as_drawn, steps);
+            // Each glyph is five units wide.
+            assert_eq!(read(&[Show("a", 0.0), Draw(5.0), Show("b", 10.0)]), "ab");
+            let several = [Show("a", 0.0), Draw(5.0), Draw(10.0), Show("b", 15.0)];
+            assert_eq!(read(&several), "ab");
+            let blank = [Show("a", 0.0), Show("", 5.0), Show("b", 10.0)];
+            assert_eq!(read(&blank), "a b", "nothing is drawn there");
+            let apart = [Show("a", 0.0), Draw(8.0), Show("b", 13.0)];
+            assert_eq!(read(&apart), "a b", "a gap stands before it");
+            let after = [Show("a", 0.0), Draw(5.0), Show("b", 13.0)];
+            assert_eq!(read(&after), "a b", "a gap stands after it");
+            let back = [Show("b", 20.0), Draw(15.0), Show("a", 10.0)];
+            assert_eq!(read(&back), "ba", "the pen goes back");
+            let first = [
+                Show("a", 0.0),
+                Open("ki"),
+                Draw(5.0),
+                Show("ki", 10.0),
+                Close,
+                Show("b", 15.0),
+            ];
+            assert_eq!(read(&first), "akib", "what is said last is drawn first");
+            let last = [
+                Show("a", 0.0),
+                Open("ki"),
+                Show("ki", 5.0),
+                Draw(10.0),
+                Close,
+                Show("b", 15.0),
+            ];
+            assert_eq!(read(&last), "akib", "and the other way round");
+        }
+
+        // One raised onto another baseline is no part of the word.
+        let state = GraphicsState::new(Matrix::IDENTITY);
+        let mut device = TextDevice::with_options(&ExtractionOptions {
+            insert_spaces: true,
+            ..ExtractionOptions::default()
+        });
+        let mut above = picture(5.0);
+        above.transform.f = 720.0;
+        for shown in [
+            &glyph("a", 0.0, 700.0, 10.0),
+            &above,
+            &glyph("b", 10.0, 700.0, 10.0),
+        ] {
+            device.show_glyph(shown, &state);
+        }
+        assert_eq!(device.finish().plain_text(), "a b\n");
     }
 
     /// **Vertical lines take no space, and a turned line takes it in its own

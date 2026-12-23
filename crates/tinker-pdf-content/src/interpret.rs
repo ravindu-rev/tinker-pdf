@@ -494,8 +494,9 @@ pub trait FontSource {
     /// `None` — the default — for a glyph that draws nothing and where no
     /// outline is read.
     ///
-    /// Asked only where the device wants it
-    /// ([`crate::GlyphQueries::extents`]), once for each glyph shown, for
+    /// Asked only where the device wants it: once for each glyph shown
+    /// ([`crate::GlyphQueries::extents`]), or for each whose code maps to no
+    /// text ([`crate::GlyphQueries::unmapped_extents`]), for
     /// [`crate::GlyphExtent::ink`].
     fn glyph_ink(&self, font: &[u8], code: u32) -> Option<(f64, f64, f64, f64)> {
         let _ = (font, code);
@@ -4755,7 +4756,9 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
             } else {
                 None
             };
-            let extent = self.queries.extents.then(|| {
+            let is_measured =
+                self.queries.extents || (self.queries.unmapped_extents && text.is_empty());
+            let extent = is_measured.then(|| {
                 Box::new(GlyphExtent {
                     ascent_descent,
                     ink: self.fonts.glyph_ink(&font_name, code),
@@ -9033,6 +9036,7 @@ mod tests {
                 GlyphQueries {
                     unmapped_glyph_ids: true,
                     extents: true,
+                    unmapped_extents: true,
                     shows: true,
                     outline_matches: true,
                 }

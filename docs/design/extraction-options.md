@@ -224,7 +224,12 @@ that a mark drawn back over its base is inside its word: this glyph's near
 edge past the word's far end, or, for a pen moving left, the word's near end
 past this glyph's far edge — is more than **0.15 of an em** of the larger of
 this glyph's size and the last one's, the device adds a character before this
-glyph:
+glyph. A glyph whose code maps to no text, and which becomes no character, is
+in the word as well where it draws something and stands no such gap from it: of
+a syllable's glyphs one says all of it, and the others' room is no gap. The
+device asks for the outlines of those glyphs alone, and only under this option
+(`GlyphQueries::unmapped_extents`); a Type 3 glyph's, which is a procedure, it
+does not know, and its room is a gap. What is added is:
 
 - its text U+0020; its quad the gap, from the word's end to the glyph's edge
   along the baseline and as tall as the last glyph's em box; its origin the

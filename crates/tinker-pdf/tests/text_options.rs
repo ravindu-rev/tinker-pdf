@@ -12,12 +12,16 @@ mod epub_support;
 mod written_support;
 
 use epub_support::typeface::Face;
+use tinker_pdf::shaping::{write_run, Run};
 use tinker_pdf::{
     CharBoxes, Document, PlainTextOptions, Quad, SearchOptions, TextClip, TextFormat, TextOptions,
     TextRect, TextWarning, Unmapped,
 };
 use tinker_pdf_cos::build::{Glyph, PlacedGlyph};
 use tinker_pdf_cos::DocumentBuilder;
+use tinker_pdf_font::Sfnt;
+use tinker_pdf_shape::bidi::BaseDirection;
+use tinker_pdf_shape::Shaper;
 
 /// A one-page document whose content stream is `content`, with Helvetica
 /// as `/F0`.
@@ -859,6 +863,64 @@ fn a_gap_wider_than_the_threshold_reads_as_a_space_when_asked() {
             space.quad.bounds()
         );
     }
+}
+
+/// **A syllable of several glyphs is one word** (FT-17.7): of a cluster's
+/// glyphs one says all that it stands for, and the room the others are drawn in
+/// is no gap. Two words of Devanagari, whose vowel signs are drawn before the
+/// consonants they follow, set by their shaper, read back with the space between
+/// them and no other, whether the space is drawn or is room the pen leaves.
+#[test]
+fn a_syllable_of_several_glyphs_is_one_word() {
+    const WORDS: [&str; 2] = [
+        "\u{939}\u{93F}\u{928}",
+        "\u{915}\u{94D}\u{937}\u{93F}\u{924}\u{93F}\u{915}",
+    ];
+    let program = tinker_pdf_font::woff::decode(
+        include_bytes!(
+            "../../tinker-pdf-font-fallback-scripts/data/noto/NotoSansDevanagari-Regular.woff2"
+        ),
+        1 << 22,
+    )
+    .expect("the face unpacks");
+    let sfnt = Sfnt::parse(&program).expect("the face reads");
+    let read = |label: &str, runs: &[(&str, f64)]| {
+        let mut builder = DocumentBuilder::new();
+        assert!(builder.add_cid_font(b"C0", b"Face", &program));
+        let mut content = Vec::new();
+        for (text, x) in runs {
+            let run = Run {
+                font: b"C0",
+                shaper: Shaper::new(&sfnt),
+                size: 20.0,
+                matrix: [1.0, 0.0, 0.0, 1.0, *x, 40.0],
+                text,
+                direction: BaseDirection::Auto,
+                colour: None,
+            };
+            assert!(write_run(&mut builder, &mut content, &run));
+        }
+        builder.add_page(400.0, 100.0, |page| page.raw(&content));
+        let document = Document::open(built(label, builder)).expect("it opens");
+        let text = document.page(0).expect("a page").text_with(&TextOptions {
+            insert_spaces: true,
+            ..TextOptions::default()
+        });
+        let far = text.lines()[0].quad.bounds().2;
+        (text.plain_text(), far)
+    };
+    let phrase = WORDS.join(" ");
+    let (drawn, _) = read("two words of Devanagari", &[(&phrase, 20.0)]);
+    assert_eq!(drawn, format!("{phrase}\n"), "the space drawn is the one");
+    let (one, far) = read("a word of Devanagari", &[(WORDS[0], 20.0)]);
+    assert_eq!(one, format!("{}\n", WORDS[0]));
+    let apart = [(WORDS[0], 20.0), (WORDS[1], far + 6.0)];
+    let (parted, _) = read("two words set apart", &apart);
+    assert_eq!(
+        parted,
+        format!("{phrase}\n"),
+        "the room between them is one"
+    );
 }
 
 /// Each character of `text`, in reading order, with its box.
