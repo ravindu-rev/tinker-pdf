@@ -16,8 +16,9 @@ use std::sync::{Arc, Mutex};
 use cbz_support::{grey_jpeg, pdf, stream};
 use render_support::{curvy_font, ink};
 use tinker_pdf::write::{
-    save, ExternalFile, ExternalFiles, ExternalRefusal, ExternalReport, ExternalStreams,
-    SaveOptions, Saved,
+    save, BilevelCodec, ContinuousCodec, ExternalFile, ExternalFiles, ExternalRefusal,
+    ExternalReport, ExternalStreams, ImageCoding, ImagePolicy, ImageRecoding, SaveOptions, Saved,
+    UntouchedImageReason,
 };
 use tinker_pdf::{
     Document, FontPolicy, HostRefusal, ObjRef, RenderOptions, ResourceName, ResourceProvider,
@@ -597,4 +598,131 @@ fn a_save_that_is_not_asked_leaves_them() {
     let kept = external_keys(&document);
     assert!(kept.contains(&(4, "F")));
     assert_eq!(Name::FILTER, document.cos().intern(b"Filter"));
+}
+
+// ---- images, coded again ---------------------------------------------------------
+
+/// A page of three pictures and one's soft mask, each written by `write` as
+/// [`page`]'s streams are, and every one finer than 72 samples an inch.
+fn pictures(write: impl Fn(usize, &str, &str, &[u8]) -> Vec<u8>) -> Vec<u8> {
+    let content = concat!(
+        "0.8 0.9 1 rg 0 0 200 160 re f\n",
+        "q 40 0 0 40 10 100 cm /Shade Do Q\n",
+        "q 40 0 0 40 80 100 cm /Photo Do Q\n",
+        "0 0 0 rg q 40 0 0 40 10 20 cm /Ink Do Q\n",
+    );
+    let shade: Vec<u8> = (0..64 * 64u32)
+        .flat_map(|at| [at % 64 * 4, at / 64 * 4, 90].map(|v| v as u8))
+        .collect();
+    let mask: Vec<u8> = (0..64 * 64u32).map(|at| 255 - (at / 64) as u8).collect();
+    let ink: String = (0..64)
+        .map(|y| {
+            if y % 16 < 8 {
+                "F0F000F0FF0000FF"
+            } else {
+                "0F0FFF0F00FFFF00"
+            }
+        })
+        .collect();
+    let image = "/Type /XObject /Subtype /Image /Width 64 /Height 64";
+    pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        concat!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 160] /Contents 4 0 R ",
+            "/Resources << /XObject << /Shade 5 0 R /Photo 7 0 R /Ink 8 0 R >> >> >>"
+        )
+        .into(),
+        stream("", content.as_bytes()),
+        write(
+            5,
+            &format!("{image} /ColorSpace /DeviceRGB /BitsPerComponent 8 /SMask 6 0 R"),
+            "",
+            &shade,
+        ),
+        write(
+            6,
+            &format!("{image} /ColorSpace /DeviceGray /BitsPerComponent 8"),
+            "/FlateDecode",
+            &zlib_compress(&mask),
+        ),
+        write(
+            7,
+            &format!("{image} /ColorSpace /DeviceGray /BitsPerComponent 8"),
+            "/DCTDecode",
+            &grey_jpeg(64, 64),
+        ),
+        write(
+            8,
+            &format!("{image} /ImageMask true /BitsPerComponent 1"),
+            "/ASCIIHexDecode",
+            format!("{ink}>").as_bytes(),
+        ),
+    ])
+}
+
+/// **An image whose samples are in another file is coded again as the one that
+/// has them is**: resampled where it was finer than asked, by the same report, to
+/// the same streams and the same page. A save that leaves it in its file leaves
+/// it whole, for that reason and no filter's.
+#[test]
+fn an_external_image_recodes() {
+    let input = pictures(|number, dict, chain, _| {
+        let coded = coded(chain, "FFilter", "FDecodeParms");
+        stream(&format!("{dict} /F (img/{number}) {coded}"), b"")
+    });
+    let twin = pictures(|_, dict, chain, data| {
+        let coded = coded(chain, "Filter", "DecodeParms");
+        stream(&format!("{dict} {coded}"), data)
+    });
+    let whole = Document::open(twin.clone()).expect("it opens");
+    let held = [5, 6, 7, 8].map(|number| {
+        let bytes = whole.cos().stream_raw(ObjRef::new(number, 0));
+        (beside(&format!("img/{number}")), bytes.expect("it"))
+    });
+    let options = |external| SaveOptions {
+        external,
+        images: ImagePolicy::Recode(
+            ImageRecoding::new(ContinuousCodec::Flate, BilevelCodec::CcittG4).with_max_ppi(72.0),
+        ),
+        ..SaveOptions::default()
+    };
+    let recoded = |input: &[u8], external| {
+        let document = Document::open(input.to_vec()).expect("it opens");
+        let saved = save(&mut document.editor(), &options(external));
+        let opened = Document::open(saved.bytes).expect("it opens");
+        (saved.images.report().expect("the pass ran").clone(), opened)
+    };
+
+    let files = ExternalStreams::Internalise(ExternalFiles::new(Shelf::of(held)));
+    let (report, saved) = recoded(&input, files);
+    let (same, twin) = recoded(&twin, ExternalStreams::Keep);
+    assert_eq!(report, same);
+    assert_eq!(report.untouched, []);
+    let sizes: Vec<(u32, ImageCoding, (u32, u32))> = report
+        .recoded
+        .iter()
+        .map(|image| (image.image.num, image.coding, image.resized))
+        .collect();
+    assert_eq!(
+        sizes,
+        [
+            (5, ImageCoding::Flate, (32, 32)),
+            (6, ImageCoding::Flate, (32, 32)),
+            (7, ImageCoding::Flate, (32, 32)),
+            (8, ImageCoding::CcittG4, (64, 64)),
+        ]
+    );
+    same_streams(&saved, &twin);
+    let (drawn, twin) = (drawn(&saved), drawn(&twin));
+    assert!(ink(&twin) > 5_000, "the page draws something");
+    assert!(drawn.data == twin.data, "the pixels differ");
+
+    let (report, _) = recoded(&input, ExternalStreams::Keep);
+    assert_eq!(report.recoded, []);
+    for image in &report.untouched {
+        assert_eq!(image.reason, UntouchedImageReason::External);
+        assert_eq!(image.reason.to_string(), "its samples are in another file");
+    }
+    assert_eq!(report.untouched.len(), 4);
 }

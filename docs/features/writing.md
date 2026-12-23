@@ -793,7 +793,7 @@ of the page before the edit, by the rectangle the edit changed
 | A font-subsetting switch on `WriteOptions` | none, and deliberately — the field does not exist and `WriteOptions`' own doc comment says why | the pass is driven by the interpreter, which `tinker-pdf-cos` is below; a flag the crate carrying it cannot act on would read as done and do nothing, on the one path where that is a disclosure. The switch is `tinker_pdf::write::SaveOptions::fonts` | [fonts](fonts.md) |
 | Subsetting that *removes* anything on an incremental save | `SubsetOutcome::CutButTheOriginalsRemain`, and `removed()` is false | 7.5.6: the output starts with the original bytes, the original font programs among them. The pass still runs, because the smaller programs are what a reader resolves — but nothing has left the file | 7.5.6 |
 | An image switch on `WriteOptions` | none, and deliberately; the switch is `SaveOptions::images` | a resolution is where an image is drawn, which only the interpreter's walk knows, and `WriteOptions`' writer promises never to re-encode image bytes | [ROADMAP](../ROADMAP.md) |
-| Recoding an image stored through `Crypt`, a filter this build does not know, an image codec another filter follows, or an external `/F`; one its codec's decoder refuses; a stencil mask stored as a JPEG or a JPEG 2000 image | `UntouchedImageReason::Filter { name }`, `Codec { codec, why }`, `Stencil` (`what_a_stream_cannot_say_of_a_codecs_image_is_left_whole`) | there are no samples to code again | 7.4, 8.9.6.2 |
+| Recoding an image stored through `Crypt`, a filter this build does not know, or an image codec another filter follows; one its codec's decoder refuses; a stencil mask stored as a JPEG or a JPEG 2000 image; one whose samples are still in another file | `UntouchedImageReason::Filter { name }`, `Codec { codec, why }`, `Stencil` (`what_a_stream_cannot_say_of_a_codecs_image_is_left_whole`); `External`, which `SaveOptions::external` is the way past (`an_external_image_recodes`) | there are no samples to code again | 7.3.8.2, 7.4, 8.9.6.2 |
 | Recoding an image codec's image whose decoder named damage | `UntouchedImageReason::Damaged { warnings }` | the decoder fills in every sample it could not read, and a recoding would write that down as the picture and drop the bytes a better reader could use | — |
 | Recoding an image codec's image that names no `/ColorSpace` in a document defining a default for the device space its samples are in, a JPEG 2000 image in a colour of its file's own, or one whose space has another number of components than its samples | `UntouchedImageReason::UnstatedSpace`, `CodestreamColour`, `SpaceMismatch { space, samples }` | a stream has to name its space, and none it could name is the one the page draws the image in | 8.6.5.6, 7.4.9 |
 | Recoding a JPEG 2000 image masked by an opacity its colours are multiplied by, or that also names an `/SMask`, or that is itself a mask | `UntouchedImageReason::Opacity` | no soft mask alone says what the page does with it: it divides the colours, or applies two masks | Table 89 |
@@ -940,9 +940,11 @@ document is written twice: once whole, and once with its content, two images, a
 form and a font in other files and a decoy in each one's place.
 `an_external_stream_saves_self_contained` holds the save of the second to the
 first, stream by stream and pixel by pixel, with no key left that names another
-file. The rest hold each spelling of a file's name to the one it is asked for
-by, a file past a bound to its refusal, a stream no save writes to being asked
-of nobody, and a file taken into an encrypted document to being encrypted there.
+file; `an_external_image_recodes` holds the images coded again and resampled to
+the same report, streams and page as those that were whole. The rest hold each
+spelling of a file's name to the one it is asked for by, a file past a bound to
+its refusal, a stream no save writes to being asked of nobody, and a file taken
+into an encrypted document to being encrypted there.
 
 The image pass is `crates/tinker-pdf/tests/image_recode.rs`, and every
 expected answer there is the generator's input or arithmetic done in the file.

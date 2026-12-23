@@ -731,7 +731,7 @@ fn an_image_with_no_samples_to_give_is_refused_by_reason() {
         (
             "samples in another file",
             coded("/ColorSpace /DeviceRGB /F (elsewhere) /FFilter /DCTDecode"),
-            filter("F"),
+            SampleRefusal::External,
         ),
         (
             "fewer samples than the size asks for",

@@ -289,18 +289,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-32.2 | build | A structure-tree check and repair: parents that disagree with their children, cycles, spans that do not add up and table attributes, each found and fixed by name. | `crates/tinker-pdf/src/structure.rs`, `crates/tinker-pdf/tests/repair_on_demand.rs` (new) | `structure_repairs_hold_to_known_defects`: fixtures with each known defect are reported and repaired as the test expects, and a sound tree is left byte-identical. | — |
 | ED-32.3 | build | `tpdf repair`, with the structure check as an option. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | `tpdf repair` runs over `testdata/` fixtures to the facade's output. | ED-32.1, ED-32.2 |
 
-## ED-33 — External streams internalised
-
-**External streams internalised**: a stream with `/F` read through a host resource provider and written inside the file
-
-**Exit criterion.** an external-stream fixture saved self-contained renders identically
-
-**Doc:** — · **Depends on:** FI-27
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-33.2 | build | Image recoding takes an internalised stream, retiring the `UntouchedImageReason::Filter` refusal for an external `/F`. | `crates/tinker-pdf/src/recode.rs`, `crates/tinker-pdf/tests/external_streams.rs` (new) | `an_external_image_recodes`: an external image fixture recodes like an internal one. | ED-33.1 |
-
 ## ED-34 — References to removed pages dropped on save
 
 **References to removed pages dropped on save** (in `tinker-pdf-cos`)

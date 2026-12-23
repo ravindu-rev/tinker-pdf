@@ -97,9 +97,12 @@ pub enum SampleRefusal {
     /// of the five depths 8.9.5.1 allows for an image no codec coded, or a
     /// side past the 65 536 a fax and a JBIG2 image are read to.
     Geometry,
+    /// The stream's bytes are in another file (7.3.8.2), which a save takes in
+    /// where it is asked to ([`crate::write::SaveOptions::external`]).
+    External,
     /// The stream goes through a filter that gives no samples here: `Crypt`,
-    /// a name this build does not know, an image codec another filter follows,
-    /// or `F` for a stream whose bytes are in another file (7.3.8.2).
+    /// a name this build does not know, or an image codec another filter
+    /// follows.
     Filter {
         /// The filter's name, as the file writes it.
         name: String,
@@ -140,6 +143,7 @@ impl core::fmt::Display for SampleRefusal {
             SampleRefusal::Geometry => {
                 f.write_str("its dictionary states no size or depth its samples can have")
             }
+            SampleRefusal::External => f.write_str("its samples are in another file"),
             SampleRefusal::Filter { name } => {
                 write!(f, "stored through /{name}, which gives no samples here")
             }

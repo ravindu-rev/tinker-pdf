@@ -12622,15 +12622,15 @@ impl PageResources {
 
     /// The decoder an image's `/Filter` ends in, or the first name of it that
     /// gives no samples: a codec is read where it is the last, and whatever
-    /// follows one has nothing to read.
+    /// follows one has nothing to read. The `/Filter` of an image whose samples
+    /// are in another file is of what no reader looks at.
     fn sample_codec(&self, dict: &Dict) -> Result<crate::SampleCodec, crate::SampleRefusal> {
         use crate::SampleCodec;
         let refused = |name: &[u8]| crate::SampleRefusal::Filter {
             name: String::from_utf8_lossy(name).into_owned(),
         };
-        // 7.3.8.2: the data is in another file.
-        if dict.contains_key(self.name(b"F")) {
-            return Err(refused(b"F"));
+        if !self.doc.resolve_key(dict, self.name(b"F")).is_null() {
+            return Err(crate::SampleRefusal::External);
         }
         let filters = self.doc.resolve_key(dict, Name::FILTER);
         let names: Vec<Option<Name>> = match &*filters {

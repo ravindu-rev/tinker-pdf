@@ -99,9 +99,12 @@
 //! downsampling asked for says why in [`Recoded::resolution_kept`]:
 //!
 //! - **No samples to code**: a filter that gives none here (`Crypt`, a name
-//!   this build does not know, a codec another filter follows, a stream whose
-//!   bytes are in another file), a codec's own refusal, or a stencil mask
-//!   stored through a codec read for colour.
+//!   this build does not know, a codec another filter follows), a codec's own
+//!   refusal, or a stencil mask stored through a codec read for colour.
+//! - **Samples in another file** (7.3.8.2), which are not here to code. A save
+//!   that is asked to take them in ([`crate::write::SaveOptions::external`])
+//!   does it before this pass reads anything, and the image is then one like
+//!   any other; what it could not take in is left whole.
 //! - **Samples that are partly this reader's**: an image codec that gave every
 //!   sample and named the damage it stepped over to do it. The picture the
 //!   file still holds is left for a reader that makes more of it, and not
@@ -359,9 +362,11 @@ pub enum ImageCoding {
 pub enum UntouchedImageReason {
     /// The policy asks nothing of this kind of image.
     NotAsked,
+    /// Its bytes are in another file (7.3.8.2), and
+    /// [`crate::write::SaveOptions::external`] did not take them in.
+    External,
     /// Stored through a filter that gives no samples: `Crypt`, a name this
-    /// build does not know, an image codec another filter follows, or `F` for
-    /// a stream whose bytes are in another file (7.3.8.2).
+    /// build does not know, or an image codec another filter follows.
     Filter {
         /// The filter's name, as the file writes it.
         name: String,
@@ -450,6 +455,7 @@ impl core::fmt::Display for UntouchedImageReason {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             UntouchedImageReason::NotAsked => f.write_str("the policy asks nothing of it"),
+            UntouchedImageReason::External => f.write_str("its samples are in another file"),
             UntouchedImageReason::Filter { name } => {
                 write!(f, "stored through /{name}, which gives no samples here")
             }
@@ -506,6 +512,7 @@ impl From<SampleRefusal> for UntouchedImageReason {
             SampleRefusal::NotAnImage | SampleRefusal::Geometry | SampleRefusal::Samples => {
                 UntouchedImageReason::Undecodable
             }
+            SampleRefusal::External => UntouchedImageReason::External,
             SampleRefusal::Filter { name } => UntouchedImageReason::Filter { name },
             SampleRefusal::Codec { codec, why } => UntouchedImageReason::Codec { codec, why },
             SampleRefusal::ColorSpace => UntouchedImageReason::UnknownColourSpace,
