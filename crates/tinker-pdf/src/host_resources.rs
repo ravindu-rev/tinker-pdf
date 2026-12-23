@@ -53,6 +53,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use tinker_pdf_cos::dest::uri_of;
+use tinker_pdf_cos::filespec::FilePath;
 use tinker_pdf_zip::limits::MAX_ZIP_NAME_LEN;
 use tinker_pdf_zip::Limits as ContainerLimits;
 
@@ -172,6 +173,20 @@ pub enum HostRefusal {
     TooMany,
 }
 
+impl core::fmt::Display for HostRefusal {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            HostRefusal::TooLarge { bytes } => {
+                write!(f, "{bytes} bytes are more than one resource may have")
+            }
+            HostRefusal::BudgetSpent { bytes } => {
+                write!(f, "{bytes} bytes are more than the document may still take")
+            }
+            HostRefusal::TooMany => f.write_str("the document names more than it may ask for"),
+        }
+    }
+}
+
 /// A [`ResourceProvider`] as what a content document's references are read
 /// from: it names each, asks for it once, and holds what came back.
 ///
@@ -202,13 +217,17 @@ pub struct HostResources {
     provider: Arc<dyn ResourceProvider>,
     place: Place,
     /// Every name asked for, and what came of it.
-    asked: BTreeMap<ResourceName, Option<Vec<u8>>>,
+    asked: BTreeMap<ResourceName, Answer>,
     /// Bytes in `asked`.
     held: usize,
     tally: HostTally,
     refusals: Vec<(ResourceName, HostRefusal)>,
     limits: ContainerLimits,
 }
+
+/// What came of a name: the bytes a host has by it, or why there are none, which
+/// is no reason where it has nothing.
+type Answer = Result<Vec<u8>, Option<HostRefusal>>;
 
 impl HostResources {
     /// What `provider` answers for a document that lies at the root it serves.
@@ -260,33 +279,74 @@ impl HostResources {
         self.place.name(referring, reference, limits)
     }
 
+    /// The name of the file at `path`, a path in a file specification, which is
+    /// from where the document lies or from the root (7.11.2.2): its names are
+    /// what they are, and not the parts of a URL with escapes to undo.
+    pub(crate) fn file(&self, path: &FilePath, limits: &Limits) -> Option<ResourceName> {
+        // One that ends at a folder names no file.
+        let last = path.names.last()?;
+        if matches!(last.as_str(), "" | "." | "..") {
+            return None;
+        }
+        // Charged before anything is built from it, as `Place::name` charges
+        // what it is handed.
+        let long = path.names.iter().map(|name| name.len() + 1).sum::<usize>();
+        if long > limits.max_path_len {
+            return None;
+        }
+        let mut reference = String::with_capacity(long);
+        for (at, name) in path.names.iter().enumerate() {
+            if at > 0 || path.absolute {
+                reference.push('/');
+            }
+            for byte in name.bytes() {
+                if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+                    reference.push(char::from(byte));
+                } else {
+                    reference.push_str(&format!("%{byte:02X}"));
+                }
+            }
+        }
+        self.name("", &reference, limits)
+    }
+
     /// What `name` stands for, asked for the first time and remembered after.
     pub(crate) fn ask(&mut self, name: ResourceName) -> Result<(String, Vec<u8>), Unavailable> {
-        if !self.asked.contains_key(&name) {
+        match self.answer(&name) {
+            Ok(bytes) => Ok((name.as_str().to_owned(), bytes.to_vec())),
+            Err(_) => Err(Unavailable::Missing),
+        }
+    }
+
+    /// The bytes [`HostResources::ask`] hands back, or why there are none, which
+    /// is no reason where the host has nothing by the name.
+    pub(crate) fn answer(&mut self, name: &ResourceName) -> Result<&[u8], Option<HostRefusal>> {
+        if !self.asked.contains_key(name) {
             if self.asked.len() >= self.limits.max_entries {
                 // One sentence for them all: what is past the count is as many
                 // as the document cares to name.
                 if !matches!(self.refusals.last(), Some((_, HostRefusal::TooMany))) {
-                    self.refusals.push((name, HostRefusal::TooMany));
+                    self.refusals.push((name.clone(), HostRefusal::TooMany));
                 }
                 self.tally.refused += 1;
-                return Err(Unavailable::Missing);
+                return Err(Some(HostRefusal::TooMany));
             }
-            let answer = self.provider.resource(&name);
-            let taken = self.take(&name, answer);
+            let answer = self.provider.resource(name);
+            let taken = self.take(name, answer);
             self.asked.insert(name.clone(), taken);
         }
-        match self.asked.get(&name) {
-            Some(Some(bytes)) => Ok((name.as_str().to_owned(), bytes.clone())),
-            _ => Err(Unavailable::Missing),
+        match self.asked.get(name) {
+            Some(Ok(bytes)) => Ok(bytes),
+            Some(Err(why)) => Err(*why),
+            None => Err(None),
         }
     }
 
     /// What of an answer is inside the bounds, counted.
-    fn take(&mut self, name: &ResourceName, answer: Option<Vec<u8>>) -> Option<Vec<u8>> {
+    fn take(&mut self, name: &ResourceName, answer: Option<Vec<u8>>) -> Answer {
         let Some(bytes) = answer else {
             self.tally.unanswered += 1;
-            return None;
+            return Err(None);
         };
         let refusal = if bytes.len() > self.limits.max_entry_bytes {
             HostRefusal::TooLarge { bytes: bytes.len() }
@@ -295,11 +355,11 @@ impl HostResources {
         } else {
             self.held += bytes.len();
             self.tally.answered += 1;
-            return Some(bytes);
+            return Ok(bytes);
         };
         self.refusals.push((name.clone(), refusal));
         self.tally.refused += 1;
-        None
+        Err(Some(refusal))
     }
 }
 

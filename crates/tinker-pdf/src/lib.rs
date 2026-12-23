@@ -67,6 +67,7 @@ mod elements;
 mod embed;
 pub mod epub;
 pub mod export;
+mod external;
 mod fallback;
 pub mod fb2;
 mod font_metrics;

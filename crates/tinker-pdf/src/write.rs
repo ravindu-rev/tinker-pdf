@@ -135,6 +135,19 @@
 //! them; the original file embedded none, so nothing of the pass's is left
 //! in its prefix.
 //!
+//! # Streams in other files, taken in when asked
+//!
+//! [`SaveOptions::external`] is an [`ExternalStreams`], **off by default** as
+//! the passes above are: [`ExternalStreams::Keep`] writes a stream whose bytes
+//! are in another file (7.3.8.2) as the document has it, still in that file.
+//! Asked with an [`ExternalFiles`], the save asks its host for each such file
+//! and writes the bytes in the stream's own place, and reports each stream
+//! taken in or left, with its reason, on [`Saved::external`]
+//! (`crate::external`). It runs before every other pass, which then find a
+//! document whose streams are its own: a content stream taken in is walked for
+//! its fonts, and an image is recoded as any image is. An incremental save
+//! appends the streams with their bytes over the ones that had none.
+//!
 //! # Type 1 programs as CFF, when asked
 //!
 //! [`SaveOptions::type1`] is a [`Type1Programs`], **`Keep` by default**: a
@@ -182,6 +195,10 @@ use tinker_pdf_cos::{DocumentEditor, FullOpen, WriteMode, WriteOptions};
 
 pub use crate::embed::{
     EmbedReport, EmbedWarning, EmbeddedFont, EmbeddedFormat, FontEmbedding, LeftFont, LeftReason,
+};
+pub use crate::external::{
+    ExternalFile, ExternalFiles, ExternalRefusal, ExternalReport, ExternalStreams,
+    InternalisedStream, LeftExternal,
 };
 pub use crate::recode::{
     BilevelCodec, ContinuousCodec, ImageCoding, ImagePolicy, ImageRecoding, ImageReport,
@@ -251,6 +268,11 @@ pub struct SaveOptions {
     /// How the bytes are laid out: mode, version, linearization, object
     /// streams, compression, encryption and garbage collection.
     pub write: WriteOptions,
+    /// What happens to the streams whose bytes are in other files (7.3.8.2),
+    /// before anything else does. [`ExternalStreams::Keep`] — the default —
+    /// leaves each in its file; [`ExternalStreams::Internalise`] names the host
+    /// that is asked for the files, and writes each stream with its bytes.
+    pub external: ExternalStreams,
     /// What happens to the embedded font programs before any of that.
     pub fonts: FontPolicy,
     /// Whether the font pass rewrites the Type 1 programs it cuts as CFF.
@@ -419,6 +441,11 @@ impl SubsetOutcome {
 pub struct Saved {
     /// The file.
     pub bytes: Vec<u8>,
+    /// What [`SaveOptions::external`] asked for, and what came of it: `None`
+    /// for [`ExternalStreams::Keep`], which runs nothing, and otherwise every
+    /// stream whose bytes were in another file, taken in or left there, with its
+    /// reason — an empty report where there was none.
+    pub external: Option<ExternalReport>,
     /// What [`SaveOptions::fonts`] asked for, and what came of it.
     pub fonts: SubsetOutcome,
     /// What [`SaveOptions::images`] asked for, and what came of it.
@@ -475,6 +502,16 @@ pub fn save(editor: &mut DocumentEditor, options: &SaveOptions) -> Saved {
         .work()
         .cloned()
         .or_else(|| stats::tally(options.stats));
+    // What is in other files before anything is read of a stream. A rewrite
+    // that collects no garbage writes the streams nothing reaches too.
+    let external = match &options.external {
+        ExternalStreams::Keep => None,
+        ExternalStreams::Internalise(files) => {
+            let reached =
+                options.write.garbage_collect || options.write.mode == WriteMode::Incremental;
+            Some(crate::external::apply(editor, files, reached))
+        }
+    };
     // Images first: the font pass reads content streams, and nothing this
     // pass writes is one, so the order is free — and this way a later reader
     // of this function meets the passes in the order `SaveOptions` lists
@@ -536,6 +573,7 @@ pub fn save(editor: &mut DocumentEditor, options: &SaveOptions) -> Saved {
     }
     Saved {
         bytes: editor.save_counted(&write, work.as_deref()),
+        external,
         fonts,
         images,
         embedded,

@@ -1,0 +1,263 @@
+//! Streams whose bytes are in other files (7.3.8.2), taken into the file a save
+//! writes.
+//!
+//! A stream may name another file and leave its bytes there: an image a
+//! publishing system swaps in, a producer's shared colour profile. The document
+//! is then whole only where that file lies beside it, and this engine reads no
+//! file, so what such a stream holds is nothing until a host hands it over.
+//! [`crate::write::save`], asked by [`crate::write::SaveOptions::external`], asks
+//! the host for each and writes the bytes in the stream's own place, and the
+//! file it writes stands by itself.
+//!
+//! # What the host is asked for
+//!
+//! A stream's `/F` is a file specification (7.11): a URL, or a path from where
+//! the document lies or from the root of its file system. Each is asked of the
+//! same [`ResourceProvider`] the references of a loose file and of a book are,
+//! by the same names and under the same bounds ([`crate::host_resources`]): once
+//! for a name however many streams have it, never for one that climbs above the
+//! root the host serves, and from the root only where the host said where the
+//! document lies ([`ExternalFiles::at`]). A file system PDF does not define
+//! names nothing here. A specification that embeds its file (7.11.4) is read from
+//! the document, and nobody is asked.
+//!
+//! # What becomes of the stream
+//!
+//! The file's bytes stand as they came, under the filters `/FFilter` and
+//! `/FDecodeParms` state for them, which become the stream's `/Filter` and
+//! `/DecodeParms`. What stood between the stream's keywords, which 7.3.8.2 has a
+//! reader pass over, goes with `/F` and with the filters that were its own.
+//!
+//! # What is left
+//!
+//! A stream whose file does not come stays as it is, in another file, and is in
+//! [`ExternalReport::left`] with its [`ExternalRefusal`] (ruling 10). The rest
+//! are written, so a report with nothing left says that the file needs no other
+//! ([`ExternalReport::is_self_contained`]).
+
+use std::sync::Arc;
+
+use tinker_pdf_cos::embedded::{embedded_file_data, embedded_stream};
+use tinker_pdf_cos::filespec::{named_file, NamedFile};
+use tinker_pdf_cos::{DocumentEditor, InternaliseError, ObjRef, Object, Resolve};
+
+use crate::epub::Limits;
+use crate::host_resources::{HostRefusal, HostResources, ResourceName, ResourceProvider};
+
+/// What a save does with the streams whose bytes are in other files.
+#[derive(Clone, Debug, Default)]
+pub enum ExternalStreams {
+    /// Write each as the document has it, its bytes where they are. **The
+    /// default**: a save that was given no host has none to ask.
+    #[default]
+    Keep,
+    /// Write each with the bytes of its file, taken from these.
+    Internalise(ExternalFiles),
+}
+
+/// The files a document's external streams name, as its host answers for them.
+#[derive(Clone)]
+pub struct ExternalFiles {
+    provider: Arc<dyn ResourceProvider>,
+    address: Option<String>,
+}
+
+impl ExternalFiles {
+    /// What `provider` answers for a document that lies at the root it serves.
+    #[must_use]
+    pub fn new(provider: Arc<dyn ResourceProvider>) -> ExternalFiles {
+        ExternalFiles {
+            provider,
+            address: None,
+        }
+    }
+
+    /// What `provider` answers for a document that lies at `address`: a path
+    /// below the root it serves, or a URL, as
+    /// [`crate::OpenOptions::with_address`] takes one. `None` where it is
+    /// neither.
+    #[must_use]
+    pub fn at(provider: Arc<dyn ResourceProvider>, address: &str) -> Option<ExternalFiles> {
+        HostResources::at(Arc::clone(&provider), address)?;
+        Some(ExternalFiles {
+            provider,
+            address: Some(address.to_owned()),
+        })
+    }
+
+    fn host(&self) -> HostResources {
+        let provider = Arc::clone(&self.provider);
+        let at = |address: &String| HostResources::at(Arc::clone(&provider), address);
+        let placed = self.address.as_ref().and_then(at);
+        placed.unwrap_or_else(|| HostResources::new(provider))
+    }
+}
+
+impl core::fmt::Debug for ExternalFiles {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        // A provider is the host's and has no `Debug` of its own to ask.
+        f.debug_struct("ExternalFiles")
+            .field("address", &self.address)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What became of the streams whose bytes were in other files, reported by
+/// [`crate::write::save`] as [`crate::write::Saved::external`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ExternalReport {
+    /// Every one written with its bytes, in object order.
+    pub internalised: Vec<InternalisedStream>,
+    /// Every one that is still in another file, and why, in object order.
+    pub left: Vec<LeftExternal>,
+}
+
+impl ExternalReport {
+    /// Whether no stream was left in another file.
+    #[must_use]
+    pub fn is_self_contained(&self) -> bool {
+        self.left.is_empty()
+    }
+}
+
+/// A stream written with the bytes of the file it named.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InternalisedStream {
+    /// The stream.
+    pub stream: ObjRef,
+    /// The file.
+    pub file: ExternalFile,
+    /// How many bytes the file has.
+    pub bytes: usize,
+}
+
+/// Where the bytes of an external stream came from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ExternalFile {
+    /// The document, whose specification of the file embeds it (7.11.4) in this
+    /// stream.
+    Embedded(ObjRef),
+    /// The host, asked for this name.
+    Host(ResourceName),
+}
+
+/// A stream left in another file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LeftExternal {
+    /// The stream.
+    pub stream: ObjRef,
+    /// Why.
+    pub refusal: ExternalRefusal,
+}
+
+/// Why a stream was left in another file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ExternalRefusal {
+    /// Its `/F` names nothing a host can be asked for: it is no file
+    /// specification, it is of a file system PDF does not define, or its path
+    /// climbs above the root, starts from it while the host has not said where
+    /// the document lies, or has a character no file's name does.
+    Unnamed,
+    /// The host has nothing by this name.
+    Missing {
+        /// What it was asked for.
+        name: ResourceName,
+    },
+    /// What the host has by this name is past a bound.
+    Refused {
+        /// What it was asked for.
+        name: ResourceName,
+        /// Which bound.
+        refusal: HostRefusal,
+    },
+    /// The file is encrypted under one of the document's crypt filters (7.4.10),
+    /// which the file a save writes need not have.
+    Encrypted,
+}
+
+impl core::fmt::Display for ExternalRefusal {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            ExternalRefusal::Unnamed => f.write_str("its file has no name to ask for"),
+            ExternalRefusal::Missing { name } => write!(f, "{name} was not to be had"),
+            ExternalRefusal::Refused { name, refusal } => write!(f, "{name}: {refusal}"),
+            ExternalRefusal::Encrypted => f.write_str("its file is encrypted"),
+        }
+    }
+}
+
+/// Writes in `editor` every stream whose bytes are in another file with those
+/// bytes: those a save that collects garbage keeps, where `reached`, and
+/// otherwise every one there is.
+pub(crate) fn apply(
+    editor: &mut DocumentEditor,
+    files: &ExternalFiles,
+    reached: bool,
+) -> ExternalReport {
+    let mut host = files.host();
+    let mut report = ExternalReport::default();
+    for stream in editor.external_streams(reached) {
+        let Some(specification) = editor.external_specification(stream) else {
+            continue;
+        };
+        match take(editor, &mut host, stream, &specification) {
+            Ok(taken) => report.internalised.push(taken),
+            Err(refusal) => report.left.push(LeftExternal { stream, refusal }),
+        }
+    }
+    report
+}
+
+/// Writes `stream` with the bytes of the file `specification` is of.
+fn take(
+    editor: &mut DocumentEditor,
+    host: &mut HostResources,
+    stream: ObjRef,
+    specification: &Object,
+) -> Result<InternalisedStream, ExternalRefusal> {
+    // Asked before the host is. The other reason there is, that the stream is no
+    // external one, its caller has asked.
+    let encrypted = |_: InternaliseError| ExternalRefusal::Encrypted;
+    editor.check_internalise(stream).map_err(encrypted)?;
+    let (file, data) = file_of(editor, host, specification)?;
+    let bytes = data.len();
+    editor.internalise_stream(stream, data).map_err(encrypted)?;
+    Ok(InternalisedStream {
+        stream,
+        file,
+        bytes,
+    })
+}
+
+/// The file `specification` is of, and its bytes.
+fn file_of(
+    editor: &DocumentEditor,
+    host: &mut HostResources,
+    specification: &Object,
+) -> Result<(ExternalFile, Vec<u8>), ExternalRefusal> {
+    // A copy the document holds is the file, unless that is in another file too
+    // or does not decode: its name is still there to ask for.
+    let object = editor.resolve(specification);
+    let embedded = object
+        .as_dict()
+        .and_then(|dict| embedded_stream(editor, dict))
+        .filter(|stream| editor.external_specification(*stream).is_none());
+    if let Some(stream) = embedded {
+        if let Ok(file) = embedded_file_data(editor, stream) {
+            return Ok((ExternalFile::Embedded(stream), file.data));
+        }
+    }
+    let limits = &Limits::DEFAULT;
+    let name = match named_file(editor, specification) {
+        Some(NamedFile::Url(url)) => host.name("", &url, limits),
+        Some(NamedFile::Path(path)) => host.file(&path, limits),
+        _ => None,
+    };
+    let name = name.ok_or(ExternalRefusal::Unnamed)?;
+    match host.answer(&name) {
+        Ok(data) => Ok((ExternalFile::Host(name), data.to_vec())),
+        Err(None) => Err(ExternalRefusal::Missing { name }),
+        Err(Some(refusal)) => Err(ExternalRefusal::Refused { name, refusal }),
+    }
+}

@@ -186,7 +186,9 @@ host answers for whole draws as the same file with everything written into it,
 pixel for pixel; with no host nothing is asked, each reference is missing and
 named, and a host that answers nothing changes no byte of that document
 (`resource_provider.rs`). `HostResources` is the same provider for a creation
-call ([creation](creation.md)).
+call ([creation](creation.md)). A PDF's own streams that lie in other files are
+asked for when the document is saved, by the same names
+([writing](writing.md), "Streams in other files").
 
 *What it is asked for.* A reference is text an untrusted document wrote, and the
 host never sees it as it was written. It comes to a `ResourceName`, and every

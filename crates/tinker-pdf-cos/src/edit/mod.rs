@@ -31,6 +31,7 @@ mod basis;
 mod boxes;
 mod dests;
 mod docops;
+mod external;
 mod fields;
 mod files;
 mod flatten;
@@ -68,6 +69,7 @@ pub use forms::{
 };
 
 pub use docops::{byte_file_name, pdf_date, PageLabelError, PageLabelRange};
+pub use external::InternaliseError;
 pub use files::{AttachError, Detached, EmbeddedFile};
 pub use flatten::{FlattenPolicy, FlattenUsage, Flattened, KeptAnnotation, WhyKept};
 pub use graft::GraftMap;

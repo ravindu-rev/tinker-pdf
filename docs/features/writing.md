@@ -451,6 +451,37 @@ originals remain. Opt-in because a default that rewrote every Type 1
 program's format would change what other readers are handed without being
 asked.
 
+**Streams in other files, on the same door, off by default.** A stream may
+leave its bytes in another file, which its `/F` names (7.3.8.2), and this
+engine reads no file. `SaveOptions::external` is an `ExternalStreams`, `Keep`
+by default: each such stream is written as the document has it, its bytes where
+they were. `Internalise(ExternalFiles)` names a host that has the files, a
+`ResourceProvider` ([opening](opening.md), "What a document names outside
+itself"), and each stream whose file it has is written with the file's bytes as
+they came. `/FFilter` and `/FDecodeParms` become its `/Filter` and
+`/DecodeParms`; `/F` goes, and with it the bytes between the stream's keywords
+and what was said of them, which 7.3.8.2 has a reader pass over. A `/Crypt`
+filter that is `/Identity` (7.4.10) goes too: a file's bytes are nobody's
+ciphertext, and are encrypted with the rest where the save encrypts. The pass
+runs before the others, so a content stream taken in is walked for its fonts
+and an image is coded again as any image is; a save that collects garbage, or
+appends, takes in only what the trailer reaches.
+
+What the host is asked for is the file a file specification names (7.11): a
+path from where the document lies (`ExternalFiles::at`) or from its file
+system's root, by its Unicode name where it has one, its parts as they are and
+not in a URL's escapes, or a URL where `/FS` says so. It comes to a
+`ResourceName` by a reference's own rules, is asked for once however many
+streams have it, and is held to a reference's bounds. A specification that
+embeds its file (7.11.4) is answered from the document, and nobody is asked.
+`Saved::external` is `None` for `Keep` and otherwise an `ExternalReport`:
+`internalised`, each stream with its file and that file's length, and `left`,
+each stream still in another file with its `ExternalRefusal`;
+`is_self_contained` says that there is none. For a caller that has the bytes in
+hand, `DocumentEditor::external_streams` lists the streams,
+`external_specification` hands back what one names and `internalise_stream`
+writes one with its bytes.
+
 **Images, on the same door, off by default.** `SaveOptions::images` is an
 `ImagePolicy`, `Keep` by default — the pass is not entered and every image
 stream is written through as the file stored it. `Recode(ImageRecoding)`
@@ -776,6 +807,7 @@ of the page before the edit, by the rectangle the edit changed
 | Embedding a missing font that is written directly into a resource dictionary, that a form field's `/DA` may draw with, or that a Type 3 font's own `/Resources` names | `LeftReason::NotAnObject`, `FieldResource`, `Type3Resource` | there is no object to address; a field may draw any character; the codes are credited to another font | 12.7.3.3, 9.6.5 |
 | Embedding a missing font whose cut still advances a drawn code otherwise than its width, or a TrueType font with a drawn code that reads as no text | `LeftReason::WidthsDisagree { code }`, `LeftReason::NoText { code }` | embedded, the font would fail ISO 19005's metrics clause, or state no text for a code where only its `/ToUnicode` can (`a_face_that_cannot_meet_a_clause_is_left_and_named`) | ISO 19005-1 6.3.6, 6.3.8 |
 | Embedding a missing composite font whose face is not a CID-keyed CFF of the font's own character collection, or whose collection is `Identity` | `LeftReason::NotOfItsCollection` | any other face is drawn under the font through a character, and embedding it would make that approximation of each CID the font's own in every reader (`a_composite_font_whose_face_is_not_of_its_collection_is_left_and_named`) | 9.7.4.2 |
+| Taking in a stream whose file its host has not, whose file is past a bound, whose `/F` comes to no name a host can be asked for, or whose file is under one of the document's crypt filters | `ExternalRefusal::Missing { name }`, `Refused { name, refusal }`, `Unnamed`, `Encrypted`, in `ExternalReport::left` (`a_missing_resource_is_a_typed_refusal`, `a_host_is_asked_for_each_file_by_one_name`); the stream stays in its file and the rest are taken in | what a stream holds is that file's, and a file written with something else in its place would say that it was whole | 7.3.8.2, 7.4.10, 7.11 |
 
 ## Verified
 
@@ -902,6 +934,15 @@ of the face their imports make, and each encoding that differs under the
 dictionary the pages' contents share with the face once, by the save's own
 count; the face's copies leave one program, and every page keeps a content
 stream of its own.
+
+Streams in other files are `crates/tinker-pdf/tests/external_streams.rs`, whose
+document is written twice: once whole, and once with its content, two images, a
+form and a font in other files and a decoy in each one's place.
+`an_external_stream_saves_self_contained` holds the save of the second to the
+first, stream by stream and pixel by pixel, with no key left that names another
+file. The rest hold each spelling of a file's name to the one it is asked for
+by, a file past a bound to its refusal, a stream no save writes to being asked
+of nobody, and a file taken into an encrypted document to being encrypted there.
 
 The image pass is `crates/tinker-pdf/tests/image_recode.rs`, and every
 expected answer there is the generator's input or arithmetic done in the file.

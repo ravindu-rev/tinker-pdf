@@ -299,7 +299,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-33.1 | build | External streams internalised on save: a stream's `/F` bytes read through FI-27's host resource provider and written inside the file, with `/FFilter` and `/FDecodeParms` becoming `/Filter` and `/DecodeParms`. | `crates/tinker-pdf-cos/src/write.rs`, `crates/tinker-pdf/src/write.rs`, `crates/tinker-pdf/tests/external_streams.rs` (new), `docs/features/writing.md` | `external_streams.rs` (new) `an_external_stream_saves_self_contained`: the saved fixture has no `/F`, needs no provider, and renders identically; a missing resource is a typed refusal. | FI-27.1 |
 | ED-33.2 | build | Image recoding takes an internalised stream, retiring the `UntouchedImageReason::Filter` refusal for an external `/F`. | `crates/tinker-pdf/src/recode.rs`, `crates/tinker-pdf/tests/external_streams.rs` (new) | `an_external_image_recodes`: an external image fixture recodes like an internal one. | ED-33.1 |
 
 ## ED-34 — References to removed pages dropped on save

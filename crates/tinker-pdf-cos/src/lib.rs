@@ -54,6 +54,7 @@ pub mod doc;
 pub mod edit;
 pub mod embedded;
 pub mod extensions;
+pub mod filespec;
 pub mod fill;
 pub mod flight;
 pub mod font;
@@ -149,8 +150,8 @@ pub use edit::{
 // sanitising.
 pub use edit::{
     AttachError, DeletedObject, Detached, EmbeddedFile, EntryHolder, FlattenPolicy, FlattenUsage,
-    Flattened, KeptAnnotation, MetadataSync, PageLabelError, PageLabelRange, PathStep, Removal,
-    RemovedEntry, Sanitise, SanitiseReport, SaveRefusal, WhyKept,
+    Flattened, InternaliseError, KeptAnnotation, MetadataSync, PageLabelError, PageLabelRange,
+    PathStep, Removal, RemovedEntry, Sanitise, SanitiseReport, SaveRefusal, WhyKept,
 };
 // The object graph on the editor: by path, compared, and copied from one
 // document to another.
