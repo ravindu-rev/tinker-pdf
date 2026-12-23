@@ -614,7 +614,7 @@ struct Placed {
     greatest: Object,
 }
 
-/// The shape both trees share, over keys already sorted and unique.
+/// The shape both trees share, over keys already sorted.
 fn write_tree(
     entries: Vec<(Object, Object)>,
     leaf_key: Name,

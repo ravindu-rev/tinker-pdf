@@ -469,7 +469,9 @@ impl DocumentEditor {
         };
         let mut changed = false;
         if let Some(tree) = root.get(parents).cloned() {
-            let had = crate::sort::map(trees::number_tree_of(self, &tree));
+            let mut had = trees::number_tree_of(self, &tree);
+            // Of two for one place a lookup finds the first.
+            had.dedup_by_key(|(place, _)| *place);
             let mut left = Vec::with_capacity(had.len());
             let mut same = true;
             for (place, value) in had {
@@ -500,16 +502,14 @@ impl DocumentEditor {
             }
         }
         if let Some(tree) = root.get(names).cloned() {
-            let mut left: Vec<_> = crate::sort::map(trees::name_tree_of(self, &tree))
-                .into_iter()
-                .collect();
+            let mut left = trees::name_tree_of(self, &tree);
             let had = left.len();
             left.retain(|(_, element)| !gone.has(element));
             if left.len() < had {
                 changed = true;
                 root = without(&root, names);
                 let left = Some(left).filter(|left| !left.is_empty());
-                if let Some(Ok(tree)) = left.map(|left| self.add_name_tree_stated(left)) {
+                if let Some(Ok(tree)) = left.map(|left| self.rewrite_name_tree(left)) {
                     root.insert(names, Object::Ref(tree));
                 }
             }
@@ -718,22 +718,22 @@ impl DocumentEditor {
         let mut known = BTreeSet::new();
         let (tables, _) = self.names_dictionary();
         for (key, tree) in tables.iter() {
-            let mut left = crate::sort::map(trees::name_tree_of(self, tree));
+            let mut left = trees::name_tree_of(self, tree);
             let had = left.len();
-            left.retain(|name, value| {
+            left.retain(|(name, value)| {
                 if *key != destinations {
                     return !matches!(self.told(value, gone, 0), Told::Gone);
                 }
-                known.insert(name.clone());
                 let stays = !self.leads_there(value, gone);
-                if !stays {
+                // Of two under one name a lookup finds the first.
+                if known.insert(name.clone()) && !stays {
                     gone.names.insert(name.clone());
                 }
                 stays
             });
             if left.len() < had {
                 let left = Some(left).filter(|left| !left.is_empty());
-                let tree = left.map(|left| self.add_name_tree_stated(left.into_iter().collect()));
+                let tree = left.map(|left| self.rewrite_name_tree(left));
                 let tree = tree.and_then(Result::ok);
                 self.set_names_entry(*key, tree.map(Object::Ref));
             }
@@ -1350,6 +1350,67 @@ mod tests {
         let names: Vec<_> = trees::name_tree_in(&editor, names);
         assert_eq!(names.len(), 1);
         assert_eq!(names[0].0, b"here");
+    }
+
+    /// Of two entries under one name a lookup finds the first, and by that one it is
+    /// judged whether what goes by the name goes anywhere. Each of them stays or goes
+    /// by itself, in the numbers of the file.
+    #[test]
+    fn a_name_given_twice_is_what_its_first_entry_says() {
+        let link = |to: &str| format!("<< /Subtype /Link /Rect [0 0 9 9] /Dest ({to}) >>");
+        let [here, there] = ["here", "there"].map(link);
+        let editor = left(
+            "/Names << /Dests << /Names [(here) [3 0 R /XYZ 1.23456789 2.5 null] \
+             (here) [4 0 R /Fit] (there) [6 0 R /Fit] (there) [5 0 R /FitH 9.87654321]] >> >>",
+            &[
+                (3, "<< /Type /Page /Parent 2 0 R /Annots [10 0 R 11 0 R] >>"),
+                (10, &here),
+                (11, &there),
+            ],
+        );
+        holds(
+            &editor,
+            3,
+            "<< /Type /Page /Parent 2 0 R /Annots [10 0 R] >>",
+        );
+        holds(&editor, 10, &here);
+        let names = editor.under_catalog(editor.intern(b"Names"));
+        let tree = names.and_then(|names| names.get_ref(editor.intern(b"Dests")));
+        holds(
+            &editor,
+            tree.expect("a tree of its own").num,
+            "<< /Names [(here) [3 0 R /XYZ 1.23456789 2.5 null] \
+             (there) [5 0 R /FitH 9.87654321]] >>",
+        );
+    }
+
+    /// As it is with the names of elements, and with what the content of a page is
+    /// for.
+    #[test]
+    fn an_element_found_twice_is_the_first() {
+        let editor = left(
+            "/StructTreeRoot 20 0 R",
+            &[
+                (3, "<< /Type /Page /Parent 2 0 R /StructParents 0 >>"),
+                (4, "<< /Type /Page /Parent 2 0 R /StructParents 1 >>"),
+                (
+                    20,
+                    "<< /Type /StructTreeRoot /K [22 0 R 23 0 R] \
+                      /ParentTree << /Nums [0 [22 0 R] 0 [23 0 R] 1 [23 0 R]] >> \
+                      /IDTree << /Names [(one) 22 0 R (one) 23 0 R] >> >>",
+                ),
+                (22, "<< /S /P /P 20 0 R /Pg 3 0 R /K 0 >>"),
+                (23, "<< /S /P /P 20 0 R /Pg 4 0 R /K 0 >>"),
+            ],
+        );
+        let root = editor.dict_of(at(20)).expect("the root");
+        for (tree, says) in [
+            (&b"ParentTree"[..], "<< /Nums [0 [22 0 R]] >>"),
+            (b"IDTree", "<< /Names [(one) 22 0 R] >>"),
+        ] {
+            let tree = root.get_ref(editor.intern(tree)).expect("the tree");
+            holds(&editor, tree.num, says);
+        }
     }
 
     #[test]

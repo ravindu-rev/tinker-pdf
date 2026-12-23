@@ -348,7 +348,7 @@ impl DocumentEditor {
     }
 
     /// [`DocumentEditor::add_name_tree_stated`] for a tree the document has, with an entry
-    /// more or one changed: two that it has under one name both stay
+    /// more, one changed or some gone: two that it has under one name both stay
     /// ([`trees::rewrite_name_tree`]).
     pub(super) fn rewrite_name_tree(
         &mut self,
