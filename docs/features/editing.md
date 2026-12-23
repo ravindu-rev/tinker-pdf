@@ -2011,6 +2011,18 @@ it is to say. The text is laid out where the old one stood
 - **a line that ended by itself ends there still**, as the lines of an address do, which
   had room for what comes next; and so does one at each line feed of the new text
   (`a_line_that_ends_by_itself_does_so_still`);
+- **a line is drawn as the bidi algorithm has it in its paragraph** (UAX #9): a number
+  and a word of the other direction keep their own order inside it, and Arabic letters
+  are joined (`joined_letters_are_laid_out_from_the_right`). A word that stays is drawn
+  the other way about where what stands beside it, on another line as well, has it so
+  (`a_line_stands_by_the_levels_of_its_paragraph`), and a line feed, or a line that
+  ended by itself, parts two paragraphs
+  (`a_line_that_ends_by_itself_is_the_last_of_its_paragraph`). The text goes the way the
+  paragraph did, or its element says it does. One that has less than half of the letters
+  left that went that way is another text, and goes as its own do, and one that holds
+  nothing that is drawn from the right goes from the left
+  (`a_new_text_goes_its_own_way`). Its lines are flush with the side they were, and a
+  justified one is filled from either (`lines_are_filled_from_the_right`);
 - **a word is parted at a soft hyphen, U+00AD**, where a line ends in it and nowhere
   else. The hyphen that is shown there is in a sequence that states it, so the text
   reads back with it, and one that was shown for that alone is taken off where no line

@@ -24,6 +24,7 @@ mod carry;
 mod claims;
 mod clusters;
 mod codes;
+mod compared;
 mod cuts;
 mod edges;
 mod edits;

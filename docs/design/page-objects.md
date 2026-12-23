@@ -774,8 +774,9 @@ holds what knows a document:
   of each page, `blocks.rs`, what the lines of the rest say, `readings.rs`, which way a
   paragraph goes and what its lines read as in it, `stands_for.rs`, which glyphs show
   what of a text a sequence states, and `edges.rs`, how a paragraph is set; and
-  `shaped.rs`, what a paragraph's fonts show another text by, over `words.rs`, which
-  words of the two are the same;
+  `shaped.rs`, what a paragraph's fonts show another text by, over `compared.rs`, what
+  of the paragraph that has still and which way it goes, and `words.rs`, which words of
+  the two are the same;
 - `edits.rs`, what the texts paragraphs are to have ask of the runs that show them, over
   `reflow.rs`, where each part of such a text stands, `pieces.rs`, what those parts are,
   and `lines.rs`, how many of them a line holds;

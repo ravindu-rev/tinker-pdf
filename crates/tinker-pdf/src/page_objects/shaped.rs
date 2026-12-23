@@ -7,16 +7,16 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use tinker_pdf_content::TextState;
-use tinker_pdf_shape::bidi::{self, BaseDirection};
 
 use super::carry::{Known, Stream};
 use super::clusters::clusters;
 use super::codes::{marks_nothing, ShownBy};
+use super::compared::Compared;
 use super::paragraph::Found;
 use super::scope::ReadScope;
 use super::setting::{Said, Setter, Shows};
 use super::text::language_of;
-use super::words::{as_one, compared, is_space, Was};
+use super::words::{is_space, Was};
 use super::{ObjectId, ObjectKind, PageObjects, Paragraph, ShownGlyph, TextRun};
 use crate::{DocumentEditor, FontMetrics, WritingMode};
 
@@ -91,15 +91,6 @@ impl PageObjects {
         let mut styles = Styles::of(self, paragraph, found, &streams, &known);
         Some(styles.shaped(paragraph, text))
     }
-}
-
-/// Which way `text` goes in the place of `paragraph`, whatever lines are ended in it.
-pub(super) fn levels(paragraph: &Paragraph, text: &str) -> bidi::Paragraph {
-    let direction = match paragraph.rtl {
-        true => BaseDirection::RightToLeft,
-        false => BaseDirection::LeftToRight,
-    };
-    bidi::Paragraph::new(&as_one(text), direction)
 }
 
 /// The runs of a paragraph, each as the style of what is set anew in it.
@@ -243,8 +234,9 @@ impl<'s> Styles<'s> {
 
     /// What shows `text` in the place of `paragraph`, whose runs they are.
     fn shaped(&mut self, paragraph: &Paragraph, text: &str) -> Shaped {
-        let levels = levels(paragraph, text);
-        let said = Said::of(text, &levels);
+        let compared = Compared::of(self.page, paragraph, self.found, text);
+        let goes = compared.goes();
+        let said = Said::of(text, &goes);
         let mut out = Shaped::default();
         // By the run each is of.
         let mut runs: Vec<usize> = Vec::new();
@@ -258,7 +250,7 @@ impl<'s> Styles<'s> {
                 text,
             });
         };
-        for word in compared(&paragraph.text, text, |at| self.found.goes_on(at)) {
+        for word in compared.words {
             let styled = match word.was {
                 Was::Same(at) => {
                     for (stood, says) in self.found.draws(at..at + word.of.len()) {

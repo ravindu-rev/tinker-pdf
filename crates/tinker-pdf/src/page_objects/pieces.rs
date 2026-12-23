@@ -10,16 +10,16 @@ use std::rc::Rc;
 use tinker_pdf_shape::bidi::{self, Level};
 use tinker_pdf_shape::unicode::default_ignorable;
 
-use super::blocks::ended_early;
 use super::codes::Lacks;
+use super::compared::{Compared, Levels};
 use super::edges::{both, Edges, Frame};
 use super::paragraph::{ideographic, Found};
 use super::setting::{Said, Set, Share, SOFT_HYPHEN, SPACE_EMS};
-use super::shaped::{levels, Styles};
+use super::shaped::Styles;
 use super::statements::Parts;
-use super::stretch::{Stood, Unit};
+use super::stretch::Stood;
 use super::text::lacking;
-use super::words::{compared, is_end, is_space, Was, Word};
+use super::words::{Was, Word};
 use super::{EditError, ObjectId, Paragraph};
 use crate::{Alignment, WritingMode};
 
@@ -84,6 +84,13 @@ pub(super) struct Kept {
     /// From where to where along it they stand, as it reads.
     pub(super) from: f64,
     pub(super) to: f64,
+}
+
+impl Kept {
+    /// Whether it stood before `other` on their line.
+    pub(super) fn is_before(&self, other: &Kept) -> bool {
+        self.ranks.end <= other.ranks.start
+    }
 }
 
 impl Piece {
@@ -164,106 +171,6 @@ impl Filling<usize> {
     }
 }
 
-/// A line of the paragraph as it is, measured as it reads: back from the right, where it
-/// reads from there.
-#[derive(Clone, Debug)]
-pub(super) struct Line {
-    /// Where it begins, and where it ends, the white space at the end not counted.
-    pub(super) from: f64,
-    pub(super) to: f64,
-    /// Where the first of it to be seen stands.
-    pub(super) ink: f64,
-    /// The first and the last of its units there is something to see of.
-    pub(super) shows: Option<(usize, usize)>,
-    order: Order,
-    /// The unit that is the hyphen a word is parted by at its end.
-    hyphen: Option<usize>,
-    /// Which of the paragraph's characters the first of it is.
-    begins: Option<usize>,
-    /// Whether it ended though it had room for the first word of the next.
-    pub(super) is_ended: bool,
-    /// Whether all of it stands at one level.
-    is_even: bool,
-}
-
-/// How the units of a line stand along it.
-#[derive(Clone, Debug)]
-struct Order {
-    /// The place of each among them, and the one at each place.
-    ranks: Vec<usize>,
-    units: Vec<usize>,
-}
-
-impl Order {
-    /// That of `units`, on a line that reads from right to left or not.
-    fn of(units: &[Unit], rtl: bool) -> Order {
-        let mut order: Vec<usize> = (0..units.len()).collect();
-        crate::sort::by_key(&mut order, |at| {
-            let unit = units.get(*at);
-            unit.map(|unit| (unit.glyphs.start, unit.glyphs.end))
-        });
-        if rtl {
-            order.reverse();
-        }
-        let mut ranks = vec![0; units.len()];
-        for (rank, at) in order.iter().enumerate() {
-            if let Some(own) = ranks.get_mut(*at) {
-                *own = rank;
-            }
-        }
-        Order {
-            ranks,
-            units: order,
-        }
-    }
-
-    fn rank(&self, unit: usize) -> Option<usize> {
-        self.ranks.get(unit).copied()
-    }
-
-    fn unit(&self, rank: usize) -> Option<usize> {
-        self.units.get(rank).copied()
-    }
-}
-
-/// The level each character of a text stands at, by where it begins.
-struct Levels {
-    begins: Vec<usize>,
-    levels: Vec<Level>,
-}
-
-impl Levels {
-    fn of(paragraph: &bidi::Paragraph) -> Levels {
-        let own = paragraph.levels().iter().enumerate();
-        let own = own.map(|(at, level)| (!paragraph.is_removed(at)).then_some(*level));
-        let own: Vec<Option<Level>> = own.collect();
-        // What UAX #9 gives none goes with what comes before it, and before anything has
-        // one with what does first.
-        let mut last = own.iter().find_map(|level| *level);
-        let levels = own.into_iter().map(|level| {
-            last = level.or(last);
-            last.unwrap_or(paragraph.base_level())
-        });
-        let begins = paragraph.offsets().iter();
-        let begins = begins.map(|at| usize::try_from(*at).unwrap_or(usize::MAX));
-        Levels {
-            levels: levels.collect(),
-            begins: begins.collect(),
-        }
-    }
-
-    /// Which character the byte `at` is of.
-    fn place(&self, at: usize) -> usize {
-        let after = self.begins.partition_point(|begin| *begin <= at);
-        after.saturating_sub(1)
-    }
-
-    fn at(&self, at: usize) -> Level {
-        let level = self.levels.get(self.place(at)).copied();
-        level.unwrap_or(Level::LTR)
-    }
-}
-
 /// Units of a line, by which line of the paragraph that is and their places on it.
 type OnLine = (usize, Range<usize>);
 
@@ -291,21 +198,16 @@ pub(super) struct Pieces<'s, 't> {
     said: Said<'t>,
     goes: &'t bidi::Paragraph,
     vertical: bool,
-    pub(super) words: Vec<Word>,
-    /// Those that are the same, each by where it was.
-    same: Vec<(Range<usize>, usize)>,
-    pub(super) lines: Vec<Line>,
-    /// The levels of what it says now, and of what it said.
+    /// What of it the paragraph says already, and by which lines.
+    pub(super) compared: Compared<'s, 't>,
+    /// The levels of what it says now.
     now: Levels,
-    was: Levels,
     silent: Silent,
     /// How far apart two words stand, and what a line of a justified paragraph is filled by.
     space: f64,
     pub(super) fills: Option<Filling<Give>>,
     /// Whether nothing shows the white space between its words.
     gaps: bool,
-    /// The words a line ended after though it had room for more, and which line that was.
-    ended: BTreeMap<usize, usize>,
     /// The first of the paragraph's lines that is set anew.
     first: usize,
     made: Vec<Piece>,
@@ -319,102 +221,6 @@ pub(super) struct Pieces<'s, 't> {
     /// was made, by its piece, as long as no line ends in it.
     pub(super) shares: BTreeMap<usize, Vec<Share>>,
     asked: BTreeMap<usize, Vec<Share>>,
-}
-
-/// From where to where `ends` are as a line reads, which goes from right to left or not.
-fn read((from, to): (f64, f64), rtl: bool) -> (f64, f64) {
-    match rtl {
-        true => (-to, -from),
-        false => (from, to),
-    }
-}
-
-/// Where the unit at `at` of a line of `found` stands as it reads: a space with no glyph
-/// between the two beside it.
-fn room(found: &Found, order: &Order, (line, at): (usize, usize)) -> Option<(f64, f64)> {
-    let (stretch, unit) = found.unit((line, at))?;
-    let rtl = found.frame.rtl;
-    let glyphs = stretch.glyphs.get(unit.glyphs.clone())?;
-    if glyphs.is_empty() {
-        let beside = |rank: usize| {
-            let (stretch, unit) = found.unit((line, order.unit(rank)?))?;
-            (!unit.glyphs.is_empty()).then(|| read(stretch.room(unit), rtl))
-        };
-        let rank = order.rank(at)?;
-        let (before, after) = (beside(rank.checked_sub(1)?)?, beside(rank + 1)?);
-        return Some((before.1, after.0));
-    }
-    let own = stretch.room(unit);
-    let own = match own.0 <= own.1 {
-        true => own,
-        // Nothing but what is drawn over a letter.
-        false => glyphs
-            .iter()
-            .map(|glyph| (glyph.from.min(glyph.to), glyph.from.max(glyph.to)))
-            .reduce(both)?,
-    };
-    Some(read(own, rtl))
-}
-
-/// The lines of `found`, which reads as `text` at the levels `was`.
-fn lines(found: &Found, text: &str, was: &Levels) -> Vec<Line> {
-    let frame = &found.frame;
-    let characters = &found.characters;
-    let at = |place: usize| {
-        let (byte, of) = characters.get(place)?;
-        Some((text.get(*byte..)?.chars().next()?, (*of)?))
-    };
-    // Where the first character of each line is.
-    let mut begins: BTreeMap<usize, usize> = BTreeMap::new();
-    for (place, (_, of)) in characters.iter().enumerate() {
-        if let Some((line, _)) = of {
-            begins.entry(*line).or_insert(place);
-        }
-    }
-    let shown = found.lines.iter().zip(&frame.lines).enumerate();
-    let lines = shown.map(|(line, ((_, reading), edges))| {
-        let units = &reading.units;
-        let order = Order::of(units, frame.rtl);
-        let first = units.iter().position(|unit| !unit.is_blank());
-        let shows = first.zip(units.iter().rposition(|unit| !unit.is_blank()));
-        let (from, to) = edges.read(frame.rtl);
-        let inked = units
-            .iter()
-            .enumerate()
-            .filter(|(_, unit)| !unit.is_blank());
-        let inked = inked.filter_map(|(at, _)| room(found, &order, (line, at)));
-        let ink = inked.reduce(both).map_or(from, |(from, _)| from);
-
-        // What it ended in, and whether it had to end.
-        let begin = begins.get(&(line + 1)).copied();
-        let last = begin.and_then(|begin| at(begin.checked_sub(1)?));
-        let last = last.filter(|(_, (on, _))| *on == line);
-        let hyphen = last.and_then(|(c, (_, unit))| (c == SOFT_HYPHEN).then_some(unit));
-        let next = found.lines.get(line + 1);
-        let had_room = next.is_some_and(|(stretch, reading)| {
-            ended_early(edges, frame.left(edges), stretch, reading)
-        });
-        let is_ended = hyphen.is_none() && (had_room || last.is_some_and(|(c, _)| is_end(c)));
-        let on = begins.get(&line).map(|begin| {
-            let own = characters.iter().skip(*begin);
-            let own = own.take_while(|(_, of)| of.is_some_and(|(on, _)| on == line));
-            own.map(|(byte, _)| was.at(*byte))
-        });
-        let mut on = on.into_iter().flatten();
-        let level = on.next();
-        Line {
-            from,
-            to,
-            ink,
-            shows,
-            order,
-            hyphen,
-            begins: begins.get(&line).copied(),
-            is_ended: is_ended && next.is_some(),
-            is_even: on.all(|other| Some(other) == level),
-        }
-    });
-    lines.collect()
 }
 
 impl Silent {
@@ -482,30 +288,17 @@ impl Silent {
 }
 
 impl<'s, 't> Pieces<'s, 't> {
-    /// `text`, which goes as `goes` has it, in the place of `paragraph`, which was read
-    /// from `found`.
+    /// The new text of what is `compared`, which goes as `goes` has it, in the `styles` of
+    /// the paragraph's runs.
     pub(super) fn of(
-        paragraph: &'s Paragraph,
-        found: &'s Found,
+        compared: Compared<'s, 't>,
         mut styles: Styles<'s>,
-        text: &'t str,
         goes: &'t bidi::Paragraph,
     ) -> Pieces<'s, 't> {
-        let words = compared(&paragraph.text, text, |at| found.goes_on(at));
-        let was = Levels::of(&levels(paragraph, &paragraph.text));
-        let lines = lines(found, &paragraph.text, &was);
-        let same = words.iter().enumerate();
-        let same = same.filter_map(|(at, word)| match word.was {
-            Was::Same(was) => Some((was..was + word.of.len(), at)),
-            Was::Other(_) => None,
-        });
-        let same: Vec<(Range<usize>, usize)> = same.collect();
-        let stays = same.iter().map(|(was, _)| found.within(was.clone()));
-        let stays = stays.flat_map(|places| found.characters.get(places).unwrap_or_default());
-        let stays = crate::sort::set(stays.filter_map(|(_, of)| *of));
+        let (paragraph, found, text) = (compared.paragraph, compared.found, compared.text);
         let silent = match text.is_empty() || paragraph.text.is_empty() {
             true => Silent::default(),
-            false => Silent::of(found, &stays),
+            false => Silent::of(found, &compared.stays()),
         };
 
         let mut anchors: BTreeMap<usize, (usize, Stood)> = BTreeMap::new();
@@ -534,7 +327,7 @@ impl<'s, 't> Pieces<'s, 't> {
             em * if ems.is_finite() { ems } else { SPACE_EMS }
         });
         let is_filled = found.frame.alignment == Alignment::Justify;
-        let mut out = Pieces {
+        Pieces {
             paragraph,
             found,
             styles,
@@ -542,16 +335,12 @@ impl<'s, 't> Pieces<'s, 't> {
             said: Said::of(text, goes),
             goes,
             vertical: paragraph.wmode == WritingMode::Vertical,
-            words,
-            same,
-            lines,
+            compared,
             now: Levels::of(goes),
-            was,
             silent,
             space,
             fills: is_filled.then(|| Filling::of(&found.frame, space, em)),
             gaps,
-            ended: BTreeMap::new(),
             first: 0,
             made: Vec::new(),
             next: 0,
@@ -559,76 +348,13 @@ impl<'s, 't> Pieces<'s, 't> {
             hyphens: BTreeMap::new(),
             shares: BTreeMap::new(),
             asked: BTreeMap::new(),
-        };
-        out.ended = out.ends();
-        out
-    }
-
-    /// Whether the word at `at` is white space.
-    fn is_blank(&self, at: usize) -> bool {
-        let says = self
-            .words
-            .get(at)
-            .and_then(|word| self.text.get(word.of.clone()));
-        says.is_some_and(|says| says.chars().all(is_space))
-    }
-
-    /// Whether the word at `at` is one that ends a line, and new.
-    fn is_end(&self, at: usize) -> bool {
-        let word = self.words.get(at);
-        let new = word.filter(|word| matches!(word.was, Was::Other(_)));
-        let says = new.and_then(|word| self.text.get(word.of.clone()));
-        says.is_some_and(|says| says.chars().all(is_end))
-    }
-
-    /// The words that lines of the paragraph which had room for more ended after, where
-    /// something says still which those are: what stands where the next line begins, the
-    /// last word of the line, or the first of the next.
-    fn ends(&self) -> BTreeMap<usize, usize> {
-        let word_of = |byte: usize| Some(self.word_of(byte)?.1);
-        // Of each line where the character before its first is, and the first and the last
-        // of it to be seen.
-        let mut before: BTreeMap<usize, Option<usize>> = BTreeMap::new();
-        let mut inked: BTreeMap<usize, (usize, usize)> = BTreeMap::new();
-        let mut last = None;
-        for (byte, of) in &self.found.characters {
-            if let Some((line, _)) = of {
-                before.entry(*line).or_insert(last);
-                let says = self.paragraph.text.get(*byte..);
-                let says = says.and_then(|says| says.chars().next());
-                if says.is_some_and(|c| !c.is_whitespace()) {
-                    inked.entry(*line).or_insert((*byte, *byte)).1 = *byte;
-                }
-            }
-            last = Some(*byte);
         }
-        let mut out = BTreeMap::new();
-        for (line, _) in self.lines.iter().enumerate().filter(|(_, l)| l.is_ended) {
-            let before = before.get(&(line + 1)).copied().flatten();
-            let last = inked.get(&line).map(|(_, last)| *last);
-            let first = inked.get(&(line + 1)).map(|(first, _)| *first);
-            let after = before.and_then(word_of);
-            let after = after.or_else(|| last.and_then(word_of));
-            let after = after.or_else(|| first.and_then(word_of)?.checked_sub(1));
-            let Some(after) = after else {
-                continue;
-            };
-            let next = (after + 1..).find(|at| !self.is_blank(*at) || self.is_end(*at));
-            let next = next.unwrap_or(self.words.len());
-            let ends_there = self.is_end(next) || (after..next).any(|at| self.is_end(at));
-            if next < self.words.len() && !ends_there {
-                out.insert(next - 1, line);
-            }
-        }
-        out
     }
 
-    /// The word that is the same the byte `byte` of what the paragraph said is of, and where
-    /// that began.
-    fn word_of(&self, byte: usize) -> Option<(usize, usize)> {
-        let after = self.same.partition_point(|(was, _)| was.start <= byte);
-        let (was, word) = self.same.get(after.checked_sub(1)?)?;
-        was.contains(&byte).then_some((was.start, *word))
+    /// Whether some of the word at `at`, which is the same, stands at another level than it
+    /// did.
+    pub(super) fn is_turned(&self, at: usize) -> bool {
+        !self.vertical && self.compared.is_turned(at, &self.now)
     }
 
     /// The first line there is to set anew where the paragraph says the same up to its byte
@@ -649,9 +375,9 @@ impl<'s, 't> Pieces<'s, 't> {
         while line > 0 && !self.begins_word(line) {
             line -= 1;
         }
-        let first = self.lines.get(line).and_then(|line| line.begins);
+        let first = self.compared.lines.get(line).and_then(|line| line.begins);
         let first = first.and_then(|first| characters.get(first));
-        let word = first.and_then(|(byte, _)| self.word_of(*byte));
+        let word = first.and_then(|(byte, _)| self.compared.word_of(*byte));
         match word.filter(|_| line > 0) {
             Some((_, word)) => (line, word),
             None => (0, 0),
@@ -662,6 +388,7 @@ impl<'s, 't> Pieces<'s, 't> {
     /// same.
     fn begins_word(&self, line: usize) -> bool {
         let Some((first, begins)) = self
+            .compared
             .lines
             .get(line)
             .and_then(|line| Some((line.shows?.0, line.begins?)))
@@ -683,7 +410,7 @@ impl<'s, 't> Pieces<'s, 't> {
             let unit = self.found.unit((line, *unit));
             unit.is_some_and(|(_, unit)| !unit.is_blank())
         });
-        let begins = own.and_then(|(byte, _)| Some((byte, self.word_of(byte)?.0)));
+        let begins = own.and_then(|(byte, _)| Some((byte, self.compared.word_of(byte)?.0)));
         begins.is_some_and(|(byte, begun)| byte == begun && !self.found.goes_on(byte))
     }
 
@@ -701,14 +428,14 @@ impl<'s, 't> Pieces<'s, 't> {
             }
             // What comes after it stands where it did.
             if let Some(last) = made.last_mut() {
-                let after = self.lines.first().and_then(|line| {
+                let after = self.compared.lines.first().and_then(|line| {
                     let next = line.shows?.0..=line.shows?.1;
                     let says = |at: &usize| {
                         let unit = self.found.unit((0, *at));
                         unit.is_some_and(|(_, unit)| !unit.text.is_empty() && !unit.is_blank())
                     };
                     let at = next.into_iter().find(says)?;
-                    Some(room(self.found, &line.order, (0, at))?.0)
+                    Some(self.compared.room((0, at))?.0)
                 });
                 last.until = after.filter(|_| self.is_from_start());
             }
@@ -718,17 +445,17 @@ impl<'s, 't> Pieces<'s, 't> {
 
     /// Whether its lines are held to where they begin.
     pub(super) fn is_from_start(&self) -> bool {
-        match self.found.frame.alignment {
+        match self.compared.frame.alignment {
             Alignment::Justify => true,
-            Alignment::Left => !self.found.frame.rtl,
-            Alignment::Right => self.found.frame.rtl,
+            Alignment::Left => !self.compared.frame.rtl,
+            Alignment::Right => self.compared.frame.rtl,
             Alignment::Center => false,
         }
     }
 
     /// The piece at `at`, where there are so many.
     pub(super) fn get(&mut self, at: usize) -> Result<Option<&Piece>, EditError> {
-        while self.made.len() <= at && self.next < self.words.len() {
+        while self.made.len() <= at && self.next < self.compared.words.len() {
             self.make()?;
         }
         Ok(self.made.get(at))
@@ -762,7 +489,7 @@ impl<'s, 't> Pieces<'s, 't> {
 
     /// Where in what the paragraph says `piece`, of a word it has already, begins.
     fn was(&self, piece: &Piece) -> Option<usize> {
-        let word = self.words.get(piece.word)?;
+        let word = self.compared.words.get(piece.word)?;
         match word.was {
             Was::Same(was) => Some(was + piece.of.start.checked_sub(word.of.start)?),
             Was::Other(_) => None,
@@ -772,7 +499,7 @@ impl<'s, 't> Pieces<'s, 't> {
     /// What the paragraph says before the word at `word`, and what it does from the piece at
     /// `at` on, both of which it has already.
     pub(super) fn before(&self, word: usize) -> Parts {
-        let was = self.words.get(word).map(|word| &word.was);
+        let was = self.compared.words.get(word).map(|word| &word.was);
         match was {
             Some(Was::Same(was)) => self.found.says(&self.paragraph.text, 0..*was),
             _ => Parts::default(),
@@ -787,13 +514,13 @@ impl<'s, 't> Pieces<'s, 't> {
 
     /// Whether a line may end after the word at `at`: before white space none does.
     fn may_end(&self, at: usize) -> bool {
-        self.is_blank(at) || !self.is_blank(at + 1)
+        self.compared.is_blank(at) || !self.compared.is_blank(at + 1)
     }
 
     /// Makes pieces of the next word, and of those drawn as one with it.
     fn make(&mut self) -> Result<(), EditError> {
         let begin = self.next;
-        let goes_on = |at: usize| match self.words.get(at).map(|word| &word.was) {
+        let goes_on = |at: usize| match self.compared.words.get(at).map(|word| &word.was) {
             Some(Was::Same(byte)) => self.found.goes_on(*byte),
             _ => false,
         };
@@ -811,7 +538,11 @@ impl<'s, 't> Pieces<'s, 't> {
                 for at in units {
                     for (line, silent) in self.silent.after.get(&at).into_iter().flatten() {
                         for unit in silent.clone() {
-                            let end = self.words.get(end - 1).map_or(0, |word| word.of.end);
+                            let end = self
+                                .compared
+                                .words
+                                .get(end - 1)
+                                .map_or(0, |word| word.of.end);
                             self.show(&mut made, (*line, unit), end..end);
                         }
                     }
@@ -820,12 +551,14 @@ impl<'s, 't> Pieces<'s, 't> {
             }
         }
         self.next = end;
-        let ended = (begin..end).rev().find_map(|word| self.ended.get(&word));
+        let ended = (begin..end)
+            .rev()
+            .find_map(|word| self.compared.ended.get(&word));
         let (ended, ends) = (ended.copied(), self.may_end(end - 1));
         if let Some(last) = self.made.last_mut() {
             (last.ends, last.ended) = (ends, ended);
         }
-        if end == self.words.len() && !self.silent.last.is_empty() {
+        if end == self.compared.words.len() && !self.silent.last.is_empty() {
             let mut made = Vec::new();
             for (line, units) in std::mem::take(&mut self.silent.last) {
                 for unit in units {
@@ -842,7 +575,7 @@ impl<'s, 't> Pieces<'s, 't> {
 
     /// The units that show the words `words` in the paragraph, in the order they read.
     fn units(&self, words: Range<usize>) -> Vec<(usize, usize)> {
-        let words = self.words.get(words).unwrap_or_default();
+        let words = self.compared.words.get(words).unwrap_or_default();
         let places = words.iter().filter_map(|word| match word.was {
             Was::Same(at) => Some(self.found.within(at..at + word.of.len())),
             Was::Other(_) => None,
@@ -858,7 +591,10 @@ impl<'s, 't> Pieces<'s, 't> {
     /// several lines, one that reads the other way now, and a hyphen no line may end in any
     /// more that is one glyph with a letter.
     fn kept(&self, words: Range<usize>) -> Option<Vec<Piece>> {
-        let (first, last) = (self.words.get(words.start)?, self.words.get(words.end - 1)?);
+        let (first, last) = (
+            self.compared.words.get(words.start)?,
+            self.compared.words.get(words.end - 1)?,
+        );
         let Was::Same(was) = first.was else {
             return None;
         };
@@ -873,7 +609,7 @@ impl<'s, 't> Pieces<'s, 't> {
             let next = next.map_or(was + of.len(), |(next, _)| *next);
             let bytes = of.start + byte.checked_sub(was)?..of.start + next.checked_sub(was)?;
             let level = |level: Level| i16::from(level.number());
-            let by = level(self.now.at(bytes.start)) - level(self.was.at(*byte));
+            let by = level(self.now.at(bytes.start)) - level(self.compared.was.at(*byte));
             match units.last_mut() {
                 Some((on, of)) if unit.is_some() && on == unit => {
                     if by != turned {
@@ -944,7 +680,7 @@ impl<'s, 't> Pieces<'s, 't> {
 
     /// Whether the unit at `at` is the hyphen a word is parted by at the end of its line.
     fn is_hyphen(&self, (line, unit): (usize, usize)) -> bool {
-        let line = self.lines.get(line);
+        let line = self.compared.lines.get(line);
         line.is_some_and(|line| line.hyphen == Some(unit))
     }
 
@@ -952,7 +688,9 @@ impl<'s, 't> Pieces<'s, 't> {
     /// by the last piece of it, where the two go together.
     fn show(&self, out: &mut Vec<Piece>, at: (usize, usize), of: Range<usize>) {
         let (line, unit) = at;
-        let (Some((stretch, says)), Some(on)) = (self.found.unit(at), self.lines.get(line)) else {
+        let (Some((stretch, says)), Some(on)) =
+            (self.found.unit(at), self.compared.lines.get(line))
+        else {
             return;
         };
         if line < self.first {
@@ -961,7 +699,7 @@ impl<'s, 't> Pieces<'s, 't> {
         let Some(rank) = on.order.rank(unit) else {
             return;
         };
-        let (from, to) = room(self.found, &on.order, at).unwrap_or((on.ink, on.ink));
+        let (from, to) = self.compared.room(at).unwrap_or((on.ink, on.ink));
         let kind = match (self.is_hyphen(at), says.is_blank()) {
             (true, _) => Kind::Hyphen,
             (false, true) => Kind::Blank,
@@ -999,7 +737,7 @@ impl<'s, 't> Pieces<'s, 't> {
                 if goes_with && kept.line == line && kept.units.end == unit {
                     kept.units.end = unit + 1;
                     kept.ranks = kept.ranks.start.min(rank)..kept.ranks.end.max(rank + 1);
-                    if to > kept.to || self.found.frame.rtl {
+                    if to > kept.to || self.compared.frame.rtl {
                         last.spacing = spacing;
                     }
                     (kept.from, kept.to) = both((kept.from, kept.to), (from, to));
@@ -1027,7 +765,7 @@ impl<'s, 't> Pieces<'s, 't> {
     /// as none that only parts two words.
     fn until(&self, piece: &Piece) -> Option<f64> {
         let kept = piece.kept().filter(|_| piece.kind == Kind::Blank)?;
-        let line = self.lines.get(kept.line)?;
+        let line = self.compared.lines.get(kept.line)?;
         if !line.is_even || !self.is_from_start() {
             return None;
         }
@@ -1037,11 +775,11 @@ impl<'s, 't> Pieces<'s, 't> {
             if unit.is_blank() {
                 return None;
             }
-            room(self.found, &line.order, (kept.line, at))
+            self.compared.room((kept.line, at))
         };
         let before = at(kept.ranks.start.checked_sub(1)?)?;
         let after = at(kept.ranks.end)?;
-        let edges = self.found.frame.lines.get(kept.line)?;
+        let edges = self.compared.frame.lines.get(kept.line)?;
         // Every space of a line that is filled may be wide.
         let usual = edges.space.filter(|_| self.fills.is_some());
         let usual = usual.map_or(piece.apart, |space| space.max(piece.apart));
@@ -1051,19 +789,19 @@ impl<'s, 't> Pieces<'s, 't> {
     /// How far from what stood before it `piece` stands, which says nothing.
     fn off(&self, piece: &Piece) -> Option<f64> {
         let kept = piece.kept().filter(|_| piece.of.is_empty())?;
-        let line = self.lines.get(kept.line)?;
+        let line = self.compared.lines.get(kept.line)?;
         let before = line.order.unit(kept.ranks.start.checked_sub(1)?)?;
-        let (_, to) = room(self.found, &line.order, (kept.line, before))?;
+        let (_, to) = self.compared.room((kept.line, before))?;
         Some(kept.from - to)
     }
 
     /// Makes pieces of the word at `word` as no glyphs of the paragraph show it.
     fn anew(&mut self, word: usize) -> Result<(), EditError> {
-        let Some(Word { of: whole, was }) = self.words.get(word).cloned() else {
+        let Some(Word { of: whole, was }) = self.compared.words.get(word).cloned() else {
             return Ok(());
         };
         let is = self.text.get(whole.clone()).unwrap_or_default();
-        if self.is_end(word) {
+        if self.compared.is_end(word) {
             let end = self.piece(whole, Kind::End, Body::Gap);
             self.made.push(end);
             return Ok(());
@@ -1335,12 +1073,12 @@ impl<'s, 't> Pieces<'s, 't> {
         let blank = |piece: &&&Piece| piece.kind == Kind::Blank;
         let spaces: Vec<f64> = blanks.iter().filter(blank).map(|b| b.apart).collect();
         // The spacing after a glyph is on its right.
-        let spacing = match self.found.frame.rtl {
+        let spacing = match self.compared.frame.rtl {
             true => last.spacing,
             false => first.spacing,
         };
         let gives = self.gives(a, between, b);
-        let tracking = self.found.frame.tracking.filter(|_| gives.places > 0);
+        let tracking = self.compared.frame.tracking.filter(|_| gives.places > 0);
         let own = match spaces.is_empty() {
             true => self.off(last).or(tracking).unwrap_or(spacing),
             false => spaces.iter().sum(),
@@ -1365,7 +1103,7 @@ impl<'s, 't> Pieces<'s, 't> {
         };
         let apart = last.from - first.to;
         let fills = self.fills.filter(|_| gives.all() > 0);
-        let Some((fills, line)) = fills.zip(self.found.frame.lines.get(first.line)) else {
+        let Some((fills, line)) = fills.zip(self.compared.frame.lines.get(first.line)) else {
             return Apart::Still(apart);
         };
         // Less what filled the line it is on.
@@ -1381,8 +1119,7 @@ impl<'s, 't> Pieces<'s, 't> {
     pub(super) fn in_order(&self, shown: &[usize], end: usize) -> Vec<usize> {
         let begin = shown.first().and_then(|at| self.made.get(*at));
         let begin = begin.map_or(end, |piece| piece.of.start);
-        let until = self.now.begins.partition_point(|begin| *begin < end);
-        let line = self.goes.line(self.now.place(begin)..until);
+        let line = self.goes.line(self.now.place(begin)..self.now.before(end));
         let levels = shown.iter().filter_map(|at| {
             let piece = self.made.get(*at)?;
             let place = self.now.place(piece.of.start);
@@ -1396,7 +1133,7 @@ impl<'s, 't> Pieces<'s, 't> {
         });
         let levels: Vec<Level> = levels.collect();
         let mut order = bidi::reorder(&levels);
-        if self.found.frame.rtl {
+        if self.compared.frame.rtl {
             order.reverse();
         }
         let order = order.into_iter();

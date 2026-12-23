@@ -126,6 +126,8 @@ pub(super) struct Found {
     /// Where each character of its text begins, and which unit of which line it is of:
     /// none for the space a break between two lines stood for.
     pub(super) characters: Vec<(usize, Option<(usize, usize)>)>,
+    /// What its runs are claimed by.
+    sequences: BTreeSet<Option<Sequence>>,
 }
 
 impl Found {
@@ -133,8 +135,8 @@ impl Found {
         path: &[usize],
         frame: Frame,
         lines: Vec<(Stretch, Reading)>,
-        text: &str,
-        of: Vec<Origin>,
+        (text, of): (&str, Vec<Origin>),
+        sequences: BTreeSet<Option<Sequence>>,
     ) -> Found {
         // The unit each character of a line is of.
         let units = lines.iter().map(|(_, reading)| {
@@ -152,7 +154,20 @@ impl Found {
             characters: characters.collect(),
             frame,
             lines,
+            sequences,
         }
+    }
+
+    /// Which way the elements over it say it goes, those over all of it alike; `page` is
+    /// what it was found on.
+    pub(super) fn declared(&self, page: &PageObjects) -> Option<BaseDirection> {
+        let sequences: Option<BTreeSet<Sequence>> = self.sequences.iter().copied().collect();
+        let sequences = sequences?;
+        let source = &page.source;
+        let says = source.shared.directions(source.page.reference, &sequences);
+        let mut says = sequences.iter().map(|sequence| says.get(sequence));
+        let first = says.next()?;
+        says.all(|other| other == first).then_some(*first?)
     }
 
     pub(super) fn unit(&self, (line, unit): (usize, usize)) -> Option<(&Stretch, &Unit)> {
@@ -250,7 +265,7 @@ impl Found {
     pub(super) fn styled_by(&self, at: usize) -> Option<&Stood> {
         let drawn = |(_, of): &(usize, Option<(usize, usize)>)| {
             let (stretch, unit) = self.unit((*of)?)?;
-            stretch.glyphs.get(unit.glyphs.clone())?.first()
+            stretch.letter(unit)
         };
         let end = self.within(at..at + 1).end;
         let before = self.characters.get(..end).unwrap_or_default();
@@ -437,8 +452,10 @@ fn paragraph(
     let Says { sequence, goes } = says;
     // Of runs that say it all alike, that way.
     let shown = lines.iter().flat_map(|line| &line.glyphs);
-    let shown = crate::sort::set(shown.map(|glyph| glyph.run)).into_iter();
-    let mut declared = shown.map(|run| goes(drawing.objects.get(run)?));
+    let shown = crate::sort::set(shown.map(|glyph| glyph.run));
+    let sequences = shown.iter().map(|run| sequence(drawing.objects.get(*run)?));
+    let sequences = crate::sort::set(sequences);
+    let mut declared = shown.iter().map(|run| goes(drawing.objects.get(*run)?));
     let first = declared.next().flatten();
     let declared = first.filter(|first| declared.all(|other| other == Some(*first)));
     let (frame, readings) = readings(&lines, stating, &drawing.names, declared)?;
@@ -468,7 +485,8 @@ fn paragraph(
             false => WritingMode::Horizontal,
         },
     };
-    let found = Found::of(&drawing.path, frame, lines, &paragraph.text, of);
+    let text = (&*paragraph.text, of);
+    let found = Found::of(&drawing.path, frame, lines, text, sequences);
     Some((paragraph, found))
 }
 
@@ -485,23 +503,24 @@ fn runs(
     // What each run has of the line before another is read: its glyphs, each with
     // what is read by it.
     let mut parts: Vec<Part> = Vec::new();
-    let mut space = "";
+    let mut space = String::new();
     for unit in &reading.units {
         if unit.glyphs.is_empty() {
-            space = " ";
+            space.push_str(&unit.text);
             continue;
         }
         let mut text = &*unit.text;
         for glyph in stretch.glyphs.get(unit.glyphs.clone()).unwrap_or_default() {
             let own = (glyph.run, unit.stated);
             match parts.last_mut().filter(|part| part.of == own) {
-                Some(part) => part.glyphs.push((glyph.glyph, [space, text].concat())),
+                Some(part) => part.glyphs.push((glyph.glyph, [&*space, text].concat())),
                 None => parts.push(Part {
                     of: own,
                     glyphs: vec![(glyph.glyph, text.to_owned())],
                 }),
             }
-            (text, space) = ("", "");
+            text = "";
+            space.clear();
         }
     }
     let mut out = Vec::new();

@@ -224,15 +224,17 @@ texts begin with and end in are the same; between those, the words that stand on
 each text and in the same order; and so on between those. It costs what the texts are
 long, and no text costs the product of the two.
 
-- **A word that is the same keeps its glyphs**, their codes and what stood between
-  them, whatever they read as: a ligature stays one, a letter shown by a code of its
-  own keeps it, a kern is kept.
-- **A word that is not is set anew**, whole, since letters join and kern across all
-  of it. It stands for the word it is most like of those between the same two that
-  stay, by the letters the two begin and end alike with, one after another. Each of its
-  characters has the style of the character it stands for, by the same; what stands for
-  nothing has the style of what it is put in the place of, or else of the character
-  before it, or at the very beginning after it.
+- **A word that is the same keeps its glyphs**, their codes and what stood between them,
+  whatever they read as: a ligature stays one, a letter shown by a code of its own keeps
+  it, a kern is kept. One that is drawn the other way about now, for what stands beside
+  it, is set anew: a number whose sign goes to its other side, a bracket.
+- **A word that is not is set anew**, whole, since letters join and kern across all of
+  it. It stands for the word it is most like of those between the same two that stay, by
+  the letters the two begin and end alike with, one after another. Each of its
+  characters has the style of the character it stands for, by the same, and of one whose
+  dots are drawn apart that of the letter; what stands for nothing has the style of what
+  it is put in the place of, or else of the character before it, or at the very
+  beginning after it.
 - **A style is a run**: its font, its size, its spacing, its colour, its layer and its
   marked content all at once. No style is made that the paragraph has none of.
 
@@ -315,11 +317,12 @@ that sets no space between its words and has none of its rules in UAX #14, as Th
 broken at a space or where a line of the paragraph ended, for want of a dictionary.
 
 **Only what the edit reaches is broken again.** Lines before the first word changed
-stay, but for the one before it where that word begins its line, since the word may
-now fit there. Breaking goes on until a line begins with a word that an old line began
-with and every word from there on is the same: the lines from there on are the old ones,
-and are moved by whole lines where there are more or fewer of them than there were, unless
-one of them has a place of its own by its number.
+stay, but for the one before it where that word begins its line, since the word may now
+fit there. A word that is the same and is drawn otherwise now has changed. Breaking goes
+on until a line begins with a word that an old line began with and every word from there
+on is the same: the lines from there on are the old ones, and are moved by whole lines
+where there are more or fewer of them than there were, unless one of them has a place of
+its own by its number.
 
 **A line that ended by itself does so still.** One that had room for the next two words,
 or for the next and three ems more, was ended by whoever set the paragraph, as each line
@@ -448,9 +451,28 @@ it where the edit has the page draw a copy, and what it states stays with it.
 | Right to left, and mixed | from the top down | the same, of a paragraph that goes from right to left; a number and a Latin word keep their own order inside it | begins at the right |
 | Down a column (`Identity-V` and its like, 9.7.4.3) | from right to left | as it reads: a column goes down whatever it holds | begins at the top |
 
-The paragraph's direction is the old text's, so an edit that leaves a line with
-nothing but a number in it does not turn it. Levels are of the paragraph and
-not of a line: a line that begins with a Latin word is not a line of a Latin paragraph.
+**A text goes the way the paragraph did**, so an edit that leaves a line with nothing
+but a number in it does not turn it. The first of these that holds says which way that
+is:
+
+1. one that holds nothing that is ever drawn from the right goes from the left, as it is
+   read then;
+2. where the structure says which way the paragraph goes, the text goes that way;
+3. where at least half of the letters that go the way the paragraph went are in the text
+   still, it goes that way, whatever else it holds: a name or a quotation in another
+   script does not turn what it is put into;
+4. otherwise another text has taken the place of the paragraph's, as in a translation,
+   and it goes the way more of its letters do.
+
+What the paragraph was flush with it stays flush with: the alignment is of the page, and
+not of the text.
+
+**Levels are of the paragraph** and not of a line: a line that begins with a Latin word
+is not a line of a Latin paragraph, and a number that begins one is of the word that
+ends the line before. To the algorithm a paragraph ends (UAX #9, P1) at a line feed of
+the text, and where a line of the paragraph ended by itself, as it does to whoever reads
+the lines.
+
 Letters join within a word, and are shaped by the paragraph's text around them.
 
 ### The surface

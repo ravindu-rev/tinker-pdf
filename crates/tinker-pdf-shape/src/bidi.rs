@@ -194,6 +194,43 @@ impl Paragraph {
     /// [`BidiClass::B`] itself.
     #[must_use]
     pub fn new(text: &str, direction: BaseDirection) -> Self {
+        let base = match direction {
+            BaseDirection::LeftToRight => Some(Level::LTR),
+            BaseDirection::RightToLeft => Some(Level::RTL),
+            BaseDirection::Auto => None,
+        };
+        Self::resolved(text, base)
+    }
+
+    /// Resolves a text of several paragraphs, all of which go as `base` has it: P1's
+    /// split for a caller that lays them out one after another as one. Each of `begins`
+    /// is the byte offset the next of them begins at; one that is out of order or inside
+    /// a character is none.
+    ///
+    /// What a paragraph's characters resolve to is what they do where it is alone, and
+    /// [`Paragraph::line`] has a line of it as it is there.
+    #[must_use]
+    pub fn several(text: &str, base: Level, begins: &[usize]) -> Self {
+        let mut out = Self::resolved("", Some(base));
+        let mut from = 0;
+        for end in begins.iter().copied().chain([text.len()]) {
+            let Some(part) = text.get(from..end).filter(|part| !part.is_empty()) else {
+                continue;
+            };
+            let mut own = Self::resolved(part, Some(base));
+            let begin = u32::try_from(from).unwrap_or(u32::MAX);
+            let offsets = own.offsets.iter().map(|at| at.saturating_add(begin));
+            out.offsets.extend(offsets);
+            out.original.append(&mut own.original);
+            out.levels.append(&mut own.levels);
+            out.removed.append(&mut own.removed);
+            from = end;
+        }
+        out
+    }
+
+    /// One paragraph, whose level is `base` or what P2 and P3 have it be.
+    fn resolved(text: &str, base: Option<Level>) -> Self {
         let mut chars = Vec::new();
         let mut original = Vec::new();
         let mut offsets = Vec::new();
@@ -203,11 +240,7 @@ impl Paragraph {
             offsets.push(u32::try_from(at).unwrap_or(u32::MAX));
         }
         let pdi = matching_pdis(&original);
-        let base = match direction {
-            BaseDirection::LeftToRight => Level::LTR,
-            BaseDirection::RightToLeft => Level::RTL,
-            BaseDirection::Auto => first_strong(&original, &pdi, 0, original.len()),
-        };
+        let base = base.unwrap_or_else(|| first_strong(&original, &pdi, 0, original.len()));
         let removed: Vec<bool> = original.iter().map(|c| c.is_removed_by_x9()).collect();
         let (mut levels, mut classes) = explicit(&original, &pdi, base);
         for sequence in isolating_run_sequences(&original, &removed, &levels, &pdi, base) {
@@ -1997,6 +2030,65 @@ mod tests {
             Paragraph::new("123 ", BaseDirection::Auto).base_level(),
             Level::LTR
         );
+    }
+
+    /// P1: of several paragraphs one after another each resolves as it does alone, and so
+    /// does each line of it, whatever the one before it holds.
+    #[test]
+    fn several_paragraphs_resolve_each_by_itself() {
+        // After an Arabic letter a number is one of those W2 and W4 keep apart at a `-`,
+        // and an isolate that is not closed ends where its paragraph does (X8).
+        let parts = [
+            "\u{0627}\u{0628} ",
+            "12-34 (a)",
+            "\u{2067}\u{05D0}, b ",
+            "c \u{05D1}!",
+        ];
+        for base in [Level::LTR, Level::RTL] {
+            let text = parts.concat();
+            let begins = parts.iter().scan(0, |at, part| {
+                let begin = *at;
+                *at += part.len();
+                Some(begin)
+            });
+            let begins: Vec<usize> = begins.collect();
+            let several = Paragraph::several(&text, base, &begins);
+            assert_eq!(several.base_level(), base);
+            assert_eq!(several.len(), text.chars().count());
+            let direction = match base.is_rtl() {
+                true => BaseDirection::RightToLeft,
+                false => BaseDirection::LeftToRight,
+            };
+            let mut from = 0;
+            for (part, begin) in parts.iter().zip(&begins) {
+                let alone = Paragraph::new(part, direction);
+                let own = from..from + alone.len();
+                assert_eq!(&several.levels()[own.clone()], alone.levels(), "{part:?}");
+                let removed: Vec<bool> = own.clone().map(|at| several.is_removed(at)).collect();
+                let theirs = (0..alone.len()).map(|at| alone.is_removed(at));
+                assert_eq!(removed, theirs.collect::<Vec<bool>>());
+                let offsets = &several.offsets()[own.clone()];
+                let theirs = alone.offsets().iter().map(|at| at + *begin as u32);
+                assert_eq!(offsets, theirs.collect::<Vec<u32>>());
+                let line = several.line(own.clone());
+                let theirs = alone.line(0..alone.len());
+                assert_eq!(line.levels(), theirs.levels(), "{part:?}");
+                let order = theirs.visual_order().iter().map(|at| at + from);
+                assert_eq!(line.visual_order(), order.collect::<Vec<usize>>());
+                from = own.end;
+            }
+        }
+        // The number is drawn the other way about where all of it is one.
+        let text = "\u{0627} 12-34";
+        let one = Paragraph::new(text, BaseDirection::RightToLeft);
+        let two = Paragraph::several(text, Level::RTL, &[3]);
+        assert_ne!(one.levels(), two.levels());
+        // An offset that is none.
+        for begins in [&[1, 3][..], &[3, 3, 0], &[3, 90]] {
+            let same = Paragraph::several(text, Level::RTL, begins);
+            assert_eq!(same.levels(), two.levels(), "{begins:?}");
+            assert_eq!(same.offsets(), two.offsets());
+        }
     }
 
     #[test]

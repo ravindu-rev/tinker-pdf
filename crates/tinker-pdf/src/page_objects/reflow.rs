@@ -7,8 +7,8 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use tinker_pdf_content::text::FLUSH_EMS;
-use tinker_pdf_shape::bidi;
 
+use super::compared::Compared;
 use super::edges::{middle, KERNED_EMS, TRACKED_EMS};
 use super::lines::{Atom, Breaker};
 use super::paragraph::Found;
@@ -17,8 +17,7 @@ use super::setting::{Set, Share};
 use super::shaped::Styles;
 use super::statements::Parts;
 use super::stretch::Stood;
-use super::words::Was;
-use super::{EditError, Paragraph};
+use super::{EditError, PageObjects, Paragraph};
 use crate::Alignment;
 
 /// How far something is moved that is not to be seen to be, in ems: what working out
@@ -204,38 +203,41 @@ struct Reflow<'s, 't> {
     laid: Laid,
 }
 
-/// `text`, which goes as `goes` has it, laid out in the place of `paragraph`, which was
-/// read from `found` and whose runs `styles` has; `None` where it is what the paragraph
-/// says already.
+/// `text` laid out in the place of `paragraph` of `page`, which was read from `found` and
+/// whose runs `styles` has; `None` where it is what the paragraph says already.
 pub(super) fn laid<'s>(
+    page: &PageObjects,
     paragraph: &'s Paragraph,
     found: &'s Found,
     styles: Styles<'s>,
     text: &str,
-    goes: &bidi::Paragraph,
 ) -> Result<Option<Laid>, EditError> {
-    let pieces = Pieces::of(paragraph, found, styles, text, goes);
-    let was = |at: usize| {
-        let word = pieces.words.get(at)?;
-        match word.was {
-            Was::Same(at) => Some(at..at + word.of.len()),
-            Was::Other(_) => None,
-        }
-    };
+    let compared = Compared::of(page, paragraph, found, text);
+    let words = compared.words.len();
     // As far as it is the same from the beginning, and from where on to the end.
     let (mut head, mut said) = (0, 0);
-    while let Some(was) = was(head).filter(|was| was.start == said) {
+    while let Some(was) = compared.same(head).filter(|was| was.start == said) {
         (head, said) = (head + 1, was.end);
     }
-    if head == pieces.words.len() && said == paragraph.text.len() {
+    if head == words && said == paragraph.text.len() {
         return Ok(None);
     }
-    let (mut tail, mut from) = (pieces.words.len(), paragraph.text.len());
+    let (mut tail, mut from) = (words, paragraph.text.len());
     while let Some(last) = tail.checked_sub(1) {
-        let Some(was) = was(last).filter(|was| was.end == from) else {
+        let Some(was) = compared.same(last).filter(|was| was.end == from) else {
             break;
         };
         (tail, from) = (last, was.start);
+    }
+    // What is the same and goes another way now, for what is beside it, does not stand as it
+    // did either.
+    let goes = compared.goes();
+    let pieces = Pieces::of(compared, styles, &goes);
+    if let Some(turned) = (0..head).find(|at| pieces.is_turned(*at)) {
+        said = pieces.compared.same(turned).map_or(0, |was| was.start);
+    }
+    if let Some(turned) = (tail..words).rev().find(|at| pieces.is_turned(*at)) {
+        tail = turned + 1;
     }
     let mut reflow = Reflow::of(pieces, paragraph, found);
     reflow.lay(said, tail)?;
@@ -252,13 +254,13 @@ pub(super) fn laid<'s>(
 
 impl<'s, 't> Reflow<'s, 't> {
     fn of(pieces: Pieces<'s, 't>, paragraph: &Paragraph, found: &'s Found) -> Reflow<'s, 't> {
-        let frame = &found.frame;
+        let frame = &pieces.compared.frame;
         let side = match frame.alignment {
             _ if pieces.is_from_start() => Side::Start,
             Alignment::Center => Side::Middle,
             _ => Side::End,
         };
-        let lines = &pieces.lines;
+        let lines = &pieces.compared.lines;
         let shown = || lines.iter().filter(|line| line.shows.is_some());
         let after = lines.windows(2).filter_map(|pair| match pair {
             [above, own] => own.shows.is_some().then_some((above.is_ended, own.ink)),
@@ -307,7 +309,7 @@ impl<'s, 't> Reflow<'s, 't> {
             },
             pieces,
         };
-        let lines = &out.pieces.lines;
+        let lines = &out.pieces.compared.lines;
         let apart = (0..lines.len()).rev().find(|at| {
             let above = at.checked_sub(1).and_then(|above| lines.get(above));
             let goes_on = above.is_none_or(|above| !above.is_ended);
@@ -328,13 +330,13 @@ impl<'s, 't> Reflow<'s, 't> {
         self.laid.says = self.pieces.before(word);
         self.pieces.begin(first, word);
         let mut at = 0;
-        let mut own = self.pieces.lines.get(first).map(|line| line.from);
+        let mut own = self.pieces.compared.lines.get(first).map(|line| line.from);
         for number in first.. {
             let Some(piece) = self.pieces.get(at)?.cloned() else {
                 break;
             };
             if let Some(line) = self.stays(&piece, number, tail) {
-                for (on, line) in (number..).zip(line..self.pieces.lines.len()) {
+                for (on, line) in (number..).zip(line..self.pieces.compared.lines.len()) {
                     self.move_line(line, on, 0.0);
                 }
                 self.laid.says.append(self.pieces.after(at));
@@ -349,7 +351,7 @@ impl<'s, 't> Reflow<'s, 't> {
             }
             let ended = end.checked_sub(1).and_then(|last| self.pieces.made(last));
             let ended = ended.and_then(|last| last.ended);
-            let next = ended.and_then(|line| self.pieces.lines.get(line + 1));
+            let next = ended.and_then(|line| self.pieces.compared.lines.get(line + 1));
             own = next.map(|next| next.from);
             at = end.max(at + 1);
         }
@@ -361,7 +363,7 @@ impl<'s, 't> Reflow<'s, 't> {
     /// with.
     fn stays(&self, piece: &Piece, number: usize, tail: usize) -> Option<usize> {
         let kept = piece.kept().filter(|_| piece.word >= tail)?;
-        let (first, _) = self.pieces.lines.get(kept.line)?.shows?;
+        let (first, _) = self.pieces.compared.lines.get(kept.line)?.shows?;
         // A line with a place of its own has it by its number.
         let moves = self.apart.is_some_and(|last| last >= kept.line.min(number));
         let stays = kept.line == number || !moves;
@@ -377,7 +379,7 @@ impl<'s, 't> Reflow<'s, 't> {
     /// did that has that number and begins with it, or goes on from the one before and has a
     /// place of its own.
     fn begins(&self, at: usize, number: usize) -> f64 {
-        let lines = &self.pieces.lines;
+        let lines = &self.pieces.compared.lines;
         let own = lines.get(number).filter(|line| line.shows.is_some());
         let above = number.checked_sub(1).and_then(|above| lines.get(above));
         let kept = self.pieces.made(at).and_then(Piece::kept);
@@ -394,7 +396,7 @@ impl<'s, 't> Reflow<'s, 't> {
     /// known of it.
     fn measure(&self, number: usize, start: f64) -> f64 {
         let (from, to) = self.room;
-        let own = self.pieces.lines.get(number);
+        let own = self.pieces.compared.lines.get(number);
         match self.side {
             // A line of the paragraph may end a little further on, in a mark or a kern.
             Side::Start if self.pieces.fills.is_some() => {
@@ -448,7 +450,8 @@ impl<'s, 't> Reflow<'s, 't> {
         }
         for end in usual.0..=tight.0 {
             let hyphen = self.pieces.made(end - 1).is_some_and(Piece::is_hyphen);
-            let is_old = self.as_it_was(&self.shown(at..end, hyphen).on).is_some();
+            let shown = self.shown(at..end, hyphen).on;
+            let is_old = self.as_it_was(&shown, end).is_some();
             if is_old && self.pieces.made(end - 1).is_some_and(|last| last.ends) {
                 return Ok((end, hyphen));
             }
@@ -578,18 +581,24 @@ impl<'s, 't> Reflow<'s, 't> {
     /// Whether the line `line` of the paragraph is one that is filled: every one that goes
     /// on to the next because it had to, and another where it ends with those, stretched.
     fn was_filled(&self, line: usize) -> bool {
-        let lines = &self.pieces.lines;
+        let lines = &self.pieces.compared.lines;
         let (Some(own), Some(fills)) = (lines.get(line), self.pieces.fills) else {
             return false;
         };
         if line + 1 < lines.len() && !own.is_ended {
             return true;
         }
-        let is_wide = self.found.frame.lines.get(line).is_some_and(|edges| {
-            let more = |own: Option<f64>, usual: f64| own.map_or(0.0, |own| own - usual);
-            more(edges.space, fills.spaces.usual) > KERNED_EMS * self.em
-                || more(edges.tracking, fills.places.usual) > TRACKED_EMS * self.em
-        });
+        let is_wide = self
+            .pieces
+            .compared
+            .frame
+            .lines
+            .get(line)
+            .is_some_and(|edges| {
+                let more = |own: Option<f64>, usual: f64| own.map_or(0.0, |own| own - usual);
+                more(edges.space, fills.spaces.usual) > KERNED_EMS * self.em
+                    || more(edges.tracking, fills.places.usual) > TRACKED_EMS * self.em
+            });
         is_wide && (self.end - own.to).abs() <= FLUSH_EMS * self.em
     }
 
@@ -602,7 +611,7 @@ impl<'s, 't> Reflow<'s, 't> {
         let last = last.filter(|last| goes_on && last.kind != Kind::End);
         Ok(match last.map(|last| last.ended) {
             Some(ended) => ended.is_none_or(|line| self.was_filled(line)),
-            None => self.was_filled(self.pieces.lines.len().saturating_sub(1)),
+            None => self.was_filled(self.pieces.compared.lines.len().saturating_sub(1)),
         })
     }
 
@@ -660,17 +669,20 @@ impl<'s, 't> Reflow<'s, 't> {
         }
         let is_filled = self.is_filled(end)?;
 
+        let order = self.in_order(&on, end);
+
         // A line that has all one had, and no more, is that line.
-        let own = self.pieces.made(shown.start).and_then(Piece::kept);
-        let off = own.map_or(0.0, |own| start - own.from);
+        let from = |at: &usize| Some(self.pieces.made(*at)?.kept()?.from);
+        let from = on.iter().filter_map(from).reduce(f64::min);
+        let off = from.map_or(0.0, |from| start - from);
         let still = self.side != Side::Start || off.abs() <= FLUSH_EMS * self.em;
         let as_filled = |line: &usize| {
             self.pieces.fills.is_none() || still && self.was_filled(*line) == is_filled
         };
-        if let Some(line) = self.as_it_was(&on).filter(as_filled) {
+        if let Some(line) = self.as_it_was(&on, end).filter(as_filled) {
             let off = if still { 0.0 } else { off };
             self.move_line(line, number, off);
-            let last = on.last().map(|at| (*at, Place::On(off)));
+            let last = order.last().map(|at| (*at, Place::On(off)));
             let hangs = self.hang(last, start, &after);
             let is_new = |(at, _): &(usize, Place)| {
                 let kept = self.pieces.made(*at).and_then(Piece::kept);
@@ -680,7 +692,6 @@ impl<'s, 't> Reflow<'s, 't> {
             self.set_down(hangs, number);
             return Ok(());
         }
-        let order = self.in_order(&on, end);
         let stands = self.stand(&order, start, None);
         let last = on.last().copied();
         // Inside the box, where that has the room for it.
@@ -708,18 +719,19 @@ impl<'s, 't> Reflow<'s, 't> {
     /// Where the line `number` ends, with the piece at `last`.
     fn ends(&self, last: Option<usize>, number: usize) -> f64 {
         let kept = last.and_then(|last| self.pieces.made(last)?.kept());
-        let own = self.pieces.lines.get(number).filter(|line| {
+        let own = self.pieces.compared.lines.get(number).filter(|line| {
             let last = line.shows.map(|(_, last)| (number, last + 1));
             kept.is_some_and(|kept| Some((kept.line, kept.units.end)) == last)
         });
         own.map_or(self.end, |line| line.to)
     }
 
-    /// The line of the paragraph the pieces `shown` are all of, where they are one.
-    fn as_it_was(&self, shown: &[usize]) -> Option<usize> {
+    /// The line of the paragraph the pieces `shown`, of a line that goes up to the one at
+    /// `until`, are all of and stand on as they did, where they are one.
+    fn as_it_was(&self, shown: &[usize], until: usize) -> Option<usize> {
         let kept = |at: &usize| self.pieces.made(*at).and_then(Piece::kept);
         let (first, last) = (kept(shown.first()?)?, kept(shown.last()?)?);
-        let (begin, end) = self.pieces.lines.get(first.line)?.shows?;
+        let (begin, end) = self.pieces.compared.lines.get(first.line)?.shows?;
         let goes_on = shown.windows(2).all(|pair| match pair {
             [before, after] => kept(before)
                 .zip(kept(after))
@@ -729,7 +741,16 @@ impl<'s, 't> Reflow<'s, 't> {
             _ => false,
         });
         let whole = first.units.start <= begin && last.units.end == end + 1;
-        (goes_on && whole).then_some(first.line)
+        let in_order = || {
+            let stands = self.in_order(shown, until);
+            stands.windows(2).all(|pair| match pair {
+                [before, after] => kept(before)
+                    .zip(kept(after))
+                    .is_some_and(|(before, after)| before.is_before(after)),
+                _ => false,
+            })
+        };
+        (goes_on && whole && in_order()).then_some(first.line)
     }
 
     /// Where the pieces `order`, as they stand on a line that begins at `start`, are to
@@ -859,7 +880,11 @@ impl<'s, 't> Reflow<'s, 't> {
                     self.keep(&kept, number, by);
                 }
                 Body::Set(run, set) => {
-                    let begins = if self.found.frame.rtl { -to } else { from };
+                    let begins = if self.pieces.compared.frame.rtl {
+                        -to
+                    } else {
+                        from
+                    };
                     let Some((line, beside)) = self.pieces.anchor(run) else {
                         continue;
                     };
@@ -902,7 +927,11 @@ impl<'s, 't> Reflow<'s, 't> {
     }
 
     fn move_glyph(&mut self, line: usize, place: usize, number: usize, by: f64) {
-        let along = if self.found.frame.rtl { -by } else { by };
+        let along = if self.pieces.compared.frame.rtl {
+            -by
+        } else {
+            by
+        };
         let own = self.found.lines.get(line);
         let own = own.and_then(|(line, _)| line.glyphs.get(place));
         let moved = own.map(|own| Moved {
@@ -919,7 +948,7 @@ impl<'s, 't> Reflow<'s, 't> {
     /// How far on the page it is from the line `line` to the line `number`, and `along` as
     /// far along that.
     fn by(&self, line: usize, number: usize, along: f64) -> (f64, f64) {
-        let lines = &self.found.frame.lines;
+        let lines = &self.pieces.compared.frame.lines;
         let Some(own) = lines.get(line) else {
             return (0.0, 0.0);
         };
@@ -936,7 +965,7 @@ impl<'s, 't> Reflow<'s, 't> {
     /// Where the line `number` stands across the lines: where the paragraph's did, and past
     /// its last a leading below the one before.
     fn across(&self, number: usize) -> f64 {
-        let frame = &self.found.frame;
+        let frame = &self.pieces.compared.frame;
         let last = frame.lines.len().saturating_sub(1);
         let on = frame.lines.get(number.min(last));
         let below = number.saturating_sub(last) as f64;

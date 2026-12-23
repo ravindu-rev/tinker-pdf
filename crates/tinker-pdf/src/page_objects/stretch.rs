@@ -1123,6 +1123,22 @@ impl Stretch {
         glyphs.filter_map(|(place, (glyph, rides))| (!rides).then_some((place, glyph)))
     }
 
+    /// The glyph of `unit` whose style it has: of several the letter, and not a dot of it
+    /// that is raised off the line, by what each says or else by which is the widest.
+    pub(super) fn letter(&self, unit: &Unit) -> Option<&Stood> {
+        let glyphs = self.glyphs.get(unit.glyphs.clone())?.iter();
+        let says = |glyph: &Stood| glyph.says == Says::Letter;
+        glyphs.reduce(|a, b| {
+            let wider = b.to - b.from > a.to - a.from;
+            match (says(a), says(b)) {
+                (true, false) => a,
+                (false, true) => b,
+                _ if wider => b,
+                _ => a,
+            }
+        })
+    }
+
     /// The glyphs at `places` alone, on the baseline of the largest of them.
     pub(super) fn part(&self, places: Range<usize>) -> Option<Stretch> {
         let glyphs = self.glyphs.get(places.clone())?;

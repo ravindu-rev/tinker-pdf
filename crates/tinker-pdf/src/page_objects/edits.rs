@@ -11,7 +11,7 @@ use super::paragraph::Found;
 use super::plan::{Plans, Wanted};
 use super::reflow::{laid, Laid, Moved, Put};
 use super::setting::warnings;
-use super::shaped::{levels, Styles};
+use super::shaped::Styles;
 use super::statements::{Changed, Parts};
 use super::write::{applied, Planned};
 use super::{EditError, Edited, ObjectId, ObjectKind, PageObjects, Paragraph};
@@ -209,8 +209,7 @@ fn set_anew(
         return Err(EditError::NoSuchObject { object: first });
     };
     let styles = Styles::of(page, paragraph, found, &streams, known).editing(editor);
-    let goes = levels(paragraph, text);
-    let Some(laid) = laid(paragraph, found, styles, text, &goes)? else {
+    let Some(laid) = laid(page, paragraph, found, styles, text)? else {
         return Ok(None);
     };
     let Laid {
