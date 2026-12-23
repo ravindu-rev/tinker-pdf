@@ -127,7 +127,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-10.2 | build | Overlays optionally in a layer: the placed forms wrapped in an optional content group. | `crates/tinker-pdf/src/overlay.rs`, `crates/tinker-pdf/tests/page_maps.rs` | `overlays_in_a_layer_toggle`: with the layer off the page renders as before the overlay; on, as with it. | ED-10.1 |
 | ED-10.3 | build | `tpdf overlay` with maps and layers, and a fingerprint of one mapped document. | `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/determinism.rs` | `tpdf overlay` runs over `testdata/` fixtures to the facade's output; the fingerprint holds on every K-07 target. | ED-10.2, K-07 |
 
 ## ED-12 — Split strategies

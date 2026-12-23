@@ -11,7 +11,10 @@ use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 
 use tinker_pdf_cos::pages::{self, Page};
-use tinker_pdf_cos::{ArchivalRefusal, Dict, DocumentEditor, ObjRef, OpenError, StampPlacement};
+use tinker_pdf_cos::{
+    ArchivalPart, ArchivalRefusal, Dict, DocumentEditor, LayerUsage, ObjRef, Object, OpenError,
+    PageElement, StampPlacement,
+};
 
 use crate::page_ranges::{PageNumber, PageRangeError, PageRanges};
 use crate::placing::{are_parts, Placing};
@@ -136,11 +139,14 @@ pub struct Overlay {
     pub at: [f64; 2],
     /// How far it is moved from there, in points: to the right, and up.
     pub offset: [f64; 2],
+    /// The name of the layer (8.11) they are laid in, which a reader can hide
+    /// and show: one for all of them. `None` for no layer.
+    pub layer: Option<String>,
 }
 
 impl Overlay {
     /// Pages over all that the pages draw, each as large as fits on the one it
-    /// is laid on, in the middle of it.
+    /// is laid on, in the middle of it, and in no layer.
     #[must_use]
     pub fn over(map: PageMap) -> Overlay {
         Overlay {
@@ -149,6 +155,7 @@ impl Overlay {
             scale: Scale::Within(1.0),
             at: [0.5; 2],
             offset: [0.0; 2],
+            layer: None,
         }
     }
 
@@ -212,6 +219,17 @@ impl Overlay {
             crate::sort::ascending(&mut places);
             places.dedup();
             part_pages(editor, &places);
+            let group = self.layer.as_ref().filter(|_| !placed.is_empty());
+            let group = group.map(|name| {
+                let usage = LayerUsage {
+                    element: Some(match self.placement {
+                        StampPlacement::Over => PageElement::Foreground,
+                        StampPlacement::Under => PageElement::Background,
+                    }),
+                    ..LayerUsage::default()
+                };
+                editor.add_layer(name, true, &usage)
+            });
             let shown = editor.import_shown_pages(source.cos(), &laid);
             let shown = shown.ok_or(OverlayError::Page)?;
             // The form that puts a page in its place, for all the pages it is
@@ -224,7 +242,7 @@ impl Overlay {
                 let form = match forms.entry((*which, alike(page))) {
                     Entry::Occupied(form) => *form.get(),
                     Entry::Vacant(free) => {
-                        let form = self.place(editor, page, (*shown, *size));
+                        let form = self.place(editor, page, (*shown, *size), group);
                         *free.insert(form.ok_or(OverlayError::Setting("scale"))?)
                     }
                 };
@@ -261,6 +279,9 @@ impl Overlay {
             return Ok(());
         };
         let mut refusals = Vec::new();
+        if self.layer.is_some() && profile.part == ArchivalPart::One {
+            refusals.push(ArchivalRefusal::OptionalContent);
+        }
         for page in laid {
             for refusal in profile.refusals_of_page(source.cos(), *page) {
                 if !refusals.contains(&refusal) {
@@ -275,12 +296,14 @@ impl Overlay {
     }
 
     /// The form that draws `shown`, a page of this size, in its place on
-    /// `page`. `None` where no number says the place.
+    /// `page`, in the layer `group` where there is one. `None` where no number
+    /// says the place.
     fn place(
         &self,
         editor: &mut DocumentEditor,
         page: &Page,
         (shown, (width, height)): (ObjRef, (f64, f64)),
+        group: Option<ObjRef>,
     ) -> Option<ObjRef> {
         let placing = Placing {
             scale: self.scale,
@@ -305,7 +328,12 @@ impl Overlay {
         let [a, b, c, d, e, f] = matrix;
         let state = format!("{a} {b} {c} {d} {e} {f} cm ").into_bytes();
         let own = shown_in(page.crop_box, page.rotation);
-        let more = |form: &mut crate::marks::Entries<'_>| form.numbers(b"Matrix", &own);
+        let more = |form: &mut crate::marks::Entries<'_>| {
+            form.numbers(b"Matrix", &own);
+            if let Some(group) = group {
+                form.put(b"OC", Object::Ref(group));
+            }
+        };
         Some(form_around(editor, shown, bounds, state, more, |_| {}))
     }
 }

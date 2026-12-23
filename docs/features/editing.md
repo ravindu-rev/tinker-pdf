@@ -1544,14 +1544,18 @@ them.
   the pages as they are shown, whatever their `/Rotate`, crop box and
   `/UserUnit`. `Overlay::over(map)` and `Overlay::under(map)` have it as large
   as fits, in the middle of the page.
+- **In a layer**, where `layer` names one: one for all that is laid, shown until
+  a reader hides it, which leaves each page as it was before. The layer says it is
+  the pages' background, or their foreground (Table 102).
 - **It is written once** on however many pages it is laid, and pages that are
   shown alike share the form that puts it in its place too. In a document that
   marks its content it is an artifact, which is no part of what the document
   says.
 - **A document that claims to be PDF/A** refuses what one may not have
   (`OverlayError::Refused`, with each reason): a page with a font that is not
-  embedded, say. A list that names a page its document does not have and a setting
-  that is no number to lay a page with are errors too, and nothing is changed.
+  embedded, say, and a layer in PDF/A-1. A list that names a page its document
+  does not have and a setting that is no number to lay a page with are errors too,
+  and nothing is changed.
 
 **A page laid as a form is a picture of itself.** `Overlay`, and
 `DocumentBuilder::add_placed_page`, draw a page of another document as it is
@@ -3660,7 +3664,9 @@ password that opens it.
   (`maps_place_the_expected_pages`). A page that is turned, cropped, of another
   unit or has an annotation is laid as it is shown on pages that are; where it
   is put is recomputed; it is written once for all the pages that have it; on a
-  tagged page it is an artifact; and what cannot be laid changes nothing.
+  tagged page it is an artifact; and what cannot be laid changes nothing. With its
+  layer hidden each page is the picture it was, and with it shown the picture it
+  is with no layer (`overlays_in_a_layer_toggle`).
 - `crates/tinker-pdf-cos/tests/page_operations.rs` — every way of changing
   the page order over a page tree with a node that hands its pages resources,
   a size, a crop and a turn, each page read afterwards as it was; delete,

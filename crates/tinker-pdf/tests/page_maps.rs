@@ -452,3 +452,69 @@ fn what_cannot_be_laid_changes_nothing() {
     let verdict = after.validate_pdfa();
     assert!(verdict.findings.is_empty(), "{:?}", verdict.findings);
 }
+
+/// **With its layer hidden a page is what it was before anything was laid on it,
+/// and with it shown what it is with the same laid in no layer**, over what it
+/// draws and under it, by the state the document has the layer in and by the one
+/// a render asks for. It is one layer for all the pages, which says what of them
+/// it is.
+#[test]
+fn overlays_in_a_layer_toggle() {
+    let (sheets, papers) = (document(3, ground), document(2, paper));
+    let (before, source) = (open(&sheets), open(&papers));
+    for (placement, element) in [(StampPlacement::Over, "FG"), (StampPlacement::Under, "BG")] {
+        let label = format!("{placement:?}");
+        let lay = |layer: Option<&str>| {
+            let overlay = Overlay {
+                placement,
+                scale: Scale::Times(0.75),
+                at: [0.0, 1.0],
+                offset: [12.0, -8.0],
+                layer: layer.map(str::to_owned),
+                ..Overlay::over(PageMap::cycling(PageRanges::default()))
+            };
+            let mut editor = before.editor();
+            assert_eq!(overlay.lay(&mut editor, &source).expect("pages"), [0, 1, 2]);
+            saved(&label, &sheets, &editor)
+        };
+        let (plain, layered) = (lay(None), lay(Some("Paper")));
+        assert!(plain.layers().is_empty(), "{label}");
+        let layers = layered.layers();
+        let [layer] = layers.as_slice() else {
+            panic!("{label}: {layers:?}");
+        };
+        assert_eq!((layer.name.as_str(), layer.visible), ("Paper", true));
+        let cos = layered.cos();
+        let mut entry = cos.get(layer.reference).expect("a layer").as_ref().clone();
+        for key in ["Usage", "PageElement", "Subtype"] {
+            let within = entry.as_dict().expect("a dictionary");
+            entry = cos
+                .resolve_key(within, cos.intern(key.as_bytes()))
+                .as_ref()
+                .clone();
+        }
+        let said = entry.as_name().and_then(|name| cos.name_bytes(name));
+        assert_eq!(said.as_deref(), Some(element.as_bytes()), "{label}");
+
+        let mut editor = layered.editor();
+        assert!(editor.set_layer_visible(layer.reference, false));
+        let bytes = layered.cos().bytes();
+        let hidden = saved(&format!("{label}, hidden"), bytes, &editor);
+        for index in 0..3 {
+            let page = |of: &Document| of.page(index).expect("a page");
+            let label = format!("{label}, page {index}");
+            same_page(&label, &page(&layered), &page(&plain));
+            same_page(&format!("{label}, hidden"), &page(&hidden), &page(&before));
+            for (document, visible, wanted) in [(&layered, false, &before), (&hidden, true, &plain)]
+            {
+                let mut options = RenderOptions::default();
+                options.layers.overrides.push((layer.reference, visible));
+                same_picture(
+                    page(document).render(&options),
+                    page(wanted).render(&RenderOptions::default()),
+                    &format!("{label}, asked for: {visible}"),
+                );
+            }
+        }
+    }
+}
