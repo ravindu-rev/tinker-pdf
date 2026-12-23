@@ -18,7 +18,10 @@
 
 mod written_support;
 
-use tinker_pdf::{Bitmap, Document, RenderOptions, RenderWarning};
+use tinker_pdf::{
+    ArchivalLevel, ArchivalPart, ArchivalProfile, Bitmap, Document, RenderOptions, RenderWarning,
+};
+use tinker_pdf_cos::DeviceSpace;
 
 // ---------------------------------------------------------------------------
 // Building a CFF font program.
@@ -220,6 +223,18 @@ fn abc(encoding: Option<Vec<u8>>) -> Vec<u8> {
     .build()
 }
 
+/// [`abc`]'s three boxes under the names of the digits one to three.
+fn digits(encoding: Option<Vec<u8>>) -> Vec<u8> {
+    Program {
+        strings: vec![b"one".to_vec(), b"two".to_vec(), b"three".to_vec()],
+        charset: vec![391, 392, 393],
+        charstrings: vec![vec![14], box_glyph(600), box_glyph(300), box_glyph(450)],
+        encoding,
+        ..Program::default()
+    }
+    .build()
+}
+
 /// The em fraction a box of `size` font units covers, in pixels at 48 point.
 fn expected_box(size: f64) -> f64 {
     size / 1000.0 * 48.0
@@ -329,7 +344,25 @@ fn cid_cmap(code: u16, cid: u16) -> Vec<u8> {
 
 /// Wraps a CFF program in an `OTTO` sfnt, which is how OpenType carries one.
 fn otto(program: &[u8]) -> Vec<u8> {
-    let tables: [(&[u8; 4], &[u8]); 2] = [(b"CFF ", program), (b"head", &[0u8; 54])];
+    sfnt(&[(b"CFF ", program), (b"head", &[0u8; 54])])
+}
+
+/// [`otto`], whose `cmap` gives `A`, `B` and `C` glyphs 1, 2 and 3.
+fn mapped(program: &[u8]) -> Vec<u8> {
+    let (first, last) = (u16::from(b'A'), u16::from(b'C'));
+    // One `(3,1)` subtable of format 4: a segment of the three letters, and
+    // the one that ends the table.
+    let cmap: Vec<u8> = [0u16, 1, 3, 1, 0, 12]
+        .into_iter()
+        .chain([4, 32, 0, 4, 4, 1, 0, last, 0xFFFF, 0, first, 0xFFFF])
+        .chain([1u16.wrapping_sub(first), 1, 0, 0])
+        .flat_map(u16::to_be_bytes)
+        .collect();
+    sfnt(&[(b"CFF ", program), (b"cmap", &cmap), (b"head", &[0u8; 54])])
+}
+
+/// An `OTTO` sfnt of `tables`.
+fn sfnt(tables: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(b"OTTO");
     out.extend_from_slice(&(tables.len() as u16).to_be_bytes());
@@ -338,7 +371,7 @@ fn otto(program: &[u8]) -> Vec<u8> {
     let mut offset = 12 + tables.len() * 16;
     let mut body = Vec::new();
     for (tag, data) in tables {
-        out.extend_from_slice(tag);
+        out.extend_from_slice(*tag);
         out.extend_from_slice(&0u32.to_be_bytes()); // checksum
         out.extend_from_slice(&(offset as u32).to_be_bytes());
         out.extend_from_slice(&(data.len() as u32).to_be_bytes());
@@ -591,6 +624,77 @@ fn an_opentype_cff_face_selects_by_name_too() {
         "C",
     ));
     drew_box(&page, 450.0, "an OTTO face");
+}
+
+/// **A simple font this writer makes over a CFF says the names its charset
+/// has**, which a reader finds each glyph by (9.6.5.2), where they are not the
+/// encoding's for the letters: over an OpenType face, whose `cmap` knows the
+/// letters, and over a bare program, whose own encoding does. The names here
+/// are the digits', so the text shows that the font says what its codes read
+/// as.
+#[test]
+fn a_font_the_writer_embedded_names_its_glyphs_as_its_charset_does() {
+    for (what, program) in [
+        ("in an OpenType wrapper", mapped(&digits(None))),
+        ("bare", digits(Some(vec![0, 3, b'A', b'B', b'C']))),
+    ] {
+        for (text, size) in [("A", 600.0), ("B", 300.0), ("C", 450.0)] {
+            let mut builder = tinker_pdf::DocumentBuilder::new();
+            assert!(builder.add_embedded_font(b"F0", b"Fixture", &program));
+            builder.add_page(200.0, 100.0, |page| {
+                page.text(b"F0", 48.0, 20.0, 30.0, text);
+            });
+            let bytes = builder.finish();
+            written_support::authored("a CFF by its own names", &bytes);
+            let page = render(bytes.clone());
+            drew_box(&page, size, what);
+            assert_eq!(page.warnings, [], "{what}: {text}");
+            let doc = Document::open(bytes).expect("it opens");
+            let read = doc.page(0).expect("a page").text().plain_text();
+            assert_eq!(read.trim(), text, "{what}");
+        }
+    }
+}
+
+/// **An archival document's simple font over a CFF conforms**, its glyphs
+/// under names of its own: under ISO 19005-1 its descriptor lists them (6.3.5),
+/// as no later part asks.
+#[test]
+fn an_archival_font_over_a_cff_lists_its_glyphs_where_the_part_asks() {
+    let program = digits(Some(vec![0, 3, b'A', b'B', b'C']));
+    for (part, level, listed) in [
+        (ArchivalPart::One, ArchivalLevel::B, Some("/one/two/three")),
+        (ArchivalPart::Two, ArchivalLevel::U, None),
+    ] {
+        let mut builder = tinker_pdf::DocumentBuilder::archival(ArchivalProfile {
+            part,
+            level: Some(level),
+            destination_profile: tinker_pdf::SRGB_PROFILE.to_vec(),
+            destination_space: DeviceSpace::Rgb,
+            output_condition: "Custom".to_owned(),
+            language: None,
+        });
+        assert!(builder.add_embedded_font(b"F0", b"Fixture", &program));
+        builder.add_page(200.0, 100.0, |page| {
+            page.text(b"F0", 48.0, 20.0, 30.0, "ABC");
+        });
+        let bytes = builder.finish_archival().expect("it conforms");
+        written_support::authored("an archival CFF face", &bytes);
+        let doc = Document::open(bytes).expect("it opens");
+        let cos = doc.cos();
+        let page = tinker_pdf_cos::pages::collect(cos).remove(0);
+        let resources = page.resources.expect("its resources");
+        let fonts = cos.resolve_key(&resources, cos.intern(b"Font"));
+        let font = cos.resolve_key(fonts.as_dict().expect("its fonts"), cos.intern(b"F0"));
+        let font = font.as_dict().expect("the font");
+        let descriptor = cos.resolve_key(font, cos.intern(b"FontDescriptor"));
+        let descriptor = descriptor.as_dict().expect("its descriptor");
+        let names = descriptor.get_string(cos.intern(b"CharSet"));
+        assert_eq!(
+            names.map(|names| names.bytes.as_slice()),
+            listed.map(str::as_bytes)
+        );
+    }
 }
 
 /// A composite font over a CID-keyed program. The CIDs are deliberately not

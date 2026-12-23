@@ -2171,14 +2171,39 @@ impl<'a> FontProgram<'a> {
         }
     }
 
-    /// The `/Subtype` of a **simple** font dictionary built on this program
-    /// (9.6.2.1): an sfnt is a TrueType font whichever table its outlines are
-    /// in, and a bare CFF is a Type 1 one.
+    /// The `/Subtype` of a **simple** font dictionary built on this program,
+    /// by its outlines (9.9 Table 126): an OpenType program goes under a
+    /// TrueType font only where it has a `glyf` table, and one whose `CFF `
+    /// table has no CIDs in it goes under a Type 1 font, as a bare CFF does.
+    /// The table gives a CID-keyed one no simple font; it is found through the
+    /// wrapper's `cmap` or not at all, as a TrueType font's glyphs are.
     fn simple_subtype(&self) -> &'static [u8] {
         match self {
-            FontProgram::TrueType(_) | FontProgram::OpenType(_, _) => b"TrueType",
-            FontProgram::Bare(_) => b"Type1",
+            FontProgram::TrueType(_) => b"TrueType",
+            FontProgram::OpenType(_, cff) if cff.is_cid() => b"TrueType",
+            FontProgram::OpenType(..) | FontProgram::Bare(_) => b"Type1",
         }
+    }
+
+    /// The name a Type 1 font's reader finds `glyph` by (9.6.5.2): the one
+    /// the charset gives it. `None` over TrueType outlines, for `.notdef`,
+    /// and for a glyph whose name another glyph has before it.
+    fn charset_name(&self, glyph: u16) -> Option<&'a str> {
+        let (FontProgram::OpenType(_, cff) | FontProgram::Bare(cff)) = self else {
+            return None;
+        };
+        cff.glyph_name(glyph)
+            .filter(|name| *name != ".notdef" && cff.gid_for_name(name) == Some(glyph))
+    }
+
+    /// The name `/Differences` has to give `code` for a Type 1 font's reader
+    /// to draw `glyph` by it: `None` where `WinAnsiEncoding`'s own name for
+    /// the code finds the glyph, and where no name does.
+    fn name_beside(&self, code: u8, glyph: u16) -> Option<&'a str> {
+        let encoded =
+            tinker_pdf_font::base_glyph_name(tinker_pdf_font::BaseEncoding::WinAnsi, code);
+        self.charset_name(glyph)
+            .filter(|name| Some(*name) != encoded)
     }
 
     /// The `/Subtype` of a **descendant** CIDFont built on this program
@@ -6776,24 +6801,31 @@ impl DocumentBuilder {
         true
     }
 
-    /// Registers a TrueType font, embedding its program (9.6.6, 9.9).
+    /// Registers a simple font, embedding its program (9.6, 9.9): a TrueType
+    /// font over `glyf` outlines, and a Type 1 font over CFF ones, bare or in
+    /// an OpenType wrapper (Table 126).
     ///
     /// A document using only the standard 14 relies on the reader having them;
     /// one that embeds its font carries everything it needs, which is the
     /// difference between a file that renders the same everywhere and one that
     /// renders the same where the fonts happen to match.
     ///
-    /// Widths come from the font program's own `hmtx`, scaled into the
-    /// thousandths PDF measures in, so they agree with the outlines a renderer
-    /// will draw — a `/Widths` array that disagrees with the glyphs is how
-    /// text ends up overlapping itself.
+    /// Its codes are `WinAnsiEncoding`'s. A Type 1 font's reader finds a glyph
+    /// by the name the program's charset gives it (9.6.5.2), so a code whose
+    /// glyph goes by another name than the encoding has for it is given that
+    /// name in `/Differences`, and the font then says in `/ToUnicode` what its
+    /// codes read as.
     ///
-    /// Returns false when the bytes are not a TrueType program this can read,
-    /// rather than writing a font dictionary pointing at nothing.
+    /// Widths are the font program's own, scaled into the thousandths PDF
+    /// measures in, so they agree with the outlines a renderer will draw — a
+    /// `/Widths` array that disagrees with the glyphs is how text ends up
+    /// overlapping itself.
     ///
-    /// The whole program is embedded. Subsetting needs a glyph-set analysis
-    /// and a table rewriter, and shipping the entire face is correct — merely
-    /// larger — where a broken subset is neither.
+    /// Returns false when the bytes are no program this can read, rather than
+    /// writing a font dictionary pointing at nothing.
+    ///
+    /// The program is cut down to what the document draws, unless
+    /// [`DocumentBuilder::set_subset_fonts`] says otherwise.
     ///
     /// A variable face is embedded as it is, and every reader draws it at its
     /// default instance, except one whose outlines are only in `CFF2`, which
@@ -8984,12 +9016,14 @@ impl DocumentBuilder {
         const FIRST: u8 = 32;
         const LAST: u8 = 255;
         let mut widths = Vec::with_capacity(usize::from(LAST - FIRST) + 1);
+        let mut differences = Vec::new();
         for code in FIRST..=LAST {
-            let width = kind
-                .glyph_for_char(win_ansi_char(code))
-                .and_then(|glyph| kind.width(glyph))
-                .unwrap_or(500.0);
+            let glyph = kind.glyph_for_char(win_ansi_char(code));
+            let width = glyph.and_then(|glyph| kind.width(glyph)).unwrap_or(500.0);
             widths.push(Object::Real(width.round()));
+            if let Some(name) = glyph.and_then(|glyph| kind.name_beside(code, glyph)) {
+                differences.push((code, name));
+            }
         }
 
         let entry = kind.file_entry(false);
@@ -8998,10 +9032,11 @@ impl DocumentBuilder {
         // 9.8.2 Table 123: bit 6 marks a non-symbolic font, which is what an
         // explicit /Encoding requires; a symbolic one is read through its own
         // cmap and must not carry one.
-        let descriptor = self.font_descriptor(
+        let descriptor = self.simple_descriptor(
+            &kind,
             base_font,
             &Figures::assumed(NONSYMBOLIC),
-            Some((entry.0, font.file_ref)),
+            font.file_ref,
         );
         self.objects
             .insert(font.descriptor_ref.num, Object::Dict(descriptor));
@@ -9016,10 +9051,7 @@ impl DocumentBuilder {
             self.names.intern(b"BaseFont"),
             Object::Name(self.names.intern(base_font)),
         );
-        dict.insert(
-            self.names.intern(b"Encoding"),
-            Object::Name(self.names.intern(b"WinAnsiEncoding")),
-        );
+        self.put_encoding(&mut dict, &differences);
         dict.insert(
             self.names.intern(b"FirstChar"),
             Object::Int(i64::from(FIRST)),
@@ -9030,6 +9062,13 @@ impl DocumentBuilder {
             self.names.intern(b"FontDescriptor"),
             Object::Ref(font.descriptor_ref),
         );
+        if !differences.is_empty() {
+            let texts: Vec<(u8, String)> = (FIRST..=LAST)
+                .map(|code| (code, win_ansi_char(code).to_string()))
+                .collect();
+            let texts = texts.iter().map(|(code, text)| (*code, text.as_str()));
+            self.put_to_unicode(&mut dict, texts);
+        }
 
         self.objects.insert(font.font_ref.num, Object::Dict(dict));
     }

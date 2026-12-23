@@ -126,6 +126,12 @@ fn bias(count: usize) -> i32 {
 ///
 /// `charstrings` may be overridden to build the refusal fixtures.
 fn cff_program(charstrings: Option<Vec<Vec<u8>>>) -> Vec<u8> {
+    cff_program_naming(charstrings, &[])
+}
+
+/// [`cff_program`], whose glyphs after `.notdef` go by `names`, strings of its
+/// own, where any are given.
+fn cff_program_naming(charstrings: Option<Vec<Vec<u8>>>, names: &[Vec<u8>]) -> Vec<u8> {
     let subrs: Vec<Vec<u8>> = (0..GLYPHS - 1)
         .map(|i| box_subr(200 + i as i32 * 10))
         .collect();
@@ -149,16 +155,18 @@ fn cff_program(charstrings: Option<Vec<Vec<u8>>>) -> Vec<u8> {
     private.extend(entry(19, &[private.len() as i32 + 6]));
 
     let header = [1u8, 0, 4, 4];
+    let strings = index(names);
+    // The charset in format 0: SIDs 34..59 are `A`..`Z`, and the program's own
+    // strings follow the 391 standard ones.
+    let first = if names.is_empty() { 34 } else { 391 };
     let names = index(&[b"Fixture".to_vec()]);
-    let strings = index(&[]);
     let gsubrs = index(&[]);
     let charstring_index = index(&charstrings);
     let subr_index = index(&subrs);
 
-    // The charset in format 0: SIDs 34..59 are `A`..`Z`.
     let mut charset = vec![0u8];
     for sid in 0..(charstrings.len() as u16 - 1) {
-        charset.extend_from_slice(&(34 + sid).to_be_bytes());
+        charset.extend_from_slice(&(first + sid).to_be_bytes());
     }
 
     let top = |charset_at: i32, charstrings_at: i32, private_at: i32| {
@@ -606,6 +614,17 @@ fn an_opentype_cff_face_is_subsetted_and_tagged() {
     let font = page_font(&doc, b"F0");
     let base = name_of(&doc, &font, b"BaseFont").expect("a /BaseFont");
     assert_eq!(tagged(&base), b"Fixture");
+    assert_eq!(
+        name_of(&doc, &font, b"Subtype").as_deref(),
+        Some(&b"Type1"[..]),
+        "9.9 Table 126: a wrapped `CFF ` table goes under a Type 1 font"
+    );
+    // The charset calls the letters what the encoding does.
+    assert_eq!(
+        name_of(&doc, &font, b"Encoding").as_deref(),
+        Some(&b"WinAnsiEncoding"[..])
+    );
+    assert!(!font.contains_key(doc.intern(b"ToUnicode")));
 
     let (embedded_program, key, subtype) = embedded(&doc, b"F0");
     assert_eq!(
@@ -668,6 +687,52 @@ fn a_bare_cff_program_is_embedded_as_a_type1_font() {
         .collect();
     // /FirstChar is 32, so `A` at code 65 is entry 33.
     assert_eq!(widths.get(33).copied(), Some(600.0), "the advance of `A`");
+}
+
+/// **A Type 1 font's reader finds a glyph by the name its charset gives it**
+/// (9.6.5.2), so a face that calls its letters something else than the encoding
+/// does has those names in `/Differences`, each of which finds its glyph in the
+/// embedded program, and says what its codes stand for.
+#[test]
+fn a_face_with_glyph_names_of_its_own_states_them() {
+    let names: Vec<Vec<u8>> = (1..GLYPHS)
+        .map(|glyph| format!("letter{glyph}").into_bytes())
+        .collect();
+    let cff = cff_program_naming(None, &names);
+    let parsed = tinker_pdf_font::Cff::parse(&cff).expect("it parses");
+    assert_eq!(parsed.gid_for_name("A"), None);
+    let (bytes, warnings) = simple_document(&otto(&cff), "AC");
+    assert!(warnings.is_empty(), "nothing declined: {warnings:?}");
+
+    let doc = CosDocument::open(bytes).expect("the document opens");
+    let font = page_font(&doc, b"F0");
+    assert_eq!(
+        name_of(&doc, &font, b"Subtype").as_deref(),
+        Some(&b"Type1"[..])
+    );
+    let encoding = doc.resolve_key(&font, doc.intern(b"Encoding"));
+    let encoding = encoding.as_dict().expect("an encoding of its own");
+    assert_eq!(
+        name_of(&doc, encoding, b"BaseEncoding").as_deref(),
+        Some(&b"WinAnsiEncoding"[..])
+    );
+    let differences = doc.resolve_key(encoding, doc.intern(b"Differences"));
+    let differences = differences.as_array().expect("its names");
+    assert_eq!(differences.len(), GLYPHS, "one code and a name a letter");
+    assert_eq!(differences[0].as_int(), Some(i64::from(b'A')));
+    let (program, _, _) = embedded(&doc, b"F0");
+    let program = cff_of(&program);
+    let subset = tinker_pdf_font::Cff::parse(&program).expect("the subset parses");
+    for (glyph, name) in (1u16..).zip(&differences[1..]) {
+        let name = name.as_name().and_then(|name| doc.name_bytes(name));
+        let name = name.expect("a name");
+        let name = std::str::from_utf8(&name).expect("ASCII");
+        assert_eq!(subset.gid_for_name(name), Some(glyph), "{name}");
+    }
+    let read = tinker_pdf_cos::font::read(&doc, &font);
+    for code in b' '..=b'~' {
+        assert_eq!(read.text_of(u32::from(code)), char::from(code).to_string());
+    }
 }
 
 /// Ruling 10. A face that cannot be cut down is embedded whole — larger and

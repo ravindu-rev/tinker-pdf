@@ -81,7 +81,8 @@ can embed only those.
 `/WinAnsiEncoding`'s, or for Symbol and ZapfDingbats the font's own (Annex D.5,
 D.6); `add_named_font`
 declares a non-embedded face by name and encoding; `add_embedded_font`
-embeds a TrueType program as a simple font; `add_cid_font` embeds it as a
+embeds a font program as a simple font, a TrueType one over `glyf` outlines and
+a Type 1 one over a CFF's; `add_cid_font` embeds a TrueType one as a
 Type 0 / CIDFontType2 with `/Identity-H`, so any glyph index is addressable
 (9.7.4). A CFF program — bare, or the `CFF ` table of an `OpenType/CFF`
 face — goes under a CIDFontType0 instead, as 9.9 Table 126 requires, and a

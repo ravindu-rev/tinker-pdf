@@ -301,10 +301,8 @@ impl SimpleFont {
                 };
                 (alone.and_then(win_ansi_code), name)
             }
-            (Names::ByCharset, FontProgram::OpenType(_, cff) | FontProgram::Bare(cff)) => {
-                let name = cff.glyph_name(glyph.id).filter(|name| {
-                    *name != ".notdef" && cff.gid_for_name(name) == Some(glyph.id)
-                })?;
+            (Names::ByCharset, _) => {
+                let name = program.charset_name(glyph.id)?;
                 let own = alone
                     .and_then(win_ansi_code)
                     .filter(|code| base_glyph_name(BaseEncoding::WinAnsi, *code) == Some(name));
@@ -359,14 +357,6 @@ impl SimpleFont {
     pub(super) fn set_embedded(&mut self, file: ObjRef, base_font: &[u8]) {
         self.embedded = Some((file, base_font.to_vec()));
     }
-}
-
-/// `/ToUnicode` for a simple font's codes (9.10.3).
-fn to_unicode(codes: &BTreeMap<u8, SimpleCode>) -> Vec<u8> {
-    let texts = codes
-        .iter()
-        .map(|(code, held)| (Code::one(*code), held.text.as_str()));
-    to_unicode_stream(&[ONE_BYTE_CODES], &unicode_sections(texts))
 }
 
 /// The sections of a `/ToUnicode` CMap that give `codes`, in ascending order,
@@ -737,13 +727,7 @@ impl DocumentBuilder {
             };
 
             let figures = Figures::of(&font.program, NONSYMBOLIC);
-            let mut descriptor = self.font_descriptor(&base_font, &figures, Some((entry.0, file)));
-            if let Some(names) = self.char_set(&kind) {
-                descriptor.insert(
-                    self.names.intern(b"CharSet"),
-                    Object::String(PdfString::literal(names)),
-                );
-            }
+            let descriptor = self.simple_descriptor(&kind, &base_font, &figures, file);
             let descriptor_ref = self.allocate();
             self.objects
                 .insert(descriptor_ref.num, Object::Dict(descriptor));
@@ -763,16 +747,9 @@ impl DocumentBuilder {
     ) -> Dict {
         let mut dict = Dict::new();
         dict.insert(Name::TYPE, Object::Name(self.names.intern(b"Font")));
-        // 9.9 Table 126: an OpenType program goes under a TrueType font only
-        // where its outlines are `glyf`'s, and a `CFF ` table with no CIDs in
-        // it goes under a Type 1 font.
-        let subtype: &[u8] = match kind {
-            FontProgram::TrueType(_) => b"TrueType",
-            FontProgram::OpenType(..) | FontProgram::Bare(_) => b"Type1",
-        };
         dict.insert(
             self.names.intern(b"Subtype"),
-            Object::Name(self.names.intern(subtype)),
+            Object::Name(self.names.intern(kind.simple_subtype())),
         );
         dict.insert(
             self.names.intern(b"BaseFont"),
@@ -799,45 +776,85 @@ impl DocumentBuilder {
             .collect();
         dict.insert(self.names.intern(b"Widths"), Object::Array(widths));
 
-        // 9.6.5.1: each number the code the names after it start from.
-        let mut differences: Vec<Object> = Vec::new();
-        let mut next = None;
-        for (code, held) in &font.codes {
-            let Some(name) = &held.name else {
-                continue;
-            };
-            if next != Some(*code) {
-                differences.push(Object::Int(i64::from(*code)));
-            }
-            differences.push(Object::Name(self.names.intern(name.as_bytes())));
-            next = code.checked_add(1);
+        let differences: Vec<(u8, &str)> = font
+            .codes
+            .iter()
+            .filter_map(|(code, held)| Some((*code, held.name.as_deref()?)))
+            .collect();
+        self.put_encoding(&mut dict, &differences);
+        if !differences.is_empty() {
+            let texts = font.codes.iter();
+            let texts = texts.map(|(code, held)| (*code, held.text.as_str()));
+            self.put_to_unicode(&mut dict, texts);
         }
+        dict
+    }
+
+    /// The descriptor of a simple font over `kind`, whose program is `file`
+    /// (9.8).
+    pub(super) fn simple_descriptor(
+        &mut self,
+        kind: &FontProgram<'_>,
+        base_font: &[u8],
+        figures: &Figures,
+        file: ObjRef,
+    ) -> Dict {
+        let (key, _) = kind.file_entry(false);
+        let mut descriptor = self.font_descriptor(base_font, figures, Some((key, file)));
+        if let Some(names) = self.char_set(kind) {
+            descriptor.insert(
+                self.names.intern(b"CharSet"),
+                Object::String(PdfString::literal(names)),
+            );
+        }
+        descriptor
+    }
+
+    /// Puts `/Encoding` in a simple font's dictionary: `WinAnsiEncoding`, and
+    /// `differences`, ascending, where some of its codes go by a name of their
+    /// own (9.6.5.1).
+    pub(super) fn put_encoding(&mut self, dict: &mut Dict, differences: &[(u8, &str)]) {
         let win_ansi = Object::Name(self.names.intern(b"WinAnsiEncoding"));
+        let key = self.names.intern(b"Encoding");
         if differences.is_empty() {
-            dict.insert(self.names.intern(b"Encoding"), win_ansi);
-            return dict;
+            dict.insert(key, win_ansi);
+            return;
+        }
+        // Each number the code the names after it start from.
+        let mut array: Vec<Object> = Vec::new();
+        let mut next = None;
+        for (code, name) in differences {
+            if next != Some(*code) {
+                array.push(Object::Int(i64::from(*code)));
+            }
+            array.push(Object::Name(self.names.intern(name.as_bytes())));
+            next = code.checked_add(1);
         }
         let mut encoding = Dict::new();
         encoding.insert(self.names.intern(b"BaseEncoding"), win_ansi);
-        encoding.insert(
-            self.names.intern(b"Differences"),
-            Object::Array(differences),
-        );
-        dict.insert(self.names.intern(b"Encoding"), Object::Dict(encoding));
+        encoding.insert(self.names.intern(b"Differences"), Object::Array(array));
+        dict.insert(key, Object::Dict(encoding));
+    }
 
-        // 9.10.2 reads a code by its name only where the name is of the
-        // standard Latin set or the Symbol font's, so once one is not, the
-        // font says what each of its codes stands for.
+    /// Puts `/ToUnicode` in a simple font's dictionary: what each of `texts`'
+    /// codes, ascending, stands for (9.10.3). A font with `/Differences` has
+    /// it, since 9.10.2 reads a code by its name only where the name is of
+    /// the standard Latin set or the Symbol font's.
+    pub(super) fn put_to_unicode<'t>(
+        &mut self,
+        dict: &mut Dict,
+        texts: impl Iterator<Item = (u8, &'t str)>,
+    ) {
+        let sections = unicode_sections(texts.map(|(code, text)| (Code::one(code), text)));
         let reference = self.allocate();
         self.objects.insert_stream(
             reference.num,
             StreamData {
                 dict: Dict::new(),
-                data: to_unicode(&font.codes),
+                data: to_unicode_stream(&[ONE_BYTE_CODES], &sections),
             },
         );
         dict.insert(self.names.intern(b"ToUnicode"), Object::Ref(reference));
-        dict
     }
 
     /// `/CharSet`, which ISO 19005-1 6.3.5 has a Type 1 font's subset list its
@@ -1323,24 +1340,9 @@ mod tests {
     /// byte would wrap.
     #[test]
     fn letters_in_a_row_read_in_one_range() {
-        let codes = |texts: &[(u8, &str)]| {
-            crate::sort::map(texts.iter().map(|(code, text)| {
-                (
-                    *code,
-                    SimpleCode {
-                        glyph: 1,
-                        text: (*text).to_owned(),
-                        name: None,
-                        width: 0.0,
-                    },
-                )
-            }))
-        };
         let cmap = |texts: &[(u8, &str)]| {
-            let text = String::from_utf8(to_unicode(&codes(texts))).expect("ASCII");
-            let from = text.find("endcodespacerange\n").expect("the codespace") + 18;
-            let to = text.find("endcmap").expect("the end");
-            text[from..to].to_owned()
+            let codes = texts.iter().map(|(code, text)| (Code::one(*code), *text));
+            String::from_utf8(unicode_sections(codes)).expect("ASCII")
         };
         assert_eq!(
             cmap(&[
@@ -1358,10 +1360,10 @@ mod tests {
         );
         assert_eq!(
             cmap(&[
+                (1, "\u{2FF}"),
+                (2, "\u{300}"),
                 (0xFE, "\u{3FE}"),
                 (0xFF, "\u{3FF}"),
-                (1, "\u{2FF}"),
-                (2, "\u{300}")
             ]),
             "1 beginbfrange\n<FE> <FF> <03FE>\nendbfrange\n\
              2 beginbfchar\n<01> <02FF>\n<02> <0300>\nendbfchar\n"

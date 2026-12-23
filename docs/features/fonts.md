@@ -968,6 +968,16 @@ descriptor entry 9.9 Table 126 gives it: `/FontFile2`, `/FontFile3
 /Subtype /OpenType`, or `/FontFile3 /Subtype /Type1C` (`/CIDFontType0C` under a
 composite font).
 
+A simple font is chosen by the outlines too, as the table's notes have it: a
+`/TrueType` font over a `glyf` table, and a `/Type1` font over a CFF, bare or
+the `CFF ` table of an `OpenType/CFF` face. A Type 1 font's reader finds a glyph
+by the name the charset gives it (9.6.5.2), so a code whose glyph goes by
+another name than `WinAnsiEncoding` has for it takes that name in
+`/Differences`, and the font then says in `/ToUnicode` what its codes read as
+(`a_font_the_writer_embedded_names_its_glyphs_as_its_charset_does`). Under
+ISO 19005-1 its descriptor lists the charset's names in `/CharSet` (6.3.5,
+`an_archival_font_over_a_cff_lists_its_glyphs_where_the_part_asks`).
+
 Under a composite font the **descendant** is chosen by the outlines, not by
 the wrapper: a TrueType program is a CIDFontType2 with `/CIDToGIDMap
 /Identity`, and a CFF — bare, or the `CFF ` table of an `OpenType/CFF` face —
