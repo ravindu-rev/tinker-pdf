@@ -12,7 +12,8 @@ use super::plan::{Plans, Wanted};
 use super::reflow::{laid, Laid, Moved, Put};
 use super::setting::warnings;
 use super::shaped::{levels, Styles};
-use super::write::applied;
+use super::statements::{Changed, Parts};
+use super::write::{applied, Planned};
 use super::{EditError, Edited, ObjectId, ObjectKind, PageObjects, Paragraph};
 use crate::{DocumentEditor, FontMetrics};
 
@@ -54,7 +55,9 @@ pub enum WhichParagraph {
 /// colour. The lines are broken again from the first the change reaches to the one after
 /// which all stands as it did, each as wide as the room it has, and they stand on the
 /// baselines the paragraph's lines have, any further one a leading below the one before.
-/// They begin, end or are centred as the paragraph's do.
+/// They begin, end or are centred as the paragraph's do. Each word is drawn in the marked
+/// content of what it stands for, so the element that claims the paragraph claims the new
+/// text, and what stated the old one states that, as [`apply`](super::apply) has it.
 ///
 /// The characters a font lacks are found for it as
 /// [`apply_with_faces`](super::apply_with_faces) finds them, `faces` at hand, and
@@ -99,8 +102,7 @@ pub fn edit_paragraphs(
     edits: &[ParagraphEdit],
     faces: &[FontMetrics],
 ) -> Result<Edited, EditError> {
-    let planned =
-        |known: &Known, editor: &DocumentEditor| Ok((planned(page, edits, known, editor)?, ()));
+    let planned = |known: &Known, editor: &DocumentEditor| planned(page, edits, known, editor);
     let (applied, warnings, ()) = applied(editor, page, faces, planned)?;
     Ok(Edited { applied, warnings })
 }
@@ -111,7 +113,7 @@ fn planned<'e>(
     edits: &[ParagraphEdit],
     known: &Known,
     editor: &DocumentEditor,
-) -> Result<Plans<'e>, EditError> {
+) -> Result<Planned<'e, ()>, EditError> {
     let (paragraphs, found) = page.found();
     let mut wanted: BTreeMap<usize, &str> = BTreeMap::new();
     for edit in edits {
@@ -123,11 +125,20 @@ fn planned<'e>(
     }
     // By the forms each run is drawn inside, and its place in the last.
     let mut runs: BTreeMap<(&[usize], usize), Anew> = BTreeMap::new();
+    let mut texts = Vec::new();
     for (at, text) in wanted {
         let (Some(paragraph), Some(found)) = (paragraphs.get(at), found.get(at)) else {
             continue;
         };
-        if let Some(anew) = set_anew(page, paragraph, found, text, known, editor)? {
+        if let Some((anew, says)) = set_anew(page, paragraph, found, text, known, editor)? {
+            let others = anew.iter().filter(|(_, of)| of.says_other());
+            texts.push(Changed {
+                path: found.path.clone(),
+                was: found.says(&paragraph.text, 0..paragraph.text.len()),
+                is: says,
+                touched: crate::sort::set(others.map(|(run, _)| *run)),
+                is_every: false,
+            });
             for (run, of) in anew {
                 let runs = runs.entry((&found.path, run)).or_default();
                 runs.push(of);
@@ -152,11 +163,19 @@ fn planned<'e>(
         let wanted = plan.objects.entry(run).or_insert(wanted);
         wanted.words.items = (!wanted.removed).then_some(items);
     }
-    Ok(plans)
+    Ok(Planned {
+        plans,
+        texts: Some(texts),
+        by_tree: true,
+        found: (),
+    })
 }
 
 /// What the paragraphs that change have a run show.
 type Anew = Vec<OfRun>;
+
+/// What a paragraph that does has each of its runs show, and what it reads as then.
+type SetAnew = (BTreeMap<usize, OfRun>, Parts);
 
 /// What one of them has it show.
 #[derive(Default)]
@@ -180,7 +199,7 @@ fn set_anew(
     text: &str,
     known: &Known,
     editor: &DocumentEditor,
-) -> Result<Option<BTreeMap<usize, OfRun>>, EditError> {
+) -> Result<Option<SetAnew>, EditError> {
     let Some(first) = found.glyphs().next() else {
         return Ok(None);
     };
@@ -197,6 +216,7 @@ fn set_anew(
     let Laid {
         glyphs,
         puts,
+        says,
         shares,
         sizes,
     } = laid;
@@ -222,7 +242,7 @@ fn set_anew(
     for (run, size) in sizes {
         runs.entry(run).or_default().size = Some(size);
     }
-    Ok(Some(runs))
+    Ok(Some((runs, says)))
 }
 
 impl OfRun {
@@ -230,6 +250,11 @@ impl OfRun {
     fn stays(&self) -> bool {
         let still = |to: &Option<Moved>| to.is_some_and(|to| to.by == (0.0, 0.0));
         self.puts.is_empty() && self.glyphs.values().all(still)
+    }
+
+    /// Whether the run shows something else of the paragraph than it did, wherever.
+    fn says_other(&self) -> bool {
+        !self.puts.is_empty() || self.glyphs.values().any(Option::is_none)
     }
 
     /// All it shows, a line after another and each along it the way the run draws.

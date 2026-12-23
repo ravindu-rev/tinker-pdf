@@ -3,6 +3,7 @@
 //! object taken to the facade's types with its names resolved in the scope
 //! that drew it.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::{Arc, OnceLock};
 
@@ -12,7 +13,7 @@ use tinker_pdf_content::objects::{
 use tinker_pdf_content::{interpret, interpret_counted, GraphicsState, Matrix, Token};
 use tinker_pdf_cos::{pages as cos_pages, CosDocument, ObjRef};
 
-use super::claims::Claims;
+use super::claims::{Claims, Sequence};
 use super::paragraph::Found;
 use super::write::Uses;
 use super::{
@@ -72,6 +73,12 @@ impl Shared {
     pub(super) fn claims(&self) -> &Claims {
         let read = || Claims::of(structure::bind_counted(&self.view, self.work()));
         self.claims.get_or_init(read)
+    }
+
+    /// Whether the elements that claim `sequences`, which `page` shows, may say something
+    /// of the text in them.
+    pub(super) fn may_say(&self, page: ObjRef, sequences: &BTreeSet<Sequence>) -> bool {
+        structure::may_say(&self.view, page, sequences)
     }
 
     /// The text of `page` in the blocks the region segmentation has it in, each the

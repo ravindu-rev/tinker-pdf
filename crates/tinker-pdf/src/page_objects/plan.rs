@@ -25,8 +25,8 @@ pub(super) struct Plan<'e> {
     /// What is drawn in the gap before each object, and in the one past the
     /// last, in the order asked.
     pub(super) gaps: BTreeMap<usize, Vec<Placed<'e>>>,
-    /// The marked-content sequences that are to state another text, by their
-    /// places among its scopes.
+    /// The marked-content sequences that are to say something else of what is in
+    /// them, by their places among its scopes.
     pub(super) stated: BTreeMap<usize, Stated>,
 }
 
@@ -182,9 +182,29 @@ pub(super) fn drawn_by<'p>(page: &'p PageObjects, stream: &[usize]) -> Option<&'
     Some(objects)
 }
 
+/// Every drawing of a stream on `page` by its place, one before those inside it: the
+/// page's own content, and that of each form.
+pub(super) fn drawings(page: &PageObjects) -> Vec<(Vec<usize>, &[PageObject])> {
+    let mut out = vec![(Vec::new(), page.objects())];
+    let mut at = 0;
+    while let Some((path, objects)) = out.get(at) {
+        let inside = objects.iter().enumerate();
+        let inside = inside.filter_map(|(index, object)| match &object.kind {
+            ObjectKind::Form { children, .. } => {
+                Some(([&path[..], &[index]].concat(), &children[..]))
+            }
+            _ => None,
+        });
+        let mut inside: Vec<(Vec<usize>, &[PageObject])> = inside.collect();
+        out.append(&mut inside);
+        at += 1;
+    }
+    out
+}
+
 /// Whether the list takes the form at `stream`, or one it is drawn in, off the
 /// page.
-fn is_removed(plans: &Plans<'_>, stream: &[usize]) -> bool {
+pub(super) fn is_removed(plans: &Plans<'_>, stream: &[usize]) -> bool {
     (0..stream.len()).any(|at| {
         let around = plans.get(&stream[..at]);
         let form = around.and_then(|plan| plan.objects.get(&stream[at]));

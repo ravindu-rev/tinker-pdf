@@ -1244,54 +1244,22 @@ pub(crate) fn declarations(
     if sequences.is_empty() {
         return out;
     }
-    let Some(catalog) = doc.catalog() else {
+    let Some(root) = tree_root(doc) else {
         return out;
     };
-    let root = doc.resolve_key(&catalog, doc.intern(b"StructTreeRoot"));
     let Some(root) = root.as_dict() else {
         return out;
     };
-    let Some(parent_tree) = root.get(doc.intern(b"ParentTree")) else {
+    let Some(mut parents) = Parents::of(doc, root, page) else {
         return out;
     };
     let class_map = doc.resolve_key(root, doc.intern(b"ClassMap"));
     let class_map = class_map.as_dict();
-    let struct_parents = doc.intern(b"StructParents");
     let mut known: BTreeMap<ObjRef, Option<BaseDirection>> = BTreeMap::new();
     let mut budget = MAX_STRUCTURE_ELEMENTS;
     let mut languages = Languages::new();
-    let mut stream: Option<(u64, Option<Arc<Object>>)> = None;
     for &(at, mcid) in &sequences {
-        if stream.as_ref().map(|(s, _)| *s) != Some(at) {
-            // 14.7.4.4: the page's, or the form's own, `/StructParents`.
-            let holder = if at == 0 {
-                Some(page)
-            } else {
-                u32::try_from(at >> 16).ok().map(|num| ObjRef {
-                    num,
-                    gen: u16::try_from(at & 0xffff).unwrap_or(0),
-                })
-            };
-            let entry = holder.and_then(|holder| {
-                let object = doc.get(holder).ok()?;
-                let dict = match (object.as_dict(), object.as_stream()) {
-                    (Some(dict), _) => dict,
-                    (None, Some(form)) => &form.dict,
-                    (None, None) => return None,
-                };
-                let key = doc.resolve_key(dict, struct_parents).as_int()?;
-                number_tree_lookup_of(doc, parent_tree, key).map(Arc::new)
-            });
-            stream = Some((at, entry));
-        }
-        let Some(entry) = stream.as_ref().and_then(|(_, entry)| entry.as_ref()) else {
-            continue;
-        };
-        let element = entry
-            .as_array()
-            .and_then(|items| items.get(usize::try_from(mcid).ok()?))
-            .and_then(Object::as_objref);
-        let Some(element) = element else {
+        let Some(element) = parents.holder((at, mcid)) else {
             continue;
         };
         if directions_for.contains(&(at, mcid)) {
@@ -1306,6 +1274,96 @@ pub(crate) fn declarations(
         }
     }
     out
+}
+
+/// The document's structure tree root (14.7.2), where the catalog names one.
+fn tree_root(doc: &CosDocument) -> Option<Arc<Object>> {
+    let root = doc.resolve_key(&*doc.catalog()?, doc.intern(b"StructTreeRoot"));
+    root.as_dict().is_some().then_some(root)
+}
+
+/// The structure element that holds each marked-content sequence of a page, by the
+/// `/StructParents` of the stream it is numbered in and the `/ParentTree` (14.7.4.4).
+struct Parents<'d> {
+    doc: &'d CosDocument,
+    page: ObjRef,
+    /// The tree, or what names it.
+    parent_tree: &'d Object,
+    /// The stream last asked about, as the interpreter names one, and its entry of the
+    /// tree: one is looked up a stream, of sequences asked for in their order.
+    stream: Option<(u64, Option<Object>)>,
+}
+
+impl<'d> Parents<'d> {
+    /// Those of `page` under `root`, the structure tree root of `doc`; `None` where that
+    /// has no parent tree.
+    fn of(doc: &'d CosDocument, root: &'d Dict, page: ObjRef) -> Option<Parents<'d>> {
+        Some(Parents {
+            doc,
+            page,
+            parent_tree: root.get(doc.intern(b"ParentTree"))?,
+            stream: None,
+        })
+    }
+
+    fn holder(&mut self, (at, mcid): (u64, u32)) -> Option<ObjRef> {
+        if self.stream.as_ref().map(|(stream, _)| *stream) != Some(at) {
+            self.stream = Some((at, self.entry(at)));
+        }
+        let (_, entry) = self.stream.as_ref()?;
+        let items = entry.as_ref()?.as_array()?;
+        items.get(usize::try_from(mcid).ok()?)?.as_objref()
+    }
+
+    /// The entry of the page's own content, or of the form the stream `at` is.
+    fn entry(&self, at: u64) -> Option<Object> {
+        let holder = match at {
+            0 => self.page,
+            form => ObjRef {
+                num: u32::try_from(form >> 16).ok()?,
+                gen: u16::try_from(form & 0xffff).unwrap_or(0),
+            },
+        };
+        let object = self.doc.get(holder).ok()?;
+        let key = self.doc.intern(b"StructParents");
+        let key = self.doc.resolve_key(object.as_dict()?, key).as_int()?;
+        number_tree_lookup_of(self.doc, self.parent_tree, key)
+    }
+}
+
+/// Whether the structure elements that hold `sequences`, each a `(stream, /MCID)` pair on
+/// `page` as [`declarations`]'s are, or one that those are inside, may say something of
+/// the text in them: what stands for it, what it is short for or what it is in other words
+/// (14.9.3 to 14.9.5).
+///
+/// It is answered by the `/ParentTree`, each element read once, and so without the tree,
+/// which is read for as many pages as it has. What the parent tree does not have may.
+pub(crate) fn may_say(doc: &CosDocument, page: ObjRef, sequences: &BTreeSet<(u64, u32)>) -> bool {
+    let root = tree_root(doc);
+    let Some(root) = root.as_deref().and_then(Object::as_dict) else {
+        return false;
+    };
+    let mut parents = Parents::of(doc, root, page);
+    let around = doc.intern(b"P");
+    let says = [&b"ActualText"[..], b"Alt", b"E"].map(|key| doc.intern(key));
+    let mut passed: BTreeSet<ObjRef> = BTreeSet::new();
+    sequences.iter().any(|sequence| {
+        let own = parents
+            .as_mut()
+            .and_then(|parents| parents.holder(*sequence));
+        let mut at = own;
+        while let Some(element) = at.filter(|at| passed.insert(*at)) {
+            let object = doc.get(element).ok();
+            let Some(dict) = object.as_deref().and_then(Object::as_dict) else {
+                return true;
+            };
+            if says.iter().any(|key| dict.contains_key(*key)) {
+                return true;
+            }
+            at = dict.get_ref(around);
+        }
+        own.is_none()
+    })
 }
 
 /// The languages a walk of structure elements has read ([`declarations`]).
@@ -2893,6 +2951,44 @@ trailer\n<< /Size 400 /Root 1 0 R >>\n%%EOF\n"
 
     fn tree(root: &str, objects: &str) -> StructureTree {
         bind(&document(root, objects)).expect("a structure tree")
+    }
+
+    /// **Whether an element may say something of a sequence is told without the tree**: by
+    /// the one the parent tree has for it and those around that. Where that has none for it
+    /// one may.
+    #[test]
+    fn the_parent_tree_tells_whether_a_text_may_be_said() {
+        let objects = |around: &str, own: &str| {
+            format!(
+                "6 0 obj\n<< /Nums [0 [10 0 R 11 0 R null 12 0 R]] >>\nendobj\n\
+9 0 obj\n<< /S /Sect /P 5 0 R {around} /K [10 0 R 11 0 R] >>\nendobj\n\
+10 0 obj\n<< /S /P /P 9 0 R {own} /Pg 3 0 R /K 0 >>\nendobj\n\
+11 0 obj\n<< /S /P /P 9 0 R /Pg 3 0 R /K 1 >>\nendobj\n\
+12 0 obj\n<< /S /P /P 12 0 R /Pg 3 0 R /K 3 >>\nendobj\n"
+            )
+        };
+        let page = ObjRef { num: 3, gen: 0 };
+        let may = |root: &str, (around, own): (&str, &str), of: &[u32]| {
+            let document = document(root, &objects(around, own));
+            let sequences = of.iter().map(|mcid| (0, *mcid));
+            may_say(&document, page, &sequences.collect())
+        };
+        let tree = "/K 9 0 R /ParentTree 6 0 R";
+        assert!(!may(tree, ("", ""), &[0, 1]));
+        assert!(!may(tree, ("/Alt (all)", "/E (one)"), &[]));
+        for says in ["/ActualText (one)", "/Alt (one)", "/E (one)"] {
+            assert!(may(tree, ("", says), &[0]), "{says}");
+            assert!(!may(tree, ("", says), &[1]), "{says}");
+            assert!(may(tree, (says, ""), &[1]), "{says}");
+        }
+        // An element the parent tree lacks, and one inside itself.
+        assert!(may(tree, ("", ""), &[1, 2]));
+        assert!(may(tree, ("", ""), &[9]));
+        assert!(!may(tree, ("", ""), &[3]));
+        assert!(may("/K 9 0 R", ("", ""), &[0]));
+        // No element around it that could be read.
+        let document = document(tree, "6 0 obj\n<< /Nums [0 [10 0 R]] >>\nendobj\n");
+        assert!(may_say(&document, page, &BTreeSet::from([(0, 0)])));
     }
 
     /// A structured view of paragraphs, one run each, for the assembly tests.

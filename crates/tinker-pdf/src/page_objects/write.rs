@@ -13,11 +13,13 @@ use tinker_pdf_cos::pages::Contents;
 use tinker_pdf_cos::{Dict, Name, ObjRef, Object, StreamData};
 
 use super::carry::Known;
+use super::elements::Elements;
 use super::faces::FaceWarning;
 use super::forms::{rewritten, NewForm, Rewritten};
 use super::gains::Gains;
 use super::plan::{plan, Plans};
 use super::read::Source;
+use super::statements::{self, Changed};
 use super::{Applied, Edit, EditError, Edited, ObjectKind, PageObject, PageObjects};
 use crate::drawers::Drawers;
 use crate::redact::plain_stream_dict;
@@ -43,6 +45,12 @@ use crate::{DocumentEditor, FontMetrics};
 /// it; where anything else does, on this page or another, they draw a copy of it
 /// under a name of its own, and the rest draws what it did.
 ///
+/// **What says something of a text says it of the new one.** Where a run is given
+/// another text or taken off, the `/ActualText` of a sequence it stands in, or of an
+/// element of the structure tree that claims it (14.9.4), says what is there then: the
+/// new text in the place of the old, or nothing where it did not say the old one. An
+/// expansion, `/E`, goes with the text it was of.
+///
 /// The page is read again to edit it again: `page` says what it was, and
 /// applying to a page that has changed since is refused.
 ///
@@ -54,7 +62,7 @@ pub fn apply(
     page: &PageObjects,
     edits: &[Edit],
 ) -> Result<Applied, EditError> {
-    let planned = |_: &Known, _: &DocumentEditor| Ok((plan(page, edits, false)?, ()));
+    let planned = |_: &Known, _: &DocumentEditor| Planned::of(plan(page, edits, false)?);
     let (applied, _, ()) = applied(editor, page, &[], planned)?;
     Ok(applied)
 }
@@ -106,14 +114,39 @@ pub fn apply_with_faces(
     edits: &[Edit],
     faces: &[FontMetrics],
 ) -> Result<Edited, EditError> {
-    let planned = |_: &Known, _: &DocumentEditor| Ok((plan(page, edits, true)?, ()));
+    let planned = |_: &Known, _: &DocumentEditor| Planned::of(plan(page, edits, true)?);
     let (applied, warnings, ()) = applied(editor, page, faces, planned)?;
     Ok(Edited { applied, warnings })
 }
 
+/// What is asked of a page.
+pub(super) struct Planned<'e, T> {
+    pub(super) plans: Plans<'e>,
+    /// The texts that take the place of others; `None` where the runs they are shown by
+    /// are given them whole, and those say which.
+    pub(super) texts: Option<Vec<Changed>>,
+    /// Whether the structure tree has been read for it, and so says what claims a text;
+    /// where not the parent tree says whether it is to be (14.7.4.4).
+    pub(super) by_tree: bool,
+    /// What was found out on the way.
+    pub(super) found: T,
+}
+
+impl<'e> Planned<'e, ()> {
+    fn of(plans: Plans<'e>) -> Result<Planned<'e, ()>, EditError> {
+        Ok(Planned {
+            plans,
+            texts: None,
+            by_tree: false,
+            found: (),
+        })
+    }
+}
+
 /// Applies what `planned` asks of the page `page` was read from, as the editor
 /// has it, `faces` at hand for the text it shows; and hands back what of that its
-/// caller may want to know of, and what `planned` found out on the way.
+/// caller may want to know of, and what `planned` found out on the way. What says
+/// something of a text another takes the place of says it of that.
 ///
 /// It is planned again, without what a font or its program could not be given after
 /// all, for as long as that happens: each time another of them is known to gain
@@ -122,7 +155,7 @@ pub(super) fn applied<'e, T>(
     editor: &mut DocumentEditor,
     page: &PageObjects,
     faces: &[FontMetrics],
-    planned: impl Fn(&Known, &DocumentEditor) -> Result<(Plans<'e>, T), EditError>,
+    planned: impl Fn(&Known, &DocumentEditor) -> Result<Planned<'e, T>, EditError>,
 ) -> Result<(Applied, Vec<FaceWarning>, T), EditError> {
     let source = &*page.source;
     if !Arc::ptr_eq(&editor.shared_document(), &source.shared.document) {
@@ -135,7 +168,16 @@ pub(super) fn applied<'e, T>(
     let mut barred = BTreeSet::new();
     loop {
         let known = Known::of(editor, faces, Gains::barring(barred.clone()));
-        let (plans, found) = planned(&known, editor)?;
+        let Planned {
+            mut plans,
+            texts,
+            by_tree,
+            found,
+        } = planned(&known, editor)?;
+        let runs = statements::runs(page, &plans);
+        let elements = Elements::over(page, editor, &runs, by_tree);
+        let texts = texts.unwrap_or_else(|| statements::texts(page, &runs, elements.is_some()));
+        statements::restate(page, &texts, &mut plans);
         if plans.is_empty() {
             return Ok((Applied::default(), Vec::new(), found));
         }
@@ -147,6 +189,9 @@ pub(super) fn applied<'e, T>(
                 continue;
             }
         };
+        if let Some(elements) = elements {
+            rewritten.elements = elements.restated(&texts, &rewritten.copied);
+        }
         let applied = write(editor, source, rewritten, &mut counted)?;
         return Ok((applied, known.faces.warnings(), found));
     }
@@ -282,7 +327,8 @@ pub(crate) fn named_streams(editor: &DocumentEditor) -> HashMap<u32, usize> {
 
 /// Puts each form that changed, splices what replaces what into the page's
 /// content and puts each stream of it that changes, and the page where it names
-/// another stream or the edits add to its resources.
+/// another stream or the edits add to its resources; and before all that what the
+/// structure tree says of it.
 fn write(
     editor: &mut DocumentEditor,
     source: &Source,
@@ -296,6 +342,8 @@ fn write(
         forms,
         page: replacements,
         resources,
+        copied: _,
+        elements,
     } = rewritten;
     let parts = PartsWritten::of(&source.content, &replacements).map_err(refused)?;
     if forms.is_empty() && parts.is_empty() {
@@ -306,6 +354,10 @@ fn write(
     // What is written names these already.
     for _ in 0..new_objects {
         editor.allocate();
+    }
+    for (element, object) in elements {
+        editor.put_stated(element, object);
+        applied.written.push(element);
     }
     gained.write(editor, &mut counted.maps, &mut applied.written);
     let named = counted.named(editor);

@@ -216,8 +216,7 @@ impl<'d> Drawing<'d> {
             let both = both.count();
             self.close(rewrite, &mut open, both, &mut out)?;
             for scope in &scopes[both..] {
-                let begin = &read.scopes[*scope].begin;
-                out.extend_from_slice(rewrite.written(begin));
+                out.extend_from_slice(rewrite.begins(*scope));
                 out.push(b'\n');
                 open.push(Opened {
                     scope: *scope,
@@ -305,13 +304,10 @@ impl<'d> Drawing<'d> {
                 break;
             };
             out.extend_from_slice(b"EMC\n");
-            let sequence = &rewrite.read.scopes[scope];
+            let props = rewrite.read.scopes[scope].props.as_ref();
             if self.kept.get(scope) == Some(&drawn) {
-                let ends = [Some(&sequence.begin), sequence.end.as_ref()];
-                for bracket in ends.into_iter().flatten() {
-                    rewrite.replace(last, bracket.clone(), Vec::new())?;
-                }
-            } else if sequence.props.as_ref().is_some_and(is_one) {
+                rewrite.unbracket(scope, last)?;
+            } else if props.is_some_and(is_one) {
                 let object = rewrite.id(last);
                 return Err(EditError::SharedSequence { object });
             }

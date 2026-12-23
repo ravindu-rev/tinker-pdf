@@ -16,11 +16,13 @@ use tinker_pdf_layout::unicode::{
 };
 
 use super::blocks::{self, Free};
-use super::claims::{Claimed, Sequence};
+use super::claims::{Claimed, Sequence, Shown};
 use super::edges::Frame;
 use super::read::scope_of;
+use super::setting::SOFT_HYPHEN;
+use super::statements::Parts;
 use super::stretch::{boxes, standing, Reading, Stating, Stood, Stretch, Unit};
-use super::{ObjectId, ObjectKind, ObjectScope, PageObject, PageObjects, RunFont};
+use super::{ObjectId, ObjectKind, PageObject, PageObjects, RunFont};
 use crate::resources::PageResources;
 use crate::{Alignment, Quad, WritingMode};
 
@@ -200,6 +202,34 @@ impl Found {
         glyphs.collect()
     }
 
+    /// What the bytes `of` of its text, `text`, are by the runs that show them: each unit by
+    /// the run of its first glyph, as it reads there, so that a hyphen a word is parted by at
+    /// the end of a line is one, with a soft one after it.
+    pub(super) fn says(&self, text: &str, of: Range<usize>) -> Parts {
+        let mut out = Parts::default();
+        let mut last = None;
+        for (at, own) in self.characters.get(self.within(of)).unwrap_or_default() {
+            let shown = own.and_then(|own| self.unit(own));
+            let glyphs = shown.map(|(stretch, unit)| stretch.glyphs.get(unit.glyphs.clone()));
+            let run = glyphs
+                .flatten()
+                .and_then(|glyphs| Some(glyphs.first()?.run));
+            match shown {
+                Some((_, unit)) if last != *own => out.add(run, &unit.text),
+                Some(_) => {}
+                None => out.add(None, " "),
+            }
+            if text
+                .get(*at..)
+                .is_some_and(|rest| rest.starts_with(SOFT_HYPHEN))
+            {
+                out.add(run, "\u{AD}");
+            }
+            last = *own;
+        }
+        out
+    }
+
     /// Every unit from the one at `at` on, by its line and its place there.
     fn units_from(
         &self,
@@ -287,20 +317,6 @@ fn placed(page: &PageObjects) -> Vec<Placed<'_>> {
     out
 }
 
-/// The innermost sequence with an `/MCID` each of `scopes` stands in, itself or
-/// one around it.
-fn sequences(scopes: &[ObjectScope]) -> Vec<Option<Sequence>> {
-    let mut out: Vec<Option<Sequence>> = Vec::with_capacity(scopes.len());
-    for scope in scopes {
-        let own = scope.props.as_ref();
-        let own = own.and_then(|props| Some((props.stream, props.mcid?)));
-        // A scope opens after the one around it.
-        let around = scope.inside.and_then(|around| out.get(around).copied());
-        out.push(own.or(around.flatten()));
-    }
-    out
-}
-
 /// Runs of one drawing of a stream one holder claims, each by which claim of the
 /// page's it is claimed by and its place in the stream.
 type Runs = BTreeSet<(usize, usize)>;
@@ -314,8 +330,8 @@ pub(super) type Whose<'p> = (usize, Option<&'p str>);
 /// with what it was read from.
 pub(super) fn paragraphs(page: &PageObjects) -> (Vec<Paragraph>, Vec<Found>) {
     let drawings = placed(page);
-    let sequences = sequences(page.scopes());
-    let of = |object: &PageObject| sequences.get(object.scope?).copied().flatten();
+    let shown = Shown::on(page);
+    let of = |object: &PageObject| shown.around(object);
     let runs = || {
         let drawings = drawings.iter().enumerate();
         let objects = drawings.flat_map(|(at, drawing)| {
@@ -324,17 +340,16 @@ pub(super) fn paragraphs(page: &PageObjects) -> (Vec<Paragraph>, Vec<Found>) {
         });
         objects.filter(|(_, _, object)| matches!(object.kind, ObjectKind::Text(_)))
     };
-    let shown = crate::sort::set(runs().filter_map(|(_, _, object)| of(object)));
     let shared = &page.source.shared;
     let claims = shared.claims();
-    let claimed = claims.on(page.index(), &shown);
+    let claimed = claims.on(page.index(), &shown.all());
 
     // What each holder has of each drawing, and the runs no paragraph has.
     let mut held: BTreeMap<(Whose<'_>, usize), Runs> = BTreeMap::new();
     let mut free = Free::new();
     for (at, index, object) in runs() {
         let claimed = of(object).and_then(|of| claimed.get(&of).copied());
-        let Claimed { place, holder } = claimed.unwrap_or_default();
+        let Claimed { place, holder, .. } = claimed.unwrap_or_default();
         let whose = (holder, object.hidden_by.as_deref());
         match claims
             .holder(holder)
@@ -576,11 +591,11 @@ const JOINT_CONTEXT: usize = 16;
 
 /// Which line a character of a text is of, and its place among those of that; none for
 /// the space the break between two lines stood for.
-type Origin = Option<(usize, usize)>;
+pub(super) type Origin = Option<(usize, usize)>;
 
 /// The text `lines` are read as together, and which of their characters each of its
 /// own is.
-fn joined(lines: &[String]) -> (String, Vec<Origin>) {
+pub(super) fn joined(lines: &[String]) -> (String, Vec<Origin>) {
     let mut out = String::new();
     let mut of: Vec<Origin> = Vec::new();
     for (at, line) in lines.iter().enumerate() {

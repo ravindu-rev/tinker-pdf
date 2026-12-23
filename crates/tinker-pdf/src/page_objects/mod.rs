@@ -27,6 +27,7 @@ mod codes;
 mod cuts;
 mod edges;
 mod edits;
+mod elements;
 mod faces;
 mod forms;
 mod gains;
@@ -47,6 +48,7 @@ mod sequence;
 mod setting;
 mod shaped;
 mod state;
+mod statements;
 mod stretch;
 mod text;
 pub(crate) mod words;
@@ -441,7 +443,8 @@ pub enum Edit {
     /// Takes an object off the page, and leaves everything else drawn where it
     /// was: a path that also clips goes on clipping, and what shows after a run
     /// in its text object stays in its place. The marked content it stood in
-    /// stays, so a structure element's sequence still exists.
+    /// stays, so a structure element's sequence still exists, and says nothing of
+    /// the text that goes any more.
     Remove {
         /// The object.
         object: ObjectId,
@@ -489,7 +492,8 @@ pub enum Edit {
     },
     /// Shows other text in a run's place, in its font. What is shown after it
     /// stays where it is, however wide the new text is, and the adjustments
-    /// between the old text's glyphs go with it.
+    /// between the old text's glyphs go with it. What stated the old text states
+    /// the new one.
     Text {
         /// The run.
         object: ObjectId,
@@ -570,7 +574,8 @@ impl Edit {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Applied {
-    /// The objects written, in the order they were: each font that is new; the
+    /// The objects written, in the order they were: what has an element of the structure
+    /// tree that says something else of the text now; each font that is new; the
     /// programs that hold more glyphs than they did, and what of the fonts that show
     /// them says so; each form that changed, or the copy of it that is drawn instead,
     /// after the forms it draws; then the page's streams that changed, and the page

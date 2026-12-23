@@ -51,6 +51,11 @@ pub(super) struct Rewritten {
     pub(super) page: Vec<Replacement>,
     /// The page's resources, where the edits add to them.
     pub(super) resources: Option<Dict>,
+    /// The forms drawn as copies then, by where they are.
+    pub(super) copied: BTreeSet<Vec<usize>>,
+    /// What the elements of the structure tree say of the text then, by the objects
+    /// that have them.
+    pub(super) elements: BTreeMap<ObjRef, Object>,
 }
 
 /// A form to be written: itself, or a copy of it.
@@ -81,7 +86,8 @@ pub(super) fn rewritten(
         scopes: BTreeMap::new(),
         inside: BTreeMap::new(),
         forms: Vec::new(),
-        copied: 0,
+        copied: BTreeSet::new(),
+        more: 0,
         placements: OnceCell::new(),
         anew: OnceCell::new(),
     };
@@ -98,6 +104,8 @@ pub(super) fn rewritten(
         forms: work.forms,
         page: replaced,
         resources: scope.and_then(|scope| scope.changed(editor)),
+        copied: work.copied,
+        elements: BTreeMap::new(),
     })
 }
 
@@ -142,7 +150,7 @@ fn entangled(form: &[usize]) -> EditError {
 }
 
 /// The form at `path`: its name where it is drawn, and its object.
-fn form_at<'p>(page: &'p PageObjects, path: &[usize]) -> Option<(&'p [u8], ObjRef)> {
+pub(super) fn form_at<'p>(page: &'p PageObjects, path: &[usize]) -> Option<(&'p [u8], ObjRef)> {
     let (index, around) = path.split_last()?;
     match &drawn_by(page, around)?.get(*index)?.kind {
         ObjectKind::Form {
@@ -229,9 +237,11 @@ struct Work<'w> {
     /// that stream's place and the form's own in it.
     inside: BTreeMap<&'w [usize], BTreeMap<usize, Inside>>,
     forms: Vec<NewForm>,
+    /// The forms a copy is drawn for, by where they are.
+    copied: BTreeSet<Vec<usize>>,
     /// How many bytes are written for the forms that come to more than one
     /// thing, past the first.
-    copied: usize,
+    more: usize,
     placements: OnceCell<Placements>,
     anew: OnceCell<Anew>,
 }
@@ -437,6 +447,7 @@ impl<'w> Work<'w> {
             for place in outcome.places {
                 if let Some(copy) = copy {
                     self.rename(place, form, copy)?;
+                    self.copied.insert(place.to_vec());
                 }
             }
             let stream = outcome.stream.into_iter();
@@ -453,9 +464,9 @@ impl<'w> Work<'w> {
         let mut dict = Vec::new();
         let names = self.editor.document().names_table();
         write_object(&mut dict, &Object::Dict(another.dict.clone()), names);
-        self.copied += another.data.len() + dict.len();
-        match self.copied > MAX_REPLACED_BYTES {
-            true => Err(EditError::TooLarge { bytes: self.copied }),
+        self.more += another.data.len() + dict.len();
+        match self.more > MAX_REPLACED_BYTES {
+            true => Err(EditError::TooLarge { bytes: self.more }),
             false => Ok(()),
         }
     }

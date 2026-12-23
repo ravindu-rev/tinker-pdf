@@ -762,7 +762,10 @@ holds what knows a document:
   order it is drawn and the operators that show it, over `clusters.rs`, which
   characters go together, `own.rs`, the glyphs of the program a font embeds, `gains.rs`,
   the glyphs and the codes the fonts of a document are given, and `faces.rs`, the faces
-  at hand and the fonts made of them; and `sequence.rs`, what a sequence states;
+  at hand and the fonts made of them;
+- `statements.rs`, what the sequences and the elements of the structure tree around a
+  text say of it once it is another, over `sequence.rs`, which writes that where a
+  sequence begins, and `elements.rs`, which finds the elements and writes theirs;
 - `paragraph.rs`, the text of a page as paragraphs ([text-editing](text-editing.md)),
   their lines gathered by `stretch.rs`, over `claims.rs`, what the structure tree claims
   of each page, `blocks.rs`, what the lines of the rest say, and `edges.rs`, how a
@@ -783,6 +786,7 @@ the scan of what draws each form, which redaction asks as well. The tests are
 `crates/tinker-pdf/tests/placeholder_faces.rs`,
 `crates/tinker-pdf/tests/font_gains.rs`,
 `crates/tinker-pdf/tests/text_editing.rs`,
+`crates/tinker-pdf/tests/text_statements.rs`,
 `crates/tinker-pdf/tests/paragraph_edits.rs` and
 `crates/tinker-pdf/tests/paragraph_fonts.rs`, the unit tests beside each module, and
 `crates/tinker-pdf/tests/fuzz_seeds.rs`.
@@ -819,8 +823,9 @@ writes for a composite font maps the glyphs drawn through it, so `apply` refuses
 character no page draws in the font as `NoCode`, whatever its program holds. What sets
 a text asks the program as well, and gives the font the code (`gains.rs`).
 
-**The structure tree is not written.** It is read for what it claims of a page's text
-([text-editing](text-editing.md)). An object that is moved takes
+**What the structure tree holds is not written.** It is read for what it claims of a
+page's text, and an element is written only for what it says of a text that changes
+([text-editing](text-editing.md), "What states the text"). An object that is moved takes
 the marked content it stands in with it or is refused. A form copied for some of
 its placements keeps the marked content of the one it was made of, and an `/MCR`
 whose `/Stm` names that form goes on naming it (14.7.4.2), so the copy's content is

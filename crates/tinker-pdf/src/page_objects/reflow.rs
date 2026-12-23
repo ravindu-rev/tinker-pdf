@@ -15,6 +15,7 @@ use super::paragraph::Found;
 use super::pieces::{stood_beside, Apart, Body, Filling, Kept, Kind, Piece, Pieces};
 use super::setting::{Set, Share};
 use super::shaped::Styles;
+use super::statements::Parts;
 use super::stretch::Stood;
 use super::words::Was;
 use super::{EditError, Paragraph};
@@ -36,6 +37,8 @@ pub(super) struct Laid {
     pub(super) glyphs: Vec<Vec<Option<Moved>>>,
     /// What is set anew.
     pub(super) puts: Vec<Put>,
+    /// What it reads as then.
+    pub(super) says: Parts,
     /// What of it other fonts than the run's own show, by the run, and the size each run
     /// that shows any of it selects those at.
     pub(super) shares: BTreeMap<usize, Vec<Share>>,
@@ -298,6 +301,7 @@ impl<'s, 't> Reflow<'s, 't> {
             laid: Laid {
                 glyphs: glyphs.collect(),
                 puts: Vec::new(),
+                says: Parts::default(),
                 shares: BTreeMap::new(),
                 sizes: BTreeMap::new(),
             },
@@ -321,6 +325,7 @@ impl<'s, 't> Reflow<'s, 't> {
         for line in 0..first {
             self.move_line(line, line, 0.0);
         }
+        self.laid.says = self.pieces.before(word);
         self.pieces.begin(first, word);
         let mut at = 0;
         let mut own = self.pieces.lines.get(first).map(|line| line.from);
@@ -332,11 +337,16 @@ impl<'s, 't> Reflow<'s, 't> {
                 for (on, line) in (number..).zip(line..self.pieces.lines.len()) {
                     self.move_line(line, on, 0.0);
                 }
+                self.laid.says.append(self.pieces.after(at));
                 break;
             }
             let start = own.take().unwrap_or_else(|| self.begins(at, number));
             let (end, hyphen) = self.holds(at, number, start, tail)?;
             self.place(number, at..end, hyphen, start)?;
+            for on in at..end {
+                let says = self.pieces.says(on, hyphen && on + 1 == end);
+                self.laid.says.append(says);
+            }
             let ended = end.checked_sub(1).and_then(|last| self.pieces.made(last));
             let ended = ended.and_then(|last| last.ended);
             let next = ended.and_then(|line| self.pieces.lines.get(line + 1));

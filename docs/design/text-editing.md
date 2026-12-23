@@ -386,12 +386,41 @@ go on.
   is what a reader takes in place of the content, so an edit that left it would not
   be read. Where what it states is the old text of what it holds, it states the new
   one. Where it is something else, no longer said of what is there, it states nothing.
+- **Of several around a text the outermost is read.** That one states the new text, and
+  those inside it, around what changed, state nothing any more.
+- **The old text is looked for by its letters** in what is stated: white space, a soft
+  hyphen and a hyphen that may part a word where a line ends are no difference. The
+  texts that change under one statement are found one after another, in the order of the
+  content, none inside a longer word. They have to be the only ones, so that looking for
+  them from the end finds the same: where a text stands twice in a statement and one of
+  the two changes, nothing says which, and it states nothing. Every placeholder of a
+  page like it changes with one, so there any of them will do. What the old text and the
+  new one have in common at either end stays as it is stated.
 - **What an abbreviation stands for** (`/E`, 14.9.5) goes with the text it was of, where
   that changed: it would be spoken in place of the new one.
-- A description (`/Alt`, 14.9.3) is of the thing and not of its words, and stays.
+- A description (`/Alt`, 14.9.3) is of the thing and not of its words, and stays; but
+  one that is the old text itself is the new one then.
 
-A placeholder and a run given other text change the same sequences and elements, so
-they do the same.
+A placeholder and a run given other text, or taken off, change the same sequences and
+elements, so they do the same.
+
+**An element is found by what it claims** (14.7.4.2): the innermost sequence with an
+`/MCID` around a run is claimed by an element, and what is around that is around the run
+too. Paragraphs are read by the whole tree, so an edit of one goes by it. An edit of an
+object or of a placeholder asks the `/ParentTree` first (14.7.4.4) whether the elements
+over the sequences it changes say anything of the kind, and reads the tree only where
+one does, or where the parent tree has none for one of them. So the pages of a long
+document edited one after another cost what they hold, and not the tree each.
+
+**It is written where it is.** One with an object of its own is written there. One
+written in the `/K` of another, or of the root, is written in the object that has it,
+the catalog where that has the root in it, and an array of kids that is an object is
+written alone. Nothing else of the tree changes: what an element holds is what it held.
+
+**What a form draws in several places** an element that claims it by the form's stream
+claims in all of them, and it has one text for them. It states another once each of
+those drawings on the page shows another. A claim that names the stream goes on naming
+it where the edit has the page draw a copy, and what it states stays with it.
 
 ### The directions
 
@@ -427,9 +456,11 @@ is of values, so it crosses.
 A paragraph costs what its glyphs and its texts are long: glyphs are put on lines by
 sorting, the words are compared by sorting, and the layout crate's own `Limits` bound
 what it breaks. Nothing here has a cap of its own beside ED-01's; a paragraph past the
-layout crate's limits is refused as `TooLarge`. Reading paragraphs and editing them
-count into the reader's tally. The arithmetic is IEEE 754's four operations (ruling
-4), so an edited paragraph is the same bytes on every target.
+layout crate's limits is refused as `TooLarge`. What is read of the elements that
+state a text is bounded as `Document::structure` bounds it, by `MAX_STRUCTURE_BYTES`; one
+past that is read as stating nothing. Reading paragraphs and editing them count into the
+reader's tally. The arithmetic is IEEE 754's four operations (ruling 4), so an edited
+paragraph is the same bytes on every target.
 
 ## Milestones
 

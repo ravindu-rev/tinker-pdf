@@ -1048,7 +1048,7 @@ and its text reads, as one built with the run so
 A run given no text at all is taken off the page. A character the font has no
 code or no glyph for is refused by name, and the font with it
 (`a_character_the_font_cannot_draw_is_refused_by_name`). The marked content a run
-stands in stays as it was, its `/ActualText` with it.
+stands in stays, and what it says of the text goes with that, below.
 
 `page_objects::apply_with_faces(editor, page, edits, faces)` applies the same edits and
 refuses no character along a line. The text a run is given, and what a run says in
@@ -1278,15 +1278,9 @@ template does not have is seen to be missing
   operator that shows text and every state that moves a pen;
   `every_kind_of_font_takes_a_value`). A value wider than its placeholder is drawn
   over what stands beside it, on the side it is not held to.
-- **A sequence that states a text states the value with it** (14.9.4). Text in a
-  sequence with an `/ActualText` is looked for in what that states, and glyphs that
-  say something else themselves are replaced all together. The text stated is then
-  what the sequence reads as with the value in it. Where the text did not hold the
-  placeholder its glyphs showed, the entry is taken out, since it would go on saying
-  what was there. A property list the content holds is written there, and one
-  `/Properties` names is copied, what else it says kept
-  (`a_sequence_states_what_is_shown_in_it`,
-  `a_property_list_two_sequences_name_is_copied`).
+- **Text in a sequence that states one is looked for in what that states** (14.9.4), and
+  glyphs that say something else themselves are replaced all together. What it states
+  then has the value in it (`a_sequence_states_what_is_shown_in_it`), as below.
 
 The whole list applies or none of it does, and what is written is what `apply` would
 write: the streams that changed, with a copy of a form that something else draws too,
@@ -1838,7 +1832,11 @@ it is to say. The text is laid out where the old one stood
   ends in it any more (`a_word_is_parted_where_a_line_ends_in_it`);
 - **what stands apart stays apart**: a bullet that has no text and what comes after it,
   a value after its label and a wide space (`a_bullet_and_a_tab_stay_where_they_are`),
-  and the words of a font that has no space (`words_that_stand_apart_go_on_to`).
+  and the words of a font that has no space (`words_that_stand_apart_go_on_to`);
+- **its structure stays.** Each word is shown in the place in the stream of the run it
+  stands for, and so in that run's marked content: the element that claimed the
+  paragraph claims the new text, and what another does reads as it did
+  (`an_edited_paragraph_keeps_its_structure`).
 
 A text longer than the box has room for goes on below it.
 
@@ -1848,6 +1846,33 @@ one the page has not is refused as `EditError::NoSuchParagraph`
 nowhere else (`a_paragraph_of_a_form_is_edited_there`). The list applies whole or not at
 all, as `apply`'s does. What is drawn beside the text — an underline, the rectangle of a
 link — is no part of it and stays where it is.
+
+**What says something of a text says it of the new one**
+([design](../design/text-editing.md), "What states the text"), whichever of these edits
+brings that: a paragraph's, a run's, a run or a form taken off, or a placeholder's
+value.
+
+- **What stands for a text** (`/ActualText`, 14.9.4), in the property list of a
+  marked-content sequence around it, or in an element of the structure tree that claims
+  it or is around one that does, has the new text in the place of the old, however it
+  broke that into lines, and goes on saying what else it did
+  (`a_sequence_says_the_new_text`, `an_element_says_the_new_text`,
+  `an_element_on_two_pages_says_what_each_does`). Where it did not say the old text, or
+  has it in several places and nothing tells which of them it is, it says nothing any
+  more, and what is drawn speaks for itself. Only the outermost of several is read, so
+  those inside it, around what is new, say nothing either
+  (`only_the_outermost_says_what_is_read`).
+- **What a text is short for** (`/E`, 14.9.5) goes with it, and what it is in other
+  words (`/Alt`, 14.9.3) stays, unless that is the old text itself.
+- **It is written where it stands.** A property list the content holds is written there,
+  and moves with the sequence (`a_sequence_moved_says_the_new_text`); one `/Properties`
+  names is copied, since others may name it
+  (`a_property_list_two_sequences_name_is_copied`); and an element is written in the
+  object it is in, its own or that of what it is written inside
+  (`an_element_is_written_where_it_stands`).
+- **What a form draws in several places** is one text to an element that claims it by
+  the form's stream. That says another once each of them on the page does, and claims
+  nothing a copy of the form draws (`what_a_form_shows_is_said_where_it_is_claimed`).
 
 **Transactions.** `transaction(|tx| ...)` snapshots every field an edit
 changes — the objects written and deleted, the object-number counter, the
@@ -3304,9 +3329,8 @@ password that opens it.
 | A text down a column, a run's or a placeholder's value, with a character neither the run's font nor any face at hand shows | `EditError::NoCode` and `NoGlyph`, and nothing written (`a_value_nothing_shows_changes_nothing`) | along a line it would go in a standard font under its name, and a simple font writes down no column. A face that has it, handed over, shows it | 9.7.4.3 |
 | Embedding a face for a value from a program that is no `sfnt`, a bare CFF or a Type 1, or one whose licence keeps it out of a document | the face is passed over for the next at hand, and `FaceWarning` names the one that was used | the shaper reads an `sfnt`'s tables; what the licence of a face forbids is not this engine's to do | 9.9.1 |
 | Finding a placeholder over the end of a line, or one part of which a page draws and a form it draws the rest | it is not found: its `count` is 0 | its value has one line to stand on, and nothing on a page says that the text of one line goes on in another. Permanent | — |
-| Saying again what a structure element says of text that is replaced: its own `/ActualText`, `/Alt` or `/E`; and what a sequence states of a paragraph's text that `edit_paragraphs` changes in it | it is left as it is | `page_objects` writes no structure tree, and only the text of a placeholder is stated again. **Not permanent**: [ROADMAP](../ROADMAP.md) ED-02 | 14.9.4 |
 | Showing a run in another font where a glyph of it has no text, or in another font or size where it is written with more operands than are read | `EditError::NoText` and `PartlyRead`, and nothing written | what the run says is not known whole, so what would be shown again is not what it shows. Either may be given text instead | 9.10.2 |
-| Keeping a structure element's claim on what a form draws where an edit copies the form | the copy keeps the form's marked content, its `/MCID`s with it, and an `/MCR` whose `/Stm` names the form goes on naming it, so what the copy draws is claimed by no element (`a_copy_of_a_form_is_claimed_by_no_element`) | `page_objects::apply` writes no structure tree, and claiming the copy's sequences is an edit to it. **Not permanent**: [ROADMAP](../ROADMAP.md) SD-08 | 14.7.4.2 |
+| Keeping a structure element's claim on what a form draws where an edit copies the form | the copy keeps the form's marked content, its `/MCID`s with it, and an `/MCR` whose `/Stm` names the form goes on naming it, so what the copy draws is claimed by no element (`a_copy_of_a_form_is_claimed_by_no_element`) | `page_objects` writes what the elements of the structure tree say of a text it changes and nothing else of it, and claiming the copy's sequences is an edit to what they hold. **Not permanent**: [ROADMAP](../ROADMAP.md) SD-08 | 14.7.4.2 |
 | Paying for the walk on a save that changed one annotation | `FontPolicy::Keep` on `write::save`, or `DocumentEditor::save`, which does not subset | the pass is whole-document and order-dependent and costs a full interpretation of every page. The default is `Subset`, because forgetting costs a disclosure and paying costs time | [writing](writing.md) |
 
 ## Verified

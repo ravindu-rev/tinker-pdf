@@ -3,7 +3,7 @@
 //! found on a line").
 
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -17,9 +17,9 @@ use super::cuts::{Cut, Value};
 use super::faces::FaceWarning;
 use super::plan::{Plan, Plans};
 use super::scope::ReadScope;
-use super::sequence::Stated;
+use super::statements::{Changed, Parts};
 use super::stretch::{stretches, Reading, Stating, Stood, Stretch, Unit};
-use super::write::applied;
+use super::write::{applied, Planned};
 use super::{Applied, EditError, ObjectId, PageObjects};
 use crate::{DocumentEditor, FontMetrics};
 
@@ -194,51 +194,19 @@ pub fn replace_placeholders(
         let mut finding = Finding::of(placeholders);
         let names = Rc::new(ReadScope::of_page(&page.source, known.work()));
         let content = Stream::of_page(&page.source, names);
-        finding.stream(&content, known, &[], &[]);
-        Ok(finding.planned())
+        finding.stream(&content, known, &[]);
+        Ok(Planned {
+            plans: finding.plans,
+            texts: Some(finding.texts),
+            by_tree: false,
+            found: finding.places,
+        })
     })?;
     Ok(Replaced {
         applied,
         places,
         warnings,
     })
-}
-
-/// A sequence that states a text, by the stream it stands in and its place among
-/// the scopes there.
-type Sequence = (Vec<usize>, usize);
-
-/// What the values put in a sequence come to for the text it states.
-struct Restating {
-    /// An object in it.
-    object: usize,
-    /// The text it states now.
-    was: String,
-    /// What it reads as with them, where one stretch is all that stands in it.
-    reads: Option<String>,
-    /// The placeholders found in it, in their order; `None` where one is only
-    /// partly in it.
-    found: Option<Vec<usize>>,
-}
-
-/// What one stretch has in a sequence something of was taken from.
-#[derive(Default)]
-struct Touched {
-    /// How many glyphs, and what they read as with what stands there instead.
-    glyphs: usize,
-    reads: String,
-    /// The placeholders found in it, and whether one is only partly in it.
-    found: Vec<usize>,
-    partly: bool,
-}
-
-/// A sequence a form stands in that states a text for what the form draws.
-#[derive(Clone)]
-struct Around<'s> {
-    sequence: Sequence,
-    /// The form.
-    object: usize,
-    states: &'s str,
 }
 
 /// Placeholders being looked for.
@@ -250,7 +218,8 @@ struct Finding<'f> {
     begins: HashMap<char, Vec<usize>>,
     plans: Plans<'static>,
     places: Vec<PlaceholderPlace>,
-    stated: BTreeMap<Sequence, Restating>,
+    /// What each value takes the place of.
+    texts: Vec<Changed>,
 }
 
 /// A character of a reading.
@@ -297,54 +266,32 @@ impl<'f> Finding<'f> {
             begins,
             plans: Plans::new(),
             places: Vec::new(),
-            stated: BTreeMap::new(),
+            texts: Vec::new(),
         }
     }
 
     /// Finds what `stream`, drawn at `path`, shows of the placeholders, and what
     /// the forms it draws do.
-    fn stream<'s>(
-        &mut self,
-        stream: &Stream<'s>,
-        known: &Known,
-        path: &[usize],
-        around: &[Around<'s>],
-    ) {
+    fn stream(&mut self, stream: &Stream<'_>, known: &Known, path: &[usize]) {
         let read = stream.read;
         let stating = Stating::of(read);
         for stretch in stretches(stream) {
-            self.stretch(&stretch, &stating, path, around);
+            self.stretch(&stretch, &stating, path);
         }
         if let Some(plan) = self.plans.get_mut(path) {
-            settled(plan, stream, &stating);
+            settled(plan, stream);
         }
         for (index, object) in read.objects.iter().enumerate() {
-            let Some(within) = stream.within(object, known) else {
-                continue;
-            };
-            let states = stating.around(index);
-            let states = states.and_then(|scope| Some((scope, stating.text(scope)?)));
-            let here = states.map(|(scope, states)| Around {
-                sequence: (path.to_vec(), scope),
-                object: index,
-                states,
-            });
-            let around = around.iter().chain(&here).cloned().collect::<Vec<_>>();
-            self.stream(&within, known, &[path, &[index]].concat(), &around);
+            if let Some(within) = stream.within(object, known) {
+                self.stream(&within, known, &[path, &[index]].concat());
+            }
         }
     }
 
-    fn stretch(
-        &mut self,
-        stretch: &Stretch,
-        stating: &Stating<'_>,
-        path: &[usize],
-        around: &[Around<'_>],
-    ) {
+    fn stretch(&mut self, stretch: &Stretch, stating: &Stating<'_>, path: &[usize]) {
         let reading = stretch.reading(stating);
-        let taken = self.taken(&reading);
-        for taken in &taken {
-            let Some(home) = self.replace(stretch, &reading, taken, path) else {
+        for taken in self.taken(&reading) {
+            let Some(home) = self.replace(stretch, &reading, &taken, path) else {
                 continue;
             };
             let object = ObjectId::within(path, home.run);
@@ -353,15 +300,26 @@ impl<'f> Finding<'f> {
                 object: object.clone(),
             });
             self.places.extend(places);
-            for around in around {
-                let stated = self.stated(around.sequence.clone(), around.object, around.states);
-                if let Some(found) = &mut stated.found {
-                    found.extend(&taken.placeholders);
+
+            let units = reading.units.get(taken.units.clone()).unwrap_or_default();
+            let mut was = Parts::default();
+            for (at, unit) in units.iter().enumerate() {
+                if at > 0 && unit.gap > INSERTED_SPACE_GAP {
+                    was.add(None, " ");
                 }
+                let first = stretch.glyphs.get(unit.glyphs.start);
+                was.add(first.map(|glyph| glyph.run), &unit.text);
             }
-        }
-        if !taken.is_empty() {
-            self.restate(&reading, &taken, stating, path);
+            let mut is = Parts::default();
+            is.add(Some(home.run), &taken.text);
+            let glyphs = units.iter().flat_map(|unit| stretch.reads(unit));
+            self.texts.push(Changed {
+                path: path.to_vec(),
+                was,
+                is,
+                touched: crate::sort::set(glyphs.map(|glyph| glyph.run)),
+                is_every: true,
+            });
         }
     }
 
@@ -495,127 +453,13 @@ impl<'f> Finding<'f> {
         }
         Some(home)
     }
-
-    /// Has the sequences `taken` took something of state what they read as with
-    /// what stands there instead.
-    fn restate(
-        &mut self,
-        reading: &Reading,
-        taken: &[Taken],
-        stating: &Stating<'_>,
-        path: &[usize],
-    ) {
-        // Which text takes the place of each unit that is taken.
-        let mut by: BTreeMap<usize, &Taken> = BTreeMap::new();
-        for taken in taken {
-            by.extend(taken.units.clone().map(|unit| (unit, taken)));
-        }
-        let within = |unit: &usize| reading.units[*unit].stated;
-        let mut touched: BTreeMap<usize, Touched> = crate::sort::map(
-            by.keys()
-                .filter_map(within)
-                .map(|of| (of, Touched::default())),
-        );
-        for (at, unit) in reading.units.iter().enumerate() {
-            let Some(sequence) = unit.stated else {
-                continue;
-            };
-            let Some(touched) = touched.get_mut(&sequence) else {
-                continue;
-            };
-            touched.glyphs += unit.glyphs.len();
-            let Some(taken) = by.get(&at) else {
-                touched.reads.push_str(&unit.text);
-                continue;
-            };
-            // What takes the place of several is where the first of them was.
-            if taken.units.start == at {
-                touched.reads.push_str(&taken.text);
-                touched.found.extend(&taken.placeholders);
-            }
-            let ends = [taken.units.start, taken.units.end - 1];
-            touched.partly |= ends.iter().any(|end| within(end) != Some(sequence));
-        }
-        for (sequence, touched) in touched {
-            let Some((object, glyphs, states)) = stating.holds(sequence) else {
-                continue;
-            };
-            let stated = self.stated((path.to_vec(), sequence), object, states);
-            stated.reads = (touched.glyphs == glyphs).then_some(touched.reads);
-            match &mut stated.found {
-                Some(found) if !touched.partly => found.extend(touched.found),
-                found => *found = None,
-            }
-        }
-    }
-
-    /// What is noted of `sequence`, which `object` stands in and `states` a text.
-    fn stated(&mut self, sequence: Sequence, object: usize, states: &str) -> &mut Restating {
-        self.stated.entry(sequence).or_insert_with(|| Restating {
-            object,
-            was: states.to_owned(),
-            reads: None,
-            found: Some(Vec::new()),
-        })
-    }
-
-    /// Everything found, as edits of the streams that show it.
-    fn planned(mut self) -> (Plans<'static>, Vec<PlaceholderPlace>) {
-        for ((path, sequence), restating) in std::mem::take(&mut self.stated) {
-            let Restating {
-                object,
-                was,
-                reads,
-                found,
-            } = restating;
-            let text = reads.or_else(|| self.replaced(&was, &found?));
-            let stated = Stated { object, text };
-            let plan = self.plans.entry(path).or_default();
-            plan.stated.insert(sequence, stated);
-        }
-        (self.plans, self.places)
-    }
-
-    /// `text` with the values of the placeholders at `found` for the texts they
-    /// stand for, each looked for after the one before it; `None` where one is
-    /// not there.
-    fn replaced(&self, text: &str, found: &[usize]) -> Option<String> {
-        let units = [Unit {
-            glyphs: 0..0,
-            text: text.to_owned(),
-            gap: 0.0,
-            stated: None,
-        }];
-        let letters = text.char_indices().map(|(at, character)| Letter {
-            character: spaced(character),
-            unit: 0,
-            at,
-        });
-        let letters: Vec<Letter> = letters.collect();
-        let place = |letter: usize| letters.get(letter).map_or(text.len(), |letter| letter.at);
-        let mut out = String::new();
-        let mut done = 0;
-        for index in found {
-            let wanted = &self.wanted[*index];
-            let (begin, end) = (done..letters.len())
-                .find_map(|begin| Some((begin, ends(wanted, &letters, &units, begin)?)))?;
-            out.push_str(&text[place(done)..place(begin)]);
-            out.push_str(&one_line(&self.placeholders[*index].value));
-            done = end;
-        }
-        out.push_str(&text[place(done)..]);
-        Some(out)
-    }
 }
 
-/// Puts in order what `plan` cuts out of the runs of `stream`, takes a run off
-/// that shows nothing more, and has the sequences inside one that states a text
-/// for them state nothing.
-fn settled(plan: &mut Plan<'_>, stream: &Stream<'_>, stating: &Stating<'_>) {
-    let read = stream.read;
-    let mut walked = HashSet::new();
+/// Puts in order what `plan` cuts out of the runs of `stream`, and takes a run off
+/// that shows nothing more.
+fn settled(plan: &mut Plan<'_>, stream: &Stream<'_>) {
     for (index, wanted) in &mut plan.objects {
-        let Some(object) = read.objects.get(*index) else {
+        let Some(object) = stream.read.objects.get(*index) else {
             continue;
         };
         let cuts = &mut wanted.words.cuts;
@@ -626,20 +470,6 @@ fn settled(plan: &mut Plan<'_>, stream: &Stream<'_>, stating: &Stating<'_>) {
                 cuts.clear();
                 wanted.removed = true;
             }
-        }
-        // What the outermost of them states is all a reader takes: one inside it
-        // is left with nothing to say that is not so any more.
-        let states = stating.around(*index);
-        let mut inside = object.scope.filter(|_| states.is_some());
-        while let Some(scope) = inside.filter(|at| Some(*at) != states && walked.insert(*at)) {
-            if stating.text(scope).is_some() {
-                let stated = Stated {
-                    object: *index,
-                    text: None,
-                };
-                plan.stated.insert(scope, stated);
-            }
-            inside = read.scopes.get(scope).and_then(|scope| scope.around);
         }
     }
 }

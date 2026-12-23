@@ -23,8 +23,8 @@ mod render_support;
 mod text_edit_support;
 mod written_support;
 use text_edit_support::{
-    builder, content, down, draws_as, fonts, in_glyphs, open, program, read, saved, shown, text,
-    width, BOLD, SANS, WHOLE,
+    builder, content, down, draws_as, fonts, in_glyphs, open, program, read, reworded, saved,
+    shown, text, tight, width, BOLD, SANS, WHOLE,
 };
 use written_support::authored;
 
@@ -2021,7 +2021,7 @@ fn a_reflowed_paragraph_stays_in_its_box() {
         let (x0, _, x1, _) = paragraph.area.bounds();
 
         for says in [LONGER, SHORTER] {
-            let is = text_edit_support::reworded("a paragraph reworded", &document, &[(0, says)]);
+            let is = reworded("a paragraph reworded", &document, &[(0, says)]);
             let lines = broken(says, |_| x1 - x0).into_iter();
             let lines = lines.map(|line| {
                 let begins = begins((x0, x1), &line);
@@ -2089,7 +2089,7 @@ fn justified_lines_fill_the_box() {
     assert!((x0 - 60.0).abs() < 1e-6 && (x1 - 210.0).abs() < 1e-6);
 
     for says in [LONGER, SHORTER, OTHER] {
-        let is = text_edit_support::reworded("a paragraph reworded", &document, &[(0, says)]);
+        let is = reworded("a paragraph reworded", &document, &[(0, says)]);
         let lines = filled(says);
         assert!((3..=5).contains(&lines.len()), "{lines:?}");
         assert_set(&is, &lines, &paragraph.area);
@@ -2104,6 +2104,152 @@ fn justified_lines_fill_the_box() {
         assert!((space - wide(" ", "F0", 10.0)).abs() < 1e-4, "{space}");
         for (line, (text, ..)) in paragraph.lines.iter().zip(&lines) {
             assert_eq!(line.text.trim_end(), text);
+        }
+    }
+}
+
+/// What the elements of the first page of `document` right inside its `Document` read as,
+/// in the order of the tree: each with its type, and all that is inside it. All the page
+/// shows is of one.
+#[track_caller]
+fn elements(document: &Document) -> Vec<(String, String)> {
+    let tree = document.structure().expect("a structure tree");
+    let page = document.page(0).expect("the page").text();
+    let read = tree.text_for_page(0, &page);
+    assert_eq!((read.orphans, read.unmarked), (0, 0));
+    assert_eq!((tree.warnings, read.warnings), (vec![], vec![]));
+    let mut out: Vec<(String, String)> = Vec::new();
+    for node in read.nodes {
+        let goes_on = |last: &&mut (String, String)| node.depth > 1 || last.0 == node.raw_type;
+        match out.last_mut().filter(goes_on) {
+            Some((_, says)) => says.push_str(&node.text),
+            None => out.push((node.raw_type, node.text)),
+        }
+    }
+    out
+}
+
+/// The exit criterion of ED-02.10: a paragraph of a tagged page given another text is
+/// extracted as that, and so is the element that claims it, whether its glyphs say what it
+/// reads as, the element does or a sequence in it. Every other element's text is what it
+/// was, and every run is of the sequence it was drawn under.
+#[test]
+fn an_edited_paragraph_keeps_its_structure() {
+    let heading = |text| [(text, "F1", 14.0, None)];
+    let (document, page) = page("a tagged page", |page| {
+        page.tagged(b"H1", |page| {
+            draw(page, (40.0, 370.0), 16.0, &[&heading("Of a span")])
+        });
+        page.tagged(b"P", |page| {
+            let lines: [&[Piece]; 3] = [
+                &[
+                    ("What a ", "F0", 12.0, None),
+                    ("span", "F1", 12.0, Some("Span")),
+                    (" shows is in its ", "F0", 12.0, None),
+                ],
+                &[("line, and what the lines ", "F0", 12.0, None)],
+                &[("show is in the paragraph.", "F0", 12.0, None)],
+            ];
+            draw(page, (40.0, 340.0), 14.0, &lines);
+        });
+        page.tagged(b"H2", |page| {
+            draw(page, (40.0, 280.0), 16.0, &[&heading("Of an element")])
+        });
+        let says = Tag::new(b"P").actual_text("An element says what its lines do.");
+        page.tagged_with(&says, |page| {
+            let lines: [&[Piece]; 2] = [
+                &[("An element says what ", "F0", 12.0, None)],
+                &[("its lines do.", "F0", 12.0, None)],
+            ];
+            draw(page, (40.0, 250.0), 14.0, &lines);
+        });
+        page.tagged(b"H3", |page| {
+            draw(page, (40.0, 200.0), 16.0, &[&heading("Of a sequence")])
+        });
+        page.tagged(b"P", |page| {
+            draw(
+                page,
+                (40.0, 170.0),
+                14.0,
+                &[&[("A sequence says ", "F0", 12.0, None)]],
+            );
+            assert!(page.begin_stated("office"));
+            let x = 40.0 + wide("A sequence says ", "F0", 12.0);
+            draw(page, (x, 170.0), 14.0, &[&[("0ff1ce", "F0", 12.0, None)]]);
+            assert!(page.end_stated());
+            let x = x + wide("0ff1ce", "F0", 12.0);
+            draw(page, (x, 170.0), 14.0, &[&[(" for ", "F0", 12.0, None)]]);
+            let last: &[Piece] = &[("what it shows otherwise.", "F0", 12.0, None)];
+            draw(page, (40.0, 156.0), 14.0, &[last]);
+        });
+        page.tagged(b"H4", |page| {
+            draw(page, (40.0, 100.0), 16.0, &[&heading("The end")])
+        });
+    });
+    let was = elements(&document);
+    let by_type: Vec<(&str, &str)> = was.iter().map(|(kind, says)| (&**kind, &**says)).collect();
+    assert_eq!(
+        by_type,
+        [
+            ("H1", "Of a span"),
+            (
+                "P",
+                "What a span shows is in its line, and what the lines show is in the paragraph."
+            ),
+            ("H2", "Of an element"),
+            ("P", "An element says what its lines do."),
+            ("H3", "Of a sequence"),
+            ("P", "A sequence says office for what it shows otherwise."),
+            ("H4", "The end"),
+        ]
+    );
+    let read_as = |of: &[(String, String)]| -> Vec<String> {
+        of.iter().map(|(_, says)| says.clone()).collect()
+    };
+    assert_eq!(texts(page.paragraphs()), read_as(&was));
+    // The sequences each paragraph's runs are of.
+    let marked = |page: &PageObjects| -> Vec<BTreeSet<Option<u32>>> {
+        let paragraphs = page.paragraphs().iter();
+        let marked = paragraphs.map(|paragraph| {
+            let runs = paragraph.lines.iter().flat_map(|line| &line.runs);
+            runs.map(|run| run.mcid).collect()
+        });
+        marked.collect()
+    };
+    let held = marked(&page);
+    let count = |document: &Document| {
+        let tree = document.structure().expect("a structure tree");
+        (tree.element_count(), tree.content_count())
+    };
+
+    let edits = [
+        (
+            1,
+            "What a link shows is in its line, and what they show is in it.",
+        ),
+        (
+            1,
+            "Other words in as many lines as there were before, of a span too.",
+        ),
+        (3, "An element says what they do."),
+        (3, "It says something else."),
+        (5, "A sequence says office for what it draws."),
+        (5, "A sequence says house for what it shows otherwise."),
+        (5, "None says anything."),
+    ];
+    for (index, says) in edits {
+        let is = reworded("a tagged page edited", &document, &[(index, says)]);
+        let mut expected = was.clone();
+        expected[index].1 = says.to_owned();
+        assert_eq!(elements(&is), expected);
+        assert_eq!(count(&is), count(&document));
+        assert_eq!(tight(&text(&is, 0)), tight(&read_as(&expected).concat()));
+
+        let page = read(&is.editor(), 0);
+        assert_eq!(texts(page.paragraphs()), read_as(&expected));
+        for (at, (own, before)) in marked(&page).iter().zip(&held).enumerate() {
+            assert!(!own.is_empty() && own.is_subset(before), "{says}: {own:?}");
+            assert!(at == index || own == before, "{says}: {own:?}");
         }
     }
 }

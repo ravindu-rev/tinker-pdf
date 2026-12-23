@@ -16,6 +16,7 @@ use super::edges::{both, Edges, Frame};
 use super::paragraph::{ideographic, Found};
 use super::setting::{Said, Set, Share, SOFT_HYPHEN, SPACE_EMS};
 use super::shaped::{levels, Styles};
+use super::statements::Parts;
 use super::stretch::{Stood, Unit};
 use super::text::lacking;
 use super::words::{compared, is_end, is_space, Was, Word};
@@ -743,6 +744,52 @@ impl<'s, 't> Pieces<'s, 't> {
     /// The piece at `at`, of those made.
     pub(super) fn made(&self, at: usize) -> Option<&Piece> {
         self.made.get(at)
+    }
+
+    /// What the piece at `at` says, by the runs that show it; nothing of a hyphen no line
+    /// `ends` in.
+    pub(super) fn says(&self, at: usize, ends: bool) -> Parts {
+        let mut out = Parts::default();
+        let piece = self.made.get(at);
+        let Some(piece) = piece.filter(|piece| piece.kind != Kind::Hyphen || ends) else {
+            return out;
+        };
+        let says = self.text.get(piece.of.clone()).unwrap_or_default();
+        match &piece.body {
+            Body::Kept(_) => {
+                let was = self.was(piece).map(|was| was..was + piece.of.len());
+                return was.map_or(out, |was| self.found.says(&self.paragraph.text, was));
+            }
+            Body::Set(run, _) if piece.kind == Kind::Hyphen => out.add(Some(*run), "-\u{AD}"),
+            Body::Set(run, _) => out.add(Some(*run), says),
+            Body::Asked(_) | Body::Gap => out.add(None, says),
+        }
+        out
+    }
+
+    /// Where in what the paragraph says `piece`, of a word it has already, begins.
+    fn was(&self, piece: &Piece) -> Option<usize> {
+        let word = self.words.get(piece.word)?;
+        match word.was {
+            Was::Same(was) => Some(was + piece.of.start.checked_sub(word.of.start)?),
+            Was::Other(_) => None,
+        }
+    }
+
+    /// What the paragraph says before the word at `word`, and what it does from the piece at
+    /// `at` on, both of which it has already.
+    pub(super) fn before(&self, word: usize) -> Parts {
+        let was = self.words.get(word).map(|word| &word.was);
+        match was {
+            Some(Was::Same(was)) => self.found.says(&self.paragraph.text, 0..*was),
+            _ => Parts::default(),
+        }
+    }
+
+    pub(super) fn after(&self, at: usize) -> Parts {
+        let says = &self.paragraph.text;
+        let was = self.made.get(at).and_then(|piece| self.was(piece));
+        was.map_or_else(Parts::default, |was| self.found.says(says, was..says.len()))
     }
 
     /// Whether a line may end after the word at `at`: before white space none does.

@@ -120,6 +120,9 @@ pub(super) struct Rewrite<'r> {
     places: BTreeMap<usize, (usize, Matrix)>,
     /// What is drawn in a gap, by where it is, with the object after it.
     drawn: BTreeMap<usize, (usize, Vec<u8>)>,
+    /// What the marked-content scopes that are to say something else begin with instead,
+    /// each with an object it is so for.
+    begins: BTreeMap<usize, (usize, Vec<u8>)>,
     /// The spans replaced, each with the object it is of.
     replaced: Vec<(usize, Replacement)>,
     /// How many bytes the two write.
@@ -148,6 +151,7 @@ impl<'r> Rewrite<'r> {
             relied: Parameters::default(),
             places: BTreeMap::new(),
             drawn: BTreeMap::new(),
+            begins: BTreeMap::new(),
             replaced: Vec::new(),
             with: 0,
         })
@@ -177,6 +181,37 @@ impl<'r> Rewrite<'r> {
     pub(super) fn draw(&mut self, index: usize, at: usize, with: Vec<u8>) -> Result<(), EditError> {
         self.writes(with.len())?;
         self.drawn.insert(at, (index, with));
+        Ok(())
+    }
+
+    /// Has the scope at `scope`, which the object at `index` stands in, begin with `with`.
+    pub(super) fn begin(
+        &mut self,
+        scope: usize,
+        index: usize,
+        with: Vec<u8>,
+    ) -> Result<(), EditError> {
+        self.writes(with.len())?;
+        self.begins.insert(scope, (index, with));
+        Ok(())
+    }
+
+    /// What the scope at `scope` begins with, wherever that is.
+    pub(super) fn begins(&self, scope: usize) -> &[u8] {
+        match self.begins.get(&scope) {
+            Some((_, with)) => with,
+            None => self.written(&self.read.scopes[scope].begin),
+        }
+    }
+
+    /// Takes the brackets of the scope at `scope` from where they are, the object at
+    /// `index` the last that stood between them.
+    pub(super) fn unbracket(&mut self, scope: usize, index: usize) -> Result<(), EditError> {
+        self.begins.remove(&scope);
+        let own = &self.read.scopes[scope];
+        for bracket in [Some(&own.begin), own.end.as_ref()].into_iter().flatten() {
+            self.replace(index, bracket.clone(), Vec::new())?;
+        }
         Ok(())
     }
 
@@ -308,6 +343,10 @@ impl<'r> Rewrite<'r> {
             let mut with = vec![b'\n'];
             write_matrix(&mut with, matrix, b"Tm");
             let span = *at..*at;
+            list.push((*index, Replacement { span, with }));
+        }
+        for (scope, (index, with)) in &self.begins {
+            let (span, with) = (self.read.scopes[*scope].begin.clone(), with.clone());
             list.push((*index, Replacement { span, with }));
         }
         list.extend(self.replaced.iter().cloned());
