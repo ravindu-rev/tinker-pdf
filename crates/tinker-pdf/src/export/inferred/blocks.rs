@@ -16,6 +16,7 @@ use super::super::classify::{
     self, ends_a_sentence, is_bullet_by_face, is_in_parts, Body, Letters, Mark, MarkKind, Opens,
     Setting,
 };
+use super::super::marks;
 use super::super::text::{Atom, Composed, Composer, Drawn, DROPPED};
 use super::super::{number_items, ExportBlock, ExportCell, ExportImage, ExportItem};
 use super::{middle, share_a_row, standing, union, Bounds, Frame, Line, Sheets, Table, Text, Unit};
@@ -938,7 +939,7 @@ impl Writer<'_> {
         Some(match level {
             Some(level) => ExportBlock::Heading {
                 level,
-                content: text.content,
+                content: marks::not_strong(text.content),
                 provenance: text.provenance,
             },
             None => text.block(),
@@ -951,13 +952,18 @@ impl Writer<'_> {
         for (cell, _, parts) in table.cells {
             let leaves = self.leaves(parts, false);
             let blocks = self.blocks(leaves).into_iter();
+            let mut blocks: Vec<ExportBlock> = blocks.map(|(_, block)| block).collect();
+            let header = cell.row < table.headed;
+            if header {
+                marks::head(&mut blocks);
+            }
             cells.push(ExportCell {
                 row: cell.row,
                 column: cell.column,
                 row_span: cell.row_span,
                 col_span: cell.col_span,
-                header: cell.row < table.headed,
-                blocks: blocks.map(|(_, block)| block).collect(),
+                header,
+                blocks,
             });
         }
         let holds = cells.iter().any(|cell| !cell.blocks.is_empty());
@@ -996,7 +1002,7 @@ impl Writer<'_> {
         }
         for atom in atoms.into_iter().flatten().skip(skip) {
             match atom {
-                Atom::Piece(at) => text.piece(self.drawn, at),
+                Atom::Piece(at) => text.piece(self.drawn, at, self.drawn.drawn_as(at)),
                 Atom::Image(at) => text.image(self.image(at), &[at]),
             }
         }

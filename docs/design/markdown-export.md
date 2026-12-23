@@ -341,23 +341,35 @@ from the right further in is further left.
 
 ### Emphasis
 
-Where the tree marks it (`Em`, `Strong`), the tree's marks are taken.
-Otherwise a character is:
+Where the tree marks any of the document's text (`Em` and `Strong`, ISO
+32000-2's inline types), its marks are the document's and they are all of them:
+what such a document draws in bold and holds in no `Strong` is not marked, and a
+note has the marks inside it and none of the text it stands in. Everywhere else,
+how a character is drawn says it. It is:
 
 - **strong** where FT-18 flags it `BOLD` or `SYNTHETIC_BOLD`;
 - **emphasis** where its font is italic — `FontRequest::italic`, the Italic
   flag of 9.8.2 or a name saying `Italic` or `Oblique`, or a non-zero
   `/ItalicAngle` in its descriptor (9.8.1) — read once a document for each
-  font `Document::fonts` lists, keyed by the `/BaseFont` each character
-  carries (`TextChar::font`), so the text model gains no field for it; or
-  where its glyph is drawn sheared: the angle between its em
-  box's baseline edge and its side edge (`Quad` `ll` to `lr`, and `ll` to `ul`)
-  is more than 5 degrees from a right angle, a producer slanting an upright
-  face, tested on the cosine with no transcendental (ruling 4).
+  font, and found by the `/BaseFont` each character carries
+  (`TextChar::font`) among the fonts of its page, so the text model gains no
+  field for it: a name two fonts of a page share is an italic's where both are;
+  or where its glyph is drawn sheared: the angle between its em box's baseline
+  edge and its side edge (`Quad` `ll` to `lr`, and `ll` to `ul`) is more than 5
+  degrees from a right angle, a producer slanting an upright face, tested on
+  the cosine with no transcendental (ruling 4). A character whose box has no
+  width, as a combining mark's, leans as the one before it on its line does.
 
 The marks cover exactly the characters drawn so, in runs, with white space at
-a run's ends left outside it. A heading's characters are not marked strong for
-the boldness that made the block a heading.
+a run's ends left outside it. What stands between two parts of a text, white
+space or an image or a formula, is marked with what both of them are, so a run
+goes on over it. Of two runs, the one that goes on for longer has the other
+inside it, and one that ends in the middle of another is cut there. The letter
+a paragraph opens with, dropped into its rows, is marked as the word it opens.
+
+A heading all of whose text is strong is not marked so, for the boldness is
+what made the block a heading, or is how one is drawn; nor is a paragraph in a
+header cell of a table. A mark the tree states is kept in both.
 
 ### Links
 

@@ -14,7 +14,8 @@
 //! Every block's text is put together one way ([`text`]): a line's characters
 //! as the page's text has them, a space wherever they are set apart, one for a
 //! line's end — but none between two characters of a script that sets none —
-//! and a word a line's end cuts at a hyphen in one piece.
+//! and a word a line's end cuts at a hyphen in one piece, with its emphasis round
+//! the parts of it that have some ([`marks`]).
 
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -31,6 +32,7 @@ use crate::Document;
 
 pub(crate) mod classify;
 mod inferred;
+mod marks;
 mod tagged;
 mod text;
 
@@ -131,6 +133,18 @@ pub enum Inline {
     Image(ExportImage),
     /// A formula among the text.
     Formula(Box<ExportFormula>),
+    /// A part of the text that stands out from the rest: marked so by the
+    /// structure tree where that marks any, or else drawn in a bold or an italic
+    /// face, or as one is. No white space is at its ends, and an emphasis in
+    /// another has the marks of both.
+    Emphasis {
+        /// Whether it is strong, drawn bold.
+        strong: bool,
+        /// Whether it is emphasised, drawn in italics. One of the two is `true`.
+        emphasis: bool,
+        /// What it says.
+        content: Vec<Inline>,
+    },
 }
 
 /// One item of a [`ExportBlock::List`].

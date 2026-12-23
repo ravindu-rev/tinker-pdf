@@ -323,6 +323,7 @@ impl Sheets {
                 .push(ExportWarning::OrderDeclined { page, reason });
         }
         self.warn(number, &tables.tables.warnings);
+        self.drawn.turn(page);
 
         let mut zones = Vec::new();
         for (zone, glyphs) in self.formulas.on(page, &observed.text) {

@@ -14,6 +14,7 @@ use std::ops::Range;
 use tinker_pdf_cos::{ListAttributes, ObjRef};
 
 use super::classify::{numbered, Numbering};
+use super::marks::{self, Marks};
 use super::text::{Atom, Composed, Composer, Drawn};
 use super::{
     first_page, inferred, number_items, pictures, Export, ExportBlock, ExportCell, ExportImage,
@@ -51,6 +52,7 @@ pub(super) fn read(document: &Document, index: &StatedIndex, pages: &Range<u32>)
         shown: BTreeSet::new(),
         alts: &sheets.alts,
         pages,
+        marked: marks_text(&index.tree().kids),
         elements: 0,
         stated: 0,
         tables: 0,
@@ -80,6 +82,29 @@ pub(super) fn read(document: &Document, index: &StatedIndex, pages: &Range<u32>)
         out.blocks = among(out.blocks, untagged.pages);
     }
     out
+}
+
+/// Whether any element under `kids` marks a text as strong or as emphasised.
+fn marks_text(kids: &[StructKid]) -> bool {
+    let mut left: Vec<&StructKid> = kids.iter().collect();
+    while let Some(kid) = left.pop() {
+        if let StructKid::Element(element) = kid {
+            if marks_of(element) != Marks::default() {
+                return true;
+            }
+            left.extend(&element.kids);
+        }
+    }
+    false
+}
+
+/// What `element` marks the text it holds with, as one of ISO 32000-2's inline types
+/// that say so.
+fn marks_of(element: &StructElement) -> Marks {
+    Marks {
+        strong: element.standard_type == "Strong",
+        emphasis: element.standard_type == "Em",
+    }
 }
 
 /// `blocks` with those of the pages in `pages`, which it has nothing of, each
@@ -118,6 +143,7 @@ impl Sheets<'_> {
         let number = page.index();
         let text = page.text();
         let listed = page.images_undecoded();
+        self.drawn.turn(page);
         let lines = || text.blocks().iter().flat_map(|block| &block.lines);
         let chars = || lines().flat_map(|line| &line.chars);
         let sequences = listed.iter().flat_map(|image| &image.sequences).flatten();
@@ -312,6 +338,8 @@ struct Context {
     left_out: bool,
     /// The page of the element that holds it, where that names one.
     page: Option<u32>,
+    /// What the elements round it mark it with.
+    marks: Marks,
 }
 
 /// Blocks as they are read, and the text that has yet to end.
@@ -361,6 +389,9 @@ struct Walk<'a> {
     shown: BTreeSet<usize>,
     alts: &'a BTreeMap<u32, String>,
     pages: &'a Range<u32>,
+    /// Whether the tree marks any text: one that marks none says nothing of what is
+    /// drawn as marked.
+    marked: bool,
     /// What no element has claimed yet, by its place.
     left: BTreeMap<u32, Vec<Atom>>,
     /// How many elements, stated texts and tables the walk has met.
@@ -381,6 +412,7 @@ impl Walk<'_> {
         self.tables += usize::from(table.is_some());
         let mut inside = Context {
             page: element.page.or(context.page),
+            marks: context.marks.with(marks_of(element)),
             ..context
         };
         let mut said = Vec::new();
@@ -472,7 +504,12 @@ impl Walk<'_> {
                     if context.text == Kind::Loose && block != Some(piece.block) {
                         self.close(flow);
                     }
-                    flow.text(context.text).piece(self.drawn, at);
+                    let marks = if self.marked {
+                        context.marks
+                    } else {
+                        self.drawn.drawn_as(at)
+                    };
+                    flow.text(context.text).piece(self.drawn, at, marks);
                 }
                 Atom::Image(at) => self.show(&[at], context, flow),
             }
@@ -521,7 +558,11 @@ impl Walk<'_> {
         match kind {
             Kind::Heading(level) => ExportBlock::Heading {
                 level,
-                content: text.content,
+                content: if self.marked {
+                    text.content
+                } else {
+                    marks::not_strong(text.content)
+                },
                 provenance: text.provenance,
             },
             Kind::Loose | Kind::Paragraph => text.block(),
@@ -580,6 +621,10 @@ impl Walk<'_> {
             }
             (Class::Note, Kind::Paragraph | Kind::Heading(_)) => {
                 let mut note = Flow::default();
+                let one = Context {
+                    marks: marks_of(element),
+                    ..one
+                };
                 self.whole(element, &entered, one, &mut note);
                 self.close(&mut note);
                 flow.after.append(&mut note.blocks);
@@ -658,6 +703,7 @@ impl Walk<'_> {
         };
         let inside = Context {
             text: Kind::Loose,
+            marks: Marks::default(),
             ..entered.inside
         };
         // What a stated text says of it describes it, and is no text of its.
@@ -773,7 +819,7 @@ impl Walk<'_> {
                     let text = own
                         .open
                         .and_then(|(_, text)| text.finish(self.drawn, false));
-                    let text = text.map(|text| plain(&text.content));
+                    let text = text.map(|text| plain(&text.content).trim().to_string());
                     if let Some(text) = text.filter(|text| !text.is_empty()) {
                         if !label.is_empty() {
                             label.push(' ');
@@ -822,7 +868,10 @@ impl Walk<'_> {
         if !here.is_empty() {
             let cells = table.grid.cells.iter().zip(rows.cells);
             let cells: Vec<ExportCell> = cells
-                .filter_map(|(cell, blocks)| {
+                .filter_map(|(cell, mut blocks)| {
+                    if cell.header && !self.marked {
+                        marks::head(&mut blocks);
+                    }
                     let mut end = cell.row.saturating_add(cell.row_span);
                     // A span past the table's last row is as it is stated.
                     if here.end < table.grid.rows {
@@ -890,10 +939,11 @@ impl Walk<'_> {
 /// The characters of `content`, an image and a formula apart.
 fn plain(content: &[Inline]) -> String {
     let text = content.iter().map(|part| match part {
-        Inline::Text(text) => text.as_str(),
-        Inline::Image(_) | Inline::Formula(_) => "",
+        Inline::Text(text) => text.clone(),
+        Inline::Emphasis { content, .. } => plain(content),
+        Inline::Image(_) | Inline::Formula(_) => String::new(),
     });
-    text.collect::<String>().trim().to_string()
+    text.collect()
 }
 
 /// The page of the first content reference in `element`.

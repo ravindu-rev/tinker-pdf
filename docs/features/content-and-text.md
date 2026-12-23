@@ -3741,6 +3741,15 @@ with its MathML and its LaTeX, wherever all that draws it is one block's, and
 its characters where it is not or could not be read
 (`ExportWarning::FormulaUnread`).
 
+**What stands out in it is marked** (`Inline::Emphasis`), strong or emphasised
+or both: as the tree's `Strong` and `Em` elements say, where it has any, and
+else as it is drawn, strong where `CharFlags` has it bold, by its face or by a
+stroke that emboldens it, and emphasised where its face is an italic by its
+name, its flags or its angle, or where its glyphs are slanted by more than five
+degrees. The marks are round exactly the characters drawn so, with no white
+space at their ends. A heading in bold is a heading and is marked no further, as
+the head of a table's column is.
+
 **Each block says where it is drawn.** `Provenance::boxes()` is a page and a quad
 for each line its characters are on, the smallest along the line that encloses
 them and none of another block's; `Provenance::inferred()` says whether an
@@ -4372,7 +4381,13 @@ their items hold and where they end
 decimal opening a paragraph are none
 (`a_paragraph_opening_with_a_number_is_not_a_list`); and a heading is held to
 its size and its weight, with what looks like one and is not
-(`a_heading_is_told_by_its_size_or_its_weight`). Beside the code,
+(`a_heading_is_told_by_its_size_or_its_weight`). Runs in faces named bold,
+italic and both, in ones that are flagged so, struck by a stroke and slanted by
+a matrix are marked to the character on both readings, and what is beside them
+is not (`emphasis_marks_exactly_the_characters_drawn_emphasised`); a tree that
+marks its text is taken at its word against the faces it is drawn in
+(`a_tree_that_marks_its_text_says_what_is_emphasised`). Beside the code,
+`export/marks.rs` holds the nesting of marks and the angle at which a box leans,
 `export/classify.rs` and the modules under it hold the marks and the numbers of
 lists, the sizes of headings, the measure of a document's rows and the nesting
 of items, `export/text.rs` the cutting of a text wherever a sentence may end,

@@ -82,11 +82,22 @@ fn put(blocks: &[ExportBlock], depth: usize, out: &mut String) {
     }
 }
 
+/// `content` as an outline has it: what is emphasised in asterisks as Markdown
+/// has it, and an image and a formula in brackets.
 fn text(content: &[Inline]) -> String {
     let parts = content.iter().map(|part| match part {
         Inline::Text(text) => text.clone(),
         Inline::Image(image) => format!("[{}]", shown(image)),
         Inline::Formula(formula) => format!("[{}]", formula.zone.latex().unwrap_or_default()),
+        Inline::Emphasis {
+            strong,
+            emphasis,
+            content,
+        } => {
+            assert!(strong | emphasis, "{content:?} is marked with nothing");
+            let mark = "*".repeat(usize::from(*emphasis) + 2 * usize::from(*strong));
+            format!("{mark}{}{mark}", text(content))
+        }
         other => format!("[{other:?}]"),
     });
     parts.collect()
@@ -198,7 +209,10 @@ fn book(style: &str, body: &str, options: &OpenOptions) -> Document {
 /// whose letters `a` to `z` read as the ideographs from U+4E00 on and whose `|`
 /// reads as U+2265, `/F2` one that sets the same ideographs down the page, two
 /// bytes each, `/F3` one whose letters read as the Hebrew ones from U+05D0 on,
-/// `/Im0` an image, object 30, and `/Fm0` object 40, where that is a form.
+/// `/Im0` an image, object 30, and `/Fm0` object 40, where that is a form. `/B0`,
+/// `/I0` and `/Z0` are Helvetica's bold, its oblique and its bold oblique, and
+/// `/B1`, `/I1` and `/I2` faces that are not named so and say it otherwise: one
+/// flagged bold, one flagged italic and one whose angle is stated.
 fn tagged(pages: &[&str], tree: &str, objects: &[(u32, String)]) -> Document {
     let mut file: Vec<(u32, String)> = Vec::new();
     let kids = 10..10 + u32::try_from(pages.len()).expect("a few pages");
@@ -227,10 +241,26 @@ fn tagged(pages: &[&str], tree: &str, objects: &[(u32, String)]) -> Document {
     file.push((9, format!("{face} /ToUnicode 31 0 R >>")));
     let reads = "1 beginbfrange\n<61> <7A> <05D0>\nendbfrange\n";
     file.push((31, stream("", reads)));
+    for (number, name) in [(32, "Bold"), (33, "Oblique"), (34, "BoldOblique")] {
+        file.push((number, format!("{face}-{name} >>")));
+    }
+    for (number, says) in [
+        (35, "/Flags 262176"),
+        (36, "/Flags 96"),
+        (37, "/Flags 32 /ItalicAngle -11"),
+    ] {
+        let font = format!(
+            "<< /Type /Font /Subtype /TrueType /BaseFont /ABCDEF+Quill{number} \
+             /Encoding /WinAnsiEncoding /FontDescriptor << /Type /FontDescriptor \
+             /FontName /ABCDEF+Quill{number} /MissingWidth 500 {says} >> >>"
+        );
+        file.push((number, font));
+    }
     for (at, content) in (0u32..).zip(pages) {
         let page = format!(
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 240] /Contents {} 0 R /Resources \
-             << /Font << /F0 3 0 R /F1 4 0 R /F2 7 0 R /F3 9 0 R >> /XObject << /Im0 30 0 R /Fm0 40 0 R >> >> >>",
+             << /Font << /F0 3 0 R /F1 4 0 R /F2 7 0 R /F3 9 0 R /B0 32 0 R /I0 33 0 R /Z0 34 0 R \
+             /B1 35 0 R /I1 36 0 R /I2 37 0 R >> /XObject << /Im0 30 0 R /Fm0 40 0 R >> >> >>",
             20 + at
         );
         file.push((10 + at, page));
@@ -476,7 +506,7 @@ fn a_tagged_document_exports_the_blocks_its_source_states() {
         "
         page 0
         h1 Release notes
-        p A paragraph of two lines, with emphasis in it.
+        p A paragraph of two lines, with *emphasis* in it.
         h2 Changes
         ol 3
           li
@@ -509,7 +539,7 @@ fn a_tagged_document_exports_the_blocks_its_source_states() {
         &doc,
         r#"
         page 0
-        h1 The first chapter
+        h1 The *first* chapter
         p It opens here and goes on for a good few words, so that the foot of the page, wherever that is, comes in the middle of it and its last lines are on the next: one paragraph all the same, as its source has it, with no break at the page's foot and none at its lines' ends either, however many of them it is set in, and there are a dozen of those here, for the page is a small one and its letters are not, so that what is under this heading has more of them than the first page has room for below it.
         page 1
         h2 Lists
@@ -541,7 +571,7 @@ fn a_tagged_document_exports_the_blocks_its_source_states() {
             p large
           td 2,0
             page 3
-            p A bold one
+            p A **bold** one
           td 2,1
             p 1
           td 2,2
@@ -1973,15 +2003,13 @@ fn an_untagged_document_infers_the_headings_and_lists_its_tagged_twin_states() {
         structure(&hidden.blocks)
     };
     // All but the heading of the sixth level, which is set smaller than the text is,
-    // and is a paragraph to whoever is not told.
+    // and is a paragraph in bold to whoever is not told.
     let (all, deepest) = NOTES.split_once("\n######").expect("the last of the notes");
     let read = same(&markdown(all, &OpenOptions::at_page(400.0, 1000.0)));
     assert_eq!(read.matches("li ").count(), 8, "{read}");
     let doc = markdown(NOTES, &OpenOptions::at_page(400.0, 1000.0)).export(&hidden());
-    assert_eq!(
-        outline(&doc.blocks).lines().last(),
-        Some(format!("p{deepest}").trim_end())
-    );
+    let last = format!("p **{}**", deepest.trim());
+    assert_eq!(outline(&doc.blocks).lines().last(), Some(last.as_str()));
 
     let doc = book("", CHAPTER, &OpenOptions::at_page(300.0, 240.0));
     let read = same(&doc);
@@ -2587,11 +2615,11 @@ fn a_heading_is_told_by_its_size_or_its_weight() {
         p So neither is an item of a list, as these are:
         ol 1
           li 1.
-            p A bold item
+            p **A bold item**
           li 2.
-            p The next
-        p Is a bold question of this size one?
-        p Or what introduces something:
+            p **The next**
+        p **Is a bold question of this size one?**
+        p **Or what introduces something:**
         p Small print is none.
         p And here is the end of it, at last, in a paragraph of two lines, as most of them have.
         ",
@@ -2608,11 +2636,237 @@ fn a_heading_is_told_by_its_size_or_its_weight() {
         "
         page 0
         h1 Contents
-        p The first . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 1
-        p And another . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 2
+        p **The first . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 1**
+        p **And another . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 2**
         p Of the third .......................... 3
         p Of the Fourth and of Every one after that Of Which there are some ............... 4
         p And here is the end of it, at last, in a paragraph of two lines, as most of them have.
         ",
     );
+}
+
+/// A line of text at 40, `y`, as the marked content `mcid`: each of `runs` the
+/// operators that set it and what it says.
+fn run_on(mcid: u32, y: u32, runs: &[(&str, &str)]) -> String {
+    let runs = runs.iter().map(|(set, text)| format!("{set} ({text}) Tj "));
+    let runs: String = runs.collect();
+    format!("/Span << /MCID {mcid} >> BDC BT /F0 10 Tf 40 {y} Td {runs}ET EMC\n")
+}
+
+/// **What is drawn bold or in italics is marked so, and nothing else** (FT-25.6),
+/// where the structure tree marks no text itself and where there is none: by the
+/// name of the face it is in, or by what that says of itself, by a stroke that
+/// emboldens it or a matrix that slants it.
+#[test]
+fn emphasis_marks_exactly_the_characters_drawn_emphasised() {
+    const SET: &str = "/F0 10 Tf";
+    const BOLD: &str = "/B0 10 Tf";
+    const ITALIC: &str = "/I0 10 Tf";
+    const BOTH: &str = "/Z0 10 Tf";
+    let lines = [
+        // Faces that are named so.
+        vec![
+            (SET, "A "),
+            (BOLD, "bold face"),
+            (SET, ", an "),
+            (ITALIC, "italic"),
+            (SET, " and "),
+            (BOTH, "the two"),
+            (SET, "."),
+        ],
+        // Faces that say so and are not.
+        vec![
+            (SET, "One "),
+            ("/B1 10 Tf", "flagged bold"),
+            (SET, ", one "),
+            ("/I1 10 Tf", "italic"),
+            (SET, ", one "),
+            ("/I2 10 Tf", "at an angle"),
+            (SET, "."),
+        ],
+        // A stroke as wide as a bold stem's would make it, and a hair one.
+        vec![
+            (SET, "It is "),
+            ("2 Tr 0.3 w", "struck"),
+            ("0 Tr", " heavier, or "),
+            ("2 Tr 0.1 w", "outlined"),
+            ("0 Tr", "."),
+        ],
+        // The upright face itself, slanted by as much as an italic is, and by less.
+        vec![
+            ("1 0 0.21 1 40 110 Tm", "Slanted"),
+            ("1 0 0 1 80 110 Tm", "as a face is, and"),
+            ("1 0 0.08 1 164 110 Tm", "askew"),
+            ("1 0 0 1 200 110 Tm", "by a hair."),
+        ],
+        // A part of a word, and white space in the face of what is beside it.
+        vec![
+            (SET, "It is un"),
+            (ITALIC, "believ"),
+            (SET, "able "),
+            (BOLD, " and so "),
+            (SET, "on"),
+            (BOLD, " "),
+            (SET, " it goes."),
+        ],
+        // One in another, and one that ends in the middle of another.
+        vec![
+            (BOLD, "All of "),
+            (BOTH, "this"),
+            (BOLD, " is"),
+            (SET, " here, and "),
+            (BOLD, "one "),
+            (BOTH, "two"),
+            (ITALIC, " three"),
+            (SET, "."),
+        ],
+        // Over a line's end.
+        vec![(SET, "It goes "), (ITALIC, "over the")],
+        vec![(ITALIC, "end of a"), (SET, " line.")],
+        vec![(SET, "Nothing here is marked at all.")],
+    ];
+    let tops = [210, 185, 160, 110, 135, 85, 60, 48, 20];
+    let page = |at: usize| run_on(at as u32, tops[at], &lines[at]);
+    let content: String = (0..lines.len()).map(page).collect();
+    let paragraphs = ["0", "1", "2", "4", "3", "5", "6 7", "8"];
+    let paragraphs = paragraphs.map(|kids| element("P", 0, kids, ""));
+    let doc = tagged(&[&content], &format!("[{}]", paragraphs.join(" ")), &[]);
+    let wanted = "
+        page 0
+        p A **bold face**, an *italic* and ***the two***.
+        p One **flagged bold**, one *italic*, one *at an angle*.
+        p It is **struck** heavier, or outlined.
+        p It is un*believ*able **and so** on it goes.
+        p *Slanted* as a face is, and askew by a hair.
+        p **All of *this* is** here, and **one *two*** *three*.
+        p It goes *over the end of a* line.
+        p Nothing here is marked at all.
+        ";
+    exports(&doc, wanted);
+    exports_with(&doc, &hidden(), wanted, &[]);
+}
+
+/// Where the structure tree marks any text, with ISO 32000-2's `Em` and `Strong`,
+/// its marks are the document's, whatever a text is drawn in, and they are all of
+/// them.
+#[test]
+fn a_tree_that_marks_its_text_says_what_is_emphasised() {
+    let bold = |mcid: u32, y: u32, text: &str| run_on(mcid, y, &[("/B0 10 Tf", text)]);
+    let upright = |mcid: u32, y: u32, text: &str| run_on(mcid, y, &[("/F0 10 Tf", text)]);
+    let content = [
+        upright(0, 200, "Its title"),
+        bold(1, 180, "It is"),
+        upright(2, 168, "what it says"),
+        bold(3, 156, "and no more"),
+        upright(4, 144, "than that,"),
+        upright(5, 132, "a note"),
+        upright(6, 120, "of its own"),
+    ];
+    let mark = |kind: &str, kids: &str| element(kind, 0, kids, "");
+    let note = mark("Note", &format!("5 {}", mark("Strong", "6")));
+    let strong = mark("Strong", &format!("3 {}", mark("Em", &format!("4 {note}"))));
+    let tree = [
+        mark("H1", &mark("Strong", "0")),
+        mark("P", &format!("1 {} {strong}", mark("Em", "2"))),
+    ];
+    let doc = tagged(&[&content.concat()], &format!("[{}]", tree.join(" ")), &[]);
+    exports(
+        &doc,
+        "
+        page 0
+        h1 **Its title**
+        p It is *what it says* **and no more *than that,***
+        p a note **of its own**
+        ",
+    );
+}
+
+/// A heading and the head of a table's column are drawn in bold for what they are,
+/// which is all that says; what is in bold in one that is not, or in italics, is
+/// marked as it is in any other text.
+#[test]
+fn a_heading_is_not_strong_for_being_drawn_in_bold() {
+    let source = "# All *of* it\n\nA text, that is not, with **some** of it so.\n";
+    let doc = markdown(source, &OpenOptions::at_page(400.0, 300.0));
+    let wanted = "
+        page 0
+        h1 All *of* it
+        p A text, that is not, with **some** of it so.
+        ";
+    exports(&doc, wanted);
+    exports_with(&doc, &hidden(), wanted, &[]);
+
+    let doc = book(
+        "h1 { font-weight: normal } table, th, td { border: 1pt solid }",
+        "<h1>A <b>part</b> of it</h1><table>\
+         <tr><th>Its <i>head</i></th><th style='font-weight: normal'>and <b>another</b></th></tr>\
+         <tr><td><b>one</b></td><td>two</td></tr></table>",
+        &OpenOptions::at_page(400.0, 300.0),
+    );
+    exports(
+        &doc,
+        "
+        page 0
+        h1 A **part** of it
+        table 2x2
+          th 0,0
+            p Its *head*
+          th 0,1
+            p and **another**
+          td 1,0
+            p **one**
+          td 1,1
+            p two
+        ",
+    );
+}
+
+/// What stands between two parts of a text that are marked alike, a space or an
+/// image, is marked as they are; and the letter a paragraph opens with, dropped into
+/// its rows, as the word is that it is the first of.
+#[test]
+fn a_mark_goes_on_over_what_stands_in_it() {
+    let picture = |mcid: u32, x: u32| {
+        format!("/Figure << /MCID {mcid} >> BDC q 8 0 0 8 {x} 200 cm /Im0 Do Q EMC\n")
+    };
+    let at = |mcid: u32, x: u32, face: &str, text: &str| {
+        format!("/Span << /MCID {mcid} >> BDC BT /{face} 10 Tf {x} 200 Td ({text}) Tj ET EMC\n")
+    };
+    let content = [
+        at(0, 40, "I0", "This"),
+        picture(1, 62),
+        at(2, 74, "I0", "and that"),
+        picture(3, 116),
+        at(4, 128, "F0", "and"),
+        picture(5, 150),
+        at(6, 162, "B0", "so on"),
+    ];
+    let figure = |mcid: &str| element("Figure", 0, mcid, "/Alt (dot)");
+    let kids = format!("0 {} 2 {} 4 {} 6", figure("1"), figure("3"), figure("5"));
+    let doc = tagged(&[&content.concat()], &element("P", 0, &kids, ""), &[]);
+    exports(
+        &doc,
+        r#"
+        page 0
+        p *This [img "dot" 0/0/0] and that* [img "dot" 0/0/1] and [img "dot" 0/0/2] **so on**
+        "#,
+    );
+
+    let rows = [
+        (92.0, 352.0, "he paragraph opens with a letter that is set"),
+        (92.0, 340.0, "to drop into its rows, and in bold, as such a"),
+        (
+            72.0,
+            328.0,
+            "letter often is, and that marks no word of it at",
+        ),
+        (72.0, 316.0, "all."),
+    ];
+    let rows = rows.map(|(x, y, text)| set(10.0, x, y, text)).concat();
+    let page = format!("BT /B1 30 Tf 72 338 Td (T) Tj ET\n{rows}");
+    let wanted = "
+        page 0
+        p The paragraph opens with a letter that is set to drop into its rows, and in bold, as such a letter often is, and that marks no word of it at all.
+        ";
+    exports_with(&untagged(&[page]), &hidden(), wanted, &[]);
 }

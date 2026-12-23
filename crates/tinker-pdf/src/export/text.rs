@@ -39,12 +39,14 @@ use tinker_pdf_content::words::{ends_sentence, oriented_union};
 use tinker_pdf_content::{hyphen_join, sentence_boundaries, CharFlags, Quad, TextChar, TextLine};
 
 use super::classify::{tenths, Letters};
+use super::marks::{self, Marks};
 use super::{
     ExportBlock, ExportBox, ExportFormula, ExportImage, ExportWarning, Inline, Provenance,
 };
 use crate::compare::read::{no_space_between, Line, Spaced};
 use crate::math::{MathSource, MathZone};
 use crate::structure::{Place, StatedElement};
+use crate::Page;
 
 /// What stands for an image or a formula in a block's plain text (U+FFFC
 /// OBJECT REPLACEMENT CHARACTER).
@@ -81,7 +83,9 @@ struct Style {
     size: u32,
     /// Their face, in [`Drawn::faces`].
     face: Option<u32>,
-    bold: bool,
+    /// What how they are drawn marks them with: bold is strong, and an italic is
+    /// emphasis.
+    marks: Marks,
 }
 
 /// A run of characters a sentence is cut before or after and never inside.
@@ -166,6 +170,8 @@ pub(super) struct Drawn {
     /// and the number each is known by.
     faces: Vec<Arc<str>>,
     face_numbers: BTreeMap<Arc<str>, u32>,
+    /// Which of those of the page read last lean.
+    leaning: marks::Faces,
 }
 
 /// A word of a row of text, or what stands in the row as one: an image or a
@@ -192,8 +198,11 @@ pub(super) struct Reader<'d> {
     zones: BTreeMap<u32, (usize, bool)>,
     /// How many characters of no formula each line of the page has.
     prose: BTreeMap<u32, usize>,
-    /// The face of the last character read.
+    /// The face of the last character read, whether that is an italic, and whether
+    /// the character is slanted.
     face: Option<u32>,
+    leans: bool,
+    slanted: bool,
     read: Counted,
 }
 
@@ -207,8 +216,13 @@ pub(super) struct Counted {
 }
 
 impl Drawn {
-    /// Reads a page, of which `zones` are the formulas with a reading and
-    /// their glyphs.
+    /// Turns to `page`: what is read next is what it draws.
+    pub(super) fn turn(&mut self, page: &Page) {
+        self.leaning.of(page);
+    }
+
+    /// Reads the page turned to, of which `zones` are the formulas with a reading
+    /// and their glyphs.
     pub(super) fn page(&mut self, page: u32, zones: Vec<(MathZone, Vec<u32>)>) -> Reader<'_> {
         let mut of = BTreeMap::new();
         for (zone, glyphs) in zones {
@@ -230,6 +244,8 @@ impl Drawn {
             zones: of,
             prose: BTreeMap::new(),
             face: None,
+            leans: false,
+            slanted: false,
             read: Counted::default(),
         }
     }
@@ -394,6 +410,12 @@ impl Drawn {
         piece.map_or(0, |piece| self.text_of(piece).chars().count())
     }
 
+    /// What the piece `at` is marked with by how it is drawn.
+    pub(super) fn drawn_as(&self, at: usize) -> Marks {
+        let piece = self.pieces.get(at);
+        piece.map_or(Marks::default(), |piece| piece.style.marks)
+    }
+
     /// How the text of `atoms` is set, but for what is of a formula.
     pub(super) fn set(&self, atoms: &[Atom]) -> Letters {
         let mut out = Letters::default();
@@ -401,7 +423,8 @@ impl Drawn {
             let Atom::Piece(at) = atom else { continue };
             let piece = self.pieces.get(*at).filter(|piece| piece.zone.is_none());
             if let Some(piece) = piece {
-                out.count(self.text_of(piece), piece.style.size, piece.style.bold);
+                let style = &piece.style;
+                out.count(self.text_of(piece), style.size, style.marks.strong);
             }
         }
         out
@@ -646,6 +669,7 @@ impl Reader<'_> {
         let (mut apart, mut ends) = (false, false);
         let mut seen = 0usize;
         let mut open: Option<Open> = None;
+        self.slanted = false;
         for (at, (c, span)) in line.chars.iter().zip(&read.spans).enumerate() {
             let put_in = read
                 .text
@@ -751,8 +775,10 @@ impl Reader<'_> {
             let Drawn {
                 faces,
                 face_numbers,
+                leaning,
                 ..
             } = &mut *self.drawn;
+            self.leans = c.font.as_ref().is_some_and(|own| leaning.lean(own));
             self.face = c.font.as_ref().map(|own| {
                 *face_numbers.entry(own.clone()).or_insert_with(|| {
                     faces.push(own.clone());
@@ -760,10 +786,16 @@ impl Reader<'_> {
                 })
             });
         }
+        // A mark over a letter, whose box may have no width, leans as that does.
+        self.slanted = marks::is_slanted(&c.quad).unwrap_or(self.slanted);
+        let has = |flag: CharFlags| c.flags.contains(flag);
         Style {
             size: tenths(c.size),
             face: self.face,
-            bold: c.flags.contains(CharFlags::BOLD) || c.flags.contains(CharFlags::SYNTHETIC_BOLD),
+            marks: Marks {
+                strong: has(CharFlags::BOLD) || has(CharFlags::SYNTHETIC_BOLD),
+                emphasis: self.leans || self.slanted,
+            },
         }
     }
 
@@ -885,8 +917,8 @@ fn ranks(line: &TextLine, on: &[usize], frame: &Line) -> Vec<u32> {
 /// What a block is put together from.
 #[derive(Clone, Debug)]
 enum Part {
-    /// A piece, in [`Drawn::pieces`].
-    Piece(usize),
+    /// A piece, in [`Drawn::pieces`], and what it is marked with.
+    Piece(usize, Marks),
     /// An image, with its drawings in [`Drawn::images`].
     Image(ExportImage, Vec<usize>),
     /// What comes after stands apart from what came before.
@@ -938,11 +970,12 @@ impl Composed {
 }
 
 impl Composer {
-    /// Adds the piece `at` of `drawn` after what the block has.
-    pub(super) fn piece(&mut self, drawn: &Drawn, at: usize) {
+    /// Adds the piece `at` of `drawn`, marked with `marks`, after what the block
+    /// has.
+    pub(super) fn piece(&mut self, drawn: &Drawn, at: usize, marks: Marks) {
         if let Some(piece) = drawn.pieces.get(at) {
             self.block = Some(piece.block);
-            self.parts.push(Part::Piece(at));
+            self.parts.push(Part::Piece(at, marks));
         }
     }
 
@@ -965,7 +998,7 @@ impl Composer {
         let mut held: BTreeMap<usize, usize> = BTreeMap::new();
         for part in &self.parts {
             let piece = match part {
-                Part::Piece(at) => drawn.pieces.get(*at),
+                Part::Piece(at, _) => drawn.pieces.get(*at),
                 _ => None,
             };
             if let Some((number, _)) = piece.and_then(|piece| piece.zone) {
@@ -984,13 +1017,13 @@ impl Composer {
             match part {
                 Part::Apart => out.apart = true,
                 Part::Image(image, drawings) => out.image(drawn, image, &drawings),
-                Part::Piece(at) => {
+                Part::Piece(at, marks) => {
                     let Some(piece) = drawn.pieces.get(at) else {
                         continue;
                     };
                     match piece.zone.filter(|(number, _)| held.contains_key(number)) {
                         Some((number, here)) => out.formula(drawn, number, here, piece),
-                        None => out.piece(drawn, piece),
+                        None => out.piece(drawn, piece, marks),
                     }
                 }
             }
@@ -1012,6 +1045,9 @@ struct Joined {
     objects: Vec<(usize, Inline)>,
     /// Where each part of the text is drawn.
     spans: Vec<(Range<usize>, Mark)>,
+    /// What each part of it is marked with, those that go on from one another alike
+    /// as one, with what stands between them.
+    marks: Vec<(Range<usize>, Marks)>,
     /// Where the last piece ends; `None` after an image.
     last: Option<Stand>,
     /// The formula written last.
@@ -1021,7 +1057,7 @@ struct Joined {
 }
 
 impl Joined {
-    fn piece(&mut self, drawn: &Drawn, piece: &Piece) {
+    fn piece(&mut self, drawn: &Drawn, piece: &Piece, marked: Marks) {
         let text = drawn.text_of(piece);
         let text = if self.text.is_empty() {
             text.trim_start()
@@ -1032,11 +1068,22 @@ impl Joined {
             return;
         }
         let marks = drawn.marks.get(piece.marks.clone()).unwrap_or_default();
-        self.join(piece, text, marks.first().map(|mark| mark.quad));
+        let opened = self.join(piece, text, marks.first().map(|mark| mark.quad));
+        if let Some((range, marks)) = self.marks.last_mut().filter(|_| opened) {
+            // A letter dropped into the rows is marked as its word is.
+            let letter = self.text.get(range.clone()).unwrap_or_default();
+            if letter.chars().count() == 1 {
+                *marks = marked;
+            }
+        }
         let start = self.text.len();
         self.text.push_str(text);
         for mark in marks {
             self.spans.push((start..self.text.len(), *mark));
+        }
+        match self.marks.last_mut().filter(|(_, last)| *last == marked) {
+            Some((range, _)) => range.end = self.text.len(),
+            None => self.marks.push((start..self.text.len(), marked)),
         }
         self.last = Some(piece.to);
     }
@@ -1115,12 +1162,14 @@ impl Joined {
 
     /// Puts what stands between the last piece and `piece`, whose text is
     /// `text` and which is drawn at `quad`, or takes away the hyphen that cuts
-    /// their word.
-    fn join(&mut self, piece: &Piece, text: &str, quad: Option<Quad>) {
+    /// their word. Says whether what the text ends in is the initial of the word
+    /// `piece` goes on.
+    fn join(&mut self, piece: &Piece, text: &str, quad: Option<Quad>) -> bool {
         let apart = std::mem::take(&mut self.apart);
         if self.text.is_empty() {
-            return;
+            return false;
         }
+        let mut initial = false;
         let space = match (self.last, piece.inner) {
             _ if apart => true,
             (_, Some(space)) => space,
@@ -1128,10 +1177,16 @@ impl Joined {
             // The page has a line cut where a character stands off its
             // baseline, as an exponent does and the mark of a note.
             (Some(_), None) if self.abuts(quad) => false,
-            (Some(_), None) if piece.from.gap == 0 && self.is_initial(quad) => false,
+            (Some(_), None) if piece.from.gap == 0 && self.is_initial(quad) => {
+                initial = true;
+                false
+            }
             (Some(_), None) if hyphen_join(&self.text, Some(text)).is_some() => {
                 self.text.pop();
                 let end = self.text.len();
+                if let Some((range, _)) = self.marks.last_mut() {
+                    range.end = range.end.min(end);
+                }
                 for (range, _) in self.spans.iter_mut().rev() {
                     if range.end <= end {
                         break;
@@ -1147,6 +1202,7 @@ impl Joined {
         if space {
             self.text.push(' ');
         }
+        initial
     }
 
     fn finish(mut self, drawn: &Drawn, inferred: bool) -> Option<(Vec<Inline>, Provenance)> {
@@ -1172,20 +1228,7 @@ impl Joined {
                 None => stretches.push(next),
             }
         }
-        let mut content = Vec::new();
-        let mut from = 0usize;
-        let say = |content: &mut Vec<Inline>, range: Range<usize>| {
-            let text = self.text.get(range).unwrap_or_default();
-            if !text.is_empty() {
-                content.push(Inline::Text(text.to_string()));
-            }
-        };
-        for (at, object) in self.objects {
-            say(&mut content, from..at);
-            content.push(object);
-            from = at + OBJECT.len_utf8();
-        }
-        say(&mut content, from..self.text.len());
+        let content = marks::marked(&self.text, &self.marks, self.objects);
         let provenance = Provenance {
             inferred,
             page,
