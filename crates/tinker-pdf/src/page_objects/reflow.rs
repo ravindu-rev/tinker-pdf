@@ -36,12 +36,24 @@ pub(super) struct Laid {
     pub(super) glyphs: Vec<Vec<Option<Moved>>>,
     /// What is set anew.
     pub(super) puts: Vec<Put>,
-    /// What it reads as then.
+    /// What it reads as then, and the lines of it that are set anew.
     pub(super) says: Parts,
+    pub(super) lines: Vec<Line>,
+    /// Whether it goes from the right.
+    pub(super) rtl: bool,
     /// What of it other fonts than the run's own show, by the run, and the size each run
     /// that shows any of it selects those at.
     pub(super) shares: BTreeMap<usize, Vec<Share>>,
     pub(super) sizes: BTreeMap<usize, f64>,
+}
+
+/// A line of a paragraph as it is set now.
+#[derive(Clone, Debug)]
+pub(super) struct Line {
+    pub(super) number: usize,
+    /// What there is to see of what it says, as a reader has that, and all it says.
+    pub(super) shows: String,
+    pub(super) says: String,
 }
 
 /// Where a glyph goes, or a text begins.
@@ -56,10 +68,11 @@ pub(super) struct Moved {
 
 /// A text set anew.
 pub(super) struct Put {
-    /// The glyph it is placed by, of the run that shows it, and how far from where that
-    /// stands it begins.
+    /// The glyph it is placed by, of the run that shows it, how far from where that stands
+    /// it begins, and how much of the line it takes up.
     pub(super) beside: Stood,
     pub(super) to: Moved,
+    pub(super) wide: f64,
     pub(super) set: Rc<Set>,
 }
 
@@ -304,6 +317,8 @@ impl<'s, 't> Reflow<'s, 't> {
                 glyphs: glyphs.collect(),
                 puts: Vec::new(),
                 says: Parts::default(),
+                lines: Vec::new(),
+                rtl: frame.rtl,
                 shares: BTreeMap::new(),
                 sizes: BTreeMap::new(),
             },
@@ -345,10 +360,25 @@ impl<'s, 't> Reflow<'s, 't> {
             let start = own.take().unwrap_or_else(|| self.begins(at, number));
             let (end, hyphen) = self.holds(at, number, start, tail)?;
             self.place(number, at..end, hyphen, start)?;
+            let mut line = Line {
+                number,
+                shows: String::new(),
+                says: String::new(),
+            };
+            // Up to where there is something to see of it.
+            let mut seen = 0;
             for on in at..end {
-                let says = self.pieces.says(on, hyphen && on + 1 == end);
-                self.laid.says.append(says);
+                let ends = hyphen && on + 1 == end;
+                let shows = self.pieces.shows(on, ends);
+                line.says.push_str(self.pieces.text_of(on, ends));
+                if !shows.is_empty() {
+                    seen = line.says.len();
+                }
+                line.shows.push_str(&shows);
+                self.laid.says.append(self.pieces.says(on, ends));
             }
+            line.says.truncate(seen);
+            self.laid.lines.push(line);
             let ended = end.checked_sub(1).and_then(|last| self.pieces.made(last));
             let ended = ended.and_then(|last| last.ended);
             let next = ended.and_then(|line| self.pieces.compared.lines.get(line + 1));
@@ -896,6 +926,7 @@ impl<'s, 't> Reflow<'s, 't> {
                             line: number,
                             at: begins,
                         },
+                        wide: to - from,
                         set,
                     });
                 }

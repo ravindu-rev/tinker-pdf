@@ -42,7 +42,7 @@ pub(super) struct SetGlyph {
     /// own.
     pub(super) font: Option<usize>,
     /// How far it moves the pen.
-    moves: Moves,
+    pub(super) moves: Moves,
     /// The number before it (9.4.3): none where it stands where the pen is.
     before: f64,
     /// Whether it is drawn and stands for nothing.
@@ -50,7 +50,7 @@ pub(super) struct SetGlyph {
     /// Whether its code reads as it does only where a string begins with it.
     apart: bool,
     /// How far off the baseline it stands, in ems.
-    rise: f64,
+    pub(super) rise: f64,
     /// Whether the run's own font has yet to say something of the code.
     gained: bool,
     /// Where its face has it stand; `None` for one of the run's own font by its code
@@ -67,6 +67,29 @@ impl SetGlyph {
     fn is_gap(&self) -> bool {
         self.code.bytes.is_empty()
     }
+
+    /// Where it stands with the pen at `pen` before it, in the state `text`.
+    fn placed(&self, text: &TextState, pen: &Matrix, vertical: bool) -> Matrix {
+        match self.before == 0.0 {
+            true => *pen,
+            false => text.adjusted(pen, self.before, vertical),
+        }
+    }
+}
+
+/// The texts to be stated of `glyphs`, one after another as they are drawn: of those that
+/// together read otherwise than the text they stand for (14.9.4).
+fn stated(glyphs: &[&SetGlyph]) -> Vec<(Range<usize>, String)> {
+    let placed = glyphs.iter().map(|glyph| Placed {
+        id: 0,
+        text: glyph.text.clone(),
+        x: 0.0,
+        rise: 0.0,
+        inserted: glyph.inserted,
+        cluster: u32::try_from(glyph.cluster).unwrap_or(u32::MAX),
+    });
+    let reads: Vec<String> = glyphs.iter().map(|g| g.code.reads.clone()).collect();
+    spans_stated(&placed.collect::<Vec<_>>(), &reads)
 }
 
 /// Where a glyph stands along a line, or down a column, in ems.
@@ -94,12 +117,29 @@ impl Set {
     /// Where the pen is after it, shown from `pen` in the state `text`.
     pub(super) fn after(&self, text: &TextState, pen: Matrix, vertical: bool) -> Matrix {
         self.shown().fold(pen, |pen, glyph| {
-            let pen = match glyph.before == 0.0 {
-                true => pen,
-                false => text.adjusted(&pen, glyph.before, vertical),
-            };
+            let pen = glyph.placed(text, &pen, vertical);
             glyph.moves.after(text, &pen, vertical)
         })
+    }
+
+    /// Where each of its glyphs is placed, shown from `pen` in the state `text`; none that
+    /// is a gap.
+    pub(super) fn placed(&self, text: &TextState, pen: Matrix, vertical: bool) -> Vec<Matrix> {
+        let mut pen = pen;
+        let places = self.shown().map(|glyph| {
+            let place = glyph.placed(text, &pen, vertical);
+            pen = glyph.moves.after(text, &place, vertical);
+            place
+        });
+        places.collect()
+    }
+
+    /// Its glyphs that are placed, and the texts stated for some of them, each by which of
+    /// them it is for.
+    pub(super) fn reads(&self) -> (Vec<&SetGlyph>, Vec<(Range<usize>, String)>) {
+        let shown: Vec<&SetGlyph> = self.shown().collect();
+        let stated = stated(&shown);
+        (shown, stated)
     }
 
     /// How long it is in ems: as far as it moves the pen, less the spacing after
@@ -1470,6 +1510,8 @@ pub(super) struct Showing {
     out: Vec<u8>,
     /// What the `TJ` being gathered shows.
     open: Vec<Token>,
+    /// Whether a text is being stated.
+    is_stating: bool,
 }
 
 impl Showing {
@@ -1485,21 +1527,13 @@ impl Showing {
 
     /// Shows `glyphs` in the state `text`, which it leaves in force, those that
     /// together read otherwise than the text they stand for in a span that states
-    /// it (14.9.4).
+    /// it (14.9.4): none where one around them all does.
     pub(super) fn glyphs(&mut self, glyphs: &[SetGlyph], dress: &Dress, text: &TextState) {
-        let placed: Vec<Placed> = glyphs
-            .iter()
-            .map(|glyph| Placed {
-                id: 0,
-                text: glyph.text.clone(),
-                x: 0.0,
-                rise: 0.0,
-                inserted: glyph.inserted,
-                cluster: u32::try_from(glyph.cluster).unwrap_or(u32::MAX),
-            })
-            .collect();
-        let reads: Vec<String> = glyphs.iter().map(|g| g.code.reads.clone()).collect();
-        let mut spans = spans_stated(&placed, &reads).into_iter();
+        let spans = match self.is_stating {
+            true => Vec::new(),
+            false => stated(&glyphs.iter().collect::<Vec<_>>()),
+        };
+        let mut spans = spans.into_iter();
         let mut span = spans.next();
         let mut shown = Vec::new();
         let mut wears = (None, 0.0);
@@ -1524,8 +1558,7 @@ impl Showing {
                 .is_some_and(|(places, _)| places.end == at + 1)
             {
                 self.string(&std::mem::take(&mut shown));
-                self.flush();
-                write_operation(&mut self.out, &[], b"EMC");
+                self.end_stating();
                 span = spans.next();
             }
         }
@@ -1558,8 +1591,10 @@ impl Showing {
         }
     }
 
-    fn begin_stating(&mut self, text: &str) {
+    /// Has what is shown next stand in a span that states `text` for it.
+    pub(super) fn begin_stating(&mut self, text: &str) {
         self.flush();
+        self.is_stating = true;
         let operands = [
             Token::Name(b"Span".to_vec()),
             Token::DictOpen,
@@ -1568,6 +1603,20 @@ impl Showing {
             Token::DictClose,
         ];
         write_operation(&mut self.out, &operands, b"BDC");
+    }
+
+    pub(super) fn end_stating(&mut self) {
+        self.flush();
+        self.is_stating = false;
+        write_operation(&mut self.out, &[], b"EMC");
+    }
+
+    /// Has `operators`, which show nothing, run before what is shown next.
+    pub(super) fn run(&mut self, operators: &[u8]) {
+        if !operators.is_empty() {
+            self.flush();
+            self.out.extend_from_slice(operators);
+        }
     }
 
     /// Has what is shown next stand at `place`.

@@ -212,9 +212,25 @@ impl<'d, 's> Drawn<'d, 's> {
     }
 
     /// The `gs` whose group masks it, where one does.
-    fn mask(&self, known: &Known) -> Option<(usize, usize)> {
+    pub(super) fn mask(&self, known: &Known) -> Option<(usize, usize)> {
         let masked = self.state.graphics.soft_masked;
         self.state_set(P::SoftMask, known).filter(|_| masked)
+    }
+
+    /// Whether it is filled, and stroked, with the black a page begins with, where its
+    /// resources have DeviceGray stand for another space (8.6.5.6): no operator chooses that
+    /// there ([`Carry::black`]).
+    pub(super) fn begins_black(&self) -> [bool; 2] {
+        let gray = self.stream().is_some_and(|own| {
+            let names: &PageResources = &own.names;
+            FontSource::device_defaults(names).gray
+        });
+        let mode = self.state.graphics.text.render_mode;
+        let is_unset = |stroke| gray && self.color_set(stroke)[0].is_none();
+        [
+            mode.fills() && is_unset(false),
+            mode.strokes() && is_unset(true),
+        ]
     }
 
     /// The operator at `(at, by)`, as [`Drawn::state_set`] names one.
@@ -359,6 +375,8 @@ pub(super) struct Known {
     pub(super) faces: Faces,
     /// What the fonts there are gain to show more.
     pub(super) gains: Gains,
+    /// Whether what a paragraph shows is to be shown by the runs that did, for no other can.
+    pub(super) is_at_home: bool,
     /// The programs of the fonts text was set in, by the stream each is in.
     programs: RefCell<HashMap<ObjRef, Option<Rc<Program>>>>,
     /// The number the editor hands out next, and how many new objects what is planned
@@ -951,6 +969,21 @@ impl<'c, 's> Carry<'c, 's> {
         }
         if parameters.has(P::Font) {
             self.font(&place)?;
+        }
+        Ok(())
+    }
+
+    /// Has what `parameters` were at the place be in force again after
+    /// [`Carry::settle`] has had others be, for whatever goes on with them.
+    pub(super) fn restore(&mut self, parameters: Parameters) -> Result<(), EditError> {
+        let place = self.place;
+        let colours = Parameters::of(&[P::Fill, P::Stroke]);
+        self.settle(&place, parameters.less(colours))?;
+        // An intent has both resolved again.
+        for (parameter, stroke) in [(P::Fill, false), (P::Stroke, true)] {
+            if parameters.has(parameter) || self.unknown.has(parameter) {
+                self.color(&place, stroke, true)?;
+            }
         }
         Ok(())
     }

@@ -127,7 +127,7 @@ pub(super) struct Found {
     /// none for the space a break between two lines stood for.
     pub(super) characters: Vec<(usize, Option<(usize, usize)>)>,
     /// What its runs are claimed by.
-    sequences: BTreeSet<Option<Sequence>>,
+    pub(super) sequences: BTreeSet<Option<Sequence>>,
 }
 
 impl Found {

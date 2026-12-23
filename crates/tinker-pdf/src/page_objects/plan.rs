@@ -28,11 +28,14 @@ pub(super) struct Plan<'e> {
     /// The marked-content sequences that are to say something else of what is in
     /// them, by their places among its scopes.
     pub(super) stated: BTreeMap<usize, Stated>,
+    /// Those that are to be none any more, each with the last object in it.
+    pub(super) dissolved: BTreeMap<usize, usize>,
 }
 
 impl Plan<'_> {
     fn is_empty(&self) -> bool {
-        self.objects.is_empty() && self.gaps.is_empty() && self.stated.is_empty()
+        let says_same = self.stated.is_empty() && self.dissolved.is_empty();
+        self.objects.is_empty() && self.gaps.is_empty() && says_same
     }
 }
 

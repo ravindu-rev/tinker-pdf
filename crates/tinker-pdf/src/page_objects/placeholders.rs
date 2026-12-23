@@ -198,6 +198,7 @@ pub fn replace_placeholders(
         Ok(Planned {
             plans: finding.plans,
             texts: Some(finding.texts),
+            goes: BTreeMap::new(),
             by_tree: false,
             found: finding.places,
         })

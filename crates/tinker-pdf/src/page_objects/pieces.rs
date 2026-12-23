@@ -487,6 +487,39 @@ impl<'s, 't> Pieces<'s, 't> {
         out
     }
 
+    /// What there is to see of the piece at `at`, as a reader has it: nothing of white space
+    /// that no glyph shows, nor of a hyphen no line `ends` in.
+    pub(super) fn shows(&self, at: usize, ends: bool) -> String {
+        let piece = self.made.get(at);
+        let Some(piece) = piece.filter(|piece| piece.kind != Kind::Hyphen || ends) else {
+            return String::new();
+        };
+        match &piece.body {
+            Body::Kept(kept) => {
+                let units = self.found.lines.get(kept.line);
+                let units = units.and_then(|(_, reading)| reading.units.get(kept.units.clone()));
+                let shown = units.unwrap_or_default().iter();
+                let shown = shown.filter(|unit| !unit.glyphs.is_empty());
+                shown.map(|unit| &*unit.text).collect()
+            }
+            Body::Set(..) if piece.kind == Kind::Hyphen => "-".to_owned(),
+            Body::Set(..) => self.text_of(at, ends).to_owned(),
+            Body::Asked(_) | Body::Gap => String::new(),
+        }
+    }
+
+    /// What the piece at `at` has of the text: a hyphen only where a line `ends` in it, and
+    /// never what ends a line.
+    pub(super) fn text_of(&self, at: usize, ends: bool) -> &'t str {
+        let piece = self.made.get(at).filter(|piece| match piece.kind {
+            Kind::Hyphen => ends,
+            Kind::End => false,
+            Kind::Ink | Kind::Blank => true,
+        });
+        let of = piece.and_then(|piece| self.text.get(piece.of.clone()));
+        of.unwrap_or_default()
+    }
+
     /// Where in what the paragraph says `piece`, of a word it has already, begins.
     fn was(&self, piece: &Piece) -> Option<usize> {
         let word = self.compared.words.get(piece.word)?;

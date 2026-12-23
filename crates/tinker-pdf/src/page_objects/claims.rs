@@ -58,8 +58,9 @@ fn holds(kind: &str) -> Holds {
 /// What text is claimed for.
 #[derive(Debug)]
 pub(super) struct Holder {
-    /// The element; `None` for the root of the tree.
+    /// The element, and its place among those of the tree; `None` for the root of that.
     pub(super) element: Option<ParagraphElement>,
+    pub(super) place: Option<usize>,
     /// Whether what it claims is one paragraph's text, and not whatever no
     /// element inside it claims.
     pub(super) is_paragraph: bool,
@@ -193,15 +194,21 @@ impl Claims {
         let mut claims = Claims::default();
         if let Some(tree) = tree {
             let unpaged = tree.unpaged();
-            let root = claims.hold(None, false);
+            let root = claims.hold(None, None, false);
             claims.kids(tree.kids, (root, None), false, unpaged);
         }
         claims
     }
 
-    fn hold(&mut self, element: Option<ParagraphElement>, is_paragraph: bool) -> usize {
+    fn hold(
+        &mut self,
+        element: Option<ParagraphElement>,
+        place: Option<usize>,
+        is_paragraph: bool,
+    ) -> usize {
         self.holders.push(Holder {
             element,
+            place,
             is_paragraph,
         });
         self.holders.len() - 1
@@ -273,7 +280,7 @@ impl Claims {
                         raw_type: element.raw_type,
                         standard_type: element.standard_type,
                     };
-                    self.hold(Some(of), is_paragraph)
+                    self.hold(Some(of), Some(at), is_paragraph)
                 }
             };
             let on = self.kids(element.kids, (holder, Some(at)), within, unpaged);

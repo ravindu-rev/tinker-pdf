@@ -386,10 +386,11 @@ wider than the box is such a line. Nothing is written then (ED-02.13).
 **Each word is shown where its run is in the stream**, wherever its line stands on the
 page. What a run sets of colour, font, layer and marked content is in force there and
 nowhere else, and the order of a stream is the order of its structure (14.8.2.3), so
-text that stays with its run stays with its element and in its order. A `Tm` takes the
-pen to the place, by the run's own scale and slant and a translation that the inverse
-of the CTM gives; the words of one line that one run shows are one `TJ` as far as they
-go on.
+text that stays with its run stays with its element and in its order. Text from the
+right to the left may ask for more than that ("What a reader has of the lines"). A `Tm`
+takes the pen to the place, by the run's own scale and slant and a translation that the
+inverse of the CTM gives; the words of one line that one run shows are one `TJ` as far
+as they go on.
 
 - A run no word of which changes or moves is not written.
 - A run of which something else shows a part has the paragraph's glyphs cut out of it,
@@ -402,6 +403,59 @@ go on.
   operator enlarges a clip (8.5.4).
 - A form is written as ED-01 has an edit inside a form: in place where nothing else
   draws it, and in a copy otherwise.
+
+### What a reader has of the lines
+
+Extraction has the text of a page in the order it is drawn in, a line at a time, and
+puts the letters of a line in the order they read afterwards (ruling 14,
+[rtl-read-back](rtl-read-back.md)). Text that goes from the left is drawn as it reads,
+and stays so with each word shown by its own run. The words of a line with text from the
+right in it may be drawn from the left on, which is not how they read: one that goes to
+another line, and is shown by its run still, is drawn between the words of the one it
+was on, and a reader has both lines in pieces. And a line is read the way what stands on
+it says, so that one which begins and ends in a Latin word reads from the left whatever
+its paragraph does.
+
+So a paragraph that has text from the right, or had, is **read back before anything is
+written**: each glyph where it is to stand, in the order it is to be drawn in, by the
+functions extraction reads a page by. Where every line reads as what it says, each run
+shows its own words, as above. Where one does not, the runs share out anew what stands
+on the lines that change:
+
+- **Each line is drawn after the one before it**, its words one after another along it.
+  A line that is one the paragraph had, all of it and nothing else, stays where it is in
+  the stream as long as it reads right, and so does a word its own run shows in its
+  turn.
+- **A run shows a word of another as that one did**: in its font, its size, its colour
+  and its state, after which its own are set again. The two are of one marked-content
+  sequence. Where that does not do they are of two that say the same: two without a
+  number that are written alike, or two that one element claims, of one tag and one
+  language, and then the element has its text in the order it claims it in still. They
+  are inside the same clip, under the same mask, and their text is turned and stretched
+  alike. What no operator sets again, the black a page begins with where its resources
+  have DeviceGray stand for another space (8.6.5.6), only a run that has it shows.
+- **Text stays over what it was over, and under what it was under.** Of what else is
+  painted between the runs of a paragraph, a box behind a line or a cover over it, each
+  word is drawn after what the text that stood there was drawn after, and before what
+  that was drawn before; and over what had no text on it.
+- **What no run can show in its turn stays with its own**, as little as may be for all
+  the rest to be drawn in turn: the word of a `Span` that stands before all of the line
+  it goes behind. A reader has it where it is drawn, by itself.
+- **A sequence that only states what its letters read as** (`/ActualText`) is taken off
+  what moves, and each of them that shows something else states its own.
+
+A line that is read otherwise than it goes still has that said of it. The paragraph's
+**element is made to say which way it goes**, by a `/WritingMode` of the `/Layout` owner
+(ISO 32000-2 14.8.5.4.2) after all the attributes it has: where that claims all of the
+paragraph and is one, neither it nor what is around it says so yet, and nothing else it
+claims goes the other way, on this page or, where the edit turns the paragraph, on
+another. Where that may not be said, or does not do, one run shows the **line in a
+sequence that states it**, as far as one may show all of it.
+
+Of the ways there are the one is taken that has the fewest lines over what they were not
+over, and of those the one a reader has the most lines right by; where two are alike,
+the one that changes less. A line that none of them has read right is left as a reader
+has it.
 
 ### What states the text
 
@@ -440,7 +494,7 @@ document edited one after another cost what they hold, and not the tree each.
 **It is written where it is.** One with an object of its own is written there. One
 written in the `/K` of another, or of the root, is written in the object that has it,
 the catalog where that has the root in it, and an array of kids that is an object is
-written alone. Nothing else of the tree changes: what an element holds is what it held.
+written alone. What an element holds is what it held.
 
 **What a form draws in several places** an element that claims it by the form's stream
 claims in all of them, and it has one text for them. It states another once each of
@@ -499,12 +553,14 @@ is of values, so it crosses.
 
 A paragraph costs what its glyphs and its texts are long: glyphs are put on lines by
 sorting, the words are compared by sorting, and the layout crate's own `Limits` bound
-what it breaks. Nothing here has a cap of its own beside ED-01's; a paragraph past the
-layout crate's limits is refused as `TooLarge`. What is read of the elements that
-state a text is bounded as `Document::structure` bounds it, by `MAX_STRUCTURE_BYTES`; one
-past that is read as stating nothing. Reading paragraphs and editing them count into the
-reader's tally. The arithmetic is IEEE 754's four operations (ruling 4), so an edited
-paragraph is the same bytes on every target.
+what it breaks. One with text from the right is read back for each of the few ways its
+runs may show it, and no more of what is painted between them is looked at than a
+bounded number of things. Nothing here has a cap of its own beside ED-01's; a paragraph
+past the layout crate's limits is refused as `TooLarge`. What is read of the elements
+that state a text is bounded as `Document::structure` bounds it, by
+`MAX_STRUCTURE_BYTES`; one past that is read as stating nothing. Reading paragraphs and
+editing them count into the reader's tally. The arithmetic is IEEE 754's four operations
+(ruling 4), so an edited paragraph is the same bytes on every target.
 
 ## Milestones
 

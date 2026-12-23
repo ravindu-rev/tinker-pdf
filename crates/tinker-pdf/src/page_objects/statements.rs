@@ -712,7 +712,10 @@ pub(super) fn restate(page: &PageObjects, changed: &[Changed], plans: &mut Plans
         }
         let plan = plans.entry(path.to_vec()).or_default();
         for (scope, says) in says {
-            if let Some(object) = objects.get(&scope).copied() {
+            let object = objects.get(&scope).copied();
+            // One that is to be none any more says nothing.
+            let object = object.filter(|_| !plan.dissolved.contains_key(&scope));
+            if let Some(object) = object {
                 plan.stated.insert(scope, Stated { object, says });
             }
         }

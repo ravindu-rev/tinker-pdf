@@ -1522,8 +1522,8 @@ fn declared_by(
 /// direction a line is read in, and `None` where it states none, in its `/A`
 /// attribute objects (Layout's, `/O /Layout`) or then in the classes its `/C`
 /// names.
-fn writing_mode(
-    doc: &CosDocument,
+pub(crate) fn writing_mode<R: Resolve + ?Sized>(
+    doc: &R,
     element: &Dict,
     class_map: Option<&Dict>,
 ) -> Option<Option<BaseDirection>> {
@@ -1556,7 +1556,10 @@ fn writing_mode(
 /// The `/WritingMode` of the first Layout attribute object that states one
 /// in `value`: an attribute object, a dictionary or a stream, or an array of
 /// them each optionally followed by a revision number (14.7.6).
-fn layout_writing_mode(doc: &CosDocument, value: &Object) -> Option<Option<BaseDirection>> {
+fn layout_writing_mode<R: Resolve + ?Sized>(
+    doc: &R,
+    value: &Object,
+) -> Option<Option<BaseDirection>> {
     let objects: Vec<Arc<Object>> = match value.as_array() {
         Some(items) => items
             .iter()

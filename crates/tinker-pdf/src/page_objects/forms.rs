@@ -342,6 +342,9 @@ impl<'w> Work<'w> {
                 None => state::change(&mut rewrite, index, change, editor, scope)?,
             }
         }
+        for (&sequence, &last) in &plan.dissolved {
+            rewrite.unbracket(sequence, last)?;
+        }
         for (&sequence, stated) in &plan.stated {
             restate(&mut rewrite, sequence, stated, editor, scope)?;
         }

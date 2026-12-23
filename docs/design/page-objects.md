@@ -779,7 +779,8 @@ holds what knows a document:
   the two are the same;
 - `edits.rs`, what the texts paragraphs are to have ask of the runs that show them, over
   `reflow.rs`, where each part of such a text stands, `pieces.rs`, what those parts are,
-  and `lines.rs`, how many of them a line holds;
+  `lines.rs`, how many of them a line holds, `hosts.rs`, which run shows what of them,
+  and `read_back.rs`, what a reader has of the lines then;
 - `forms.rs`, the order the streams are worked out in and the choice between a
   form and a copy of it;
 - `write.rs`, what reaches the editor.

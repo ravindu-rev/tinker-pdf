@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use tinker_pdf_cos::{Dict, Name, ObjRef, Object, PdfString, Resolve};
+use tinker_pdf_shape::bidi::BaseDirection;
 
 use super::claims::{numbered_in, Claimed, Claims, Sequence, Shown};
 use super::plan::drawn_by;
@@ -14,7 +15,7 @@ use super::setting::text_string;
 use super::statements::{gather, restated, Around, Arounds, Changed, Key, Runs, Says};
 use super::PageObjects;
 use crate::copies::{followed, value, Copies};
-use crate::structure::MAX_STRUCTURE_BYTES;
+use crate::structure::{writing_mode, MAX_STRUCTURE_BYTES};
 use crate::DocumentEditor;
 
 /// The structure tree over text of a page, as an editor has it.
@@ -22,19 +23,23 @@ pub(super) struct Elements<'p> {
     editor: &'p DocumentEditor,
     page: &'p PageObjects,
     claims: &'p Claims,
-    shown: Shown,
-    claimed: BTreeMap<Sequence, Claimed>,
+    /// The numbered sequences the page shows, and what claims each.
+    pub(super) shown: Shown,
+    pub(super) claimed: BTreeMap<Sequence, Claimed>,
     /// Which of the kids of an element, or of none for the root of the tree, are elements
     /// written there.
     inline: RefCell<BTreeMap<Option<usize>, Rc<[usize]>>>,
     /// What may still be read of what they say.
     copies: RefCell<Copies>,
+    /// Which way some are to say their text goes.
+    goes: BTreeMap<usize, BaseDirection>,
 }
 
 /// What an element, or the root of the tree, is written again for.
 #[derive(Default)]
 struct Anew {
     says: Says,
+    goes: Option<BaseDirection>,
     /// The elements written inside it that are to be other than they are, by which of all
     /// those each is.
     inline: BTreeMap<usize, usize>,
@@ -44,14 +49,16 @@ struct Anew {
 type Again = BTreeMap<Option<usize>, Anew>;
 
 impl<'p> Elements<'p> {
-    /// Those over what `runs` show of `page`, as `editor` has them; `None` where none says
-    /// anything of it. The structure tree is read for that where it has been, `by_tree`,
+    /// Those over what `runs` show of `page`, as `editor` has them, some of which are to say
+    /// that their text goes as `goes` has it; `None` where none does and none says anything
+    /// of what is shown. The structure tree is read for that where it has been, `by_tree`,
     /// or the parent tree says that one may.
     pub(super) fn over(
         page: &'p PageObjects,
         editor: &'p DocumentEditor,
         runs: &Runs,
         by_tree: bool,
+        goes: BTreeMap<usize, BaseDirection>,
     ) -> Option<Elements<'p>> {
         if runs.is_empty() {
             return None;
@@ -67,21 +74,35 @@ impl<'p> Elements<'p> {
         if !by_tree && !source.shared.may_say(source.page.reference, &sequences) {
             return None;
         }
-        let claims = source.shared.claims();
-        let claimed = claims.on(page.index(), &shown.all());
-        let elements = Elements {
-            editor,
-            page,
-            claims,
-            shown,
-            claimed,
-            inline: RefCell::default(),
-            copies: RefCell::new(Copies::new(MAX_STRUCTURE_BYTES)),
-        };
+        let elements = Elements::of(page, editor, shown, goes);
         let runs = runs.iter();
         let runs = runs.flat_map(|(path, runs)| runs.keys().map(move |run| (&**path, *run)));
         let is_said = elements.around(runs).values().any(Around::is_said);
-        is_said.then_some(elements)
+        (is_said || !elements.goes.is_empty()).then_some(elements)
+    }
+
+    /// Those of the whole of `page`, as `editor` has them.
+    pub(super) fn on(page: &'p PageObjects, editor: &'p DocumentEditor) -> Elements<'p> {
+        Elements::of(page, editor, Shown::on(page), BTreeMap::new())
+    }
+
+    fn of(
+        page: &'p PageObjects,
+        editor: &'p DocumentEditor,
+        shown: Shown,
+        goes: BTreeMap<usize, BaseDirection>,
+    ) -> Elements<'p> {
+        let claims = page.source.shared.claims();
+        Elements {
+            editor,
+            page,
+            claims,
+            claimed: claims.on(page.index(), &shown.all()),
+            shown,
+            inline: RefCell::default(),
+            copies: RefCell::new(Copies::new(MAX_STRUCTURE_BYTES)),
+            goes,
+        }
     }
 
     /// The sequence the run at `run` of the stream at `path` stands in that is claimed, and
@@ -118,6 +139,19 @@ impl<'p> Elements<'p> {
             says: says.unwrap_or_default(),
             is_whole: own.is_on_one_page,
         })
+    }
+
+    /// Whether the element at `at` has a writing mode of its own: one it states, or a class
+    /// it is of does (14.7.6).
+    pub(super) fn has_writing_mode(&self, at: usize) -> bool {
+        let editor = self.editor;
+        let mode = self.dict(None, &mut |root| {
+            let mut held = None;
+            let classes = value(editor, root, b"ClassMap", &mut held);
+            let classes = classes.and_then(Object::as_dict);
+            self.dict(Some(at), &mut |own| writing_mode(editor, own, classes))
+        });
+        mode.is_some()
     }
 
     /// What `read` makes of the dictionary of `element`, or of the root of the tree.
@@ -231,15 +265,22 @@ impl<'p> Elements<'p> {
         self.written(says)
     }
 
-    /// The objects that have each element of `says` say what that has for it.
+    /// The objects that have each element of `says` say what that has for it, and each that
+    /// is to say which way its text goes that.
     fn written(&self, says: BTreeMap<usize, Says>) -> BTreeMap<ObjRef, Object> {
         let mut anew = Again::new();
+        for (element, says) in says {
+            anew.entry(Some(element)).or_default().says = says;
+        }
+        for (element, goes) in &self.goes {
+            anew.entry(Some(*element)).or_default().goes = Some(*goes);
+        }
         // Those with an object of their own that say something else, or have one written
         // inside them that does.
         let mut owners: BTreeSet<Option<usize>> = BTreeSet::new();
-        for (element, says) in says {
-            anew.entry(Some(element)).or_default().says = says;
-            let mut at = Some(element);
+        let elements: Vec<Option<usize>> = anew.keys().copied().collect();
+        for element in elements {
+            let mut at = element;
             while let Some((inner, own)) = at.and_then(|at| Some((at, self.claims.element(at)?))) {
                 if own.reference.is_some() {
                     break;
@@ -300,7 +341,9 @@ impl<'p> Elements<'p> {
         let says = says.map(|(key, text)| (self.editor.intern(key.name()), text));
         let says: Vec<(Name, &Option<String>)> = says.collect();
         let kids = self.editor.intern(b"K");
-        let mut with = Dict::with_capacity(dict.len());
+        let mut with = Dict::with_capacity(dict.len() + 1);
+        let attributes = self.editor.intern(b"A");
+        let goes = own.goes.and_then(|goes| self.attributes(dict, goes));
         for (key, value) in dict.iter() {
             let value = match says.iter().find(|(own, _)| own == key) {
                 // One that has nothing left to say leaves what it holds to speak for
@@ -319,7 +362,47 @@ impl<'p> Elements<'p> {
             };
             with.insert(*key, value);
         }
+        if let Some(goes) = goes {
+            with.insert(attributes, goes);
+        }
         with
+    }
+
+    /// The `/A` that has the element whose dictionary is `dict` say its text goes as `goes`
+    /// has it (ISO 32000-2 14.8.5.4.2), after all the attributes it has; `None` where those
+    /// are more than may still be copied.
+    fn attributes(&self, dict: &Dict, goes: BaseDirection) -> Option<Object> {
+        let editor = self.editor;
+        let own = dict.get(editor.intern(b"A"));
+        let mut held = None;
+        let own = match own.map(|own| (own, followed(editor, own, &mut held))) {
+            Some((_, Object::Array(own))) => &own[..],
+            Some((_, Object::Null)) | None => &[],
+            Some((own, _)) => std::slice::from_ref(own),
+        };
+        // What another element may have as well is written once more.
+        if !self.copies.borrow_mut().charge(size_of_val(own)) {
+            return None;
+        }
+        let way: &[u8] = match goes {
+            BaseDirection::RightToLeft => b"RlTb",
+            _ => b"LrTb",
+        };
+        let mut anew = Dict::with_capacity(2);
+        anew.insert(editor.intern(b"O"), Object::Name(editor.intern(b"Layout")));
+        let mode = editor.intern(b"WritingMode");
+        anew.insert(mode, Object::Name(editor.intern(way)));
+        // ISO 32000-2 14.7.6.3: attributes are of the element as its revision has it, the
+        // first unless it says another.
+        let revision = editor.resolve_key(dict, editor.intern(b"R")).as_int();
+        let revision = revision.filter(|revision| *revision > 0);
+        if own.is_empty() && revision.is_none() {
+            return Some(Object::Dict(anew));
+        }
+        let mut all = own.to_vec();
+        all.push(Object::Dict(anew));
+        all.extend(revision.map(Object::Int));
+        Some(Object::Array(all))
     }
 
     /// The `/K` `kids` with the elements `inline`, by which kid each is, as `anew` has them.

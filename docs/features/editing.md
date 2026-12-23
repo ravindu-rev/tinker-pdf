@@ -2033,7 +2033,22 @@ it is to say. The text is laid out where the old one stood
 - **its structure stays.** Each word is shown in the place in the stream of the run it
   stands for, and so in that run's marked content: the element that claimed the
   paragraph claims the new text, and what another does reads as it did
-  (`an_edited_paragraph_keeps_its_structure`).
+  (`an_edited_paragraph_keeps_its_structure`);
+- **text from the right is extracted as what it says**, a line after another
+  (`right_to_left_paragraphs_edit`, `any_change_is_extracted_as_it_reads`). Where a word
+  that goes to another line would be drawn between those of the one it was on, the runs
+  of the same marked content, or of the same element, show it where its line is drawn,
+  in its own font and colour (`a_word_is_shown_where_its_line_is_drawn`), over and under
+  what is painted there as the text there was
+  (`what_is_painted_with_a_line_stays_where_it_was`). A line that a reader would have go
+  the other way, as one that begins and ends in Latin words does, has the paragraph's
+  element say which way it goes, by a `/WritingMode`
+  (`an_element_is_made_to_say_which_way_its_text_goes`,
+  `an_element_on_two_pages_says_what_holds_on_both`), or else states its own text. A
+  word that no other run may show, one in a `Span` of its own, stays where it is drawn,
+  and where that is out of its turn a reader has it there by itself
+  (`a_word_stays_in_the_element_it_is_of`,
+  `a_state_no_operator_sets_stays_with_its_run`).
 
 A text longer than the box has room for goes on below it.
 

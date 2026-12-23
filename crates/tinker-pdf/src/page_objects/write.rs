@@ -4,13 +4,14 @@
 //! than they were, and nothing else.
 
 use std::borrow::Cow;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use tinker_pdf_content::splice::{self, splice, Replacement, SpliceError};
 use tinker_pdf_cos::pages::Contents;
 use tinker_pdf_cos::{Dict, Name, ObjRef, Object, StreamData};
+use tinker_pdf_shape::bidi::BaseDirection;
 
 use super::carry::Known;
 use super::elements::Elements;
@@ -125,6 +126,9 @@ pub(super) struct Planned<'e, T> {
     /// The texts that take the place of others; `None` where the runs they are shown by
     /// are given them whole, and those say which.
     pub(super) texts: Option<Vec<Changed>>,
+    /// Which way elements of the structure tree are to say their text goes, by the place of
+    /// each there.
+    pub(super) goes: BTreeMap<usize, BaseDirection>,
     /// Whether the structure tree has been read for it, and so says what claims a text;
     /// where not the parent tree says whether it is to be (14.7.4.4).
     pub(super) by_tree: bool,
@@ -137,6 +141,7 @@ impl<'e> Planned<'e, ()> {
         Ok(Planned {
             plans,
             texts: None,
+            goes: BTreeMap::new(),
             by_tree: false,
             found: (),
         })
@@ -150,7 +155,8 @@ impl<'e> Planned<'e, ()> {
 ///
 /// It is planned again, without what a font or its program could not be given after
 /// all, for as long as that happens: each time another of them is known to gain
-/// nothing.
+/// nothing. And once more, with all of a paragraph shown by the runs that did, where one
+/// cannot be given the state of another.
 pub(super) fn applied<'e, T>(
     editor: &mut DocumentEditor,
     page: &PageObjects,
@@ -165,23 +171,31 @@ pub(super) fn applied<'e, T>(
     let mut counted = counted.lock().unwrap_or_else(PoisonError::into_inner);
     counted.settle(editor);
     unchanged(editor, page, &mut counted)?;
-    let mut barred = BTreeSet::new();
+    let (mut barred, mut is_at_home) = (BTreeSet::new(), false);
     loop {
-        let known = Known::of(editor, faces, Gains::barring(barred.clone()));
+        let mut known = Known::of(editor, faces, Gains::barring(barred.clone()));
+        known.is_at_home = is_at_home;
         let Planned {
             mut plans,
             texts,
+            goes,
             by_tree,
             found,
         } = planned(&known, editor)?;
         let runs = statements::runs(page, &plans);
-        let elements = Elements::over(page, editor, &runs, by_tree);
+        let elements = Elements::over(page, editor, &runs, by_tree, goes);
         let texts = texts.unwrap_or_else(|| statements::texts(page, &runs, elements.is_some()));
         statements::restate(page, &texts, &mut plans);
         if plans.is_empty() {
             return Ok((Applied::default(), Vec::new(), found));
         }
-        let mut rewritten = rewritten(editor, page, &plans, &known, &mut counted)?;
+        let mut rewritten = match rewritten(editor, page, &plans, &known, &mut counted) {
+            Err(EditError::TiedToPlace { .. }) if !is_at_home => {
+                is_at_home = true;
+                continue;
+            }
+            rewritten => rewritten?,
+        };
         rewritten.gained = match known.gains.worked_out(editor, &mut counted) {
             Ok(gained) => gained,
             Err(more) => {

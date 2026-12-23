@@ -4,17 +4,18 @@
 //! and the texts it shows beside them, each stand where a paragraph has them
 //! (`docs/design/text-editing.md`, "Writing it back").
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 use std::rc::Rc;
 
-use tinker_pdf_content::objects::DrawnState;
+use tinker_pdf_content::objects::{self, DrawnState};
 use tinker_pdf_content::{write_operation, FontSource, GraphicsState, Matrix, TextState, Token};
 use tinker_pdf_cos::Object;
 use tinker_pdf_shape::bidi::BaseDirection;
 
+use super::carry::{Carry, Drawn};
 use super::codes::Lacks;
-use super::faces::FaceWarning;
-use super::parameters::{Parameter, Parameters};
+use super::parameters::{set_here, Parameter, Parameters};
 use super::placeholders::{direction_of, one_line};
 use super::remove::numbers_to;
 use super::rewrite::Rewrite;
@@ -51,31 +52,129 @@ pub(super) struct Value {
 }
 
 /// What a run shows of a paragraph set anew, in the order it shows it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct Items {
     pub(super) list: Vec<Item>,
-    /// The size another font than its own is selected at ([`Setter::size`]).
-    pub(super) size: f64,
-    /// What of it another font shows.
-    pub(super) warnings: Vec<FaceWarning>,
+    /// The size another font than its own is selected at ([`Setter::size`]) for each run
+    /// something of it is set as.
+    pub(super) sizes: BTreeMap<usize, f64>,
 }
 
 /// Something a run shows at a place of its own.
 #[derive(Clone, Debug)]
 pub(super) struct Item {
-    /// The glyph of the run it is placed by, and how far from where that stands it
+    /// The run it is of, by its place in the stream: the one that shows it, or another whose
+    /// state it is shown in all the same.
+    pub(super) run: usize,
+    /// The glyph of that run it is placed by, and how far from where that stands it
     /// begins, in the page's default user space.
     pub(super) beside: usize,
     pub(super) by: (f64, f64),
     pub(super) puts: Puts,
+    /// The text that is stated from it on (14.9.4), and whether one that is ends after it.
+    pub(super) states: Option<String>,
+    pub(super) ends: bool,
+}
+
+impl Item {
+    /// The glyphs `places` of the run at `run`, `by` as far on.
+    pub(super) fn kept(run: usize, places: Range<usize>, by: (f64, f64)) -> Item {
+        Item {
+            run,
+            beside: places.start,
+            by,
+            puts: Puts::Kept(places),
+            states: None,
+            ends: false,
+        }
+    }
+
+    /// Whether `next` is the glyphs of its run that come after its own, as far moved, and
+    /// nothing is stated of either.
+    pub(super) fn goes_on(&self, next: &Item) -> bool {
+        let as_far = (self.run, self.by) == (next.run, next.by);
+        let is_plain = self.states.is_none() && next.states.is_none() && !self.ends;
+        match (&self.puts, &next.puts) {
+            (Puts::Kept(own), Puts::Kept(next)) => as_far && is_plain && own.end == next.start,
+            _ => false,
+        }
+    }
+
+    /// Has it show what `next` does as well, which comes after it.
+    pub(super) fn extend(&mut self, next: &Item) {
+        if let (Puts::Kept(own), Puts::Kept(next)) = (&mut self.puts, &next.puts) {
+            own.end = next.end;
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
 pub(super) enum Puts {
-    /// Glyphs the run shows already, the first of them the one it is placed by.
+    /// Glyphs the run it is of shows already, the first of them the one it is placed by.
     Kept(Range<usize>),
-    /// A text set as the run shows its own.
+    /// A text set as that run shows its own.
     Set(Rc<Set>),
+}
+
+/// A run something is shown as: its glyphs again, or a text set in its state.
+struct Voice<'v> {
+    state: &'v DrawnState,
+    operands: &'v [Token],
+    written: Vec<Written>,
+    /// How far on from where something stands in its text space it stands in that of the run
+    /// that shows it.
+    off: (f64, f64),
+    /// What there is to see of its state.
+    shows: Parameters,
+}
+
+impl<'v> Voice<'v> {
+    /// The run at `index` of the stream being rewritten, for one shown in `shown_in`.
+    fn of(
+        rewrite: &Rewrite<'v>,
+        index: usize,
+        shown_in: &DrawnState,
+    ) -> Result<Voice<'v>, EditError> {
+        let partly = || EditError::PartlyRead {
+            object: rewrite.id(index),
+        };
+        let object = rewrite.read.objects.get(index).ok_or_else(partly)?;
+        let objects::ObjectKind::Text(run) = &object.kind else {
+            return Err(partly());
+        };
+        let state = &*object.state;
+        let text = &state.graphics.text;
+        let name = text.font.as_deref().unwrap_or_default();
+        let (font, _) = rewrite.stream.names.named_font(name).ok_or_else(partly)?;
+        let (own, shown_in) = (&state.matrix, &shown_in.matrix);
+        let off = match own == shown_in {
+            true => (0.0, 0.0),
+            false => {
+                let by = (own.e - shown_in.e, own.f - shown_in.f);
+                let off = moved(&Matrix::IDENTITY, by, shown_in);
+                let off = off.ok_or_else(|| rewrite.singular(index))?;
+                (off.e, off.f)
+            }
+        };
+        Ok(Voice {
+            state,
+            operands: run.shown().1,
+            written: written(run, text, &font).ok_or_else(partly)?,
+            off,
+            shows: rewrite.known.shows(rewrite.stream, object).by,
+        })
+    }
+
+    /// The text matrix its glyph at `at` is placed by, in the text space it is shown in.
+    fn from(&self, at: usize) -> Option<Matrix> {
+        let from = self.written.get(at)?.from;
+        let (x, y) = self.off;
+        Some(Matrix {
+            e: from.e + x,
+            f: from.f + y,
+            ..from
+        })
+    }
 }
 
 /// What a run shows with each of `items` where that is to stand, and nothing else.
@@ -88,48 +187,80 @@ pub(super) fn laid(
     scope: &mut Scope,
 ) -> Result<Shown, EditError> {
     let &Run { index, run, .. } = edited;
-    let partly = || EditError::PartlyRead {
-        object: rewrite.id(index),
-    };
-    let text = &state.graphics.text;
-    let name = text.font.as_deref().unwrap_or_default();
-    let (font, _) = edited.resources.named_font(name).ok_or_else(partly)?;
-    let written = written(run, text, &font).ok_or_else(partly)?;
-    for warning in &items.warnings {
-        rewrite.known.faces.warn(warning.clone());
+    let mut voices: BTreeMap<usize, Voice<'_>> = BTreeMap::new();
+    let mut wears: BTreeMap<usize, Wears<'_, '_>> = BTreeMap::new();
+    for of in crate::sort::set(items.list.iter().map(|item| item.run)) {
+        let voice = Voice::of(rewrite, of, state)?;
+        let size = items.sizes.get(&of).copied().unwrap_or_default();
+        wears.insert(of, Wears::of(rewrite, of, voice.state, size));
+        voices.insert(of, voice);
     }
-    let mut wears = Wears::of(rewrite, index, state, items.size);
+    let object = rewrite.id(index);
+    let own = Drawn {
+        streams: rewrite.streams,
+        state,
+    };
+    let unsure = rewrite.above.less(set_here(state));
+    let mut carry = Carry::new(own, editor, scope, rewrite.known, &object, unsure);
+    // As which run what comes next would be shown, and what has been another's than its own.
+    let (mut last, mut others) = (index, Parameters::default());
     let mut kept = Kept {
-        text,
+        text: &state.graphics.text,
         vertical: run.vertical,
-        operands: run.shown().1,
-        written: &written,
+        operands: &[],
+        written: &[],
         showing: Showing::default(),
         pen: run.placed,
         is_placed: false,
     };
-    for Item { beside, by, puts } in &items.list {
-        let from = written.get(*beside).ok_or_else(partly)?.from;
-        let place = match *by {
-            (0.0, 0.0) => None,
-            by => {
-                let moved = moved(&from, by, &state.graphics.ctm);
-                Some(moved.ok_or_else(|| rewrite.singular(index))?)
-            }
+    for item in &items.list {
+        let (Some(voice), Some(wears)) = (voices.get(&item.run), wears.get_mut(&item.run)) else {
+            continue;
         };
-        match place {
-            Some(place) => kept.place(&place),
-            None => kept.stay(&from),
+        if let Some(text) = &item.states {
+            kept.showing.begin_stating(text);
         }
-        match puts {
+        if item.run != last {
+            let drawn = Drawn {
+                state: voice.state,
+                ..own
+            };
+            let shows = match item.run == index {
+                true => others,
+                false => voice.shows,
+            };
+            carry.settle(&drawn, shows)?;
+            others = others | shows;
+            kept.showing.run(&std::mem::take(&mut carry.out));
+            last = item.run;
+        }
+        let text = &voice.state.graphics.text;
+        (kept.text, kept.operands, kept.written) = (text, voice.operands, &voice.written);
+        let from = voice.from(item.beside);
+        let from = from.ok_or_else(|| EditError::PartlyRead {
+            object: rewrite.id(item.run),
+        })?;
+        match item.by {
+            (0.0, 0.0) => kept.stay(&from),
+            by => {
+                let place = moved(&from, by, &state.graphics.ctm);
+                kept.place(&place.ok_or_else(|| rewrite.singular(index))?);
+            }
+        }
+        match &item.puts {
             Puts::Kept(places) => kept.again(places.clone()),
             Puts::Set(set) => {
-                wears.take(set, editor, scope)?;
+                wears.take(set, editor, carry.scope)?;
                 kept.showing.glyphs(&set.glyphs, &wears.dress, text);
                 kept.pen = set.after(text, kept.pen, run.vertical);
             }
         }
+        if item.ends {
+            kept.showing.end_stating();
+        }
     }
+    carry.restore(others)?;
+    kept.showing.run(&carry.out);
     let (pen, is_placed) = (kept.pen, kept.is_placed);
     let shown = Shown::of(state.graphics.clone(), kept.showing.finish()).ending(pen);
     Ok(match is_placed {
@@ -379,9 +510,13 @@ struct Kept<'k> {
 
 impl Kept<'_> {
     /// How far on from the pen `place` is, by the number that moves it there, and how
-    /// far off the baseline, in ems; `None` where the pen draws nothing.
+    /// far off the baseline, in ems; `None` where the pen draws nothing, or what it does
+    /// turned or stretched otherwise.
     fn off(&self, place: &Matrix) -> Option<(f64, f64)> {
         let Matrix { a, b, c, d, e, f } = self.pen;
+        if (a, b, c, d) != (place.a, place.b, place.c, place.d) {
+            return None;
+        }
         let (x, y, turns) = (place.e - e, place.f - f, a * d - b * c);
         let across = (x * d - y * c) / turns / (self.text.size * self.text.horizontal_scale);
         let up = (y * a - x * b) / turns / self.text.size;

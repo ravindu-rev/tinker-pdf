@@ -4,11 +4,14 @@
 use std::ops::Range;
 use std::sync::LazyLock;
 
-use tinker_pdf::page_objects::{read, ObjectKind, PageObjects, Paragraph};
+use tinker_pdf::page_objects::{read, ObjectKind, PageObject, PageObjects, Paragraph};
 use tinker_pdf::shaping::{write_run, Run};
 use tinker_pdf::{
-    Alignment, Document, DocumentBuilder, Glyph, LayoutWritingMode, PageBuilder, Tag,
+    Alignment, Document, DocumentBuilder, DocumentEditor, Glyph, LayoutWritingMode, PageBuilder,
+    Tag,
 };
+use tinker_pdf_cos::write::write_object;
+use tinker_pdf_cos::{Dict, Name, Object};
 use tinker_pdf_font::Sfnt;
 use tinker_pdf_shape::bidi::{self, BaseDirection};
 use tinker_pdf_shape::shape::itemize;
@@ -21,7 +24,7 @@ mod render_support;
 mod text_edit_support;
 mod written_support;
 use embed_support::Face;
-use text_edit_support::{reworded, seen, SANS};
+use text_edit_support::{reworded, saved, seen, text, SANS};
 use written_support::authored;
 
 /// A face with a glyph for every letter shown here, each of them half an em wide.
@@ -910,6 +913,547 @@ fn lines_are_filled_from_the_right() {
     assert_eq!(ends.collect::<Vec<_>>(), [&filled[..], &last].concat());
 }
 
+/// The exit criterion of ED-02.11: **a paragraph of Hebrew or of Arabic, with numbers and
+/// Latin words in it, is extracted as the text it is given**, line for line in the order of
+/// that, and is drawn inside its box. Given its first text again it is extracted as that.
+#[test]
+fn right_to_left_paragraphs_edit() {
+    let was = "THE HOUSE STANDS ON A HILL OVER THE TOWN, AND THE RIVER GOES BY IT ON THREE OF \
+               ITS SIDES. IN 1987 A WING WAS PUT TO IT BY smith brothers, AND NOTHING OF IT HAS \
+               CHANGED SINCE.";
+    let is = "THE OLD HOUSE STANDS ON A HILL OVER THE TOWN, AND THE RIVER GOES BY IT. IN 2019 \
+              ANOTHER WING WAS PUT TO IT BY smith and sons, OF WHOM 2 ARE LEFT, AND IT IS OPEN \
+              24 HOURS.";
+    for (label, script) in [("Hebrew", hebrew as fn(&str) -> String), ("Arabic", arabic)] {
+        let (was, is) = (script(was), script(is));
+        let mut document = typeset(label, &broken(&was, 200.0));
+        let page = read(&document.editor(), 0).expect("the page reads");
+        let (x0, y0, x1, y1) = page.paragraphs()[0].area.bounds();
+        for says in [&is, &was] {
+            document = reworded(label, &document, &[(0, says)]);
+            let page = read(&document.editor(), 0).expect("the page reads");
+            let [paragraph] = page.paragraphs() else {
+                panic!("{label}: one paragraph");
+            };
+            assert_eq!(
+                (&*paragraph.text, paragraph.rtl),
+                (&**says, true),
+                "{label}"
+            );
+            let extracted = text(&document, 0);
+            let extracted: Vec<&str> = extracted.lines().map(str::trim_end).collect();
+            assert_eq!(extracted.join(" "), **says, "{label}");
+            let said: Vec<&str> = lines(paragraph).into_iter().map(str::trim_end).collect();
+            assert_eq!(extracted, said, "{label}");
+            for glyph in seen(&document, 0) {
+                let ((from, y), (to, _)) = (glyph.at, glyph.to);
+                let along = from > x0 - 1e-3 && to < x1 + 1e-3;
+                assert!(along && y > y0 - 1e-3 && y < y1, "{label}: {glyph:?}");
+            }
+        }
+    }
+}
+
+/// Characters drawn as one run, and where that begins.
+type Drawn = ((f64, f64), Vec<(char, String)>);
+
+/// How the lines of a paragraph are drawn.
+#[derive(Clone, Copy, Debug, Default)]
+struct Drawing {
+    /// Whether an element claims it, by a sequence of its own for each run, and whether that
+    /// says which way the paragraph goes.
+    is_tagged: bool,
+    is_apart: bool,
+    is_declared: bool,
+    /// Whether the words of a line are runs of their own, and the one at its right is drawn
+    /// first.
+    in_words: bool,
+    from_the_right: bool,
+    /// Whether each run is drawn inside a clip of its own, and is of another grey than the
+    /// one before it.
+    is_clipped: bool,
+    is_grey: bool,
+}
+
+impl Drawing {
+    /// Draws `lines` on `page`, those of a paragraph that goes `way`, as [`set`] does.
+    fn set(self, page: &mut PageBuilder, y: f64, lines: &[&str], way: BaseDirection) {
+        let mut runs: Vec<Drawn> = Vec::new();
+        for (at, line) in lines_as_drawn(lines, way).into_iter().enumerate() {
+            let y = y - 12.0 * at as f64;
+            let mut x = match way {
+                RightToLeft => 260.0 - WIDE * line.len() as f64,
+                _ => 60.0,
+            };
+            let ends = |part: &(char, String)| self.in_words && part.1 == " ";
+            let mut words = line.split_inclusive(ends).map(|word| {
+                let at = (x, y);
+                x += WIDE * word.len() as f64;
+                (at, word.to_vec())
+            });
+            let mut words = words.by_ref().collect::<Vec<_>>();
+            if self.from_the_right {
+                words.reverse();
+            }
+            runs.append(&mut words);
+        }
+        let draw = |page: &mut PageBuilder, runs: &[Drawn], first| {
+            for ((at, run), place) in runs.iter().zip(first..) {
+                if self.is_clipped {
+                    page.raw(b"q 40 20 300 380 re W n");
+                }
+                if self.is_grey {
+                    page.raw([&b"0 g"[..], b"0.4 g", b"0.7 g"][place % 3]);
+                }
+                show(page, *at, run);
+                if self.is_clipped {
+                    page.raw(b"Q");
+                }
+            }
+        };
+        let tag = Tag::new(b"P");
+        let tag = match (self.is_declared, way) {
+            (false, _) => tag,
+            (true, RightToLeft) => tag.writing_mode(LayoutWritingMode::RlTb),
+            (true, _) => tag.writing_mode(LayoutWritingMode::LrTb),
+        };
+        match (self.is_tagged, self.is_apart) {
+            (false, _) => draw(page, &runs, 0),
+            (true, false) => page.tagged_with(&tag, |page| draw(page, &runs, 0)),
+            (true, true) => {
+                for (at, run) in runs.chunks(1).enumerate() {
+                    let tag = tag.clone().keyed(1, at as u64);
+                    page.tagged_with(&tag, |page| draw(page, run, at));
+                }
+            }
+        }
+    }
+}
+
+/// The lines `document`'s first page is extracted as, without the white space at either end
+/// of one.
+fn extracted(document: &Document) -> Vec<String> {
+    let text = text(document, 0);
+    text.lines().map(|line| line.trim().to_owned()).collect()
+}
+
+/// `lines` as one text, a word that is parted by a hyphen at the end of one whole.
+fn joined<'l>(lines: impl IntoIterator<Item = &'l str>) -> String {
+    let mut out = String::new();
+    for line in lines {
+        if !out.is_empty() && !out.ends_with(['-', '\u{AD}']) {
+            out.push(' ');
+        }
+        out.push_str(line);
+    }
+    out.replace('\u{AD}', "")
+}
+
+/// The words of a paragraph from the right to the left, drawn a line after another from the
+/// left, each word a run and none of two the same.
+const DRAWN: Drawing = Drawing {
+    is_tagged: true,
+    is_apart: false,
+    is_declared: false,
+    in_words: true,
+    from_the_right: false,
+    is_clipped: false,
+    is_grey: false,
+};
+
+/// `lines` of Hebrew.
+fn of_hebrew(lines: &[&str]) -> Vec<String> {
+    lines.iter().map(|line| hebrew(line)).collect()
+}
+
+/// `document` with `lines` for the text of its first paragraph, which it is then extracted
+/// as, one after another.
+#[track_caller]
+fn extracted_as(label: &str, document: &Document, lines: &[String]) -> Document {
+    let edited = reworded(label, document, &[(0, &lines.join(" "))]);
+    assert_eq!(extracted(&edited), lines, "{label}");
+    edited
+}
+
+/// The letters of `document`'s first page as they stand, line for line and from the left, and
+/// the light each is of.
+fn lights(document: &Document) -> Vec<(String, u8)> {
+    let page = read(&document.editor(), 0).expect("the page reads");
+    let mut out: Vec<((f64, f64), String, u8)> = Vec::new();
+    for (_, object) in page.walk() {
+        if let ObjectKind::Text(run) = &object.kind {
+            let glyphs = run.glyphs.iter();
+            let glyphs = glyphs.filter(|glyph| !glyph.text.trim().is_empty());
+            let [light, ..] = object.fill.light;
+            out.extend(glyphs.map(|glyph| {
+                let (x, y) = glyph.quad.ll;
+                ((-y.round(), x), glyph.text.clone(), light)
+            }));
+        }
+    }
+    out.sort_by(|(a, ..), (b, ..)| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    out.into_iter()
+        .map(|(_, text, light)| (text, light))
+        .collect()
+}
+
+/// Holds each word of the lines `is`, which `edited` has, to the light it was of in
+/// `document`, which had the lines `was`; a new one to one light, whichever that is.
+#[track_caller]
+fn keep_their_lights(
+    label: &str,
+    (document, was): (&Document, &[&str]),
+    (edited, is): (&Document, &[String]),
+) {
+    let mut words = lights(document).into_iter();
+    let mut of = Vec::new();
+    for word in was.iter().flat_map(|line| line.split(' ').rev()) {
+        let letters = words.by_ref().take(word.chars().count());
+        of.push((word, letters.last().expect("a letter").1));
+    }
+    let mut words = lights(edited).into_iter();
+    for word in is.iter().flat_map(|line| line.split(' ').rev()) {
+        let own: Vec<(String, u8)> = words.by_ref().take(word.chars().count()).collect();
+        let said: String = own.iter().rev().map(|(text, _)| &**text).collect();
+        assert_eq!(said, word, "{label}");
+        let light = of.iter().find(|(known, _)| *known == word);
+        let light = light.map_or(own[0].1, |(_, light)| *light);
+        assert!(own.iter().all(|(_, own)| *own == light), "{label}: {own:?}");
+    }
+}
+
+/// **A line is drawn after the one before it, whichever run shows a word of it then**: one
+/// that goes on another line is shown where that is drawn, and is of the colour it was. The
+/// words are drawn from the left to the right here, so that a line of them that had one of
+/// the line before it drawn with that would read in pieces.
+#[test]
+fn a_word_is_shown_where_its_line_is_drawn() {
+    let was = of_hebrew(&["ONE TWO THREE FOUR", "FIVE SIX SEVEN", "EIGHT NINE TEN"]);
+    let is = of_hebrew(&[
+        "ONE ANOTHER TWO",
+        "THREE FOUR FIVE",
+        "SIX SEVEN EIGHT",
+        "NINE TEN",
+    ]);
+    let was: Vec<&str> = was.iter().map(|line| &**line).collect();
+    for from_the_right in [false, true] {
+        for is_apart in [false, true] {
+            let drawing = Drawing {
+                from_the_right,
+                is_apart,
+                is_grey: true,
+                ..DRAWN
+            };
+            let label = format!("{drawing:?}");
+            let document = document(&label, |page| {
+                drawing.set(page, 300.0, &was, RightToLeft);
+            });
+            let edited = extracted_as(&label, &document, &is);
+            keep_their_lights(&label, (&document, &was), (&edited, &is));
+        }
+    }
+}
+
+/// Whether each glyph `document`'s first page shows inside one of the boxes painted there is
+/// drawn after that: by the box and what the glyph reads as, as they are drawn.
+fn over_boxes(document: &Document) -> Vec<(usize, String, bool)> {
+    let page = read(&document.editor(), 0).expect("the page reads");
+    let objects: Vec<&PageObject> = page.walk().into_iter().map(|(_, object)| object).collect();
+    let is_box = |at: &usize| matches!(objects[*at].kind, ObjectKind::Path { .. });
+    let boxes: Vec<usize> = (0..objects.len()).filter(is_box).collect();
+    let mut out = Vec::new();
+    for (at, object) in objects.iter().enumerate() {
+        let ObjectKind::Text(run) = &object.kind else {
+            continue;
+        };
+        for glyph in run.glyphs.iter().filter(|glyph| glyph.text != " ") {
+            let (x0, y0, x1, y1) = glyph.quad.bounds();
+            let (x, y) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+            for (place, own) in boxes.iter().enumerate() {
+                let (x0, y0, x1, y1) = objects[*own].bbox.expect("a box");
+                if (x0..x1).contains(&x) && (y0..y1).contains(&y) {
+                    out.push((place, glyph.text.clone(), at > *own));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// **What is painted behind the words of a line stays behind them, and what is painted over
+/// them over them**, whichever words those are now: here a box behind each line, drawn
+/// before it, and one drawn over what the last line ends in.
+#[test]
+fn what_is_painted_with_a_line_stays_where_it_was() {
+    let was = of_hebrew(&["ONE TWO THREE FOUR", "FIVE SIX SEVEN", "EIGHT NINE TEN"]);
+    let is = of_hebrew(&[
+        "ONE NEW TWO THREE",
+        "FOUR FIVE SIX",
+        "SEVEN EIGHT NINE",
+        "TEN",
+    ]);
+    let was: Vec<&str> = was.iter().map(|line| &**line).collect();
+    let document = document("lines on boxes", |page| {
+        page.tagged(b"P", |page| {
+            for (at, line) in lines_as_drawn(&was, RightToLeft).iter().enumerate() {
+                let y = 300.0 - 12.0 * at as f64;
+                page.raw(format!("0.9 g 60 {} 200 12 re f 0 g", y - 3.0).as_bytes());
+                let mut x = 260.0 - WIDE * line.len() as f64;
+                for (place, word) in line.split_inclusive(|part| part.1 == " ").enumerate() {
+                    show(page, (x, y), word);
+                    if (at, place) == (2, 0) {
+                        page.raw(format!("1 g {x} {} 15 12 re f 0 g", y - 3.0).as_bytes());
+                    }
+                    x += WIDE * word.len() as f64;
+                }
+            }
+        });
+    });
+    let edited = extracted_as("lines on boxes", &document, &is);
+    for (document, covered) in [(&document, "TEN"), (&edited, "NI")] {
+        let on = over_boxes(document);
+        assert!(
+            on.iter().all(|(own, _, is_over)| *is_over == (*own != 3)),
+            "{on:?}"
+        );
+        let covered = hebrew(covered);
+        let under = on.iter().filter(|(own, ..)| *own == 3);
+        let under: String = under.map(|(_, text, _)| &**text).collect();
+        assert_eq!(under.chars().rev().collect::<String>(), covered);
+    }
+}
+
+/// The element that claims the first paragraph of `document`'s first page, as its dictionary
+/// is with what `change` does.
+#[track_caller]
+fn with_element(
+    label: &str,
+    document: &Document,
+    change: impl FnOnce(&DocumentEditor, &mut Dict),
+) -> Document {
+    let mut editor = document.editor();
+    let page = read(&editor, 0).expect("the page reads");
+    let element = page.paragraphs()[0].element.as_ref();
+    let element = element.and_then(|element| element.reference);
+    let element = element.expect("an element of its own");
+    let Some(Object::Dict(mut own)) = editor.get(element) else {
+        panic!("{label}: a dictionary");
+    };
+    change(&editor, &mut own);
+    editor.put(element, Object::Dict(own));
+    saved(label, &editor)
+}
+
+/// Its `/A`, written out.
+fn attributes(document: &Document) -> Option<String> {
+    let editor = document.editor();
+    let page = read(&editor, 0).expect("the page reads");
+    let element = page.paragraphs()[0].element.as_ref()?.reference?;
+    let own = editor.get(element)?;
+    let own = own.as_dict()?.get(editor.intern(b"A"))?;
+    let mut out = Vec::new();
+    write_object(&mut out, own, document.cos().names_table());
+    Some(String::from_utf8(out).expect("text"))
+}
+
+/// **An element is made to say which way its text goes** (ISO 32000-2 14.8.5.4.2) where a
+/// line of that would read the other way by itself, as one does that begins and ends in
+/// words of the other direction: after all else the element says of its layout, and as the
+/// revision of it that it is. One that says so already is left as it is, and so is one that
+/// has other text go another way; the line states its own text then.
+#[test]
+fn an_element_is_made_to_say_which_way_its_text_goes() {
+    // Each line is one run, so that nothing but what is said of it tells how it reads.
+    let drawing = Drawing {
+        in_words: false,
+        ..DRAWN
+    };
+    let was = of_hebrew(&["ONE TWO THREE four", "FIVE SIX SEVEN", "EIGHT NINE TEN"]);
+    let is = of_hebrew(&["one TWO THREE four", "FIVE SIX SEVEN", "EIGHT NINE TEN"]);
+    let was: Vec<&str> = was.iter().map(|line| &**line).collect();
+    let layout = |editor: &DocumentEditor, key: &[u8], value: &[u8]| {
+        let mut own = Dict::default();
+        own.insert(editor.intern(b"O"), Object::Name(editor.intern(b"Layout")));
+        own.insert(editor.intern(key), Object::Name(editor.intern(value)));
+        Object::Dict(own)
+    };
+    type Given = fn(&DocumentEditor, &mut Dict, &dyn Fn(&DocumentEditor, &[u8], &[u8]) -> Object);
+    let cases: [(&str, Given, &str); 4] = [
+        ("nothing", |_, _, _| {}, "<</O /Layout/WritingMode /RlTb>>"),
+        (
+            "an attribute",
+            |editor, own, layout| {
+                own.insert(editor.intern(b"A"), layout(editor, b"TextAlign", b"End"));
+            },
+            "[<</O /Layout/TextAlign /End>> <</O /Layout/WritingMode /RlTb>>]",
+        ),
+        (
+            "attributes of a revision",
+            |editor, own, layout| {
+                let all = vec![layout(editor, b"TextAlign", b"End"), Object::Int(2)];
+                own.insert(editor.intern(b"A"), Object::Array(all));
+                own.insert(editor.intern(b"R"), Object::Int(2));
+            },
+            "[<</O /Layout/TextAlign /End>> 2 <</O /Layout/WritingMode /RlTb>> 2]",
+        ),
+        (
+            "another direction",
+            |editor, own, layout| {
+                own.insert(editor.intern(b"A"), layout(editor, b"WritingMode", b"TbRl"));
+            },
+            "<</O /Layout/WritingMode /TbRl>>",
+        ),
+    ];
+    for (label, change, has) in cases {
+        let document = document(label, |page| drawing.set(page, 300.0, &was, RightToLeft));
+        let document = with_element(label, &document, |editor, own| {
+            change(editor, own, &layout);
+        });
+        let edited = extracted_as(label, &document, &is);
+        assert_eq!(attributes(&edited).as_deref(), Some(has), "{label}");
+        let states = read(&edited.editor(), 0).expect("the page reads");
+        let states = states
+            .scopes()
+            .iter()
+            .filter_map(|scope| scope.props.as_ref());
+        let states = states.filter(|props| props.actual_text.is_some()).count();
+        assert_eq!(states, usize::from(label == "another direction"), "{label}");
+    }
+}
+
+/// The same of an element whose text is on two pages: it says so where all of it goes the
+/// way it did, and is left as it is where what one page shows of it goes another way now.
+#[test]
+fn an_element_on_two_pages_says_what_holds_on_both() {
+    let latin = ["one two three four", "five six seven", "eight nine ten"].map(str::to_owned);
+    let turned = of_hebrew(&["ONE TWO THREE FOUR", "FIVE SIX SEVEN", "EIGHT NINE TEN"]);
+    let is = of_hebrew(&["one TWO THREE four", "FIVE SIX SEVEN", "EIGHT NINE TEN"]);
+    for (was, way, has) in [
+        (
+            &turned[..],
+            RightToLeft,
+            Some("<</O /Layout/WritingMode /RlTb>>"),
+        ),
+        (&latin[..], LeftToRight, None),
+    ] {
+        let label = format!("{was:?}");
+        let mut builder = DocumentBuilder::new();
+        builder.set_subset_fonts(false);
+        assert!(builder.add_cid_font(b"F0", b"Letters", &LETTERS.truetype()));
+        let lines: Vec<&str> = was.iter().map(|line| &**line).collect();
+        for part in 0..2 {
+            builder.add_page(400.0, 400.0, |page| {
+                page.tagged_keyed(b"P", 1, part, |page| set(page, 300.0, &lines, way));
+            });
+        }
+        let document = authored(&label, builder.finish());
+        let edited = extracted_as(&label, &document, &is);
+        assert_eq!(attributes(&edited).as_deref(), has, "{label}");
+        assert_eq!(text(&edited, 1), text(&document, 1), "{label}");
+    }
+}
+
+/// **A word stays in the element it is of**: one of a `Span` inside the paragraph is shown by
+/// no other run, and where that is drawn before all else a reader has it there, by itself.
+/// All the rest is drawn a line after another.
+#[test]
+fn a_word_stays_in_the_element_it_is_of() {
+    let was = of_hebrew(&["ONE TWO THREE pdf", "FIFTH html SEVEN", "EIGHT NINE TEN"]);
+    let is = of_hebrew(&[
+        "ONE NEW TWO THREE",
+        "pdf FIFTH html",
+        "SEVEN EIGHT NINE",
+        "TEN",
+    ]);
+    let was: Vec<&str> = was.iter().map(|line| &**line).collect();
+    let document = document("words of their own", |page| {
+        page.tagged(b"P", |page| {
+            for (at, line) in lines_as_drawn(&was, RightToLeft).iter().enumerate() {
+                let y = 300.0 - 12.0 * at as f64;
+                let mut x = 260.0 - WIDE * line.len() as f64;
+                for word in line.split_inclusive(|part| part.1 == " ") {
+                    match word.iter().any(|(c, _)| c.is_ascii_lowercase()) {
+                        true => page.tagged(b"Span", |page| show(page, (x, y), word)),
+                        false => show(page, (x, y), word),
+                    }
+                    x += WIDE * word.len() as f64;
+                }
+            }
+        });
+    });
+    let edited = reworded("words of their own", &document, &[(0, &is.join(" "))]);
+    let is: Vec<&str> = is.iter().map(|line| &**line).collect();
+    assert_eq!(drawn(&edited), as_uax_9_has(&is, RightToLeft));
+    let rest = is[1].strip_prefix("pdf ").expect("the word");
+    assert_eq!(extracted(&edited), ["pdf", is[0], rest, is[2], is[3]]);
+    for document in [&document, &edited] {
+        let page = document.page(0).expect("the page");
+        let nodes = page.structured_text().expect("a tree").nodes;
+        let spans = nodes.iter().filter(|node| node.raw_type == "Span");
+        let spans: Vec<&str> = spans.map(|node| node.text.trim()).collect();
+        assert_eq!(spans, ["pdf", "html"]);
+    }
+}
+
+/// The same of a word drawn in a state no operator sets: here the black a page begins with,
+/// where its resources have `DeviceGray` stand for another space (8.6.5.6).
+#[test]
+fn a_state_no_operator_sets_stays_with_its_run() {
+    let was = of_hebrew(&["ONE TWO THREE FOUR", "FIVE SIX SEVEN", "EIGHT NINE TEN"]);
+    let is = of_hebrew(&[
+        "ONE NEW TWO THREE",
+        "FOUR FIVE SIX",
+        "SEVEN EIGHT NINE",
+        "TEN",
+    ]);
+    let was: Vec<&str> = was.iter().map(|line| &**line).collect();
+    let document = document("a black nothing names", |page| {
+        page.tagged(b"P", |page| {
+            for (at, line) in lines_as_drawn(&was, RightToLeft).iter().enumerate() {
+                let mut x = 260.0 - WIDE * line.len() as f64;
+                for word in line.split_inclusive(|part| part.1 == " ") {
+                    show(page, (x, 300.0 - 12.0 * at as f64), word);
+                    page.raw(b"1 0 0 rg");
+                    x += WIDE * word.len() as f64;
+                }
+            }
+        });
+    });
+    let mut editor = document.editor();
+    let page = editor.page_ref(0).expect("the page");
+    let mut resources = editor.page_resources(page).expect("its resources");
+    // Of which a tint of nothing is white.
+    let numbers = |of: &[i64]| Object::Array(of.iter().map(|own| Object::Int(*own)).collect());
+    let mut tint = Dict::default();
+    for (key, value) in [
+        (&b"FunctionType"[..], Object::Int(2)),
+        (b"Domain", numbers(&[0, 1])),
+        (b"C0", numbers(&[1, 1, 1])),
+        (b"C1", numbers(&[1, 0, 0])),
+        (b"N", Object::Int(1)),
+    ] {
+        tint.insert(editor.intern(key), value);
+    }
+    let names = [&b"Separation"[..], b"Spot", b"DeviceRGB"];
+    let mut gray = names.map(|name| Object::Name(editor.intern(name))).to_vec();
+    gray.push(Object::Dict(tint));
+    let mut spaces = Dict::default();
+    spaces.insert(editor.intern(b"DefaultGray"), Object::Array(gray));
+    resources.insert(editor.intern(b"ColorSpace"), Object::Dict(spaces));
+    let Some(Object::Dict(mut own)) = editor.get(page) else {
+        panic!("a page");
+    };
+    own.insert(Name::RESOURCES, Object::Dict(resources));
+    editor.put(page, Object::Dict(own));
+    let document = saved("a black nothing names", &editor);
+
+    let edited = reworded("a black nothing names", &document, &[(0, &is.join(" "))]);
+    keep_their_lights("a black nothing names", (&document, &was), (&edited, &is));
+    let [four, rest] = ["FOUR", "FIVE SIX"].map(hebrew);
+    let read = [&four, &is[0], &rest, &is[2], &is[3]];
+    assert_eq!(extracted(&edited), read.map(String::clone));
+}
+
 /// Numbers that follow from each other as if by chance.
 struct Chance(u64);
 
@@ -920,11 +1464,16 @@ impl Chance {
         usize::try_from(self.0 >> 33).expect("31 bits") % end
     }
 
-    /// A word of a paragraph that goes `way`, after `before` and in front of `after`, that
-    /// draws a line no other text would be drawn as: no number beside a word that goes the
-    /// other way than the paragraph, and nothing that goes neither way at an end of one, on
-    /// one line or on two.
-    fn word(&mut self, way: BaseDirection, before: Option<&str>, after: Option<&str>) -> String {
+    /// A word of a paragraph that goes `way`, after `before` and in front of `after`: no
+    /// number beside a word that goes the other way than the paragraph, which draws a line
+    /// another text would be drawn as, and where `is_plain` nothing that goes neither way at
+    /// an end of one, on one line or on two, as may be.
+    fn word(
+        &mut self,
+        way: BaseDirection,
+        is_plain: bool,
+        (before, after): (Option<&str>, Option<&str>),
+    ) -> String {
         const WORDS: [&str; 24] = [
             "A",
             "OF",
@@ -964,10 +1513,48 @@ impl Chance {
                 either(&word, other) || either(other, &word)
             });
             let is_open = is_other(&word) && word.contains([',', '.', ':', ')', '-', '\u{AD}']);
-            if beside.next().is_none() && !is_open {
+            if beside.next().is_none() && !(is_plain && is_open) {
                 return word;
             }
         }
+    }
+
+    /// The words of a paragraph that goes `way`, each as [`Chance::word`] has it, and the
+    /// lines they are drawn in.
+    fn words(&mut self, way: BaseDirection, is_plain: bool) -> (Vec<String>, Vec<String>) {
+        let mut words: Vec<String> = Vec::new();
+        for _ in 0..3 + self.below(30) {
+            let last = words.last().map(|word| &**word);
+            let word = self.word(way, is_plain, (last, None));
+            words.push(word.replace('\u{AD}', ""));
+        }
+        let most = [18, 26, 40][self.below(3)];
+        let mut lines: Vec<String> = Vec::new();
+        for word in &words {
+            let long = |line: &str| line.chars().count() + 1 + word.chars().count();
+            match lines.last_mut().filter(|line| long(line) <= most) {
+                Some(line) => *line += &format!(" {word}"),
+                None => lines.push(word.clone()),
+            }
+        }
+        (words, lines)
+    }
+
+    /// The text of `words` once some of them are others, and others are put between them.
+    fn text(&mut self, mut words: Vec<String>, way: BaseDirection, is_plain: bool) -> String {
+        for _ in 0..1 + self.below(4) {
+            let at = self.below(words.len());
+            let kept = usize::from(self.below(2) == 0);
+            let (before, after) = (at.checked_sub(1), at + 1 - kept);
+            let before = before.map(|before| words[before].clone());
+            let after = words.get(after).cloned();
+            let word = self.word(way, is_plain, (before.as_deref(), after.as_deref()));
+            match kept {
+                0 => words[at] = word,
+                _ => words.insert(at, word),
+            }
+        }
+        words.join(" ")
     }
 }
 
@@ -982,21 +1569,7 @@ fn any_change_of_words_of_both_directions_reads_back() {
             RightToLeft => LayoutWritingMode::RlTb,
             _ => LayoutWritingMode::LrTb,
         };
-        let mut words: Vec<String> = Vec::new();
-        for _ in 0..3 + chance.below(30) {
-            let last = words.last().map(|word| &**word);
-            let word = chance.word(way, last, None);
-            words.push(word.replace('\u{AD}', ""));
-        }
-        let most = [18, 26, 40][chance.below(3)];
-        let mut lines: Vec<String> = Vec::new();
-        for word in &words {
-            let long = |line: &str| line.chars().count() + 1 + word.chars().count();
-            match lines.last_mut().filter(|line| long(line) <= most) {
-                Some(line) => *line += &format!(" {word}"),
-                None => lines.push(word.clone()),
-            }
-        }
+        let (words, lines) = chance.words(way, true);
         let lines: Vec<&str> = lines.iter().map(|line| &**line).collect();
         let label = format!("{seed}: {lines:?}");
         let document = document(&label, |page| {
@@ -1006,19 +1579,7 @@ fn any_change_of_words_of_both_directions_reads_back() {
         let page = read(&document.editor(), 0).expect("the page reads");
         let (x0, _, x1, _) = page.paragraphs()[0].area.bounds();
         assert_eq!(page.paragraphs()[0].text, words.join(" "), "{label}");
-        for _ in 0..1 + chance.below(4) {
-            let at = chance.below(words.len());
-            let kept = usize::from(chance.below(2) == 0);
-            let (before, after) = (at.checked_sub(1), at + 1 - kept);
-            let before = before.map(|before| words[before].clone());
-            let after = words.get(after).cloned();
-            let word = chance.word(way, before.as_deref(), after.as_deref());
-            match kept {
-                0 => words[at] = word,
-                _ => words.insert(at, word),
-            }
-        }
-        let text = words.join(" ");
+        let text = chance.text(words, way, true);
         let edited = reworded(&format!("{label} given {text:?}"), &document, &[(0, &text)]);
         let page = read(&edited.editor(), 0).expect("the page reads");
         let [paragraph] = page.paragraphs() else {
@@ -1034,4 +1595,47 @@ fn any_change_of_words_of_both_directions_reads_back() {
             assert!(inside || is_word, "{label}: {line:?}");
         }
     }
+}
+
+/// **However the lines of a paragraph that has words from right to left are drawn, it is
+/// extracted as the text it is given**, line for line: in a run each or in one for every
+/// word, from the left or from the right, in several colours, clips and sequences, whether
+/// anything says which way it goes or not, and whatever words its lines begin and end in.
+#[test]
+fn any_change_is_extracted_as_it_reads() {
+    let mut read_back = 0;
+    for seed in 0..192 {
+        let mut chance = Chance(seed * 0x9E37_79B9);
+        let way = [RightToLeft, LeftToRight][usize::from(chance.below(4) == 0)];
+        let mut is = |of: usize| chance.below(of) == 0;
+        let drawing = Drawing {
+            is_tagged: !is(5),
+            is_apart: is(3),
+            is_declared: is(2),
+            in_words: !is(4),
+            from_the_right: is(2),
+            is_clipped: is(4),
+            is_grey: is(2),
+        };
+        let (words, lines) = chance.words(way, false);
+        let lines: Vec<&str> = lines.iter().map(|line| &**line).collect();
+        let label = format!("{seed}: {drawing:?} {lines:?}");
+        let document = document(&label, |page| drawing.set(page, 380.0, &lines, way));
+        let was = words.join(" ");
+        let text = chance.text(words, way, false);
+        // Lines that read otherwise than what they were drawn as, and a text that stays what
+        // it is, say nothing of the edit; nor does one that goes from left to right alone.
+        let page = read(&document.editor(), 0).expect("the page reads");
+        let is_read = matches!(page.paragraphs(), [own] if own.text == was) && text != was;
+        let turns = |text: &str| text.contains(|c| ('\u{5D0}'..='\u{5EA}').contains(&c));
+        if !is_read || !(turns(&was) || turns(&text)) {
+            continue;
+        }
+        let edited = reworded(&format!("{label} given {text:?}"), &document, &[(0, &text)]);
+        let lines = extracted(&edited);
+        let lines = lines.iter().map(|line| &**line);
+        assert_eq!(joined(lines), text.replace('\u{AD}', ""), "{label}");
+        read_back += 1;
+    }
+    assert!(read_back > 100, "{read_back} were read back");
 }
