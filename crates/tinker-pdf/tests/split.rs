@@ -5,7 +5,7 @@ mod render_support;
 mod written_support;
 
 use render_support::{raw_pdf, raw_stream};
-use tinker_pdf::split::{by_count, by_outline, Piece, Split};
+use tinker_pdf::split::{by_count, by_outline, by_size, Piece, Split};
 use tinker_pdf::split::{SplitError, SplitWarning};
 use tinker_pdf::write::{FontPolicy, SaveOptions};
 use tinker_pdf::{
@@ -350,4 +350,133 @@ fn a_piece_is_the_pages_it_names() {
         refused(vec![0, 8]),
         SplitError::NoPage { page: 8, count: 8 }
     );
+}
+
+/// A document of a page for each of `pages`: what is said of it, its content
+/// and what else stands in its dictionary.
+fn of_pages(pages: &[(&str, &str, &str)]) -> Vec<u8> {
+    let first = 4;
+    let numbers = (first..).step_by(2).take(pages.len());
+    let kids: Vec<String> = numbers.map(|page| format!("{page} 0 R")).collect();
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        format!(
+            "<< /Type /Pages /Count {} /Kids [{}] /MediaBox [0 0 200 100] \
+             /Resources << /Font << /F 3 0 R >> >> >>",
+            pages.len(),
+            kids.join(" ")
+        )
+        .into_bytes(),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+    ];
+    for (at, (_, content, entries)) in (first..).step_by(2).zip(pages) {
+        let page = format!(
+            "<< /Type /Page /Parent 2 0 R /Contents {} 0 R {entries} >>",
+            at + 1
+        );
+        objects.push(page.into_bytes());
+        objects.push(raw_stream("", content.as_bytes()));
+    }
+    raw_pdf(&objects)
+}
+
+/// ED-12.2: no piece is written larger than the limit, each has as many pages
+/// as it may, and a page that is over it by itself is a piece by itself and is
+/// said to be.
+#[test]
+fn size_splits_stay_under_the_limit() {
+    let thousand = |sizes: &[usize]| {
+        // No two alike, so that none can be written once for two pages, and
+        // none that a filter would make much smaller.
+        let mut state = 0x2545_f491u32;
+        let mut noise = |count: usize| -> String {
+            let mut next = || {
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                char::from(b'!' + (state >> 8) as u8 % 90)
+            };
+            (0..count).map(|_| next()).collect()
+        };
+        let contents: Vec<String> = sizes
+            .iter()
+            .map(|size| format!("%{}\n10 10 20 20 re f", noise(size * 1000)))
+            .collect();
+        let pages: Vec<_> = contents
+            .iter()
+            .map(|content| ("", content.as_str(), ""))
+            .collect();
+        of_pages(&pages)
+    };
+
+    // What is not a page's own content is some two thousand bytes at most.
+    let source = thousand(&[10, 10, 10, 10, 50, 20, 10, 30, 10]);
+    let split = by_size(&open(&source), 35_000, &plain()).expect("it splits");
+    assert_eq!(
+        told(&split),
+        [
+            ("0001-0003", vec![1, 2, 3]),
+            ("0004", vec![4]),
+            ("0005", vec![5]),
+            ("0006-0007", vec![6, 7]),
+            ("0008", vec![8]),
+            ("0009", vec![9]),
+        ]
+    );
+    let over = split.pieces[2]
+        .save(&open(&source), &plain())
+        .expect("it is a piece");
+    assert_eq!(
+        split.warnings,
+        [SplitWarning::PageOverLimit {
+            page: 4,
+            bytes: over.bytes.len()
+        }]
+    );
+    for piece in &split.pieces {
+        made(&source, piece);
+    }
+    assert_eq!(
+        by_size(&open(&source), 0, &plain()),
+        Err(SplitError::Setting("limit"))
+    );
+
+    let source = thousand(&[1, 1, 1, 2, 3, 1, 1, 1, 1, 1, 1, 1, 6, 1, 1, 2, 1]);
+    let input = open(&source);
+    for options in [plain(), SaveOptions::default()] {
+        let bytes = |piece: &Piece| {
+            let saved = piece.save(&input, &options);
+            saved.expect("it is a piece").bytes.len()
+        };
+        for limit in [1, 2_500, 5_000, 9_000, 100_000] {
+            let split = by_size(&input, limit, &options).expect("it splits");
+            let all: Vec<u32> = split
+                .pieces
+                .iter()
+                .flat_map(|piece| piece.pages.clone())
+                .collect();
+            assert_eq!(all, (0..input.page_count()).collect::<Vec<_>>(), "{limit}");
+            let mut over = Vec::new();
+            for (piece, next) in split
+                .pieces
+                .iter()
+                .zip(split.pieces.iter().skip(1).map(Some).chain([None]))
+            {
+                let size = bytes(piece);
+                if size > limit {
+                    assert_eq!(piece.pages.len(), 1, "{limit}: {}", piece.name);
+                    over.push(SplitWarning::PageOverLimit {
+                        page: piece.pages[0],
+                        bytes: size,
+                    });
+                }
+                if let Some(next) = next {
+                    let mut more = piece.clone();
+                    more.pages.push(next.pages[0]);
+                    assert!(bytes(&more) > limit, "{limit}: {}", piece.name);
+                }
+            }
+            assert_eq!(split.warnings, over, "{limit}");
+        }
+    }
 }

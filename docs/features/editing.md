@@ -1641,6 +1641,11 @@ otherwise than was asked. Nothing is changed or written by that:
   name that comes again has a number behind it, `Notes (2)`, and so has one that a
   file system would take for another, which may pass over capitals and accents. An
   item without a title is named by its number.
+- **By size**, `by_size`: every piece of as many pages as keep what is written
+  within a number of bytes, named as by a count. How large a piece is, is how
+  large `Piece::save` writes it with the same options, so each is written to be
+  measured, about twice where the pages are much alike. A page that is larger by
+  itself is a piece by itself (`SplitWarning::PageOverLimit`).
 
 **A piece has what belongs to its pages and names no other.** What the document
 says of pages the piece does not have is taken out of it, each kind so that what
@@ -3290,8 +3295,8 @@ let sheets = Grid::n_up(6, PaperSize::A4).sheets(&document, &pages)?;
 let handout = impose(&document, &sheets)?;
 ```
 
-`split::{by_count, by_outline}` answer with a `Split` of `Piece`s (`editor`,
-`save`) and `SplitWarning`s, or a `SplitError`:
+`split::{by_count, by_outline, by_size}` answer with a `Split` of `Piece`s
+(`editor`, `save`) and `SplitWarning`s, or a `SplitError`:
 
 ```rust
 use tinker_pdf::split::by_outline;
@@ -3869,7 +3874,10 @@ password that opens it.
   and each is a sound document with the text, the outline and the labels of its
   pages and with no other page object (`count_and_outline_splits`); items out of
   the order of the pages, several on one page and none that goes to a page are
-  told apart, and a piece is made of any pages. `crates/tinker-pdf/src/split.rs`'s
+  told apart, and a piece is made of any pages. By size no piece is written larger
+  than the limit, but for a page that is over it by itself, which is a piece by
+  itself and is said to be, and none would hold one page more
+  (`size_splits_stay_under_the_limit`). `crates/tinker-pdf/src/split.rs`'s
   tests hold the names, and `crates/tinker-pdf-cos/src/edit/removed.rs`'s what is
   taken out of a document with a page, kind by kind, with nothing left that leads
   to one.

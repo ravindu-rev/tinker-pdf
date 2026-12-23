@@ -122,7 +122,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-12.2 | build | Split by output size: pieces grown page by page while their written size stays under the limit. | `crates/tinker-pdf/src/split.rs`, `crates/tinker-pdf/tests/split.rs` | `size_splits_stay_under_the_limit`: every piece's bytes are under the limit; a single page over it is its own piece with a typed warning. | ED-12.1 |
 | ED-12.3 | build | Split by blank separator pages found by RC-17's analysis, the separators dropped. | `crates/tinker-pdf/src/split.rs`, `crates/tinker-pdf/tests/split.rs` | `blank_separators_split`: generated documents with blank separators split into the expected pieces. | ED-12.1, RC-17.3, RC-17.4, RC-17.5 |
 | ED-12.4 | build | Split by barcode separator pages: pages whose decoded barcode (ED-50) matches a value start a piece. | `crates/tinker-pdf/src/split.rs`, `crates/tinker-pdf/tests/split.rs` | `barcode_separators_split`: generated documents with barcode separator pages split into the expected pieces. | ED-12.1, ED-50 |
 | ED-12.5 | build | `tpdf split --by count\|outline\|size\|blank\|barcode`. | `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs` | CLI tests run each strategy over generated documents to the facade's pieces. | ED-12.2, ED-12.3, ED-12.4 |

@@ -2,10 +2,10 @@
 //!
 //! Feature documentation: `docs/features/editing.md`, *Splitting a document*.
 //!
-//! Each way of splitting ([`by_count`], [`by_outline`]) says where the pieces of a
-//! document are and changes nothing: a [`Piece`] is a list of its pages and a name
-//! for its file. [`Piece::editor`] is the document it makes, and [`Piece::save`]
-//! writes it.
+//! Each way of splitting ([`by_count`], [`by_outline`], [`by_size`]) says where
+//! the pieces of a document are and changes nothing: a [`Piece`] is a list of its
+//! pages and a name for its file. [`Piece::editor`] is the document it makes, and
+//! [`Piece::save`] writes it.
 //!
 //! # What a piece carries
 //!
@@ -73,16 +73,29 @@ pub enum SplitWarning {
         /// Its title, as the document has it.
         title: String,
     },
+    /// A page is over the limit by itself, and so is the piece it is.
+    PageOverLimit {
+        /// Its place in the document, counted from zero.
+        page: u32,
+        /// How many bytes the piece is.
+        bytes: usize,
+    },
 }
 
 impl fmt::Display for SplitWarning {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let SplitWarning::ItemWithoutPage { item, title } = self;
-        write!(
-            f,
-            "no piece begins with item {} of the outline, {title:?}, which goes to no page",
-            item + 1
-        )
+        match self {
+            SplitWarning::ItemWithoutPage { item, title } => write!(
+                f,
+                "no piece begins with item {} of the outline, {title:?}, which goes to no page",
+                item + 1
+            ),
+            SplitWarning::PageOverLimit { page, bytes } => write!(
+                f,
+                "page {} is over the limit by itself, at {bytes} bytes",
+                u64::from(*page) + 1
+            ),
+        }
     }
 }
 
@@ -252,6 +265,70 @@ pub fn by_outline(document: &Document) -> Result<Split, SplitError> {
         let mut piece = Piece::between(from, after.max(from.saturating_add(1)));
         piece.name = names.give(name);
         split.pieces.push(piece);
+    }
+    Ok(split)
+}
+
+/// Splits `document` into pieces of at most `limit` bytes each, every one of as
+/// many pages as keep it so, named by their pages as [`by_count`] names them.
+/// How large one is, is how large [`Piece::save`] writes it with `options`, so
+/// it is to be written with the same.
+///
+/// A page that is larger by itself is a piece by itself, and
+/// [`SplitWarning::PageOverLimit`] says so.
+///
+/// Each piece is written more than once to find where it ends: about twice
+/// where the pages are much alike, and more often where one piece has many more
+/// of them than the one before.
+///
+/// # Errors
+///
+/// [`SplitError::Setting`] for a `limit` of nothing.
+pub fn by_size(
+    document: &Document,
+    limit: usize,
+    options: &SaveOptions,
+) -> Result<Split, SplitError> {
+    if limit == 0 {
+        return Err(SplitError::Setting("limit"));
+    }
+    let count = document.page_count();
+    let mut split = Split::default();
+    let mut from = 0;
+    let mut had = 1;
+    while from < count {
+        let left = count.saturating_sub(from);
+        // The most pages found to fit, and the fewest found not to, with how
+        // large they are.
+        let mut fit = 0;
+        let mut over: Option<(u32, usize)> = None;
+        let mut pages = had.clamp(1, left);
+        let mut step = 1u32;
+        loop {
+            let piece = Piece::between(from, from.saturating_add(pages));
+            let bytes = piece.save(document, options)?.bytes.len();
+            match bytes <= limit {
+                true => fit = pages,
+                false => over = Some((pages, bytes)),
+            }
+            pages = match over {
+                None if fit >= left => break,
+                None => fit.saturating_add(step).min(left),
+                Some((over, _)) if over.saturating_sub(fit) <= 1 => break,
+                Some((over, _)) if fit == 0 => over.saturating_sub(step).max(1),
+                Some((over, _)) => fit + (over - fit) / 2,
+            };
+            step = step.saturating_mul(2);
+        }
+        if let (0, Some((_, bytes))) = (fit, over) {
+            split
+                .warnings
+                .push(SplitWarning::PageOverLimit { page: from, bytes });
+        }
+        had = fit.max(1);
+        let to = from.saturating_add(had);
+        split.pieces.push(Piece::between(from, to));
+        from = to;
     }
     Ok(split)
 }
