@@ -95,6 +95,7 @@ fn jpeg(bytes: &[u8], most: usize) -> (Result<Image, Refused>, u64) {
         | JpegError::Differential
         | JpegError::UnsupportedPrecision
         | JpegError::UnsupportedComponents => Refused::Undecoded,
+        JpegError::ExceedsOutputLimit => Refused::TooLarge,
         JpegError::Truncated => Refused::CutOff,
         JpegError::NotJpeg => Refused::Broken,
     });
@@ -342,12 +343,22 @@ mod tests {
         assert_eq!(read(&squeezed), Err(Refused::Undecoded));
 
         // Neither more bytes than are left nor more work.
-        let less = |bytes, samples| {
+        let less = |file: &[u8], bytes, samples| {
             let mut budget = Budget::of(bytes, 0).drawing(samples);
-            decoded(ImageFormat::Png, &png, &mut budget)
+            decoded(ImageFormat::Png, file, &mut budget)
         };
-        assert_eq!(less(2, 1000), Err(Refused::TooLarge));
-        assert_eq!(less(3, 1), Err(Refused::TooLong));
-        assert!(less(3, 1000).is_ok());
+        assert_eq!(less(&png, 2, 1000), Err(Refused::TooLarge));
+        assert_eq!(less(&png, 3, 1), Err(Refused::TooLong));
+        assert!(less(&png, 3, 1000).is_ok());
+        let grey = JpegSource {
+            width: 8,
+            height: 8,
+            colour: JpegSourceColour::Gray,
+            stride: 8,
+            data: &[200; 64],
+        };
+        let jpeg = jpeg_encode(&grey, &JpegOptions::default()).expect("encodes");
+        assert_eq!(less(&jpeg, 63, 10_000), Err(Refused::TooLarge));
+        assert!(less(&jpeg, 64, 10_000).is_ok());
     }
 }

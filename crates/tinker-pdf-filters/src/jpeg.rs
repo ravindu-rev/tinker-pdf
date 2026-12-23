@@ -328,6 +328,8 @@ pub enum JpegError {
     UnsupportedPrecision,
     /// The file ended before the image did, past any hope of recovery.
     Truncated,
+    /// The image's samples take more bytes than the caller allows them.
+    ExceedsOutputLimit,
     /// A component count no colour model covers.
     UnsupportedComponents,
 }
@@ -1064,7 +1066,7 @@ fn finish_wide(scanned: Scanned, max_output: usize) -> Result<JpegWide, JpegErro
         .saturating_mul(components.len())
         > max_output
     {
-        return Err(JpegError::Truncated);
+        return Err(JpegError::ExceedsOutputLimit);
     }
     let half = 1u16 << (precision - 1);
     let h_max = components.iter().map(|c| c.h).max().unwrap_or(1).max(1);
@@ -1588,7 +1590,7 @@ fn scan_frame_counted(
                     let Some(grid) = allocate(&mut components, width, height, max_output, streams)
                     else {
                         warnings.push(Warning::OutputCapHit);
-                        return Err(JpegError::Truncated);
+                        return Err(JpegError::ExceedsOutputLimit);
                     };
                     mcus = grid;
                     allocated = true;
@@ -2393,7 +2395,7 @@ fn finish(
         .saturating_mul(components.len());
     if needed > max_output {
         warnings.push(Warning::OutputCapHit);
-        return Err(JpegError::Truncated);
+        return Err(JpegError::ExceedsOutputLimit);
     }
 
     if precision > 8 {
@@ -7326,7 +7328,7 @@ mod tests {
             let mut kept = Kept::default();
             assert_eq!(
                 decode_strips(&bytes, 64 * 48 - 1, scale, &mut kept).err(),
-                Some(JpegError::Truncated),
+                Some(JpegError::ExceedsOutputLimit),
                 "{scale:?}"
             );
             assert!(
@@ -7341,6 +7343,11 @@ mod tests {
             );
             assert!(decode_strips(&tiny_gray(), 0, scale, &mut Kept::default()).is_err());
         }
+        // Whole, at its own precision as well.
+        let past = Some(JpegError::ExceedsOutputLimit);
+        assert_eq!(decode(&bytes, 64 * 48 - 1).err(), past);
+        let wide = decode_wide(&bytes, 64 * 48 - 1, JpegTransform::Unstated);
+        assert_eq!(wide.err(), past);
     }
 
     /// **Arbitrary bytes terminate at every scale**, as they do at full size:

@@ -243,7 +243,7 @@ pub(super) fn finish_planes(
         .saturating_mul(components.len());
     if needed > max_output {
         warnings.push(Warning::OutputCapHit);
-        return Err(JpegError::Truncated);
+        return Err(JpegError::ExceedsOutputLimit);
     }
 
     if precision > 8 {
