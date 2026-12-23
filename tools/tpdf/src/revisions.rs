@@ -245,8 +245,7 @@ mod tests {
 
     /// `name` in a directory of `test`'s own.
     fn scratch(test: &str, name: &str) -> String {
-        let dir = std::env::temp_dir().join(format!("tpdf-revisions-{test}"));
-        std::fs::create_dir_all(&dir).expect("a scratch directory");
+        let dir = crate::scratch::directory(&format!("revisions-{test}"));
         let path = dir.join(name).to_string_lossy().replace('\\', "/");
         let _ = std::fs::remove_file(&path);
         path

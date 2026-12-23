@@ -27,6 +27,8 @@ mod doubled_peak;
 mod grep;
 mod images;
 mod revisions;
+#[cfg(test)]
+mod scratch;
 mod source;
 mod writing;
 
@@ -5761,12 +5763,7 @@ mod tests {
 
     /// An empty directory of this test's own, named after it.
     fn scratch(name: &str) -> String {
-        let dir = std::env::temp_dir().join(format!("tpdf-render-{name}"));
-        // Emptied rather than reused: a file left by an earlier run would make
-        // "the page after the failure was written" true for the wrong reason.
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("a scratch directory");
-        dir.to_string_lossy().replace('\\', "/")
+        crate::scratch::empty(&format!("render-{name}"))
     }
 
     fn render_options(dir: &str, jobs: &str) -> Options {
@@ -6049,9 +6046,7 @@ mod tests {
     fn every_job_count_writes_the_bytes_one_job_writes() {
         const PAGES: u32 = 23;
         let bytes = mixed_pages(PAGES);
-        // The process as well as the test in the name, so that two builds of
-        // this binary running at once do not empty each other's directory.
-        let dir = scratch(&format!("every-job-count-{}", std::process::id()));
+        let dir = scratch("every-job-count");
         let path = format!("{dir}/doc.pdf");
         std::fs::write(&path, &bytes).expect("the document is written");
 
@@ -6133,8 +6128,7 @@ mod tests {
             }
         }
 
-        // Kept when the test fails, for a person to look at; a passing run's
-        // directory would only pile up, one per process.
+        // Kept when the test fails, for a person to look at.
         let _ = std::fs::remove_dir_all(&dir);
     }
 

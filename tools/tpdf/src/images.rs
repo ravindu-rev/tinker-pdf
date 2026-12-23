@@ -438,10 +438,7 @@ mod tests {
     };
 
     fn scratch(name: &str) -> String {
-        let dir = std::env::temp_dir().join(format!("tpdf-images-{name}"));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("a scratch directory");
-        dir.to_string_lossy().replace('\\', "/")
+        crate::scratch::empty(&format!("images-{name}"))
     }
 
     fn parse(args: &[&str]) -> Options {

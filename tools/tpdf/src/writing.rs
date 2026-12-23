@@ -1426,10 +1426,7 @@ pub(crate) mod tests {
 
     /// An empty directory of this test's own, named after it.
     pub(crate) fn scratch(name: &str) -> String {
-        let dir = std::env::temp_dir().join(format!("tpdf-writing-{name}"));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("a scratch directory");
-        dir.to_string_lossy().replace('\\', "/")
+        crate::scratch::empty(&format!("writing-{name}"))
     }
 
     pub(crate) fn parse(args: &[&str]) -> Options {

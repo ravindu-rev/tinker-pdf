@@ -221,8 +221,7 @@ mod tests {
 
     /// `name` in a directory of `test`'s own, with no file there yet.
     fn scratch(test: &str, name: &str) -> String {
-        let dir = std::env::temp_dir().join(format!("tpdf-compare-{test}"));
-        std::fs::create_dir_all(&dir).expect("a scratch directory");
+        let dir = crate::scratch::directory(&format!("compare-{test}"));
         let path = dir.join(name).to_string_lossy().replace('\\', "/");
         let _ = std::fs::remove_file(&path);
         path
