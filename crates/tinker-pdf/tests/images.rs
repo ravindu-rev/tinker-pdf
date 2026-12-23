@@ -591,6 +591,83 @@ fn page_with_image(keys: &str, data: &[u8]) -> Vec<u8> {
     file
 }
 
+/// The rows of an image are as wide as its dictionary says, past 65 536 samples too: each row
+/// of this one is black in its left half and white in its right, and the page is drawn so.
+#[test]
+fn a_very_wide_image_is_read_by_its_own_rows() {
+    let (width, rows) = (70_000, 4);
+    let row = [vec![0u8; width / 2], vec![255; width / 2]].concat();
+    let keys = format!("/Width {width} /Height {rows} /ColorSpace /DeviceGray /BitsPerComponent 8");
+    let bitmap = render(page_with_image(&keys, &vec![row; rows].concat()));
+    for y in [1, 7, 12, 18] {
+        assert_eq!(pixel(&bitmap, 5, y), (0, 0, 0), "row {y}");
+        assert_eq!(pixel(&bitmap, 15, y), (255, 255, 255), "row {y}");
+    }
+    assert!(bitmap.warnings.is_empty(), "{:?}", bitmap.warnings);
+
+    let listed = Document::open(page_with_image(&keys, &[])).expect("it opens");
+    let listed = listed.page(0).expect("a page").images();
+    let size = listed.first().map(|image| (image.width, image.height));
+    assert_eq!(size, Some((width as u32, rows as u32)));
+}
+
+/// An image costs what its stream holds and no more than a picture of a file of its own, whatever
+/// size a few bytes of dictionary give it: one that is hardly there is drawn by fewer samples,
+/// what it is missing as it always is, and says so. A fax is missing white, and any other image
+/// zeros.
+#[test]
+fn an_image_that_is_hardly_there_costs_no_more_than_a_picture() {
+    let missing = tinker_pdf::RenderWarning::DamagedImage {
+        name: "Im0".to_string(),
+        reason: "samples-missing".to_string(),
+    };
+    let (black, white, red) = ((0, 0, 0), (255, 255, 255), (255, 0, 0));
+    let fax = "/ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /CCITTFaxDecode \
+               /DecodeParms << /K -1 /Columns 65536 >>";
+    let sizes = [
+        "/Width 65536 /Height 65536",
+        "/Width 2147483647 /Height 2147483647",
+    ];
+    for (size, keys, shown) in [
+        (
+            sizes[0],
+            "/ColorSpace /DeviceGray /BitsPerComponent 8",
+            black,
+        ),
+        (
+            sizes[1],
+            "/ColorSpace /DeviceGray /BitsPerComponent 8",
+            black,
+        ),
+        (sizes[1], "/ImageMask true /BitsPerComponent 1", black),
+        (
+            sizes[1],
+            "/ColorSpace [/Indexed /DeviceRGB 1 <FF000000FF00>] /BitsPerComponent 4",
+            red,
+        ),
+        (sizes[0], fax, white),
+        (sizes[1], fax, white),
+    ] {
+        let what = format!("{size} {keys}");
+        let bitmap = render(page_with_image(&what, b""));
+        assert_eq!(pixel(&bitmap, 10, 10), shown, "{what}");
+        assert!(
+            bitmap.warnings.contains(&missing),
+            "{what}: {:?}",
+            bitmap.warnings
+        );
+    }
+
+    let content = b"q 20 0 0 20 0 0 cm BI /W 2147483647 /H 65536 /CS /G /BPC 8 ID \0 EI Q";
+    let bitmap = render(page_with_content(content));
+    assert_eq!(pixel(&bitmap, 10, 10), black);
+    let says_so = |warning: &tinker_pdf::RenderWarning| {
+        matches!(warning, tinker_pdf::RenderWarning::DamagedImage { reason, .. }
+            if reason == "samples-missing")
+    };
+    assert!(bitmap.warnings.iter().any(says_so), "{:?}", bitmap.warnings);
+}
+
 /// A spot colour whose tints run from white to red, so a sample's tint is
 /// told from its grey by the green and blue it takes away (8.6.6.4).
 const SPOT: &str = "[/Separation /Spot /DeviceRGB << /FunctionType 2 /Domain [0 1] \

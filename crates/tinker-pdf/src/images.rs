@@ -1519,7 +1519,8 @@ impl Listing<'_> {
             (Some(_), _) | (None, Base::Grey) => 1,
             (None, Base::Rgb) => 3,
         };
-        let row_bytes = (width as usize * channels * usize::from(bits)).div_ceil(8);
+        let row_bits = (width as usize).saturating_mul(channels * usize::from(bits));
+        let row_bytes = row_bits.div_ceil(8);
         // The listing keeps a short stream's samples as they came (8.9.3),
         // and a PNG's rows are whole: a file of fewer would invent the rest.
         let whole = |samples: &[u8], row_bytes: usize| {
@@ -1591,7 +1592,9 @@ impl Listing<'_> {
                 && (soft.width, soft.height, soft.bits_per_component) == (width, height, bits)
                 && whole(
                     &soft.samples,
-                    (width as usize * usize::from(bits)).div_ceil(8),
+                    (width as usize)
+                        .saturating_mul(usize::from(bits))
+                        .div_ceil(8),
                 )
         });
 

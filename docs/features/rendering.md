@@ -719,6 +719,18 @@ an image XObject as for an inline image
 (`a_flate_stream_cut_short_is_named_damaged_on_both_paths`,
 `a_jpeg_cut_short_is_named_damaged_on_both_paths`).
 
+Samples that a stream stops short of are zero, and those of a fax white. An
+image is read into as much memory as its dictionary gives it samples, and a
+dictionary of a few bytes gives it any number, so one is read whole where its
+stream holds a quarter of it or it has no more than 2²⁶ pixels, as many samples
+as the largest picture that is decoded from a file of its own. Of a larger one
+every second column and row is read, or every fourth and so on, until it has no
+more pixels than either allows and no more than a stream of one bit a pixel
+holds, 2³⁰; the render names it, `RenderWarning::DamagedImage` with the reason
+`samples-missing` (`resources/held.rs`,
+`an_image_that_is_hardly_there_costs_no_more_than_a_picture`). An image that a
+stream can hold is never read so, however large it is.
+
 An image XObject and an inline image are read by one sample loop. An 8-bit
 DeviceGray or DeviceRGB image whose `/Decode` pairs are each `[0 1]` or
 absent, with no colour key and no `/ImageMask`, is its own colour: its

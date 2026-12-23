@@ -3805,9 +3805,10 @@ whether a request hits moves no pixel. Two rules keep it so:
 
 Today an image is decoded whole, whatever memory it takes, under the decode
 ceiling every stream decodes under (`MAX_DECODED_STREAM`); a decode that
-reaches the ceiling is drawn as far as it got and named by `DamagedImage`, and
-a codec this build refuses draws ruling 2's placeholder, named by
-`UnsupportedImage`. Nothing measures the image against memory, so there is
+reaches the ceiling is drawn as far as it got and named by `DamagedImage`, as
+is a very large image whose stream holds hardly any of it, which is read at
+fewer samples ([rendering](../features/rendering.md), "Images"); and a codec
+this build refuses draws ruling 2's placeholder, named by `UnsupportedImage`. Nothing measures the image against memory, so there is
 nothing yet that "aborts": the refusal a budget-bound engine would otherwise
 reach for is the placeholder, and this replaces it with a smaller picture.
 

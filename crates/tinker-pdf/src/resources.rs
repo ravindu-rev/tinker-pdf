@@ -49,10 +49,12 @@ use crate::optional::OptionalContent;
 use crate::stats::{self, Counter, Work};
 use crate::three_d::on_page;
 use crate::{LayerOptions, SoftProof, Usage};
+use held::{Drawn, Fax, Held};
 use jpx_colour::FileColour;
 use tinker_pdf_shape::unicode::LetterCase;
 
 mod glyph_text;
+mod held;
 mod image_mask;
 mod jpx_colour;
 pub(crate) use glyph_text::{drawn_otherwise, read_font};
@@ -83,6 +85,11 @@ const MASK_NOT_APPLIED: &str = "mask-not-applied";
 /// And of a JPEG 2000 image drawn in the device space of as many components as
 /// it has, whose file says that its colours are others.
 const COLOUR_NOT_READ: &str = "colour-not-read";
+
+/// [`tinker_pdf_render::RenderWarning::DamagedImage`]'s reason for a very large
+/// image that is drawn by fewer samples than it has, since its stream holds
+/// hardly any of them ([`held`]).
+const SAMPLES_MISSING: &str = "samples-missing";
 
 /// The most glyph outlines [`Caches::outlines`] keeps: a hostile document
 /// could ask for millions of codes.
@@ -2148,14 +2155,8 @@ pub(crate) const INLINE_NAME: &str = "inline";
 /// What an inline image's filter chain produced: samples, or the still-coded
 /// bytes of a codec that returns its own pixels.
 pub(crate) enum InlineSamples {
-    /// Samples for the sample loop; `fax` when they are a fax's packed
-    /// one-bit samples, whatever `/BitsPerComponent` said.
-    Samples {
-        /// The samples.
-        bytes: Vec<u8>,
-        /// Whether a CCITT decode produced them.
-        fax: bool,
-    },
+    /// Samples for the sample loop.
+    Held(Held),
     /// A JPEG, for [`jpeg_samples`].
     Jpeg(Vec<u8>),
     /// A JPEG 2000 codestream, for [`PageResources::jpx_samples`].
@@ -10220,7 +10221,8 @@ impl PageResources {
     }
 
     /// Decodes a CCITT stream into the packed one-bit samples the sample loop
-    /// in [`Self::decode_image_at`] reads (7.4.6).
+    /// in [`Self::decode_image_at`] reads (7.4.6), for an image `height` rows
+    /// high.
     ///
     /// **The single entry point for fax data in this file.** The XObject path
     /// reaches it above; gap 08 routes `decode_inline` to this same function
@@ -10230,46 +10232,25 @@ impl PageResources {
     /// to the compiler and would go on producing the old shape in silence.
     ///
     /// `/Columns` is the *coding* width and need not be `/Width` — Table 11
-    /// defaults it to 1728 whatever the image is — so the decoded rows are
-    /// re-laid at the image's own width here. The bits past `/Columns` in a
-    /// decoded row are white, so a wider image gains white rather than an edge
-    /// that is not in the fax.
-    fn ccitt_samples(
-        &self,
-        dict: &Dict,
-        coded: &[u8],
-        width: u32,
-        height: u32,
-        name: &[u8],
-    ) -> Vec<u8> {
+    /// defaults it to 1728 whatever the image is — so whoever reads the rows
+    /// lays them at the image's own width ([`Fax::laid`]).
+    fn ccitt_samples(&self, dict: &Dict, coded: &[u8], height: u32, name: &[u8]) -> Fax {
         let params = self.ccitt_params(dict, height);
 
         // The same ceiling every other stream in the document decodes under.
         // Every row costs at least one bit of input, so the decode is bounded
         // by the coded length long before it reaches this.
-        let (packed, warnings) = ccitt_decode(coded, &params, limits::MAX_DECODED_STREAM);
+        let (rows, warnings) = ccitt_decode(coded, &params, limits::MAX_DECODED_STREAM);
         for warning in warnings {
             // Ruling 10. These were discarded, so a fax with half its rows
             // missing was reported as a clean render of a mostly blank page.
             self.report_damaged_image(name, warning);
         }
-
-        let coded_stride = (params.columns as usize).div_ceil(8);
-        let stride = (width as usize).div_ceil(8);
-        let white = if params.black_is_1 { 0x00 } else { 0xFF };
-        let mut samples = vec![white; (height as usize).saturating_mul(stride)];
-        let run = stride.min(coded_stride);
-        for y in 0..height as usize {
-            let from = y * coded_stride;
-            let to = y * stride;
-            let (Some(source), Some(target)) =
-                (packed.get(from..from + run), samples.get_mut(to..to + run))
-            else {
-                break;
-            };
-            target.copy_from_slice(source);
+        Fax {
+            rows,
+            columns: params.columns,
+            white: if params.black_is_1 { 0x00 } else { 0xFF },
         }
-        samples
     }
 
     /// A fax's Table 11 parameters, read from its `/DecodeParms` for an image
@@ -11131,7 +11112,7 @@ impl PageResources {
         last_filter: Option<&[u8]>,
         geometry: (u32, u32, u32),
         name: &[u8],
-    ) -> Result<(Vec<u8>, u32), String> {
+    ) -> Result<Held, String> {
         let (width, height, bpc) = geometry;
         // CCITT data likewise arrives still coded, and carries its own
         // parameters in /DecodeParms — but unlike a JPEG it decodes to
@@ -11162,7 +11143,7 @@ impl PageResources {
             let raw = self
                 .image_input(reference, name)
                 .map_err(|_| "CCITTFaxDecode".to_string())?;
-            self.ccitt_samples(dict, &raw, width, height, name)
+            return Ok(Held::Fax(self.ccitt_samples(dict, &raw, height, name)));
         } else {
             // Everything else decodes to raw samples.
             self.samples(reference, name)
@@ -11173,8 +11154,34 @@ impl PageResources {
         // `/BitsPerComponent` are common and the clamp already reads an absent
         // key as 1; one that writes 8 would otherwise read each row eight
         // times too wide.
-        let bpc = if fax || jbig2 { 1 } else { bpc };
-        Ok((data, bpc))
+        let bits = if jbig2 { 1 } else { bpc };
+        Ok(Held::Rows { data, bits })
+    }
+
+    /// What a draw reads of image `name`, of `size` by its dictionary and of
+    /// `components` a pixel, whose stream holds `held`: of a very large one
+    /// that is hardly there, fewer samples than it has, which is said
+    /// (ruling 10).
+    fn drawn(&self, held: Held, size: (u32, u32), components: usize, name: &[u8]) -> Drawn {
+        let drawn = held.drawn(size, components);
+        if drawn.size != size {
+            self.report_image(name, SAMPLES_MISSING);
+        }
+        drawn
+    }
+
+    /// `/Width` and `/Height` of an image whose last filter is `last`, as they
+    /// are stated, and 0 for one that is no such number. A fax and a JBIG2
+    /// image have no more of either than [`Self::ccitt_params`] allows, which
+    /// their decoders are read to.
+    fn stated_size(&self, dict: &Dict, last: Option<&[u8]>) -> (u32, u32) {
+        let is_bilevel = matches!(last, Some(b"CCITTFaxDecode" | b"CCF" | b"JBIG2Decode"));
+        let most = if is_bilevel { 1 << 16 } else { u32::MAX };
+        let side = |key: &[u8]| {
+            let side = self.doc.resolve_key(dict, self.name(key)).as_int();
+            side.unwrap_or(0).clamp(0, i64::from(most)) as u32
+        };
+        (side(b"Width"), side(b"Height"))
     }
 
     /// A JPEG 2000 codestream's samples, decoded and **not** converted: the
@@ -11229,8 +11236,9 @@ impl PageResources {
                 .as_int()
                 .unwrap_or(0)
         };
-        let width = int(b"Width").clamp(0, 1 << 16) as u32;
-        let height = int(b"Height").clamp(0, 1 << 16) as u32;
+        // The final filter decides how the bytes are read.
+        let last_filter = self.last_filter(&dict);
+        let (width, height) = self.stated_size(&dict, last_filter.as_deref());
         if width == 0 || height == 0 {
             return Err("empty".to_string());
         }
@@ -11264,8 +11272,6 @@ impl PageResources {
             .map(|v| v.chunks_exact(2).map(|c| (c[0], c[1])).collect())
             .unwrap_or_default();
 
-        // The final filter decides how the bytes are read.
-        let last_filter = self.last_filter(&dict);
         // The samples of a codec that are read whole, for a matte to be taken
         // out of them.
         let mut whole = None;
@@ -11316,13 +11322,16 @@ impl PageResources {
             None => {
                 let geometry = (width, height, bpc);
                 let last = last_filter.as_deref();
-                let (data, bits) = self.stream_samples(&dict, reference, last, geometry, name)?;
+                let held = self.stream_samples(&dict, reference, last, geometry, name)?;
                 let space = self.image_space(&dict, name);
+                let space = space.unwrap_or(ColorSpace::DeviceGray);
+                let Drawn { data, bits, size } =
+                    self.drawn(held, (width, height), space.components(), name);
                 Whole {
                     data,
                     bits,
-                    size: (width, height),
-                    space: space.unwrap_or(ColorSpace::DeviceGray),
+                    size,
+                    space,
                     decode: Vec::new(),
                     opacity: None,
                     keyed: Vec::new(),
@@ -11424,7 +11433,8 @@ impl PageResources {
     }
 
     /// An inline image's samples as its filter chain leaves them (8.9.7), or
-    /// the still-coded bytes of a codec that describes itself.
+    /// the still-coded bytes of a codec that describes itself. `geometry` is
+    /// the dictionary's, as [`Self::stream_samples`] takes it.
     ///
     /// Split out of [`Self::decode_inline`] so the renderer and
     /// [`crate::Page::images`] run one chain: the one the document would have
@@ -11433,14 +11443,13 @@ impl PageResources {
         &self,
         dict: &Dict,
         data: &[u8],
-        width: u32,
-        height: u32,
+        (_, height, bits): (u32, u32, u32),
     ) -> Result<InlineSamples, String> {
         use tinker_pdf_filters::ImageCodec;
 
         let (codec, bytes) = self.inline_input(dict, data)?;
         match codec {
-            None => Ok(InlineSamples::Samples { bytes, fax: false }),
+            None => Ok(InlineSamples::Held(Held::Rows { data: bytes, bits })),
             Some(ImageCodec::Dct) => Ok(InlineSamples::Jpeg(bytes)),
             Some(ImageCodec::Jpx) => Ok(InlineSamples::Jpx(bytes)),
             // Gap 16's single entry point, not a second call site. A fax
@@ -11450,10 +11459,10 @@ impl PageResources {
             // it returns, so a copy of this made here would have gone on
             // producing the old byte-per-pixel shape with nothing in the build
             // able to notice.
-            Some(ImageCodec::Ccitt) => Ok(InlineSamples::Samples {
-                bytes: self.ccitt_samples(dict, &bytes, width, height, INLINE_NAME.as_bytes()),
-                fax: true,
-            }),
+            Some(ImageCodec::Ccitt) => {
+                let fax = self.ccitt_samples(dict, &bytes, height, INLINE_NAME.as_bytes());
+                Ok(InlineSamples::Held(Held::Fax(fax)))
+            }
             // `inline_input` hands on no other codec.
             Some(_) => Err(INLINE_NAME.to_string()),
         }
@@ -11593,8 +11602,7 @@ impl PageResources {
                 .as_int()
                 .unwrap_or(0)
         };
-        let width = int(b"Width").clamp(0, 1 << 16) as u32;
-        let height = int(b"Height").clamp(0, 1 << 16) as u32;
+        let (width, height) = self.stated_size(dict, self.last_filter(dict).as_deref());
         if width == 0 || height == 0 {
             return Err("inline".to_string());
         }
@@ -11634,8 +11642,8 @@ impl PageResources {
             .map(|v| v.chunks_exact(2).map(|c| (c[0], c[1])).collect())
             .unwrap_or_default();
 
-        let (bytes, fax) = match self.inline_samples(dict, data, width, height)? {
-            InlineSamples::Samples { bytes, fax } => (bytes, fax),
+        let held = match self.inline_samples(dict, data, (width, height, bpc))? {
+            InlineSamples::Held(held) => held,
             // The same decoder, through the same helper, as an image XObject:
             // a JPEG returns its own dimensions and its own colour, so it does
             // not join the sample loop below.
@@ -11691,12 +11699,13 @@ impl PageResources {
                 );
             }
         };
-        // 7.4.6: fax output is one bit per pixel whatever the dictionary
-        // claims, exactly as on the XObject path.
-        let bpc = if fax { 1 } else { bpc };
-
         let space = self.inline_space(dict).unwrap_or(ColorSpace::DeviceGray);
         let n = if is_mask { 1 } else { space.components() };
+        let Drawn {
+            data: bytes,
+            bits: bpc,
+            size: (width, height),
+        } = self.drawn(held, (width, height), n, INLINE_NAME.as_bytes());
 
         // An inline image is read with no colour key, and carries no soft
         // mask (Table 93), so a one-bit image of one component is held as its
@@ -12220,11 +12229,12 @@ impl PageResources {
                 let geometry = (width, height, stored.bits);
                 let filter = self.last_filter(dict);
                 let read = self.stream_samples(dict, reference, filter.as_deref(), geometry, b"");
-                of(read.ok()?.0)
+                of(read.ok()?.whole(stored.size).0)
             }
             (_, Picture::Inline(_, data)) => {
-                match self.inline_samples(dict, data, width, height).ok()? {
-                    InlineSamples::Samples { bytes, .. } => of(bytes),
+                let geometry = (width, height, stored.bits);
+                match self.inline_samples(dict, data, geometry).ok()? {
+                    InlineSamples::Held(held) => of(held.whole(stored.size).0),
                     InlineSamples::Jpeg(_) | InlineSamples::Jpx(_) => return None,
                 }
             }
@@ -12475,7 +12485,10 @@ impl PageResources {
                     _ => crate::SampleCodec::Stream,
                 };
                 match self.stream_samples(dict, reference, other, (width, height, bpc), name) {
-                    Ok((data, bits)) => take_samples(&mut image, data, bits),
+                    Ok(held) => {
+                        let (data, bits) = held.whole((width, height));
+                        take_samples(&mut image, data, bits);
+                    }
                     Err(why) => image.refused = Some(why),
                 }
             }
@@ -12577,13 +12590,15 @@ impl PageResources {
         if self.op.lists_unsampled() {
             return Some(image);
         }
+        let stated_geometry = (width, height, bpc);
         let ((), warnings) =
-            self.capturing(|| match self.inline_samples(dict, data, width, height) {
-                Ok(InlineSamples::Samples { bytes, fax }) => {
-                    if fax {
+            self.capturing(|| match self.inline_samples(dict, data, stated_geometry) {
+                Ok(InlineSamples::Held(held)) => {
+                    if matches!(held, Held::Fax(_)) {
                         image.codec = crate::SampleCodec::CcittFax;
                     }
-                    take_samples(&mut image, bytes, if fax { 1 } else { bpc });
+                    let (data, bits) = held.whole((width, height));
+                    take_samples(&mut image, data, bits);
                 }
                 Ok(InlineSamples::Jpeg(bytes)) => {
                     image.codec = crate::SampleCodec::Dct;
@@ -12910,7 +12925,8 @@ impl PageResources {
                 return Ok(self.is_in_device_colour(raw));
             }
             SampleCodec::CcittFax => {
-                image.samples = self.ccitt_samples(dict, raw, image.width, image.height, name);
+                let fax = self.ccitt_samples(dict, raw, image.height, name);
+                image.samples = Held::Fax(fax).whole((image.width, image.height)).0;
             }
             // The last codec there is, and its refusal's reason is in what it
             // named.
@@ -12956,9 +12972,8 @@ impl PageResources {
     }
 
     /// `/Width`, `/Height`, `/ImageMask` and the depth, read as the renderer's
-    /// decode reads them: the geometry clamped to what it will allocate, and a
-    /// stencil mask one bit a sample whatever `/BitsPerComponent` says
-    /// (8.9.6.2).
+    /// decode reads them: a stencil mask one bit a sample whatever
+    /// `/BitsPerComponent` says (8.9.6.2).
     fn geometry(&self, dict: &Dict) -> (u32, u32, bool, u32) {
         let int = |key: &[u8]| {
             self.doc
@@ -12966,8 +12981,7 @@ impl PageResources {
                 .as_int()
                 .unwrap_or(0)
         };
-        let width = int(b"Width").clamp(0, 1 << 16) as u32;
-        let height = int(b"Height").clamp(0, 1 << 16) as u32;
+        let (width, height) = self.stated_size(dict, self.last_filter(dict).as_deref());
         let stencil = self
             .doc
             .resolve_key(dict, self.name(b"ImageMask"))
