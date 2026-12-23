@@ -563,6 +563,7 @@ use tinker_pdf_content::filter::{self, Edits, Filter, Operations};
 use tinker_pdf_content::{
     write_number, write_operation, write_token, GraphicsState, Operation, Token, Tokenizer,
 };
+use tinker_pdf_cos::appearance::form_space;
 use tinker_pdf_cos::{
     font as cos_font, Dict, DocumentEditor, Font, Name, ObjRef, Object, Rect, Resolve, StreamData,
 };
@@ -2403,6 +2404,7 @@ impl Walk {
             // never through a copy).
             let (reference, dict) = resolve_mask_group(editor, resources, &used.name)?;
             let placement = Placing {
+                matrix: form_matrix(editor, &dict),
                 reference,
                 dict,
                 used,
@@ -2438,6 +2440,7 @@ impl Walk {
             }
             Some(b"Form") => {
                 let placement = Placing {
+                    matrix: form_matrix(editor, &dict),
                     reference,
                     dict,
                     used,
@@ -2458,13 +2461,14 @@ impl Walk {
         depth: u32,
     ) -> Option<usize> {
         let Placing {
+            matrix,
             reference,
             dict,
             used,
             scope,
         } = placing;
 
-        let inner = form_transform(editor, &dict, used.ctm);
+        let inner = matrix.then(used.ctm);
 
         let form = match self.by_number.get(&reference.num) {
             Some(&index) => index,
@@ -2582,6 +2586,9 @@ impl Walk {
 
 /// A form `Do` about to be entered.
 struct Placing<'a> {
+    /// The form's own `/Matrix`, as what draws it reads it: content
+    /// ([`form_matrix`]), or an annotation ([`form_space`]).
+    matrix: Matrix,
     reference: ObjRef,
     dict: Dict,
     used: &'a XObjectUse,
@@ -3003,18 +3010,19 @@ fn union(
     }
 }
 
-/// The transform a form's content is drawn under: its own `/Matrix`, then
-/// the transform in force at the `Do` (8.10.2).
-fn form_transform(editor: &DocumentEditor, dict: &Dict, ctm: Matrix) -> Matrix {
-    let matrix = Resolve::resolve_key(editor, dict, editor.intern(b"Matrix"))
+/// The `/Matrix` of a form that content draws, which its content is drawn under
+/// before the transform in force at the `Do` (8.10.2), as the renderer reads it: the
+/// first six items of the array, and the identity where one of them is no number.
+fn form_matrix(editor: &DocumentEditor, dict: &Dict) -> Matrix {
+    let matrix = Resolve::resolve_key(editor, dict, editor.intern(b"Matrix"));
+    let numbers: Option<Vec<f64>> = matrix
         .as_array()
-        .map(|a| a.iter().filter_map(Object::as_number).collect::<Vec<f64>>())
-        .filter(|v| v.len() >= 6 && v.iter().all(|x| x.is_finite()))
-        .and_then(|v| Matrix::from_operands(&v));
-    match matrix {
-        Some(m) => m.then(ctm),
-        None => ctm,
-    }
+        .and_then(|items| items.get(..6))
+        .and_then(|items| items.iter().map(Object::as_number).collect());
+    numbers
+        .filter(|numbers| numbers.iter().all(|number| number.is_finite()))
+        .and_then(|numbers| Matrix::from_operands(&numbers))
+        .unwrap_or(Matrix::IDENTITY)
 }
 
 /// Cuts one content stream: [`rewrite`], and then again with every Type 3
@@ -3400,7 +3408,7 @@ fn draws_under(
                         let own = Resolve::resolve_key(measure.editor, &dict, Name::RESOURCES)
                             .as_dict()
                             .cloned();
-                        let placed = form_transform(measure.editor, &dict, used.ctm);
+                        let placed = form_matrix(measure.editor, &dict).then(used.ctm);
                         match &own {
                             Some(resources) => {
                                 let fonts = fonts_in(measure.editor, resources);
@@ -3562,9 +3570,11 @@ pub(crate) struct AppearanceAt {
     pub(crate) stream: ObjRef,
     /// The stream's dictionary.
     dict: Dict,
+    /// The form's own `/Matrix`, as an appearance is drawn by it.
+    matrix: Matrix,
     /// 12.5.5's matrix **A**: what maps the form's space, after its own
-    /// `/Matrix`, onto the page. The walk composes the `/Matrix` itself, as
-    /// it does for any form.
+    /// `/Matrix`, onto the page. The walk composes the two, as it does for any
+    /// form.
     fit: Matrix,
 }
 
@@ -3613,7 +3623,7 @@ pub(crate) fn appearances_on(editor: &DocumentEditor, page: ObjRef) -> Vec<Appea
                 let Some(dict) = editor.get(stream).and_then(|o| o.as_dict().cloned()) else {
                     continue;
                 };
-                let Some(fit) = appearance_fit(editor, &dict, rect) else {
+                let Some((matrix, fit)) = appearance_fit(editor, &dict, rect) else {
                     continue;
                 };
                 out.push(AppearanceAt {
@@ -3623,6 +3633,7 @@ pub(crate) fn appearances_on(editor: &DocumentEditor, page: ObjRef) -> Vec<Appea
                     state,
                     stream,
                     dict,
+                    matrix,
                     fit,
                 });
             }
@@ -3658,21 +3669,24 @@ pub(crate) fn appearance_streams(
     }
 }
 
-/// 12.5.5's matrix **A**, as `annots::fit` computes it for the renderer: the
-/// form's `/BBox` carried through its `/Matrix`, and the axis-aligned box of
-/// the result scaled and moved onto `/Rect`.
+/// The `/Matrix` of the appearance `form`, and 12.5.5's matrix **A**, as
+/// `annots::fit` computes it for the renderer: the form's `/BBox` carried
+/// through that `/Matrix`, and the axis-aligned box of the result scaled and
+/// moved onto `/Rect`. The box and the `/Matrix` are the renderer's too
+/// ([`form_space`]).
 ///
 /// `None` where the renderer draws nothing: a box with no extent, or one
 /// that is not finite. A form with no `/BBox` has nothing to fit and is drawn
 /// where its own matrix puts it, so **A** is the identity.
-fn appearance_fit(editor: &DocumentEditor, form: &Dict, rect: Rect) -> Option<Matrix> {
-    let Some(bbox) = Rect::read(editor, form, editor.intern(b"BBox")) else {
-        return Some(Matrix::IDENTITY);
+fn appearance_fit(editor: &DocumentEditor, form: &Dict, rect: Rect) -> Option<(Matrix, Matrix)> {
+    let (bbox, [a, b, c, d, e, f]) = form_space(editor, form);
+    let matrix = Matrix { a, b, c, d, e, f };
+    let Some(bbox) = bbox else {
+        return Some((matrix, Matrix::IDENTITY));
     };
     if bbox.is_empty() {
         return None;
     }
-    let matrix = form_transform(editor, form, Matrix::IDENTITY);
     let corners = [
         matrix.apply(bbox.x0, bbox.y0),
         matrix.apply(bbox.x1, bbox.y0),
@@ -3699,14 +3713,15 @@ fn appearance_fit(editor: &DocumentEditor, form: &Dict, rect: Rect) -> Option<Ma
     }
     let sx = (rect.x1 - rect.x0) / dx;
     let sy = (rect.y1 - rect.y0) / dy;
-    Some(Matrix {
+    let onto_rect = Matrix {
         a: sx,
         b: 0.0,
         c: 0.0,
         d: sy,
         e: rect.x0 - x0 * sx,
         f: rect.y0 - y0 * sy,
-    })
+    };
+    Some((matrix, onto_rect))
 }
 
 impl Walk {
@@ -3736,6 +3751,7 @@ impl Walk {
             mask: false,
         };
         let placing = Placing {
+            matrix: appearance.matrix,
             reference: appearance.stream,
             dict: appearance.dict.clone(),
             used: &used,
@@ -9844,11 +9860,11 @@ mod appearance_streams {
 
     /// Gives the form `stream` the entry `key`.
     fn with_entry(editor: &mut DocumentEditor, stream: ObjRef, key: &[u8], value: Object) {
-        let Some(Object::Dict(mut dict)) = editor.get(stream) else {
-            panic!("the form is a dictionary to its editor");
-        };
+        let form = editor.get(stream).expect("the form");
+        let mut dict = form.as_dict().expect("its dictionary").clone();
+        assert!(!dict.contains_key(Name::FILTER), "its content is plain");
         dict.insert(editor.intern(key), value);
-        let data = editor.stream_bytes(stream).expect("its content").to_vec();
+        let data = editor.stream_bytes(stream).expect("its content");
         editor.put_stream(stream, StreamData { dict, data });
     }
 
@@ -9897,6 +9913,52 @@ mod appearance_streams {
             0,
             "PUBLIC renders exactly as it did"
         );
+    }
+
+    /// A form is measured by the matrix it is drawn by, and one with a `/Matrix` that is
+    /// not six numbers is drawn by none (8.10.2): an appearance whose array has a seventh,
+    /// and a page's form, whose first six items are read, where one of them is no number.
+    #[test]
+    fn a_form_is_cut_by_the_matrix_it_is_drawn_by() {
+        let turned = [0.0, 1.0, -1.0, 0.0, 0.0, 0.0, 9.0];
+        let (doc, font) = page();
+        let mut editor = DocumentEditor::new(doc);
+        let stream = public_secret(&mut editor, font);
+        with_entry(&mut editor, stream, b"Matrix", numbers(&turned));
+        let ap = normal(&editor, stream);
+        let note = annotation(&editor, b"FreeText", rect_at(40.0), ap);
+        let entry = object(&mut editor, note);
+        annots(&mut editor, vec![entry]);
+        let shown = saved(&editor);
+
+        let mut editor = DocumentEditor::new(open(public_secret_drawn_by("/Fm0 Do")));
+        let page = editor.get(editor.page_refs()[0]).expect("the page");
+        let page = page.as_dict().expect("a dictionary");
+        let resources = Resolve::resolve_key(&editor, page, Name::RESOURCES);
+        let resources = resources.as_dict().expect("a dictionary");
+        let forms = Resolve::resolve_key(&editor, resources, editor.intern(b"XObject"));
+        let forms = forms.as_dict().expect("a dictionary");
+        let form = forms.get_ref(editor.intern(b"Fm0")).expect("the form");
+        let word = Object::Name(editor.intern(b"No"));
+        let two = || Object::Int(2);
+        let none = || Object::Int(0);
+        let items = vec![two(), word, none(), none(), two(), none(), none()];
+        with_entry(&mut editor, form, b"Matrix", Object::Array(items));
+        let drawn = saved(&editor);
+
+        for (bytes, bottom) in [(shown, 40.0), (drawn, 45.0)] {
+            let over = over_secret_at(bottom);
+            let before = render(bytes.clone());
+            assert!(ink_in(&before, 300.0, over) > 20, "SECRET starts inked");
+            let (after, report) = redact(open(bytes), &[band(over)]);
+            assert_eq!(report.glyphs, 6, "SECRET, and not PUBLIC");
+            assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+            let rendered = render(after);
+            assert_eq!(ink_in(&rendered, 300.0, over), 0, "no ink under the band");
+            let around = area(55.0, bottom, 101.0, bottom + 20.0);
+            let differing = differing_outside(&before, &rendered, 300.0, around);
+            assert_eq!(differing, 0, "PUBLIC renders exactly as it did");
+        }
     }
 
     /// 12.5.5 maps the form's `/BBox` **through its `/Matrix`** before

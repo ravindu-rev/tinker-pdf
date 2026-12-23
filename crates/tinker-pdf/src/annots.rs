@@ -49,7 +49,7 @@ use std::sync::Arc;
 use tinker_pdf_content::{
     interpret_appearance, replay, AppearanceForm, BlendMode, Composition, Device, Event, Matrix,
 };
-use tinker_pdf_cos::appearance::AppearanceKind;
+use tinker_pdf_cos::appearance::{form_space, AppearanceKind};
 use tinker_pdf_cos::{marks_a_view, pages as cos_pages, CosDocument, Dict, ObjRef, Object, Rect};
 use tinker_pdf_render::{DisplayRecorder, PixelFrame, RenderWarning, Renderer};
 
@@ -947,9 +947,7 @@ pub(crate) fn prepare(
     let object = doc.get(form).map_err(|_| NotDrawn::UnreadableAppearance)?;
     let form_dict = object.as_dict().ok_or(NotDrawn::UnreadableAppearance)?;
 
-    let matrix = matrix_of(doc, form_dict);
-    let bbox = Rect::read(&**doc, form_dict, doc.intern(b"BBox"));
-
+    let (bbox, matrix) = space_of(doc, form_dict);
     let transform = fit(bbox, matrix, rect).ok_or(NotDrawn::Degenerate)?;
     let bbox = bbox.filter(|bbox| !bbox.is_empty() && bbox.is_finite());
 
@@ -1060,8 +1058,8 @@ pub(crate) fn drawn(
     let Some(form_dict) = object.as_dict() else {
         return otherwise;
     };
-    let matrix = matrix_of(doc, form_dict);
-    match Rect::read(doc, form_dict, doc.intern(b"BBox")) {
+    let (bbox, matrix) = space_of(doc, form_dict);
+    match bbox {
         None => Drawn::Unbounded,
         // `fit` places a box it can scale onto the rectangle, and then the box
         // is non-empty and finite, which is when `prepare` clips to it.
@@ -1185,24 +1183,11 @@ fn state_of(doc: &CosDocument, annotation: &Dict, states: &Dict) -> Option<ObjRe
     found.next().is_none().then_some(only)
 }
 
-fn matrix_of(doc: &CosDocument, form: &Dict) -> Matrix {
-    let values: Vec<f64> = doc
-        .resolve_key(form, doc.intern(b"Matrix"))
-        .as_array()
-        .map(|a| a.iter().filter_map(Object::as_number).collect())
-        .unwrap_or_default();
-
-    match values.as_slice() {
-        [a, b, c, d, e, f] if values.iter().all(|v| v.is_finite()) => Matrix {
-            a: *a,
-            b: *b,
-            c: *c,
-            d: *d,
-            e: *e,
-            f: *f,
-        },
-        _ => Matrix::IDENTITY,
-    }
+/// The `/BBox` of the appearance `form`, where it has one, and its `/Matrix`: what a
+/// flattening paints it by and a redaction measures it by too ([`form_space`]).
+fn space_of(doc: &CosDocument, form: &Dict) -> (Option<Rect>, Matrix) {
+    let (bbox, [a, b, c, d, e, f]) = form_space(doc, form);
+    (bbox, Matrix { a, b, c, d, e, f })
 }
 
 /// 12.5.5's algorithm: transform the bounding box, fit the result to the

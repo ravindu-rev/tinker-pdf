@@ -2615,7 +2615,8 @@ one: every appearance an annotation on the page can show — each of `/N`,
 `/R` and `/D`, every state of each whatever `/AS` selects, and a hidden
 annotation's too — is a placement of its form at the transform the renderer
 draws it with, the `/BBox` carried through the form's `/Matrix` and fitted
-onto `/Rect`. One annotation's appearance is cut in place; one that
+onto `/Rect`, each read by the function the renderer reads it by. One
+annotation's appearance is cut in place; one that
 annotations share and that is covered under one of them gives that one a
 copy, through an `/AP` of its own, since a shared `/AP` dictionary draws for
 the others too. The annotation is rewritten rather than removed
@@ -3769,7 +3770,8 @@ password that opens it.
   share looked up on each; and a form cut in place that page two draws named,
   as is one whose drawers were not all read. `appearance_streams`:
   an annotation's appearance cut where 12.5.5 fits it onto `/Rect`, a
-  quarter-turned one where its `/Matrix` turns it, both states of `/N` and of
+  quarter-turned one where its `/Matrix` turns it, one whose `/Matrix` is not
+  six numbers where it is drawn by none, both states of `/N` and of
   `/D`, the `/R` and a hidden annotation's appearance all cut, one appearance
   two annotations share cut only under the one covered (whether that one is
   an object or written into `/Annots`), one no rectangle touches left as it

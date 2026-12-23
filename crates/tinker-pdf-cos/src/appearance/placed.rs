@@ -219,31 +219,40 @@ fn covering(matrix: Matrix, rect: Rect) -> Option<Rect> {
 /// list stands is read, and one array can be the matrix of all of them.
 const MOST_ITEMS: usize = 64;
 
-/// A form's `/BBox`, where it has one, and its `/Matrix`, which is the identity where
-/// that is absent or is not six numbers (8.10.2).
-pub(crate) fn box_and_matrix(doc: &dyn Resolve, form: ObjRef) -> (Option<Rect>, Matrix) {
-    let object = doc.get(form).ok();
-    let Some(dict) = object.as_deref().and_then(Object::as_dict) else {
-        return (None, IDENTITY);
-    };
+/// The `/BBox` of the form `form`, where it has one, and its `/Matrix`, as an appearance
+/// is drawn by them (12.5.5): the matrix is the identity where that is absent or is not
+/// six numbers (8.10.2).
+#[must_use]
+pub fn form_space(doc: &dyn Resolve, form: &Dict) -> (Option<Rect>, [f64; 6]) {
     (
-        Rect::read(doc, dict, doc.intern(b"BBox")),
-        matrix_of(doc, dict).unwrap_or(IDENTITY),
+        Rect::read(doc, form, doc.intern(b"BBox")),
+        matrix_of(doc, form).unwrap_or(IDENTITY),
     )
 }
 
 /// The `/Matrix` of `dict`, where it has one that is six numbers.
 pub(crate) fn matrix_of(doc: &dyn Resolve, dict: &Dict) -> Option<Matrix> {
-    let matrix = doc.resolve_key(dict, doc.intern(b"Matrix"));
-    let items = matrix
-        .as_array()
-        .filter(|items| items.len() <= MOST_ITEMS)?;
-    let numbers: Vec<f64> = items.iter().filter_map(Object::as_number).collect();
-    let matrix = Matrix::try_from(numbers).ok()?;
-    matrix
-        .iter()
-        .all(|number| number.is_finite())
-        .then_some(matrix)
+    let six = |value: &Object| {
+        let items = value.as_array().filter(|items| items.len() <= MOST_ITEMS)?;
+        let numbers: Vec<f64> = items.iter().filter_map(Object::as_number).collect();
+        let matrix = Matrix::try_from(numbers).ok()?;
+        matrix
+            .iter()
+            .all(|number| number.is_finite())
+            .then_some(matrix)
+    };
+    // One in place is not copied, since any number of annotations can have the form.
+    match dict.get(doc.intern(b"Matrix"))? {
+        apart @ Object::Ref(_) => six(&doc.resolve(apart)),
+        own => six(own),
+    }
+}
+
+/// [`form_space`] of the object `form`.
+pub(crate) fn box_and_matrix(doc: &dyn Resolve, form: ObjRef) -> (Option<Rect>, Matrix) {
+    let form = doc.get(form).ok();
+    let form = form.as_deref().and_then(Object::as_dict);
+    form.map_or((None, IDENTITY), |form| form_space(doc, form))
 }
 
 /// The form XObject that is an annotation's normal appearance (12.5.5): the `/N` of
@@ -324,6 +333,31 @@ pub(super) mod tests {
         }
         for entries in ["", "/BBox [0 0 1]", "/BBox [0 0 1 9 0 R]", "/BBox 9 0 R"] {
             assert_eq!(box_of(entries), None, "{entries}");
+        }
+    }
+
+    /// A form's matrix is six numbers, wherever the array is, or it has none.
+    #[test]
+    fn a_form_s_matrix_is_six_numbers_or_the_identity() {
+        let doc = form_doc("", &["[2 0 0 2 1 0]"]);
+        let matrix_of = |entries: &str| {
+            let (bbox, matrix) = form_space(&doc, &parsed(&doc, &format!("<< {entries} >>")));
+            assert_eq!(bbox, None);
+            matrix
+        };
+        let twice = [2.0, 0.0, 0.0, 2.0, 1.0, 0.0];
+        assert_eq!(matrix_of("/Matrix [2 0 0 2 1 0]"), twice);
+        assert_eq!(matrix_of("/Matrix 4 0 R"), twice);
+        let long = format!("/Matrix [2 0 0 2 1 0 {}]", "/No ".repeat(MOST_ITEMS));
+        for entries in [
+            "",
+            "/Matrix [2 0 0 2 1]",
+            "/Matrix [2 0 0 2 1 0 0]",
+            "/Matrix 9 0 R",
+            "/Matrix 2",
+            &long,
+        ] {
+            assert_eq!(matrix_of(entries), IDENTITY, "{entries}");
         }
     }
 
