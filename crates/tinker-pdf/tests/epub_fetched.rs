@@ -28,14 +28,18 @@ mod epub_support;
 mod written_support;
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use epub_support::conservation::{conservation, conservation_in_logical_order, spine_text};
+use epub_support::remote::{items_unread, RemoteCensus};
 use epub_support::{
     classify_doctype, css_properties, doctype_shape, entries, is_content_document, is_stylesheet,
     mimetype_verdict, named_references, numeric_references, read_at, todays_answer, Doctype,
     TodaysAnswer, RESERVED_META_INF,
 };
-use tinker_pdf::{ArchiveWarning, Document, RenderOptions};
+use tinker_pdf::{
+    ArchiveWarning, Document, OpenOptions, RenderOptions, ResourceName, ResourceProvider,
+};
 use tinker_pdf_xml::{
     Doctype as XmlDoctype, Error as XmlError, Limits as XmlLimits, Reader as XmlReader,
     Source as XmlSource, Warning as XmlWarning,
@@ -1110,6 +1114,55 @@ fn the_unimplemented_property_census() {
                 "{property} is unimplemented on {elements} elements, over its ceiling of {ceiling}"
             ),
         }
+    }
+}
+
+/// **What the fetched books keep outside their containers, and what a host is
+/// asked for of it** (EPUB 3.3 §3.6).
+///
+/// Each book is opened alone and then with a host that has nothing, which
+/// names what a real one would be asked for. With no host every book that
+/// declares `remote-resources` is counted as unread; with one, those it is
+/// asked for something of are counted as short, and what is still unread is
+/// audio, video and what a script fetches. The host moves nothing else: having
+/// nothing, it leaves each book the bytes and the pages it has alone.
+#[test]
+fn the_remote_resources_census() {
+    let books = fetched!("the remote resources census");
+    let host: Arc<dyn ResourceProvider> = Arc::new(Nothing);
+    let (mut alone, mut hosted) = (RemoteCensus::default(), RemoteCensus::default());
+    for (name, bytes) in &books {
+        let open = |options: &OpenOptions| {
+            let document = Document::open_with(bytes.clone(), options);
+            converted(
+                "the remote resources census",
+                document.unwrap_or_else(|e| panic!("{name}: {e:?}")),
+            )
+        };
+        let without = open(&OpenOptions::default());
+        let with = open(&OpenOptions::default().with_resources(host.clone()));
+        let report = |document: &Document| document.archive().expect("a report").clone();
+        let (was, is) = (report(&without), report(&with));
+        let asked = is.host_tally().expect("it has a host").unanswered;
+        let (declared, unread) = (items_unread(&was), items_unread(&is));
+        assert!(unread <= declared, "{name}");
+        assert_eq!(without.cos().bytes(), with.cos().bytes(), "{name}");
+        println!("  {name:44} {declared} items declare some, {asked} names asked for");
+        alone.count(&was);
+        hosted.count(&is);
+    }
+    println!("  alone: {alone:?}\n  with a host that has nothing: {hosted:?}");
+    assert_eq!((alone.answered, alone.short), (0, 0));
+    assert_eq!(hosted.answered, 0);
+    assert!(hosted.unread <= alone.unread);
+}
+
+/// A host that has nothing.
+struct Nothing;
+
+impl ResourceProvider for Nothing {
+    fn resource(&self, _: &ResourceName) -> Option<Vec<u8>> {
+        None
     }
 }
 

@@ -249,8 +249,19 @@ impl HostResources {
         &self.refusals
     }
 
+    /// The name of what `reference`, made at `referring`, names, where it names
+    /// anything a host could answer for.
+    pub(crate) fn name(
+        &self,
+        referring: &str,
+        reference: &str,
+        limits: &Limits,
+    ) -> Option<ResourceName> {
+        self.place.name(referring, reference, limits)
+    }
+
     /// What `name` stands for, asked for the first time and remembered after.
-    fn ask(&mut self, name: ResourceName) -> Result<(String, Vec<u8>), Unavailable> {
+    pub(crate) fn ask(&mut self, name: ResourceName) -> Result<(String, Vec<u8>), Unavailable> {
         if !self.asked.contains_key(&name) {
             if self.asked.len() >= self.limits.max_entries {
                 // One sentence for them all: what is past the count is as many
@@ -309,7 +320,6 @@ impl Resources for HostResources {
         limits: &Limits,
     ) -> Result<(String, Vec<u8>), Unavailable> {
         let name = self
-            .place
             .name(referring, reference, limits)
             .ok_or(Unavailable::Missing)?;
         self.ask(name)

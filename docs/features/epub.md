@@ -1158,10 +1158,14 @@ said so (`FixedLayoutContentClipped`).
 this build does not implement reaches the `ArchiveReport` by name, counted
 by the elements it affected (`ArchiveWarning::UnimplementedProperty`,
 `UnimplementedFeature`), so "how much of this book was read" is a number
-on the book in front of you, not a claim about a specification. And the
-**conservation invariant** holds: every non-whitespace character of every
-content document in the spine appears exactly once in the paginated output,
-in document order — recomputed per book by `epub_conservation.rs`.
+on the book in front of you, not a claim about a specification. What it keeps
+outside its container is **provided by its host**: a manifest item that declares
+`remote-resources` is no feature this build lacks where the host was asked for
+something the item refers to, and `ArchiveReport::host_tally` says of how many it
+had an answer and of how many it had none. And the **conservation invariant**
+holds: every non-whitespace character of every content document in the spine
+appears exactly once in the paginated output, in document order — recomputed
+per book by `epub_conservation.rs`.
 
 ## API
 
@@ -1408,6 +1412,7 @@ inside its `Link` element, with no `/Contents` and no `/Alt`, on a page with no
 | Page box, font size or address the caller passed that cannot be used | `ArchiveWarning::UnusableOption(BookOptionDefect::{PageWidth, PageHeight, FontSize, Address})`, and `Margin` from a creation call ([creation](creation.md)), which a book never reports since its margin is never the caller's | the default is laid out instead and the caller is told which was thrown away — a warning, not a refusal, because it is a claim about the caller, not the file | — |
 | Encrypted resources, missing rootfile, unreadable package document, unsupported package version, empty spine, a book that could not be paginated | `ArchiveRefusal::{EncryptedResources, RootfileMissing, UnreadablePackageDocument, UnsupportedPackageVersion, EmptySpine, UnpaginatedBook, UnreadableContainer}` | refused at open, by name | [cbz](cbz.md) |
 | Scripting, media overlays | `ArchiveWarning::UnimplementedFeature` | declared in `properties`, reported, content rendered as its fallback text | [ROADMAP](../ROADMAP.md) CD-05, CD-12 |
+| Remote resources (EPUB 3.3 §3.6) no host answers for | `ArchiveReport::host_tally`, and `ArchiveWarning::UnimplementedFeature { property: RemoteResources, items }` | the fonts, pictures and sheets a book names by URL are asked of its host, and one it has no answer to is missing and named as any missing resource is, and tallied as unanswered. The warning counts the manifest items that declare `remote-resources` and had nothing asked for: every one of them in a book opened with no host, and with one those that hold audio, video or what a script fetches, which nothing here reads | [opening](opening.md) |
 | `equalrows`, `equalcolumns`, `groupalign`, `align`, `side` and `minlabelspacing` on a formula's table | — | MathML 3's attributes for what MathML Core leaves to CSS: a row is as tall and a column as wide as its own entries, the table is on the math axis, and a row's label is on its right | [design/mathml.md](../design/mathml.md) |
 | `menclose`'s notations, and MathML 3's elementary mathematics (`mstack`, `mlongdiv`, `msgroup`, `msrow`, `mscarries`, `mscarry`, `msline`) | `tinker_pdf_layout::Warning::NotationNotDrawn` | MathML Core leaves both out, so the layout rules this engine follows have no place for their lines. Each is a row of what it holds, every character drawn, and is counted (`a_notation_core_leaves_out_is_a_row_and_is_counted`) | [design/mathml.md](../design/mathml.md) |
 | Breaking a formula across lines | `tinker_pdf_layout::Warning::LineOverflowed` | MathML Core has no algorithm for it: a formula wider than its line runs past it | [design/mathml.md](../design/mathml.md) |
@@ -1584,7 +1589,11 @@ rather than zero.
   the figures `epub_fetched.rs` pins are the pinned books'; and
   `the_unimplemented_property_census` sums each book's
   `UnimplementedProperty` counts per property, highest first: the order CD-01
-  lands its properties in.
+  lands its properties in. `the_remote_resources_census` counts the books that
+  declare `remote-resources`, apart from those the host was asked for something
+  of, through `epub_support/remote.rs`, whose counts of the books a host
+  answered for, of those it did not and of those nothing was asked for
+  `resource_provider.rs` holds over a shelf of its own.
   `INVENTORY.tsv` is recomputed through `tinker-pdf-zip` on every
   `cargo test`; `CONSERVATION.tsv` records each committed book's conserved
   figure, which `epub_conservation.rs` re-measures and holds the file to.

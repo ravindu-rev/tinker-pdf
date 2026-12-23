@@ -578,21 +578,32 @@ impl Package {
     /// `nav` and `cover-image` are absent from the answer because they are
     /// recorded rather than unimplemented: they name a resource this build
     /// finds and later milestones read. `mathml` is absent because a formula is
-    /// laid out as one ([`super::mathml`]). The other four name behaviour this
-    /// build does not have.
+    /// laid out as one ([`super::mathml`]). Three of the others name behaviour
+    /// this build does not have, and `remote-resources` what the host of the
+    /// caller is to answer for: a package says nothing of there being one, so it
+    /// is counted here, and [`super::synthesise`] reports it of the items the
+    /// host was asked nothing for.
     #[must_use]
     pub fn unimplemented(&self) -> Vec<(Property, u32)> {
+        self.unimplemented_but(|_| false)
+    }
+
+    /// [`Package::unimplemented`], with `remote-resources` counted of no item
+    /// that `provided` says the host was asked on behalf of.
+    pub(super) fn unimplemented_but(
+        &self,
+        provided: impl Fn(&Item) -> bool,
+    ) -> Vec<(Property, u32)> {
         let mut out: Vec<(Property, u32)> = Vec::new();
         for item in &self.items {
             for token in &item.properties {
                 let Some(property) = Property::from_token(token) else {
                     continue;
                 };
-                if matches!(
-                    property,
-                    Property::Nav | Property::CoverImage | Property::MathMl
-                ) {
-                    continue;
+                match property {
+                    Property::Nav | Property::CoverImage | Property::MathMl => continue,
+                    Property::RemoteResources if provided(item) => continue,
+                    _ => {}
                 }
                 match out.iter_mut().find(|(p, _)| *p == property) {
                     Some((_, count)) => *count = count.saturating_add(1),

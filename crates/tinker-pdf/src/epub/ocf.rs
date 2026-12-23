@@ -76,11 +76,12 @@
 //! than an inherited assumption.
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use tinker_pdf_xml::{Doctype, Event, Limits as XmlLimits, Source};
 use tinker_pdf_zip::{Archive, Entry, EntryError, Method};
 
+use super::read::Unavailable;
 use super::Limits;
 use crate::cbz::ArchiveRefusal;
 use crate::host_resources::{is_outside, HostResources};
@@ -781,6 +782,8 @@ pub struct Ocf<'a> {
     /// What answers for the book's remote resources, where its caller gave
     /// anything.
     host: Option<HostResources>,
+    /// The documents and sheets that referred to what it was asked for.
+    host_asked_by: BTreeSet<String>,
 }
 
 impl<'a> Ocf<'a> {
@@ -807,6 +810,7 @@ impl<'a> Ocf<'a> {
             rendition: None,
             encryption: None,
             host: None,
+            host_asked_by: BTreeSet::new(),
         };
         ocf.check_mimetype();
         ocf.check_duplicate_paths();
@@ -828,16 +832,32 @@ impl<'a> Ocf<'a> {
         self.host.as_ref()
     }
 
-    /// The host, where it is the one to answer for a reference made at
-    /// `referring`.
-    pub(super) fn host_for(
+    /// What the host answers for a reference made at `referring`, where it is
+    /// the one to: `None` where the book has no host, or the reference names
+    /// what the container could hold.
+    pub(super) fn ask_host(
         &mut self,
         referring: &str,
         reference: &str,
-    ) -> Option<&mut HostResources> {
-        self.host
-            .as_mut()
-            .filter(|_| is_outside(referring, reference))
+        limits: &Limits,
+    ) -> Option<Result<(String, Vec<u8>), Unavailable>> {
+        let host = self.host.as_mut()?;
+        if !is_outside(referring, reference) {
+            return None;
+        }
+        let Some(name) = host.name(referring, reference, limits) else {
+            return Some(Err(Unavailable::Missing));
+        };
+        if !self.host_asked_by.contains(referring) {
+            self.host_asked_by.insert(referring.to_owned());
+        }
+        Some(host.ask(name))
+    }
+
+    /// Whether the host was asked for anything the document or the sheet at
+    /// `path` refers to.
+    pub(super) fn asked_host_for(&self, path: &str) -> bool {
+        self.host_asked_by.contains(path)
     }
 
     /// The archive underneath, for a caller that wants its warnings or its

@@ -234,8 +234,8 @@ impl Resources for Ocf<'_> {
         reference: &str,
         limits: &Limits,
     ) -> Result<(String, Vec<u8>), Unavailable> {
-        if let Some(host) = self.host_for(referring, reference) {
-            return host.fetch(referring, reference, limits);
+        if let Some(answer) = self.ask_host(referring, reference, limits) {
+            return answer;
         }
         let path =
             resolve_reference(referring, reference, limits).map_err(|_| Unavailable::Missing)?;

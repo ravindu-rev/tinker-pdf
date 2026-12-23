@@ -601,18 +601,6 @@ it.
 | --- | --- | --- | --- | --- | --- |
 | FI-26.1 | fix | A picture past Annex C.2's 14 400 units opened as a page within the limit, by ED-09's `/UserUnit` or a scaled placement, and drawn at a bounded cost. | `crates/tinker-pdf/src/cbz.rs`, `crates/tinker-pdf/tests/oversized_pictures.rs` (new), `docs/features/cbz.md` | `oversized_pictures.rs` (new): an oversized picture opens as a page within 14 400 units and draws with counted work under the stated bound. | ED-09 |
 
-## FI-27 — A host resource provider
-
-**A host resource provider** for what a loose file names beside itself and for an EPUB's remote resources (the engine still does no I/O)
-
-**Exit criterion.** a test provider supplies the resources and the page draws as its self-contained twin
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| FI-27.2 | doc | EPUB's `remote-resources` tally moved from unimplemented to provided-by-host in the feature doc and its census. | `docs/features/epub.md`, `crates/tinker-pdf/src/epub.rs` | The tally counts books whose remote resources the provider answered apart from those it could not. | FI-27.1 |
-
 ## FI-28 — Relayout of reflowable documents
 
 **Relayout of reflowable documents**: re-paginate at a new page size, font size or margin, and after a font provider attached late, with locations (chapter, offset) that survive; layout accelerators saved and reloaded

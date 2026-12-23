@@ -20,6 +20,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use cbz_support::{distinct_pixels, rgb_png, zip, Damage, ZipFile};
+use epub_support::remote::{items_unread, RemoteCensus};
 use epub_support::{ocf_zip, OcfEntry};
 use render_support::{curvy_font, ink};
 use tinker_pdf::cbz::ImageDefect;
@@ -426,25 +427,41 @@ fn a_creation_call_takes_a_host() {
 
 /// An EPUB of one chapter and the files given.
 fn book(chapter: &str, files: &[(&str, Vec<u8>)]) -> Vec<u8> {
+    let mut held = vec![("c.xhtml", chapter.as_bytes().to_vec())];
+    held.extend(files.iter().cloned());
+    let chapter = r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/>"#;
+    book_of(chapter, &["c"], &held)
+}
+
+/// An EPUB whose manifest is `manifest` and whose spine is the items `spine`,
+/// holding `files` beside its package document.
+fn book_of(manifest: &str, spine: &[&str], files: &[(&str, Vec<u8>)]) -> Vec<u8> {
     let container = concat!(
         r#"<?xml version="1.0"?><container version="1.0" "#,
         r#"xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>"#,
         r#"<rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>"#,
         r#"</rootfiles></container>"#
     );
-    let package = concat!(
-        r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" "#,
-        r#"version="3.0" unique-identifier="id"><metadata "#,
-        r#"xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">x</dc:identifier>"#,
-        r#"<dc:title>t</dc:title><dc:language>en</dc:language></metadata><manifest>"#,
-        r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/></manifest>"#,
-        r#"<spine><itemref idref="c"/></spine></package>"#
+    let spine: String = spine
+        .iter()
+        .map(|id| format!(r#"<itemref idref="{id}"/>"#))
+        .collect();
+    let package = format!(
+        concat!(
+            r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" "#,
+            r#"version="3.0" unique-identifier="id"><metadata "#,
+            r#"xmlns:dc="http://purl.org/dc/elements/1.1/">"#,
+            r#"<dc:identifier id="id">x</dc:identifier><dc:title>t</dc:title>"#,
+            r#"<dc:language>en</dc:language></metadata><manifest>{manifest}</manifest>"#,
+            r#"<spine>{spine}</spine></package>"#
+        ),
+        manifest = manifest,
+        spine = spine
     );
     let mut entries = vec![
         OcfEntry::stored("mimetype", b"application/epub+zip"),
         OcfEntry::deflated("META-INF/container.xml", container.as_bytes()),
         OcfEntry::deflated("OEBPS/content.opf", package.as_bytes()),
-        OcfEntry::deflated("OEBPS/c.xhtml", chapter.as_bytes()),
     ];
     for (name, bytes) in files {
         entries.push(OcfEntry::deflated(&format!("OEBPS/{name}"), bytes));
@@ -491,6 +508,97 @@ fn a_book_s_remote_resources_come_from_its_host() {
     assert_eq!(
         warnings(&short),
         warnings(&open_alone(&book(&chapter(""), &[])))
+    );
+}
+
+/// **A census of a shelf of books counts those whose host answered for their
+/// remote resources apart from those it did not**, and apart from both a book
+/// whose remote resources are of a kind nothing here reads, whichever its
+/// manifest declares. With no host none is provided, and each stands as it
+/// does in the package.
+#[test]
+fn a_census_counts_the_books_a_host_answered_for_apart_from_the_rest() {
+    /// A document of the manifest that says it has remote resources.
+    fn item(id: &str, media: &str) -> String {
+        format!(
+            r#"<item id="{id}" href="{id}" media-type="{media}" properties="remote-resources"/>"#
+        )
+    }
+    let page = |head: &str, body: &str| {
+        format!(
+            concat!(
+                "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title>{}</head>",
+                "<body><p>Words.</p>{}</body></html>"
+            ),
+            head, body
+        )
+        .into_bytes()
+    };
+    const XHTML: &str = "application/xhtml+xml";
+    let picture = |name: &str| format!("<p><img src=\"https://example.com/{name}\"/></p>");
+    let video = "<video src=\"https://example.com/a.mp4\">Words of a film.</video>";
+    let face = "@font-face { font-family: Curvy; src: url(https://example.com/f.ttf) }\n\
+                p { font-family: Curvy }";
+
+    // Each with how many of its items ask for nothing, with a host.
+    let one = |body: &str| book_of(&item("c", XHTML), &["c"], &[("c", page("", body))]);
+    let answered = one(&picture("photo.png"));
+    let short = one(&(picture("photo.png") + &picture("gone.png")));
+    let film = one(video);
+    // Its picture is the host's, and its film nobody's, a chapter each.
+    let both = book_of(
+        &(item("c", XHTML) + &item("d", XHTML)),
+        &["c", "d"],
+        &[
+            ("c", page("", &picture("photo.png"))),
+            ("d", page("", video)),
+        ],
+    );
+    // §5.6.2.5: the item that refers to the resource is the one that says so,
+    // which here is a sheet.
+    let sheet = "<link rel=\"stylesheet\" href=\"s\"/>";
+    let faced = book_of(
+        &(item("s", "text/css") + &format!(r#"<item id="c" href="c" media-type="{XHTML}"/>"#)),
+        &["c"],
+        &[("c", page(sheet, "")), ("s", face.as_bytes().to_vec())],
+    );
+    let plain = book(&String::from_utf8(page("", "")).expect("text"), &[]);
+    let shelf = [
+        (&answered, 0),
+        (&short, 0),
+        (&film, 1),
+        (&both, 1),
+        (&faced, 0),
+        (&plain, 0),
+    ];
+
+    let host = Shelf::of([
+        (at("https://example.com/photo.png"), photo()),
+        (at("https://example.com/f.ttf"), curvy_font()),
+    ]);
+    let (mut hosted, mut alone) = (RemoteCensus::default(), RemoteCensus::default());
+    for (book, unread) in shelf {
+        let document = open_beside(book, &host);
+        let report = document.archive().expect("a book has a report");
+        assert_eq!(items_unread(report), unread);
+        hosted.count(report);
+        alone.count(open_alone(book).archive().expect("a book has a report"));
+    }
+    assert_eq!(
+        hosted,
+        RemoteCensus {
+            answered: 3,
+            short: 1,
+            unread: 2
+        }
+    );
+    assert_eq!(
+        alone,
+        RemoteCensus {
+            answered: 0,
+            short: 0,
+            unread: 5
+        }
     );
 }
 

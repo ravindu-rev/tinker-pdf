@@ -892,9 +892,9 @@ pub fn synthesise(
     for defect in package.defects() {
         warnings.push(ArchiveWarning::Package(*defect));
     }
-    for (property, items) in package.unimplemented() {
-        warnings.push(ArchiveWarning::UnimplementedFeature { property, items });
-    }
+    // Where the features the book declares and nothing here honours are named:
+    // which those are is known once every reference has been read.
+    let features_at = warnings.len();
 
     let reflowable_frame = Frame {
         page: layout.page,
@@ -1110,6 +1110,18 @@ pub fn synthesise(
     for warning in book.archive().warnings() {
         warnings.push(ArchiveWarning::Zip(*warning));
     }
+    // What an item keeps outside the container is the host's to provide where
+    // it was asked for any of it, and what came of that is the report's tally;
+    // what is left is of a kind nothing here reads, or a book with no host.
+    let provided = |item: &package::Item| {
+        let path = item.path.as_deref();
+        path.is_some_and(|path| book.asked_host_for(path))
+    };
+    let unimplemented = package.unimplemented_but(provided);
+    let named = unimplemented
+        .into_iter()
+        .map(|(property, items)| ArchiveWarning::UnimplementedFeature { property, items });
+    warnings.splice(features_at..features_at, named);
 
     let pdf = builder.finish();
     if pdf.len() > limits.max_synthesised {
