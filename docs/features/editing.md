@@ -2381,6 +2381,26 @@ free text annotation is set in (`edit/fields.rs`). What an annotation had beside
 as the file it attached, the sound it played or what was written in it, is no longer
 reached by anything, and a save that collects garbage leaves it out.
 
+In a tagged document what is painted is in the structure tree where the annotation was
+(14.7.4.2; `a_tagged_page_is_flattened_into_its_structure`). It is a marked sequence of
+the form that paints a page's annotations, the element that had the annotation has it in
+that place, and the parent tree has the elements by that form's `/StructParents`:
+
+- A field's `Form` says what the field was, by the PrintField attributes of 14.8.5.6: its
+  `/Role`; for a button that is ticked or not, which; and its `/TU` as `/Desc`. They stand
+  in the place of any the element had, and `/checked` is `/Checked` in a PDF 2.0 document.
+  The `Form` of a box that is not ticked stays too, though there is nothing in it.
+- An `Annot` that no annotation is left in is a `Figure` where drawings are all it has,
+  with what their `/Contents` said as its `/Alt` where it has neither that nor an
+  `/ActualText`, and with the rectangle as the `/BBox` of its layout where that is of one
+  drawing. With text in it, and for a free text annotation, it is a `Span`.
+- An element of any other type stays what it is. One that nothing is painted in leaves the
+  tree as it does with an annotation that is removed.
+- Content that a look had marked itself stays its own element's, in the form it is painted
+  by, and the look is not marked again.
+- A printer's mark is a page artifact (14.8.2.2.2), and so not read as text. What no
+  element had is painted unmarked.
+
 **Making an annotation.** `annotate::add(&mut editor, page, &annotation)` writes an
 `Annotation`, the type `Page::annotations()` answers with
 ([document-model](document-model.md)), at the end of a page's `/Annots`, with the
@@ -3818,7 +3838,10 @@ password that opens it.
   `each_policy_keeps_its_survivors` flattens a page of twenty-one annotations by every
   policy, and holds what stays, the reasons, the form's fields and the page's pixels in
   each use, choice of layers and configuration to what the test works out from the flags.
-  `crates/tinker-pdf-cos/src/edit/fields.rs` has the tests of what a form is left with.
+  `crates/tinker-pdf-cos/src/edit/fields.rs` has the tests of what a form is left with and
+  of what a field's element says of it, `edit/structure.rs` those of what each kind of
+  element becomes, and `pdfua_rules.rs`'s `a_tagged_form_is_flattened_and_conforms` holds
+  a tagged form to the PDF/UA rules before and after.
 - `crates/tinker-pdf-cos/tests/form_transactions.rs` — `transaction`
   restores the first four fields (the fifth, the trailer entries, is
   `trailer_overlay.rs`'s).

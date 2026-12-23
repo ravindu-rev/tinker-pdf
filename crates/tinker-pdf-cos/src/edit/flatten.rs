@@ -9,13 +9,16 @@ use std::collections::HashSet;
 
 use super::fields::Fields;
 use super::layers::OwnLayer;
-use super::painting::{paints, Painting, FORMS};
+use super::painting::{paints, Mark, Painting, FORMS};
+use super::structure::{Elements, Gone, Now};
 use super::threads::{threads, Id, Kind, Ties};
 use super::{DocumentEditor, StampPlacement};
 use crate::appearance::{box_and_matrix, covering, is_blank, normal_form, subtype_of, then};
 use crate::object::{Dict, ObjRef, Object};
 use crate::on_page::{self, Appearance, Seen};
 use crate::pages::{normalize_rotation, Rect};
+use crate::resolve::Resolve;
+use crate::text_string::decode_text_string;
 use crate::write::write_name;
 
 /// The uses of a page whose annotations a flattening is for, by what their `/F` says of
@@ -155,6 +158,11 @@ impl Standing {
 
 /// What an annotation that is flattened is painted as.
 struct Look {
+    /// The object the annotation is.
+    of: Option<ObjRef>,
+    /// Whether it is an aid of the production of the page rather than a part of the
+    /// document (14.11.3).
+    is_aid: bool,
     appearance: Appearance,
     seen: Seen,
 }
@@ -193,6 +201,16 @@ impl Plan {
             Fate::Stays(_) => None,
         })
     }
+}
+
+/// What leaves the document with its place on a page.
+#[derive(Default)]
+struct Leaving {
+    /// What the structure tree may have.
+    tagged: Vec<Gone>,
+    /// The widgets that are objects, by their numbers, and whether there are others.
+    widgets: HashSet<u32>,
+    any_widget: bool,
 }
 
 impl DocumentEditor {
@@ -241,6 +259,13 @@ impl DocumentEditor {
     /// reached by anything, and a save that collects garbage leaves it out
     /// ([`crate::WriteOptions::garbage_collect`]).
     ///
+    /// In a tagged document (14.8) the element that had an annotation has the content in
+    /// its place, where that was. A `Form` says by its attributes what the field was that
+    /// is content now, and whether it was ticked (14.8.5.6), and one that only had
+    /// annotations in it, an `Annot`, is a `Figure`, or a `Span` where that is text or has
+    /// some; what the annotations said is its alternate description, where it has none.
+    /// What a printer's mark paints is an artifact (14.8.2.2).
+    ///
     /// What a page paints them by is one form of its resources, drawn over the page as a
     /// stamp is ([`DocumentEditor::stamp`]): the page's own content streams stay the objects
     /// they were, and what they leave open or changed reaches no appearance.
@@ -258,7 +283,7 @@ impl DocumentEditor {
                 asked.push((page, *index));
             }
         }
-        let (plans, fields) = self.plan(&asked, policy)?;
+        let (plans, mut fields) = self.plan(&asked, policy)?;
         let mut done = Flattened::default();
         for plan in &plans {
             let mut left = 0;
@@ -290,13 +315,18 @@ impl DocumentEditor {
                 layers.push((layer, group));
             }
         }
+        let leaving = self.leaving(&plans, &mut fields);
+        let mut elements = self.elements_of(&leaving.tagged);
         for plan in &plans {
-            self.draw(plan, &layers)?;
+            self.draw(plan, &layers, &mut elements)?;
         }
         for plan in &plans {
             self.take_off(plan.page, &plan.members, &plan.gone, |at| plan.leaves(at));
         }
-        self.leave_document(&plans, &fields);
+        self.leave_structure(elements);
+        if leaving.any_widget {
+            self.leave_form(&fields, &leaving.widgets);
+        }
         Some(done)
     }
 
@@ -356,6 +386,7 @@ impl DocumentEditor {
                     compared = left.unwrap_or(0);
                     left.is_none() || standing.iter().any(|under| under.meets(seen, within))
                 };
+                let subtype = subtype_of(self, annotation);
                 let is_asked = match ties.kind {
                     Kind::Widget => policy.widgets,
                     _ => policy.others,
@@ -369,7 +400,7 @@ impl DocumentEditor {
                     && self.is_of_a_signature(&mut fields, ties.own, annotation)
                 {
                     Fate::Stays(Some(WhyKept::Signature))
-                } else if subtype_of(self, annotation).as_deref() == Some(b"Link") {
+                } else if subtype.as_deref() == Some(b"Link") {
                     Fate::Stays(Some(WhyKept::Link))
                 } else if is_blank(self, annotation) {
                     Fate::Painted(None)
@@ -377,7 +408,12 @@ impl DocumentEditor {
                     if !policy.covering && covers(appearance.within) {
                         Fate::Stays(Some(WhyKept::Covers))
                     } else {
-                        Fate::Painted(Some(Look { appearance, seen }))
+                        Fate::Painted(Some(Look {
+                            of: ties.own,
+                            is_aid: subtype.as_deref() == Some(b"PrinterMark"),
+                            appearance,
+                            seen,
+                        }))
                     }
                 } else if normal_form(self, annotation).is_some() {
                     Fate::Stays(Some(WhyKept::Unseen))
@@ -423,9 +459,20 @@ impl DocumentEditor {
     }
 
     /// Draws the looks of `plan` over what its page draws, those that are not seen
-    /// everywhere in one of `layers`.
-    fn draw(&mut self, plan: &Plan, layers: &[(OwnLayer, ObjRef)]) -> Option<()> {
+    /// everywhere in one of `layers`, and those that one of `elements` had the annotation
+    /// of in the place of that.
+    fn draw(
+        &mut self,
+        plan: &Plan,
+        layers: &[(OwnLayer, ObjRef)],
+        elements: &mut Elements,
+    ) -> Option<()> {
         let mut painting = Painting::default();
+        // One key has all of them, which was that of the first.
+        let tagged = plan.looks().filter_map(|look| look.of);
+        let mut tagged = tagged.filter(|of| elements.type_of(self, *of).is_some());
+        let key = tagged.find_map(|of| elements.key_of(of));
+        let mut marked = Vec::new();
         for look in plan.looks() {
             let seen = look.seen.layer();
             let usage = layers.iter().find(|(layer, _)| Some(*layer) == seen);
@@ -433,14 +480,29 @@ impl DocumentEditor {
             let shown = &look.appearance;
             let within = usage.into_iter().chain(shown.layer.clone());
             painting.within = within.map(|layer| painting.layer(layer)).collect();
-            painting.add(paints(self, shown), shown, |shown, group| {
+            let of = look.of.filter(|_| key.is_some());
+            let kind = of.and_then(|of| elements.type_of(self, of));
+            let is_tagged = kind.is_some();
+            painting.mark = match kind {
+                Some(kind) => Some(Mark::Element(kind, marked.len())),
+                None => (look.is_aid && elements.are_there()).then_some(Mark::Artifact),
+            };
+            let painted = painting.add(paints(self, shown), shown, |shown, group| {
                 self.painted(shown.form, shown.matrix, plan.region, group)
             });
+            if let (Some(of), Some(painted)) = (look.of, painted) {
+                marked.extend(is_tagged.then_some(of));
+                elements.paint(of, painted);
+            }
         }
         if painting.is_empty() {
             return Some(());
         }
-        let form = self.painting_form(&painting, plan.region);
+        let key = key.filter(|_| !marked.is_empty());
+        let form = self.painting_form(&painting, plan.region, key);
+        if let Some(key) = key {
+            elements.draw(self, &marked, (plan.page, form), key);
+        }
         let name = self.add_resource(plan.index, b"XObject", FORMS, Object::Ref(form))?;
         let mut content = Vec::new();
         write_name(&mut content, &name);
@@ -448,9 +510,9 @@ impl DocumentEditor {
         self.run_beside(plan.page, &content, StampPlacement::Over)
     }
 
-    /// Has the document say nothing more of the annotations that `plans` took off their
-    /// pages: its structure tree, and its form, whose fields are `fields`.
-    fn leave_document(&mut self, plans: &[Plan], fields: &Fields) {
+    /// What the document says of the annotations that `plans` take off their pages beside
+    /// that, `fields` being those of its form.
+    fn leaving(&mut self, plans: &[Plan], fields: &mut Fields) -> Leaving {
         // One that two places list is there for as long as one of the two does.
         let mut stay = HashSet::new();
         for plan in plans {
@@ -458,28 +520,52 @@ impl DocumentEditor {
             let stays = places.filter(|(at, _)| !plan.leaves(*at));
             stay.extend(stays.filter_map(|(_, (_, ties))| ties.own));
         }
-        let (mut gone, mut tagged) = (HashSet::new(), Vec::new());
-        let (mut widgets, mut any_widget) = (HashSet::new(), false);
+        let is_tagged = |catalog: Dict| catalog.contains_key(self.intern(b"StructTreeRoot"));
+        let is_tagged = self.catalog().is_some_and(is_tagged);
+        let version = self.text_version();
+        let mut leaving = Leaving::default();
+        let mut gone = HashSet::new();
         for plan in plans {
             for (at, (_, ties)) in plan.members.iter().enumerate() {
                 if !plan.leaves(at) {
                     continue;
                 }
-                any_widget |= ties.kind == Kind::Widget;
+                let is_widget = ties.kind == Kind::Widget;
+                leaving.any_widget |= is_widget;
                 let is_gone = |r: &ObjRef| !stay.contains(r) && gone.insert(*r);
                 let Some(r) = ties.own.filter(is_gone) else {
                     continue;
                 };
-                tagged.extend(ties.key.map(|key| (r, key)));
-                if ties.kind == Kind::Widget {
-                    widgets.insert(r.num);
+                if is_widget {
+                    leaving.widgets.insert(r.num);
                 }
+                let held = self.get(r).filter(|_| is_tagged && ties.is_tagged);
+                let Some(annotation) = held.as_ref().and_then(Object::as_dict) else {
+                    continue;
+                };
+                let now = match plan.fates.get(at) {
+                    Some(Fate::Painted(_)) if is_widget => {
+                        Now::Field(self.print_field(fields, (r, annotation), version))
+                    }
+                    Some(Fate::Painted(Some(look))) => self.now(annotation, look),
+                    _ => Now::Nothing,
+                };
+                leaving.tagged.extend(self.as_gone(r, annotation, now));
             }
         }
-        self.leave_structure(&tagged);
-        if any_widget {
-            self.leave_form(fields, &widgets);
+        leaving
+    }
+
+    /// What `look` is in the place of `annotation`, which is no widget.
+    fn now(&self, annotation: &Dict, look: &Look) -> Now {
+        if subtype_of(self, annotation).as_deref() == Some(b"FreeText") {
+            return Now::Text;
         }
+        let words = Resolve::resolve_key(self, annotation, self.intern(b"Contents"));
+        let words = words
+            .as_string()
+            .map(|words| decode_text_string(&words.bytes));
+        Now::Drawing(words.unwrap_or_default(), look.appearance.within)
     }
 }
 

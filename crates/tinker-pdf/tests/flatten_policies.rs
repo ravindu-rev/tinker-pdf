@@ -6,10 +6,10 @@ mod written_support;
 
 use std::collections::BTreeSet;
 
-use look_support::{edited, pdf_file, stream_object};
+use look_support::{curvy_objects, edited, pdf_file, stream_object};
 use tinker_pdf::{
     Document, FlattenPolicy, FlattenUsage, Flattened, KeptAnnotation, LayerOptions, RenderOptions,
-    RenderWarning, Usage, WhyKept,
+    RenderWarning, StructKid, Usage, WhyKept,
 };
 use tinker_pdf_cos::{Dict, DocumentEditor, Name, ObjRef, Object, WriteMode, WriteOptions};
 
@@ -722,6 +722,231 @@ fn a_layer_says_where_what_is_flattened_is_seen() {
         let locked = |warning: &RenderWarning| matches!(warning, RenderWarning::LockedLayer { .. });
         assert!(turned.warnings.iter().any(locked), "{:?}", turned.warnings);
     }
+}
+
+/// The structure of `document` in short: each element's type with what it has in brackets,
+/// which is a sequence of the page's, `#n`, one of a form's, `+n`, and one of an
+/// annotation's own look, `~n`; an object, `@`; and elements.
+fn structure(document: &Document) -> String {
+    fn all(kids: &[StructKid]) -> String {
+        let kids = kids.iter().map(|kid| match kid {
+            StructKid::Element(element) => {
+                let words = element.alt.iter().map(|words| format!(" {words:?}"));
+                let words: String = words.collect();
+                format!("{}{words}({})", element.standard_type, all(&element.kids))
+            }
+            StructKid::Content {
+                stream: None, mcid, ..
+            } => format!("#{mcid}"),
+            StructKid::Content {
+                stream_owner: None,
+                mcid,
+                ..
+            } => format!("+{mcid}"),
+            StructKid::Content { mcid, .. } => format!("~{mcid}"),
+            StructKid::Object(_) => "@".to_owned(),
+        });
+        kids.collect::<Vec<_>>().join(" ")
+    }
+    all(&document.structure().expect("a structure tree").kids)
+}
+
+/// **What is flattened in a tagged document is in its structure where the annotation was**
+/// (14.7.4.2), and is read there: the text of a field and of a free text annotation, and
+/// the text that a look had marked for itself. A field's element says what it was
+/// (14.8.5.6), a drawing is a figure with the words of its annotation, what is there for
+/// the printer alone is no part of the document, and the page is what it was.
+#[test]
+fn a_tagged_page_is_flattened_into_its_structure() {
+    let object = |text: &str| text.as_bytes().to_vec();
+    let mut objects = vec![
+        object(
+            "<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 7 0 R /MarkInfo << /Marked true >> \
+             /AcroForm << /Fields [21 0 R 22 0 R 23 0 R] >> >>",
+        ),
+        object("<< /Type /Pages /Count 1 /Kids [3 0 R] >>"),
+        object(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /StructParents 0 \
+             /Resources << /Font << /Cv 4 0 R >> >> /Contents 8 0 R /Tabs /S \
+             /Annots [20 0 R 21 0 R 22 0 R 23 0 R 24 0 R 25 0 R 26 0 R 27 0 R 28 0 R] >>",
+        ),
+    ];
+    objects.extend(curvy_objects());
+    objects.extend([
+        object(
+            "<< /Type /StructTreeRoot /K 9 0 R /ParentTree << /Nums [0 [10 0 R 10 0 R 17 0 R] \
+             1 11 0 R 2 12 0 R 3 13 0 R 4 14 0 R 5 15 0 R 6 16 0 R 7 17 0 R 8 18 0 R \
+             9 [19 0 R]] >> >>",
+        ),
+        stream_object(
+            "",
+            b"/P << /MCID 0 >> BDC BT /Cv 8 Tf 10 80 Td (Marked) Tj ET EMC \
+              /P << /MCID 1 >> BDC BT /Cv 8 Tf 60 80 Td (text) Tj ET EMC \
+              /Link << /MCID 2 >> BDC BT /Cv 8 Tf 10 20 Td (Home) Tj ET EMC",
+        ),
+        object(
+            "<< /S /Document /P 7 0 R /K [10 0 R 12 0 R 13 0 R 14 0 R 15 0 R 16 0 R 17 0 R \
+             18 0 R] >>",
+        ),
+    ]);
+    // The elements, 10 to 19, by the entries each has beside its parent and its page.
+    for (parent, entries) in [
+        (9, "/S /P /K [0 11 0 R 1]"),
+        (10, "/S /Annot /K @20"),
+        (9, "/S /Form /K @21"),
+        (9, "/S /Form /K @22"),
+        (9, "/S /Form /K @23"),
+        (9, "/S /Annot /K @24"),
+        (9, "/S /Annot /K @25"),
+        (9, "/S /Link /K [2 @26]"),
+        (9, "/S /Annot /K [@27 19 0 R]"),
+        (
+            18,
+            "/S /P /K << /Type /MCR /Stm 35 0 R /StmOwn 27 0 R /MCID 0 >>",
+        ),
+    ] {
+        let mut entries = entries.to_owned();
+        if let Some((before, rest)) = entries.split_once('@') {
+            let (num, after) = rest.split_at(2);
+            entries = format!("{before}<< /Type /OBJR /Obj {num} 0 R >>{after}");
+        }
+        objects.push(object(&format!(
+            "<< /Type /StructElem /P {parent} 0 R /Pg 3 0 R {entries} >>"
+        )));
+    }
+    // The annotations, 20 to 28.
+    for (at, entries) in [
+        "/Subtype /Highlight /Rect [10 78 90 90] /Contents (Look) /AP << /N 29 0 R >>",
+        "/Subtype /Widget /Rect [10 60 50 72] /T (name) /FT /Tx /TU (Your name) \
+         /AP << /N 30 0 R >>",
+        "/Subtype /Widget /Rect [60 60 70 72] /T (one) /FT /Btn /TU (The one) /AS /On \
+         /AP << /N << /On 31 0 R >> >>",
+        "/Subtype /Widget /Rect [80 60 90 72] /T (other) /FT /Btn /AS /Off \
+         /AP << /N << /On 31 0 R >> >>",
+        "/Subtype /Square /Rect [100 60 130 72] /Contents (A frame) /AP << /N 32 0 R >>",
+        "/Subtype /FreeText /Rect [140 60 180 72] /Contents (Said) /DA (/Cv 8 Tf) \
+         /AP << /N 33 0 R >>",
+        "/Subtype /Link /Rect [10 18 50 30] /Contents (Home) /Dest [3 0 R /Fit]",
+        "/Subtype /Stamp /Rect [60 18 100 30] /AP << /N 35 0 R >>",
+        "/Subtype /PrinterMark /Rect [150 2 190 14] /AP << /N 34 0 R >>",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let key = match at {
+            8 => String::new(),
+            _ => format!("/StructParent {}", at + 1),
+        };
+        objects.push(object(&format!("<< /Type /Annot /F 4 {key} {entries} >>")));
+    }
+    // What they look like, 29 to 35.
+    let text = |text: &str| format!("BT /Cv 8 Tf 2 2 Td ({text}) Tj ET");
+    for (more, content) in [
+        ("", "1 1 0 rg 0 0 80 3 re f".to_owned()),
+        ("", text("Ada")),
+        ("", "0 0 1 rg 2 2 6 6 re f".to_owned()),
+        ("", "1 0 0 RG 1 1 28 10 re S".to_owned()),
+        ("", text("Said")),
+        ("", text("Cut")),
+        (
+            "/StructParents 9",
+            format!("/P << /MCID 0 >> BDC {} EMC", text("Paid")),
+        ),
+    ] {
+        let form = "/Type /XObject /Subtype /Form /BBox [0 0 80 12] \
+                    /Resources << /Font << /Cv 4 0 R >> >>";
+        // Each as wide as its rectangle.
+        let form = match content.as_bytes().first() {
+            Some(b'0') => form.replace("80 12", "10 12"),
+            Some(b'1') if content.contains("RG") => form.replace("80 12", "30 12"),
+            Some(b'1') => form.to_owned(),
+            _ => form.replace("80 12", "40 12"),
+        };
+        objects.push(stream_object(&format!("{form} {more}"), content.as_bytes()));
+    }
+    let file = pdf_file(&objects);
+    let read = |document: &Document| {
+        let text = document.page(0).expect("the page").structured_text();
+        let text = text.expect("a structure tree");
+        let said = text.nodes.iter().filter(|node| !node.text.is_empty());
+        let said = said.map(|node| (node.standard_type.clone(), node.text.clone()));
+        let said: Vec<_> = said.collect();
+        assert_eq!(
+            (text.orphans, text.unmarked),
+            (0, 0),
+            "all is in an element"
+        );
+        assert!(text.warnings.is_empty(), "{:?}", text.warnings);
+        said
+    };
+    let kept = Document::open(file.clone()).expect("it opens");
+    let of = |said: &[(&str, &str)]| -> Vec<(String, String)> {
+        let said = said.iter();
+        said.map(|(kind, text)| (kind.to_string(), text.to_string()))
+            .collect()
+    };
+    assert_eq!(
+        structure(&kept),
+        "Document(P(#0 Annot(@) #1) Form(@) Form(@) Form(@) Annot(@) Annot(@) Link(#2 @) \
+         Annot(@ P(~0)))"
+    );
+    let own = [
+        ("P", "Marked"),
+        ("P", "text"),
+        ("Link", "Home"),
+        ("P", "Paid"),
+    ];
+    assert_eq!(read(&kept), of(&own));
+
+    let mut done = Flattened::default();
+    let flattened = edited("a tagged page", file, |editor| {
+        let flattened = editor.flatten(&[0], FlattenPolicy::default());
+        done = flattened.expect("there is a page");
+    });
+    assert_eq!((done.painted, done.kept.len()), (8, 1), "all but the link");
+    assert_eq!(
+        structure(&flattened),
+        "Document(P(#0 Figure \"Look\"(+0) #1) Form(+1) Form(+2) Form() Figure \"A frame\"(+3) \
+         Span(+4) Link(#2 @) Span(P(+0)))"
+    );
+    let all = [
+        ("P", "Marked"),
+        ("P", "text"),
+        ("Form", "Ada"),
+        ("Span", "Said"),
+        ("Link", "Home"),
+        ("P", "Paid"),
+    ];
+    assert_eq!(read(&flattened), of(&all));
+
+    // What each of the fields says it was.
+    let cos = flattened.cos();
+    let said = |num: u32| {
+        let element = cos.get(ObjRef { num, gen: 0 }).expect("the element");
+        let element = element.as_dict().expect("an element");
+        let own = cos.resolve_key(element, cos.intern(b"A"));
+        let own = own.as_array().expect("its attributes")[0].clone();
+        let own = own.as_dict().expect("of a field").clone();
+        let name = |key: &[u8]| {
+            let name = own.get_name(cos.intern(key));
+            let name = name.and_then(|name| cos.name_bytes(name));
+            name.map(|name| String::from_utf8_lossy(&name).into_owned())
+        };
+        let words = own.get_string(cos.intern(b"Desc"));
+        let words = words.map(|words| String::from_utf8_lossy(&words.bytes).into_owned());
+        [name(b"O"), name(b"Role"), name(b"checked"), words]
+    };
+    let field = |role: &str, checked: Option<&str>, words: Option<&str>| {
+        [Some("PrintField"), Some(role), checked, words].map(|said| said.map(str::to_owned))
+    };
+    assert_eq!(said(12), field("tv", None, Some("Your name")));
+    assert_eq!(said(13), field("cb", Some("on"), Some("The one")));
+    assert_eq!(said(14), field("cb", Some("off"), None));
+    assert!(
+        pixels(&kept) == pixels(&flattened),
+        "the page is what it was"
+    );
+    assert!(flattened.form_fields().is_empty());
 }
 
 /// **A flattening of nothing changes nothing**: one of a page there is not, one that is

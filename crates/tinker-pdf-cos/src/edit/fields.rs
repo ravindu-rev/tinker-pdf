@@ -6,9 +6,10 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
+use super::structure::Words;
 use super::{without, DocumentEditor};
 use crate::appearance::subtype_of;
-use crate::form::acro_form_in;
+use crate::form::{acro_form_in, classify, FieldKind};
 use crate::kids::Walked;
 use crate::limits;
 use crate::name::Name;
@@ -21,9 +22,34 @@ pub(super) struct Fields {
     nodes: Vec<Node>,
     /// Where each object is among `nodes`.
     at: HashMap<u32, usize>,
-    /// Whether what each object is of is a signature field: the nodes, and what a widget
-    /// that is not among them says it is of.
-    signs: HashMap<u32, bool>,
+    /// What each object is of: the nodes, and what a widget that is not among them says
+    /// it is of.
+    said: HashMap<u32, Said>,
+    /// What some of them are called.
+    words: Words,
+}
+
+/// What a field says of itself, and where it does not the nearest above it that does
+/// (12.7.3.1).
+#[derive(Clone, Copy, Default)]
+struct Said {
+    kind: Option<Name>,
+    flags: Option<i64>,
+    /// Whether its value is a state, of a button's, that is not `Off`.
+    is_on: Option<bool>,
+    /// The field that says what those who use it call it.
+    called: Option<ObjRef>,
+}
+
+impl Said {
+    fn or(self, above: Said) -> Said {
+        Said {
+            kind: self.kind.or(above.kind),
+            flags: self.flags.or(above.flags),
+            is_on: self.is_on.or(above.is_on),
+            called: self.called.or(above.called),
+        }
+    }
 }
 
 /// A field, or a widget of one.
@@ -72,16 +98,16 @@ impl DocumentEditor {
         let Some(form) = acro_form_in(self) else {
             return fields;
         };
-        let (kind, signature) = (self.intern(b"FT"), self.intern(b"Sig"));
         let list = Resolve::resolve_key(self, &form, self.intern(b"Fields"));
         let listed = |list: &Object| -> Vec<ObjRef> {
             let list = list.as_array().unwrap_or_default();
             list.iter().filter_map(Object::as_objref).collect()
         };
         let mut walked = Walked::default();
-        let mut next: VecDeque<(ObjRef, Option<usize>, bool)> = VecDeque::new();
-        next.extend(listed(&list).into_iter().map(|field| (field, None, false)));
-        while let Some((r, above, signs)) = next.pop_front() {
+        let mut next: VecDeque<(ObjRef, Option<usize>, Said)> = VecDeque::new();
+        let first = listed(&list).into_iter();
+        next.extend(first.map(|field| (field, None, Said::default())));
+        while let Some((r, above, said)) = next.pop_front() {
             let Some((r, dict)) = self.dictionary_at(r) else {
                 continue;
             };
@@ -91,16 +117,15 @@ impl DocumentEditor {
             let new = fields.nodes.len();
             let at = *fields.at.entry(r.num).or_insert(new);
             if at == new {
-                let own = Resolve::resolve_key(self, &dict, kind).as_name();
-                let signs = own.map_or(signs, |own| own == signature);
-                fields.signs.insert(r.num, signs);
+                let said = self.said_by(Some(r), &dict).or(said);
+                fields.said.insert(r.num, said);
                 let mut held = None;
                 let kids = array_at(self, &dict, Name::KIDS, &mut held);
                 let (list, kids) = kids.unwrap_or_default();
                 let whole = walked.follow(list.unwrap_or(r), kids.len());
                 if whole {
                     let kids = kids.iter().filter_map(Object::as_objref);
-                    next.extend(kids.map(|kid| (kid, Some(at), signs)));
+                    next.extend(kids.map(|kid| (kid, Some(at), said)));
                 }
                 fields.nodes.push(Node {
                     r,
@@ -119,41 +144,109 @@ impl DocumentEditor {
 
     /// Whether the widget `annotation`, which is `own` where it is an object, is one of a
     /// signature field: as the form's fields have it, or as the nearest `/FT` up its
-    /// `/Parent`s says (12.7.3.1), which `fields` then knows of all on the way.
+    /// `/Parent`s says (12.7.3.1).
     pub(super) fn is_of_a_signature(
         &self,
         fields: &mut Fields,
         own: Option<ObjRef>,
         annotation: &Dict,
     ) -> bool {
-        if own.and_then(|own| fields.signs.get(&own.num)) == Some(&true) {
-            return true;
-        }
-        let (kind, signature) = (self.intern(b"FT"), self.intern(b"Sig"));
+        let said = self.said_of(fields, own, annotation);
+        let signature = self.intern(b"Sig");
+        said.iter().any(|said| said.kind == Some(signature))
+    }
+
+    /// What the field of the widget `annotation` says, which is `own` where it is an
+    /// object: by the fields up its `/Parent`s, which `fields` then knows of all on the
+    /// way, and as the form's fields have it.
+    fn said_of(&self, fields: &mut Fields, own: Option<ObjRef>, annotation: &Dict) -> [Said; 2] {
+        let listed = own.and_then(|own| fields.said.get(&own.num)).copied();
         let mut way = Vec::new();
-        let mut node = annotation.clone();
-        let mut signs = false;
-        for _ in 0..=limits::MAX_NEST_DEPTH {
-            if let Some(kind) = Resolve::resolve_key(self, &node, kind).as_name() {
-                signs = kind == signature;
-                break;
-            }
-            let Some(above) = node.get_ref(Name::PARENT) else {
+        let mut said = Said::default();
+        let mut above = annotation.get_ref(Name::PARENT);
+        for _ in 0..limits::MAX_NEST_DEPTH {
+            let Some(field) = above else {
                 break;
             };
             // Asked first: a field is read once, however many widgets say they are its.
-            if let Some(known) = fields.signs.get(&above.num) {
-                signs = *known;
+            if let Some(known) = fields.said.get(&field.num) {
+                said = *known;
                 break;
             }
-            let Some((_, dict)) = self.dictionary_at(above) else {
+            let Some((r, dict)) = self.dictionary_at(field) else {
                 break;
             };
-            way.push(above.num);
-            node = dict;
+            way.push((field.num, self.said_by(Some(r), &dict)));
+            above = dict.get_ref(Name::PARENT);
         }
-        fields.signs.extend(way.into_iter().map(|num| (num, signs)));
-        signs
+        for (num, own) in way.into_iter().rev() {
+            said = own.or(said);
+            fields.said.insert(num, said);
+        }
+        let said = self.said_by(own, annotation).or(said);
+        [said, listed.unwrap_or_default()]
+    }
+
+    /// What `dict`, which is `own` where it is an object, says itself of a field.
+    fn said_by(&self, own: Option<ObjRef>, dict: &Dict) -> Said {
+        let value = |key: &[u8]| Resolve::resolve_key(self, dict, self.intern(key));
+        let state = value(b"V").as_name();
+        Said {
+            kind: value(b"FT").as_name(),
+            flags: value(b"Ff").as_int(),
+            is_on: state.map(|state| state != self.intern(b"Off")),
+            called: own.filter(|_| value(b"TU").as_string().is_some()),
+        }
+    }
+
+    /// The attributes that say what the content in the place of the widget `annotation` was
+    /// (14.8.5.6), which is `own`, in a document of `version`: which sort of field it was
+    /// of, whether that was ticked, and what those who used it called it.
+    pub(super) fn print_field(
+        &mut self,
+        fields: &mut Fields,
+        (own, annotation): (ObjRef, &Dict),
+        version: (u8, u8),
+    ) -> Dict {
+        let [said, listed] = self.said_of(fields, Some(own), annotation);
+        let said = said.or(listed);
+        let flags = said.flags.unwrap_or(0);
+        let kind = said.kind.map(|kind| classify(self, kind, flags));
+        let is_new = version >= (2, 0);
+        let role: Option<&[u8]> = match kind.unwrap_or(FieldKind::Unknown) {
+            FieldKind::PushButton => Some(b"pb"),
+            FieldKind::Radio => Some(b"rb"),
+            FieldKind::Checkbox => Some(b"cb"),
+            FieldKind::ListBox if is_new => Some(b"lb"),
+            FieldKind::Text | FieldKind::ComboBox | FieldKind::ListBox | FieldKind::Signature => {
+                Some(b"tv")
+            }
+            FieldKind::Unknown => None,
+        };
+        let name = |name: &[u8]| Object::Name(self.intern(name));
+        let mut attributes = Dict::from_iter([(self.intern(b"O"), name(b"PrintField"))]);
+        if let Some(role) = role {
+            attributes.insert(self.intern(b"Role"), name(role));
+        }
+        if matches!(kind, Some(FieldKind::Radio | FieldKind::Checkbox)) {
+            let state = Resolve::resolve_key(self, annotation, self.intern(b"AS")).as_name();
+            let state = state.map(|state| state != self.intern(b"Off"));
+            let is_on = state.or(said.is_on).unwrap_or(false);
+            let key: &[u8] = if is_new { b"Checked" } else { b"checked" };
+            let value: &[u8] = if is_on { b"on" } else { b"off" };
+            attributes.insert(self.intern(key), name(value));
+        }
+        let called = self.intern(b"TU");
+        let words = match said.called {
+            // Said by the widget itself, whose alone it is.
+            Some(field) if field == own => annotation.get(called).cloned(),
+            Some(field) => self.words_of(field, called, &mut fields.words),
+            None => None,
+        };
+        if let Some(words) = words {
+            attributes.insert(self.intern(b"Desc"), words);
+        }
+        attributes
     }
 
     /// Takes the widgets that `leave`, which are on no page any more, out of the form
@@ -281,6 +374,7 @@ mod tests {
 
     use super::*;
     use crate::doc::CosDocument;
+    use crate::text_string::decode_text_string;
 
     /// A document whose form has `entries`, on a page that lists `annots`, with `objects`
     /// from the fifth on.
@@ -521,5 +615,86 @@ mod tests {
         }
         let held = crate::appearance::tests::parsed(&editor.doc, "<< /FT /Sig /Subtype /Widget >>");
         assert!(editor.is_of_a_signature(&mut fields, None, &held));
+    }
+
+    /// The content in a widget's place says which sort of field that was of, by its own
+    /// type and flags or by those of the nearest field above it, whether it was ticked, by
+    /// what it showed or else by the field's value, and what the field is called; in the
+    /// words of ISO 32000-1 or of ISO 32000-2 (14.8.5.6), as the document is of.
+    #[test]
+    fn what_a_field_was_is_said_of_its_content() {
+        const WIDGETS: [(&str, &str, &str); 14] = [
+            ("/Parent 5 0 R", "tv, (A name)", "tv, (A name)"),
+            (
+                "/Parent 5 0 R /TU (Its own)",
+                "tv, (Its own)",
+                "tv, (Its own)",
+            ),
+            (
+                "/FT /Btn /AS /Yes /TU (Yes?)",
+                "cb on, (Yes?)",
+                "cb on, (Yes?)",
+            ),
+            ("/FT /Btn /AS /Off /V /Yes", "cb off", "cb off"),
+            ("/FT /Btn /V /Yes", "cb on", "cb on"),
+            ("/FT /Btn", "cb off", "cb off"),
+            (
+                "/Parent 6 0 R /AS /One",
+                "rb on, (One of them)",
+                "rb on, (One of them)",
+            ),
+            (
+                "/Parent 6 0 R /AS /Off",
+                "rb off, (One of them)",
+                "rb off, (One of them)",
+            ),
+            ("/FT /Btn /Ff 65536 /AS /Yes", "pb", "pb"),
+            ("/FT /Ch /Ff 131072", "tv", "tv"),
+            ("/FT /Ch", "tv", "lb"),
+            ("/FT /Sig", "tv", "tv"),
+            ("/FT /Other", "", ""),
+            ("", "", ""),
+        ];
+        let mut objects = vec![
+            "<< /T (a) /FT /Tx /TU (A name) >>".to_owned(),
+            "<< /T (b) /FT /Btn /Ff 32768 /V /One /TU (One of them) >>".to_owned(),
+        ];
+        let widgets = WIDGETS.iter();
+        objects.extend(widgets.map(|(widget, ..)| format!("<< /Subtype /Widget {widget} >>")));
+        let objects: Vec<&str> = objects.iter().map(String::as_str).collect();
+        let mut editor = editor("/Fields []", "", &objects);
+        let mut fields = editor.fields_of_the_form();
+        let mut said_by = Vec::new();
+        for (at, (_, old, new)) in WIDGETS.iter().enumerate() {
+            let (own, dict) = editor.dictionary_at(r(at as u32 + 7)).expect("a widget");
+            for (version, expected) in [((1, 7), old), ((2, 0), new)] {
+                let said = editor.print_field(&mut fields, (own, &dict), version);
+                let mut value = |key: &[u8]| {
+                    let value = said.get(editor.intern(key))?;
+                    said_by.extend(value.as_objref());
+                    let value = Resolve::resolve(&editor, value);
+                    let name = value.as_name().and_then(|name| editor.doc.name_bytes(name));
+                    let text = value.as_string();
+                    let text = text.map(|text| format!("({})", decode_text_string(&text.bytes)));
+                    let name = name.map(|name| String::from_utf8_lossy(&name).into_owned());
+                    name.or(text)
+                };
+                assert_eq!(value(b"O").as_deref(), Some("PrintField"));
+                let (key, other) = match version {
+                    (1, _) => (&b"checked"[..], &b"Checked"[..]),
+                    _ => (&b"Checked"[..], &b"checked"[..]),
+                };
+                assert_eq!(value(other), None);
+                let kind = [value(b"Role"), value(key)].into_iter().flatten();
+                let kind = kind.collect::<Vec<_>>().join(" ");
+                let all = [Some(kind), value(b"Desc")].into_iter().flatten();
+                let all = all.collect::<Vec<_>>().join(", ");
+                assert_eq!(all, **expected, "{:?} in {version:?}", WIDGETS[at].0);
+            }
+        }
+        // What two widgets have of the field above them is one object for each field.
+        said_by.sort();
+        said_by.dedup();
+        assert_eq!(said_by.len(), 2);
     }
 }

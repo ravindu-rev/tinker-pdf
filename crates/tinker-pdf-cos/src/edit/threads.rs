@@ -9,6 +9,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use super::structure::{Gone, Now};
 use super::{without, DocumentEditor};
 use crate::appearance::MARKUP;
 use crate::name::Name;
@@ -52,8 +53,8 @@ pub(super) struct Ties {
     view_of: Option<Artwork>,
     /// A 3D annotation's name (`/NM`).
     name: Option<String>,
-    /// Its key in the structure tree's parent tree.
-    pub(super) key: Option<i64>,
+    /// Whether an element of the structure tree may have it, by the parent tree.
+    pub(super) is_tagged: bool,
 }
 
 /// The 3D annotation of the page that a markup is made for a view of.
@@ -100,8 +101,8 @@ struct Removed {
     objects: Vec<ObjRef>,
     places: Vec<usize>,
     files: Vec<ObjRef>,
-    /// Those that the structure tree may have, each with its key there.
-    tagged: Vec<(ObjRef, i64)>,
+    /// Those that the structure tree may have.
+    tagged: Vec<Gone>,
 }
 
 /// Which of `members` go when `asked` do: they, what answers them, what is made for a view
@@ -201,7 +202,7 @@ impl DocumentEditor {
             let listed = members.iter().any(|(id, _)| *id == first);
             (listed && own.kind != Kind::Widget).then(|| vec![first])
         })?;
-        self.leave_structure(&removed.tagged);
+        self.leave_structure(self.elements_of(&removed.tagged));
         self.let_go_of(removed.files);
         Some(removed.objects)
     }
@@ -246,7 +247,7 @@ impl DocumentEditor {
             tagged.append(&mut removed.tagged);
             gone.extend(indices.into_iter().map(|at| (at, removed.places.clone())));
         }
-        self.leave_structure(&tagged);
+        self.leave_structure(self.elements_of(&tagged));
         self.let_go_of(files);
         Some(gone)
     }
@@ -284,6 +285,9 @@ impl DocumentEditor {
                     let holder = ties.own.unwrap_or(page);
                     let files = self.files_of(annotation, holder, |_| false);
                     removed.files.extend(files);
+                    let own = ties.own.filter(|_| ties.is_tagged);
+                    let gone = own.and_then(|r| self.as_gone(r, annotation, Now::Nothing));
+                    removed.tagged.extend(gone);
                 }
             }
         }
@@ -304,7 +308,6 @@ impl DocumentEditor {
             };
             self.remove_look(r);
             self.delete(r);
-            removed.tagged.extend(ties.key.map(|key| (r, key)));
             removed.objects.push(r);
         }
         Some(removed)
@@ -564,7 +567,7 @@ impl DocumentEditor {
             name: is_artwork
                 .then(|| text(&Resolve::resolve_key(self, annotation, keys.name)))
                 .flatten(),
-            key: Resolve::resolve_key(self, annotation, keys.struct_parent).as_int(),
+            is_tagged: annotation.contains_key(keys.struct_parent),
         }
     }
 

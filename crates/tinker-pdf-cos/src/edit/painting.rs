@@ -32,8 +32,19 @@ pub(super) struct Painting {
     layer_at: HashMap<ObjRef, usize>,
     /// The layers that what is painted next is in, the outermost first.
     pub(super) within: Vec<usize>,
+    /// What it is to a reader of the structure tree.
+    pub(super) mark: Option<Mark>,
     /// What each form is painted by.
     painted: BTreeMap<PaintedBy, ObjRef>,
+}
+
+/// What marked content (14.6) one of them is.
+#[derive(Clone)]
+pub(super) enum Mark {
+    /// Of an element of a type, by its number in the form that paints (14.7.4.2).
+    Element(Vec<u8>, usize),
+    /// None of the document's own, but the page's (14.8.2.2.2).
+    Artifact,
 }
 
 /// One of them.
@@ -46,6 +57,7 @@ struct Painted {
     mode: Option<usize>,
     /// Which of the layers it is in, the outermost first.
     within: Vec<usize>,
+    mark: Option<Mark>,
 }
 
 impl Painting {
@@ -55,23 +67,21 @@ impl Painting {
 
     /// Adds `shown`, painted by what `paint` makes of its form, as a transparency group or
     /// not (ISO 32000-2 12.5.5): asked once for all the appearances that are painted `by`
-    /// the same ([`paints`]). Where that is nothing, nothing is seen of the appearance and
-    /// nothing is added.
+    /// the same ([`paints`]). Returns the form that paints it, and `None`, adding nothing,
+    /// where nothing is seen of it.
     ///
-    /// It is in the layers that the painting has things `within`, and not in its own.
+    /// It is in the layers that the painting has things `within`, and not in its own, and
+    /// marked as the painting's `mark` says.
     pub(super) fn add(
         &mut self,
         by: PaintedBy,
         shown: &Appearance,
         paint: impl FnOnce(&Appearance, bool) -> Option<ObjRef>,
-    ) {
+    ) -> Option<ObjRef> {
         let (_, group, _) = by;
         let painted = match self.painted.get(&by) {
-            Some(form) => Some(*form),
-            None => paint(shown, group),
-        };
-        let Some(painted) = painted else {
-            return;
+            Some(form) => *form,
+            None => paint(shown, group)?,
         };
         self.painted.insert(by, painted);
         let next = self.forms.len();
@@ -91,7 +101,9 @@ impl Painting {
             matrix: shown.matrix,
             mode,
             within: self.within.clone(),
+            mark: self.mark.clone(),
         });
+        Some(painted)
     }
 
     /// Which of the painting's layers `layer` is: a group or a membership dictionary, or
@@ -122,9 +134,22 @@ impl Painting {
                 }
                 open = &look.within;
             }
+            match &look.mark {
+                Some(Mark::Element(kind, mcid)) => {
+                    write_name(&mut content, kind);
+                    content.extend_from_slice(format!(" << /MCID {mcid} >> BDC\n").as_bytes());
+                }
+                Some(Mark::Artifact) => {
+                    content.extend_from_slice(b"/Artifact << /Type /Page >> BDC\n");
+                }
+                None => {}
+            }
             let state = look.mode.map(|mode| name(STATES, mode));
             let form = name(FORMS, look.form);
             on_page::draw(&mut content, &look.matrix, &form, state.as_deref(), None);
+            if look.mark.is_some() {
+                content.extend_from_slice(b"EMC\n");
+            }
         }
         content.extend(b"EMC\n".repeat(open.len()));
         content
@@ -197,12 +222,21 @@ impl DocumentEditor {
     }
 
     /// Writes the form that draws `painting` in `region`, all of it, which content then
-    /// names by one name and that has the names of its own resources to itself.
-    pub(super) fn painting_form(&mut self, painting: &Painting, region: Rect) -> ObjRef {
+    /// names by one name and that has the names of its own resources to itself. The
+    /// elements of the marked content in it are what the parent tree has under `key`.
+    pub(super) fn painting_form(
+        &mut self,
+        painting: &Painting,
+        region: Rect,
+        key: Option<i64>,
+    ) -> ObjRef {
         // Its box is on no pixel of the region's, where it would cut off part of one.
         let Rect { x0, y0, x1, y1 } = covering(IDENTITY, region).unwrap_or(region);
         let resources = painting.resources(self, None);
-        let dict = form_dict(self, &[x0, y0, x1, y1], None, resources);
+        let mut dict = form_dict(self, &[x0, y0, x1, y1], None, resources);
+        if let Some(key) = key {
+            dict.insert(self.intern(b"StructParents"), Object::Int(key));
+        }
         let form = self.allocate();
         let data = painting.content();
         self.put_stream_stated(form, StreamData { dict, data });
@@ -218,6 +252,7 @@ mod tests {
 
     /// What is painted one after another in the same layers is in one sequence a layer, a
     /// form has one name however often it is painted, and a layer that is an object has too.
+    /// What an element has of it is in one of its own.
     #[test]
     fn what_is_painted_is_in_its_layers_and_by_one_name_a_form() {
         let form = "<< /Type /XObject /Subtype /Form /BBox [0 0 9 9] /Resources << >> \
@@ -229,14 +264,19 @@ mod tests {
         let own = painting.layer(Object::Ref(group));
         let held = painting.layer(Object::Dict(Dict::new()));
         assert_eq!(painting.layer(Object::Ref(group)), own);
-        for (within, mode) in [
-            (vec![], BlendMode::Normal),
-            (vec![own], BlendMode::Multiply),
-            (vec![own], BlendMode::Normal),
-            (vec![own, held], BlendMode::Multiply),
-            (vec![], BlendMode::Normal),
+        for (within, mode, mark) in [
+            (vec![], BlendMode::Normal, None),
+            (vec![own], BlendMode::Multiply, Some(Mark::Artifact)),
+            (vec![own], BlendMode::Normal, None),
+            (vec![own, held], BlendMode::Multiply, None),
+            (
+                vec![],
+                BlendMode::Normal,
+                Some(Mark::Element(b"T D".to_vec(), 3)),
+            ),
         ] {
             painting.within = within;
+            painting.mark = mark;
             let shown = Appearance {
                 form,
                 matrix: [1.0, 0.0, 0.0, 2.5, 0.0, -7.0],
@@ -257,14 +297,18 @@ mod tests {
         let expected = [
             plain,
             first,
+            "/Artifact << /Type /Page >> BDC\n",
             blended,
+            "EMC\n",
             plain,
             "EMC\n",
             first,
             second,
             blended,
             "EMC\nEMC\n",
+            "/T#20D << /MCID 3 >> BDC\n",
             plain,
+            "EMC\n",
         ];
         assert_eq!(content, expected.concat());
 
@@ -308,9 +352,10 @@ mod tests {
             x1: 99.9,
             y1: 7.0,
         };
-        let form = editor.painting_form(&Painting::default(), region);
+        let form = editor.painting_form(&Painting::default(), region, Some(7));
         let form = editor.get(form).expect("it is written");
         let form = form.as_dict().expect("a form");
+        assert_eq!(form.get_int(editor.intern(b"StructParents")), Some(7));
         let held = Rect::read(&editor, form, editor.intern(b"BBox"));
         assert_eq!(
             held.map(|held| [held.x0, held.y0, held.x1, held.y1]),

@@ -559,7 +559,8 @@ fn read_field<R: Resolve + ?Sized>(
     });
 }
 
-fn classify<R: Resolve + ?Sized>(doc: &R, kind: Name, flags: i64) -> FieldKind {
+/// What the field is whose `/FT` is `kind` and whose `/Ff` is `flags` (12.7.4).
+pub(crate) fn classify<R: Resolve + ?Sized>(doc: &R, kind: Name, flags: i64) -> FieldKind {
     let Some(bytes) = doc.name_bytes(kind) else {
         return FieldKind::Unknown;
     };

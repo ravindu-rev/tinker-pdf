@@ -28,7 +28,9 @@
 
 mod written_support;
 
-use tinker_pdf::{ConformanceFinding, Document, FindingKind, PdfUaCoverage, PdfUaPart};
+use tinker_pdf::{
+    ConformanceFinding, Document, FindingKind, FlattenPolicy, PdfUaCoverage, PdfUaPart,
+};
 
 // A face with real `cmap`, `glyf` and `hmtx` tables, for the width rule.
 #[path = "epub_support/mod.rs"]
@@ -70,6 +72,8 @@ struct Ua {
     viewer_preferences: String,
     /// Structure elements by object number, replacing the defaults.
     elements: Vec<(u32, String)>,
+    /// The parent tree's pairs after the page's.
+    parents: String,
     /// The page's content stream.
     content: String,
     /// The page's `/Resources`.
@@ -115,6 +119,7 @@ impl Ua {
                     "<< /Type /StructElem /S /P /P 11 0 R /Pg 3 0 R /K 0 >>".to_string(),
                 ),
             ],
+            parents: String::new(),
             content: "/P << /MCID 0 >> BDC BT /F1 12 Tf 10 10 Td (A) Tj ET EMC".to_string(),
             resources: "<< /Font << /F1 5 0 R >> >>".to_string(),
             page: String::new(),
@@ -223,7 +228,8 @@ impl Ua {
                 format!("<< /Type /StructTreeRoot /K 11 0 R /ParentTree 12 0 R{role_map} >>")
                     .into_bytes(),
             ));
-            objects.push((12, b"<< /Nums [0 [13 0 R]] >>".to_vec()));
+            let parents = format!("<< /Nums [0 [13 0 R] {}] >>", self.parents);
+            objects.push((12, parents.into_bytes()));
             for (num, body) in &self.elements {
                 objects.push((*num, body.clone().into_bytes()));
             }
@@ -2133,6 +2139,83 @@ fn a_widget_sits_in_a_form_and_its_field_has_a_tooltip() {
             }
         )
     );
+}
+
+/// A page of fields and other annotations that nothing is found wrong with has nothing
+/// found wrong with it flattened: what each was is content in its element's place, a field
+/// in a `Form`, a drawing in a `Figure` with an alternative (7.3), and a link stays the
+/// annotation it was.
+#[test]
+fn a_tagged_form_is_flattened_and_conforms() {
+    for part in ["1", "2"] {
+        let mut fixture = Ua::new(part);
+        let annotations = [
+            ("Form", "/Subtype /Widget /T (name) /FT /Tx /TU (Name)"),
+            (
+                "Form",
+                "/Subtype /Widget /T (one) /FT /Btn /TU (One) /AS /Off",
+            ),
+            ("Annot", "/Subtype /Square /Contents (A frame)"),
+            ("Annot", "/Subtype /Highlight /Contents (Look)"),
+            ("Link", "/Subtype /Link /Contents (Home) /Dest [3 0 R /Fit]"),
+        ];
+        let (mut kids, mut annots) = (String::new(), String::new());
+        for (at, (kind, entries)) in annotations.into_iter().enumerate() {
+            let (element, own, left) = (20 + at, 30 + at, 10 + 30 * at);
+            let look = match kind {
+                "Link" => "",
+                _ if entries.contains("/Off") => "/AP << /N << /On 40 0 R >> >>",
+                _ => "/AP << /N 40 0 R >>",
+            };
+            kids.push_str(&format!(" {element} 0 R"));
+            annots.push_str(&format!(" {own} 0 R"));
+            let parents = &mut fixture.parents;
+            parents.push_str(&format!(" {} {element} 0 R", at + 1));
+            fixture.extra.push((
+                own as u32,
+                format!(
+                    "<< /Type /Annot {entries} /Rect [{left} 50 {} 70] /F 4 {look} \
+                     /StructParent {} >>",
+                    left + 20,
+                    at + 1
+                )
+                .into_bytes(),
+            ));
+            fixture = fixture.element(
+                element as u32,
+                &format!(
+                    "<< /Type /StructElem /S /{kind} /P 11 0 R /Pg 3 0 R \
+                     /K [<< /Type /OBJR /Obj {own} 0 R >>] >>"
+                ),
+            );
+        }
+        fixture.page = format!("/Annots [{annots}] /Tabs /S");
+        fixture.catalog = "/AcroForm << /Fields [30 0 R 31 0 R] >>".to_string();
+        fixture.extra.push((
+            40,
+            stream(
+                "/Type /XObject /Subtype /Form /BBox [0 0 20 20] /Resources << >>",
+                b"1 0 0 RG 1 1 18 18 re S",
+            ),
+        ));
+        let fixture = fixture.element(
+            11,
+            &format!("<< /Type /StructElem /S /Document /P 10 0 R /K [13 0 R{kids}] >>"),
+        );
+        fixture.clean();
+
+        let file = fixture.build();
+        let mut editor = Document::open(file.clone()).expect("opens").editor();
+        let done = editor.flatten(&[0], FlattenPolicy::default());
+        let done = done.expect("there is a page");
+        assert_eq!((done.painted, done.kept.len()), (4, 1));
+        let saved = editor.save(&tinker_pdf_cos::WriteOptions::default());
+        let flattened = written_support::rewritten("a tagged form", &file[..], &saved);
+        let findings = flattened.validate_pdfua().findings;
+        assert!(findings.is_empty(), "{findings:#?}");
+        let page = flattened.page(0).expect("the page");
+        assert_eq!(page.annotations().len(), 1, "the link");
+    }
 }
 
 /// UA-1 7.18.5-1 and 7.18.5-2: a link in a `Link` element, with `/Contents`
