@@ -122,8 +122,8 @@ pub(crate) struct Appearance {
 /// not that view.
 pub(crate) fn appearance(on: &impl Resolve, annotation: &Dict, turn: u16) -> Option<Appearance> {
     let flags = flags_of(on, annotation);
-    let subtype = annotation.get_name(on.intern(b"Subtype"));
-    let subtype = subtype.and_then(|name| on.name_bytes(name));
+    let subtype = on.resolve_key(annotation, on.intern(b"Subtype"));
+    let subtype = subtype.as_name().and_then(|name| on.name_bytes(name));
     let subtype = subtype.as_deref().unwrap_or_default();
     if flags & (HIDDEN | NO_VIEW) != 0
         || flags & INVISIBLE != 0 && !STANDARD.contains(&subtype)
@@ -143,8 +143,7 @@ fn flags_of(on: &impl Resolve, annotation: &Dict) -> i64 {
 /// [`appearance`] for an annotation that is known to be shown, or `None` where it has
 /// none a rectangle has room for.
 pub(crate) fn shown(on: &impl Resolve, annotation: &Dict, turn: u16) -> Option<Appearance> {
-    let rect = on.resolve_key(annotation, on.intern(b"Rect"));
-    let rect = rect.as_array().and_then(Rect::from_array)?;
+    let rect = Rect::read(on, annotation, on.intern(b"Rect"))?;
     let form = normal_form(on, annotation)?;
     let (bbox, matrix) = box_and_matrix(on, form);
     let fitted = fit(bbox, matrix, rect)?;

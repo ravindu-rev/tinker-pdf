@@ -2,7 +2,7 @@
 //! they say, and for one of any type the `/Rect` its own points need and its
 //! `/Contents` as the standard has them.
 
-use crate::appearance::{box_room, corners, extent, Turned};
+use crate::appearance::{box_room, corners, extent, subtype_of, Turned};
 use crate::doc::CosDocument;
 use crate::name::Name;
 use crate::object::{Dict, Object, PdfString};
@@ -67,7 +67,7 @@ const ROOM: f64 = 1.0;
 /// False, with `annotation` as it was, for one that its `/Rect` alone places, and
 /// where the entry that places it is absent or malformed.
 pub fn place(doc: &dyn Resolve, annotation: &mut Dict, turned: Option<&mut Turned>) -> bool {
-    if annotation.get_name(doc.intern(b"Subtype")) != Some(doc.intern(b"FreeText")) {
+    if subtype_of(doc, annotation).as_deref() != Some(b"FreeText") {
         let Some(held) = held(doc, annotation) else {
             return false;
         };
@@ -97,7 +97,7 @@ pub fn place_again(
     annotation: &mut Dict,
     turned: Option<&mut Turned>,
 ) -> bool {
-    if annotation.get_name(doc.intern(b"Subtype")) != Some(doc.intern(b"FreeText")) {
+    if subtype_of(doc, annotation).as_deref() != Some(b"FreeText") {
         return extent(doc, was) != extent(doc, annotation) && place(doc, annotation, turned);
     }
     let was = stood.map_or_else(|| was.clone(), |stood| stood.upright(doc, was));
@@ -149,7 +149,7 @@ fn standing(
 /// The `/Rect` that holds what is drawn of `annotation` where its points place it.
 fn held(doc: &dyn Resolve, annotation: &Dict) -> Option<Rect> {
     let extent = extent(doc, annotation)?;
-    if annotation.get_name(doc.intern(b"Subtype")) == Some(doc.intern(b"Link")) {
+    if subtype_of(doc, annotation).as_deref() == Some(b"Link") {
         return Some(extent);
     }
     // Out to the next hundredth, but for what the drawing's four decimals round to.
@@ -175,8 +175,7 @@ fn hull(one: Rect, other: Rect) -> Rect {
 
 /// The `/Rect` of a free text annotation, and the box its text is in: that less `/RD`.
 fn text_box(doc: &dyn Resolve, annotation: &Dict) -> Option<(Rect, Rect)> {
-    let rect = doc.resolve_key(annotation, doc.intern(b"Rect"));
-    let rect = Rect::from_array(rect.as_array()?)?;
+    let rect = Rect::read(doc, annotation, doc.intern(b"Rect"))?;
     let inside = doc.resolve_key(annotation, doc.intern(b"RD"));
     if inside.is_null() {
         return Some((rect, rect));
@@ -202,8 +201,7 @@ fn text_box(doc: &dyn Resolve, annotation: &Dict) -> Option<(Rect, Rect)> {
 /// the `/RD` that leaves the box where it is.
 fn restate(doc: &dyn Resolve, annotation: &mut Dict, inner: Rect, rect: Rect) {
     let (key, differences) = (doc.intern(b"Rect"), doc.intern(b"RD"));
-    let stated = doc.resolve_key(annotation, key);
-    if stated.as_array().and_then(Rect::from_array) == Some(rect) {
+    if Rect::read(doc, annotation, key) == Some(rect) {
         return;
     }
     let inside = [

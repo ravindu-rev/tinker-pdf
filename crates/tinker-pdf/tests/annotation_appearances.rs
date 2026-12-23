@@ -1339,6 +1339,100 @@ fn an_annotation_is_drawn_where_both_of_its_layers_let_it() {
     }
 }
 
+// ---- entries that are objects of their own (7.3.10) ----------------------------
+
+/// A 60 by 40 page shown a quarter turned, with an annotation that has `flags` and is
+/// drawn red and, in a state it is not in, green. The entries `apart` names, those of the
+/// annotation and its form's `/BBox`, are objects of their own, or have a number that is.
+fn described_page(flags: i64, apart: &[&str]) -> Vec<u8> {
+    let flags = flags.to_string();
+    let entry = |key: &str, own: &str, elsewhere: &str| {
+        let value = if apart.contains(&key) { elsewhere } else { own };
+        format!("{key} {value}")
+    };
+    let annotation = [
+        entry("/Subtype", "/Square", "8 0 R"),
+        entry("/F", &flags, "9 0 R"),
+        entry("/AS", "/On", "10 0 R"),
+        entry("/Rect", "[10 0 30 10]", "[10 0 11 0 R 10]"),
+    ]
+    .join(" ");
+    let form = |colour: &str| {
+        let bbox = entry("/BBox", "[0 0 10 20]", "[0 0 10 12 0 R]");
+        stream_object(
+            &format!("/Type /XObject /Subtype /Form {bbox}"),
+            format!("{colour} rg -30 -30 99 99 re f 0 0 1 rg 0 0 3 4 re f").as_bytes(),
+        )
+    };
+    ground_page(
+        "/Rotate 90 /Resources << >> /Annots [5 0 R]",
+        "",
+        &[
+            format!("<< /Type /Annot {annotation} /AP << /N << /On 6 0 R /Off 7 0 R >> >> >>")
+                .into_bytes(),
+            form("1 0 0"),
+            form("0 1 0"),
+            b"/Square".to_vec(),
+            flags.into_bytes(),
+            b"/On".to_vec(),
+            b"30".to_vec(),
+            b"20".to_vec(),
+        ],
+    )
+}
+
+/// **What says how an annotation is drawn may be an object of its own** (7.3.10): its
+/// `/Subtype`, `/F` and `/AS`, and the corners of its `/Rect` and of its form's `/BBox`.
+/// In every usage and every way of drawing its page it is drawn, or not, as the one whose
+/// entries are in place, which is what the listing says of it.
+#[test]
+fn an_annotation_may_be_described_by_objects_of_their_own() {
+    let entries = ["/Subtype", "/F", "/AS", "/Rect", "/BBox"];
+    let mut cases = entries.map(|key| vec![key]).to_vec();
+    cases.push(entries.to_vec());
+    let page = |file: &[u8]| {
+        let document = Document::open(file.to_vec()).expect("it opens");
+        document.page(0).expect("a page")
+    };
+    // Invisible, Print and NoRotate, which this subtype and this page make visible,
+    // printed and upright; hidden; not on screen; not on paper; and none.
+    for (flags, seen) in [(21, true), (2, false), (36, false), (0, true)] {
+        let own = described_page(flags, &[]);
+        let want = drawn_every_way(&own, "entries in place");
+        let twin = page(&own);
+        let red = want
+            .data
+            .chunks_exact(4)
+            .any(|pixel| pixel[..3] == [255, 0, 0]);
+        assert_eq!(red, seen, "/F {flags}");
+        if flags == 21 {
+            // The upper left corner stays, 10 across and 10 down, and it is upright.
+            assert_eq!(pixel(&want, 28, 12), (255, 0, 0));
+            assert_eq!(pixel(&want, 12, 18), (0, 0, 255));
+            let ground = bytes(GROUND);
+            for (x, y) in [(20, 8), (8, 15), (32, 15), (20, 22)] {
+                let (r, g, b) = pixel(&want, x, y);
+                assert!(near([r, g, b], ground, 1), "{x}, {y}");
+            }
+        }
+        for apart in &cases {
+            let file = described_page(flags, apart);
+            let what = format!("/F {flags}, objects of their own: {apart:?}");
+            assert!(drawn_every_way(&file, &what).data == want.data, "{what}");
+            let read = page(&file);
+            assert_eq!(read.annotations(), twin.annotations(), "{what}");
+            for usage in USAGES {
+                let options = RenderOptions {
+                    usage,
+                    ..RenderOptions::default()
+                };
+                let [drawn, want] = [&read, &twin].map(|page| page.render(&options).data);
+                assert!(drawn == want, "{what}, {usage:?}");
+            }
+        }
+    }
+}
+
 // ---- the looks this engine states (docs/design/annotation-looks.md) -----------
 
 /// The standard's fourteen stamps (12.5.6.12 Table 181), and the words each

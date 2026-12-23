@@ -3596,11 +3596,8 @@ pub(crate) fn appearances_on(editor: &DocumentEditor, page: ObjRef) -> Vec<Appea
             Object::Dict(dict) => (AnnotationAt::Inline(index), dict.clone()),
             _ => continue,
         };
-        let Some(rect) = Resolve::resolve_key(editor, &annotation, editor.intern(b"Rect"))
-            .as_array()
-            .and_then(Rect::from_array)
-            .filter(|r| !r.is_empty())
-        else {
+        let rect = Rect::read(editor, &annotation, editor.intern(b"Rect"));
+        let Some(rect) = rect.filter(|r| !r.is_empty()) else {
             continue;
         };
         let ap = Resolve::resolve_key(editor, &annotation, editor.intern(b"AP"));
@@ -3669,10 +3666,7 @@ pub(crate) fn appearance_streams(
 /// that is not finite. A form with no `/BBox` has nothing to fit and is drawn
 /// where its own matrix puts it, so **A** is the identity.
 fn appearance_fit(editor: &DocumentEditor, form: &Dict, rect: Rect) -> Option<Matrix> {
-    let Some(bbox) = Resolve::resolve_key(editor, form, editor.intern(b"BBox"))
-        .as_array()
-        .and_then(Rect::from_array)
-    else {
+    let Some(bbox) = Rect::read(editor, form, editor.intern(b"BBox")) else {
         return Some(Matrix::IDENTITY);
     };
     if bbox.is_empty() {
@@ -9846,6 +9840,63 @@ mod appearance_streams {
             "the annotation still names the stream that was cut"
         );
         assert_eq!(forms_in(&reopened), 1, "and no copy was made");
+    }
+
+    /// Gives the form `stream` the entry `key`.
+    fn with_entry(editor: &mut DocumentEditor, stream: ObjRef, key: &[u8], value: Object) {
+        let Some(Object::Dict(mut dict)) = editor.get(stream) else {
+            panic!("the form is a dictionary to its editor");
+        };
+        dict.insert(editor.intern(key), value);
+        let data = editor.stream_bytes(stream).expect("its content").to_vec();
+        editor.put_stream(stream, StreamData { dict, data });
+    }
+
+    /// The corners of the two rectangles that place an appearance may be objects of
+    /// their own (7.3.10), and it is cut where it is drawn all the same.
+    #[test]
+    fn an_appearance_is_cut_wherever_its_corners_are_said() {
+        let (doc, font) = page();
+        let mut editor = DocumentEditor::new(doc);
+        let stream = public_secret(&mut editor, font);
+        let [wide, right] = [400, 210].map(|corner| {
+            let apart = editor.allocate();
+            editor.put(apart, Object::Int(corner));
+            Object::Ref(apart)
+        });
+        let corners = [Object::Int(0), Object::Int(0), wide, Object::Int(40)];
+        with_entry(
+            &mut editor,
+            stream,
+            b"BBox",
+            Object::Array(corners.to_vec()),
+        );
+        let ap = normal(&editor, stream);
+        let mut note = annotation(&editor, b"FreeText", rect_at(40.0), ap);
+        let corners = [Object::Int(10), Object::Int(40), right, Object::Int(60)];
+        note.insert(editor.intern(b"Rect"), Object::Array(corners.to_vec()));
+        let entry = object(&mut editor, note);
+        annots(&mut editor, vec![entry]);
+        let bytes = saved(&editor);
+
+        let over = over_secret_at(40.0);
+        let before = render(bytes.clone());
+        assert!(ink_in(&before, 300.0, over) > 20, "SECRET starts inked");
+
+        let (after, report) = redact(open(bytes), &[band(over)]);
+        assert_eq!(report.glyphs, 6, "SECRET, and not PUBLIC");
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+        assert_eq!(
+            flattened_lines(after.clone()),
+            vec![(45.0, "PUBLIC".to_string()), (280.0, "KEEP".to_string())]
+        );
+        let rendered = render(after);
+        assert_eq!(ink_in(&rendered, 300.0, over), 0, "no ink under the band");
+        assert_eq!(
+            differing_outside(&before, &rendered, 300.0, area(55.0, 40.0, 101.0, 60.0)),
+            0,
+            "PUBLIC renders exactly as it did"
+        );
     }
 
     /// 12.5.5 maps the form's `/BBox` **through its `/Matrix`** before

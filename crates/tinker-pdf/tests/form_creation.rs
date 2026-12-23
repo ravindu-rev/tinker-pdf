@@ -490,6 +490,41 @@ fn a_dotted_name_creates_its_ancestors_once() {
     assert!(!editor.is_dirty(), "and a refusal writes nothing");
 }
 
+/// A widget that says no type of field is none that `fields()` tells of, and nothing is
+/// put beneath it all the same, wherever it says that it is a widget (7.3.10).
+#[test]
+fn no_field_is_put_beneath_a_widget_of_no_type() {
+    for subtype in ["/Widget", "5 0 R"] {
+        let file = format!(
+            "%PDF-1.7\n\
+             1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>\nendobj\n\
+             2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n\
+             3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100]\n\
+             /Annots [4 0 R] >>\nendobj\n\
+             4 0 obj\n<< /Type /Annot /Subtype {subtype} /T (bare) /Rect [0 0 9 9] >>\nendobj\n\
+             5 0 obj\n/Widget\nendobj\n\
+             trailer\n<< /Root 1 0 R >>\n%%EOF\n"
+        );
+        let document = Document::open(file.into_bytes()).expect("it opens");
+        let mut editor = document.editor();
+        let beneath = NewField::new(
+            "bare.more",
+            NewFieldKind::Text {
+                page: 0,
+                rect: rect(20.0, 20.0, 60.0, 40.0),
+                value: None,
+                max_len: None,
+            },
+        );
+        assert_eq!(
+            editor.add_field(&beneath),
+            Err(AddFieldError::AncestorIsTerminal("bare".into())),
+            "/Subtype {subtype}"
+        );
+        assert!(!editor.is_dirty(), "and a refusal writes nothing");
+    }
+}
+
 /// Each refusal by name, and none of them leaves anything behind.
 #[test]
 fn a_field_that_cannot_be_made_is_refused_and_writes_nothing() {

@@ -314,11 +314,10 @@ pub fn synthesize(doc: &CosDocument, annotation: &Dict) -> Option<Drawn> {
     synthesize_in(doc, annotation)
 }
 
-/// An annotation's `/Subtype`, as a name written directly.
-fn subtype_of(doc: &dyn Resolve, annotation: &Dict) -> Option<std::sync::Arc<[u8]>> {
-    annotation
-        .get_name(doc.intern(b"Subtype"))
-        .and_then(|name| doc.name_bytes(name))
+/// The name that is an annotation's `/Subtype`.
+pub(crate) fn subtype_of(doc: &dyn Resolve, annotation: &Dict) -> Option<std::sync::Arc<[u8]>> {
+    let subtype = doc.resolve_key(annotation, doc.intern(b"Subtype"));
+    doc.name_bytes(subtype.as_name()?)
 }
 
 /// [`synthesize`] through a view of the document: what the dictionary refers

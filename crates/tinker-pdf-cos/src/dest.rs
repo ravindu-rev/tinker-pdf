@@ -421,15 +421,11 @@ pub fn links(doc: &CosDocument, page: ObjRef) -> Vec<Link> {
         let Some(annot) = resolved.as_dict() else {
             continue;
         };
-        if annot.get_name(subtype_key) != Some(link_name) {
+        if doc.resolve_key(annot, subtype_key).as_name() != Some(link_name) {
             continue;
         }
 
-        let Some(rect) = doc
-            .resolve_key(annot, rect_key)
-            .as_array()
-            .and_then(Rect::from_array)
-        else {
+        let Some(rect) = Rect::read(doc, annot, rect_key) else {
             // 12.5.2 requires /Rect; without one there is nothing to click.
             continue;
         };
@@ -667,7 +663,7 @@ mod link_tests {
 1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Names << /Dests 8 0 R >> >>\nendobj\n\
 2 0 obj\n<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>\nendobj\n\
 3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200]\n\
-   /Annots [5 0 R 6 0 R 7 0 R 9 0 R] >>\nendobj\n\
+   /Annots [5 0 R 6 0 R 7 0 R 9 0 R 10 0 R] >>\nendobj\n\
 4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>\nendobj\n\
 5 0 obj\n<< /Type /Annot /Subtype /Link /Rect [10 20 90 40]\n\
    /Dest [4 0 R /Fit] >>\nendobj\n\
@@ -676,7 +672,11 @@ mod link_tests {
 7 0 obj\n<< /Type /Annot /Subtype /Square /Rect [0 0 10 10] >>\nendobj\n\
 8 0 obj\n<< /Names [(chapter) [4 0 R /Fit]] >>\nendobj\n\
 9 0 obj\n<< /Type /Annot /Subtype /Link /Rect [10 100 90 120] >>\nendobj\n\
-trailer\n<< /Size 10 /Root 1 0 R >>\n%%EOF\n";
+10 0 obj\n<< /Type /Annot /Subtype 11 0 R /Rect [10 12 0 R 90 160]\n\
+   /Dest [4 0 R /Fit] >>\nendobj\n\
+11 0 obj\n/Link\nendobj\n\
+12 0 obj\n140\nendobj\n\
+trailer\n<< /Size 13 /Root 1 0 R >>\n%%EOF\n";
         CosDocument::open(bytes).expect("it opens")
     }
 
@@ -684,9 +684,24 @@ trailer\n<< /Size 10 /Root 1 0 R >>\n%%EOF\n";
     fn only_link_annotations_are_returned() {
         let doc = document();
         let found = links(&doc, ObjRef::new(3, 0));
-        assert_eq!(found.len(), 3, "the /Square is not a link");
+        assert_eq!(found.len(), 4, "the /Square is not a link");
         assert_eq!(found[0].rect.x0, 10.0);
         assert_eq!(found[0].rect.y1, 40.0);
+    }
+
+    /// 7.3.10: a link's `/Subtype` and the corners of its `/Rect` may be objects of their
+    /// own.
+    #[test]
+    fn a_link_says_what_it_is_by_objects_of_their_own() {
+        let doc = document();
+        let link = &links(&doc, ObjRef::new(3, 0))[3];
+        assert_eq!(link.reference, Some(ObjRef::new(10, 0)));
+        let Rect { x0, y0, x1, y1 } = link.rect;
+        assert_eq!([x0, y0, x1, y1], [10.0, 140.0, 90.0, 160.0]);
+        assert!(matches!(
+            link.target,
+            Some(Action::GoTo(Destination::Explicit { .. }))
+        ));
     }
 
     /// Ruling 6: an explicit destination stays explicit, and a URI is never

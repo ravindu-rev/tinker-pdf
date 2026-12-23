@@ -44,7 +44,7 @@ use std::sync::Arc;
 use surface_support::whole_surface_document;
 use tinker_pdf_cos::dest::DestKind;
 use tinker_pdf_cos::{
-    CosDocument, DefectKind, Dict, DocumentBuilder, DocumentEditor, Encryption, LadderLevel,
+    CosDocument, DefectKind, Dict, DocumentBuilder, DocumentEditor, Encryption, LadderLevel, Name,
     ObjRef, Object, OutlineEntry, PdfString, Target, WarningKind, WriteMode, WriteOptions,
 };
 use written_support::{Expected, Key, Locked};
@@ -1430,6 +1430,47 @@ fn a_link_rectangle_written_backwards_is_refused() {
     );
 }
 
+/// 7.3.10: what an annotation is and where may be objects of their own, a corner of its
+/// rectangle among them. Each is held to its rule by what it is, and none is a fault for
+/// where it is.
+#[test]
+fn an_annotation_may_say_what_it_is_by_objects_of_their_own() {
+    let described = |left: i64| {
+        let doc = CosDocument::open(navigation()).expect("it opens");
+        let mut editor = DocumentEditor::new(Arc::new(doc));
+        let page = editor.page_refs()[3];
+        let page = editor.get(page).expect("the page with the links");
+        let annots = page
+            .as_dict()
+            .and_then(|page| page.get_array(editor.intern(b"Annots")));
+        let link = annots.and_then(|annots| annots[0].as_objref());
+        let link = link.expect("a link that is an object");
+        let Some(Object::Dict(mut dict)) = editor.get(link) else {
+            panic!("the link is a dictionary");
+        };
+        let mut apart = |value: Object| {
+            let object = editor.allocate();
+            editor.put(object, value);
+            Object::Ref(object)
+        };
+        let left = apart(Object::Int(left));
+        let corners = vec![left, Object::Int(20), Object::Int(90), Object::Int(40)];
+        let rect = apart(Object::Array(corners));
+        let subtype = dict.get(Name::SUBTYPE).expect("a subtype").clone();
+        let subtype = apart(subtype);
+        dict.insert(Name::SUBTYPE, subtype);
+        dict.insert(editor.intern(b"Rect"), rect);
+        editor.put(link, Object::Dict(dict));
+        editor.save(&WriteOptions::default())
+    };
+    written_support::authored("entries that are objects of their own", described(10));
+    written_support::expecting(
+        "a corner that is an object of its own, on the wrong side",
+        described(100),
+        &[Expected::Defect(DefectKind::AnnotRectUnordered)],
+    );
+}
+
 #[test]
 fn an_annotation_with_no_subtype_is_refused() {
     let bytes = navigation();
@@ -1796,6 +1837,43 @@ fn a_form_with_no_bounding_box_is_refused() {
             b"/BBox [0 0 150 200]",
             b"/BBox [0 0 150    ]",
         ),
+        &[Expected::Defect(DefectKind::XObjectMalformed {
+            entry: "/BBox",
+        })],
+    );
+}
+
+/// 7.3.10: a corner of that box may be an object of its own, and is held to the rule by
+/// what it is.
+#[test]
+fn a_form_may_state_its_box_by_an_object_of_its_own() {
+    let boxed = |wide: Object| {
+        let doc = CosDocument::open(whole_surface_document()).expect("it opens");
+        let (form, mut dict) = (1..=doc.max_object_number())
+            .find_map(|num| {
+                let object = doc.get(ObjRef::new(num, 0)).ok()?;
+                let dict = &object.as_stream()?.dict;
+                let is_form = dict.get_name(Name::SUBTYPE) == Some(doc.intern(b"Form"));
+                is_form.then(|| (ObjRef::new(num, 0), dict.clone()))
+            })
+            .expect("a form");
+        let mut editor = DocumentEditor::new(Arc::new(doc));
+        let corner = editor.allocate();
+        editor.put(corner, wide);
+        let corners = [
+            Object::Int(0),
+            Object::Int(0),
+            Object::Ref(corner),
+            Object::Int(200),
+        ];
+        dict.insert(editor.intern(b"BBox"), Object::Array(corners.to_vec()));
+        assert!(editor.put_dict_stated(form, dict));
+        editor.save(&WriteOptions::default())
+    };
+    written_support::authored("a corner that is an object", boxed(Object::Int(150)));
+    written_support::expecting(
+        "a corner that is an object, and no number",
+        boxed(Object::Bool(true)),
         &[Expected::Defect(DefectKind::XObjectMalformed {
             entry: "/BBox",
         })],

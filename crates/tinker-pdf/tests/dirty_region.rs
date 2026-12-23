@@ -517,8 +517,9 @@ fn a_patched_render_is_the_full_render_after_every_annotation_edit() {
 
 /// **An entry an annotation is drawn by may be an object of its own**, and an update
 /// that writes that object and nothing else has changed the annotation: its
-/// rectangle moved, its appearance another form, its blend mode another, the layer it
-/// is in hidden, and the one its appearance is in.
+/// rectangle moved or a corner of it, its appearance another form, another state or
+/// fitted by another box, its blend mode another, the layer it is in hidden and the one
+/// its appearance is in, and the annotation hidden, or one that is never drawn.
 #[test]
 fn an_entry_that_is_an_object_of_its_own_changes_its_annotation() {
     /// The object the entry is.
@@ -534,7 +535,7 @@ fn an_entry_that_is_an_object_of_its_own_changes_its_annotation() {
     };
     // Which object is changed, `A` or its appearance, what it says, what it says of the
     // object that is the entry, that object, and what the update writes for it.
-    let cases: [(ObjRef, &str, &str, &str, Made); 5] = [
+    let cases: [(ObjRef, &str, &str, &str, Made); 10] = [
         (
             A,
             "/Rect [40 30 100 80]",
@@ -558,6 +559,35 @@ fn an_entry_that_is_an_object_of_its_own_changes_its_annotation() {
         }),
         (A, "/F 4", "/F 4 /OC 11 0 R", SHOWS, hides),
         (A_LOOK, "/BBox", "/OC 11 0 R /BBox", SHOWS, hides),
+        (A, "/F 4", "/F 11 0 R", "4", |_| Object::Int(2)),
+        (
+            A,
+            "/Subtype /Square",
+            "/Subtype 11 0 R",
+            "/Square",
+            |editor| Object::Name(editor.intern(b"Popup")),
+        ),
+        (
+            A,
+            "/AP << /N 6 0 R >>",
+            "/AP << /N << /On 6 0 R /Off 8 0 R >> >> /AS 11 0 R",
+            "/On",
+            |editor| Object::Name(editor.intern(b"Off")),
+        ),
+        (
+            A,
+            "/Rect [40 30 100 80]",
+            "/Rect [40 30 100 11 0 R]",
+            "80",
+            |_| Object::Int(60),
+        ),
+        (
+            A_LOOK,
+            "/BBox [0 0 60 50]",
+            "/BBox [0 0 60 11 0 R]",
+            "50",
+            |_| Object::Int(25),
+        ),
     ];
     for (of, says, instead, entry, after) in cases {
         let mut objects = annotated_objects(LAYOUTS[2], true);

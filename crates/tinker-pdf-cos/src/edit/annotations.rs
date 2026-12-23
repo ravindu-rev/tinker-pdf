@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use super::looks::Look;
 use super::{without, DocumentEditor};
-use crate::appearance::{Appearance, Turned};
+use crate::appearance::{subtype_of, Appearance, Turned};
 use crate::build::Target;
 use crate::dest::{no_border, uri_action, DestKind};
 use crate::name::Name;
@@ -103,7 +103,7 @@ impl DocumentEditor {
     pub fn add_popup_window(&mut self, popup: ObjRef) -> Option<ObjRef> {
         let object = self.get(popup)?;
         let dict = object.as_dict()?;
-        if dict.get_name(self.intern(b"Subtype")) != Some(self.intern(b"Popup")) {
+        if subtype_of(self, dict).as_deref() != Some(b"Popup") {
             return None;
         }
         let window = crate::appearance::synthesize_in(self, dict)?;
@@ -325,21 +325,16 @@ impl DocumentEditor {
         let Some(Object::Array(entries)) = resolved(dict.get(self.intern(b"Annots"))) else {
             return Some(Vec::new());
         };
-        let (subtype, link) = (self.intern(b"Subtype"), self.intern(b"Link"));
         let (rect_key, quads_key) = (self.intern(b"Rect"), self.intern(b"QuadPoints"));
         let mut regions = Vec::new();
         for entry in &entries {
             let Some(Object::Dict(annot)) = resolved(Some(entry)) else {
                 continue;
             };
-            if annot.get_name(subtype) != Some(link) {
+            if subtype_of(self, &annot).as_deref() != Some(b"Link") {
                 continue;
             }
-            let Some(rect) = resolved(annot.get(rect_key))
-                .as_ref()
-                .and_then(Object::as_array)
-                .and_then(Rect::from_array)
-            else {
+            let Some(rect) = Rect::read(self, &annot, rect_key) else {
                 continue;
             };
             let inside =
@@ -347,7 +342,10 @@ impl DocumentEditor {
             let points: Option<Vec<f64>> = resolved(annot.get(quads_key))
                 .as_ref()
                 .and_then(Object::as_array)
-                .and_then(|values| values.iter().map(Object::as_number).collect());
+                .and_then(|values| {
+                    let number = |value| Resolve::resolve(self, value).as_number();
+                    values.iter().map(number).collect()
+                });
             let usable = points.filter(|points| {
                 !points.is_empty()
                     && points.len() % 8 == 0
@@ -545,7 +543,7 @@ mod tests {
     /// A link whose `/QuadPoints` are absent, not a whole number of
     /// quadrilaterals or reach outside its `/Rect` is live over its `/Rect`;
     /// one with no usable rectangle is live nowhere, and other subtypes are no
-    /// links.
+    /// links. Each entry may be an object of its own (7.3.10).
     #[test]
     fn a_link_without_usable_quads_is_live_over_its_rect() {
         let text = concat!(
@@ -557,9 +555,13 @@ mod tests {
             "<</Subtype /Link /Rect [20 20 30 30] /QuadPoints [20 20 30 20 30 30]>> ",
             "<</Subtype /Link /Rect [40 40 50 50] /QuadPoints [40 40 60 40 60 50 40 50]>> ",
             "<</Subtype /Link /Rect [0 0 x 5]>> ",
-            "<</Subtype /Square /Rect [0 0 5 5]>> 4 0 R]>>\nendobj\n",
+            "<</Subtype /Square /Rect [0 0 5 5]>> 4 0 R ",
+            "<</Subtype 6 0 R /Rect [80 80 7 0 R 90]>>]>>\nendobj\n",
             "4 0 obj <</Subtype /Link /Rect [60 60 70 70] /QuadPoints 5 0 R>>\nendobj\n",
-            "5 0 obj [61 61 69 61 69 69 61 69]\nendobj\n",
+            "5 0 obj [61 61 69 61 69 69 8 0 R 69]\nendobj\n",
+            "6 0 obj /Link\nendobj\n",
+            "7 0 obj 95\nendobj\n",
+            "8 0 obj 61\nendobj\n",
             "trailer <</Root 1 0 R>>\n",
         );
         let doc = CosDocument::open(text.as_bytes().to_vec()).expect("it opens");
@@ -572,6 +574,7 @@ mod tests {
                 rect(20.0, 20.0, 30.0, 30.0),
                 rect(40.0, 40.0, 50.0, 50.0),
                 [(61.0, 61.0), (69.0, 61.0), (69.0, 69.0), (61.0, 69.0)],
+                rect(80.0, 80.0, 95.0, 90.0),
             ])
         );
     }

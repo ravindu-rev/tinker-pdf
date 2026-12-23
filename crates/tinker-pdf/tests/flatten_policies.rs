@@ -228,7 +228,7 @@ fn an_appearance_is_flattened_as_it_is_drawn() {
         });
         let kept = pixels(&kept);
         assert!(kept == pixels(&flattened), "{what}: the pixels differ");
-        let bare = kept[0].chunks_exact(4).all(|pixel| pixel[0] == pixel[2]);
+        let bare = kept[0].chunks_exact(3).all(|pixel| pixel[0] == pixel[2]);
         assert_eq!(bare, painted.is_none(), "{what}: what is drawn");
         let cos = flattened.cos();
         let page = &tinker_pdf_cos::pages::collect(cos)[0];
@@ -238,6 +238,60 @@ fn an_appearance_is_flattened_as_it_is_drawn() {
         let form = drawn.next().and_then(|(_, form)| form.as_objref());
         assert_eq!(form.map(|form| form.num == 5), painted, "{what}");
     }
+}
+
+/// **What says how an annotation is drawn may be an object of its own** (7.3.10), and it
+/// is flattened by what that says: the state it is in, the corners of its `/Rect` and of
+/// its form's `/BBox`, and the flag that hides the second of the two there are.
+#[test]
+fn an_annotation_is_flattened_as_objects_of_their_own_describe_it() {
+    let object = |text: &str| text.as_bytes().to_vec();
+    let form = |colour: &str| {
+        stream_object(
+            "/Type /XObject /Subtype /Form /BBox [0 0 9 0 R 20]",
+            format!("{colour} rg -9 -9 99 99 re f 0 0 1 rg 0 0 3 4 re f").as_bytes(),
+        )
+    };
+    let file = pdf_file(&[
+        object("<< /Type /Catalog /Pages 2 0 R >>"),
+        object("<< /Type /Pages /Count 1 /Kids [3 0 R] >>"),
+        object(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << >> \
+             /Contents 4 0 R /Annots [5 0 R 6 0 R] >>",
+        ),
+        stream_object("", b"0.9 g 0 0 100 50 re f"),
+        object(
+            "<< /Type /Annot /Subtype /Square /Rect [40 9 0 R 80 70] /F 4 /AS 10 0 R \
+             /AP << /N << /On 7 0 R /Off 8 0 R >> >> >>",
+        ),
+        object(
+            "<< /Type /Annot /Subtype /Square /Rect [10 40 60 60] /F 11 0 R \
+             /AP << /N 8 0 R >> >>",
+        ),
+        form("1 0 0"),
+        form("0 1 0"),
+        object("12"),
+        object("/On"),
+        object("2"),
+    ]);
+    let kept = Document::open(file.clone()).expect("it opens");
+    let flattened = edited("entries that are objects", file, |editor| {
+        assert_eq!(
+            editor.flatten_annotations(0),
+            Some(1),
+            "the one that is seen"
+        );
+    });
+    let kept = pixels(&kept);
+    assert!(kept == pixels(&flattened), "the pixels differ");
+    let has = |colour: [u8; 3]| {
+        let mut pixels = kept[0].chunks_exact(3);
+        pixels.any(|pixel| pixel == colour)
+    };
+    assert!(
+        has([255, 0, 0]) && !has([0, 255, 0]),
+        "what is seen of them"
+    );
 }
 
 /// **An appearance that is in a layer stays in it** (Table 95, 8.11.3.3): what content

@@ -11,11 +11,7 @@ use super::paint::Point;
 /// An annotation's `/Rect` (12.5.2), or `None` where nothing can be drawn in
 /// it ([`drawable`]).
 pub(crate) fn rect_of(doc: &dyn Resolve, dict: &Dict) -> Option<Rect> {
-    let value = doc.resolve_key(dict, doc.intern(b"Rect"));
-    value
-        .as_array()
-        .and_then(Rect::from_array)
-        .and_then(drawable)
+    Rect::read(doc, dict, doc.intern(b"Rect")).and_then(drawable)
 }
 
 /// `rect`, where an appearance can be its size: it encloses something, and its

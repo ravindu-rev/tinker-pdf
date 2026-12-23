@@ -226,9 +226,8 @@ pub(crate) fn box_and_matrix(doc: &dyn Resolve, form: ObjRef) -> (Option<Rect>, 
     let Some(dict) = object.as_deref().and_then(Object::as_dict) else {
         return (None, IDENTITY);
     };
-    let bbox = doc.resolve_key(dict, doc.intern(b"BBox"));
     (
-        bbox.as_array().and_then(Rect::from_array),
+        Rect::read(doc, dict, doc.intern(b"BBox")),
         matrix_of(doc, dict).unwrap_or(IDENTITY),
     )
 }
@@ -258,7 +257,7 @@ pub(crate) fn normal_form(doc: &dyn Resolve, annotation: &Dict) -> Option<ObjRef
     }
     let states = doc.resolve(normal);
     let states = states.as_dict()?;
-    if let Some(shown) = annotation.get_name(doc.intern(b"AS")) {
+    if let Some(shown) = doc.resolve_key(annotation, doc.intern(b"AS")).as_name() {
         return doc.stream_named(states.get(shown)?);
     }
     let mut each = states
@@ -289,7 +288,7 @@ pub(super) mod tests {
     #[test]
     fn the_state_that_is_shown_is_the_one_that_is_read() {
         let (on, off) = (form("", "0 g"), form("", "1 g"));
-        let doc = form_doc("", &[&on, &off]);
+        let doc = form_doc("", &[&on, &off, "/On", "/Off"]);
         let stands = |entries: &str| {
             let stamp = parsed(&doc, &format!("<< /Subtype /Stamp {entries} >>"));
             normal_form(&doc, &stamp) == Some(ObjRef::new(4, 0))
@@ -300,9 +299,32 @@ pub(super) mod tests {
             "/AP << /N << /On 4 0 R /Off 5 0 R >> >> /AS /Other"
         ));
         assert!(!stands("/AP << /N << /On 4 0 R /Off 5 0 R >> >>"));
+        // The name may be an object of its own (7.3.10), and one that is not there names
+        // no state.
+        assert!(stands("/AP << /N << /On 4 0 R /Off 5 0 R >> >> /AS 6 0 R"));
+        assert!(!stands("/AP << /N << /On 4 0 R /Off 5 0 R >> >> /AS 7 0 R"));
+        assert!(!stands("/AP << /N << /On 4 0 R /Off 5 0 R >> >> /AS 9 0 R"));
+        assert!(stands("/AP << /N << /On 4 0 R >> >> /AS 9 0 R"));
         assert!(stands("/AP << /N << /On 4 0 R >> >>"));
         assert!(stands("/AP << /N 4 0 R >> /AS /Off"));
         assert!(!stands("/AP << /R 4 0 R >>"));
+    }
+
+    /// A form's box is read wherever it is and wherever its corners are (7.3.10).
+    #[test]
+    fn a_form_s_box_is_read_wherever_its_corners_are() {
+        let box_of = |entries: &str| {
+            let doc = form_doc("", &[&form(entries, "0 g"), "[1 6 0 R 0 0]", "30"]);
+            let (bbox, matrix) = box_and_matrix(&doc, ObjRef::new(4, 0));
+            assert_eq!(matrix, IDENTITY);
+            bbox.map(|bbox| [bbox.x0, bbox.y0, bbox.x1, bbox.y1])
+        };
+        for entries in ["/BBox [0 0 1 30]", "/BBox [1 6 0 R 0 0]", "/BBox 5 0 R"] {
+            assert_eq!(box_of(entries), Some([0.0, 0.0, 1.0, 30.0]), "{entries}");
+        }
+        for entries in ["", "/BBox [0 0 1]", "/BBox [0 0 1 9 0 R]", "/BBox 9 0 R"] {
+            assert_eq!(box_of(entries), None, "{entries}");
+        }
     }
 
     /// 12.5.5's algorithm: the box is carried by the form's matrix, and the rectangle

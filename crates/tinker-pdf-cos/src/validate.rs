@@ -2105,17 +2105,27 @@ impl Validator<'_> {
             };
             let at = reference.or(Some(page));
 
-            let subtype = annot.get_name(names.subtype);
+            // 7.3.10: each entry may be an object of its own, and each number of
+            // the rectangle.
+            let subtype = self.doc.resolve_key(annot, names.subtype).as_name();
             if subtype.is_none() {
                 self.report(at, None, DefectKind::AnnotSubtypeMissing);
             }
 
-            match annot.get_array(names.rect) {
+            let apart;
+            let rect = match annot.get(names.rect) {
+                Some(rect @ Object::Ref(_)) => {
+                    apart = self.doc.resolve(rect);
+                    apart.as_array()
+                }
+                own => own.and_then(Object::as_array),
+            };
+            match rect {
                 Some(rect) if rect.len() == 4 => {
                     let numbers: Option<Vec<f64>> = rect
                         .iter()
-                        .map(Object::as_number)
-                        .collect::<Option<Vec<f64>>>();
+                        .map(|corner| self.doc.resolve(corner).as_number())
+                        .collect();
                     match numbers {
                         // 12.5.2: the corners are stated lower-left then
                         // upper-right, and a viewer that takes them as written
@@ -2903,7 +2913,8 @@ impl Validator<'_> {
         let _ = depth;
     }
 
-    /// Four numbers enclosing an area, under whichever rule wants them.
+    /// Four numbers enclosing an area, under whichever rule wants them, each of which may
+    /// be an object of its own (7.3.10).
     fn rectangle(
         &mut self,
         at: Option<ObjRef>,
@@ -2912,10 +2923,11 @@ impl Validator<'_> {
         kind: impl Fn(&'static str) -> DefectKind,
     ) {
         let value = self.doc.resolve_key(dict, key);
+        let number = |corner| self.doc.resolve(corner).as_number();
         let numbers: Option<Vec<f64>> = value
             .as_array()
             .filter(|a| a.len() == 4)
-            .and_then(|a| a.iter().map(Object::as_number).collect());
+            .and_then(|a| a.iter().map(number).collect());
         let Some(numbers) = numbers else {
             self.report(at, None, kind("/BBox"));
             return;

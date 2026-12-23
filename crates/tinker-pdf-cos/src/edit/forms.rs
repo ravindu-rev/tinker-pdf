@@ -1387,7 +1387,9 @@ impl DocumentEditor {
                 // fields. The name check has already refused every terminal
                 // field `fields()` reports; this is the one that reports none
                 // because it has no type.
-                Some((_, dict)) if dict.get_name(subtype) == Some(widget) => {
+                Some((_, dict))
+                    if Resolve::resolve_key(self, &dict, subtype).as_name() == Some(widget) =>
+                {
                     return Err(AddFieldError::AncestorIsTerminal(
                         ancestors[..=depth].join("."),
                     ));

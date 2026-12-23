@@ -2101,6 +2101,13 @@ hide it, it is the annotation's own that is named. `to_svg` writes the
 annotations a render naming no usage draws. A display list records what its own
 usage draws and replays only that usage.
 
+What says how an annotation is drawn is read wherever it is (7.3.10), as
+`Page::annotations` reads it: its `/Subtype`, `/F`, `/AS`, `/Rect` and `/AP`, and
+its form's `/BBox` and `/Matrix`, may each be an object of its own, and so may each
+corner of the two rectangles, of which the first four numbers are read and no more
+(`annotation_appearances.rs`'s
+`an_annotation_may_be_described_by_objects_of_their_own`).
+
 **`/NoZoom` and `/NoRotate` are placed at render time** (12.5.3).
 `RenderOptions::magnification` is the viewer's zoom beside the resolution
 `scale` is, 1 unless the caller states one, a value that is not a finite
@@ -3872,8 +3879,9 @@ walk as it stops a replay, and a host may stop stepping and drop the render
   cropped, at 0.5x to 4x, and over ruling 5's image-run page, each patched
   over the page before the edit, to the full render after it, pixels and
   warnings; `an_entry_that_is_an_object_of_its_own_changes_its_annotation` does
-  the same for a rectangle, an appearance, a blend mode and a layer that are
-  objects of their own and all the update writes;
+  the same for a flag, a subtype, a rectangle or a corner of one, an appearance, its
+  state and its box, a blend mode and a layer that are objects of their own and all
+  the update writes;
   `a_patch_renders_only_its_rectangle` counts the
   rectangle's pixels and the grown rectangle's; the rest hold an edit no pixel
   shows and every `PatchFallback`. `tinker-pdf-render`'s

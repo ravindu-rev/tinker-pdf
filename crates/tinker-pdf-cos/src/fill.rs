@@ -1371,10 +1371,7 @@ pub fn widget_rect(doc: &CosDocument, widget: ObjRef) -> Option<Rect> {
 pub(crate) fn widget_rect_in<R: Resolve + ?Sized>(doc: &R, widget: ObjRef) -> Option<Rect> {
     let object = doc.get(widget).ok()?;
     let dict = object.as_dict()?;
-    doc.resolve_key(dict, doc.intern(b"Rect"))
-        .as_array()
-        .and_then(Rect::from_array)
-        .filter(|r| !r.is_empty())
+    Rect::read(doc, dict, doc.intern(b"Rect")).filter(|r| !r.is_empty())
 }
 
 /// The `/DA` a widget should use: its own, its field's, or the form's.

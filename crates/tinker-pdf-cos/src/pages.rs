@@ -50,7 +50,32 @@ impl Rect {
     #[must_use]
     pub fn from_array(values: &[Object]) -> Option<Rect> {
         let n = |i: usize| values.get(i).and_then(Object::as_number);
-        let (a, b, c, d) = (n(0)?, n(1)?, n(2)?, n(3)?);
+        Rect::between([n(0)?, n(1)?, n(2)?, n(3)?])
+    }
+
+    /// The rectangle `dict` has under `key` (7.9.5), wherever that is: the array may be
+    /// an object of its own, and so may each of its numbers (7.3.10). It is the first four
+    /// that make it, and no more of an array is read, nor any of it copied, since one can be
+    /// as long as its file and the entry of any number of dictionaries. `None` where one of
+    /// the four is not there, or is no finite number.
+    #[must_use]
+    pub fn read<R: Resolve + ?Sized>(doc: &R, dict: &Dict, key: Name) -> Option<Rect> {
+        let number = |item: &Object| match item {
+            Object::Ref(_) => doc.resolve(item).as_number(),
+            own => own.as_number(),
+        };
+        let corners = |value: &Object| match value.as_array()?.get(..4)? {
+            [a, b, c, d] => Rect::between([number(a)?, number(b)?, number(c)?, number(d)?]),
+            _ => None,
+        };
+        match dict.get(key)? {
+            apart @ Object::Ref(_) => corners(&doc.resolve(apart)),
+            own => corners(own),
+        }
+    }
+
+    /// The rectangle with these for two opposite corners, where they are finite.
+    fn between([a, b, c, d]: [f64; 4]) -> Option<Rect> {
         if ![a, b, c, d].iter().all(|v| v.is_finite()) {
             return None;
         }
@@ -1833,6 +1858,40 @@ mod tests {
             Object::Int(1)
         ])
         .is_none());
+    }
+
+    /// A rectangle is read wherever it is and wherever its numbers are (7.3.10), and it
+    /// is the first four that make it.
+    #[test]
+    fn a_rectangle_and_its_corners_may_be_objects_of_their_own() {
+        let doc = pdf(&[
+            "<< /A [40 5 10 25] /B 2 0 R /C [40 3 0 R 4 0 R 25] /D [40 5 10 25 6 0 R /No] \
+             /E [40 5 10] /F [40 5 10 9 0 R] /G [40 5 10 5 0 R] /H 3 0 R /I 9 0 R \
+             /J [40 5 10 25.0 0] /K 6 0 R >>"
+                .into(),
+            "[40 5 10 25]".into(),
+            "5".into(),
+            "10".into(),
+            "(25)".into(),
+            "[3 0 R 3 0 R 4 0 R 4 0 R]".into(),
+        ]);
+        let doc = CosDocument::open(doc).expect("it opens");
+        let dict = doc.get(ObjRef::new(1, 0)).expect("it reads");
+        let dict = dict.as_dict().expect("a dictionary");
+        let read = |key: &str| {
+            let rect = Rect::read(&doc, dict, doc.intern(key.as_bytes()))?;
+            Some([rect.x0, rect.y0, rect.x1, rect.y1])
+        };
+        let whole = Some([10.0, 5.0, 40.0, 25.0]);
+        for key in ["A", "B", "C", "D", "J"] {
+            assert_eq!(read(key), whole, "/{key}");
+        }
+        // Three numbers, one that is nowhere, one that is a string, a number for the
+        // array, nothing for it, and an entry that is not there.
+        for key in ["E", "F", "G", "H", "I", "L"] {
+            assert_eq!(read(key), None, "/{key}");
+        }
+        assert_eq!(read("K"), Some([5.0, 5.0, 10.0, 10.0]));
     }
 
     #[test]

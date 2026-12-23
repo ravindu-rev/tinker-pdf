@@ -656,9 +656,8 @@ fn is_widget(doc: &CosDocument, annotation: &Dict) -> bool {
 
 /// The annotation's `/Subtype`, as the name's bytes.
 fn subtype(doc: &CosDocument, annotation: &Dict) -> Option<Arc<[u8]>> {
-    annotation
-        .get_name(doc.intern(b"Subtype"))
-        .and_then(|name| doc.name_bytes(name))
+    let subtype = doc.resolve_key(annotation, doc.intern(b"Subtype"));
+    doc.name_bytes(subtype.as_name()?)
 }
 
 /// The label of the layer that hides `annotation`, shown by its appearance of `kind`,
@@ -919,10 +918,7 @@ fn kept_off(doc: &CosDocument, annotation: &Dict, op: &Operation) -> Option<NotD
 /// Where an annotation is on its page and what its flags say, or that it is nowhere: it
 /// has no `/Rect` with an area.
 fn place_of(doc: &CosDocument, annotation: &Dict) -> Result<(Rect, AnnotationFlags), NotDrawn> {
-    let rect = doc
-        .resolve_key(annotation, doc.intern(b"Rect"))
-        .as_array()
-        .and_then(Rect::from_array)
+    let rect = Rect::read(doc, annotation, doc.intern(b"Rect"))
         .filter(|rect| !rect.is_empty())
         .ok_or(NotDrawn::NoRect)?;
     Ok((rect, flags_of(doc, annotation)))
@@ -952,10 +948,7 @@ pub(crate) fn prepare(
     let form_dict = object.as_dict().ok_or(NotDrawn::UnreadableAppearance)?;
 
     let matrix = matrix_of(doc, form_dict);
-    let bbox = doc
-        .resolve_key(form_dict, doc.intern(b"BBox"))
-        .as_array()
-        .and_then(Rect::from_array);
+    let bbox = Rect::read(&**doc, form_dict, doc.intern(b"BBox"));
 
     let transform = fit(bbox, matrix, rect).ok_or(NotDrawn::Degenerate)?;
     let bbox = bbox.filter(|bbox| !bbox.is_empty() && bbox.is_finite());
@@ -1002,7 +995,8 @@ pub(crate) fn blend_of(doc: &CosDocument, annotation: &Dict) -> BlendMode {
 
 /// `annotation`'s `/F`, every bit clear where it has none.
 fn flags_of(doc: &CosDocument, annotation: &Dict) -> AnnotationFlags {
-    AnnotationFlags::from_raw(annotation.get_int(doc.intern(b"F")).unwrap_or(0))
+    let flags = doc.resolve_key(annotation, doc.intern(b"F")).as_int();
+    AnnotationFlags::from_raw(flags.unwrap_or(0))
 }
 
 /// Where an annotation draws on its page, as [`draw`] would draw it, read
@@ -1045,12 +1039,8 @@ pub(crate) fn drawn(
     if subtype(doc, annotation).is_some_and(|name| name.as_ref() == b"Popup") {
         return Drawn::Nothing;
     }
-    let Some(rect) = doc
-        .resolve_key(annotation, doc.intern(b"Rect"))
-        .as_array()
-        .and_then(Rect::from_array)
-        .filter(|rect| !rect.is_empty())
-    else {
+    let rect = Rect::read(doc, annotation, doc.intern(b"Rect"));
+    let Some(rect) = rect.filter(|rect| !rect.is_empty()) else {
         return Drawn::Nothing;
     };
     let flags = flags_of(doc, annotation);
@@ -1071,11 +1061,7 @@ pub(crate) fn drawn(
         return otherwise;
     };
     let matrix = matrix_of(doc, form_dict);
-    let bbox = doc
-        .resolve_key(form_dict, doc.intern(b"BBox"))
-        .as_array()
-        .and_then(Rect::from_array);
-    match bbox {
+    match Rect::read(doc, form_dict, doc.intern(b"BBox")) {
         None => Drawn::Unbounded,
         // `fit` places a box it can scale onto the rectangle, and then the box
         // is non-empty and finite, which is when `prepare` clips to it.
@@ -1185,7 +1171,7 @@ fn stream_or_state(doc: &CosDocument, annotation: &Dict, value: &Object) -> Opti
 
 /// Picks the substate named by `/AS`, or the only one when there is no choice.
 fn state_of(doc: &CosDocument, annotation: &Dict, states: &Dict) -> Option<ObjRef> {
-    if let Some(name) = annotation.get_name(doc.intern(b"AS")) {
+    if let Some(name) = doc.resolve_key(annotation, doc.intern(b"AS")).as_name() {
         if let Some(chosen) = states.get_ref(name) {
             return Some(chosen);
         }

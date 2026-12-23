@@ -900,6 +900,29 @@ fn an_imported_page_keeps_its_content_when_its_link_goes() {
     }
 }
 
+/// A link is told by its `/Subtype` wherever that is (7.3.10): one that says so by an
+/// object of its own goes with the action it loses, as any other does.
+#[test]
+fn a_link_that_says_so_by_an_object_of_its_own_goes_with_its_action() {
+    let text = LINKED
+        .replace("/Subtype /Link", "/Subtype 8 0 R")
+        .replace("\ntrailer\n", "\n8 0 obj\n/Link\nendobj\ntrailer\n");
+    let doc = CosDocument::open(text.into_bytes()).expect("it opens");
+    let mut editor = DocumentEditor::new(Arc::new(doc));
+    let report = editor.sanitise(&Sanitise {
+        actions: true,
+        ..Sanitise::default()
+    });
+    assert_eq!(
+        removed_at(&report, 3),
+        [(
+            vec![k("Annots"), PathStep::Index(0)],
+            Removal::Action(b"URI".to_vec())
+        )]
+    );
+    assert!(deleted(&report).contains(&7), "and the link with it");
+}
+
 // ---- a trailer entry taken out stays out -------------------------------------
 
 /// An information dictionary something else still names, so taking `/Info`

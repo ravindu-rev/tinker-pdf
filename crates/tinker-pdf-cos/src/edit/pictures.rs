@@ -241,7 +241,8 @@ impl DocumentEditor {
                 let mut states = self.states_of(&appearances, key).unwrap_or_default();
                 states.insert(state, Object::Ref(form));
                 let shown = self.intern(b"AS");
-                if annotation.get_name(shown).is_none() {
+                let now = Resolve::resolve_key(self, &annotation, shown).as_name();
+                if now.is_none() {
                     annotation.insert(shown, Object::Name(state));
                 }
                 Object::Dict(states)
@@ -587,6 +588,20 @@ mod tests {
         assert_eq!(forms(&editor, square), named(&[("N", r(5))]));
     }
 
+    /// The state an annotation is in stays the one it says, where that is an object of its
+    /// own (7.3.10) too, when another has a picture given to it.
+    #[test]
+    fn a_picture_for_another_state_leaves_the_one_that_is_shown() {
+        let stamp = "<< /Type /Annot /Subtype /Stamp /Rect [0 0 9 9] /AS 5 0 R \
+                     /AP << /N << /On 4 0 R >> >> >>";
+        let (_, mut editor) = editor(&[THEIRS, "/On", stamp]);
+        assert_eq!(normal(&editor, r(6)), Some(r(4)));
+        assert!(editor.set_annotation_appearance(r(6), Normal, Some(b"Off"), r(4)));
+        let shown = dictionary(&editor, r(6)).get_ref(editor.intern(b"AS"));
+        assert_eq!(shown, Some(r(5)));
+        assert_eq!(normal(&editor, r(6)), Some(r(4)));
+    }
+
     /// One that has no normal appearance is given this engine's, which one for the pointer
     /// has to stand beside; and what is out of date is drawn before that.
     #[test]
@@ -818,7 +833,8 @@ mod tests {
     }
 
     /// The annotations that are shown are painted over the page's content as 12.5.5 has
-    /// it, one of them upright on a page that is not, and one in its blend mode.
+    /// it, one of them upright on a page that is not, which its `/F`, an object of its own,
+    /// says, and one in its blend mode.
     #[test]
     fn a_picture_of_a_page_has_the_annotations_it_shows() {
         let square = |entries: &str| {
@@ -828,13 +844,13 @@ mod tests {
             square(""),
             square("/BM /Multiply"),
             "<< /Type /Annot /Subtype /Square /Rect [20 30 40 40] >>".to_owned(),
-            square("/F 16"),
+            square("/F 5 0 R"),
             square("/F 2"),
             square("/BM /Multiply /Name /Draft"),
         ];
         let page = source(
             &format!("/Rotate 90 /Annots [{}]", list.join(" ")),
-            &[THEIRS],
+            &[THEIRS, "16"],
         );
         let (_, mut editor) = editor(&[THEIRS]);
         let before = editor.changed_numbers();

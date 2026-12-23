@@ -472,9 +472,8 @@ impl Sweep<'_> {
     /// Why a link annotation leaves its page, if it does: a `/Link` with no
     /// `/Dest` whose `/A` this pass removes (12.5.6.5).
     fn link_verdict(&self, dict: &Dict) -> Option<Removal> {
-        if dict.get_name(self.keys.subtype) != Some(self.keys.link)
-            || dict.contains_key(self.keys.dest)
-        {
+        let subtype = self.editor.resolve_key(dict, self.keys.subtype);
+        if subtype.as_name() != Some(self.keys.link) || dict.contains_key(self.keys.dest) {
             return None;
         }
         self.verdict_of(dict.get(self.keys.a)?, true)
