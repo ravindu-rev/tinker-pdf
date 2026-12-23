@@ -920,7 +920,7 @@ impl Walk<'_> {
         let here = table.rows_on(self.pages);
         if !here.is_empty() {
             let cells = table.grid.cells.iter().zip(rows.cells);
-            let cells: Vec<ExportCell> = cells
+            let mut cells: Vec<ExportCell> = cells
                 .filter_map(|(cell, mut blocks)| {
                     if cell.header && !self.marked {
                         marks::head(&mut blocks);
@@ -941,6 +941,10 @@ impl Walk<'_> {
                     })
                 })
                 .collect();
+            if here.start > 0 {
+                // Those that come from the rows before these are of the first now.
+                crate::sort::by_key(&mut cells, |cell| (cell.row, cell.column));
+            }
             let block = ExportBlock::Table {
                 cells,
                 rows: here.len(),

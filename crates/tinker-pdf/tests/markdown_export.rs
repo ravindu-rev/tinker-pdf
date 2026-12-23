@@ -1292,6 +1292,48 @@ fn an_export_of_some_pages_has_what_they_draw() {
     exports_with(&doc, &pages(7..9), "", &[]);
 }
 
+/// A cell that spans down into the pages exported stands in its own column of the
+/// first row they hold, among those that start in it.
+#[test]
+fn a_cell_from_an_earlier_page_stands_in_its_own_column() {
+    let contents = [
+        marked(0, 20, 200, "(a)") + &marked(1, 80, 200, "(b)") + &marked(2, 140, 200, "(c)"),
+        marked(0, 20, 200, "(d)") + &marked(1, 140, 200, "(e)") + &marked(2, 20, 180, "(f)"),
+    ];
+    let cell =
+        |page: u32, mcid: u32, entries: &str| element("TD", page, &mcid.to_string(), entries);
+    let rows = [
+        cell(0, 0, "") + &cell(0, 1, "/A << /O /Table /RowSpan 3 >>") + &cell(0, 2, ""),
+        cell(1, 0, "") + &cell(1, 1, "/A << /O /Table /RowSpan 2 >>"),
+        cell(1, 2, ""),
+    ];
+    let rows: String = rows
+        .iter()
+        .map(|cells| element("TR", 1, cells, ""))
+        .collect();
+    let doc = tagged(
+        &[&contents[0], &contents[1]],
+        &element("Table", 0, &rows, ""),
+        &[],
+    );
+    exports_with(
+        &doc,
+        &pages(1..2),
+        "
+        page 1
+        table 2x3
+          td 0,0
+            p d
+          td 0,1 over 2x1
+          td 0,2 over 2x1
+            p e
+          td 1,0
+            p f
+        ",
+        &[],
+    );
+}
+
 /// A formula is one part of the text, in its place, with what [`Page::math`]
 /// reads of it; one whose characters two cells have is those characters, for
 /// the document says that they are apart, and is named.
