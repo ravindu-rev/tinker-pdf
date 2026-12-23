@@ -111,7 +111,7 @@ impl DocumentEditor {
     /// what it gave a page the page then states as the node did
     /// ([`DocumentEditor::placed`]): this way the pages under it go on sharing
     /// one dictionary.
-    fn share_resources_of_nodes(&mut self, order: &[ObjRef]) {
+    pub(super) fn share_resources_of_nodes(&mut self, order: &[ObjRef]) {
         let catalog = self.catalog();
         let Some(tree) = catalog.and_then(|catalog| catalog.get_ref(Name::PAGES)) else {
             return;

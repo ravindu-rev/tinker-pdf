@@ -701,6 +701,41 @@ fn a_path_edit_of_the_page_tree_is_a_page_order() {
     assert_eq!(editor.changed_numbers().len(), 1);
 }
 
+/// Pages that share the resources a node over them holds itself go on sharing them where
+/// a path has taken one of them out of the tree, and the node goes with the save.
+#[test]
+fn a_path_edit_of_the_page_tree_keeps_what_its_pages_share() {
+    let page = "<< /Type /Page /Parent 3 0 R >>";
+    let input = file(
+        &[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 3 >>",
+            "<< /Type /Pages /Parent 2 0 R /Kids [4 0 R 5 0 R 6 0 R] /Count 3 \
+             /MediaBox [0 0 100 50] /Resources << /ProcSet [/PDF] >> >>",
+            page,
+            page,
+            page,
+        ],
+        "",
+    );
+    let mut editor = DocumentEditor::new(opened(&input));
+    editor
+        .remove_entry("/Root/Pages/Kids/0/Kids/1")
+        .expect("taken");
+    for (mode, saved) in saves("a page taken from under a node", &input, &editor) {
+        let held = |page: usize| saved.entry_at(&format!("/Root/Pages/Kids/{page}/Resources"));
+        let Ok(Object::Ref(shared)) = held(0) else {
+            panic!("{mode:?}: an object of its own, not {:?}", held(0));
+        };
+        assert_eq!(held(1), Ok(Object::Ref(shared)), "{mode:?}");
+        let names = saved.object_at(&format!("{shared}/ProcSet"));
+        assert_eq!(
+            names.map(|names| shown(&saved, &names)),
+            Ok("[/PDF]".into())
+        );
+    }
+}
+
 /// A path's text reads back to the same path, whatever bytes its keys hold.
 #[test]
 fn a_path_is_its_text() {

@@ -711,6 +711,7 @@ impl DocumentEditor {
         change(self);
         let after = pages::references_of(self, self.work.as_deref());
         if after != before {
+            self.share_resources_of_nodes(&after);
             self.page_order = Some(after);
         }
     }
