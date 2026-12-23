@@ -9314,9 +9314,11 @@ impl DocumentBuilder {
             self.refuse(refusal);
             return None;
         }
-        let r = self.allocate();
         let registered = |space: ImageColorSpace<'_>| self.registered_space(space);
+        // Written before it has a number, which one that is refused would
+        // leave with no object under it.
         let written = image::image_xobject(&self.names, image, &registered)?;
+        let r = self.allocate();
         let StreamData { mut dict, data } = written.image;
         if let Some(mask) = written.mask {
             let reference = self.allocate();
@@ -12601,6 +12603,13 @@ mod image_tests {
         assert!(
             !String::from_utf8_lossy(&bytes).contains("/Subtype /Image"),
             "and no image XObject exists at all"
+        );
+        let mut without = DocumentBuilder::new();
+        without.add_page(10.0, 10.0, |_| {});
+        assert_eq!(
+            bytes,
+            without.finish(),
+            "nor a number the image was to have, which nothing stands under"
         );
     }
 
