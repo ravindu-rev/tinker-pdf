@@ -73,7 +73,7 @@
 //! authority: a user password is enough only when the owner withheld nothing
 //! from the user.
 //!
-//! **Both decisions are the facade's**, since October 2026:
+//! **Both decisions are the facade's**:
 //! [`DocumentEditor::check_save`] answers whether a save would write an
 //! encrypted document's plaintext unasked ([`SaveRefusal::WouldDecrypt`]) or
 //! replace its encryption with the user's authority over withheld
@@ -2789,9 +2789,8 @@ pub(crate) mod tests {
     /// With no owner password, or an empty one, the command writes what the
     /// facade writes for one: the user password is the owner's too
     /// ([`Encryption::owner_password`]), so the file opens with it and not
-    /// with the empty password every reader tries first. This command used to
-    /// refuse that case on its own, a decision the facade and the bindings did
-    /// not make (ruling 11); the facade now makes it for all of them.
+    /// with the empty password every reader tries first. The facade decides it
+    /// for the command and the bindings alike (ruling 11).
     #[test]
     fn encrypt_without_an_owner_password_locks_the_file_with_the_users() {
         let dir = scratch("encrypt-empty-owner");
@@ -2955,14 +2954,6 @@ pub(crate) mod tests {
     /// for what the editor imported. The file opens with the empty user password
     /// every reader tries, so no `--password` is given and the plain input opens
     /// too.
-    ///
-    /// Not new behaviour: before October 2026 `tpdf` refused both itself,
-    /// opening every merge input and the stamp source through a check of
-    /// its own (`open_clear`) with this message. That check is gone, and
-    /// what refuses them now is the editor's record of an encrypted import,
-    /// so this pins that the refusal survived the move, not that it was
-    /// added. The commit that moved it said `tpdf` had not seen these
-    /// inputs, and that was wrong.
     #[test]
     fn an_encrypted_later_input_or_stamp_source_is_refused_by_name() {
         let dir = scratch("encrypted-later-input");
@@ -3030,12 +3021,12 @@ pub(crate) mod tests {
     }
 
     /// **A flag a command would ignore is refused.** Every flag parses
-    /// globally, so `rotate --fonts keep` used to succeed and subset the face
-    /// it was asked to keep — `--fonts` names faces to draw with — and
-    /// `merge --pages 1` merged every page. `--password` on an input that is
-    /// not encrypted opens nothing, and `encrypt` given one would otherwise
-    /// write a file anybody opens for a person who took it for the new
-    /// password.
+    /// globally, so without a check `rotate --fonts keep` would succeed and
+    /// subset the face it was asked to keep — `--fonts` names faces to draw
+    /// with — and `merge --pages 1` merge every page. `--password` on an input
+    /// that is not encrypted opens nothing, and `encrypt` given one would
+    /// otherwise write a file anybody opens for a person who took it for the
+    /// new password.
     #[test]
     fn a_writing_command_refuses_a_flag_it_would_ignore() {
         let dir = scratch("ignored-flags");
@@ -3141,10 +3132,10 @@ pub(crate) mod tests {
     }
 
     /// **A page named twice is refused rather than acted on twice.** `rotate
-    /// --pages 1-2,2 --by 90` used to turn page 2 by 180 and report three
-    /// pages of a document whose third it never touched; `stamp` stamped
-    /// twice; `split --pages 1,1` wrote one file twice over itself and counted
-    /// two pieces. Pieces that only overlap are two files and still split.
+    /// --pages 1-2,2 --by 90` would turn page 2 by 180 and report three pages
+    /// of a document whose third it never touched, `stamp` would stamp twice,
+    /// and `split --pages 1,1` write one file twice over itself and count two
+    /// pieces. Pieces that only overlap are two files and split.
     #[test]
     fn a_page_or_a_piece_named_twice_is_refused() {
         let dir = scratch("named-twice");
@@ -3421,8 +3412,8 @@ pub(crate) mod tests {
 
     /// Each flag takes out what it names and nothing else, `--all` takes out
     /// all four, and none at all is refused: `Sanitise::default()` takes out
-    /// nothing, and the command used to read "nothing" as "everything", a
-    /// default of its own (ruling 11).
+    /// nothing, and to read "nothing" as "everything" would be a default of
+    /// the command's own (ruling 11).
     #[test]
     fn sanitise_takes_out_what_each_flag_names_and_all_four_with_all() {
         let dir = scratch("sanitise");
