@@ -187,6 +187,25 @@ impl Piece {
 /// Splits `document` into pieces of `count` pages each, the last of them of
 /// what is left, named by their pages: `0001-0010`, `0011-0020`.
 ///
+/// ```
+/// use tinker_pdf::split::by_count;
+/// use tinker_pdf::write::SaveOptions;
+/// use tinker_pdf::{Document, DocumentBuilder};
+///
+/// let mut builder = DocumentBuilder::new();
+/// for _ in 0..5 {
+///     builder.add_page(200.0, 100.0, |_| {});
+/// }
+/// let document = Document::open(builder.finish())?;
+/// let pieces = by_count(&document, 2)?.pieces;
+/// let names: Vec<&str> = pieces.iter().map(|piece| piece.name.as_str()).collect();
+/// assert_eq!(names, ["0001-0002", "0003-0004", "0005"]);
+///
+/// let last = pieces[2].save(&document, &SaveOptions::default())?;
+/// assert_eq!(Document::open(last.bytes)?.page_count(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
 /// # Errors
 ///
 /// [`SplitError::Setting`] for a `count` of none.
