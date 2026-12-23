@@ -18,19 +18,19 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use tinker_pdf_cos::build::{
-    DocumentBuilder, LayoutWritingMode, NamespaceId, PageBuilder, TableAttributes, TableScope, Tag,
-    MATHML_NAMESPACE, PDF_1_7_NAMESPACE,
+    DocumentBuilder, LayoutWritingMode, ListAttributes, ListNumbering, NamespaceId, PageBuilder,
+    TableAttributes, TableScope, Tag, MATHML_NAMESPACE, PDF_1_7_NAMESPACE,
 };
 use tinker_pdf_cos::{is_language_tag, is_standard_structure_type};
 use tinker_pdf_css::cascade::ComputedStyle;
-use tinker_pdf_css::property::{Display, Visibility};
+use tinker_pdf_css::property::{Display, ListStyleType, Visibility};
 use tinker_pdf_layout::{Page as LayoutPage, ReplacedFragment, TextRun};
 
 use super::formula;
 use super::paint::{
     artifact_or_run, draw_replaced, opens_right_to_left, Effects, Fonts, Frame, OnPage,
 };
-use super::xhtml::{Child, Dom};
+use super::xhtml::{html_integer, Child, Dom, Node};
 
 /// The bit that tells a `/Formula`'s key from its `math` element's: above any
 /// element's index, which the XML reader's cap holds far below it, and below
@@ -295,7 +295,7 @@ impl Tagging<'_> {
             structure_type(name)
         };
         let tag = Tag::new(kind.as_bytes()).keyed(self.key(element), order);
-        self.table(self.said(tag, element, level), element)
+        self.list(self.table(self.said(tag, element, level), element), element)
     }
 
     /// `tag` with what any element's markup may say of its content: its
@@ -414,6 +414,65 @@ impl Tagging<'_> {
         } else {
             tag.table(attributes)
         }
+    }
+
+    /// What a list says of how its items are numbered, which no character of
+    /// it does: the marks its items are drawn with are artifacts. The
+    /// numbering is the first item's computed `list-style-type` as Table 347
+    /// names it, and `/None` where that item is drawn with no mark, a term of
+    /// a `<dl>` among them; the numbers are the `<ol>`'s `start` and an item's
+    /// `value`, as the layout reads them.
+    fn list(&self, tag: Tag, element: usize) -> Tag {
+        let Some(node) = self.dom.nodes.get(element).filter(|node| node.is_html()) else {
+            return tag;
+        };
+        let mut attributes = ListAttributes::default();
+        match structure_type(&node.name) {
+            "L" => {
+                attributes.numbering = self.numbering(node);
+                if node.name == "ol" && node.attr("reversed").is_none() {
+                    attributes.start = node.attr("start").and_then(html_integer);
+                }
+            }
+            "LI" if node
+                .parent
+                .and_then(|at| self.dom.nodes.get(at))
+                .is_some_and(|list| list.name == "ol") =>
+            {
+                attributes.value = node.attr("value").and_then(html_integer);
+            }
+            _ => {}
+        }
+        if attributes.is_empty() {
+            tag
+        } else {
+            tag.list(attributes)
+        }
+    }
+
+    /// The numbering of `list`'s first item that is shown. `None` for a list
+    /// that shows none, and where the caller has no styles.
+    fn numbering(&self, list: &Node) -> Option<ListNumbering> {
+        let style = list.children.iter().find_map(|child| {
+            let Child::Element(item) = child else {
+                return None;
+            };
+            let node = self.dom.nodes.get(*item)?;
+            let style = self.styles.get(*item)?;
+            (structure_type(&node.name) == "LI" && style.display != Display::None).then_some(style)
+        })?;
+        Some(match style.list_style_type {
+            _ if style.display != Display::ListItem => ListNumbering::None,
+            ListStyleType::None => ListNumbering::None,
+            ListStyleType::Disc => ListNumbering::Disc,
+            ListStyleType::Circle => ListNumbering::Circle,
+            ListStyleType::Square => ListNumbering::Square,
+            ListStyleType::Decimal => ListNumbering::Decimal,
+            ListStyleType::LowerAlpha => ListNumbering::LowerAlpha,
+            ListStyleType::UpperAlpha => ListNumbering::UpperAlpha,
+            ListStyleType::LowerRoman => ListNumbering::LowerRoman,
+            ListStyleType::UpperRoman => ListNumbering::UpperRoman,
+        })
     }
 
     /// An `id` of this content document as a document-wide identifier.

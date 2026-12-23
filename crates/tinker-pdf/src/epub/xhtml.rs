@@ -370,7 +370,7 @@ fn is_document_white_space(c: char) -> bool {
 /// the attribute without effect — `start="x"` numbers from one, as it does in
 /// a browser. A value past `i32`'s range is clamped, `css-values-4` §5.1's rule
 /// for the integer the hint becomes.
-fn html_integer(raw: &str) -> Option<i32> {
+pub(super) fn html_integer(raw: &str) -> Option<i32> {
     let text = raw.trim_start_matches(is_document_white_space);
     let (negative, digits) = match text.as_bytes().first() {
         Some(b'-') => (true, &text[1..]),

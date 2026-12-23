@@ -7258,20 +7258,20 @@ const fn book_digests() -> (&'static str, &'static str) {
         cfg!(feature = "fallback-scripts"),
     ) {
         (false, false) => (
-            "0df5d2982c4e01093a0fdb87826af08b5536453fe96e89ca19622db0fc1db5c1",
-            "462302c7a115661c0f198b1334d0b3e94012a395d767928816bc38abc59b0353",
+            "8970e80962865f217b1a72f2bfb624284ccd255569d252c9821f11a07bf85580",
+            "e259e9d6d2dba0466903d19c180504387b9c748816a6e0199f35cc730474d7af",
         ),
         (true, false) => (
-            "23ce9999bb883c5eecb441c210d3644fe6e5fccca12151ef5770dc9ab9a51ec9",
-            "da22b3cdcf5d2daa870297be31329bca7893483869a3c403da216372c3f34017",
+            "ee8e3cd314bd303a623e5cf898177562c6337f9122d39a08480ccdf8071087b1",
+            "3a9b31ce26c641e67438d3c9942a6ea3dd9d0f71dbbf5126ebe8c390dcce9dff",
         ),
         (false, true) => (
-            "3c489eaa452bf94df6d2464d98116bb9a7c83576283f31d9f7710af286700c5a",
-            "2e64b1bf192430d607f91b1ca0a663828547f4f4f435a9cdf88e8578154b7d1e",
+            "f8937d87f57e96b1783284d33ee10e16f512de145c25e73114356c57905032fd",
+            "2bad84a40c689414305b03d44008df2f187b94a5fc2e7009875a5a1db6f9f66d",
         ),
         (true, true) => (
-            "b339f295a3a21d08ac32865b90ab444a67fe08ef74a6458c514c7c339843942c",
-            "c3c17f5cfdc6f33028782089aaf89be211879236f4adcdff1265fcda187f36e3",
+            "677a073727fbf141cbf24abdacf8ebfa5b0eb28666e61a5ada7c4cb137e491ea",
+            "8b5f9cf014c8167fdf82f1d2a85d9414645439b2a9005eb5f778e7002c77521a",
         ),
     }
 }
@@ -13342,7 +13342,7 @@ fn merged_documents_are_the_same_bytes_on_every_target() {
 /// What `pages_of_every_format_put_into_a_pdf_are_the_same_bytes_on_every_target`
 /// hashes: the saved file. Recorded from the first target it runs on, which prints
 /// what to paste, and held on every other.
-const INSERTED_FORMATS: &str = "0cf2b872e9567ac8b79ab21265b4d731dcfd08d8850f39596568e1452c98f113";
+const INSERTED_FORMATS: &str = "447b4ac828a579b65db63dd64b8f2060a0b3af0edcec199b3ace2bf13a344ed6";
 
 /// **A PDF with pages of every other format among its own is the same bytes on
 /// every target** (ED-42.2, `docs/design/merge.md`): the documents of

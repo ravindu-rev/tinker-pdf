@@ -322,9 +322,9 @@ the findings this engine's own output carries, each named with its reason.
 - **`crates/tinker-pdf/src/pdfa/`** — the kernel and the font, annotation
   and XMP machinery, shared by opening items to the crate rather than copied.
 - **`crates/tinker-pdf/src/structure.rs`** — `bind`, the role-map
-  resolution, `text_for_page`'s claimed set, `/ID` and the `/Table` owner's
-  attributes, under the reader's bounds (`MAX_STRUCTURE_DEPTH`, the element
-  cap, `MAX_STRUCTURE_VALUES`). It reads no `/ListNumbering` and no
+  resolution, `text_for_page`'s claimed set, `/ID`, the `/Table` owner's
+  attributes and a list's `/ListNumbering`, under the reader's bounds
+  (`MAX_STRUCTURE_DEPTH`, the element cap, `MAX_STRUCTURE_VALUES`). It reads no
   `PrintField` attributes.
 - **`crates/tinker-pdf-content/src/record.rs`** — the recording device. The
   real-content group needs `structure: true`; `Capture::GLYPHS` records no

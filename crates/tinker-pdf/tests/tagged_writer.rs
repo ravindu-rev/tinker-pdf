@@ -962,6 +962,51 @@ fn a_writing_mode_is_written_alone_and_beside_table_attributes() {
     assert_eq!(owners(&only(&doc, "P")), ["LayoutRlTb"]);
 }
 
+/// A list's numbering (14.8.5.5) and an item's own number are written each
+/// under its owner and read back as they were given, and neither keeps an
+/// element that drew nothing.
+#[test]
+fn a_list_s_numbering_is_written_and_read_back() {
+    use tinker_pdf::{ListAttributes, ListNumbering};
+    let stated = |edit: &dyn Fn(&mut ListAttributes)| {
+        let mut attributes = ListAttributes::default();
+        edit(&mut attributes);
+        attributes
+    };
+    for numbering in ListNumbering::ALL {
+        let list = stated(&|list| {
+            list.numbering = Some(numbering);
+            list.start = numbering.is_ordered().then_some(-3);
+        });
+        let item = stated(&|item| item.value = Some(12));
+        let mut builder = DocumentBuilder::new();
+        builder.add_base_font(b"F1", b"Helvetica");
+        builder.add_page(300.0, 200.0, |page| {
+            page.tagged_with(&Tag::new(b"L").list(list), |page| {
+                page.tagged(b"LI", |page| {
+                    page.text(b"F1", 12.0, 20.0, 170.0, "one");
+                });
+                page.tagged_with(&Tag::new(b"LI").list(item), |page| {
+                    page.text(b"F1", 12.0, 20.0, 150.0, "two");
+                });
+            });
+            page.tagged_with(&Tag::new(b"L").list(list), |_| {});
+        });
+        let doc = authored(
+            "a list's numbering is written and read back",
+            builder.finish(),
+        );
+        assert_eq!(only(&doc, "L").list, Some(list), "{numbering:?}");
+        let items: Vec<Option<ListAttributes>> = elements(&doc)
+            .into_iter()
+            .filter(|element| element.standard_type == "LI")
+            .map(|element| element.list)
+            .collect();
+        assert_eq!(items, [None, Some(item)]);
+        assert_eq!(ListNumbering::from_name(numbering.name()), Some(numbering));
+    }
+}
+
 /// A stated span (14.9.4) is no structure element: begun inside one element
 /// and ended inside another, it closes the sequence open at each end and
 /// continues it inside and after, so each element keeps what is drawn in it

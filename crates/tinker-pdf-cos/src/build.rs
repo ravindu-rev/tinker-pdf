@@ -3219,6 +3219,8 @@ struct ElementProps {
     id: Option<Vec<u8>>,
     /// The `/Table` owner's attributes (14.8.5.7).
     table: Option<TableAttributes>,
+    /// What a list or an item of one says of its numbering (14.8.5.5).
+    list: Option<ListAttributes>,
     /// The Layout owner's `/WritingMode` (ISO 32000-2 §14.8.5.4.2).
     writing_mode: Option<LayoutWritingMode>,
     /// `/NS` (ISO 32000-2 Table 355): the namespace the element's type is in.
@@ -3242,6 +3244,7 @@ impl ElementProps {
             expansion,
             id,
             table,
+            list,
             writing_mode,
             namespace,
             namespace_attributes,
@@ -3264,6 +3267,7 @@ impl ElementProps {
         fill(&mut self.expansion, expansion);
         fill(&mut self.id, id);
         fill(&mut self.table, table);
+        fill(&mut self.list, list);
         fill(&mut self.writing_mode, writing_mode);
         fill(&mut self.namespace, namespace);
     }
@@ -3273,7 +3277,8 @@ impl ElementProps {
     /// element's *type* means, and an empty `/section` in a namespace is as
     /// empty as an empty `/Span` in none; nor do the attributes that
     /// namespace defines, which say how the type is meant. Nor does a writing
-    /// mode, which says how the content is written where there is some.
+    /// mode, which says how the content is written where there is some, or a
+    /// list's numbering, which says how the items are where there are some.
     fn says_something(&self) -> bool {
         let ElementProps {
             title,
@@ -3283,6 +3288,7 @@ impl ElementProps {
             expansion,
             id,
             table,
+            list: _,
             writing_mode: _,
             namespace: _,
             namespace_attributes: _,
@@ -3393,6 +3399,18 @@ impl Tag {
     #[must_use]
     pub fn table(mut self, attributes: TableAttributes) -> Tag {
         self.props.table = Some(attributes);
+        self
+    }
+
+    /// What a list says of its numbering, or an item of its own number: the
+    /// `/ListNumbering` of the `/List` owner (14.8.5.5) and HTML's `start` and
+    /// `value` of the `/HTML-4.01` owner, which 14.8.5.2 has for the
+    /// attributes of a translation to HTML. Written only when they state
+    /// something, an attribute object for each owner. Stating them does not
+    /// keep an element that drew nothing.
+    #[must_use]
+    pub fn list(mut self, attributes: ListAttributes) -> Tag {
+        self.props.list = Some(attributes);
         self
     }
 
@@ -3526,6 +3544,129 @@ impl TableAttributes {
             && self.summary.is_none()
             && self.row_span.unwrap_or(0) == 0
             && self.col_span.unwrap_or(0) == 0
+    }
+}
+
+/// What a list (`/L`) says of how its items are numbered, and an item (`/LI`)
+/// of its own number.
+///
+/// The same type the reader hands back (`StructElement::list` on the facade),
+/// so a write followed by a read is an equality rather than a translation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ListAttributes {
+    /// `/ListNumbering` of the `/List` owner (ISO 32000-1 14.8.5.5, Table
+    /// 347): the numbering or the bullet of the list's labels.
+    pub numbering: Option<ListNumbering>,
+    /// `start` of the `/HTML-4.01` owner, HTML's: the number of a numbered
+    /// list's first item, 1 where it states none.
+    pub start: Option<i32>,
+    /// `value` of the `/HTML-4.01` owner, HTML's: the number of this item,
+    /// one more than the item before it where it states none.
+    pub value: Option<i32>,
+}
+
+impl ListAttributes {
+    /// Whether this would write nothing at all.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        *self == ListAttributes::default()
+    }
+}
+
+/// Table 347's `/ListNumbering`, and the three names ISO 32000-2 adds to it
+/// (Table 382): how the labels of a list are numbered, or that they are not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ListNumbering {
+    /// `/None`: no numbering, whatever text the labels have.
+    None,
+    /// `/Unordered` (PDF 2.0): a bullet the list does not say.
+    Unordered,
+    /// `/Description` (PDF 2.0): each label a term, and its item what
+    /// describes it.
+    Description,
+    /// `/Disc`: a solid circular bullet.
+    Disc,
+    /// `/Circle`: an open circular bullet.
+    Circle,
+    /// `/Square`: a solid square bullet.
+    Square,
+    /// `/Ordered` (PDF 2.0): numbered in a way the list does not say.
+    Ordered,
+    /// `/Decimal`: 1, 2, 3.
+    Decimal,
+    /// `/UpperRoman`: I, II, III.
+    UpperRoman,
+    /// `/LowerRoman`: i, ii, iii.
+    LowerRoman,
+    /// `/UpperAlpha`: A, B, C.
+    UpperAlpha,
+    /// `/LowerAlpha`: a, b, c.
+    LowerAlpha,
+}
+
+impl ListNumbering {
+    /// Every value.
+    pub const ALL: [ListNumbering; 12] = [
+        ListNumbering::None,
+        ListNumbering::Unordered,
+        ListNumbering::Description,
+        ListNumbering::Disc,
+        ListNumbering::Circle,
+        ListNumbering::Square,
+        ListNumbering::Ordered,
+        ListNumbering::Decimal,
+        ListNumbering::UpperRoman,
+        ListNumbering::LowerRoman,
+        ListNumbering::UpperAlpha,
+        ListNumbering::LowerAlpha,
+    ];
+
+    /// The name Table 347 or Table 382 spells it with.
+    #[must_use]
+    pub const fn name(self) -> &'static [u8] {
+        match self {
+            ListNumbering::None => b"None",
+            ListNumbering::Unordered => b"Unordered",
+            ListNumbering::Description => b"Description",
+            ListNumbering::Disc => b"Disc",
+            ListNumbering::Circle => b"Circle",
+            ListNumbering::Square => b"Square",
+            ListNumbering::Ordered => b"Ordered",
+            ListNumbering::Decimal => b"Decimal",
+            ListNumbering::UpperRoman => b"UpperRoman",
+            ListNumbering::LowerRoman => b"LowerRoman",
+            ListNumbering::UpperAlpha => b"UpperAlpha",
+            ListNumbering::LowerAlpha => b"LowerAlpha",
+        }
+    }
+
+    /// The numbering a name spells, if it is one of the two tables'.
+    #[must_use]
+    pub fn from_name(name: &[u8]) -> Option<ListNumbering> {
+        ListNumbering::ALL
+            .into_iter()
+            .find(|numbering| numbering.name() == name)
+    }
+
+    /// Whether the items follow one another by number: every numbering, and
+    /// no bullet, no description and not [`ListNumbering::None`].
+    #[must_use]
+    pub const fn is_ordered(self) -> bool {
+        match self {
+            ListNumbering::Ordered
+            | ListNumbering::Decimal
+            | ListNumbering::UpperRoman
+            | ListNumbering::LowerRoman
+            | ListNumbering::UpperAlpha
+            | ListNumbering::LowerAlpha => true,
+            ListNumbering::None
+            | ListNumbering::Unordered
+            | ListNumbering::Description
+            | ListNumbering::Disc
+            | ListNumbering::Circle
+            | ListNumbering::Square => false,
+        }
     }
 }
 
@@ -9889,6 +10030,7 @@ impl DocumentBuilder {
             expansion,
             id: _,
             table,
+            list,
             writing_mode,
             namespace,
             namespace_attributes,
@@ -9909,6 +10051,7 @@ impl DocumentBuilder {
         if let Some(table) = table.as_ref().filter(|table| !table.is_empty()) {
             attributes.push(Object::Dict(self.table_attributes(table, version)));
         }
+        attributes.extend(list.iter().flat_map(|list| self.list_attributes(list)));
         if let Some(mode) = writing_mode {
             attributes.push(Object::Dict(self.layout_attributes(*mode)));
         }
@@ -9942,6 +10085,42 @@ impl DocumentBuilder {
                 );
             }
         }
+    }
+
+    /// The attribute objects of a list or an item of one ([`Tag::list`]): one
+    /// whose owner is `/List` (14.8.5.5) and one whose owner is `/HTML-4.01`
+    /// (14.8.5.2), each only where it states something, written directly in
+    /// `/A` as [`DocumentBuilder::table_attributes`]'s is.
+    fn list_attributes(&self, list: &ListAttributes) -> Vec<Object> {
+        let ListAttributes {
+            numbering,
+            start,
+            value,
+        } = list;
+        let owned = |owner: &[u8], entries: Vec<(&[u8], Object)>| {
+            let mut out = Dict::new();
+            out.insert(
+                self.names.intern(b"O"),
+                Object::Name(self.names.intern(owner)),
+            );
+            for (key, value) in entries {
+                out.insert(self.names.intern(key), value);
+            }
+            Object::Dict(out)
+        };
+        let mut out = Vec::new();
+        if let Some(numbering) = numbering {
+            let name = Object::Name(self.names.intern(numbering.name()));
+            out.push(owned(b"List", vec![(b"ListNumbering", name)]));
+        }
+        let numbers: Vec<(&[u8], Object)> = [(&b"start"[..], start), (b"value", value)]
+            .into_iter()
+            .filter_map(|(key, number)| Some((key, Object::Int(i64::from((*number)?)))))
+            .collect();
+        if !numbers.is_empty() {
+            out.push(owned(b"HTML-4.01", numbers));
+        }
+        out
     }
 
     /// One attribute object whose owner is `/Layout`, stating the element's

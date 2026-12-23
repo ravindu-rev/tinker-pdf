@@ -45,9 +45,10 @@ output through a general tagging API ("The writer" below).
   document's tree for an untagged one is [ROADMAP](../ROADMAP.md) row SD-07;
   reading reports what the file states.
 - **The basic layout model** (14.8.3) and structure attributes (14.8.5)
-  beyond the `/Table` owner's and the Layout owner's `/WritingMode`:
+  beyond the `/Table` owner's, a list's `/ListNumbering` with HTML's `start` and
+  `value`, and the Layout owner's `/WritingMode`:
   `/Placement` and `/BBox` are parsed no further than storage requires, and
-  Table attributes reached through `/C` and the `/ClassMap` are not read.
+  Table and List attributes reached through `/C` and the `/ClassMap` are not read.
   [ROADMAP](../ROADMAP.md) row SD-08.
 - **Assistive-technology integration.** This is bytes-to-values reading; a
   screen-reader bridge belongs to an embedder. The accessibility tree a bridge
@@ -313,7 +314,7 @@ The tagging API, family by family:
 Not written, each named in a refusal table rather than absent: a link wrapped
 across lines is one annotation per rectangle rather than ISO 32000-2 erratum
 133's one annotation with `/QuadPoints`
-([content-and-text](../features/content-and-text.md)); Table attributes
+([content-and-text](../features/content-and-text.md)); Table and List attributes
 reached through `/C` and the `/ClassMap` are not read (the same); an empty EPUB table
 cell is not in the tree ([epub](../features/epub.md)).
 

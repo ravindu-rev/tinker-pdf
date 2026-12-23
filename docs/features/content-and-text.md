@@ -3615,6 +3615,10 @@ spans. The reader hands back the same type — `StructElement::table` — and
 `StructElement::id`, and `StructureTree::element_by_id` resolves a header;
 a value Table 349 does not define is read as absent with
 `StructureWarning::AttributeIgnored` naming the element, owner and key.
+`Tag::list(ListAttributes)` writes what a list says of its numbering:
+`/ListNumbering`, owned by `/List` (14.8.5.5), as a `ListNumbering`, and HTML's
+`start` of a list and `value` of an item, owned by `/HTML-4.01` (14.8.5.2);
+`StructElement::list` hands them back.
 Nesting stops one level short of the reader's `MAX_NEST_DEPTH`, because
 `finish` puts every page's elements under one `/Document`
 (`opens_past_the_depth_cap_are_refused_and_still_paired`).
@@ -3685,7 +3689,7 @@ not about whether a crate has an API of its own; see
 | More than 64 MiB of strings and names copied out of one structure tree (`MAX_STRUCTURE_BYTES`) | `StructureWarning::BytesCapped { element }`, once; the string reads as absent | one indirect `/NS`, `/ID`, `/Alt` or `/Headers` string may be named from every element and would be copied once per mention — a mebibyte `/NS` shared by 2^18 elements is a quarter of a terabyte (`a_shared_namespace_is_copied_within_the_walks_copy_budget`); every element and its type are still read | ruling 1 |
 | An element `/NS` that is not an indirect reference to a namespace dictionary carrying Table 356's required `/NS` URI | `StructureWarning::NamespaceIgnored { element }` | read as naming no namespace — the default one, after `/RoleMap` — rather than keyed on an object that names nothing; like `AttributeIgnored`, not a fault in the tree's shape, and the PDF/UA census does not count it as one | ISO 32000-2 Table 355 |
 | Which namespace a type lands in after a **bare-name** `/RoleMapNS` value, or after the global `/RoleMap` moves a type that named a namespace | `StructElement::standard_namespace` is `None` | the Arlington model permits the bare name and the errata quote only the `[type ns]` pair and the global map's use for elements in no namespace; neither says which namespace either result is in, and `None` is that, said rather than guessed. The type itself is still resolved | ISO 32000-2 14.8.6.2 |
-| Table attributes reached through an element's `/C` and the root's `/ClassMap` | — | `StructElement::table` reads the `/Table` owner's attribute objects in `/A` only; 14.7.6.2's classes are a second source of the same attributes that no writer here emits for a table, so it is named rather than half-read. A Layout `/WritingMode` is read through both (declared direction, above) | 14.7.6.2 |
+| Table and List attributes reached through an element's `/C` and the root's `/ClassMap` | — | `StructElement::table` and `StructElement::list` read the `/Table` and `/List` owners' attribute objects in `/A` only; 14.7.6.2's classes are a second source of the same attributes that no writer here emits for a table or a list, so it is named rather than half-read. A Layout `/WritingMode` is read through both (declared direction, above) | 14.7.6.2 |
 | A written link that wraps across lines as **one** annotation with `/QuadPoints` | — | `PageBuilder::link` takes one rectangle, so a wrapped link is one annotation per rectangle, each an `/OBJR` of the one `/Link` element — which ISO 32000-1 14.8.4.4.2 permits ("one or more link annotations") and which the PDF Association's approved erratum 133 to ISO 32000-2 replaces, for a 2.0 document, with a single `/OBJR` to one annotation whose `/QuadPoints` mark each line | 14.8.4.4.2; ISO 32000-2 14.8.4.7.3 |
 
 The rendering side of a hidden layer is reported too —

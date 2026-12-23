@@ -210,6 +210,61 @@ fn a_list_marker_is_an_artifact_and_not_an_element() {
     );
 }
 
+/// A list states how its items are numbered, which their marks, drawn as
+/// artifacts, cannot say (14.8.5.5): the numbering its items' own
+/// `list-style-type` has, `/None` where they are drawn with no mark, and
+/// HTML's `start` and `value` where the markup states them.
+#[test]
+fn a_list_states_the_numbering_its_items_are_drawn_with() {
+    use tinker_pdf::ListNumbering;
+    let style = concat!(
+        "ol.a > li { list-style-type: lower-alpha } ul.none { list-style-type: none } ",
+        "ul.row > li { display: block }"
+    );
+    let body = concat!(
+        r#"<ol start="4"><li>four</li><li value="9">nine<ul><li>nested</li></ul></li></ol>"#,
+        r#"<ol class="a"><li>a</li></ol><ul class="none"><li>bare</li></ul>"#,
+        r#"<ul class="row"><li>block</li></ul><dl><dt>term</dt><dd>what it is</dd></dl>"#,
+        r#"<ol reversed="" start="3"><li>three</li></ol><ul><li value="5">no number</li></ul>"#,
+    );
+    let doc = converted(
+        "a list states the numbering its items are drawn with",
+        Document::open_with(book(style, body), &OpenOptions::at_page(400.0, 600.0))
+            .expect("a book"),
+    );
+    let tree = doc.structure().expect("a structure tree");
+    let stated = |kind: &str| -> Vec<_> {
+        tree.elements()
+            .iter()
+            .filter(|element| element.standard_type == kind)
+            .map(|element| {
+                element
+                    .list
+                    .map(|list| (list.numbering, list.start, list.value))
+            })
+            .collect()
+    };
+    let list = |numbering, start| Some((Some(numbering), start, None));
+    assert_eq!(
+        stated("L"),
+        [
+            list(ListNumbering::Decimal, Some(4)),
+            list(ListNumbering::Circle, None),
+            list(ListNumbering::LowerAlpha, None),
+            list(ListNumbering::None, None),
+            list(ListNumbering::None, None),
+            list(ListNumbering::None, None),
+            list(ListNumbering::Decimal, None),
+            list(ListNumbering::Disc, None),
+        ]
+    );
+    let values: Vec<i32> = stated("LI")
+        .into_iter()
+        .filter_map(|item| item?.2)
+        .collect();
+    assert_eq!(values, [9]);
+}
+
 // ---- the load-bearing one ---------------------------------------------------
 
 /// **Logical order against the source XHTML, which this engine did not

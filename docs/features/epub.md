@@ -1227,7 +1227,7 @@ is, so `<em>` and `<strong>` are two names a reader can tell apart and two
 `/Span`s to a reader that knows only the standard set
 (`every_element_keeps_its_name_and_says_what_it_is`). A list marker is an
 `/Artifact` (§14.8.2.2) and stays out of the tree, which is what keeps text
-conservation an equality.
+conservation an equality; the list's attributes say what its markers do.
 
 **Verified against the source and not against this engine.** Reading our own
 output back through our own reader proves the two halves agree, not that either
@@ -1257,6 +1257,13 @@ with the XML leaf's event reader:
   PDF/A: `formulas_carry_their_mathml_in_the_structure` (`mathml.rs`),
   `an_html_formula_is_tagged_as_the_mathml_it_is_written_in`
   (`tagged_writer.rs`).
+- **A list says how its items are numbered** (14.8.5.5): `/ListNumbering`,
+  owned by `/List`, is the `list-style-type` its first item is drawn with, and
+  `/None` where that item has no mark — `list-style-type: none`, an item that is
+  no `display: list-item`, a `<dl>`'s term. An `<ol>`'s `start` and an item's
+  `value` are the attributes of those names owned by `/HTML-4.01` (14.8.5.2). A
+  `reversed` list, whose numbers are drawn upwards, states no `start`.
+  `a_list_states_the_numbering_its_items_are_drawn_with`.
 - **`<img alt>` is a `/Figure`'s `/Alt`** (14.9.3). An empty `alt` is HTML's
   statement that the picture is decoration, so it is drawn inside
   `/Artifact BMC … EMC` (14.8.2.2) and is in the tree nowhere; an `<img>`

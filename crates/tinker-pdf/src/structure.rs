@@ -444,6 +444,13 @@ pub struct StructElement {
     /// Attributes reached through `/C` and the root's `/ClassMap` (14.7.6.2)
     /// are not read; see the refusal table in `content-and-text.md`.
     pub table: Option<tinker_pdf_cos::TableAttributes>,
+    /// What a list or an item of one says of its numbering in `/A`: the
+    /// `/ListNumbering` of the `/List` owner (14.8.5.5, Table 347, and the
+    /// names ISO 32000-2 adds in Table 382), and HTML's `start` and `value` of
+    /// an `/HTML-3.20`, `/HTML-4.01` or `/HTML-5.00` owner — the type the
+    /// writer takes, as for [`StructElement::table`]. `None` when `/A` states
+    /// none of them, and not read from the `/ClassMap` either.
+    pub list: Option<tinker_pdf_cos::ListAttributes>,
     /// The attributes in `/A` whose owner is a namespace (`/O /NSO`, ISO
     /// 32000-2 14.7.6), one entry for each attribute object, in the file's
     /// order: MathML's `stretchy` on an `mo`, its `display` on a `math`.
@@ -1886,6 +1893,7 @@ impl Walk<'_> {
 
         let attributes = self.attribute_objects(dict);
         let table = self.table_attributes(&attributes, reference);
+        let list = self.list_attributes(&attributes, reference);
         let namespace_attributes = self.namespace_attributes(&attributes, reference);
         let associated_files = self.associated_files(dict, reference);
         let refused = self.copies.refused();
@@ -1905,6 +1913,7 @@ impl Walk<'_> {
             expansion: self.text(dict, b"E", reference),
             id,
             table,
+            list,
             namespace_attributes,
             page,
             kids,
@@ -2106,6 +2115,84 @@ impl Walk<'_> {
             }
         }
         found
+    }
+
+    /// What an element's attributes say of a list's numbering
+    /// ([`StructElement::list`]). Where two objects state one attribute, the
+    /// first stands; a value that is not one of the attribute's is dropped
+    /// with [`StructureWarning::AttributeIgnored`].
+    fn list_attributes(
+        &mut self,
+        objects: &[Arc<Object>],
+        element: Option<ObjRef>,
+    ) -> Option<tinker_pdf_cos::ListAttributes> {
+        let mut found = tinker_pdf_cos::ListAttributes::default();
+        for attributes in objects.iter().filter_map(|object| object.as_dict()) {
+            let owner = self
+                .doc
+                .resolve_key(attributes, self.doc.intern(b"O"))
+                .as_name()
+                .and_then(|n| self.doc.name_bytes(n));
+            let owner = match owner.as_deref() {
+                Some(owner @ b"List") => {
+                    let stated = self
+                        .doc
+                        .resolve_key(attributes, self.doc.intern(b"ListNumbering"));
+                    if stated.is_null() {
+                        continue;
+                    }
+                    let numbering = stated
+                        .as_name()
+                        .and_then(|n| self.doc.name_bytes(n))
+                        .and_then(|n| tinker_pdf_cos::ListNumbering::from_name(&n));
+                    match numbering {
+                        Some(numbering) => {
+                            found.numbering.get_or_insert(numbering);
+                        }
+                        None => self.warn(StructureWarning::AttributeIgnored {
+                            element,
+                            owner: String::from_utf8_lossy(owner).into_owned(),
+                            key: "ListNumbering".to_string(),
+                        }),
+                    }
+                    continue;
+                }
+                Some(owner @ (b"HTML-3.20" | b"HTML-4.01" | b"HTML-5.00")) => {
+                    String::from_utf8_lossy(owner).into_owned()
+                }
+                _ => continue,
+            };
+            for (key, slot) in [("start", &mut found.start), ("value", &mut found.value)] {
+                let stated = self
+                    .doc
+                    .resolve_key(attributes, self.doc.intern(key.as_bytes()));
+                if stated.is_null() {
+                    continue;
+                }
+                // A number, or HTML's spelling of one.
+                let number = match (stated.as_int(), stated.as_string()) {
+                    (Some(number), _) => i32::try_from(number).ok(),
+                    (None, Some(text)) => std::str::from_utf8(&text.bytes)
+                        .ok()
+                        .and_then(|text| text.trim().parse().ok()),
+                    (None, None) => None,
+                };
+                match number {
+                    Some(number) => {
+                        slot.get_or_insert(number);
+                    }
+                    // `value` is an attribute of other elements than a list's
+                    // item, whose values are no numbers.
+                    None if key == "value" => {}
+                    None => self.warn(StructureWarning::AttributeIgnored {
+                        element,
+                        owner: owner.clone(),
+                        key: key.to_string(),
+                    }),
+                }
+            }
+        }
+        (!found.is_empty()).then_some(found)
     }
 
     /// How many of `wanted` array entries may still be read, taking them
@@ -3363,6 +3450,57 @@ trailer\n<< /Size 400 /Root 1 0 R >>\n%%EOF\n"
         assert!(tree.warnings.contains(&StructureWarning::UntypedElement {
             element: ObjRef::new(10, 0),
         }));
+    }
+
+    /// A list's numbering is the first its attribute objects state, HTML's
+    /// numbers read as numbers or as HTML spells them; and what is none of
+    /// the attribute's values is ignored by name, but a `value` that is no
+    /// number, which another element's may be.
+    #[test]
+    fn a_list_attribute_is_the_first_stated_and_a_value_of_its_own() {
+        let list = |attributes: &str| {
+            let read = tree(
+                "/K 10 0 R",
+                &format!("10 0 obj\n<< /S /L /A {attributes} >>\nendobj\n"),
+            );
+            let list = read.elements().first().and_then(|element| element.list);
+            let ignored = read.warnings.iter().map(|warning| match warning {
+                StructureWarning::AttributeIgnored {
+                    element: Some(_),
+                    owner,
+                    key,
+                } => format!("{owner}/{key}"),
+                other => format!("{other:?}"),
+            });
+            let ignored: Vec<String> = ignored.collect();
+            (list.map(|l| (l.numbering, l.start, l.value)), ignored)
+        };
+        use tinker_pdf_cos::ListNumbering;
+        assert_eq!(
+            list(
+                "[<< /O /List /ListNumbering /LowerRoman >> << /O /List /ListNumbering /Disc >> \
+                 << /O /HTML-5.00 /start (7) >> << /O /HTML-4.01 /start 9 /value (red) >> \
+                 << /O /HTML-3.20 /value -2 >>]"
+            ),
+            (
+                Some((Some(ListNumbering::LowerRoman), Some(7), Some(-2))),
+                Vec::new()
+            )
+        );
+        assert_eq!(
+            list("[<< /O /List /ListNumbering /Runes >> << /O /HTML-4.01 /start 1.5 >>]"),
+            (
+                None,
+                vec![
+                    "List/ListNumbering".to_owned(),
+                    "HTML-4.01/start".to_owned()
+                ]
+            )
+        );
+        assert_eq!(
+            list("<< /O /Layout /ListNumbering /Disc /start 3 >>"),
+            (None, Vec::new())
+        );
     }
 
     /// `/Pg` is written once, on the element that owns the content items, and

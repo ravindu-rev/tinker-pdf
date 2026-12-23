@@ -114,12 +114,12 @@ pub use build::{
     ArchivalRefusal, BlendMode, CalculatorOp, CieSpace, CjkFont, CjkFontError, ColourGlyph,
     CompressedImage, DeviceNAttributes, DeviceSpace, DocumentBuilder, EmbeddedWhole, ExtGState,
     FileRelationship, Fill, FormXObject, Function, Glyph, GlyphReading, ImageColorSpace, ImageData,
-    ImageFilter, LayerId, LayoutWritingMode, LineCap, LineJoin, MaskKind, NamespaceId,
-    NewAssociatedFile, NewOutputIntent, OutlineEntry, PageBuilder, Path, PathStyle, PieceText,
-    PlacedGlyph, Shading, ShadingPattern, SoftMask, StateMask, StatedGlyphs, Stroke, SubsetRefusal,
-    TableAttributes, TableScope, Tag, Target, TextPiece, TilingPattern, TilingType,
-    TransparencyGroup, MATHML_NAMESPACE, PDF_1_7_NAMESPACE, PDF_2_0_NAMESPACE, QUARTER_ARC,
-    STANDARD_STRUCTURE_TYPES,
+    ImageFilter, LayerId, LayoutWritingMode, LineCap, LineJoin, ListAttributes, ListNumbering,
+    MaskKind, NamespaceId, NewAssociatedFile, NewOutputIntent, OutlineEntry, PageBuilder, Path,
+    PathStyle, PieceText, PlacedGlyph, Shading, ShadingPattern, SoftMask, StateMask, StatedGlyphs,
+    Stroke, SubsetRefusal, TableAttributes, TableScope, Tag, Target, TextPiece, TilingPattern,
+    TilingType, TransparencyGroup, MATHML_NAMESPACE, PDF_1_7_NAMESPACE, PDF_2_0_NAMESPACE,
+    QUARTER_ARC, STANDARD_STRUCTURE_TYPES,
 };
 pub use build_text::{ContentTextError, ContentTextProblem};
 // `calc::keystroke` and `calc::validate` are deliberately *not* re-exported
