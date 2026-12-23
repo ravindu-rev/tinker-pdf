@@ -394,7 +394,12 @@ the image is returned **opaque**, with `JxrWarning::AlphaPlaneDropped` and
 costs transparency, not the picture, and a page that loses its illustration
 over a channel the caller may not use is the worse outcome. The warning is
 what distinguishes that from a file with no alpha plane at all, which produces
-the identical bytes.
+the identical bytes. `ALPHA_OFFSET` and `ALPHA_BYTE_COUNT` are each there when
+the other is (A.7.29, A.7.30), so either one names a plane: without its offset
+the plane is dropped in the same way, and without its count, or under one of
+zero, it is read as far as the file goes and named
+`JxrWarning::AlphaPlaneUncounted`. A primary image whose own count is zero is
+the rest of its file by A.7.28, which is nothing to warn of.
 
 ### The XPS arm
 

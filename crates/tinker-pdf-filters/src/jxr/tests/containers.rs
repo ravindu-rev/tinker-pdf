@@ -1,6 +1,6 @@
 //! Annex A's file format and clause 8's header layers.
 
-use super::writer::{wrap, Codestream};
+use super::writer::{entry_at, wrap, Codestream};
 use crate::jxr::container::{self, JxrChannels};
 use crate::jxr::{jxr_decode, JxrError, JxrRefusal, JxrWarning};
 use crate::Limits;
@@ -285,4 +285,29 @@ fn a_caller_ceiling_below_the_raster_refuses_with_the_callers_own_number() {
         }
         other => panic!("expected the caller's own ceiling back, got {other:?}"),
     }
+}
+
+/// **An image whose `IMAGE_BYTE_COUNT` is zero is the rest of its file**
+/// (A.7.28), from an offset inside it.
+#[test]
+fn an_image_of_no_stated_length_is_the_rest_of_its_file() {
+    let mut file = include_bytes!("../../../tests/jxr/rgb24.jxr").to_vec();
+    let whole = jxr_decode(&file, &limits()).expect("it decodes");
+    assert_eq!((whole.complete, whole.warnings.len()), (true, 0));
+
+    let [offset, count] = [0xBCC0, 0xBCC1].map(|tag| entry_at(&file, tag) + 8);
+    let start = u32::from_le_bytes([
+        file[offset],
+        file[offset + 1],
+        file[offset + 2],
+        file[offset + 3],
+    ]);
+    file[count..count + 4].copy_from_slice(&0u32.to_le_bytes());
+    let read = container::read(&file).expect("a container");
+    assert_eq!(read.image, start as usize..file.len());
+    assert_eq!(jxr_decode(&file, &limits()), Ok(whole));
+
+    let past = file.len() as u32 + 1;
+    file[offset..offset + 4].copy_from_slice(&past.to_le_bytes());
+    assert_eq!(jxr_decode(&file, &limits()), Err(JxrError::Truncated));
 }

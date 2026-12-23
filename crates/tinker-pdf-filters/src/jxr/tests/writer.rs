@@ -305,3 +305,14 @@ pub(super) fn wrap(codestream: &[u8], guid_tail: u8) -> Vec<u8> {
     out.extend_from_slice(codestream);
     out
 }
+
+/// Where the directory of a file has its entry for `tag`: twelve bytes, the
+/// tag, a type, a count of four bytes and the four of its value (Table A.3).
+pub(super) fn entry_at(file: &[u8], tag: u16) -> usize {
+    let directory = u32::from_le_bytes([file[4], file[5], file[6], file[7]]) as usize;
+    let entries = u16::from_le_bytes([file[directory], file[directory + 1]]);
+    (0..usize::from(entries))
+        .map(|i| directory + 2 + 12 * i)
+        .find(|&at| file[at..at + 2] == tag.to_le_bytes())
+        .expect("the directory has the entry")
+}

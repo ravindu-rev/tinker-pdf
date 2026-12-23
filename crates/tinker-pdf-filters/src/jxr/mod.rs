@@ -279,6 +279,11 @@ pub enum JxrWarning {
     /// was damaged is the worse outcome. It sets `complete` to false, so a
     /// caller that does care can tell.
     AlphaPlaneDropped,
+    /// `ALPHA_OFFSET` said where a separate alpha image plane begins, and no
+    /// `ALPHA_BYTE_COUNT` how long it is, which A.7.30 asks for. The plane is
+    /// read as far as the file goes, as A.7.28 has a primary image whose
+    /// count is zero.
+    AlphaPlaneUncounted,
 }
 
 impl JxrWarning {
@@ -293,6 +298,7 @@ impl JxrWarning {
             Self::TileDroppedAsZero => "jxr-tile-dropped-as-zero",
             Self::SpatialTransformNotApplied => "jxr-spatial-transform-not-applied",
             Self::AlphaPlaneDropped => "jxr-alpha-plane-dropped",
+            Self::AlphaPlaneUncounted => "jxr-alpha-plane-uncounted",
         }
     }
 }

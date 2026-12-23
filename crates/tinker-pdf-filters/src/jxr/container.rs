@@ -223,7 +223,8 @@ pub(crate) struct Container {
     pub(crate) spatial_transform: u8,
     /// Present when a *separate* alpha image plane is carried (A.3.2): a
     /// second, complete `CODED_IMAGE( )` that decodes to the alpha channel.
-    /// The byte range the file states for it, which may end past the file.
+    /// The byte range the file states for it, which may end past the file and
+    /// is empty where the file does not say where the plane begins.
     pub(crate) alpha: Option<core::ops::Range<usize>>,
     /// 0xBC82 and 0xBC83, in pixels per inch.
     ///
@@ -407,8 +408,12 @@ pub(crate) fn read(file: &[u8]) -> Result<Container, JxrError> {
 
     let start = usize::try_from(image_offset).map_err(|_| JxrError::Truncated)?;
     let len = usize::try_from(image_bytes).map_err(|_| JxrError::Truncated)?;
-    let end = start.checked_add(len).ok_or(JxrError::Truncated)?;
-    if end > file.len() {
+    let end = match len {
+        // A.7.28: a count of zero is the rest of the file.
+        0 => file.len(),
+        _ => start.checked_add(len).ok_or(JxrError::Truncated)?,
+    };
+    if start > end || end > file.len() {
         return Err(JxrError::Truncated);
     }
 
@@ -441,17 +446,23 @@ pub(crate) fn read(file: &[u8]) -> Result<Container, JxrError> {
     // The cast is exact: the filter above bounds the value below 8.
     let spatial_transform = spatial_transform as u8;
 
-    let alpha = match (
-        find(tag::ALPHA_OFFSET).and_then(|e| e.scalar(file)),
-        find(tag::ALPHA_BYTE_COUNT).and_then(|e| e.scalar(file)),
-    ) {
+    // A.7.29 and A.7.30: each of the two shall be there when the other is, so
+    // either one says that the image has a plane of its own for its alpha.
+    let alpha = [tag::ALPHA_OFFSET, tag::ALPHA_BYTE_COUNT].map(find);
+    let alpha = match alpha.map(|entry| entry.and_then(|e| e.scalar(file))) {
+        _ if alpha.iter().all(Option::is_none) => None,
         // As it is stated, wherever the file ends: a plane that ends after it
         // is one the file has lost, and not one it never had.
-        (Some(o), Some(n)) => {
-            let [start, len] = [o, n].map(|v| usize::try_from(v).unwrap_or(usize::MAX));
+        [Some(offset), Some(count)] if count != 0 => {
+            let [start, len] = [offset, count].map(|v| usize::try_from(v).unwrap_or(usize::MAX));
             Some(start..start.saturating_add(len))
         }
-        _ => None,
+        // The rest of the file, as a primary image's count of zero is.
+        [Some(offset), _] => {
+            warnings.push(JxrWarning::AlphaPlaneUncounted);
+            Some(usize::try_from(offset).unwrap_or(usize::MAX)..file.len())
+        }
+        [None, _] => Some(0..0),
     };
 
     // Both or neither: a file that states one axis has not stated a

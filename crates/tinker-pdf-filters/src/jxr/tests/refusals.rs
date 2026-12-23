@@ -6,8 +6,8 @@
 //! condition unreachable without removing the variant — fails a test instead
 //! of quietly becoming decoration.
 
-use super::writer::{wrap, Codestream};
-use crate::jxr::{jxr_decode, JxrError, JxrRefusal, JxrWarning};
+use super::writer::{entry_at, wrap, Codestream};
+use crate::jxr::{jxr_decode, JxrError, JxrImage, JxrRefusal, JxrWarning};
 use crate::Limits;
 
 fn limits() -> Limits {
@@ -74,8 +74,8 @@ fn an_unreadable_separate_alpha_plane_leaves_an_opaque_image_and_says_so() {
     };
     fix(&mut rebuilt, 10 + 8); // PIXEL_FORMAT's offset
     fix(&mut rebuilt, 10 + 12 * 3 + 8); // IMAGE_OFFSET
-                                        // ALPHA_BYTE_COUNT is absent, so the range is not formed and the refusal
-                                        // needs both. Add it by lengthening the count once more.
+
+    // ALPHA_BYTE_COUNT, which is there when ALPHA_OFFSET is, the same way.
     let entries2 = u16::from_le_bytes([rebuilt[8], rebuilt[9]]);
     rebuilt[8..10].copy_from_slice(&(entries2 + 1).to_le_bytes());
     let dir_end2 = 10 + 12 * usize::from(entries2);
@@ -143,6 +143,64 @@ fn a_separate_alpha_plane_cut_short_is_named() {
         jxr_decode(&file[..image_end - 1], &limits()),
         Err(JxrError::Truncated)
     );
+}
+
+/// **Either of a plane's offset and its count says that there is one** (A.7.29
+/// and A.7.30, by which each is there when the other is). One that says where
+/// it begins and not how long it is is read as far as the file goes; one that
+/// does not say where it begins is lost, and is not one the file never had.
+#[test]
+fn a_separate_alpha_plane_half_stated_is_read_or_named() {
+    let file = include_bytes!("../../../tests/jxr/bgra32.jxr");
+    let whole = jxr_decode(file, &limits()).expect("it decodes");
+    let [offset, count] = [0xBCC2, 0xBCC3].map(|tag| entry_at(file, tag));
+    // The directory's last two entries, so that taking one out moves nothing
+    // but the other.
+    assert_eq!((offset + 12, count + 12), (count, 10 + 12 * 11));
+    let without = |entry: usize| {
+        let mut cut = file.to_vec();
+        cut[8] -= 1;
+        cut.copy_within(entry + 12..count + 12, entry);
+        cut[count..count + 12].fill(0);
+        cut
+    };
+    let with = |at: usize, bytes: [u8; 4]| {
+        let mut changed = file.to_vec();
+        changed[at..at + 4].copy_from_slice(&bytes);
+        changed
+    };
+
+    for uncounted in [without(count), with(count + 8, [0; 4])] {
+        let read = jxr_decode(&uncounted, &limits()).expect("it decodes");
+        assert_eq!(read.warnings, [JxrWarning::AlphaPlaneUncounted]);
+        assert!(read.complete);
+        assert!(read.data == whole.data);
+    }
+
+    // Two numbers where the entry has one: an offset that says nothing.
+    for unplaced in [without(offset), with(offset + 4, [2, 0, 0, 0])] {
+        let read = jxr_decode(&unplaced, &limits()).expect("the picture survives");
+        assert_eq!(read.warnings, [JxrWarning::AlphaPlaneDropped]);
+        assert!(!read.complete);
+        assert_opaque(&read, &whole);
+    }
+
+    // An image that states neither has no such plane, and is as its samples
+    // are.
+    let mut neither = without(count);
+    neither[8] -= 1;
+    neither[offset..offset + 12].fill(0);
+    let read = jxr_decode(&neither, &limits()).expect("it decodes");
+    assert_eq!((read.complete, read.warnings.len()), (true, 0));
+    assert_opaque(&read, &whole);
+}
+
+/// Asserts that `image` has the colours of `whole` and hides nothing.
+fn assert_opaque(image: &JxrImage, whole: &JxrImage) {
+    let pairs = image.data.chunks_exact(4).zip(whole.data.chunks_exact(4));
+    let kept = pairs.filter(|(a, b)| a[..3] == b[..3] && a[3] == 0xFF);
+    assert_eq!(kept.count(), whole.data.len() / 4);
+    assert_eq!(image.data.len(), whole.data.len());
 }
 
 #[test]
