@@ -21,9 +21,9 @@ mod written_support;
 use std::sync::Arc;
 
 use tinker_pdf_cos::{
-    attachments, outline, page_labels, pages, validate, AttachError, CosDocument, Date, DestKind,
-    Destination, Dict, DocumentEditor, EmbeddedFile, LabelStyle, Name, ObjRef, Object,
-    OutlineEntry, PageLabelRange, Resolver, WriteMode, WriteOptions,
+    attachments, name_tree_of, outline, page_labels, pages, validate, AttachError, CosDocument,
+    Date, DestKind, Destination, Dict, DocumentEditor, EmbeddedFile, LabelStyle, Name, ObjRef,
+    Object, OutlineEntry, PageLabelRange, Resolver, TreeWriteError, WriteMode, WriteOptions,
 };
 
 const MODES: [WriteMode; 2] = [WriteMode::Incremental, WriteMode::Rewrite];
@@ -444,6 +444,62 @@ endobj",
             panic!("{mode:?}: the destination is gone");
         };
         assert_eq!(page_index, Some(0), "{mode:?}");
+    }
+}
+
+// ---- a tree past what is read of it -----------------------------------------
+
+/// A tree that goes deeper than a walk does is not written anew without what is there: a
+/// file or a destination is not filed in it, and what the document has stays.
+#[test]
+fn a_tree_that_is_read_short_is_not_written_over() {
+    // From object 20 down, one node inside another, an entry at the bottom.
+    let nodes: String = (20..320)
+        .map(|at| format!("{at} 0 obj\n<< /Kids [{} 0 R] >>\nendobj\n", at + 1))
+        .collect();
+    let doc = document(
+        "/Names << /EmbeddedFiles 20 0 R /Dests 20 0 R >>",
+        &format!("{nodes}320 0 obj\n<< /Names [(old) [3 0 R /Fit]] >>\nendobj"),
+    );
+    let mut editor = DocumentEditor::new(doc);
+    let refused = AttachError::Tree(TreeWriteError::ReadShort);
+    assert_eq!(editor.attach_file(&new_file()), Err(refused));
+    assert!(!editor.add_named_destination(b"new", 0, DestKind::Fit));
+    assert!(!editor.is_dirty(), "a refusal wrote something");
+}
+
+/// Two files under one name, which messages turned into documents have, stay two when
+/// another is filed beside them, and so do two destinations.
+#[test]
+fn two_entries_of_one_name_stay_two() {
+    let doc = document(
+        "/Names << /EmbeddedFiles << /Names [(old.txt) 17 0 R (old.txt) 19 0 R] >> \
+         /Dests << /Names [(old) [3 0 R /Fit] (old) [4 0 R /Fit]] >> >>",
+        &format!(
+            "{OLD_FILE}
+19 0 obj
+<< /Type /Filespec /F (older.txt) /EF << /F 18 0 R >> >>
+endobj"
+        ),
+    );
+    let mut editor = DocumentEditor::new(doc);
+    editor.attach_file(&new_file()).expect("it attaches");
+    assert!(editor.add_named_destination(b"new", 1, DestKind::Fit));
+    for mode in MODES {
+        let after = saved(&editor, mode);
+        let files: Vec<String> = attachments(&after)
+            .into_iter()
+            .map(|a| a.filename)
+            .collect();
+        assert_eq!(files, ["new.txt", "old.txt", "older.txt"], "{mode:?}");
+        let catalog = after.catalog().expect("a catalog");
+        let names = after.resolve_key(&catalog, after.intern(b"Names"));
+        let dests = names
+            .as_dict()
+            .and_then(|names| names.get(after.intern(b"Dests")));
+        let dests = name_tree_of(&after, dests.expect("a tree"));
+        let names: Vec<&[u8]> = dests.iter().map(|(name, _)| name.as_slice()).collect();
+        assert_eq!(names, [&b"new"[..], b"old", b"old"], "{mode:?}");
     }
 }
 

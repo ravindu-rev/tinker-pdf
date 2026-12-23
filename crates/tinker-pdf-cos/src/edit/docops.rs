@@ -128,7 +128,8 @@ pub enum AttachError {
     /// A date with a field out of range (7.9.4): a year outside 0 to 9999, a
     /// month outside 1 to 12, and so on.
     Date(Date),
-    /// The tree writer refused the entries — more than a reader walks.
+    /// The tree writer refused the entries: more than a reader walks, or a tree
+    /// in the document that goes on past what is read of it.
     Tree(TreeWriteError),
 }
 
@@ -542,10 +543,12 @@ impl DocumentEditor {
 
         let tree_key = self.intern(b"EmbeddedFiles");
         let old = self.names_dictionary().0.get(tree_key).cloned();
-        let mut entries = match &old {
-            Some(root) => trees::name_tree_of(self, root),
-            None => Vec::new(),
-        };
+        let mut entries = old
+            .as_ref()
+            .map_or(Some(Vec::new()), |tree| {
+                trees::whole_name_tree_of(self, tree)
+            })
+            .ok_or(AttachError::Tree(TreeWriteError::ReadShort))?;
         if entries
             .iter()
             .any(|(key, _)| decode_text_string(key) == file.name)
@@ -601,9 +604,8 @@ impl DocumentEditor {
                 encode_text_string(&file.name, version).bytes,
                 Object::Ref(spec_ref),
             ));
-            // The entries beside this one are the file's, numbers and all.
             let root = editor
-                .add_name_tree_stated(entries)
+                .rewrite_name_tree(entries)
                 .map_err(AttachError::Tree)?;
             editor.set_names_entry(tree_key, Some(Object::Ref(root)));
             if let Some(old) = &old {

@@ -257,6 +257,18 @@ impl DocumentEditor {
         })
     }
 
+    /// [`DocumentEditor::add_name_tree_stated`] for a tree the document has, with an entry
+    /// more or one changed: two that it has under one name both stay
+    /// ([`trees::rewrite_name_tree`]).
+    pub(super) fn rewrite_name_tree(
+        &mut self,
+        entries: Vec<(Vec<u8>, Object)>,
+    ) -> Result<ObjRef, TreeWriteError> {
+        self.add_tree(Self::put_stated, |names, add| {
+            trees::rewrite_name_tree(entries, names, add)
+        })
+    }
+
     /// Writes a number tree holding `entries` as new objects, and returns its
     /// root — for `/PageLabels`, a structure tree's `/ParentTree`, or any
     /// other 7.9.7 tree.

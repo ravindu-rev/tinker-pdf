@@ -30,7 +30,7 @@ impl DocumentEditor {
     /// caller meant is theirs to decide), a page that does not exist, a view
     /// that cannot be written ([`DestKind::is_writable`]), a document with no
     /// catalog, or a tree that would outgrow what this repository's own reader
-    /// walks.
+    /// walks, or has: what is not read of it would be gone from the new one.
     pub fn add_named_destination(&mut self, name: &[u8], page: u32, view: DestKind) -> bool {
         if name.is_empty() || !view.is_writable() {
             return false;
@@ -62,8 +62,12 @@ impl DocumentEditor {
             _ => (None, Dict::new()),
         };
 
-        let old = names_dict.get(dests_key);
-        let mut entries = old.map_or(Vec::new(), |root| trees::name_tree_of(self, root));
+        let entries = names_dict.get(dests_key).map_or(Some(Vec::new()), |tree| {
+            trees::whole_name_tree_of(self, tree)
+        });
+        let Some(mut entries) = entries else {
+            return false;
+        };
         if entries.iter().any(|(key, _)| key.as_slice() == name) {
             return false;
         }
@@ -74,7 +78,7 @@ impl DocumentEditor {
 
         // Every refusal the tree writer can make is made before it writes a
         // node, so an `Err` here leaves the editor exactly as it was.
-        let Ok(root) = self.add_name_tree_stated(entries) else {
+        let Ok(root) = self.rewrite_name_tree(entries) else {
             return false;
         };
         names_dict.insert(dests_key, Object::Ref(root));

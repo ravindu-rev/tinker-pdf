@@ -45,8 +45,21 @@ pub fn name_tree_in<R: Resolve + ?Sized>(doc: &R, root: ObjRef) -> Vec<(Vec<u8>,
 /// to its root, or the root itself, which need not be an object of its own.
 #[must_use]
 pub fn name_tree_of<R: Resolve + ?Sized>(doc: &R, tree: &Object) -> Vec<(Vec<u8>, Object)> {
-    Walk::over(doc, tree, Key::Names)
-        .out
+    names_of(Walk::over(doc, tree, Key::Names).out)
+}
+
+/// [`name_tree_of`] for a tree that is to be written anew from what is read of it: `None`
+/// where that is not all that is there, in a tree longer or deeper than a walk goes.
+pub(crate) fn whole_name_tree_of<R: Resolve + ?Sized>(
+    doc: &R,
+    tree: &Object,
+) -> Option<Vec<(Vec<u8>, Object)>> {
+    let walk = Walk::over(doc, tree, Key::Names);
+    walk.whole.then(|| names_of(walk.out))
+}
+
+fn names_of(entries: Vec<(KeyValue, Object)>) -> Vec<(Vec<u8>, Object)> {
+    entries
         .into_iter()
         .filter_map(|(k, v)| match k {
             KeyValue::Bytes(b) => Some((b, v)),
@@ -301,6 +314,8 @@ struct Walk<'w, R: ?Sized> {
     /// The nodes the walk is in, the root first.
     above: Vec<u32>,
     out: Vec<(KeyValue, Object)>,
+    /// Whether the walk came to the end of what there is.
+    whole: bool,
 }
 
 impl<'w, R: Resolve + ?Sized> Walk<'w, R> {
@@ -316,6 +331,7 @@ impl<'w, R: Resolve + ?Sized> Walk<'w, R> {
             trail: Trail::new(),
             above: Vec::new(),
             out: Vec::new(),
+            whole: true,
         };
         match tree {
             Object::Ref(root) => walk.object(*root, 0),
@@ -327,6 +343,7 @@ impl<'w, R: Resolve + ?Sized> Walk<'w, R> {
 
     /// Stops short of what is left to read.
     fn cut(&mut self) {
+        self.whole = false;
         self.doc.warn(WarningKind::TreeTruncated);
     }
 
@@ -457,6 +474,10 @@ pub enum TreeWriteError {
     /// repository's own reader stops and warns. Writing a tree that reads back
     /// truncated would be a file that looks complete and is not.
     TooManyEntries(usize),
+    /// The document's own tree, whose entries the new one was to hold as well,
+    /// is longer or deeper than this repository's reader walks. What it does
+    /// not read would be gone from the new tree.
+    ReadShort,
 }
 
 impl core::fmt::Display for TreeWriteError {
@@ -475,6 +496,9 @@ impl core::fmt::Display for TreeWriteError {
                 "{count} entries, more than the {} a reader walks",
                 limits::MAX_TREE_ENTRIES
             ),
+            TreeWriteError::ReadShort => {
+                f.write_str("the tree there is goes on past what is read of it")
+            }
         }
     }
 }
@@ -508,22 +532,48 @@ pub fn write_name_tree(
     names: &NameTable,
     add: impl FnMut(Object) -> ObjRef,
 ) -> Result<ObjRef, TreeWriteError> {
-    if entries.len() > limits::MAX_TREE_ENTRIES {
-        return Err(TreeWriteError::TooManyEntries(entries.len()));
-    }
-    let mut entries = entries;
-    crate::sort::by(&mut entries, |a, b| a.0.cmp(&b.0));
+    let entries = by_name(entries)?;
     if let Some(key) = entries.windows(2).find_map(|pair| match pair {
         [a, b] if a.0 == b.0 => Some(a.0.clone()),
         _ => None,
     }) {
         return Err(TreeWriteError::DuplicateName(key));
     }
+    Ok(write_names(entries, names, add))
+}
+
+/// [`write_name_tree`] for a tree that a document has, with what an edit changes in it.
+///
+/// Two entries it has under one name both stay, the first still first: a reader that lists
+/// the tree has them both, and whatever is changed beside them has nothing to do with them.
+pub(crate) fn rewrite_name_tree(
+    entries: Vec<(Vec<u8>, Object)>,
+    names: &NameTable,
+    add: impl FnMut(Object) -> ObjRef,
+) -> Result<ObjRef, TreeWriteError> {
+    Ok(write_names(by_name(entries)?, names, add))
+}
+
+/// The entries of a name tree in the order a tree has them, no more of them than a reader
+/// walks.
+fn by_name(mut entries: Vec<(Vec<u8>, Object)>) -> Result<Vec<(Vec<u8>, Object)>, TreeWriteError> {
+    if entries.len() > limits::MAX_TREE_ENTRIES {
+        return Err(TreeWriteError::TooManyEntries(entries.len()));
+    }
+    crate::sort::by(&mut entries, |a, b| a.0.cmp(&b.0));
+    Ok(entries)
+}
+
+fn write_names(
+    entries: Vec<(Vec<u8>, Object)>,
+    names: &NameTable,
+    add: impl FnMut(Object) -> ObjRef,
+) -> ObjRef {
     let keyed = entries
         .into_iter()
         .map(|(key, value)| (Object::String(PdfString::literal(key)), value))
         .collect();
-    Ok(write_tree(keyed, names.intern(b"Names"), names, add))
+    write_tree(keyed, names.intern(b"Names"), names, add)
 }
 
 /// Writes a number tree (7.9.7) holding `entries`, and returns its root.

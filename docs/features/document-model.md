@@ -140,7 +140,12 @@ values the caller meant is theirs to decide, and a reader handed both finds
 whichever its search reaches first — and more than `MAX_TREE_ENTRIES` entries
 is refused as `TooManyEntries`, since the reader stops there. A refusal
 writes nothing. `tree_writer.rs` reads every shape back through the three
-readers above, `/Limits` descent included.
+readers above, `/Limits` descent included. An edit that files something in a
+tree the document has (`attach_file`, `add_named_destination`) writes the tree
+anew with all it had: two entries under one name both stay
+(`two_entries_of_one_name_stay_two`), and a tree that goes on past what a reader
+walks is left as it is, the edit refused as `TreeWriteError::ReadShort`
+(`a_tree_that_is_read_short_is_not_written_over`).
 
 **Destinations.** `Destination` is a three-variant enum — `Explicit` (a
 page and a `DestKind` view), `Named` (bytes to look up in the document's own
