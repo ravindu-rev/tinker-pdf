@@ -51,6 +51,8 @@ use tinker_pdf_raster::stroke::{stroke_mapped_with, stroke_with, LineCap, LineJo
 use tinker_pdf_render::{user_space_pen, Admission, CancelToken, GlyphSource, Mesh, PixelFrame};
 
 use crate::annots::{self, AppearanceDevice};
+use crate::content_filter::unknown_box;
+use crate::page_objects::marks_nothing;
 use crate::pdfa::colour::{is_transparency_group, ALPHA_TOLERANCE};
 use crate::resources::PageResources;
 use crate::three_d::on_page::{Scenes, Sitting};
@@ -144,15 +146,32 @@ impl Page {
     /// answer.
     #[must_use]
     pub fn analysis(&self, options: &RenderOptions) -> PageAnalysis {
-        self.display_list_at(
-            options.usage,
-            &options.layers,
-            options.magnification,
-            false,
-            None,
-        )
-        .analysis(options)
+        list_for(self, options).analysis(options)
     }
+}
+
+/// The list that [`Page::analysis`] reads.
+fn list_for(page: &Page, options: &RenderOptions) -> DisplayList {
+    page.display_list_at(
+        options.usage,
+        &options.layers,
+        options.magnification,
+        false,
+        None,
+    )
+}
+
+/// The box of the marks of `page` ([`Marks::points`]) together with that of the glyphs that
+/// no face is found for. Those are no marks, for no render here paints them, and are taken to
+/// reach a fifth of an em past their em boxes; `None` where there are neither.
+pub(crate) fn drawn_box(page: &Page, options: &RenderOptions) -> Option<[f64; 4]> {
+    let (analysis, unseen) = read(&list_for(page, options), options);
+    let marks = analysis.marks.map(|marks| {
+        let (x0, y0, x1, y1) = marks.points;
+        Rect { x0, y0, x1, y1 }
+    });
+    let drawn = marks.into_iter().chain(unseen).reduce(Rect::union);
+    drawn.map(<[f64; 4]>::from)
 }
 
 /// [`DisplayList::analysis`]: the list's events replayed into one
@@ -164,20 +183,16 @@ impl Page {
 /// give other states are answered by the page's list for them, as a render of
 /// them is drawn the direct way.
 pub(crate) fn analyse(list: &DisplayList, options: &RenderOptions) -> PageAnalysis {
+    read(list, options).0
+}
+
+/// [`analyse`], and the box of the glyphs that no face is found for ([`drawn_box`]).
+fn read(list: &DisplayList, options: &RenderOptions) -> (PageAnalysis, Option<Rect>) {
     if options.usage != list.usage()
         || options.layers != *list.layers()
         || list.magnification_moves(options)
     {
-        return list
-            .page()
-            .display_list_at(
-                options.usage,
-                &options.layers,
-                options.magnification,
-                false,
-                None,
-            )
-            .analysis(options);
+        return read(&list_for(list.page(), options), options);
     }
     let page = list.page();
     let resources = list.resources();
@@ -230,7 +245,8 @@ pub(crate) fn analyse(list: &DisplayList, options: &RenderOptions) -> PageAnalys
             );
         }
     }
-    analyser.finish(page, options)
+    let unseen = analyser.unseen;
+    (analyser.finish(page, options), unseen)
 }
 
 // ---- rectangles ---------------------------------------------------------------
@@ -243,6 +259,12 @@ pub(crate) struct Rect {
     y0: f64,
     x1: f64,
     y1: f64,
+}
+
+impl From<[f64; 4]> for Rect {
+    fn from([x0, y0, x1, y1]: [f64; 4]) -> Rect {
+        Rect { x0, y0, x1, y1 }
+    }
 }
 
 impl From<Rect> for [f64; 4] {
@@ -813,6 +835,8 @@ pub(crate) struct Analyser<'r> {
     text_clips: TextObjects<TextClip>,
     scratch: FillScratch,
     marks: Option<Rect>,
+    /// Where the glyphs show, were they painted, that no face is found for.
+    unseen: Option<Rect>,
     transparency: bool,
     overprint: Overprint,
 }
@@ -842,6 +866,7 @@ impl<'r> Analyser<'r> {
             text_clips: TextObjects::default(),
             scratch: FillScratch::new(),
             marks: None,
+            unseen: None,
             transparency: false,
             overprint: Overprint::default(),
         }
@@ -1003,6 +1028,13 @@ impl Device for Analyser<'_> {
             self.text_clips.gathered().is_asked = true;
         }
         let Some(outline) = self.scope.outline(glyph.font_id, glyph.code) else {
+            let is_seen = glyph.text.is_empty() || !glyph.text.chars().all(marks_nothing);
+            let lacks = || self.scope.lacks_procedure(glyph.font_id, glyph.code);
+            if mode.paints() && self.painting() && is_seen && !lacks() {
+                let landed = unknown_box(glyph).map(Rect::from);
+                let landed = landed.and_then(|own| self.limit().clip(own));
+                self.unseen = self.unseen.into_iter().chain(landed).reduce(Rect::union);
+            }
             return;
         };
         if outline.is_empty() || !glyph.transform.is_finite() {

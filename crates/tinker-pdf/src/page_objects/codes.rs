@@ -517,6 +517,6 @@ impl Codes {
 }
 
 /// Whether a character has nothing to see.
-pub(super) fn marks_nothing(character: char) -> bool {
+pub(crate) fn marks_nothing(character: char) -> bool {
     character.is_whitespace() || default_ignorable(character)
 }

@@ -79,7 +79,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-07.3 | build | Auto-crop: the crop box set to the bounding box of the page's marks (RC-17), grown by a tolerance. | `crates/tinker-pdf/src/trim.rs` (new), `crates/tinker-pdf/tests/trim.rs` (new) | `auto_crop_takes_the_marks_box`: the crop box equals RC-17's bounding box of marks plus the tolerance on builder pages with known marks. | ED-07.1, RC-17.3, RC-17.4, RC-17.5 |
 | ED-07.4 | build | `tpdf trim` (rectangle, box with margins, auto) and a fingerprint of one trimmed page. | `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/determinism.rs` | `tpdf trim` runs over every `testdata/` fixture to the facade's output; the fingerprint holds on every K-07 target. | ED-07.2, ED-07.3, K-07 |
 
 ## ED-08 — Imposition

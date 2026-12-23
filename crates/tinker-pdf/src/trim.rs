@@ -6,7 +6,8 @@
 //! [`apply`] trims every page of a [`DocumentEditor`], and [`page`] one page, to a rectangle or
 //! to one of its boxes with a margin ([`TrimArea`]). An object that is wholly in what is not
 //! kept goes, and one that crosses the edge of that stays under a clip to the rest, so that the
-//! page draws there what it drew.
+//! page draws there what it drew. [`auto_crop`] sets the crop box of a page to what the page
+//! draws, and takes nothing out.
 //!
 //! ```
 //! use tinker_pdf::trim::{self, TrimOptions};
@@ -43,10 +44,12 @@ use crate::fonts::{Faces, FontProvider};
 use crate::outline_text::{knocks_out, Paint};
 use crate::{DocumentEditor, Rect};
 
+mod crop;
 mod held;
 mod names;
 mod runs;
 
+pub use crop::{auto_crop, auto_crop_page, CropOptions, CropReport};
 use held::{Held, Now, Show, Stands, Tally};
 use runs::{Image, Kind};
 
@@ -225,7 +228,8 @@ pub enum WhyLeft {
     /// ([`tinker_pdf_content::splice::MAX_REPLACED_BYTES`]), and stays as it was.
     TooLarge,
     /// The part of the page that is meant has no area, as a box has none whose margins are
-    /// as far into it as it is wide: the page stays as it was.
+    /// as far into it as it is wide, and what a page draws that draws nothing: the page stays
+    /// as it was.
     NoArea,
 }
 

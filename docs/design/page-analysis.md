@@ -89,7 +89,9 @@ interpretation runs the brackets a render runs. It resolves glyph outlines,
 shadings, form scopes and annotation scopes through the same
 `GlyphSource` resources a render reads, so its glyphs are the faces' own: a
 glyph's box comes from its outline, in both builds, and a glyph no face draws
-is no mark, as it is no ink.
+is no mark, as it is no ink. The box such glyphs would take is kept apart from
+that of the marks, for auto-crop alone, which crops for renderers that may have
+a face where this one has none ([editing](../features/editing.md), "Auto-crop").
 
 It keeps what the renderer keeps to decide *where* a paint can land, as
 rectangles in the page frame:

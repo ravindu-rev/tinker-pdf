@@ -64,6 +64,7 @@ use std::fmt;
 use tinker_pdf_content::MarkedProps;
 use tinker_pdf_cos::{FontKind, ObjRef, OpenError};
 
+pub(crate) use codes::marks_nothing;
 pub use edits::{edit_paragraphs, ParagraphEdit, WhichParagraph};
 pub use faces::FaceWarning;
 pub use insert::ObjectCopy;

@@ -2,7 +2,7 @@
 //! as far as the clips in force let it show (8.5.4, 9.3.6).
 
 use tinker_pdf_content::text::rectangles;
-use tinker_pdf_content::{Glyph, GraphicsState, PathSegment, TextObjects};
+use tinker_pdf_content::{Glyph, GraphicsState, Matrix, PathSegment, TextObjects};
 use tinker_pdf_raster::fill::FillScratch;
 use tinker_pdf_render::GlyphSource;
 
@@ -209,10 +209,9 @@ impl Marks {
             return Some(em);
         }
         let m = &glyph.transform;
-        let past = |ems: f64| (ems * (m.a.abs() + m.c.abs()), ems * (m.b.abs() + m.d.abs()));
         let bounds = match names.map(|names| names.outline(glyph.font_id, glyph.code)) {
-            None => Some(grown(em, past(PAST_UNNAMED))),
-            Some(None) => Some(grown(em, past(PAST_UNKNOWN))),
+            None => Some(past_em(em, m, PAST_UNNAMED)),
+            Some(None) => Some(past_em(em, m, PAST_UNKNOWN)),
             Some(Some(outline)) => {
                 let own = outline_box(&outline, m);
                 let pen = own.filter(|_| mode.strokes()).and_then(|_| {
@@ -298,6 +297,17 @@ fn em_box(glyph: &Glyph) -> Option<Bounds> {
     let quad = glyph.em_box();
     let bounds = bounds_of([quad.ll, quad.lr, quad.ur, quad.ul]);
     bounds.filter(|_| quad.is_finite())
+}
+
+/// The box that a glyph is taken to paint in whose outline is not known.
+pub(crate) fn unknown_box(glyph: &Glyph) -> Option<Bounds> {
+    Some(past_em(em_box(glyph)?, &glyph.transform, PAST_UNKNOWN))
+}
+
+/// The box `em` of a glyph that `m` places, and `ems` ems more on every side.
+fn past_em(em: Bounds, m: &Matrix, ems: f64) -> Bounds {
+    let (across, up) = (m.a.abs() + m.c.abs(), m.b.abs() + m.d.abs());
+    grown(em, (ems * across, ems * up))
 }
 
 /// A box that reaches `across` further to the left and the right, and `up` further up and

@@ -7,9 +7,13 @@
 use proptest::prelude::*;
 use tinker_pdf::content_filter::FilterError;
 use tinker_pdf::page_objects::{self, ObjectId, ObjectKind, PageObject};
-use tinker_pdf::trim::{self, TrimArea, TrimLeft, TrimMargins, TrimOptions, TrimReport, WhyLeft};
+use tinker_pdf::trim::{
+    self, CropOptions, CropReport, TrimArea, TrimLeft, TrimMargins, TrimOptions, TrimReport,
+    WhyLeft,
+};
 use tinker_pdf::{
-    Bitmap, Document, DocumentEditor, ObjRef, PageBoundary, Rect, RenderOptions, WriteOptions,
+    Bitmap, Document, DocumentEditor, ObjRef, PageBoundary, Rect, RenderOptions,
+    SimpleFontProvider, WriteOptions,
 };
 use tinker_pdf_content::filter::Operations;
 use tinker_pdf_content::Token;
@@ -1330,6 +1334,268 @@ fn outside_objects_go_and_the_render_stays() {
         count
     });
     assert_eq!(paints.iter().sum::<usize>(), leaves(&after).len() + 1);
+}
+
+/// The part of `before`, a picture of a page at a dot a point whose crop box is `was`, that is
+/// in `crop`, both of whole points; the page is turned by `rotation`.
+fn part(before: &Bitmap, rotation: u16, [was, crop]: [Rect; 2]) -> Vec<u8> {
+    let whole = |points: f64| points as usize;
+    // From the upper left corner: a page turned by 90 degrees has its left side above.
+    let (left, top) = match rotation {
+        90 => (crop.y0 - was.y0, crop.x0 - was.x0),
+        _ => (crop.x0 - was.x0, was.y1 - crop.y1),
+    };
+    let (mut width, mut height) = (crop.x1 - crop.x0, crop.y1 - crop.y0);
+    if rotation == 90 {
+        std::mem::swap(&mut width, &mut height);
+    }
+    let rows = before.data.chunks_exact(3 * before.width as usize);
+    let rows = rows.skip(whole(top)).take(whole(height));
+    rows.flat_map(|row| &row[3 * whole(left)..][..3 * whole(width)])
+        .copied()
+        .collect()
+}
+
+/// The crop box of page `index`.
+fn crop_box(document: &Document, index: u32) -> Rect {
+    let (x0, y0, x1, y1) = document.page(index).expect("a page").crop_box();
+    rect(x0, y0, x1, y1)
+}
+
+/// **Auto-crop sets the crop box to the box of a page's marks** ([`tinker_pdf::Marks`]) and a
+/// tolerance around it, and to no more than it was; the page draws what it drew there.
+#[test]
+fn auto_crop_takes_the_marks_box() {
+    let entries = |own: &str| {
+        format!("/Resources << /Font << /F0 5 0 R >> /XObject << /I 8 0 R /X 9 0 R >> >> {own}")
+    };
+    let cases: [(&str, &str, &str, Rect); 8] = [
+        (
+            "a fill",
+            "",
+            "50 60 100 80 re f",
+            rect(50.0, 60.0, 150.0, 140.0),
+        ),
+        (
+            "a stroke",
+            "",
+            "4 w 20 100 m 180 100 l S",
+            rect(20.0, 98.0, 180.0, 102.0),
+        ),
+        (
+            "what a clip leaves",
+            "",
+            "30 30 40 60 re W n 0 0 200 200 re f",
+            rect(30.0, 30.0, 70.0, 90.0),
+        ),
+        (
+            "an image and a form",
+            "",
+            "q 64 0 0 32 10 20 cm /I Do Q /X Do",
+            rect(10.0, 20.0, 160.0, 130.0),
+        ),
+        (
+            "text",
+            "",
+            // Its wedge is 56 hundredths of an em wide and 70 high.
+            "BT /F0 100 Tf 30 40 Td (A) Tj ET",
+            rect(30.0, 40.0, 86.0, 110.0),
+        ),
+        (
+            "a page that is turned",
+            "/Rotate 90",
+            "10 20 30 5 re f 0 .5 0 rg 100 150 20 10 re f",
+            rect(10.0, 20.0, 120.0, 160.0),
+        ),
+        (
+            "a page with a crop box",
+            "/CropBox [40 30 160 180]",
+            "0 0 100 100 re f",
+            rect(40.0, 30.0, 100.0, 100.0),
+        ),
+        (
+            "to its edges",
+            "",
+            "0 0 200 200 re f",
+            rect(0.0, 0.0, 200.0, 200.0),
+        ),
+    ];
+    for (what, own, content, marks) in cases {
+        let more = [
+            image("", [200, 30, 40]),
+            form("/Matrix [2 0 0 2 0 0]", "0 0 1 rg 60 40 20 25 re f"),
+        ];
+        let input = pages(
+            &[&entries(own)],
+            &[format!("1 0 0 rg {content}").as_bytes()],
+            &more,
+        );
+        let before = Document::open(input.clone()).expect("it opens");
+        let was = crop_box(&before, 0);
+        let page = before.page(0).expect("a page");
+        let read = page.analysis(&RenderOptions::default()).marks;
+        let (x0, y0, x1, y1) = read.expect("marks").points;
+        let near = |one: Rect, other: Rect| {
+            let sides = [
+                (one.x0, other.x0),
+                (one.y0, other.y0),
+                (one.x1, other.x1),
+                (one.y1, other.y1),
+            ];
+            sides.iter().all(|(one, other)| (one - other).abs() < 1e-6)
+        };
+        assert!(near(rect(x0, y0, x1, y1), marks), "{what}: {read:?}");
+        for margin in [0.0, 5.0] {
+            let options = CropOptions::with_margin(margin);
+            let mut editor = before.editor();
+            let report = trim::auto_crop(&mut editor, &options).expect("it crops");
+            let to = rect(
+                (marks.x0 - margin).max(was.x0),
+                (marks.y0 - margin).max(was.y0),
+                (marks.x1 + margin).min(was.x1),
+                (marks.y1 + margin).min(was.y1),
+            );
+            assert_eq!(report.left, [], "{what}");
+            let cropped: Vec<u32> = report.cropped.iter().map(|(index, _)| *index).collect();
+            assert_eq!(cropped, [0][..usize::from(to != was)], "{what}");
+            assert_eq!(editor.is_dirty(), to != was, "{what}");
+            let after = saved(what, &input, &editor);
+            assert!(near(crop_box(&after, 0), to), "{what}: {report:?}");
+            let picture = render(&after, 0, 72.0);
+            let pictured = part(&render(&before, 0, 72.0), page.rotation(), [was, to]);
+            assert!(picture.data == pictured, "{what} with {margin} around");
+            let mut again = after.editor();
+            let more = trim::auto_crop(&mut again, &options).expect("it crops");
+            assert_eq!(more, CropReport::default(), "{what} again");
+            assert!(!again.is_dirty(), "{what} again");
+        }
+    }
+
+    // Of several pages each has its own, and one is cropped alone.
+    let entries = entries("");
+    let second = "/Contents 10 0 R";
+    let more = [
+        image("", [200, 30, 40]),
+        form("", "60 40 20 25 re f"),
+        raw_stream("", b"20 30 40 50 re f"),
+    ];
+    let input = pages(&[&entries, second, second], &[b"50 60 100 80 re f"], &more);
+    let document = Document::open(input.clone()).expect("it opens");
+    let [first, other] = [rect(48.0, 58.0, 152.0, 142.0), rect(18.0, 28.0, 62.0, 82.0)];
+    let options = CropOptions::with_margin(2.0);
+    let mut editor = document.editor();
+    let report = trim::auto_crop(&mut editor, &options).expect("it crops");
+    assert_eq!(report.cropped, [(0, first), (1, other), (2, other)]);
+    let mut editor = document.editor();
+    let report = trim::auto_crop_page(&mut editor, 2, &options).expect("it crops");
+    assert_eq!(report.cropped, [(2, other)]);
+    let after = saved("one page", &input, &editor);
+    let boxes = [0, 1, 2].map(|index| crop_box(&after, index));
+    let whole = rect(0.0, 0.0, 200.0, 200.0);
+    assert_eq!(boxes, [whole, whole, other]);
+    let past = trim::auto_crop_page(&mut editor, 3, &options);
+    assert!(matches!(
+        past,
+        Err(FilterError::NoSuchPage { page: 3, pages: 3 })
+    ));
+}
+
+/// **A page keeps its crop box where nothing says another**: one that draws nothing, one a
+/// part of whose content does not decode, and one whose margins leave nothing.
+#[test]
+fn a_page_stays_uncropped_that_nothing_is_known_of() {
+    let one = |content: &str| document("", content, &[]);
+    let entries = "/Resources << >> /Contents [4 0 R 8 0 R]";
+    let half = pages(
+        &[entries],
+        &[b"50 50 20 20 re f"],
+        &[b"<< /No /Stream >>".to_vec()],
+    );
+    let spaces = one("BT /F0 9 Tf 50 50 Td (   ) Tj ET");
+    for (what, input, margin, why) in [
+        ("nothing", one("1 0 0 rg"), 5.0, WhyLeft::NoArea),
+        ("spaces", spaces, 5.0, WhyLeft::NoArea),
+        ("half a page", half, 5.0, WhyLeft::Unread),
+        (
+            "margins inward",
+            one("50 50 20 30 re f"),
+            -10.0,
+            WhyLeft::NoArea,
+        ),
+    ] {
+        let document = Document::open(input).expect("it opens");
+        let mut editor = document.editor();
+        let options = CropOptions::with_margin(margin);
+        let report = trim::auto_crop(&mut editor, &options).expect("it reads");
+        assert_eq!(report.cropped, [], "{what}");
+        let left = TrimLeft { within: at(3), why };
+        assert_eq!(report.left, [left], "{what}");
+        assert!(!editor.is_dirty(), "{what}");
+    }
+    let document = Document::open(one("50 50 20 30 re f")).expect("it opens");
+    let options = CropOptions::with_margin(f64::NAN);
+    let refused = trim::auto_crop(&mut document.editor(), &options);
+    assert_eq!(refused, Err(FilterError::NoArea));
+}
+
+/// **What a page draws is what is asked for**: annotations count where a render has them, and
+/// text no face is found for counts by its em boxes, which no render here paints and others do.
+#[test]
+fn what_counts_as_drawn_is_asked_for() {
+    let resources = "/Resources << /Font << /F0 5 0 R /H 8 0 R /S 11 0 R >> >>";
+    let font = |name: &str, more: &str| {
+        let own = "<< /Type /Font /Subtype /Type1 /Encoding /WinAnsiEncoding";
+        format!("{own} /BaseFont /{name} {more} >>").into_bytes()
+    };
+    let more = [
+        font("Helvetica", ""),
+        b"<< /Type /Annot /Subtype /Square /Rect [150 20 170 40] /AP << /N 10 0 R >> >>".to_vec(),
+        raw_stream(
+            "/Subtype /Form /BBox [0 0 20 20]",
+            b"0 0 1 rg 0 0 20 20 re f",
+        ),
+        // Symbols of its own (9.8.2), which no build has a face for.
+        font(
+            "Unheard",
+            "/FontDescriptor << /Type /FontDescriptor /FontName /Unheard /Flags 4 \
+             /FontBBox [0 0 0 0] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 \
+             /StemV 80 /MissingWidth 500 >>",
+        ),
+    ];
+    let cropped = |entries: &str, content: &[u8], options: &CropOptions| {
+        let input = pages(&[&format!("{resources} {entries}")], &[content], &more);
+        let document = Document::open(input).expect("it opens");
+        let report = trim::auto_crop(&mut document.editor(), options).expect("it crops");
+        assert_eq!(report.left, []);
+        report.cropped[0].1
+    };
+    let square = b"1 0 0 rg 50 60 40 40 re f";
+    let mut options = CropOptions::with_margin(1.0);
+    let annotated = "/Annots [9 0 R]";
+    assert_eq!(
+        cropped(annotated, square, &options),
+        rect(49.0, 19.0, 171.0, 101.0)
+    );
+    options.render.annotations = false;
+    assert_eq!(
+        cropped(annotated, square, &options),
+        rect(49.0, 59.0, 91.0, 101.0)
+    );
+
+    // An em box is from 40 to 50 along the line, and what is after it are spaces.
+    let shown = |font: &str| {
+        let text = format!("BT {font} 20 Tf 40 130 Td (M         ) Tj ET");
+        format!("1 0 0 rg 50 60 40 40 re f {text}").into_bytes()
+    };
+    let mut options = CropOptions::with_margin(0.0);
+    let to = cropped("", &shown("/S"), &options);
+    assert!((to.x0 - 36.0).abs() < 1e-6 && to.x1 == 90.0, "{to:?}");
+    assert!(to.y0 == 60.0 && to.y1 > 130.0 && to.y1 < 160.0, "{to:?}");
+    // With a face it counts by its outline: of that, `M` is a wedge as `A` is.
+    let face = SimpleFontProvider::new(render_support::curvy_font());
+    options.fonts = Some(std::sync::Arc::new(face));
+    let to = cropped("", &shown("/H"), &options);
+    assert!((to.y1 - 144.0).abs() < 1e-6 && to.x0 == 40.0, "{to:?}");
 }
 
 fn one_of(all: &'static [&'static str]) -> impl Strategy<Value = String> {

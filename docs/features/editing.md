@@ -2326,6 +2326,29 @@ that), where a stream that draws itself would be drawn once more (`DrawsItself`)
 would come out larger than it may (`TooLarge`), and where margins leave no area of the box
 that is meant (`NoArea`). A rectangle without an area is an error (`FilterError::NoArea`).
 
+**Auto-crop.** `trim::auto_crop(&mut editor, &CropOptions::with_margin(points))` sets the
+crop box of every page to the box of what the page draws, moved outward by a margin at each
+side, and `trim::auto_crop_page` that of one (`auto_crop_takes_the_marks_box`). Nothing is
+taken out of the file, and no other box of the page is written: one that the page does not
+state is its crop box's (14.11.2), and follows it.
+
+- **What a page draws** is the box of its marks, as `Page::analysis` has it for the render
+  options that `CropOptions::render` names ([rendering](rendering.md),
+  [design](../design/page-analysis.md)): layers count as they are shown and annotations where
+  such a render has them (`what_counts_as_drawn_is_asked_for`). A mark is what is painted
+  and not what is seen of it, so a page that begins with a white fill over all of it draws
+  all of it.
+- **Text that no face is found for** is no mark, since no render here paints it, and is
+  painted elsewhere. It counts by its em boxes and a fifth of an em around them, as a
+  trimming takes it to reach; `CropOptions::fonts` finds faces for it, and with one it
+  counts by its outlines.
+- **The box is no larger than it was**: what a page's crop box hides stays hidden whatever
+  the margin is. A page keeps the one it has where the new one is the same, so that a second
+  run writes nothing, and where nothing says another, which `CropReport::left` names: one
+  that draws nothing or that margins turned inward leave nothing of (`NoArea`), and one a
+  part of whose content does not decode (`Unread`,
+  `a_page_stays_uncropped_that_nothing_is_known_of`).
+
 **Transactions.** `transaction(|tx| ...)` snapshots every field an edit
 changes — the objects written and deleted, the object-number counter, the
 page order, the trailer entries, whether anything came from an encrypted
@@ -3811,7 +3834,8 @@ with `ContentEdits`: `keep`, `remove`, `write`, `write_bytes`, `write_first`,
 of the facade's own, and so are `outline_text::{OutlineOptions, OutlineReport, TextLeft,
 WhyLeft, apply, page}`, `recolour::{DeviceSpace, RecolourOptions, RecolourReport,
 ColourLeft, WhyLeft, apply}` and `trim::{TrimArea, TrimMargins, TrimOptions, TrimReport,
-TrimLeft, WhyLeft, apply, page}`.
+TrimLeft, WhyLeft, apply, page}`, beside which `trim::{CropOptions, CropReport, auto_crop,
+auto_crop_page}` set the crop box.
 
 **From the command line.** `tpdf`'s write half is these calls (ruling 11,
 `tools/tpdf/src/writing.rs`): `merge` is `Merge` over the later files, in the
@@ -4158,9 +4182,11 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
   annotation and without a box, masks' groups, glyphs by procedures, content that leaves
   saves, text, paths and images open, images edge to edge and text painted as one; what is
   not read; and over arbitrary pages of such streams, that each draws in what is kept what it
-  drew and nothing elsewhere, or is said to stay. The units of `trim/runs.rs` hold which
-  images stay of those that are put together, and those of `content_filter/marks.rs` what a
-  clip lets through.
+  drew and nothing elsewhere, or is said to stay. For auto-crop, pages whose marks the test
+  knows, one of them turned and one with a crop box, each against those marks, the box the
+  analysis reads and the part of the page's render that is in it. The units of `trim/runs.rs`
+  hold which images stay of those that are put together, and those of
+  `content_filter/marks.rs` what a clip lets through.
 - `crates/tinker-pdf/tests/editor_stamp.rs` — a stamp over paints on top and
   one under beneath; the page's own content streams are the same objects,
   unredefined by the update, with the same bytes; two pages sharing one
