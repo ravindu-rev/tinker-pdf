@@ -615,6 +615,41 @@ fn the_first_pages_objects_precede_everything_else() {
     );
 }
 
+/// 7.3.10: the array of the page tree's kids may be an object of its own. It is of the
+/// document's part then, as the nodes are, so a reader that has the front of the file has
+/// the tree; and its pages are the document's pages, one run each.
+#[test]
+fn a_page_tree_whose_kids_are_an_object_is_laid_out() {
+    let mut editor = DocumentEditor::new(document(3));
+    let catalog = editor.document().catalog().expect("a catalog");
+    let root = catalog.get_ref(Name::PAGES).expect("a page tree");
+    let tree = editor.document().get(root).expect("its root");
+    let mut tree = tree.as_dict().expect("a node").clone();
+    let array = editor.allocate();
+    editor.put(array, tree.get(Name::KIDS).expect("its kids").clone());
+    tree.insert(Name::KIDS, Object::Ref(array));
+    editor.put(root, Object::Dict(tree));
+    let bytes = held_save(
+        "a page tree whose kids are an object",
+        &editor,
+        &WriteOptions {
+            mode: WriteMode::Rewrite,
+            linearize: true,
+            object_streams: false,
+            ..WriteOptions::default()
+        },
+    );
+
+    let doc = CosDocument::open(bytes.clone()).expect("it opens");
+    assert_eq!(parameter(&bytes, "N"), 3);
+    assert_eq!(pages::collect(&doc).len(), 3);
+    let root = doc.catalog().and_then(|c| c.get_ref(Name::PAGES));
+    let tree = doc.get(root.expect("a page tree")).expect("its root");
+    let array = tree.as_dict().and_then(|tree| tree.get_ref(Name::KIDS));
+    let at = object_offsets(&bytes)[&array.expect("an object").num];
+    assert!(at < parameter(&bytes, "E"), "the kids are at {at}");
+}
+
 /// F.3.1: the primary hint stream is part 5 and the first page's objects are
 /// part 6, in that order.
 ///
