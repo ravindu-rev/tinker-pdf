@@ -1875,7 +1875,9 @@ that makes an appearance anew writes text (`a_form_keeps_the_fonts_of_its_fields
   else than text is painted among them, the object stays
   (`a_text_object_is_painted_as_one`), as it does where a glyph of a Type 3 font
   overlaps another or is painted in more than one paint
-  (`a_text_object_of_procedures_is_painted_as_one`). Text shown inside a path under construction
+  (`a_text_object_of_procedures_is_painted_as_one`). Text shown inside a path under construction,
+  or while a clip waits for one to be painted, which the procedure of a glyph that stays may
+  leave so (8.5.4, `what_a_procedure_leaves_goes_on_after_it`),
   stays (`InPath`), and a page of which something that stays goes on from where text
   ended, a path begun at the current point or text shown outside every text object,
   stays whole (`Follows`, `text_that_something_goes_on_from_stays`). So does one that

@@ -582,6 +582,43 @@ fn what_stays_of_a_type_3_font_draws_what_it_drew() {
     assert_eq!(report.outlined, 0);
 }
 
+/// **What a procedure leaves goes on after the glyph that stays**: a clip that waits for a
+/// path to be painted (8.5.4), and none where one is ended in it; and one goes on from where
+/// an outline before it would have left the current point.
+#[test]
+fn what_a_procedure_leaves_goes_on_after_it() {
+    // One of no width is not to be put in a form, whose box would clip it all away, and so
+    // stays; and what is shown with it does.
+    let long = format!("100 0 d0 {}", "10 10 50 50 re f ".repeat(300));
+    let page = |procedure: &str, content: &str| {
+        let fonts = type_3(&[&long, procedure]);
+        document(&boxes(), &names(11), content, &fonts)
+    };
+    let stays = "BT /T3 50 Tf 0 Tz 100 100 Td (ab) Tj 100 Tz ET";
+    let text = "BT /F0 32 Tf 20 20 Td (A) Tj ET";
+    let paths = "100 10 60 60 re f 60 100 60 60 re f";
+
+    let clips = page(
+        "100 0 d0 0 0 50 50 re W",
+        &format!("{stays} {text} {paths}"),
+    );
+    let left = [(3, WhyLeft::NoOutline), (3, WhyLeft::InPath)];
+    let (_, report) = leaves("a clip that waits", &clips, &left);
+    assert_eq!(report.outlined, 0);
+
+    let ends = page(
+        "100 0 d0 9 9 9 9 re f",
+        &format!("W {stays} {text} {paths}"),
+    );
+    let (_, report) = leaves("a clip that is ended", &ends, &[(3, WhyLeft::InPath)]);
+    assert_eq!(report.outlined, 1);
+
+    let begun = format!("20 90 m 60 90 l 60 120 l f {text} {stays} {paths}");
+    let goes_on = page("100 0 d0 60 60 90 90 v 60 90 l f", &begun);
+    let (_, report) = leaves("a path that goes on", &goes_on, &[(3, WhyLeft::Follows)]);
+    assert_eq!((report.outlined, report.written), (0, Vec::new()));
+}
+
 /// **What draws itself through a glyph is drawn once** (8.10): the form the page shows
 /// would be another without its text, and the procedure of the glyph that stays draws the
 /// one it was.

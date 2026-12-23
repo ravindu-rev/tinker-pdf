@@ -91,7 +91,7 @@ pub(crate) use drawn::{
 };
 pub(crate) use glyphs::Flat;
 pub(crate) use objects::{Another, Objects, Part};
-pub(crate) use paths::{constructs, paints_path, takes_numbers, Moved};
+pub(crate) use paths::{constructs, ends_path, paints_path, takes_numbers, Moved};
 
 /// What rewrites content, an operator at a time ([`page`]).
 ///

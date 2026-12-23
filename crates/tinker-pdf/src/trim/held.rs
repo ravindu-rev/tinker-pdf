@@ -11,7 +11,7 @@ use tinker_pdf_cos::ObjRef;
 use super::runs::{Fate, Image, Kind, Run};
 use super::{TrimLeft, WhyLeft};
 use crate::content_filter::{
-    constructs, paints_path, takes_numbers, union, Bounds, How, Moved, MAX_OPEN_SAVES,
+    constructs, ends_path, takes_numbers, union, Bounds, How, Moved, MAX_OPEN_SAVES,
 };
 use crate::outline_text::{asks, sets, shown};
 
@@ -82,11 +82,6 @@ impl Path {
         self.follows |= self.moved.goes_on(operation.operator);
         self.reads_unset |= self.unset.goes_on(operation.operator);
     }
-}
-
-/// Whether `operator` ends a path, painted or not (8.5.3).
-fn ends_path(operator: &[u8]) -> bool {
-    paints_path(operator) || operator == b"n"
 }
 
 /// Where something stands, to what is kept.

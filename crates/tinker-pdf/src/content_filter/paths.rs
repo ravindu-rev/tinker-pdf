@@ -23,6 +23,11 @@ pub(crate) fn paints_path(operator: &[u8]) -> bool {
     )
 }
 
+/// Whether `operator` ends the path under construction, painted or not.
+pub(crate) fn ends_path(operator: &[u8]) -> bool {
+    paints_path(operator) || operator == b"n"
+}
+
 /// Whether the last `count` operands of `operation` are there, and are numbers.
 pub(crate) fn takes_numbers(operation: &Operation<'_>, count: usize) -> bool {
     let operands = operation.operands;

@@ -43,8 +43,8 @@ use tinker_pdf_font::{Outline, Segment};
 use tinker_pdf_render::GlyphSource;
 
 use crate::content_filter::{
-    bounds_of, constructs, corners, inverse, is_bounded, takes_numbers, without, Bounds, CameTo,
-    Drawn, DrawnFilter, FilterError, Flat, How, Moved, Objects, Pass, Running, EVERYWHERE,
+    bounds_of, constructs, corners, ends_path, inverse, is_bounded, takes_numbers, without, Bounds,
+    CameTo, Drawn, DrawnFilter, FilterError, Flat, How, Moved, Objects, Pass, Running, EVERYWHERE,
     MAX_OPEN_SAVES,
 };
 use crate::drawers::Way;
@@ -714,6 +714,9 @@ struct Held {
     is_clip: bool,
     /// Whether the current point is one that an outline left.
     moved: Moved,
+    /// What the glyphs of the operator at hand leave of both that stay as their procedures
+    /// draw them.
+    passed: Option<(bool, Moved)>,
     /// What each text object open clips by.
     clips: TextObjects<Clipping>,
     /// The text object at hand, and what came of each before it.
@@ -1244,9 +1247,7 @@ impl DrawnFilter for Outlines {
             b"cm" => held.object.is_mixed |= texts > 0,
             b"m" | b"l" | b"c" | b"v" | b"y" | b"h" | b"re" => held.goes_on(operation),
             b"W" | b"W*" => held.is_clip = true,
-            b"f" | b"F" | b"f*" | b"B" | b"B*" | b"b" | b"b*" | b"S" | b"s" | b"n" => {
-                (held.is_path, held.is_clip) = (false, false);
-            }
+            operator if ends_path(operator) => (held.is_path, held.is_clip) = (false, false),
             _ => {}
         }
         held.ends = match operation.operator {
@@ -1278,6 +1279,19 @@ impl DrawnFilter for Outlines {
             written,
             after: None,
         });
+    }
+
+    fn passes(&mut self, at: &mut Running<Held>, operation: &Operation<'_>) {
+        let held = &mut at.held;
+        let as_it_was = (held.is_clip, held.moved);
+        let (is_clip, moved) = held.passed.get_or_insert(as_it_was);
+        match operation.operator {
+            b"W" | b"W*" => *is_clip = true,
+            operator if ends_path(operator) => *is_clip = false,
+            // The path is the procedure's own, and not where it goes on from.
+            _ if constructs(operation) => held.follows |= moved.goes_on(operation.operator),
+            _ => {}
+        }
     }
 
     fn draws(&mut self, at: &mut Running<Held>, drawn: Drawn<'_>) {
@@ -1376,6 +1390,9 @@ impl DrawnFilter for Outlines {
         held.is_left_below |= passed_over;
         if let Some(shown) = held.shown.take() {
             held.show(shown, edits);
+        }
+        if let Some((is_clip, moved)) = held.passed.take() {
+            (held.is_clip, held.moved) = (is_clip, moved);
         }
         if let Some(mut mark) = held.now.take() {
             let nothing = mark.own.clone().written();
