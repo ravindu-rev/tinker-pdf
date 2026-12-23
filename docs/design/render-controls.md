@@ -83,7 +83,9 @@ These settle what the calls alone do not:
   stream, and a `Q` — the interpreter's own around a Type 3 procedure among
   them — ends every text object opened since its `q` and reopens none an `ET`
   closed. So a damaged stream that never ends its text makes nothing drawn
-  after it text, and *no text* does not take the rest of a page with it.
+  after it text, and *no text* does not take the rest of a page with it. An
+  annotation's appearance is a stream of its own, in no text object that the
+  page's content or another appearance left open.
 - **A text clip is text.** A glyph in modes 4 to 7 adds its outline to the
   clip that 9.3.6 applies at `ET`; it arrives as a `show_glyph`, and the clip
   is the renderer's accumulation of those calls. Culling text drops the glyph

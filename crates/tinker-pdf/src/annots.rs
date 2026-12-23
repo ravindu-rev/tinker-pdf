@@ -120,14 +120,17 @@ impl AppearanceDevice for Renderer<'_> {
 /// An appearance drawn through the render controls' filter
 /// (`docs/design/render-controls.md`) resolves its names in the scopes of the
 /// device behind it, and is told of as that device is: a scope is no class
-/// of content.
+/// of content. The appearance is a stream of its own, in no text object that
+/// what is drawn before it left open.
 impl<D: AppearanceDevice> AppearanceDevice for tinker_pdf_content::Culled<'_, D> {
     fn push_scope(&mut self, scope: Arc<PageResources>) {
+        self.begin_apart();
         self.inner_mut().push_scope(scope);
     }
 
     fn pop_scope(&mut self) {
         self.inner_mut().pop_scope();
+        self.end_apart();
     }
 
     fn annotation(&mut self, index: usize, widget: bool) {

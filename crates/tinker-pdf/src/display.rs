@@ -2040,6 +2040,7 @@ impl Stepping {
                             self.renderer.pop_resources();
                             self.pushed = false;
                         }
+                        self.filter = tinker_pdf_content::CullState::default();
                         self.part = Part::Annotation(index + 1);
                     }
                 }

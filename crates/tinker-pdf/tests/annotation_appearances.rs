@@ -19,8 +19,8 @@
 //! computed again here from its numbers and the dictionary's entries.
 
 use tinker_pdf::{
-    Band, BandSink, BandedPage, Bitmap, BlendMode, CommandStream, Document, ImageData, ItemKind,
-    LayerOptions, NotDrawn, Parallelism, RenderOptions, RenderPartError, RenderWarning,
+    Band, BandSink, BandedPage, Bitmap, BlendMode, CommandStream, Cull, Document, ImageData,
+    ItemKind, LayerOptions, NotDrawn, Parallelism, RenderOptions, RenderPartError, RenderWarning,
     SeparationOptions, StampPlacement, SvgOptions, SvgWarning, Usage, VectorOptions, VectorScope,
 };
 use tinker_pdf_cos::{Dict, Name, ObjRef, Object, Rect};
@@ -218,28 +218,37 @@ fn elements(markup: &str) -> Vec<String> {
 }
 
 /// What each door makes of the page: a render, a replay of its display list and
-/// of its command stream, its SVG, its vector data and its marks.
+/// of its command stream, all three without its text too, its SVG, its vector data and
+/// its marks.
 #[track_caller]
 fn drawn_alike(left: &Document, closed: &Document, what: &str) {
-    let options = RenderOptions::default();
     let page = |document: &Document| document.page(0).expect("a page");
     let (left, closed) = (page(left), page(closed));
-    let expected = closed.render(&options);
     let red = |bitmap: &tinker_pdf::Bitmap| {
         let pixels = bitmap.data.chunks_exact(bitmap.components());
         pixels.filter(|pixel| pixel[..] == [255, 0, 0]).count()
     };
-    assert!(red(&expected) > 300, "{what}: both annotations are drawn");
-
     let list = left.display_list();
     let stream = CommandStream::parse(&left.command_stream()).expect("it reads");
-    for (door, drawn) in [
-        ("rendered", left.render(&options)),
-        ("replayed", list.render(&options)),
-        ("replayed from its stream", stream.render(&options)),
-    ] {
-        same_picture(drawn, expected.clone(), &format!("{what}, {door}"));
+    for cull in [Cull::NONE, Cull::NO_TEXT] {
+        let options = RenderOptions {
+            cull,
+            ..RenderOptions::default()
+        };
+        let expected = closed.render(&options);
+        assert!(red(&expected) > 300, "{what}: both annotations are drawn");
+        let stepped = list.render_progressively(&options);
+        for (door, drawn) in [
+            ("rendered", left.render(&options)),
+            ("replayed", list.render(&options)),
+            ("replayed in steps", stepped.finish()),
+            ("replayed from its stream", stream.render(&options)),
+        ] {
+            let what = format!("{what}, {door} without {cull:?}");
+            same_picture(drawn, expected.clone(), &what);
+        }
     }
+    let options = RenderOptions::default();
     assert_eq!(left.analysis(&options), closed.analysis(&options), "{what}");
     let svg = |page: &tinker_pdf::Page| elements(&page.to_svg(&SvgOptions::default()).markup);
     assert_eq!(svg(&left), svg(&closed), "{what}");

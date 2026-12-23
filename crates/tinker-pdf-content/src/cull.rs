@@ -207,7 +207,8 @@ pub fn forced_black(
 /// interpreter's own around a glyph procedure among them — ends every text
 /// object opened since its `save_state` and reopens none an `end_text`
 /// closed. So a damaged stream that never ends its text makes nothing after
-/// that stream text.
+/// that stream text. An annotation's appearance, which the page's content does
+/// not run, is told of by [`Culled::begin_apart`].
 pub struct Culled<'d, D: Device + ?Sized> {
     inner: &'d mut D,
     cull: Cull,
@@ -250,6 +251,19 @@ impl<'d, D: Device + ?Sized> Culled<'d, D> {
     /// scopes, pushed and popped around an appearance, which are no class's.
     pub fn inner_mut(&mut self) -> &mut D {
         self.inner
+    }
+
+    /// Notes that a stream begins that is no part of what was drawn before it, whatever
+    /// text object that left open: an annotation's appearance.
+    pub fn begin_apart(&mut self) {
+        self.streams.push(self.text_objects);
+        self.text_objects = 0;
+    }
+
+    /// Notes that the stream the last [`Culled::begin_apart`] began has ended, and with it
+    /// the text objects it left open.
+    pub fn end_apart(&mut self) {
+        self.left();
     }
 
     /// A filter put back in front of `inner` where [`Culled::pause`] left
