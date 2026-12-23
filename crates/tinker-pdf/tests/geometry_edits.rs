@@ -20,13 +20,13 @@ use std::collections::BTreeSet;
 use pagination_support::{band, style, DATE};
 use render_support::{ink, naming_again, pixel, raw_pdf, raw_stream, same_picture};
 use tinker_pdf::geometry::{
-    add_bleed, add_margins, flatten_inherited, normalise_origins, resize, scale, set_boxes, Bleed,
-    BoxExtent, GeometryError, Insets, PaperSize, Resize, Scale,
+    add_bleed, add_margins, flatten_inherited, flatten_rotation, normalise_origins, resize, scale,
+    set_boxes, Bleed, BoxExtent, GeometryError, Insets, PaperSize, Resize, Scale,
 };
 use tinker_pdf::page_ranges::PageRanges;
 use tinker_pdf::pagination::{HeaderFooter, Tokens};
 use tinker_pdf::{
-    Bitmap, Dict, Document, DocumentEditor, ObjRef, Object, Page, PageBoundary, Quad,
+    Bitmap, Dict, Document, DocumentEditor, ObjRef, Object, Page, PageBoundary, Quad, Rect,
     RenderOptions, WriteOptions,
 };
 use tinker_pdf_cos::synthesize_appearance;
@@ -53,6 +53,10 @@ const ASTRAY: Space = Space {
     x: 30.0,
     y: -20.5,
 };
+
+/// How far within the page of a [`document`] the part of it is that is shown,
+/// for one of which not all is ([`cropped`]).
+const PART: [f64; 4] = [20.0, 10.0, 0.0, 7.5];
 
 impl Space {
     /// Places, across and up in turns.
@@ -463,6 +467,11 @@ fn numbers(document: &Document, number: u32, keys: &[&str]) -> Vec<f64> {
 /// `document` with a look for every annotation of its first page that has none,
 /// made from what the annotation states, and its field filled in anew.
 fn with_looks(document: &Document) -> Document {
+    open(&looked(document))
+}
+
+/// The same, as it is written.
+fn looked(document: &Document) -> Vec<u8> {
     let mut editor = document.editor();
     let looks = editor.intern(b"AP");
     let normal = editor.intern(b"N");
@@ -489,7 +498,7 @@ fn with_looks(document: &Document) -> Document {
         "a square, three kinds of lines, ink, a note, a highlight and a pop-up"
     );
     assert!(editor.set_field_value("field", "Filled again"));
-    open(&editor.save(&WriteOptions::default()))
+    editor.save(&WriteOptions::default())
 }
 
 /// Holds two pages to one another in what they draw, at two sizes that make a
@@ -735,7 +744,6 @@ fn boxes_origins_and_inheritance() {
 /// in part is what was, whatever it draws beyond that.
 #[test]
 fn scale_resize_and_margins() {
-    const PART: [f64; 4] = [20.0, 10.0, 0.0, 7.5];
     for (times, turn) in [(2.0, 0), (0.5, 270)] {
         let label = format!("{times} times as large");
         let input = document(ASTRAY, None, &cropped(ASTRAY, PART, turn));
@@ -942,6 +950,92 @@ struct Case {
     media: [f64; 4],
     drawn_on: Option<[f64; 4]>,
     now: &'static str,
+}
+
+/// Holds two pages to one another in all that is read of where something is
+/// shown on them, whatever each has done to show it there.
+#[track_caller]
+fn same_as_shown(label: &str, one: &Page, other: &Page) {
+    assert_eq!(one.size(), other.size(), "{label}");
+    let shown = |page: &Page, (x0, y0, x1, y1): (f64, f64, f64, f64)| {
+        let (a, b) = page.user_to_view(x0, y0, 72.0);
+        let (c, d) = page.user_to_view(x1, y1, 72.0);
+        [a.min(c), b.min(d), a.max(c), b.max(d)]
+    };
+    let of = |page: &Page, rect: Rect| shown(page, (rect.x0, rect.y0, rect.x1, rect.y1));
+    for boundary in PageBoundary::ALL {
+        let boxes = [one, other].map(|page| shown(page, page.boundary(boundary)));
+        assert_eq!(boxes[0], boxes[1], "{label}: {boundary:?}");
+    }
+    let (links, wanted) = (one.links(), other.links());
+    assert_eq!(links.len(), wanted.len(), "{label}");
+    for (link, wanted) in links.iter().zip(&wanted) {
+        assert_eq!(of(one, link.rect), of(other, wanted.rect), "{label}");
+    }
+    let (text, wanted) = (one.text(), other.text());
+    assert_eq!(text.plain_text(), wanted.plain_text(), "{label}");
+    let near = |numbers: &[f64], wanted: &[f64]| {
+        let off = numbers.iter().zip(wanted).map(|(one, other)| one - other);
+        let mut off = off.map(f64::abs);
+        assert!(
+            off.all(|off| off < PLACE),
+            "{label}: {numbers:?} {wanted:?}"
+        );
+    };
+    for (line, wanted) in text.lines().iter().zip(wanted.lines()) {
+        // A line's box is upright in the space of its page, and so are the names
+        // of its corners. A character's corners are its own.
+        let around = |page: &Page, quad: &Quad| shown(page, quad.bounds());
+        near(&around(one, &line.quad), &around(other, &wanted.quad));
+        assert_eq!(line.chars.len(), wanted.chars.len(), "{label}");
+        for (char, wanted) in line.chars.iter().zip(&wanted.chars) {
+            let corners = |page: &Page, quad: &Quad| {
+                let corners = [quad.ul, quad.ur, quad.ll, quad.lr];
+                let corners = corners.map(|(x, y)| page.user_to_view(x, y, 72.0));
+                corners.map(|(x, y)| [x, y]).concat()
+            };
+            near(&corners(one, &char.quad), &corners(other, &wanted.quad));
+        }
+    }
+    same_pictures(label, one, other);
+}
+
+/// Pages that a reader is asked to turn are drawn turned, and shown as they
+/// were with `/Rotate` 0: everything of every kind that stands on one, those
+/// annotations among it that are not turned with their page.
+#[test]
+fn rotation_flattens_into_content() {
+    let plain = document(ASTRAY, None, "");
+    for turn in [90, 180, 270] {
+        let label = format!("turned by {turn}");
+        let input = document(ASTRAY, None, &cropped(ASTRAY, PART, turn));
+        // With looks that are drawn as the page has them, and without.
+        for input in [looked(&open(&input)), input] {
+            let before = open(&input);
+            let mut editor = before.editor();
+            let changed = flatten_rotation(&mut editor, &[0, 1]);
+            assert_eq!(changed.expect("a page"), [0], "{label}");
+            let after = saved(&label, &input, &editor);
+            assert_eq!(numbers(&after, 3, &["Rotate"]), [0.0], "{label}");
+            let pages = [&after, &before].map(|document| document.page(0).expect("a page"));
+            let [page, had] = &pages;
+            assert_eq!((page.rotation(), had.rotation()), (0, turn), "{label}");
+            let (left, bottom, right, top) = page.media_box();
+            let sides = match turn {
+                180 => (200.0, 160.0),
+                _ => (160.0, 200.0),
+            };
+            assert_eq!((left, bottom), (30.0, -20.5), "{label}");
+            assert_eq!((right - left, top - bottom), sides, "{label}");
+            same_as_shown(&label, page, had);
+            let [second, had] = [&after, &before].map(|document| document.page(1));
+            same_as_shown(&label, &second.expect("a page"), &had.expect("a page"));
+        }
+    }
+    // One that asks for no turn is left alone.
+    let mut editor = open(&plain).editor();
+    assert_eq!(flatten_rotation(&mut editor, &[0, 1]).expect("pages"), []);
+    assert!(!editor.is_dirty());
 }
 
 /// The pages of two documents of which nothing else is read: what [`same`]

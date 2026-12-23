@@ -592,6 +592,44 @@ pub fn add_bleed(
     apply(editor, layouts)
 }
 
+/// Has pages draw what they draw the way a reader has turned them so far, and
+/// ask for no turn any more: `/Rotate` (7.7.3.3) is 0.
+///
+/// A page is shown as it was, by a reader that turns pages and by one that does
+/// not, and what is drawn on it from then on stands upright in its space. Its
+/// media box has the lower left corner it had. An annotation that is not turned
+/// with its page (12.5.3) stands where it stood.
+///
+/// # Errors
+///
+/// [`GeometryError`], and then nothing was changed.
+pub fn flatten_rotation(
+    editor: &mut DocumentEditor,
+    pages: &[u32],
+) -> Result<Vec<u32>, GeometryError> {
+    let pages = chosen(editor, pages)?.into_iter();
+    let pages: Vec<Page> = pages.filter(|page| page.rotation != 0).collect();
+    let changes = pages.iter().map(|page| {
+        let media = page.media_box;
+        let turned = of_six(to_shown(media, page.rotation));
+        let matrix = turned.then(&Matrix::translate(media.x0, media.y0));
+        (page.index, six(matrix))
+    });
+    let changes = changes.collect();
+    editor.transaction(|editor| {
+        let changed = change(editor, changes)?;
+        let back = pages
+            .iter()
+            .map(|page| (page.index, i64::from(page.rotation)));
+        for (index, turn) in back {
+            if !editor.rotate_page(index, -turn) {
+                return Err(GeometryError::Page);
+            }
+        }
+        Ok(changed)
+    })
+}
+
 /// Has pages state what they have from the nodes of the page tree above them
 /// (7.7.3.4): the media box, the crop box, the rotation and the resources. Each
 /// is the page it was, and is so wherever else it is put.

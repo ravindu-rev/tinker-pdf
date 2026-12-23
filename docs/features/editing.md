@@ -583,6 +583,10 @@ at the ones named (`part_page`), and returns the places of those it changed;
   covers it, and nothing is drawn beyond it any more. They state the bleed box and
   the trim box, and their media box and crop box are as much larger as they have no
   room for it.
+- `flatten_rotation(editor, pages)` has pages draw what they draw the way their
+  `/Rotate` has a reader turn them, and ask for no turn any more: they are shown as
+  they were, with `/Rotate` 0, and what is drawn on them afterwards stands upright
+  in their space.
 - `normalise_origins(editor, pages)` has pages measured from the lower left corner
   of their media boxes, which is at 0, 0 afterwards.
 - `flatten_inherited(editor, pages)` writes on pages what the nodes of the page
@@ -2869,9 +2873,9 @@ let read = DuplexScan::of(scan.page_count()).collated()?;
 scan_editor.keep_pages(&read);
 ```
 
-`geometry::{set_boxes, scale, resize, add_margins, add_bleed, normalise_origins,
-flatten_inherited}`, with `BoxExtent`, `Insets`, `PaperSize`, `Resize`, `Scale`,
-`Bleed` and `GeometryError`, change the geometry of pages:
+`geometry::{set_boxes, scale, resize, add_margins, add_bleed, flatten_rotation,
+normalise_origins, flatten_inherited}`, with `BoxExtent`, `Insets`, `PaperSize`,
+`Resize`, `Scale`, `Bleed` and `GeometryError`, change the geometry of pages:
 
 ```rust
 use tinker_pdf::geometry::{resize, set_boxes, BoxExtent, Insets, PaperSize, Resize};
@@ -3415,7 +3419,9 @@ password that opens it.
   their boxes, text, annotations, links, viewports and whatever leads to them, and
   no page takes anything of a node any more (`boxes_origins_and_inheritance`); and
   so do pages of every turn that are scaled, put on larger and on smaller paper,
-  magnified, given margins and given a bleed (`scale_resize_and_margins`).
+  magnified, given margins and given a bleed (`scale_resize_and_margins`). A page
+  whose turn is flattened is shown as it was, pixel for pixel, with everything that
+  stands on it (`rotation_flattens_into_content`).
   Insets leave the part of the picture that is so far from its sides at every
   turn; what a page draws beyond its edge is a bleed and never on a margin; a page
   at two places is changed at the one; a header put on before a change is replaced
