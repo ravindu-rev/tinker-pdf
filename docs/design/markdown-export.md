@@ -98,6 +98,10 @@ What a block says is its characters in logical order, with one space wherever
 white space is drawn between two or a gap sets them apart, as the comparison of
 two documents reads them, and none at its ends. One line goes on from another so:
 
+- an exponent or a note's mark, which the page has on a line of its own because
+  it stands off the baseline, is against the character it is set beside: where
+  the two share half the height of the lower one and less than a word space is
+  between them, nothing is;
 - a soft hyphen is removed, and a word broken at a hyphen before a lower-case
   letter is one word (`hyphen_join`, the document search's rule);
 - a line that ends in any other hyphen or a dash goes on with nothing between,

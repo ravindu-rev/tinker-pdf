@@ -446,6 +446,25 @@ fn a_block_s_lines_are_joined_into_its_text() {
     );
 }
 
+/// A character off its line's baseline is of the word it stands against, though
+/// the page has a line of its own begin there: an exponent, and a note's mark.
+#[test]
+fn a_raised_character_is_of_its_word() {
+    let content = "/P << /MCID 0 >> BDC BT /F0 12 Tf 20 200 Td (area of 5 m) Tj \
+                   /F0 8 Tf 60.7 4.5 Td (2) Tj /F0 12 Tf 4.45 -4.5 Td (, then) Tj \
+                   /F0 8 Tf 30.02 4.5 Td (1) Tj /F0 12 Tf -95.17 -18.5 Td (more) Tj ET EMC\n";
+    let doc = tagged(&[content], &element("P", 0, "0", ""), &[]);
+    let lines = doc.page(0).expect("a page").text().plain_text();
+    assert_eq!(lines, "area of 5 m\n2, then\n1\nmore\n");
+    exports(
+        &doc,
+        "
+        page 0
+        p area of 5 m2, then1 more
+        ",
+    );
+}
+
 /// Two elements that draw on one line, turn about, each have the boxes of
 /// their own characters, and none of the other's.
 #[test]

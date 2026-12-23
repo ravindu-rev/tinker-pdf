@@ -3689,13 +3689,15 @@ every page of a document with none, has its text in the order its content draws
 it, each block of lines a paragraph (`ExportWarning::Untagged`).
 
 **A block's text** has one space wherever white space or a gap sets two words
-apart. A line goes on in the next with a space between, but with none between two
-characters of a script that sets none, none after a hyphen or a dash that stays,
-and a word a hyphen cuts in one piece, as `rejoin_hyphens` reads it, so a word a
-column broke is one word. An image and a formula stand in it where they stand in
-its line. A formula is `Page::math`'s, with its MathML and its LaTeX, wherever all
-that draws it is one block's, and its characters where it is not or could not be
-read (`ExportWarning::FormulaUnread`).
+apart. A line goes on in the next with a space between, but with none before an
+exponent or a note's mark, which `Page::text` has on a line of its own and which
+stands against its word, none between two characters of a script that sets none,
+none after a hyphen or a dash that stays, and a word a hyphen cuts in one piece,
+as `rejoin_hyphens` reads it, so a word a column broke is one word. An image and
+a formula stand in it where they stand in its line. A formula is `Page::math`'s,
+with its MathML and its LaTeX, wherever all that draws it is one block's, and
+its characters where it is not or could not be read
+(`ExportWarning::FormulaUnread`).
 
 **Each block says where it is drawn.** `Provenance::boxes()` is a page and a quad
 for each line its characters are on, the smallest along the line that encloses
@@ -4294,12 +4296,13 @@ and column spans, an image with its text and its placement
 (`a_tagged_document_exports_the_blocks_its_source_states`) — its lines joined
 (`a_block_s_lines_are_joined_into_its_text`), each block's boxes round its own
 characters as `Page::text` has them and no other's
-(`a_block_s_boxes_hold_its_characters_and_no_other_s`), a stated text on the
-glyphs it replaces, a heading's level from its type or its sections, a list's
-numbers from its attributes or its labels, a figure's images by their sequences
-and by reference, a glyph's ink and a hidden image that are none, content in a
-form and in an appearance, a note after its text, a table that does not add up
-as it is stated, a run of pages with what they draw, a formula whole or as its
+(`a_block_s_boxes_hold_its_characters_and_no_other_s`), an exponent against its
+word (`a_raised_character_is_of_its_word`), a stated text on the glyphs it
+replaces, a heading's level from its type or its sections, a list's numbers from
+its attributes or its labels, a figure's images by their sequences and by
+reference, a glyph's ink and a hidden image that are none, content in a form and
+in an appearance, a note after its text, a table that does not add up as it is
+stated, a run of pages with what they draw, a formula whole or as its
 characters, and what no element claims named
 (`what_no_element_claims_is_named`). Beside the code, `export/classify.rs` holds
 the reading of labels, `export/text.rs` the cutting of a text wherever a

@@ -14,10 +14,12 @@
 //!
 //! Two pieces of one line are one word where that line has nothing between
 //! them, and two where its characters are set apart, by white space drawn or by
-//! a gap ([`Spaced`]). From one line to the next, a word a hyphen cuts is one
-//! word without it ([`hyphen_join`]), one a line's end cuts at its own hyphen or
-//! at a dash keeps it, two characters of a script that sets no spaces stand side
-//! by side, and anything else has a space between ([`Composer`]).
+//! a gap ([`Spaced`]). From one line to the next, an exponent or the mark of a
+//! note, for which the page has a line cut in two, stands against its word
+//! ([`abut`]), a word a hyphen cuts is one word without it ([`hyphen_join`]), one
+//! a line's end cuts at its own hyphen or at a dash keeps it, two characters of a
+//! script that sets no spaces stand side by side, and anything else has a space
+//! between ([`Composer`]).
 //!
 //! # What stands on what
 //!
@@ -417,6 +419,30 @@ fn ends_in_a_dash(text: &str) -> bool {
         .next()
         .is_some_and(|c| matches!(c, '-' | '\u{58A}' | '\u{5BE}' | '\u{2010}'..='\u{2015}'));
     dash && letters.next().is_some_and(|c| !c.is_whitespace())
+}
+
+/// Whether `a` and `b` stand on one row, sharing half the height of the lower of
+/// them or more, and one starts where the other ends, along the line `a` is on,
+/// with less than a word space between.
+fn abut(a: &Quad, b: &Quad) -> bool {
+    let (dx, dy) = (a.lr.0 - a.ll.0, a.lr.1 - a.ll.1);
+    let length = (dx * dx + dy * dy).sqrt();
+    if !(length > 0.0 && a.is_finite() && b.is_finite()) {
+        return false;
+    }
+    let (dx, dy) = (dx / length, dy / length);
+    let extent = |quad: &Quad, (x, y): (f64, f64)| {
+        let along = [quad.ll, quad.lr, quad.ul, quad.ur].map(|at| at.0 * x + at.1 * y);
+        let least = along.into_iter().fold(f64::INFINITY, f64::min);
+        (least, along.into_iter().fold(f64::NEG_INFINITY, f64::max))
+    };
+    let (along, up) = ((dx, dy), (-dy, dx));
+    let (a_up, b_up) = (extent(a, up), extent(b, up));
+    let low = (a_up.1 - a_up.0).min(b_up.1 - b_up.0);
+    let shared = a_up.1.min(b_up.1) - a_up.0.max(b_up.0);
+    let (a, b) = (extent(a, along), extent(b, along));
+    let gap = (b.0 - a.1).max(a.0 - b.1);
+    low > 0.0 && shared >= low / 2.0 && gap.abs() <= INSERTED_SPACE_GAP * low
 }
 
 /// Whether `c` is white space that any amount of is one space: a space, a tab
@@ -819,7 +845,7 @@ impl Joined {
             .map(|image| Mark::alone(image.line, image.quad))
             .collect();
         let quad = marks.first().map(|mark| mark.quad);
-        let apart = std::mem::take(&mut self.apart) || !self.meets(quad);
+        let apart = std::mem::take(&mut self.apart) || !self.abuts(quad);
         if !self.text.is_empty() && apart {
             self.text.push(' ');
         }
@@ -827,20 +853,11 @@ impl Joined {
         self.last = None;
     }
 
-    /// Whether the last thing the text has is drawn against `next`, side by
-    /// side with less than a word space between them.
-    fn meets(&self, next: Option<Quad>) -> bool {
+    /// Whether `next` is drawn against the last thing the text has ([`abut`]).
+    fn abuts(&self, next: Option<Quad>) -> bool {
         let last = self.spans.last().map(|(_, mark)| mark.quad);
-        let Some((a, b)) = last
-            .zip(next)
-            .filter(|(a, b)| a.is_finite() && b.is_finite())
-        else {
-            return false;
-        };
-        let (a, b) = (a.bounds(), b.bounds());
-        let em = (a.3 - a.1).min(b.3 - b.1);
-        let gap = (b.0 - a.2).max(a.0 - b.2);
-        a.1 < b.3 && b.1 < a.3 && gap <= INSERTED_SPACE_GAP * em
+        last.zip(next)
+            .is_some_and(|(last, next)| abut(&last, &next))
     }
 
     fn object(&mut self, inline: Inline, marks: &[Mark]) {
@@ -864,6 +881,9 @@ impl Joined {
             _ if apart => true,
             (_, Some(space)) => space,
             (Some(last), None) if last.line == piece.from.line => last.gap != piece.from.gap,
+            // The page has a line cut where a character stands off its
+            // baseline, as an exponent does and the mark of a note.
+            (Some(_), None) if self.abuts(quad) => false,
             (Some(_), None) if hyphen_join(&self.text, Some(text)).is_some() => {
                 self.text.pop();
                 let end = self.text.len();
@@ -877,7 +897,7 @@ impl Joined {
             }
             (Some(_), None) => !no_space_between(&self.text, text) && !ends_in_a_dash(&self.text),
             // After an image.
-            (None, None) => !self.meets(quad),
+            (None, None) => !self.abuts(quad),
         };
         if space {
             self.text.push(' ');
