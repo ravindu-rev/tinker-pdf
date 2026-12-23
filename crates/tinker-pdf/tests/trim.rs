@@ -1,15 +1,18 @@
-//! ED-07: what stands outside a rectangle taken out of a page.
+//! ED-07: what stands outside a rectangle, or inside one, taken out of a page.
 //!
-//! A page is held to what it drew in every pixel wholly inside of what is kept, at a few
-//! resolutions at each of which it is a whole number of pixels wide, and to white in every
-//! pixel wholly outside.
+//! A page is held to what it drew in every pixel wholly in what is kept, at a few resolutions
+//! at each of which it is a whole number of pixels wide, and to white in every pixel wholly
+//! in what is not.
 
 use proptest::prelude::*;
 use tinker_pdf::content_filter::FilterError;
 use tinker_pdf::page_objects::{self, ObjectId, ObjectKind, PageObject};
-use tinker_pdf::trim::{self, TrimLeft, TrimOptions, TrimReport, WhyLeft};
-use tinker_pdf::{Bitmap, Document, DocumentEditor, ObjRef, Rect, RenderOptions, WriteOptions};
+use tinker_pdf::trim::{self, TrimArea, TrimLeft, TrimMargins, TrimOptions, TrimReport, WhyLeft};
+use tinker_pdf::{
+    Bitmap, Document, DocumentEditor, ObjRef, PageBoundary, Rect, RenderOptions, WriteOptions,
+};
 use tinker_pdf_content::filter::Operations;
+use tinker_pdf_content::Token;
 use tinker_pdf_cos::Object;
 
 mod render_support;
@@ -30,6 +33,28 @@ const fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Rect {
 
 /// What is kept of most fixtures.
 const KEPT: Rect = rect(40.0, 40.0, 140.0, 150.0);
+
+/// What is kept of a page: a rectangle, or all around one.
+#[derive(Clone, Copy, Debug)]
+enum Kept {
+    In(Rect),
+    Around(Rect),
+}
+
+impl From<Rect> for Kept {
+    fn from(rect: Rect) -> Kept {
+        Kept::In(rect)
+    }
+}
+
+impl Kept {
+    fn options(self) -> TrimOptions {
+        match self {
+            Kept::In(rect) => TrimOptions::to(rect),
+            Kept::Around(rect) => TrimOptions::without(rect),
+        }
+    }
+}
 
 /// A document of one page, 200 points a side, whose resources are `resources` and whose
 /// content, object 4, is `content`. The font `/F0` is objects 5 to 7, and `more` are its
@@ -90,17 +115,18 @@ fn render(document: &Document, page: u32, dpi: f64) -> Bitmap {
     page.render(&RenderOptions::at_dpi(dpi))
 }
 
-/// The first pixel wholly inside `keep` where `after` is not what `before` is, or the first
-/// wholly outside that is not white.
+/// The first pixel wholly in what is `kept` where `after` is not what `before` is, or the
+/// first wholly in what is not that is not white.
 ///
-/// Where the side of a pixel is on the edge of `keep` that is so to the bit at a resolution
-/// that is a multiple of 36 dots to the inch. At any other it is to the rounding of a
-/// coordinate, and the pixel is neither.
-fn first_other(before: &Bitmap, after: &Bitmap, keep: Rect, dpi: f64) -> Option<String> {
+/// Where the side of a pixel is on the edge between the two that is so to the bit at a
+/// resolution that is a multiple of 36 dots to the inch. At any other it is to the rounding
+/// of a coordinate, and the pixel is in neither.
+fn first_other(before: &Bitmap, after: &Bitmap, kept: Kept, dpi: f64) -> Option<String> {
     assert_eq!((before.width, before.height), (after.width, after.height));
     let points = |pixels: u32| f64::from(pixels) * 72.0 / dpi;
     let near = if dpi % 36.0 == 0.0 { 0.0 } else { 1e-9 };
-    let Rect { x0, y0, x1, y1 } = keep;
+    let (Kept::In(area) | Kept::Around(area)) = kept;
+    let Rect { x0, y0, x1, y1 } = area;
     let within = rect(x0 + near, y0 + near, x1 - near, y1 - near);
     let around = rect(x0 - near, y0 - near, x1 + near, y1 + near);
     let pixels = before.data.chunks_exact(3).zip(after.data.chunks_exact(3));
@@ -112,15 +138,17 @@ fn first_other(before: &Bitmap, after: &Bitmap, keep: Rect, dpi: f64) -> Option<
             left >= within.x0 && right <= within.x1 && bottom >= within.y0 && top <= within.y1;
         let is_outside =
             right <= around.x0 || left >= around.x1 || top <= around.y0 || bottom >= around.y1;
-        if is_inside && before_pixel != after_pixel {
+        let (is_kept, is_gone) = match kept {
+            Kept::In(_) => (is_inside, is_outside),
+            Kept::Around(_) => (is_outside, is_inside),
+        };
+        if is_kept && before_pixel != after_pixel {
             return Some(format!(
-                "inside at {x}, {y} of {dpi} dpi {before_pixel:?} is {after_pixel:?}"
+                "kept at {x}, {y} of {dpi} dpi {before_pixel:?} is {after_pixel:?}"
             ));
         }
-        if is_outside && after_pixel != [255; 3] {
-            return Some(format!(
-                "outside at {x}, {y} of {dpi} dpi is {after_pixel:?}"
-            ));
+        if is_gone && after_pixel != [255; 3] {
+            return Some(format!("gone at {x}, {y} of {dpi} dpi is {after_pixel:?}"));
         }
     }
     None
@@ -135,18 +163,19 @@ fn saved(what: &str, input: &[u8], editor: &DocumentEditor) -> Document {
     rewritten(what, input, handed)
 }
 
-/// `input` trimmed to `keep`: what a save of it opens as, and the report.
-fn trimmed(what: &str, input: &[u8], keep: Rect) -> (Document, TrimReport) {
+/// `input` trimmed to what is `kept`: what a save of it opens as, and the report.
+fn trimmed(what: &str, input: &[u8], kept: impl Into<Kept>) -> (Document, TrimReport) {
     let document = Document::open(input.to_vec()).expect("it opens");
     let mut editor = document.editor();
-    let report = trim::apply(&mut editor, &TrimOptions::to(keep)).expect("it trims");
+    let report = trim::apply(&mut editor, &kept.into().options()).expect("it trims");
     (saved(what, input, &editor), report)
 }
 
-/// The trimming of `input` to `keep`, whose pages draw inside that what they drew, and
-/// nothing outside, and is not changed by another.
+/// The trimming of `input` to what is `kept`, whose pages draw in that what they drew, and
+/// nothing elsewhere, and is not changed by another.
 #[track_caller]
-fn keeps(what: &str, input: &[u8], keep: Rect) -> (Document, TrimReport) {
+fn keeps(what: &str, input: &[u8], kept: impl Into<Kept>) -> (Document, TrimReport) {
+    let keep = kept.into();
     let before = Document::open(input.to_vec()).expect("it opens");
     let (after, report) = trimmed(what, input, keep);
     for page in 0..before.page_count() {
@@ -828,6 +857,27 @@ fn an_area_is_asked_for() {
         let said = FilterError::NoArea.to_string();
         assert_eq!(said, "the part of the pages that is meant has no area");
     }
+    // Nor can what is no number of points away from a box.
+    let away = |margin: f64| {
+        let area = TrimArea::PageBox(PageBoundary::CropBox, TrimMargins::all(margin));
+        let mut editor = document.editor();
+        let report = trim::apply(&mut editor, &TrimOptions::to(area));
+        (report, editor.is_dirty())
+    };
+    assert_eq!(away(f64::NAN), (Err(FilterError::NoArea), false));
+    assert_eq!(away(f64::INFINITY), (Err(FilterError::NoArea), false));
+    // And a page stays that is no larger than what is left out on both sides.
+    let (report, is_dirty) = away(-100.0);
+    let left = TrimLeft {
+        within: at(3),
+        why: WhyLeft::NoArea,
+    };
+    assert_eq!(report.expect("it trims").left, [left]);
+    assert!(!is_dirty);
+    assert_eq!(
+        left.to_string(),
+        "3 0 R is not trimmed: the part of it that is meant has no area"
+    );
     // Whichever way its corners are given.
     let mut editor = document.editor();
     let options = TrimOptions::to(rect(50.0, 60.0, 20.0, 10.0));
@@ -904,7 +954,7 @@ fn images_beside_each_other_meet_as_they_did() {
     assert_eq!(report.left, [left]);
     assert_eq!(
         left.to_string(),
-        "3 0 R is not trimmed: something in it is painted together with what is outside"
+        "3 0 R is not trimmed: something in it is painted together with what is not kept"
     );
     assert_eq!(
         self::content(&after, 4),
@@ -945,6 +995,250 @@ fn text_painted_as_one_stays_so() {
                 assert_eq!(report.left, [TrimLeft { within: at(3), why }], "{what}");
                 assert_eq!(self::content(&after, 4), shown(first, last), "{what}");
             }
+        }
+    }
+}
+
+/// **What a clip cuts off shows still in the pixel its side is in**, on both sides of that: so
+/// it is under the clip too where it is outside there.
+#[test]
+fn what_is_cut_off_within_a_pixel_shows() {
+    // A clip and a square with three tenths of a point between them, in the column of
+    // pixels at 60, down over the lower edge of what is kept.
+    let content = "1 0 0 rg q 0 0 60.3 200 re W n 60.6 10 20 60 re f Q 0 0 1 rg 90 90 20 20 re f";
+    let (after, report) = keeps("near", &document("", content, &[]), KEPT);
+    assert_eq!(counts(&report), (0, 1));
+    assert_eq!(self::content(&after, 4), format!("{CLIP} {content} Q"));
+    let content = content.replace("60.6 10", "61.4 10");
+    let (after, report) = keeps("a pixel away", &document("", &content, &[]), KEPT);
+    assert_eq!(counts(&report), (0, 0));
+    assert_eq!(self::content(&after, 4), content);
+}
+
+/// **Each part of an object stands by itself**: one goes that has parts on two sides of what is
+/// kept, or around a corner of it, and none in it.
+#[test]
+fn what_has_no_part_inside_goes() {
+    let more = [
+        b"null".to_vec(),
+        raw_stream("/Subtype /Form", b"10 45 29.5 5 re f 45 10 5 5 re f"),
+    ];
+    let resources = "/XObject << /Around 9 0 R >>";
+    let content =
+        "1 0 0 rg 60 60 20 20 re f /F0 8 Tf BT 31 100 Td [(A) -14000 (A)] TJ ET /Around Do";
+    let (after, report) = keeps("around", &document(resources, content, &more), KEPT);
+    assert_eq!(counts(&report), (2, 0));
+    assert_eq!(
+        self::content(&after, 4),
+        "1 0 0 rg 60 60 20 20 re f /F0 8 Tf BT 31 100 Td ET"
+    );
+    // With one that is, all of it stays; and does so once there is a clip, under which each
+    // of the others shows nowhere, or in a trace of itself.
+    let content = content.replace("-14000 (A)", "-6000 (A) -7000 (A)");
+    let more = [
+        b"null".to_vec(),
+        raw_stream(
+            "/Subtype /Form",
+            b"10 45 29.5 5 re f 45 10 5 5 re f 135 120 20 5 re f",
+        ),
+    ];
+    let (after, report) = keeps("inside too", &document(resources, &content, &more), KEPT);
+    assert_eq!(counts(&report), (0, 2));
+    assert_eq!(self::content(&after, 4), format!("{CLIP} {content} Q"));
+}
+
+/// What a clip to all around [`KEPT`] is written as: that is left out of a rectangle that
+/// goes 14 400 points past the page (8.5.3.3.3).
+const CLIP_AROUND: &str = "q -14400 -14400 29000 29000 re 40 40 100 110 re W* n";
+
+/// **An area is taken out** as one is kept: what is wholly inside of it goes, and what
+/// crosses its edge stays, under a clip that leaves it out.
+#[test]
+fn what_is_around_an_area_stays() {
+    let resources = "/XObject << /In 9 0 R /Out 10 0 R /X 11 0 R /Y 12 0 R >>";
+    let more = [
+        b"null".to_vec(),
+        image("", [200, 0, 0]),
+        image("", [0, 200, 0]),
+        form("", "50 50 20 20 re f 10 90 20 20 re f"),
+        form("", "60 60 9 9 re f 80 60 9 9 re f"),
+    ];
+    let around = |what: &str, content: &str| {
+        let input = document(resources, content, &more);
+        let (after, report) = keeps(what, &input, Kept::Around(KEPT));
+        (counts(&report), self::content(&after, 4), after)
+    };
+    let (counted, page, after) = around(
+        "each kind",
+        "1 0 0 rg 50 50 20 20 re f 10 10 20 20 re f /F0 10 Tf BT 60 80 Td (AB) Tj 0 85 Td \
+         (CD) Tj ET q 20 0 0 20 100 60 cm /In Do Q q 20 0 0 20 160 60 cm /Out Do Q /X Do /Y Do",
+    );
+    assert_eq!(counted, (1 + 1 + 1 + 1 + 3, 0));
+    assert_eq!(
+        page,
+        "1 0 0 rg 10 10 20 20 re f /F0 10 Tf BT 60 80 Td 0 85 Td (CD) Tj ET \
+         q 20 0 0 20 100 60 cm Q q 20 0 0 20 160 60 cm /Out Do Q /X Do"
+    );
+    assert_eq!(content(&after, 11), "10 90 20 20 re f");
+    assert_eq!(named(&after, at(3), "XObject"), ["Out", "X"]);
+
+    let (counted, page, _) = around(
+        "across",
+        "1 0 0 rg 50 50 20 20 re f 30 60 30 10 re f 10 10 20 20 re f 0 0 200 200 re S",
+    );
+    assert_eq!(counted, (1, 2));
+    assert_eq!(
+        page,
+        format!("{CLIP_AROUND} 1 0 0 rg 30 60 30 10 re f 10 10 20 20 re f 0 0 200 200 re S Q")
+    );
+
+    // Where a clip leaves the area out already none is written, and what is in it goes.
+    let clip = "0 0 200 200 re 30 30 120 130 re W* n";
+    let (counted, page, _) = around(
+        "left out",
+        &format!("1 0 0 rg q {clip} 60 60 20 20 re f 20 60 30 10 re f Q 5 5 20 20 re f"),
+    );
+    assert_eq!(counted, (1, 0));
+    assert_eq!(
+        page,
+        format!("1 0 0 rg q {clip} 20 60 30 10 re f Q 5 5 20 20 re f")
+    );
+}
+
+/// Squares seven points a side, at every twelfth point of the pages of a fixture and a
+/// little around them: a page that draws them, and their boxes.
+fn squares() -> (String, Vec<[f64; 4]>) {
+    let along = || (-4..18i32).map(|at| f64::from(at) * 12.0);
+    let each = along().flat_map(|y| along().map(move |x| [x, y, x + 7.0, y + 7.0]));
+    let each: Vec<[f64; 4]> = each.collect();
+    let drawn = each.iter().zip(0u32..).map(|([x, y, ..], at)| {
+        let (across, up) = (f64::from(at % 22) / 25.0, f64::from(at / 22) / 25.0);
+        format!("{across} {up} .4 rg {x} {y} 7 7 re f\n")
+    });
+    (drawn.collect(), each)
+}
+
+/// The boxes of the rectangles that `content` fills.
+fn filled(content: &str) -> Vec<[f64; 4]> {
+    let mut operations = Operations::new(content.as_bytes());
+    let (mut made, mut each) = (Vec::new(), Vec::new());
+    while let Some(operation) = operations.next_operation() {
+        match operation.operator {
+            b"re" => {
+                let sides = operation.operands.iter().map(|side| match side {
+                    Token::Number(side) => *side,
+                    other => panic!("{other:?} is no number"),
+                });
+                let [x, y, width, height] = sides.collect::<Vec<_>>().try_into().expect("four");
+                made.push([x, y, x + width, y + height]);
+            }
+            b"f" => each.append(&mut made),
+            b"n" => made.clear(),
+            _ => {}
+        }
+    }
+    each
+}
+
+/// ED-07.2's exit test. Of a page with boxes of its own, and a rotated one that states two of
+/// them, each box is kept and taken out, as it is and with margins around it and into it: what
+/// is wholly outside of what is kept goes and nothing else does, and the page draws what it
+/// drew with the rest painted white.
+#[test]
+fn boxes_with_margins_keep_or_exclude() {
+    let entries = [
+        "/CropBox [10 20 190 180] /BleedBox [15 25 185 170] /TrimBox [30 40 160 150] \
+         /ArtBox [50 60 120 130]",
+        "/MediaBox [-30 10 170 190] /Rotate 90 /TrimBox [0 40 100 100] /Contents 4 0 R",
+    ];
+    let whole = rect(-30.0, 10.0, 170.0, 190.0);
+    // In the order of `PageBoundary::ALL`. What a page states none of is its crop box, and
+    // that its media box (14.11.2.1).
+    let boxes = [
+        [
+            rect(0.0, 0.0, 200.0, 200.0),
+            rect(10.0, 20.0, 190.0, 180.0),
+            rect(15.0, 25.0, 185.0, 170.0),
+            rect(30.0, 40.0, 160.0, 150.0),
+            rect(50.0, 60.0, 120.0, 130.0),
+        ],
+        [whole, whole, whole, rect(0.0, 40.0, 100.0, 100.0), whole],
+    ];
+    let (drawn, squares) = squares();
+    let input = pages(&entries, &[drawn.as_bytes()], &[]);
+    let document = Document::open(input.clone()).expect("it opens");
+    let margins = [
+        TrimMargins::default(),
+        TrimMargins::all(8.0),
+        TrimMargins::all(-9.0),
+        TrimMargins {
+            left: 5.0,
+            bottom: -7.0,
+            right: -20.0,
+            top: 12.0,
+        },
+    ];
+    for (of, boundary) in PageBoundary::ALL.into_iter().enumerate() {
+        for (margins, excludes) in margins.into_iter().flat_map(|by| [(by, false), (by, true)]) {
+            let what = format!("{boundary:?} {margins:?} {excludes}");
+            let mut editor = document.editor();
+            let options = TrimOptions {
+                excludes,
+                ..TrimOptions::to(TrimArea::PageBox(boundary, margins))
+            };
+            let report = trim::apply(&mut editor, &options).expect("it trims");
+            let after = saved(&what, &input, &editor);
+            let (mut gone, mut across) = (0, 0);
+            for (page, (boxes, entries)) in (0u32..).zip(boxes.iter().zip(entries)) {
+                let own = boxes[of];
+                let area = [
+                    own.x0 - margins.left,
+                    own.y0 - margins.bottom,
+                    own.x1 + margins.right,
+                    own.y1 + margins.top,
+                ];
+                let is_apart = |[x0, y0, x1, y1]: &[f64; 4]| {
+                    *x0 >= area[2] || *x1 <= area[0] || *y0 >= area[3] || *y1 <= area[1]
+                };
+                let is_held = |[x0, y0, x1, y1]: &[f64; 4]| {
+                    *x0 >= area[0] && *x1 <= area[2] && *y0 >= area[1] && *y1 <= area[3]
+                };
+                let goes = |square: &[f64; 4]| match excludes {
+                    true => is_held(square),
+                    false => is_apart(square),
+                };
+                let stay: Vec<_> = squares.iter().filter(|own| !goes(own)).copied().collect();
+                let page_ref = after.editor().page_ref(page).expect("a page");
+                let streams = after.editor().page_contents(page_ref);
+                let content = self::content(&after, streams[0].num);
+                assert_eq!(filled(&content), stay, "{what}: page {page}");
+                gone += squares.len() - stay.len();
+                let crosses = |own: &&[f64; 4]| !is_apart(own) && !is_held(own);
+                across += squares.iter().filter(crosses).count();
+
+                // The page with what is not kept painted white.
+                let [x0, y0, x1, y1] = area;
+                let white = match excludes {
+                    true => format!("1 g {x0} {y0} {} {} re f", x1 - x0, y1 - y0),
+                    false => format!(
+                        "1 g -99 -99 399 399 re {x0} {y0} {} {} re f*",
+                        x1 - x0,
+                        y1 - y0
+                    ),
+                };
+                let entries = entries.replace("/Contents 4 0 R", "");
+                let painted = pages(&[&entries], &[drawn.as_bytes(), white.as_bytes()], &[]);
+                let painted = Document::open(painted).expect("it opens");
+                assert!(
+                    render(&painted, 0, 72.0).data == render(&after, page, 72.0).data,
+                    "{what}: page {page}"
+                );
+            }
+            assert_eq!(counts(&report), (gone, across), "{what}");
+            // Another changes nothing.
+            let mut again = after.editor();
+            trim::apply(&mut again, &options).expect("it trims");
+            assert!(!again.is_dirty(), "{what}");
         }
     }
 }
@@ -1187,8 +1481,8 @@ fn everything(streams: &[String], procedures: &[String]) -> Vec<u8> {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(256))]
 
-    /// Whatever a page and what it draws hold, trimmed they draw inside of what is kept what
-    /// they drew, and nothing outside, or the page is said to stay as it was.
+    /// Whatever a page and what it draws hold, trimmed they draw in what is kept what they
+    /// drew, and nothing elsewhere, or the page is said to stay as it was.
     #[test]
     fn any_page_draws_inside_what_it_drew(streams in proptest::collection::vec((
         proptest::sample::select(&["", "", "BT /F0 16 Tf 40 40 Td", "/Half gs BT /F0 30 Tf"][..]),
@@ -1197,6 +1491,7 @@ proptest! {
         proptest::sample::select(&["10 0 d0", "10 0 0 0 9 9 d1", "10 0 0 0 99 99 d1 BT", ""][..]),
         proptest::collection::vec(step(), 0..3),
     ), 2), corner in (0..1500i32, 0..1500i32), sides in (50..1500i32, 50..1500i32),
+        excludes in proptest::bool::ANY,
         dpi in proptest::sample::select(&[72.0, 100.0, 150.0][..]),
     ) {
         let whole = |(first, rest): &(&str, Vec<String>)| format!("{first} {}", rest.join("\n"));
@@ -1205,10 +1500,11 @@ proptest! {
         let input = everything(&streams, &procedures);
         let [left, bottom, across, up] =
             [corner.0, corner.1, sides.0, sides.1].map(|tenths| f64::from(tenths) / 10.0);
-        let keep = rect(left, bottom, left + across, bottom + up);
+        let area = rect(left, bottom, left + across, bottom + up);
+        let keep = if excludes { Kept::Around(area) } else { Kept::In(area) };
         let before = Document::open(input).expect("it opens");
         let mut editor = before.editor();
-        let report = trim::apply(&mut editor, &TrimOptions::to(keep)).expect("it trims");
+        let report = trim::apply(&mut editor, &keep.options()).expect("it trims");
         let after = Document::open(editor.save(&WriteOptions::default())).expect("it opens");
         let is_as_it_was = |left: &TrimLeft| left.why != WhyLeft::Unread;
         let stays = report.left.iter().any(is_as_it_was) && !editor.is_dirty();
@@ -1220,7 +1516,7 @@ proptest! {
                 let content = self::content(&after, 4);
                 prop_assert!(other.is_none(), "{other:?} of {keep:?} {report:?}\n{content}");
                 let mut again = after.editor();
-                let more = trim::apply(&mut again, &TrimOptions::to(keep)).expect("it trims");
+                let more = trim::apply(&mut again, &keep.options()).expect("it trims");
                 prop_assert!(!again.is_dirty(), "{keep:?} {report:?} {more:?}\n{content}");
             }
         }

@@ -39,9 +39,9 @@ use tinker_pdf_cos::{CosDocument, Dict, Name, ObjRef, Object, Resolve, StreamDat
 use tinker_pdf_crypto::sha2::sha256;
 
 use super::borrowers::{Borrowers, What};
-use super::bounds::{corners, Bounds, EVERYWHERE};
+use super::bounds::{corners, Bounds};
 use super::glyphs::{points_of, Flat, Procedure};
-use super::marks::Marks;
+use super::marks::{Marks, Through};
 use super::objects::{Another, Objects};
 use super::{contents_of, FilterError, PageWritten, Pass};
 use crate::drawers::{Drawers, Way};
@@ -176,6 +176,11 @@ pub(crate) trait DrawnFilter {
         let _ = (at, operation);
     }
 
+    /// The content of another page is about to run: `page` is what is read of it, where it is.
+    fn page(&mut self, page: Option<&cos_pages::Page>) {
+        let _ = page;
+    }
+
     /// Whether [`DrawnFilter::marks`] is told anything.
     fn reads_marks(&self) -> bool {
         false
@@ -285,10 +290,10 @@ pub(crate) struct Running<H> {
     pub(super) scope: SharedScope,
     brings: bool,
     begun: bool,
-    /// Whether it is clipped to a box of its own (8.10.1), and the box of what is let
-    /// through where the operator at hand stands.
+    /// Whether it is clipped to a box of its own (8.10.1), and what is let through where
+    /// the operator at hand stands.
     is_boxed: bool,
-    clip: Option<Bounds>,
+    through: Through,
     /// The name the operator at hand draws a form or sets a state by.
     drawn: Vec<u8>,
     /// How that operator may run a stream, where it has run none.
@@ -642,6 +647,7 @@ impl Pass<'_> {
         let content = contents_of(self.editor, page);
         let work = self.editor.work().cloned();
         let read = cos_pages::at_counted(view, index, work.as_deref());
+        filter.page(read.as_ref());
         if read.is_none() || content.parts.iter().any(|(_, span)| span.is_none()) {
             let held = filter.begin(How::Page, None);
             filter.ended(held, CameTo::Unread(page), None);
@@ -1143,7 +1149,7 @@ impl<H> Running<H> {
             brings: true,
             begun: false,
             is_boxed: false,
-            clip: Some(EVERYWHERE),
+            through: Through::ALL,
             drawn: Vec::new(),
             waits: None,
             is_told: false,
@@ -1171,11 +1177,11 @@ impl<H> Running<H> {
         self.is_boxed
     }
 
-    /// The box, in the space of the root, of what the clips let through that are in force
-    /// where the operator at hand stands: `None` where that is nothing. Nothing is known of
-    /// them where the filter does not ask ([`DrawnFilter::reads_marks`]).
-    pub(crate) fn clip(&self) -> Option<Bounds> {
-        self.clip
+    /// What the clips let through that are in force where the operator at hand stands, in the
+    /// space of the root. Nothing is known of them where the filter does not ask
+    /// ([`DrawnFilter::reads_marks`]).
+    pub(crate) fn through(&self) -> &Through {
+        &self.through
     }
 
     /// Whether its names stand in resources of its own, and not in those of what draws
@@ -1828,7 +1834,7 @@ impl<F: DrawnFilter> Device for Drawing<'_, F> {
             }
         }
         if let Some(marks) = &self.marks {
-            at.clip = marks.clip();
+            at.through = marks.through();
         }
         at.is_told = at.tells(operation);
         match at.is_told {
@@ -1903,11 +1909,11 @@ impl<F: DrawnFilter> Device for Drawing<'_, F> {
         });
     }
 
-    fn clip_path(&mut self, path: &[PathSegment], _state: &GraphicsState, _even_odd: bool) {
+    fn clip_path(&mut self, path: &[PathSegment], _state: &GraphicsState, even_odd: bool) {
         let at = self.nested.last_mut().unwrap_or(&mut self.root);
         // Before any operator of its own.
         at.is_boxed |= self.ignored == 0 && !at.begun;
-        self.clipped(|marks| marks.clips(path));
+        self.clipped(|marks| marks.clips(path, even_odd));
     }
 
     fn save_state(&mut self) {

@@ -1,11 +1,12 @@
 //! What the operators of a stream mark: the box of each paint where the stream is drawn,
 //! as far as the clips in force let it show (8.5.4, 9.3.6).
 
+use tinker_pdf_content::text::rectangles;
 use tinker_pdf_content::{Glyph, GraphicsState, PathSegment, TextObjects};
 use tinker_pdf_raster::fill::FillScratch;
 use tinker_pdf_render::GlyphSource;
 
-use super::bounds::{bounds_of, corners, meet, union, Bounds, EVERYWHERE};
+use super::bounds::{bounds_of, corners, holds, meet, union, Bounds, EVERYWHERE};
 use crate::analysis::{
     mesh_box, outline_box, outline_path, path_box, pen_box, raster_path, stroke_style,
     STROKE_TOLERANCE,
@@ -23,11 +24,79 @@ const PIXEL: f64 = 1.0;
 const PAST_UNKNOWN: f64 = 0.2;
 const PAST_UNNAMED: f64 = 1.0;
 
+/// How many holes in a clip are held.
+const MAX_HOLES: usize = 4;
+
+/// What the clips in force let through, as far as boxes say it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Through {
+    /// The box of that; `None` where it is nothing.
+    bounds: Option<Bounds>,
+    /// Boxes in which nothing of that is let through: of the clips by two rectangles, one in
+    /// the other, that go by the even-odd rule (8.5.3.3.3).
+    holes: [Option<Bounds>; MAX_HOLES],
+}
+
+impl Through {
+    /// All there is.
+    pub(super) const ALL: Through = Through {
+        bounds: Some(EVERYWHERE),
+        holes: [None; MAX_HOLES],
+    };
+
+    /// The box of what is let through; `None` where that is nothing.
+    pub(crate) fn bounds(&self) -> Option<Bounds> {
+        self.bounds
+    }
+
+    /// Whether nothing in `area` is let through, but for its sides, for that is left out.
+    pub(crate) fn leaves_out(&self, area: Bounds) -> bool {
+        self.holes.iter().flatten().any(|hole| holds(*hole, area))
+    }
+
+    /// The box of what shows of a paint in `own`; `None` where that is nothing. Where the
+    /// side of a clip is in a pixel, that shows of what is on both sides: so all is taken to
+    /// show of a paint as near as that to what is let through.
+    fn shown(&self, own: Bounds) -> Option<Bounds> {
+        let near = grown(own, (PIXEL, PIXEL));
+        let bounds = self.bounds.filter(|_| !self.leaves_out(near))?;
+        meet(bounds, near).map(|_| meet(bounds, own).unwrap_or(own))
+    }
+
+    /// Only what is in `path` is let through any more.
+    fn clip(&mut self, path: &[PathSegment], even_odd: bool) {
+        self.meet(Marks::filled(path));
+        let hole = even_odd.then(|| hole(path)).flatten();
+        let mut free = self.holes.iter_mut().filter(|held| held.is_none());
+        if let (Some(free), Some(_)) = (free.next(), hole) {
+            *free = hole;
+        }
+    }
+
+    fn meet(&mut self, bounds: Option<Bounds>) {
+        let both = self.bounds.zip(bounds);
+        self.bounds = both.and_then(|(own, bounds)| meet(own, bounds));
+    }
+}
+
+/// What a path of two rectangles leaves out of the one where the other is in that, under the
+/// even-odd rule.
+fn hole(path: &[PathSegment]) -> Option<Bounds> {
+    let (rectangles, true) = rectangles(path) else {
+        return None;
+    };
+    let [first, second] = <[_; 2]>::try_from(rectangles).ok()?.map(Bounds::from);
+    match (holds(first, second), holds(second, first)) {
+        (true, _) => Some(second),
+        (_, true) => Some(first),
+        _ => None,
+    }
+}
+
 /// Where paints are let through, and whose they are.
 #[derive(Clone, Copy, Debug)]
 struct Clip {
-    /// The box of the clip, `None` of one that lets nothing through.
-    bounds: Option<Bounds>,
+    through: Through,
     /// Whether what is painted is a mask's, of a stream that nothing is told of: it is
     /// no paint of the operator at hand, which draws that.
     is_masking: bool,
@@ -53,7 +122,7 @@ impl Marks {
     pub(super) fn new() -> Marks {
         Marks {
             clip: Clip {
-                bounds: Some(EVERYWHERE),
+                through: Through::ALL,
                 is_masking: false,
             },
             saved: Vec::new(),
@@ -66,14 +135,14 @@ impl Marks {
     /// where the clip lets nothing of that through. `None` of one that is of no operator at
     /// hand.
     pub(super) fn shows(&self, own: Bounds) -> Option<(Bounds, bool)> {
-        let shown = self.clip.bounds.and_then(|clip| meet(clip, own));
+        let shown = self.clip.through.shown(own);
         let shown = shown.map_or((own, false), |shown| (shown, true));
         (!self.clip.is_masking).then_some(shown)
     }
 
-    /// The box of what the clips in force let through; `None` where that is nothing.
-    pub(super) fn clip(&self) -> Option<Bounds> {
-        self.clip.bounds
+    /// What the clips in force let through.
+    pub(super) fn through(&self) -> Through {
+        self.clip.through
     }
 
     pub(super) fn save(&mut self) {
@@ -97,7 +166,7 @@ impl Marks {
     pub(super) fn begin_mask(&mut self, is_untold: bool) {
         self.begin_form();
         self.clip = Clip {
-            bounds: Some(EVERYWHERE),
+            through: Through::ALL,
             is_masking: self.clip.is_masking || is_untold,
         };
     }
@@ -109,15 +178,10 @@ impl Marks {
     }
 
     /// What is painted from here on shows only inside `path` too.
-    pub(super) fn clips(&mut self, path: &[PathSegment]) {
+    pub(super) fn clips(&mut self, path: &[PathSegment], even_odd: bool) {
         if !path.is_empty() {
-            self.clips_to(Marks::filled(path));
+            self.clip.through.clip(path, even_odd);
         }
-    }
-
-    fn clips_to(&mut self, bounds: Option<Bounds>) {
-        let clip = self.clip.bounds.zip(bounds);
-        self.clip.bounds = clip.and_then(|(clip, bounds)| meet(clip, bounds));
     }
 
     pub(super) fn begin_text(&mut self) {
@@ -127,7 +191,7 @@ impl Marks {
     pub(super) fn end_text(&mut self) {
         let Clipping { is_asked, bounds } = self.texts.end();
         if is_asked {
-            self.clips_to(bounds);
+            self.clip.through.meet(bounds);
         }
     }
 
@@ -240,4 +304,69 @@ fn em_box(glyph: &Glyph) -> Option<Bounds> {
 /// down.
 fn grown([x0, y0, x1, y1]: Bounds, (across, up): (f64, f64)) -> Bounds {
     [x0 - across, y0 - up, x1 + across, y1 + up]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The path of `each`, one rectangle after another.
+    fn path(each: &[Bounds]) -> Vec<PathSegment> {
+        let segments = each.iter().flat_map(|bounds| {
+            let [(x, y), rest @ ..] = corners(*bounds);
+            let begins = std::iter::once(PathSegment::MoveTo { x, y });
+            let lines = rest.map(|(x, y)| PathSegment::LineTo { x, y });
+            begins.chain(lines).chain([PathSegment::Close])
+        });
+        segments.collect()
+    }
+
+    /// What is let through is the box of each clip, and under the even-odd rule not what is in
+    /// it of a second rectangle (8.5.3.3.3); of a paint within a pixel of that all shows.
+    #[test]
+    fn a_clip_lets_a_box_through_and_leaves_one_out() {
+        let through = |each: &[Bounds], even_odd: bool| {
+            let mut through = Through::ALL;
+            through.clip(&path(each), even_odd);
+            through
+        };
+        let [outer, inner] = [[0.0, 0.0, 100.0, 100.0], [20.0, 20.0, 60.0, 60.0]];
+        for each in [[outer, inner], [inner, outer]] {
+            let ring = through(&each, true);
+            assert_eq!(ring.bounds(), Some(outer));
+            assert!(ring.leaves_out(inner) && ring.leaves_out([30.0, 20.0, 40.0, 60.0]));
+            assert!(!ring.leaves_out([19.0, 20.0, 60.0, 60.0]));
+            assert_eq!(ring.shown([22.0, 22.0, 58.0, 58.0]), None);
+            for own in [inner, [20.5, 30.0, 40.0, 40.0], [10.0, 30.0, 40.0, 40.0]] {
+                assert_eq!(ring.shown(own), Some(own));
+            }
+            // By the other rule there is no more to it than its box.
+            let whole = through(&each, false);
+            assert_eq!(whole.bounds(), Some(outer));
+            assert!(!whole.leaves_out(inner));
+        }
+        // One rectangle, two of which neither is in the other, and three leave nothing out.
+        let across = [50.0, 50.0, 150.0, 70.0];
+        for each in [&[outer][..], &[outer, across], &[outer, inner, inner]] {
+            assert!(!through(each, true).leaves_out(inner), "{each:?}");
+        }
+
+        let clip = through(&[outer], false);
+        let shown = |x: f64| clip.shown([x, 10.0, x + 20.0, 20.0]);
+        assert_eq!(shown(90.0), Some([90.0, 10.0, 100.0, 20.0]));
+        assert_eq!(shown(100.6), Some([100.6, 10.0, 120.6, 20.0]));
+        assert_eq!(shown(101.5), None);
+
+        // What one clip leaves out another does not bring back, however many there are.
+        let mut each = through(&[outer, inner], true);
+        for at in 0..2 * MAX_HOLES {
+            each.clip(&path(&[outer, [at as f64, 0.0, 90.0, 10.0]]), true);
+        }
+        assert!(each.leaves_out(inner));
+        assert_eq!(each.bounds(), Some(outer));
+        each.clip(&path(&[across]), false);
+        assert_eq!(each.bounds(), Some([50.0, 50.0, 100.0, 70.0]));
+        each.meet(None);
+        assert_eq!((each.bounds(), each.shown(outer)), (None, None));
+    }
 }

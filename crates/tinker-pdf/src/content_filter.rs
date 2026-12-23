@@ -90,6 +90,7 @@ pub(crate) use drawn::{
     without, CameTo, Drawn, DrawnFilter, How, Mark, Marked, Running, MAX_OPEN_SAVES,
 };
 pub(crate) use glyphs::Flat;
+pub(crate) use marks::Through;
 pub(crate) use objects::{Another, Objects, Part};
 pub(crate) use paths::{constructs, ends_path, paints_path, takes_numbers, Moved};
 

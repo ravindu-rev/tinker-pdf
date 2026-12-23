@@ -37,6 +37,11 @@ pub(crate) fn meet(a: Bounds, b: Bounds) -> Option<Bounds> {
     (met[0] <= met[2] && met[1] <= met[3]).then_some(met)
 }
 
+/// Whether all of `own` is in `around`.
+pub(crate) fn holds(around: Bounds, own: Bounds) -> bool {
+    meet(around, own) == Some(own)
+}
+
 /// The box of two.
 pub(crate) fn union(a: Bounds, b: Bounds) -> Bounds {
     [

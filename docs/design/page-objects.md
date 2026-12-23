@@ -616,14 +616,19 @@ a form or a group that is named and that nothing drew.
   the operators that ask for a running stream taken out. What the filter leaves as it was
   has no such second run and may name the stream too, so a filter is told of it
   (`DrawnFilter::declines`).
-- *What is painted, and where.* A filter that asks for it (`DrawnFilter::reads_marks`) is
-  told of each thing that an operator paints: whether a path is filled or stroked, a glyph,
-  an image or a shading, in which state, and the box of it on the page, as far as the clips
-  in force there let it show (8.5.4, 9.3.6). The boxes are those the analysis of a page
-  reads, with a pen of a point at least. They hold every pixel that a render at 72 dots to
-  the inch or more paints: a glyph reaches a point past its outline. What the clips let
-  through is followed as a box too, from save to save, into forms and out, and through the
-  glyphs that a text object clips by.
+- *What is painted, and where.* A filter that asks for it (`DrawnFilter::reads_marks`)
+  is told of each thing that an operator paints: whether a path is filled or stroked, a
+  glyph, an image or a shading, in which state, and the box of it on the page, as far as
+  the clips in force there let it show (8.5.4, 9.3.6). The boxes are those the analysis
+  of a page reads, with a pen of a point at least. They hold every pixel that a render
+  at 72 dots to the inch or more paints: a glyph reaches a point past its outline. What
+  the clips let through is followed as a box too, from save to save, into forms and out,
+  and through the glyphs that a text object clips by, together with the boxes that such
+  clips left out as are the inner one of two rectangles under the even-odd rule
+  (8.5.3.3.3). What ends within a pixel of where a clip does is told as showing all of
+  itself.
+- *Which page.* A filter that measures against the page is told of it, with its boxes and its
+  rotation, before the content of the page is run (`DrawnFilter::page`).
 - *What a glyph's procedure runs* while the filter is told of the operator that shows it is
   told too (`DrawnFilter::passes`), and nothing can be said of it there: a path goes on from
   where one ended before it, and a clip that waits in it is in force after what is painted

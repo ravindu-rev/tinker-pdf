@@ -10,9 +10,7 @@ use tinker_pdf_cos::ObjRef;
 
 use super::runs::{Fate, Image, Kind, Run};
 use super::{TrimLeft, WhyLeft};
-use crate::content_filter::{
-    constructs, ends_path, takes_numbers, union, Bounds, How, Moved, MAX_OPEN_SAVES,
-};
+use crate::content_filter::{constructs, ends_path, takes_numbers, How, Moved, MAX_OPEN_SAVES};
 use crate::outline_text::{asks, sets, shown};
 
 /// How many pieces of a stream are held that may be taken out of it yet, and how many
@@ -160,12 +158,33 @@ pub(super) struct Paint {
     pub(super) knocks_out: Option<bool>,
 }
 
+/// Where the paints of one operator stand, each told by itself.
+#[derive(Clone, Copy, Default)]
+struct Standing {
+    /// Whether there is any.
+    paints: bool,
+    /// Whether one is in what is kept, or partly.
+    is_kept: bool,
+    /// Whether one shows that is not, or not wholly.
+    is_seen: bool,
+}
+
+impl Standing {
+    fn append(&mut self, other: Standing) {
+        self.paints |= other.paints;
+        self.is_kept |= other.is_kept;
+        self.is_seen |= other.is_seen;
+    }
+
+    fn is_outside(self) -> bool {
+        self.paints && !self.is_kept
+    }
+}
+
 /// What the operator at hand paints, as far as that is told.
 #[derive(Default)]
 pub(super) struct Painted {
-    /// The box of what shows of it, and of what the clips in force let nothing through of.
-    shown: Option<Bounds>,
-    hidden: Option<Bounds>,
+    standing: Standing,
     each: Vec<Paint>,
     /// Whether there was more than is told apart.
     is_over: bool,
@@ -183,34 +202,19 @@ impl Painted {
         }
     }
 
-    pub(super) fn reach(&mut self, bounds: Bounds, shows: bool) {
-        let own = match shows {
-            true => &mut self.shown,
-            false => &mut self.hidden,
-        };
-        *own = Some(own.map_or(bounds, |own| union(own, bounds)));
-    }
-
-    /// Where it stands, by what shows of it where anything does; `of` says where a box
-    /// stands.
-    pub(super) fn stands(&self, of: impl FnOnce(Bounds) -> Stands) -> Option<Stands> {
-        if let Some(shown) = self.shown {
-            return Some(of(shown));
-        }
-        // What does not show anywhere needs no clip.
-        self.hidden.map(|hidden| match of(hidden) {
-            Stands::Outside => Stands::Outside,
-            _ => Stands::Inside,
-        })
+    /// One of its paints `stands` there, by what shows of it where any does.
+    pub(super) fn reach(&mut self, stands: Stands, shows: bool) {
+        self.standing.append(Standing {
+            paints: true,
+            is_kept: stands != Stands::Outside,
+            // What does not show anywhere needs no clip.
+            is_seen: shows && stands != Stands::Inside,
+        });
     }
 
     /// What is painted after it by something else that is drawn there.
     fn append(&mut self, other: Painted) {
-        for (bounds, shows) in [(other.shown, true), (other.hidden, false)] {
-            if let Some(bounds) = bounds {
-                self.reach(bounds, shows);
-            }
-        }
+        self.standing.append(other.standing);
         other.each.into_iter().for_each(|paint| self.add(paint));
         self.is_over |= other.is_over;
     }
@@ -447,16 +451,17 @@ impl Held {
         }
     }
 
-    /// The operator at hand has run, and painted in `stands` where that is anywhere; where
-    /// it `is_passed` it asks for a form that was not run.
-    pub(super) fn has_run(&mut self, stands: Option<Stands>, is_passed: bool, edits: &mut Edits) {
+    /// The operator at hand has run; where it `is_passed` it asks for a form that was not.
+    pub(super) fn has_run(&mut self, is_passed: bool, edits: &mut Edits) {
         let painted = mem::take(&mut self.painted);
         // What is one is trimmed where it is drawn.
-        let stands = match self.as_one {
-            AsOne::No => stands,
-            _ => stands.map(|_| Stands::Inside),
+        let is_one = self.as_one != AsOne::No;
+        let stands = Standing {
+            is_kept: painted.standing.is_kept || is_one,
+            is_seen: painted.standing.is_seen && !is_one && !self.is_hidden,
+            ..painted.standing
         };
-        let is_outside = stands == Some(Stands::Outside);
+        let is_outside = stands.is_outside();
         let shows_procedure = mem::take(&mut self.shows_procedure);
         let (now, passed) = (mem::take(&mut self.now), self.passed.take());
         let is_mixed = self.is_in_text || !matches!(now, Now::Shows(_));
@@ -487,9 +492,7 @@ impl Held {
                 None if is_outside && self.is_unended => self.stays_unread(),
                 None if is_outside => self.defers(painted, object, edits),
                 _ => {
-                    // What is outside and does not show anywhere needs no clip.
-                    let is_seen = !is_outside || painted.shown.is_some();
-                    self.stays(stands.map(|stands| if is_seen { stands } else { Stands::Inside }));
+                    self.stays(stands);
                     self.takes(painted, false, edits);
                 }
             },
@@ -507,12 +510,12 @@ impl Held {
         }
     }
 
-    /// What the operator at hand paints stays, in `stands` where it paints anything.
-    fn stays(&mut self, stands: Option<Stands>) {
-        self.paints |= stands.is_some();
-        // It is something else that has it stay where it is outside.
-        self.crosses |= matches!(stands, Some(Stands::Across | Stands::Outside));
-        self.tally.clipped += usize::from(stands == Some(Stands::Across));
+    /// What the operator at hand paints stays, where that `stands`. It is something else that
+    /// has it stay where all of it is outside.
+    fn stays(&mut self, stands: Standing) {
+        self.paints |= stands.paints;
+        self.crosses |= stands.is_seen;
+        self.tally.clipped += usize::from(stands.is_seen && stands.is_kept);
     }
 
     /// The operator at hand stays that paints nobody knows where.
@@ -522,9 +525,9 @@ impl Held {
     }
 
     /// The operator at hand paints the path that was under construction, and ends it.
-    fn paint(&mut self, stands: Option<Stands>, painted: Painted, edits: &mut Edits) {
+    fn paint(&mut self, stands: Standing, painted: Painted, edits: &mut Edits) {
         let Made { is_open, places } = mem::take(&mut self.made);
-        let goes = stands == Some(Stands::Outside);
+        let goes = stands.is_outside();
         if goes {
             self.tally.removed += 1;
             // What ends there may not be where the path did.
@@ -534,24 +537,26 @@ impl Held {
                 false => places.take_out_with(edits),
             }
         }
-        self.stays(stands.filter(|_| !goes));
+        if !goes {
+            self.stays(stands);
+        }
         self.takes(painted, goes, edits);
         self.end_path(is_open, edits);
     }
 
     /// `show` has shown what it does. What it leaves of the text matrices is written where
     /// something goes on from there. Whether it goes.
-    fn show(&mut self, show: Show, stands: Option<Stands>, edits: &mut Edits) -> bool {
-        let is_known = show.is_whole && (stands.is_some() || !show.asks);
-        let is_moot = stands.is_none() && self.is_pen_moved && show.moves.is_none();
-        let goes = is_known && (stands == Some(Stands::Outside) || is_moot);
-        if show.clips && stands.is_some() {
+    fn show(&mut self, show: Show, stands: Standing, edits: &mut Edits) -> bool {
+        let is_known = show.is_whole && (stands.paints || !show.asks);
+        let is_moot = !stands.paints && self.is_pen_moved && show.moves.is_none();
+        let goes = is_known && (stands.is_outside() || is_moot);
+        if show.clips && stands.paints {
             let clipping = self.clips.gathered();
             clipping.is_asked = true;
             clipping.stays |= !goes;
         }
         if goes {
-            self.tally.removed += usize::from(stands.is_some());
+            self.tally.removed += usize::from(stands.paints);
             edits.remove();
             if let Some(moves) = show.moves {
                 self.set_line(&show.line, edits);
@@ -740,14 +745,14 @@ impl Held {
     }
 
     /// Whether the form it is of is to go with what draws it: nothing stays in it, and
-    /// nothing goes on from it. `of` says where a box stands.
-    pub(super) fn goes(&self, of: impl FnOnce(Bounds) -> Stands) -> bool {
+    /// nothing goes on from it.
+    pub(super) fn goes(&self) -> bool {
         if self.is_apart || self.is_within || self.path.is_clip {
             return false;
         }
         match self.as_one {
             AsOne::No => self.tally.removed > 0 && !self.paints,
-            AsOne::Whole => !self.is_unread && self.whole.stands(of) == Some(Stands::Outside),
+            AsOne::Whole => !self.is_unread && self.whole.standing.is_outside(),
             AsOne::Part => false,
         }
     }
