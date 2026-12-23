@@ -1178,6 +1178,39 @@ fn an_ink_annotation_strokes_each_of_its_paths() {
     }
 }
 
+/// A stroke that is an object of its own is drawn once, however many references the list
+/// has to it and whichever way they go, so that what a file asks for is no more than it
+/// holds. One that the list holds twice is there twice, and a reference that leads nowhere
+/// is no stroke.
+#[test]
+fn a_stroke_is_drawn_once_whichever_way_it_is_reached() {
+    let mut objects = vec!["[10 20 50 60]", "4 0 R", "5 0 R", "[10 80 90 80]", "8 0 R"];
+    // Two hundred ways to the first, each an object of its own.
+    objects.extend(["4 0 R"; 200]);
+    let doc = form_doc("", &objects);
+    let ways: Vec<String> = (9..209).map(|num| format!("{num} 0 R")).collect();
+    let ways = format!("[{}]", ways.join(" "));
+    let strokes = |list: &str| {
+        let ink = format!("<< /Subtype /Ink /Rect [0 0 100 100] /InkList {list} >>");
+        content_of(&doc, &ink).map(|content| content.matches(" m\n").count())
+    };
+    for (list, drawn) in [
+        ("[4 0 R]", Some(1)),
+        ("[4 0 R 4 0 R]", Some(1)),
+        ("[5 0 R 4 0 R]", Some(1)),
+        ("[4 0 R 6 0 R]", Some(1)),
+        ("[6 0 R 5 0 R]", Some(1)),
+        (&ways, Some(1)),
+        ("[6 0 R 7 0 R 5 0 R 7 0 R]", Some(2)),
+        ("[[10 20 50 60] 4 0 R [10 20 50 60]]", Some(3)),
+        ("[8 0 R]", None),
+        ("[4 0 R 8 0 R]", None),
+        ("[4 0 R 999 0 R]", None),
+    ] {
+        assert_eq!(strokes(list), drawn, "{list}");
+    }
+}
+
 /// A one-page file whose interactive form's `/DR` holds `fonts`, with
 /// `objects` from object 4 on, all written as PDF text.
 pub(crate) fn form_doc(fonts: &str, objects: &[&str]) -> CosDocument {

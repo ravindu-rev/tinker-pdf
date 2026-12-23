@@ -1,8 +1,12 @@
 //! Reading an annotation's dictionary: each entry as its table says it is, or
 //! [`Malformed`].
 
+use std::collections::HashSet;
+use std::sync::Arc;
+
 use crate::build::BlendMode;
-use crate::object::{Dict, Object};
+use crate::limits;
+use crate::object::{Dict, ObjRef, Object};
 use crate::pages::Rect;
 use crate::resolve::Resolve;
 
@@ -153,6 +157,33 @@ pub(super) fn items_in(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Entry<Vec<
         .as_array()
         .map(|items| Some(items.to_vec()))
         .ok_or(Malformed)
+}
+
+/// What `item` of an array is, wherever that is: followed through each reference there is
+/// to it, each of which is followed once by all that share `followed`. `Ok(None)` where one
+/// of them has been, since it is what was found then, and [`Malformed`] where they lead
+/// nowhere.
+pub(super) fn followed_once(
+    doc: &dyn Resolve,
+    item: &Object,
+    followed: &mut HashSet<ObjRef>,
+) -> Entry<Arc<Object>> {
+    let Some(mut next) = item.as_objref() else {
+        return Ok(Some(Arc::new(item.clone())));
+    };
+    let mut own = Vec::new();
+    while own.len() < limits::MAX_RESOLVE_DEPTH as usize && !own.contains(&next) {
+        if !followed.insert(next) {
+            return Ok(None);
+        }
+        own.push(next);
+        let object = doc.get(next).map_err(|_| Malformed)?;
+        match object.as_objref() {
+            Some(further) => next = further,
+            None => return Ok(Some(object)),
+        }
+    }
+    Err(Malformed)
 }
 
 /// A boolean entry, false when it is absent; [`Malformed`] for anything else.

@@ -1,6 +1,8 @@
 //! The annotations that are their points: a line (12.5.6.7), a polygon and a
 //! polyline (12.5.6.9) and an ink path (12.5.6.13), with Table 176's endings.
 
+use std::collections::HashSet;
+
 use crate::object::{Dict, Object};
 use crate::pages::Rect;
 use crate::resolve::Resolve;
@@ -8,8 +10,8 @@ use crate::resolve::Resolve;
 use super::caption::Caption;
 use super::cloud::{self, Cloud};
 use super::entries::{
-    border_width, color_of, number_of, numbers_in, numbers_of, points_of, stroke_color_of,
-    Malformed,
+    border_width, color_of, followed_once, number_of, numbers_in, numbers_of, points_of,
+    stroke_color_of, Malformed,
 };
 use super::extent::{painted, Extent};
 use super::paint::{circle, contrast, op, set_up, unit, Paint, Point};
@@ -453,10 +455,11 @@ pub(super) fn polygon_extent(doc: &dyn Resolve, annotation: &Dict, closed: bool)
 /// alternating x and y coordinates.
 ///
 /// A path written as a reference is followed once: a second reference to
-/// the same array is the same path again, and skipping it keeps what a
-/// small file can ask for to what it holds — `[5 0 R 5 0 R ...]` would
-/// otherwise draw one large array as many times as the list names it, and
-/// under `/CA` a stroke drawn twice over itself is darker than one.
+/// the same array, or to another reference to it, is the same path again, and
+/// skipping it keeps what a small file can ask for to what it holds —
+/// `[5 0 R 5 0 R ...]` would otherwise draw one large array as many times as
+/// the list names it, and under `/CA` a stroke drawn twice over itself is
+/// darker than one.
 ///
 /// A list that is not an array, or holds a path that is not an even count
 /// of finite numbers, is [`Malformed`]; an empty path draws nothing.
@@ -465,13 +468,13 @@ pub(super) fn ink_paths(doc: &dyn Resolve, dict: &Dict) -> Result<Vec<Vec<Point>
     if list.is_null() {
         return Ok(Vec::new());
     }
-    let mut seen = std::collections::HashSet::new();
+    let mut followed = HashSet::new();
     let mut paths = Vec::new();
     for item in list.as_array().ok_or(Malformed)? {
-        if item.as_objref().is_some_and(|r| !seen.insert(r)) {
+        let Some(path) = followed_once(doc, item, &mut followed)? else {
             continue;
-        }
-        let points = points_of(&numbers_in(doc, &doc.resolve(item))?)?;
+        };
+        let points = points_of(&numbers_in(doc, &path)?)?;
         if !points.is_empty() {
             paths.push(points);
         }
