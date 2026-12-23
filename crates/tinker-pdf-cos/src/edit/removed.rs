@@ -223,7 +223,8 @@ impl DocumentEditor {
             }
             let mut label = label.unwrap_or_default();
             if counts && on > 0 {
-                let number = label.get_int(start).unwrap_or(1).max(1);
+                let number = self.resolve_key(&label, start).as_int();
+                let number = number.unwrap_or(1).max(1);
                 label.insert(start, Object::Int(number.saturating_add(on)));
             }
             if label.is_empty() {
@@ -271,7 +272,7 @@ impl DocumentEditor {
         let mut places = BTreeSet::new();
         for page in &pages {
             let page = self.dict_of(*page).unwrap_or_default();
-            places.extend(page.get_int(on));
+            places.extend(self.resolve_key(&page, on).as_int());
         }
         for key in [&b"Annots"[..], b"B"].map(|key| self.intern(key)) {
             let listed = |page: &ObjRef| -> Vec<ObjRef> {
@@ -287,7 +288,7 @@ impl DocumentEditor {
             for at in pages.iter().flat_map(listed) {
                 if !stay.contains(&at.num) {
                     let itself = self.dict_of(at).unwrap_or_default();
-                    places.extend(itself.get_int(own));
+                    places.extend(self.resolve_key(&itself, own).as_int());
                     gone.objects.insert(at.num);
                 }
             }
@@ -307,7 +308,7 @@ impl DocumentEditor {
                 let link = self.dict_of(at).filter(|link| self.is_led_away(link, gone));
                 if let Some(link) = link {
                     gone.objects.insert(at.num);
-                    places.extend(link.get_int(own));
+                    places.extend(self.resolve_key(&link, own).as_int());
                 }
             }
         }
@@ -1689,6 +1690,46 @@ mod tests {
         assert_eq!(names, [(b"one".to_vec(), Object::Ref(at(22)))]);
     }
 
+    /// The place a page, an annotation on it and a link to it have in the tree of
+    /// parents may each be an object of its own (7.3.10).
+    #[test]
+    fn a_place_in_the_tree_of_parents_may_be_named() {
+        let editor = left(
+            "/StructTreeRoot 20 0 R",
+            &[
+                (
+                    3,
+                    "<< /Type /Page /Parent 2 0 R /StructParents 0 /Annots [34 0 R] >>",
+                ),
+                (
+                    4,
+                    "<< /Type /Page /Parent 2 0 R /StructParents 41 0 R /Annots [33 0 R] >>",
+                ),
+                (
+                    20,
+                    "<< /Type /StructTreeRoot /K [22 0 R] /ParentTree << /Nums \
+                      [0 [22 0 R] 1 [22 0 R] 2 22 0 R 3 22 0 R] >> >>",
+                ),
+                (22, "<< /S /P /P 20 0 R /Pg 3 0 R /K 0 >>"),
+                (
+                    33,
+                    "<< /Subtype /Stamp /Rect [0 0 9 9] /StructParent 42 0 R >>",
+                ),
+                (
+                    34,
+                    "<< /Subtype /Link /Rect [0 0 9 9] /StructParent 43 0 R /Dest [4 0 R /Fit] >>",
+                ),
+                (41, "1"),
+                (42, "2"),
+                (43, "3"),
+            ],
+        );
+        let root = editor.dict_of(at(20)).expect("the root");
+        let tree = root.get_ref(editor.intern(b"ParentTree"));
+        let tree = tree.expect("a tree of its own");
+        holds(&editor, tree.num, "<< /Nums [0 [22 0 R]] >>");
+    }
+
     #[test]
     fn a_part_begins_and_ends_on_a_page_there_is() {
         let editor = left(
@@ -1723,8 +1764,8 @@ mod tests {
     fn a_page_keeps_the_label_it_had() {
         let labels = "/PageLabels << /Nums [0 << /S /D /P (A-) /St 8 >> 2 << /P (cover) >> \
                       3 << /S /r >>] >>";
-        let labelled = |places: &[u32]| {
-            let mut editor = left(labels, &[]);
+        let labelled_by = |labels: &str, places: &[u32]| {
+            let mut editor = left(labels, &[(30, "7")]);
             editor.label_as_at(places);
             let catalog = editor.catalog().expect("a catalog");
             let tree = catalog.get(editor.intern(b"PageLabels")).cloned();
@@ -1740,6 +1781,7 @@ mod tests {
             });
             said.collect::<Vec<_>>()
         };
+        let labelled = |places: &[u32]| labelled_by(labels, places);
         let (a, cover) = (Some(b"A-".to_vec()), Some(b"cover".to_vec()));
         assert_eq!(
             labelled(&[0, 1, 2]),
@@ -1756,6 +1798,9 @@ mod tests {
         // One without a number says the same again.
         assert_eq!(labelled(&[2, 2]), [(0, cover, None)]);
         assert_eq!(labelled(&[3, 3]), [(0, None, None), (1, None, None)]);
+        // The first number of a range may be an object of its own (7.3.10).
+        let named = "/PageLabels << /Nums [0 << /S /D /St 30 0 R >>] >>";
+        assert_eq!(labelled_by(named, &[2, 3]), [(0, None, Some(9))]);
     }
 
     #[test]
