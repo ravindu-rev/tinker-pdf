@@ -351,8 +351,10 @@ impl Annotation {
 
     /// A file attached to a place on the page (12.5.6.15), its icon in `rect`.
     ///
-    /// `file` names a file outside the document, or one the document carries where
-    /// [`FileSpec::embedded`] says which stream it is.
+    /// `file` is one the document carries, which 7.11.4 has a file be that an annotation
+    /// attaches: what [`crate::annotate::embed`] answers with for one it does not carry yet.
+    /// [`FileSpec::embedded`] is its stream, by which
+    /// [`crate::Document::embedded_file_data`] reads it back.
     #[must_use]
     pub fn file_attachment(rect: (f64, f64, f64, f64), file: FileSpec) -> Annotation {
         let payload = AnnotationPayload::FileAttachment {

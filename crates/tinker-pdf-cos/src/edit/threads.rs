@@ -6,7 +6,7 @@
 //! It is read in a pop-up window, which its `/Popup` names and whose `/Parent` names it
 //! back (12.5.6.14). All of them are on its page.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::{without, DocumentEditor};
 use crate::name::Name;
@@ -94,12 +94,13 @@ struct Keys {
     markup: [Name; 18],
 }
 
-/// What a removal took from a page: the objects, and the places of the page's list that
-/// it emptied.
+/// What a removal took from a page: the objects, the places of the page's list that it
+/// emptied, and what they had the files they attached by, which nothing may have now.
 #[derive(Default)]
 struct Removed {
     objects: Vec<ObjRef>,
     places: Vec<usize>,
+    files: Vec<ObjRef>,
 }
 
 /// Which of `members` go when `asked` do: they, what answers them, what answers that, and
@@ -163,10 +164,10 @@ impl DocumentEditor {
     /// has it, and goes where it was an `Annot`, a `Link` or a `Form` with nothing else in
     /// it.
     ///
-    /// The look this editor drew for one goes with it. What else it referred to — the
-    /// appearance the file came with, a file that was attached — is no longer reached by
-    /// anything, and a save that collects garbage leaves it out
-    /// ([`crate::WriteOptions::garbage_collect`]).
+    /// The look this editor drew for one goes with it, and so does a file it attached that
+    /// nothing else has. What else it referred to — the appearance the document came with, a
+    /// sound — is no longer reached by anything, and a save that collects garbage leaves it
+    /// out ([`crate::WriteOptions::garbage_collect`]).
     ///
     /// `None`, with nothing changed, for an `r` that is no annotation of a page, and for a
     /// widget, which is a field's.
@@ -182,29 +183,60 @@ impl DocumentEditor {
             let first = Id::from(r);
             let listed = members.iter().any(|(id, _)| *id == first);
             (listed && own.kind != Kind::Widget).then(|| vec![first])
-        });
-        removed.map(|removed| removed.objects)
+        })?;
+        self.let_go_of(removed.files);
+        Some(removed.objects)
     }
 
-    /// Removes the annotations at the places `which` of page `page`'s list as
-    /// [`DocumentEditor::remove_annotation`] does each, one the page holds in place too.
-    /// The page is read once, however many they are. Returns the places, in order, of all
-    /// that left the list: those asked for, and what went with them.
+    /// Removes the annotations at places of the lists of pages, `which` having those of each
+    /// page, as [`DocumentEditor::remove_annotation`] does each, one a page holds in place
+    /// too. A page, and the document, are read once however many they are. Returns the
+    /// places, in order, of all that left each page's list: those asked for, and what went
+    /// with them.
     ///
-    /// An entry of the list that is no annotation is taken off it, and what it refers to
+    /// An entry of a list that is no annotation is taken off it, and what it refers to
     /// stays. `None`, with nothing changed, for a page or a place there is not, and where
     /// one of them is a widget.
-    pub fn remove_annotations(&mut self, page: u32, which: &[usize]) -> Option<Vec<usize>> {
-        let page = self.page_ref(page)?;
-        let removed = self.take_from(page, |listed, members| {
-            let members = members.get(..listed)?;
-            let asked = which.iter().map(|at| {
-                let (id, ties) = members.get(*at)?;
+    pub fn remove_annotations(
+        &mut self,
+        which: &BTreeMap<u32, Vec<usize>>,
+    ) -> Option<BTreeMap<u32, Vec<usize>>> {
+        // A page that the document has twice is one, whichever its annotations are asked of.
+        let mut pages: BTreeMap<ObjRef, (Vec<u32>, Vec<usize>)> = BTreeMap::new();
+        for (index, places) in which {
+            let (indices, all) = pages.entry(self.page_ref(*index)?).or_default();
+            indices.push(*index);
+            all.extend(places);
+        }
+        let mut asked = Vec::with_capacity(pages.len());
+        for (page, (indices, places)) in pages {
+            let (_, dict) = self.dictionary_at(page)?;
+            let list = self.annotations_of(&dict);
+            let members = self.members(&list);
+            let at = |at: usize| {
+                let (id, ties) = members.get(at).filter(|_| at < list.len())?;
                 (ties.kind != Kind::Widget).then_some(*id)
-            });
-            asked.collect()
-        });
-        removed.map(|removed| removed.places)
+            };
+            let ids: Option<Vec<Id>> = places.into_iter().map(at).collect();
+            asked.push((page, indices, ids?));
+        }
+
+        let (mut gone, mut files) = (BTreeMap::new(), Vec::new());
+        for (page, indices, ids) in asked {
+            let mut removed = self.take_from(page, |_, _| Some(ids)).unwrap_or_default();
+            files.append(&mut removed.files);
+            gone.extend(indices.into_iter().map(|at| (at, removed.places.clone())));
+        }
+        self.let_go_of(files);
+        Some(gone)
+    }
+
+    /// Deletes those of `files`, which annotations that are no more attached, that nothing
+    /// else in the document has. It is read only where there are any.
+    fn let_go_of(&mut self, files: Vec<ObjRef>) {
+        if !files.is_empty() {
+            self.let_go(files);
+        }
     }
 
     /// Removes from the page `page` those that `asked` has of how many it lists and of its
@@ -229,6 +261,12 @@ impl DocumentEditor {
         for (at, (mut entry, (id, ties))) in list.into_iter().zip(&members).enumerate() {
             if gone.contains(id) {
                 removed.places.push(at);
+                let held = Resolve::resolve(self, &entry);
+                if let Some(annotation) = held.as_dict() {
+                    let holder = ties.own.unwrap_or(page);
+                    let files = self.files_of(annotation, holder, |_| false);
+                    removed.files.extend(files);
+                }
                 continue;
             }
             // A window that is taken away by itself.
@@ -613,6 +651,11 @@ mod tests {
             .collect()
     }
 
+    /// The places `places` of page `page`'s list, as they are asked for and answered with.
+    fn on(page: u32, places: &[usize]) -> BTreeMap<u32, Vec<usize>> {
+        BTreeMap::from([(page, places.to_vec())])
+    }
+
     fn entry(editor: &DocumentEditor, of: u32, key: &[u8]) -> Option<u32> {
         let (_, dict) = editor.dictionary_at(r(of))?;
         dict.get_ref(editor.intern(key)).map(|r| r.num)
@@ -715,16 +758,18 @@ mod tests {
                 // What went with the first is not there to be asked for.
                 let there = listed(&each, FIRST).iter().position(|n| *n == num);
                 if let Some(at) = there {
-                    each.remove_annotations(0, &[at]).expect("it is there");
+                    let gone = each.remove_annotations(&on(0, &[at]));
+                    gone.expect("it is there");
                 }
             }
 
             let mut together = editor([&list, ""], &THREAD);
-            let gone = together.remove_annotations(0, &[b, a]);
+            let gone = together.remove_annotations(&on(0, &[b, a]));
             assert_eq!(state(&together), state(&each), "without {a} and {b}");
             let left = listed(&each, FIRST);
             let went = (0..10).filter(|at| !left.contains(&numbers[*at]));
-            assert_eq!(gone, Some(went.collect()), "with {a} and {b}");
+            let went: Vec<usize> = went.collect();
+            assert_eq!(gone, Some(on(0, &went)), "with {a} and {b}");
         }
     }
 
@@ -741,28 +786,58 @@ mod tests {
         ];
         let list = ["5 0 R 6 0 R 7 0 R 8 0 R 30 0 R 12 9 0 R", ""];
         let mut one = editor(list, &objects);
-        for (page, asked) in [
-            (0, vec![6]),
-            (0, vec![0, 6]),
-            (0, vec![7]),
-            (1, vec![0]),
-            (2, vec![]),
+        for asked in [
+            on(0, &[6]),
+            on(0, &[0, 6]),
+            on(0, &[7]),
+            on(1, &[0]),
+            on(2, &[]),
+            BTreeMap::from([(0, vec![0]), (1, vec![0])]),
         ] {
-            assert_eq!(
-                one.remove_annotations(page, &asked),
-                None,
-                "{asked:?} of {page}"
-            );
+            assert_eq!(one.remove_annotations(&asked), None, "{asked:?}");
         }
-        assert_eq!(one.remove_annotations(0, &[]), Some(Vec::new()));
+        assert_eq!(one.remove_annotations(&on(0, &[])), Some(on(0, &[])));
         assert!(!one.is_dirty());
 
-        assert_eq!(one.remove_annotations(0, &[1, 0]), Some(vec![0, 1, 2]));
+        let gone = one.remove_annotations(&on(0, &[1, 0]));
+        assert_eq!(gone, Some(on(0, &[0, 1, 2])));
         assert_eq!(listed(&one, FIRST), [8, 30, 0, 9]);
-        assert_eq!(one.remove_annotations(0, &[2, 0, 1]), Some(vec![0, 1, 2]));
+        let gone = one.remove_annotations(&on(0, &[2, 0, 1]));
+        assert_eq!(gone, Some(on(0, &[0, 1, 2])));
         assert_eq!(listed(&one, FIRST), [9]);
         let left = one.get(r(8)).expect("the string stays");
         assert!(left.as_string().is_some(), "{left:?}");
+    }
+
+    /// The annotations of several pages go together, one that two of them list from both, and
+    /// a page that the document has twice is one page.
+    #[test]
+    fn several_pages_are_rid_of_theirs_at_once() {
+        let square = "<< /Subtype /Square >>";
+        let circle = "<< /Subtype /Circle >>";
+        let list = ["5 0 R 6 0 R 7 0 R", "7 0 R 8 0 R"];
+        let objects = [square, circle, square, circle];
+        let mut two = editor(list, &objects);
+        let asked = BTreeMap::from([(0, vec![2, 0]), (1, vec![1])]);
+        let gone = BTreeMap::from([(0, vec![0, 2]), (1, vec![1])]);
+        assert_eq!(two.remove_annotations(&asked), Some(gone));
+        // What the first page had of it is gone from there, and from the document.
+        assert_eq!(listed(&two, FIRST), [6]);
+        assert_eq!(listed(&two, SECOND), [7]);
+        assert_eq!(two.dictionary_at(r(7)), None);
+
+        let mut same = editor(list, &objects);
+        let kids = [FIRST, SECOND, FIRST].map(Object::Ref).to_vec();
+        let mut root = same.dictionary_at(r(2)).expect("the root").1;
+        root.insert(Name::KIDS, Object::Array(kids));
+        root.insert(same.intern(b"Count"), Object::Int(3));
+        same.put(r(2), Object::Dict(root));
+        let doc = same.view().expect("it opens");
+        let mut same = DocumentEditor::new(doc);
+        let asked = BTreeMap::from([(0, vec![0]), (2, vec![1])]);
+        let gone = BTreeMap::from([(0, vec![0, 1]), (2, vec![0, 1])]);
+        assert_eq!(same.remove_annotations(&asked), Some(gone));
+        assert_eq!(listed(&same, FIRST), [7]);
     }
 
     /// Where a page is not the one `/P` names, and where it was is not where it is.

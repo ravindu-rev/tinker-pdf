@@ -681,6 +681,9 @@ it was.
   (`a_detached_file_that_something_else_has_stays`). A `/GoToE` action or a
   collection's `/D` that names the file is left naming it: a reader finds
   nothing there, and for a collection shows the document it is in.
+- `embed_file(&EmbeddedFile)` writes a file's stream and files it nowhere, for a
+  file specification that is not the document's own; `annotate::embed` is that
+  for an annotation (below).
 - `set_outline(&[OutlineEntry])` adds an outline or replaces one, in the
   builder's own vocabulary: a `Target::Page` is an **explicit** destination
   naming the page by reference (ruling 6), so it is never collapsed into a name
@@ -2178,6 +2181,22 @@ text is its parent's (`Elsewhere`); and what the model names without reading, wh
 a copy could not say again (`Unread`). An annotation that was itself read
 incompletely is refused whole, and so is one with another subtype's payload.
 
+**An annotation that attaches a file.** 7.11.4 has a file that an annotation attaches to
+its page (12.5.6.15) be in the document. `annotate::embed(&mut editor, &EmbeddedFile)`
+puts it there, with its size, its type, its dates and its checksum, and answers with the
+`FileSpec` that `Annotation::file_attachment` takes; one that names no embedded stream is
+refused. The annotation's payload says of the file its name, its description and its
+stream, and `Document::embedded_file_data(stream)` extracts it byte for byte, held against
+its checksum ([document-model](document-model.md);
+`file_attachment_annotations_round_trip`). The document's own files, which `attachments()`
+lists, are others. A `FileSpec` that is changed — another name, a description, the stream
+of another file — is written as a specification of that annotation's own, with what else
+the one before said of the file: its relationship, its item of a collection, the names of
+one system. A file outside the document that a producer attached all the same stays as it
+is stated until it is given another. A file that the annotation has no more, or that went
+with it, is deleted where nothing else in the document has it
+(`an_annotations_file_goes_with_it`).
+
 **Changing an annotation.** `annotate::update(&mut editor, reference, &annotation)`
 writes an annotation that was read and changed over the one it was, whether the file
 had it or the editor made it. Its points are lists to add to, change and clear —
@@ -2303,13 +2322,14 @@ read with no `in_reply_to`, and stays (`an_answer_to_nothing_is_a_comment`). In 
 document the annotation leaves the structure tree: the `/OBJR` of the element that had
 it and its key in the parent tree go, and so does that element where it is an `Annot`, a
 `Link` or a `Form` with nothing else in it, so that a link's text is still read in its
-place (`a_tagged_link_leaves_its_text`). What only the annotation referred to and this
-editor did not draw — the appearance it came with, an attached file — is left out by a
-save that collects garbage. A form's widget is its field's, and is refused.
-`annotate::remove_from(&mut editor, page, places)` does the same for several annotations
-of a page at once, each by its place in the page's list, so that one the page holds in
-place goes too and a page of thousands is read once; it answers with the places of the
-list that are gone (`several_annotations_of_a_page_are_removed`).
+place (`a_tagged_link_leaves_its_text`). The files it attached go with it, by its `/FS`
+or its `/AF`, where nothing else has them. What else only the annotation referred to and
+this editor did not draw — the appearance it came with, a sound — is left out by a save
+that collects garbage. A form's widget is its field's, and is refused.
+`annotate::remove_from(&mut editor, &which)` does the same for several annotations of one
+page or of many at once, each by its place in its page's list, so that one a page holds in
+place goes too, and a page of thousands and the document are read once; it answers with the
+places of each list that are gone (`several_annotations_of_a_page_are_removed`).
 
 A link is `Annotation::link(rect)`, which draws no border and is live over its
 quadrilaterals where it is given some (`quads_mut`). `annotate::add_link` adds one that
@@ -2772,7 +2792,8 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `refresh_annotations()`, `redraw_annotation()`, `set_annotation_appearance()`,
 `set_annotation_drawing()`, `remove_annotation_appearance()`,
 `annotation_object()`, `remove_annotation()`, `remove_annotations()`, `unfit_tie()`,
-`unfit_change()`, `tie()`, `set_link_target()`, `has_named_destination()`, `add_image_stamp()`,
+`unfit_change()`, `tie()`, `leave_files()`, `set_link_target()`, `has_named_destination()`,
+`add_image_stamp()`,
 `add_popup_window()`, `add_drawn()`,
 `set_stand_ins()`, `add_uri_link()`,
 `link_regions()`,
@@ -2780,7 +2801,7 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `set_art_box()`,
 `set_bleed_box()`, `set_page_labels()`, `shift_page_labels()`,
 `attach_file()`, `attached_file()`, `replace_attached_file()`, `detach_file()`,
-`set_outline()`,
+`embed_file()`, `set_outline()`,
 `set_title()`, `set_author()`, `set_subject()`, `set_keywords()`,
 `set_creator()`, `set_producer()`, `set_creation_date()`,
 `set_modification_date()`, `set_trapped()`, `set_xmp_metadata()`,
@@ -2944,8 +2965,8 @@ because glyph coverage needs both the content tokenizer and font metrics
 (ruling 8, [rulings.md](../rulings.md)).
 
 `annotate::{add, update, remove, remove_from, refresh, redraw, set_appearance,
-remove_appearance, add_link, set_link_target, read, on_page, on_page_from, reference_of,
-AnnotateError, Fault}` are on the facade, with `Annotation`'s constructors and what changes one, `Turned`,
+remove_appearance, add_link, set_link_target, embed, read, on_page, on_page_from,
+reference_of, AnnotateError, Fault}` are on the facade, with `Annotation`'s constructors and what changes one, `Turned`,
 `AppearanceKind`, `Border`'s constructors and `AnnotationFlags`' setters. For a caller
 that works with dictionaries, `update_annotation()`, `refresh_annotations()`,
 `redraw_annotation()`, `set_annotation_appearance()`, `set_annotation_drawing()` — over a
@@ -2954,7 +2975,8 @@ its optional content is — `remove_annotation_appearance()`, `annotation_object
 `remove_annotation()`, `remove_annotations()` and `set_link_target()` are the editor's, over
 `tinker_pdf_cos::appearance::turned`; and
 `unfit_tie()` and `unfit_change()` say which of `/IRT`, `/Popup` and `/Parent` cannot be,
-and `tie()` has the other ends say what one now does.
+`tie()` has the other ends say what one now does, and `leave_files()` deletes the files
+that nothing has once one does not attach them any more.
 
 `measure::{Viewport, Measure, RectilinearMeasure, NumberFormat, FractionStyle,
 UnitPlace, Measured, MeasureError, Fault, add_viewport, set_viewport,
@@ -3080,8 +3102,8 @@ since a set half of which is numbered is none, and prints each one's
 `BatesRange` and the number that is next. `watermark --update` keeps what the
 watermark shows unless `--text` or `--stamp` is given, and asks for the face
 where a text is set anew; the date it records is always that of the change.
-`annots remove` (`tools/tpdf/src/annots.rs`) is `annotate::remove_from` for each
-page it is asked for, of the annotations that `--number` has the numbers of, as
+`annots remove` (`tools/tpdf/src/annots.rs`) is `annotate::remove_from`, of the
+annotations of the pages it is asked for that `--number` has the numbers of, as
 `annots list` prints them, and that are of a subtype `--subtype` has, or of
 `--all`; it names each that went, what went with another as that. It is refused
 with no flag that says which, for a number the page does not have or one without
@@ -3637,7 +3659,9 @@ password that opens it.
   a digit of a file changed in the saved bytes, handed over with its warning;
   a specification that the tree, the catalog's `/AF` and an annotation share,
   one with more to it than an `EmbeddedFile`, ones written in place, two under
-  one name, and the refusals.
+  one name, and the refusals. Of an annotation's file: every byte there is out of
+  each kind of save, and one that is replaced, and removed with its annotation,
+  whose specification and stream nothing has any more.
 - `crates/tinker-pdf-cos/tests/editor_structures.rs` — replacing a structure
   on a file whose old one is damaged or written in place, each saved both
   ways and held to the strict validator: an old outline's dangling `/Next` at

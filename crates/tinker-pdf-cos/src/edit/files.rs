@@ -1,5 +1,6 @@
 //! The files that a document has as a whole (7.11.4): attached, read back, replaced and
-//! detached, each by the name that the catalog's `/Names /EmbeddedFiles` tree has it under.
+//! detached, each by the name that the catalog's `/Names /EmbeddedFiles` tree has it under;
+//! and the ones that an annotation has instead (12.5.6.15).
 //!
 //! What is written reads back through [`crate::outline::attachments`] and the calls of
 //! [`crate::embedded`]. A call that refuses writes nothing.
@@ -190,6 +191,23 @@ impl DocumentEditor {
         })
     }
 
+    /// Embeds a file that is not to be one of the document's own: writes the stream that
+    /// [`DocumentEditor::attach_file`] does, and files it nowhere. It is for a file
+    /// specification of the caller's, above all a file-attachment annotation's `/FS`
+    /// (12.5.6.15). [`EmbeddedFile::name`], which the document's own are filed by, is not
+    /// read, nor is what a specification says of the file: its name and its description.
+    ///
+    /// Returns the stream. Nothing refers to it yet, and a save that collects garbage leaves
+    /// out one that nothing then does ([`crate::WriteOptions::garbage_collect`]).
+    ///
+    /// # Errors
+    ///
+    /// [`AttachError::MimeType`] and [`AttachError::Date`], and then nothing was written.
+    pub fn embed_file(&mut self, file: &EmbeddedFile) -> Result<ObjRef, AttachError> {
+        let stated = self.file_stream(file, None)?;
+        Ok(self.put_file(stated, &file.data))
+    }
+
     /// The file that is filed under `name`, as this editor has it: what
     /// [`DocumentEditor::attach_file`] was handed or the document came with, to look at, or
     /// to change and hand to [`DocumentEditor::replace_attached_file`].
@@ -249,7 +267,7 @@ impl DocumentEditor {
         let entries = self.files_to_change()?;
         let (at, value) = filed(&entries, &file.name)?;
         let value = value.clone();
-        let (holder, was) = self.specification_at(&value).unwrap_or_default();
+        let (holder, was) = self.dictionary_that_is(&value).unwrap_or_default();
         let before = embedded::embedded_stream(self, &was).and_then(|r| self.file_before(r));
         let stays = before.as_ref().filter(|before| before.is_of(file));
         if let Some(Before { stream, .. }) = stays {
@@ -262,22 +280,15 @@ impl DocumentEditor {
             return Ok(stream);
         }
         let stated = self.file_stream(file, before.as_ref())?;
-        let same_bytes = before
-            .as_ref()
-            .is_some_and(|before| before.has_bytes_of(file));
         let mut left = self.referred(&Object::Dict(was.clone()), holder);
         if holder.is_none() {
             left.extend(value.as_objref());
         }
         self.transaction(|editor| {
             let stream = editor.put_file(stated, &file.data);
-            let mut spec = editor.file_specification(&was, file, Some(stream));
-            if !same_bytes {
-                embedded::forget_bytes(editor, &mut spec);
-            }
+            let spec = editor.file_specification(&was, file, Some(stream));
             editor.put_specification(holder, spec, entries, at)?;
-            let live = editor.reached(&editor.merged_trailer(), &BTreeMap::new());
-            editor.delete_what_is_left(left, &live);
+            editor.let_go(left);
             Ok(stream)
         })
     }
@@ -306,7 +317,7 @@ impl DocumentEditor {
         let (mut file, mut specs, mut left) = (HashSet::new(), HashSet::new(), Vec::new());
         for (_, value) in &gone {
             left.extend(value.as_objref());
-            let Some((holder, spec)) = self.specification_at(value) else {
+            let Some((holder, spec)) = self.dictionary_that_is(value) else {
                 continue;
             };
             specs.extend(holder.map(|r| r.num));
@@ -320,9 +331,7 @@ impl DocumentEditor {
         self.transaction(|editor| {
             editor.file_entries(stay)?;
             left.extend(editor.leave_associated(&specs));
-            let live = editor.reached(&editor.merged_trailer(), &BTreeMap::new());
-            editor.delete_what_is_left(left, &live);
-            Ok(if file.is_disjoint(&live) {
+            Ok(if file.is_disjoint(&editor.let_go(left)) {
                 Detached::Deleted
             } else {
                 Detached::HeldElsewhere
@@ -365,14 +374,42 @@ impl DocumentEditor {
         Ok(())
     }
 
-    /// The file specification dictionary that `value` of the tree is, with the object that
-    /// it is where it is one.
-    fn specification_at(&self, value: &Object) -> Option<(Option<ObjRef>, Dict)> {
+    /// Deletes the files that the annotation `r` attached when it was `was`, to a place on
+    /// its page by its `/FS` (12.5.6.15) or to itself by its `/AF` (14.13), and that it does
+    /// not now, where nothing else in the document has them.
+    pub fn leave_files(&mut self, r: ObjRef, was: &Dict) {
+        let Some((r, now)) = self.dictionary_at(r) else {
+            return;
+        };
+        let is_kept = |key: Name| now.get(key) == was.get(key);
+        let left = self.files_of(was, r, is_kept);
+        if !left.is_empty() {
+            self.let_go(left);
+        }
+    }
+
+    /// What `annotation`, of the object `holder`, refers to by the entries that say which
+    /// files it attaches, but for those of them that are `kept`.
+    pub(super) fn files_of(
+        &self,
+        annotation: &Dict,
+        holder: ObjRef,
+        kept: impl Fn(Name) -> bool,
+    ) -> Vec<ObjRef> {
+        let keys = [&b"FS"[..], b"AF"].map(|key| self.intern(key));
+        let left = keys.into_iter().filter(|key| !kept(*key));
+        left.filter_map(|key| Some(self.referred(annotation.get(key)?, Some(holder))))
+            .flatten()
+            .collect()
+    }
+
+    /// The dictionary that `value` is, with the object that it is where it is one.
+    fn dictionary_that_is(&self, value: &Object) -> Option<(Option<ObjRef>, Dict)> {
         match value {
-            Object::Dict(spec) => Some((None, spec.clone())),
+            Object::Dict(dict) => Some((None, dict.clone())),
             other => {
-                let (r, spec) = self.dictionary_at(other.as_objref()?)?;
-                Some((Some(r), spec))
+                let (r, dict) = self.dictionary_at(other.as_objref()?)?;
+                Some((Some(r), dict))
             }
         }
     }
@@ -585,9 +622,10 @@ impl DocumentEditor {
         out
     }
 
-    /// Deletes `left`, and all that they alone refer to: what is not among `live`, the
-    /// objects that the document reaches without them.
-    fn delete_what_is_left(&mut self, mut left: Vec<ObjRef>, live: &HashSet<u32>) {
+    /// Deletes what the document no longer reaches of `left`, which something of it had, and
+    /// all that they alone refer to. Returns the numbers of the objects it does reach.
+    pub(super) fn let_go(&mut self, mut left: Vec<ObjRef>) -> HashSet<u32> {
+        let live = self.reached(&self.merged_trailer(), &BTreeMap::new());
         let mut seen = HashSet::new();
         while let Some(r) = left.pop() {
             if live.contains(&r.num) || !seen.insert(r.num) {
@@ -598,6 +636,7 @@ impl DocumentEditor {
                 self.delete(r);
             }
         }
+        live
     }
 }
 

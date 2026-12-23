@@ -1,12 +1,17 @@
 //! The files a document carries (ISO 32000-1 7.11.4), over the facade: attached, read with
-//! their checksum held against them, replaced and detached.
+//! their checksum held against them, replaced and detached, and attached to a place on a
+//! page by an annotation (12.5.6.15).
 //!
 //! Every file an edit makes is saved both ways, an incremental update and a rewrite, held
 //! to the validate-on-save helper and read again through [`Document::open`].
 
+use std::collections::BTreeMap;
+
+use tinker_pdf::annotate::{self, AnnotateError, Fault};
 use tinker_pdf::{
-    AttachError, CosError, Date, Detached, Dict, Document, DocumentBuilder, DocumentEditor,
-    EmbeddedFile, FileChecksum, ObjRef, Object, WarningKind, WriteMode, WriteOptions,
+    Annotation, AnnotationPayload, AttachError, CosError, Date, Detached, Dict, Document,
+    DocumentBuilder, DocumentEditor, EmbeddedFile, FileChecksum, FileSpec, ObjRef, Object,
+    WarningKind, WriteMode, WriteOptions,
 };
 use tinker_pdf_crypto::md5::md5;
 
@@ -72,6 +77,29 @@ fn files(document: &Document) -> Vec<EmbeddedFile> {
     files
         .map(|file| editor.attached_file(&file.name).expect("it is read"))
         .collect()
+}
+
+/// The annotation at `index` of the first page's, and the file it attaches.
+#[track_caller]
+fn attached_by(document: &Document, index: usize) -> (Annotation, FileSpec) {
+    let annotation = document
+        .page(0)
+        .expect("a page")
+        .annotations()
+        .remove(index);
+    let file = match &annotation.payload {
+        AnnotationPayload::FileAttachment { file, .. } => file.clone(),
+        _ => None,
+    };
+    (annotation, file.expect("it attaches a file"))
+}
+
+/// `annotation`, attaching `file` in the place of the file it does.
+fn attaching(mut annotation: Annotation, given: FileSpec) -> Annotation {
+    if let AnnotationPayload::FileAttachment { file, .. } = &mut annotation.payload {
+        *file = Some(given);
+    }
+    annotation
 }
 
 fn warned(document: &Document, kind: WarningKind) -> Vec<Option<ObjRef>> {
@@ -337,12 +365,8 @@ fn a_detached_file_that_something_else_has_stays() {
         let associated = document.associated_files();
         let names: Vec<_> = associated.iter().map(|file| &file.filename).collect();
         assert_eq!(names, [&Some("twin.txt".to_string())], "{mode:?}");
-        let page = document.page(0).expect("a page");
-        let annotation = page.annotations().remove(0);
-        let tinker_pdf::AnnotationPayload::FileAttachment { file, .. } = annotation.payload else {
-            panic!("{:?}", annotation.payload);
-        };
-        let stream = file.and_then(|file| file.embedded).expect("its file");
+        let (_, file) = attached_by(&document, 0);
+        let stream = file.embedded.expect("its stream");
         let file = document.embedded_file_data(stream).expect("read");
         assert_eq!(file.data, b"old", "{mode:?}");
     }
@@ -445,12 +469,7 @@ fn a_file_is_read_under_any_of_its_keys() {
         document.associated_files()[0].filename.as_deref(),
         Some("old")
     );
-    let page = document.page(0).expect("a page");
-    let tinker_pdf::AnnotationPayload::FileAttachment { file, .. } = &page.annotations()[0].payload
-    else {
-        panic!("a file attachment");
-    };
-    let file = file.as_ref().expect("a file");
+    let (_, file) = attached_by(&document, 0);
     assert_eq!(
         (file.name.as_deref(), file.embedded),
         (Some("old"), attached.stream)
@@ -507,7 +526,7 @@ fn the_fixtures_files_are_the_ones_they_say() {
     streams.extend(document.pages().iter().flat_map(|page| {
         let annotations = page.annotations().into_iter();
         let files = annotations.filter_map(|annotation| match annotation.payload {
-            tinker_pdf::AnnotationPayload::FileAttachment { file, .. } => file?.embedded,
+            AnnotationPayload::FileAttachment { file, .. } => file?.embedded,
             _ => None,
         });
         files.collect::<Vec<_>>()
@@ -522,4 +541,191 @@ fn the_fixtures_files_are_the_ones_they_say() {
         .collect();
     assert_eq!(lengths, [32, 27, 28]);
     assert!(document.warnings().is_empty());
+}
+
+/// ED-39.2's exit: a file that an annotation is given to attach is in the document, whose
+/// saves the strict validator finds nothing wrong with, and comes out of each byte for byte.
+#[test]
+fn file_attachment_annotations_round_trip() {
+    let mut builder = DocumentBuilder::new();
+    builder.add_page(200.0, 300.0, |_| {});
+    let plain = authored("one page", builder.finish());
+    // Every byte there is, in sixteen orders.
+    let data = (0..4096u32).map(|at| (at ^ (at >> 8)) as u8).collect();
+    let given = EmbeddedFile {
+        name: "is not read".to_string(),
+        filename: "\u{dc}bersicht.bin".to_string(),
+        data,
+        ..figures()
+    };
+
+    let mut editor = plain.editor();
+    let file = annotate::embed(&mut editor, &given).expect("embedded");
+    let mut attached = Annotation::file_attachment((20.0, 250.0, 34.0, 270.0), file.clone());
+    attached.title = Some("Ben".to_string());
+    annotate::add(&mut editor, 0, &attached).expect("added");
+    let saves = MODES.into_iter().flat_map(|mode| {
+        let options = [false, true].map(|compress| WriteOptions {
+            mode,
+            compress,
+            garbage_collect: mode == WriteMode::Rewrite,
+            ..WriteOptions::default()
+        });
+        options.map(|options| (format!("{mode:?}, {}", options.compress), options))
+    });
+    for (what, options) in saves {
+        let document = authored(&what, editor.save(&options));
+        let (annotation, read) = attached_by(&document, 0);
+        assert!(annotation.has_appearance, "{what}");
+        assert_eq!(
+            (&read.name, &read.description),
+            (&file.name, &file.description)
+        );
+        let stream = read.embedded.expect("a stream");
+        let info = document.embedded_file_info(stream).expect("a stream");
+        assert_eq!(info.mime_type, given.mime_type, "{what}");
+        assert_eq!(info.size, Some(4096), "{what}");
+        let dates = (info.created, info.modified);
+        assert_eq!(dates, (given.created, given.modified), "{what}");
+        let read = document.embedded_file_data(stream).expect("read");
+        assert!(read.data == given.data, "{what}");
+        assert_eq!(read.checksum, FileChecksum::Matches, "{what}");
+        assert!(document.warnings().is_empty(), "{what}");
+        // It is the page's, and not one of the document's.
+        assert!(document.attachments().is_empty(), "{what}");
+    }
+
+    let nowhere = FileSpec {
+        embedded: None,
+        ..file
+    };
+    let outside = attaching(attached, nowhere);
+    let missing = AnnotateError::Invalid {
+        key: "FS",
+        fault: Fault::Missing,
+    };
+    assert_eq!(annotate::add(&mut editor, 0, &outside), Err(missing));
+}
+
+/// The file an annotation does not attach any more is gone from the document with all that
+/// was only its, and stays where something else has it.
+#[test]
+fn an_annotations_file_goes_with_it() {
+    let given = EmbeddedFile {
+        filename: "new.txt".to_string(),
+        data: b"another".to_vec(),
+        ..EmbeddedFile::default()
+    };
+    let is_there = |document: &Document, number: u32| {
+        let object = document.cos().get(ObjRef::new(number, 0));
+        object.is_ok_and(|object| *object != Object::Null)
+    };
+    for mode in MODES {
+        // The tree and the catalog's `/AF` have the specification too.
+        let document = shared("(old) 4 0 R", FULL);
+        let (annotation, _) = attached_by(&document, 0);
+        let reference = annotation.reference.expect("an object");
+        let mut editor = document.editor();
+        let file = annotate::embed(&mut editor, &given).expect("embedded");
+        let changed = attaching(annotation, file);
+        annotate::update(&mut editor, reference, &changed).expect("changed");
+        let (_, both) = saved(&editor, mode);
+        let (_, own) = attached_by(&both, 0);
+        assert_eq!(own.name.as_deref(), Some("new.txt"), "{mode:?}");
+        let read = |stream: Option<ObjRef>| {
+            let read = both.embedded_file_data(stream.expect("a stream"));
+            read.expect("read").data
+        };
+        assert_eq!(read(own.embedded), b"another", "{mode:?}");
+        assert_eq!(files(&both)[0].data, b"old", "{mode:?}");
+        assert_eq!(read(both.associated_files()[0].stream), b"old", "{mode:?}");
+
+        // Nothing but the annotation has the specification, and its twin has the stream.
+        let mut editor = document.editor();
+        assert_eq!(editor.detach_file("old"), Ok(Detached::HeldElsewhere));
+        let file = annotate::embed(&mut editor, &given).expect("embedded");
+        let changed = attaching(changed, file);
+        annotate::update(&mut editor, reference, &changed).expect("changed");
+        if mode == WriteMode::Incremental {
+            let (_, one) = saved(&editor, mode);
+            // What is of the file stays with it, and what was of the old bytes does not.
+            let stays = [(4, false), (5, true), (8, true), (9, false), (10, true)];
+            for (number, stays) in stays {
+                assert_eq!(is_there(&one, number), stays, "{number}");
+            }
+            let key = |name: &[u8]| one.cos().intern(name);
+            let own = dictionary(&one, 6).get_ref(key(b"FS")).expect("an object");
+            let own = dictionary(&one, own.num);
+            let name = own.get_string(key(b"DOS")).expect("a name");
+            assert_eq!(name.bytes, b"new.txt");
+            assert_eq!(own.get_ref(key(b"CI")), Some(ObjRef::new(8, 0)));
+        }
+        annotate::remove(&mut editor, reference).expect("removed");
+        let (bytes, none) = saved(&editor, mode);
+        match mode {
+            WriteMode::Incremental => {
+                for (number, stays) in [(5, true), (6, false), (8, false), (10, false)] {
+                    assert_eq!(is_there(&none, number), stays, "{number}");
+                }
+            }
+            WriteMode::Rewrite => {
+                for gone in [&b"another"[..], b"new.txt", b"CollectionItem"] {
+                    assert!(!holds(&bytes, gone), "{}", gone.escape_ascii());
+                }
+                assert!(holds(&bytes, b"twin.txt"));
+            }
+        }
+    }
+}
+
+/// An annotation that its page holds in place, with a specification in place, has a file as
+/// any other has; and one that a producer had attach a file outside the document keeps it.
+#[test]
+fn a_file_is_attached_by_an_annotation_in_place() {
+    let inside = "/FS << /Type /Filespec /F (a.txt) /EF << /F 4 0 R >> >>";
+    let one = |file: &str| {
+        let annotation = "/Type /Annot /Subtype /FileAttachment /Rect [10 10 30 30]";
+        format!("<< {annotation} {file} >>")
+    };
+    let annotations = [one(inside), one("/FS (b.txt)")].concat();
+    let bodies = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_string(),
+        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots [{annotations}] >>"),
+        String::new(),
+    ];
+    let mut bodies = bodies.map(String::into_bytes);
+    bodies[3] = stream_object("/Type /EmbeddedFile", b"in place");
+    let document = Document::open(pdf_file(&bodies)).expect("it opens");
+    let stream = attached_by(&document, 0).1.embedded.expect("a stream");
+    let read = document.embedded_file_data(stream).expect("read");
+    assert_eq!(
+        (read.data, read.checksum),
+        (b"in place".to_vec(), FileChecksum::Absent)
+    );
+
+    let mut editor = document.editor();
+    let reference = annotate::reference_of(&mut editor, 0, 1).expect("there is one");
+    let (outside, file) = attached_by(&document, 1);
+    let mut said = attaching(
+        outside,
+        FileSpec {
+            description: Some("elsewhere".to_string()),
+            ..file
+        },
+    );
+    said.contents = Some("See the file.".to_string());
+    annotate::update(&mut editor, reference, &said).expect("changed");
+    let first = BTreeMap::from([(0, vec![0])]);
+    annotate::remove_from(&mut editor, &first).expect("removed");
+    let (bytes, left) = saved(&editor, WriteMode::Rewrite);
+    assert!(!holds(&bytes, b"in place"));
+    let (annotation, file) = attached_by(&left, 0);
+    assert_eq!(annotation.contents, said.contents);
+    let stated = (
+        file.name.as_deref(),
+        file.description.as_deref(),
+        file.embedded,
+    );
+    assert_eq!(stated, (Some("b.txt"), Some("elsewhere"), None));
 }

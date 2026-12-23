@@ -511,7 +511,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-39.2 | build | File-attachment annotations embedded and extracted. | `crates/tinker-pdf-cos/src/edit/annotations.rs`, `crates/tinker-pdf/src/annotations.rs`, `crates/tinker-pdf/tests/attachments.rs` (new) | `file_attachment_annotations_round_trip`: an embedded annotation's file extracts byte for byte and the file validates strictly. | ED-39.1, AN-06.1 |
 | ED-39.3 | build | `tpdf attachments list`, `add`, `remove` and `extract`, beside the existing `attach`. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | CLI tests run each subcommand over `testdata/` fixtures and read the result back through the facade. | ED-39.2 |
 
 ## ED-40 — Layer authoring breadth

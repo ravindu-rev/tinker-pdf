@@ -12,6 +12,8 @@ mod look_support;
 mod render_support;
 mod written_support;
 
+use std::collections::BTreeMap;
+
 use look_support::{bytes, curvy_objects, near, page_file, pdf_file, stream_object, Look, Point};
 use tinker_pdf::annotate::{self, AnnotateError, Fault};
 use tinker_pdf::{
@@ -2047,6 +2049,7 @@ fn what_a_table_does_not_allow_is_refused() {
         ("InkList", Missing, Annotation::ink(&[])),
         ("InkList", OutOfRange, Annotation::ink(&[Vec::new()])),
         ("FS", Missing, file(None, Some(EMBEDDED))),
+        ("FS", Missing, file(Some("a.txt"), None)),
         ("FS", Missing, file(Some("a.txt"), Some(nowhere))),
         ("FS", NotAllowed, file(Some("a.txt"), Some(NOTE))),
         (
@@ -2979,16 +2982,18 @@ fn several_annotations_of_a_page_are_removed() {
         key: "Subtype",
         fault: Fault::Elsewhere,
     };
-    for (page, which, refused) in [
-        (0, &[0, 3][..], a_widget),
-        (0, &[5], AnnotateError::NoAnnotation),
-        (0, &[2, 5], AnnotateError::NoAnnotation),
-        (1, &[], AnnotateError::NoPage),
+    let on = |page: u32, which: &[usize]| BTreeMap::from([(page, which.to_vec())]);
+    for (which, refused) in [
+        (on(0, &[0, 3]), a_widget),
+        (on(0, &[5]), AnnotateError::NoAnnotation),
+        (on(0, &[2, 5]), AnnotateError::NoAnnotation),
+        (on(1, &[]), AnnotateError::NoPage),
     ] {
-        let answer = annotate::remove_from(&mut editor, page, which);
-        assert_eq!(answer, Err(refused), "{which:?} of {page}");
+        let answer = annotate::remove_from(&mut editor, &which);
+        assert_eq!(answer, Err(refused), "{which:?}");
     }
-    assert_eq!(annotate::remove_from(&mut editor, 0, &[]), Ok(Vec::new()));
+    let none = on(0, &[]);
+    assert_eq!(annotate::remove_from(&mut editor, &none), Ok(none));
     assert!(!editor.is_dirty(), "nothing is written");
 
     // The square answers the note, and is not asked for.
@@ -3001,9 +3006,9 @@ fn several_annotations_of_a_page_are_removed() {
         };
         assert_eq!(listed(2), [Circle, Widget, Popup]);
         assert!(listed(5).is_empty());
-        annotate::remove_from(editor, 0, &[2, 0]).expect("they are there")
+        annotate::remove_from(editor, &on(0, &[2, 0])).expect("they are there")
     });
-    assert_eq!(gone, [0, 1, 2]);
+    assert_eq!(gone, on(0, &[0, 1, 2]));
     assert_eq!(kinds(&left), [Widget, Popup]);
 }
 

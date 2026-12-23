@@ -8,7 +8,8 @@
 //! fields, and written by [`add`] with the appearance its entries describe. [`update`]
 //! writes one that was read and changed over the one it was, and [`remove`] takes one
 //! away with what is there only for it. A link goes where [`add_link`] and
-//! [`set_link_target`] say. What is written is what the tables of 12.5 allow — a number
+//! [`set_link_target`] say, and a file that one attaches to its page is put in the document
+//! by [`embed`]. What is written is what the tables of 12.5 allow — a number
 //! out of its range, a name no table lists, a reference to nothing is an
 //! [`AnnotateError`] that names the entry, and then nothing is written at all.
 //!
@@ -43,13 +44,18 @@
 //! ```
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 
 use tinker_pdf_cos::appearance::{self, AppearanceKind, Turned};
 use tinker_pdf_cos::dest::uri_of;
 use tinker_pdf_cos::edit::{annot, PageDrawing};
-use tinker_pdf_cos::{Dict, DocumentEditor, Name, ObjRef, Object, Rect, Resolve, Target};
+use tinker_pdf_cos::{
+    AttachError, Dict, DocumentEditor, EmbeddedFile, Name, ObjRef, Object, Rect, Resolve, Target,
+};
 
-use crate::annotations::{self, sides, Annotation, AnnotationKind, AnnotationList, MAX_ANNOTS};
+use crate::annotations::{
+    self, sides, Annotation, AnnotationKind, AnnotationList, FileSpec, MAX_ANNOTS,
+};
 use crate::{annots, DisplayList};
 
 /// Why an annotation was not written. Nothing of it was.
@@ -313,6 +319,59 @@ fn placed_rect(
     )))
 }
 
+/// Puts `file` in the document (7.11.4), for an annotation to attach to its page: what it
+/// answers with is what [`Annotation::file_attachment`] takes, and what the
+/// [`crate::AnnotationPayload::FileAttachment`] of one that is to have another file is given.
+///
+/// [`EmbeddedFile::name`] is what the document's own files are filed by, which this one is
+/// not among ([`DocumentEditor::attach_file`]), and is not read. A file that no annotation is
+/// then given is nobody's, and a save that collects garbage leaves it out.
+///
+/// ```
+/// use tinker_pdf::{annotate, Annotation, AnnotationPayload, Document, DocumentBuilder};
+/// use tinker_pdf::{EmbeddedFile, FileChecksum, WriteOptions};
+///
+/// let mut builder = DocumentBuilder::new();
+/// builder.add_page(612.0, 792.0, |_| {});
+/// let mut editor = Document::open(builder.finish())?.editor();
+///
+/// let file = annotate::embed(
+///     &mut editor,
+///     &EmbeddedFile {
+///         filename: "readings.csv".into(),
+///         mime_type: Some("text/csv".into()),
+///         data: b"day,level\n1,4.2\n".to_vec(),
+///         ..EmbeddedFile::default()
+///     },
+/// )?;
+/// let attached = Annotation::file_attachment((540.0, 700.0, 554.0, 720.0), file);
+/// annotate::add(&mut editor, 0, &attached)?;
+///
+/// // And out of the file again.
+/// let doc = Document::open(editor.save(&WriteOptions::default()))?;
+/// let read = doc.page(0).expect("its page").annotations().remove(0);
+/// let AnnotationPayload::FileAttachment { file: Some(file), .. } = read.payload else {
+///     panic!("it attaches a file");
+/// };
+/// let stream = file.embedded.expect("the document carries it");
+/// let read = doc.embedded_file_data(stream)?;
+/// assert_eq!(read.data, b"day,level\n1,4.2\n");
+/// assert_eq!(read.checksum, FileChecksum::Matches);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// # Errors
+///
+/// [`AttachError::MimeType`] and [`AttachError::Date`], and then nothing was written.
+pub fn embed(editor: &mut DocumentEditor, file: &EmbeddedFile) -> Result<FileSpec, AttachError> {
+    let stream = editor.embed_file(file)?;
+    Ok(FileSpec {
+        name: Some(file.filename.clone()),
+        description: file.description.clone(),
+        embedded: Some(stream),
+    })
+}
+
 /// Changes the annotation `reference` names to `annotation`: what [`read`] or
 /// [`on_page`] answered, with something of it said otherwise. An annotation its page
 /// holds in place has no reference until [`reference_of`] gives it one.
@@ -349,6 +408,11 @@ fn placed_rect(
 /// (12.5.6.2). A group is not changed as one: whoever takes a user's move of any of it
 /// moves each. A reply that is made a comment of its own is given a rectangle, if it had
 /// none.
+///
+/// A file an annotation attaches is given another name, or another file's place ([`embed`]),
+/// by a file specification of the annotation's own, which has what else the one before said
+/// of the file, but for what was of its bytes. The one before, and the file, stay where
+/// something else in the document has them, and are deleted where nothing has.
 ///
 /// Rich text ([`Annotation::rich_text`]) that says something else than
 /// [`Annotation::contents`] is the caller's to change with it, and
@@ -426,6 +490,7 @@ pub fn update(
     }
     apart.write(editor);
     editor.tie(reference, &was);
+    editor.leave_files(reference, &was);
     Ok(())
 }
 
@@ -606,8 +671,8 @@ fn state_name(
 /// A reply, or a subordinate of a group, that is removed by itself leaves what it answered
 /// and the others that do; a window leaves its annotation, which then has none. So whoever
 /// takes a user's cut of any of a group removes its primary, which takes the rest with it.
-/// A tagged document's structure tree loses its reference to each
-/// ([`crate::DocumentEditor::remove_annotation`]).
+/// A tagged document's structure tree loses its reference to each, and a file that only one
+/// of them attached goes with it ([`crate::DocumentEditor::remove_annotation`]).
 ///
 /// An annotation on another page that says it answers one of them, which Table 170 does
 /// not have it do, is left as it is: what it refers to is then nothing, and it reads as a
@@ -629,35 +694,37 @@ pub fn remove(
         .ok_or(AnnotateError::NoAnnotation)
 }
 
-/// Removes from page `page` the annotations at the places `which` of its list, counted as
-/// [`on_page`] counts them, each as [`remove`] does: one that the page holds in place too,
-/// and an entry of the list that is no annotation, which is only taken off it. The page is
-/// read once, however many they are. Returns the places, in order, of all that left the
-/// list: those asked for, and what went with them.
+/// Removes annotations of several pages, or several of one: those at the places of its list
+/// that `which` has for each page, counted as [`on_page`] counts them, each as [`remove`]
+/// does. One that a page holds in place goes too, and an entry of a list that is no
+/// annotation, which is only taken off it. A page, and the document, are read once however
+/// many they are. Returns the places, in order, of all that left the list of each page:
+/// those asked for, and what went with them.
 ///
 /// # Errors
 ///
-/// [`AnnotateError::NoPage`]; [`AnnotateError::NoAnnotation`] for a place the list does not
+/// [`AnnotateError::NoPage`]; [`AnnotateError::NoAnnotation`] for a place a list does not
 /// have; and, where one of them is a form's widget, `/Subtype` and [`Fault::Elsewhere`]. Then
 /// nothing was removed.
 pub fn remove_from(
     editor: &mut DocumentEditor,
-    page: u32,
-    which: &[usize],
-) -> Result<Vec<usize>, AnnotateError> {
-    if let Some(gone) = editor.remove_annotations(page, which) {
+    which: &BTreeMap<u32, Vec<usize>>,
+) -> Result<BTreeMap<u32, Vec<usize>>, AnnotateError> {
+    if let Some(gone) = editor.remove_annotations(which) {
         return Ok(gone);
     }
-    let page = editor.page_ref(page).ok_or(AnnotateError::NoPage)?;
-    let is_widget = |at: &usize| {
-        let asked = annotations::of_page(editor, page, *at, 1).annotations;
-        asked.iter().any(|one| one.kind == AnnotationKind::Widget)
-    };
-    Err(if which.iter().any(is_widget) {
-        invalid(("Subtype", Fault::Elsewhere))
-    } else {
-        AnnotateError::NoAnnotation
-    })
+    let mut why = AnnotateError::NoAnnotation;
+    for (page, places) in which {
+        let page = editor.page_ref(*page).ok_or(AnnotateError::NoPage)?;
+        let is_widget = |at: &usize| {
+            let asked = annotations::of_page(editor, page, *at, 1).annotations;
+            asked.iter().any(|one| one.kind == AnnotationKind::Widget)
+        };
+        if places.iter().any(is_widget) {
+            why = invalid(("Subtype", Fault::Elsewhere));
+        }
+    }
+    Err(why)
 }
 
 /// Adds `link` ([`Annotation::link`]) to page `page` as [`add`] does, going to `target`

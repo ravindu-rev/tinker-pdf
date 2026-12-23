@@ -43,11 +43,20 @@ pub fn file_name<R: Resolve + ?Sized>(doc: &R, specification: &Dict) -> Option<S
 /// Has the rest of `now`, a file specification dictionary, say what its `/F` and `/UF` do,
 /// and the `/F` and `/UF` of its `/EF`, where that is not what `was` said, which it was
 /// before: the names and the streams it has under the keys of one system each, and the
-/// file itself where that is among those related to it (`/RF`, 7.11.4.3).
-pub(crate) fn follow<R: Resolve + ?Sized>(doc: &R, was: &Dict, now: &mut Dict) {
+/// file itself where that is among those related to it (`/RF`, 7.11.4.3). What is of bytes
+/// that the file no longer has, its identifier and its picture (`/ID`, `/Thumb`), goes.
+pub fn follow<R: Resolve + ?Sized>(doc: &R, was: &Dict, now: &mut Dict) {
     let [f, ef, rf] = [&b"F"[..], b"EF", b"RF"].map(|key| doc.intern(key));
     let old = embedded_stream(doc, was);
     let stream = embedded_stream(doc, now).filter(|stream| Some(*stream) != old);
+    let of_bytes = [&b"ID"[..], b"Thumb"].map(|key| doc.intern(key));
+    if of_bytes.iter().any(|key| now.contains_key(*key)) {
+        let read = |stream: Option<ObjRef>| doc.stream_decoded(stream?).ok();
+        if stream.is_some() && read(stream).is_none_or(|data| read(old) != Some(data)) {
+            let stay = now.iter().filter(|(key, _)| !of_bytes.contains(key));
+            *now = stay.cloned().collect();
+        }
+    }
     let stream = stream.map(Object::Ref);
     let renamed = file_name(doc, was) != file_name(doc, now);
     let name = now.get(f).filter(|_| renamed).cloned();
@@ -95,16 +104,6 @@ pub(crate) fn follow<R: Resolve + ?Sized>(doc: &R, was: &Dict, now: &mut Dict) {
     if changed {
         now.insert(rf, Object::Dict(related));
     }
-}
-
-/// Takes out of `specification` what is of the bytes of its file, for one that has others:
-/// the file's identifier and its picture (`/ID`, `/Thumb`).
-pub(crate) fn forget_bytes<R: Resolve + ?Sized>(doc: &R, specification: &mut Dict) {
-    let of_bytes = [&b"ID"[..], b"Thumb"].map(|key| doc.intern(key));
-    let stay = specification
-        .iter()
-        .filter(|(key, _)| !of_bytes.contains(key));
-    *specification = stay.cloned().collect();
 }
 
 /// What an embedded file stream says of its file (7.11.4, Tables 44 and 45). An entry
@@ -236,13 +235,14 @@ mod tests {
     /// object 2, under more than one key, and is related to a file of the stream 3.
     fn specification() -> (CosDocument, Dict) {
         let file = "%PDF-1.7\n\
-            1 0 obj\n<< /Type /Filespec /F (a) /UF (a) /Mac (A) /RF 5 0 R \
+            1 0 obj\n<< /Type /Filespec /F (a) /UF (a) /Mac (A) /RF 5 0 R /ID [(1) (2)] \
             /EF << /F 2 0 R /Unix 2 0 R >> >>\nendobj\n\
             2 0 obj\n<< /Length 1 >>\nstream\na\nendstream\nendobj\n\
             3 0 obj\n<< /Length 1 >>\nstream\nb\nendstream\nendobj\n\
             4 0 obj\n<< /Length 1 >>\nstream\nc\nendstream\nendobj\n\
             5 0 obj\n<< /F 6 0 R /UF 7 >>\nendobj\n\
             6 0 obj\n[(a) 2 0 R (b) 3 0 R (c)]\nendobj\n\
+            7 0 obj\n<< /Length 1 >>\nstream\na\nendstream\nendobj\n\
             trailer\n<< /Root 1 0 R >>\n%%EOF\n";
         let doc = CosDocument::open(file.as_bytes()).expect("it opens");
         let specification = doc.get(ObjRef::new(1, 0)).expect("read");
@@ -250,8 +250,9 @@ mod tests {
         (doc, specification)
     }
 
-    /// A file that is given another name, or other bytes, has them under every key of its
-    /// specification that has them, and among the files that are related to it.
+    /// A file that is given another name, or another stream, has it under every key of its
+    /// specification that has one, and among the files that are related to it; and its
+    /// identifier goes with its bytes.
     #[test]
     fn a_specification_says_one_thing_of_its_file() {
         let (doc, was) = specification();
@@ -281,16 +282,18 @@ mod tests {
             [&[text("new"), stream(2)], &others[..]].concat()
         );
 
-        let named = now.clone();
-        let files = Dict::from_iter([(key(b"F"), stream(4)), (key(b"Unix"), stream(2))]);
-        now.insert(key(b"EF"), Object::Dict(files));
-        follow(&doc, &named, &mut now);
-        let files = now.get_dict(key(b"EF")).expect("in place");
-        let named: Vec<&Object> = files.iter().map(|(_, value)| value).collect();
-        assert_eq!(named, [&stream(4), &stream(4)]);
-        assert_eq!(
-            related(&now),
-            [&[text("new"), stream(4)], &others[..]].concat()
-        );
+        // The stream 7 has the bytes the stream 2 has, and the stream 4 has others.
+        for (num, same) in [(7, true), (4, false)] {
+            let named = now.clone();
+            let files = [(key(b"F"), stream(num)), (key(b"Unix"), stream(2))];
+            now.insert(key(b"EF"), Object::Dict(Dict::from_iter(files)));
+            follow(&doc, &named, &mut now);
+            let files = now.get_dict(key(b"EF")).expect("in place");
+            let named: Vec<&Object> = files.iter().map(|(_, value)| value).collect();
+            assert_eq!(named, [&stream(num), &stream(num)]);
+            let own = [text("new"), stream(num)];
+            assert_eq!(related(&now), [&own, &others[..]].concat());
+            assert_eq!(now.contains_key(key(b"ID")), same);
+        }
     }
 }

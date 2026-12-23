@@ -9,6 +9,7 @@
 
 use tinker_pdf_content::PathSegment;
 use tinker_pdf_cos::edit::{annot, byte_file_name, pdf_date};
+use tinker_pdf_cos::embedded::follow;
 use tinker_pdf_cos::{
     encode_text_string, limits, parse_date, BlendMode, Dict, DocumentEditor, Name, ObjRef, Object,
     PdfString, Resolve,
@@ -467,8 +468,8 @@ impl Writer<'_> {
         [("BS", Stated::default()), ("Border", stated)]
     }
 
-    /// `/FS` (7.11.3): a file specification dictionary, which is an object of its own
-    /// because one that carries its file has to be.
+    /// `/FS` (7.11.3): a file specification dictionary, an object of its own, which 7.11.4
+    /// has carry the file where an annotation attaches it.
     fn file(&self, file: &FileSpec) -> Stated {
         let FileSpec {
             name,
@@ -492,7 +493,8 @@ impl Writer<'_> {
                 "EF",
                 when(embedded.is_some(), || {
                     Stated::holding(Value::Within(vec![("F", stream()), ("UF", stream())]))
-                }),
+                })
+                .required(true),
             ),
         ]))
     }
@@ -1070,10 +1072,12 @@ fn written(
                 // Of what is no dictionary there is nothing to keep.
                 let before = standing.as_ref().map_or(&[][..], |_| within(was, key));
                 let standing = standing.unwrap_or_default();
-                let inside = written(editor, standing, before, entries, apart);
+                let mut inside = written(editor, standing.clone(), before, entries, apart);
                 if matches!(stated.value, Value::Within(_)) {
                     Object::Dict(inside)
                 } else {
+                    // The one entry that is a dictionary of its own is a `/FS`.
+                    follow(editor, &standing, &mut inside);
                     let own = editor.allocate();
                     apart.0.push((own, inside));
                     Object::Ref(own)

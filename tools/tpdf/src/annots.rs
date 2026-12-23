@@ -3,12 +3,12 @@
 //! Wrappers over the facade (ruling 11). `annots list` prints a line for each
 //! annotation of [`tinker_pdf::Page::annotation_list`], and of what comes after
 //! those that one listing reads, and `annots remove` is
-//! [`annotate::remove_from`] page by page, saved as every
+//! [`annotate::remove_from`], saved as every
 //! writing command saves (`writing`'s documentation). It sets
 //! [`WriteOptions::garbage_collect`], the option that removal documents as its
 //! other half: a rewrite keeps objects nothing reaches unless asked otherwise,
-//! so without it the appearance a comment had and the file it attached would
-//! still be there for anyone who scans the file.
+//! so without it the appearance a comment came with would still be there for
+//! anyone who scans the file.
 //!
 //! Both take the same flags for which annotations are meant — `--page` or
 //! `--pages`, `--number`, their numbers on their page, and `--subtype` — so
@@ -22,6 +22,8 @@
 //! ISO 32000 defines and the file has none of, and a form's widget, which is its
 //! field's. A widget that is asked for only as one of a page's annotations is
 //! left and counted.
+
+use std::collections::BTreeMap;
 
 use tinker_pdf::annotate;
 use tinker_pdf::{
@@ -276,7 +278,7 @@ pub(crate) fn remove(options: &Options) -> Result<Vec<String>, String> {
     };
     for page in of {
         taken
-            .take_from(options, &mut editor, page)
+            .ask(options, &editor, page)
             .map_err(|refused| format!("{path}: {refused}"))?;
     }
     let undefined = |name: &&String| !AnnotationKind::from_name(name.as_bytes()).is_covered();
@@ -285,6 +287,9 @@ pub(crate) fn remove(options: &Options) -> Result<Vec<String>, String> {
             "{path} has no {name} annotation, and ISO 32000 defines none"
         ));
     }
+    taken
+        .take(&mut editor)
+        .map_err(|refused| format!("{path}: {refused}"))?;
 
     let with = match taken.gone.saturating_sub(taken.asked) {
         0 => String::new(),
@@ -310,10 +315,14 @@ fn are_picked(options: &Options) -> bool {
     options.annotations_asked.is_some() || options.subtypes.is_some()
 }
 
-/// What `annots remove` has taken out so far.
+/// What `annots remove` takes out.
 #[derive(Default)]
 struct Taken {
-    /// How many annotations the flags asked for, and how many went.
+    /// The places of each page's list that the flags ask for, and what a line calls each
+    /// of the page's annotations.
+    which: BTreeMap<u32, Vec<usize>>,
+    names: BTreeMap<u32, Vec<String>>,
+    /// How many annotations those are, and how many went.
     asked: usize,
     gone: usize,
     /// How many widgets were left.
@@ -325,13 +334,8 @@ struct Taken {
 }
 
 impl Taken {
-    /// Takes from page `page` the annotations the flags ask for.
-    fn take_from(
-        &mut self,
-        options: &Options,
-        editor: &mut DocumentEditor,
-        page: u32,
-    ) -> Result<(), String> {
+    /// Reads which annotations of page `page` the flags ask for.
+    fn ask(&mut self, options: &Options, editor: &DocumentEditor, page: u32) -> Result<(), String> {
         let mut which = Vec::new();
         let mut names = Vec::new();
         let read = |first| {
@@ -364,15 +368,27 @@ impl Taken {
             }
         }
 
-        let went = annotate::remove_from(editor, page, &which)
-            .map_err(|refused| format!("page {}: {refused}", page + 1))?;
         self.asked += which.len();
-        self.gone += went.len();
-        for at in went {
-            let asked = which.binary_search(&at).is_ok();
-            let how = if asked { "removed" } else { "removed with it" };
-            let named = names.get(at).map_or("", String::as_str);
-            self.lines.push(format!("  {how} {named}"));
+        if !which.is_empty() {
+            self.which.insert(page, which);
+            self.names.insert(page, names);
+        }
+        Ok(())
+    }
+
+    /// Takes those out, and what goes with them.
+    fn take(&mut self, editor: &mut DocumentEditor) -> Result<(), String> {
+        let gone = annotate::remove_from(editor, &self.which).map_err(|e| e.to_string())?;
+        for (page, went) in gone {
+            let asked = self.which.get(&page).map_or(&[][..], Vec::as_slice);
+            let names = self.names.get(&page).map_or(&[][..], Vec::as_slice);
+            self.gone += went.len();
+            for at in went {
+                let asked = asked.binary_search(&at).is_ok();
+                let how = if asked { "removed" } else { "removed with it" };
+                let named = names.get(at).map_or("", String::as_str);
+                self.lines.push(format!("  {how} {named}"));
+            }
         }
         Ok(())
     }
@@ -629,9 +645,8 @@ mod tests {
             assert_eq!(lines[0], format!("  {source}: {said}"), "{lines:?}");
 
             let mut editor = reopen(&source, None).editor();
-            for (page, which) in taken {
-                annotate::remove_from(&mut editor, *page, which).expect("they are there");
-            }
+            let taken = taken.iter().map(|(page, which)| (*page, which.to_vec()));
+            annotate::remove_from(&mut editor, &taken.collect()).expect("they are there");
             let write = WriteOptions {
                 mode: WriteMode::Rewrite,
                 garbage_collect: true,
