@@ -566,6 +566,23 @@ at the ones named (`part_page`), and returns the places of those it changed;
   outside where they are less than nothing. The box is stated as it comes out, in
   the units of the page's space and uncut, as `set_crop_box`
   states one, and one without room on a page is refused.
+- `scale(editor, pages, times)` makes pages so many times as large, with everything
+  on them and every length that is said of it.
+- `resize(editor, pages, &Resize)` puts what pages show on other paper:
+  `Resize::to(paper)` as large as fits and in the middle, on paper that lies or
+  stands as each page does; `Resize::zoom(times)` so many times as large on a page
+  that stays as large as it is; and by its public fields at any `Scale` (`Times`,
+  `Within` a part of the paper, `Cover`) and anywhere on paper of any `PaperSize`,
+  whose `named` knows the sizes of ISO 216 and ISO 217 and the common ones in
+  inches.
+- `add_margins(editor, pages, insets)` adds blank paper to the sides of pages as
+  they are shown, or takes some off where an inset is less than nothing.
+- `add_bleed(editor, pages, insets, bleed)` gives pages a bleed (14.11.2.1) around
+  their trim boxes: with `Bleed::Drawn` it is what they draw beyond those, seen or
+  not, and with `Bleed::Enlarged` what they draw within them is as much larger as
+  covers it, and nothing is drawn beyond it any more. They state the bleed box and
+  the trim box, and their media box and crop box are as much larger as they have no
+  room for it.
 - `normalise_origins(editor, pages)` has pages measured from the lower left corner
   of their media boxes, which is at 0, 0 afterwards.
 - `flatten_inherited(editor, pages)` writes on pages what the nodes of the page
@@ -573,6 +590,15 @@ at the ones named (`part_page`), and returns the places of those it changed;
   resources, each as the nearest node states it, so that each is the page it was
   wherever else it is put. The nodes keep what they state, for the other pages
   under them, and resources a node holds directly are written once for all of them.
+
+What `resize` and `add_margins` put on the paper is what a page shows. The paper is
+its media box and its crop box from then on, from the corner the media box had;
+another box that took in all the page showed is the paper too, and one that was a
+part of that is the same part of it. What the page draws beyond its crop box is not
+seen on the paper beside it either: where there is any, a clip in the stream before
+the page's own cuts what they draw, but not its annotations, which are no part of
+that. Sizes are in points of the page as it is shown, whatever its `/UserUnit`,
+which stays what it is. A page that is so already is left alone.
 
 **A page moved in its space takes along all that is said of it.** A `cm` in a
 stream before the page's own streams takes along what the content draws, one
@@ -606,7 +632,11 @@ scripts work out, what a 3D view shows, the guides of `/BoxColorInfo`, and whate
 a producer keeps in `/PieceInfo` (14.5). A stamp on a page that was moved since is
 found, changed and taken off like any other: `restamp` puts the form it is given
 where it would stand in the page's space as it is by then, by a copy whose
-`/Matrix` takes back what the content did before it.
+`/Matrix` takes back what the content did before it. One that is cut where the
+content draws it, on a page that was put on larger paper since, `restamp` leaves as
+it is, because it could only draw another as cut: what replaces a drawing, a
+watermark or a header then takes it off and stamps the page anew. A thumbnail of
+the page (12.3.4) goes where the page is turned or put on other paper.
 
 **Document operations.** Typed setters over the catalog and the trailer, each
 read back by the reader this crate already had, so a write followed by a read
@@ -812,7 +842,8 @@ between any two tokens (7.8.2); the drawing is found all the same, and a stream
 it shares with something else is written anew without it. `restamp(page, name,
 form, marked)` has the same name draw another form at the same place in the
 content, over and under what the stamp was over and under, standing in the page's
-default user space as `stamp` has it stand. Both return the
+default user space as `stamp` has it stand; it returns `None`, and changes nothing,
+where the content cuts what is drawn there. Both return the
 objects the page names no longer, and `delete_unreached(&objects)` deletes
 those nothing in the document reaches any more, with what only they reached. It
 walks the whole document to know, so it is called once for all an edit cut
@@ -2806,15 +2837,16 @@ let read = DuplexScan::of(scan.page_count()).collated()?;
 scan_editor.keep_pages(&read);
 ```
 
-`geometry::{set_boxes, normalise_origins, flatten_inherited}`, with `BoxExtent`,
-`Insets` and `GeometryError`, change the geometry of pages:
+`geometry::{set_boxes, scale, resize, add_margins, add_bleed, normalise_origins,
+flatten_inherited}`, with `BoxExtent`, `Insets`, `PaperSize`, `Resize`, `Scale`,
+`Bleed` and `GeometryError`, change the geometry of pages:
 
 ```rust
-use tinker_pdf::geometry::{normalise_origins, set_boxes, BoxExtent, Insets};
+use tinker_pdf::geometry::{resize, set_boxes, BoxExtent, Insets, PaperSize, Resize};
 use tinker_pdf::PageBoundary;
 
 let pages = PageRanges::parse("2-last")?.pages(document.page_count());
-normalise_origins(&mut editor, &pages)?;
+resize(&mut editor, &pages, &Resize::to(PaperSize::A4))?;
 // Three millimetres within the media box, on every side.
 let within = BoxExtent::Inside {
     boundary: PageBoundary::MediaBox,
@@ -3342,13 +3374,17 @@ password that opens it.
   the corner of pages turned every way and cropped, and what the page tree hands
   down written on the pages come out as the twin, in their pictures byte for byte,
   their boxes, text, annotations, links, viewports and whatever leads to them, and
-  no page takes anything of a node any more (`boxes_origins_and_inheritance`).
+  no page takes anything of a node any more (`boxes_origins_and_inheritance`); and
+  so do pages of every turn that are scaled, put on larger and on smaller paper,
+  magnified, given margins and given a bleed (`scale_resize_and_margins`).
   Insets leave the part of the picture that is so far from its sides at every
-  turn; a page at two places is changed at the one; a header put on before a
-  change is replaced and taken off after it; and what is refused changes nothing.
+  turn; what a page draws beyond its edge is a bleed and never on a margin; a page
+  at two places is changed at the one; a header put on before a change is replaced
+  and taken off after it; and what is refused changes nothing.
   `crates/tinker-pdf-cos/src/edit/space.rs`'s tests hold everything that is said
   anew to numbers worked out by hand, for a page that is moved, one that is made
-  larger and one that is turned, and `boxes.rs`'s what a tree of nodes hands down.
+  larger, one that is turned and one on other paper, and `boxes.rs`'s what a tree of
+  nodes hands down.
 - `crates/tinker-pdf/tests/drawn_pages.rs` — what `Stamps` draws on a page of
   any turn and crop box is, pixel for pixel, the same calls made on a new page
   as large as that one is shown

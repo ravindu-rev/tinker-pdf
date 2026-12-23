@@ -30,7 +30,7 @@ use std::sync::Arc;
 use tinker_pdf_cos::pages::{self, Page};
 use tinker_pdf_cos::{
     ArchivalLevel, ArchivalPart, ArchivalProfile, CosDocument, DeviceSpace, Dict, DocumentBuilder,
-    DocumentEditor, ObjRef, OpenError, PageBuilder, PageForm, StampPlacement,
+    DocumentEditor, ObjRef, OpenError, PageBuilder, PageForm, Rect, StampPlacement,
 };
 
 use crate::output_intents::intents_in;
@@ -226,23 +226,13 @@ impl Stamps {
         for ((index, form), (placement, artifact, over)) in places.into_iter().zip(forms).zip(laid)
         {
             let marked = artifact.as_ref().map(|list| (&b"Artifact"[..], list));
-            let Some(index) = index else {
-                all = false;
-                continue;
-            };
-            let replaced = over.and_then(|name| editor.restamp(index, &name, form, marked));
-            all &= match replaced {
-                Some(old) => {
-                    gone.extend(old);
-                    // The page may draw a copy of it.
-                    gone.push(form);
-                    true
-                }
-                None => {
-                    let stamped = editor.stamp_marked(index, form, placement, marked);
-                    stamped.is_some()
-                }
-            };
+            let how = (placement, marked);
+            let old = index.and_then(|index| {
+                let over = over.as_deref();
+                stamp_over(editor, index, form, over, how)
+            });
+            all &= old.is_some();
+            gone.extend(old.into_iter().flatten());
         }
         all.then_some(gone)
     }
@@ -251,6 +241,32 @@ impl Stamps {
     pub(crate) fn view(&self) -> &CosDocument {
         &self.view
     }
+}
+
+/// Has the page at `index` draw `form`: in the place of the stamp `over`, where
+/// that is given and the page can draw something else there, and otherwise over
+/// or under all it draws, as `how` says with the marked-content sequence it is
+/// drawn in. `over` is on the page no more.
+///
+/// Returns the objects the page names no longer, `form` itself among them where
+/// the page may draw a copy of it, or `None` where it does not draw it.
+pub(crate) fn stamp_over(
+    editor: &mut DocumentEditor,
+    index: u32,
+    form: ObjRef,
+    over: Option<&[u8]>,
+    (placement, marked): (StampPlacement, Option<(&[u8], &Dict)>),
+) -> Option<Vec<ObjRef>> {
+    let mut gone = Vec::new();
+    if let Some(name) = over {
+        if let Some(mut old) = editor.restamp(index, name, form, marked) {
+            old.push(form);
+            return Some(old);
+        }
+        gone = editor.unstamp(index, name).unwrap_or_default();
+    }
+    editor.stamp_marked(index, form, placement, marked)?;
+    Some(gone)
 }
 
 /// A builder of what is to be drawn on `document`'s pages: under what the
@@ -336,12 +352,30 @@ pub(crate) fn profile_of(document: &Arc<CosDocument>) -> Option<ArchivalProfile>
 /// left, to the page's own space: `/Rotate` turns the page clockwise
 /// (7.7.3.3), so this turns back.
 pub(crate) fn as_shown(page: &Page) -> [f64; 6] {
-    let crop = page.crop_box;
-    match page.rotation {
-        90 => [0.0, 1.0, -1.0, 0.0, crop.x1, crop.y0],
-        180 => [-1.0, 0.0, 0.0, -1.0, crop.x1, crop.y1],
-        270 => [0.0, -1.0, 1.0, 0.0, crop.x0, crop.y1],
-        _ => [1.0, 0.0, 0.0, 1.0, crop.x0, crop.y0],
+    shown_in(page.crop_box, page.rotation)
+}
+
+/// [`as_shown`] for a page of which `bounds` is shown, turned by so many
+/// degrees.
+pub(crate) fn shown_in(bounds: Rect, turned: u16) -> [f64; 6] {
+    let Rect { x0, y0, x1, y1 } = bounds;
+    match turned {
+        90 => [0.0, 1.0, -1.0, 0.0, x1, y0],
+        180 => [-1.0, 0.0, 0.0, -1.0, x1, y1],
+        270 => [0.0, -1.0, 1.0, 0.0, x0, y1],
+        _ => [1.0, 0.0, 0.0, 1.0, x0, y0],
+    }
+}
+
+/// What undoes [`shown_in`]: from the page's own space to the page as it is
+/// shown.
+pub(crate) fn to_shown(bounds: Rect, turned: u16) -> [f64; 6] {
+    let Rect { x0, y0, x1, y1 } = bounds;
+    match turned {
+        90 => [0.0, -1.0, 1.0, 0.0, -y0, x1],
+        180 => [-1.0, 0.0, 0.0, -1.0, x1, y1],
+        270 => [0.0, 1.0, -1.0, 0.0, y1, -x0],
+        _ => [1.0, 0.0, 0.0, 1.0, -x0, -y0],
     }
 }
 

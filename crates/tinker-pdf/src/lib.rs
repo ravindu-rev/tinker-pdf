@@ -105,6 +105,7 @@ mod patch;
 pub mod pdfa;
 pub mod pdfua;
 pub mod pdfx;
+mod placing;
 mod png_read;
 pub mod reading_order;
 mod recode;

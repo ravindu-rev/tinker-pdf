@@ -18,9 +18,10 @@ mod written_support;
 use std::collections::BTreeSet;
 
 use pagination_support::{band, style, DATE};
-use render_support::{ink, naming_again, raw_pdf, raw_stream, same_picture};
+use render_support::{ink, naming_again, pixel, raw_pdf, raw_stream, same_picture};
 use tinker_pdf::geometry::{
-    flatten_inherited, normalise_origins, set_boxes, BoxExtent, GeometryError, Insets,
+    add_bleed, add_margins, flatten_inherited, normalise_origins, resize, scale, set_boxes, Bleed,
+    BoxExtent, GeometryError, Insets, PaperSize, Resize, Scale,
 };
 use tinker_pdf::page_ranges::PageRanges;
 use tinker_pdf::pagination::{HeaderFooter, Tokens};
@@ -84,6 +85,25 @@ impl Space {
 /// `had` is the space of the document this one is the twin of, and there they
 /// state the ones that page has.
 fn document(space: Space, had: Option<Space>, entries: &str) -> Vec<u8> {
+    on_paper(space, had, entries, None)
+}
+
+/// Paper a page is on that is another than it was drawn up on, whatever its
+/// [`Space`] is.
+struct Paper {
+    /// Its left side, its bottom, its right side and its top.
+    media: [f64; 4],
+    /// All of it that is drawn on, where that is not all: the left side, the
+    /// bottom, the width and the height.
+    drawn_on: Option<[f64; 4]>,
+}
+
+/// A [`document`] whose first page is on `paper`.
+fn on_paper(space: Space, had: Option<Space>, entries: &str, paper: Option<Paper>) -> Vec<u8> {
+    let list = |numbers: [f64; 4]| numbers.map(|number| number.to_string()).join(" ");
+    let media = paper.as_ref().map(|paper| list(paper.media));
+    let media = media.unwrap_or_else(|| space.at([0.0, 0.0, 200.0, 160.0]));
+    let drawn_on = paper.and_then(|paper| paper.drawn_on);
     let at4 = |places: [f64; 4]| space.at(places);
     let resources = |space: Space, tiles: u32| {
         let shading = space.from(70.0, 10.0);
@@ -116,6 +136,7 @@ fn document(space: Space, had: Option<Space>, entries: &str) -> Vec<u8> {
     let had = had.unwrap_or(space);
 
     let content = [
+        drawn_on.map_or_else(String::new, |on| format!("{} re W n\n", list(on))),
         format!(
             "q 0.8 0.9 1 rg {} {} re f Q\n",
             space.at([0.0, 0.0]),
@@ -156,9 +177,10 @@ fn document(space: Space, had: Option<Space>, entries: &str) -> Vec<u8> {
             space.at([40.0, 97.0]),
         ),
         format!(
-            "/Artifact <</Type /Layout /BBox [{}]>> BDC [{}] 1 d {} w {} m {} l S EMC [] 0 d\n",
+            "/Artifact <</Type /Layout /BBox [{}]>> BDC [{}] {} d {} w {} m {} l S EMC [] 0 d\n",
             at4([10.0, 113.0, 90.0, 117.0]),
             space.long([4.0, 3.0]),
+            space.long([1.0]),
             space.long([2.0]),
             space.at([10.0, 115.0]),
             space.at([90.0, 115.0]),
@@ -186,15 +208,14 @@ fn document(space: Space, had: Option<Space>, entries: &str) -> Vec<u8> {
          /D [<< /Type /NumberFormat /U (ft) /C 1 >>] \
          /A [<< /Type /NumberFormat /U (sq ft) /C 1 >>] >>",
         space.at([120.0, 100.0]),
-        0.015625 / space.times
+        0.0703125 / space.times
     );
 
     let page = format!(
-        "<< /Type /Page /Parent 2 0 R /MediaBox [{}] /Contents [5 0 R 6 0 R] /Resources 7 0 R \
+        "<< /Type /Page /Parent 2 0 R /MediaBox [{media}] /Contents [5 0 R 6 0 R] /Resources 7 0 R \
          /Annots [20 0 R 21 0 R 22 0 R 23 0 R 24 0 R 25 0 R 26 0 R 27 0 R 28 0 R 29 0 R 30 0 R \
          31 0 R 32 0 R] /B [36 0 R] /StructParents 0 \
          /VP [<< /Type /Viewport /BBox [{}] /Name (plan) /Measure {measured} >>] {entries} >>",
-        at4([0.0, 0.0, 200.0, 160.0]),
         at4([120.0, 100.0, 190.0, 150.0]),
     );
     let beside = format!(
@@ -258,7 +279,12 @@ fn document(space: Space, had: Option<Space>, entries: &str) -> Vec<u8> {
         ),
         // 20: a look that is moved and turned itself, and one for each kind
         // that is drawn from what it states of itself.
-        markup("Square", [10.0, 125.0, 40.0, 145.0], "/AP << /N 34 0 R >>").into_bytes(),
+        markup(
+            "Square",
+            [10.0, 125.0, 40.0, 145.0],
+            &format!("/AP << /N 34 0 R >> /Border [0 0 {}]", space.long([1.0])),
+        )
+        .into_bytes(),
         markup(
             "Square",
             [45.0, 125.0, 75.0, 145.0],
@@ -703,6 +729,221 @@ fn boxes_origins_and_inheritance() {
     );
 }
 
+/// Pages made larger and smaller with all that is on them, put on other paper,
+/// magnified on their own, and given margins and a bleed, each held to the
+/// document that was written at that size: what is seen of a page that is shown
+/// in part is what was, whatever it draws beyond that.
+#[test]
+fn scale_resize_and_margins() {
+    const PART: [f64; 4] = [20.0, 10.0, 0.0, 7.5];
+    for (times, turn) in [(2.0, 0), (0.5, 270)] {
+        let label = format!("{times} times as large");
+        let input = document(ASTRAY, None, &cropped(ASTRAY, PART, turn));
+        let mut editor = open(&input).editor();
+        assert_eq!(scale(&mut editor, &[0], times).expect("a page"), [0]);
+        let space = Space {
+            times,
+            x: 30.0 * times,
+            y: -20.5 * times,
+        };
+        let twin = document(space, Some(ASTRAY), &cropped(space, PART, turn));
+        same(&label, &saved(&label, &input, &editor), &open(&twin));
+    }
+
+    // Paper is from the corner on that the media box had, 30, -20.5, and what
+    // the page shows is 180 by 142.5 points of it from 50, -10.5, before it is
+    // turned.
+    let paper = |width: f64, height: f64| PaperSize { width, height };
+    let space = |times: f64, x: f64, y: f64| Space { times, x, y };
+    let cases = [
+        Case {
+            label: "as large as fits",
+            turn: 0,
+            boxes: "",
+            change: Box::new(move |editor| resize(editor, &[0], &Resize::to(paper(360.0, 325.0)))),
+            space: space(2.0, -10.0, -20.5),
+            media: [30.0, -20.5, 390.0, 304.5],
+            drawn_on: Some([30.0, -0.5, 360.0, 285.0]),
+            now: "",
+        },
+        // A quarter of the forty points it leaves is at the side that is the
+        // left one as the page is shown, which is the bottom of the paper.
+        Case {
+            label: "on paper that is turned as the page is",
+            turn: 90,
+            boxes: "",
+            change: Box::new(move |editor| {
+                let how = Resize {
+                    at: [0.25, 1.0],
+                    ..Resize::to(paper(360.0, 325.0))
+                };
+                resize(editor, &[0], &how)
+            }),
+            space: space(2.0, -10.0, -30.5),
+            media: [30.0, -20.5, 390.0, 304.5],
+            drawn_on: Some([30.0, -10.5, 360.0, 285.0]),
+            now: "",
+        },
+        // Cut off at what is the right side as it is shown and the left one of
+        // the paper, whose bottom is the top.
+        Case {
+            label: "as large as it was",
+            turn: 180,
+            boxes: "",
+            change: Box::new(move |editor| {
+                let how = Resize {
+                    paper: Some(paper(160.0, 200.0)),
+                    turns: false,
+                    scale: Scale::Times(1.0),
+                    at: [0.0, 1.0],
+                };
+                resize(editor, &[0], &how)
+            }),
+            space: space(1.0, -10.0, -30.5),
+            media: [30.0, -20.5, 190.0, 179.5],
+            drawn_on: Some([10.0, -20.5, 180.0, 142.5]),
+            now: "",
+        },
+        Case {
+            label: "as small as covers the paper",
+            turn: 0,
+            boxes: "",
+            change: Box::new(move |editor| {
+                let how = Resize {
+                    scale: Scale::Cover,
+                    ..Resize::to(paper(270.0, 71.25))
+                };
+                resize(editor, &[0], &how)
+            }),
+            space: space(1.5, 0.0, -106.75),
+            media: [30.0, -20.5, 300.0, 50.75],
+            drawn_on: None,
+            now: "",
+        },
+        Case {
+            label: "half as large on the page",
+            turn: 0,
+            boxes: "",
+            change: Box::new(|editor| resize(editor, &[0], &Resize::zoom(0.5))),
+            space: space(0.5, 65.0, 10.125),
+            media: [30.0, -20.5, 210.0, 122.0],
+            drawn_on: Some([75.0, 15.125, 90.0, 71.25]),
+            now: "",
+        },
+        // The left side as the page is shown is the top of the paper, and the
+        // bottom its left side. The box that took in all that was shown is the
+        // paper, and the others are where they were on what is drawn.
+        Case {
+            label: "within margins",
+            turn: 270,
+            boxes: "/BleedBox [40 -15.5 230 139.5] /TrimBox [60 0 220 100] \
+                    /ArtBox [40 -20.5 100 50]",
+            change: Box::new(|editor| {
+                let by = Insets {
+                    left: 12.0,
+                    bottom: 4.0,
+                    right: -6.5,
+                    top: 0.0,
+                };
+                add_margins(editor, &[0], by)
+            }),
+            space: space(1.0, 14.0, -37.0),
+            media: [30.0, -20.5, 214.0, 127.5],
+            drawn_on: Some([34.0, -27.0, 180.0, 142.5]),
+            now: "/BleedBox [30 -20.5 214 127.5] /TrimBox [44 -16.5 204 83.5] \
+                  /ArtBox [34 -27 84 33.5]",
+        },
+        // What is beside the part that was shown is what it bleeds.
+        Case {
+            label: "with what it drew for a bleed",
+            turn: 0,
+            boxes: "",
+            change: Box::new(|editor| {
+                let by = Insets {
+                    left: 30.0,
+                    ..Insets::all(5.0)
+                };
+                add_bleed(editor, &[0], by, Bleed::Drawn)
+            }),
+            space: space(1.0, 40.0, -20.5),
+            media: [30.0, -20.5, 245.0, 139.5],
+            drawn_on: None,
+            now: "/CropBox [30 -15.5 245 137] /BleedBox [30 -15.5 245 137] \
+                  /TrimBox [60 -10.5 240 132]",
+        },
+        Case {
+            label: "enlarged into its bleed",
+            turn: 0,
+            boxes: "",
+            change: Box::new(|editor| {
+                let by = Insets {
+                    left: 45.0,
+                    bottom: 30.0,
+                    right: 45.0,
+                    top: 41.25,
+                };
+                add_bleed(editor, &[0], by, Bleed::Enlarged)
+            }),
+            space: space(1.5, 0.0, -35.5),
+            media: [30.0, -20.5, 300.0, 193.25],
+            drawn_on: None,
+            now: "/BleedBox [30 -20.5 300 193.25] /TrimBox [75 9.5 255 152]",
+        },
+        // There is room for the bleed on the paper, and nothing on the rest.
+        Case {
+            label: "enlarged into a bleed there is room for",
+            turn: 90,
+            boxes: "/TrimBox [70 9.5 150 73.5] /ArtBox [110 41.5 130 49.5]",
+            change: Box::new(|editor| {
+                let by = Insets {
+                    left: 8.0,
+                    bottom: 10.0,
+                    right: 8.0,
+                    top: 10.0,
+                };
+                add_bleed(editor, &[0], by, Bleed::Enlarged)
+            }),
+            space: space(1.25, 10.0, -36.0),
+            media: [30.0, -20.5, 230.0, 139.5],
+            drawn_on: Some([60.0, 1.5, 100.0, 80.0]),
+            now: "/CropBox [50 -10.5 230 132] /BleedBox [60 1.5 160 81.5] \
+                  /TrimBox [70 9.5 150 73.5] /ArtBox [110 41.5 135 51.5]",
+        },
+    ];
+    for case in cases {
+        let Case { label, turn, .. } = case;
+        let entries = format!("{} {}", cropped(ASTRAY, PART, turn), case.boxes);
+        let input = document(ASTRAY, None, &entries);
+        let mut editor = open(&input).editor();
+        let changed = (case.change)(&mut editor);
+        assert_eq!(changed.expect("a page"), [0], "{label}");
+        let entries = format!("/Rotate {turn} {}", case.now);
+        let paper = Paper {
+            media: case.media,
+            drawn_on: case.drawn_on,
+        };
+        let twin = on_paper(case.space, Some(ASTRAY), &entries, Some(paper));
+        same(label, &saved(label, &input, &editor), &open(&twin));
+    }
+}
+
+/// What a call answers with that changes pages.
+type Changed = Result<Vec<u32>, GeometryError>;
+
+/// One change of a page that is shown in part, and how it would have been
+/// written to be so.
+struct Case {
+    label: &'static str,
+    turn: u16,
+    /// The boxes the page has besides, and the ones it has then.
+    boxes: &'static str,
+    change: Box<dyn Fn(&mut DocumentEditor) -> Changed>,
+    space: Space,
+    media: [f64; 4],
+    drawn_on: Option<[f64; 4]>,
+    now: &'static str,
+}
+
 /// The pages of two documents of which nothing else is read: what [`same`]
 /// says of a document and its twin.
 #[track_caller]
@@ -795,9 +1036,10 @@ fn a_page_at_two_places_is_changed_at_the_one() {
     assert_eq!(page.links(), open(&input).page(0).expect("a page").links());
 }
 
-/// Headers that were put on a page before it was measured from its corner are
-/// found, replaced and taken off afterwards, as they are where they were put
-/// there since.
+/// Headers that were put on a page before it was changed are found, replaced
+/// and taken off afterwards, as they are where they were put there since: where
+/// it is measured from its corner by then, and where it is on larger paper, on
+/// which what it drew is cut to where it was.
 #[test]
 fn what_is_on_a_page_can_be_replaced_after_a_change() {
     let input = document(ASTRAY, None, "/Rotate 90");
@@ -807,50 +1049,114 @@ fn what_is_on_a_page_can_be_replaced_after_a_change() {
         header
     };
     let style = style();
-    let normalised = |header_first: bool| {
+    let changed = |change: Change, header_first: bool| {
         let mut editor = open(&input).editor();
         if header_first {
             header("before").add(&mut editor, &style).expect("a header");
         }
-        assert_eq!(normalise_origins(&mut editor, &[0]).expect("a page"), [0]);
+        assert_eq!(change(&mut editor).expect("a page"), [0]);
         let output = editor.save(&WriteOptions::default());
         (editor, output)
     };
-    // In the editor that changed the page, and in one of the file it wrote.
-    let (editor, output) = normalised(true);
-    for (label, input, editor) in [
-        ("at once", &input, editor),
-        ("later", &output, open(&output).editor()),
-    ] {
-        let mut replaced = editor;
-        let had = HeaderFooter::recorded(&replaced);
-        let [had] = <[_; 1]>::try_from(had).expect("one header");
-        let with = header("after");
-        had.replace(&mut replaced, &with, &style).expect("another");
-        let (mut added, _) = normalised(false);
-        with.add(&mut added, &style).expect("a header");
-        let added = saved(
-            "a header on a page that was changed",
-            &self::input(),
-            &added,
-        );
-        let after = saved(&format!("a header replaced {label}"), input, &replaced);
-        for index in 0..2 {
-            let [after, added] = [&after, &added].map(|of| of.page(index).expect("a page"));
-            same_pictures(&format!("{label}, page {index}"), &after, &added);
-        }
+    type Change = fn(&mut DocumentEditor) -> Changed;
+    let normalised: Change = |editor| normalise_origins(editor, &[0]);
+    let widened: Change = |editor| add_margins(editor, &[0], Insets::all(20.0));
+    let within = Space {
+        times: 1.0,
+        x: 50.0,
+        y: -0.5,
+    };
+    let paper = Paper {
+        media: [30.0, -20.5, 270.0, 179.5],
+        drawn_on: Some([50.0, -0.5, 200.0, 160.0]),
+    };
+    let twins = [
+        document(PLAIN, Some(ASTRAY), "/Rotate 90"),
+        on_paper(within, Some(ASTRAY), "/Rotate 90", Some(paper)),
+    ];
+    for (change, twin) in [normalised, widened].into_iter().zip(twins) {
+        // In the editor that changed the page, and in one of the file it wrote.
+        let (editor, output) = changed(change, true);
+        for (label, input, editor) in [
+            ("at once", &input, editor),
+            ("later", &output, open(&output).editor()),
+        ] {
+            let mut replaced = editor;
+            let had = HeaderFooter::recorded(&replaced);
+            let [had] = <[_; 1]>::try_from(had).expect("one header");
+            let with = header("after");
+            had.replace(&mut replaced, &with, &style).expect("another");
+            let (mut added, _) = changed(change, false);
+            with.add(&mut added, &style).expect("a header");
+            let what = "a header on a page that was changed";
+            let added = saved(what, &self::input(), &added);
+            let after = saved(&format!("a header replaced {label}"), input, &replaced);
+            for index in 0..2 {
+                let [after, added] = [&after, &added].map(|of| of.page(index).expect("a page"));
+                same_pictures(&format!("{label}, page {index}"), &after, &added);
+            }
 
-        let had = HeaderFooter::recorded(&replaced);
-        let [had] = <[_; 1]>::try_from(had).expect("one header");
-        had.remove(&mut replaced);
-        let bare = saved(&format!("a header taken off {label}"), input, &replaced);
-        let twin = open(&document(PLAIN, Some(ASTRAY), "/Rotate 90"));
-        same(label, &bare, &twin);
+            let had = HeaderFooter::recorded(&replaced);
+            let [had] = <[_; 1]>::try_from(had).expect("one header");
+            had.remove(&mut replaced);
+            let bare = saved(&format!("a header taken off {label}"), input, &replaced);
+            same(label, &bare, &open(&twin));
+        }
     }
 }
 
 fn input() -> Vec<u8> {
     document(ASTRAY, None, "/Rotate 90")
+}
+
+/// What a page draws beyond its edge, where nobody sees it, is not seen beside
+/// it on larger paper, and is what a bleed shows.
+#[test]
+fn what_a_page_draws_beyond_its_edge_is_its_bleed_and_no_margin() {
+    let input = raw_pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 80] /Contents 4 0 R >>".to_vec(),
+        raw_stream("", b"0 0 1 rg -50 -50 200 200 re f"),
+    ]);
+    let blue_from = |label: &str, change: &dyn Fn(&mut DocumentEditor)| {
+        let mut editor = open(&input).editor();
+        change(&mut editor);
+        let page = saved(label, &input, &editor).page(0).expect("a page");
+        let picture = page.render(&RenderOptions::default());
+        assert_eq!((picture.width, picture.height), (120, 100), "{label}");
+        let blue = |x: u32, y: u32| pixel(&picture, x, y) == (0, 0, 255);
+        let blue =
+            (0..100).flat_map(|y| (0..120).filter(move |x| blue(*x, y)).map(move |x| (x, y)));
+        let blue: Vec<(u32, u32)> = blue.collect();
+        let last = blue.last().copied().expect("something blue");
+        (blue.len(), blue[0], last)
+    };
+    let inside = (100 * 80, (10, 10), (109, 89));
+    for (label, change) in [
+        (
+            "margins",
+            (|editor| {
+                add_margins(editor, &[0], Insets::all(10.0)).expect("a page");
+            }) as fn(&mut DocumentEditor),
+        ),
+        ("on larger paper", |editor| {
+            let how = Resize {
+                scale: Scale::Times(1.0),
+                ..Resize::to(PaperSize {
+                    width: 120.0,
+                    height: 100.0,
+                })
+            };
+            resize(editor, &[0], &how).expect("a page");
+        }),
+    ] {
+        assert_eq!(blue_from(label, &change), inside, "{label}");
+    }
+    let bled = blue_from("a bleed", &|editor| {
+        add_bleed(editor, &[0], Insets::all(10.0), Bleed::Drawn).expect("a page");
+    });
+    assert_eq!(bled, (120 * 100, (0, 0), (119, 99)));
 }
 
 #[test]
@@ -881,9 +1187,51 @@ fn what_cannot_be_done_changes_nothing() {
     ] {
         let error = set_boxes(&mut editor, &[0], boundary, extent).expect_err("no number");
         assert!(matches!(error, GeometryError::Setting(_)));
-        assert_eq!(error.to_string(), "the extent is no number");
+        assert_eq!(error.to_string(), "no page can be changed by this extent");
     }
+    let refused = |result: Changed, which: &str| {
+        let refused = matches!(result, Err(GeometryError::Setting(setting)) if setting == which);
+        assert!(refused, "{which}: {result:?}");
+    };
+    for times in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        refused(scale(&mut editor, &[0], times), "scale");
+        refused(resize(&mut editor, &[0], &Resize::zoom(times)), "scale");
+        let paper = PaperSize {
+            width: 100.0,
+            height: times,
+        };
+        refused(resize(&mut editor, &[0], &Resize::to(paper)), "paper");
+    }
+    let how = Resize {
+        at: [0.5, 1.5],
+        ..Resize::zoom(2.0)
+    };
+    refused(resize(&mut editor, &[0], &how), "place");
+    let margins = add_margins(&mut editor, &[0], Insets::all(f64::NAN));
+    refused(margins, "margin");
+    let within = add_bleed(&mut editor, &[0], Insets::all(-1.0), Bleed::Drawn);
+    refused(within, "bleed");
+    // As much off as the second page has.
+    let none = add_margins(&mut editor, &[0, 1], Insets::all(-50.0));
+    assert!(matches!(none, Err(GeometryError::NoRoom { page: 1 })));
+    // What is as large as it is to be is left alone.
+    let same = Resize::to(PaperSize {
+        width: 160.0,
+        height: 200.0,
+    });
+    assert_eq!(resize(&mut editor, &[0], &same).expect("a page"), []);
+    assert_eq!(scale(&mut editor, &[0, 1], 1.0).expect("pages"), []);
+    let none = add_margins(&mut editor, &[0, 1], Insets::default());
+    assert_eq!(none.expect("pages"), []);
     assert!(!editor.is_dirty());
+    // So is what is on paper whose sides no file states to their last digit.
+    let mut resized = input.editor();
+    let a4 = Resize::to(PaperSize::A4);
+    assert_eq!(resize(&mut resized, &[0, 1], &a4).expect("pages"), [0, 1]);
+    let resized = saved("on A4", input.cos().bytes(), &resized);
+    let mut resized = resized.editor();
+    assert_eq!(resize(&mut resized, &[0, 1], &a4).expect("pages"), []);
+    assert!(!resized.is_dirty());
     // No page is none to change.
     assert_eq!(normalise_origins(&mut editor, &[]).expect("nothing"), []);
     assert!(!editor.is_dirty());

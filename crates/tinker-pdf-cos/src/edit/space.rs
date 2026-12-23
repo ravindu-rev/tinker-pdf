@@ -113,30 +113,44 @@ fn at(place: u64) -> usize {
     usize::try_from(place).unwrap_or(usize::MAX)
 }
 
-/// The space `content` has made of the one it began in where it first draws
-/// the XObject `name`. `None` where it draws none, or cannot be followed as
-/// far.
-fn space_at(content: &[u8], name: &[u8]) -> Option<[f64; 6]> {
+/// How a stamp stands where the content of its page draws it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Standing {
+    /// The space the content has made by then of the one it began in.
+    space: [f64; 6],
+    /// Whether the content has made a clip by then, which cuts whatever is
+    /// drawn there.
+    pub(super) cut: bool,
+}
+
+/// How what `content` draws where it first draws the XObject `name` stands.
+/// `None` where it draws none, or cannot be followed as far.
+fn standing_at(content: &[u8], name: &[u8]) -> Option<Standing> {
     let mut operators = Operators::new(content);
-    let (mut space, mut saved) = (IDENTITY, Vec::new());
+    let mut now = Standing {
+        space: IDENTITY,
+        cut: false,
+    };
+    let mut saved = Vec::new();
     loop {
         let Next::Operator(operator) = operators.next() else {
             return None;
         };
         let operands = operators.operands();
         match operator.name {
-            b"q" if saved.len() < limits::MAX_NEST_DEPTH as usize => saved.push(space),
+            b"q" if saved.len() < limits::MAX_NEST_DEPTH as usize => saved.push(now),
             b"q" => return None,
             // One with nothing to restore restores nothing.
-            b"Q" => space = saved.pop().unwrap_or(space),
+            b"Q" => now = saved.pop().unwrap_or(now),
             b"cm" => {
                 let matrix: Vec<f64> = operands.iter().filter_map(number).collect();
-                space = then(matrix.try_into().ok()?, space);
+                now.space = then(matrix.try_into().ok()?, now.space);
             }
+            b"W" | b"W*" => now.cut = true,
             b"Do" => {
                 let drawn = operands.last().map(|operand| &operand.kind);
                 if matches!(drawn, Some(TokenKind::Name(drawn)) if drawn == name) {
-                    return Some(space);
+                    return Some(now);
                 }
             }
             _ => {}
@@ -254,6 +268,11 @@ impl Change {
         })
     }
 
+    /// Whether everything stays where it is.
+    fn is_none(&self) -> bool {
+        self.matrix == IDENTITY
+    }
+
     fn point(&self, point: [f64; 2]) -> [f64; 2] {
         through(point, self.matrix)
     }
@@ -338,6 +357,45 @@ impl Change {
     }
 }
 
+/// A page laid out anew ([`DocumentEditor::lay_out_pages`]).
+#[doc(hidden)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct PageLayout {
+    /// Its place in the document.
+    pub page: u32,
+    /// What takes a point of the default user space it has to where that is in
+    /// the one it gets: quarters of a turn, a uniform scale and a move, one
+    /// after another.
+    pub matrix: [f64; 6],
+    /// Boxes it gets, in its new space, each for what the matrix makes of the
+    /// one it has.
+    pub boxes: Vec<(PageBoundary, Rect)>,
+    /// Where in its new space what it draws is seen: none of it anywhere else.
+    /// `None` for wherever it is.
+    pub cut: Option<Rect>,
+}
+
+/// What becomes of a page.
+struct Laid<'a> {
+    change: Change,
+    boxes: &'a [(PageBoundary, Rect)],
+    cut: Option<Rect>,
+}
+
+impl Laid<'_> {
+    /// Its box `boundary`, where the one it has is `had`.
+    fn boundary(&self, boundary: PageBoundary, had: Option<Rect>) -> Option<Rect> {
+        let given = self.boxes.iter().find(|(given, _)| *given == boundary);
+        let given = given.map(|(_, given)| *given);
+        given.or_else(|| Some(self.change.rect(had?)))
+    }
+
+    /// Whether the page is on other paper, or another part of it is shown.
+    fn is_other(&self) -> bool {
+        !self.boxes.is_empty() || self.cut.is_some()
+    }
+}
+
 /// Changes being made to the spaces of pages.
 #[derive(Default)]
 struct Moving {
@@ -346,8 +404,12 @@ struct Moving {
     pages: BTreeMap<u32, (Change, Rect)>,
     /// The objects of the pages changed, by the pages' places.
     places: BTreeMap<u32, u32>,
-    /// The streams that hold a change's `cm`, by its matrix.
-    before: BTreeMap<[u64; 6], ObjRef>,
+    /// The streams that go before a page's own, by the matrix of its change
+    /// and by where it is cut.
+    before: BTreeMap<([u64; 6], Option<[u64; 4]>), ObjRef>,
+    /// The media box of the page being changed, as its change has it and as it
+    /// gets it.
+    paper: Option<(Rect, Rect)>,
     /// Copies of patterns and forms, by what each is a copy of and what the
     /// `/Matrix` of that is followed by in it.
     placed: BTreeMap<(u32, [u64; 6]), ObjRef>,
@@ -395,72 +457,95 @@ struct Bare {
 }
 
 impl DocumentEditor {
-    /// Changes the default user space of pages, each given by its place and
-    /// the matrix that takes a point of the space it has to where that is in
-    /// the new one: quarters of a turn, a uniform scale and a move, one after
-    /// another.
+    /// Lays pages out anew: in another default user space, on other paper, or
+    /// with another part of them shown.
     ///
-    /// The page draws what it drew, through the matrix, and what the document
-    /// states in the page's space it states in the new one: the page's
-    /// boundaries; its annotations, with their lengths, the size of their type
-    /// and, where the space is turned, their looks; its viewports, whose
-    /// measures measure what they did; the boxes its marked-content sequences
-    /// say; the beads on it; every destination that leads to it; and the boxes
-    /// and the lengths of the structure elements on it. An annotation that does
-    /// not turn with its page (12.5.3) is not turned here either. `/Rotate`,
-    /// `/UserUnit` and what a producer keeps there of its own (14.5) stay as
-    /// they are, and a thumbnail of the page (12.3.4) goes where the page is
-    /// turned.
+    /// A page draws what it drew, through the matrix of its layout, and what
+    /// the document states in the page's space it states in the new one: the
+    /// page's boundaries, but for those the layout has for it; its annotations,
+    /// with their lengths, the size of their type and, where the space is
+    /// turned, their looks; its viewports, whose measures measure what they
+    /// did; the boxes its marked-content sequences say; the beads on it; every
+    /// destination that leads to it; and the boxes and the lengths of the
+    /// structure elements on it. An annotation that does not turn with its page
+    /// (12.5.3) is not turned here either, and a watermark annotation stands on
+    /// paper as large as the page is by then (12.5.6.22) where it stands on the
+    /// page. `/Rotate`, `/UserUnit` and what a producer keeps there of its own
+    /// (14.5) stay as they are, and a thumbnail (12.3.4) goes with what it was
+    /// one of: a page that stood another way, or on other paper.
+    ///
+    /// Of what a page draws no more is seen than its layout says. That is no
+    /// rule for what is drawn on it afterwards, nor for its annotations, which
+    /// are no part of its content.
     ///
     /// Returns false, having changed nothing, for a page that does not exist,
     /// for one page given twice, by its place or because the document has it at
     /// two ([`DocumentEditor::part_page`]), and for a matrix that does anything
-    /// else.
+    /// but what a layout's may.
     ///
     /// Plumbing, hidden as [`DocumentEditor::record_copy`] is: the facade's
     /// page geometry is made of it.
     #[doc(hidden)]
-    pub fn change_spaces(&mut self, changes: &[(u32, [f64; 6])]) -> bool {
+    pub fn lay_out_pages(&mut self, layouts: &[PageLayout]) -> bool {
         let mut moving = Moving::default();
-        let mut pages = Vec::with_capacity(changes.len());
-        for (index, matrix) in changes {
-            let page = self.page_ref(*index);
+        let mut pages = Vec::with_capacity(layouts.len());
+        for layout in layouts {
+            let page = self.page_ref(layout.page);
             let dict = page.and_then(|page| self.dict_of(page));
-            let (Some(page), Some(dict), Some(change)) = (page, dict, Change::of(*matrix)) else {
+            let change = Change::of(layout.matrix);
+            let (Some(page), Some(dict), Some(change)) = (page, dict, change) else {
                 return false;
             };
+            let laid = Laid {
+                change,
+                boxes: &layout.boxes,
+                cut: layout.cut,
+            };
             let (media, crop) = self.outer_boxes(&dict);
-            let shown = crop.and_then(|crop| crop.intersect(&media));
-            let shown = change.rect(shown.unwrap_or(media));
+            let media = laid.boundary(PageBoundary::MediaBox, Some(media));
+            let crop = laid.boundary(PageBoundary::CropBox, crop);
+            let shown = crop
+                .zip(media)
+                .and_then(|(crop, media)| crop.intersect(&media));
+            let shown = shown.or(media).unwrap_or(Rect::US_LETTER);
             if moving.pages.insert(page.num, (change, shown)).is_some() {
                 return false;
             }
-            moving.places.insert(*index, page.num);
-            pages.push((page, change));
+            moving.places.insert(layout.page, page.num);
+            pages.push((page, laid));
         }
-        pages.retain(|(_, change)| change.matrix != IDENTITY);
+        pages.retain(|(_, laid)| !laid.change.is_none() || laid.is_other());
         if pages.is_empty() {
             return true;
         }
-        for (page, change) in pages {
-            self.change_page(page, &change, &mut moving);
+        for (page, laid) in pages {
+            self.change_page(page, &laid, &mut moving);
         }
-        self.change_mentions(&mut moving);
+        // What is said of a page that stays in its space stays said.
+        moving.pages.retain(|_, (change, _)| !change.is_none());
+        if !moving.pages.is_empty() {
+            self.change_mentions(&mut moving);
+        }
         self.delete_unreached(&moving.gone);
         true
     }
 
-    /// `form` as page `page` is to draw it where it draws the XObject `name`
-    /// now, so that it stands there in the page's default user space, whatever
-    /// the content has made of that by then: `form` itself, or a copy whose
-    /// `/Matrix` takes back what the content did.
-    pub(super) fn form_for_page(&mut self, form: ObjRef, page: ObjRef, name: &[u8]) -> ObjRef {
+    /// How the XObject `name` stands where the content of `page` draws it.
+    pub(super) fn standing_of(&self, page: ObjRef, name: &[u8]) -> Option<Standing> {
         let mut content = Vec::new();
         for part in self.page_contents(page) {
             content.extend(self.stream_bytes(part).unwrap_or_default());
             content.push(b'\n');
         }
-        let space = space_at(&content, name).filter(|space| *space != IDENTITY);
+        standing_at(&content, name)
+    }
+
+    /// `form` as a page is to draw it where what it draws stands like `at`, so
+    /// that it stands there in the page's default user space, whatever the
+    /// content has made of that by then: `form` itself, or a copy whose
+    /// `/Matrix` takes back what the content did.
+    pub(super) fn stood(&mut self, form: ObjRef, at: Option<Standing>) -> ObjRef {
+        let space = at.map(|at| at.space).filter(|space| *space != IDENTITY);
         let (Some(back), Some(mut dict)) = (space.and_then(undone), self.dict_of(form)) else {
             return form;
         };
@@ -581,31 +666,39 @@ impl DocumentEditor {
         Some(copy)
     }
 
-    /// Takes `page` through `change`, and what is on it.
-    fn change_page(&mut self, page: ObjRef, change: &Change, moving: &mut Moving) {
+    /// Lays `page` out as `laid` says, with what is on it.
+    fn change_page(&mut self, page: ObjRef, laid: &Laid<'_>, moving: &mut Moving) {
         let Some(mut dict) = self.dict_of(page) else {
             return;
         };
+        let change = &laid.change;
         let (media, crop) = self.outer_boxes(&dict);
-        moving.gone.extend(dict.get_ref(Name::MEDIA_BOX));
-        dict.insert(Name::MEDIA_BOX, sides(change.rect(media)));
+        let paper = laid.boundary(PageBoundary::MediaBox, Some(media));
+        let paper = paper.unwrap_or(media);
+        moving.paper = Some((change.rect(media), paper));
         for boundary in PageBoundary::ALL {
             let key = self.intern(boundary.key());
             let had = match boundary {
-                PageBoundary::MediaBox => continue,
+                PageBoundary::MediaBox => Some(media),
                 PageBoundary::CropBox => crop,
                 _ => self.rect_of(&dict, key),
             };
-            if let Some(had) = had {
+            let Some(now) = laid.boundary(boundary, had) else {
+                continue;
+            };
+            // A page that says of no part of it that it is shown shows it all.
+            let said = had.is_some() || boundary != PageBoundary::CropBox || now != paper;
+            if said {
                 moving.gone.extend(dict.get_ref(key));
-                dict.insert(key, sides(change.rect(had)));
+                dict.insert(key, sides(now));
             }
         }
+        let stays = change.is_none();
         let content = self.page_contents(page);
-        if !content.is_empty() {
-            let mut parts = vec![Object::Ref(self.before(change, moving))];
+        if !content.is_empty() && (!stays || laid.cut.is_some()) {
+            let mut parts = vec![Object::Ref(self.before(laid, moving))];
             for part in content {
-                let told = self.stream_bytes(part);
+                let told = self.stream_bytes(part).filter(|_| !stays);
                 let told = told.and_then(|content| boxed(&content, change));
                 let part = told.map_or(part, |told| {
                     moving.gone.push(part);
@@ -616,34 +709,52 @@ impl DocumentEditor {
             moving.gone.extend(dict.get_ref(Name::CONTENTS));
             dict.insert(Name::CONTENTS, Object::Array(parts));
         }
-        if change.quarters != 0 {
+        if change.quarters != 0 || laid.is_other() {
             let thumbnail = self.intern(b"Thumb");
             moving.gone.extend(dict.get_ref(thumbnail));
             dict = without(&dict, thumbnail);
         }
-        self.change_resources(&mut dict, change, moving);
+        if !stays {
+            self.change_resources(&mut dict, change, moving);
+            self.change_viewports(&mut dict, change, moving);
+        }
         // An annotation that is an object of its own is written by itself.
         self.change_annotations(&mut dict, change, moving);
-        self.change_viewports(&mut dict, change, moving);
         self.restate(page, Object::Dict(dict), moving);
     }
 
-    /// The content stream that takes what comes after it through `change`: one
-    /// for all the pages it is made to.
+    /// The content stream that cuts what comes after it and takes it through a
+    /// change, as `laid` says: one for all the pages that are laid out so.
     ///
     /// It saves no state, so that content with a `Q` more than it has `q`s
     /// restores what it did.
-    fn before(&mut self, change: &Change, moving: &mut Moving) -> ObjRef {
-        let key = change.matrix.map(f64::to_bits);
+    fn before(&mut self, laid: &Laid<'_>, moving: &mut Moving) -> ObjRef {
+        let bounds = laid
+            .cut
+            .map(|cut| [cut.x0, cut.y0, cut.width(), cut.height()]);
+        let matrix = laid.change.matrix;
+        let key = (
+            matrix.map(f64::to_bits),
+            bounds.map(|of| of.map(f64::to_bits)),
+        );
         if let Some(before) = moving.before.get(&key) {
             return *before;
         }
         let mut data = Vec::new();
-        for number in change.matrix {
-            write_real(&mut data, number);
-            data.push(b' ');
+        if let Some(bounds) = bounds {
+            for number in bounds {
+                write_own_real(&mut data, number);
+                data.push(b' ');
+            }
+            data.extend_from_slice(b"re W n\n");
         }
-        data.extend_from_slice(b"cm\n");
+        if matrix != IDENTITY {
+            for number in matrix {
+                write_real(&mut data, number);
+                data.push(b' ');
+            }
+            data.extend_from_slice(b"cm\n");
+        }
         let before = self.new_content(data);
         moving.before.insert(key, before);
         before
@@ -866,11 +977,15 @@ impl DocumentEditor {
         let [key, popup] = [&b"Annots"[..], b"Popup"].map(|key| self.intern(key));
         let had = self.resolve_key(page, key);
         let mut listed = had.as_array().unwrap_or_default().to_vec();
+        // A page that stays in its space may be on other paper, which is all
+        // that one of the annotations says anything of.
+        let print = self.intern(b"FixedPrint");
+        let goes = |annotation: &Dict| !change.is_none() || annotation.contains_key(print);
         let (mut open, mut direct) = (Vec::new(), false);
         for entry in &mut listed {
             match entry {
                 Object::Ref(annotation) => open.push(*annotation),
-                Object::Dict(annotation) => {
+                Object::Dict(annotation) if goes(annotation) => {
                     direct = true;
                     open.extend(annotation.get_ref(popup));
                     self.change_annotation(annotation, change, moving);
@@ -887,7 +1002,7 @@ impl DocumentEditor {
             let Some(mut annotation) = self.dict_of(at) else {
                 continue;
             };
-            if moving.met.insert(at.num) {
+            if goes(&annotation) && moving.met.insert(at.num) {
                 open.extend(annotation.get_ref(popup));
                 self.change_annotation(&mut annotation, change, moving);
                 self.restate(at, Object::Dict(annotation), moving);
@@ -943,6 +1058,9 @@ impl DocumentEditor {
         }
         if change.scale != 1.0 || change.quarters != 0 {
             self.change_sides(annotation, kind, (had, change), moving);
+        }
+        if let (b"Watermark", Some(rect)) = (kind, had) {
+            self.change_print(annotation, rect, change, moving);
         }
         self.change_looks(annotation, change, moving);
     }
@@ -1055,14 +1173,12 @@ impl DocumentEditor {
                 annotation.insert(key, Object::Ref(copy));
             }
         }
-        if kind == b"Watermark" {
-            self.change_print(annotation, rect, change, moving);
-        }
     }
 
     /// Takes how `annotation`, a watermark whose rectangle was `rect`, is
     /// placed on paper (12.5.6.22) through `change`: from its lower left corner
-    /// and by parts of the paper across and up.
+    /// and by parts of the paper across and up. On paper as large as the page
+    /// then is it stands as far from where it is on the page as it did.
     fn change_print(
         &self,
         annotation: &mut Dict,
@@ -1076,16 +1192,29 @@ impl DocumentEditor {
         let (Some(print), Some(back)) = (had.as_dict(), undone(change.linear())) else {
             return;
         };
+        // What the paper is wider and higher by, and how far its corner is from
+        // the one it had.
+        let (moved, paper) = moving.paper.unwrap_or((rect, rect));
+        let wider = [
+            paper.width() - moved.width(),
+            paper.height() - moved.height(),
+        ];
+        let corner = [paper.x0 - moved.x0, paper.y0 - moved.y0];
+        let turned = change.scale != 1.0 || change.quarters != 0;
+        if !turned && wider == [0.0; 2] && corner == [0.0; 2] {
+            return;
+        }
+        let part = |key| self.resolve_key(print, key).as_number().unwrap_or(0.0);
+        let parts = [part(across), part(up)];
+        let [now, above] = through(parts, change.of_square([0.0, 0.0, 1.0, 1.0]));
         let mut print = print.clone();
         let placed = matrix_of(self, &print).unwrap_or(IDENTITY);
         let [x, y] = change.slip(rect);
         let placed = then(then(back, placed), change.linear());
         let [a, b, c, d, e, f] = then([1.0, 0.0, 0.0, 1.0, -x, -y], placed);
-        let placed = reals(&[a, b, c, d, written_real(e), written_real(f)]);
-        print.insert(matrix, moving.ratio(placed));
-        let part = |key| self.resolve_key(&print, key).as_number().unwrap_or(0.0);
-        let parts = [part(across), part(up)];
-        let [now, above] = through(parts, change.of_square([0.0, 0.0, 1.0, 1.0]));
+        let e = written_real(e - corner[0] - now * wider[0]);
+        let f = written_real(f - corner[1] - above * wider[1]);
+        print.insert(matrix, moving.ratio(reals(&[a, b, c, d, e, f])));
         print.insert(across, moving.ratio(Object::Real(now)));
         print.insert(up, moving.ratio(Object::Real(above)));
         moving.replace(annotation, key, &had, Object::Dict(print));
@@ -1620,6 +1749,21 @@ fn listed(value: &Object) -> &[Object] {
 }
 
 #[cfg(test)]
+impl DocumentEditor {
+    /// [`DocumentEditor::lay_out_pages`] for pages that stay on their paper,
+    /// each by its place and the matrix of its change.
+    pub(super) fn change_spaces(&mut self, changes: &[(u32, [f64; 6])]) -> bool {
+        let layouts = changes.iter().map(|(page, matrix)| PageLayout {
+            page: *page,
+            matrix: *matrix,
+            boxes: Vec::new(),
+            cut: None,
+        });
+        self.lay_out_pages(&layouts.collect::<Vec<_>>())
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use std::sync::Arc;
 
@@ -1823,6 +1967,151 @@ mod tests {
         // What nothing names is gone, and the thumbnail of a page that stands
         // on its side.
         assert!(is_gone(&editor, 7) && is_gone(&editor, 8) && !is_gone(&editor, 6));
+    }
+
+    /// The boxes a layout has for a page, which are not taken through its
+    /// change, and the cut before it, which is.
+    #[test]
+    fn a_page_is_laid_out_on_other_paper() {
+        let thumbnail = "<< /Length 1 >>\nstream\nf\nendstream";
+        let laid = |entries: &str, layout: PageLayout| {
+            let more = [(6, thumbnail), (8, thumbnail)];
+            let entries = format!("/Contents 6 0 R /Thumb 8 0 R {entries}");
+            let mut editor = document("", &entries, &more);
+            assert!(editor.lay_out_pages(&[layout]));
+            let content = editor.page_contents(at(3));
+            let read = content.iter().map(|part| editor.stream_bytes(*part));
+            let read = read.map(|read| String::from_utf8(read.expect("it is read")));
+            let read: Vec<String> = read.map(|read| read.expect("it is text")).collect();
+            let boxes = PageBoundary::ALL.map(|boundary| {
+                let page = editor.get(at(3)).expect("a page");
+                let page = page.as_dict().expect("a dictionary");
+                let stated = page.get(editor.intern(boundary.key()));
+                stated.map(|stated| said(&editor, stated))
+            });
+            (read, boxes.to_vec(), is_gone(&editor, 8))
+        };
+        let rect = |x0: f64, y0: f64, x1: f64, y1: f64| Rect { x0, y0, x1, y1 };
+        let wide = rect(10.0, 20.0, 150.0, 220.0);
+        let stated = |boxes: [&str; 5]| -> Vec<Option<String>> {
+            let stated = boxes.iter().map(|stated| match stated.is_empty() {
+                true => None,
+                false => Some((*stated).to_owned()),
+            });
+            stated.collect()
+        };
+
+        // On larger paper, all of which it shows, so that it says of no part of
+        // it that it is shown, and cut to where it was.
+        let layout = PageLayout {
+            page: 0,
+            matrix: [1.0, 0.0, 0.0, 1.0, 40.0, 0.0],
+            boxes: vec![
+                (PageBoundary::MediaBox, wide),
+                (PageBoundary::CropBox, wide),
+            ],
+            cut: Some(rect(50.0, -180.0, 290.0, 420.0)),
+        };
+        let trimmed = laid("/TrimBox [20 30 60 50]", layout.clone());
+        let before = "50 -180 240 600 re W n\n1 0 0 1 40 0 cm\n";
+        let boxes = stated(["[10 20 150 220]", "", "", "[60 30 100 50]", ""]);
+        assert_eq!(trimmed, (vec![before.into(), "f".into()], boxes, true));
+        // A crop box it had is what the page shows.
+        let (_, boxes, _) = laid("/CropBox [20 30 60 50]", layout);
+        assert_eq!(
+            boxes,
+            stated(["[10 20 150 220]", "[10 20 150 220]", "", "", ""])
+        );
+
+        // On the paper it is on, where nothing is written anew that says
+        // nothing else: no content, and no destination.
+        let layout = PageLayout {
+            page: 0,
+            matrix: IDENTITY,
+            boxes: vec![(PageBoundary::CropBox, rect(20.0, 30.0, 60.0, 50.0))],
+            cut: None,
+        };
+        let part = laid("", layout.clone());
+        let boxes = stated(["[10 20 110 220]", "[20 30 60 50]", "", "", ""]);
+        assert_eq!(part, (vec!["f".into()], boxes, true));
+        let cut = PageLayout {
+            cut: Some(rect(20.0, 30.0, 60.0, 50.0)),
+            ..layout.clone()
+        };
+        let (content, ..) = laid("", cut);
+        assert_eq!(content, ["20 30 40 20 re W n\n", "f"]);
+        let note = "<< /Subtype /Square /Rect [20 30 60 50] >>";
+        let action = "<< /S /GoTo /D [3 0 R /XYZ 20 30 0] >>";
+        let more = [(9, note), (10, action)];
+        let mut editor = document("/OpenAction 10 0 R", "/Annots [9 0 R]", &more);
+        assert!(editor.lay_out_pages(&[layout]));
+        assert!(!editor.overlay.contains_key(&9) && !editor.overlay.contains_key(&10));
+        assert!(editor.overlay.contains_key(&3));
+
+        // One stream goes before all the pages that are laid out so.
+        let mut editor = document("", "/Contents 6 0 R", &[(6, thumbnail)]);
+        let mut second = editor.get(at(4)).expect("a page");
+        if let Object::Dict(second) = &mut second {
+            second.insert(Name::CONTENTS, Object::Ref(at(6)));
+        }
+        editor.put(at(4), second);
+        let both = [0, 1].map(|page| PageLayout {
+            page,
+            matrix: MOVED,
+            boxes: Vec::new(),
+            cut: Some(rect(0.0, 0.0, 50.0, 50.0)),
+        });
+        assert!(editor.lay_out_pages(&both));
+        assert_eq!(editor.page_contents(at(3)), editor.page_contents(at(4)));
+    }
+
+    /// On paper as large as the page is then, a watermark is where the change
+    /// takes it on the page.
+    #[test]
+    fn a_watermark_is_placed_on_other_paper() {
+        let had = "<< /Subtype /Watermark /Rect [20 30 60 50] /FixedPrint \
+                   << /Type /FixedPrint /Matrix [1 0 0 1 5 7] /H 0.25 /V 0.1 >> >>";
+        // The paper it was on was 100 by 200, its corner at 10, 20, a quarter of
+        // which and 5 is 40, and a tenth and 7 is 47.
+        for (matrix, paper, rect, print) in [
+            // 100 wider, of which it is a quarter less from there, and with its
+            // corner 3 to the left.
+            (
+                [1.0, 0.0, 0.0, 1.0, 30.0, 0.0],
+                [7.0, 20.0, 207.0, 220.0],
+                "[50 30 90 50]",
+                "/Matrix [1 0 0 1 13 7] /H 0.25 /V 0.1",
+            ),
+            // Twice as large, on the paper it was on: 100 of the 200 its paper
+            // would be wide are gone, and 200 of the 400.
+            (
+                LARGER,
+                [0.0, 0.0, 100.0, 200.0],
+                "[20 20 100 60]",
+                "/Matrix [1 0 0 1 35 34] /H 0.25 /V 0.1",
+            ),
+            // Where it is, on other paper.
+            (
+                IDENTITY,
+                [10.0, 20.0, 210.0, 220.0],
+                "[20 30 60 50]",
+                "/Matrix [1 0 0 1 -20 7] /H 0.25 /V 0.1",
+            ),
+        ] {
+            let mut editor = document("", "/Annots [9 0 R]", &[(9, had)]);
+            let [x0, y0, x1, y1] = paper;
+            let paper = Rect { x0, y0, x1, y1 };
+            let layout = PageLayout {
+                page: 0,
+                matrix,
+                boxes: vec![(PageBoundary::MediaBox, paper)],
+                cut: None,
+            };
+            assert!(editor.lay_out_pages(&[layout]));
+            let print = format!("<< /Type /FixedPrint {print} >>");
+            let now = format!("<< /Subtype /Watermark /Rect {rect} /FixedPrint {print} >>");
+            holds(&editor, 9, &now);
+        }
     }
 
     /// Whatever an annotation states of where it is and how large.
@@ -2438,25 +2727,29 @@ mod tests {
 
     #[test]
     fn content_is_followed_to_where_a_form_is_drawn() {
-        for (content, space) in [
-            ("/Fm Do", Some(IDENTITY)),
+        for (content, standing) in [
+            ("/Fm Do", Some((IDENTITY, false))),
             (
                 "q 2 0 0 2 0 0 cm Q 1 0 0 1 5 6 cm /Other Do /Fm Do",
-                Some([1.0, 0.0, 0.0, 1.0, 5.0, 6.0]),
+                Some(([1.0, 0.0, 0.0, 1.0, 5.0, 6.0], false)),
             ),
             (
                 "q 2 0 0 2 1 1 cm 1 0 0 1 3 4 cm /Fm Do Q",
-                Some([2.0, 0.0, 0.0, 2.0, 7.0, 9.0]),
+                Some(([2.0, 0.0, 0.0, 2.0, 7.0, 9.0], false)),
             ),
             (
                 "Q 1 0 0 1 5 6 cm Q /Fm Do",
-                Some([1.0, 0.0, 0.0, 1.0, 5.0, 6.0]),
+                Some(([1.0, 0.0, 0.0, 1.0, 5.0, 6.0], false)),
             ),
+            ("0 0 9 9 re W n q /Fm Do", Some((IDENTITY, true))),
+            ("q 0 0 9 9 re W* n Q /Fm Do", Some((IDENTITY, false))),
             ("/Other Do", None),
             ("1 0 0 1 5 cm /Fm Do", None),
             ("ID /Fm Do", None),
         ] {
-            assert_eq!(space_at(content.as_bytes(), b"Fm"), space, "{content}");
+            let found = standing_at(content.as_bytes(), b"Fm");
+            let found = found.map(|found| (found.space, found.cut));
+            assert_eq!(found, standing, "{content}");
         }
     }
 

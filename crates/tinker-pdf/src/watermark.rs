@@ -35,9 +35,12 @@ use tinker_pdf_cos::{
 use crate::marks::{self, DrawnBy, Entries, Mark, RecordedStyle, Said, Set};
 use crate::pagination::PageSet;
 use crate::pdfua::{self, UaPart};
-use crate::stamps::{as_shown, builder_for, part_pages, profile_of, turned};
+use crate::placing::{are_parts, Placing};
+use crate::stamps::{as_shown, builder_for, part_pages, profile_of, stamp_over, turned};
 use crate::typeset::TextStyle;
 use crate::{Alignment, Artwork, Document, RenderOptions};
+
+pub use crate::placing::Scale;
 
 /// Where and how a watermark or a background is drawn on a document's pages.
 ///
@@ -125,21 +128,6 @@ pub enum Occasion {
     Viewed,
     /// On paper, and not on a screen.
     Printed,
-}
-
-/// How large a watermark is.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Scale {
-    /// So many times as large as it is by itself: a text as its style has it,
-    /// an image a point for a pixel (8.9.5.2), and a page or an SVG as its
-    /// document shows it.
-    Times(f64),
-    /// As large as fits, turned as it is, in this part of the page's width and
-    /// of its height.
-    Within(f64),
-    /// As small as covers the page. One that is turned by anything but a
-    /// quarter of a turn covers it from the middle, wherever it is to stand.
-    Cover,
 }
 
 /// What a watermark shows.
@@ -339,20 +327,12 @@ impl Watermark {
     /// Whether every setting is a number it can be drawn with, and which is
     /// not.
     fn check(&self) -> Result<(), WatermarkError> {
-        let part = |value: f64| (0.0..=1.0).contains(&value);
-        let size = |value: f64| value > 0.0 && value.is_finite();
         let settings = [
-            ("opacity", part(self.opacity)),
+            ("opacity", (0.0..=1.0).contains(&self.opacity)),
             ("rotation", self.rotation.is_finite()),
-            ("place", self.at.into_iter().all(part)),
+            ("place", are_parts(self.at)),
             ("offset", self.offset.iter().all(|by| by.is_finite())),
-            (
-                "scale",
-                match self.scale {
-                    Scale::Times(factor) | Scale::Within(factor) => size(factor),
-                    Scale::Cover => true,
-                },
-            ),
+            ("scale", self.scale.is_a_size()),
         ];
         match settings.into_iter().find(|(_, usable)| !usable) {
             Some((which, _)) => Err(WatermarkError::Setting(which)),
@@ -822,47 +802,14 @@ struct Place {
 impl Watermark {
     /// Where one of `shown`'s size is on a page shown as large as `page`.
     fn place(&self, shown: &Shown, page: (f64, f64)) -> Option<Place> {
-        let (cos, sin) = turn(self.rotation);
-        // How much of the page's width and height something turned has that is
-        // so wide and so high by itself; and the other way about, what of its
-        // own the page has.
-        let span = |[width, height]: [f64; 2]| {
-            [
-                width * cos.abs() + height * sin.abs(),
-                width * sin.abs() + height * cos.abs(),
-            ]
+        let placing = Placing {
+            scale: self.scale,
+            turn: turn(self.rotation),
+            at: self.at,
+            offset: self.offset,
         };
-        let page = [page.0, page.1];
-        let [wide, high] = span(shown.size);
-        let times = match self.scale {
-            Scale::Times(factor) => factor,
-            Scale::Within(part) => (part * page[0] / wide).min(part * page[1] / high),
-            Scale::Cover => {
-                let [across, up] = span(page);
-                (across / shown.size[0]).max(up / shown.size[1])
-            }
-        };
-        let square = cos == 0.0 || sin == 0.0;
-        let at = match self.scale {
-            Scale::Cover if !square => [0.5; 2],
-            _ => self.at,
-        };
-        let middle = |axis: usize, extent: f64| {
-            let low = at[axis] * (page[axis] - extent) + self.offset[axis];
-            low + extent / 2.0
-        };
-        let middle = [middle(0, times * wide), middle(1, times * high)];
-        let [a, b, c, d] = [times * cos, times * sin, -times * sin, times * cos];
+        let matrix = placing.matrix(shown.size, [page.0, page.1]);
         let [width, height] = shown.size;
-        let [half, tall] = [width / 2.0, height / 2.0];
-        let matrix = [
-            a,
-            b,
-            c,
-            d,
-            middle[0] - (a * half + c * tall),
-            middle[1] - (b * half + d * tall),
-        ];
         let place = Place {
             matrix,
             bounds: turned([0.0, 0.0, width, height], matrix),
@@ -1057,16 +1004,15 @@ impl Laying<'_> {
                 let bounds = turned(place.bounds, own);
                 let list = self.settings.artifact(editor, bounds);
                 let marked = Some((&b"Artifact"[..], &list));
-                if let Some(DrawnBy::Content(name)) = old.map(|old| old.by) {
-                    if let Some(old) = editor.restamp(index, &name, form, marked) {
-                        self.gone.extend(old);
-                        // The page may draw a copy of it.
-                        self.gone.push(form);
-                        return true;
-                    }
-                }
-                let stamped = editor.stamp_marked(index, form, *placement, marked);
-                stamped.is_some()
+                let over = old.and_then(|old| match old.by {
+                    DrawnBy::Content(name) => Some(name),
+                    DrawnBy::Annotation(_) => None,
+                });
+                let how = (*placement, marked);
+                let old = stamp_over(editor, index, form, over.as_deref(), how);
+                let drawn = old.is_some();
+                self.gone.extend(old.into_iter().flatten());
+                drawn
             }
             Carrier::Annotation => {
                 let rect = turned(place.around, own);

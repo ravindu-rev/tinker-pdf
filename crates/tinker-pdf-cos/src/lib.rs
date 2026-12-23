@@ -140,7 +140,7 @@ pub use edit::{
 pub use edit::{ToUnicodeAdded, ToUnicodeError};
 
 pub use edit::{
-    LayerUsage, PageElement, PageForm, PrintElement, StampPlacement, NEUTRAL_OPERATORS,
+    LayerUsage, PageElement, PageForm, PageLayout, PrintElement, StampPlacement, NEUTRAL_OPERATORS,
 };
 // Document operations on the editor: page labels, embedded files and
 // metadata, each read back by the readers in `outline` and `embedded`.

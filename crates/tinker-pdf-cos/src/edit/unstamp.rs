@@ -67,7 +67,10 @@ impl DocumentEditor {
     /// Returns the objects the page names no longer, as
     /// [`DocumentEditor::unstamp`] does; or `None`, having changed nothing,
     /// for a page that does not exist or draws no form XObject by that name,
-    /// and for what `stamp_marked` refuses.
+    /// for what `stamp_marked` refuses, and for a stamp that the content cuts
+    /// where it is drawn, as that of a page does which has been put on larger
+    /// paper since: `form` would be cut too. Such a one is taken off with
+    /// `unstamp`, and `form` stamped.
     pub fn restamp(
         &mut self,
         page: u32,
@@ -80,11 +83,15 @@ impl DocumentEditor {
         }
         let opening = opening(marked, self.doc.names_table())?;
         let (reference, old) = self.stamped(page, name)?;
+        let standing = self.standing_of(reference, name);
+        if standing.is_some_and(|standing| standing.cut) {
+            return None;
+        }
         let mut gone = Vec::new();
         if !self.redraw(reference, name, Some(&drawn(&opening, name)), &mut gone) {
             return None;
         }
-        let form = self.form_for_page(form, reference, name);
+        let form = self.stood(form, standing);
         self.rename(reference, name, Some(form));
         if old != form {
             gone.push(old);
@@ -424,7 +431,8 @@ mod tests {
 
     use super::*;
     use crate::doc::CosDocument;
-    use crate::edit::StampPlacement;
+    use crate::edit::{PageLayout, StampPlacement};
+    use crate::pages::Rect;
     use crate::write::{StreamData, Written};
 
     /// An editor over one page whose content is `parts`, a stream each: the
@@ -683,6 +691,40 @@ mod tests {
         assert!(editor.unstamp(0, &since).is_some());
         assert!(editor.unstamp(0, &name).is_some());
         assert_eq!(content(&editor), ["1 0 0 1 -3 -4 cm\n", "2 0 0 2 0 0 cm"]);
+    }
+
+    /// Where what a page draws has been cut since, a stamp cannot be drawn
+    /// anew where it is, and is taken off like any other.
+    #[test]
+    fn a_stamp_that_is_cut_is_not_drawn_anew_where_it_is() {
+        let mut editor = editor(&["2 0 0 2 0 0 cm"]);
+        let placements = [StampPlacement::Over, StampPlacement::Under];
+        let names = placements.map(|place| editor.stamp(0, FORM, place).expect("a form"));
+        let layout = PageLayout {
+            page: 0,
+            matrix: [1.0, 0.0, 0.0, 1.0, 3.0, 4.0],
+            boxes: Vec::new(),
+            cut: Some(Rect {
+                x0: 3.0,
+                y0: 4.0,
+                x1: 13.0,
+                y1: 24.0,
+            }),
+        };
+        assert!(editor.lay_out_pages(&[layout]));
+        let cut = "3 4 10 20 re W n\n1 0 0 1 3 4 cm\n";
+        assert_eq!(content(&editor)[0], cut);
+        for name in &names {
+            assert!(editor.restamp(0, name, OTHER, None).is_none());
+            assert_eq!(editor.stamped(0, name).expect("it is there").1, FORM);
+        }
+        // One put there since is not.
+        let since = editor.stamp(0, FORM, StampPlacement::Over).expect("a form");
+        assert!(editor.restamp(0, &since, OTHER, None).is_some());
+        for name in [&since, &names[0], &names[1]] {
+            assert!(editor.unstamp(0, name).is_some());
+        }
+        assert_eq!(content(&editor), [cut, "2 0 0 2 0 0 cm"]);
     }
 
     /// A stream that would hold nothing but what is taken out next is never

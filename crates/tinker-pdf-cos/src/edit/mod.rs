@@ -72,6 +72,7 @@ pub use paths::{EntryHolder, ObjectPath, ObjectPathError, PathStep};
 pub use pictures::PageDrawing;
 pub use sanitise::{DeletedObject, Removal, RemovedEntry, Sanitise, SanitiseReport};
 pub use save::SaveRefusal;
+pub use space::PageLayout;
 pub use stamp::{PageForm, StampPlacement, NEUTRAL as NEUTRAL_OPERATORS};
 pub use to_unicode::{ToUnicodeAdded, ToUnicodeError};
 

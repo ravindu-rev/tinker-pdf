@@ -130,7 +130,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-09.2 | build | Scale to a paper size, resize and zoom, and add margins or bleed: a matrix before the content and the boxes changed to match. | `crates/tinker-pdf/src/geometry.rs`, `crates/tinker-pdf/tests/geometry_edits.rs` | `scale_resize_and_margins`: each operation's output renders equal to the twin built directly at the new size. | ED-09.1 |
 | ED-09.3 | build | `/Rotate` flattened into the content: a rotation before the content, the boxes turned, `/Rotate` set to 0. | `crates/tinker-pdf/src/geometry.rs`, `crates/tinker-pdf/tests/geometry_edits.rs` | `rotation_flattens_into_content`: pages at 90, 180 and 270 render equal to the original rendered rotated, with `/Rotate` 0. | ED-09.1 |
 | ED-09.5 | fix | `/UserUnit` read where editing places content: stamps, forms imported from pages and ED-09.2's scaling. | `crates/tinker-pdf-cos/src/edit/stamp.rs`, `crates/tinker-pdf/src/geometry.rs`, `crates/tinker-pdf/tests/geometry_edits.rs` | `placements_on_user_unit_pages`: a stamp and an imported page land where the test computes in the target's unit. | ED-09.4, ED-09.2 |
 
