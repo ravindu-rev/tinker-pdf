@@ -205,6 +205,23 @@ fn a_percent_escape_is_decoded_per_segment_and_a_decoded_separator_is_refused() 
     );
 }
 
+/// The document a reference is written in is named by a path, and a path
+/// holds no escapes: a folder whose name has a percent sign in it is the
+/// folder its files are looked for in, and only what the reference wrote is
+/// decoded.
+#[test]
+fn a_percent_sign_in_the_referring_path_is_not_an_escape() {
+    let l = limits();
+    assert_eq!(
+        resolve_reference("100%25/text/ch1.xhtml", "../img/a%20b.png", &l).as_deref(),
+        Ok("100%25/img/a b.png")
+    );
+    assert_eq!(
+        resolve_reference("a%20b/ch1.xhtml", "ch2.xhtml", &l).as_deref(),
+        Ok("a%20b/ch2.xhtml")
+    );
+}
+
 /// The length cap is charged against the reference **as written**, before the
 /// merge and before dot removal.
 ///

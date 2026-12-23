@@ -332,7 +332,9 @@ pub enum PathDefect {
 ///    one would let a reference climb by escape.
 /// 5. Percent-decoding, per segment, so a decoded `/` stays inside the segment
 ///    it was written in rather than becoming a separator; such a segment is
-///    then refused, since §4.2.3 makes `/` the separator and nothing else.
+///    then refused, since §4.2.3 makes `/` the separator and nothing else. The
+///    base's segments are names and not escapes, and stand as they are: a
+///    folder called `100%25` is not looked for as `100%`.
 /// 6. §4.2.3's character restrictions, on the decoded segments.
 ///
 /// # Errors
@@ -361,11 +363,14 @@ pub fn resolve_reference(
     }
 
     // 4. §5.2.3's merge: everything up to and including the base's last `/`.
+    // The base is a path already, so its names stand as they are; only what
+    // the reference wrote is in RFC 3986's escapes.
     let cut = referring.rfind('/').map_or(0, |at| at + 1);
-    let merged = format!("{}{reference}", referring.get(..cut).unwrap_or(OCF_ROOT));
+    let base = referring.get(..cut).unwrap_or(OCF_ROOT);
+    let named = base.split_terminator('/').map(Cow::Borrowed);
 
-    let mut segments: Vec<&str> = Vec::new();
-    for segment in merged.split('/') {
+    let mut segments: Vec<Cow<'_, str>> = named.collect();
+    for segment in reference.split('/') {
         match segment {
             "." => {}
             ".." => {
@@ -373,24 +378,24 @@ pub fn resolve_reference(
                     return Err(PathDefect::ClimbsOut);
                 }
             }
-            other => segments.push(other),
+            // 5, where the segment is still the reference's own.
+            other => segments.push(percent_decode(other)),
         }
     }
     if segments.is_empty() {
         return Err(PathDefect::Empty);
     }
 
-    // 5 and 6.
-    let mut out = String::with_capacity(merged.len());
-    for (at, segment) in segments.iter().enumerate() {
-        let decoded = percent_decode(segment);
-        if let Some(defect) = segment_defect(&decoded) {
+    // 6.
+    let mut out = String::with_capacity(base.len() + reference.len());
+    for (at, decoded) in segments.iter().enumerate() {
+        if let Some(defect) = segment_defect(decoded) {
             return Err(defect);
         }
         if at > 0 {
             out.push('/');
         }
-        out.push_str(&decoded);
+        out.push_str(decoded);
     }
     if out.len() > limits.max_path_len {
         return Err(PathDefect::TooLong);
