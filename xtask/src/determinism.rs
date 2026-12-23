@@ -208,6 +208,13 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "a_replaced_page_is_the_same_bytes_on_every_target",
     },
+    // A page whose paragraphs were given other texts: a justified one on turned lines, one
+    // from the right, one down columns and one in a face that lacks a character, saved
+    // (ED-02.16a).
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "an_edited_paragraph_is_the_same_bytes_on_every_target",
+    },
     // The text of every annotation of the subtype fixture page, written as
     // JSON (FT-27.3).
     Fingerprint {

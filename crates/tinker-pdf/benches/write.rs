@@ -26,7 +26,7 @@ use tinker_pdf::geometry::PaperSize;
 #[cfg(not(tinker_planning_baseline))]
 use tinker_pdf::impose::{impose, Grid};
 #[cfg(not(tinker_planning_baseline))]
-use tinker_pdf::page_objects::{self, Edit, ObjectColor, Reader};
+use tinker_pdf::page_objects::{self, Edit, ObjectColor, ParagraphEdit, Reader};
 #[cfg(tinker_planning_baseline)]
 use tinker_pdf::redact::{self, Redaction};
 #[cfg(not(tinker_planning_baseline))]
@@ -260,6 +260,69 @@ fn is_sent(saved: Vec<u8>) {
             assert_eq!(band.fill.color, BAND, "page {index}");
         }
     }
+}
+
+/// The body of a letter with a word of its first line gone, so that every line
+/// after it is another.
+#[cfg(not(tinker_planning_baseline))]
+fn body() -> String {
+    let lines = vec![inputs::LETTER_LINE; usize::from(inputs::LETTER_LINES)];
+    lines.join(" ").replacen("lazy ", "", 1)
+}
+
+/// `letters` with the body of every page saying [`body`], and saved as an
+/// incremental update: each page read into its objects and its paragraphs through
+/// one [`Reader`], and its body edited through
+/// [`page_objects::edit_paragraphs`] (`docs/design/text-editing.md`).
+#[cfg(not(tinker_planning_baseline))]
+fn reworded(letters: &Document) -> Vec<u8> {
+    let mut editor = letters.editor();
+    let reader = Reader::new(&editor).expect("the letters read");
+    let edit = [ParagraphEdit::holding(inputs::LETTER_LINE, body())];
+    for index in 0..reader.page_count() {
+        let page = reader.page(index).expect("the page exists");
+        page_objects::edit_paragraphs(&mut editor, &page, &edit, &[]).expect("the body is edited");
+    }
+    editor.save(&incremental())
+}
+
+/// The planning baseline edits no text: its arm is [`sent`]'s, which reads
+/// every page and writes its content again.
+#[cfg(tinker_planning_baseline)]
+fn reworded(letters: &Document) -> Vec<u8> {
+    sent(letters)
+}
+
+/// What [`reworded`] saved, checked untimed: a hundred letters, the body of each
+/// saying what it is to on as many lines as it had, and all else what it said.
+#[cfg(not(tinker_planning_baseline))]
+fn is_reworded(saved: Vec<u8>) {
+    let doc = Document::open(saved).expect("the edited letters reopen");
+    assert_eq!(doc.page_count(), 100);
+    let editor = doc.editor();
+    let reader = Reader::new(&editor).expect("the edited letters read");
+    for index in 0..100 {
+        let page = reader.page(index).expect("the page exists");
+        let mut paragraphs = page.paragraphs().iter();
+        let own = paragraphs.find(|own| own.text == body());
+        let own = own.expect("the body says what it is to");
+        assert_eq!(own.lines.len(), usize::from(inputs::LETTER_LINES));
+        let page = doc.page(index).expect("the page exists");
+        let text = page.text().plain_text();
+        for said in [
+            format!("Letter {}", index + 1),
+            format!("Page {} of 100", index + 1),
+            inputs::STAMP.to_owned(),
+        ] {
+            assert!(text.contains(&said), "{said}: {text}");
+        }
+    }
+}
+
+/// The planning baseline's is what [`sent`] saved.
+#[cfg(tinker_planning_baseline)]
+fn is_reworded(saved: Vec<u8>) {
+    is_sent(saved);
 }
 
 /// `letters` with the content of every page cleaned
@@ -712,6 +775,19 @@ fn write(c: &mut Criterion) {
                 black_box(imposed(small_100));
             }
         });
+    });
+
+    // A hundred letters (ED-02.16a), each read into its paragraphs and its body
+    // given another text, every line of which is set and written anew, and saved
+    // as an incremental update. The planning baseline, which edits no text,
+    // redacts the stamp in its place.
+    group.operation("edit a paragraph on each of 100 pages and save", |op| {
+        let letters =
+            Document::open(inputs::store().bytes("letters-100.pdf", || inputs::letters(100)))
+                .expect("the letters open");
+        is_reworded(reworded(&letters));
+        op.per(Per::Pages(100));
+        op.iter(move || black_box(reworded(&letters)));
     });
 
     // A page of colour glyphs (FT-06.17a), ten an iteration: 25 lines of 21

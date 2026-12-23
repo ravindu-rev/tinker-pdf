@@ -872,8 +872,9 @@ pub fn small(pages: usize) -> Vec<u8> {
 }
 
 /// `pages` pages of a draft letter in standard-14 Helvetica: a filled band, a
-/// heading in it, eight lines of body text, a ruled line with a foot under it,
-/// and [`STAMP`] last, over nothing else the page draws.
+/// heading in it, a body of [`LETTER_LINES`] lines that each say
+/// [`LETTER_LINE`], a ruled line with a foot under it, and [`STAMP`] last, over
+/// nothing else the page draws.
 pub fn letters(pages: usize) -> Vec<u8> {
     let mut builder = DocumentBuilder::new();
     builder.add_base_font(b"F0", b"Helvetica");
@@ -881,13 +882,13 @@ pub fn letters(pages: usize) -> Vec<u8> {
         builder.add_page(595.0, 842.0, |page| {
             page.raw(b"0.8 0.1 0.1 rg\n0 782 595 60 re f\n0 g");
             page.text(b"F0", 16.0, 72.0, 804.0, &format!("Letter {number}"));
-            for line in 0..8 {
+            for line in 0..LETTER_LINES {
                 page.text(
                     b"F0",
                     11.0,
                     72.0,
                     740.0 - 14.0 * f64::from(line),
-                    "The quick brown fox jumps over the lazy dog and goes on its way.",
+                    LETTER_LINE,
                 );
             }
             page.raw(b"0.5 w\n72 60 m 523 60 l S");
@@ -897,6 +898,10 @@ pub fn letters(pages: usize) -> Vec<u8> {
     }
     builder.finish()
 }
+
+/// What each line of the body of [`letters`] says, and how many there are.
+pub const LETTER_LINE: &str = "The quick brown fox jumps over the lazy dog and goes on its way.";
+pub const LETTER_LINES: u8 = 8;
 
 /// The word [`letters`] draws across each page, at (200, 380) in 48 pt.
 pub const STAMP: &str = "DRAFT";

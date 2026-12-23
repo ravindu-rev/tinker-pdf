@@ -699,6 +699,24 @@ of those. The faces are handed over, so a default build and a `bundled-fonts` on
 write the same bytes. Before it hashes, it holds what is told of each value and
 reads each back, so a page that lost a value fails rather than becoming the pin.
 
+**A page whose paragraphs were given other texts is pinned as a file.**
+`an_edited_paragraph_is_the_same_bytes_on_every_target` gives other texts to
+four paragraphs of a page ([design](../design/text-editing.md)), each set in a
+subset of one of two Latin faces: one that fills its box on lines that are
+turned, with a letter its font gains from the whole face; one from right to left
+with a word of Latin in it, whose words are shown by other runs than they were;
+one down columns; and one of a line whose face lacks a character, which is shown
+in the other. Each but the last takes a line more, in the area given for it. It
+saves the document, holds it to the validate-on-save helper and its SHA-256 to a
+committed value (`REWORDED_PAGE`): where each line is broken, what each space of
+a filled one takes of what is left, and the matrix of each word and each glyph
+set anew, which are arithmetic on the page's matrices and the fonts' widths, a
+length among them the root of a sum of squares, which IEEE 754 rounds alike
+everywhere. The face is handed over, so a default build and a `bundled-fonts`
+one write the same bytes. Before it hashes, it reads each text back, as a
+paragraph and by extraction, so a page that lost one fails rather than becoming
+the pin.
+
 **A page of outlines is pinned as a file.**
 `an_outlined_page_is_the_same_bytes_on_every_target` draws the text of a page as
 outlines ([editing](editing.md), "Text to outlines") and holds the saved document the

@@ -9187,6 +9187,187 @@ fn a_replaced_page_is_the_same_bytes_on_every_target() {
     );
 }
 
+/// The lines of a paragraph that fills 200 points, and how much wider than the font has
+/// them the spaces of each are for that.
+const FILLED: [(&str, &str); 3] = [
+    ("0.434", "The sum was paid on the day that it fell due,"),
+    ("2.5822", "and the receipt for it was sent by post to"),
+    ("0", "the address in the letter."),
+];
+
+/// Those of one from right to left, a capital letter standing for one of Hebrew, as UAX #9
+/// writes its examples.
+const FROM_THE_RIGHT: [&str; 3] = ["THE SUM WAS PAID", "BY post ON A DAY", "IN MAY"];
+
+/// **A page whose paragraphs were given other texts** (ED-02,
+/// `docs/design/text-editing.md`), saved: one that fills its box on lines turned, one from
+/// right to left with a word of Latin in it, one down columns and one of a line, each in a
+/// face cut to what it shows. Each but the last takes a line more in the area given for it:
+/// the first has its spaces shared out anew and gains a Greek letter from the whole of
+/// Liberation Sans; the second has its words shown by other runs than they were, for a reader
+/// to have the text whole; and the third is broken over its columns anew. The last, in
+/// Liberation Serif, is shown in Liberation Sans where it lacks a character. The one face is
+/// handed over, so a default build and a `bundled-fonts` one write the same bytes.
+///
+/// Before it hands the document back it reads each text from it, so one that lost a text
+/// fails rather than becoming the pin.
+fn reworded_page() -> Vec<u8> {
+    use tinker_pdf::page_objects::{self, FaceWarning, ParagraphEdit};
+    use tinker_pdf::{FontMetrics, Glyph, Object, Quad, WriteOptions, WritingMode};
+    use tinker_pdf_cos::{Name, Resolve};
+
+    let whole = hinted_face();
+    let other = include_bytes!("../../tinker-pdf-font/data/liberation/LiberationSerif-Regular.ttf");
+    let hebrew = |text: &str| -> String {
+        let letter = |c: char| match c {
+            'A'..='Z' => char::from_u32(0x5D0 + (c as u32 - 'A' as u32)).expect("a letter"),
+            c => c,
+        };
+        text.chars().map(letter).collect()
+    };
+    // The words of a line from the last to the first, each of Hebrew the same way.
+    let drawn = |line: &str| -> String {
+        let words = line.split(' ').rev().map(|word| match word.is_ascii() {
+            true => word.to_owned(),
+            false => word.chars().rev().collect(),
+        });
+        words.collect::<Vec<String>>().join(" ")
+    };
+
+    let mut builder = DocumentBuilder::new();
+    assert!(builder.add_embedded_font(b"F0", b"LiberationSans", &whole));
+    assert!(builder.add_embedded_font(b"F1", b"LiberationSerif", other));
+    assert!(builder.add_cid_font(b"C0", b"LiberationSans", &whole));
+    assert!(builder.add_cid_font(b"C1", b"LiberationSerif", other));
+    // From `x`, or to there where the text ends at it.
+    let glyphs = |page: &mut tinker_pdf::PageBuilder, font: &[u8], text: &str, x, y, ends| {
+        let face = if font == b"C0" { &whole[..] } else { other };
+        let face = FontMetrics::from_bytes(face.to_vec()).expect("the face measures");
+        let shown = text.split_inclusive(|_: char| true).map(|text| Glyph {
+            id: text
+                .chars()
+                .next()
+                .and_then(|c| face.glyph_for_char(c))
+                .expect("a glyph for it"),
+            text,
+        });
+        let shown: Vec<Glyph<'_>> = shown.collect();
+        let wide = shown.iter().map(|glyph| face.advance_at(glyph.id, 10.0));
+        let wide: Option<f64> = wide.sum();
+        let from = if ends { x - wide.expect("widths") } else { x };
+        assert!(page.glyphs(font, 10.0, from, y, &shown));
+    };
+    builder.add_page(400.0, 300.0, |page| {
+        page.tagged(b"P", |page| {
+            page.raw(b"q 0.98 0.17 -0.17 0.98 40 240 cm");
+            for (line, (spaces, text)) in FILLED.iter().enumerate() {
+                page.raw(format!("{spaces} Tw").as_bytes());
+                page.text(b"F0", 10.0, 0.0, -14.0 * line as f64, text);
+            }
+            page.raw(b"0 Tw Q");
+        });
+        page.tagged(b"P", |page| {
+            for (line, text) in FROM_THE_RIGHT.iter().enumerate() {
+                let text = drawn(&hebrew(text));
+                glyphs(page, b"C0", &text, 380.0, 130.0 - 14.0 * line as f64, true);
+            }
+        });
+        page.tagged(b"P", |page| {
+            glyphs(page, b"C1", "each word", 250.0, 150.0, false);
+            glyphs(page, b"C1", "of a line", 234.0, 150.0, false);
+        });
+        page.tagged(b"P", |page| {
+            page.text(b"F1", 12.0, 40.0, 30.0, "Sent from the office on Monday.");
+        });
+    });
+    let input = built("the letter", builder);
+
+    let mut editor = Document::open(input.clone()).expect("it opens").editor();
+    // The builder writes no font that goes down a column (9.7.5.2).
+    let page = editor.page_ref(0).expect("the page");
+    let resources = editor.page_resources(page).expect("its resources");
+    let fonts = editor.resolve_key(&resources, Name::FONT);
+    let font = fonts
+        .as_dict()
+        .and_then(|fonts| fonts.get_ref(editor.intern(b"C1")));
+    let font = font.expect("the composite font");
+    let Some(Object::Dict(mut dict)) = editor.get(font) else {
+        panic!("a font is a dictionary");
+    };
+    let down = Object::Name(editor.intern(b"Identity-V"));
+    dict.insert(editor.intern(b"Encoding"), down);
+    editor.put(font, Object::Dict(dict));
+
+    let texts = [
+        "The whole of the sum (\u{3BB}) was paid on the day that it fell due, and the receipt \
+         for it was sent by registered post to the address in the letter."
+            .to_owned(),
+        hebrew("THE WHOLE SUM WAS PAID BY registered post ON A DAY IN MAY"),
+        "each new word of a line".to_owned(),
+        "Sent from \u{3A0}\u{3AC}\u{3C4}\u{3C1}\u{3B1} on Monday.".to_owned(),
+    ];
+    let page = page_objects::read(&editor, 0).expect("it reads");
+    let held = ["paid on the day", &hebrew("WAS PAID"), "each", "office"];
+    let edits = held.iter().zip(&texts);
+    let edits = edits.map(|(held, text)| ParagraphEdit::holding(*held, &**text));
+    let mut edits: Vec<ParagraphEdit> = edits.collect();
+    // Room for a line more of each but the last.
+    for (edit, paragraph) in edits.iter_mut().zip(page.paragraphs()).take(3) {
+        let Quad { ul, ur, ll, lr } = paragraph.area;
+        let is_down = paragraph.wmode == WritingMode::Vertical;
+        let (from, to) = if is_down { (ur, ul) } else { (ul, ll) };
+        let on = |(x, y): (f64, f64)| (x + 0.7 * (to.0 - from.0), y + 0.7 * (to.1 - from.1));
+        let (ul, lr) = if is_down { (on(ul), lr) } else { (ul, on(lr)) };
+        let ll = on(ll);
+        edit.area = Some(Quad { ul, ur, ll, lr });
+    }
+    let face = FontMetrics::from_bytes(whole).expect("the face measures");
+    let made = page_objects::edit_paragraphs(&mut editor, &page, &edits, &[face]);
+    let made = made.expect("the texts are shown");
+    let [FaceWarning::Fallback { text, face, .. }] = &made.warnings[..] else {
+        panic!("one is shown in another face: {:?}", made.warnings);
+    };
+    assert_eq!(
+        (&**text, &**face),
+        ("\u{3A0}\u{3AC}\u{3C4}\u{3C1}\u{3B1}", "LiberationSans")
+    );
+    let saved = editor.save(&WriteOptions::default());
+    written_support::rewritten("the paragraphs reworded", &input, &saved);
+
+    let again = Document::open(saved.clone()).expect("it reopens");
+    let page = page_objects::read(&again.editor(), 0).expect("it reads");
+    let read = page.paragraphs().iter().map(|paragraph| &*paragraph.text);
+    assert_eq!(read.collect::<Vec<&str>>(), texts);
+    let text = again.page(0).expect("a page").text().plain_text();
+    let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
+    assert_eq!(lines.join(" "), texts.join(" "));
+    assert_eq!(lines.len(), 12, "{lines:?}");
+    saved
+}
+
+/// What `an_edited_paragraph_is_the_same_bytes_on_every_target` hashes: the saved file,
+/// recorded from the first target it runs on, which prints the line to paste, and held on
+/// every other.
+const REWORDED_PAGE: &str = "8c40a9254ff537f63111134b8a4855c71a1504b371d9df8e5ef95fc88989c6ba";
+
+/// **An edited paragraph is the same bytes on every target** (ED-02.16a): the page
+/// [`reworded_page`] makes, by the SHA-256 of its file. The file holds every number the
+/// layout computed to its last place: where each line is broken, what each space of a
+/// filled one takes of what is left, the text matrix of each word on a turned line and of
+/// each glyph down a column, and which run shows which word; and the programs that gained
+/// glyphs, with what their fonts say of those.
+#[test]
+fn an_edited_paragraph_is_the_same_bytes_on_every_target() {
+    let hash = sha(&reworded_page());
+    assert_eq!(
+        hash, REWORDED_PAGE,
+        "the reworded page is not the bytes it was. If two targets disagree, this is a \
+         determinism bug; if what an edit writes changed on purpose, read the content first, \
+         then paste:\n\n\
+         const REWORDED_PAGE: &str = \"{hash}\";\n"
+    );
+}
+
 // ---- an annotation's text (FT-27.3) --------------------------------------------
 
 /// What `annotation_text_is_stable_across_targets` hashes: the text of every
