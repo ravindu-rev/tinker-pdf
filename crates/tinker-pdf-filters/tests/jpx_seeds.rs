@@ -33,7 +33,8 @@
 use std::path::{Path, PathBuf};
 
 use tinker_pdf_filters::{
-    jpx_decode_request, jpx_header, Capability, FilterError, JpxRequest, JpxWindow, Limits,
+    jpx_colours, jpx_decode_request, jpx_header, Capability, FilterError, JpxColour, JpxRequest,
+    JpxWindow, Limits,
 };
 
 /// The seed directory, from this crate rather than from the working directory.
@@ -138,6 +139,12 @@ fn every_committed_seed_decodes_or_refuses_by_name() {
         for input in inputs {
             let mut warnings = Vec::new();
             let header = jpx_header(&input, &limits);
+            // The target's assertion on the colours a file states, restated.
+            let colours = jpx_colours(&input);
+            if let Ok(header) = &header {
+                let unstated = header.colour == JpxColour::Unstated;
+                assert!(!unstated || colours.is_empty(), "{}", path.display());
+            }
             match jpx_decode_request(&input, &limits, &request, &mut warnings) {
                 Ok((image, _)) => {
                     // The target's header-agreement assertion, restated.

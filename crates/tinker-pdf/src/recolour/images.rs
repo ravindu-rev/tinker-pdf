@@ -184,7 +184,8 @@ impl Images {
         let dict = image.dict();
         let stored = names.stored(image).ok_or(WhyLeft::Unread)?;
         let space = editor.intern(b"ColorSpace");
-        if colour::is_spot(&stored.space) || DeviceSpace::of(&stored.space) == Some(self.to) {
+        let is_of_it = DeviceSpace::of(&stored.space) == Some(self.to) && !stored.is_recoded;
+        if colour::is_spot(&stored.space) || is_of_it {
             match kept {
                 Kept::Itself => return Ok(None),
                 Kept::As(kept) => {

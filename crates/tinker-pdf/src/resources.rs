@@ -49,10 +49,12 @@ use crate::optional::OptionalContent;
 use crate::stats::{self, Counter, Work};
 use crate::three_d::on_page;
 use crate::{LayerOptions, SoftProof, Usage};
+use jpx_colour::FileColour;
 use tinker_pdf_shape::unicode::LetterCase;
 
 mod glyph_text;
 mod image_mask;
+mod jpx_colour;
 pub(crate) use glyph_text::{drawn_otherwise, read_font};
 
 /// Extracted glyph outlines, keyed by font identity and character code.
@@ -77,6 +79,10 @@ const MAX_CACHED_IMAGES: usize = 256;
 /// What a render says of an image drawn without the mask its dictionary
 /// names ([`tinker_pdf_render::RenderWarning::DamagedImage`]).
 const MASK_NOT_APPLIED: &str = "mask-not-applied";
+
+/// And of a JPEG 2000 image drawn in the device space of as many components as
+/// it has, whose file says that its colours are others.
+const COLOUR_NOT_READ: &str = "colour-not-read";
 
 /// The most glyph outlines [`Caches::outlines`] keeps: a hostile document
 /// could ask for millions of codes.
@@ -574,13 +580,15 @@ fn keyed_alpha(ranges: &[(u32, u32)], data: &[u8], wide: bool, pixels: usize) ->
 }
 
 /// An image's samples, all of them, as a stream has them (8.9.3), the space they are
-/// in, what a JPEG 2000 codestream has beside of how opaque each is, and how opaque the
-/// colours that a codec's image is masked at leave each, where there are such.
+/// in, the `/Decode` of it that a JPEG 2000 file states, what its codestream has beside
+/// of how opaque each is, and how opaque the colours that a codec's image is masked at
+/// leave each, where there are such.
 struct Whole {
     data: Vec<u8>,
     bits: u32,
     size: (u32, u32),
     space: ColorSpace,
+    decode: Vec<(f64, f64)>,
     opacity: Option<tinker_pdf_filters::JpxOpacity>,
     keyed: Vec<u8>,
 }
@@ -4119,26 +4127,7 @@ impl PageResources {
                 });
                 return None;
             };
-            let (compiled, hit) = cache.icc(profile.clone(), work, || {
-                // Compiled keeping the key's bytes as the transforms' source,
-                // shared rather than copied, so a command stream writes the
-                // space by them (`Transforms::source`).
-                let compiled = tinker_pdf_color::icc::Transforms::compile_shared(profile.shared())
-                    .map(Arc::new);
-                let bytes = compiled
-                    .as_ref()
-                    .map_or(0, |transforms| transforms.bytes_bound());
-                let bytes = u64::try_from(bytes)
-                    .unwrap_or(u64::MAX)
-                    .saturating_add(profile.held());
-                Fill::Keep(compiled, bytes)
-            });
-            self.count(if hit {
-                Counter::IccTransformHits
-            } else {
-                Counter::IccTransformMisses
-            });
-            return compiled;
+            return self.kept_transforms(cache, &profile);
         }
         // Under the no-cache hint, compiled for this lookup alone.
         if self.op.keeps_nothing() {
@@ -4155,6 +4144,51 @@ impl PageResources {
             self.count(Counter::IccTransformHits);
         }
         compiled
+    }
+
+    /// The transforms of `profile`, which `cache` keeps under its bytes.
+    fn kept_transforms(
+        &self,
+        cache: &DocumentCache,
+        profile: &IccKey,
+    ) -> Option<Arc<tinker_pdf_color::icc::Transforms>> {
+        let (compiled, hit) = cache.icc(profile.clone(), self.op.work.as_deref(), || {
+            // Compiled keeping the key's bytes as the transforms' source,
+            // shared rather than copied, so a command stream writes the
+            // space by them (`Transforms::source`).
+            let compiled =
+                tinker_pdf_color::icc::Transforms::compile_shared(profile.shared()).map(Arc::new);
+            let bytes = compiled
+                .as_ref()
+                .map_or(0, |transforms| transforms.bytes_bound());
+            let bytes = u64::try_from(bytes)
+                .unwrap_or(u64::MAX)
+                .saturating_add(profile.held());
+            Fill::Keep(compiled, bytes)
+        });
+        self.count(if hit {
+            Counter::IccTransformHits
+        } else {
+            Counter::IccTransformMisses
+        });
+        compiled
+    }
+
+    /// The space of the ICC profile whose bytes are `profile`, which no stream
+    /// of the document holds: a document with a budget keeps its transforms, and
+    /// without one each use compiles them.
+    fn profiled_space(&self, profile: &[u8]) -> Option<ColorSpace> {
+        let bytes = Arc::new(profile.to_vec());
+        let transforms = if let Some(cache) = self.op.cache() {
+            self.kept_transforms(cache, &IccKey::srgb(bytes))
+        } else {
+            self.count(Counter::IccTransformMisses);
+            tinker_pdf_color::icc::Transforms::compile_shared(bytes).map(Arc::new)
+        }?;
+        Some(ColorSpace::Icc {
+            components: transforms.inputs(),
+            transforms,
+        })
     }
 
     /// The transforms of the ICC profile stream `reference`, compiled, or
@@ -7743,11 +7777,14 @@ impl PageResources {
         if self.is_stencil(dict) {
             return ImageColour::default();
         }
+        let by_intent = match self.image_space(dict, name) {
+            Some(space) => reads_an_intent(&space),
+            // Its file may hold a profile, which its bytes alone say.
+            None => self.last_filter(dict).as_deref() == Some(b"JPXDecode".as_slice()),
+        };
         ImageColour {
             own: self.own_intent(dict),
-            by_intent: self
-                .image_space(dict, name)
-                .is_some_and(|space| reads_an_intent(&space)),
+            by_intent,
         }
     }
 
@@ -10347,8 +10384,9 @@ impl PageResources {
 
     /// The space a JPEG's or a JPEG 2000 image's samples are drawn in, of
     /// `components` a pixel: the `/ColorSpace` its dictionary names, read as
-    /// `named` (8.9.5) — for a codestream, over its own colour specification
-    /// (7.4.9) — or `None` for the codec's own colour.
+    /// `named` (8.9.5) — for a codestream, over its own colour specifications
+    /// (7.4.9) — or `None` for the codec's own colour, which for a JPEG 2000 file
+    /// [`Self::file_colour`] reads.
     ///
     /// The codec's own colour stands where the dictionary names no space this
     /// reads. A space of another count cannot hold the samples: it is refused
@@ -10369,6 +10407,29 @@ impl PageResources {
             return None;
         }
         Some(space)
+    }
+
+    /// What the samples of `raw`, a JPEG 2000 file of `header`, are of where its
+    /// image's dictionary names no space for them (7.4.9): the first of what the
+    /// file states that this draws in, or else the device space of as many
+    /// components, `None` where there is none of so many. That none of what it
+    /// states is drawn in is named under the image's own `name` (ruling 10).
+    fn file_colour(
+        &self,
+        raw: &[u8],
+        header: &tinker_pdf_filters::JpxHeader,
+        name: &[u8],
+    ) -> Option<FileColour> {
+        let stated = tinker_pdf_filters::jpx_colours(raw);
+        let profile = |bytes: &[u8]| self.profiled_space(bytes);
+        if let Some(colour) = FileColour::stated(&stated, header, profile) {
+            return Some(colour);
+        }
+        let by_count = FileColour::of_count(header.components)?;
+        if header.colour != tinker_pdf_filters::JpxColour::Unstated {
+            self.report_image(name, COLOUR_NOT_READ);
+        }
+        Some(by_count)
     }
 
     /// The `/ColorTransform` a `/DCTDecode` image's `/DecodeParms` states
@@ -10585,6 +10646,7 @@ impl PageResources {
             bits,
             size: (frame.width, frame.height),
             space: space.unwrap_or(own),
+            decode: Vec::new(),
             opacity: None,
             keyed: keyed.unwrap_or_default(),
         })
@@ -10607,25 +10669,67 @@ impl PageResources {
         }
         let (image, _) = decoded?;
         let count = image.components;
-        let space = self.codec_space(named, usize::from(count), name);
-        let space = space.or_else(|| device_space(count));
-        let space = space.ok_or_else(|| format!("JPXDecode with {count} components"))?;
-        let is_indexed = matches!(space, ColorSpace::Indexed { .. });
+        let named = self.codec_space(named, usize::from(count), name);
+        let colour = named.map(FileColour::named).or_else(|| {
+            let header = tinker_pdf_filters::jpx_header(raw, &jpx_limits()).ok()?;
+            self.file_colour(raw, &header, name)
+        });
+        let colour = colour.ok_or_else(|| format!("JPXDecode with {count} components"))?;
+        let is_indexed = matches!(colour.space, ColorSpace::Indexed { .. });
         let ranges = key.and_then(|key| key.over_jpx(&image, is_indexed));
-        let data = match is_indexed {
-            true => jpx_indices(&image).into_owned(),
-            false => image.samples,
+        let coded = match is_indexed {
+            true => jpx_indices(&image),
+            false => Cow::Borrowed(&image.samples[..]),
         };
         let is_wide = image.precision > 8;
         let pixels = (image.width as usize).saturating_mul(image.height as usize);
-        let keyed = ranges.map(|ranges| keyed_alpha(&ranges, &data, is_wide, pixels));
+        let keyed = ranges.map(|ranges| keyed_alpha(&ranges, &coded, is_wide, pixels));
+        let data = match is_indexed {
+            true => coded.into_owned(),
+            false => colour.read(&image).into_owned(),
+        };
         Ok(Whole {
             data,
             bits: if is_wide { 16 } else { 8 },
             size: (image.width, image.height),
-            space,
+            space: colour.space,
+            decode: colour.decode,
             opacity: image.opacity,
             keyed: keyed.unwrap_or_default(),
+        })
+    }
+
+    /// The samples of a JPEG 2000 image that is a mask, as a stream has them: one
+    /// channel of one bit, for which alone 7.4.9 has the filter give a mask, and
+    /// the image's `/Decode` applies to it.
+    fn jpx_stencil(&self, raw: &[u8], name: &[u8]) -> Result<Whole, String> {
+        let header = tinker_pdf_filters::jpx_header(raw, &jpx_limits());
+        let header = header.map_err(|why| format!("{why:?}"))?;
+        if (header.components, header.depth) != (1, 1) {
+            return Err("JPXDecode with /ImageMask".to_string());
+        }
+        let mut warnings = Vec::new();
+        let request = tinker_pdf_filters::JpxRequest::default();
+        let decoded = Self::jpx_samples(raw, &request, &self.op.parallelism, &mut warnings);
+        for warning in &warnings {
+            self.report_damaged_image(name, *warning);
+        }
+        let (image, _) = decoded?;
+        let packed = |eight: &[u8]| {
+            let bits = eight.iter().enumerate();
+            bits.fold(0u8, |byte, (at, sample)| {
+                byte | (u8::from(*sample != 0) << (7 - at))
+            })
+        };
+        let rows = image.samples.chunks((image.width as usize).max(1));
+        Ok(Whole {
+            data: rows.flat_map(|row| row.chunks(8).map(packed)).collect(),
+            bits: 1,
+            size: (image.width, image.height),
+            space: ColorSpace::DeviceGray,
+            decode: Vec::new(),
+            opacity: None,
+            keyed: Vec::new(),
         })
     }
 
@@ -10678,13 +10782,14 @@ impl PageResources {
     ///   file whose dictionary disagrees must not shift its samples, which is why
     ///   this never reads the key.
     /// - **`/ColorSpace` overrides** the codestream's when present, and the
-    ///   codestream's applies when it is absent ([`Self::codec_space`]). Note
-    ///   the ordering trap M6 found: a palette makes the *output* channel count
-    ///   differ from `Csiz`, so it is the output count a `/ColorSpace` must
-    ///   agree with.
+    ///   codestream's applies when it is absent ([`Self::codec_space`],
+    ///   [`Self::file_colour`]). Note the ordering trap M6 found: a palette makes
+    ///   the *output* channel count differ from `Csiz`, so it is the output count
+    ///   a `/ColorSpace` must agree with.
     /// - **`/Decode` is ignored**, unlike every other image filter here.
-    /// - **`/ImageMask` shall not be combined with JPXDecode**, so a file that
-    ///   does is refused by name rather than rendered as a stencil of something.
+    /// - **`/ImageMask`** has the codestream give one channel of one bit, which
+    ///   [`Self::jpx_stencil`] reads (7.4.9). What reaches this under it is
+    ///   refused by name rather than rendered as a stencil of something.
     /// - **`/SMaskInData`** decides what happens to the codestream's *own*
     ///   opacity channel, which the filters crate has already separated out.
     ///
@@ -10732,9 +10837,7 @@ impl PageResources {
         } = ask;
         let smask_in_data = self.smask_in_data(dict).unwrap_or(0);
         if self.is_stencil(dict) {
-            // 8.9.6.2 makes a stencil one bit per sample with no colour space;
-            // 8.9.5.4 forbids the combination outright. Refusing by name beats
-            // painting the fill colour through whatever the codestream held.
+            // An inline image's, for which 8.9.7 has no such filter.
             return Err("JPXDecode with /ImageMask".to_string());
         }
 
@@ -10742,20 +10845,19 @@ impl PageResources {
         // is decoded. A header the read refuses is a codestream the decode
         // refuses at the same stage, so it is asked for whole and refused
         // with its reason.
-        let frame = tinker_pdf_filters::jpx_header(raw, &jpx_limits())
-            .ok()
-            .map(|header| JpxFrame {
-                width: header.width,
-                height: header.height,
-                origin: header.origin,
-                levels: if matches!(named, Some(ColorSpace::Indexed { .. })) {
-                    0
-                } else {
-                    header.levels
-                },
-                opaque: smask_in_data == 0 || !header.opacity,
-                interpolate,
-            });
+        let header = tinker_pdf_filters::jpx_header(raw, &jpx_limits()).ok();
+        let frame = header.map(|header| JpxFrame {
+            width: header.width,
+            height: header.height,
+            origin: header.origin,
+            levels: if matches!(named, Some(ColorSpace::Indexed { .. })) {
+                0
+            } else {
+                header.levels
+            },
+            opaque: smask_in_data == 0 || !header.opacity,
+            interpolate,
+        });
         let (discard, window) = frame.map_or((0, None), |frame| frame.ask_within(request, room));
         let mut warnings = Vec::new();
         // The decode's parts — code-blocks, tiles, components, wavelet
@@ -10801,48 +10903,49 @@ impl PageResources {
         });
 
         let count = (image.width as usize) * (image.height as usize);
-        let drawn = self.codec_space(named, usize::from(image.components), name);
-        // A codestream's own colour is no PDF device space, though its light is
-        // the one that space gives: by how many components it has, its colour
-        // specification read for nothing more (7.4.9).
-        let family = drawn.as_ref().map_or(
-            tinker_pdf_content::ColorFamily::Other,
-            tinker_pdf_render::color_family,
-        );
-        let space = match (&drawn, image.components) {
-            (Some(space), _) => space.clone(),
-            (None, 1) => ColorSpace::DeviceGray,
-            (None, 3) => ColorSpace::DeviceRgb,
-            (None, 4) => ColorSpace::DeviceCmyk,
-            (None, other) => return Err(format!("JPXDecode with {other} components")),
+        let named = self.codec_space(named, usize::from(image.components), name);
+        let is_named = named.is_some();
+        let colour = named
+            .map(FileColour::named)
+            .or_else(|| self.file_colour(raw, header.as_ref()?, name));
+        let colour =
+            colour.ok_or_else(|| format!("JPXDecode with {} components", image.components))?;
+        // What a file states in a device's colours has the light which that space
+        // gives without being that space: nothing on the page stands for it.
+        let is_a_space = is_named || !colour.is_of_a_device();
+        let read = colour.read(&image);
+        let FileColour { space, decode, .. } = &colour;
+        let family = match is_a_space {
+            true => tinker_pdf_render::color_family(space),
+            false => tinker_pdf_content::ColorFamily::Other,
         };
         // A sixteen-bit codestream is read at its own precision, but in
         // DeviceGray and DeviceRGB, where a sample is its colour: a byte of it
         // is its high one, which leaves a page of sixteen bits the whole of it
         // (`docs/design/sixteen-bit.md`, "Images and image runs").
         let bits = if image.precision > 8 { 16 } else { 8 };
-        let (samples, bits): (Cow<'_, [u8]>, u32) = match (bits, &space) {
-            (16, ColorSpace::DeviceGray | ColorSpace::DeviceRgb) => {
-                let pairs = image.samples.chunks_exact(2);
+        let (samples, bits): (Cow<'_, [u8]>, u32) = match (bits, space) {
+            (16, ColorSpace::DeviceGray | ColorSpace::DeviceRgb) if decode.is_empty() => {
+                let pairs = read.chunks_exact(2);
                 (Cow::Owned(pairs.map(|pair| pair[0]).collect()), 8)
             }
             (bits, ColorSpace::Indexed { .. }) => (jpx_indices(&image), bits),
-            (bits, _) => (Cow::Borrowed(&image.samples), bits),
+            (bits, _) => (Cow::Borrowed(&read[..]), bits),
         };
-        // 8.9.5.4 ignores `/Decode`, so none is applied.
+        // 8.9.5.4 ignores the image's `/Decode`: what there is is the file's.
         let mut rgb = samples_in_space(
-            &space,
+            space,
             &samples,
             count,
             bits,
-            &[],
+            decode,
             conversion,
-            proof.filter(|_| drawn.is_some()),
+            proof.filter(|_| is_a_space),
             self.op.work.as_deref(),
         );
-        // A codestream's own colour is read as sRGB, as the screen reads it,
-        // and through a soft proof taken to the proof device from that light.
-        if let (None, Some(proof)) = (&drawn, proof) {
+        // A codestream's own device colour is read as sRGB, as the screen reads
+        // it, and through a soft proof taken to the proof device from that light.
+        if let (false, Some(proof)) = (is_a_space, proof) {
             proofed_light(&mut rgb, proof, conversion.intent);
         }
 
@@ -10887,13 +10990,11 @@ impl PageResources {
                 .opacity
                 .as_ref()
                 .is_some_and(|opacity| opacity.premultiplied);
-        let inked = if drawn.is_some() || image.components == 4 {
-            Some((&space, 1))
+        let per = space.components();
+        let inked = if is_a_space || per == 4 {
+            Some((space, 1))
         } else if proof.is_some_and(|proof| proof.channels() == 4) {
-            Some((
-                &ColorSpace::DeviceRgb,
-                if image.components == 1 { 3 } else { 1 },
-            ))
+            Some((&ColorSpace::DeviceRgb, if per == 1 { 3 } else { 1 }))
         } else {
             None
         };
@@ -10902,7 +11003,7 @@ impl PageResources {
                 match ImagePlating::drawn(space, plan, proof, conversion.intent) {
                     Some(ImagePlating::Nothing) => Some(ImagePlates::Nothing),
                     Some(ImagePlating::Tints(mut tints)) => {
-                        let per = usize::from(image.components);
+                        let decode = decode.repeat(repeated);
                         let wide = bits > 8;
                         let max = if wide { 65535 } else { 255 };
                         let mut out = Vec::with_capacity(count.saturating_mul(tints.channels()));
@@ -10930,7 +11031,7 @@ impl PageResources {
                                 Some(&[r, g, b]) => (r, g, b),
                                 _ => (255, 255, 255),
                             };
-                            tints.push(space, &[], &values, bits, light, &mut out);
+                            tints.push(space, &decode, &values, bits, light, &mut out);
                         }
                         Some(ImagePlates::Tints {
                             channels: tints.channels(),
@@ -10949,12 +11050,11 @@ impl PageResources {
         // high bytes, its samples; a premultiplied opacity's are divided out of
         // the bytes, and a proof's are the device's, so those keep their bytes
         // widened.
-        let per = usize::from(image.components);
         let wide = sixteen.then(|| DecodedWide {
             rgb: if image.precision <= 8 || proof.is_some() || premultiplied {
                 Vec::new()
             } else if bits == 8 {
-                let sample = |at: usize| match image.samples.get(at * 2..at * 2 + 2) {
+                let sample = |at: usize| match read.get(at * 2..at * 2 + 2) {
                     Some(&[high, low]) => u16::from_be_bytes([high, low]),
                     _ => 0,
                 };
@@ -10963,7 +11063,7 @@ impl PageResources {
                     .flat_map(|at| [0, 1, 2].map(|c| sample(at + c.min(per - 1))))
                     .collect()
             } else {
-                light16(&space, &image.samples, count, per, &[], conversion, &rgb)
+                light16(space, &read, count, per, decode, conversion, &rgb)
             },
         });
         // `/SMaskInData`'s opacity is the only alpha a codestream brings, and
@@ -11192,15 +11292,23 @@ impl PageResources {
             // geometry, precision and colour, so it never joins the generic
             // sample loop below -- 8.9.5.4 is explicit that the dictionary's
             // `/BitsPerComponent` and `/Decode` do not apply to it.
+            // A mask is the one image that `/Decode` is of, and one whose samples
+            // are read as a stream's are (7.4.9).
             let raw = self
                 .image_input(reference, name)
                 .map_err(|_| "JPXDecode".to_string())?;
-            let named = self.image_space(&dict, name);
-            if ask.matte.is_none() {
-                return self.jpx_image(&raw, &dict, interpolate, named, name, ask);
-            }
-            whole = Some(self.jpx_whole(&raw, named, None, name)?);
-            decode = Vec::new();
+            let read = if self.is_stencil(&dict) {
+                self.jpx_stencil(&raw, name)?
+            } else {
+                let named = self.image_space(&dict, name);
+                if ask.matte.is_none() {
+                    return self.jpx_image(&raw, &dict, interpolate, named, name, ask);
+                }
+                let read = self.jpx_whole(&raw, named, None, name)?;
+                decode.clone_from(&read.decode);
+                read
+            };
+            whole = Some(read);
         }
 
         let whole = match whole {
@@ -11215,6 +11323,7 @@ impl PageResources {
                     bits,
                     size: (width, height),
                     space: space.unwrap_or(ColorSpace::DeviceGray),
+                    decode: Vec::new(),
                     opacity: None,
                     keyed: Vec::new(),
                 }
@@ -11225,8 +11334,7 @@ impl PageResources {
             bits: bpc,
             size: (width, height),
             space,
-            opacity: _,
-            keyed: _,
+            ..
         } = whole;
         let n = space.components();
 
@@ -11787,6 +11895,10 @@ pub(crate) struct Stored {
     /// applies to them.
     pub(crate) space: ColorSpace,
     decode: Vec<(f64, f64)>,
+    /// Whether that space is what a JPEG 2000 file states, its dictionary naming none (7.4.9),
+    /// and whether the samples give the components of it without being them.
+    is_the_files: bool,
+    pub(crate) is_recoded: bool,
     /// How many samples the soft mask has whose matte they are blended with (11.6.5.3).
     pub(crate) blended: Option<u64>,
     /// Whether it is used how opaque a JPEG 2000 image is by itself (`/SMaskInData`).
@@ -11968,6 +12080,7 @@ impl PageResources {
         };
         let (width, height, _, depth) = self.geometry(dict);
         let mut is_translucent = false;
+        let mut file = None;
         let (size, count, bits) = match codec {
             SampleCodec::Dct => {
                 let (across, down, count) = tinker_pdf_cos::jpeg_shape(&input)?;
@@ -11980,19 +12093,25 @@ impl PageResources {
                 let header = tinker_pdf_filters::jpx_header(&input, &jpx_limits()).ok()?;
                 let is_used = self.smask_in_data(dict).is_some_and(|code| code != 0);
                 is_translucent = header.opacity && is_used;
+                file = Some(header);
                 let size = (header.width, header.height);
                 (size, Some(header.components), u32::from(header.precision))
             }
             SampleCodec::Stream => ((width, height), None, depth),
             SampleCodec::CcittFax | SampleCodec::Jbig2 => ((width, height), None, 1),
         };
-        let space = match count {
-            Some(count) => {
-                let named = self.codec_space(named, usize::from(count), b"");
-                named.or_else(|| device_space(count))?
-            }
-            None => named.unwrap_or(ColorSpace::DeviceGray),
+        let named = match count {
+            Some(count) => self.codec_space(named, usize::from(count), b""),
+            None => Some(named.unwrap_or(ColorSpace::DeviceGray)),
         };
+        let is_the_files = named.is_none() && file.is_some();
+        let colour = match (named, file) {
+            (Some(space), _) => FileColour::named(space),
+            (None, Some(header)) => self.file_colour(&input, &header, b"")?,
+            (None, None) => FileColour::of_count(count?)?,
+        };
+        let is_recoded = !colour.is_plain();
+        let FileColour { space, decode, .. } = colour;
         let is_depth = matches!(
             (codec, bits),
             (_, 1 | 2 | 4 | 8 | 16) | (SampleCodec::Dct, 12)
@@ -12018,9 +12137,11 @@ impl PageResources {
             bits,
             space,
             decode: match codec {
-                SampleCodec::Jpx => Vec::new(),
+                SampleCodec::Jpx => decode,
                 _ => self.decode_array(dict),
             },
+            is_the_files,
+            is_recoded,
             blended,
             is_translucent,
             input,
@@ -12071,13 +12192,14 @@ impl PageResources {
         use crate::SampleCodec;
         self.count(Counter::ImagesDecoded);
         let dict = picture.dict();
-        let named = Some(stored.space.clone());
+        let named = (!stored.is_the_files).then(|| stored.space.clone());
         let (width, height) = stored.size;
         let of = |data| Whole {
             data,
             bits: stored.bits,
             size: stored.size,
             space: stored.space.clone(),
+            decode: Vec::new(),
             opacity: None,
             keyed: Vec::new(),
         };
@@ -12114,6 +12236,7 @@ impl PageResources {
             space,
             opacity,
             keyed,
+            ..
         } = whole;
         let n = space.components();
         // A codec's samples were held to it as they were read.
@@ -12560,7 +12683,7 @@ impl PageResources {
                 warnings.push(warning);
             }
         }
-        let own = match read {
+        let is_a_devices = match read {
             // A JBIG2 stream none of whose regions decoded says why only in
             // what it named on the way.
             Err(SampleRefusal::Codec { codec, why }) if why.is_empty() => {
@@ -12595,7 +12718,7 @@ impl PageResources {
                 .into());
             }
             None if !image.stencil => {
-                image.color_space = Some(own_device_space(own, image.components)?);
+                image.color_space = Some(own_device_space(is_a_devices, image.components)?);
             }
             _ => {}
         }
@@ -12717,14 +12840,15 @@ impl PageResources {
 
     /// Reads `image`'s samples through its codec, whose input `raw` is, taking
     /// the frame's own geometry, components and depth where the codec has
-    /// them, and answers the colour a JPEG 2000 file says its own are in.
+    /// them, and answers whether those are a device's, where no dictionary says
+    /// what they are: a JPEG 2000 file may say that they are others.
     fn read_samples(
         &self,
         dict: &Dict,
         reference: ObjRef,
         raw: &[u8],
         image: &mut crate::ImageSamples,
-    ) -> Result<tinker_pdf_filters::JpxColour, crate::SampleRefusal> {
+    ) -> Result<bool, crate::SampleRefusal> {
         use crate::{SampleCodec, SampleRefusal};
         let name = b"";
         let codec = image.codec;
@@ -12733,7 +12857,7 @@ impl PageResources {
             image.samples = self
                 .samples(reference, name)
                 .map_err(|_| SampleRefusal::Samples)?;
-            return Ok(tinker_pdf_filters::JpxColour::Unstated);
+            return Ok(true);
         }
         match codec {
             SampleCodec::Dct => {
@@ -12783,7 +12907,7 @@ impl PageResources {
                     premultiplied: opacity.premultiplied,
                     smask_in_data: self.smask_in_data(dict),
                 });
-                return Ok(jpx.colour);
+                return Ok(self.is_in_device_colour(raw));
             }
             SampleCodec::CcittFax => {
                 image.samples = self.ccitt_samples(dict, raw, image.width, image.height, name);
@@ -12796,7 +12920,22 @@ impl PageResources {
                     .ok_or_else(|| refused(String::new()))?;
             }
         }
-        Ok(tinker_pdf_filters::JpxColour::Unstated)
+        Ok(true)
+    }
+
+    /// Whether the samples of the JPEG 2000 file `raw` are those of a device
+    /// space as they are, by what the file states of its colours (7.4.9), or
+    /// where it states nothing.
+    fn is_in_device_colour(&self, raw: &[u8]) -> bool {
+        let Ok(header) = tinker_pdf_filters::jpx_header(raw, &jpx_limits()) else {
+            return false;
+        };
+        let stated = tinker_pdf_filters::jpx_colours(raw);
+        let profile = |bytes: &[u8]| self.profiled_space(bytes);
+        match FileColour::stated(&stated, &header, profile) {
+            Some(colour) => colour.is_of_a_device() && colour.is_plain(),
+            None => header.colour == tinker_pdf_filters::JpxColour::Unstated,
+        }
     }
 
     /// An inline image's dictionary, the bytes between `BI` and `ID` with
@@ -13612,20 +13751,19 @@ fn stated_frame(raw: &[u8], image: &mut crate::ImageSamples) {
 }
 
 /// The device space an image's samples are in where its dictionary names no
-/// space over them: their codec's own colour, by their count — unless a
-/// JPEG 2000 file specifies another of its own (7.4.9), `colour`, which no
-/// `/ColorSpace` but the file's own can say.
+/// space over them: their codec's own colour, by their count — unless they are
+/// not `a_devices`, a JPEG 2000 file specifying another of its own (7.4.9), which
+/// no `/ColorSpace` but the file's own can say.
 fn own_device_space(
-    colour: tinker_pdf_filters::JpxColour,
+    a_devices: bool,
     components: u8,
 ) -> Result<crate::ImageSpace, crate::SampleRefusal> {
-    use tinker_pdf_filters::JpxColour as Colour;
-    match (colour, components) {
-        (Colour::Unstated | Colour::Greyscale, 1) => Ok(crate::ImageSpace::DeviceGray),
-        (Colour::Unstated | Colour::Srgb, 3) => Ok(crate::ImageSpace::DeviceRgb),
-        (Colour::Unstated | Colour::Cmyk, 4) => Ok(crate::ImageSpace::DeviceCmyk),
-        (Colour::Unstated, _) => Err(crate::SampleRefusal::ColorSpace),
-        _ => Err(crate::SampleRefusal::CodestreamColour),
+    match (a_devices, components) {
+        (false, _) => Err(crate::SampleRefusal::CodestreamColour),
+        (true, 1) => Ok(crate::ImageSpace::DeviceGray),
+        (true, 3) => Ok(crate::ImageSpace::DeviceRgb),
+        (true, 4) => Ok(crate::ImageSpace::DeviceCmyk),
+        (true, _) => Err(crate::SampleRefusal::ColorSpace),
     }
 }
 

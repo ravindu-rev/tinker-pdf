@@ -29,9 +29,11 @@ use tinker_pdf_filters::{
 use tinker_pdf_render::mesh::{read_mesh, Mesh};
 use tinker_pdf_render::MeshParams;
 
+mod codec_support;
 mod icc_support;
 mod render_support;
 mod written_support;
+use codec_support::{jp2, Last};
 use icc_support::{cmyk_profile, rgb_profile};
 use render_support::{ink, intent_lut_profile, raw_pdf, raw_stream, twelve_bit_jpeg};
 use written_support::rewritten;
@@ -1603,6 +1605,42 @@ fn images_convert_by_the_device_formulas() {
         }
         assert_eq!(report.images, images.len() - stay, "{to:?}");
         assert_eq!(report.written.len(), report.images, "{to:?}");
+    }
+}
+
+/// **A JPEG 2000 image of the colours that its file states is converted from those** (7.4.9),
+/// even to the space whose components a luminance coding gives, and is of the space after.
+#[test]
+fn a_jpeg_2000_file_is_converted_from_its_own_colours() {
+    let of = |channels: u16, space: u32| {
+        let coded = codestream(channels, 8, &scattered(128 * usize::from(channels)));
+        image(
+            "/Filter /JPXDecode",
+            &jp2(&coded, SIDES, (channels, 8), space, Last::Colour),
+        )
+    };
+    // T.801, Table M.25: grey, CMY, YCCK, CIELab, sYCC and YCbCr(1).
+    let images = [
+        of(1, 17),
+        of(3, 11),
+        of(4, 13),
+        of(3, 14),
+        of(3, 18),
+        of(3, 1),
+    ];
+    let input = showing("", images.len(), &images);
+    let before = Document::open(input.clone()).expect("it opens");
+    for to in TARGETS {
+        let (after, report) = recoloured("files' own colours", &input, to);
+        assert_eq!(report.left, [], "{to:?}");
+        // The grey one stays in grey.
+        let stay = usize::from(to == DeviceSpace::Gray);
+        assert_eq!(report.images, images.len() - stay, "{to:?}");
+        for num in (5 + stay as u32..).take(images.len() - stay) {
+            let is = after.image_samples(at(num)).expect("its samples");
+            assert_eq!(family(is.color_space.as_ref(), is.components), to, "{num}");
+        }
+        assert!(apart(&before, &after, to) <= 1, "{to:?}");
     }
 }
 

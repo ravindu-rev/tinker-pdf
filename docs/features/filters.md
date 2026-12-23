@@ -1371,9 +1371,15 @@ begun past one that refused, so the image, the counts, the warnings and a
 refusal are the serial decode's at every thread count — with `jpx_header`
 beside it: every stage of that decode before
 tier-2 and none after, returning a `JpxHeader` — the geometry, output channel
-count, precision, stated colour and opacity a decode would produce, and the
+count, precision, stated colour and opacity a decode would produce, the depth
+and the sign its samples were coded in, and the
 image area's origin on the reference grid, from which a caller placing a
-reduced decode over the full image reads where its first cell starts. The comic
+reduced decode over the full image reads where its first cell starts — and with
+`jpx_colours`, the colour specifications of a file, the best first (T.800
+I.5.3.3, T.801 M.11.7.2): the highest precedence, of those the best
+approximation, and of those the first. None of them refuses a picture, since PDF
+passes over one it cannot use, and over all where the image's dictionary names a
+space (7.4.9; `colr_names_what_it_can_and_refuses_no_picture`). The comic
 path places a `.jp2` page's own bytes as `/JPXDecode` on the strength of it,
 and `jpx_reference.rs`, the seed replay and the `jpx` fuzz target each hold it
 to agree with the decode it stands in for. The encoder half is `deflate`,
@@ -1498,7 +1504,7 @@ applied, so it keeps the empty dependency row it has.
 | JPX POC field values: a `Ppoc` Table A.16 does not define, a bound outside Table A.32, an `Lpoc` that is not equation (A-6)'s, two POC segments in one header, a tile-part POC with none in the tile's first tile-part header | `Warning::JpxFeatureUnsupported`, `Warning::JpxStructureInvalid` | A *value inside* the segment rather than the segment, the same shape as the ROI style row below. A volume whose bounds run backwards is not a volume, and clamping one into shape would decode a packet sequence the codestream never described — the same failure as skipping the marker, reached from the other side | T.800 A.6.6, Table A.32, B.12.3 |
 | JPX ROI style: an `Srgn` T.800 Table A.25 reserves | `Warning::JpxFeatureUnsupported` | Table A.25 defines one ROI style — 0, "Implicit ROI (maximum shift)" — and reserves the rest. A reserved style is some other realignment of the coefficients, so running H.1's Maxshift arithmetic over it would put the background at the wrong magnitude and draw a plausible picture. Refused by name rather than stepped over | T.800 A.6.3, Table A.25 |
 | JPX markers Table A.2 does not define (all of ISO/IEC 15444-2) | `Warning::JpxMarkerUnknown` | Part 2 is roadmap row FI-13; an unknown marker cannot be measured past | [ROADMAP](../ROADMAP.md) |
-| JPX coding features: a code-block style **bit** T.800 Table A.19 does not define, an unmappable `colr`, unequal channel depths | `Warning::JpxFeatureUnsupported` | A wrong JPEG 2000 decode is a plausible photograph; refusal beats a blur nobody can distinguish from a bad scan. All six of Table A.19's code-block styles decode, so what fires for A.19 is bit 6 or bit 7, which the table reserves — a *value* the standard does not define rather than a capability this build lacks, the same shape as the `Srgn` row above | [ROADMAP](../ROADMAP.md) |
+| JPX coding features: a code-block style **bit** T.800 Table A.19 does not define, unequal channel depths | `Warning::JpxFeatureUnsupported` | A wrong JPEG 2000 decode is a plausible photograph; refusal beats a blur nobody can distinguish from a bad scan. All six of Table A.19's code-block styles decode, so what fires for A.19 is bit 6 or bit 7, which the table reserves — a *value* the standard does not define rather than a capability this build lacks, the same shape as the `Srgn` row above | [ROADMAP](../ROADMAP.md) |
 | JPX component precision above 16 bits | `Warning::JpxPrecisionUnsupported` | **A limit, not a gap.** T.800 Table A.11 allows 38; E.1's irreversible path clamps a coefficient to `2^(R_b + 2)` sample units and a coefficient plane is a Q12 `i32`, so 17 bits is where the plane format runs out — and ISO 32000-1 Table 89 has no `/BitsPerComponent` above 16 to hand a widened sample to. Argued in ROADMAP's Named non-goals | [ROADMAP](../ROADMAP.md) Named non-goals |
 | JPX tile-parts out of order, or a codestream with no complete tile | `Warning::JpxStructureInvalid` | Out of order is a codestream contradicting itself, and reassembling in stream order would produce a picture wrong in a way that looks like compression. A tile *short* of its declared parts is a different failure — a file that stopped — so it is left blank and reported as `JpxTruncated` wherever any tile survives, which is `JxrWarning::TileDroppedAsZero`'s bargain; only a codestream with no whole tile at all is refused | [ROADMAP](../ROADMAP.md) |
 | JPX work/sample/code-block budgets spent | `Warning::JpxBudgetSpent` | The budgets are totals, never refunded — a per-item cap is not a work cap once the structure branches (ruling 1) | [rulings](../rulings.md) |

@@ -779,14 +779,31 @@ none (8.9.5.4), at its own precision, eight bits or sixteen — but that a
 sixteen-bit DeviceGray or DeviceRGB sample, which is its colour, keeps its high
 byte at eight bits, so that a page of sixteen gives it back whole, and that an
 `/Indexed` sample is the index the codestream coded, off the scale the decoder
-widens a sample of few bits by. With no space named, the image is drawn in the
-codec's own colour: one component grey, three RGB, four CMYK, a codestream's
-colour specification read for nothing more.
-A codestream's own colour has the light of the device space of its count without
-being that space, so what a page sets for its device colours — undercolour
-removal, a default space — passes it by. A space of another number of components
+widens a sample of few bits by. A space of another number of components
 than the samples cannot hold them; it is refused and named, and the codec's own
 colour drawn (the refusal table).
+
+With no space named, a JPEG is drawn in its codec's own colour: one component
+grey, three RGB, four CMYK. A JPEG 2000 file is drawn by the best of its own
+colour specifications that this engine draws in (7.4.9,
+`resources/jpx_colour.rs`): the one of the highest precedence, of those the best
+approximation, and of those the first. An ICC profile is what an `ICCBased` space
+of it is. sRGB, its greyscale and CMYK are a device's components as they are, and
+so are the two spaces of one bit, in one of which 0 is white; CMY is CMYK without
+black. The samples of sYCC, of the three YCbCr spaces and of the two YPbPr ones
+give red, green and blue by the equations of ITU-R BT.601-5 and BT.709-3, and
+those of YCCK the light that its cyan, magenta and yellow leave. CIELab's
+unsigned samples are read through its ranges and offsets (ITU-T T.801,
+M.11.7.4.1). A file that states none of these for as many components as it has is
+drawn in the device space of their count, as a codestream alone is, and named
+where it states another: `RenderWarning::DamagedImage`, whose `reason` is
+`colour-not-read`. `jpx_file_colours.rs` holds each to samples worked out from
+those equations, or to the same samples in a space that a PDF names. What a file
+states in a device's colours has the light of that space without being it, so
+what a page sets for its device colours — undercolour removal, a default space —
+passes it by. A JPEG 2000 image with `/ImageMask true` is a stencil of its one
+channel of one bit, and the one that takes `/Decode` (7.4.9).
+
 `images.rs` and `jpx_images.rs` hold each to its twin
 (`a_jpeg_draws_in_the_space_its_dictionary_names`,
 `a_jpx_image_draws_in_the_space_its_dictionary_names` and their inline

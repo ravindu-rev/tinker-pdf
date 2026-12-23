@@ -34,6 +34,8 @@
 //!   read that refuses must be a file the decode refuses too. A header read
 //!   that said yes to a file the decode refuses by a *declared* property would
 //!   put a page into a document that then draws grey.
+//! - what `jpx_colours` reads of a file's colour specifications is nothing
+//!   where the header says that the file states no colour.
 //! # What this target cannot find, and what covers it instead
 //!
 //! Every assertion above is **structural**: the samples are the size the
@@ -56,7 +58,8 @@
 use libfuzzer_sys::fuzz_target;
 
 use tinker_pdf_filters::{
-    jpx_decode_request, jpx_header, Capability, FilterError, JpxRequest, JpxWindow, Limits,
+    jpx_colours, jpx_decode_request, jpx_header, Capability, FilterError, JpxColour, JpxRequest,
+    JpxWindow, Limits,
 };
 
 /// The twelve bytes a JP2 file opens with (T.800 I.5.1), and the empty
@@ -140,6 +143,13 @@ fuzz_target!(|data: &[u8]| {
     for input in inputs {
         let mut warnings = Vec::new();
         let header = jpx_header(&input, &limits);
+        // What the file states of its colours is read apart, and is nothing
+        // where its header says that it states nothing.
+        let colours = jpx_colours(&input);
+        if let Ok(header) = &header {
+            let unstated = header.colour == JpxColour::Unstated;
+            assert!(!unstated || colours.is_empty(), "{colours:?}");
+        }
         match jpx_decode_request(&input, &limits, &request, &mut warnings) {
             Ok((image, _)) => {
                 let header = header.expect("a file that decodes has a header that reads");

@@ -19,7 +19,7 @@
 //! not draw. Three were in that state before this milestone.
 
 use crate::jpx::codestream::{cb_style, marker};
-use crate::jpx::{jpx_decode, Refusal};
+use crate::jpx::{jpx_decode, JpxColour, Refusal};
 use crate::{Capability, FilterError, Limits, Warning};
 
 use super::writer::{boxed, segment, tile_part, Spec, SIGNATURE};
@@ -197,17 +197,18 @@ fn every_entry_of_the_refusal_list_is_reachable_and_named() {
         Warning::JpxPacketLength,
     );
 
-    // "a `colr` method that cannot be mapped, when /ColorSpace is absent".
-    assert_eq!(
-        refuse(&jp2_with_colr(&[9, 0, 0])),
-        Warning::JpxFeatureUnsupported
-    );
-    // ...and an enumerated space this build has no name for. 17 is greyscale
-    // and 16 is sRGB; 42 is nothing.
-    assert_eq!(
-        refuse(&jp2_with_colr(&[1, 0, 0, 0, 0, 0, 42])),
-        Warning::JpxFeatureUnsupported,
-    );
+    // "a `colr` method that cannot be mapped, when /ColorSpace is absent" is
+    // on the list no longer. ISO 32000-1 7.4.9 has a file whose colour
+    // specifications a reader supports none of drawn by the count of its
+    // channels, so a method no edition defines and an enumerated space nobody
+    // has registered (16 is sRGB, 17 greyscale, 42 nothing) are carried as
+    // what this build has no name for, and the picture with them.
+    for colr in [&[9, 0, 0][..], &[1, 0, 0, 0, 0, 0, 42]] {
+        let mut warnings = Vec::new();
+        let image = jpx_decode(&jp2_with_colr(colr), &Limits::new(1 << 20), &mut warnings);
+        let image = image.expect("a colour with no name refuses no picture");
+        assert_eq!((image.colour, warnings), (JpxColour::Other, vec![]));
+    }
 
     // "component precision above 16 bits" — refused, not truncated.
     assert_eq!(

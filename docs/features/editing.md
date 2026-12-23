@@ -1902,6 +1902,9 @@ operator short of its operands, which sets none, goes (`what_states_no_colour_le
   flat pieces, which are others in one that was divided, by a level or two. A mesh whose
   vertices choose among the colours of a function or a palette keeps its data to the byte,
   and that is converted (`a_mesh_keeps_its_data_where_another_says_its_colours`).
+- **Of a JPEG 2000 file** whose image names no space the colours are those that the file
+  states (7.4.9), and one that states a luminance and two differences is written anew even
+  in the space they give (`a_jpeg_2000_file_is_converted_from_its_own_colours`).
 - **What masks an image** masks what it comes to
   (`what_masks_an_image_masks_what_it_comes_to`): a colour key over samples that are written
   anew, a codec's among them, becomes a stencil, what a JPEG 2000 codestream says of its

@@ -22,7 +22,9 @@
 //! `ihdr` fixes the image geometry and `bpcc` the per-component precision
 //! when `ihdr` says they differ, and both are read because the codestream's
 //! own SIZ must agree with them or the file is inconsistent. `colr` is read
-//! for the colour space. `pclr`, `cmap` and `cdef` are read in full and
+//! for the colour space, and never refuses a picture: PDF passes over one it
+//! cannot use, and over every one where the image's dictionary names a space
+//! (ISO 32000-1 7.4.9). `pclr`, `cmap` and `cdef` are read in full and
 //! applied by [`super::colour`]: a palette turns one component of indices
 //! into three or four channels, `cmap` says which component each channel
 //! comes from and through which palette column, and `cdef` names the one
@@ -34,7 +36,7 @@
 //! downstream can tell — and that is the failure this whole decoder is
 //! shaped around.
 
-use super::{Cursor, JpxColour, Refusal, MAX_JPX_PRECISION};
+use super::{Cursor, JpxColour, JpxColourSpec, Refusal, MAX_JPX_PRECISION};
 
 /// Box types, as the four-character codes T.800 Annex I gives them.
 mod ty {
@@ -240,9 +242,13 @@ fn level<'a>(data: &'a [u8], budget: &mut u32) -> Result<Vec<(u32, &'a [u8])>, R
 
 /// `jp2h`'s children (I.5.3).
 fn jp2_header(body: &[u8], budget: &mut u32) -> Result<Jp2Header, Refusal> {
-    let mut header = Jp2Header::default();
+    let children = level(body, budget)?;
+    let mut header = Jp2Header {
+        colour: named_colour(&children),
+        ..Jp2Header::default()
+    };
     let mut seen_ihdr = false;
-    for (kind, bytes) in level(body, budget)? {
+    for (kind, bytes) in children {
         match kind {
             ty::IMAGE_HEADER if !seen_ihdr => {
                 seen_ihdr = true;
@@ -251,15 +257,9 @@ fn jp2_header(body: &[u8], budget: &mut u32) -> Result<Jp2Header, Refusal> {
             ty::BITS_PER_COMPONENT => {
                 header.bpcc = bytes.iter().map(|&b| decode_bpc(b)).collect();
             }
-            // The first `colr` wins. I.5.3.3 permits several so a reader can
-            // pick the best it understands; taking the first this build can
-            // name is the ruling 2 shape.
-            ty::COLOUR if header.colour == JpxColour::Unstated => {
-                header.colour = colour(bytes)?;
-            }
-            // The first of each wins, for the reason `colr` and `ihdr` do: a
-            // file carrying two palettes is saying two different things about
-            // its own pixels, and taking the later one would be a guess.
+            // The first of each wins, for the reason `ihdr`'s does: a file
+            // carrying two palettes is saying two different things about its
+            // own pixels, and taking the later one would be a guess.
             ty::PALETTE if header.palette.is_none() => header.palette = Some(palette(bytes)?),
             ty::COMPONENT_MAP if header.component_map.is_empty() => {
                 header.component_map = component_map(bytes)?;
@@ -426,31 +426,69 @@ fn channel_definition(bytes: &[u8]) -> Result<Vec<ChannelDef>, Refusal> {
     Ok(out)
 }
 
-/// `colr` (I.5.3.3): the colour specification.
-fn colour(bytes: &[u8]) -> Result<JpxColour, Refusal> {
-    let mut c = Cursor::new(bytes);
-    let (Some(meth), Some(_prec), Some(_approx)) = (c.u8(), c.u8(), c.u8()) else {
-        return Err(Refusal::Truncated("a colr colour specification box"));
-    };
-    match meth {
-        1 => {
-            let cs = c.u32().ok_or(Refusal::Truncated("a colr EnumCS"))?;
-            match cs {
-                enumcs::SRGB => Ok(JpxColour::Srgb),
-                enumcs::GREYSCALE => Ok(JpxColour::Greyscale),
-                enumcs::SYCC => Ok(JpxColour::Sycc),
-                enumcs::E_YCC => Ok(JpxColour::EYcc),
-                enumcs::CMYK => Ok(JpxColour::Cmyk),
-                // Ruling 2: reported, not guessed at. An enumerated space
-                // this build cannot map rendered as sRGB is a picture in the
-                // wrong colours that reads as a colour-management problem.
-                _ => Err(Refusal::Feature("a colr EnumCS this build cannot map")),
-            }
-        }
-        // Method 2 is an embedded ICC profile. It is named rather than
-        // mapped: conversion is `tinker-pdf-color`'s business and 15444-1
-        // does not change that.
-        2 => Ok(JpxColour::IccProfile),
-        _ => Err(Refusal::Feature("a colr method this build cannot map")),
+/// [`super::jpx_colours`]: the specifications of the first `jp2h`, which is the
+/// one [`parse`] reads.
+pub(crate) fn colours(input: &[u8]) -> Vec<JpxColourSpec<'_>> {
+    if !input.starts_with(&SIGNATURE) {
+        return Vec::new();
     }
+    let mut budget = MAX_BOXES;
+    let file = level(input, &mut budget).unwrap_or_default();
+    let header = file.iter().find(|(kind, _)| *kind == ty::HEADER);
+    let children = header.and_then(|(_, body)| level(body, &mut budget).ok());
+    ranked_colours(&children.unwrap_or_default())
+}
+
+/// What `children`, the boxes of a `jp2h`, name the colours of the picture.
+fn named_colour(children: &[(u32, &[u8])]) -> JpxColour {
+    if !children.iter().any(|(kind, _)| *kind == ty::COLOUR) {
+        return JpxColour::Unstated;
+    }
+    let named = |spec: JpxColourSpec<'_>| match spec {
+        JpxColourSpec::Profile(_) => Some(JpxColour::IccProfile),
+        JpxColourSpec::Enumerated { space, .. } => match space {
+            enumcs::SRGB => Some(JpxColour::Srgb),
+            enumcs::GREYSCALE => Some(JpxColour::Greyscale),
+            enumcs::SYCC => Some(JpxColour::Sycc),
+            enumcs::E_YCC => Some(JpxColour::EYcc),
+            enumcs::CMYK => Some(JpxColour::Cmyk),
+            _ => None,
+        },
+    };
+    let mut ranked = ranked_colours(children).into_iter();
+    ranked.find_map(named).unwrap_or(JpxColour::Other)
+}
+
+/// The colour specifications among `children`, the boxes of a `jp2h`, in the
+/// order [`super::jpx_colours`] gives them in.
+fn ranked_colours<'a>(children: &[(u32, &'a [u8])]) -> Vec<JpxColourSpec<'a>> {
+    let boxes = children.iter().filter(|(kind, _)| *kind == ty::COLOUR);
+    let mut ranked: Vec<_> = boxes.filter_map(|(_, bytes)| colour(bytes)).collect();
+    crate::sort::by_key(&mut ranked, |(rank, _)| *rank);
+    ranked.into_iter().map(|(_, spec)| spec).collect()
+}
+
+/// `colr` (T.800 I.5.3.3, T.801 M.11.7.2): what it says, and where among its
+/// file's it stands, the least first. `None` for a method that this does not
+/// read, a vendor's own and T.801's parameterised one, and for a box cut short.
+fn colour(bytes: &[u8]) -> Option<((i16, u8), JpxColourSpec<'_>)> {
+    let mut c = Cursor::new(bytes);
+    let (method, precedence, approximation) = (c.u8()?, c.u8()?, c.u8()?);
+    let spec = match method {
+        1 => JpxColourSpec::Enumerated {
+            space: c.u32()?,
+            parameters: c.rest(),
+        },
+        // Restricted, and T.801's any.
+        2 | 3 => JpxColourSpec::Profile(c.rest()),
+        _ => return None,
+    };
+    // Table M.23 has 1 to 4, from an accurate one to a poor one. T.800 has a
+    // writer put 0 there, which states nothing of it.
+    let approximation = match approximation {
+        1..=4 => approximation,
+        _ => 5,
+    };
+    let precedence = i16::from(precedence as i8);
+    Some(((-precedence, approximation), spec))
 }

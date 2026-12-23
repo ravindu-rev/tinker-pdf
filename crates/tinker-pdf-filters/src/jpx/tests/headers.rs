@@ -3,7 +3,9 @@
 use super::writer::{boxed, segment, tile_part, Spec, SIGNATURE};
 use crate::jpx::codestream::cb_style;
 use crate::jpx::codestream::{marker, refuse_marker, Progression, QuantStyle};
-use crate::jpx::{boxes, codestream, jpx_decode, JpxColour, Refusal};
+use crate::jpx::{
+    boxes, codestream, jpx_colours, jpx_decode, jpx_header, JpxColour, JpxColourSpec, Refusal,
+};
 use crate::Limits;
 
 /// The bytes of a codestream, parsed, or the refusal it earned.
@@ -166,42 +168,130 @@ fn an_ihdr_that_is_not_jpeg_2000_is_refused() {
     );
 }
 
-/// Ruling 2: an enumerated colour space or a `colr` method this build cannot
-/// map is **reported**, not guessed at. A file rendered in a guessed space is
-/// a picture in the wrong colours that reads as a colour-management problem.
-#[test]
-fn colr_maps_what_it_can_and_refuses_what_it_cannot() {
-    let cases = [
-        (12u32, JpxColour::Cmyk),
-        (16, JpxColour::Srgb),
-        (17, JpxColour::Greyscale),
-        (18, JpxColour::Sycc),
-        (24, JpxColour::EYcc),
-    ];
-    for (enumcs, want) in cases {
-        let mut colr = vec![1u8, 0, 0];
-        colr.extend_from_slice(&enumcs.to_be_bytes());
-        let mut jp2h = boxed(*b"ihdr", &[0, 0, 0, 4, 0, 0, 0, 4, 0, 1, 7, 7, 0, 0]);
-        jp2h.extend_from_slice(&boxed(*b"colr", &colr));
-        let mut file = SIGNATURE.to_vec();
-        file.extend_from_slice(&boxed(*b"jp2h", &jp2h));
-        file.extend_from_slice(&boxed(*b"jp2c", &minimal()));
-        let header = boxes::parse(&file).expect("valid").header.expect("jp2h");
-        assert_eq!(header.colour, want, "EnumCS {enumcs}");
+/// A JP2 file of [`minimal`] whose `jp2h` has a `colr` box of each of `colours`.
+fn with_colours(colours: &[Vec<u8>]) -> Vec<u8> {
+    let mut jp2h = boxed(*b"ihdr", &[0, 0, 0, 4, 0, 0, 0, 4, 0, 1, 7, 7, 0, 0]);
+    for colour in colours {
+        jp2h.extend_from_slice(&boxed(*b"colr", colour));
     }
+    let mut file = SIGNATURE.to_vec();
+    file.extend_from_slice(&boxed(*b"jp2h", &jp2h));
+    file.extend_from_slice(&boxed(*b"jp2c", &minimal()));
+    file
+}
 
-    for colr in [
-        vec![1u8, 0, 0, 0, 0, 0, 99], // an EnumCS this build cannot map
-        vec![3u8, 0, 0],              // a method Table I.9 does not define
+/// What a `colr` box holds (I.5.3.3): the enumerated space `space` under `precedence` and
+/// `approximation`, and `more` behind it.
+fn enumerated(precedence: i8, approximation: u8, space: u32, more: &[u8]) -> Vec<u8> {
+    let head = [1, precedence as u8, approximation];
+    [&head[..], &space.to_be_bytes(), more].concat()
+}
+
+/// The colours of a file are what the best of its `colr` boxes that has a name here says. One
+/// that has none refuses no picture: PDF draws it by the next below, by its count, or by the
+/// space that its image names (ISO 32000-1, 7.4.9).
+#[test]
+fn colr_names_what_it_can_and_refuses_no_picture() {
+    let icc = vec![2u8, 0, 0, b'I', b'C', b'C'];
+    let any_icc = vec![3u8, 0, 0, b'I', b'C', b'C'];
+    for (colours, want) in [
+        (vec![], JpxColour::Unstated),
+        (vec![enumerated(0, 0, 12, &[])], JpxColour::Cmyk),
+        (vec![enumerated(0, 0, 16, &[])], JpxColour::Srgb),
+        (vec![enumerated(0, 0, 17, &[])], JpxColour::Greyscale),
+        (vec![enumerated(0, 0, 18, &[])], JpxColour::Sycc),
+        (vec![enumerated(0, 0, 24, &[])], JpxColour::EYcc),
+        (vec![icc.clone()], JpxColour::IccProfile),
+        (vec![any_icc], JpxColour::IccProfile),
+        // A space without a name here, a method of a vendor's, and boxes cut short.
+        (vec![enumerated(0, 0, 99, &[])], JpxColour::Other),
+        (vec![vec![4, 0, 0, 1, 2, 3]], JpxColour::Other),
+        (vec![vec![1, 0, 0, 0, 0]], JpxColour::Other),
+        (vec![vec![2, 0]], JpxColour::Other),
+        (vec![vec![]], JpxColour::Other),
+        (
+            vec![enumerated(0, 0, 99, &[]), icc.clone()],
+            JpxColour::IccProfile,
+        ),
+        (
+            vec![enumerated(0, 1, 16, &[]), enumerated(1, 4, 18, &[])],
+            JpxColour::Sycc,
+        ),
     ] {
-        let mut jp2h = boxed(*b"ihdr", &[0, 0, 0, 4, 0, 0, 0, 4, 0, 1, 7, 7, 0, 0]);
-        jp2h.extend_from_slice(&boxed(*b"colr", &colr));
-        let mut file = SIGNATURE.to_vec();
-        file.extend_from_slice(&boxed(*b"jp2h", &jp2h));
-        file.extend_from_slice(&boxed(*b"jp2c", &minimal()));
-        assert!(
-            matches!(boxes::parse(&file), Err(Refusal::Feature(_))),
-            "{colr:?}"
+        let file = with_colours(&colours);
+        let header = boxes::parse(&file).expect("valid").header.expect("jp2h");
+        assert_eq!(header.colour, want, "{colours:?}");
+    }
+}
+
+/// The colour specifications of a file come the best first: by the highest precedence, a signed
+/// byte, then by the best approximation, 1 before 4 and either before a 0 that states none
+/// (T.801, Table M.23), then as they stand in the file. A codestream alone has none.
+#[test]
+fn a_files_colour_specifications_come_the_best_first() {
+    let of = |space: u32| JpxColourSpec::Enumerated {
+        space,
+        parameters: &[],
+    };
+    let file = with_colours(&[
+        enumerated(0, 0, 1, &[]),
+        enumerated(-1, 1, 2, &[]),
+        enumerated(0, 2, 3, &[]),
+        enumerated(0, 5, 4, &[]),
+        vec![4, 9, 1, 0],
+        enumerated(127, 4, 5, &[]),
+        enumerated(0, 1, 6, &[]),
+        enumerated(0, 2, 7, &[]),
+        enumerated(-128, 1, 8, &[]),
+    ]);
+    let ranked = [5, 6, 3, 7, 1, 4, 2, 8].map(of);
+    assert_eq!(jpx_colours(&file), ranked);
+
+    let more = [0, 0, 0, 100, 0, 0, 0, 0];
+    let file = with_colours(&[
+        enumerated(0, 0, 14, &more),
+        vec![2, 0, 0, 1, 2, 3],
+        vec![3, 0, 0],
+    ]);
+    let stated = [
+        JpxColourSpec::Enumerated {
+            space: 14,
+            parameters: &more,
+        },
+        JpxColourSpec::Profile(&[1, 2, 3]),
+        JpxColourSpec::Profile(&[]),
+    ];
+    assert_eq!(jpx_colours(&file), stated);
+
+    assert_eq!(jpx_colours(&minimal()), []);
+    assert_eq!(jpx_colours(&with_colours(&[])), []);
+    assert_eq!(jpx_colours(&file[..40]), []);
+    assert_eq!(jpx_colours(b""), []);
+}
+
+/// What the header read alone says of a channel: how many bits its samples were coded in, and
+/// whether they were signed, which the sixteen or eight that a decode gives them do not.
+#[test]
+fn the_header_says_how_a_channel_was_coded() {
+    for (ssiz, depth, precision, signed) in [
+        (0u8, 1u8, 8u8, false),
+        (7, 8, 8, false),
+        (11, 12, 16, false),
+        (0x80 | 11, 12, 16, true),
+    ] {
+        let mut file = minimal();
+        let siz = file
+            .windows(2)
+            .position(|marker| marker == [0xFF, 0x51])
+            .expect("a SIZ segment");
+        // The first component's Ssiz stands behind the marker, Lsiz, Rsiz, eight sides and
+        // offsets of four bytes each, and Csiz (Table A.9).
+        file[siz + 2 + 2 + 2 + 32 + 2] = ssiz;
+        let header = jpx_header(&file, &Limits::new(1 << 20)).expect("a header");
+        assert_eq!(
+            (header.depth, header.precision, header.signed),
+            (depth, precision, signed),
+            "Ssiz {ssiz}"
         );
     }
 }

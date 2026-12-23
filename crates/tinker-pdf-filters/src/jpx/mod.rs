@@ -556,25 +556,50 @@ pub struct JpxOpacity {
     pub samples: Vec<u8>,
 }
 
-/// The colour space a codestream declares (T.800 Annex I `colr`), in this
-/// crate's own vocabulary.
-///
-/// A method or enumerated value this build cannot map is **reported**, not
-/// guessed at (ruling 2), so there is no `Unknown` that renders.
+/// The colour space a file declares (T.800 Annex I `colr`), in this crate's own
+/// vocabulary: the first of its specifications, as [`jpx_colours`] orders them,
+/// that has a name here.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum JpxColour {
     /// No `colr` box at all — a bare J2K codestream. The component count is
     /// all there is to go on.
     #[default]
     Unstated,
+    /// A space that has no name here, or a method this crate does not read:
+    /// what the samples mean is stated, and is none of the others.
+    Other,
     Greyscale,
     Srgb,
     Sycc,
     EYcc,
     Cmyk,
-    /// `colr` method 2: an embedded ICC profile. Read for its component
-    /// count and reported; conversion is `tinker-pdf-color`'s business.
+    /// `colr` methods 2 and 3: an embedded ICC profile, whose bytes
+    /// [`jpx_colours`] gives. Conversion is `tinker-pdf-color`'s business.
     IccProfile,
+}
+
+/// One specification of a file's colours (T.800 I.5.3.3, T.801 M.11.7.2). A file
+/// may state several of one picture, for a reader to take the best it knows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JpxColourSpec<'a> {
+    /// Method 1: a space by its number, `EnumCS` (T.800 Table I.10, T.801 Table
+    /// M.25), and the parameters some of them take behind it, as they are
+    /// written.
+    Enumerated { space: u32, parameters: &'a [u8] },
+    /// Methods 2 and 3: the bytes of an ICC profile.
+    Profile(&'a [u8]),
+}
+
+/// The colour specifications of a JPEG 2000 file, in the order a reader is to
+/// take them in (ISO 32000-1 7.4.9): the one of the highest precedence first, of
+/// those the best approximation, and of those the first in the file.
+///
+/// Those of a method this crate does not read, and those cut short, are left
+/// out: where they are all there is, [`JpxColour::Other`] says so. A bare
+/// codestream states none.
+#[must_use]
+pub fn jpx_colours(input: &[u8]) -> Vec<JpxColourSpec<'_>> {
+    boxes::colours(input)
 }
 
 /// Decodes a JPEG 2000 codestream, boxed (JP2/JPX) or bare (J2K).
@@ -766,6 +791,13 @@ pub struct JpxHeader {
     pub components: u8,
     /// 8 or 16: the precision a decode would widen every channel to.
     pub precision: u8,
+    /// The bits a sample is coded in, 1 to 16: what a decode reports as
+    /// [`JpxImage::depth`].
+    pub depth: u8,
+    /// Whether a colour channel's samples are signed. A decode moves theirs
+    /// up by half their range, so that the least is 0, as an unsigned
+    /// channel's is.
+    pub signed: bool,
     /// What the container's `colr` box declares, or [`JpxColour::Unstated`].
     pub colour: JpxColour,
     /// Whether a `cdef` box typed a channel as opacity.
@@ -832,6 +864,8 @@ pub fn jpx_header(input: &[u8], limits: &Limits) -> Result<JpxHeader, Refusal> {
         components: u8::try_from(plan.colour.len())
             .map_err(|_| Refusal::Budget("output colour channels"))?,
         precision,
+        depth: plan.precision,
+        signed: plan.colour.iter().any(|channel| channel.signed),
         colour: header.map_or(JpxColour::Unstated, |h| h.colour),
         opacity: plan.opacity.is_some(),
         origin: (stream.siz.xosiz, stream.siz.yosiz),
