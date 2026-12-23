@@ -14,7 +14,7 @@ use crate::kids::Walked;
 use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
-use crate::resolve::{array_at, first_numbers, integer_at, Resolve};
+use crate::resolve::{array_at, first_numbers, integer, integer_at, Resolve};
 use crate::store::MutexExt;
 use crate::warn::WarningKind;
 use crate::work::{Counter, Work};
@@ -376,16 +376,20 @@ pub(crate) fn inheritable_keys(doc: &CosDocument) -> [Name; 4] {
 /// take from it, and `None` for one it would pass over for the parent's.
 pub(crate) fn stated<R: Resolve + ?Sized>(view: &R, dict: &Dict) -> Stated {
     let [resources, media_box, crop_box, rotate] = inheritable_keys(view.document());
-    let entry = |key: Name, reads: fn(&Object) -> bool| {
+    let entry = |key: Name, reads: &dyn Fn(&Object) -> bool| {
         let value = dict.get(key)?;
-        reads(&view.resolve(value)).then(|| value.clone())
+        reads(value).then(|| value.clone())
     };
-    let boxed = |value: &Object| value.as_array().and_then(Rect::from_array).is_some();
+    let boxed = |value: &Object| Rect::of(view, value).is_some();
+    let dictionary = |value: &Object| match value {
+        Object::Ref(_) => view.resolve(value).as_dict().is_some(),
+        own => own.as_dict().is_some(),
+    };
     [
-        entry(resources, |value| value.as_dict().is_some()),
-        entry(media_box, boxed),
-        entry(crop_box, boxed),
-        entry(rotate, |value| value.as_int().is_some()),
+        entry(resources, &dictionary),
+        entry(media_box, &boxed),
+        entry(crop_box, &boxed),
+        entry(rotate, &|value| integer(view, value).is_some()),
     ]
 }
 

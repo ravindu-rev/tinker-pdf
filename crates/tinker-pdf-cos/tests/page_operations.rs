@@ -1701,7 +1701,8 @@ fn tree_of_inherited_attributes() -> Vec<u8> {
 }
 
 /// [`TREE`] as a file whose nodes and pages have each list of kids, count, box
-/// and turn behind a reference, as any value may be (7.3.10).
+/// and turn behind a reference, and each corner of a box behind another, as any
+/// value may be (7.3.10).
 fn tree_stated_by_reference() -> Vec<u8> {
     let mut objects = TREE.map(String::from).to_vec();
     for node in 0..TREE.len() {
@@ -1712,9 +1713,17 @@ fn tree_stated_by_reference() -> Vec<u8> {
             let ends = if rest.starts_with('[') { "]" } else { " " };
             let (value, _) = rest.split_once(ends).expect("it ends");
             let value = format!("{value}{}", ends.trim());
-            let apart = format!("{key}{} 0 R", objects.len() + 1);
+            let at = objects.len() + 1;
+            let apart = format!("{key}{at} 0 R");
             objects[node] = objects[node].replace(&format!("{key}{value}"), &apart);
-            objects.push(value);
+            if key.ends_with("Box ") && value.starts_with('[') {
+                let corners = [1, 2, 3, 4].map(|corner| format!("{} 0 R", at + corner));
+                objects.push(format!("[{}]", corners.join(" ")));
+                let numbers = value.trim_matches(['[', ']']).split(' ');
+                objects.extend(numbers.map(String::from));
+            } else {
+                objects.push(value);
+            }
         }
     }
     file(&objects.iter().map(String::as_str).collect::<Vec<_>>())

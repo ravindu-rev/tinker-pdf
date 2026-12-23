@@ -595,10 +595,7 @@ impl DocumentEditor {
         if own_resources.is_none() && root_resources.is_some() {
             page.insert(resources, Object::Dict(Dict::new()));
         }
-        let rect = |object: &Object| {
-            let read = Resolve::resolve(self, object);
-            read.as_array().and_then(Rect::from_array)
-        };
+        let rect = |object: &Object| Rect::of(self, object);
         if let (None, Some(crop), Some(media)) = (own_crop, root_crop, page.get(media_box).cloned())
         {
             let shown = rect(crop).zip(rect(&media));
