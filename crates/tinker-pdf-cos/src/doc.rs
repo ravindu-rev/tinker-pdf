@@ -128,7 +128,8 @@ impl std::error::Error for CosError {}
 /// The table is shared, so a document reopened over its base (P-17.4) reads
 /// the base's objects and its own with one set of symbols: an object the base
 /// parsed and the reopened document hands out names what the reopened
-/// document's own `intern` names.
+/// document's own `intern` names. So does one that had to be opened whole: what
+/// the editor of the base holds means the same in the view it takes.
 #[derive(Clone)]
 pub(crate) struct DocNames {
     pub table: Arc<NameTable>,
@@ -641,7 +642,8 @@ impl CosDocument {
             None => vec![base.fetched_whole().map_err(OpenError::SourceUnavailable)?],
         };
         parts.push(update);
-        let document = CosDocument::open_backing(Backing::segments(parts), work)?;
+        let names = base.names.clone();
+        let document = CosDocument::open_naming(Backing::segments(parts), names, work)?;
         document.inherit_security(base);
         Ok(Reopened {
             document,
@@ -817,8 +819,17 @@ impl CosDocument {
         backing: Backing,
         work: Option<&Work>,
     ) -> Result<CosDocument, OpenError> {
+        CosDocument::open_naming(backing, DocNames::new(), work)
+    }
+
+    /// Opens `backing`, whose names go by the symbols `names` has for them.
+    fn open_naming(
+        backing: Backing,
+        names: DocNames,
+        work: Option<&Work>,
+    ) -> Result<CosDocument, OpenError> {
         let mut sink = WarningSink::new();
-        let opened = CosDocument::open_into(backing, &mut sink, work);
+        let opened = CosDocument::open_into(backing, names, &mut sink, work);
         // A failed open read what it read; a successful one has handed its
         // sink to the document already, and counted its steps on the way.
         if let (Err(_), Some(work)) = (&opened, work) {
@@ -829,10 +840,10 @@ impl CosDocument {
 
     fn open_into(
         backing: Backing,
+        names: DocNames,
         sink: &mut WarningSink,
         work: Option<&Work>,
     ) -> Result<CosDocument, OpenError> {
-        let names = DocNames::new();
         let streamed = backing.is_streamed();
 
         // 7.5.2: bytes before %PDF- shift every offset the file stores. One

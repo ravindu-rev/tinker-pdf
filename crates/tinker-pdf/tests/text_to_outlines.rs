@@ -11,10 +11,11 @@ use std::sync::Arc;
 use proptest::prelude::*;
 use tinker_pdf::outline_text::{self, OutlineOptions, OutlineReport, TextLeft, WhyLeft};
 use tinker_pdf::{
-    Bitmap, Document, FontProvider, ObjRef, OpenOptions, RenderOptions, SimpleFontProvider,
-    WriteOptions,
+    Bitmap, Document, DocumentEditor, FontProvider, ObjRef, OpenOptions, RenderOptions,
+    SimpleFontProvider, WriteOptions,
 };
 use tinker_pdf_content::filter::Operations;
+use tinker_pdf_cos::Object;
 
 mod render_support;
 mod type1_support;
@@ -172,7 +173,16 @@ fn text(document: &Document) -> String {
 /// as, and what the conversion reports.
 fn converted_by(what: &str, input: &[u8], options: &OutlineOptions) -> (Document, OutlineReport) {
     let document = Document::open(input.to_vec()).expect("it opens");
-    let mut editor = document.editor();
+    converted_in(what, input, document.editor(), options)
+}
+
+/// The same of what `editor` holds, which is of `input`.
+fn converted_in(
+    what: &str,
+    input: &[u8],
+    mut editor: DocumentEditor,
+    options: &OutlineOptions,
+) -> (Document, OutlineReport) {
     let report = outline_text::apply(&mut editor, options).expect("it converts");
     let saved = editor.save(&WriteOptions {
         garbage_collect: true,
@@ -232,6 +242,30 @@ fn converted_pages_render_alike_and_hold_no_text() {
             assert!(!names_font(&after), "{name}");
         }
     }
+}
+
+/// **What an editor holds goes by the names of its document**: one whose bytes are read
+/// whole again, as the file's header stands further in, converts as any other once
+/// something else was changed in it.
+#[test]
+fn a_changed_document_that_is_read_whole_again_converts() {
+    let names = "/Resources << /Font << /F0 5 0 R /Fb 5 0 R >> /XObject << /Of 8 0 R >> >>";
+    let shows = "BT /Fb 32 Tf 8 8 Td (A) Tj ET /Of Do BT /F0 32 Tf 104 8 Td (AB) Tj ET";
+    let own = "/Resources << /ExtGState << /Fb << /ca .5 >> >> /Font << /Last 5 0 R >> >>";
+    let of = form(own, "/Fb gs BT /Last 32 Tf 8 88 Td (BA) Tj ET");
+    let input = document(&boxes(), names, shows, &[of]);
+    let input = [&b"what stands before the header\n"[..], &input].concat();
+    let before = Document::open(input.clone()).expect("it opens");
+    let mut editor = before.editor();
+    let note = editor.allocate();
+    editor.put(note, Object::Int(0));
+    let what = "a document read whole again";
+    let (after, report) = converted_in(what, &input, editor, &OutlineOptions::default());
+    assert_eq!((report.outlined, report.left), (5, vec![]));
+    assert_eq!(text(&after), "");
+    let [before, after] = [&before, &after].map(|document| renders(document).remove(0));
+    assert!(ink(&before) > 100, "{what} draws something");
+    same_picture(before, after, what);
 }
 
 /// ED-05.2's exit test: a page of the same fonts whose glyphs clip what follows them,

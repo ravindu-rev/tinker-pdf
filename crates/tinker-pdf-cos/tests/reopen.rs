@@ -660,8 +660,8 @@ fn apply(editor: &mut DocumentEditor, doc: &CosDocument, op: &Op) {
 /// A reopen of `base` over `update` that `want` sends to a full open, held
 /// to a fresh open of the joined bytes: `want` is the reason it gives, and
 /// the document it opens reads, fact for fact and warning for warning, as
-/// `CosDocument::open` reads `original` followed by `update`. The reopened
-/// document and the joined bytes, for what comes after.
+/// `CosDocument::open` reads `original` followed by `update`, by the names
+/// `base` has. The reopened document and the joined bytes, for what comes after.
 #[track_caller]
 fn falls_back(
     what: &str,
@@ -672,8 +672,13 @@ fn falls_back(
     want: FullOpen,
 ) -> (Arc<CosDocument>, Vec<u8>) {
     let joined = [original, &update[..]].concat();
+    // Asked for the other way round by the two, which number them by turns.
+    let [first, last] = [&b"A name of the base"[..], b"and another"].map(|n| base.intern(n));
     let reopened = CosDocument::reopen(base, update).expect("it reopens");
     assert_eq!(reopened.full_open, Some(want), "{what}");
+    let named = [&b"and another"[..], b"A name of the base"];
+    let named = named.map(|name| reopened.document.intern(name));
+    assert_eq!(named, [last, first], "{what}: its names are the base's");
     let fresh = opened(joined.clone(), password);
     same_reading(&reading(&reopened.document), &reading(&fresh), what);
     (Arc::new(reopened.document), joined)
