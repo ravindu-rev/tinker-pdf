@@ -21,9 +21,10 @@
 //! there.
 
 use tinker_pdf_content::PathSegment;
+use tinker_pdf_cos::appearance::AppearanceKind;
 use tinker_pdf_cos::{decode_text_string, Dict, ObjRef, Object, Resolve};
 
-use super::AnnotationKind;
+use super::{AnnotationAppearance, AnnotationKind};
 
 /// A point in default user space.
 pub type Point = (f64, f64);
@@ -501,6 +502,47 @@ impl<'d> Read<'d> {
             return None;
         }
         Some(String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    /// The streams of `/AP` (12.5.5), of each kind and for each state. Every state is
+    /// charged for, whatever it names: any number of annotations may share one dictionary
+    /// of them.
+    pub(super) fn appearances(&mut self, dict: &Dict) -> Vec<AnnotationAppearance> {
+        let mut found = Vec::new();
+        let appearances = self.key(dict, b"AP");
+        let Some(appearances) = appearances.as_dict() else {
+            return found;
+        };
+        for kind in AppearanceKind::ALL {
+            let Some(value) = appearances.get(self.doc.intern(kind.key())) else {
+                continue;
+            };
+            if let Some(form) = self.doc.stream_named(value) {
+                found.push(AnnotationAppearance {
+                    kind,
+                    state: None,
+                    form,
+                });
+                continue;
+            }
+            // A dictionary of substates: a checkbox's on and off appearances.
+            let states = self.doc.resolve(value);
+            for (state, value) in states.as_dict().into_iter().flat_map(Dict::iter) {
+                let name = self.doc.name_bytes(*state);
+                let name = name.as_deref().unwrap_or_default();
+                if !self.charge(size_of::<AnnotationAppearance>().saturating_add(name.len())) {
+                    return found;
+                }
+                if let Some(form) = self.doc.stream_named(value) {
+                    found.push(AnnotationAppearance {
+                        kind,
+                        state: Some(String::from_utf8_lossy(name).into_owned()),
+                        form,
+                    });
+                }
+            }
+        }
+        found
     }
 
     fn name_or(&mut self, dict: &Dict, key: &[u8], default: &str) -> String {

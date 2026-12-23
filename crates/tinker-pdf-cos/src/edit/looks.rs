@@ -8,13 +8,14 @@
 //! since its dictionary says how it looks and the picture no longer does. A stamp's, or
 //! a movie's poster, is a picture whatever its dictionary says.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use super::basis::{Bases, Basis};
 use super::save::refs_in;
 use super::{without, DocumentEditor};
 use crate::appearance::{
-    asked, corners, is_described, is_own, look_of, normal_form, rect_of, turned, Appearance, Art,
-    Drawn, Frame, Turned,
+    asked, corners, is_described, look_of, normal_form, rect_of, turned, Appearance,
+    AppearanceKind, Art, Drawn, Frame, Turned,
 };
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
@@ -25,17 +26,25 @@ use crate::write::Written;
 /// place of another is written over it: an annotation that is changed a hundred times
 /// is not a hundred looks in the file, all but one of them of what it used to say.
 ///
-/// An object is here for as long as it is only its annotation's: as this editor drew it,
-/// with nothing else that refers to it. Every write an editor makes passes
+/// An object is here for as long as it is only its annotation's: as this editor wrote
+/// it, with nothing else that refers to it. Every write an editor makes passes
 /// [`Drawings::wrote`], which lets go of what that changes or takes a hold of.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Drawings {
-    /// The annotation each object was drawn for.
+    /// The annotation each object was written for.
     of: HashMap<u32, u32>,
-    /// The objects drawn for each annotation, in the order they were.
+    /// The objects written for each annotation, in the order they were.
     objects: HashMap<u32, Vec<u32>>,
+    /// Those that are this engine's own drawing of their annotation, and not somebody's
+    /// picture of it, nor what shows one.
+    drawn: HashSet<u32>,
     /// The numbers of looks that are gone, which the next one drawn is given.
     spare: Vec<u32>,
+    /// The layer that hides what a picture was made of and does not show
+    /// ([`DocumentEditor::hiding_layer`]).
+    pub(super) hiding: Option<ObjRef>,
+    /// What each look is a look of, whoever drew it.
+    pub(super) bases: Bases,
 }
 
 impl Drawings {
@@ -44,35 +53,70 @@ impl Drawings {
         self.of.len()
     }
 
-    /// The annotation `object` is part of the look of.
-    fn owner(&self, object: ObjRef) -> Option<u32> {
-        self.of.get(&object.num).copied()
+    /// Whether `form` is this engine's own drawing of `annotation`, made by this editor.
+    fn drew(&self, annotation: ObjRef, form: ObjRef) -> bool {
+        self.drawn.contains(&form.num) && self.of.get(&form.num) == Some(&annotation.num)
     }
 
-    /// Says that `drawn` is the look of `annotation`, which has none here.
-    fn own(&mut self, annotation: ObjRef, drawn: Vec<u32>) {
-        if drawn.is_empty() {
+    /// Says that `objects` are of the look of `annotation`, beside what already is.
+    pub(super) fn own(&mut self, annotation: ObjRef, objects: Vec<u32>) {
+        if objects.is_empty() {
             return;
         }
-        for object in &drawn {
+        for object in &objects {
             self.of.insert(*object, annotation.num);
         }
-        self.objects.insert(annotation.num, drawn);
+        self.objects
+            .entry(annotation.num)
+            .or_default()
+            .extend(objects);
     }
 
-    /// Takes the numbers of `annotation`'s look away from it.
-    fn take(&mut self, annotation: ObjRef) -> Vec<u32> {
-        let drawn = self.objects.remove(&annotation.num).unwrap_or_default();
-        for object in &drawn {
-            self.of.remove(object);
+    /// The objects of `annotation`'s look that `kept` are, or are drawn with.
+    fn held(
+        &self,
+        annotation: ObjRef,
+        kept: Vec<u32>,
+        overlay: &HashMap<u32, Written>,
+    ) -> BTreeSet<u32> {
+        let mut held = BTreeSet::new();
+        let mut next = kept;
+        while let Some(object) = next.pop() {
+            if self.of.get(&object) == Some(&annotation.num) && held.insert(object) {
+                next.extend(named_by(overlay.get(&object)));
+            }
         }
-        drawn
+        held
+    }
+
+    /// Takes away from `annotation` the objects of its look that `kept` neither are nor
+    /// are drawn with, and returns their numbers in the order they were written.
+    fn release(
+        &mut self,
+        annotation: ObjRef,
+        kept: Vec<u32>,
+        overlay: &HashMap<u32, Written>,
+    ) -> Vec<u32> {
+        let held = self.held(annotation, kept, overlay);
+        let objects = self.objects.remove(&annotation.num).unwrap_or_default();
+        let (kept, gone): (Vec<u32>, Vec<u32>) = objects
+            .into_iter()
+            .partition(|object| held.contains(object));
+        if !kept.is_empty() {
+            self.objects.insert(annotation.num, kept);
+        }
+        for object in &gone {
+            self.of.remove(object);
+            self.drawn.remove(object);
+        }
+        gone
     }
 
     /// Takes note that `num` has just been written, in `overlay`. What was drawn there
     /// is not what was drawn any more, and what it refers to that was drawn for another
     /// annotation than it is has somebody else's hold on it.
     pub(super) fn wrote(&mut self, num: u32, overlay: &HashMap<u32, Written>) {
+        self.bases.wrote(num);
         if self.of.is_empty() && self.spare.is_empty() {
             return;
         }
@@ -90,13 +134,14 @@ impl Drawings {
 
     /// Lets go of `objects`, and of what is drawn that they refer to: it is reached
     /// through them.
-    fn let_go(&mut self, mut objects: Vec<u32>, overlay: &HashMap<u32, Written>) {
+    pub(super) fn let_go(&mut self, mut objects: Vec<u32>, overlay: &HashMap<u32, Written>) {
         while let Some(object) = objects.pop() {
             let Some(annotation) = self.of.remove(&object) else {
                 continue;
             };
-            if let Some(drawn) = self.objects.get_mut(&annotation) {
-                drawn.retain(|other| *other != object);
+            self.drawn.remove(&object);
+            if let Some(objects) = self.objects.get_mut(&annotation) {
+                objects.retain(|other| *other != object);
             }
             objects.extend(named_by(overlay.get(&object)));
         }
@@ -134,14 +179,16 @@ fn redirect_all(dict: &mut Dict, own: &BTreeMap<ObjRef, ObjRef>) {
 
 /// The numbers the objects of a look are written under.
 #[derive(Default)]
-struct Numbers {
+pub(super) struct Numbers {
     /// Those of the look it takes the place of, the first of them last.
     left: Vec<u32>,
-    used: Vec<u32>,
+    pub(super) used: Vec<u32>,
+    /// Those that are this engine's own drawing.
+    drawn: Vec<u32>,
 }
 
 impl Numbers {
-    fn next(&mut self, editor: &mut DocumentEditor) -> ObjRef {
+    pub(super) fn next(&mut self, editor: &mut DocumentEditor) -> ObjRef {
         let free = self.left.pop().or_else(|| editor.drawings.spare.pop());
         let r = free.map_or_else(|| editor.allocate(), |num| ObjRef::new(num, 0));
         self.used.push(r.num);
@@ -154,24 +201,41 @@ pub(super) enum Look {
     /// What it is.
     Stands,
     /// This drawing of it, or none where nothing is drawn of it, standing turned where
-    /// it does.
-    Drawn(Option<Appearance>, Option<Turned>),
+    /// it does; and the pictures that stand beside it, for the pointer and the button.
+    Drawn(Option<Appearance>, Option<Turned>, Vec<Shown>),
     /// The pictures it holds, each shown by the frame it needs.
     Framed(Vec<Shown>),
 }
 
+impl Look {
+    /// Whether nothing is drawn.
+    pub(super) fn is_none(&self) -> bool {
+        matches!(self, Look::Drawn(None, ..))
+    }
+
+    /// The pictures of the look there was that this one still has.
+    fn kept(&self) -> Vec<u32> {
+        match self {
+            Look::Stands => Vec::new(),
+            Look::Drawn(_, _, shown) | Look::Framed(shown) => {
+                shown.iter().map(|shown| shown.picture.num).collect()
+            }
+        }
+    }
+}
+
 /// A stream of an appearance dictionary (Table 168) that is somebody's picture.
 pub(super) struct Shown {
-    key: &'static [u8],
-    /// The state it is for, where the key has a dictionary of them.
+    kind: AppearanceKind,
+    /// The state it is for, where there is one for each of a number of states.
     state: Option<Name>,
-    picture: ObjRef,
+    pub(super) picture: ObjRef,
     /// The frame it is shown by, where it does not stand so by itself.
-    frame: Option<Frame>,
+    pub(super) frame: Option<Frame>,
 }
 
 /// Whether what stands as `one` says stands as `other` does.
-fn stand_alike(one: Option<&Turned>, other: Option<&Turned>) -> bool {
+pub(super) fn stand_alike(one: Option<&Turned>, other: Option<&Turned>) -> bool {
     match (one, other) {
         (None, None) => true,
         (Some(one), Some(other)) => one.is_drawn_as(other),
@@ -190,12 +254,14 @@ impl DocumentEditor {
     /// An `/AP` that is not the one the annotation has is the caller's own, and stays,
     /// standing as it does where `turned` is `None`; an annotation given without one is
     /// given the one [`DocumentEditor::add_annotation`] gives. The one the annotation has
-    /// is drawn again where something it shows is changed, and is taken out where nothing
-    /// is then drawn, with the `/AS` that chose among its states. One that somebody else
-    /// drew stands for as long as what it shows does: of a stamp, a poster, a watermark, a
-    /// projection and a printer's mark that is a stamp's `/Name` alone, and of an icon its
-    /// `/Name`, its `/C` and its opacity. Where the annotation is turned, such a one is
-    /// shown turned by a form round it.
+    /// is drawn again where something it shows is changed, now or by any other edit since
+    /// it was drawn, and is taken out where nothing is then drawn, with the `/AS` that
+    /// chose among its states. One that somebody else drew stands for as long as what it
+    /// shows does: of a stamp, a poster, a watermark, a projection and a printer's mark
+    /// that is a stamp's `/Name` alone, and of an icon its `/Name`, its `/C` and its
+    /// opacity; and so does a rollover or a down appearance of somebody else's beside one
+    /// that is drawn again. Where the annotation is turned, such a one is shown turned by
+    /// a form round it.
     ///
     /// A look this editor drew is written over, and is gone where nothing takes its
     /// place, unless something else refers to it.
@@ -217,7 +283,8 @@ impl DocumentEditor {
         let look = if given {
             self.look_given(&mut annotation, turned)
         } else {
-            self.look_after(r, &was, &mut annotation, turned)
+            let basis = self.basis(r, &was);
+            self.look_after(Some(r), &was, basis.as_ref(), &mut annotation, turned)
         };
         let Some(look) = look else {
             return false;
@@ -229,35 +296,80 @@ impl DocumentEditor {
             let named = named.into_iter().map(|r| r.num).collect();
             self.drawings.let_go(named, &self.overlay);
         }
-        if matches!(look, Look::Drawn(..)) && self.has_states(&was) {
-            annotation = without(&annotation, self.intern(b"AS"));
-        }
-        let mut numbers = Numbers::default();
-        if given || !matches!(look, Look::Stands) {
-            numbers.left = self.undrawn(r);
-        }
-        self.write_look(&mut annotation, look, &mut numbers);
-        self.put_stated(r, Object::Dict(annotation));
-        self.drawings.own(r, numbers.used);
-        self.drawings.spare.extend(numbers.left);
+        let anew = given || !matches!(look, Look::Stands);
+        self.wear(r, &was, annotation, look, anew);
         true
     }
 
-    /// Takes away the look this editor drew for `r`, and returns the numbers it had, the
-    /// first of them last.
-    fn undrawn(&mut self, r: ObjRef) -> Vec<u32> {
-        let mut numbers = self.drawings.take(r);
-        numbers.reverse();
-        for gone in &numbers {
-            self.overlay.remove(gone);
+    /// Writes the annotation `r`, which is `was`, as `annotation` with `look`, over the
+    /// one this editor drew for it where the look is `anew`.
+    pub(super) fn wear(
+        &mut self,
+        r: ObjRef,
+        was: &Dict,
+        mut annotation: Dict,
+        look: Look,
+        anew: bool,
+    ) {
+        if matches!(look, Look::Drawn(..)) && self.has_states(was) {
+            annotation = without(&annotation, self.intern(b"AS"));
         }
+        let mut numbers = Numbers::default();
+        if anew {
+            numbers.left = self.undrawn(r, look.kept());
+        }
+        self.write_look(&mut annotation, look, &mut numbers);
+        self.put_stated(r, Object::Dict(annotation));
+        self.settle(r, numbers);
+    }
+
+    /// Says that what is written under `numbers` is the look of the annotation `r`, which
+    /// is written too, and is one of it as it is.
+    pub(super) fn settle(&mut self, r: ObjRef, numbers: Numbers) {
+        self.drawings.own(r, numbers.used);
+        self.drawings.drawn.extend(numbers.drawn);
+        self.drawings.spare.extend(numbers.left);
+        self.note_basis(r);
+    }
+
+    /// Takes away the look this editor drew for `r`, but for what `kept` are and are
+    /// drawn with, and returns the numbers it had, the first of them last.
+    fn undrawn(&mut self, r: ObjRef, kept: Vec<u32>) -> Vec<u32> {
+        let mut numbers = self.drawings.release(r, kept, &self.overlay);
+        numbers.reverse();
+        self.unwrite(&numbers);
         numbers
+    }
+
+    /// Takes back what was written under `numbers`, which nothing had before that.
+    fn unwrite(&mut self, numbers: &[u32]) {
+        if !numbers.is_empty() {
+            self.changes();
+        }
+        for gone in numbers {
+            self.overlay.remove(gone);
+            self.copies.remove(gone);
+        }
+    }
+
+    /// Takes back what was written under `numbers`, which is to be part of nothing.
+    pub(super) fn give_back(&mut self, numbers: Numbers) {
+        self.unwrite(&numbers.used);
+        let Numbers { left, used, .. } = numbers;
+        self.drawings.spare.extend(left.into_iter().chain(used));
+    }
+
+    /// Takes away the look this editor drew for `r`, but for what `kept` are and are
+    /// drawn with.
+    pub(super) fn sweep_look(&mut self, r: ObjRef, kept: Vec<u32>) {
+        let numbers = self.undrawn(r, kept);
+        self.drawings.spare.extend(numbers);
     }
 
     /// Takes away the look this editor drew for `r`, which is to be no more.
     pub(super) fn remove_look(&mut self, r: ObjRef) {
-        let numbers = self.undrawn(r);
-        self.drawings.spare.extend(numbers);
+        self.sweep_look(r, Vec::new());
+        self.drawings.bases.forget(r);
     }
 
     /// The object that annotation `index` of page `page` is, counted as its `/Annots`
@@ -273,10 +385,13 @@ impl DocumentEditor {
         if let Some(r) = entry.as_objref() {
             return self.dictionary_at(r).map(|(r, _)| r);
         }
-        entry.as_dict()?;
+        let basis = self.basis_in_place(reference, index, entry.as_dict()?);
         let own = self.allocate();
         let held = std::mem::replace(entry, Object::Ref(own));
         self.put_stated(own, held);
+        if let Some(basis) = basis {
+            self.drawings.bases.set(own, basis);
+        }
         dict.insert(self.intern(b"Annots"), Object::Array(list));
         self.put(reference, Object::Dict(dict));
         Some(own)
@@ -300,7 +415,7 @@ impl DocumentEditor {
         self.write_look(&mut annotation, look, &mut numbers);
         let r = self.allocate();
         put(self, r, Object::Dict(annotation));
-        self.drawings.own(r, numbers.used);
+        self.settle(r, numbers);
         r
     }
 
@@ -316,17 +431,18 @@ impl DocumentEditor {
         self.place_turned(annotation, turned.as_ref(), true)?;
         match own {
             Some(own) => self.standing(&own, annotation, turned.as_ref()),
-            None => self.drawn(annotation, turned, None),
+            None => self.drawn(annotation, turned, None, Vec::new()),
         }
     }
 
-    /// What becomes of the look of `r`, which is `was`, when it is `annotation` and
-    /// stands as `turned` says, whose `/Rect` is then written. `None` where it cannot
-    /// stand so.
-    fn look_after(
+    /// What becomes of the look of the annotation `was`, which is a look of `basis`, when
+    /// that is `annotation` and stands as `turned` says, whose `/Rect` is then written.
+    /// `r` is the object it is, where it is one. `None` where it cannot stand so.
+    pub(super) fn look_after(
         &self,
-        r: ObjRef,
+        r: Option<ObjRef>,
         was: &Dict,
+        basis: Option<&Basis>,
         annotation: &mut Dict,
         turned: Option<Turned>,
     ) -> Option<Look> {
@@ -335,17 +451,53 @@ impl DocumentEditor {
         let moved = before != turned || annotation.get(rect) != was.get(rect);
         self.place_turned(annotation, turned.as_ref(), moved)?;
         let form = normal_form(self, was);
-        if !stand_alike(before.as_ref(), turned.as_ref())
-            || asked(self, was, true) != asked(self, annotation, true)
-        {
+        let asks = |own: bool| asked(self, annotation, turned.as_ref(), own);
+        if basis.is_none_or(|basis| !basis.is_drawn_as(&asks(true), turned.as_ref())) {
             // One with none is this engine's to draw.
-            let own = form.is_none_or(|form| self.is_drawn_for(r, was, form));
-            let stale = own || asked(self, was, false) != asked(self, annotation, false);
-            if stale && is_described(self, annotation) {
-                return self.drawn(annotation, turned, form);
+            let own = form.is_none_or(|form| self.is_drawn_for(r, basis, form));
+            let shows = basis.is_some_and(|basis| basis.shows(&asks(false)));
+            if (own || !shows) && is_described(self, annotation) {
+                let beside = if shows {
+                    self.beside(r, was, before.as_ref(), annotation, turned.as_ref())
+                } else {
+                    Vec::new()
+                };
+                return self.drawn(annotation, turned, form, beside);
             }
         }
+        // A frame that a `/Rect` somebody wrote puts out of square turns nothing.
+        let skewed = turned.is_none()
+            && basis.is_some_and(|basis| basis.turned.is_some())
+            && form.is_some_and(|form| Art::framed(self, form).is_some());
+        if skewed {
+            return self.framed(was, before.as_ref(), annotation, None);
+        }
         self.standing(was, annotation, turned.as_ref())
+    }
+
+    /// The rollover and the down appearance of `was`, the annotation `r`, that somebody
+    /// else drew, as [`DocumentEditor::pictures`] shows them where `annotation` stands.
+    /// One for each of a number of states goes with the `/AS` that chose the state.
+    fn beside(
+        &self,
+        r: Option<ObjRef>,
+        was: &Dict,
+        before: Option<&Turned>,
+        annotation: &Dict,
+        turned: Option<&Turned>,
+    ) -> Vec<Shown> {
+        let states = self.has_states(was);
+        let mut shown = self.pictures(was, before, annotation, turned);
+        // One that is the normal one's is no picture of its own.
+        let normal = shown
+            .iter()
+            .filter(|shown| shown.kind == AppearanceKind::Normal);
+        let normal: BTreeSet<ObjRef> = normal.map(|shown| shown.picture).collect();
+        shown.retain(|shown| {
+            let own = r.is_some_and(|r| self.drawings.drew(r, shown.picture));
+            !own && !normal.contains(&shown.picture) && !(states && shown.state.is_some())
+        });
+        shown
     }
 
     /// The look `was` has, which `annotation` keeps and which stands as `turned` says.
@@ -358,7 +510,7 @@ impl DocumentEditor {
         }
     }
 
-    fn turned(&self, annotation: &Dict) -> Option<Turned> {
+    pub(super) fn turned(&self, annotation: &Dict) -> Option<Turned> {
         turned(self, annotation)
     }
 
@@ -381,27 +533,28 @@ impl DocumentEditor {
         Some(())
     }
 
-    /// Whether `form`, the normal appearance of `r`, which is `was`, is this engine's own
-    /// drawing of it: this editor's, or one the file came with.
-    fn is_drawn_for(&self, r: ObjRef, was: &Dict, form: ObjRef) -> bool {
-        let here = self.drawings.owner(form) == Some(r.num) && Art::framed(self, form).is_none();
-        here || is_own(self, was, form)
+    /// Whether `form`, the normal appearance of `r` and a look of `basis`, is this
+    /// engine's own drawing of it: this editor's, or one the file came with.
+    fn is_drawn_for(&self, r: Option<ObjRef>, basis: Option<&Basis>, form: ObjRef) -> bool {
+        r.is_some_and(|r| self.drawings.drew(r, form))
+            || basis.is_some_and(|basis| basis.is_own(self, form))
     }
 
     /// The look this engine draws for `annotation`, standing as `turned` says, whose
-    /// normal appearance has been `form`. `None` where it is to stand turned and there
-    /// is none.
-    fn drawn(
+    /// normal appearance has been `form`, with what stands `beside` it. `None` where it is
+    /// to stand turned and there is none.
+    pub(super) fn drawn(
         &self,
         annotation: &Dict,
         turned: Option<Turned>,
         form: Option<ObjRef>,
+        beside: Vec<Shown>,
     ) -> Option<Look> {
         let look = match &turned {
             Some(turned) => look_of(self, &turned.upright(self, annotation), form),
             None => look_of(self, annotation, form),
         };
-        (look.is_some() || turned.is_none()).then_some(Look::Drawn(look, turned))
+        (look.is_some() || turned.is_none()).then_some(Look::Drawn(look, turned, beside))
     }
 
     /// The pictures of `was`, which stands as `before` says, shown where `annotation`
@@ -413,36 +566,54 @@ impl DocumentEditor {
         annotation: &Dict,
         turned: Option<&Turned>,
     ) -> Option<Look> {
-        let (from, to) = (rect_of(self, was)?, rect_of(self, annotation)?);
-        let show = |key: &'static [u8], state: Option<Name>, stream: &Object| -> Option<Shown> {
+        let shown = self.pictures(was, before, annotation, turned);
+        // Table 168 requires the normal one.
+        let normal = shown
+            .iter()
+            .any(|shown| shown.kind == AppearanceKind::Normal);
+        normal.then_some(Look::Framed(shown))
+    }
+
+    /// The pictures `was` has, as [`DocumentEditor::framed`] shows them.
+    fn pictures(
+        &self,
+        was: &Dict,
+        before: Option<&Turned>,
+        annotation: &Dict,
+        turned: Option<&Turned>,
+    ) -> Vec<Shown> {
+        let mut shown = Vec::new();
+        let (Some(from), Some(to)) = (rect_of(self, was), rect_of(self, annotation)) else {
+            return shown;
+        };
+        let show = |kind: AppearanceKind, state: Option<Name>, stream: &Object| {
             let art = Art::of(self, self.stream_named(stream)?, from, before)?;
             Some(Shown {
-                key,
+                kind,
                 state,
                 picture: art.form(),
                 frame: art.frame(self, to, turned),
             })
         };
         let appearances = Resolve::resolve_key(self, was, self.intern(b"AP"));
-        let appearances = appearances.as_dict()?;
-        let mut shown = Vec::new();
-        for key in [&b"N"[..], b"R", b"D"] {
-            let Some(value) = appearances.get(self.intern(key)) else {
+        let Some(appearances) = appearances.as_dict() else {
+            return shown;
+        };
+        for kind in AppearanceKind::ALL {
+            let Some(value) = appearances.get(self.intern(kind.key())) else {
                 continue;
             };
             if self.stream_named(value).is_some() {
-                shown.extend(show(key, None, value));
+                shown.extend(show(kind, None, value));
                 continue;
             }
             // A dictionary of states, each with a stream of its own.
             let states = Resolve::resolve(self, value);
             for (state, stream) in states.as_dict().into_iter().flat_map(Dict::iter) {
-                shown.extend(show(key, Some(*state), stream));
+                shown.extend(show(kind, Some(*state), stream));
             }
         }
-        // Table 168 requires the normal one.
-        let normal = shown.iter().any(|shown| shown.key == b"N");
-        normal.then_some(Look::Framed(shown))
+        shown
     }
 
     /// Whether `annotation` has an appearance for each of a number of states, which its
@@ -458,11 +629,16 @@ impl DocumentEditor {
     /// Writes `look` under `numbers` and as the `/AP` of `annotation`.
     fn write_look(&mut self, annotation: &mut Dict, look: Look, numbers: &mut Numbers) {
         let mut appearances = Dict::new();
-        match look {
+        let shown = match look {
             Look::Stands => return,
-            Look::Drawn(None, _) => {}
-            Look::Drawn(Some(Appearance { normal, rollover }), turned) => {
-                for (key, drawn) in [(b"N", Some(normal)), (b"R", rollover)] {
+            // Table 168 requires the normal one.
+            Look::Drawn(None, ..) => Vec::new(),
+            Look::Drawn(Some(Appearance { normal, rollover }), turned, mut beside) => {
+                beside.retain(|shown| shown.kind != AppearanceKind::Rollover || rollover.is_none());
+                for (kind, drawn) in [
+                    (AppearanceKind::Normal, Some(normal)),
+                    (AppearanceKind::Rollover, rollover),
+                ] {
                     let Some(mut drawn) = drawn else {
                         continue;
                     };
@@ -470,38 +646,41 @@ impl DocumentEditor {
                         turned.stand(self, &mut drawn.form);
                     }
                     let form = self.write_drawn(drawn, turned.is_some(), numbers);
-                    appearances.insert(self.intern(key), Object::Ref(form));
+                    numbers.drawn.push(form.num);
+                    appearances.insert(self.intern(kind.key()), Object::Ref(form));
                 }
+                beside
             }
-            Look::Framed(shown) => {
-                let mut pictures = BTreeMap::new();
-                for shown in shown {
-                    let form = match shown.frame {
-                        Some(frame) => {
-                            let Frame { rect, placed, .. } = frame;
-                            let picture = pictures.entry(shown.picture).or_insert_with(|| {
-                                self.painted(shown.picture, placed, rect, false)
-                                    .unwrap_or(shown.picture)
-                            });
-                            let frame = frame.of(self, *picture);
-                            let form = numbers.next(self);
-                            self.put_stream_stated(form, frame);
-                            form
-                        }
-                        None => shown.picture,
-                    };
-                    let (key, form) = (self.intern(shown.key), Object::Ref(form));
-                    let value = match shown.state {
-                        Some(state) => {
-                            let mut states = appearances.get_dict(key).cloned().unwrap_or_default();
-                            states.insert(state, form);
-                            Object::Dict(states)
-                        }
-                        None => form,
-                    };
-                    appearances.insert(key, value);
+            Look::Framed(shown) => shown,
+        };
+        let mut pictures = BTreeMap::new();
+        for Shown {
+            kind,
+            state,
+            picture,
+            frame,
+        } in shown
+        {
+            let form = match frame {
+                Some(frame) => {
+                    let painted = pictures.get(&picture).copied();
+                    let painted =
+                        painted.unwrap_or_else(|| self.painted_for(picture, &frame, numbers));
+                    pictures.insert(picture, painted);
+                    self.write_frame(painted, &frame, numbers)
                 }
-            }
+                None => picture,
+            };
+            let (key, form) = (self.intern(kind.key()), Object::Ref(form));
+            let value = match state {
+                Some(state) => {
+                    let mut states = appearances.get_dict(key).cloned().unwrap_or_default();
+                    states.insert(state, form);
+                    Object::Dict(states)
+                }
+                None => form,
+            };
+            appearances.insert(key, value);
         }
         let key = self.intern(b"AP");
         if appearances.is_empty() {
@@ -509,6 +688,33 @@ impl DocumentEditor {
         } else {
             annotation.insert(key, Object::Dict(appearances));
         }
+    }
+
+    /// What the content of `frame` draws `picture` by: that, or the copy it takes
+    /// ([`DocumentEditor::painted`]), which is the annotation's own and goes with it.
+    pub(super) fn painted_for(
+        &mut self,
+        picture: ObjRef,
+        frame: &Frame,
+        numbers: &mut Numbers,
+    ) -> ObjRef {
+        let painted = self.painted(picture, frame.placed, frame.rect, false);
+        let copy = painted.filter(|painted| *painted != picture);
+        numbers.used.extend(copy.map(|copy| copy.num));
+        painted.unwrap_or(picture)
+    }
+
+    /// Writes `frame` round the form `painted`, under `numbers`.
+    pub(super) fn write_frame(
+        &mut self,
+        painted: ObjRef,
+        frame: &Frame,
+        numbers: &mut Numbers,
+    ) -> ObjRef {
+        let frame = frame.of(self, painted);
+        let form = numbers.next(self);
+        self.put_stream_stated(form, frame);
+        form
     }
 
     /// Writes `drawn` under `numbers`, its form as the numbers in it are where they are
@@ -543,7 +749,7 @@ impl DocumentEditor {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::sync::Arc;
 
     use super::*;
@@ -554,36 +760,37 @@ mod tests {
     use crate::written_support::authored;
 
     /// A page with nothing on it, and `objects` from the fourth on.
-    fn editor(objects: &[&str]) -> (Arc<CosDocument>, DocumentEditor) {
+    pub(crate) fn editor(objects: &[&str]) -> (Arc<CosDocument>, DocumentEditor) {
         let doc = Arc::new(form_doc("", objects));
         (Arc::clone(&doc), DocumentEditor::new(doc))
     }
 
     /// A form a hundred by fifty that somebody else drew.
-    const THEIRS: &str = "<< /Type /XObject /Subtype /Form /BBox [0 0 100 50] /Length 15 >>\n\
+    pub(crate) const THEIRS: &str =
+        "<< /Type /XObject /Subtype /Form /BBox [0 0 100 50] /Length 15 >>\n\
                           stream\n0 0 100 50 re f\nendstream";
 
-    fn dictionary(editor: &DocumentEditor, r: ObjRef) -> Dict {
+    pub(crate) fn dictionary(editor: &DocumentEditor, r: ObjRef) -> Dict {
         editor.dictionary_at(r).expect("a dictionary").1
     }
 
     /// `/AP /N` of `r`, a stream or the one `state` names.
-    fn normal(editor: &DocumentEditor, r: ObjRef) -> Option<ObjRef> {
+    pub(crate) fn normal(editor: &DocumentEditor, r: ObjRef) -> Option<ObjRef> {
         normal_form(editor, &dictionary(editor, r))
     }
 
-    fn content(editor: &DocumentEditor, form: ObjRef) -> String {
+    pub(crate) fn content(editor: &DocumentEditor, form: ObjRef) -> String {
         let content = editor.stream_decoded(form).expect("a form");
         String::from_utf8(content).expect("text")
     }
 
     /// `r` with `entries` instead of what it has under their keys, standing as it did.
-    fn change(editor: &mut DocumentEditor, r: ObjRef, entries: &str) -> bool {
+    pub(crate) fn change(editor: &mut DocumentEditor, r: ObjRef, entries: &str) -> bool {
         let turned = turned(editor, &dictionary(editor, r));
         stand(editor, r, entries, turned)
     }
 
-    fn stand(
+    pub(crate) fn stand(
         editor: &mut DocumentEditor,
         r: ObjRef,
         entries: &str,
@@ -597,13 +804,14 @@ mod tests {
         editor.update_annotation(r, dict, turned)
     }
 
-    fn add(editor: &mut DocumentEditor, annotation: &str) -> ObjRef {
+    pub(crate) fn add(editor: &mut DocumentEditor, annotation: &str) -> ObjRef {
         let annotation = parsed(&editor.doc, annotation);
         let added = editor.add_annotation_stated(0, annotation, None);
         added.expect("there is a page")
     }
 
-    const SQUARE: &str = "<< /Type /Annot /Subtype /Square /Rect [10 10 110 60] /C [1 0 0] >>";
+    pub(crate) const SQUARE: &str =
+        "<< /Type /Annot /Subtype /Square /Rect [10 10 110 60] /C [1 0 0] >>";
 
     /// A look takes the place of the one before it, however many objects either is, and
     /// nothing is left in the file of any but the last.
@@ -862,7 +1070,7 @@ mod tests {
         assert!(content(&editor, form).contains("0 0 1 RG"));
     }
 
-    fn quarter(rect: [f64; 4]) -> Turned {
+    pub(crate) fn quarter(rect: [f64; 4]) -> Turned {
         let [x0, y0, x1, y1] = rect;
         Turned {
             rect: Rect { x0, y0, x1, y1 },

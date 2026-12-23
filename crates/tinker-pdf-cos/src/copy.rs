@@ -48,6 +48,12 @@ pub(crate) trait CopyInto {
     fn has(&self, _source: &CosDocument, _object: ObjRef) -> bool {
         false
     }
+
+    /// What it has in the place of `value` of `source`, a dictionary or a reference,
+    /// where it is to have no copy of that.
+    fn instead(&mut self, _source: &CosDocument, _value: &Object) -> Option<Object> {
+        None
+    }
 }
 
 /// What has been copied out of one document into another: one for everything
@@ -88,6 +94,11 @@ impl Copies {
     ) -> Option<Object> {
         if depth > limits::MAX_NEST_DEPTH {
             return Some(Object::Null);
+        }
+        if matches!(value, Object::Ref(_) | Object::Dict(_)) {
+            if let Some(other) = into.instead(source, value) {
+                return Some(other);
+            }
         }
         match value {
             Object::Ref(r) => {

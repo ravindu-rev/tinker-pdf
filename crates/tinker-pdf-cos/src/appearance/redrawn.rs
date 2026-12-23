@@ -13,7 +13,7 @@ use crate::resolve::Resolve;
 use super::entries::rect_of;
 use super::paint::Point;
 use super::placed::{box_and_matrix, corners};
-use super::turned::turned;
+use super::turned::{turned, Turned};
 use super::{appearance_of, image_stamp, stamp, subtype_of, Appearance};
 
 /// What an annotation's dictionary asks its look to be: a digest of the entries that is
@@ -32,6 +32,13 @@ impl PartialEq for Asked {
     /// may have changed.
     fn eq(&self, other: &Asked) -> bool {
         self.whole && other.whole && self.digest == other.digest
+    }
+}
+
+impl Asked {
+    /// What two that are the same have in common; `None` for one that is not whole.
+    pub(crate) fn digest(&self) -> Option<[u8; 32]> {
+        self.whole.then_some(self.digest)
     }
 }
 
@@ -98,6 +105,13 @@ fn entries_of(subtype: &[u8]) -> &'static [&'static [u8]] {
     }
 }
 
+/// The entries of a stream that a look which shows it is drawn from: how large it is,
+/// and the views of an artwork (13.6.3.2). What it holds is no part of the look, which
+/// refers to it.
+const OF_A_STREAM: [&[u8]; 7] = [
+    b"Subtype", b"BBox", b"Matrix", b"Width", b"Height", b"VA", b"DV",
+];
+
 /// What a line's caption is set from (12.5.6.7), which one without a caption does not
 /// show.
 const CAPTION: [&[u8]; 3] = [b"Contents", b"DA", b"Lang"];
@@ -137,13 +151,20 @@ pub(crate) fn is_described(doc: &dyn Resolve, annotation: &Dict) -> bool {
     )
 }
 
-/// What `annotation`'s dictionary asks its look to be.
+/// What `annotation`'s dictionary asks its look to be, as it is before it is `turned`.
 ///
 /// `own` for one this engine draws. Of an appearance somebody else drew only what it has
 /// to show counts: an icon is as good at another size, which 12.5.5 scales it to, and a
 /// stamp, a poster, a watermark and a printer's mark are pictures no entry describes,
 /// which stand for as long as a stamp is of the same `/Name`.
-pub(crate) fn asked(doc: &dyn Resolve, annotation: &Dict, own: bool) -> Asked {
+pub(crate) fn asked(
+    doc: &dyn Resolve,
+    annotation: &Dict,
+    turned: Option<&Turned>,
+    own: bool,
+) -> Asked {
+    let upright = turned.map(|turned| turned.upright(doc, annotation));
+    let annotation = upright.as_ref().unwrap_or(annotation);
     let subtype = subtype_of(doc, annotation);
     let subtype = subtype.as_deref().unwrap_or_default();
     let entries = entries_of(subtype);
@@ -248,12 +269,12 @@ impl Digest<'_> {
         self.value(value, PLACES.contains(&key), 0);
     }
 
-    /// `value`, with what it refers to in its place: a stream by its number, since what
-    /// it holds is no entry. The numbers of an array in a value that is `placed` are an
-    /// x and a y in turn.
+    /// `value`, with what it refers to in its place: a stream by its number and by
+    /// [`OF_A_STREAM`]. The numbers of an array in a value that is `placed` are an x and
+    /// a y in turn.
     fn value(&mut self, value: &Object, placed: bool, depth: u32) {
         if let Some(stream) = self.doc.stream_named(value) {
-            return self.bytes(b'R', &stream.num.to_be_bytes());
+            return self.stream(stream, depth);
         }
         if depth > DEEPEST {
             return self.bytes(b'-', &[]);
@@ -298,6 +319,27 @@ impl Digest<'_> {
                 Some(number) => self.number(number),
                 None => self.bytes(b'0', &[]),
             },
+        }
+    }
+
+    fn stream(&mut self, stream: ObjRef, depth: u32) {
+        self.bytes(b'R', &stream.num.to_be_bytes());
+        let Ok(object) = self.doc.get(stream) else {
+            return;
+        };
+        let Some(dict) = object.as_dict().filter(|_| depth <= DEEPEST) else {
+            return;
+        };
+        for key in OF_A_STREAM {
+            let Some(value) = dict.get(self.doc.intern(key)) else {
+                continue;
+            };
+            if self.left == 0 {
+                return;
+            }
+            self.left -= 1;
+            self.bytes(b'/', key);
+            self.value(value, false, depth + 1);
         }
     }
 
@@ -430,7 +472,7 @@ mod tests {
     }
 
     /// Everything a look is made of, so that two that are the same compare the same.
-    fn drawn(doc: &CosDocument, annotation: &Dict) -> String {
+    fn drawn(doc: &dyn Resolve, annotation: &Dict) -> String {
         match look_of(doc, annotation, None) {
             Some(Appearance { normal, rollover }) => format!("{normal:?} {rollover:?}"),
             None => "nothing".to_owned(),
@@ -609,8 +651,8 @@ mod tests {
             let changed = with(&doc, annotation, change);
             if drawn(&doc, &changed) != look {
                 assert_ne!(
-                    asked(&doc, annotation, true),
-                    asked(&doc, &changed, true),
+                    asked(&doc, annotation, None, true),
+                    asked(&doc, &changed, None, true),
                     "{subtype} {entries}: {change:?}"
                 );
                 shows.insert((subtype, change.0));
@@ -637,8 +679,8 @@ mod tests {
                 );
                 for own in [true, false] {
                     assert_eq!(
-                        asked(&doc, &annotation, own),
-                        asked(&doc, &changed, own),
+                        asked(&doc, &annotation, None, own),
+                        asked(&doc, &changed, None, own),
                         "{subtype} {entries}: {change:?}"
                     );
                 }
@@ -662,6 +704,51 @@ mod tests {
         }
     }
 
+    /// A stream a look shows counts by its size and its views, which the look is drawn
+    /// from; what it holds and what else it says do not, and are seen through the look.
+    #[test]
+    fn a_stream_counts_by_what_a_look_is_drawn_from() {
+        let doc = std::sync::Arc::new(doc());
+        let film = "/Subtype /Movie /Movie << /F (a) /Poster 6 0 R >>";
+        let screen = "/Subtype /Screen /MK << /I 7 0 R >>";
+        let artwork = "/Subtype /3D /3DD 8 0 R";
+        for (annotation, num, entry, counts) in [
+            (film, 6, ("Width", "100"), true),
+            (film, 6, ("Height", "200"), true),
+            (film, 6, ("Decode", "[1 0]"), false),
+            (screen, 7, ("BBox", "[0 0 20 20]"), true),
+            (screen, 7, ("Matrix", "[0 1 -1 0 0 0]"), true),
+            (screen, 7, ("Resources", "<< >>"), false),
+            (artwork, 8, ("VA", "[]"), true),
+            (artwork, 8, ("DV", "1"), true),
+            (artwork, 8, ("Resources", "<< >>"), false),
+        ] {
+            let what = format!("{annotation}, whose stream has {entry:?}");
+            let text = format!("<< {annotation} /Rect [20 20 180 100] >>");
+            let annotation = parsed(&doc, &text);
+            let stream = ObjRef::new(num, 0);
+            let dict = doc.get(stream).expect("a stream");
+            let dict = dict.as_dict().expect("a stream").clone();
+            let written = |dict: Dict| {
+                let mut editor = crate::DocumentEditor::new(std::sync::Arc::clone(&doc));
+                let data = b"1".to_vec();
+                editor.put_stream(stream, crate::write::StreamData { dict, data });
+                (
+                    asked(&editor, &annotation, None, true),
+                    drawn(&editor, &annotation),
+                )
+            };
+            let was = (
+                asked(&*doc, &annotation, None, true),
+                drawn(&*doc, &annotation),
+            );
+            assert_eq!(written(dict.clone()), was, "{what}: what it holds");
+            let is = written(with(&doc, &dict, entry));
+            assert_eq!(is.0 != was.0, counts, "{what}: asked");
+            assert_eq!(is.1 != was.1, counts, "{what}: drawn");
+        }
+    }
+
     /// One that is moved whole asks for the look it had, and the appearance drawn of it
     /// before is still what is drawn of it; one that is drawn otherwise since is not, nor
     /// is somebody else's.
@@ -682,7 +769,7 @@ mod tests {
 
             let there = moved(&*doc, &annotation, (12.7, -7.3)).expect("it is moved");
             for own in [true, false] {
-                let [was, is] = [&annotation, &there].map(|a| asked(&*doc, a, own));
+                let [was, is] = [&annotation, &there].map(|a| asked(&*doc, a, None, own));
                 assert_eq!(was, is, "{what}");
             }
             let anew = look_of(&*doc, &there, None).expect("it has a look");
@@ -721,9 +808,12 @@ mod tests {
         };
         let few = ink(16);
         assert!(moved(&doc, &few, (1.0, 1.0)).is_some());
-        assert_eq!(asked(&doc, &few, true), asked(&doc, &few, true));
+        assert_eq!(asked(&doc, &few, None, true), asked(&doc, &few, None, true));
         let many = ink(1 << 20);
         assert_eq!(moved(&doc, &many, (1.0, 1.0)), None);
-        assert_ne!(asked(&doc, &many, true), asked(&doc, &many, true));
+        assert_ne!(
+            asked(&doc, &many, None, true),
+            asked(&doc, &many, None, true)
+        );
     }
 }

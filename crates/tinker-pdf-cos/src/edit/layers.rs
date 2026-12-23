@@ -3,9 +3,11 @@
 
 use std::collections::HashMap;
 
+use std::collections::BTreeSet;
+
 use super::{without, DocumentEditor};
 use crate::name::Name;
-use crate::object::{Dict, ObjRef, Object};
+use crate::object::{Dict, ObjRef, Object, PdfString};
 use crate::resolve::Resolve;
 use crate::text_string::encode_text_string;
 
@@ -513,6 +515,154 @@ impl DocumentEditor {
         }
     }
 
+    /// A group whose content nobody is shown, for content that is hidden for good: the
+    /// one this editor made for that, where it is still so, or a number for another,
+    /// which [`DocumentEditor::make_hiding_layer`] makes one.
+    pub(super) fn hiding_layer(&mut self) -> ObjRef {
+        let made = self.drawings.hiding.filter(|group| self.hides(*group));
+        made.unwrap_or_else(|| {
+            self.drawings.hiding = None;
+            self.allocate()
+        })
+    }
+
+    /// Whether the document's default configuration hides `group`, which it lists.
+    fn hides(&self, group: ObjRef) -> bool {
+        let catalog = self.catalog().unwrap_or_default();
+        let properties = Resolve::resolve_key(self, &catalog, self.intern(b"OCProperties"));
+        let Some(properties) = properties.as_dict() else {
+            return false;
+        };
+        let configuration = Resolve::resolve_key(self, properties, self.intern(b"D"));
+        let named = |dict: &Dict, key: &[u8]| {
+            let named = self.refs_in(dict.get(self.intern(key)));
+            named.contains(&group)
+        };
+        let off = |configuration: &Dict| named(configuration, b"OFF");
+        named(properties, b"OCGs") && configuration.as_dict().is_some_and(off)
+    }
+
+    /// Makes `group`, which [`DocumentEditor::hiding_layer`] gave, a group that every
+    /// configuration of the document has off, and locked, so that a reader's user cannot
+    /// have it shown (8.11.4.3). None of them has it in its `/Order`, which is what a
+    /// reader lists its layers by, and it has the intents of all of them, since a group
+    /// counts in a configuration only where they have one in common (8.11.2.3).
+    ///
+    /// Returns false, changing nothing, where the document has no catalog.
+    pub(super) fn make_hiding_layer(&mut self, group: ObjRef) -> bool {
+        if self.drawings.hiding == Some(group) {
+            return true;
+        }
+        let Some(catalog) = self.catalog() else {
+            return false;
+        };
+        let key = self.intern(b"OCProperties");
+        let (at, mut properties) = self.dict_at(catalog.get(key)).unwrap_or_default();
+        let all = self.intern(b"OCGs");
+        let listed = Resolve::resolve_key(self, &properties, all);
+        let mut listed = listed
+            .as_array()
+            .map(<[Object]>::to_vec)
+            .unwrap_or_default();
+        listed.push(Object::Ref(group));
+        properties.insert(all, Object::Array(listed));
+
+        let mut hidden = Hidden {
+            group,
+            done: BTreeSet::new(),
+            intents: BTreeSet::from([b"View".to_vec()]),
+        };
+        let key_of_default = self.intern(b"D");
+        let default = properties.get(key_of_default).cloned();
+        if let Some(default) = self.hide_in(default.as_ref(), &mut hidden) {
+            properties.insert(key_of_default, default);
+        }
+        let key_of_others = self.intern(b"Configs");
+        let others = Resolve::resolve_key(self, &properties, key_of_others);
+        if let Some(others) = others.as_array() {
+            let mut others = others.to_vec();
+            for other in &mut others {
+                if self.dict_at(Some(other)).is_some() {
+                    if let Some(now) = self.hide_in(Some(other), &mut hidden) {
+                        *other = now;
+                    }
+                }
+            }
+            properties.insert(key_of_others, Object::Array(others));
+        }
+
+        let mut dict = Dict::from_iter([
+            (Name::TYPE, Object::Name(self.intern(b"OCG"))),
+            (
+                self.intern(b"Name"),
+                Object::String(PdfString::literal(b"Hidden".to_vec())),
+            ),
+        ]);
+        if hidden.intents.len() > 1 {
+            let intents = hidden.intents.iter();
+            let intents = intents.map(|intent| Object::Name(self.intern(intent)));
+            dict.insert(self.intern(b"Intent"), Object::Array(intents.collect()));
+        }
+        self.put(group, Object::Dict(dict));
+        match at {
+            Some(at) => self.put(at, Object::Dict(properties)),
+            None => {
+                self.update_catalog(|catalog| {
+                    catalog.insert(key, Object::Dict(properties));
+                });
+            }
+        }
+        self.drawings.hiding = Some(group);
+        true
+    }
+
+    /// Has the configuration `value` hide what is `hidden`, and lock it so. One that is an
+    /// object of its own is changed where it is, and so is a list of it that is; the one
+    /// that takes the place of any other is returned.
+    fn hide_in(&mut self, value: Option<&Object>, hidden: &mut Hidden) -> Option<Object> {
+        let (at, mut configuration) = self.dict_at(value).unwrap_or_default();
+        if at.is_some_and(|at| !hidden.done.insert(at)) {
+            return None;
+        }
+        let intents = Resolve::resolve_key(self, &configuration, self.intern(b"Intent"));
+        let intents = match &*intents {
+            Object::Array(intents) => intents.iter().filter_map(Object::as_name).collect(),
+            intent => Vec::from_iter(intent.as_name()),
+        };
+        let intents = intents
+            .into_iter()
+            .filter_map(|name| self.doc.name_bytes(name));
+        hidden.intents.extend(intents.map(|intent| intent.to_vec()));
+        for key in [b"OFF".as_slice(), b"Locked"] {
+            let key = self.intern(key);
+            let list = configuration.get(key);
+            let own = list
+                .and_then(Object::as_objref)
+                .and_then(|r| self.object_behind(r));
+            let own = own.filter(|(_, list)| list.as_array().is_some());
+            let list = match &own {
+                Some((_, list)) => list.as_array(),
+                None => list.and_then(Object::as_array),
+            };
+            let mut list = list.map(<[Object]>::to_vec).unwrap_or_default();
+            list.push(Object::Ref(hidden.group));
+            match own {
+                Some((own, _)) if !hidden.done.insert(own) => {}
+                Some((own, _)) => self.put(own, Object::Array(list)),
+                None => {
+                    configuration.insert(key, Object::Array(list));
+                }
+            }
+        }
+        match at {
+            Some(at) => {
+                self.put(at, Object::Dict(configuration));
+                None
+            }
+            None => Some(Object::Dict(configuration)),
+        }
+    }
+
     /// A dictionary value as this editor has it, and its own number when it
     /// is indirect.
     fn dict_at(&self, value: Option<&Object>) -> Option<(Option<ObjRef>, Dict)> {
@@ -557,6 +707,15 @@ struct Unlisting {
 
 fn list(groups: Vec<ObjRef>) -> Object {
     Object::Array(groups.into_iter().map(Object::Ref).collect())
+}
+
+/// A group that is being hidden in every configuration of a document.
+struct Hidden {
+    group: ObjRef,
+    /// The configurations, and the lists of them, that have it.
+    done: BTreeSet<ObjRef>,
+    /// The intents of the configurations, and its own.
+    intents: BTreeSet<Vec<u8>>,
 }
 
 #[cfg(test)]

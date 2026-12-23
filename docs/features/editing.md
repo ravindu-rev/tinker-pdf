@@ -1663,6 +1663,53 @@ rectangle becomes one over the quadrilateral the rectangle is turned into. A pop
 window stands upright, and a widget is turned by its field (`/MK /R`, Table 189):
 neither turns here, and a turn nothing is drawn to hold is refused.
 
+**Appearances that are out of date.** What `annotate` changes is drawn there and then.
+Whoever writes an annotation's objects itself — its dictionary, or a border style, a
+colour or a file it refers to, with `DocumentEditor::put` — leaves the appearance as it
+was, and `annotate::refresh(&mut editor, page)` draws again those of a page's
+annotations that are then out of date, no other, and answers with the annotations they
+are of (`the_update_cycle_regenerates_exactly_the_changed`). One is out of date where
+the entries its look is drawn from ask for another than they did when it was drawn, was
+given or was opened, so nothing has to be told of an edit: a change that is taken back is
+none, nor is one of what no look shows, an author or a date, nor a move of the whole of
+it. What becomes of the appearance is what `annotate::update` makes of it. An annotation
+that was added as a dictionary has its first one drawn; one the file has without an
+appearance goes without until it says something else, or until
+`annotate::redraw(&mut editor, reference)`, which draws one whether or not there is a
+reason to. A look that stands turned is drawn upright once its `/Rect` is written as no
+turn of it fills. The fonts a text box is set in are the form's (`/DR`, `/DA`) and no
+entry of its own, so a change of those is for `redraw`.
+
+All of it is the editor's until it is saved: the document it edits is as it was opened,
+to the byte, and an editor that is dropped leaves nothing behind.
+
+**An annotation shown by a picture.** `annotate::set_appearance(&mut editor, reference,
+kind, state, &list)` has an annotation shown by what a display list draws: a page of any
+document, as it is seen — the way its `/Rotate` turns it, under the usage and the layers
+the list was recorded for, and with the annotations it has there, a 3D one by its normal
+appearance as in flattening (`an_annotation_is_shown_by_what_a_list_draws`). It is a form
+of the page's own content, text where that is text, and 12.5.5 fits it to `/Rect`, so a
+rectangle of the page's proportions keeps them. `AppearanceKind` says when it is shown
+(Table 168): `Normal`, `Rollover` while the pointer is over the annotation, `Down` while
+a button is held down on it; and `state` in which of the annotation's states, or, for
+`None`, whatever that is. A normal appearance is one an annotation cannot be without, so
+one that has none is drawn its own beside a rollover or a down one, and
+`annotate::remove_appearance` takes any but the last normal one
+(`an_annotation_is_shown_by_what_is_done_with_it`,
+`what_an_annotation_cannot_be_shown_by_is_refused`). `DocumentEditor` has the same for a
+form XObject a caller made (`set_annotation_appearance`), and `Annotation::appearances`
+lists what there is.
+
+A picture stands as somebody else's drawing does: moved and turned with its annotation,
+a stamp's until the stamp has another name, and a square's until the square has another
+colour, border or size, when it is drawn as a square again and its rollover and down
+appearances go too (`a_picture_stands_while_it_is_one_of_its_annotation`).
+
+What the list did not show is not in the picture, and is in the file: its content stands
+in an optional content group named `Hidden`, which every configuration of the document
+has off and locked and which no `/Order` lists. Content that is not to leave with the
+file is taken out of the page before a picture is made of it.
+
 **Pop-ups, replies and links.** A pop-up window and the annotation it is of name each
 other (12.5.6.14), and it is enough to say it of one: `Annotation::popup_window(parent,
 rect)` makes a window for an annotation, `Annotation::parent` and `Annotation::popup`
@@ -2154,6 +2201,8 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `delete_unreached()`, `page_contents()`, `page_resources()`,
 `name_resource()`, `page_box()`, `flatten_annotations()`,
 `add_annotation()`, `add_annotation_stated()`, `update_annotation()`,
+`refresh_annotations()`, `redraw_annotation()`, `set_annotation_appearance()`,
+`set_annotation_drawing()`, `remove_annotation_appearance()`,
 `annotation_object()`, `remove_annotation()`, `unfit_tie()`, `unfit_change()`, `tie()`,
 `set_link_target()`, `has_named_destination()`, `add_image_stamp()`,
 `add_popup_window()`, `add_drawn()`,
@@ -2289,12 +2338,16 @@ rectangles at all)
 because glyph coverage needs both the content tokenizer and font metrics
 (ruling 8, [rulings.md](../rulings.md)).
 
-`annotate::{add, update, remove, add_link, set_link_target, read, on_page, reference_of,
-AnnotateError, Fault}` are on the
-facade, with `Annotation`'s constructors and what changes one, `Turned`, `Border`'s
-constructors and `AnnotationFlags`' setters. For a caller that works with dictionaries,
-`update_annotation()`, `annotation_object()`, `remove_annotation()` and
-`set_link_target()` are the editor's, over `tinker_pdf_cos::appearance::turned`; and
+`annotate::{add, update, remove, refresh, redraw, set_appearance, remove_appearance,
+add_link, set_link_target, read, on_page, reference_of, AnnotateError, Fault}` are on the
+facade, with `Annotation`'s constructors and what changes one, `Turned`,
+`AppearanceKind`, `Border`'s constructors and `AnnotationFlags`' setters. For a caller
+that works with dictionaries, `update_annotation()`, `refresh_annotations()`,
+`redraw_annotation()`, `set_annotation_appearance()`, `set_annotation_drawing()` — over a
+`tinker_pdf_cos::edit::PageDrawing`, a page, its annotations that are shown and what of
+its optional content is — `remove_annotation_appearance()`, `annotation_object()`,
+`remove_annotation()` and `set_link_target()` are the editor's, over
+`tinker_pdf_cos::appearance::turned`; and
 `unfit_tie()` and `unfit_change()` say which of `/IRT`, `/Popup` and `/Parent` cannot be,
 and `tie()` has the other ends say what one now does.
 
@@ -2735,6 +2788,22 @@ password that opens it.
   read back with and without the annotation, are beside it, and the ties themselves, the
   tree entries and the elements that go are unit tests in
   `crates/tinker-pdf-cos/src/edit/threads.rs`, `trees.rs` and `structure.rs`.
+  `the_update_cycle_regenerates_exactly_the_changed` writes the dictionaries of four
+  squares, and an object one of them refers to, behind `annotate`'s back, round after
+  round, and counts what is drawn again, what of the file's objects changed and that a
+  second call changes nothing; the file that was opened holds none of the streams, the
+  one that is saved each of them, and the page the new colours.
+  `an_annotation_is_shown_by_what_a_list_draws` makes a stamp of a page with text, two
+  layers and four annotations, turned each way, for the layers it opens with and for the
+  others, and compares the page with the list's own render, pixel for pixel;
+  `an_annotation_is_shown_by_what_is_done_with_it` gives a button pictures for the
+  pointer and for its states, one by one and back, and
+  `a_picture_stands_while_it_is_one_of_its_annotation` and
+  `what_an_annotation_cannot_be_shown_by_is_refused` do what their names say. What a look
+  is asked for by, entry by entry, what is out of date after each kind of edit, and the
+  forms and the hidden layer a picture is written as are unit tests in
+  `crates/tinker-pdf-cos/src/appearance/redrawn.rs`, `edit/basis.rs`, `edit/pictures.rs`
+  and `edit/layers.rs`.
 - `crates/tinker-pdf/tests/annotation_borders.rs` — a border's effect and its
   style, held to
   the geometry [annotation-looks](../design/annotation-looks.md) gives it, in the

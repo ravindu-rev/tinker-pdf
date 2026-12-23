@@ -43,20 +43,22 @@ impl Art {
         if let Some(framed) = Art::framed(doc, form) {
             return Some(framed);
         }
-        let (bbox, matrix) = box_and_matrix(doc, form);
-        let fitted = fit(bbox, matrix, rect)?;
+        let art = Art::given(doc, form, rect)?;
         Some(match turned {
             Some(turned) => Art {
-                form,
                 rect: turned.rect,
-                placed: then(fitted, turned.undone().matrix()),
+                placed: then(art.placed, turned.undone().matrix()),
+                ..art
             },
-            None => Art {
-                form,
-                rect,
-                placed: fitted,
-            },
+            None => art,
         })
+    }
+
+    /// `form` as the picture itself, whatever it draws, shown in `rect` as 12.5.5 fits
+    /// it. `None` for one that draws nothing there ([`fit`]).
+    pub(crate) fn given(doc: &dyn Resolve, form: ObjRef, rect: Rect) -> Option<Art> {
+        let (bbox, matrix) = box_and_matrix(doc, form);
+        fit(bbox, matrix, rect).map(|placed| Art { form, rect, placed })
     }
 
     /// The picture in the frame `form`, or `None` for a form that is none.

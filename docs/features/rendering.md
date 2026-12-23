@@ -2823,7 +2823,12 @@ through `/Matrix` and the page's view transform, rounded outward and trimmed to
 the page. An annotation is painted by the code the page draws every annotation
 with (`annots.rs`, split into `prepare` and `draw_prepared` so that one
 piece of code does both), and its viewport is its `/Rect`, placed where
-`/NoZoom` and `/NoRotate` place it. `options.region`, if
+`/NoZoom` and `/NoRotate` place it. It is painted by its normal appearance, as a
+page paints all of them, and `Page::render_annotation_appearance` by the one an
+`AppearanceKind` names: the rollover one, for the pointer over it, or the down one,
+for a button held down on it, of the state its `/AS` names. The normal one stands in
+for one that is not there, which is Table 168's default, and for one that has none for
+that state, of which the standard says nothing. `options.region`, if
 set, wins over either. A form is named by its resource name — the only name
 that means "as this page places it"; a form reachable only inside another
 form's resources has no placement to render at — and an annotation by its index
@@ -3457,10 +3462,11 @@ every page the render fingerprints cover with the default `SvgOptions` and
 holds the SHA-256 of its markup to a committed value, on Linux, Windows and
 `wasm32-wasip1` ([determinism](determinism.md)).
 
-`Page::render_form(name, options)` and `Page::render_annotation(index,
-options)` return `Result<Bitmap, RenderPartError>`: one part of the page,
+`Page::render_form(name, options)`, `Page::render_annotation(index,
+options)` and `Page::render_annotation_appearance(index, kind, options)` return
+`Result<Bitmap, RenderPartError>`: one part of the page,
 through the same pipeline, over the part's own rectangle unless
-`options.region` names another. The error is the only way either draws
+`options.region` names another. The error is the only way any of them draws
 nothing — a caller who asked for one part is owed the reason rather than a
 white rectangle.
 

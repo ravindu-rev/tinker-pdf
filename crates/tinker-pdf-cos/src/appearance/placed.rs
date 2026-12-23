@@ -12,6 +12,38 @@ use crate::resolve::Resolve;
 use super::entries::drawable;
 use super::paint::Point;
 
+/// Which of an annotation's appearances one is (12.5.5 Table 168): a key of its `/AP`.
+/// One that has no `/R`, or no `/D`, is shown by its `/N` there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum AppearanceKind {
+    /// `/N`: what the annotation is printed as, and is shown as where nobody is at it.
+    /// The one an appearance dictionary has to have.
+    Normal,
+    /// `/R`: what it is shown as while the pointer is over it.
+    Rollover,
+    /// `/D`: what it is shown as while the pointer's button is held down on it.
+    Down,
+}
+
+impl AppearanceKind {
+    /// Each of them, as Table 168 has them.
+    pub const ALL: [AppearanceKind; 3] = [
+        AppearanceKind::Normal,
+        AppearanceKind::Rollover,
+        AppearanceKind::Down,
+    ];
+
+    /// The key of an appearance dictionary it is under.
+    #[must_use]
+    pub const fn key(self) -> &'static [u8] {
+        match self {
+            AppearanceKind::Normal => b"N",
+            AppearanceKind::Rollover => b"R",
+            AppearanceKind::Down => b"D",
+        }
+    }
+}
+
 /// A matrix as a file writes one (8.3.3).
 pub(crate) type Matrix = [f64; 6];
 

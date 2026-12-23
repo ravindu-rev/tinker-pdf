@@ -129,6 +129,7 @@ mod widget;
 pub(crate) mod tests;
 
 pub use own::{StandIn, StandInAsked, StandIns};
+pub use placed::AppearanceKind;
 pub use turned::{turned, Turned};
 pub(crate) use widget::{button, signature, ButtonStyle};
 
@@ -137,7 +138,7 @@ pub(crate) use entries::{blend_of, rect_of};
 pub(crate) use placed::{
     box_and_matrix, corners, fit, normal_form, painted_by, unsaid, Matrix, PaintedBy,
 };
-pub(crate) use redrawn::{asked, is_described, is_own, look_of};
+pub(crate) use redrawn::{asked, is_described, is_own, look_of, Asked};
 
 use entries::{drawable, opacity_of, quads_of};
 use extent::Extent;

@@ -430,8 +430,8 @@ pub use analysis::{GreyThresholds, Greyness, Marks, Overprint, PageAnalysis};
 /// every one of them a field type or a return type of the read surface, so a
 /// caller can name what it is handed (ruling 11).
 pub use annotations::{
-    AnnotationList, AnnotationPayload, Border, BorderEffect, FileSpec, Linked, RichText, Turned,
-    MAX_ANNOTATION_BYTES,
+    AnnotationAppearance, AnnotationList, AnnotationPayload, Border, BorderEffect, FileSpec,
+    Linked, RichText, Turned, MAX_ANNOTATION_BYTES,
 };
 /// A page rendered to one bit a pixel ([`Page::render_bilevel`]), and how
 /// its pixels are decided.
@@ -522,6 +522,10 @@ pub use tinker_pdf_color::icc::{IccError, ProofDisplay, ProofError};
 /// The render controls' classes (`docs/design/render-controls.md`):
 /// [`RenderOptions::cull`] and [`RenderOptions::black`].
 pub use tinker_pdf_content::{Black, Cull};
+/// When an annotation is shown by one of its appearances (12.5.5): what
+/// [`AnnotationAppearance::kind`] says, [`annotate::set_appearance`] sets and
+/// [`Page::render_annotation_appearance`] draws.
+pub use tinker_pdf_cos::appearance::AppearanceKind;
 /// Faces for the text of the appearances an editor draws, for the characters no font
 /// of the document's and no standard one has: what [`DocumentEditor::set_stand_ins`]
 /// takes, what it is asked and what it answers with. [`Document::editor`]'s editors

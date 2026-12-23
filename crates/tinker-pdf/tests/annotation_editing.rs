@@ -12,14 +12,17 @@ mod look_support;
 mod render_support;
 mod written_support;
 
-use look_support::{bytes, curvy_objects, near, pdf_file, stream_object, Look, Point};
+use look_support::{bytes, curvy_objects, near, page_file, pdf_file, stream_object, Look, Point};
 use tinker_pdf::annotate::{self, AnnotateError, Fault};
 use tinker_pdf::{
-    Action, Annotation, AnnotationKind, AnnotationPayload, Border, BorderEffect, Date, DestKind,
-    Destination, Document, DocumentBuilder, FileSpec, LayerOptions, Linked, PathSegment,
-    RenderOptions, RichText, Target, Turned,
+    Action, Annotation, AnnotationAppearance, AnnotationKind, AnnotationPayload, AppearanceKind,
+    Bitmap, Border, BorderEffect, Date, DestKind, Destination, DisplayList, Document,
+    DocumentBuilder, FileSpec, LayerOptions, Linked, PathSegment, RenderOptions, RichText, Target,
+    Turned, Usage,
 };
-use tinker_pdf_cos::{CosDocument, Dict, DocumentEditor, ObjRef, Object, WriteMode, WriteOptions};
+use tinker_pdf_cos::{
+    CosDocument, Dict, DocumentEditor, ObjRef, Object, Resolve, WriteMode, WriteOptions,
+};
 
 // ---- the page the annotations are on --------------------------------------------
 
@@ -122,6 +125,21 @@ fn dictionary_of(editor: &DocumentEditor, of: ObjRef) -> Dict {
 fn look_of(what: &str, annotation: &Annotation) -> Look {
     let (document, _) = saved(what, page("null"), |editor| add(editor, what, annotation));
     Look::of(&document)
+}
+
+/// What `annotation` is shown by: one picture, whatever is done with it, and a
+/// redaction that has another by that too, under the pointer (Table 192).
+#[track_caller]
+fn looks_of(annotation: &Annotation) -> Vec<AnnotationAppearance> {
+    let looks = annotation.appearances.iter();
+    let looks: Vec<_> = looks.map(|one| (one.kind, one.state.as_deref())).collect();
+    let is_redaction = annotation.kind == AnnotationKind::Redact;
+    let [normal, rollover] = [AppearanceKind::Normal, AppearanceKind::Rollover];
+    assert!(
+        looks == [(normal, None)] || is_redaction && looks == [(normal, None), (rollover, None)],
+        "{looks:?}"
+    );
+    annotation.appearances.clone()
 }
 
 // ---- what a case says --------------------------------------------------------------
@@ -899,6 +917,7 @@ fn every_subtype_writes_reads_and_draws() {
         let mut want = made.clone();
         want.reference = Some(added);
         want.has_appearance = true;
+        want.appearances = looks_of(&read);
         want.contents = want.contents.map(|text| text.replace('\n', "\r"));
         if is_placed || is_callout {
             want.rect = read.rect;
@@ -916,6 +935,7 @@ fn every_subtype_writes_reads_and_draws() {
         let listed = page.annotations();
         assert_eq!(listed.last(), Some(&want), "{what}: from the file");
         (want.reference, want.popup) = (again.reference, None);
+        want.appearances = looks_of(&again);
         assert_eq!(again, want, "{what}: a copy");
 
         // As it is stated.
@@ -1597,6 +1617,7 @@ fn geometry_and_looks_edit() {
         // As it was asked for, with the rectangle that was worked out for it.
         let is_stated = states.contains("/Rect");
         let mut want = standing_as(&asked, &read);
+        want.appearances = looks_of(&read);
         let is_callout = states.contains("/CL") || asked.rect != read.rect;
         if !is_stated {
             want.rect = read.rect;
@@ -2228,7 +2249,7 @@ fn an_annotation_is_made_one_of_another_kind() {
                 .unwrap_or_else(|error| panic!("{what}: {error}"));
             let read = annotate::read(editor, reference).expect("it is there");
             let mut want = asked;
-            want.rect = read.rect;
+            (want.rect, want.appearances) = (read.rect, looks_of(&read));
             assert_eq!(read, want, "{what}");
             read
         });
@@ -2569,6 +2590,13 @@ impl Steps {
             let parent = annotate::read(&document.editor(), parent).expect("it is there");
             (asked.contents, asked.colour) = (parent.contents, parent.colour);
         }
+        // By the one form, or by one it had none of.
+        let looks = read.appearances.iter();
+        assert_eq!(looks.count(), usize::from(read.has_appearance), "{what}");
+        if !asked.appearances.is_empty() {
+            assert_eq!(read.appearances, asked.appearances, "{what}");
+        }
+        asked.appearances = read.appearances.clone();
         assert_eq!(read, asked, "{what}");
     }
 
@@ -2996,6 +3024,607 @@ fn a_tagged_link_leaves_its_text() {
         assert_eq!(after.2, before.2, "the page reads as it did");
         file = document.cos().bytes().to_vec();
     }
+}
+
+/// Writes `entries` into the dictionary that is `of`, as whoever knows of no appearance
+/// does.
+fn write_into(editor: &mut DocumentEditor, of: ObjRef, entries: &[(&str, Object)]) {
+    let mut dict = dictionary_of(editor, of);
+    for (key, value) in entries {
+        dict.insert(editor.intern(key.as_bytes()), value.clone());
+    }
+    editor.put(of, Object::Dict(dict));
+}
+
+/// **An appearance follows its annotation whoever changes that, and no other's does**
+/// (12.5.5): of the squares on a page, those that are to look otherwise are drawn again,
+/// once, by the forms they are drawn by; those of the rest are as they were; and the file
+/// that was opened has none of it until it is saved.
+#[test]
+fn the_update_cycle_regenerates_exactly_the_changed() {
+    let what = "squares somebody else changes";
+    let red = || Object::Array(RED.map(Object::Real).to_vec());
+    let blue = || Object::Array(BLUE.map(Object::Real).to_vec());
+    // Sixty units a side, and the border of the first is an object of its own.
+    let (first, squares) = saved(what, page("<< /W 4 /S /S >>"), |editor| {
+        let squares = [(20.0, 120.0), (120.0, 120.0), (20.0, 20.0), (120.0, 20.0)];
+        let squares = squares.map(|(x, y)| {
+            let mut square = Annotation::square((x, y, x + 60.0, y + 60.0));
+            square.colour = Some(RED.to_vec());
+            square.border = Some(Border::solid(4.0));
+            add(editor, what, &square)
+        });
+        write_into(editor, squares[0], &[("BS", Object::Ref(STATED))]);
+        assert_eq!(annotate::refresh(editor, 0), Ok(Vec::new()), "as it was");
+        squares
+    });
+    let [a, b, c, d] = squares;
+    let look = |editor: &DocumentEditor, of: ObjRef| {
+        let read = annotate::read(editor, of).expect("a square");
+        assert_eq!(read.appearances.len(), 1);
+        let form = read.appearances[0].form;
+        (form, editor.stream_decoded(form).expect("its content"))
+    };
+
+    let file = first.cos().bytes().to_vec();
+    let mut editor = first.editor();
+    type Change<'a> = &'a dyn Fn(&mut DocumentEditor);
+    let rounds: [(&str, Change<'_>, &[ObjRef]); 6] = [
+        ("nothing", &|_| {}, &[]),
+        (
+            "the colour of one and the border another refers to",
+            &|editor| {
+                write_into(editor, b, &[("C", blue())]);
+                write_into(editor, STATED, &[("W", Object::Int(8))]);
+            },
+            &[a, b],
+        ),
+        (
+            "where one is, whose another is, and what a note says",
+            &|editor| {
+                write_into(editor, c, &[("Rect", rectangle([25.0, 25.0, 85.0, 85.0]))]);
+                let text = Object::String(tinker_pdf_cos::encode_text_string("Mine", (1, 7)));
+                write_into(editor, d, &[("T", text.clone())]);
+                write_into(editor, NOTE, &[("Contents", text)]);
+            },
+            &[],
+        ),
+        (
+            "how opaque every one is",
+            &|editor| {
+                for square in squares {
+                    write_into(editor, square, &[("CA", Object::Real(0.5))]);
+                }
+            },
+            &[a, b, c, d],
+        ),
+        (
+            "a colour there and back",
+            &|editor| {
+                write_into(editor, d, &[("C", blue())]);
+                write_into(editor, d, &[("C", red())]);
+            },
+            &[],
+        ),
+        (
+            "one of them",
+            &|editor| write_into(editor, d, &[("C", blue())]),
+            &[d],
+        ),
+    ];
+    for (what, change, again) in rounds {
+        let before = squares.map(|square| look(&editor, square));
+        change(&mut editor);
+        let drawn = annotate::refresh(&mut editor, 0).expect("the page");
+        assert_eq!(drawn, again, "{what}");
+        for (square, before) in squares.into_iter().zip(before) {
+            let after = look(&editor, square);
+            let is_other = after.1 != before.1;
+            assert_eq!(is_other, again.contains(&square), "{what}: {square:?}");
+            assert!(is_other || after == before, "{what}: {square:?}");
+        }
+        let written = editor.changed_numbers();
+        assert_eq!(annotate::refresh(&mut editor, 0), Ok(Vec::new()), "{what}");
+        assert_eq!(editor.changed_numbers(), written, "{what}");
+    }
+    // Two of them were drawn twice, and one is what they are drawn by.
+    let forms = editor.changed_numbers().into_iter();
+    let forms = forms.filter(|num| editor.is_stream(object(*num)));
+    assert_eq!(forms.count(), squares.len());
+
+    let holds = |document: &Document, look: &[u8]| {
+        let cos = document.cos();
+        (1..=cos.max_object_number()).any(|num| {
+            cos.stream_decoded(object(num))
+                .is_ok_and(|data| data == look)
+        })
+    };
+    let looks = squares.map(|square| look(&editor, square).1);
+    assert_eq!(first.cos().bytes(), file, "the file is as it was");
+    assert!(looks.iter().all(|look| !holds(&first, look)));
+    let after = editor.save(&WriteOptions {
+        mode: WriteMode::Incremental,
+        ..WriteOptions::default()
+    });
+    let after = written_support::rewritten(what, file, after);
+    assert!(looks.iter().all(|look| holds(&after, look)));
+
+    // Six units in, only the first has a border now; and each is half there.
+    let half = |colour: [f64; 3]| [0, 1, 2].map(|part| (GROUND[part] + colour[part]) / 2.0);
+    let shown = [
+        ((22.0, 150.0), RED, half(RED)),
+        ((26.0, 150.0), GROUND, half(RED)),
+        ((122.0, 150.0), RED, half(BLUE)),
+        ((126.0, 150.0), GROUND, GROUND),
+        ((22.0, 50.0), RED, GROUND),
+        ((27.0, 50.0), GROUND, half(RED)),
+        ((122.0, 50.0), RED, half(BLUE)),
+    ];
+    let [first, after] = [&first, &after].map(Look::of);
+    for ((x, y), before, now) in shown {
+        for (look, want) in [(&first, before), (&after, now)] {
+            let got = look.at(x, y);
+            assert!(
+                near(got, bytes(want), 1),
+                "({x}, {y}) is {got:?}, not {want:?}"
+            );
+        }
+    }
+}
+
+/// A page to take a picture of, sixty units wide and thirty high before `/Rotate` turns
+/// it. A third of it is red with text on it, a third is green in a layer that is on, 7,
+/// and a third is blue in one that is off, 8. Of its annotations one is half yellow and
+/// multiplies, one is in each layer, and one is hidden.
+fn pictured(rotate: u32) -> Vec<u8> {
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [7 0 R 8 0 R] \
+          /D << /OFF [8 0 R] /Order [7 0 R 8 0 R] >> >> >>"
+            .to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 90 90] /CropBox [5 5 65 35] \
+             /Rotate {rotate} /Contents 9 0 R /Annots [10 0 R 11 0 R 12 0 R 13 0 R] \
+             /Resources << /Font << /Cv 4 0 R >> /Properties << /On 7 0 R /Off 8 0 R >> >> >>"
+        )
+        .into_bytes(),
+    ];
+    objects.extend(curvy_objects());
+    let annotation = |rect: &str, entries: &str| {
+        format!(
+            "<< /Type /Annot /Subtype /Square /Rect [{rect}] {entries} \
+             /AP << /N 14 0 R >> >>"
+        )
+        .into_bytes()
+    };
+    objects.extend([
+        b"<< /Type /OCG /Name (On) >>".to_vec(),
+        b"<< /Type /OCG /Name (Off) >>".to_vec(),
+        stream_object(
+            "",
+            b"1 0 0 rg 5 5 20 30 re f 0 g BT /Cv 12 Tf 8 9 Td (A) Tj ET \
+              /OC /On BDC 0 1 0 rg 25 5 20 30 re f EMC /OC /Off BDC 0 0 1 rg 45 5 20 30 re f EMC",
+        ),
+        annotation("10 20 20 30", "/BM /Multiply"),
+        annotation("30 20 40 30", "/OC 7 0 R"),
+        annotation("50 20 60 30", "/OC 8 0 R"),
+        annotation("10 8 60 12", "/F 2"),
+        stream_object(
+            "/Type /XObject /Subtype /Form /BBox [0 0 2 1]",
+            b"1 1 0 rg 0 0 1 1 re f",
+        ),
+    ]);
+    pdf_file(&objects)
+}
+
+/// How many pixels a unit is in what [`assert_shows`] is of.
+const SCALE: f64 = 4.0;
+
+/// `list` as it is shown for whom it was recorded.
+fn shown_by(list: &DisplayList) -> Bitmap {
+    list.render(&RenderOptions {
+        usage: list.usage(),
+        layers: list.layers().clone(),
+        ..RenderOptions::at_dpi(72.0 * SCALE)
+    })
+}
+
+/// That `page`, whose paper is white, has `picture` on it with its lower left corner at
+/// a point, and nothing else.
+#[track_caller]
+fn assert_shows(what: &str, page: &Bitmap, picture: &Bitmap, (left, bottom): Point) {
+    let pixel = |bitmap: &Bitmap, column: usize, row: usize| {
+        let at = row * bitmap.stride + column * bitmap.components();
+        [bitmap.data[at], bitmap.data[at + 1], bitmap.data[at + 2]]
+    };
+    let left = (left * SCALE) as usize;
+    let top = page.height as usize - (bottom * SCALE) as usize - picture.height as usize;
+    for row in 0..page.height as usize {
+        for column in 0..page.width as usize {
+            let there = (column.wrapping_sub(left), row.wrapping_sub(top));
+            let is_there = there.0 < picture.width as usize && there.1 < picture.height as usize;
+            let want = if is_there {
+                pixel(picture, there.0, there.1)
+            } else {
+                [255; 3]
+            };
+            let got = pixel(page, column, row);
+            assert!(
+                near(got, want, 2),
+                "{what}: ({column}, {row}) is {got:?}, not {want:?}"
+            );
+        }
+    }
+}
+
+/// **An annotation is shown by what a display list draws** (12.5.5): the page as it is
+/// seen, whichever way it is turned, under the usage and the layers the list was recorded
+/// for, and with the annotations it has there. In the file it is text and paths, and what
+/// the list left out is in a layer that is off for everybody.
+#[test]
+fn an_annotation_is_shown_by_what_a_list_draws() {
+    let flipped = LayerOptions {
+        overrides: vec![(object(7), false), (object(8), true)],
+        ..LayerOptions::default()
+    };
+    for (rotate, (width, height)) in [
+        (0, (60.0, 30.0)),
+        (90, (30.0, 60.0)),
+        (180, (60.0, 30.0)),
+        (270, (30.0, 60.0)),
+    ] {
+        let source = Document::open(pictured(rotate)).expect("the fixture opens");
+        let source = source.page(0).expect("a page");
+        let lists = [
+            source.display_list(),
+            source.display_list_with(Some(Usage::View), &flipped),
+        ];
+        let mut pictures = Vec::new();
+        for list in &lists {
+            let what = format!("a page turned by {rotate}, {:?}", list.layers().overrides);
+            let file = page_file((SIDE, SIDE), "", &[]);
+            let (document, stamp) = saved(&what, file, |editor| {
+                let made = Annotation::stamp((40.0, 50.0, 40.0 + width, 50.0 + height), "Seal");
+                let stamp = add(editor, &what, &made);
+                annotate::set_appearance(editor, stamp, AppearanceKind::Normal, None, list)
+                    .unwrap_or_else(|error| panic!("{what}: {error}"));
+                assert_eq!(annotate::refresh(editor, 0), Ok(Vec::new()), "{what}");
+                stamp
+            });
+            let page = document.page(0).expect("the page");
+            let picture = shown_by(list);
+            for usage in [None, Some(Usage::View)] {
+                let options = RenderOptions {
+                    usage,
+                    ..RenderOptions::at_dpi(72.0 * SCALE)
+                };
+                assert_shows(&what, &page.render(&options), &picture, (40.0, 50.0));
+            }
+            pictures.push(picture.data);
+
+            // It is text where the page's is, and nobody turns the rest on.
+            let text = page.annotation_text(0).expect("it draws");
+            assert_eq!(text.plain_text().trim(), "A", "{what}");
+            let groups = document.layers();
+            let groups: Vec<_> = groups.iter().map(|one| (&*one.name, one.visible)).collect();
+            assert_eq!(groups, [("Hidden", false)], "{what}");
+            let hidden = document.layers()[0].reference;
+            let turned_on = LayerOptions {
+                overrides: vec![(hidden, true)],
+                ..LayerOptions::default()
+            };
+            let options = RenderOptions {
+                layers: turned_on,
+                ..RenderOptions::at_dpi(72.0 * SCALE)
+            };
+            let drawn = page.render(&options);
+            assert_shows(&what, &drawn, &shown_by(list), (40.0, 50.0));
+            assert!(annotate::read(&document.editor(), stamp).is_some());
+        }
+        assert_ne!(pictures[0], pictures[1], "the layers are others");
+    }
+}
+
+/// A page of one colour, sixty units wide and thirty high.
+fn plain(colour: [f64; 3]) -> DisplayList {
+    let [r, g, b] = colour;
+    let content = format!("{r} {g} {b} rg 0 0 60 30 re f");
+    let file = pdf_file(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 60 30] /Contents 4 0 R >>".to_vec(),
+        stream_object("", content.as_bytes()),
+    ]);
+    let document = Document::open(file).expect("the fixture opens");
+    document.page(0).expect("a page").display_list()
+}
+
+/// **An annotation has one picture for the pointer over it and one for a button held
+/// down, and one for each of its states** (12.5.5, Table 168), given and taken away one
+/// by one; what it has none of is drawn as it is normally.
+#[test]
+fn an_annotation_is_shown_by_what_is_done_with_it() {
+    use AppearanceKind::{Down, Normal, Rollover};
+    // A state whose name is spelled in no Unicode, and a button in no state.
+    let stated = "<< /Type /Annot /Subtype /Widget /Rect [20 20 80 50] /P 3 0 R /F 4 \
+         /FT /Btn /Ff 49152 /T (choice) /AP << /N << /Oui#E9 16 0 R >> >> >>";
+    let white = [1.0; 3];
+    let button = |what: &str, file: Vec<u8>, edit: &dyn Fn(&mut DocumentEditor)| {
+        let (document, ()) = saved(what, file, |editor| {
+            list_on_the_page(editor, &[NOTE, STATED]);
+            edit(editor);
+        });
+        let read = annotate::read(&document.editor(), STATED).expect("it is there");
+        let listed: Vec<_> = read
+            .appearances
+            .iter()
+            .map(|one| (one.kind, one.state.clone().unwrap_or_default()))
+            .collect();
+        let page = document.page(0).expect("the page");
+        let shown = AppearanceKind::ALL.map(|kind| {
+            let options = RenderOptions::default();
+            let drawn = page.render_annotation_appearance(1, kind, &options);
+            let drawn = drawn.unwrap_or_else(|why| panic!("{what}: {kind:?}: {why}"));
+            [drawn.data[0], drawn.data[1], drawn.data[2]]
+        });
+        let normally = page.render_annotation(1, &RenderOptions::default());
+        assert_eq!(normally.expect("it is drawn").data[..3], shown[0]);
+        let file = document.cos().bytes().to_vec();
+        (file, listed, read.appearance_state, shown)
+    };
+    let of = |kind, state: &str| (kind, state.to_owned());
+    let set = |editor: &mut DocumentEditor, kind, state: Option<&str>, colour| {
+        annotate::set_appearance(editor, STATED, kind, state, &plain(colour)).expect("it is set");
+    };
+
+    let odd = "Oui\u{FFFD}";
+    let (file, listed, state, shown) = button("three of a state", page(stated), &|editor| {
+        set(editor, Normal, Some(odd), RED);
+        set(editor, Normal, Some("Off"), white);
+        set(editor, Down, Some(odd), BLUE);
+        set(editor, Rollover, None, GROUND);
+    });
+    assert_eq!(
+        listed,
+        [
+            of(Normal, odd),
+            of(Normal, "Off"),
+            of(Rollover, ""),
+            of(Down, odd)
+        ],
+        "the state there was is that one"
+    );
+    assert_eq!(state.as_deref(), Some(odd), "the first it was given");
+    assert_eq!(shown, [RED, GROUND, BLUE].map(bytes));
+
+    // In the other state, which has none for a button held down.
+    let (file, _, _, shown) = button("the other state", file, &|editor| {
+        let off = Object::Name(editor.intern(b"Off"));
+        write_into(editor, STATED, &[("AS", off)]);
+    });
+    assert_eq!(shown, [white, GROUND, white].map(bytes));
+
+    let (file, listed, state, shown) = button("less of them", file, &|editor| {
+        for (kind, state) in [(Rollover, None), (Down, Some(odd)), (Normal, Some(odd))] {
+            annotate::remove_appearance(editor, STATED, kind, state).expect("it is there");
+        }
+    });
+    assert_eq!(listed, [of(Normal, "Off")]);
+    assert_eq!(state.as_deref(), Some("Off"));
+    assert_eq!(shown, [white; 3].map(bytes));
+
+    // One for every state in the place of that, and then there is no state.
+    let (_, listed, state, shown) = button("one whatever its state", file, &|editor| {
+        set(editor, Normal, None, BLUE);
+        set(editor, Rollover, Some("Off"), GROUND);
+        set(editor, Rollover, None, RED);
+    });
+    assert_eq!(listed, [of(Normal, ""), of(Rollover, "")]);
+    assert_eq!(state, None);
+    assert_eq!(shown, [BLUE, RED, BLUE].map(bytes));
+}
+
+/// **A picture stands for as long as it can be one of its annotation**: it is moved and
+/// turned with that; a square's is not one of a square of another colour, which is drawn
+/// again whoever changed it; and a stamp's is one until it is another stamp.
+#[test]
+fn a_picture_stands_while_it_is_one_of_its_annotation() {
+    let what = "pictures of a square and of a stamp";
+    let (width, height) = (60.0, 30.0);
+    let square = Annotation::square((20.0, 20.0, 20.0 + width, 20.0 + height));
+    let stamp = Annotation::stamp((100.0, 100.0, 100.0 + width, 100.0 + height), "Seal");
+    let (document, [square, stamp]) = saved(what, page_file((SIDE, SIDE), "", &[]), |editor| {
+        let added = [square, stamp].map(|one| add(editor, what, &one));
+        for of in added {
+            for (kind, colour) in AppearanceKind::ALL.into_iter().zip([RED, BLUE, GROUND]) {
+                annotate::set_appearance(editor, of, kind, None, &plain(colour)).expect("set");
+            }
+        }
+        added
+    });
+    let forms = |editor: &DocumentEditor, of: ObjRef| {
+        let read = annotate::read(editor, of).expect("it is there");
+        let forms = read.appearances.iter().map(|one| one.form);
+        forms.collect::<Vec<_>>()
+    };
+    let mut editor = document.editor();
+    let given = [square, stamp].map(|of| forms(&editor, of));
+    assert_eq!(given.each_ref().map(Vec::len), [3, 3]);
+
+    let change = |editor: &mut DocumentEditor, of, change: &dyn Fn(&mut Annotation)| {
+        let mut asked = annotate::read(editor, of).expect("it is there");
+        change(&mut asked);
+        annotate::update(editor, of, &asked).expect("it is changed");
+    };
+    for of in [square, stamp] {
+        change(&mut editor, of, &|one| {
+            one.title = Some("Reviewer".into());
+            one.move_by(5.0, 5.0);
+        });
+    }
+    assert_eq!([square, stamp].map(|of| forms(&editor, of)), given);
+    for of in [square, stamp] {
+        change(&mut editor, of, &|one| assert!(one.turn(90.0)));
+        assert_eq!(forms(&editor, of).len(), 3, "turned, in frames");
+    }
+    // Upright again, the stamp of another colour, and the square moved by hand.
+    for of in [square, stamp] {
+        change(&mut editor, of, &|one| assert!(one.turn(-90.0)));
+    }
+    assert_eq!([square, stamp].map(|of| forms(&editor, of)), given);
+    let place = rectangle([20.0, 20.0, 20.0 + width, 20.0 + height]);
+    write_into(&mut editor, square, &[("Rect", place)]);
+    let blue = Object::Array(BLUE.map(Object::Real).to_vec());
+    write_into(&mut editor, stamp, &[("C", blue.clone())]);
+    assert_eq!(annotate::refresh(&mut editor, 0), Ok(Vec::new()));
+    assert_eq!([square, stamp].map(|of| forms(&editor, of)), given);
+
+    // A blue square, drawn as one, and another stamp.
+    write_into(&mut editor, square, &[("C", blue)]);
+    let name = Object::Name(editor.intern(b"Paid"));
+    write_into(&mut editor, stamp, &[("Name", name)]);
+    assert_eq!(annotate::refresh(&mut editor, 0), Ok(vec![square, stamp]));
+    for (of, given) in [square, stamp].into_iter().zip(&given) {
+        let now = forms(&editor, of);
+        assert_eq!(now.len(), 1, "with nothing else for the pointer");
+        assert!(!given.contains(&now[0]));
+    }
+
+    // And one is drawn over a picture that would stand when that is asked for.
+    annotate::set_appearance(
+        &mut editor,
+        stamp,
+        AppearanceKind::Normal,
+        None,
+        &plain(RED),
+    )
+    .expect("set");
+    let content = |editor: &DocumentEditor| {
+        let form = forms(editor, stamp)[0];
+        editor.stream_decoded(form).expect("its content")
+    };
+    let given = content(&editor);
+    annotate::redraw(&mut editor, stamp).expect("a stamp is drawn");
+    assert_ne!(content(&editor), given);
+}
+
+/// **What an annotation cannot be shown by is refused by its entry, and nothing of it is
+/// written**: a window has no appearance (12.5.6.14), none is seen without a rectangle, a
+/// state is a name, and a normal appearance is one an annotation cannot be without.
+#[test]
+fn what_an_annotation_cannot_be_shown_by_is_refused() {
+    use AppearanceKind::{Down, Normal, Rollover};
+    use Fault::{Missing, NotAllowed, OutOfRange};
+    let said = |key, fault| Err(AnnotateError::Invalid { key, fault });
+    let square = "/Subtype /Square /Rect [40 40 100 90] /C [1 0 0]";
+    let picture = plain(RED);
+    let refused =
+        |stated: &str,
+         want: Result<(), AnnotateError>,
+         ask: &dyn Fn(&mut DocumentEditor) -> Result<(), AnnotateError>| {
+            let file = page(&format!("<< /Type /Annot {stated} >>"));
+            let document = Document::open(file).expect("the fixture opens");
+            let mut editor = document.editor();
+            assert_eq!(ask(&mut editor), want, "{stated}");
+            assert!(!editor.is_dirty(), "{stated}: something was written");
+        };
+    for (stated, of, kind, state, want) in [
+        (
+            square,
+            object(99),
+            Normal,
+            None,
+            Err(AnnotateError::NoAnnotation),
+        ),
+        (
+            square,
+            GROUP,
+            Normal,
+            None,
+            Err(AnnotateError::NoAnnotation),
+        ),
+        (square, POPUP, Normal, None, said("AP", NotAllowed)),
+        (square, STATED, Normal, Some(""), said("AP", NotAllowed)),
+        (square, STATED, Down, Some("O\0n"), said("AP", NotAllowed)),
+        (
+            "/Subtype /Square /Rect [40 40 100 40]",
+            STATED,
+            Normal,
+            None,
+            said("Rect", OutOfRange),
+        ),
+        (
+            "/Subtype /Square",
+            STATED,
+            Normal,
+            None,
+            said("Rect", OutOfRange),
+        ),
+        // A widget and a link are drawn by nobody but whoever gives them a picture.
+        (
+            "/Subtype /Widget /Rect [0 0 9 9]",
+            STATED,
+            Rollover,
+            None,
+            said("AP", Missing),
+        ),
+        (
+            "/Subtype /Link /Rect [0 0 9 9]",
+            STATED,
+            Down,
+            Some("On"),
+            said("AP", Missing),
+        ),
+    ] {
+        refused(stated, want, &|editor| {
+            annotate::set_appearance(editor, of, kind, state, &picture)
+        });
+    }
+    let shown = format!("{square} /AP << /N << /On 16 0 R /Off 16 0 R >> /R 16 0 R >>");
+    let once = format!("{square} /AP << /N << /On 16 0 R >> /R 16 0 R >>");
+    for (stated, of, kind, state, want) in [
+        (
+            &shown,
+            object(99),
+            Normal,
+            None,
+            Err(AnnotateError::NoAnnotation),
+        ),
+        (&shown, STATED, Down, None, said("AP", Missing)),
+        (&shown, STATED, Rollover, Some("On"), said("AP", Missing)),
+        (&shown, STATED, Normal, Some("Else"), said("AP", Missing)),
+        (&shown, STATED, Normal, Some(""), said("AP", NotAllowed)),
+        (&shown, STATED, Normal, None, said("AP", Missing)),
+        (&once, STATED, Normal, Some("On"), said("AP", Missing)),
+    ] {
+        refused(stated, want, &|editor| {
+            annotate::remove_appearance(editor, of, kind, state)
+        });
+    }
+    for (stated, of, want) in [
+        (square, object(99), Err(AnnotateError::NoAnnotation)),
+        (
+            "/Subtype /Widget /Rect [0 0 9 9]",
+            STATED,
+            said("AP", Missing),
+        ),
+        (
+            "/Subtype /Link /Rect [0 0 9 9]",
+            STATED,
+            said("AP", Missing),
+        ),
+        (
+            "/Subtype /Square /Rect [0 0 9 9] /C (red)",
+            STATED,
+            said("AP", Missing),
+        ),
+        (square, POPUP, said("AP", Missing)),
+    ] {
+        refused(stated, want, &|editor| annotate::redraw(editor, of));
+    }
+    refused(square, Err(AnnotateError::NoPage), &|editor| {
+        annotate::refresh(editor, 1).map(|_| ())
+    });
 }
 
 /// How far `inner` is inside `outer`, at its left, top, right and bottom.

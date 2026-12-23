@@ -42,6 +42,7 @@
 //! collapsed box — is a named [`NotDrawn`] here.
 
 use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage, TextWarning};
+use tinker_pdf_cos::appearance::AppearanceKind;
 use tinker_pdf_cos::{marks_a_view, Dict, Object};
 
 use crate::annotations::MAX_ANNOTS;
@@ -286,6 +287,34 @@ impl Page {
         index: usize,
         options: &RenderOptions,
     ) -> Result<Bitmap, RenderPartError> {
+        self.render_annotation_appearance(index, AppearanceKind::Normal, options)
+    }
+
+    /// [`Page::render_annotation`], with the annotation shown by its appearance of
+    /// `kind` (12.5.5): the rollover one, for while the pointer is over it, or the down
+    /// one, for while it is pressed.
+    ///
+    /// That is the one for the state its `/AS` names, where it has one for each of a
+    /// number of states. An annotation that has none is shown by its normal one, which is
+    /// the default of the other two (Table 168); and so is one that has none for the
+    /// state it is in, of which the standard says nothing. [`Annotation::appearances`]
+    /// says which there are.
+    ///
+    /// A render of the page, [`Page::render`] and the rest, shows every annotation by its
+    /// normal one. A 3D annotation that `options.artwork` has show its artwork shows that
+    /// here too, in the place of whichever is asked for.
+    ///
+    /// [`Annotation::appearances`]: crate::Annotation::appearances
+    ///
+    /// # Errors
+    ///
+    /// As [`Page::render_annotation`].
+    pub fn render_annotation_appearance(
+        &self,
+        index: usize,
+        kind: AppearanceKind,
+        options: &RenderOptions,
+    ) -> Result<Bitmap, RenderPartError> {
         let dict = self.annotation_dict(index)?;
         let not_drawn = |why| RenderPartError::AnnotationNotDrawn { index, why };
 
@@ -293,7 +322,7 @@ impl Page {
         // decode counts too.
         let op = self.render_operation(options, options.usage);
         let doc = &self.doc;
-        let prepared = annots::prepare(doc, &dict, &op);
+        let prepared = annots::prepare(doc, &dict, kind, &op);
         let (mut artwork, mut markup) = (None, None);
         if is_3d(doc, &dict) && options.artwork != ArtworkRendering::Never {
             let entries = self.annots_entries();
@@ -382,7 +411,7 @@ impl Page {
         // A text extraction's operation, as `Page::text`'s: no glyph a font
         // does not carry is reported, and no provider is consulted.
         let op = resources::Operation::new(None).reporting_no_glyphs();
-        let appearance = annots::prepare(&self.doc, &dict, &op)
+        let appearance = annots::prepare(&self.doc, &dict, AppearanceKind::Normal, &op)
             .map_err(|why| RenderPartError::AnnotationNotDrawn { index, why })?;
         let placement = annots::Placement::new(1.0, self.inner.rotation);
         let mut device = TextDevice::new();

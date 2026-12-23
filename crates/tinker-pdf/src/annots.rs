@@ -37,7 +37,8 @@ use std::sync::Arc;
 use tinker_pdf_content::{
     interpret_group, interpret_stream, replay, BlendMode, Composition, Device, Event, Matrix,
 };
-use tinker_pdf_cos::{marks_a_view, pages as cos_pages, CosDocument, Dict, Object, Rect};
+use tinker_pdf_cos::appearance::AppearanceKind;
+use tinker_pdf_cos::{marks_a_view, pages as cos_pages, CosDocument, Dict, ObjRef, Object, Rect};
 use tinker_pdf_render::{DisplayRecorder, PixelFrame, RenderWarning, Renderer};
 
 use crate::annotations::{AnnotationFlags, AnnotationKind};
@@ -448,36 +449,19 @@ fn each_appearance(
     kinds: Kinds,
     mut each: impl FnMut(usize, bool, Result<Shown, &str>),
 ) {
-    let Ok(object) = doc.get(page.reference) else {
-        return;
-    };
-    let Some(dict) = object.as_dict() else {
-        return;
-    };
-
-    let list = doc.resolve_key(dict, doc.intern(b"Annots"));
+    let list = annots_of(doc, page);
     let Some(entries) = list.as_array() else {
         return;
     };
     // What the page's artworks are read with, once there is one.
     let mut artworks = None;
 
-    for (index, entry) in entries.iter().enumerate() {
-        // Resolved individually so one broken annotation costs its own
-        // appearance and not the rest of the page (ruling 2).
-        let annotation = match entry {
-            Object::Ref(r) => doc.get(*r).ok().and_then(|o| o.as_dict().cloned()),
-            Object::Dict(d) => Some(d.clone()),
-            _ => None,
-        };
-        let Some(annotation) = annotation else {
-            continue;
-        };
+    for (index, annotation) in dictionaries(doc, entries) {
         let widget = is_widget(doc, &annotation);
         if !kinds.draws(widget) {
             continue;
         }
-        let prepared = prepare(doc, &annotation, op);
+        let prepared = prepare(doc, &annotation, AppearanceKind::Normal, op);
         let read = || Artworks::of(doc, page, entries);
         let artwork = kinds.artwork != ArtworkRendering::Never && is_3d(doc, &annotation);
         let artwork = artwork.then(|| {
@@ -521,6 +505,48 @@ fn each_appearance(
         };
         each(index, widget, Ok(shown));
     }
+}
+
+/// A page's `/Annots`, an array where it has annotations.
+fn annots_of(doc: &CosDocument, page: &cos_pages::Page) -> Arc<Object> {
+    let page = doc.get(page.reference).ok();
+    let page = page.as_deref().and_then(Object::as_dict);
+    page.map_or_else(
+        || Arc::new(Object::Null),
+        |page| doc.resolve_key(page, doc.intern(b"Annots")),
+    )
+}
+
+/// Every annotation dictionary among `entries`, a page's `/Annots`, beside its position
+/// there.
+fn dictionaries<'a>(
+    doc: &'a CosDocument,
+    entries: &'a [Object],
+) -> impl Iterator<Item = (usize, Dict)> + 'a {
+    // Resolved individually so one broken annotation costs its own
+    // appearance and not the rest of the page (ruling 2).
+    entries.iter().enumerate().filter_map(|(index, entry)| {
+        let annotation = match entry {
+            Object::Ref(r) => doc.get(*r).ok()?.as_dict()?.clone(),
+            Object::Dict(d) => d.clone(),
+            _ => return None,
+        };
+        Some((index, annotation))
+    })
+}
+
+/// The annotations of a page that `op`, a render's operation, shows by their normal
+/// appearances, by their positions in `/Annots`: every one there is no [`refusal`] of,
+/// whether or not it has something to draw, but for a markup made for a view of a 3D
+/// annotation (13.6.6), which is not shown over that one's normal appearance.
+pub(crate) fn shown(doc: &CosDocument, page: &cos_pages::Page, op: &Operation) -> Vec<usize> {
+    let list = annots_of(doc, page);
+    dictionaries(doc, list.as_array().unwrap_or_default())
+        .filter(|(_, annotation)| {
+            refusal(doc, annotation, op).is_none() && !marks_a_view(doc, annotation)
+        })
+        .map(|(index, _)| index)
+        .collect()
 }
 
 /// The artwork of a 3D annotation, where the annotation draws at all: whatever
@@ -568,7 +594,7 @@ pub(crate) fn markup_of(
         None => {
             let mut held = None;
             let annotation = followed(&**doc, artworks.entries.get(index)?, &mut held).as_dict()?;
-            let prepared = prepare(doc, annotation, op);
+            let prepared = prepare(doc, annotation, AppearanceKind::Normal, op);
             artwork_of(doc, index, annotation, op, &prepared, artworks)
         }
     };
@@ -830,29 +856,36 @@ impl Appearance {
     }
 }
 
-/// Where an annotation is on its page and what its flags say, or why it draws
-/// nothing whatever it has to draw: the flags are read for `op`'s usage
-/// ([`flag_refusal`]) and an `/OC` under `op`'s states ([`hidden_by`]).
-pub(crate) fn place_of(
-    doc: &Arc<CosDocument>,
-    annotation: &Dict,
-    op: &Operation,
-) -> Result<(Rect, AnnotationFlags), NotDrawn> {
+/// Why `annotation` is not shown in the render `op` is of, whatever its appearance is:
+/// its flags for that usage ([`flag_refusal`]), that it is a window, or its `/OC` under
+/// those states ([`hidden_by`]).
+fn refusal(doc: &CosDocument, annotation: &Dict, op: &Operation) -> Option<NotDrawn> {
     if let Some(why) = flag_refusal(doc, annotation, op.usage()) {
-        return Err(why);
+        return Some(why);
     }
 
     // A pop-up is the window that opens when its parent is clicked, not
     // something drawn on the page.
     if subtype(doc, annotation).is_some_and(|name| name.as_ref() == b"Popup") {
-        return Err(NotDrawn::Popup);
+        return Some(NotDrawn::Popup);
     }
 
     // 8.11.3.3: "it shall be visible for screen or print only if the flags
     // have the appropriate settings and the group or membership dictionary
     // indicates it shall be visible".
-    if hidden_by(doc, annotation, op).is_some() {
-        return Err(NotDrawn::OptionalContentOff);
+    hidden_by(doc, annotation, op).map(|_| NotDrawn::OptionalContentOff)
+}
+
+/// Where an annotation is on its page and what its flags say, or why it draws
+/// nothing whatever it has to draw: what `op`, the render's operation, does not show
+/// ([`refusal`]), and what has no `/Rect` with an area.
+pub(crate) fn place_of(
+    doc: &Arc<CosDocument>,
+    annotation: &Dict,
+    op: &Operation,
+) -> Result<(Rect, AnnotationFlags), NotDrawn> {
+    if let Some(why) = refusal(doc, annotation, op) {
+        return Err(why);
     }
 
     let rect = doc
@@ -864,19 +897,20 @@ pub(crate) fn place_of(
     Ok((rect, flags_of(doc, annotation)))
 }
 
-/// Everything `draw_one` decided before drawing, with each reason it had for
-/// drawing nothing named: one decision for a direct render, a display list's
-/// recording and `Page::render_annotation`. Whether and where the annotation
-/// draws at all is read before anything is decoded ([`place_of`]); the
+/// Everything `draw_one` decided before drawing the annotation's appearance of `kind`,
+/// with each reason it had for drawing nothing named: one decision for a direct render, a
+/// display list's recording and `Page::render_annotation`. Whether and where the
+/// annotation draws at all is read before anything is decoded ([`place_of`]); the
 /// appearance is decoded once `op`, the render's operation, and counted into
 /// its tally when the render is counting.
 pub(crate) fn prepare(
     doc: &Arc<CosDocument>,
     annotation: &Dict,
+    kind: AppearanceKind,
     op: &Operation,
 ) -> Result<Appearance, NotDrawn> {
     let (rect, flags) = place_of(doc, annotation, op)?;
-    let form = normal_appearance(doc, annotation).ok_or(NotDrawn::NoAppearance)?;
+    let form = appearance_stream(doc, annotation, kind).ok_or(NotDrawn::NoAppearance)?;
     let content = op
         .decoded(doc, form)
         .map_err(|_| NotDrawn::UnreadableAppearance)?;
@@ -1027,7 +1061,7 @@ pub(crate) fn drawn(
     let artwork = options.artwork != ArtworkRendering::Never && is_3d(doc, annotation);
     let otherwise = if artwork { within } else { Drawn::Nothing };
 
-    let Some(form) = normal_appearance(doc, annotation) else {
+    let Some(form) = appearance_stream(doc, annotation, AppearanceKind::Normal) else {
         return otherwise;
     };
     let Ok(object) = doc.get(form) else {
@@ -1105,13 +1139,33 @@ pub(crate) fn read_prepared(
     resources.missing_fonts()
 }
 
-/// The `/AP` `/N` stream, following `/AS` when the appearance has states.
-fn normal_appearance(doc: &CosDocument, annotation: &Dict) -> Option<tinker_pdf_cos::ObjRef> {
+/// The stream of `/AP` that is the appearance of `kind`, following `/AS` when that has
+/// states. The normal one is the default of the other two (Table 168): what an annotation
+/// that has none of `kind` is shown by, and one that has none for the state it is in.
+fn appearance_stream(doc: &CosDocument, annotation: &Dict, kind: AppearanceKind) -> Option<ObjRef> {
     let ap = doc.resolve_key(annotation, doc.intern(b"AP"));
     let ap = ap.as_dict()?;
-    let normal = ap.get(doc.intern(b"N"))?;
+    let stream = |kind: AppearanceKind| {
+        let value = ap.get(doc.intern(kind.key()))?;
+        stream_or_state(doc, annotation, value)
+    };
+    // One that refers to nothing is as one there is not (7.3.10).
+    let is_there = |form: &ObjRef| {
+        doc.get(*form)
+            .is_ok_and(|object| object.as_stream().is_some())
+    };
+    match kind {
+        AppearanceKind::Normal => stream(kind),
+        _ => stream(kind)
+            .filter(is_there)
+            .or_else(|| stream(AppearanceKind::Normal)),
+    }
+}
 
-    match normal {
+/// The stream `value`, an entry of an appearance dictionary, is, or has for the state
+/// `annotation` is in.
+fn stream_or_state(doc: &CosDocument, annotation: &Dict, value: &Object) -> Option<ObjRef> {
+    match value {
         Object::Ref(r) => {
             // Either the stream itself or a dictionary of states, which is how
             // a checkbox carries its on and off appearances.
@@ -1134,7 +1188,7 @@ fn normal_appearance(doc: &CosDocument, annotation: &Dict) -> Option<tinker_pdf_
 }
 
 /// Picks the substate named by `/AS`, or the only one when there is no choice.
-fn state_of(doc: &CosDocument, annotation: &Dict, states: &Dict) -> Option<tinker_pdf_cos::ObjRef> {
+fn state_of(doc: &CosDocument, annotation: &Dict, states: &Dict) -> Option<ObjRef> {
     if let Some(name) = annotation.get_name(doc.intern(b"AS")) {
         if let Some(chosen) = states.get_ref(name) {
             return Some(chosen);
@@ -1666,7 +1720,9 @@ trailer\n<< /Root 1 0 R >>\n%%EOF\n";
 
         // The rectangle is the one `prepare` fits the appearance onto, and
         // each annotation drawn nowhere is one `prepare` declines.
-        let prepared = prepare(&doc, &annotation(Some(5), &|_| {}), &Operation::none())
+        let normal = AppearanceKind::Normal;
+        let annotated = annotation(Some(5), &|_| {});
+        let prepared = prepare(&doc, &annotated, normal, &Operation::none())
             .expect("a bounded appearance is prepared");
         let placed = prepared.placed_rect(Placement::new(1.0, 0));
         assert_eq!(placed, (20.0, 30.0, 60.0, 50.0));
@@ -1678,7 +1734,67 @@ trailer\n<< /Root 1 0 R >>\n%%EOF\n";
             unplaced,
             stateless,
         ] {
-            assert!(prepare(&doc, &nowhere, &Operation::none()).is_err());
+            assert!(prepare(&doc, &nowhere, normal, &Operation::none()).is_err());
+        }
+    }
+
+    /// **Which form is drawn** (12.5.5, Table 168), normally, under the pointer and held
+    /// down: a dictionary of states has it for the one `/AS` names, and what there is no
+    /// rollover or down one of is drawn as it is normally.
+    #[test]
+    fn a_rollover_or_down_appearance_there_is_none_of_is_the_normal_one() {
+        let forms = (5..=7).map(|num| {
+            format!(
+                "{num} 0 obj\n<< /Subtype /Form /BBox [0 0 9 9] /Length 1 >>\nstream\nn\n\
+                 endstream\nendobj\n"
+            )
+        });
+        for (appearances, [normal, rollover, down]) in [
+            ("/AP << /N 5 0 R >>", [5, 5, 5]),
+            ("/AP << /N 5 0 R /R 6 0 R /D 7 0 R >>", [5, 6, 7]),
+            ("/AP << /N 5 0 R /R null /D 99 0 R >>", [5, 5, 5]),
+            ("/AP << /R 6 0 R /D 1 0 R >>", [0, 6, 0]),
+            (
+                "/AS /On /AP << /N << /On 5 0 R /Off 6 0 R >> /D << /On 7 0 R >> >>",
+                [5, 5, 7],
+            ),
+            (
+                "/AS /Off /AP << /N << /On 5 0 R /Off 6 0 R >> /D << /On 7 0 R >> >>",
+                [6, 6, 6],
+            ),
+            (
+                "/AS /On /AP << /N << /On 5 0 R >> /R << /On 99 0 R >> /D 7 0 R >>",
+                [5, 5, 7],
+            ),
+            (
+                "/AS /Off /AP << /N << /On 5 0 R >> /D << /Off 7 0 R >> >>",
+                [0, 0, 7],
+            ),
+            // The only one there is, and one of two that nothing chooses.
+            (
+                "/AP << /N << /On 5 0 R >> /R << /On 6 0 R /Off 7 0 R >> >>",
+                [5, 5, 5],
+            ),
+        ] {
+            let bytes = format!(
+                "%PDF-1.7\n\
+                 1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+                 2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n\
+                 3 0 obj\n<< /Subtype /Widget /Rect [0 0 9 9] {appearances} >>\nendobj\n\
+                 {}trailer\n<< /Root 1 0 R >>\n%%EOF\n",
+                forms.clone().collect::<String>()
+            );
+            let doc = CosDocument::open(bytes.into_bytes()).expect("it opens");
+            let annotation = doc.get(ObjRef::new(3, 0)).expect("the annotation");
+            let annotation = annotation.as_dict().expect("a dictionary");
+            for (kind, want) in [
+                (AppearanceKind::Normal, normal),
+                (AppearanceKind::Rollover, rollover),
+                (AppearanceKind::Down, down),
+            ] {
+                let form = appearance_stream(&doc, annotation, kind).map_or(0, |form| form.num);
+                assert_eq!(form, want, "{appearances}: {kind:?}");
+            }
         }
     }
 

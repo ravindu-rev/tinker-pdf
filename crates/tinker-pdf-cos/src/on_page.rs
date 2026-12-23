@@ -121,8 +121,7 @@ pub(crate) struct Appearance {
 /// for a view of a 3D annotation, whose normal appearance is what is shown here and
 /// not that view.
 pub(crate) fn appearance(on: &impl Resolve, annotation: &Dict, turn: u16) -> Option<Appearance> {
-    let flags = on.resolve_key(annotation, on.intern(b"F"));
-    let flags = flags.as_int().unwrap_or(0);
+    let flags = flags_of(on, annotation);
     let subtype = annotation.get_name(on.intern(b"Subtype"));
     let subtype = subtype.and_then(|name| on.name_bytes(name));
     let subtype = subtype.as_deref().unwrap_or_default();
@@ -133,12 +132,24 @@ pub(crate) fn appearance(on: &impl Resolve, annotation: &Dict, turn: u16) -> Opt
     {
         return None;
     }
+    shown(on, annotation, turn)
+}
+
+fn flags_of(on: &impl Resolve, annotation: &Dict) -> i64 {
+    let flags = on.resolve_key(annotation, on.intern(b"F"));
+    flags.as_int().unwrap_or(0)
+}
+
+/// [`appearance`] for an annotation that is known to be shown, or `None` where it has
+/// none a rectangle has room for.
+pub(crate) fn shown(on: &impl Resolve, annotation: &Dict, turn: u16) -> Option<Appearance> {
     let rect = on.resolve_key(annotation, on.intern(b"Rect"));
     let rect = rect.as_array().and_then(Rect::from_array)?;
     let form = normal_form(on, annotation)?;
     let (bbox, matrix) = box_and_matrix(on, form);
     let fitted = fit(bbox, matrix, rect)?;
-    let turned = if flags & NO_ROTATE == 0 { 0 } else { turn };
+    let stays = flags_of(on, annotation) & NO_ROTATE != 0;
+    let turned = if stays { turn } else { 0 };
     Some(Appearance {
         form,
         matrix: upright(fitted, rect, turned),

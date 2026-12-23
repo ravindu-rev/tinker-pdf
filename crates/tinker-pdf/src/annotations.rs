@@ -59,7 +59,8 @@
 //! would report a note's text as whatever its pop-up window happened to
 //! carry, usually nothing. Both directions have a test.
 
-use tinker_pdf_cos::{appearance, parse_date, Date, Dict, ObjRef, Object, Resolve};
+use tinker_pdf_cos::appearance::{self, AppearanceKind};
+use tinker_pdf_cos::{parse_date, Date, Dict, ObjRef, Object, Resolve};
 
 mod change;
 mod create;
@@ -493,6 +494,20 @@ pub struct Border {
     pub corner_radii: Option<(f64, f64)>,
 }
 
+/// One of the forms an annotation is shown by (12.5.5): an entry of its appearance
+/// dictionary (Table 168), or what that has for one of its states.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct AnnotationAppearance {
+    /// When it is shown.
+    pub kind: AppearanceKind,
+    /// The state it is of, one of those [`Annotation::appearance_state`] chooses among.
+    /// `None` for one that is shown whatever the state.
+    pub state: Option<String>,
+    /// The form XObject it is.
+    pub form: ObjRef,
+}
+
 /// `/RC`, a markup annotation's rich text (Table 170): an XHTML body, as the
 /// file carries it.
 #[derive(Clone, Debug, PartialEq)]
@@ -611,6 +626,10 @@ pub struct Annotation {
     ///
     /// Whether one exists, not what it draws — drawing is `annots.rs`'s job.
     pub has_appearance: bool,
+    /// The appearances `/AP` has (Table 168): normal, rollover and down, and of each the
+    /// states it has. Read and not written: [`crate::annotate::set_appearance`] and
+    /// [`crate::annotate::remove_appearance`] change them.
+    pub appearances: Vec<AnnotationAppearance>,
     /// `/AS`: which of the appearance's states is shown (12.5.5).
     pub appearance_state: Option<String>,
     /// `/NM`: a name unique among the page's annotations (Table 164).
@@ -760,6 +779,7 @@ fn read_one(read: &mut Read<'_>, entry: &Object) -> Annotation {
         (Some(name), true) => read.payload(name, dict),
         _ => AnnotationPayload::None,
     };
+    let appearances = read.appearances(dict);
     let mut annotation = Annotation {
         reference,
         rect: rect_of(doc, dict),
@@ -775,7 +795,10 @@ fn read_one(read: &mut Read<'_>, entry: &Object) -> Annotation {
         ),
         popup: referred(doc, dict, b"Popup"),
         parent: referred(doc, dict, b"Parent"),
-        has_appearance: has_normal_appearance(doc, dict),
+        has_appearance: appearances
+            .iter()
+            .any(|appearance| appearance.kind == AppearanceKind::Normal),
+        appearances,
         appearance_state: read.name(dict, b"AS"),
         unique_name: read.text(dict, b"NM"),
         // 12.5.6.14 names `/C` among the entries a parent overrides.
@@ -939,25 +962,6 @@ pub(crate) fn rect_of(doc: &dyn Resolve, dict: &Dict) -> (f64, f64, f64, f64) {
         }
         _ => (0.0, 0.0, 0.0, 0.0),
     }
-}
-
-/// Whether `/AP` has an `/N` entry, following a dictionary of states one
-/// level (12.5.5).
-fn has_normal_appearance(doc: &dyn Resolve, dict: &Dict) -> bool {
-    let ap = doc.resolve_key(dict, doc.intern(b"AP"));
-    let Some(ap) = ap.as_dict() else {
-        return false;
-    };
-    let Some(normal) = ap.get(doc.intern(b"N")) else {
-        return false;
-    };
-    if doc.stream_named(normal).is_some() {
-        return true;
-    }
-    // A dictionary of substates: a checkbox's on and off appearances.
-    doc.resolve(normal)
-        .as_dict()
-        .is_some_and(|states| states.iter().any(|(_, v)| doc.stream_named(v).is_some()))
 }
 
 #[cfg(test)]
@@ -1361,6 +1365,76 @@ mod tests {
             AnnotationPayload::Ink { strokes, .. } if strokes.is_empty()
         ));
         assert_eq!(doc.warnings().len(), warnings);
+    }
+
+    /// 12.5.5, Table 168: every form of `/AP` is listed, under what it is shown for and
+    /// the state it is of; what is no stream is none.
+    #[test]
+    fn every_appearance_is_listed() {
+        let doc = page_with(
+            "/Annots [20 0 R 21 0 R 22 0 R 23 0 R]",
+            "20 0 obj\n<< /Subtype /Widget /Rect [0 0 1 1] /AP << /D 31 0 R /N 30 0 R >> >>\n\
+             endobj\n\
+             21 0 obj\n<< /Subtype /Widget /Rect [0 0 1 1] /AS /Off /AP 24 0 R >>\nendobj\n\
+             22 0 obj\n<< /Subtype /Widget /Rect [0 0 1 1] \
+             /AP << /N 99 0 R /R << /On 32 0 R /Off 1 0 R >> >> >>\nendobj\n\
+             23 0 obj\n<< /Subtype /Widget /Rect [0 0 1 1] /AP [30 0 R] >>\nendobj\n\
+             24 0 obj\n<< /R 32 0 R /N 25 0 R /D << /On#20it 31 0 R >> >>\nendobj\n\
+             25 0 obj\n<< /Off 30 0 R /On#20it 31 0 R /Null null >>\nendobj\n\
+             30 0 obj\n<< /Length 1 >>\nstream\nn\nendstream\nendobj\n\
+             31 0 obj\n<< /Length 1 >>\nstream\nn\nendstream\nendobj\n\
+             32 0 obj\n<< /Length 1 >>\nstream\nn\nendstream\nendobj\n",
+        );
+        use AppearanceKind::{Down, Normal, Rollover};
+        let wanted: [&[_]; 4] = [
+            &[(Normal, None, 30), (Down, None, 31)],
+            &[
+                (Normal, Some("Off"), 30),
+                (Normal, Some("On it"), 31),
+                (Rollover, None, 32),
+                (Down, Some("On it"), 31),
+            ],
+            &[(Rollover, Some("On"), 32)],
+            &[],
+        ];
+        let annotations = doc.page(0).expect("a page").annotations();
+        assert_eq!(annotations.len(), wanted.len());
+        for (annotation, wanted) in annotations.iter().zip(wanted) {
+            let listed: Vec<_> = annotation
+                .appearances
+                .iter()
+                .map(|one| (one.kind, one.state.as_deref(), one.form.num))
+                .collect();
+            assert_eq!(listed, wanted);
+            let normal = wanted.iter().any(|(kind, ..)| *kind == Normal);
+            assert_eq!(annotation.has_appearance, normal);
+            assert!(!annotation.incomplete);
+        }
+    }
+
+    /// Ruling 1 for them too: four thousand annotations that share one dictionary of four
+    /// thousand states are read as far as [`MAX_ANNOTATION_BYTES`] goes, whatever the
+    /// states refer to.
+    #[test]
+    fn a_shared_dictionary_of_states_is_read_within_the_budget() {
+        for state in ["30 0 R", "null"] {
+            let states: String = (0..4096).map(|name| format!("/{name} {state} ")).collect();
+            let entries = "<< /Subtype /Widget /AP << /N 20 0 R >> >> ".repeat(4096);
+            let doc = page_with(
+                &format!("/Annots [{entries}]"),
+                &format!(
+                    "20 0 obj\n<< {states} >>\nendobj\n\
+                     30 0 obj\n<< /Length 1 >>\nstream\nn\nendstream\nendobj\n"
+                ),
+            );
+            let list = doc.page(0).expect("a page").annotation_list();
+            assert_eq!(list.annotations.len(), 4096);
+            let read = list.annotations.iter().map(|one| one.appearances.len());
+            let read = read.sum::<usize>() * size_of::<AnnotationAppearance>();
+            assert!(read <= MAX_ANNOTATION_BYTES);
+            assert!(!list.annotations[0].incomplete && list.annotations[4095].incomplete);
+            assert!(list.incomplete > 2048, "{} were cut", list.incomplete);
+        }
     }
 
     /// The common entries this model reads beside the payload (Table 164,

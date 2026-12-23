@@ -18,7 +18,7 @@ use super::unstamp::SAVE;
 use super::DocumentEditor;
 use crate::build::image::image_xobject;
 use crate::build::{all_finite, is_box, FormXObject, ImageData};
-use crate::copy::Copies;
+use crate::copy::{Copies, CopyInto};
 use crate::doc::CosDocument;
 use crate::limits;
 use crate::name::{Name, NameTable};
@@ -466,7 +466,7 @@ impl DocumentEditor {
         if !is_box(&form.bbox) || form.matrix.is_some_and(|m| !all_finite(&m)) {
             return None;
         }
-        let mut dict = self.form_dict(&form.bbox, form.matrix, resources);
+        let mut dict = form_dict(self, &form.bbox, form.matrix, resources);
         if let Some(group) = form.group {
             let mut entry = Dict::new();
             entry.insert(
@@ -592,19 +592,11 @@ impl DocumentEditor {
         let mut made: HashMap<u64, Vec<ObjRef>> = HashMap::new();
         let mut forms = Vec::with_capacity(pages.len());
         for (wanted, (page, bbox)) in pages.iter().zip(read) {
-            let data = pages::content_bytes(source, &page);
-            let data = contained(&data).unwrap_or(data);
-            let resources = page.resources.clone().unwrap_or_default();
-            let resources = copies.dict(self, source, &resources, 0)?;
             // What is copied keeps the numbers its document states, and what is
             // asked for is taken as an edit's numbers are.
             let matrix = wanted.matrix.map(|matrix| matrix.map(written_real));
-            let mut dict = self.form_dict(&bbox, matrix, resources);
-            let own = source.get(page.reference).ok();
-            let own = own.as_deref().and_then(Object::as_dict);
-            if let Some(group) = own.and_then(|own| copies.group_of(self, source, own)) {
-                dict.insert(self.intern(b"Group"), group);
-            }
+            let form = page_form(self, &mut copies, source, &page, &bbox, matrix)?;
+            let StreamData { mut dict, data } = form;
             for (key, value) in wanted.entries.iter() {
                 let mut value = value.clone();
                 round_reals(&mut value, &[]);
@@ -628,21 +620,6 @@ impl DocumentEditor {
         }
         self.list_layers(&copies.layers());
         Some(forms)
-    }
-
-    /// The dictionary of a form XObject.
-    fn form_dict(&self, bbox: &[f64; 4], matrix: Option<[f64; 6]>, resources: Dict) -> Dict {
-        let real =
-            |values: &[f64]| Object::Array(values.iter().map(|v| Object::Real(*v)).collect());
-        let mut dict = Dict::new();
-        dict.insert(Name::TYPE, Object::Name(self.intern(b"XObject")));
-        dict.insert(self.intern(b"Subtype"), Object::Name(self.intern(b"Form")));
-        dict.insert(self.intern(b"BBox"), real(bbox));
-        if let Some(matrix) = matrix {
-            dict.insert(self.intern(b"Matrix"), real(&matrix));
-        }
-        dict.insert(Name::RESOURCES, Object::Dict(resources));
-        dict
     }
 
     /// The `/Resources` a page draws with: its own, or the nearest
@@ -716,6 +693,49 @@ impl DocumentEditor {
         );
         reference
     }
+}
+
+/// The dictionary of a form XObject of `into`.
+pub(super) fn form_dict<T: CopyInto>(
+    into: &T,
+    bbox: &[f64; 4],
+    matrix: Option<[f64; 6]>,
+    resources: Dict,
+) -> Dict {
+    let real = |values: &[f64]| Object::Array(values.iter().map(|v| Object::Real(*v)).collect());
+    let mut dict = Dict::new();
+    dict.insert(Name::TYPE, Object::Name(into.symbol(b"XObject")));
+    dict.insert(into.symbol(b"Subtype"), Object::Name(into.symbol(b"Form")));
+    dict.insert(into.symbol(b"BBox"), real(bbox));
+    if let Some(matrix) = matrix {
+        dict.insert(into.symbol(b"Matrix"), real(&matrix));
+    }
+    dict.insert(Name::RESOURCES, Object::Dict(resources));
+    dict
+}
+
+/// The form XObject of `into` that draws what the content of `page` of `source` does,
+/// with everything that is drawn with copied by `copies`
+/// ([`DocumentEditor::import_pages_as_forms`]).
+pub(super) fn page_form<T: CopyInto>(
+    into: &mut T,
+    copies: &mut Copies,
+    source: &CosDocument,
+    page: &pages::Page,
+    bbox: &[f64; 4],
+    matrix: Option<[f64; 6]>,
+) -> Option<StreamData> {
+    let data = pages::content_bytes(source, page);
+    let data = contained(&data).unwrap_or(data);
+    let resources = page.resources.clone().unwrap_or_default();
+    let resources = copies.dict(into, source, &resources, 0)?;
+    let mut dict = form_dict(into, bbox, matrix, resources);
+    let own = source.get(page.reference).ok();
+    let own = own.as_deref().and_then(Object::as_dict);
+    if let Some(group) = own.and_then(|own| copies.group_of(into, source, own)) {
+        dict.insert(into.symbol(b"Group"), group);
+    }
+    Some(StreamData { dict, data })
 }
 
 /// What opens the marked-content sequence a stamp is drawn in: its tag and

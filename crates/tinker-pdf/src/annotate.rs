@@ -12,6 +12,12 @@
 //! out of its range, a name no table lists, a reference to nothing is an
 //! [`AnnotateError`] that names the entry, and then nothing is written at all.
 //!
+//! An appearance follows its annotation. What these functions change is drawn there and
+//! then, and [`refresh`] draws what was changed in any other way, and nothing else.
+//! [`set_appearance`] has an annotation shown by a picture instead, for the pointer over
+//! it or a button held down too. All of it is the editor's until it is saved: the file
+//! that was opened is as it was.
+//!
 //! ```
 //! use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
 //!
@@ -38,12 +44,13 @@
 
 use std::borrow::Cow;
 
-use tinker_pdf_cos::appearance::{self, Turned};
+use tinker_pdf_cos::appearance::{self, AppearanceKind, Turned};
 use tinker_pdf_cos::dest::uri_of;
-use tinker_pdf_cos::edit::annot;
+use tinker_pdf_cos::edit::{annot, PageDrawing};
 use tinker_pdf_cos::{Dict, DocumentEditor, Name, ObjRef, Object, Rect, Resolve, Target};
 
 use crate::annotations::{self, sides, Annotation, AnnotationKind, AnnotationList};
+use crate::{annots, DisplayList};
 
 /// Why an annotation was not written. Nothing of it was.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -133,9 +140,9 @@ fn unfit(key: &'static str) -> AnnotateError {
     invalid((key, Fault::NotAllowed))
 }
 
-/// `/AP`, where an annotation cannot stand turned: what turns one is its appearance's
-/// matrix.
-fn no_turn(fault: Fault) -> AnnotateError {
+/// `/AP`, where an annotation cannot have the appearance it is to have, or cannot stand
+/// turned: what turns one is its appearance's matrix.
+fn no_look(fault: Fault) -> AnnotateError {
     invalid(("AP", fault))
 }
 
@@ -232,7 +239,7 @@ fn put_on(
     can_stand(editor, &dict, turned.as_ref())?;
     let given = rect.is_some();
     place_new(editor, &annotation, given, &mut dict, turned.as_mut())?;
-    let missing = turned.map_or(AnnotateError::NoPage, |_| no_turn(Fault::Missing));
+    let missing = turned.map_or(AnnotateError::NoPage, |_| no_look(Fault::Missing));
     let added = editor
         .add_annotation_stated(page, dict, turned)
         .ok_or(missing)?;
@@ -250,7 +257,7 @@ fn can_stand(
     if turned.is_none_or(|turned| turned.can_stand(editor, dict)) {
         Ok(())
     } else {
-        Err(no_turn(Fault::NotAllowed))
+        Err(no_look(Fault::NotAllowed))
     }
 }
 
@@ -356,10 +363,8 @@ pub fn update(
     reference: ObjRef,
     annotation: &Annotation,
 ) -> Result<(), AnnotateError> {
-    let before = read(editor, reference).filter(|a| a.kind != AnnotationKind::Unnamed);
-    let (Some(before), Some(was)) = (before, dictionary_of(editor, reference)) else {
-        return Err(AnnotateError::NoAnnotation);
-    };
+    let before = there(editor, reference)?;
+    let was = dictionary_of(editor, reference).ok_or(AnnotateError::NoAnnotation)?;
     whole(annotation)?;
     whole(&before)?;
     let another = annotation.kind != before.kind;
@@ -417,11 +422,179 @@ pub fn update(
         place_new(editor, &annotation, given, &mut dict, turned.as_mut())?;
     }
     if !editor.update_annotation(reference, dict, turned) {
-        return Err(no_turn(Fault::Missing));
+        return Err(no_look(Fault::Missing));
     }
     apart.write(editor);
     editor.tie(reference, &was);
     Ok(())
+}
+
+/// Draws again each appearance of page `page`'s annotations that is out of date, and no
+/// other, and returns the annotations they are of, in the order the page has them.
+///
+/// Everything in this module that changes an annotation sees to its appearance there and
+/// then. One is out of date where the annotation has been changed by whoever writes its
+/// objects ([`DocumentEditor::put`]) — its dictionary, or a border style, a colour or a
+/// file it refers to — or was added so: where it asks for another appearance than the one
+/// it has was drawn for, or was given for. What becomes of it is what [`update`] has
+/// become of it: a picture that is still one of it stands. An annotation the file has
+/// without an appearance has none after this either, until it is to show something else;
+/// [`redraw`] gives it one. A second call draws nothing.
+///
+/// # Errors
+///
+/// [`AnnotateError::NoPage`].
+pub fn refresh(editor: &mut DocumentEditor, page: u32) -> Result<Vec<ObjRef>, AnnotateError> {
+    editor
+        .refresh_annotations(page)
+        .ok_or(AnnotateError::NoPage)
+}
+
+/// Draws the appearance of the annotation `reference` names as [`add`] draws one, whether
+/// or not the one it has is out of date, in the place of every one it has. It stands
+/// turned as it did.
+///
+/// # Errors
+///
+/// [`AnnotateError::NoAnnotation`]; and by `/AP` and [`Fault::Missing`] one that nothing
+/// is drawn of: a widget, a link, a window, and one whose entries are malformed or leave
+/// nothing to be seen. Then nothing was changed.
+pub fn redraw(editor: &mut DocumentEditor, reference: ObjRef) -> Result<(), AnnotateError> {
+    there(editor, reference)?;
+    if editor.redraw_annotation(reference) {
+        Ok(())
+    } else {
+        Err(no_look(Fault::Missing))
+    }
+}
+
+/// Has the annotation `reference` names shown by what `drawing` is of, as its appearance
+/// of `kind`: always, or while it is in the state `state` ([`Annotation::appearance_state`])
+/// where that is given.
+///
+/// `drawing` is a page of any document, this one's among them, and the picture is that
+/// page as the list was recorded ([`crate::Page::display_list_with`]): its content, and
+/// over it the annotations and with it the layers that are shown under the list's usage and
+/// configuration, upright as the page is. It is text and paths where the page is, not
+/// pixels, so a 3D annotation among them is shown by its normal appearance, without the
+/// markups made for a view of it (13.6.6), as [`DocumentEditor::flatten_annotations`] has
+/// it. 12.5.5 fits it to the annotation's rectangle, so one that is to keep the page's
+/// proportions has a [`Annotation::rect`] of them, and turned as the annotation is turned.
+/// A layer the list does not show is no part of the picture, and is in the file all the
+/// same, in a layer nobody is shown ([`DocumentEditor::set_annotation_drawing`]).
+///
+/// It takes the place of the one there was; and one for a state that of one for every
+/// state, and the other way about. An annotation that is in no state is put in the first
+/// one it is given. The rollover and the down appearance stand beside a normal one, which
+/// is drawn for an annotation that has none.
+///
+/// The picture stands for as long as it can be one of the annotation, as [`update`] says:
+/// a square that is given another colour is drawn as a square again. A stamp's
+/// ([`Annotation::stamp`]) stands whatever happens to it but another name.
+///
+/// # Errors
+///
+/// [`AnnotateError::NoAnnotation`]; `/Rect` of one that has no area; and by `/AP`, a
+/// window, which has none (12.5.6.14), or a `state` that is no name
+/// ([`Fault::NotAllowed`]), and a `kind` beside the normal one where there is none and
+/// none is drawn ([`Fault::Missing`]). Then nothing was changed.
+pub fn set_appearance(
+    editor: &mut DocumentEditor,
+    reference: ObjRef,
+    kind: AppearanceKind,
+    state: Option<&str>,
+    drawing: &DisplayList,
+) -> Result<(), AnnotateError> {
+    let annotation = there(editor, reference)?;
+    if annotation.kind == AnnotationKind::Popup {
+        return Err(no_look(Fault::NotAllowed));
+    }
+    let (x0, y0, x1, y1) = annotation.rect;
+    if x0 == x1 || y0 == y1 {
+        return Err(invalid(("Rect", Fault::OutOfRange)));
+    }
+    let state = state_name(editor, reference, state)?;
+
+    let page = drawing.page();
+    let (usage, layers) = (drawing.usage(), drawing.layers());
+    let op = page.operation(None, usage, layers, drawing.magnification());
+    let layers = op.optional(&page.doc);
+    let picture = PageDrawing {
+        source: &page.doc,
+        page: &page.inner,
+        annotations: &annots::shown(&page.doc, &page.inner, &op),
+        shows: &|object| layers.shows(&page.doc, object),
+    };
+    if editor.set_annotation_drawing(reference, kind, state.as_deref(), &picture) {
+        Ok(())
+    } else {
+        Err(no_look(Fault::Missing))
+    }
+}
+
+/// Takes from the annotation `reference` names its appearance of `kind`: the one for
+/// `state`, or, for `None`, whatever it has of that kind. It is then shown by its normal
+/// one while the pointer is over it, or presses it.
+///
+/// # Errors
+///
+/// [`AnnotateError::NoAnnotation`]; and by `/AP`, a `state` that is no name
+/// ([`Fault::NotAllowed`]), one the annotation does not have, and the last normal one,
+/// which Table 168 requires ([`Fault::Missing`]): [`redraw`] draws another in its place.
+/// Then nothing was changed.
+pub fn remove_appearance(
+    editor: &mut DocumentEditor,
+    reference: ObjRef,
+    kind: AppearanceKind,
+    state: Option<&str>,
+) -> Result<(), AnnotateError> {
+    there(editor, reference)?;
+    let state = state_name(editor, reference, state)?;
+    if editor.remove_annotation_appearance(reference, kind, state.as_deref()) {
+        Ok(())
+    } else {
+        Err(no_look(Fault::Missing))
+    }
+}
+
+/// The annotation `reference` names.
+fn there(editor: &DocumentEditor, reference: ObjRef) -> Result<Annotation, AnnotateError> {
+    read(editor, reference)
+        .filter(|annotation| annotation.kind != AnnotationKind::Unnamed)
+        .ok_or(AnnotateError::NoAnnotation)
+}
+
+/// The name of the state `state` of the annotation `reference`: the one it has that reads
+/// so ([`crate::AnnotationAppearance::state`]), whatever a producer spelled it in, and
+/// else its characters in UTF-8 (7.3.5).
+fn state_name(
+    editor: &DocumentEditor,
+    reference: ObjRef,
+    state: Option<&str>,
+) -> Result<Option<Vec<u8>>, AnnotateError> {
+    let Some(state) = state else {
+        return Ok(None);
+    };
+    if state.is_empty() || state.contains('\0') {
+        return Err(no_look(Fault::NotAllowed));
+    }
+    let annotation = dictionary_of(editor, reference).unwrap_or_default();
+    let appearances = editor.resolve_key(&annotation, editor.intern(b"AP"));
+    for kind in AppearanceKind::ALL {
+        let entry = appearances
+            .as_dict()
+            .and_then(|appearances| appearances.get(editor.intern(kind.key())))
+            .filter(|entry| editor.stream_named(entry).is_none());
+        let states = entry.map(|entry| editor.resolve(entry));
+        let states = states.as_deref().and_then(Object::as_dict);
+        for (name, _) in states.into_iter().flat_map(Dict::iter) {
+            let name = editor.name_bytes(*name).unwrap_or_default();
+            if String::from_utf8_lossy(&name) == state {
+                return Ok(Some(name.to_vec()));
+            }
+        }
+    }
+    Ok(Some(state.as_bytes().to_vec()))
 }
 
 /// Removes the annotation `reference` names from its page and from the document, and with
@@ -493,8 +666,7 @@ pub fn set_link_target(
     reference: ObjRef,
     target: &Target,
 ) -> Result<(), AnnotateError> {
-    let link = read(editor, reference).filter(|a| a.kind != AnnotationKind::Unnamed);
-    if link.ok_or(AnnotateError::NoAnnotation)?.kind != AnnotationKind::Link {
+    if there(editor, reference)?.kind != AnnotationKind::Link {
         return Err(unfit("Subtype"));
     }
     reached(editor, target)?;

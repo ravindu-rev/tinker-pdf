@@ -510,7 +510,10 @@ required are present, and is what the census counts.
 `Annotation::turned` is no entry's: an annotation that its `/Rect` places stands turned
 by the `/Matrix` of its appearance (12.5.5), and the angle and the box that is turned are
 read from that, `None` for one that stands upright, is mirrored or is drawn out of
-square.
+square. `Annotation::appearances` lists the forms `/AP` has (Table 168): the normal, the
+rollover and the down one, and of each one for every state it has, by the state's name
+and the form's reference. Every state counts against the listing's budget (below),
+whatever it refers to, since any number of annotations may share a dictionary of them.
 
 An annotation is made, changed, and read over an editor, as this same type
 ([editing](editing.md)).

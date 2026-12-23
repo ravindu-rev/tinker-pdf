@@ -60,6 +60,7 @@ impl Annotation {
             popup: None,
             parent: None,
             has_appearance: false,
+            appearances: Vec::new(),
             appearance_state: None,
             unique_name: None,
             colour: None,

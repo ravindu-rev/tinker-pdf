@@ -304,6 +304,23 @@ impl OptionalContent {
         })
     }
 
+    /// Whether `object` is shown, where it is optional content: a group, which its
+    /// `/Type` or the document's `/OCGs` says it is, a membership dictionary, or a
+    /// reference to one. `None` for any other object.
+    pub(crate) fn shows(&self, doc: &CosDocument, object: &Object) -> Option<bool> {
+        let listed = object
+            .as_objref()
+            .is_some_and(|r| self.group_state(r).is_some());
+        let is_optional = |resolved: &Object| {
+            let kind = resolved
+                .as_dict()
+                .and_then(|dict| read_key(doc, dict, b"Type", |entry| name_of(doc, entry)));
+            matches!(kind.as_deref(), Some(b"OCG" | b"OCMD"))
+        };
+        (listed || read_resolved(doc, object, is_optional))
+            .then(|| self.layer_of(doc, object, "").visible)
+    }
+
     /// [`Self::layer_of`] for the dictionary `object` resolved to, and the
     /// reference it was reached by, if any.
     fn layer_of_dict(
@@ -1311,6 +1328,38 @@ trailer\n<< /Size 20 /Root 1 0 R >>\n%%EOF\n"
             !oc.layer_of(&doc, &objref(11), "?").visible,
             "and the one it names goes off"
         );
+    }
+
+    /// What is optional content and what is not, for whoever copies what is shown: a group
+    /// by its `/Type`, or by being listed as one; a membership dictionary, wherever it is;
+    /// and no other object.
+    #[test]
+    fn an_object_is_optional_content_or_is_not() {
+        let doc = document(
+            "/OCProperties << /OCGs [10 0 R 11 0 R 14 0 R] /D << /OFF [11 0 R 14 0 R] >> >>",
+            "12 0 obj\n<< /Type /OCMD /OCGs [10 0 R 11 0 R] /P /AllOn >>\nendobj\n\
+             13 0 obj\n<< /MCID 1 >>\nendobj\n\
+             14 0 obj\n<< /Name (Untyped) >>\nendobj\n\
+             15 0 obj\n<< /Type /OCG /Name (Unlisted) >>\nendobj\n\
+             16 0 obj\n[12 0 R << /Type /OCMD /OCGs 10 0 R >> 4]\nendobj\n",
+        );
+        let oc = OptionalContent::bind(&doc);
+        for (num, shown) in [
+            (10, Some(true)),
+            (11, Some(false)),
+            (12, Some(false)),
+            (13, None),
+            (14, Some(false)),
+            (15, Some(true)),
+            (16, None),
+            (99, None),
+        ] {
+            assert_eq!(oc.shows(&doc, &objref(num)), shown, "{num}");
+        }
+        let held = doc.get(ObjRef { num: 16, gen: 0 }).expect("an array");
+        let held = held.as_array().expect("an array").iter();
+        let held: Vec<_> = held.map(|object| oc.shows(&doc, object)).collect();
+        assert_eq!(held, [Some(false), Some(true), None]);
     }
 
     /// A document with no `/OCProperties` at all — which is nearly all of

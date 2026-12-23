@@ -809,7 +809,9 @@ pub(crate) fn entries(doc: &dyn Resolve, version: (u8, u8), annotation: &Annotat
         flags,
         popup,
         parent,
+        // Forms, which are written on their own.
         has_appearance: _,
+        appearances: _,
         appearance_state,
         unique_name,
         colour: background,
