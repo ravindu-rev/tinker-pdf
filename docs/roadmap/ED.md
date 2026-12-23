@@ -50,18 +50,6 @@ API and by layout, each held to the strict validator (K-03).
 | --- | --- | --- | --- | --- | --- |
 | ED-04.5b | measure | The census's local run over the fetched corpora (ruling 15), by the command `content_clean_census.rs` gives: every page of the part it reads, one file in sixteen, cleaned, saved and drawn against the original. *Note:* A page it finds that the writer alone draws otherwise, with nothing cleaned, is named as such and is the writer's to mend. | `crates/tinker-pdf/tests/content_clean_census.rs` | The run prints `RAN` and finds nothing, recorded here. | MS-11 |
 
-## ED-06a — Recolour a document to gray, RGB or CMYK
-
-**Recolour a document to gray, RGB or CMYK** by device-space arithmetic, shadings resampled, output intents optionally removed
-
-**Exit criterion.** every colour operator, image and shading converted; the render equals the original render converted in the test (8.6.4's device-space formulas); `tpdf recolour` runs it on `testdata/` fixtures
-
-**Doc:** — · **Depends on:** ED-04
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-06a.4 | build | Output intents optionally removed, `tpdf recolour --to gray\|rgb\|cmyk`, and a fingerprint of one recoloured page. | `tools/tpdf/src/main.rs`, `crates/tinker-pdf/src/recolour.rs` (new), `crates/tinker-pdf/tests/recolour.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | `tpdf recolour` runs over every `testdata/` fixture to the facade's output; with the option the output intents are gone; the fingerprint holds on every K-07 target. | ED-06a.2, ED-06a.3, K-07 |
-
 ## ED-06b — ICC-managed colour conversion of documents
 
 **ICC-managed colour conversion of documents**: object classes to gray, sRGB, CMYK or the output intent with rendering intents, black-point compensation, device links, pure-black text kept, spots to process (with aliases), rich black, total-area-coverage reduction

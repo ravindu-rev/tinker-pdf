@@ -5,9 +5,9 @@
 //! failure; it is the thing a corpus runner invokes, so every capability the
 //! runner needs has to be reachable from here; and its write half (`writing`)
 //! is how a person merges, converts, splits, rotates, encrypts, decrypts,
-//! attaches to, stamps, sanitises, cleans and puts headers, footers, Bates
-//! numbers and watermarks on a document, draws its text as outlines, and makes
-//! one out of the text of its pages, without writing Rust either — each a
+//! attaches to, stamps, sanitises, cleans, recolours and puts headers, footers,
+//! Bates numbers and watermarks on a document, draws its text as outlines, and
+//! makes one out of the text of its pages, without writing Rust either — each a
 //! wrapper over the facade (ruling 11), with the two refusals of its own that
 //! `writing`'s documentation names and the facade does not make yet — `annots`
 //! is how they see what a document is marked up with and take it out,
@@ -51,6 +51,7 @@ macro_rules! say {
 
 use tinker_pdf::clean::CleanOptions;
 use tinker_pdf::page_ranges::{PageNumber, PageRangeProblem, PageRanges};
+use tinker_pdf::recolour::DeviceSpace;
 use tinker_pdf::{
     BilevelCodec, Bitmap, ComparedDocument, CosDocument, Dict, Document, FlattenUsage, FontPolicy,
     FontProvider, HeaderEvidence, InferenceOptions, InferredOrder, InferredTable, JpegPreset,
@@ -168,6 +169,8 @@ takes the image flags too):
                            [--isolate]
   tpdf outline-text <file.pdf> --out FILE [--fonts PATH]
                            [--metric-matching on|off]
+  tpdf recolour <file.pdf> --to gray|rgb|cmyk --out FILE
+                           [--remove-output-intents]
   tpdf annots remove <file.pdf> --out FILE [--page N | --pages LIST]
                            [--number LIST] [--subtype LIST] [--all]
   tpdf annots flatten <file.pdf> --out FILE [--page N | --pages LIST]
@@ -523,6 +526,11 @@ writing options:
                every operator on a line of its own in its shortest form; every
                `q` given its `Q`; the colours nothing is painted in taken out;
                and what a page's content leaves set or open closed at its end
+  --to gray|rgb|cmyk
+               with recolour, the device space every colour is stated in
+  --remove-output-intents
+               with recolour, what the document and its pages say of the device
+               their colours were made for taken out
 
 impose options:
   --n-up N     that many pages on each side of the paper, as large as fits: as
@@ -821,6 +829,14 @@ does not carry is drawn in the faces `--fonts` names, as `render` draws it. Text
 it cannot draw so stays text, and each page or stream that keeps some is printed
 with the reason.
 
+`recolour` states the colours of every page, and of all that the pages draw, in
+one device space: those that operators set, those of images and those of
+shadings. Each is the colour it is drawn in, by the relations of the device
+spaces and no profile, and in gray the one that is as light. A spot colour stays
+on its plate, and what stands for it where there is none is converted. It prints
+how much it converted, how far the furthest of a shading's colours or a spot's
+is off, where any is, and each object that keeps its colours with the reason.
+
 `collate` puts the two sides of a stack of sheets together that a scanner read
 one side at a time: every front, and after them every back, in one file, or the
 fronts in one file and the backs in another. There may be one back fewer than
@@ -929,6 +945,7 @@ fn main() -> ExitCode {
         "watermark" => writing::print(&options, writing::watermark(&options)),
         "clean" => writing::print(&options, writing::clean(&options)),
         "outline-text" => writing::print(&options, writing::outline_text(&options)),
+        "recolour" => writing::print(&options, writing::recolour(&options)),
         "annots remove" => writing::print(&options, annots::remove(&options)),
         "annots flatten" => writing::print(&options, flatten::annotations(&options)),
         "forms flatten" => writing::print(&options, flatten::forms(&options)),
@@ -1138,6 +1155,10 @@ struct Options {
     /// `--normalise`, `--balance`, `--colours` and `--isolate`, for `clean`, each
     /// one field; none of them is all of them.
     clean: CleanOptions,
+    /// `--to SPACE`, for `recolour`: the device space the colours are stated in.
+    to: Option<DeviceSpace>,
+    /// `--remove-output-intents`, for `recolour`.
+    remove_output_intents: bool,
     /// `--images`, for every writing command: how a continuous-tone image is
     /// coded on the way out. With `--bilevel` and `--max-ppi`, the image
     /// policy; none of the three is the facade's default, keep every image.
@@ -1360,6 +1381,8 @@ impl Options {
             under: false,
             sanitise: Sanitise::default(),
             clean: CleanOptions::NONE,
+            to: None,
+            remove_output_intents: false,
             images: None,
             bilevel: None,
             max_ppi: None,
@@ -1694,6 +1717,20 @@ impl Options {
                 "--balance" => options.clean.balance = true,
                 "--colours" => options.clean.colours = true,
                 "--isolate" => options.clean.isolate = true,
+                "--to" => {
+                    let raw = value()?;
+                    options.to = Some(match raw.as_str() {
+                        "gray" => DeviceSpace::Gray,
+                        "rgb" => DeviceSpace::Rgb,
+                        "cmyk" => DeviceSpace::Cmyk,
+                        _ => {
+                            return Err(format!(
+                                "`--to {raw}`: the spaces are `gray`, `rgb` and `cmyk`"
+                            ))
+                        }
+                    });
+                }
+                "--remove-output-intents" => options.remove_output_intents = true,
                 // The codings `ContinuousCodec` and `BilevelCodec` have, by
                 // their names, and refused otherwise for `--font-policy`'s
                 // reason.

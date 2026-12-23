@@ -1,10 +1,10 @@
 //! The write half: `merge`, `convert`, `split`, `collate`, `rotate`,
 //! `encrypt`, `decrypt`, `attach`, `stamp`, `overlay`, `impose`, `sanitise`,
-//! `clean`, `outline-text`, `header-footer`, `bates` and `watermark` — the
-//! commands that write a document out again — and `create`, which writes one that
-//! was not there. `header-footer`, `bates` and `watermark` are in a module of
-//! their own, [`furniture`], and `collate`, `overlay` and `impose` are in
-//! [`assembly`].
+//! `clean`, `outline-text`, `recolour`, `header-footer`, `bates` and
+//! `watermark` — the commands that write a document out again — and `create`,
+//! which writes one that was not there. `header-footer`, `bates` and
+//! `watermark` are in a module of their own, [`furniture`], and `collate`,
+//! `overlay` and `impose` are in [`assembly`].
 //!
 //! Each is a wrapper over the facade (ruling 11): what a command decides,
 //! the facade decides, the two refusals about an encrypted input included
@@ -15,8 +15,8 @@
 //! [`DocumentEditor::attach_file`],
 //! [`DocumentEditor::import_pages_as_forms`] with [`DocumentEditor::stamp`],
 //! [`DocumentEditor::sanitise`], [`tinker_pdf::clean::apply`],
-//! [`tinker_pdf::outline_text::apply`], or none at all
-//! for the two that only change the cipher — and saves through
+//! [`tinker_pdf::outline_text::apply`], [`tinker_pdf::recolour::apply`], or
+//! none at all for the two that only change the cipher — and saves through
 //! [`tinker_pdf::write::save`], the facade's save door. That door is the one
 //! that carries the font policy, so **every one of these takes
 //! `--font-policy`**, and subsets by default because the facade does: the
@@ -54,11 +54,11 @@
 //! unless asked otherwise, so without it every piece would carry every
 //! page's content, unreferenced and readable by anyone who scans the file,
 //! which is why [`DocumentEditor::keep_pages`]' documentation names that
-//! option as what makes its result a split. `outline-text` sets it too: the
-//! fonts nothing is shown in any more are objects of the file until then.
-//! `merge` sets
-//! [`WriteOptions::deduplicate_streams`], and so do `convert --insert` and
-//! `collate` of two files: a [`Merge`], as
+//! option as what makes its result a split. `outline-text` and `recolour` set
+//! it too: the fonts nothing is shown in any more, and what an image or a
+//! shading was in the colours it had, are objects of the file until then.
+//! `merge` sets [`WriteOptions::deduplicate_streams`], and so do `convert
+//! --insert` and `collate` of two files: a [`Merge`], as
 //! [`DocumentEditor::import_pages`] does, copies what the pages of one
 //! document share once, and a face or a picture that two documents hold
 //! arrives with each of them.
@@ -97,6 +97,7 @@ use tinker_pdf::clean::CleanOptions;
 use tinker_pdf::epub::{BookLayout, BookOptionDefect};
 use tinker_pdf::outline_text::OutlineOptions;
 use tinker_pdf::page_ranges::{PageRangeProblem, PageRanges};
+use tinker_pdf::recolour::RecolourOptions;
 use tinker_pdf::write::{save, SaveOptions, Saved};
 use tinker_pdf::{
     BilevelCodec, ContinuousCodec, Document, DocumentBuilder, DocumentEditor, EmbeddedFile,
@@ -993,8 +994,63 @@ pub(crate) fn outline_text(options: &Options) -> Result<Vec<String>, String> {
     Ok(lines)
 }
 
-/// The options `outline-text` writes with: what nothing names any more is not
-/// written.
+/// `tpdf recolour <file.pdf> --to gray|rgb|cmyk --out FILE
+/// [--remove-output-intents]`: the colours of every page, and of everything the
+/// pages draw, stated in one device space.
+///
+/// What stays in the colours it had is named with the facade's reason.
+pub(crate) fn recolour(options: &Options) -> Result<Vec<String>, String> {
+    const COMMAND: &str = "recolour";
+    takes(options, COMMAND, &["--to", "--remove-output-intents"])?;
+    let to = options
+        .to
+        .ok_or_else(|| "recolour needs --to gray|rgb|cmyk".to_string())?;
+    let out = needs_out(options, COMMAND, "FILE")?;
+    let path = only_input(options, COMMAND)?;
+    let doc = open_input(path, options)?;
+    let mut editor = doc.editor();
+    let inputs = [(path, doc.is_encrypted())];
+    check(&editor, &rewrite(), &inputs, "recolouring it")?;
+    let asked = RecolourOptions {
+        remove_output_intents: options.remove_output_intents,
+        ..RecolourOptions::to(to)
+    };
+    let report = tinker_pdf::recolour::apply(&mut editor, &asked)
+        .map_err(|error| format!("{path}: {error}"))?;
+
+    let off = match report.deviation > 0.0 {
+        true => format!(", {:.2} of a level in 255 off at most", report.deviation),
+        false => String::new(),
+    };
+    let mut lines = vec![
+        format!(
+            "  {path}: {} recoloured, {} written",
+            pages(doc.page_count()),
+            plural(report.written.len(), "object", "objects")
+        ),
+        format!(
+            "  colour: {}, {}, {} and {} converted{off}",
+            plural(report.colours, "colour", "colours"),
+            plural(report.images, "image", "images"),
+            plural(report.shadings, "shading", "shadings"),
+            plural(
+                report.colorants,
+                "space of colorants",
+                "spaces of colorants"
+            ),
+        ),
+    ];
+    if asked.remove_output_intents {
+        let taken = plural(report.output_intents, "output intent", "output intents");
+        lines.push(format!("  colour: {taken} taken out"));
+    }
+    lines.extend(report.left.iter().map(|left| format!("  colour: {left}")));
+    lines.extend(save_to(options, &mut editor, out, collected())?);
+    Ok(lines)
+}
+
+/// The options `outline-text` and `recolour` write with: what nothing names any
+/// more is not written.
 fn collected() -> WriteOptions {
     WriteOptions {
         garbage_collect: true,
@@ -1453,12 +1509,13 @@ pub(crate) mod tests {
     use crate::written_support::{authored, rewritten, Handed, Key, Locked};
     use tinker_pdf::bates::BatesNumbering;
     use tinker_pdf::pagination::{BatesCounter, HeaderFooter, PageSet, Parity, Tokens};
+    use tinker_pdf::recolour::DeviceSpace;
     use tinker_pdf::typeset::{TextFont, TextStyle};
     use tinker_pdf::watermark::{Carrier, Occasion, Scale, Watermark, WatermarkSource};
     use tinker_pdf::{
         Artwork, AuthLevel, Date, DestKind, Destination, Dict, DocumentBuilder, ImageData,
-        NewField, NewFieldKind, ObjRef, Object, OutlineEntry, PdfString, Rect, Renaming,
-        RenderOptions, Tag, Target, XrefEntry,
+        NewField, NewFieldKind, NewOutputIntent, ObjRef, Object, OutlineEntry, PdfString, Rect,
+        Renaming, RenderOptions, Tag, Target, XrefEntry,
     };
 
     /// An empty directory of this test's own, named after it.
@@ -2981,6 +3038,7 @@ pub(crate) mod tests {
             ("sanitise", sanitise(&with(&["--javascript"]))),
             ("clean", clean(&with(&[]))),
             ("outline-text", outline_text(&with(&[]))),
+            ("recolour", recolour(&with(&["--to", "gray"]))),
         ] {
             assert!(
                 refused
@@ -3141,6 +3199,13 @@ pub(crate) mod tests {
                     &out,
                 ]))),
                 "outline-text takes no --normalise",
+            ),
+            (
+                refused(recolour(&parse(&[
+                    &source, "--to", "gray", "--fonts", "keep", "--out", &out,
+                ]))),
+                "recolour takes no --fonts; it names faces to draw with, and what happens to \
+                 the embedded programs is --font-policy subset|keep",
             ),
         ] {
             assert_eq!(got, want);
@@ -3769,6 +3834,133 @@ pub(crate) mod tests {
         held("text in a path", (&source, None), &out, None);
     }
 
+    /// **`recolour` writes what the facade does** (ED-06a.4): the file its
+    /// recolouring saves, byte for byte, to each space there is and with the output
+    /// intents or without; and it says what was done and what keeps its colours.
+    #[test]
+    fn recolour_writes_the_bytes_the_facade_does() {
+        let dir = scratch("recolour");
+        let out = format!("{dir}/out.pdf");
+        let painted = {
+            let mut builder = DocumentBuilder::with_version(2, 0);
+            builder.add_page(99.0, 99.0, |page| {
+                page.raw(b"1 0 0 rg 0 0 9 9 re f .2 .4 .6 0 K 9 9 9 9 re S .3 g 20 20 9 9 re f");
+                assert!(page.output_intent(NewOutputIntent::new(b"GTS_PDFX", "Custom")));
+            });
+            let bytes = builder.finish();
+            authored("a page with an output intent", &bytes);
+            write(&dir, "painted.pdf", &bytes)
+        };
+        let sources = [
+            fixture("simple-text.pdf"),
+            fixture("form-fields.pdf"),
+            fixture("outline-3level.pdf"),
+            painted.clone(),
+        ];
+        let spaces = [
+            ("gray", DeviceSpace::Gray),
+            ("rgb", DeviceSpace::Rgb),
+            ("cmyk", DeviceSpace::Cmyk),
+        ];
+        for source in &sources {
+            let before = reopen(source, None);
+            for (name, to) in spaces {
+                for flag in [None, Some("--remove-output-intents")] {
+                    let mut args = vec![source.as_str(), "--to", name, "--out", &out];
+                    args.extend(flag);
+                    let lines = recolour(&parse(&args)).expect("it is recoloured");
+                    let mut editor = before.editor();
+                    let asked = RecolourOptions {
+                        remove_output_intents: flag.is_some(),
+                        ..RecolourOptions::to(to)
+                    };
+                    let report = tinker_pdf::recolour::apply(&mut editor, &asked);
+                    let report = report.expect("the facade recolours it");
+                    let write = collected();
+                    let facade = save(
+                        &mut editor,
+                        &SaveOptions {
+                            write,
+                            ..SaveOptions::default()
+                        },
+                    );
+                    let written = std::fs::read(&out).expect("the output");
+                    assert!(written == facade.bytes, "{source} {name} {flag:?}");
+                    assert_eq!(
+                        lines[0],
+                        format!(
+                            "  {source}: {} recoloured, {} written",
+                            pages(before.page_count()),
+                            plural(report.written.len(), "object", "objects")
+                        )
+                    );
+                    assert_eq!(texts(&reopen(&out, None)), texts(&before), "{source}");
+                    held("a recoloured file", (source, None), &out, None);
+                }
+            }
+        }
+
+        let to = |more: &[&str]| {
+            let mut args = vec![painted.as_str(), "--to", "gray", "--out", &out];
+            args.extend(more);
+            let lines = recolour(&parse(&args)).expect("it is recoloured");
+            let after = reopen(&out, None);
+            let left = after.page(0).expect("a page").output_intents().len();
+            (lines, left)
+        };
+        let converted = "  colour: 2 colours, 0 images, 0 shadings and 0 spaces of colorants \
+                         converted";
+        let (lines, left) = to(&[]);
+        assert_eq!((lines[1].as_str(), left), (converted, 1));
+        assert!(
+            !lines.iter().any(|line| line.contains("intent")),
+            "{lines:?}"
+        );
+        let (lines, left) = to(&["--remove-output-intents"]);
+        assert_eq!((lines[1].as_str(), left), (converted, 0));
+        assert_eq!(lines[2], "  colour: 1 output intent taken out");
+
+        // Between the ends of a table a colour may be off, and a shading that has no
+        // function has none to convert.
+        let ramps = [
+            "%PDF-1.7",
+            "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj",
+            "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 99 99] >> endobj",
+            "3 0 obj << /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /Shading",
+            "<< /Sh0 5 0 R /Sh1 6 0 R >> >> >> endobj",
+            "4 0 obj << /Length 15 >> stream\n/Sh0 sh /Sh1 sh\nendstream endobj",
+            "5 0 obj << /ShadingType 2 /Coords [0 0 99 0] /ColorSpace /DeviceCMYK",
+            "/Function 7 0 R >> endobj",
+            "6 0 obj << /ShadingType 2 /Coords [0 0 99 0] /ColorSpace /DeviceCMYK >> endobj",
+            "7 0 obj << /FunctionType 0 /Domain [0 1] /Range [0 1 0 1 0 1 0 1] /Size [2]",
+            "/BitsPerSample 8 /Filter /ASCIIHexDecode /Length 17 >> stream",
+            "00204000FF8010F0>\nendstream endobj\ntrailer << /Root 1 0 R /Size 8 >>\n%%EOF\n",
+        ];
+        let source = write(&dir, "ramps.pdf", ramps.join("\n").as_bytes());
+        let mut editor = reopen(&source, None).editor();
+        let report =
+            tinker_pdf::recolour::apply(&mut editor, &RecolourOptions::to(DeviceSpace::Rgb));
+        let off = report.expect("it reads").deviation;
+        assert!(off > 0.0 && off <= 1.0, "{off}");
+        let lines = recolour(&parse(&[&source, "--to", "rgb", "--out", &out]));
+        assert_eq!(
+            lines.expect("it is recoloured")[1..3],
+            [
+                format!(
+                    "  colour: 0 colours, 0 images, 1 shading and 0 spaces of colorants \
+                     converted, {off:.2} of a level in 255 off at most"
+                ),
+                "  colour: 6 0 R keeps its colours: it is not read whole".to_string(),
+            ]
+        );
+
+        let unknown = ["x.pdf", "--to", "ink", "--out", &out].map(String::from);
+        assert_eq!(
+            Options::parse(&unknown).err().as_deref(),
+            Some("`--to ink`: the spaces are `gray`, `rgb` and `cmyk`")
+        );
+    }
+
     /// A single-input command given two files refuses rather than write them
     /// both to one `--out`, and each says what it is missing.
     #[test]
@@ -3794,6 +3986,7 @@ pub(crate) mod tests {
             (watermark(&bare), "watermark needs --out FILE"),
             (clean(&bare), "clean needs --out FILE"),
             (outline_text(&bare), "outline-text needs --out FILE"),
+            (recolour(&bare), "recolour needs --to gray|rgb|cmyk"),
         ] {
             assert_eq!(refused.err().as_deref(), Some(why));
         }

@@ -14006,3 +14006,109 @@ fn an_imposed_sheet_is_the_same_on_every_target() {
          const IMPOSED_SHEET: &str = \"{hash}\";\n"
     );
 }
+
+/// What `a_recoloured_page_is_the_same_bytes_on_every_target` hashes: the file saved for
+/// each of the spaces, one after another, recorded from the first target it runs on, which
+/// prints the line to paste, and held on every other.
+const RECOLOURED_DOCUMENT: &str =
+    "f23b862db64a755381e9fe0041ad75ec6dd319122ad0bf954c6a237e294dbe8e";
+
+/// **A recoloured page is the same bytes on every target** (ED-06a.4): one page stated in
+/// each of the device spaces, by the SHA-256 of the files it is saved in. Its colours are of
+/// the others, of a calibrated space, of L\*a\*b\* and of a profile; operators state them,
+/// samples, a palette, ramps that go by a calculator and by a table, a mesh that is divided,
+/// and what stands for a spot. Before it hashes, it holds the page to how much of it was
+/// converted, so one that stays fails rather than becoming the pin.
+#[test]
+fn a_recoloured_page_is_the_same_bytes_on_every_target() {
+    use render_support::{intent_lut_profile, raw_pdf, raw_stream};
+    use tinker_pdf::recolour::{self, DeviceSpace, RecolourOptions};
+    use tinker_pdf::WriteOptions;
+
+    let light = "[/CalRGB << /WhitePoint [.9505 1 1.089] /Gamma [2.2 1.8 2.4] >>]";
+    let lab = "[/Lab << /WhitePoint [.9505 1 1.089] /Range [-90 90 -90 90] >>]";
+    let ramp = |ends: &str, n: &str| format!("<< /FunctionType 2 /Domain [0 1] {ends} /N {n} >>");
+    let axial = |space: &str, function: &str| {
+        format!("<< /ShadingType 2 /Coords [0 0 90 0] /ColorSpace {space} /Function {function} >>")
+    };
+    let page = format!(
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << \
+         /ColorSpace << /Light {light} /Lab {lab} /Of [/ICCBased 5 0 R] /Spot [/Separation \
+         /Spot {lab} {}] >> /XObject << /Im0 6 0 R /Im1 7 0 R >> \
+         /Shading << /Sh0 {} /Sh1 {} /Sh2 {} /Sh3 8 0 R >> >> >>",
+        ramp("/C0 [100 0 0] /C1 [40 60 -50]", "1"),
+        axial(
+            "/DeviceCMYK",
+            &ramp("/C0 [0 .2 .9 0] /C1 [.9 .1 0 .4]", "1.7")
+        ),
+        axial(light, &ramp("/C0 [.1 .9 .3] /C1 [.8 .2 .7]", "1")),
+        axial(
+            "[/ICCBased 5 0 R]",
+            &ramp("/C0 [.9 .1 .3] /C1 [.2 .8 .7]", "1.3")
+        ),
+    );
+    let content = b".1 .2 .3 rg 0 0 20 20 re f 0 .5 1 .1 k 20 0 20 20 re f \
+        /Light cs .3 .6 .2 scn 40 0 20 20 re f /Lab CS 50 20 -30 SCN 4 w 62 2 16 16 re S \
+        /Of cs .2 .4 .7 scn 80 0 20 20 re f /Spot cs .7 scn 100 0 20 20 re f \
+        q 40 0 0 40 0 30 cm /Im0 Do Q q 40 0 0 40 50 30 cm /Im1 Do Q \
+        q 0 80 90 20 re W n /Sh0 sh Q q 0 110 90 20 re W n /Sh1 sh Q \
+        q 0 140 90 20 re W n /Sh2 sh Q q 1 0 0 1 100 80 cm /Sh3 sh Q";
+    let image = "/Type /XObject /Subtype /Image /Width 4 /Height 4";
+    let deep: Vec<u8> = (0..96u32).map(|at| (at * at * 7 % 251) as u8).collect();
+    let mesh =
+        b"\x00\0\0\0\0\x20\xE0\x40\x00\xFF\xFF\0\0\xE0\x30\xC0\x00\x80\0\xFF\xFF\x80\xF0\x10";
+    let input = raw_pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        page.into_bytes(),
+        raw_stream("", content),
+        raw_stream("/N 3", &intent_lut_profile()),
+        raw_stream(
+            &format!("{image} /BitsPerComponent 16 /ColorSpace {light}"),
+            &deep,
+        ),
+        raw_stream(
+            &format!(
+                "{image} /BitsPerComponent 2 /ColorSpace [/Indexed {lab} 3 <30A0508060C0E08070B02090>]"
+            ),
+            b"\x1B\x72\xC6\x4E",
+        ),
+        raw_stream(
+            &format!(
+                "/ShadingType 4 /ColorSpace {lab} /BitsPerCoordinate 16 /BitsPerComponent 8 \
+                 /BitsPerFlag 8 /Decode [0 90 0 90 30 80 -40 40 -40 40]"
+            ),
+            mesh,
+        ),
+    ]);
+    let document = Document::open(input.clone()).expect("it opens");
+    let mut all = Vec::new();
+    for (to, converted) in [
+        (DeviceSpace::Gray, (5, 2, 4)),
+        (DeviceSpace::Rgb, (2, 1, 2)),
+        (DeviceSpace::Cmyk, (4, 2, 3)),
+    ] {
+        let mut editor = document.editor();
+        let report = recolour::apply(&mut editor, &RecolourOptions::to(to));
+        let report = report.expect("it reads back");
+        let counted = (report.colours, report.images, report.shadings);
+        assert_eq!((counted, report.colorants), (converted, 1), "{to:?}");
+        assert!(report.left.is_empty(), "{to:?}: {report:?}");
+        assert!(report.deviation > 0.0, "{to:?}: nothing went by a table");
+        let saved = editor.save(&WriteOptions {
+            mode: tinker_pdf::WriteMode::Rewrite,
+            garbage_collect: true,
+            ..WriteOptions::default()
+        });
+        written_support::rewritten("a recoloured page", &input, saved.clone());
+        all.extend_from_slice(&saved);
+    }
+    let hash = sha(&all);
+    assert_eq!(
+        hash, RECOLOURED_DOCUMENT,
+        "the recoloured documents are not the bytes they were. If two targets disagree, \
+         this is a determinism bug; if what a recolouring writes changed on purpose, \
+         read the content first, then paste:\n\n\
+         const RECOLOURED_DOCUMENT: &str = \"{hash}\";\n"
+    );
+}

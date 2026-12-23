@@ -716,6 +716,15 @@ text is in Helvetica, whose widths every build compiles in, so a default build a
 be the edits the second version was made with, one of each class at least, so a
 comparison that misses one fails rather than becoming the pin.
 
+**A recoloured page is pinned as three files.**
+`a_recoloured_page_is_the_same_bytes_on_every_target` states the colours of a page in each
+of the device spaces ([editing](editing.md), "Recolouring"), holds each saved document to
+the validate-on-save helper and the SHA-256 of all three to a committed value
+(`RECOLOURED_DOCUMENT`): colours of the device spaces, of a calibrated one, of `/Lab` and of
+a profile, stated by operators, samples, a palette, ramps, a mesh and a spot. What a
+function comes to is reckoned by the crate's own curves, so the bytes are the same wherever
+that is. Before it hashes, it holds the page to how much of it was converted.
+
 **An annotation's text is pinned by its JSON.**
 `annotation_text_is_stable_across_targets` reads every annotation of the
 subtype fixture page `annotation_text.rs` reads — one of each subtype but

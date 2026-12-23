@@ -1909,6 +1909,12 @@ operator short of its operands, which sets none, goes (`what_states_no_colour_le
   (`annotations_state_their_colours_in_the_space`). The `/IC` of a redaction is of
   DeviceRGB always (Table 192): it goes to a grey of three equal components, and is light
   still in a document that goes to ink.
+- **The output intents**, the document's and those of its pages, which say for what device
+  the colours that it had were made (14.11.5), stay unless
+  `RecolourOptions::remove_output_intents` has them go
+  (`output_intents_go_where_they_are_to`). Nothing else that a document says of itself
+  changes, so one that claims to be of PDF/A or PDF/X claims it still, whether or not its
+  colours are of what its intent describes.
 - **What stays**: the space that a transparency group blends in (11.6.6) and the backdrop
   of a mask, so that what is translucent comes out as it did; transfer functions, halftones
   and overprint; and what is no paint, the style of rich text, the colour of an outline's
@@ -3614,7 +3620,10 @@ flag at all is refused, since the facade's `Sanitise::default()` is nothing),
 `CleanOptions` field and none of them the default, which is all four
 (`clean_writes_the_bytes_the_facade_does`), `outline-text` is `outline_text::apply`
 with the faces of `--fonts` and `--metric-matching`
-(`outline_text_writes_the_bytes_the_facade_does`), `header-footer` is
+(`outline_text_writes_the_bytes_the_facade_does`), `recolour` is
+`recolour::apply` to the space of `--to gray|rgb|cmyk`, with
+`--remove-output-intents` the option of that name
+(`recolour_writes_the_bytes_the_facade_does`), `header-footer` is
 `HeaderFooter::add`, and with `--update` or `--remove` the `replace` or the
 `remove` of what `recorded` finds, `bates` is one `BatesNumbering` over its files
 in the order they are given, or with `--remove` the `remove` of what its
@@ -3658,10 +3667,9 @@ are [document-model](document-model.md)'s.)
 rewrite and takes `--font-policy subset|keep`, defaulting to the facade's
 subset and printing the report above, a program left whole named with its
 reason; the image policy is there too, off unless asked
-([writing](writing.md)). `split`, `outline-text`, `annots remove`,
+([writing](writing.md)). `split`, `outline-text`, `recolour`, `annots remove`,
 `attachments remove` and the three that flatten set `garbage_collect`, the
-option `keep_pages`', `outline_text`'s, `remove_annotation`'s and `flatten`'s own
-documentation pair with them, and `merge`, `convert --insert` and `collate` of two
+option that the documentation of what each calls pairs with it, and `merge`, `convert --insert` and `collate` of two
 files `deduplicate_streams`, which writes once what two files both hold
 (`a_merge_writes_a_resource_its_pages_share_once`). The size `split --by size`
 keeps within is that of the files it writes, whatever flags it is given. Each of

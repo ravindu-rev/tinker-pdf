@@ -1100,6 +1100,82 @@ proptest! {
     }
 }
 
+/// **The output intents go where they are to** (14.11.5), those of the document and those of a
+/// page, and the profiles with them that nothing else names; and stay where nothing is said.
+#[test]
+fn output_intents_go_where_they_are_to() {
+    let intent = |of: u32| {
+        format!(
+            "<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier (Custom) \
+             /DestOutputProfile {of} 0 R >>"
+        )
+    };
+    let catalog = format!(
+        "<< /Type /Catalog /Pages 2 0 R /OutputIntents [{} 7 0 R] >>",
+        intent(5)
+    );
+    let input = raw_pdf(&[
+        catalog.into_bytes(),
+        b"<< /Type /Pages /Count 2 /Kids [3 0 R 9 0 R] /MediaBox [0 0 200 200] >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /OutputIntents 8 0 R /Resources \
+            << /ColorSpace << /Of [/ICCBased 6 0 R] >> >> >>"
+            .to_vec(),
+        raw_stream(
+            "",
+            b".2 .4 .6 0 k 0 0 90 90 re f /Of cs 1 0 0 scn 90 90 90 90 re f",
+        ),
+        raw_stream("/N 4", &cmyk_profile()),
+        raw_stream("/N 3", &rgb_profile()),
+        intent(5).into_bytes(),
+        format!("[{}]", intent(6)).into_bytes(),
+        b"<< /Type /Page /Parent 2 0 R /Resources << >> >>".to_vec(),
+    ]);
+    let before = Document::open(input.clone()).expect("it opens");
+    let stated = |document: &Document| {
+        let pages = document.pages();
+        let of_pages = pages.iter().map(|page| page.output_intents().len());
+        (
+            document.output_intents().len(),
+            of_pages.collect::<Vec<_>>(),
+        )
+    };
+    assert_eq!(stated(&before), (2, vec![1, 0]));
+    let drawn = renders(&before).remove(0);
+    for (remove_output_intents, left, profiles) in
+        [(false, (2, vec![1, 0]), 2), (true, (0, vec![0, 0]), 1)]
+    {
+        let mut editor = before.editor();
+        let options = RecolourOptions {
+            remove_output_intents,
+            ..RecolourOptions::to(DeviceSpace::Rgb)
+        };
+        let report = recolour::apply(&mut editor, &options).expect("it recolours");
+        let holders = report
+            .written
+            .iter()
+            .filter(|object| [1, 3].contains(&object.num));
+        let went = [0, 3][usize::from(remove_output_intents)];
+        assert_eq!((report.colours, report.output_intents), (1, went));
+        assert_eq!(holders.count(), [0, 2][usize::from(remove_output_intents)]);
+        let saved = editor.save(&WriteOptions {
+            garbage_collect: true,
+            ..WriteOptions::default()
+        });
+        let after = rewritten("output intents", &input, saved);
+        assert_eq!(stated(&after), left);
+        let is_profile = |num: &u32| {
+            let object = after.editor().get(at(*num));
+            let key = after.editor().intern(b"N");
+            object
+                .is_some_and(|object| object.as_dict().is_some_and(|dict| dict.get(key).is_some()))
+        };
+        let every = 1..=after.cos().max_object_number();
+        assert_eq!(every.filter(is_profile).count(), profiles);
+        let again = first_other(&drawn, &renders(&after).remove(0), DeviceSpace::Rgb, 0);
+        assert_eq!(again, None);
+    }
+}
+
 /// **What an annotation and a field state of the appearance that is made of them is
 /// converted**: the colours of an annotation, of a widget's border and background, which
 /// their number has be of a space, and what the text of a field is set by, wherever each

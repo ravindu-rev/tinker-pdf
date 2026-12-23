@@ -45,7 +45,7 @@ use tinker_pdf_content::{
     ColorSource, FontSource, GraphicsState, Operation, RenderingIntent, Rgb16, Token,
     MAX_SAVED_STATES,
 };
-use tinker_pdf_cos::{Dict, Name, ObjRef, Object};
+use tinker_pdf_cos::{Dict, Name, ObjRef, Object, Resolve};
 use tinker_pdf_crypto::sha2::sha256;
 
 use crate::content_filter::{CameTo, Drawn, DrawnFilter, FilterError, How, Objects, Pass, Running};
@@ -61,13 +61,19 @@ use shadings::{Came, Place as At, Shadings};
 pub struct RecolourOptions {
     /// The space its colours are stated in then.
     pub to: DeviceSpace,
+    /// Whether its output intents go (14.11.5), and those of its pages: each says what device
+    /// the colours that it had were made for.
+    pub remove_output_intents: bool,
 }
 
 impl RecolourOptions {
-    /// A recolouring to `space`.
+    /// A recolouring to `space`, which leaves the output intents.
     #[must_use]
     pub fn to(space: DeviceSpace) -> RecolourOptions {
-        RecolourOptions { to: space }
+        RecolourOptions {
+            to: space,
+            remove_output_intents: false,
+        }
     }
 }
 
@@ -95,6 +101,8 @@ pub struct RecolourReport {
     /// for, in levels of 255: none wherever a function can say what it comes to, and no more
     /// than one where that is stated by its samples, or at the vertices of a mesh.
     pub deviation: f64,
+    /// How many output intents were taken out.
+    pub output_intents: usize,
     /// What stays in the colours it had.
     pub left: Vec<ColourLeft>,
 }
@@ -156,6 +164,9 @@ impl fmt::Display for WhyLeft {
 /// A colour of a space with the components of the one asked for stays as it is stated,
 /// a CIE-based one (8.6.5) too, and what is drawn of it.
 ///
+/// What nothing names any more, a profile or the image that another stands for, is in the
+/// file until it is saved with [`crate::WriteOptions::garbage_collect`].
+///
 /// # Errors
 ///
 /// [`FilterError::Unreadable`] where the editor's document does not read back, and
@@ -182,9 +193,30 @@ pub fn apply(
     images.sweep(editor, &mut tally, &mut applied.written);
     let mut report = tally.report(applied.written);
     annotations::recolour(editor, to, &mut report);
+    if options.remove_output_intents {
+        remove_output_intents(editor, &mut report);
+    }
     let mut seen = BTreeSet::new();
     report.written.retain(|object| seen.insert(*object));
     Ok(report)
+}
+
+/// Takes out what the document and each of its pages, which hold them themselves alone, say of
+/// the device that they were made for.
+fn remove_output_intents(editor: &mut DocumentEditor, report: &mut RecolourReport) {
+    let key = editor.intern(b"OutputIntents");
+    let catalog = Resolve::trailer(editor).get_ref(Name::ROOT);
+    for holder in catalog.into_iter().chain(editor.page_refs()) {
+        let object = Resolve::resolve(editor, &Object::Ref(holder));
+        let dict = object.as_dict().filter(|dict| dict.get(key).is_some());
+        let Some(dict) = dict else {
+            continue;
+        };
+        let stated = Resolve::resolve_key(editor, dict, key);
+        report.output_intents += stated.as_array().map_or(0, <[Object]>::len);
+        editor.put_stated(holder, Object::Dict(images::but_for(dict, &[key])));
+        report.written.push(holder);
+    }
 }
 
 /// What came of the streams that ran.
@@ -234,6 +266,7 @@ impl Tally {
             shadings: self.shadings.len() + self.direct.values().sum::<usize>(),
             colorants: self.spots.len(),
             deviation: self.off,
+            output_intents: 0,
             left: self.left.into_iter().collect(),
         }
     }

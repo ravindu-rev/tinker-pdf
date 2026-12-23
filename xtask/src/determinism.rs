@@ -786,6 +786,11 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "an_outlined_page_is_the_same_bytes_on_every_target",
     },
+    // ED-06a.4: the files of one page recoloured to each of the device spaces.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "a_recoloured_page_is_the_same_bytes_on_every_target",
+    },
 ];
 
 /// `cargo xtask determinism`: the roster against its files.
