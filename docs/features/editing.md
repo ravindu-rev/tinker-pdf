@@ -3920,7 +3920,9 @@ password that opens it.
   `crates/tinker-pdf-cos/src/edit/removed.rs`'s what is taken out of a document
   with a page, kind by kind, with nothing left that leads to one. `tpdf split
   --by` writes the facade's pieces, each under its name, and nothing where there
-  is nothing to split by (`split_by_writes_the_pieces_of_the_facade`).
+  is nothing to split by (`split_by_writes_the_pieces_of_the_facade`), and those
+  of the outline fixture have their own pages and no other in them
+  (`split_by_leaves_the_other_pages_of_a_fixture_out`).
 - `crates/tinker-pdf/tests/page_maps.rs` — maps of every kind over documents of
   several lengths put the page expected on each page and on no other, over what
   it draws and under it, by the forms it has and by the picture

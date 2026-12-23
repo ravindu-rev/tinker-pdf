@@ -705,6 +705,13 @@ mod tests {
         assert_eq!(texts(&reopen(&out, None)), read);
         held("a turned stack", (&source, None), &out, None);
 
+        // Six pages of three sheets, with an outline that goes with them.
+        let source = fixture("outline-3level.pdf");
+        collate(&parse(&[&source, "--out", &out])).expect("collates");
+        let read = [1, 6, 2, 5, 3, 4].map(|page| format!("Outline fixture, page {page}"));
+        assert_eq!(texts(&reopen(&out, None)), read);
+        held("the outline fixture", (&source, None), &out, None);
+
         let args = ["scan.pdf", "--backs", "up"].map(str::to_string);
         assert_eq!(
             Options::parse(&args).err().as_deref(),
@@ -1292,6 +1299,44 @@ mod tests {
         }
     }
 
+    /// A piece of a file that is committed has the pages it is named for and no
+    /// other in it, in the page tree or not.
+    #[test]
+    fn split_by_leaves_the_other_pages_of_a_fixture_out() {
+        let dir = scratch("split-by-fixture");
+        let source = fixture("outline-3level.pdf");
+        let whole = &[("0001-0006", 1..=6)][..];
+        for (args, pieces) in [
+            (
+                &["outline"][..],
+                &[("Part One", 1..=4), ("Part Two", 5..=6)][..],
+            ),
+            (
+                &["count", "--each", "5"],
+                &[("0001-0005", 1..=5), ("0006", 6..=6)],
+            ),
+            (&["size", "--limit", "1MB"], whole),
+            (&["blank"], whole),
+        ] {
+            let out = format!("{dir}/{}", args[0]);
+            let asked = [&[&source, "--out", &out, "--by"], args].concat();
+            super::super::split(&parse(&asked)).expect(args[0]);
+            for (name, pages) in pieces {
+                let file = format!("{out}/outline-3level-{name}.pdf");
+                let piece = reopen(&file, None);
+                let says = pages
+                    .clone()
+                    .map(|page| format!("Outline fixture, page {page}"));
+                let says: Vec<String> = says.collect();
+                assert_eq!(texts(&piece), says, "{file}");
+                assert_eq!(count_named(&piece, b"Type", b"Page"), says.len(), "{file}");
+                held(&file, (&source, None), &file, None);
+            }
+            let written = std::fs::read_dir(&out).expect("the directory").count();
+            assert_eq!(written, pieces.len(), "{}", args[0]);
+        }
+    }
+
     /// Nothing is written where the way of splitting is none, lacks what it is
     /// measured by or has no use for a flag, or where there is nothing to split
     /// by.
@@ -1357,6 +1402,11 @@ mod tests {
             let error = super::super::split(&parse(&args)).expect_err("it is refused");
             assert!(error.contains(says), "{error}");
         }
+        let locked = fixture("encrypted-aes256.pdf");
+        let args = [&locked, "--password", "open-sesame", "--by", "blank"];
+        let args = [&args[..], &["--out", &out]].concat();
+        let error = super::super::split(&parse(&args)).expect_err("it would be written open");
+        assert!(error.contains(&locked), "{error}");
         assert!(!std::path::Path::new(&out).exists());
     }
 
