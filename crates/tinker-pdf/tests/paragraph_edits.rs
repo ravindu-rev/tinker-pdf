@@ -789,6 +789,35 @@ fn new_text_is_set_as_what_it_stands_for() {
     }
 }
 
+/// A word put in between two is set as the letters beside it, and not as the space it comes
+/// after, whatever font that is shown in; and one that stands for another is set as that one
+/// all over.
+#[test]
+fn what_is_put_after_a_space_is_set_as_letters_are() {
+    let fonts = |shown: &str, text: &str| -> String {
+        let shown = format!("BT /F0 10 Tf 60 300 Td {shown} ET");
+        let was = tagged("two fonts", &shown);
+        let is = reworded("two fonts", &was, &[(0, text)]);
+        assert_eq!(read(&is.editor(), 0).paragraphs()[0].text, text);
+        let glyphs = seen(&is, 0).into_iter();
+        glyphs.map(|glyph| char::from(glyph.font[1])).collect()
+    };
+    let plain = "/F0 10 Tf";
+    let bold = "/F1 10 Tf";
+    // Every space in the font no letter is in.
+    let shown = format!("(one) Tj {bold} ( ) Tj {plain} (two) Tj {bold} ( ) Tj {plain} (six) Tj");
+    assert_eq!(fonts(&shown, "one and two or six"), "0".repeat(14));
+    assert_eq!(fonts(&shown, "so one two six too"), "0".repeat(14));
+    // Between two words in fonts of their own it is as the one the space is of.
+    let before = format!("{bold} (one ) Tj {plain} (two) Tj");
+    assert_eq!(fonts(&before, "one and two"), "111111000");
+    assert_eq!(fonts(&before, "one untwo"), "11100000");
+    let after = format!("{bold} (one) Tj {plain} ( two) Tj");
+    assert_eq!(fonts(&after, "one and two"), "111000000");
+    let neither = format!("(one) Tj {bold} ( ) Tj /C0 10 Tf <003A003A> Tj");
+    assert!(fonts(&neither, "one and WW").starts_with("000000"));
+}
+
 /// The glyphs of the first line of page 0 of `document`, which goes the way `(x, y)` from
 /// 100, 100, each with how far along that it begins.
 fn seen_along(document: &Document, (x, y): (f64, f64)) -> Vec<(String, f64)> {

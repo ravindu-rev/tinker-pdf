@@ -166,8 +166,10 @@ pub(super) fn compared(old: &str, new: &str, goes_on: impl Fn(usize) -> bool) ->
 
 /// For each character of `new`, which stands in the place of the bytes `gone` of
 /// `old`, the byte of the one it is set as: the one it stands for, by what the two
-/// begin and end alike with; what stands for none as the first that is gone, or as
-/// the one before it where none is, or at the very beginning after it.
+/// begin and end alike with; what stands for none as the first that is taken out, or
+/// where none is as the one before it, at the beginning of a word as the one after it
+/// there. Where no byte is gone the one before is what stands before all of `new`, and
+/// at the very beginning of `old` the first of that.
 fn styled(old: &str, gone: Range<usize>, new: &str) -> Vec<usize> {
     let letters = old.get(gone.clone()).unwrap_or_default().char_indices();
     let was: Vec<(usize, char)> = letters.map(|(at, c)| (gone.start + at, c)).collect();
@@ -179,11 +181,11 @@ fn styled(old: &str, gone: Range<usize>, new: &str) -> Vec<usize> {
 
     let place = |at: usize| was.get(at).map_or(gone.end, |(at, _)| *at);
     let mut other = place(begin);
-    if begin + end == was.len() {
-        let before = old
-            .get(..other)
-            .and_then(|before| before.chars().next_back());
-        other -= before.map_or(0, char::len_utf8);
+    if was.is_empty() {
+        let before = old.get(..other).unwrap_or_default();
+        other -= before.chars().next_back().map_or(0, char::len_utf8);
+    } else if begin + end == was.len() {
+        other = place(begin.saturating_sub(1));
     }
     let each = (0..is.len()).map(|at| {
         if at < begin {
@@ -532,6 +534,11 @@ mod tests {
             ("abc", "xyz", "aaa"),
         ] {
             let got = styled(old, 0..old.len(), new).into_iter();
+            let got: String = got.filter_map(|at| old[at..].chars().next()).collect();
+            assert_eq!(got, styles, "{old} {new}");
+            // Whatever stands before the word.
+            let old = format!("- {old}");
+            let got = styled(&old, 2..old.len(), new).into_iter();
             let got: String = got.filter_map(|at| old[at..].chars().next()).collect();
             assert_eq!(got, styles, "{old} {new}");
         }

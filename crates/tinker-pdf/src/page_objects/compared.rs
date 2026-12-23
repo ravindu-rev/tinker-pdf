@@ -14,7 +14,7 @@ use super::paragraph::Found;
 use super::setting::SOFT_HYPHEN;
 use super::stretch::{turns, Unit};
 use super::words::{as_one, compared, is_end, is_space, Was, Word};
-use super::{PageObjects, Paragraph};
+use super::{ObjectId, ObjectKind, PageObjects, Paragraph};
 use crate::WritingMode;
 
 /// A line of a paragraph as it is, measured as it reads: back from the right, where it
@@ -247,6 +247,58 @@ fn lines(found: &Found, text: &str, rtl: bool) -> Vec<Line> {
     lines.collect()
 }
 
+/// Has each letter of `words`, of `text`, that would be set as white space of `paragraph`
+/// is, which is often of a font of its own, be set as a letter beside that white space: the
+/// one before it, or the one after it where that alone looks as the white space does.
+fn set_as_letters(
+    page: &PageObjects,
+    paragraph: &Paragraph,
+    found: &Found,
+    text: &str,
+    words: &mut [Word],
+) {
+    let was = &*paragraph.text;
+    let looks = |at: usize| {
+        let run = found.styled_by(at)?.run;
+        let object = page.object(&ObjectId::within(&found.path, run))?;
+        let ObjectKind::Text(run) = &object.kind else {
+            return None;
+        };
+        Some((&run.font, run.size, &object.fill))
+    };
+    let beside = |space: usize| {
+        let (before, after) = was.split_at_checked(space)?;
+        let is_letter = |(_, c): &(usize, char)| !c.is_whitespace();
+        let before = before.char_indices().rev().find(is_letter);
+        let before = before.map(|(at, _)| at);
+        let after = after.char_indices().find(is_letter);
+        let after = after.map(|(at, _)| space + at);
+        let is_like = |at: usize| looks(at) == looks(space);
+        let like = after.filter(|at| is_like(*at) && !before.is_some_and(is_like));
+        like.or(before).or(after)
+    };
+    let blank = |at: usize| {
+        let c = was.get(at..).and_then(|from| from.chars().next());
+        c.is_some_and(char::is_whitespace)
+    };
+    // The white space last asked for, and the letter beside it: words put in one after
+    // another are all put after the same.
+    let mut last: Option<(usize, usize)> = None;
+    for word in words {
+        let Was::Other(styles) = &mut word.was else {
+            continue;
+        };
+        let says = text.get(word.of.clone()).unwrap_or_default();
+        let letters = says.chars().zip(styles);
+        for (_, style) in letters.filter(|(c, at)| !c.is_whitespace() && blank(**at)) {
+            let known = last.filter(|(space, _)| space == style);
+            let (_, letter) = known.unwrap_or_else(|| (*style, beside(*style).unwrap_or(*style)));
+            last = Some((*style, letter));
+            *style = letter;
+        }
+    }
+}
+
 /// The levels of `text`, of a paragraph that goes from right to left or not: another
 /// begins (UAX #9, P1) at each of `begins`, after a line that ended there by itself, and
 /// after each character that ends a line and parts two paragraphs.
@@ -328,7 +380,8 @@ impl<'s, 't> Compared<'s, 't> {
         found: &'s Found,
         text: &'t str,
     ) -> Compared<'s, 't> {
-        let words = compared(&paragraph.text, text, |at| found.goes_on(at));
+        let mut words = compared(&paragraph.text, text, |at| found.goes_on(at));
+        set_as_letters(page, paragraph, found, text, &mut words);
         let same = words.iter().enumerate();
         let same = same.filter_map(|(at, word)| match word.was {
             Was::Same(was) => Some((was..was + word.of.len(), at)),

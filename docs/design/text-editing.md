@@ -233,8 +233,12 @@ long, and no text costs the product of the two.
   the letters the two begin and end alike with, one after another. Each of its
   characters has the style of the character it stands for, by the same, and of one whose
   dots are drawn apart that of the letter; what stands for nothing has the style of what
-  it is put in the place of, or else of the character before it, or at the very
+  it is put in the place of, or else of the character before it in that word, or at its
   beginning after it.
+- **A word put in between two** stands for none, and has the style of the letter before
+  it, or of the one after it where the white space between the two is in the style of
+  that one alone. White space is often in a font that nothing else is in, and says no
+  more than that.
 - **A style is a run**: its font, its size, its spacing, its colour, its layer and its
   marked content all at once. No style is made that the paragraph has none of.
 
