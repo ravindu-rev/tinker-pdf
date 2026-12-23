@@ -390,9 +390,8 @@ impl DocumentEditor {
             Some(Written::Stream(stream)) if stream.dict.get(Name::FILTER).is_some() => {
                 let mut sink = crate::warn::WarningSink::new();
                 sink.set_context(Some(r));
-                let decoded = self
-                    .doc
-                    .decode_with(&stream.data, &stream.dict, r.num, &mut sink);
+                let dict = self.with_direct_filters(&stream.dict);
+                let decoded = self.doc.decode_with(&stream.data, &dict, r.num, &mut sink);
                 self.doc.absorb(sink);
                 crate::streams::count_run(work, r, &decoded);
                 decoded.ok()

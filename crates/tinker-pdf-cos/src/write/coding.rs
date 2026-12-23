@@ -16,9 +16,11 @@ use std::collections::BTreeSet;
 
 use tinker_pdf_filters::BrotliLevel;
 
-use super::{ObjectSet, WriteOptions, Written};
+use super::{ObjectSet, StreamData, WriteOptions, Written};
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, Object, PdfString};
+use crate::warn::WarningSink;
+use crate::CosDocument;
 
 /// The coding a save gives the streams it compresses
 /// ([`WriteOptions::compress`]).
@@ -165,6 +167,89 @@ impl Catalog {
             _ => None,
         }
     }
+}
+
+/// Whether `filter`, a stream's `/Filter` with nothing in it by reference, names the
+/// extension's.
+pub(crate) fn is_extended(filter: &Object, names: &NameTable) -> bool {
+    let Some(ours) = names.lookup(FILTER) else {
+        return false;
+    };
+    match filter {
+        Object::Array(chain) => chain.contains(&Object::Name(ours)),
+        one => *one == Object::Name(ours),
+    }
+}
+
+/// Whether `catalog` declares the extension, as 7.12.1 has it do so: in direct objects.
+pub(crate) fn declares(catalog: &Dict, names: &NameTable) -> bool {
+    let entry = |dict: &Dict, key| Some(dict.get(names.lookup(key)?)?.clone());
+    let ours = declaration(names);
+    let is = |entry: &Object| entry.as_dict().is_some_and(|theirs| states(theirs, &ours));
+    let extensions = entry(catalog, b"Extensions");
+    match extensions
+        .as_ref()
+        .and_then(|all| entry(all.as_dict()?, PREFIX))
+    {
+        Some(Object::Array(entries)) => entries.iter().any(is),
+        one => one.as_ref().is_some_and(is),
+    }
+}
+
+/// `stream` with Flate in place of the extension's filter and of the ones before it:
+/// what a document that cannot declare the extension holds instead. `dict` is its
+/// dictionary with no filter and no filter's parameter in it by reference, but for one
+/// that is a stream. `None` where nothing of it is the extension's, and where what is
+/// does not undo whole.
+pub(crate) fn unextended(
+    stream: &StreamData,
+    dict: &Dict,
+    doc: &CosDocument,
+) -> Option<StreamData> {
+    let names = &doc.names.table;
+    let ours = Object::Name(names.lookup(FILTER)?);
+    let listed = |key| match dict.get(key) {
+        Some(Object::Array(items)) => items.clone(),
+        Some(one) => vec![one.clone()],
+        None => Vec::new(),
+    };
+    let (mut filters, mut parameters) = (listed(Name::FILTER), listed(Name::DECODE_PARMS));
+    let undone = filters.iter().rposition(|filter| *filter == ours)? + 1;
+    parameters.resize(filters.len(), Object::Null);
+
+    let mut first = Dict::new();
+    first.insert(
+        Name::FILTER,
+        Object::Array(filters.drain(..undone).collect()),
+    );
+    first.insert(
+        Name::DECODE_PARMS,
+        Object::Array(parameters.drain(..undone).collect()),
+    );
+    let mut sink = WarningSink::new();
+    let chain = doc.filter_chain(&first, &mut sink);
+    if chain.len() != undone || !sink.is_empty() {
+        return None;
+    }
+    let limits = tinker_pdf_filters::Limits::new(crate::limits::MAX_DECODED_STREAM);
+    let decoded = match tinker_pdf_filters::apply_chain(&stream.data, &chain, &limits) {
+        Ok(tinker_pdf_filters::ChainOutput::Bytes(decoded)) if decoded.complete => decoded.data,
+        _ => return None,
+    };
+
+    let (data, flate) = StreamCoding::Flate.code(&decoded);
+    filters.insert(0, Object::Name(names.intern(flate)));
+    parameters.insert(0, Object::Null);
+    let of = |mut items: Vec<Object>| match items.len() {
+        1 => items.remove(0),
+        _ => Object::Array(items),
+    };
+    let mut out = crate::edit::without(&stream.dict, Name::DECODE_PARMS);
+    out.insert(Name::FILTER, of(filters));
+    if parameters.iter().any(|one| *one != Object::Null) {
+        out.insert(Name::DECODE_PARMS, of(parameters));
+    }
+    Some(StreamData { dict: out, data })
 }
 
 /// The version a document that uses the extension is written with, of the

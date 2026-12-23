@@ -603,6 +603,7 @@ impl DocumentEditor {
     /// root for it.
     pub(super) fn update_parts(&self) -> UpdateParts {
         let mut set = self.changed_set();
+        self.without_extension(&mut set);
         let mut trailer = self.update_trailer();
         if self.doc.ladder_level() != crate::LadderLevel::Rescan {
             return UpdateParts {
@@ -637,6 +638,46 @@ impl DocumentEditor {
             standing,
             previous: 0,
             trailer,
+        }
+    }
+
+    /// Codes with Flate each stream of `set` that came with the filter of an extension
+    /// the document does not declare, as a page brought from one that does has them.
+    ///
+    /// An update cannot declare the extension itself: it follows a header it cannot
+    /// raise, and 7.12.3 has the version an extension extends no later than the
+    /// header's. A stream whose filters do not undo whole is written as it came.
+    fn without_extension(&self, set: &mut ObjectSet) {
+        let names = &self.doc.names.table;
+        // A chain that is an object of its own is read once, however many streams
+        // name it.
+        let mut shared: BTreeMap<u32, bool> = BTreeMap::new();
+        let mut extended = |filter: &Object| match filter {
+            Object::Ref(chain) => *shared
+                .entry(chain.num)
+                .or_insert_with(|| write::coding::is_extended(&self.made_direct(filter, 1), names)),
+            _ => write::coding::is_extended(&self.made_direct(filter, 1), names),
+        };
+        let coded: Vec<u32> = set
+            .iter()
+            .filter(|(_, entry)| match entry {
+                Written::Stream(stream) => stream.dict.get(Name::FILTER).is_some_and(&mut extended),
+                Written::Object(_) => false,
+            })
+            .map(|(num, _)| *num)
+            .collect();
+        let declared = |catalog: Dict| write::coding::declares(&catalog, names);
+        if coded.is_empty() || self.catalog().is_some_and(declared) {
+            return;
+        }
+        for num in coded {
+            let Some(Written::Stream(stream)) = set.get(num) else {
+                continue;
+            };
+            let dict = self.with_direct_filters(&stream.dict);
+            if let Some(plain) = write::coding::unextended(stream, &dict, &self.doc) {
+                set.insert_stream(num, plain);
+            }
         }
     }
 

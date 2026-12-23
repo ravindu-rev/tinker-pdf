@@ -15,8 +15,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use tinker_pdf::{
-    BrotliLevel, Dict, Document, Encryption, ObjRef, Object, Parallelism, RenderOptions,
-    StreamCoding, WriteMode, WriteOptions,
+    BrotliLevel, Dict, Document, DocumentBuilder, Encryption, ImageData, ObjRef, Object,
+    Parallelism, RenderOptions, StreamCoding, WriteMode, WriteOptions,
 };
 use tinker_pdf_cos::StreamData;
 
@@ -515,6 +515,144 @@ fn an_update_never_codes_with_brotli() {
         editor.save_update(&options) == bytes[source.bytes.len()..],
         "the update alone is the one the save appends"
     );
+}
+
+/// A page of two pictures, whose stored bytes Brotli is one step of: the samples of one
+/// are predicted, coded and spelled in hexadecimal, and the other is a JPEG coded once
+/// more. Their filters and the filters' parameters are objects of their own.
+fn chained() -> Document {
+    use tinker_pdf_filters::{
+        brotli_compress, jpeg_encode, JpegOptions, JpegSource, JpegSourceColour,
+    };
+    let samples: Vec<u8> = (0..192u32).map(|at| (at * 37 % 251) as u8).collect();
+    let jpeg = JpegSource {
+        width: 8,
+        height: 8,
+        colour: JpegSourceColour::Gray,
+        stride: 8,
+        data: &samples[..64],
+    };
+    let jpeg = jpeg_encode(&jpeg, &JpegOptions::default()).expect("a JPEG");
+    let mut builder = DocumentBuilder::new();
+    let rgb = ImageData::Rgb8 {
+        width: 8,
+        height: 8,
+        data: &samples,
+    };
+    assert!(builder.add_image(b"Rgb", &rgb) && builder.add_image(b"Jpeg", &ImageData::Jpeg(&jpeg)));
+    builder.add_page(16.0, 8.0, |page| {
+        page.image(b"Rgb", 0.0, 0.0, 8.0, 8.0);
+        page.image(b"Jpeg", 8.0, 0.0, 8.0, 8.0);
+    });
+    let doc = authored("two pictures", builder.finish());
+
+    let cos = doc.cos();
+    let mut editor = doc.editor();
+    for (num, stored) in streams(&doc) {
+        if stored.kind.as_deref() != Some("XObject") {
+            continue;
+        }
+        let name = |text: &str| Object::Name(cos.intern(text.as_bytes()));
+        let (filters, parameters, raw) = if stored.filters == ["DCTDecode"] {
+            let filters = vec![name("BrotliDecode"), name("DCTDecode")];
+            (filters, vec![("ColorTransform", 0)], stored.raw)
+        } else {
+            // Each row after the one above it, as the PNG predictor `Up` has it (7.4.4.4).
+            let above = [&[0; 24][..], &samples].concat();
+            let rows = samples
+                .chunks(24)
+                .zip(above.chunks(24))
+                .flat_map(|(row, above)| {
+                    let less = row
+                        .iter()
+                        .zip(above)
+                        .map(|(byte, above)| byte.wrapping_sub(*above));
+                    std::iter::once(2).chain(less).collect::<Vec<u8>>()
+                });
+            let filters = vec![name("ASCIIHexDecode"), name("BrotliDecode")];
+            let parameters = vec![("Predictor", 12), ("Colors", 3), ("Columns", 8)];
+            (filters, parameters, rows.collect())
+        };
+        let mut data = brotli_compress(&raw, BrotliLevel::Ratio);
+        if stored.filters != ["DCTDecode"] {
+            let spelled: String = data.iter().map(|byte| format!("{byte:02x}")).collect();
+            data = (spelled + ">").into_bytes();
+        }
+        let mut own = Dict::new();
+        for (key, value) in parameters {
+            own.insert(cos.intern(key.as_bytes()), Object::Int(value));
+        }
+        let mut add = |object: Object| {
+            let at = editor.allocate();
+            editor.put(at, object);
+            Object::Ref(at)
+        };
+        let own = add(Object::Dict(own));
+        let parameters = add(Object::Array(vec![Object::Null, own]));
+        let filters = add(Object::Array(filters));
+        let at = ObjRef::new(num, 0);
+        let image = cos.get(at).expect("the picture");
+        let mut dict = Dict::new();
+        for (key, value) in image.as_stream().expect("a stream").dict.iter() {
+            if ![&b"Length"[..], b"Filter"].contains(&&*cos.name_bytes(*key).expect("a key")) {
+                dict.insert(*key, value.clone());
+            }
+        }
+        dict.insert(cos.intern(b"Filter"), filters);
+        dict.insert(cos.intern(b"DecodeParms"), parameters);
+        editor.put_stream(at, StreamData { dict, data });
+    }
+    let coded = authored(
+        "two pictures, chained",
+        editor.save(&WriteOptions::default()),
+    );
+    assert!(shown(&coded) == shown(&doc), "the same pictures");
+    coded
+}
+
+/// **A page brought into an update leaves the extension behind** (7.12.3): the document
+/// it comes from declares it, and the one it goes to cannot, so its streams are coded
+/// with Flate there, with whatever stood after Brotli in a chain as it was. A document
+/// that declares the extension already takes them as they are.
+#[test]
+fn a_page_brought_into_an_update_is_coded_as_its_document_can_say() {
+    let book = Source::open("crates/tinker-pdf/tests/epub/pandoc-plates.epub");
+    let (_, coded) = book.saved("coded with Brotli", &brotli(BrotliLevel::Ratio));
+    let plain = Source::open("crates/tinker-pdf/tests/xps/wpf-three-pages.xps");
+    let update = WriteOptions {
+        mode: WriteMode::Incremental,
+        ..WriteOptions::default()
+    };
+    let brought = |from: &Document, into: &Document, label: &str| {
+        let mut editor = into.editor();
+        editor.import_page(from.cos(), 0, 0).expect("the page");
+        let bytes = editor.save(&update);
+        let written = authored(label, bytes.clone());
+        let pages = shown(&written);
+        assert!(pages[0] == shown(from)[0], "{label}: the page it took");
+        assert!(pages[1..] == shown(into), "{label}: the pages it had");
+        (says_what_it_uses(label, &bytes, &written), written)
+    };
+    assert!(!brought(&coded, &plain.doc, "a coded page, brought").0);
+    assert!(brought(&coded, &coded, "a coded page, twice").0);
+
+    let (uses, written) = brought(&chained(), &plain.doc, "chained pictures, brought");
+    assert!(!uses);
+    let cos = written.cos();
+    let mut found = Vec::new();
+    let after = plain.doc.cos().max_object_number() + 1;
+    for (num, stored) in streams(&written).split_off(&after) {
+        if stored.kind.as_deref() == Some("XObject") {
+            let image = cos.get(ObjRef::new(num, 0)).expect("the picture");
+            let dict = &image.as_stream().expect("a stream").dict;
+            let parameters = dict.get(cos.intern(b"DecodeParms"));
+            let shape = parameters.map(|all| all.as_array().map(<[Object]>::len));
+            found.push((stored.filters.join(" "), shape));
+        }
+    }
+    found.sort();
+    let jpeg = ("FlateDecode DCTDecode".to_string(), Some(Some(2)));
+    assert_eq!(found, [("FlateDecode".to_string(), None), jpeg]);
 }
 
 // ---- what it saves --------------------------------------------------------

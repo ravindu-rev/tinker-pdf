@@ -107,6 +107,43 @@ impl DocumentEditor {
         }
     }
 
+    /// `dict`, a stream's, with its filters and their parameters direct, as this editor
+    /// has them: a stream copied in may name either by an object of its own, which the
+    /// document's own reading of a chain would look for in the file.
+    pub(super) fn with_direct_filters(&self, dict: &Dict) -> Dict {
+        let mut out = dict.clone();
+        for key in [Name::FILTER, Name::DECODE_PARMS] {
+            if let Some(value) = dict.get(key) {
+                // An entry of a filter's parameters, in an array of them.
+                out.insert(key, self.made_direct(value, 2));
+            }
+        }
+        out
+    }
+
+    /// `value` with each reference in it followed, `levels` of arrays and dictionaries
+    /// down. One to a stream stays.
+    pub(super) fn made_direct(&self, value: &Object, levels: u32) -> Object {
+        match self.resolve(value).as_ref() {
+            Object::Stream(_) => value.clone(),
+            Object::Dict(_) if matches!(value, Object::Ref(r) if self.is_stream(*r)) => {
+                value.clone()
+            }
+            Object::Array(items) if levels > 0 => {
+                let direct = |item| self.made_direct(item, levels - 1);
+                Object::Array(items.iter().map(direct).collect())
+            }
+            Object::Dict(dict) if levels > 0 => {
+                let mut out = Dict::with_capacity(dict.len());
+                for (key, item) in dict.iter() {
+                    out.insert(*key, self.made_direct(item, levels - 1));
+                }
+                Object::Dict(out)
+            }
+            other => other.clone(),
+        }
+    }
+
     /// The number of every object this editor has, ascending: the document's
     /// and those written here, without those deleted.
     ///
