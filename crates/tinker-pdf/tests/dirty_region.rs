@@ -495,7 +495,8 @@ fn a_patched_render_is_the_full_render_after_every_annotation_edit() {
 
 /// **An entry an annotation is drawn by may be an object of its own**, and an update
 /// that writes that object and nothing else has changed the annotation: its
-/// rectangle moved, its appearance another form, the layer it is in hidden.
+/// rectangle moved, its appearance another form, its blend mode another, the layer it
+/// is in hidden.
 #[test]
 fn an_entry_that_is_an_object_of_its_own_changes_its_annotation() {
     /// The object the entry is.
@@ -503,7 +504,7 @@ fn an_entry_that_is_an_object_of_its_own_changes_its_annotation() {
     type Made = fn(&DocumentEditor) -> Object;
     // What `A` says, what it says of the object that is the entry, that object, and
     // what the update writes for it.
-    let cases: [(&str, &str, &str, Made); 3] = [
+    let cases: [(&str, &str, &str, Made); 4] = [
         (
             "/Rect [40 30 100 80]",
             "/Rect 11 0 R",
@@ -514,6 +515,9 @@ fn an_entry_that_is_an_object_of_its_own_changes_its_annotation() {
             let mut look = Dict::new();
             look.insert(Name::N, Object::Ref(B_LOOK));
             Object::Dict(look)
+        }),
+        ("/F 4", "/F 4 /BM 11 0 R", "/Normal", |editor| {
+            Object::Name(editor.intern(b"Multiply"))
         }),
         (
             "/F 4",

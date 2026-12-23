@@ -219,7 +219,7 @@ impl DocumentEditor {
     }
 
     /// [`DocumentEditor::add_resource`] for several objects of one category, with
-    /// their names in their order.
+    /// their names in their order; for none of them, nothing is changed.
     pub(super) fn add_resources(
         &mut self,
         page: u32,
@@ -229,6 +229,9 @@ impl DocumentEditor {
     ) -> Option<Vec<Vec<u8>>> {
         if category.is_empty() {
             return None;
+        }
+        if objects.is_empty() {
+            return Some(Vec::new());
         }
         let reference = self.page_ref(page)?;
         let Some(Object::Dict(mut dict)) = DocumentEditor::get(self, reference) else {

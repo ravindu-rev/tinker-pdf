@@ -298,7 +298,7 @@ fn entries(doc: &CosDocument, page: ObjRef) -> (Vec<Entry>, Option<ObjRef>) {
 /// The entries of its dictionary any annotation is drawn by ([`annots::prepare`]):
 /// one that names an object of its own changes where the update writes that object
 /// and leaves the dictionary as it was.
-const DRAWN_BY: [&[u8]; 6] = [b"AP", b"AS", b"F", b"OC", b"Rect", b"Subtype"];
+const DRAWN_BY: [&[u8]; 7] = [b"AP", b"AS", b"BM", b"F", b"OC", b"Rect", b"Subtype"];
 
 /// The annotations the update changed, added or removed, each one's drawn
 /// rectangle on the side it is drawn on, in a render of `options` — its usage

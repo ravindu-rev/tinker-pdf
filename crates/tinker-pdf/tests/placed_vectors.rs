@@ -244,7 +244,8 @@ fn pages() -> Vec<(&'static str, Vec<u8>)> {
 }
 
 /// A page with annotations: one shown, one hidden, one in a layer that is off,
-/// and one that stands upright however the page is turned.
+/// one that stands upright however the page is turned, and three with a blend mode
+/// over those, two of them with one appearance.
 fn annotated() -> Vec<u8> {
     let appearance = |colour: &str| {
         let content = format!("{colour} rg 0 0 10 10 re f 1 g 0 0 5 5 re f");
@@ -263,7 +264,7 @@ fn annotated() -> Vec<u8> {
             .to_owned(),
         "<< /Type /Pages /Kids [3 0 R] /Count 1 /Rotate 90 /MediaBox [0 0 48 64] >>".into(),
         "<< /Type /Page /Parent 2 0 R /Resources << >> /Annots 4 0 R >>".into(),
-        "[5 0 R 6 0 R 7 0 R 8 0 R]".into(),
+        "[5 0 R 6 0 R 7 0 R 8 0 R 13 0 R 14 0 R 15 0 R]".into(),
         annotation("4 4 24 16", 9, "/F 4"),
         annotation("0 0 48 64", 10, "/F 2"),
         annotation("10 10 40 60", 10, "/F 4 /OC 12 0 R"),
@@ -272,6 +273,9 @@ fn annotated() -> Vec<u8> {
         appearance("1 0 0"),
         appearance("0 0.5 0"),
         "<< /Type /OCG /Name (Off) >>".into(),
+        annotation("10 8 30 44", 9, "/F 4 /BM /Multiply"),
+        annotation("2 12 44 34", 11, "/BM /Difference"),
+        annotation("16 20 46 60", 9, "/BM /Screen"),
     ];
     let mut out = b"%PDF-1.7\n".to_vec();
     let mut offsets = Vec::new();
@@ -427,6 +431,14 @@ fn a_placed_page_is_held_to_the_profile() {
     let found = refused(&layered, ArchivalPart::One, DeviceSpace::Gray);
     assert_eq!(found, [ArchivalRefusal::OptionalContent]);
     assert!(refused(&layered, ArchivalPart::Two, DeviceSpace::Gray).is_empty());
+
+    // An annotation's blend mode is transparency of the page it is on.
+    let annotated = Document::open(annotated()).expect("it opens");
+    let annotated = Artwork::page(&annotated, 0).expect("the page");
+    let found = refused(&annotated, ArchivalPart::One, DeviceSpace::Rgb);
+    let blended = ArchivalRefusal::Transparency { feature: "BM" };
+    assert!(found.contains(&blended), "{found:?}");
+    assert!(refused(&annotated, ArchivalPart::Two, DeviceSpace::Rgb).is_empty());
 }
 
 /// A form registered under a placed page's name is that form from then on, in

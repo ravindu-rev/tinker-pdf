@@ -1,15 +1,17 @@
 //! The text markups (12.5.6.10): a highlight, an underline, a strike-out and a
 //! squiggly underline, over the quadrilaterals of the text they mark.
 
+use crate::build::BlendMode;
 use crate::object::Dict;
 use crate::resolve::Resolve;
 
-use super::entries::{color_of, quads_of};
+use super::entries::{blend_of, color_of, quads_of};
 use super::paint::{dash, op, unit, Point};
 use super::Look;
 
 /// A highlight (12.5.6.10): each quad filled with `/C`, yellow without one,
-/// under the blend mode that lets what is marked show through.
+/// under the blend mode that lets what is marked show through, unless the
+/// annotation names the mode it is painted in.
 pub(super) fn highlight(doc: &dyn Resolve, annotation: &Dict, look: &mut Look) -> Option<()> {
     let color = color_of(doc, annotation, b"C")
         .ok()?
@@ -18,11 +20,15 @@ pub(super) fn highlight(doc: &dyn Resolve, annotation: &Dict, look: &mut Look) -
     if quads.is_empty() {
         return None;
     }
-    // A highlight that painted over the text would hide it. Multiply
-    // is what viewers use, and it is the only blend mode this needs.
-    look.multiply = true;
+    // A highlight that painted over the text would hide it, and Multiply is what
+    // viewers use. A mode the annotation's own `/BM` names is applied by whoever
+    // paints the appearance (ISO 32000-2, 12.5.5), so nothing is blended here
+    // then: it would be blended twice.
+    look.multiply = blend_of(doc, annotation) == BlendMode::Normal;
     let out = &mut look.out;
-    out.extend_from_slice(b"/GS0 gs\n");
+    if look.multiply {
+        out.extend_from_slice(b"/GS0 gs\n");
+    }
     op(out, &color, b"rg");
     for quad in quads {
         // Redrawn in path order — upper-left, upper-right,

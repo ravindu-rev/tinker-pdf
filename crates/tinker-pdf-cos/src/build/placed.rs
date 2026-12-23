@@ -6,7 +6,9 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
-use super::{ArchivalPart, ArchivalProfile, ArchivalRefusal, DeviceSpace, DocumentBuilder};
+use super::{
+    ArchivalPart, ArchivalProfile, ArchivalRefusal, BlendMode, DeviceSpace, DocumentBuilder,
+};
 use crate::copy::{Copies, CopyInto};
 use crate::doc::CosDocument;
 use crate::lexer::{Lexer, TokenKind};
@@ -162,6 +164,10 @@ impl DocumentBuilder {
         let own = source.get(page.reference).ok();
         let own = own.as_deref().and_then(Object::as_dict);
         let annotations = own.map(|own| source.resolve_key(own, source.intern(b"Annots")));
+        // The forms copied as groups, and the names of the graphics states that select
+        // the modes those are painted in.
+        let mut groups: BTreeMap<ObjRef, Object> = BTreeMap::new();
+        let mut states: Vec<(BlendMode, Vec<u8>)> = Vec::new();
         for entry in annotations.iter().filter_map(|a| a.as_array()).flatten() {
             let entry = source.resolve(entry);
             let shown = entry
@@ -170,8 +176,29 @@ impl DocumentBuilder {
             let Some(shown) = shown else {
                 continue;
             };
-            let form = copies.value(self, source, &Object::Ref(shown.form), 0)?;
+            let blends = shown.mode != BlendMode::Normal;
+            let object = source.get(shown.form).ok();
+            let dict = object.as_deref().and_then(Object::as_dict);
+            let unsaid = dict.filter(|_| blends);
+            let unsaid = unsaid.and_then(|dict| on_page::group_unsaid(source, dict));
+            let form = match (unsaid, groups.get(&shown.form)) {
+                (Some(_), Some(group)) => group.clone(),
+                (Some(unsaid), None) => {
+                    let group = copies.saying(self, source, shown.form, [unsaid])?;
+                    groups.insert(shown.form, group.clone());
+                    group
+                }
+                (None, _) => copies.value(self, source, &Object::Ref(shown.form), 0)?,
+            };
             let name = self.name_among(&mut resources, b"XObject", b"Annotation", form);
+            let known = states.iter().position(|(mode, _)| *mode == shown.mode);
+            if blends && known.is_none() {
+                let state = on_page::blend_state(shown.mode, |name| self.names.intern(name));
+                let state = self.name_among(&mut resources, b"ExtGState", b"Blend", state);
+                states.push((shown.mode, state));
+            }
+            let state = states.iter().find(|(mode, _)| *mode == shown.mode);
+            let state = state.map(|(_, name)| name.as_slice());
             let layer = match &shown.layer {
                 Some(layer) => {
                     let layer = copies.value(self, source, layer, 0)?;
@@ -180,7 +207,7 @@ impl DocumentBuilder {
                 None => None,
             };
             data.push(b'\n');
-            on_page::draw(&mut data, &shown.matrix, &name, layer.as_deref());
+            on_page::draw(&mut data, &shown.matrix, &name, state, layer.as_deref());
         }
 
         let real =
@@ -291,6 +318,9 @@ impl Judge<'_> {
                     .and_then(|annotation| on_page::appearance(source, annotation, 0));
                 if let (Some(shown), Some(annotation)) = (shown, annotation.as_dict()) {
                     judge.layered(annotation);
+                    if shown.mode != BlendMode::Normal {
+                        judge.transparency("BM");
+                    }
                     judge.drawn(&Object::Ref(shown.form), &resources, 0);
                 }
             }

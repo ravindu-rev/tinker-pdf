@@ -4,6 +4,8 @@
 //! What flattening draws into a page, and what a page placed on another shows
 //! of its annotations. The renderer decides the same of a page it draws.
 
+use crate::appearance::blend_of;
+use crate::build::BlendMode;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::pages::Rect;
@@ -105,6 +107,9 @@ pub(crate) struct Appearance {
     pub(crate) form: ObjRef,
     /// The matrix to concatenate before drawing it.
     pub(crate) matrix: [f64; 6],
+    /// The blend mode it is painted in, the annotation's `/BM`: in any but
+    /// `Normal` as the one transparency group it is (ISO 32000-2 12.5.5).
+    pub(crate) mode: BlendMode,
     /// The layer it is shown and hidden with, the annotation's `/OC`
     /// (8.11.3.3): what is drawn in its place is content of that layer.
     pub(crate) layer: Option<Object>,
@@ -136,14 +141,46 @@ pub(crate) fn appearance(on: &impl Resolve, annotation: &Dict, turn: u16) -> Opt
     Some(Appearance {
         form,
         matrix: upright(fitted, rect, turned),
+        mode: blend_of(on, annotation),
         layer: annotation.get(on.intern(b"OC")).cloned(),
     })
 }
 
+/// A graphics state that selects `mode` (8.4.5), its names `intern`'s.
+pub(crate) fn blend_state(mode: BlendMode, intern: impl Fn(&[u8]) -> Name) -> Object {
+    Object::Dict(Dict::from_iter([
+        (Name::TYPE, Object::Name(intern(b"ExtGState"))),
+        (intern(b"BM"), Object::Name(intern(mode.pdf_name()))),
+    ]))
+}
+
+/// What the dictionary of a form has to say beside what it says, `form`, to be the
+/// transparency group its appearance is (11.6.6): one that is neither isolated nor
+/// knockout, which 12.5.5 takes an appearance without a `/Group` for. `None` where it
+/// is a group already.
+pub(crate) fn group_unsaid(on: &impl Resolve, form: &Dict) -> Option<(Name, Object)> {
+    let (key, subtype) = (on.intern(b"Group"), on.intern(b"S"));
+    let transparency = on.intern(b"Transparency");
+    let own = on.resolve_key(form, key);
+    let own = own.as_dict().map(|own| on.resolve_key(own, subtype));
+    if own.is_some_and(|own| own.as_name() == Some(transparency)) {
+        return None;
+    }
+    let group = Dict::from_iter([(subtype, Object::Name(transparency))]);
+    Some((key, Object::Dict(group)))
+}
+
 /// Writes the operators that draw the form registered as `name` through
-/// `matrix`, in the layer registered as `layer` where it is in one, leaving
-/// the graphics state as it was.
-pub(crate) fn draw(out: &mut Vec<u8>, matrix: &[f64; 6], name: &[u8], layer: Option<&[u8]>) {
+/// `matrix`, in the layer registered as `layer` where it is in one, and under the
+/// graphics state registered as `state` where there is one, leaving the state as
+/// it was.
+pub(crate) fn draw(
+    out: &mut Vec<u8>,
+    matrix: &[f64; 6],
+    name: &[u8],
+    state: Option<&[u8]>,
+    layer: Option<&[u8]>,
+) {
     if let Some(layer) = layer {
         out.extend_from_slice(b"/OC ");
         write_name(out, layer);
@@ -151,6 +188,10 @@ pub(crate) fn draw(out: &mut Vec<u8>, matrix: &[f64; 6], name: &[u8], layer: Opt
     }
     let [a, b, c, d, e, f] = matrix;
     out.extend_from_slice(format!("q {a} {b} {c} {d} {e} {f} cm ").as_bytes());
+    if let Some(state) = state {
+        write_name(out, state);
+        out.extend_from_slice(b" gs ");
+    }
     write_name(out, name);
     out.extend_from_slice(b" Do Q");
     if layer.is_some() {

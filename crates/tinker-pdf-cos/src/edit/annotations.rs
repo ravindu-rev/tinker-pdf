@@ -5,13 +5,14 @@ use std::collections::BTreeMap;
 
 use super::{without, DocumentEditor, StampPlacement};
 use crate::appearance::{Appearance, Drawn};
+use crate::build::BlendMode;
 use crate::dest::{no_border, uri_action};
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::on_page;
 use crate::pages::{self, Rect};
 use crate::resolve::Resolve;
-use crate::write::Written;
+use crate::write::{StreamData, Written};
 
 /// Points the references of `object` to a key of `own` at what it is now.
 fn redirect(object: &mut Object, own: &BTreeMap<ObjRef, ObjRef>) {
@@ -43,7 +44,10 @@ impl DocumentEditor {
     /// They are drawn over the page as a stamp is ([`DocumentEditor::stamp`]): the
     /// page's own content streams stay the objects they were, what they leave open or
     /// changed reaches no appearance, and the page's resources, its own or those it
-    /// inherits, are kept beside the appearances under names none of them has.
+    /// inherits, are kept beside the appearances under names none of them has. One
+    /// whose annotation has a `/BM` is painted in that blend mode, as the transparency
+    /// group it is (ISO 32000-2 12.5.5): a graphics state of the page's selects the
+    /// mode, and a form that does not say it is a group is copied into one that does.
     ///
     /// Returns how many were flattened.
     pub fn flatten_annotations(&mut self, page: u32) -> Option<usize> {
@@ -73,21 +77,40 @@ impl DocumentEditor {
         }
 
         // The appearances become ordinary XObject resources of the page, beside
-        // whatever the page draws with already, and the layers they are in
-        // properties of it.
-        let forms = shown.iter().map(|shown| Object::Ref(shown.form));
-        let names = self.add_resources(page, b"XObject", b"TpdfFlat", forms.collect())?;
+        // whatever the page draws with already, what each is painted in beside
+        // `Normal` a graphics state of it, and the layers they are in properties of
+        // it.
+        let mut forms = Vec::with_capacity(shown.len());
+        let mut modes: Vec<BlendMode> = Vec::new();
+        let mut groups = BTreeMap::new();
+        for shown in &shown {
+            let mut form = shown.form;
+            if shown.mode != BlendMode::Normal {
+                form = match groups.get(&form) {
+                    Some(group) => *group,
+                    None => self.as_group(form)?,
+                };
+                groups.insert(shown.form, form);
+                if !modes.contains(&shown.mode) {
+                    modes.push(shown.mode);
+                }
+            }
+            forms.push(Object::Ref(form));
+        }
+        let names = self.add_resources(page, b"XObject", b"TpdfFlat", forms)?;
+        let state = |mode: &BlendMode| on_page::blend_state(*mode, |name| self.intern(name));
+        let states: Vec<Object> = modes.iter().map(state).collect();
+        let states = self.add_resources(page, b"ExtGState", b"TpdfBlend", states)?;
         let layers: Vec<Object> = shown.iter().filter_map(|s| s.layer.clone()).collect();
-        let layers = if layers.is_empty() {
-            Vec::new()
-        } else {
-            self.add_resources(page, b"Properties", b"TpdfLayer", layers)?
-        };
+        let layers = self.add_resources(page, b"Properties", b"TpdfLayer", layers)?;
         let mut layers = layers.iter().map(Vec::as_slice);
         let mut painted = Vec::new();
         for (shown, name) in shown.iter().zip(&names) {
+            let state = modes.iter().position(|mode| *mode == shown.mode);
+            let state = state.and_then(|state| states.get(state));
             let layer = shown.layer.as_ref().and_then(|_| layers.next());
-            on_page::draw(&mut painted, &shown.matrix, name, layer);
+            let state = state.map(Vec::as_slice);
+            on_page::draw(&mut painted, &shown.matrix, name, state, layer);
         }
         self.run_beside(reference, &painted, StampPlacement::Over)?;
 
@@ -97,6 +120,22 @@ impl DocumentEditor {
             self.put(reference, Object::Dict(without(&dict, annots_key)));
         }
         Some(names.len())
+    }
+
+    /// The form that paints what `form` does as one transparency group (11.6.6):
+    /// `form` where its `/Group` says it is one, and else a copy whose does. The form
+    /// itself stays as it is, for whatever else draws it.
+    fn as_group(&mut self, form: ObjRef) -> Option<ObjRef> {
+        let mut dict = self.get(form)?.as_dict()?.clone();
+        let Some((key, group)) = on_page::group_unsaid(self, &dict) else {
+            return Some(form);
+        };
+        dict.insert(key, group);
+        let data = self.stored_data(form).ok()??;
+        let copy = self.allocate();
+        self.put_stream_stated(copy, StreamData { dict, data });
+        self.record_copy(copy, form);
+        Some(copy)
     }
 
     /// Adds an annotation to a page (12.5).

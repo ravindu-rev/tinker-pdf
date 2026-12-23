@@ -10,7 +10,9 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use tinker_pdf_content::{interpret, Device, GraphicsState, ImageRef, Matrix, PathSegment};
+use tinker_pdf_content::{
+    interpret, BlendMode, Device, GraphicsState, Group, ImageRef, Matrix, PathSegment,
+};
 use tinker_pdf_cos::{pages as cos_pages, CosDocument, Dict, Name, ObjRef, Object, Rect};
 use tinker_pdf_crypto::md5::md5;
 use tinker_pdf_math::{tan, to_radians};
@@ -25,7 +27,7 @@ use super::{
     MAX_ARTWORK_BYTES,
 };
 use crate::annotations::{AnnotationFlags, MAX_ANNOTATION_BYTES};
-use crate::annots::{AppearanceDevice, Placement};
+use crate::annots::{blend_of, AppearanceDevice, Placement};
 use crate::cache::Fill;
 use crate::copies::{followed, value, Copies};
 use crate::fonts::Faces;
@@ -174,6 +176,7 @@ impl<'a> Artworks<'a> {
             rect,
             no_zoom: flags.no_zoom(),
             no_rotate: flags.no_rotate(),
+            blend: blend_of(doc, dict),
             normal,
             count: self.count.max(1),
             spaces: Arc::clone(&self.spaces),
@@ -373,6 +376,8 @@ pub(crate) struct OnPage {
     rect: Rect,
     no_zoom: bool,
     no_rotate: bool,
+    /// The blend mode the annotation is painted in (ISO 32000-2 12.5.5).
+    blend: BlendMode,
     normal: Normal,
     /// How many 3D annotations its page has.
     count: u64,
@@ -451,27 +456,32 @@ impl OnPage {
         let background = self.view.as_ref().map(|view| view.background);
         let ground = background.map_or(super::WHITE, |background| background.colour);
         let whole = background.is_some_and(|background| background.whole);
-        if let (true, Some(round)) = (whole, round) {
-            let flat = Picture::new(Pixels::Flat(ground), &frame.cancel);
-            within(device, &places.all, |device| {
-                self.lay(Arc::new(flat), round, &frame, sitting, device);
-            });
-        }
+        let round = round.filter(|_| whole);
         let mut lacks = Vec::new();
         if let Some(staged) = &ready {
             lacks.extend((!staged.lost.is_empty()).then_some("LostModel"));
             lacks.extend((!staged.bare.is_empty()).then_some("BareTexture"));
             lacks.extend(staged.cut.then_some("TooManyPlaces"));
         }
-        if let Some(pixels) = pixels {
-            let pixels_of = ready.map_or(Pixels::Flat(ground), Pixels::Of);
-            let picture = Arc::new(Picture::new(pixels_of, &frame.cancel));
-            within(device, &places.shown, |device| {
-                self.lay(Arc::clone(&picture), pixels, &frame, sitting, device);
-                self.overlay(&places, sitting, device);
-            });
-            lacks.extend(picture.is_crowded().then_some("CrowdedPixel"));
-        }
+        let picture = ready.map_or(Pixels::Flat(ground), Pixels::Of);
+        let picture = Arc::new(Picture::new(picture, &frame.cancel));
+        self.as_one(device, |device, blend| {
+            if let Some(round) = round {
+                let flat = Picture::new(Pixels::Flat(ground), &frame.cancel);
+                within(device, &places.all, |device| {
+                    let placed = frame.image_on(round);
+                    self.lay(Arc::new(flat), placed, blend, sitting, device);
+                });
+            }
+            if let Some(pixels) = pixels {
+                within(device, &places.shown, |device| {
+                    let placed = frame.image_on(pixels);
+                    self.lay(Arc::clone(&picture), placed, blend, sitting, device);
+                    self.overlay(&places, sitting, device);
+                });
+            }
+        });
+        lacks.extend(picture.is_crowded().then_some("CrowdedPixel"));
         let view = self.view.as_ref();
         let lens = view.map(|view| (view.overlay, view.projection.lens));
         if let Some((Some(_), Lens::Perspective { .. })) = lens {
@@ -696,17 +706,40 @@ impl OnPage {
         shot
     }
 
-    /// Lays a picture on the pixels of the page it has a sample for each of, or one
-    /// for all of them.
+    /// Runs `draw`, which draws what the annotation shows, so that this is painted as
+    /// one object in the annotation's blend mode: the artwork, its background and what
+    /// is over it are a transparency group (13.6.4.3), and each painted by itself in
+    /// `Normal` comes to that where the mode is `Normal`. `draw` is told the mode to
+    /// paint in, which is the annotation's where `device` takes no group.
+    fn as_one<D: Device>(&self, device: &mut D, draw: impl FnOnce(&mut D, BlendMode)) {
+        if self.blend == BlendMode::Normal {
+            return draw(device, BlendMode::Normal);
+        }
+        let mut state = GraphicsState::new(Matrix::IDENTITY);
+        state.blend = self.blend;
+        let grouped = device.begin_group(Group::default(), &state);
+        let blend = if grouped {
+            BlendMode::Normal
+        } else {
+            self.blend
+        };
+        draw(device, blend);
+        if grouped {
+            device.end_group();
+        }
+    }
+
+    /// Lays a picture where it is `placed`, which is on the pixels of the page it has a
+    /// sample for each of, or one for all of them.
     fn lay(
         &self,
         picture: Arc<Picture>,
-        pixels: [u32; 4],
-        frame: &PixelFrame,
+        placed: Option<Matrix>,
+        blend: BlendMode,
         sitting: &Sitting<'_>,
         device: &mut impl AppearanceDevice,
     ) {
-        let Some(placed) = frame.image_on(pixels) else {
+        let Some(placed) = placed else {
             return;
         };
         let spaces = (*self.spaces).clone();
@@ -719,7 +752,9 @@ impl OnPage {
             inline_dict: Vec::new(),
             inline_data: Vec::new(),
         };
-        device.draw_image(&image, &GraphicsState::new(placed));
+        let mut state = GraphicsState::new(placed);
+        state.blend = blend;
+        device.draw_image(&image, &state);
         device.pop_scope();
     }
 
@@ -746,8 +781,8 @@ impl OnPage {
         device.pop_scope();
     }
 
-    /// Runs the view's `/O` as drawing the artwork does, for what running it
-    /// leaves to whatever is drawn after it.
+    /// Opens what drawing the artwork opens and runs the view's `/O` as that does, for
+    /// what they leave to whatever is drawn after it.
     pub(crate) fn rehearse(
         &self,
         doc: &Arc<CosDocument>,
@@ -756,10 +791,12 @@ impl OnPage {
         device: &mut impl Device,
     ) {
         let form = self.view.as_ref().and_then(|view| view.overlay);
-        if let Some(form) = form {
-            let scope = overlaid(form, doc, provider, op);
-            interpret(OVERLAY, Matrix::IDENTITY, device, &scope);
-        }
+        self.as_one(device, |device, _| {
+            if let Some(form) = form {
+                let scope = overlaid(form, doc, provider, op);
+                interpret(OVERLAY, Matrix::IDENTITY, device, &scope);
+            }
+        });
     }
 }
 

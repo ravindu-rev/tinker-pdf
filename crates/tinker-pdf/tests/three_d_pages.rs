@@ -841,6 +841,54 @@ fn a_view_has_its_form_over_it() {
     assert_eq!(with.warnings, [incomplete("PerspectiveOverlay")]);
 }
 
+/// ISO 32000-2 12.5.5: the artwork and the form over it are painted in the blend mode
+/// the annotation's `/BM` names, as one object: what shows of the two is mixed with the
+/// page, and neither with the other.
+#[test]
+fn an_artwork_is_painted_in_its_annotations_blend_mode() {
+    let objects = |entries: &str| {
+        [
+            annotation(&format!("{AT_ONCE} {entries}")),
+            artwork(&above("/O 7 0 R /BG << /C [1 1 0] >>"), &cubes()),
+            stream(
+                "/Subtype /Form /BBox [-60 -60 60 60]",
+                b"1 0 1 rg -8 -0.4 16 0.8 re f",
+            ),
+        ]
+    };
+    let ground = "0 0.8 0.4 rg 0 0 200 100 re f";
+    let drawn = |content: &str, entries: &str| {
+        let doc = opened("/Annots [5 0 R]", content, &objects(entries));
+        assert_same_every_way(&doc, &plain(), entries);
+        page(&doc, &plain())
+    };
+    let alone = drawn("", "");
+    type Mode = fn(f64, f64) -> f64;
+    let modes: [(&str, Mode); 4] = [
+        ("Normal", |_, over| over),
+        ("Multiply", |under, over| under * over),
+        ("Screen", |under, over| under + over - under * over),
+        ("Difference", |under, over| (under - over).abs()),
+    ];
+    for (name, mode) in modes {
+        let blended = drawn(ground, &format!("/BM /{name}"));
+        assert_eq!(blended.warnings, []);
+        for y in 0..100 {
+            for x in 0..200 {
+                let on = (100..180).contains(&x) && (40..80).contains(&y);
+                let over = pixel(&alone, x, y);
+                let is = pixel(&blended, x, y);
+                for (part, under) in [0.0, 0.8, 0.4].into_iter().enumerate() {
+                    let mixed = mode(under, f64::from(over[part]) / 255.0);
+                    let wanted = if on { mixed } else { under } * 255.0;
+                    let off = (f64::from(is[part]) - wanted).abs();
+                    assert!(off <= 1.0, "{name}: {is:?} at {x} {y}, over {over:?}");
+                }
+            }
+        }
+    }
+}
+
 /// What a page says that shows its first annotation without something.
 fn incomplete(reason: &str) -> RenderWarning {
     RenderWarning::IncompleteArtwork {

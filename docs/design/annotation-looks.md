@@ -57,6 +57,11 @@ a unit of user space and no thicker than 1.5.
 every look as to every other appearance, but for a pop-up's window (Table 170)
 and a redaction's overlay, which is the page's.
 
+**The blend mode.** ISO 32000-2's `/BM` is for whoever paints an appearance to
+paint it in (12.5.5), so no look selects the mode its annotation names. A highlight
+whose annotation names none, or `Normal`, multiplies by itself, so that the text it
+marks reads through it in every reader.
+
 **Contrast.** Where a mark sits on a colour the dictionary gives, it is black
 on a light ground and white on a dark one. A ground is light when
 0.299 r + 0.587 g + 0.114 b is a half or more.

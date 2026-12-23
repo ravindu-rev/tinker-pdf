@@ -64,6 +64,48 @@ fn a_highlight_multiplies_so_the_text_shows_through() {
     );
 }
 
+/// An annotation that names the blend mode it is painted in is painted in it by
+/// whoever draws the appearance (ISO 32000-2 12.5.5), so its highlight does not blend
+/// by itself; no `/BM`, `Normal` and what is no mode leave it to.
+#[test]
+fn a_highlight_leaves_the_mode_its_annotation_names_to_the_page() {
+    let doc = doc();
+    let state = |entries: &str| {
+        let highlight = format!(
+            "<< /Subtype /Highlight /Rect [0 0 100 100] /C [1 0 0] \
+             /QuadPoints [10 60 90 60 10 40 90 40] {entries} >>"
+        );
+        let look = form_of(&doc, &parsed(&doc, &highlight)).expect("an appearance");
+        let state = look
+            .dict
+            .get_dict(doc.intern(b"Resources"))
+            .and_then(|r| r.get_dict(doc.intern(b"ExtGState")))
+            .and_then(|s| s.get_dict(doc.intern(b"GS0")))
+            .cloned();
+        let selected = text_of(&look).matches("/GS0 gs\n").count();
+        assert_eq!(selected, usize::from(state.is_some()), "{entries}");
+        state
+    };
+    let blend = |state: Option<Dict>| state.and_then(|s| s.get_name(doc.intern(b"BM")));
+    let multiply = Some(doc.intern(b"Multiply"));
+
+    for mode in [
+        "",
+        "/BM /Normal",
+        "/BM /Compatible",
+        "/BM /Sideways",
+        "/BM 7",
+    ] {
+        assert_eq!(blend(state(mode)), multiply, "{mode}");
+    }
+    for mode in ["/BM /Multiply", "/BM /Darken", "/BM /Luminosity"] {
+        assert_eq!(state(mode), None, "{mode}");
+        let half = state(&format!("{mode} /CA 0.5")).expect("a state for its opacity");
+        assert_eq!(half.get_number(doc.intern(b"ca")), Some(0.5));
+        assert_eq!(blend(Some(half)), None, "{mode}");
+    }
+}
+
 /// The corner order of `/QuadPoints` is the classic trap: taken in
 /// sequence it draws a bow tie rather than a rectangle.
 #[test]

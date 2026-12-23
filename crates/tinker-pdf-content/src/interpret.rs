@@ -1499,7 +1499,7 @@ pub fn interpret<D: Device, F: FontSource>(
     device: &mut D,
     fonts: &F,
 ) {
-    interpret_steps(content, initial, device, fonts, 0);
+    interpret_steps(content, initial, device, fonts, 0, None);
 }
 
 /// [`interpret`] for a stream reached by reference, with no name to run it
@@ -1514,7 +1514,35 @@ pub fn interpret_stream<D: Device, F: FontSource>(
     fonts: &F,
     stream: u64,
 ) {
-    interpret_steps(content, initial, device, fonts, stream);
+    interpret_steps(content, initial, device, fonts, stream, None);
+}
+
+/// How what a stream draws is painted as one object, a transparency group (11.6.6):
+/// an annotation's appearance, in the blend mode its dictionary gives (ISO 32000-2
+/// 12.5.5).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Composition {
+    /// The group the stream is.
+    pub group: Group,
+    /// The blend mode it is painted with, over what is on the page.
+    pub blend: BlendMode,
+    /// The box that clips it, in the stream's own space.
+    pub bbox: Option<[f64; 4]>,
+}
+
+/// [`interpret_stream`] for a stream painted as `composition` says: its box is the
+/// clip, and inside it the device is handed one group, whose elements start from a
+/// blend mode of `Normal`. A device that declines the group is handed the elements
+/// alone, in the group's own mode, as it is a form's.
+pub fn interpret_group<D: Device, F: FontSource>(
+    content: &[u8],
+    initial: Matrix,
+    device: &mut D,
+    fonts: &F,
+    stream: u64,
+    composition: &Composition,
+) {
+    interpret_steps(content, initial, device, fonts, stream, Some(composition));
 }
 
 /// [`interpret`], counting what the run read into `work`: every token the
@@ -1533,7 +1561,7 @@ pub fn interpret_counted<D: Device, F: FontSource>(
     fonts: &F,
     work: &Work,
 ) {
-    interpret_steps(content, initial, device, fonts, 0).count_into(work);
+    interpret_steps(content, initial, device, fonts, 0, None).count_into(work);
 }
 
 /// [`interpret`] for operators that go on from others: begun in `state`, with
@@ -1604,11 +1632,24 @@ fn interpret_steps<F: FontSource>(
     device: &mut dyn Device,
     fonts: &F,
     stream: u64,
+    composition: Option<&Composition>,
 ) -> Steps {
     let mut interp = Interpreter::new(device, fonts, initial, content.len());
     if stream != 0 {
         interp.streams.push(stream);
         interp.running = stream;
+    }
+    let mut grouped = false;
+    if let Some(Composition { group, blend, bbox }) = composition {
+        interp.device.save_state();
+        if let Some(quad) = interp.bbox_quad(*bbox) {
+            interp.device.clip_path(&quad, &interp.gs, false);
+        }
+        interp.gs.blend = *blend;
+        grouped = interp.device.begin_group(*group, &interp.gs);
+        if grouped {
+            interp.gs.blend = BlendMode::Normal;
+        }
     }
     interp.run(content);
     // 14.6.2: a stream may end with scopes still open, and a device left
@@ -1618,6 +1659,12 @@ fn interpret_steps<F: FontSource>(
     // clip and mask what it draws next — an annotation's appearance after the
     // page's content — by this stream's state.
     interp.close_open_saves();
+    if grouped {
+        interp.device.end_group();
+    }
+    if composition.is_some() {
+        interp.device.restore_state();
+    }
     interp.steps
 }
 
@@ -5698,6 +5745,83 @@ mod tests {
             "the glyph's procedure would be the seventeenth"
         );
         assert_eq!(device.count(EventKind::DepthRefused), 1);
+    }
+
+    /// 11.6.6: a stream painted as a group is one object. The device is handed its box
+    /// as the clip, the group in its own mode, and in it what the stream draws, from
+    /// `Normal`; and is left as it was whatever the stream leaves open. A device that
+    /// declines the group is handed the same in the group's mode.
+    #[test]
+    fn a_stream_painted_as_a_group_is_one_object_in_its_mode() {
+        let composition = Composition {
+            group: Group {
+                isolated: false,
+                knockout: true,
+                space: None,
+            },
+            blend: BlendMode::Screen,
+            bbox: Some([1.0, 2.0, 3.0, 5.0]),
+        };
+        let doubled = Matrix {
+            a: 2.0,
+            d: 2.0,
+            ..Matrix::IDENTITY
+        };
+        for groups in [true, false] {
+            let mut device = RecordingDevice::new().answering(Answers {
+                groups,
+                ..Answers::default()
+            });
+            interpret_group(
+                b"/L BMC q 0 0 5 5 re f",
+                doubled,
+                &mut device,
+                &Groups { group: None },
+                7,
+                &composition,
+            );
+            let kinds: Vec<EventKind> = device.events().iter().map(Event::kind).collect();
+            let mut expected = vec![EventKind::SaveState, EventKind::ClipPath];
+            expected.push(EventKind::BeginGroup);
+            expected.extend([
+                EventKind::BeginMarkedContent,
+                EventKind::SaveState,
+                EventKind::FillPath,
+                EventKind::EndMarkedContent,
+                EventKind::RestoreState,
+            ]);
+            expected.extend(groups.then_some(EventKind::EndGroup));
+            expected.push(EventKind::RestoreState);
+            assert_eq!(kinds, expected, "accepted: {groups}");
+
+            assert_eq!(groups_offered(&device), vec![composition.group]);
+            assert_eq!(
+                alphas(&device, EventKind::BeginGroup),
+                vec![(1.0, 1.0, BlendMode::Screen)]
+            );
+            let inside = if groups {
+                BlendMode::Normal
+            } else {
+                BlendMode::Screen
+            };
+            assert_eq!(
+                alphas(&device, EventKind::FillPath),
+                vec![(1.0, 1.0, inside)],
+                "accepted: {groups}"
+            );
+            let clip: Vec<_> = device
+                .of_kind(EventKind::ClipPath)
+                .filter_map(|event| match event {
+                    Event::ClipPath { path, .. } => path.first().copied(),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                clip,
+                vec![PathSegment::MoveTo { x: 2.0, y: 4.0 }],
+                "the box in the stream's own space"
+            );
+        }
     }
 
     /// A form that is not a transparency group is not offered at all.

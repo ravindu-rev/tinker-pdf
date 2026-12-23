@@ -1,6 +1,7 @@
 //! Reading an annotation's dictionary: each entry as its table says it is, or
 //! [`Malformed`].
 
+use crate::build::BlendMode;
 use crate::object::{Dict, Object};
 use crate::pages::Rect;
 use crate::resolve::Resolve;
@@ -22,6 +23,18 @@ pub(super) fn rect_of(doc: &dyn Resolve, dict: &Dict) -> Option<Rect> {
 pub(super) fn drawable(rect: Rect) -> Option<Rect> {
     let sane = [rect.x0, rect.y0, rect.x1, rect.y1].into_iter().all(sane);
     (sane && !rect.is_empty()).then_some(rect)
+}
+
+/// The blend mode an annotation is painted onto its page in, by its `/BM` (ISO 32000-2
+/// Table 166), a name: `Normal` where it has none, or none of a mode (11.3.5).
+///
+/// It is for whoever paints the appearance to paint it so, as one object (12.5.5).
+pub(crate) fn blend_of(doc: &dyn Resolve, annotation: &Dict) -> BlendMode {
+    doc.resolve_key(annotation, doc.intern(b"BM"))
+        .as_name()
+        .and_then(|name| doc.name_bytes(name))
+        .and_then(|name| BlendMode::from_name(&name))
+        .unwrap_or(BlendMode::Normal)
 }
 
 /// The largest magnitude a number read here may have: Annex C's limit on a

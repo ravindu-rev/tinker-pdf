@@ -4,6 +4,8 @@ mod look_support;
 mod render_support;
 mod written_support;
 
+use std::collections::BTreeSet;
+
 use look_support::{edited, pdf_file, stream_object};
 use tinker_pdf::{Document, RenderOptions};
 use tinker_pdf_cos::{Dict, DocumentEditor, Name, ObjRef, Object};
@@ -90,4 +92,87 @@ fn a_flattened_page_draws_what_it_drew() {
     let count = |document: &Document| document.page(0).expect("the page").annotations().len();
     assert_eq!((count(&kept), count(&flattened)), (2, 0));
     assert!(pixels(&kept) == pixels(&flattened), "the pixels differ");
+}
+
+/// **A flattened annotation is still painted in its blend mode** (ISO 32000-2
+/// 12.5.5), as the group its form's `/Group` makes it, or the one a form without one
+/// is. Annotations share an appearance that paints past its box and over itself, at
+/// rectangles that lie over one another, fitted as they are and turned and scaled: two
+/// in one mode, one in another, and after them one with none and one with `Normal`'s
+/// other name. Those two are painted an object at a time, which a group that is neither
+/// isolated nor knocking out comes to but for how it rounds.
+#[test]
+fn a_flattened_annotation_keeps_its_blend_mode() {
+    const ANNOTATIONS: [(&str, &str); 5] = [
+        ("10 10 50 30", "/BM /Multiply"),
+        ("30.3 20.7 88.1 61.9", "/BM /Screen"),
+        ("5 40 45 90", "/BM /Multiply"),
+        ("60 5 95 45", ""),
+        ("40 50 70 95", "/BM /Compatible"),
+    ];
+    // The form's group, how many of the annotations are on the page, how many forms
+    // they are painted by, and how many levels of a colour rounding may make.
+    let kinds = [
+        ("", 5, 2, 0),
+        ("/Group << /S /Transparency >>", 3, 1, 0),
+        ("/Group << /S /Transparency >>", 5, 1, 2),
+        ("/Group << /S /Transparency /I true >>", 3, 1, 0),
+        ("/Group << /S /Transparency /K true >>", 3, 1, 0),
+    ];
+    for (group, count, forms, levels) in kinds {
+        for matrix in ["", "/Matrix [0 2 -2 0 3 1]"] {
+            let what = format!("{group} {matrix}");
+            let annotations = &ANNOTATIONS[..count];
+            let annots: Vec<_> = (0..count).map(|at| format!("{} 0 R", 6 + at)).collect();
+            let mut objects = vec![
+                b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+                b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+                format!(
+                    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << >> \
+                     /Contents 4 0 R /Annots [{}] >>",
+                    annots.join(" ")
+                )
+                .into_bytes(),
+                stream_object(
+                    "",
+                    b"0.4 0.8 0.6 rg 0 0 100 55 re f 0.9 0.7 0.2 rg 35 0 30 100 re f",
+                ),
+                stream_object(
+                    &format!(
+                        "/Type /XObject /Subtype /Form /BBox [4 2 44 22] {group} {matrix} \
+                         /Resources << /ExtGState << /GS << /BM /Multiply /ca 0.5 >> >> >>"
+                    ),
+                    b"0.6 0.4 0.8 rg -30 -30 60 200 re f /GS gs 0.2 1 0.4 rg 20 -30 200 200 re f",
+                ),
+            ];
+            objects.extend(annotations.iter().map(|(rect, mode)| {
+                format!(
+                    "<< /Type /Annot /Subtype /Square /Rect [{rect}] {mode} /AP << /N 5 0 R >> >>"
+                )
+                .into_bytes()
+            }));
+            let file = pdf_file(&objects);
+            let kept = Document::open(file.clone()).expect("it opens");
+            let flattened = edited(&what, file, |editor| {
+                assert_eq!(editor.flatten_annotations(0), Some(count), "{what}");
+            });
+            for (kept, flattened) in pixels(&kept).iter().zip(pixels(&flattened)) {
+                let differ = kept.iter().zip(&flattened).map(|(a, b)| a.abs_diff(*b));
+                assert!(differ.max() <= Some(levels), "{what}: the pixels");
+            }
+
+            // One graphics state a mode, and one copy at most of the form.
+            let cos = flattened.cos();
+            let page = &tinker_pdf_cos::pages::collect(cos)[0];
+            let resources = page.resources.clone().expect("the page's resources");
+            let table = |category: &[u8]| {
+                let table = cos.resolve_key(&resources, cos.intern(category));
+                table.as_dict().cloned().expect("its table")
+            };
+            assert_eq!(table(b"ExtGState").len(), 2, "{what}");
+            let table = table(b"XObject");
+            let drawn: BTreeSet<_> = table.iter().filter_map(|(_, r)| r.as_objref()).collect();
+            assert_eq!((table.len(), drawn.len()), (count, forms), "{what}");
+        }
+    }
 }

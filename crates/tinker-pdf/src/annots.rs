@@ -10,10 +10,28 @@
 //! onto the annotation's rectangle. Getting it wrong shifts every annotation
 //! in the file by a little, which is the kind of bug that survives review
 //! because each individual page still looks plausible.
+//!
+//! # The mode it is painted in
+//!
+//! The appearance is one transparency group, composited with the page and the
+//! annotations painted before it, and the annotation's `/BM`, an entry of ISO
+//! 32000-2, is the blend mode it is composited in. It is read whatever version the
+//! document declares. This rests on the PDF Association's errata to 32000-2
+//! (`github.com/pdf-association/pdf-issues` at `d9b2519`,
+//! `docs/32000-2-2020/clause12.md`): under 12.5.2, issues 23 and 34, which ISO has
+//! approved, take `BM` out of the entries a reader ignores when it renders an
+//! appearance and leave `CA` and `ca` among them; under 12.5.5, issue 850, which is
+//! not marked so, has the group composited "using the value of the BM entry in the
+//! annotation dictionary" and a soft mask of `None`. The Arlington model
+//! (`github.com/pdf-association/arlington-pdf-model` at `0983c7d`) gives the entry
+//! to every annotation since 2.0: a name, never an array of them, and `Normal` where
+//! there is none.
 
 use std::sync::Arc;
 
-use tinker_pdf_content::{interpret, interpret_stream, replay, Device, Event, Matrix};
+use tinker_pdf_content::{
+    interpret_group, interpret_stream, replay, BlendMode, Composition, Device, Event, Matrix,
+};
 use tinker_pdf_cos::{marks_a_view, pages as cos_pages, CosDocument, Dict, Object, Rect};
 use tinker_pdf_render::{DisplayRecorder, PixelFrame, RenderWarning, Renderer};
 
@@ -377,12 +395,7 @@ pub(crate) fn record(
                 provider,
                 op.clone(),
             );
-            interpret(
-                &appearance.content,
-                appearance.transform,
-                recorder,
-                &resources,
-            );
+            appearance.interpret(appearance.transform, recorder, &resources, 0);
             drop(recorder.take());
             return push(Kept::Placed(appearance), artwork, markup);
         }
@@ -398,12 +411,7 @@ pub(crate) fn record(
             provider,
             Operation::none(),
         ));
-        interpret(
-            &appearance.content,
-            appearance.transform,
-            recorder,
-            &resources,
-        );
+        appearance.interpret(appearance.transform, recorder, &resources, 0);
         let events = recorder.take();
         push(Kept::Calls { scope, events }, artwork, markup);
     });
@@ -725,8 +733,9 @@ fn bounds_through(matrix: &Matrix, rect: Rect) -> (f64, f64, f64, f64) {
 
 /// An annotation's normal appearance, ready to draw: the content with its
 /// `/BBox` clip in front, where 12.5.5's fit puts it, the resources it resolves
-/// names in, the `/Rect` it was fitted onto, and whether 12.5.3's `/NoZoom`
-/// and `/NoRotate` place it at render time ([`Placement`]).
+/// names in, the `/Rect` it was fitted onto, whether 12.5.3's `/NoZoom`
+/// and `/NoRotate` place it at render time ([`Placement`]), and how it is painted
+/// where its dictionary has a blend mode for it.
 ///
 /// Split out of `draw_one` so that the page and `Page::render_annotation`
 /// draw an annotation with one piece of code: the page ignores why a
@@ -740,10 +749,26 @@ pub(crate) struct Appearance {
     no_rotate: bool,
     /// Whether it has a `/BBox`, so that nothing it draws is outside `rect`.
     bounded: bool,
+    /// ISO 32000-2 12.5.5: "The transparency group shall be composited with a
+    /// backdrop consisting of the page content along with any previously painted
+    /// annotations, using the value of the BM entry in the annotation dictionary".
+    /// `None` for `Normal`, in which the group's elements painted one by one are the
+    /// group, and the box that clips them is in front of the content.
+    composited: Option<Composited>,
     /// The appearance stream's own reference, packed `num << 16 | gen` as a
     /// form's identity is ([`tinker_pdf_content::Form::stream`]): the stream
     /// a sequence it opens is in (14.7.4.2).
     stream: u64,
+}
+
+/// How an appearance is painted that is painted as one object.
+struct Composited {
+    /// The annotation's `/BM`, which is not `Normal`.
+    blend: BlendMode,
+    /// The form's `/BBox`, which clips it (8.10.2).
+    bbox: Option<[f64; 4]>,
+    /// The form's dictionary, whose `/Group` says what group it is.
+    form: Dict,
 }
 
 impl Appearance {
@@ -759,6 +784,36 @@ impl Appearance {
     /// rather than recording its calls once.
     pub(crate) fn is_placed(&self) -> bool {
         self.no_zoom || self.no_rotate
+    }
+
+    /// Runs the appearance through `device`, placed by `transform`, its names
+    /// resolved in `resources` and each sequence it opens in `stream`, or in none
+    /// where that is 0 (14.7.4.2).
+    fn interpret<D: Device>(
+        &self,
+        transform: Matrix,
+        device: &mut D,
+        resources: &PageResources,
+        stream: u64,
+    ) {
+        let Some(Composited { blend, bbox, form }) = &self.composited else {
+            return interpret_stream(&self.content, transform, device, resources, stream);
+        };
+        let composition = Composition {
+            // 12.5.5: a stream with no `/Group` is "a non-isolated, non-knockout
+            // transparency group".
+            group: resources.transparency_group(form).unwrap_or_default(),
+            blend: *blend,
+            bbox: *bbox,
+        };
+        interpret_group(
+            &self.content,
+            transform,
+            device,
+            resources,
+            stream,
+            &composition,
+        );
     }
 
     /// The transform the appearance is drawn through under `placement`:
@@ -841,9 +896,11 @@ pub(crate) fn prepare(
     // Written as a content prefix rather than a second clip implementation:
     // `transform` already carries the form's own `/Matrix`, so a rectangle in
     // form space lands exactly where the spec puts it, and `W n` here behaves
-    // the way `W n` behaves everywhere else by construction.
+    // the way `W n` behaves everywhere else by construction. One that is painted as
+    // a group is clipped as the group is.
+    let composited = composited(doc, annotation, form_dict, bbox);
     let bounds = bbox.filter(|bbox| !bbox.is_empty() && bbox.is_finite());
-    let content = match bounds {
+    let content = match bounds.filter(|_| composited.is_none()) {
         Some(bbox) => {
             let mut clipped = format!(
                 "q {} {} {} {} re W n\n",
@@ -874,8 +931,33 @@ pub(crate) fn prepare(
         no_zoom: flags.no_zoom(),
         no_rotate: flags.no_rotate(),
         bounded: bounds.is_some(),
+        composited,
         stream: (u64::from(form.num) << 16) | u64::from(form.gen),
     })
+}
+
+/// How the appearance `form` of `annotation` is painted where that is in a blend mode
+/// other than `Normal`: as one group, inside `bbox`.
+fn composited(
+    doc: &CosDocument,
+    annotation: &Dict,
+    form: &Dict,
+    bbox: Option<Rect>,
+) -> Option<Composited> {
+    let blend = blend_of(doc, annotation);
+    (blend != BlendMode::Normal).then(|| Composited {
+        blend,
+        bbox: bbox.map(|bbox| [bbox.x0, bbox.y0, bbox.x1, bbox.y1]),
+        form: form.clone(),
+    })
+}
+
+/// The blend mode `annotation` is painted in, its `/BM`: `/Compatible`, a name that is
+/// no mode's and a value that is no name are `Normal`, as none is.
+pub(crate) fn blend_of(doc: &CosDocument, annotation: &Dict) -> BlendMode {
+    let mode = doc.resolve_key(annotation, doc.intern(b"BM"));
+    let name = mode.as_name().and_then(|name| doc.name_bytes(name));
+    name.map_or(BlendMode::Normal, |name| BlendMode::from_name(&name))
 }
 
 /// `annotation`'s `/F`, every bit clear where it has none.
@@ -987,12 +1069,7 @@ pub(crate) fn draw_prepared(
         provider,
         op.clone(),
     )));
-    interpret(
-        &appearance.content,
-        appearance.transform_at(placement),
-        device,
-        &resources,
-    );
+    appearance.interpret(appearance.transform_at(placement), device, &resources, 0);
     device.pop_scope();
 }
 
@@ -1012,8 +1089,7 @@ pub(crate) fn read_prepared(
 ) -> Vec<String> {
     let resources =
         PageResources::from_dict_in(doc, appearance.resources.clone(), provider, op.clone());
-    interpret_stream(
-        &appearance.content,
+    appearance.interpret(
         appearance.transform_at(placement),
         device,
         &resources,

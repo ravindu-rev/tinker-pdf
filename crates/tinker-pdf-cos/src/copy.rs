@@ -162,6 +162,27 @@ impl Copies {
         Some(out)
     }
 
+    /// A copy of the form at `form` of `source` whose dictionary says `unsaid` too, in
+    /// the source's names: one beside the copy of the form as it is, for whatever else
+    /// draws that.
+    pub(crate) fn saying<T: CopyInto>(
+        &mut self,
+        into: &mut T,
+        source: &CosDocument,
+        form: ObjRef,
+        unsaid: impl IntoIterator<Item = (Name, Object)>,
+    ) -> Option<Object> {
+        let loaded = source.get(form).ok()?;
+        let mut dict = loaded.as_stream()?.dict.clone();
+        for (key, value) in unsaid {
+            dict.insert(key, value);
+        }
+        let copied = self.stream(into, source, form, &dict, 1)?;
+        let target = into.next_number();
+        into.write_stream(target, copied);
+        Some(Object::Ref(target))
+    }
+
     /// The stream at `r`, whose dictionary is `dict`: its raw bytes, which are
     /// plaintext once the source has been authenticated, under its dictionary
     /// with the references inside it remapped — and a form's content

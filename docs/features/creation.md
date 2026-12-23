@@ -416,7 +416,8 @@ one source that share them, and a page placed under two names is one form
 
 - **What is placed** is the page as it is shown: within its crop box, turned as
   it is, with the appearances a viewer shows of its annotations, each where
-  12.5.5 puts it and in the layer it is in. Links and fields do nothing there.
+  12.5.5 puts it, in the blend mode its `/BM` names and in the layer it is in.
+  Links and fields do nothing there.
   `size()` is how large the source shows it, in points; an SVG's is what its
   root element says, by its `width` and `height`, by one of them and the shape
   of its `viewBox`, or by the `viewBox` alone, a unit of it a CSS pixel.

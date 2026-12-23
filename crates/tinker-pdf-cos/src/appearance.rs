@@ -124,6 +124,7 @@ mod tests;
 pub use own::{StandIn, StandInAsked, StandIns};
 pub(crate) use widget::{button, signature, ButtonStyle};
 
+pub(crate) use entries::blend_of;
 use entries::{drawable, opacity_of, rect_of};
 use own::Objects;
 

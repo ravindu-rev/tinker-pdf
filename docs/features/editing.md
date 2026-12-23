@@ -1556,7 +1556,10 @@ not viewed or a pop-up draws nothing. A 3D annotation is its normal appearance
 there, so a markup made for a view of its artwork (13.6.6) draws nothing either.
 The appearances are drawn as a stamp over the page is: under names the page's
 resources, its own or inherited, do not have; from a stream of their own after
-the page's; and outside whatever those leave changed or open.
+the page's; and outside whatever those leave changed or open. One
+whose annotation has a `/BM` (ISO 32000-2) is still painted in that blend mode,
+which a graphics state of the page's selects, as one transparency group: its form
+where that says it is one, and else a copy of the form that does.
 
 **Annotation looks.** What each reads from its dictionary; the looks themselves are
 stated in [annotation-looks](../design/annotation-looks.md):
@@ -2520,7 +2523,8 @@ password that opens it.
 - `crates/tinker-pdf/tests/flatten_policies.rs` — a page's pixels before its
   annotations are flattened and after, twice over, where it draws with resources
   it inherits and its content ends with the state changed, a save open and a
-  hidden layer's sequence open.
+  hidden layer's sequence open; and where its annotations have blend modes, over
+  forms of every kind of group and of none.
 - `crates/tinker-pdf-cos/tests/form_transactions.rs` — `transaction`
   restores the first four fields (the fifth, the trailer entries, is
   `trailer_overlay.rs`'s).

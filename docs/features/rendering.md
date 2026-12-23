@@ -2162,7 +2162,11 @@ page's displayed size. Pixel dimensions round *outward* — a page never loses
 its last row or column; A4 at 150 dpi is 1240×1755. A page whose area would
 exceed `MAX_PAGE_PIXELS` (67.1 Mpx) renders whole at a smaller scale and
 says so, because a complete page at lower resolution beats a fragment.
-Annotation appearance streams draw over the content when asked (12.5.5).
+Annotation appearance streams draw over the content when asked (12.5.5). One
+whose annotation has a `/BM` other than `Normal` (ISO 32000-2, read whatever
+version the document declares) is painted as one transparency group in that blend
+mode, over the page and the annotations before it, isolated or knocking out where
+its form's `/Group` says so (`annots.rs`'s `Appearance::interpret`).
 `Page::pixel_size` returns that size without rendering, because a caller who
 tiles has to compute a lattice against the same three rules the renderer
 applies — outward rounding, a non-finite or non-positive scale read as 1.0,
@@ -3832,8 +3836,9 @@ walk as it stops a replay, and a host may stop stepping and drop the render
   cropped, at 0.5x to 4x, and over ruling 5's image-run page, each patched
   over the page before the edit, to the full render after it, pixels and
   warnings; `an_entry_that_is_an_object_of_its_own_changes_its_annotation` does
-  the same for a rectangle, an appearance and a layer that are objects of their
-  own and all the update writes; `a_patch_renders_only_its_rectangle` counts the
+  the same for a rectangle, an appearance, a blend mode and a layer that are
+  objects of their own and all the update writes;
+  `a_patch_renders_only_its_rectangle` counts the
   rectangle's pixels and the grown rectangle's; the rest hold an edit no pixel
   shows and every `PatchFallback`. `tinker-pdf-render`'s
   `a_tile_reports_where_an_image_meets_a_run_outside_it` holds `RunReach` over
@@ -3958,7 +3963,14 @@ walk as it stops a replay, and a host may stop stepping and drop the render
   `placed_annotation_output_is_pinned` pins one; `svg_output.rs`'s
   `to_svg_writes_the_annotations_the_screen_draws` holds the SVG writer's
   annotations to a twin; and `annots.rs`'s unit tests work the flag table and
-  the placement by hand.
+  the placement by hand. `annotation_appearances.rs`'s
+  `an_annotation_is_painted_in_its_blend_mode` works six modes out by their
+  formulas over an isolated group and one that is not, and where `/NoZoom` places
+  it, and holds every way a page is drawn to the same pixels: on threads, in steps,
+  in bands, from a display list and from a command stream;
+  `a_blend_mode_is_read_in_every_version` holds it across versions, and
+  `an_annotations_blend_mode_reaches_every_reading_of_its_page` to what the SVG
+  writer refuses, vector data's scopes, the analysis and an annotation alone.
 - 3D annotations: `three_d_pages.rs`'s `views_draw_into_the_page` holds a page's
   pixels in an annotation's rectangle to the scene drawn by itself;
   `a_page_with_artworks_is_the_same_however_it_is_drawn` holds tiles, bands, a

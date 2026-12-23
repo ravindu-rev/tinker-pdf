@@ -558,6 +558,38 @@ pub enum BlendMode {
 }
 
 impl BlendMode {
+    /// The sixteen, in 11.3.5's order.
+    const ALL: [BlendMode; 16] = [
+        BlendMode::Normal,
+        BlendMode::Multiply,
+        BlendMode::Screen,
+        BlendMode::Overlay,
+        BlendMode::Darken,
+        BlendMode::Lighten,
+        BlendMode::ColorDodge,
+        BlendMode::ColorBurn,
+        BlendMode::HardLight,
+        BlendMode::SoftLight,
+        BlendMode::Difference,
+        BlendMode::Exclusion,
+        BlendMode::Hue,
+        BlendMode::Saturation,
+        BlendMode::Color,
+        BlendMode::Luminosity,
+    ];
+
+    /// The mode a `/BM` of `name` is, `/Compatible` being `/Normal`, or `None` for a
+    /// name 11.3.5 does not give one.
+    #[must_use]
+    pub fn from_name(name: &[u8]) -> Option<BlendMode> {
+        if name == b"Compatible" {
+            return Some(BlendMode::Normal);
+        }
+        BlendMode::ALL
+            .into_iter()
+            .find(|mode| mode.pdf_name() == name)
+    }
+
     /// The name a graphics state's `/BM` gives the mode (11.3.5, Tables 136 and
     /// 137), without its slash.
     #[must_use]
@@ -12918,7 +12950,9 @@ mod graphics_tests {
         );
     }
 
-    /// Every one of 11.3.5's sixteen modes reaches `/BM` under its own name.
+    /// Every one of 11.3.5's sixteen modes reaches `/BM` under its own name, and is
+    /// the mode that name is read as; `/Compatible` is `/Normal`, and no other name is
+    /// a mode's.
     #[test]
     fn every_blend_mode_reaches_the_state_under_its_own_name() {
         let modes = [
@@ -12962,6 +12996,13 @@ mod graphics_tests {
                 Some(*spelling),
                 "mode {index}"
             );
+        }
+        for (mode, spelling) in modes {
+            assert_eq!(BlendMode::from_name(spelling), Some(mode));
+        }
+        assert_eq!(BlendMode::from_name(b"Compatible"), Some(BlendMode::Normal));
+        for name in [&b""[..], b"multiply", b"Multiply ", b"None"] {
+            assert_eq!(BlendMode::from_name(name), None);
         }
     }
 

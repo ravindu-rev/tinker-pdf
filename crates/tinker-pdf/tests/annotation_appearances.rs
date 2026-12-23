@@ -19,14 +19,17 @@
 //! computed again here from its numbers and the dictionary's entries.
 
 use tinker_pdf::{
-    Document, ImageData, RenderOptions, RenderWarning, SeparationOptions, StampPlacement, Usage,
+    Band, BandSink, BandedPage, Bitmap, BlendMode, CommandStream, Document, ImageData, Parallelism,
+    RenderOptions, RenderWarning, SeparationOptions, StampPlacement, SvgOptions, SvgWarning, Usage,
+    VectorOptions, VectorScope,
 };
 
 mod look_support;
 mod render_support;
 mod written_support;
 use look_support::{
-    between, bytes, edited, near, page_file, stream_object, unlooked, Look, FIRST_OBJECT, WHITE,
+    between, bytes, edited, near, page_file, pdf_file, stream_object, unlooked, Look, FIRST_OBJECT,
+    WHITE,
 };
 use render_support::{placed_page, PLACED_FIT, PLACED_RECT};
 
@@ -428,6 +431,345 @@ fn no_zoom_and_no_rotate_keep_their_fixed_corner() {
                     "{case}: the flags move the annotation exactly where the clause moves it"
                 );
             }
+        }
+    }
+}
+
+// ---- blend modes (ISO 32000-2 12.5.5) -------------------------------------------
+
+/// The page's ground, and the two colours an appearance paints: the first on its left,
+/// the second on its right, and the second over the first in the middle.
+const GROUND: [f64; 3] = [0.4, 0.8, 0.6];
+const FIRST: [f64; 3] = [0.6, 0.4, 0.8];
+const SECOND: [f64; 3] = [0.2, 1.0, 0.4];
+
+/// A 60 by 40 page of the ground, and an annotation in [10 10 50 30] whose appearance
+/// paints past its `/BBox` on every side: the annotation has `entries` besides, the
+/// form has `form`, and the second colour is painted in the graphics state `state`.
+fn blended_page(entries: &str, form: &str, state: &str) -> Vec<u8> {
+    let painted = format!(
+        "{} rg -30 -30 60 200 re f\n/GS gs {} rg 20 -30 200 200 re f",
+        operands(FIRST),
+        operands(SECOND)
+    );
+    ground_page(
+        "/Annots [5 0 R]",
+        &[
+            format!(
+                "<< /Type /Annot /Subtype /Square /Rect [10 10 50 30] /AP << /N 6 0 R >> \
+                 {entries} >>"
+            )
+            .into_bytes(),
+            stream_object(
+                &format!(
+                    "/Type /XObject /Subtype /Form /BBox [0 0 40 20] {form} \
+                     /Resources << /ExtGState << /GS << {state} >> >> >>"
+                ),
+                painted.as_bytes(),
+            ),
+        ],
+    )
+}
+
+/// A 60 by 40 page of `entries` that paints the ground, and `objects`, from object 5
+/// on.
+fn ground_page(entries: &str, objects: &[Vec<u8>]) -> Vec<u8> {
+    let content = format!("{} rg 0 0 60 40 re f", operands(GROUND));
+    let mut all = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 60 40] /Resources << >> \
+             /Contents 4 0 R {entries} >>"
+        )
+        .into_bytes(),
+        stream_object("", content.as_bytes()),
+    ];
+    all.extend_from_slice(objects);
+    pdf_file(&all)
+}
+
+/// The operands `rg` sets a colour by.
+fn operands(colour: [f64; 3]) -> String {
+    colour.map(|part| part.to_string()).join(" ")
+}
+
+/// The rows a render in bands hands over, one after another.
+#[derive(Default)]
+struct Rows(Vec<u8>);
+
+impl BandSink for Rows {
+    fn begin(&mut self, _: &BandedPage) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    fn band(&mut self, band: &Band<'_>) -> std::io::Result<()> {
+        self.0.extend_from_slice(band.data);
+        Ok(())
+    }
+
+    fn end(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The page of `file`, which every way there is of drawing it draws alike: whole, on
+/// threads, a step at a time and in bands, from the page and from its display list,
+/// and from its command stream.
+#[track_caller]
+fn drawn_every_way(file: &[u8], what: &str) -> Bitmap {
+    let document = Document::open(file.to_vec()).expect("it opens");
+    let page = document.page(0).expect("a page");
+    let list = page.display_list();
+    let options = RenderOptions::default();
+    let threads = RenderOptions {
+        parallelism: Parallelism::Threads(4),
+        ..options.clone()
+    };
+    let direct = page.render(&options);
+    let stream = CommandStream::parse(&page.command_stream()).expect("it parses");
+    let mut ways = vec![
+        ("on threads", page.render(&threads)),
+        ("in steps", page.render_progressively(&options).finish()),
+        ("listed", list.render(&options)),
+        ("listed, on threads", list.render(&threads)),
+        (
+            "listed, in steps",
+            list.render_progressively(&options).finish(),
+        ),
+        ("from its command stream", stream.render(&options)),
+    ]
+    .into_iter()
+    .map(|(way, bitmap)| (way, bitmap.data))
+    .collect::<Vec<_>>();
+    let [mut bands, mut listed] = [Rows::default(), Rows::default()];
+    page.render_into(&options, 7, &mut bands).expect("its rows");
+    list.render_into(&options, 7, &mut listed)
+        .expect("its rows");
+    ways.extend([("in bands", bands.0), ("listed, in bands", listed.0)]);
+    for (way, data) in ways {
+        assert!(data == direct.data, "{what}: {way}");
+    }
+    direct
+}
+
+/// **An appearance is painted as one object in the blend mode its annotation's
+/// dictionary gives** (12.5.5): the page under each of its colours is mixed with the
+/// one on top alone, by the mode's own formula (11.3.5), and nothing is drawn outside
+/// its `/BBox`. `Normal`, its other name, no name and one no table lists replace the
+/// page.
+///
+/// The form's `/Group` says whether what is inside it starts from the page: a colour
+/// that is itself multiplied multiplies nothing in an isolated group, and the page in
+/// another, before the group does. Every way of drawing the page does so, and where a
+/// flag places the annotation too.
+#[test]
+fn an_annotation_is_painted_in_its_blend_mode() {
+    type Mode = fn(f64, f64) -> f64;
+    let normal: Mode = |_, s| s;
+    let multiply: Mode = |b, s| b * s;
+    let is_painted = |entries: &str, form: &str, state: &str, mode: Mode, second: Mode| {
+        let what = format!("{entries} {form} {state}");
+        let bitmap = drawn_every_way(&blended_page(entries, form, state), &what);
+        let mixed = |mode: Mode, under: [f64; 3], over: [f64; 3]| {
+            [0, 1, 2].map(|part| mode(under[part], over[part]))
+        };
+        let first = mixed(mode, GROUND, FIRST);
+        let both = if state.is_empty() {
+            SECOND
+        } else {
+            mixed(second, FIRST, SECOND)
+        };
+        let alone = if state.is_empty() || form.contains("/I true") {
+            SECOND
+        } else {
+            mixed(second, GROUND, SECOND)
+        };
+        for (at, want) in [
+            ((5, 20), GROUND),
+            ((55, 20), GROUND),
+            ((20, 5), GROUND),
+            ((40, 35), GROUND),
+            ((12, 12), first),
+            ((28, 28), first),
+            ((32, 12), mixed(mode, GROUND, both)),
+            ((38, 28), mixed(mode, GROUND, both)),
+            ((42, 12), mixed(mode, GROUND, alone)),
+            ((48, 28), mixed(mode, GROUND, alone)),
+        ] {
+            let (r, g, b) = pixel(&bitmap, at.0, at.1);
+            assert!(
+                near([r, g, b], bytes(want), 1),
+                "{what}: {at:?} is {:?}, and it is {want:?}",
+                [r, g, b]
+            );
+        }
+    };
+
+    for entries in [
+        "",
+        "/BM /Normal",
+        "/BM /Compatible",
+        "/BM /Sideways",
+        "/BM [/Multiply]",
+        "/BM 7",
+    ] {
+        is_painted(entries, "", "", normal, normal);
+    }
+    let modes: [(&str, Mode); 6] = [
+        ("Multiply", multiply),
+        ("Screen", |b, s| b + s - b * s),
+        ("Darken", f64::min),
+        ("Lighten", f64::max),
+        ("Difference", |b, s| (b - s).abs()),
+        ("Exclusion", |b, s| b + s - 2.0 * b * s),
+    ];
+    for (name, mode) in modes {
+        // As it is, and with `/NoZoom`, which has it placed when it is drawn.
+        for flags in ["", "/F 8"] {
+            is_painted(&format!("/BM /{name} {flags}"), "", "", mode, normal);
+        }
+        for form in [
+            "",
+            "/Group << /S /Transparency >>",
+            "/Group << /S /Transparency /I true >>",
+        ] {
+            is_painted(
+                &format!("/BM /{name}"),
+                form,
+                "/BM /Multiply",
+                mode,
+                multiply,
+            );
+        }
+    }
+}
+
+/// **A highlight is blended once.** The look this engine gives one multiplies by itself,
+/// and leaves that to whoever draws it where the annotation's `/BM` names a mode
+/// (12.5.5): the page under it is mixed with its colour by the one formula, and as far
+/// as its opacity goes.
+#[test]
+fn a_highlight_is_blended_once() {
+    type Mode = fn(f64, f64) -> f64;
+    let multiply: Mode = |b, s| b * s;
+    let modes: [(&str, Mode); 7] = [
+        ("", multiply),
+        ("/BM /Normal", multiply),
+        ("/BM /Sideways", multiply),
+        ("/BM /Multiply", multiply),
+        ("/BM /Darken", f64::min),
+        ("/BM /Screen", |b, s| b + s - b * s),
+        ("/BM /Difference", |b, s| (b - s).abs()),
+    ];
+    for (entries, mode) in modes {
+        for opacity in [1.0, 0.5] {
+            let highlight = format!(
+                "<< /Type /Annot /Subtype /Highlight /Rect [10 10 50 30] /C [{}] /CA {opacity} \
+                 /QuadPoints [10 30 50 30 10 10 50 10] {entries} >>",
+                operands(FIRST)
+            );
+            let file = ground_page("", &[highlight.clone().into_bytes()]);
+            let document = edited(&highlight, file, |editor| {
+                let dict = unlooked(editor, 5);
+                editor.add_annotation(0, dict).expect("it is added");
+            });
+            let bitmap = drawn_every_way(document.cos().bytes(), &highlight);
+            let want = [0, 1, 2].map(|part| {
+                let under = GROUND[part];
+                under + opacity * (mode(under, FIRST[part]) - under)
+            });
+            for (at, want) in [((5, 20), GROUND), ((12, 12), want), ((48, 28), want)] {
+                let (r, g, b) = pixel(&bitmap, at.0, at.1);
+                assert!(
+                    near([r, g, b], bytes(want), 1),
+                    "{highlight}: {at:?} is {:?}, and it is {want:?}",
+                    [r, g, b]
+                );
+            }
+        }
+    }
+}
+
+/// An annotation's `/BM` is an entry of ISO 32000-2, and is read whatever version the
+/// document declares.
+#[test]
+fn a_blend_mode_is_read_in_every_version() {
+    let file = blended_page("/BM /Multiply", "", "");
+    let drawn = render(file.clone()).data;
+    assert!(drawn != render(blended_page("", "", "")).data, "it shows");
+    for version in ["1.3", "2.0"] {
+        let mut file = file.clone();
+        file[5..8].copy_from_slice(version.as_bytes());
+        assert!(render(file).data == drawn, "PDF {version}");
+    }
+}
+
+/// **What reads a page rather than drawing it is told of the mode**: the SVG writer,
+/// which has none but `Normal`, refuses it by name; vector data has the group in it;
+/// and an analysis finds the page transparent. An annotation rendered alone is
+/// painted in it over the paper.
+#[test]
+fn an_annotations_blend_mode_reaches_every_reading_of_its_page() {
+    let vectors = VectorOptions {
+        annotations: true,
+        ..VectorOptions::default()
+    };
+    for (entries, mode) in [
+        ("", None),
+        ("/BM /Normal", None),
+        (
+            "/BM /Difference",
+            Some(("Difference", BlendMode::Difference)),
+        ),
+    ] {
+        let document = Document::open(blended_page(entries, "", "")).expect("it opens");
+        let page = document.page(0).expect("a page");
+        let refused: Vec<_> = mode
+            .iter()
+            .map(|(mode, _)| SvgWarning::BlendModeRefused { mode })
+            .collect();
+        for svg in [
+            page.to_svg(&SvgOptions::default()),
+            page.display_list().to_svg(&SvgOptions::default()),
+        ] {
+            assert_eq!(svg.warnings, refused, "{entries}");
+        }
+        let groups: Vec<_> = page
+            .vector_data(&vectors)
+            .scopes
+            .into_iter()
+            .filter_map(|scope| match scope {
+                VectorScope::Group {
+                    isolated: false,
+                    knockout: false,
+                    blend,
+                    ..
+                } => Some(blend),
+                VectorScope::Group { .. } => panic!("{entries}: {scope:?}"),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            groups,
+            Vec::from_iter(mode.map(|(_, mode)| mode)),
+            "{entries}"
+        );
+        let analysis = page.analysis(&RenderOptions::default());
+        assert_eq!(analysis.transparency, mode.is_some(), "{entries}");
+
+        // Alone, its rectangle from (10, 10): each colour over white.
+        let alone = page
+            .render_annotation(0, &RenderOptions::default())
+            .expect("it draws");
+        for (x, colour) in [(5, FIRST), (35, SECOND)] {
+            let over = |part: f64| if mode.is_some() { 1.0 - part } else { part };
+            let (r, g, b) = pixel(&alone, x, 10);
+            assert!(
+                near([r, g, b], bytes(colour.map(over)), 1),
+                "{entries}: {x} is {:?}",
+                [r, g, b]
+            );
         }
     }
 }
