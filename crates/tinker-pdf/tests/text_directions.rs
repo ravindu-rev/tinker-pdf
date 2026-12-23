@@ -56,6 +56,11 @@ fn arabic(text: &str) -> String {
     turned(text, '\u{621}')
 }
 
+/// Whether `text` has a letter of the Hebrew ones.
+fn is_turned(text: &str) -> bool {
+    text.contains(|c| ('\u{5D0}'..='\u{5EA}').contains(&c))
+}
+
 /// The characters `line` has of `text`, a paragraph that goes `way`, as UAX #9 draws them
 /// from the left: the one that is drawn, and which byte of the text it is at.
 fn as_drawn(text: &str, line: Range<usize>, way: BaseDirection) -> Vec<(char, usize)> {
@@ -136,12 +141,12 @@ fn lines(paragraph: &Paragraph) -> Vec<&str> {
 
 /// A paragraph reads the way most of its lines say it goes, each of them as a line of one
 /// that does: one that begins and ends in words of the other direction, and one whose first
-/// number is drawn as what is on the line before it has it. As many lines saying the one as
-/// the other are of the side they are flush with.
+/// number is drawn as what is on the line before it has it. Where some say the one and some
+/// the other they are of the side they are flush with, whichever more of them say.
 #[test]
 fn a_line_is_read_as_its_paragraph_goes() {
     type Case = (BaseDirection, fn(&str) -> String, &'static [&'static str]);
-    let cases: [Case; 10] = [
+    let cases: [Case; 12] = [
         (
             RightToLeft,
             hebrew,
@@ -154,6 +159,16 @@ fn a_line_is_read_as_its_paragraph_goes() {
         ),
         (RightToLeft, hebrew, &["one TWO three", "FOUR"]),
         (LeftToRight, hebrew, &["ONE two THREE", "four"]),
+        (
+            RightToLeft,
+            hebrew,
+            &["one TWO three", "four SEVEN", "six FIVE eight"],
+        ),
+        (
+            LeftToRight,
+            hebrew,
+            &["ONE two THREE", "FOUR five", "SIX seven EIGHT"],
+        ),
         // Lines of one width are flush with both sides, and more of the letters go one way.
         (RightToLeft, hebrew, &["one TWO three", "FOUR FIVE SIX"]),
         (LeftToRight, hebrew, &["ONE two THREE", "four five six"]),
@@ -192,6 +207,96 @@ fn a_line_is_read_as_its_paragraph_goes() {
         };
         assert_eq!(lines(paragraph), shown, "{way:?}");
         assert_eq!(paragraph.rtl, way == RightToLeft, "{shown:?}");
+    }
+}
+
+/// **A mark is read with the word it is of**, on whichever side of that the line before or
+/// the one after has it drawn: no line begins in the comma or the bracket that ends a word
+/// or in the hyphen it is parted by, and none ends in the bracket another begins with. The
+/// space a line ends in is read there as well.
+#[test]
+fn a_mark_is_read_with_its_word() {
+    let cases: [(BaseDirection, &[&str]); 13] = [
+        (RightToLeft, &["ONE TWO another,", "that goes THREE"]),
+        (RightToLeft, &["ONE TWO that.", "it goes on THREE"]),
+        (RightToLeft, &["ONE TWO that", "(such) lines THREE"]),
+        (RightToLeft, &["ONE (two)", "three FOUR"]),
+        (RightToLeft, &["ONE two", "(three) four, FIVE", "SIX"]),
+        (LeftToRight, &["one two ANOTHER,", "THAT GOES three"]),
+        (LeftToRight, &["one two THAT", "(SUCH) LINES three"]),
+        (LeftToRight, &["one (TWO)", "THREE four"]),
+        (RightToLeft, &["ONE such well-", "known lines TWO"]),
+        (LeftToRight, &["one SUCH WELL-", "KNOWN LINES two"]),
+        (RightToLeft, &["ONE of ", "that, those, ", "these TWO"]),
+        (LeftToRight, &["one OF ", "THAT, THOSE, ", "THESE two"]),
+        // As it is of two words on one line.
+        (
+            RightToLeft,
+            &["ONE another, that TWO", "THREE (four) five SIX"],
+        ),
+    ];
+    for (way, shown) in cases {
+        let shown: Vec<String> = shown.iter().map(|line| hebrew(line)).collect();
+        let shown: Vec<&str> = shown.iter().map(|line| &**line).collect();
+        let mode = match way {
+            RightToLeft => LayoutWritingMode::RlTb,
+            _ => LayoutWritingMode::LrTb,
+        };
+        let page = page("marks at the ends of words", |page| {
+            let tag = Tag::new(b"P").writing_mode(mode);
+            page.tagged_with(&tag, |page| set(page, 300.0, &shown, way));
+        });
+        let [paragraph] = page.paragraphs() else {
+            panic!("one paragraph of {shown:?}");
+        };
+        assert_eq!(lines(paragraph), shown, "{way:?}");
+    }
+}
+
+/// **The space a line ends in is outside of its box**, whether what a sequence states for
+/// the line has it or not, and where that is not told apart glyph by glyph: the mark at its
+/// end is drawn as the next line has it.
+#[test]
+fn a_line_ends_before_its_last_space() {
+    let cases = [
+        (RightToLeft, ["ONE lines name: ", "another TWO"]),
+        (LeftToRight, ["one LINES NAME: ", "ANOTHER two"]),
+    ];
+    for (way, shown) in cases {
+        let shown = shown.map(hebrew);
+        let shown = [&*shown[0], &*shown[1]];
+        for said in [shown[0], shown[0].trim_end()] {
+            let page = page("a line that states its text", |page| {
+                page.tagged(b"P", |page| {
+                    let drawn = lines_as_drawn(&shown, way);
+                    for (at, line) in drawn.iter().enumerate() {
+                        let from = match way {
+                            RightToLeft => 260.0 - WIDE * line.len() as f64,
+                            _ => 60.0,
+                        };
+                        if at == 0 {
+                            page.begin_stated(said);
+                        }
+                        show(page, (from, 300.0 - 12.0 * at as f64), line);
+                        if at == 0 {
+                            page.end_stated();
+                        }
+                    }
+                });
+            });
+            let [paragraph] = page.paragraphs() else {
+                panic!("one paragraph");
+            };
+            assert_eq!(lines(paragraph), [said, shown[1]], "{way:?}");
+            let wide = WIDE * shown[0].trim_end().chars().count() as f64;
+            let (from, _, to, _) = paragraph.lines[0].area.bounds();
+            let stands = match way {
+                RightToLeft => (260.0 - wide, 260.0),
+                _ => (60.0, 60.0 + wide),
+            };
+            let off = (from - stands.0).abs().max((to - stands.1).abs());
+            assert!(off < 1e-6, "{way:?} {said:?}: {from} to {to}");
+        }
     }
 }
 
@@ -1440,8 +1545,9 @@ impl Chance {
 
     /// A word of a paragraph that goes `way`, after `before` and in front of `after`: no
     /// number beside a word that goes the other way than the paragraph, which draws a line
-    /// another text would be drawn as, and where `is_plain` nothing that goes neither way at
-    /// an end of one, on one line or on two, as may be.
+    /// another text would be drawn as, and where `is_plain` no brackets round one that does:
+    /// one glyph draws an opening bracket there and a closing one elsewhere, and has the one
+    /// text.
     fn word(
         &mut self,
         way: BaseDirection,
@@ -1486,7 +1592,7 @@ impl Chance {
                 let either = |a: &str, b: &str| is_number(a) && (is_number(b) || is_other(b));
                 either(&word, other) || either(other, &word)
             });
-            let is_open = is_other(&word) && word.contains([',', '.', ':', ')', '-', '\u{AD}']);
+            let is_open = is_other(&word) && word.contains('(');
             if beside.next().is_none() && !(is_plain && is_open) {
                 return word;
             }
@@ -1550,10 +1656,14 @@ fn any_change_of_words_of_both_directions_reads_back() {
             let tag = Tag::new(b"P").writing_mode(mode);
             page.tagged_with(&tag, |page| set(page, 380.0, &lines, way));
         });
+        let (was, text) = (words.join(" "), chance.text(words, way, true));
+        // What has no letter from the right reads from the left, marks and all.
+        if ![&was, &text].iter().all(|text| is_turned(text)) {
+            continue;
+        }
         let page = read(&document.editor(), 0).expect("the page reads");
         let (x0, _, x1, _) = page.paragraphs()[0].area.bounds();
-        assert_eq!(page.paragraphs()[0].text, words.join(" "), "{label}");
-        let text = chance.text(words, way, true);
+        assert_eq!(page.paragraphs()[0].text, was, "{label}");
         let edited = reworded(&format!("{label} given {text:?}"), &document, &[(0, &text)]);
         let page = read(&edited.editor(), 0).expect("the page reads");
         let [paragraph] = page.paragraphs() else {
@@ -1601,8 +1711,7 @@ fn any_change_is_extracted_as_it_reads() {
         // it is, say nothing of the edit; nor does one that goes from left to right alone.
         let page = read(&document.editor(), 0).expect("the page reads");
         let is_read = matches!(page.paragraphs(), [own] if own.text == was) && text != was;
-        let turns = |text: &str| text.contains(|c| ('\u{5D0}'..='\u{5EA}').contains(&c));
-        if !is_read || !(turns(&was) || turns(&text)) {
+        if !is_read || !(is_turned(&was) || is_turned(&text)) {
             continue;
         }
         let edited = reworded(&format!("{label} given {text:?}"), &document, &[(0, &text)]);

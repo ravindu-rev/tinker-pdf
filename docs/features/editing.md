@@ -1980,10 +1980,13 @@ which on an untagged page is all of it, as its lines show it
   read the way its paragraph goes, one that begins and ends in words of the other
   direction as well (`a_line_is_read_as_its_paragraph_goes`,
   `untagged_lines_are_read_as_their_column_goes`): the way the structure says by a
-  `/WritingMode` (`a_paragraph_goes_the_way_its_element_says`), or else the way most of
-  its lines do. Glyphs in a sequence that states a text (14.9.4) read each as what it
-  shows of that (`a_stated_line_is_read_glyph_by_glyph`), or together as that where they
-  say something else themselves (`a_stated_text_is_read_in_place_of_the_glyphs`);
+  `/WritingMode` (`a_paragraph_goes_the_way_its_element_says`), or else the way its lines
+  do, the side they are flush with telling where some go one way and some the other. A
+  comma, a bracket or a hyphen is read with the word it is of
+  (`a_mark_is_read_with_its_word`). Glyphs in a sequence that states a text (14.9.4) read
+  each as what it shows of that (`a_stated_line_is_read_glyph_by_glyph`), or together as
+  that where they say something else themselves
+  (`a_stated_text_is_read_in_place_of_the_glyphs`);
 - its **setting**: the box its lines stand in, the step from one baseline to the next,
   the space between two words of a line that nothing stretches, and its alignment, left,
   right, centred or justified (`box_and_alignment_are_read`). An indent is no edge, a

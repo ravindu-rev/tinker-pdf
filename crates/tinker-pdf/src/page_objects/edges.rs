@@ -43,9 +43,17 @@ pub(super) struct Edges {
 impl Edges {
     /// Those of `line`, which reads as `reading`.
     pub(super) fn of(line: &Stretch, reading: &Reading) -> Edges {
-        let last = reading.units.iter().rposition(|unit| !unit.is_blank());
-        let shown = last.and_then(|last| reading.units.get(..=last));
-        let rooms = shown.unwrap_or_default().iter().map(|unit| line.room(unit));
+        // White space that the text stated for a line leaves out is no more to be seen.
+        let units = reading.units.iter();
+        let units = units.filter(|unit| !(unit.text.is_empty() && line.shows_blank(unit)));
+        let units: Vec<&Unit> = units.collect();
+        let last = units.iter().rposition(|unit| !unit.is_blank());
+        let shown = last.and_then(|last| units.get(..=last));
+        let shown = shown.and_then(<[&Unit]>::split_last);
+        let rooms = shown.into_iter().flat_map(|(last, before)| {
+            let before = before.iter().map(|unit| line.room(unit));
+            before.chain([line.room_at_end(last, reading.direction)])
+        });
         let (from, to) = rooms.reduce(both).unwrap_or_else(|| {
             let first = line.glyphs.first().map_or(0.0, |glyph| glyph.from);
             (first, first)

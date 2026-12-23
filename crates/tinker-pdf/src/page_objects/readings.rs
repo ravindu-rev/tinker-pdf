@@ -20,9 +20,10 @@ use crate::text_order::paragraph::{add_line, said, Round};
 const KNOWN: usize = 3;
 
 /// Which way a paragraph goes that has `lines`, each with what it reads as by itself and
-/// where that stands: as most of them do that say, one that begins and ends in words that
-/// read the other way being taken for a line of those; as many of them either way, from
-/// the side they are flush with; and else the way more of its letters go.
+/// where that stands: as those of them do that say, one that begins and ends in words that
+/// read the other way being taken for a line of those; where some go one way and some the
+/// other, from the side they are flush with; where that is neither or both, as most of them
+/// do; and else the way more of its letters go.
 pub(super) fn goes(lines: &[(&Visual, &Reading, Edges)]) -> BaseDirection {
     use BaseDirection::{LeftToRight, RightToLeft};
     if !lines.iter().any(|(drawn, ..)| drawn.turns()) {
@@ -48,11 +49,12 @@ pub(super) fn goes(lines: &[(&Visual, &Reading, Edges)]) -> BaseDirection {
         };
         texts.map(count).sum::<usize>()
     };
-    let way = left.cmp(&(leans.len() - left)).then_with(|| match left {
-        0 => Ordering::Equal,
+    let right = leans.len() - left;
+    let side = match (left, right) {
+        (0, _) | (_, 0) => Ordering::Equal,
         _ => flush(|edges| edges.from).cmp(&flush(|edges| edges.to)),
-    });
-    let way = way.then_with(|| {
+    };
+    let way = side.then(left.cmp(&right)).then_with(|| {
         let right = letters(&[BidiClass::R, BidiClass::AL]);
         letters(&[BidiClass::L]).cmp(&right)
     });
@@ -159,16 +161,21 @@ fn round(
                 continue;
             };
             let after = says.get(line + 1..end).unwrap_or_default();
-            let visual = own.texts();
-            let round = Round::of(&before, text, after.iter().map(String::as_str));
-            let again = round.order(&visual, order, goes, KNOWN);
-            let again = again.filter(|_| end - first > 1);
+            let of = own.before_the_end(goes);
+            let texts = own.texts();
+            let visual = texts.get(of.clone()).unwrap_or_default();
+            let alone = order.iter().filter(|at| of.contains(at));
+            let alone: Vec<usize> = alone.map(|at| at - of.start).collect();
+            let round = Round::of(&before, text.trim_end(), after.iter().map(String::as_str));
+            let again = round.order(visual, &alone, goes, KNOWN);
+            let likelier = round.likelier(visual, again.as_ref().unwrap_or(&alone), goes);
+            let again = likelier.or(again).filter(|_| end - first > 1);
             let Some(again) = again else {
                 add_line(&mut before, text);
                 continue;
             };
             is_any = true;
-            *order = again;
+            *order = own.with_the_end(&of, &again, goes);
             add_line(&mut before, &own.says(order));
         }
         first = end;

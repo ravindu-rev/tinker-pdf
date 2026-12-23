@@ -55,7 +55,7 @@
 
 use tinker_pdf_content::{TextChar, TextLine, WritingMode};
 use tinker_pdf_layout::unicode::{line_break_class, Class};
-use tinker_pdf_shape::bidi::{draws, order_in_paragraph, BaseDirection, Context};
+use tinker_pdf_shape::bidi::{draws, logical_order, order_in_paragraph, BaseDirection, Context};
 use tinker_pdf_shape::unicode::{bidi_class, bracket, BidiClass};
 
 use super::{extent, found_baseline, is_mark, INSERTED_SPACE_GAP};
@@ -395,6 +395,64 @@ impl Round {
             || !draws(visual, alone, direction, Context::default());
         taken.then_some(order)
     }
+
+    /// The order a line drawn as `visual`, which reads in `order` with this round it, is
+    /// likelier to read in: one it is drawn the same in there, or is not in `order` either,
+    /// and in which fewer of its marks are parted from their words ([`adrift`]).
+    ///
+    /// In `שלום another,` the comma is drawn after the word where the next line goes on in
+    /// Latin, and there it would be in `שלום ,another` as well. Those that open something
+    /// may be of other words than those that end it.
+    pub(crate) fn likelier(
+        &self,
+        visual: &[&str],
+        order: &[usize],
+        direction: BaseDirection,
+    ) -> Option<Vec<usize>> {
+        let parted = adrift(visual, order);
+        if parted.is_empty() {
+            return None;
+        }
+        // A soft hyphen that is drawn is a hyphen (UAX #14, 5.4), and stands where one does.
+        let drawn = visual.iter().map(|unit| match *unit {
+            "\u{AD}" => "-",
+            unit => unit,
+        });
+        let visual = &drawn.collect::<Vec<&str>>()[..];
+        // Taken for a letter of the words that go the other way.
+        let letter = match direction {
+            BaseDirection::RightToLeft => "a",
+            _ => "\u{5D0}",
+        };
+        let context = Context {
+            before: &self.before,
+            after: &self.after,
+        };
+        let opens = |at: usize| {
+            let unit = visual.get(at).copied().unwrap_or_default();
+            line_break(unit) == Some(Class::OP)
+        };
+        let is_drawn = |order: &[usize]| draws(visual, order, direction, context);
+        let is_known = is_drawn(order);
+        let mut best: Option<(usize, Vec<usize>)> = None;
+        for (openers, others) in [(true, true), (true, false), (false, true)] {
+            let mut taken = visual.to_vec();
+            for at in &parted {
+                let is_letter = if opens(*at) { openers } else { others };
+                if let Some(own) = taken.get_mut(*at).filter(|_| is_letter) {
+                    *own = letter;
+                }
+            }
+            let alone = logical_order(&taken, direction);
+            let again = order_in_paragraph(&taken, &alone, direction, context).unwrap_or(alone);
+            let (left, least) = (adrift(visual, &again).len(), best.as_ref());
+            let is_fewer = left < least.map_or(parted.len(), |(least, _)| *least);
+            if is_fewer && (!is_known || is_drawn(&again)) {
+                best = Some((left, again));
+            }
+        }
+        best.map(|(_, order)| order)
+    }
 }
 
 /// What a line that reads as `text` says to the lines before it: its first
@@ -467,6 +525,42 @@ pub(crate) fn holds_letter_of(text: &str, direction: BaseDirection) -> bool {
     })
 }
 
+/// The line breaking class (UAX #14) of what `unit` begins with.
+fn line_break(unit: &str) -> Option<Class> {
+    unit.chars().next().map(line_break_class)
+}
+
+/// Which units of `visual`, read in `order`, are marks that stand apart from what they are
+/// of, white space, an end of the line or one another between, where UAX #14 has no line
+/// parted: a closing bracket, a comma, a full stop and their like from what is before them
+/// (LB13, LB15d), an opening bracket from what is after it (LB14), and the hyphen of a word
+/// from its letters (LB21).
+fn adrift(visual: &[&str], order: &[usize]) -> Vec<usize> {
+    let read = order.iter().filter_map(|at| Some((*at, *visual.get(*at)?)));
+    let read: Vec<(usize, &str)> = read.collect();
+    // The class of the unit at a place of what is read; `None` for white space, and for none.
+    let class = |place: Option<usize>| {
+        let (_, unit) = read.get(place?)?;
+        line_break(unit).filter(|_| !unit.trim().is_empty())
+    };
+    let is_hyphen = |place: usize| {
+        let unit = read.get(place).map(|(_, unit)| *unit);
+        matches!(unit, Some("-" | "\u{2010}" | "\u{AD}"))
+    };
+    let parted = (0..read.len()).filter(|place| {
+        let (before, after) = (class(place.checked_sub(1)), class(Some(place + 1)));
+        match class(Some(*place)) {
+            Some(Class::CL | Class::CP) => before.is_none(),
+            Some(Class::EX | Class::IS) => matches!(before, None | Some(Class::OP)),
+            Some(Class::OP) => matches!(after, None | Some(Class::EX | Class::IS)),
+            _ if !is_hyphen(*place) => false,
+            _ => before.is_none() && matches!(after, Some(Class::AL | Class::HL)),
+        }
+    });
+    let parted = parted.filter_map(|place| Some(read.get(place)?.0));
+    parted.collect()
+}
+
 /// How many signs that follow a number — UAX #14's postfix numeric class,
 /// `PO`, of the terminators W5 joins to one, the percent and per mille signs
 /// and the degree sign among them — the units of `visual` read in `order` set
@@ -493,12 +587,40 @@ fn signs_before_numbers(visual: &[&str], order: &[usize]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::super::{into_logical_order_noting, Declared, Readings};
-    use super::{add_line, said, signs_before_numbers, Paragraphs, Round, CONTEXT, LOOK_BACK};
+    use super::{
+        add_line, adrift, said, signs_before_numbers, Paragraphs, Round, CONTEXT, LOOK_BACK,
+    };
     use tinker_pdf_content::{Quad, TextBlock, TextChar, TextLine, TextPage, WritingMode};
     use tinker_pdf_layout::uax14::{opportunities, Tailoring};
     use tinker_pdf_shape::bidi::{BaseDirection, Paragraph};
     use tinker_pdf_shape::unicode::bidi_class;
     use BaseDirection::{LeftToRight, RightToLeft};
+
+    /// **A mark that stands apart from its word is told**: what UAX #14 keeps with what is
+    /// before it at a line's beginning or after a space, and an opening bracket before one
+    /// or at the end; a number's sign and a dash do not.
+    #[test]
+    fn a_mark_apart_from_its_word() {
+        let cases: [(&str, &[usize]); 11] = [
+            ("one, two (three).", &[]),
+            ("one ,two", &[4]),
+            (".one two", &[0]),
+            ("one) two( three", &[8]),
+            ("one two(", &[7]),
+            ("(,one)", &[0, 1]),
+            ("one ), two", &[4]),
+            ("-one two", &[0]),
+            ("-5 one", &[]),
+            ("one -two", &[4]),
+            ("- one", &[]),
+        ];
+        for (text, apart) in cases {
+            let units: Vec<String> = text.chars().map(String::from).collect();
+            let units: Vec<&str> = units.iter().map(|unit| &**unit).collect();
+            let order: Vec<usize> = (0..units.len()).collect();
+            assert_eq!(adrift(&units, &order), apart, "{text}");
+        }
+    }
 
     /// A line drawing `units`, each a character and where it starts, `advance`
     /// wide, on a baseline at `y`.

@@ -16,6 +16,7 @@ use tinker_pdf_shape::bidi::{drawn_reading, logical_order, BaseDirection};
 use tinker_pdf_shape::unicode::{bidi_class, BidiClass};
 
 use super::carry::Stream;
+use super::setting::SOFT_HYPHEN;
 use super::stands_for::shared;
 use crate::resources::PageResources;
 use crate::text_order::paragraph::holds_letter_of;
@@ -745,10 +746,14 @@ impl Group {
     }
 
     /// What `text` stands in a line as where a sequence states it, as extraction has it: its
-    /// first letter, or U+FFFC, which goes neither way.
+    /// first letter, or U+FFFC, which goes neither way. A soft hyphen is the hyphen that is
+    /// drawn for it.
     fn stated(text: &str) -> String {
         if text.is_empty() {
             return String::new();
+        }
+        if text.chars().eq([SOFT_HYPHEN]) {
+            return "-".to_owned();
         }
         let ways = [BidiClass::L, BidiClass::R, BidiClass::AL];
         let letter = text.chars().find(|c| ways.contains(&bidi_class(*c)));
@@ -783,6 +788,18 @@ impl Visual {
         groups.map(|group| &*group.stands_as).collect()
     }
 
+    /// Which of them, as it stands, are not white space at the side a line of a paragraph
+    /// that goes `direction` ends on: that is what it ends in, whichever way the text before
+    /// it goes (UAX #9, L1).
+    pub(super) fn before_the_end(&self, direction: BaseDirection) -> Range<usize> {
+        let is_blank = |group: &&Group| group.units.iter().all(Unit::is_blank);
+        let all = self.groups.len();
+        match direction == BaseDirection::RightToLeft && !self.vertical {
+            true => self.groups.iter().take_while(is_blank).count()..all,
+            false => 0..all - self.groups.iter().rev().take_while(is_blank).count(),
+        }
+    }
+
     /// What it says in `order`.
     pub(super) fn says(&self, order: &[usize]) -> String {
         let groups = order.iter().filter_map(|at| self.groups.get(*at));
@@ -808,7 +825,25 @@ impl Visual {
         if self.vertical || (direction == BaseDirection::LeftToRight && !self.turns()) {
             return (0..self.groups.len()).collect();
         }
-        logical_order(&self.texts(), direction)
+        let of = self.before_the_end(direction);
+        let texts = self.texts();
+        let order = logical_order(texts.get(of.clone()).unwrap_or_default(), direction);
+        self.with_the_end(&of, &order, direction)
+    }
+
+    /// `order`, one of those at `of` by where each is among these, with what the line ends
+    /// in after them.
+    pub(super) fn with_the_end(
+        &self,
+        of: &Range<usize>,
+        order: &[usize],
+        direction: BaseDirection,
+    ) -> Vec<usize> {
+        let order = order.iter().map(|at| of.start + at);
+        match direction {
+            BaseDirection::RightToLeft => order.chain((0..of.start).rev()).collect(),
+            _ => order.chain(of.end..self.groups.len()).collect(),
+        }
     }
 
     /// Which way the paragraph it is a line of goes, as far as it says so itself, which
@@ -1181,6 +1216,33 @@ impl Stretch {
         letters.fold(none, |(from, to), (glyph, _)| {
             let ends = (glyph.from.min(glyph.to), glyph.from.max(glyph.to));
             (from.min(ends.0), to.max(ends.1))
+        })
+    }
+
+    /// Whether white space is all that `unit` shows, whatever a sequence states for it.
+    pub(super) fn shows_blank(&self, unit: &Unit) -> bool {
+        let glyphs = self.glyphs.get(unit.glyphs.clone()).unwrap_or_default();
+        !glyphs.is_empty() && glyphs.iter().all(|glyph| glyph.says == Says::Space)
+    }
+
+    /// The same of `unit`, the last of a line of a paragraph that goes `goes`, without the
+    /// white space it ends in, which one text stated for all of it may hold.
+    pub(super) fn room_at_end(&self, unit: &Unit, goes: BaseDirection) -> (f64, f64) {
+        let glyphs = self.glyphs.get(unit.glyphs.clone()).unwrap_or_default();
+        let is_blank = |glyph: &&Stood| glyph.says == Says::Space;
+        let is_left = goes == BaseDirection::RightToLeft && !self.baseline.vertical;
+        let blank = match is_left {
+            true => glyphs.iter().take_while(is_blank).count(),
+            false => glyphs.iter().rev().take_while(is_blank).count(),
+        };
+        let Range { start, end } = unit.glyphs.clone();
+        self.room(&Unit {
+            glyphs: match (blank < glyphs.len(), is_left) {
+                (false, _) => start..end,
+                (true, true) => start + blank..end,
+                (true, false) => start..end - blank,
+            },
+            ..unit.clone()
         })
     }
 

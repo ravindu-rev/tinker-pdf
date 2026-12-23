@@ -142,13 +142,21 @@ there. A line by itself does not always say which that is. One that begins and e
 Latin words is drawn by a paragraph that goes from the left and, of the same runs the
 other way about, by one that goes from the right. A paragraph goes the way the structure
 says, where all of its text is in elements with one horizontal `/WritingMode`
-(14.8.5.4); else the way most of its lines do by themselves, one with no letter that
-goes that way saying nothing. Where as many go either way it is that of the side they
-are flush with, and else the way more of its letters go. One that holds nothing that is
-ever drawn from the right goes from the left. What the lines before a line hold and
-those after it, up to one that ended by itself, decides how a number and its sign, a
-bracket or a mark between two words stand in it, as extraction has it for the paragraphs
-it is sure of ([rtl-read-back](rtl-read-back.md)).
+(14.8.5.4); else the way its lines do by themselves, one with no letter that goes that
+way saying nothing. Where some go one way and some the other, as lines do that end in
+words of the other direction, it is that of the side they are flush with; where they are
+with neither side or with both, the way most of them go; and else the way more of its
+letters do. One that holds nothing that is ever drawn from the right goes from the left.
+
+What the lines before a line hold and those after it, up to one that ended by itself,
+decides how a number and its sign, a bracket or a mark between two words stand in it, as
+extraction has it for the paragraphs it is sure of ([rtl-read-back](rtl-read-back.md)).
+Where the line is drawn alike with a mark at one word and at another, that is read with
+the word it is of, as UAX #14 keeps the two on one line: a closing bracket, a comma and
+their like with the word before them (LB13), an opening bracket with the one after it
+(LB14), and the hyphen of a word (LB21) at the end of the line and not at its beginning.
+White space at the side the line ends on is what it ends in, whichever way the text
+before it goes (UAX #9, L1).
 
 **A text stated for glyphs** (14.9.4) is shared out among them where they are what shows
 it. A line of that text is drawn as UAX #9 has it, one way and the other, and where each
