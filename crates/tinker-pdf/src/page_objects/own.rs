@@ -17,7 +17,7 @@ use tinker_pdf_shape::shape::Run;
 use tinker_pdf_shape::unicode::default_ignorable;
 use tinker_pdf_shape::{Orientation, Plans, ShapedGlyph, Shaper, Tag};
 
-use super::clusters::{is_drawn_over, leans_on_others};
+use super::clusters::{is_drawn_over, leans_on_others, stands_otherwise};
 use super::codes::marks_nothing;
 use super::faces::Down;
 use super::setting::Said;
@@ -376,6 +376,11 @@ impl Program {
         if text.chars().any(|c| leans_on_others(c, turns) && !told(c)) {
             return None;
         }
+        // Of what a column has another glyph for, one that was cut may have lost it.
+        let is_told = self.joins || self.source.is_some();
+        if columns.is_some() && !is_told && text.chars().any(stands_otherwise) {
+            return None;
+        }
         let silent = text.chars().all(marks_nothing);
         let mut out = Vec::with_capacity(shaped.len());
         for (glyph, says) in shaped {
@@ -452,9 +457,8 @@ impl Program {
                     continue;
                 }
                 let facing = turns.then(|| mirror(c, Level::RTL)).flatten().unwrap_or(c);
-                let glyph = self
-                    .glyph_for(facing)
-                    .filter(|_| !leans_on_others(c, turns));
+                let is_other = leans_on_others(c, turns) || column && stands_otherwise(c);
+                let glyph = self.glyph_for(facing).filter(|_| !is_other);
                 out.push(Cluster {
                     of: at..end,
                     glyphs: glyph.map(|of| {

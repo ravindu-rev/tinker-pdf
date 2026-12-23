@@ -3,7 +3,8 @@
 
 use tinker_pdf_shape::unicode::{
     bidi_class, default_ignorable, indic_positional, indic_syllabic, joining_type, mark_category,
-    BidiClass, IndicPositional, IndicSyllabic, JoiningType,
+    vertical_orientation, BidiClass, IndicPositional, IndicSyllabic, JoiningType,
+    VerticalOrientation,
 };
 
 /// How many characters are taken together at most. UAX #15's stream-safe text has
@@ -98,6 +99,20 @@ pub(super) fn is_drawn_over(c: char) -> bool {
     bidi_class(c) == BidiClass::NSM
 }
 
+/// Whether a font may have another glyph for `c` down a column than along a line (UAX #50):
+/// a small kana and a full stop stand in another corner there, and a bracket or a dash is
+/// turned. A letter, a figure and an ideograph have the one.
+pub(super) fn stands_otherwise(c: char) -> bool {
+    match vertical_orientation(c) {
+        VerticalOrientation::Tu | VerticalOrientation::Tr => true,
+        VerticalOrientation::R => {
+            let has_nothing = c.is_whitespace() || c.is_control() || default_ignorable(c);
+            !c.is_alphanumeric() && !has_nothing && mark_category(c).is_none()
+        }
+        VerticalOrientation::U => false,
+    }
+}
+
 /// Whether the letter `before` ends in joins the one `after` begins with, `after`
 /// being read next.
 pub(super) fn join(before: &str, after: &str) -> bool {
@@ -116,6 +131,19 @@ pub(super) fn join(before: &str, after: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **What a font may draw otherwise down a column is told from what it does not**: the
+    /// marks, the brackets and the dashes of a text and its small kana are, and its kana,
+    /// its ideographs, its letters and its figures are not.
+    #[test]
+    fn what_a_column_has_a_glyph_of_its_own_for() {
+        for c in "、。，．「」（）ーゃッ〜…—‥".chars() {
+            assert!(stands_otherwise(c), "{c}");
+        }
+        for c in "あカ漢한Aé7７ \u{3000}\u{301}\u{200B}\u{AD}".chars() {
+            assert!(!stands_otherwise(c), "{c:?}");
+        }
+    }
 
     /// Characters drawn as one stand together: a letter with its marks and with
     /// what draws nothing, consonants a virama or a joiner joins, a syllable's

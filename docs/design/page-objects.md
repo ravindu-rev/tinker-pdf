@@ -474,11 +474,13 @@ on as its name has it wide (The Unicode Standard, 6.2, "Space Characters"): a th
 a fifth of an em, an ideographic one an em, a figure space as wide as a nought. A font
 without a space has it shown by the space of a font of names; and down a column, where
 no such font goes, nothing shows it, and what comes next stands that far on, or a
-quarter of an em where it is a space. Word spacing goes with a space, and with none that
-has a width of its own. Between two characters of one other face it is shown there.
+quarter of an em where it is a space, while the character beside it states the two
+([text-editing](text-editing.md), "What states the text"). Word spacing goes with a
+space, and with none that has a width of its own. Between two characters of one other
+face it is shown there.
 
-A face draws a character where it has a glyph for it that marks something. One whose
-licence keeps it out of a document (OS/2 `fsType`) is passed over, as is one that is no
+A face draws a character where it has a glyph for it that marks something; and the mark
+of a column that has another glyph there, where it has that. One whose licence keeps it out of a document (OS/2 `fsType`) is passed over, as is one that is no
 `sfnt`, which the shaper reads no tables of; one whose licence allows no subset goes in
 whole. Text that is not to be seen (9.3.6) needs no outlines, and is named without a
 face being asked.
@@ -811,6 +813,7 @@ the scan of what draws each form, which redaction asks as well. The tests are
 `crates/tinker-pdf/tests/font_gains.rs`,
 `crates/tinker-pdf/tests/text_editing.rs`,
 `crates/tinker-pdf/tests/text_directions.rs`,
+`crates/tinker-pdf/tests/text_columns.rs`,
 `crates/tinker-pdf/tests/text_statements.rs`,
 `crates/tinker-pdf/tests/paragraph_edits.rs` and
 `crates/tinker-pdf/tests/paragraph_fonts.rs`, the unit tests beside each module, and

@@ -251,7 +251,7 @@ impl Around<'_> {
         let standing = || Standing::on(page, self.editor);
         let standing = self.standing.get_or_init(standing);
         let others = standing.others(found);
-        let (mut way, mut element) = (at_home(found, &laid), None);
+        let (mut way, mut element) = (at_home(found, &laid, &others), None);
         way.covered = others.covered(found, &laid);
         // Text that goes from the left is drawn as it reads.
         let is_turned = |text: &str| text.chars().any(turns);

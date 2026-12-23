@@ -27,8 +27,8 @@ use super::read::Area;
 use super::read_back::{Claim, ReadBack};
 use super::reflow::{Laid, Line, Moved, Put};
 use super::stretch::{written, Stating, Stood};
-use super::{PageObject, PageObjects};
-use crate::{DocumentEditor, Quad};
+use super::{PageObject, PageObjects, ShownGlyph};
+use crate::DocumentEditor;
 
 /// How many of the other things drawn between two runs of a paragraph are looked at by
 /// themselves, for what they cover of it. All past them are taken to cover everything.
@@ -81,6 +81,22 @@ pub(super) struct Way {
     pub(super) covered: BTreeSet<usize>,
 }
 
+/// `glyph` `by` as far on as it stood, stated with the white space beside it that `laid` has
+/// no glyph show, unless it `is_stated` with that already: one of the text of `others`.
+fn kept(others: &Others<'_>, laid: &Laid, glyph: &Stood, by: (f64, f64), is_stated: bool) -> Item {
+    let own = Item::kept(glyph.run, glyph.glyph..glyph.glyph + 1, by);
+    let beside = laid.beside.get(&(glyph.run, glyph.glyph));
+    let Some([before, after]) = beside.filter(|_| !is_stated) else {
+        return own;
+    };
+    let text = shown(others.objects, glyph).map_or("", |glyph| &*glyph.text);
+    Item {
+        states: Some([before, text, after].concat()),
+        ends: true,
+        ..own
+    }
+}
+
 /// What is set anew of `laid`, and where.
 fn puts(laid: &Laid) -> impl Iterator<Item = (Moved, Item)> + '_ {
     laid.puts.iter().map(|put| {
@@ -108,15 +124,26 @@ fn glyphs<'l>(
     })
 }
 
-/// What each run of `found` shows of that as it is `laid` out, where each shows what it did
-/// and what is set as that: a line after another, and each along it the way the run draws.
-pub(super) fn at_home(found: &Found, laid: &Laid) -> Way {
-    let mut places: BTreeMap<(usize, usize), Moved> = BTreeMap::new();
+/// What each run of `found`, the text of `others`, shows of that as it is `laid` out, where
+/// each shows what it did and what is set as that: a line after another, and each along it
+/// the way the run draws.
+pub(super) fn at_home(found: &Found, laid: &Laid, others: &Others<'_>) -> Way {
+    // The runs that a sequence states.
+    let mut stated: BTreeSet<usize> = BTreeSet::new();
+    if !laid.beside.is_empty() {
+        for (stretch, reading) in &found.lines {
+            for unit in reading.units.iter().filter(|unit| unit.stated.is_some()) {
+                let glyphs = stretch.glyphs.get(unit.glyphs.clone());
+                stated.extend(glyphs.unwrap_or_default().iter().map(|glyph| glyph.run));
+            }
+        }
+    }
+    let mut places: BTreeMap<(usize, usize), (Moved, &Stood)> = BTreeMap::new();
     // Where each run begins, and whether it draws from the end of a line to where that does.
     let mut begins: BTreeMap<usize, (usize, f64, bool)> = BTreeMap::new();
     for (line, glyph, to) in glyphs(found, laid) {
         if let Some(to) = to {
-            places.insert((glyph.run, glyph.glyph), to);
+            places.insert((glyph.run, glyph.glyph), (to, glyph));
         }
         let (on, from, turns) = begins.entry(glyph.run).or_insert((line, glyph.from, false));
         if *on == line && glyph.from != *from {
@@ -125,9 +152,9 @@ pub(super) fn at_home(found: &Found, laid: &Laid) -> Way {
     }
     let none = begins.keys().map(|run| (*run, Vec::new()));
     let mut shown: BTreeMap<usize, Vec<(Moved, Item)>> = crate::sort::map(none);
-    for ((run, glyph), to) in places {
+    for ((run, _), (to, glyph)) in places {
         let shown = shown.entry(run).or_default();
-        let own = Item::kept(run, glyph..glyph + 1, to.by);
+        let own = kept(others, laid, glyph, to.by, stated.contains(&run));
         let last = shown.last_mut();
         match last.filter(|(last, item)| last.line == to.line && item.goes_on(&own)) {
             Some((_, last)) => last.extend(&own),
@@ -290,8 +317,10 @@ struct Kind {
     mask: Option<(usize, usize)>,
     /// Whether it is filled and stroked with a black no operator chooses.
     black: [bool; 2],
-    /// How its text space is turned and stretched on the page.
+    /// How its text space is turned and stretched on the page, and whether it goes down a
+    /// column.
     turned: [u64; 4],
+    is_vertical: bool,
     /// Itself, where no other shows what it does.
     alone: Option<usize>,
 }
@@ -583,18 +612,18 @@ impl<'p> Others<'p> {
     }
 }
 
-/// The box `glyph` has on the page, a glyph of a run of `objects`.
-fn quad(objects: &[PageObject], glyph: &Stood) -> Option<Quad> {
+/// `glyph` as the page has it, a glyph of a run of `objects`.
+fn shown<'p>(objects: &'p [PageObject], glyph: &Stood) -> Option<&'p ShownGlyph> {
     match &objects.get(glyph.run)?.kind {
-        super::ObjectKind::Text(run) => Some(run.glyphs.get(glyph.glyph)?.quad),
+        super::ObjectKind::Text(run) => run.glyphs.get(glyph.glyph),
         _ => None,
     }
 }
 
-/// The bounds of that, `by` as far on.
+/// The bounds it has there, `by` as far on.
 fn area(objects: &[PageObject], glyph: &Stood, (x, y): (f64, f64)) -> Area {
-    let own = quad(objects, glyph);
-    let (x0, y0, x1, y1) = own.map_or(NOWHERE, |own| own.bounds());
+    let own = shown(objects, glyph);
+    let (x0, y0, x1, y1) = own.map_or(NOWHERE, |own| own.quad.bounds());
     (x0 + x, y0 + y, x1 + x, y1 + y)
 }
 
@@ -606,7 +635,7 @@ fn strip(
     (from, to): (f64, f64),
     (x, y): (f64, f64),
 ) -> Area {
-    let Some(own) = quad(objects, glyph) else {
+    let Some(own) = shown(objects, glyph).map(|own| own.quad) else {
         return NOWHERE;
     };
     let begins = match glyph.on.vertical {
@@ -973,8 +1002,9 @@ impl<'h, 'p> Hosts<'h, 'p> {
     }
 
     /// The glyphs `places` of the line `line` of the paragraph, which are drawn as one, where
-    /// they stand now; `None` where they do nowhere.
-    fn thing(&self, line: usize, places: Range<usize>) -> Option<Thing> {
+    /// they stand now; `None` where they do nowhere. `is_stated` says whether a sequence
+    /// states them still.
+    fn thing(&self, line: usize, places: Range<usize>, is_stated: bool) -> Option<Thing> {
         let (stretch, _) = self.found.lines.get(line)?;
         let glyphs = stretch.glyphs.get(places.clone())?.iter();
         let to = self.laid.glyphs.get(line)?.get(places)?;
@@ -996,7 +1026,7 @@ impl<'h, 'p> Hosts<'h, 'p> {
             thing.to = thing.to.max(to.at + glyph.to - glyph.from);
             on = both(on, area(self.others.objects, glyph, to.by));
             let items = &mut thing.group.items;
-            let own = Item::kept(glyph.run, glyph.glyph..glyph.glyph + 1, to.by);
+            let own = kept(&self.others, self.laid, glyph, to.by, is_stated);
             match items.last_mut().filter(|last| last.goes_on(&own)) {
                 Some(last) => last.extend(&own),
                 None => items.push(own),
@@ -1016,25 +1046,33 @@ impl<'h, 'p> Hosts<'h, 'p> {
                 rest.get_mut(unit.glyphs.clone())
                     .unwrap_or_default()
                     .fill(false);
-                let Some(mut thing) = self.thing(line, unit.glyphs.clone()) else {
+                let is_plain = |scope: &usize| self.plain.contains_key(scope);
+                let is_stated = unit.stated.is_some_and(|scope| !is_plain(&scope));
+                let Some(mut thing) = self.thing(line, unit.glyphs.clone(), is_stated) else {
                     continue;
                 };
-                let is_plain = |scope| self.plain.contains_key(&scope);
-                if unit.stated.is_some_and(is_plain) {
+                if unit.stated.as_ref().is_some_and(is_plain) {
                     let glyphs = stretch.glyphs.get(unit.glyphs.clone());
-                    let own = glyphs.unwrap_or_default().iter().filter_map(|glyph| {
+                    let glyphs = glyphs.unwrap_or_default().iter();
+                    let own = glyphs.clone().filter_map(|glyph| {
                         let own = self.kinds.run(glyph.run)?.glyphs.get(glyph.glyph)?;
                         Some(&*own.text)
                     });
                     if own.collect::<String>() != unit.text {
-                        state(&mut thing.group.items, &unit.text);
+                        let beside =
+                            |glyph: &Stood| self.laid.beside.get(&(glyph.run, glyph.glyph));
+                        let beside: Vec<&[String; 2]> = glyphs.filter_map(beside).collect();
+                        let before = beside.iter().map(|[before, _]| &**before);
+                        let after = beside.iter().map(|[_, after]| &**after);
+                        let text = before.chain([&*unit.text]).chain(after);
+                        state(&mut thing.group.items, &text.collect::<String>());
                     }
                 }
                 things.push(thing);
             }
             // What is read as nothing is drawn all the same.
             let rest = rest.into_iter().enumerate().filter(|(_, rest)| *rest);
-            things.extend(rest.filter_map(|(place, _)| self.thing(line, place..place + 1)));
+            things.extend(rest.filter_map(|(at, _)| self.thing(line, at..at + 1, true)));
         }
         for (put, (to, item)) in self.laid.puts.iter().zip(puts(self.laid)) {
             things.push(Thing {
@@ -1112,6 +1150,7 @@ impl<'h, 'p> Hosts<'h, 'p> {
             black: drawn.begins_black(),
             // Of two noughts either is one.
             turned: turned.map(|own| (own + 0.0).to_bits()),
+            is_vertical: own.vertical,
             alone: is_alone.then_some(run),
         })
     }

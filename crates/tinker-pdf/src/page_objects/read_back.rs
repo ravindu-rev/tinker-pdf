@@ -351,9 +351,10 @@ impl ReadBack<'_, '_> {
 
     /// Shows `set`, which `item` has a run show as its own.
     fn set(&self, of: Of, item: &Item, set: &Set, fed: &mut Fed) {
-        let own = self.run(item.run);
-        let own = own.and_then(|(state, run)| Some((state, run.glyphs.get(item.beside)?)));
-        let Some((state, beside)) = own else {
+        let own = self
+            .run(item.run)
+            .and_then(|(state, run)| Some((state, run.glyphs.get(item.beside)?, run.vertical)));
+        let Some((state, beside, vertical)) = own else {
             return;
         };
         let text = &state.text;
@@ -376,7 +377,9 @@ impl ReadBack<'_, '_> {
         let (glyphs, stated) = set.reads();
         let stated = if fed.is_stating { Vec::new() } else { stated };
         let mut stated = stated.into_iter().peekable();
-        for (at, (glyph, place)) in glyphs.iter().zip(set.placed(text, pen, false)).enumerate() {
+        // In a column each stands off it as the one beside it does (9.7.4.3).
+        let places = set.placed(text, pen, vertical);
+        for (at, (glyph, place)) in glyphs.iter().zip(places).enumerate() {
             if let Some((_, text)) = stated.peek().filter(|(places, _)| places.start == at) {
                 fed.state(of, text);
             }
@@ -402,6 +405,7 @@ impl ReadBack<'_, '_> {
                 advance: glyph.moves.advance,
                 word_spaced: glyph.moves.spaced,
                 size,
+                vertical,
                 ..nothing()
             };
             fed.show(of, &shown, state);

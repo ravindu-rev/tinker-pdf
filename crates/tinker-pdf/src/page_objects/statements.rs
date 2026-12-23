@@ -153,7 +153,7 @@ impl Changed {
     }
 
     /// What of it is of one thing, by what `of` has each run be of, before and after:
-    /// where that is not the same.
+    /// where that is not the same to the last of its white space.
     fn by(&self, of: &dyn Fn(usize) -> Option<usize>) -> Vec<(usize, Held)> {
         let mut both: BTreeMap<usize, Held> = BTreeMap::new();
         for (at, text) in self.was.by(of) {
@@ -162,10 +162,8 @@ impl Changed {
         for (at, text) in self.is.by(of) {
             both.entry(at).or_default().is = plain(&text);
         }
-        let same = |a: &str, b: &str| a.split_whitespace().eq(b.split_whitespace());
         let both = both.into_iter();
-        both.filter(|(_, held)| !same(&held.was, &held.is))
-            .collect()
+        both.filter(|(_, held)| held.was != held.is).collect()
     }
 }
 
@@ -236,9 +234,12 @@ pub(super) fn restated(
             let is_sure = is_every && all.get(&at).is_some_and(|own| own.is_whole);
             let anew = match key {
                 Key::ActualText => replaced(text, &held, is_every, is_sure),
-                _ if held.iter().all(|held| alike(&held.was, &held.is)) => continue,
                 _ => None,
             };
+            // What says something else of the same letters says it still.
+            if anew.is_none() && held.iter().all(|held| alike(&held.was, &held.is)) {
+                continue;
+            }
             if anew.as_deref() != Some(text) {
                 out.entry(at).or_default().push((key, anew));
             }

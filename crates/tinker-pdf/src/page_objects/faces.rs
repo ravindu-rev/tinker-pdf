@@ -17,8 +17,10 @@ use tinker_pdf_cos::build::{Glyph, PlacedGlyph};
 use tinker_pdf_cos::{CosDocument, DocumentBuilder, GraftMap, Name, ObjRef, Object, Resolve};
 use tinker_pdf_font::encoding::glyph_name_for_char;
 use tinker_pdf_font::{face_facts, Sfnt};
-use tinker_pdf_shape::unicode::default_ignorable;
-use tinker_pdf_shape::Plans;
+use tinker_pdf_shape::bidi::Level;
+use tinker_pdf_shape::shape::Run;
+use tinker_pdf_shape::unicode::{default_ignorable, Script};
+use tinker_pdf_shape::{Orientation, Plans, Shaper};
 
 use super::codes::{marks_nothing, Spelled};
 use super::ObjectId;
@@ -116,6 +118,9 @@ pub(super) struct Face {
     unused: Cell<Option<Box<DocumentBuilder>>>,
     /// Whether its licence has it embedded, but only whole (9.9.1).
     whole: bool,
+    /// Whether it has another glyph for a character down a column than along a line, once
+    /// asked.
+    down: RefCell<HashMap<char, bool>>,
 }
 
 /// The name a font is registered under in the document it is made in.
@@ -127,6 +132,36 @@ impl Face {
         let sfnt = Sfnt::parse(&self.program);
         let glyph = sfnt.and_then(|sfnt| sfnt.glyph_for_char(character));
         glyph.is_some_and(|glyph| glyph != 0)
+    }
+
+    /// Whether it draws `character` by another glyph down a column than along a line.
+    fn goes_down(&self, character: char) -> bool {
+        if let Some(goes_down) = self.down.borrow().get(&character) {
+            return *goes_down;
+        }
+        let shaped = || {
+            let sfnt = Sfnt::parse(&self.program)?;
+            let shaper = Shaper::new(&sfnt).with_plans(&self.plans);
+            let text = character.to_string();
+            let drawn = |script, orientation| -> Vec<u16> {
+                let run = Run {
+                    text: 0..text.len(),
+                    script,
+                    level: Level::LTR,
+                    orientation,
+                };
+                let shaped = shaper.shape(&text, &run);
+                shaped.glyphs().iter().map(|glyph| glyph.glyph).collect()
+            };
+            // It is of the script of what stands beside it.
+            let mut scripts = [Script::Common, Script::Han, Script::Hiragana].into_iter();
+            Some(scripts.any(|script| {
+                drawn(script, Orientation::Upright) != drawn(script, Orientation::Horizontal)
+            }))
+        };
+        let goes_down = shaped().unwrap_or_default();
+        self.down.borrow_mut().insert(character, goes_down);
+        goes_down
     }
 
     /// `None` for a program no text is shaped by, for one a composite font is not
@@ -149,6 +184,7 @@ impl Face {
             name: String::from_utf8_lossy(&name).into_owned(),
             unused: Cell::new(None),
             whole,
+            down: RefCell::default(),
         };
         face.unused = Cell::new(Some(face.font()?));
         Some(face)
@@ -264,12 +300,14 @@ impl Faces {
     /// The first face at hand that draws all of the `length` characters at `at` in
     /// `run`: of the ones handed over one as heavy and as upright as `style`, or
     /// any; then the ones the build carries for a font like it and for the script.
+    /// Where it is to go `down` a column, one that has a glyph of its own for that.
     pub(super) fn drawing(
         &self,
         run: &[char],
         at: usize,
         length: usize,
         style: &Style,
+        down: bool,
     ) -> Option<Rc<Face>> {
         let cluster = run.get(at..at.checked_add(length)?)?;
         // What draws nothing asks nothing of a face.
@@ -277,6 +315,7 @@ impl Faces {
         let first = at + cluster.iter().position(seen)?;
         let seen: Vec<char> = cluster.iter().copied().filter(seen).collect();
         let wanted = (style.request.bold, style.request.italic);
+        let goes = |face: &Rc<Face>| !down || seen.iter().any(|c| face.goes_down(*c));
         let host = |alike: bool| {
             let mut host = self.host.iter().enumerate();
             host.find_map(|(place, host)| {
@@ -286,13 +325,14 @@ impl Faces {
                 let is = draws && (!alike || is());
                 is.then(|| self.ready(Which::Host(place), program))
                     .flatten()
+                    .filter(goes)
             })
         };
         let host = host(true).or_else(|| host(false));
         host.or_else(|| {
             let program = style.stand_in()?;
             let has = self.has(program, &seen);
-            has.then(|| self.of_build(program)).flatten()
+            has.then(|| self.of_build(program)).flatten().filter(goes)
         })
         .or_else(|| {
             let marks = seen.get(1..).unwrap_or_default();
@@ -302,7 +342,8 @@ impl Faces {
                 collection: collection.map(|(registry, ordering)| (&**registry, &**ordering)),
             };
             let family = fallback_face_drawing(run, first, marks, asked, carried())?;
-            self.of_build(carried().face(carried().slot(family)?)?.program())
+            let face = self.of_build(carried().face(carried().slot(family)?)?.program());
+            face.filter(goes)
         })
     }
 

@@ -319,17 +319,22 @@ pub(super) fn cut(
         pen: run.placed,
         is_placed: false,
     };
+    // White space that nothing shows, and nothing before it says.
+    let mut unsaid = String::new();
     let mut at = 0;
     for cut in cuts {
-        kept.keep(at..cut.glyphs.start);
+        let places = at..cut.glyphs.start;
         at = cut.glyphs.end;
         let Some(value) = &cut.value else {
+            kept.keep_beside(own, places, &mut unsaid, "");
             continue;
         };
         let begins = written.get(cut.glyphs.start).ok_or_else(partly)?.from;
         let set = setter
             .set(&value.text, value.direction)
             .map_err(|lacks| lacking(rewrite.id(index), lacks, resources, name))?;
+        let gap = if set.is_gap() { &*value.text } else { "" };
+        kept.keep_beside(own, places, &mut unsaid, gap);
         wears.take(&set, editor, scope)?;
         let (begin, end) = value.room;
         let left = end - begin - set.length(text, vertical);
@@ -338,7 +343,7 @@ pub(super) fn cut(
         kept.showing.glyphs(&set.glyphs, &wears.dress, text);
         kept.pen = set.after(text, kept.pen, vertical);
     }
-    kept.keep(at..written.len());
+    kept.keep_beside(own, at..written.len(), &mut unsaid, "");
     let shown = Shown::of(state.graphics.clone(), kept.showing.finish());
     Ok(wears.leaving(shown, kept.pen))
 }
@@ -643,6 +648,42 @@ impl Kept<'_> {
         }
         // Where the interpreter had it, whichever way the numbers got there.
         self.pen = next.map_or_else(|| self.end(last), |next| next.from);
+    }
+
+    /// The same, the first of them that says something stated with the white space `before`
+    /// it as well, and the last with what comes `after` it, which nothing shows either
+    /// (14.9.4). Where none does, both are left in `before`. `own` are the run's glyphs.
+    fn keep_beside(
+        &mut self,
+        own: &[ShownGlyph],
+        places: Range<usize>,
+        before: &mut String,
+        after: &str,
+    ) {
+        let text = |at: usize| own.get(at).map_or("", |glyph| &*glyph.text);
+        let mut says = places.clone().filter(|at| !text(*at).is_empty());
+        let Some(first) = says.next() else {
+            before.push_str(after);
+            return self.keep(places);
+        };
+        let last = says.next_back().unwrap_or(first);
+        let mut states: BTreeMap<usize, String> = BTreeMap::new();
+        if !before.is_empty() {
+            states.insert(first, std::mem::take(before) + text(first));
+        }
+        if !after.is_empty() {
+            let own = states.entry(last).or_insert_with(|| text(last).to_owned());
+            own.push_str(after);
+        }
+        let mut at = places.start;
+        for (place, says) in states {
+            self.keep(at..place);
+            self.showing.begin_stating(&says);
+            self.keep(place..place + 1);
+            self.showing.end_stating();
+            at = place + 1;
+        }
+        self.keep(at..places.end);
     }
 
     /// Where the numbers after the last glyph of all leave the pen.

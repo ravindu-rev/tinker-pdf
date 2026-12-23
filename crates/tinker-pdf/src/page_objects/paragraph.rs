@@ -221,9 +221,13 @@ impl Found {
 
     /// What the bytes `of` of its text, `text`, are by the runs that show them: each unit by
     /// the run of its first glyph, as it reads there, so that a hyphen a word is parted by at
-    /// the end of a line is one, with a soft one after it.
+    /// the end of a line is one, with a soft one after it. What is stated and no glyph shows
+    /// is by the one that shows what the sequence has before it, or after it where that is
+    /// the first.
     pub(super) fn says(&self, text: &str, of: Range<usize>) -> Parts {
-        let mut out = Parts::default();
+        /// The run, the sequence that states it, and what it is.
+        type Part<'u> = (Option<usize>, Option<usize>, &'u str);
+        let mut parts: Vec<Part<'_>> = Vec::new();
         let mut last = None;
         for (at, own) in self.characters.get(self.within(of)).unwrap_or_default() {
             let shown = own.and_then(|own| self.unit(own));
@@ -232,17 +236,37 @@ impl Found {
                 .flatten()
                 .and_then(|glyphs| Some(glyphs.first()?.run));
             match shown {
-                Some((_, unit)) if last != *own => out.add(run, &unit.text),
+                Some((_, unit)) if last != *own => parts.push((run, unit.stated, &unit.text)),
                 Some(_) => {}
-                None => out.add(None, " "),
+                None => parts.push((None, None, " ")),
             }
             if text
                 .get(*at..)
                 .is_some_and(|rest| rest.starts_with(SOFT_HYPHEN))
             {
-                out.add(run, "\u{AD}");
+                parts.push((run, None, "\u{AD}"));
             }
             last = *own;
+        }
+
+        let beside = |parts: &mut dyn Iterator<Item = &mut Part<'_>>| {
+            let mut before = None;
+            for (run, stated, _) in parts.filter(|(_, stated, _)| stated.is_some()) {
+                match run {
+                    Some(_) => before = Some((*run, *stated)),
+                    None => {
+                        *run = before
+                            .filter(|(_, of)| of == stated)
+                            .and_then(|(run, _)| run)
+                    }
+                }
+            }
+        };
+        beside(&mut parts.iter_mut());
+        beside(&mut parts.iter_mut().rev());
+        let mut out = Parts::default();
+        for (run, _, text) in parts {
+            out.add(run, text);
         }
         out
     }

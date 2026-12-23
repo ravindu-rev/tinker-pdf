@@ -17,7 +17,7 @@ use tinker_pdf_shape::unicode::{canonical_composite, default_ignorable};
 use tinker_pdf_shape::{Orientation, Shaper};
 
 use super::carry::Known;
-use super::clusters::{clusters, is_drawn_over, join, leans_on_others};
+use super::clusters::{clusters, is_drawn_over, join, leans_on_others, stands_otherwise};
 use super::codes::{marks_nothing, Codes, Finds, Lacks, ShownBy, Spelled, LIGATURE};
 use super::faces::{em_of, Face, FaceWarning, Lent, Style, Wanted};
 use super::gains::{as_read, as_shown, natural, Coded, Place};
@@ -68,6 +68,11 @@ impl SetGlyph {
         self.code.bytes.is_empty()
     }
 
+    /// Whether it is drawn and stands for something.
+    fn says(&self) -> bool {
+        !self.is_gap() && !self.inserted && !self.text.is_empty()
+    }
+
     /// Where it stands with the pen at `pen` before it, in the state `text`.
     fn placed(&self, text: &TextState, pen: &Matrix, vertical: bool) -> Matrix {
         match self.before == 0.0 {
@@ -102,7 +107,7 @@ struct Stands {
 }
 
 /// A text set on one line, or down a column.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct Set {
     /// In the order they are drawn: left to right, or down.
     pub(super) glyphs: Vec<SetGlyph>,
@@ -174,6 +179,26 @@ impl Set {
         self.glyphs.iter().filter(|glyph| !glyph.is_gap())
     }
 
+    /// Whether it is white space alone that nothing shows.
+    pub(super) fn is_gap(&self) -> bool {
+        !self.glyphs.is_empty() && self.shown().next().is_none()
+    }
+
+    /// The same, the last of its glyphs as they read standing for `gap` as well, white space
+    /// that nothing shows, after what it does already; or the first, before that.
+    pub(super) fn saying(&self, gap: &str, is_after: bool) -> Set {
+        let mut set = self.clone();
+        let says = set.glyphs.iter_mut().filter(|glyph| glyph.says());
+        if is_after {
+            if let Some(last) = says.max_by_key(|glyph| glyph.cluster) {
+                last.text.push_str(gap);
+            }
+        } else if let Some(first) = says.min_by_key(|glyph| glyph.cluster) {
+            first.text.insert_str(0, gap);
+        }
+        set
+    }
+
     /// The fonts it is shown in besides the run's own.
     pub(super) fn fonts(&self) -> impl Iterator<Item = usize> + '_ {
         self.glyphs.iter().filter_map(|glyph| glyph.font)
@@ -192,7 +217,7 @@ impl Set {
 }
 
 /// Some of a text that is not shown in its run's own font.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Elsewhere {
     text: String,
     /// The face that draws it, by its name, where one does.
@@ -336,7 +361,8 @@ impl<'s> Setter<'s> {
         let name = text.font.as_deref()?;
         let (font, _) = resources.named_font(name)?;
         let seen = text.render_mode != TextRenderMode::Invisible;
-        let finds = resources.codes(name, |codes| codes.finds(own, seen))?;
+        let column = vertical.then(|| known.program(resources, name)).flatten();
+        let finds = resources.codes(name, |codes| codes.finds(own, seen).down(column))?;
         // Twice, as a code that is cut short may read otherwise.
         let spaces = font.decode(b"  ");
         let em = match font.kind() {
@@ -467,12 +493,13 @@ impl<'s> Setter<'s> {
     /// The code that glyphs shown already have for `text`, and which glyph of `program`
     /// that is, where `glyph` alone draws it: a character that nothing beside it
     /// changes is shown as it is already, by a small capital or a figure of another
-    /// style where the text has those.
+    /// style where the text has those, and a mark of a column as it stands there.
     fn as_shown(&self, program: &Program, text: &str, glyph: &OwnGlyph) -> Option<(Spelled, u16)> {
         let mut characters = text.chars();
         let only = characters.next().filter(|_| characters.next().is_none())?;
         let is_plain = glyph.id.is_some_and(|id| program.is_plain(only, id));
-        let code = self.finds.shown(text).filter(|_| is_plain)?;
+        let is_alone = is_plain || self.vertical && stands_otherwise(only);
+        let code = self.finds.shown(text).filter(|_| is_alone)?;
         let glyphs = self.resources.stated_glyphs(self.name, [code.code]);
         Some((code.clone(), glyphs.first()?.1))
     }
@@ -656,6 +683,9 @@ impl<'s> Setter<'s> {
                         false => Some((vec![self.composed(&cluster[..length], turns)?], length)),
                     }
                 });
+                let level =
+                    |of: &mut Self| Some((of.level(&plain, until, cluster)?, cluster.len()));
+                let shown = shown.or_else(|| level(self));
                 at = until;
                 match (shown, cluster.first()) {
                     (Some((glyphs, length)), _) => {
@@ -727,10 +757,12 @@ impl<'s> Setter<'s> {
         Ok(set)
     }
 
-    /// Has each of the glyphs of `set` stand where it is to.
+    /// Has each of the glyphs of `set` stand where it is to, and what of its text nothing
+    /// shows be stated with what stands beside that.
     fn end(&self, set: &mut Set) {
         self.part(&mut set.glyphs);
         set.off = place(&mut set.glyphs, self.text, self.vertical, self.spaces);
+        fill(&mut set.glyphs);
     }
 
     /// The bytes `of` of a text, which are of the word `word` of it and stand at the one
@@ -1113,6 +1145,9 @@ impl<'s> Setter<'s> {
         cluster: &[(usize, char)],
         turns: bool,
     ) -> (usize, By) {
+        if let Some(glyphs) = self.level(run, at, cluster) {
+            return (cluster.len(), By::Own(glyphs));
+        }
         for length in (1..=cluster.len()).rev() {
             let part = &cluster[..length];
             if length < cluster.len() {
@@ -1127,12 +1162,42 @@ impl<'s> Setter<'s> {
             // No face is written for what is not seen, where a name will do.
             if self.finds.seen || self.vertical {
                 let faces = &self.known.faces;
-                if let Some(face) = faces.drawing(run, at, length, &self.style) {
+                let face = || faces.drawing(run, at, length, &self.style, false);
+                if let Some(face) = self.down(run, at, part).or_else(face) {
                     return (length, By::Face(face));
                 }
             }
         }
         (cluster.len(), By::Name)
+    }
+
+    /// The first face at hand that has a glyph of its own down a column for `cluster`, at
+    /// `at` in `run`, where the text goes down one.
+    fn down(&self, run: &[char], at: usize, cluster: &[(usize, char)]) -> Option<Rc<Face>> {
+        let is_other = |(_, c): &(usize, char)| stands_otherwise(*c);
+        let goes_down = self.vertical && cluster.iter().any(is_other);
+        let faces = &self.known.faces;
+        let face = || faces.drawing(run, at, cluster.len(), &self.style, true);
+        goes_down.then(face).flatten()
+    }
+
+    /// The glyphs the run's own font has for `cluster`, at `at` in `run` and in a column, as
+    /// they are along a line: where it has no others for it there, nor has a face at hand.
+    fn level(
+        &mut self,
+        run: &[char],
+        at: usize,
+        cluster: &[(usize, char)],
+    ) -> Option<Vec<SetGlyph>> {
+        let is_other = |(_, c): &(usize, char)| stands_otherwise(*c);
+        if !self.vertical || !cluster.iter().any(is_other) {
+            return None;
+        }
+        self.finds.takes_level = true;
+        let (glyphs, shown, _) = self.own(cluster, 0, &[0], false);
+        self.finds.takes_level = false;
+        let is_shown = shown == cluster.len() && self.down(run, at, cluster).is_none();
+        is_shown.then_some(glyphs)
     }
 
     /// The glyph the run's own font has for the one character `cluster` is
@@ -1463,6 +1528,29 @@ fn place(glyphs: &mut [SetGlyph], text: &TextState, vertical: bool, spaces: bool
         off += advance + spacing - natural - after;
     }
     off
+}
+
+/// Has the glyph before each gap in `glyphs`, which go down a column, stand for that as
+/// well, or the one after for a gap that is the first: a reader has it by that alone
+/// (14.9.4). None does where no glyph says anything.
+fn fill(glyphs: &mut [SetGlyph]) {
+    let Some(first) = glyphs.iter().position(SetGlyph::says) else {
+        return;
+    };
+    let (mut before, mut last) = (String::new(), None::<usize>);
+    for at in 0..glyphs.len() {
+        if glyphs[at].is_gap() {
+            glyphs[at].code.reads.clear();
+            let gap = std::mem::take(&mut glyphs[at].text);
+            match last {
+                Some(last) => glyphs[last].text.push_str(&gap),
+                None => before.push_str(&gap),
+            }
+        } else if glyphs[at].says() {
+            last = Some(at);
+        }
+    }
+    glyphs[first].text.insert_str(0, &before);
 }
 
 /// Puts `glyphs`, in the order they read, in the order they are drawn, and marks

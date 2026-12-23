@@ -1271,8 +1271,10 @@ template does not have is seen to be missing
   (`a_font_that_gains_nothing_leaves_the_text_to_another`).
 - **White space asks no face for a glyph.** Of a kind the font has no code for it is the
   font's space, as far on as the character is wide. In a font without a space it is a
-  standard font's, which draws nothing; down a column, where no such font goes, it is a
-  step on to what comes next (`white_space_asks_no_face_for_a_glyph`).
+  standard font's, which draws nothing (`white_space_asks_no_face_for_a_glyph`); down a
+  column, where no such font goes, it is a step on to what comes next, and the character
+  beside it states it, so that it is read
+  (`white_space_of_a_column_is_read_where_nothing_shows_it`).
 - **What that font cannot be given is shown in another face**
   ([design](../design/page-objects.md), "A character the run's font lacks"): the
   first of `faces` that draws it, one as heavy and as upright as the font before the
@@ -1282,7 +1284,9 @@ template does not have is seen to be missing
   raised and turned as it is, and goes down a column where the run does
   (`a_value_in_another_face_is_spaced_as_its_run_is`,
   `a_value_goes_down_a_column_in_another_face`,
-  `a_value_is_as_large_as_letters_drawn_by_procedures`). The face is embedded with
+  `a_value_is_as_large_as_letters_drawn_by_procedures`). A comma, a bracket or a small
+  kana is drawn there as it is down a column, by such a glyph of the font or of the first
+  face that has one (`a_mark_is_drawn_as_it_is_down_a_column`). The face is embedded with
   the glyphs shown and no other, once however many values it shows
   (`a_face_makes_one_font`), or whole where its licence allows no subset; one whose
   licence keeps it out of a document is not used
@@ -2157,6 +2161,12 @@ it is to say. The text is laid out where the old one stood
   nothing that is drawn from the right goes from the left
   (`a_new_text_goes_its_own_way`). Its lines are flush with the side they were, and a
   justified one is filled from either (`lines_are_filled_from_the_right`);
+- **a column is laid out as a line is** (`vertical_paragraphs_edit`,
+  `any_change_of_a_column_reads_back`): from its top down, the next one to its left,
+  broken where text of its script is, and filled by what stands between its characters
+  where the paragraph's are (`a_filled_column_stays_filled`). A character that goes over
+  a box is drawn after that there as well
+  (`a_character_goes_over_the_box_it_goes_onto_in_a_column`);
 - **a word is parted at a soft hyphen, U+00AD**, where a line ends in it and nowhere
   else. The hyphen that is shown there is in a sequence that states it, so the text
   reads back with it, and one that was shown for that alone is taken off where no line

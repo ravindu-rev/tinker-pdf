@@ -12,7 +12,7 @@ use super::compared::Compared;
 use super::edges::{middle, KERNED_EMS, TRACKED_EMS};
 use super::lines::{Atom, Breaker};
 use super::paragraph::Found;
-use super::pieces::{stood_beside, Apart, Body, Filling, Kept, Kind, Piece, Pieces};
+use super::pieces::{stood_beside, Apart, Beside, Body, Filling, Kept, Kind, Piece, Pieces};
 use super::setting::{Set, Share};
 use super::shaped::Styles;
 use super::statements::Parts;
@@ -34,8 +34,9 @@ pub(super) struct Laid {
     /// Each glyph of each line of the paragraph, by its place on it; `None` for one that
     /// is shown no more.
     pub(super) glyphs: Vec<Vec<Option<Moved>>>,
-    /// What is set anew.
+    /// What is set anew, and what glyphs that stay are to be stated with.
     pub(super) puts: Vec<Put>,
+    pub(super) beside: Beside,
     /// What it reads as then, and the lines of it that are set anew.
     pub(super) says: Parts,
     pub(super) lines: Vec<Line>,
@@ -257,6 +258,7 @@ pub(super) fn laid<'s>(
     reflow.lay(said, tail)?;
     let Reflow { pieces, laid, .. } = &mut reflow;
     laid.shares = std::mem::take(&mut pieces.shares);
+    laid.beside = std::mem::take(&mut pieces.beside);
     for put in &laid.puts {
         let run = put.beside.run;
         if let Some(size) = pieces.size(run) {
@@ -317,6 +319,7 @@ impl<'s, 't> Reflow<'s, 't> {
             laid: Laid {
                 glyphs: glyphs.collect(),
                 puts: Vec::new(),
+                beside: Beside::new(),
                 says: Parts::default(),
                 lines: Vec::new(),
                 rtl: frame.rtl,
@@ -698,6 +701,7 @@ impl<'s, 't> Reflow<'s, 't> {
         if hyphen {
             self.pieces.ends_in(end - 1);
         }
+        self.pieces.state(shown.clone());
         let is_filled = self.is_filled(end)?;
 
         let order = self.in_order(&on, end);
@@ -910,6 +914,8 @@ impl<'s, 't> Reflow<'s, 't> {
                     };
                     self.keep(&kept, number, by);
                 }
+                // What stands beside it says it.
+                Body::Set(_, set) if set.is_gap() => {}
                 Body::Set(run, set) => {
                     let begins = if self.pieces.compared.frame.rtl {
                         -to

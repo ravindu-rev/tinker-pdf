@@ -132,10 +132,12 @@ layer hides: a page in two languages has the lines of one over those of the othe
 
 A line reads as extraction reads it (ruling 14): its glyphs as they stand, marks with
 their letters, with a space where the glyphs stand apart as far as extraction has a
-space from. A glyph that says nothing and is drawn over a letter is of that, as the dots
-of an Arabic letter are in a font that has them apart. One drawn between two letters is
-of a word with them, as the later parts of a syllable are where the first says all of
-it; but one that draws nothing either is a space, which a font may state no text for.
+space from. Down a column it has none, however far apart they stand: a column is filled
+by what stands between its characters. A glyph that says nothing and is drawn over a
+letter is of that, as the dots of an Arabic letter are in a font that has them apart. One
+drawn between two letters is of a word with them, as the later parts of a syllable are
+where the first says all of it; but one that draws nothing either is a space, which a font
+may state no text for.
 
 **It is read as a line of its paragraph**: in the logical order that UAX #9 has drawn so
 there. A line by itself does not always say which that is. One that begins and ends in
@@ -304,6 +306,15 @@ that shows that a program cannot be written again, or a font not say more, the l
 planned without it. Where the caller hands over no face the program was cut from, where
 the source test fails, or where the licence of the face forbids it to be embedded or to
 be cut (OS/2 `fsType`), the program stays as it is and the next face is asked.
+
+**A mark is drawn as it is down a column.** A comma, a bracket, a long vowel and a small
+kana have another glyph there, in another corner of the cell or turned (UAX #50, `Tu` and
+`Tr`, and `R` for what is no letter and no figure). A code says which character it stands
+for, and not which of the two it draws, so it is taken where the paragraph shows the
+character by it, or where its glyph is not the one the font's program has for the
+character by itself. Else the program says which one it is, where it has kept its `vert`
+feature, or the face it was cut from does; and else the first face at hand that has one
+shows it. Where none has, the glyph for a line is shown, by the font's own code.
 
 **What is drawn as one is shown in one font.** The font shows all the glyphs of what is
 shaped together, or the next face does. A ligature that no code can be had for is shown
@@ -492,6 +503,10 @@ has it.
   that changed: it would be spoken in place of the new one.
 - A description (`/Alt`, 14.9.3) is of the thing and not of its words, and stays; but
   one that is the old text itself is the new one then.
+- **White space of a column that no glyph shows is stated.** Where the font has none and
+  what comes next only stands that far on, a reader would have nothing of it. The
+  character before it states it with its own text, or at the beginning of a text the one
+  after it, and an edit that takes it out takes that off.
 
 A placeholder and a run given other text, or taken off, change the same sequences and
 elements, so they do the same.
@@ -537,6 +552,12 @@ is:
 
 What the paragraph was flush with it stays flush with: the alignment is of the page, and
 not of the text.
+
+**A column is a line** to all that is said here: it begins at its top, is broken where
+UAX #14 has it end, is filled by what stands between its characters, and the next one
+stands a leading to the left of it. Its characters stand upright, a Latin letter under
+another, as such a font has them (9.7.4.3). What is drawn along lines beside it, or turned,
+is of another paragraph.
 
 **Levels are of the paragraph** and not of a line: a line that begins with a Latin word
 is not a line of a Latin paragraph, and a number that begins one is of the word that

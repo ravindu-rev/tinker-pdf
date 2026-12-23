@@ -17,7 +17,7 @@ use super::paragraph::{ideographic, Found};
 use super::setting::{Said, Set, Share, SOFT_HYPHEN, SPACE_EMS};
 use super::shaped::Styles;
 use super::statements::Parts;
-use super::stretch::Stood;
+use super::stretch::{Stood, Unit};
 use super::text::lacking;
 use super::words::{Was, Word};
 use super::{EditError, ObjectId, Paragraph};
@@ -174,6 +174,10 @@ impl Filling<usize> {
 /// Units of a line, by which line of the paragraph that is and their places on it.
 type OnLine = (usize, Range<usize>);
 
+/// White space that no glyph shows, by the glyph that stays and is to be stated with it, the
+/// run that shows that and its place there: what stands before it, and after.
+pub(super) type Beside = BTreeMap<(usize, usize), [String; 2]>;
+
 /// What of a paragraph stands apart from what it reads as: glyphs that say nothing, and
 /// those of a sequence that has said it all on a line before.
 #[derive(Default)]
@@ -221,6 +225,10 @@ pub(super) struct Pieces<'s, 't> {
     /// was made, by its piece, as long as no line ends in it.
     pub(super) shares: BTreeMap<usize, Vec<Share>>,
     asked: BTreeMap<usize, Vec<Share>>,
+    /// The run that says what no glyph shows of the white space on a line, by the piece that
+    /// is, and what the glyphs that stay are stated with of it.
+    said_by: BTreeMap<usize, usize>,
+    pub(super) beside: Beside,
 }
 
 impl Silent {
@@ -309,7 +317,9 @@ impl<'s, 't> Pieces<'s, 't> {
         }
         let units = found.lines.iter().flat_map(|(_, reading)| &reading.units);
         let mut blanks = units.filter(|unit| unit.is_blank()).peekable();
-        let gaps = blanks.peek().is_some() && blanks.all(|unit| unit.glyphs.is_empty());
+        let vertical = paragraph.wmode == WritingMode::Vertical;
+        let is_none = blanks.peek().is_some() && blanks.all(|unit| unit.glyphs.is_empty());
+        let gaps = is_none && !vertical;
 
         // As far apart as its words are, unless nothing but what they are apart for says
         // so; else as a space of its font has them.
@@ -317,7 +327,6 @@ impl<'s, 't> Pieces<'s, 't> {
         let (em, run) = first.map_or((0.0, 0), |first| (first.em, first.run));
         let space = found.frame.space.filter(|space| *space <= em);
         let space = space.unwrap_or_else(|| {
-            let vertical = paragraph.wmode == WritingMode::Vertical;
             let spacing = styles.run(run).map_or(0.0, |(_, state)| {
                 let sign = if vertical { -1.0 } else { 1.0 };
                 sign * (2.0 * state.char_spacing + state.word_spacing) / state.size
@@ -334,7 +343,7 @@ impl<'s, 't> Pieces<'s, 't> {
             text,
             said: Said::of(text, goes),
             goes,
-            vertical: paragraph.wmode == WritingMode::Vertical,
+            vertical,
             compared,
             now: Levels::of(goes),
             silent,
@@ -348,6 +357,8 @@ impl<'s, 't> Pieces<'s, 't> {
             hyphens: BTreeMap::new(),
             shares: BTreeMap::new(),
             asked: BTreeMap::new(),
+            said_by: BTreeMap::new(),
+            beside: Beside::new(),
         }
     }
 
@@ -475,6 +486,10 @@ impl<'s, 't> Pieces<'s, 't> {
             return out;
         };
         let says = self.text.get(piece.of.clone()).unwrap_or_default();
+        if let Some(run) = self.said_by.get(&at) {
+            out.add(Some(*run), says);
+            return out;
+        }
         match &piece.body {
             Body::Kept(_) => {
                 let was = self.was(piece).map(|was| was..was + piece.of.len());
@@ -485,6 +500,79 @@ impl<'s, 't> Pieces<'s, 't> {
             Body::Asked(_) | Body::Gap => out.add(None, says),
         }
         out
+    }
+
+    /// Has the white space among the pieces `pieces`, all that is on a line, which no glyph
+    /// shows and only a text stated for others would say be stated with what stands before
+    /// it there, or after it where nothing does (14.9.4).
+    pub(super) fn state(&mut self, pieces: Range<usize>) {
+        let (mut first, mut before) = (Vec::new(), None);
+        for at in pieces {
+            let Some(piece) = self.made.get(at) else {
+                continue;
+            };
+            let units = |kept: &Kept| {
+                let line = self.found.lines.get(kept.line);
+                let units = line.and_then(|(_, reading)| reading.units.get(kept.units.clone()));
+                units.unwrap_or_default()
+            };
+            let (is_gap, says) = match &piece.body {
+                Body::Set(_, set) => (set.is_gap(), !set.is_gap()),
+                Body::Kept(kept) => {
+                    let is_gap = |unit: &Unit| unit.glyphs.is_empty() && unit.stated.is_some();
+                    let says = |unit: &Unit| !unit.glyphs.is_empty() && !unit.text.is_empty();
+                    (units(kept).iter().all(is_gap), units(kept).iter().any(says))
+                }
+                Body::Asked(_) | Body::Gap => (false, false),
+            };
+            if says {
+                for gap in std::mem::take(&mut first).into_iter().rev() {
+                    self.state_with(gap, at, false);
+                }
+                before = Some(at);
+            } else if is_gap {
+                match before {
+                    Some(before) => self.state_with(at, before, true),
+                    None => first.push(at),
+                }
+            }
+        }
+    }
+
+    /// Has what the piece at `at` shows be stated with the white space `gap` is, after it or
+    /// before it.
+    fn state_with(&mut self, gap: usize, at: usize, is_after: bool) {
+        let says = self.made.get(gap);
+        let says = says.and_then(|gap| self.text.get(gap.of.clone()));
+        let says = says.unwrap_or_default();
+        let run = match self.made.get_mut(at).map(|piece| &mut piece.body) {
+            Some(Body::Set(run, set)) => {
+                *set = Rc::new(set.saying(says, is_after));
+                *run
+            }
+            Some(Body::Kept(kept)) => {
+                let Some((stretch, reading)) = self.found.lines.get(kept.line) else {
+                    return;
+                };
+                let units = reading.units.get(kept.units.clone()).unwrap_or_default();
+                let mut ends = units.iter().filter_map(|unit| stretch.saying(unit));
+                let beside = match is_after {
+                    true => ends.next_back().map(|(_, last)| last),
+                    false => ends.next().map(|(first, _)| first),
+                };
+                let Some(Stood { run, glyph, .. }) = beside else {
+                    return;
+                };
+                let [before, after] = self.beside.entry((*run, *glyph)).or_default();
+                match is_after {
+                    true => after.push_str(says),
+                    false => before.insert_str(0, says),
+                }
+                *run
+            }
+            _ => return,
+        };
+        self.said_by.insert(gap, run);
     }
 
     /// What there is to see of the piece at `at`, as a reader has it: nothing of white space

@@ -1001,6 +1001,8 @@ impl Stretch {
                 (None, Some((_, _, text))) => {
                     // One text for all its glyphs, unless they have it between them.
                     let at_edge = [at == 0, end == self.glyphs.len()];
+                    // Nothing else says that a column begins or ends in white space.
+                    let at_edge = at_edge.map(|at_edge| at_edge && !self.baseline.vertical);
                     let (group, turned) = self.stated(own, text, at_edge);
                     groups.push(group.unwrap_or_else(|| Group::one(one(text))));
                     goes = goes.or(turned);
@@ -1063,13 +1065,17 @@ impl Stretch {
 
     /// `groups`, as they stand, with a space where two that say something stand apart;
     /// `went_before` says of what says nothing there whether it does all the same, and
-    /// `seen` whether anything is drawn by it.
+    /// `seen` whether anything is drawn by it. What stands apart in a column fills it, and
+    /// says nothing by that.
     fn spaced(
         &self,
         groups: Vec<Group>,
         went_before: &dyn Fn(&Unit) -> bool,
         seen: &dyn Fn(&Unit) -> bool,
     ) -> Vec<Group> {
+        if self.baseline.vertical {
+            return groups;
+        }
         let says = |unit: &Unit| !unit.text.is_empty() || went_before(unit);
         // Whether the text of `unit` has white space on its left side, or on its right.
         let blank = |unit: &Unit, is_left: bool| match is_left == is_turned(&unit.text) {
@@ -1172,6 +1178,14 @@ impl Stretch {
                 _ => a,
             }
         })
+    }
+
+    /// The first and the last of the glyphs of `unit` that say something, as they read.
+    pub(super) fn saying(&self, unit: &Unit) -> Option<(&Stood, &Stood)> {
+        let says = self.reads(unit).into_iter();
+        let mut says = says.filter(|glyph| glyph.says != Says::Nothing);
+        let first = says.next()?;
+        Some((first, says.next_back().unwrap_or(first)))
     }
 
     /// The glyphs at `places` alone, on the baseline of the largest of them.

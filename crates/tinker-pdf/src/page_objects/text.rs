@@ -370,7 +370,10 @@ pub(super) fn reworded(
             // Its own glyphs say which code it shows a character by.
             let shown: &[ShownGlyph] = if another { &[] } else { &own.glyphs };
             let seen = state.text.render_mode != TextRenderMode::Invisible;
-            let codes = resources.encoded(text, shown, seen, name);
+            let names: &PageResources = resources;
+            let column = FontSource::is_vertical(names, name);
+            let column = column.then(|| rewrite.known.program(resources, name));
+            let codes = resources.encoded(text, shown, seen, name, column.flatten());
             let codes = codes.map_err(|lacks| lacking(object(), lacks, resources, name))?;
             write_operation(&mut operators, &[Token::String(codes)], b"Tj");
         }

@@ -11,6 +11,7 @@ use std::sync::Arc;
 use tinker_pdf_cos::{Dict, Name, ObjRef, Object, Resolve};
 
 use super::codes::{Codes, Lacks};
+use super::own::Program;
 use super::read::{scope_of, Source};
 use super::ShownGlyph;
 use crate::resources::PageResources;
@@ -49,15 +50,22 @@ impl<'s> ReadScope<'s> {
         }
     }
 
-    /// `text` as a string of the font `name`, as [`Codes::encoded`] writes one.
+    /// `text` as a string of the font `name`, as [`Codes::encoded`] writes one: `own` are the
+    /// glyphs it is shown in the place of, and `column` is the font's program where that goes
+    /// down a column.
     pub(super) fn encoded(
         &self,
         text: &str,
         own: &[ShownGlyph],
         seen: bool,
         name: &[u8],
+        column: Option<Rc<Program>>,
     ) -> Result<Vec<u8>, Lacks> {
-        let encoded = |codes: &Codes| codes.encoded(text, own, seen, name, self);
+        let encoded = |codes: &Codes| {
+            let mut finds = codes.finds(own, seen).down(column);
+            finds.takes_level = true;
+            codes.encoded(text, finds, name, self)
+        };
         let first = text.chars().next().unwrap_or_default();
         self.codes(name, encoded).ok_or(Lacks::Code(first))?
     }

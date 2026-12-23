@@ -12,7 +12,7 @@ use tinker_pdf_content::FontSource;
 use tinker_pdf_cos::{Font, FontKind, ProgramKey};
 use tinker_pdf_shape::unicode::default_ignorable;
 
-use super::clusters::leans_on_others;
+use super::clusters::{leans_on_others, stands_otherwise};
 use super::own::Program;
 use super::ShownGlyph;
 use crate::fonts::MAX_MAPPED_CODES;
@@ -59,9 +59,19 @@ pub(super) struct Finds {
     beside: ShownBy,
     around: Rc<ShownBy>,
     found: HashMap<String, Shows>,
+    /// The program of a font that goes down a column.
+    column: Option<Rc<Program>>,
+    /// Whether a character of a column is shown by the glyph it has along a line, where
+    /// the font has no other for it.
+    pub(super) takes_level: bool,
 }
 
 impl Finds {
+    /// The same of a font that goes down a column, whose program is `column`.
+    pub(super) fn down(self, column: Option<Rc<Program>>) -> Finds {
+        Finds { column, ..self }
+    }
+
     /// The same, where the runs around the one a text is set beside show what
     /// `around` has, in the same font.
     pub(super) fn among(self, around: Rc<ShownBy>) -> Finds {
@@ -93,6 +103,8 @@ pub(super) struct Codes {
 enum Shows {
     /// By this code, which a string spells by these bytes.
     By(u32, Vec<u8>),
+    /// By this one, whose glyph is the one for a line, where a column may have another.
+    Level(u32, Vec<u8>),
     /// By a code it has no glyph for.
     NoGlyph,
     /// By none.
@@ -175,11 +187,13 @@ impl Codes {
             beside: self.shown(own),
             around: Rc::default(),
             found: HashMap::new(),
+            column: None,
+            takes_level: false,
         }
     }
 
     /// `text` as a string of the font, which is `name` in `resources`: its
-    /// [`Codes::piece`]s, one after another.
+    /// [`Codes::piece`]s, one after another, by what `finds` has for them.
     ///
     /// # Errors
     ///
@@ -187,12 +201,10 @@ impl Codes {
     pub(super) fn encoded(
         &self,
         text: &str,
-        own: &[ShownGlyph],
-        seen: bool,
+        mut finds: Finds,
         name: &[u8],
         resources: &PageResources,
     ) -> Result<Vec<u8>, Lacks> {
-        let mut finds = self.finds(own, seen);
         let mut pieces = Vec::new();
         let mut rest = text;
         while !rest.is_empty() {
@@ -223,6 +235,7 @@ impl Codes {
         name: &[u8],
         resources: &PageResources,
     ) -> Result<Spelled, Lacks> {
+        let takes_level = finds.takes_level;
         let mut shows = |text: &str| -> Shows {
             if let Some(shown) = finds.shown(text) {
                 return Shows::By(shown.code, shown.bytes.clone());
@@ -231,9 +244,12 @@ impl Codes {
                 return shows.clone();
             }
             let seen = finds.seen;
-            let shows = self.shows(text, |code, text| {
-                self.draws(code, text, seen, name, resources)
-            });
+            let draws = |code, text: &str| self.draws(code, text, seen, name, resources);
+            let column = finds.column.as_deref().filter(|_| seen);
+            let is_level = |code, text: &str| {
+                column.is_some_and(|column| self.is_level(code, text, column, name, resources))
+            };
+            let shows = self.shows(text, draws, is_level);
             finds.found.insert(text.to_owned(), shows.clone());
             shows
         };
@@ -246,16 +262,19 @@ impl Codes {
         let mut lacks = Lacks::Code(first);
         for (at, end) in ends.into_iter().enumerate() {
             let piece = &text[..end];
-            match shows(piece) {
-                Shows::By(code, bytes) => {
+            let shows = shows(piece);
+            let is_level = matches!(shows, Shows::Level(..));
+            match shows {
+                Shows::By(code, bytes) | Shows::Level(code, bytes) if takes_level || !is_level => {
                     return Ok(Spelled {
                         code,
                         bytes,
                         reads: piece.to_owned(),
                     })
                 }
-                Shows::NoGlyph if at == 0 => lacks = Lacks::Glyph(first),
-                Shows::NoGlyph | Shows::NoCode => {}
+                Shows::NoCode => {}
+                _ if at == 0 => lacks = Lacks::Glyph(first),
+                _ => {}
             }
         }
         Err(lacks)
@@ -361,13 +380,15 @@ impl Codes {
                 }
             }
             let (mut alike, mut other) = (0usize, 0usize);
+            // One that joins those beside it is drawn by other glyphs than its own as well,
+            // and so is one a column has another for.
+            let down = FontSource::is_vertical(resources, name);
+            let has_others = |c: char| leans_on_others(c, false) || down && stands_otherwise(c);
             for (character, glyphs) in drawn {
                 let says = program.glyph_for(character);
                 if says.is_some_and(|says| glyphs.contains(&says)) {
                     alike += 1;
-                } else if says.is_none() || !leans_on_others(character, false) {
-                    // One that joins those beside it is drawn by other glyphs than its
-                    // own as well.
+                } else if says.is_none() || !has_others(character) {
                     other += 1;
                 }
             }
@@ -392,19 +413,47 @@ impl Codes {
     }
 
     /// How the font shows `text`: by the lowest code that stands for it and
-    /// `draws` it.
-    fn shows(&self, text: &str, draws: impl Fn(u32, &str) -> bool) -> Shows {
+    /// `draws` it, and by one that `is_level` only where there is no other.
+    fn shows(
+        &self,
+        text: &str,
+        draws: impl Fn(u32, &str) -> bool,
+        is_level: impl Fn(u32, &str) -> bool,
+    ) -> Shows {
         let mut shows = Shows::NoCode;
         for code in self.standing.get(text).into_iter().flatten() {
             let Some(bytes) = self.spelled(*code, text) else {
                 continue;
             };
-            if draws(*code, text) {
-                return Shows::By(*code, bytes);
-            }
-            shows = Shows::NoGlyph;
+            let found = match (draws(*code, text), &shows) {
+                (true, _) if !is_level(*code, text) => return Shows::By(*code, bytes),
+                (_, Shows::Level(..)) => continue,
+                (true, _) => Shows::Level(*code, bytes),
+                (false, _) => Shows::NoGlyph,
+            };
+            shows = found;
         }
         shows
+    }
+
+    /// Whether `code` draws `text` by the glyph `program` has for it along a line, where a
+    /// column may have another.
+    fn is_level(
+        &self,
+        code: u32,
+        text: &str,
+        program: &Program,
+        name: &[u8],
+        resources: &PageResources,
+    ) -> bool {
+        let mut characters = text.chars();
+        let only = characters.next().filter(|_| characters.next().is_none());
+        let Some(only) = only.filter(|c| stands_otherwise(*c)) else {
+            return false;
+        };
+        let drawn = resources.stated_glyphs(name, [code]);
+        let mut drawn = drawn.into_iter();
+        drawn.any(|(_, glyph)| program.is_plain(only, glyph))
     }
 
     /// The bytes a string writes `code` with, which read forwards are that code
