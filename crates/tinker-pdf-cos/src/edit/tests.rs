@@ -1130,6 +1130,35 @@ fn a_highlights_quadpoints_follow_the_specifications_order() {
     assert_eq!(rect[3].as_number(), Some(30.0));
 }
 
+/// The rectangle of a highlight holds its quads, corners in order, whichever
+/// way the text under each runs.
+#[test]
+fn a_highlights_rectangle_holds_text_that_is_turned() {
+    let doc = document(1);
+    let yellow = annot::Color {
+        r: 1.0,
+        g: 1.0,
+        b: 0.0,
+    };
+    // Upper-left, upper-right, lower-left, lower-right, as the text has them.
+    let turned = [
+        ("upright", [10.0, 30.0, 60.0, 30.0, 10.0, 10.0, 60.0, 10.0]),
+        ("up", [10.0, 10.0, 10.0, 30.0, 60.0, 10.0, 60.0, 30.0]),
+        ("over", [60.0, 10.0, 10.0, 10.0, 60.0, 30.0, 10.0, 30.0]),
+        ("down", [60.0, 30.0, 60.0, 10.0, 10.0, 30.0, 10.0, 10.0]),
+    ];
+    let rect = |quads: &[[f64; 8]]| -> Vec<f64> {
+        let dict = annot::highlight(&doc, quads, yellow);
+        let rect = dict.get_array(doc.intern(b"Rect")).expect("a rect");
+        rect.iter().filter_map(Object::as_number).collect()
+    };
+    for (runs, quad) in turned {
+        assert_eq!(rect(&[quad]), [10.0, 10.0, 60.0, 30.0], "{runs}");
+    }
+    let further = [100.0, 5.0, 90.0, 5.0, 100.0, 9.0, 90.0, 9.0];
+    assert_eq!(rect(&[turned[2].1, further]), [10.0, 5.0, 100.0, 30.0]);
+}
+
 #[test]
 fn a_deleted_object_reads_as_null_afterwards() {
     let doc = document(1);

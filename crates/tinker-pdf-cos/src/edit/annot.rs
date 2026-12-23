@@ -225,23 +225,25 @@ fn restate(doc: &dyn Resolve, annotation: &mut Dict, inner: Rect, rect: Rect) {
 /// Each quad's corners are in the order files hold them: the upper left, the upper
 /// right, the lower left and the lower right of the text. 12.5.6.10 says they go
 /// round the quadrilateral counter-clockwise from the lower left instead, and the
-/// appearance is drawn right from either; most readers expect the first.
+/// appearance is drawn right from either; most readers expect the first. The
+/// rectangle holds every corner, whichever way the text runs: upside down, its
+/// upper left corner is the lowest and the furthest right.
 #[must_use]
 pub fn highlight(doc: &CosDocument, quads: &[[f64; 8]], color: Color) -> Dict {
-    let bounds = quads.iter().fold(
-        Rect {
-            x0: f64::INFINITY,
-            y0: f64::INFINITY,
-            x1: f64::NEG_INFINITY,
-            y1: f64::NEG_INFINITY,
-        },
-        |acc, q| Rect {
-            x0: acc.x0.min(q[0]).min(q[4]),
-            y0: acc.y0.min(q[5]).min(q[7]),
-            x1: acc.x1.max(q[2]).max(q[6]),
-            y1: acc.y1.max(q[1]).max(q[3]),
-        },
-    );
+    let mut bounds = Rect {
+        x0: f64::INFINITY,
+        y0: f64::INFINITY,
+        x1: f64::NEG_INFINITY,
+        y1: f64::NEG_INFINITY,
+    };
+    for corner in quads.iter().flat_map(|quad| quad.chunks_exact(2)) {
+        if let &[x, y] = corner {
+            bounds.x0 = bounds.x0.min(x);
+            bounds.y0 = bounds.y0.min(y);
+            bounds.x1 = bounds.x1.max(x);
+            bounds.y1 = bounds.y1.max(y);
+        }
+    }
 
     let mut dict = base(doc, b"Highlight", bounds);
     let mut points = Vec::with_capacity(quads.len() * 8);

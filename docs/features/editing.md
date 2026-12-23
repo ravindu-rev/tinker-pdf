@@ -1700,7 +1700,9 @@ being read past (`a_malformed_entry_declines_the_appearance`). Declining
 repairs nothing, so it is not a leniency with a warning to emit; the
 annotation is left as it came, as one of an unknown subtype is. For a caller that
 works with dictionaries, `tinker_pdf_cos::annot` makes the common shapes':
-`highlight(doc, quads, color)`, `square(doc, rect, color, width)`,
+`highlight(doc, quads, color)`, whose
+`/Rect` holds the quads whichever way the text under them runs
+(`a_highlights_rectangle_holds_text_that_is_turned`), `square(doc, rect, color, width)`,
 `text_note(doc, rect, contents, open)` and `link(doc, rect, page)`.
 `flatten_annotations(page)` paints every annotation's normal
 appearance into the page content and removes the annotation, returning how
