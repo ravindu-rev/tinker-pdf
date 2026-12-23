@@ -524,7 +524,7 @@ fn spell_length(out: &mut Vec<u8>, length: usize) {
 /// Spells `object` so that two objects are spelled alike only where they say the
 /// same, in whatever order a dictionary has its entries and whether or not a
 /// whole number is written as one.
-fn spell(out: &mut Vec<u8>, object: &Object) {
+pub(crate) fn spell(out: &mut Vec<u8>, object: &Object) {
     let sized = |out: &mut Vec<u8>, kind: u8, length: usize| {
         out.push(kind);
         spell_length(out, length);

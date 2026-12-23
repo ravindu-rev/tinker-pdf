@@ -12,7 +12,8 @@ use tinker_pdf::recolour::{
     self, ColourLeft, DeviceSpace, RecolourOptions, RecolourReport, WhyLeft,
 };
 use tinker_pdf::{
-    Bitmap, Document, DocumentEditor, ImageSamples, ImageSpace, ObjRef, RenderOptions, WriteOptions,
+    Bitmap, Document, DocumentEditor, ImageSamples, ImageSpace, ObjRef, PlateKind, RenderOptions,
+    SeparationOptions, WriteOptions,
 };
 use tinker_pdf_color::function::parse_postscript;
 use tinker_pdf_color::icc::{Conversion, Transforms};
@@ -458,9 +459,20 @@ fn a_default_space_is_named_by_what_was_painted_in_it() {
     assert_eq!(content(&after, 7), ".9 .8 .1 rg 50 100 40 40 re f");
 }
 
+/// The plates of the first page of `document` that are of no process colour, by their names.
+fn spots_of(document: &Document) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let page = document.page(0).expect("a page");
+    let plates = page.separations(&SeparationOptions::default()).plates;
+    let spots = plates
+        .into_iter()
+        .filter(|plate| plate.kind == PlateKind::Spot);
+    spots.map(|plate| (plate.name, plate.tints)).collect()
+}
+
 /// **What is painted in a colorant stays on its plate** (8.6.6.4, 8.6.6.5) as it is stated:
-/// in one, in more, and by an index among such. The colour that stands in for it is read in
-/// what the resources had its space be, also where that goes.
+/// in one, in more, and by an index among such; and what stands for it where there is no plate
+/// is of the space asked for. That is read in what the resources had its space be, also where
+/// that goes.
 #[test]
 fn a_colorant_stays_on_its_plate() {
     let calibrated = CALIBRATED.replace("/Light", "/DefaultRGB");
@@ -476,16 +488,175 @@ fn a_colorant_stays_on_its_plate() {
              /Both [/DeviceN [/One /Two] /DeviceRGB 5 0 R] >>"
         );
         let input = document(&resources, page, &more);
-        let before = renders(&Document::open(input.clone()).expect("it opens"));
-        assert!(ink(&before[0]) > 100, "the page draws something");
+        let before = spots_of(&Document::open(input.clone()).expect("it opens"));
+        let names: Vec<&[u8]> = before.iter().map(|(name, _)| &name[..]).collect();
+        assert_eq!(names, [&b"Spot"[..], b"One", b"Two"]);
         for to in TARGETS {
-            let (after, report) = recoloured("colorants", &input, to);
-            assert_eq!((report.colours, report.left.len()), (0, 0), "{to:?}");
+            let (after, report) = converts_within(1, "colorants", &input, to);
+            let is_of_it = to == DeviceSpace::Rgb;
+            assert_eq!(report.colorants, if is_of_it { 0 } else { 3 }, "{to:?}");
+            assert_eq!((report.colours, report.left), (0, vec![]), "{to:?}");
+            assert_eq!(report.deviation, 0.0, "{to:?}");
             assert_eq!(content(&after, 4), words(page.as_bytes()), "{to:?}");
-            let is_same = renders(&after)[0].data == before[0].data;
-            assert!(is_same, "{to:?}: another picture");
+            assert!(spots_of(&after) == before, "{to:?}: other plates");
         }
     }
+}
+
+/// **What stands for a colorant is converted wherever a space leads to it**: of an image, one
+/// that is an index among such, one in the content; of a shading; of what an uncoloured pattern
+/// is painted in; and by itself in what the attributes of others say of it. A space that many
+/// name is one still.
+#[test]
+fn what_stands_for_a_colorant_is_converted_wherever_it_is_named() {
+    let ends = "/Domain [0 1] /C0 [0 0 0 0] /C1 [.2 .8 .6 0]";
+    let spot = format!("[/Separation /Spot /DeviceCMYK << /FunctionType 2 {ends} /N 1 >>]");
+    let two = "[/DeviceN [/Spot /Other] /DeviceCMYK 6 0 R         << /Subtype /DeviceN /Colorants << /Spot 5 0 R >> >>]";
+    let eight = "/ColorSpace 5 0 R /BitsPerComponent 8";
+    let index = "/ColorSpace [/Indexed 5 0 R 3 <0055AAFF>] /BitsPerComponent 2";
+    let own = "/Resources << /ColorSpace << /Of 5 0 R /Two 12 0 R >> >>";
+    let more = [
+        spot.into_bytes(),
+        streamed(4, 2, 4, "", b"{ exch .5 mul exch dup .25 mul 0 }"),
+        image(eight, &scattered(128)),
+        image(index, &scattered(32)),
+        axial("5 0 R", &ramp(&[0.1], &[0.9], 1.0)).into_bytes(),
+        cell(2, "/Resources << >>", "0 0 5 10 re f"),
+        form(
+            own,
+            "/Of cs .7 scn 0 0 20 20 re f /Two cs .6 .4 scn 20 0 20 20 re f",
+        ),
+        two.as_bytes().to_vec(),
+    ];
+    let resources = "/ColorSpace << /Spot 5 0 R /On [/Pattern 5 0 R] >>         /Pattern << /Cell 10 0 R >> /Shading << /Sh0 9 0 R >>         /XObject << /Im0 7 0 R /Im1 8 0 R /Fm 11 0 R >>";
+    let inline = "BI /W 2 /H 2 /BPC 8 /CS /Spot /F /AHx ID 20 60 A0 E0> EI";
+    let page = format!(
+        "{} {} {} q 40 0 0 40 4 100 cm {inline} Q /On cs .8 /Cell scn 100 100 40 40 re f          q 1 0 0 1 100 150 cm /Fm Do Q",
+        picture("Im0", 0),
+        picture("Im1", 1),
+        paints("Sh0", 14)
+    );
+    let input = document(resources, &page, &more);
+    let before = spots_of(&Document::open(input.clone()).expect("it opens"));
+    for (to, name) in [
+        (DeviceSpace::Gray, &b"DeviceGray"[..]),
+        (DeviceSpace::Rgb, b"DeviceRGB"),
+    ] {
+        let (after, report) = converts_within(1, "what stands for a colorant", &input, to);
+        assert_eq!((report.colours, report.left), (0, vec![]), "{to:?}");
+        // The spot, both, the pattern's and the palette's.
+        assert_eq!(report.colorants, 4, "{to:?}");
+        // Two are images and one a shading that name another space.
+        assert_eq!((report.images, report.shadings), (2, 1), "{to:?}");
+        assert!(spots_of(&after) == before, "{to:?}: other plates");
+        let editor = after.editor();
+        let family = editor.intern(b"Separation");
+        let of = editor.intern(name);
+        let is_one = |num: &u32| {
+            let object = editor.get(at(*num));
+            let items = object.as_ref().and_then(Object::as_array).unwrap_or(&[]);
+            items.first() == Some(&Object::Name(family)) && items[2] == Object::Name(of)
+        };
+        let every = 1..=after.cos().max_object_number();
+        assert_eq!(every.filter(is_one).count(), 1, "{to:?}");
+        assert_eq!(content(&after, 4), words(page.as_bytes()), "{to:?}");
+    }
+}
+
+/// **And for each intent that has it look otherwise**, where that is what a profile says: of
+/// what is painted in it, of an image and of one in the content, and of a colour that was set
+/// before the intent changed.
+#[test]
+fn what_stands_for_a_colorant_is_converted_for_each_intent() {
+    let tint = ramp(&[1.0, 1.0, 1.0], &[0.2, 0.7, 0.4], 1.0);
+    let more = [
+        raw_stream("/N 3", &intent_lut_profile()),
+        format!("[/Separation /Spot [/ICCBased 5 0 R] {tint}]").into_bytes(),
+        image("/ColorSpace 6 0 R /BitsPerComponent 8", &scattered(128)),
+    ];
+    let resources = "/ColorSpace << /Spot 6 0 R >> /XObject << /Im0 7 0 R >>";
+    let inline = "BI /W 1 /H 1 /BPC 8 /CS /Spot /F /AHx ID 90> EI";
+    let drawn = |at: u32| {
+        let up = 50 * at;
+        let more = format!("q 20 0 0 20 40 {up} cm {inline} Q");
+        format!("0 {up} 30 30 re f q 100 0 0 40 80 {up} cm /Im0 Do Q {more}")
+    };
+    let page = format!(
+        "/Spot cs .6 scn {} /Perceptual ri {} .9 scn {} /RelativeColorimetric ri {}",
+        drawn(0),
+        drawn(1),
+        drawn(2),
+        drawn(3)
+    );
+    let input = document(resources, &page, &more);
+    for to in [DeviceSpace::Gray, DeviceSpace::Cmyk] {
+        let (after, report) = converts_within(1, "intents of a colorant", &input, to);
+        assert_eq!((report.colorants, report.left), (2, vec![]), "{to:?}");
+        assert!(report.deviation <= 0.5, "{to:?}: {}", report.deviation);
+        let stated = content(&after, 4);
+        let spaces = stated.split(' ').filter(|word| *word == "cs").count();
+        assert_eq!(spaces, 3, "{to:?}: {stated}");
+    }
+}
+
+/// What a `/DeviceN` says that each of its colorants is by itself (Table 71) is converted
+/// where the space it is of is one already; one that is no `/Separation` says nothing.
+#[test]
+fn what_a_colorant_is_by_itself_is_converted() {
+    let tint = "<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [.2 .8 .6 0] /N 1 >>";
+    let more = [
+        format!("[/Separation /Spot /DeviceCMYK {tint}]").into_bytes(),
+        b"[/DeviceN [/Spot] /DeviceRGB << /FunctionType 2 /Domain [0 1] /C0 [1 1 1] \
+            /C1 [.8 .2 .4] /N 1 >> << /Colorants << /Spot 5 0 R /Whole 6 0 R >> >>]"
+            .to_vec(),
+    ];
+    let page = "/All cs 1 scn 0 0 90 90 re f";
+    let input = document(
+        "/ColorSpace << /All [/Indexed 6 0 R 1 <00FF>] >>",
+        page,
+        &more,
+    );
+    let (after, report) = converts("what a colorant is", &input, DeviceSpace::Rgb);
+    assert_eq!((report.colorants, report.left), (2, vec![]));
+    let editor = after.editor();
+    let name = |name: &str| editor.intern(name.as_bytes());
+    let within = |object: &Object, at: usize| {
+        let items = editor.resolve(object).as_array().map(<[Object]>::to_vec);
+        items.expect("a space")[at].clone()
+    };
+    let entry = |object: &Object, key: &str| {
+        let object = editor.resolve(object);
+        let dict = object.as_dict().expect("a dictionary");
+        dict.get(name(key)).cloned().expect("an entry")
+    };
+    let resources = entry(&Object::Ref(at(3)), "Resources");
+    let space = entry(&entry(&resources, "ColorSpace"), "All");
+    let colorants = entry(&within(&within(&space, 1), 4), "Colorants");
+    let spot = entry(&colorants, "Spot");
+    assert_eq!(within(&spot, 2), Object::Name(name("DeviceRGB")));
+    assert_eq!(within(&spot, 1), Object::Name(name("Spot")));
+    assert_eq!(entry(&colorants, "Whole"), Object::Ref(at(6)));
+}
+
+/// What no table comes near to stays, and is said to: many colorants into what a profile says.
+#[test]
+fn what_stands_for_too_many_colorants_stays() {
+    let names: Vec<String> = (0..14).map(|at| format!("/Spot{at}")).collect();
+    let tint = format!("{{ {} }}", "pop ".repeat(11));
+    let space = format!("[/DeviceN [{}] [/ICCBased 5 0 R] 6 0 R]", names.join(" "));
+    let more = [
+        raw_stream("/N 3", &intent_lut_profile()),
+        streamed(4, 14, 3, "", tint.as_bytes()),
+        space.into_bytes(),
+    ];
+    let page = format!("/Many cs {} scn 0 0 90 90 re f", ".4 ".repeat(14));
+    let input = document("/ColorSpace << /Many 7 0 R >>", &page, &more);
+    let (_, report) = recoloured("many colorants", &input, DeviceSpace::Gray);
+    let left = ColourLeft {
+        within: at(7),
+        why: WhyLeft::TooLarge,
+    };
+    assert_eq!((report.colorants, report.left), (0, vec![left]));
 }
 
 /// **A colour is what is in force**: one that a save keeps is there again after its
@@ -743,6 +914,7 @@ fn operator() -> impl Strategy<Value = String> {
         "/Lab",
         "/Of",
         "/Own",
+        "/Spot",
         "/Nope",
         "1",
     ]);
@@ -753,6 +925,7 @@ fn operator() -> impl Strategy<Value = String> {
         "/Light",
         "/Lab",
         "/Own",
+        "/Spot",
         "[/I /RGB 1 <204060A0C0E0>]",
         "/Nope",
     ]);
@@ -769,6 +942,8 @@ fn operator() -> impl Strategy<Value = String> {
         }),
         // Of a space for patterns nothing is painted before one is named (8.6.8).
         3 => components(3, 3).prop_map(|of| format!("/On cs {} /Shape scn", of.join(" "))),
+        2 => component().prop_map(|of| format!("/OnSpot cs {of} /Shape scn")),
+        2 => component().prop_map(|of| format!("/Spot cs {of} scn")),
         3 => one_of(&["/Pattern cs /Ramp scn", "/Pattern cs /Dye scn", "/Pattern CS /Dye SCN"])
             .prop_map(String::from),
         3 => (components(0, 3), patterns, one_of(&["scn", "SCN"]))
@@ -812,10 +987,21 @@ fn everything(streams: &[String]) -> Vec<u8> {
     let [coloured, uncoloured] = cells else {
         panic!("a stream for each");
     };
+    // Whatever there is of it, it is one of two colours that are drawn as they are.
+    let even = |colour: &str| {
+        format!("<< /FunctionType 2 /Domain [0 1] /C0 [{colour}] /C1 [{colour}] /N 1 >>")
+    };
+    let tint = format!(
+        "<< /FunctionType 3 /Domain [0 1] /Bounds [.4] /Encode [0 1 0 1] /Functions [{} {}] >>",
+        even("0 .2 0 0"),
+        even(".2 .4 .6 0")
+    );
+    let spot = format!("[/Separation /Spot /DeviceCMYK {tint}]");
     let spaces = |default: &str, own: &str| {
         format!(
-            "/ColorSpace << {default} {CALIBRATED} /On [/Pattern /DeviceRGB] \
-             /Of [/Indexed /DeviceRGB 1 <204060A0C0E0>] /Own {own} >> /ExtGState << /Plain << >> >>"
+            "/ColorSpace << {default} {CALIBRATED} /On [/Pattern /DeviceRGB] /Spot {spot} \
+             /OnSpot [/Pattern {spot}] /Of [/Indexed /DeviceRGB 1 <204060A0C0E0>] /Own {own} >> \
+             /ExtGState << /Plain << >> >>"
         )
     };
     let of_one = |space: &str, colour: &[f64]| axial(space, &ramp(colour, colour, 1.0));
@@ -908,7 +1094,7 @@ proptest! {
             let again = recolour::apply(&mut editor, &options).expect("it recolours");
             // A form that draws itself is written without that, and what was stated for it
             // is then of no use.
-            let found = again.colours + again.images + again.shadings;
+            let found = again.colours + again.images + again.shadings + again.colorants;
             prop_assert!(found == 0, "{to:?}: {}", content(&after, 4));
         }
     }
@@ -2754,8 +2940,8 @@ fn a_shading_is_whole_in_its_space() {
     }
 }
 
-/// **What stays is as it was**: a shading in a colorant; and, which is said, one whose function
-/// is not read, and one that no table comes near to.
+/// **What stays is as it was**: a shading in a colorant that the space asked for stands for;
+/// and, which is said, one whose function is not read, and one that no table comes near to.
 #[test]
 fn a_shading_that_stays_is_said_to() {
     let spot = "[/Separation /Spot /DeviceCMYK << /FunctionType 2 /Domain [0 1] \
@@ -2803,8 +2989,13 @@ fn a_shading_that_stays_is_said_to() {
             ],
             "{to:?}"
         );
-        assert_eq!(report.shadings, 1);
-        for num in 8..12 {
+        let stays = if to == DeviceSpace::Cmyk {
+            8..12
+        } else {
+            9..12
+        };
+        assert_eq!(report.shadings, 5 - stays.len(), "{to:?}");
+        for num in stays {
             assert_eq!(
                 written(&before, num),
                 written(&after, num),

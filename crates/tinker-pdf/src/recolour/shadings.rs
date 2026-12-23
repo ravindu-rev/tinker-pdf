@@ -1,4 +1,5 @@
-//! Shadings in another device space, and the patterns that paint them (8.7.4).
+//! Shadings in another device space, and the patterns that paint them (8.7.4), with all that
+//! the resources of a stream name in another.
 
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
@@ -12,20 +13,21 @@ use tinker_pdf_filters::zlib_compress;
 use super::colour::{self, DeviceSpace};
 use super::functions::{Way, Work};
 use super::images::{but_for, choice};
+use super::spots::Spots;
 use super::{meshes, Kept, WhyLeft};
 use crate::content_filter::{Another, Objects};
 use crate::resources::PageResources;
 use crate::DocumentEditor;
 
-/// What a shading is painted in where it is named: the names of that, the intent in force, and
-/// what the space asked for is by default there, which goes.
+/// What a shading, or a colour, is painted in where it is named: the names of that, the intent
+/// in force, and what the space asked for is by default there, which goes.
 pub(super) struct Place<'p> {
     pub(super) names: &'p PageResources,
     pub(super) intent: RenderingIntent,
     pub(super) default: Option<&'p Object>,
 }
 
-/// What came of the shadings of a stream.
+/// What came of the shadings that a stream names, and of its colour spaces.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Came {
     /// The objects that are to be written with what names them.
@@ -34,16 +36,33 @@ pub(super) struct Came {
     pub(super) shadings: BTreeSet<ObjRef>,
     /// How many are that the resources of the stream hold themselves.
     pub(super) direct: usize,
+    /// The spaces that have something else stand for their colorants, each by what is written
+    /// of it and what its colours turn on.
+    pub(super) spots: BTreeSet<[u8; 32]>,
     /// How far a colour of any is off at most, in levels of 255.
     pub(super) off: f64,
     /// Why some stay: in an object, or in the resources of the stream.
     pub(super) left: Vec<(Option<ObjRef>, WhyLeft)>,
 }
 
-/// What a stream's own resources name in another space, by the names there: its shadings, and
-/// its patterns.
+impl Came {
+    /// Adds what came of what is named in the object `of`, or in the resources of the stream.
+    pub(super) fn adds(&mut self, other: &Came, of: Option<ObjRef>) {
+        self.draws.extend(&other.draws);
+        self.shadings.extend(&other.shadings);
+        self.direct += other.direct;
+        self.spots.extend(&other.spots);
+        self.off = self.off.max(other.off);
+        let left = other.left.iter();
+        self.left.extend(left.map(|(at, why)| (at.or(of), *why)));
+    }
+}
+
+/// What a stream's own resources name that comes to something else, by the names there: its
+/// colour spaces, its shadings, and its patterns.
 #[derive(Default)]
 pub(super) struct Named {
+    pub(super) spaces: HashMap<Name, Object>,
     pub(super) shadings: HashMap<Name, Object>,
     pub(super) patterns: HashMap<Name, Object>,
     pub(super) came: Came,
@@ -73,6 +92,7 @@ impl Converted {
 /// The shadings of a document that is recoloured.
 pub(super) struct Shadings {
     to: DeviceSpace,
+    spots: Spots,
     work: Work,
     /// What the resources of each stream name that is drawn in others, and how much had been
     /// let go of when that was made.
@@ -83,17 +103,18 @@ impl Shadings {
     pub(super) fn new(to: DeviceSpace) -> Shadings {
         Shadings {
             to,
+            spots: Spots::new(to),
             work: Work::new(),
             known: HashMap::new(),
         }
     }
 
-    /// What the resources at `place` name in the space asked for, whose shadings and patterns
-    /// are `entries`: those of the stream `of`, where that is one that has them itself.
+    /// What the resources at `place` name in the space asked for, whose colour spaces, shadings
+    /// and patterns are these: those of the stream `of`, where that is one that has them itself.
     pub(super) fn named(
         &mut self,
         of: Option<ObjRef>,
-        [shadings, patterns]: [Vec<(Name, Object)>; 2],
+        [spaces, shadings, patterns]: [Vec<(Name, Object)>; 3],
         place: &Place<'_>,
         objects: &mut Objects<'_>,
     ) -> Rc<Named> {
@@ -103,6 +124,10 @@ impl Shadings {
             return Rc::clone(named);
         }
         let mut named = Named::default();
+        for (name, space) in spaces {
+            let space = self.space(&space, place, objects, &mut named.came);
+            named.spaces.extend(space.map(|space| (name, space)));
+        }
         for (name, shading) in shadings {
             let shading = self.shading(&shading, place, objects, &mut named.came);
             named
@@ -122,6 +147,18 @@ impl Shadings {
         named
     }
 
+    /// What is to stand for the colour space `value` at `place`, for what stands for its
+    /// colorants is to be of the space asked for; nothing where it stands for itself.
+    pub(super) fn space(
+        &self,
+        value: &Object,
+        place: &Place<'_>,
+        objects: &mut Objects<'_>,
+        came: &mut Came,
+    ) -> Option<Object> {
+        self.spots.space(value, place, &self.work, objects, came)
+    }
+
     /// What is to stand for the shading `value`, which is one or names one, at `place`;
     /// nothing where it stands for itself.
     pub(super) fn shading(
@@ -135,16 +172,17 @@ impl Shadings {
         let dict = object.as_dict()?;
         let (conversion, turns_on) = place.names.shaded_in(dict, place.intent);
         let of = value.as_objref();
-        let mut left = None;
-        let mut off = 0.0;
+        let mut within = Came::default();
         let mut converted = |objects: &mut Objects<'_>| {
-            let kept = super::kept(self.to, dict, place.default, objects);
-            let made = self.converted(dict, of, (place.names, conversion, kept), objects);
-            let made = made.unwrap_or_else(|why| {
-                left = Some(why);
+            let made = self.converted((dict, of), place, conversion, objects, &mut within);
+            let mut made = made.unwrap_or_else(|why| {
+                within.left.push((None, why));
                 None
             });
-            off = made.as_ref().map_or(0.0, |made| made.off);
+            if let Some(made) = &mut made {
+                made.draws.append(&mut within.draws);
+                within.off = within.off.max(made.off);
+            }
             made
         };
         let new = match of {
@@ -175,8 +213,7 @@ impl Shadings {
                 Object::Dict(made.dict)
             }),
         };
-        came.off = came.off.max(off);
-        came.left.extend(left.map(|why| (of, why)));
+        came.adds(&within, of);
         new
     }
 
@@ -213,37 +250,40 @@ impl Shadings {
         };
         let (to, _) = objects.version(of, Some(sha256(&turns_on)), true, make);
         came.draws.push(to);
-        came.shadings.append(&mut within.shadings);
-        if within.direct > 0 {
+        if std::mem::take(&mut within.direct) > 0 {
             came.shadings.insert(to);
         }
-        came.off = came.off.max(within.off);
-        let left = within.left.into_iter();
-        came.left
-            .extend(left.map(|(at, why)| (at.or(Some(of)), why)));
+        came.adds(&within, Some(of));
         (to != of).then_some(Object::Ref(to))
     }
 
     /// The shading `dict`, the object `of` where it is one, in the space asked for; nothing
-    /// where its colours stay.
+    /// where its colours stay. What comes of the space it is of goes to `came`.
     fn converted(
         &self,
-        dict: &Dict,
-        of: Option<ObjRef>,
-        (names, conversion, kept): (&PageResources, icc::Conversion, Kept),
+        (dict, of): (&Dict, Option<ObjRef>),
+        place: &Place<'_>,
+        conversion: icc::Conversion,
         objects: &mut Objects<'_>,
+        came: &mut Came,
     ) -> Result<Option<Converted>, WhyLeft> {
+        let names = place.names;
         let Some(shades) = names.shades(dict) else {
             return Ok(None);
         };
         let space = Name::COLOR_SPACE;
         let mut new = dict.clone();
         if colour::is_spot(&shades.space) || DeviceSpace::of(&shades.space) == Some(self.to) {
-            let Kept::As(kept) = kept else {
-                return Ok(None);
+            let kept = match super::kept(self.to, dict, place.default, objects) {
+                Kept::As(kept) => Some(kept),
+                _ => dict
+                    .get(space)
+                    .and_then(|stated| self.space(stated, place, objects, came)),
             };
-            new.insert(space, kept);
-            return Ok(Some(Converted::of(new)));
+            return Ok(kept.map(|kept| {
+                new.insert(space, kept);
+                Converted::of(new)
+            }));
         }
         if let ColorSpace::Indexed { high, .. } = &shades.space {
             // What chooses among the colours chooses as it did (8.6.6.3).

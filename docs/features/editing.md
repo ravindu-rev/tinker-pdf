@@ -1832,10 +1832,19 @@ operator short of its operands, which sets none, goes (`what_states_no_colour_le
   those of any other space, calibrated, indexed, of a profile or of `/Lab`, by the light
   they are drawn in. One that has the components of the space asked for stays as it is
   stated, in its space: a calibrated grey in a document that goes to grey, and light by a
-  profile in one that goes to light (`a_calibrated_colour_is_what_it_is_drawn_in`). So do
-  the colorants of a `/Separation` or a `/DeviceN` space, whose plates are their own, and
-  an index among such (`a_colorant_stays_on_its_plate`). The colour that an uncoloured
+  profile in one that goes to light (`a_calibrated_colour_is_what_it_is_drawn_in`). So does
+  how much there is of a colorant, and an index among such. The colour that an uncoloured
   pattern paints in is converted with the space it is of (8.7.3.3).
+- **Of a colorant**, of a `/Separation` space or a `/DeviceN` one, it is what stands for it
+  where there is no plate of its own: the alternate space is the one asked for, and the tint
+  transform gives what its colours come to there (8.6.6.4, 8.6.6.5), by the means that the
+  function of a shading does. Its name is what it was, and so is its plate
+  (`a_colorant_stays_on_its_plate`). That is so wherever a space leads to one: of what is
+  painted, of an image, of a shading, beneath the colours of an `/Indexed` space or a
+  pattern (`what_stands_for_a_colorant_is_converted_wherever_it_is_named`), and where a
+  `/DeviceN` says what each of its colorants is by itself
+  (`what_a_colorant_is_by_itself_is_converted`); and once for each rendering intent that has
+  it look otherwise (`what_stands_for_a_colorant_is_converted_for_each_intent`).
 - **Of an image** it is the light its samples are drawn in, by the same rules, so a page
   that draws each sample on a pixel comes to its own render converted
   (`images_convert_by_the_device_formulas`). One of a single component and no more than
@@ -1904,14 +1913,15 @@ operator short of its operands, which sets none, goes (`what_states_no_colour_le
   of a mask, so that what is translucent comes out as it did; transfer functions, halftones
   and overprint; and what is no paint, the style of rich text, the colour of an outline's
   item and those of a structure element's layout.
-- **What is off is said**: `RecolourReport::deviation` is how far a colour of any shading is
-  at most from what it was in the space asked for, in levels of 255, none where all of them
-  are exact, and never more than one.
+- **What is off is said**: `RecolourReport::deviation` is how far a colour of any shading or
+  colorant is at most from what it was in the space asked for, in levels of 255, none where
+  all of them are exact, and never more than one.
 - **What is left is said**, by its object and why, in `RecolourReport::left`: a part of a
-  page, a stream or an image that does not decode, and a shading that has no function which
-  gives its colours (`Unread`, `what_is_not_read_is_said_to_stay`); one that would come out
-  longer than it may be, holds more than 2²⁸ samples, or is a shading that no table of some
-  half a million comes within a level of (`TooLarge`, `a_shading_that_stays_is_said_to`); and
+  page, a stream or an image that does not decode, and a shading or a colorant that has no
+  function which gives its colours (`Unread`, `what_is_not_read_is_said_to_stay`); one that
+  would come out longer than it may be, holds more than 2²⁸ samples, or is a shading or a
+  colorant that no table of some half a million comes within a level of (`TooLarge`,
+  `a_shading_that_stays_is_said_to`, `what_stands_for_too_many_colorants_stays`); and
   an image with a mask that no other could have (`Masked`,
   `an_image_that_stays_is_said_to`): an opacity that a JPEG 2000 codestream says is its own,
   beside an `/SMask` or of an inline image.
@@ -3889,11 +3899,12 @@ password that opens it.
   brings none; images of each depth and codec, by their samples and by the page, with each
   kind of mask, in the content, drawn in several ways and nowhere; shadings of each type
   and each kind of function, by what the function gives and by the page, painted by `sh` and
-  through patterns, in several ways, with a function or a palette of their own; what
-  annotations and fields state; what is not read and which images and shadings stay; and
-  over arbitrary pages of such streams, that each is drawn converted and converts to nothing
-  more. The units of `recolour/functions.rs` hold each way of converting a function to
-  what it is of between its samples too.
+  through patterns, in several ways, with a function or a palette of their own; colorants,
+  by their plates and by what stands for them, wherever a space leads to one; what
+  annotations and fields state; what is not read and which images, shadings and colorants
+  stay; and over arbitrary pages of such streams, that each is drawn converted and converts
+  to nothing more. The units of `recolour/functions.rs` hold each way of converting a
+  function to what it is of between its samples too.
 - `crates/tinker-pdf/tests/editor_stamp.rs` — a stamp over paints on top and
   one under beneath; the page's own content streams are the same objects,
   unredefined by the update, with the same bytes; two pages sharing one

@@ -10,7 +10,7 @@ use tinker_pdf_cos::{CosDocument, Dict, Name, ObjRef, Object, StreamData};
 use tinker_pdf_crypto::sha2::sha256;
 
 use super::drawn::{Key, Known, Put, Running, Versions};
-use crate::page_objects::scope::spelled;
+use crate::page_objects::scope::{spell, spelled};
 use crate::DocumentEditor;
 
 /// An entry of a resource dictionary (7.8.3): its category, and its name there.
@@ -156,6 +156,22 @@ impl Objects<'_> {
         let stream = Some(Put::Stream(stream));
         self.versions
             .settle(Known::Flat(key), to, stream, Vec::new());
+        to
+    }
+
+    /// The same of `object`, which is no stream.
+    pub(crate) fn stated(&mut self, object: Object) -> ObjRef {
+        let mut key = Vec::new();
+        spell(&mut key, &object);
+        let key = sha256(&key);
+        if let Some(object) = self.versions.flat.get(&key) {
+            return *object;
+        }
+        let to = self.editor.allocate();
+        self.versions.flat.insert(key, to);
+        let object = Some(Put::Object(object));
+        self.versions
+            .settle(Known::Flat(key), to, object, Vec::new());
         to
     }
 

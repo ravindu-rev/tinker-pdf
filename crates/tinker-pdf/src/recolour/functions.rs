@@ -347,6 +347,11 @@ impl Way<'_> {
         off: &mut f64,
     ) -> Result<Function, WhyLeft> {
         let mut finer = vec![1; grid.size.len()];
+        let is_held = |samples| samples <= MOST_SAMPLES;
+        // One of its own is as large as its data.
+        if grid.samples.is_none() && !grid.samples(&finer).is_some_and(is_held) {
+            return Err(WhyLeft::TooLarge);
+        }
         let (furthest, table) = loop {
             let (table, far) = self.table(function, grid, &finer, work)?;
             let mut furthest = far.iter().copied().fold(0.0, f64::max);
@@ -363,7 +368,6 @@ impl Way<'_> {
             let closer: Vec<usize> = closer
                 .map(|(finer, far)| finer * if is_off(*far) { 2 } else { 1 })
                 .collect();
-            let is_held = |samples| samples <= MOST_SAMPLES;
             let is_last = !is_let || !grid.samples(&closer).is_some_and(is_held);
             if furthest <= TOLERANCE || is_last {
                 break (furthest, table);

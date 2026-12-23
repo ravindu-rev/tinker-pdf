@@ -33,6 +33,7 @@ mod functions;
 mod images;
 mod meshes;
 mod shadings;
+mod spots;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
@@ -82,15 +83,17 @@ pub struct RecolourReport {
     /// stream that is drawn more than once counts once.
     pub colours: usize,
     /// How many images state their samples, or the colours that those choose among, in
-    /// another space than they did.
+    /// another space than they did, or in one whose colorants others stand for.
     pub images: usize,
-    /// How many shadings state their colours in another space than they did, or patterns
-    /// that hold one: each object once, and of those that are written into resources each in
-    /// what brings them.
+    /// How many shadings do so of their colours, or patterns that hold one: each object once,
+    /// and of those that are written into resources each in what brings them.
     pub shadings: usize,
-    /// How far a colour of any of those is at most from what it was in the space asked for,
-    /// in levels of 255: none wherever a function can say what it comes to, and no more than
-    /// one where that is stated by its samples, or at the vertices of a mesh.
+    /// How many colour spaces state what stands for their colorants, where there is no plate
+    /// for one, in another space than they did: each once, however many streams name it.
+    pub colorants: usize,
+    /// How far a colour of any of those two is at most from what it was in the space asked
+    /// for, in levels of 255: none wherever a function can say what it comes to, and no more
+    /// than one where that is stated by its samples, or at the vertices of a mesh.
     pub deviation: f64,
     /// What stays in the colours it had.
     pub left: Vec<ColourLeft>,
@@ -109,13 +112,14 @@ pub struct ColourLeft {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum WhyLeft {
-    /// It is not read: a stream of the page does not decode, or a shading has no function
-    /// that gives its colours.
+    /// It is not read: a stream of the page does not decode, or a shading, or a colorant, has
+    /// no function that gives its colours.
     Unread,
     /// The page or the stream, with what it draws, would come out larger than it
     /// may: [`tinker_pdf_content::splice::MAX_REPLACED_BYTES`] more in one stream, or
     /// [`crate::content_filter::MAX_DRAWN_BYTES`] in all; or it is an image with more samples
-    /// than are converted, or a shading that would take more of them to state.
+    /// than are converted, or a shading, or names a colorant, that would take more of them to
+    /// state.
     TooLarge,
     /// It is an image with a mask that no other could have: what the samples of a JPEG 2000
     /// codestream say of its opacity beside an `/SMask`, of which an image has one or the
@@ -195,6 +199,8 @@ struct Tally {
     /// The same of shadings.
     shadings: BTreeSet<ObjRef>,
     direct: BTreeMap<ObjRef, usize>,
+    /// The colour spaces that lead to a colorant which looks otherwise ([`Came::spots`]).
+    spots: BTreeSet<[u8; 32]>,
     /// How far one of them is off at most.
     off: f64,
     left: BTreeSet<ColourLeft>,
@@ -215,6 +221,7 @@ impl Tally {
         self.inline.extend(other.inline);
         self.shadings.extend(other.shadings);
         self.direct.extend(other.direct);
+        self.spots.extend(other.spots);
         self.off = self.off.max(other.off);
         self.left.extend(other.left);
     }
@@ -225,6 +232,7 @@ impl Tally {
             colours: self.colours.values().sum(),
             images: self.images.len() + self.inline.values().sum::<usize>(),
             shadings: self.shadings.len() + self.direct.values().sum::<usize>(),
+            colorants: self.spots.len(),
             deviation: self.off,
             left: self.left.into_iter().collect(),
         }
@@ -492,7 +500,8 @@ enum Space {
     Under(Vec<u8>, Option<DeviceSpace>),
 }
 
-/// A shading or a pattern of the resources, by what they call it, in an intent.
+/// A shading, a pattern or a colour space of the resources, by what they call it, in an
+/// intent.
 type Shaded = (&'static [u8], Vec<u8>, icc::Intent);
 
 /// What is held of one stream.
@@ -506,8 +515,8 @@ struct Held {
     default: Option<Object>,
     /// What each space it names is.
     spaces: HashMap<Vec<u8>, Space>,
-    /// The names that its shadings and its patterns go by in another intent than the default,
-    /// by the name each had and that intent.
+    /// The names that its shadings, its patterns and the spaces of colorants go by in another
+    /// intent than the default, by the name each had and that intent.
     shades: HashMap<Shaded, Vec<u8>>,
     /// Whether it gives a shape alone, whose colour is that of the text (9.6.5).
     is_shape: bool,
@@ -527,9 +536,10 @@ impl Held {
         }
     }
 
-    /// Hears what came of shadings that it names.
+    /// Hears what came of the shadings and the spaces that it names.
     fn hears(&mut self, came: &Came) {
         self.below.shadings.extend(&came.shadings);
+        self.below.spots.extend(&came.spots);
         self.below.off = self.below.off.max(came.off);
         for (within, why) in &came.left {
             match *within {
@@ -719,7 +729,8 @@ impl DrawnFilter for Recolours {
 impl Recolours {
     /// The stream at hand begins. What its resources have the space asked for be goes from
     /// them, for what is converted is of the space itself, and what is of that names it; and
-    /// the shadings they name are converted, whatever paints them.
+    /// the shadings they name are converted, whatever paints them, with what stands for the
+    /// colorants of their colour spaces.
     fn begins(&mut self, at: &mut Running<Held>, objects: &mut Objects<'_>) {
         if !at.brings() {
             return;
@@ -736,28 +747,48 @@ impl Recolours {
         };
         let entry = (&b"ColorSpace"[..], self.to.default());
         let default = objects.drop_name(at, entry).filter(|_| is_another);
+        let names = Arc::clone(at.names());
+        let intent = RenderingIntent::default();
+        let default = default.map(|default| {
+            // One may be of colorants, and have others stand for them.
+            let place = At {
+                names: &names,
+                intent,
+                default: None,
+            };
+            let mut came = Came::default();
+            let new = self.shadings.space(&default, &place, objects, &mut came);
+            at.takes(&came.draws);
+            at.held.hears(&came);
+            new.unwrap_or(default)
+        });
+        // What stands for another device space is never read in it (8.6.5.6).
+        let defaults = DeviceSpace::ALL.map(|space| objects.intern(space.default()));
+        let mut in_full = HashMap::new();
         if let Some(default) = &default {
-            // What stands for another device space is never read in it (8.6.5.6).
-            let defaults = DeviceSpace::ALL.map(|space| objects.intern(space.default()));
-            objects.replace_each(at, b"ColorSpace", |name, space| {
-                match defaults.contains(&name) {
-                    true => None,
-                    false => in_full(self.to, space, default, objects, 0),
-                }
-            });
+            for (name, space) in objects.entries(at, b"ColorSpace") {
+                let space = self::in_full(self.to, &space, default, objects, 0);
+                in_full.extend(space.map(|space| (name, space)));
+            }
         }
-        let categories = [&b"Shading"[..], b"Pattern"];
-        let entries = categories.map(|category| objects.entries(at, category));
+        let categories = [&b"ColorSpace"[..], b"Shading", b"Pattern"];
+        let mut entries = categories.map(|category| objects.entries(at, category));
+        entries[0].retain(|(name, _)| !defaults.contains(name) && !in_full.contains_key(name));
+        in_full.retain(|name, _| !defaults.contains(name));
+        if !in_full.is_empty() {
+            objects.replace_each(at, b"ColorSpace", |name, _| in_full.get(&name).cloned());
+        }
         if entries.iter().any(|entries| !entries.is_empty()) {
             let place = At {
-                names: &Arc::clone(at.names()),
-                intent: RenderingIntent::default(),
+                names: &names,
+                intent,
                 default: default.as_ref(),
             };
             let named = self.shadings.named(at.drawn(), entries, &place, objects);
-            for (category, new) in categories
-                .into_iter()
-                .zip([&named.shadings, &named.patterns])
+            for (category, new) in
+                categories
+                    .into_iter()
+                    .zip([&named.spaces, &named.shadings, &named.patterns])
             {
                 if !new.is_empty() {
                     objects.replace_each(at, category, |name, _| new.get(&name).cloned());
@@ -770,8 +801,9 @@ impl Recolours {
         at.held.default = default;
     }
 
-    /// The name that the shading or the pattern of `entry` goes by where it is painted in
-    /// `intent`: its own, unless that has its colours be others than the default does.
+    /// The name that the shading, the pattern or the colour space of `entry` goes by where it
+    /// is painted in `intent`: its own, unless that has its colours be others than the default
+    /// does.
     fn in_intent(
         &mut self,
         (category, name): (&'static [u8], &[u8]),
@@ -788,14 +820,16 @@ impl Recolours {
             return name.clone();
         }
         let names = Arc::clone(at.names());
-        let is_pattern = category == b"Pattern";
         let is_another = |value: &Object| {
             let object = objects.resolve(value);
-            let shading = match is_pattern {
-                true => objects.resolve(shadings::painted(object.as_dict()?, objects)?),
-                false => object,
+            let object = match category {
+                b"Pattern" => objects.resolve(shadings::painted(object.as_dict()?, objects)?),
+                _ => object,
             };
-            let turns_on = |intent| Some(names.shaded_in(shading.as_dict()?, intent).1);
+            let turns_on = |intent| match category {
+                b"ColorSpace" => Some(names.spaced_in(&object, intent)?.2),
+                _ => Some(names.shaded_in(object.as_dict()?, intent).1),
+            };
             Some(turns_on(intent)? != turns_on(RenderingIntent::default())?)
         };
         let value = objects.own(at, (category, name));
@@ -810,14 +844,19 @@ impl Recolours {
                     default: default.as_ref(),
                 };
                 let mut came = Came::default();
-                let new = match is_pattern {
-                    true => self.shadings.pattern(&value, &place, objects, &mut came),
-                    false => self.shadings.shading(&value, &place, objects, &mut came),
+                let new = match category {
+                    b"ColorSpace" => self.shadings.space(&value, &place, objects, &mut came),
+                    b"Pattern" => self.shadings.pattern(&value, &place, objects, &mut came),
+                    _ => self.shadings.shading(&value, &place, objects, &mut came),
                 };
                 at.takes(&came.draws);
                 at.held.hears(&came);
                 at.held.shadings += came.direct;
-                objects.bind(at, (category, name), new.unwrap_or(value))
+                match new {
+                    // It stays by the name of what stands for it, which may be of a default.
+                    None if category == b"ColorSpace" => name.to_vec(),
+                    new => objects.bind(at, (category, name), new.unwrap_or(value)),
+                }
             },
         );
         at.held.shades.insert(key, name.clone());
@@ -912,6 +951,15 @@ impl Recolours {
         let family = family.filter(|family| *family == self.to.name());
         let space = seen.space.or(family);
         let space = space.map(|name| (name, self.space(name, at, objects)));
+        // What stands for a colorant may be another colour in another intent.
+        let intent = state.stored_parameters().rendering_intent;
+        let space = space.map(|(name, space)| match space {
+            Space::Stays(its) => {
+                let its = self.in_intent((b"ColorSpace", &its), intent, at, objects);
+                (name, Space::Stays(its))
+            }
+            space => (name, space),
+        });
         let slot = at.held.slot(side);
         let is_bare = slot
             .gives
@@ -963,8 +1011,8 @@ impl Recolours {
             return false;
         };
         let is_own = self.images.is_drawn(reference);
-        let kept = kept(self.to, &dict, at.held.default.as_ref(), objects);
         let intent = state.stored_parameters().rendering_intent;
+        let kept = self.kept(&dict, intent, at, objects);
         let (conversion, turns_on) = names.drawn_in(&dict, intent);
         let mut left = None;
         let make = |editor: &DocumentEditor| {
@@ -1012,6 +1060,7 @@ impl Recolours {
         let Some(dict) = dict.filter(|dict| !names.is_stencil(dict)) else {
             return false;
         };
+        let intent = state.stored_parameters().rendering_intent;
         let kept = kept(self.to, &dict, at.held.default.as_ref(), objects);
         let kept = match (kept, dict.get(Name::COLOR_SPACE)) {
             // It may name a space of the resources, and state none that names one.
@@ -1020,9 +1069,17 @@ impl Recolours {
                 _ => Kept::Not,
             },
             (Kept::As(_), _) => Kept::Not,
+            (kept, Some(Object::Name(name))) => {
+                let stated = objects.editor().document().name_bytes(*name);
+                let stated = stated.map(|name| name.to_vec()).unwrap_or_default();
+                let name = self.in_intent((b"ColorSpace", &stated), intent, at, objects);
+                match name == stated {
+                    true => kept,
+                    false => Kept::As(Object::Name(objects.intern(&name))),
+                }
+            }
             (kept, _) => kept,
         };
-        let intent = state.stored_parameters().rendering_intent;
         let (conversion, _) = names.drawn_in(&dict, intent);
         // A page's content runs once.
         let known = (operation.depth > 0).then_some((operation.stream, operation.span.start));
@@ -1043,6 +1100,32 @@ impl Recolours {
             }
         }
         false
+    }
+
+    /// What the space of `dict`, an image that is drawn in `intent`, is to be where its colours
+    /// stay: what [`kept`] has it be, or that with other colours for its colorants.
+    fn kept(
+        &mut self,
+        dict: &Dict,
+        intent: RenderingIntent,
+        at: &mut Running<Held>,
+        objects: &mut Objects<'_>,
+    ) -> Kept {
+        let default = at.held.default.clone();
+        let kept = kept(self.to, dict, default.as_ref(), objects);
+        let (Kept::Itself, Some(space)) = (&kept, dict.get(Name::COLOR_SPACE)) else {
+            return kept;
+        };
+        let place = At {
+            names: &Arc::clone(at.names()),
+            intent,
+            default: default.as_ref(),
+        };
+        let mut came = Came::default();
+        let new = self.shadings.space(space, &place, objects, &mut came);
+        at.takes(&came.draws);
+        at.held.hears(&came);
+        new.map_or(Kept::Itself, Kept::As)
     }
 
     /// What the space is that the stream at hand names `name`.

@@ -379,6 +379,8 @@ pub(super) enum Put {
     Resources(Dict),
     /// A stream that is no content, and is made of nothing that was there.
     Stream(StreamData),
+    /// The same of an object that is no stream.
+    Object(Object),
     /// What one that is no content comes to.
     Another(Another),
 }
@@ -827,6 +829,7 @@ impl Pass<'_> {
                     self.editor.put_dict_stated(to, resources);
                 }
                 (_, Some(Put::Stream(stream))) => self.editor.put_stream_stated(to, stream),
+                (_, Some(Put::Object(object))) => self.editor.put_stated(to, object),
                 _ => continue,
             }
             applied.written.push(to);

@@ -11919,16 +11919,34 @@ impl PageResources {
         )
     }
 
+    /// The same of the colour space `stated`, and what it is read as where something is painted
+    /// in it; `None` of what is no space.
+    pub(crate) fn spaced_in(
+        &self,
+        stated: &Object,
+        intent: RenderingIntent,
+    ) -> Option<(ColorSpace, icc::Conversion, Vec<u8>)> {
+        let conversion = intent.conversion();
+        let space = self.parse_space(stated, 0, b"")?;
+        let by_intent = reads_an_intent(&space).then_some(conversion);
+        let turns_on = self.space_turns_on(stated, by_intent);
+        Some((space, conversion, turns_on))
+    }
+
     /// What the colours of the `/ColorSpace` of `dict` turn on where they take `conversion`,
     /// written: that, and what stands for the device spaces, where one does.
     fn turns_on(&self, dict: &Dict, conversion: Option<icc::Conversion>) -> Vec<u8> {
+        let space = self.doc.resolve_key(dict, Name::COLOR_SPACE);
+        self.space_turns_on(&space, conversion)
+    }
+
+    fn space_turns_on(&self, space: &Object, conversion: Option<icc::Conversion>) -> Vec<u8> {
         let mut turns_on = Vec::new();
         if let Some(conversion) = conversion {
             turns_on.extend_from_slice(format!("{:?} ", conversion.intent).as_bytes());
         }
         if !self.defaults().puts_nothing_in() {
-            let space = self.doc.resolve_key(dict, Name::COLOR_SPACE);
-            let read = |how| self.read_space(&space, 0, b"", how);
+            let read = |how| self.read_space(space, 0, b"", how);
             if read(Reading::SELECTED) != read(self.painted()) {
                 turns_on.extend_from_slice(self.defaults().written.bytes());
             }
