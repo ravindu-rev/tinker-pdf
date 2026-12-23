@@ -1815,10 +1815,11 @@ impl Walk<'_> {
                     stream_owner,
                 })
             }
-            // 14.7.4.3: an `/OBJR` names a whole object as a content item.
+            // 14.7.4.3: an `/OBJR` names a whole object as a content item, which
+            // is the one its reference leads to, as an annotation is.
             Some(b"OBJR") => {
-                let object = dict.get_ref(self.doc.intern(b"Obj"))?;
-                Some(StructKid::Object(object))
+                let object = dict.get(self.doc.intern(b"Obj"))?;
+                self.doc.object_named(object).map(StructKid::Object)
             }
             // Everything else is a structure element. `/Type` is *optional* on
             // one (14.7.2 Table 323), so it is not required to say
@@ -3417,6 +3418,23 @@ trailer\n<< /Size 400 /Root 1 0 R >>\n%%EOF\n"
             "and it says so: {:?}",
             tree.warnings
         );
+    }
+
+    /// 14.7.4.3: what an `/OBJR` names is the object that its reference leads
+    /// to, by which the annotations of a page are told too.
+    #[test]
+    fn an_object_reference_names_the_object_it_leads_to() {
+        let tree = tree(
+            "/K 10 0 R",
+            "10 0 obj\n<< /S /Link /Pg 3 0 R /K << /Type /OBJR /Obj 11 0 R >> >>\nendobj\n\
+             11 0 obj\n12 0 R\nendobj\n\
+             12 0 obj\n<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] >>\nendobj\n",
+        );
+        let kids = &tree.elements()[0].kids;
+        let [StructKid::Object(named)] = kids.as_slice() else {
+            panic!("one object, and not {kids:?}");
+        };
+        assert_eq!(*named, ObjRef::new(12, 0));
     }
 
     /// Elements that share one array of content items read it once each, so
