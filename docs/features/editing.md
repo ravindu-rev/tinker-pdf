@@ -2445,7 +2445,9 @@ markups read a quad's corners in either order files hold them in: by rows — th
 upper left, the upper right, the lower left, the lower right — or round the
 outline, counter-clockwise from the foot of the text, which is what 12.5.6.10's
 text says, or clockwise from its head
-(`a_quad_is_read_in_the_standards_order_too`). A
+(`a_quad_is_read_in_the_standards_order_too`). An `Underline` and a `StrikeOut` are a
+line along each quad's foot, 6% and 42% of its height above it, which turns with the
+text it marks (`an_underline_runs_along_turned_text`). A
 **`Square`** or **`Circle`** (12.5.6.8) is drawn inside Table 177's `/RD`
 when it has one — the left, top, right and bottom differences between
 `/Rect` and the shape, each at least zero and together leaving the shape a

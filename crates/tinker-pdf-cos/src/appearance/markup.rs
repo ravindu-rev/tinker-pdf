@@ -53,7 +53,7 @@ pub(super) enum Ruled {
 }
 
 /// An underline or a strike-out (12.5.6.10): one line along each quad in `/C`,
-/// black without one.
+/// black without one, which turns with the text it marks.
 pub(super) fn ruled(
     doc: &dyn Resolve,
     annotation: &Dict,
@@ -67,18 +67,36 @@ pub(super) fn ruled(
     if quads.is_empty() {
         return None;
     }
+    let above = match ruled {
+        Ruled::Under => 0.06,
+        Ruled::Through => 0.42,
+    };
     op(out, &color, b"RG");
     for quad in quads {
-        let top = quad[1].max(quad[3]);
-        let bottom = quad[5].min(quad[7]);
-        let height = (top - bottom).abs();
-        let y = match ruled {
-            Ruled::Under => bottom + height * 0.06,
-            Ruled::Through => bottom + height * 0.42,
+        // Of text that stands upright on the page the line reaches from one of the
+        // quad's outer sides to the other, and of any other it is the quad's own.
+        let turned = quad_frame(&quad).filter(|frame| frame.up != (0.0, 1.0));
+        let (height, from, to) = match turned {
+            Some(frame) => {
+                let QuadFrame {
+                    origin, along, up, ..
+                } = frame;
+                let (length, rise) = (frame.length, frame.height * above);
+                let from = (origin.0 + up.0 * rise, origin.1 + up.1 * rise);
+                let to = (from.0 + along.0 * length, from.1 + along.1 * length);
+                (frame.height, from, to)
+            }
+            None => {
+                let top = quad[1].max(quad[3]);
+                let bottom = quad[5].min(quad[7]);
+                let height = (top - bottom).abs();
+                let y = bottom + height * above;
+                (height, (quad[4].min(quad[0]), y), (quad[6].max(quad[2]), y))
+            }
         };
         op(out, &[(height * 0.07).max(0.5)], b"w");
-        op(out, &[quad[4].min(quad[0]), y], b"m");
-        op(out, &[quad[6].max(quad[2]), y], b"l");
+        op(out, &[from.0, from.1], b"m");
+        op(out, &[to.0, to.1], b"l");
         out.extend_from_slice(b"S\n");
     }
     Some(())

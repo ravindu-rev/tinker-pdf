@@ -441,6 +441,52 @@ fn the_first_seven_draw_what_an_entry_they_did_not_read_says() {
     }
 }
 
+/// 12.5.6.10: an underline is under the text it marks and a strike-out through it,
+/// whichever way that runs. The quads are of text forty units high that runs up the
+/// page, down it and upside down across it, and of one ten high along a slope of three
+/// in four.
+#[test]
+fn an_underline_runs_along_turned_text() {
+    let doc = doc();
+    let line = |subtype: &str, quad: &str| {
+        let text = format!("<< /Subtype /{subtype} /Rect [0 0 100 100] /QuadPoints [{quad}] >>");
+        content_of(&doc, &text).expect("a line")
+    };
+    let drawn =
+        |width: &str, from: &str, to: &str| format!("0 0 0 RG\n{width} w\n{from} m\n{to} l\nS\n");
+    for (quad, under, through) in [
+        (
+            "20 10 20 90 60 10 60 90",
+            ("57.6 10", "57.6 90"),
+            ("43.2 10", "43.2 90"),
+        ),
+        (
+            "60 90 60 10 20 90 20 10",
+            ("22.4 90", "22.4 10"),
+            ("36.8 90", "36.8 10"),
+        ),
+        (
+            "90 20 10 20 90 60 10 60",
+            ("90 57.6", "10 57.6"),
+            ("90 43.2", "10 43.2"),
+        ),
+    ] {
+        let underline = line("Underline", quad);
+        assert_eq!(underline, drawn("2.8", under.0, under.1), "{quad}");
+        let strike_out = line("StrikeOut", quad);
+        assert_eq!(strike_out, drawn("2.8", through.0, through.1), "{quad}");
+    }
+    let slope = "4 18 44 48 10 10 50 40";
+    assert_eq!(
+        line("Underline", slope),
+        drawn("0.7", "9.64 10.48", "49.64 40.48")
+    );
+    assert_eq!(
+        line("StrikeOut", slope),
+        drawn("0.7", "7.48 13.36", "47.48 43.36")
+    );
+}
+
 /// An annotation dictionary written as PDF text, its names interned in
 /// `doc`'s table.
 pub(crate) fn parsed(doc: &CosDocument, text: &str) -> Dict {
