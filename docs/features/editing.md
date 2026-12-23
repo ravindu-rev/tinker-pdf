@@ -548,6 +548,11 @@ that has no page tree, more pages together than a document is read to have, and
 a streamed document some of whose bytes cannot be had, since an object a read
 misses would be copied as null (`a_document_is_refused_before_anything_changes`).
 
+Every command of `tpdf` that takes `--pages` reads it as such a list. A command
+that reads passes over what the document does not have, since it is given a
+directory of files as often as one. A command that writes refuses what `check`
+refuses, and a page the list names twice where it can be acted on only once.
+
 **Document operations.** Typed setters over the catalog and the trailer, each
 read back by the reader this crate already had, so a write followed by a read
 is an equality rather than a translation. Every one of them checks
@@ -2902,7 +2907,9 @@ WhyLeft, apply, page}` another.
 **From the command line.** `tpdf`'s write half is these calls (ruling 11,
 `tools/tpdf/src/writing.rs`): `merge` is `Merge` over the later files, in the
 order given, `convert` is a save of what `Document::open_with` opened, with
-`Merge::insert` of what `--insert` names, `split` is `keep_pages` per piece,
+`Merge::insert` of what `--insert` names, `split` is `keep_pages` per item of its list of pages, `collate` is
+`DuplexScan::collated` over one file or over two put together with
+`import_pages`, and `keep_pages` in that order,
 `rotate` is `rotate_page`,
 `attach` is `attach_file`, `stamp` is `import_page_as_form` and then `stamp`
 per page, `sanitise` is `sanitise` with each flag one `Sanitise` field and
@@ -2944,8 +2951,8 @@ subset and printing the report above, a program left whole named with its
 reason; the image policy is there too, off unless asked
 ([writing](writing.md)). `split` and `annots remove` set `garbage_collect`, the
 option `keep_pages`' and `remove_annotation`'s own documentation pair with them, and
-`merge` and `convert --insert` `deduplicate_streams`, which writes once what two files
-both hold
+`merge`, `convert --insert` and `collate` of two files `deduplicate_streams`, which
+writes once what two files both hold
 (`a_merge_writes_a_resource_its_pages_share_once`). Each of these asks the
 editor before it writes whether the save would undo an encryption, and maps the
 answer into its own words: every one but `encrypt` and `decrypt` refuses an
@@ -3196,7 +3203,12 @@ password that opens it.
   out names, over every text of up to six of the characters it can have; a list
   held to a document is refused for each page, range and item the document has
   nothing for; and the sides of a stack, in either order of its backs and with the
-  last one missing, come out as the pages of its sheets.
+  last one missing, come out as the pages of its sheets. In `tools/tpdf`,
+  `--pages` in every form is the facade's list of it, over what is read
+  (`page_lists_are_the_facades_grammar`), what is written and each piece of a
+  `split` (`split_writes_a_file_for_every_form_of_an_item`), and `collate` puts
+  scans of one file and of two together, their pictures with them
+  (`collate_puts_the_sides_of_a_stack_together`).
 - `crates/tinker-pdf/tests/drawn_pages.rs` — what `Stamps` draws on a page of
   any turn and crop box is, pixel for pixel, the same calls made on a new page
   as large as that one is shown

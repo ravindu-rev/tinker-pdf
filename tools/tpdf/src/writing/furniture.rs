@@ -13,6 +13,7 @@ use std::str::FromStr;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use tinker_pdf::bates::{BatesNumbering, BatesRange};
+use tinker_pdf::page_ranges::{PageNumber, PageRanges};
 use tinker_pdf::pagination::{
     Band, BatesCounter, HeaderFooter, PageSet, Paginated, PaginationError, Parity,
     RecordedHeaderFooter, RecordedStyle, Tokens,
@@ -316,7 +317,8 @@ impl Furniture {
         }
         let doc = open_input(file, options)?;
         let page = options.stamp_page;
-        within(&[(page, page)], doc.page_count(), file)?;
+        let shown = PageNumber::FromStart(page.saturating_add(1));
+        within(&PageRanges::from(shown), doc.page_count(), file)?;
         let artwork = Artwork::page(&doc, page);
         let artwork =
             artwork.ok_or_else(|| format!("{file}: page {} is none to show", page + 1))?;
@@ -379,16 +381,22 @@ impl Furniture {
     /// The pages asked for, in a document of `count`: every one where
     /// nothing is said.
     fn pages(&self, options: &Options, count: u32, path: &str) -> Result<PageSet, String> {
-        let mut set = PageSet {
-            parity: self.parity.unwrap_or_default(),
-            ..PageSet::default()
-        };
-        if let Some(ranges) = options.ranges() {
-            within(&ranges, count, path)?;
-            let [(first, last)] = ranges[..] else {
-                return Err("the pages are numbered as one run: give --pages one range".to_string());
-            };
-            (set.first, set.last) = (first, Some(last));
+        let mut set = PageSet::default();
+        if let Some(list) = &options.listed {
+            within(list, count, path)?;
+            set = list
+                .run(count)
+                .ok_or("the pages are numbered as one run: give --pages one range")?;
+        }
+        if let Some(parity) = self.parity {
+            if ![Parity::All, parity].contains(&set.parity) {
+                return Err(
+                    "--pages names the pages on the other side: leave out --odd or \
+                            --even"
+                        .to_string(),
+                );
+            }
+            set.parity = parity;
         }
         Ok(set)
     }

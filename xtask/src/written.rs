@@ -45,10 +45,11 @@
 //! A unit writes when its code names an entry point of [`WRITERS`], the closed
 //! table of the public functions that hand back a document's bytes, or calls a
 //! CLI writing command ([`COMMANDS`]) through `writing::`, or as a free call
-//! from `tools/tpdf/src/writing.rs`'s own test module. It calls the helper
-//! when it names `written_support` — in a `mod`, a `use` or a `#[path]` — and
-//! calls a door, through the module or imported from it. A fixture function
-//! that shares a door's name does not count without the module.
+//! from the test module of a file that defines them ([`CLI_WRITING`]). It
+//! calls the helper when it names `written_support` — in a `mod`, a `use` or a
+//! `#[path]` — and calls a door, through the module or imported from it. A
+//! fixture function that shares a door's name does not count without the
+//! module.
 //!
 //! # Outcomes
 //!
@@ -70,11 +71,12 @@ pub const DOORS: [&str; 4] = ["authored", "rewritten", "expecting", "synthesised
 
 /// The CLI's writing commands: `create` writes what the builder makes, and
 /// every other one through `save_to`.
-pub const COMMANDS: [&str; 14] = [
+pub const COMMANDS: [&str; 15] = [
     "create",
     "merge",
     "convert",
     "split",
+    "collate",
     "rotate",
     "encrypt",
     "decrypt",
@@ -87,8 +89,11 @@ pub const COMMANDS: [&str; 14] = [
     "watermark",
 ];
 
-/// The file whose own test module calls [`COMMANDS`] as free functions.
-const CLI_WRITING: &str = "tools/tpdf/src/writing.rs";
+/// The files whose own test modules call [`COMMANDS`] as free functions.
+const CLI_WRITING: [&str; 2] = [
+    "tools/tpdf/src/writing.rs",
+    "tools/tpdf/src/writing/assembly.rs",
+];
 
 /// One entry point, as code names it.
 pub struct Writer {
@@ -656,7 +661,7 @@ fn first_write(path: &str, unit: &[Segment<'_>]) -> Option<(String, usize, &'sta
             if let Some(&at) = calls(code, &through).first() {
                 keep(at, "a CLI writing command");
             }
-            if path == CLI_WRITING && segment.file == CLI_WRITING {
+            if path == segment.file && CLI_WRITING.contains(&path) {
                 if let Some(&at) = free_calls(code, command).first() {
                     keep(at, "a CLI writing command");
                 }
@@ -1279,6 +1284,26 @@ mod tests {
         }
         let other = "fn t(zip: Zip) { let archive = zip.archive; let _ = d.archives(); }\n";
         assert!(judge(&tree(&[("crates/x/tests/other.rs", other)])).is_empty());
+    }
+
+    /// The files that define the CLI's writing commands call them by their bare
+    /// names, which are words another file has for something else.
+    #[test]
+    fn a_command_called_beside_its_definition_is_a_write() {
+        let body = |code: &str| {
+            format!("#[cfg(test)]\nmod tests {{\n    fn t() {{ let _ = {code}; }}\n}}\n")
+        };
+        for file in CLI_WRITING {
+            for command in COMMANDS {
+                let free = body(&format!("{command}(&parse(&[]))"));
+                let problems = judge(&tree(&[(file, free.as_str())]));
+                assert_eq!(problems.len(), 1, "{file}: {command}: {problems:?}");
+                let method = body(&format!("list.{command}(other)"));
+                assert!(judge(&tree(&[(file, method.as_str())])).is_empty());
+                let elsewhere = judge(&tree(&[("crates/x/src/list.rs", free.as_str())]));
+                assert!(elsewhere.is_empty(), "{command}: {elsewhere:?}");
+            }
+        }
     }
 
     /// A unit that takes a fixture module for its parts and opens no document

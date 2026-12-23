@@ -232,6 +232,13 @@ fn a_list_is_known_by_its_items() {
         }
     }
     assert_eq!(PageRanges::default().run(9), None, "nothing is said");
+    for (page, list) in [
+        (PageNumber::FromStart(7), "7"),
+        (PageNumber::FromEnd(1), "last"),
+        (PageNumber::FromEnd(3), "3last"),
+    ] {
+        assert_eq!(PageRanges::from(page), read(list));
+    }
 }
 
 /// A list is written as it is read: what it names, in its order, and after it

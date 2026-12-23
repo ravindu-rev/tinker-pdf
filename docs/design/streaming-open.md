@@ -892,7 +892,7 @@ The streamed branch of the rule is then the buffered open's, value for value.
 | `objects` | whole | it prints the table's offsets and generations, which a buffered open's validation rewrites from each object's own header and a streamed open never rewrites |
 | `probe` | whole | its record is the corpus ratchet's input |
 | `create` | nothing | it makes a document, of texts and the files they name, each read whole |
-| `merge`, `convert`, `split`, `rotate`, `encrypt`, `decrypt`, `attach`, `stamp`, `sanitise`, `clean`, `header-footer`, `bates`, `watermark` | whole | every write is a rewrite (`tools/tpdf/src/writing.rs`) that reads every object it keeps, which on demand is the whole file in pieces |
+| `merge`, `convert`, `split`, `collate`, `rotate`, `encrypt`, `decrypt`, `attach`, `stamp`, `sanitise`, `clean`, `header-footer`, `bates`, `watermark` | whole | every write is a rewrite (`tools/tpdf/src/writing.rs`) that reads every object it keeps, which on demand is the whole file in pieces |
 
 *Whole* is the in-place read above in every row, and it is also the read the
 rule's reopen uses: one copy, never a `Vec` copied into an `Arc`. `info` prints

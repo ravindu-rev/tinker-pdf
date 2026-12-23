@@ -162,18 +162,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-10.2 | build | Overlays optionally in a layer: the placed forms wrapped in an optional content group. | `crates/tinker-pdf/src/overlay.rs` (new), `crates/tinker-pdf/tests/page_maps.rs` (new) | `overlays_in_a_layer_toggle`: with the layer off the page renders as before the overlay; on, as with it. | ED-10.1 |
 | ED-10.3 | build | `tpdf overlay` with maps and layers, and a fingerprint of one mapped document. | `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/determinism.rs` | `tpdf overlay` runs over `testdata/` fixtures to the facade's output; the fingerprint holds on every K-07 target. | ED-10.2, K-07 |
 
-## ED-11 — One page-range grammar
-
-**One page-range grammar**: ranges, last page, counting from the end, exclusions, odd and even, collation of interleaved duplex scans
-
-**Exit criterion.** the grammar's every form held to a table of inputs and page lists
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-11.2 | build | The CLI's `--pages` options parsed by the grammar in place of `page_ranges` in `tools/tpdf/src/main.rs`, and a collation command for duplex scans. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | CLI tests run each form of the grammar through `--pages` and the collation command over two-sided generated scans; every form `page_ranges` accepts selects the pages it did, and the tests of the forms it refuses pass. | ED-11.1 |
-
 ## ED-12 — Split strategies
 
 **Split strategies**: by page count, by top-level outline items (named after titles), by output size, by blank separator pages, by barcode separator pages

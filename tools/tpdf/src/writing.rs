@@ -1,15 +1,17 @@
-//! The write half: `merge`, `convert`, `split`, `rotate`, `encrypt`,
-//! `decrypt`, `attach`, `stamp`, `sanitise`, `clean`, `header-footer`, `bates`
-//! and `watermark` — the commands that write a document out again — and
-//! `create`, which writes one that was not there. `header-footer`, `bates` and
-//! `watermark` are in a module of their own, [`furniture`].
+//! The write half: `merge`, `convert`, `split`, `collate`, `rotate`,
+//! `encrypt`, `decrypt`, `attach`, `stamp`, `sanitise`, `clean`,
+//! `header-footer`, `bates` and `watermark` — the commands that write a
+//! document out again — and `create`, which writes one that was not there.
+//! `header-footer`, `bates` and `watermark` are in a module of their own,
+//! [`furniture`], and `collate` is in [`assembly`].
 //!
 //! Each is a wrapper over the facade (ruling 11): what a command decides,
 //! the facade decides, the two refusals about an encrypted input included
 //! (below). It opens
 //! its inputs, makes the calls its name says —
-//! [`Merge`], [`DocumentEditor::keep_pages`],
-//! [`DocumentEditor::rotate_page`], [`DocumentEditor::attach_file`],
+//! [`Merge`] or [`DocumentEditor::import_pages`],
+//! [`DocumentEditor::keep_pages`], [`DocumentEditor::rotate_page`],
+//! [`DocumentEditor::attach_file`],
 //! [`DocumentEditor::import_page_as_form`] with [`DocumentEditor::stamp`],
 //! [`DocumentEditor::sanitise`], [`tinker_pdf::clean::apply`], or none at all
 //! for the two that only change the cipher — and saves through
@@ -45,15 +47,17 @@
 //! The price is the one a rewrite always has: a signature over the original
 //! bytes no longer covers the new ones.
 //!
-//! Two of the commands set one more [`WriteOptions`] field. `split` sets
+//! Some of the commands set one more [`WriteOptions`] field. `split` sets
 //! [`WriteOptions::garbage_collect`]: a rewrite keeps objects nothing reaches
 //! unless asked otherwise, so without it every piece would carry every
 //! page's content, unreferenced and readable by anyone who scans the file,
 //! which is why [`DocumentEditor::keep_pages`]' documentation names that
 //! option as what makes its result a split. `merge` sets
-//! [`WriteOptions::deduplicate_streams`], and so does `convert --insert`: a
-//! [`Merge`] copies what the pages of one document share once, and a face or a
-//! picture that two documents hold arrives with each of them.
+//! [`WriteOptions::deduplicate_streams`], and so do `convert --insert` and
+//! `collate` of two files: a [`Merge`], as
+//! [`DocumentEditor::import_pages`] does, copies what the pages of one
+//! document share once, and a face or a picture that two documents hold
+//! arrives with each of them.
 //!
 //! # An encrypted input
 //!
@@ -81,11 +85,13 @@
 //! doors without asking, rewrite an encrypted input decrypted.
 
 use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::Path;
 
 use tinker_pdf::clean::CleanOptions;
 use tinker_pdf::epub::{BookLayout, BookOptionDefect};
+use tinker_pdf::page_ranges::{PageRangeProblem, PageRanges};
 use tinker_pdf::write::{save, SaveOptions};
 use tinker_pdf::{
     BilevelCodec, ContinuousCodec, Document, DocumentBuilder, DocumentEditor, EmbeddedFile,
@@ -97,7 +103,9 @@ use tinker_pdf::{
 
 use crate::{open, prepared, read_file, Options, Reads};
 
+mod assembly;
 mod furniture;
+pub(crate) use assembly::{collate, Assembly};
 pub(crate) use furniture::{bates, header_footer, watermark, Furniture};
 
 /// Where `encrypt` reads its 48 bytes of randomness when `--entropy` names
@@ -438,8 +446,10 @@ fn merged_lines(mut said: Vec<Vec<String>>, merged: &Merged) -> Vec<String> {
 /// the list — `--pages 1-3,5` writes pages one to three as one file and page
 /// five as another — or one per page when no list is given.
 ///
-/// Files are `<stem>-NNNN.pdf` for one page and `<stem>-NNNN-NNNN.pdf` for a
-/// range, numbered from 1 as the list is.
+/// Files are `<stem>-NNNN.pdf` for one page and `<stem>-NNNN-NNNN.pdf` for the
+/// pages from one to another, numbered from 1 as the list is; a second piece of
+/// other pages between the same two, as `odd` is beside `1-last`, has a `-2`
+/// after that.
 ///
 /// A piece carries what its pages reach and, with one exception that is the
 /// facade's, nothing else: a page something in the catalog still names — an
@@ -464,15 +474,21 @@ pub(crate) fn split(options: &Options) -> Result<Vec<String>, String> {
         "splitting it",
     )?;
     let count = doc.page_count();
-    let pieces = match options.ranges() {
-        Some(ranges) => ranges,
-        None => (0..count).map(|page| (page, page)).collect(),
+    let pieces = match &options.listed {
+        Some(list) => {
+            within(list, count, path)?;
+            list.items(count)
+        }
+        None => (0..count).map(|page| vec![page]).collect(),
     };
-    within(&pieces, count, path)?;
     // Two pieces may overlap — `1-3,3-5` is two files sharing a page — but
     // the same piece twice is one file written over itself.
-    let mut seen = std::collections::BTreeSet::new();
-    if let Some((first, last)) = pieces.iter().find(|piece| !seen.insert(**piece)) {
+    let mut seen = BTreeSet::new();
+    if let Some((first, last)) = pieces
+        .iter()
+        .find(|piece| !seen.insert(piece.as_slice()))
+        .and_then(|piece| ends(piece))
+    {
         let piece = match first == last {
             true => format!("{}", first + 1),
             false => format!("{}-{}", first + 1, last + 1),
@@ -490,23 +506,38 @@ pub(crate) fn split(options: &Options) -> Result<Vec<String>, String> {
         pages(count),
         plural(pieces.len(), "piece", "pieces")
     )];
-    for (first, last) in pieces {
+    let mut between: BTreeMap<(u32, u32), u32> = BTreeMap::new();
+    for piece in pieces {
+        let Some((first, last)) = ends(&piece) else {
+            continue;
+        };
         let mut editor = doc.editor();
-        let keep: Vec<u32> = (first..=last).collect();
-        if !editor.keep_pages(&keep) {
+        if !editor.keep_pages(&piece) {
             return Err(format!(
                 "{path}: pages {}-{} were refused",
                 first + 1,
                 last + 1
             ));
         }
-        let file = match first == last {
-            true => format!("{dir}/{stem}-{:04}.pdf", first + 1),
-            false => format!("{dir}/{stem}-{:04}-{:04}.pdf", first + 1, last + 1),
+        let mut name = match first == last {
+            true => format!("{stem}-{:04}", first + 1),
+            false => format!("{stem}-{:04}-{:04}", first + 1, last + 1),
         };
+        // `1-9` and `odd 1-9` are other pages between the same two.
+        let same = between.entry((first, last)).or_insert(0);
+        *same += 1;
+        if *same > 1 {
+            name.push_str(&format!("-{same}"));
+        }
+        let file = format!("{dir}/{name}.pdf");
         lines.extend(save_to(options, &mut editor, &file, write.clone())?);
     }
     Ok(lines)
+}
+
+/// The first page of a piece and its last.
+fn ends(piece: &[u32]) -> Option<(u32, u32)> {
+    Some((*piece.first()?, *piece.last()?))
 }
 
 /// `tpdf rotate <file.pdf> --by DEGREES --out FILE [--page N | --pages LIST]`:
@@ -1234,41 +1265,35 @@ fn password_used(path: &str, doc: &Document, options: &Options) -> Result<(), St
     }
 }
 
-/// Refuses a page a writing command was asked for that the document does
-/// not have.
+/// Refuses a list of pages a writing command was given that is not one for a
+/// document of `count` pages: a page it does not have, a range that runs
+/// backwards in it, an item that comes to no page.
 ///
 /// A reading command skips one ([`Options::pages`]): over a directory of
 /// files that is the normal case. A writing command that did would write a
 /// document short of what it was asked for, and say nothing.
-fn within(ranges: &[(u32, u32)], count: u32, path: &str) -> Result<(), String> {
-    match ranges.iter().find(|(_, last)| *last >= count) {
-        Some((_, last)) => Err(format!(
-            "{path} has {}, so there is no page {}",
-            pages(count),
-            last + 1
-        )),
-        None => Ok(()),
-    }
+fn within(list: &PageRanges, count: u32, path: &str) -> Result<(), String> {
+    list.check(count).map_err(|error| match error.problem {
+        PageRangeProblem::NoPage { page, count } => {
+            format!("{path} has {}, so there is no page {page}", pages(count))
+        }
+        _ => format!("{path}: {error}"),
+    })
 }
 
 /// The pages a writing command acts on, in the order given: `--page`,
 /// `--pages`, or every page.
 ///
-/// Counted out only after [`within`] has held every range to the document,
-/// so a list costs at most what the document has a range. A page the list
-/// names twice — `1-2,2` — is refused: `rotate` would turn it twice and
+/// A page the list names twice — `1-2,2` — is refused: `rotate` would turn it twice and
 /// `stamp` stamp it twice, and the report would count the list rather than
 /// the pages. Which of the two a person meant is theirs to say.
 pub(crate) fn write_pages(options: &Options, count: u32, path: &str) -> Result<Vec<u32>, String> {
-    let Some(ranges) = options.ranges() else {
+    let Some(list) = &options.listed else {
         return Ok((0..count).collect());
     };
-    within(&ranges, count, path)?;
-    let pages: Vec<u32> = ranges
-        .into_iter()
-        .flat_map(|(first, last)| first..=last)
-        .collect();
-    let mut seen = std::collections::BTreeSet::new();
+    within(list, count, path)?;
+    let pages = list.pages(count);
+    let mut seen = BTreeSet::new();
     match pages.iter().find(|page| !seen.insert(**page)) {
         Some(page) => Err(format!(
             "{path}: page {} is named twice in --pages",
@@ -1358,7 +1383,7 @@ pub(crate) mod tests {
     }
 
     /// Each page's text, trimmed.
-    fn texts(doc: &Document) -> Vec<String> {
+    pub(super) fn texts(doc: &Document) -> Vec<String> {
         (0..doc.page_count())
             .map(|index| {
                 doc.page(index)
@@ -1420,7 +1445,7 @@ pub(crate) mod tests {
 
     /// How many objects are dictionaries or streams whose `key` is the name
     /// `value`.
-    fn count_named(doc: &Document, key: &[u8], value: &[u8]) -> usize {
+    pub(super) fn count_named(doc: &Document, key: &[u8], value: &[u8]) -> usize {
         let cos = doc.cos();
         let (key, value) = (cos.intern(key), cos.intern(value));
         objects(doc)
@@ -2320,6 +2345,49 @@ pub(crate) mod tests {
         }
     }
 
+    /// A piece is an item of the list whatever pages the item names, and two of
+    /// them between the same two pages are two files.
+    #[test]
+    fn split_writes_a_file_for_every_form_of_an_item() {
+        let dir = scratch("split-forms");
+        let words = ["one", "two", "three", "four", "five", "six", "seven"];
+        let source = write(&dir, "seven.pdf", &pages_saying(&words));
+        for (list, pieces) in [
+            (
+                "1-7,odd,even,last",
+                &[
+                    ("seven-0001-0007.pdf", &[1, 2, 3, 4, 5, 6, 7][..]),
+                    ("seven-0001-0007-2.pdf", &[1, 3, 5, 7]),
+                    ("seven-0002-0006.pdf", &[2, 4, 6]),
+                    ("seven-0007.pdf", &[7]),
+                ][..],
+            ),
+            ("not 4", &[("seven-0001-0007.pdf", &[1, 2, 3, 5, 6, 7])]),
+            (
+                "3last-last,1-4,not even",
+                &[
+                    ("seven-0005-0007.pdf", &[5, 7]),
+                    ("seven-0001-0003.pdf", &[1, 3]),
+                ],
+            ),
+        ] {
+            let out = format!("{dir}/{}", list.replace([',', ' '], "_"));
+            let lines = split(&parse(&[&source, "--pages", list, "--out", &out])).expect(list);
+            assert!(
+                lines[0].starts_with(&format!("  {source}: 7 pages, {} piece", pieces.len())),
+                "{list}: {lines:?}"
+            );
+            for (name, numbers) in pieces {
+                let path = format!("{out}/{name}");
+                let expected: Vec<&str> = numbers.iter().map(|number| words[number - 1]).collect();
+                assert_eq!(texts(&reopen(&path, None)), expected, "{list}: {name}");
+                held("a piece of any form", (&source, None), &path, None);
+            }
+            let written = std::fs::read_dir(&out).expect("the directory").count();
+            assert_eq!(written, pieces.len(), "{list}");
+        }
+    }
+
     /// **A named limit, pinned.** `keep_pages` keeps the catalog, and the
     /// garbage-collecting rewrite follows every reference in it, so a page an
     /// outline item still names stays in a piece that dropped it — out of the
@@ -2373,6 +2441,50 @@ pub(crate) mod tests {
         );
     }
 
+    /// A list a document of three pages does not have, in each way it can be
+    /// one, is refused by the commands that write one file as by the one that
+    /// writes several.
+    #[test]
+    fn a_writing_command_refuses_a_list_that_is_not_the_documents() {
+        let dir = scratch("not-the-documents");
+        let source = fixture("simple-text.pdf");
+        let out = format!("{dir}/out.pdf");
+        for (list, why) in [
+            (
+                "1,2-4",
+                format!("{source} has 3 pages, so there is no page 4"),
+            ),
+            (
+                "4last",
+                format!("{source} has 3 pages, so there is no page 4last"),
+            ),
+            (
+                "not 5",
+                format!("{source} has 3 pages, so there is no page 5"),
+            ),
+            (
+                "3-2last",
+                format!("{source}: `3-2last` runs backwards in a document of 3 pages"),
+            ),
+            (
+                "1,even 3",
+                format!("{source}: `even 3` comes to no page of a document of 3 pages"),
+            ),
+            (
+                "1-2,not 1-2",
+                format!("{source}: `1-2` comes to no page of a document of 3 pages"),
+            ),
+        ] {
+            let turned = rotate(&parse(&[
+                &source, "--by", "90", "--pages", list, "--out", &out,
+            ]));
+            assert_eq!(turned.err().as_ref(), Some(&why), "{list}");
+            let split = split(&parse(&[&source, "--pages", list, "--out", &out]));
+            assert_eq!(split.err().as_ref(), Some(&why), "{list}");
+        }
+        assert!(!Path::new(&out).exists());
+    }
+
     #[test]
     fn rotate_turns_the_pages_named_on_top_of_their_turn_and_no_others() {
         let dir = scratch("rotate");
@@ -2396,6 +2508,28 @@ pub(crate) mod tests {
         let twice = format!("{dir}/twice.pdf");
         rotate(&parse(&[&once, "--by", "-180", "--out", &twice])).expect("rotates");
         assert_eq!(rotation(&reopen(&twice, None)), vec![270, 180, 270]);
+
+        let named = format!("{dir}/named.pdf");
+        for (list, turned) in [
+            ("odd", [90, 0, 90]),
+            ("even", [0, 90, 0]),
+            ("last,1", [90, 0, 90]),
+            ("2last-last", [0, 90, 90]),
+            ("not 3", [90, 90, 0]),
+            ("1-3,not even", [90, 0, 90]),
+        ] {
+            rotate(&parse(&[
+                &source, "--by", "90", "--pages", list, "--out", &named,
+            ]))
+            .expect(list);
+            assert_eq!(rotation(&reopen(&named, None)), turned, "{list}");
+            held(
+                "the pages of any form turned",
+                (&source, None),
+                &named,
+                None,
+            );
+        }
         held(
             "the rotated file, turned again",
             (&once, None),
@@ -3968,8 +4102,12 @@ pub(crate) mod tests {
         let out = format!("{dir}/removed.pdf");
         for (given, left) in [
             (&["--pages", "2-3"][..], &both[..1]),
+            (&["--pages", "2-last"], &both[..1]),
+            (&["--pages", "3last"], &both[1..]),
             (&["--page", "1"], &both[1..]),
             (&["--odd"], &both[1..]),
+            (&["--pages", "odd"], &both[1..]),
+            (&["--pages", "odd", "--odd"], &both[1..]),
             (&[], &[]),
         ] {
             let args = [&[from.as_str(), "--remove", "--out", &out], given].concat();
@@ -4539,6 +4677,14 @@ pub(crate) mod tests {
             (
                 &[&named[..], &["--pages", "1,3"]].concat(),
                 "the pages are numbered as one run",
+            ),
+            (
+                &[&named[..], &["--pages", "not 2"]].concat(),
+                "the pages are numbered as one run",
+            ),
+            (
+                &[&named[..], &["--pages", "odd 1-3", "--even"]].concat(),
+                "--pages names the pages on the other side",
             ),
             (
                 &[&named[..], &["--pages", "2-4"]].concat(),

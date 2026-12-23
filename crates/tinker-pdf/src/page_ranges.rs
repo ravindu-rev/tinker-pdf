@@ -227,6 +227,20 @@ impl PageRanges {
     }
 }
 
+impl From<PageNumber> for PageRanges {
+    /// The list of that page alone. A page 0 is none.
+    fn from(page: PageNumber) -> PageRanges {
+        PageRanges {
+            named: vec![Run {
+                first: page,
+                last: page,
+                side: Parity::All,
+            }],
+            left_out: Vec::new(),
+        }
+    }
+}
+
 impl Run {
     const EVERY_PAGE: Run = Run {
         first: PageNumber::FromStart(1),

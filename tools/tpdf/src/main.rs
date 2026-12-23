@@ -42,6 +42,7 @@ macro_rules! say {
 }
 
 use tinker_pdf::clean::CleanOptions;
+use tinker_pdf::page_ranges::{PageNumber, PageRangeProblem, PageRanges};
 use tinker_pdf::{
     BilevelCodec, Bitmap, CosDocument, Dict, Document, FontPolicy, FontProvider, HeaderEvidence,
     InferenceOptions, InferredOrder, InferredTable, JpegPreset, LadderLevel, NetpbmKind, ObjRef,
@@ -96,6 +97,8 @@ takes the image flags too):
                            [--insert FILE [--before N] [--renaming numbered|named]
                             [--outline joined|per-document]]
   tpdf split    <file.pdf> --out DIR [--pages LIST]
+  tpdf collate  <scan.pdf> --out FILE [--backs reversed|forward]
+  tpdf collate  <fronts.pdf> <backs.pdf> --out FILE [--backs reversed|forward]
   tpdf rotate   <file.pdf> --by DEGREES --out FILE [--page N | --pages LIST]
   tpdf encrypt  <file.pdf> --out FILE [--user-password U] [--owner-password O]
                            [--permissions P] [--entropy FILE] [--password P]
@@ -141,7 +144,13 @@ making (a page the size of one symbol, from the symbology's data):
 
 options:
   --page N     one page, 1-based; the default is every page
-  --pages LIST pages and ranges, 1-based: `1-3,5`, acted on in that order
+  --pages LIST pages and ranges, 1-based: `1-3,5`, acted on in that order.
+               `last` is the last page, and a number before it counts from the
+               end: `2last` is the page before it, `3last-last` the last three.
+               `odd` and `even` are every other page, or every other one of a
+               range, `odd 3-9`. What stands after a `not` is left out of all
+               that the list names, `1-9,not 4`, or of every page where it
+               names none, `not last`
   --object N   one object, by number; the default is a summary of all
   --stream     with --object, write that object's stream data to stdout
   --diff M,N   with revisions, what changed from revision M to revision N; or
@@ -329,6 +338,10 @@ writing options:
                after the last
   --by DEGREES with rotate, a multiple of 90, clockwise, on top of the turn
                each page already has
+  --backs reversed|forward
+               with collate, the order the backs were scanned in: that of the
+               last sheet first, as they come of a stack that is turned over
+               and fed again (the default), or that of the first sheet first
   --owner-password O
                with encrypt, the password that lifts every restriction
                (default none: the user password is the owner's too, so it
@@ -642,6 +655,12 @@ page, and of every stream the pages name, plainly, with every `q` given its
 `Q`, without the colours nothing is painted in, and with what a page's content
 leaves set or open closed at its end. It prints how much of each it did.
 
+`collate` puts the two sides of a stack of sheets together that a scanner read
+one side at a time: every front, and after them every back, in one file, or the
+fronts in one file and the backs in another. There may be one back fewer than
+there are fronts, the last sheet's; any other difference is refused, since a
+page was fed twice or not at all.
+
 An encrypted input is refused by every writing command but `encrypt` and
 `decrypt`, because a rewrite that asks for no encryption writes the
 plaintext; so is an encrypted later input to `merge`, or `--insert` or
@@ -714,6 +733,7 @@ fn main() -> ExitCode {
         "merge" => writing::print(&options, writing::merge(&options)),
         "convert" => writing::print(&options, writing::convert(&options)),
         "split" => writing::print(&options, writing::split(&options)),
+        "collate" => writing::print(&options, writing::collate(&options)),
         "rotate" => writing::print(&options, writing::rotate(&options)),
         "encrypt" => writing::print(&options, writing::encrypt(&options)),
         "decrypt" => writing::print(&options, writing::decrypt(&options)),
@@ -871,8 +891,9 @@ struct Options {
     /// `--stage-limit S`: the seconds `draw` and `annotations` run before
     /// the probe cancels them; `None` cancels nothing.
     stage_limit: Option<u64>,
-    /// `--pages LIST`: inclusive ranges, 0-based. Exclusive with `--page`.
-    page_ranges: Option<Vec<(u32, u32)>>,
+    /// `--pages LIST`, or the one page of `--page N`: `None` where neither was
+    /// given, and every page is meant.
+    listed: Option<PageRanges>,
     /// `--font-policy`: what a command that rewrites a document does to its
     /// embedded font programs on the way out. The facade's default, subset.
     font_policy: FontPolicy,
@@ -942,6 +963,8 @@ struct Options {
     /// The flags of `header-footer`, `bates` and `watermark`: what is laid on a
     /// document's pages.
     furniture: writing::Furniture,
+    /// The flags of `collate`: how a document is put together of pages.
+    assembly: writing::Assembly,
     /// `--files`, with `images --out`: each image written as the file the
     /// facade hands back (`Page::image_files`) rather than its samples;
     /// `--out` alone writes the samples.
@@ -976,27 +999,33 @@ struct Options {
     font_size: Option<f64>,
 }
 
-/// `1-3,5`, the value of `flag`, as inclusive 0-based ranges in the order
-/// given: of what is numbered from 1, `one` of them and `many`.
+/// `--pages LIST`, read as the facade reads a list of pages.
+fn page_list(raw: &str) -> Result<PageRanges, String> {
+    PageRanges::parse(raw).map_err(|error| match error.problem {
+        PageRangeProblem::Zero => error.to_string(),
+        _ => format!("`--pages {raw}`: {error}"),
+    })
+}
+
+/// `--number 1-3,5`, the numbers of a page's annotations, as inclusive 0-based
+/// ranges in the order given.
 ///
-/// A range that runs backwards is refused rather than reversed: `5-3` is more
-/// often a typo than a request for three pages in reverse, and the pages are
-/// acted on in the order given, so guessing would produce a different answer.
-fn range_list(flag: &str, one: &str, many: &str, raw: &str) -> Result<Vec<(u32, u32)>, String> {
+/// A range that runs backwards is refused rather than reversed, as one of pages
+/// is: `5-3` is more often a typo than a request for three of them.
+fn annotation_numbers(raw: &str) -> Result<Vec<(u32, u32)>, String> {
     let mut ranges = Vec::new();
     for item in raw.split(',') {
         let (first, last) = item.split_once('-').unwrap_or((item, item));
         let number = |text: &str| -> Result<u32, String> {
-            let n: u32 = text
-                .trim()
-                .parse()
-                .map_err(|_| format!("`{flag} {raw}`: `{item}` is not {one} or a range"))?;
+            let n: u32 = text.trim().parse().map_err(|_| {
+                format!("`--number {raw}`: `{item}` is not an annotation or a range")
+            })?;
             n.checked_sub(1)
-                .ok_or_else(|| format!("{many} are numbered from 1"))
+                .ok_or_else(|| "annotations are numbered from 1".to_string())
         };
         let (first, last) = (number(first)?, number(last)?);
         if first > last {
-            return Err(format!("`{flag} {raw}`: `{item}` runs backwards"));
+            return Err(format!("`--number {raw}`: `{item}` runs backwards"));
         }
         ranges.push((first, last));
     }
@@ -1089,7 +1118,7 @@ impl Options {
             record_version: false,
             stages: false,
             stage_limit: None,
-            page_ranges: None,
+            listed: None,
             font_policy: FontPolicy::default(),
             by: None,
             user_password: None,
@@ -1118,6 +1147,7 @@ impl Options {
             jpeg_progressive: false,
             jpeg_optimised: false,
             furniture: writing::Furniture::default(),
+            assembly: writing::Assembly::default(),
             as_files: false,
             given: Vec::new(),
             extract: None,
@@ -1216,13 +1246,9 @@ impl Options {
                     }
                     options.format = Some(format);
                 }
-                "--pages" => {
-                    options.page_ranges = Some(range_list(arg, "a page", "pages", &value()?)?);
-                }
+                "--pages" => options.listed = Some(page_list(&value()?)?),
                 "--number" => {
-                    let raw = value()?;
-                    options.annotations_asked =
-                        Some(range_list(arg, "an annotation", "annotations", &raw)?);
+                    options.annotations_asked = Some(annotation_numbers(&value()?)?);
                 }
                 // Any name: a file may have one that no edition defines
                 // (7.3.5), and `annots` says what it has none of.
@@ -1560,7 +1586,9 @@ impl Options {
                     );
                 }
                 _ if arg.starts_with("--") => {
-                    if !options.furniture.take(arg, value)? {
+                    let known = options.furniture.take(arg, &mut value)?
+                        || options.assembly.take(arg, &mut value)?;
+                    if !known {
                         return Err(format!("unknown option `{arg}`"));
                     }
                 }
@@ -1574,8 +1602,12 @@ impl Options {
         if options.files.is_empty() && !options.record_version {
             return Err("no input file".to_string());
         }
-        if options.page.is_some() && options.page_ranges.is_some() {
-            return Err("choose one of --page and --pages".to_string());
+        if let Some(page) = options.page {
+            if options.listed.is_some() {
+                return Err("choose one of --page and --pages".to_string());
+            }
+            let number = PageNumber::FromStart(page.saturating_add(1));
+            options.listed = Some(PageRanges::from(number));
         }
         // What `text` prints in place of a page's text in its stream's order:
         // another order, or what the page's text is not — its tables, its
@@ -1655,16 +1687,6 @@ impl Options {
         Ok(options)
     }
 
-    /// `--page` or `--pages` as inclusive 0-based ranges, or `None` when
-    /// neither was given and every page is meant.
-    fn ranges(&self) -> Option<Vec<(u32, u32)>> {
-        match (&self.page_ranges, self.page) {
-            (Some(ranges), _) => Some(ranges.clone()),
-            (None, Some(page)) => Some(vec![(page, page)]),
-            (None, None) => None,
-        }
-    }
-
     /// The pages a reading command acts on: the ones asked for, or all of
     /// them.
     ///
@@ -1673,14 +1695,8 @@ impl Options {
     /// case — and a range is cut at the last page before it is counted out, so
     /// `--pages 1-4000000000` costs what the document has.
     fn pages(&self, doc: &Document) -> Vec<u32> {
-        let count = doc.page_count();
-        match self.ranges() {
-            Some(ranges) => ranges
-                .into_iter()
-                .flat_map(|(first, last)| first..=last.min(count.saturating_sub(1)))
-                .collect(),
-            None => (0..count).collect(),
-        }
+        let listed = self.listed.clone().unwrap_or_default();
+        listed.pages(doc.page_count())
     }
 
     /// The faces `--fonts` names, loaded once rather than per file.
@@ -2198,14 +2214,7 @@ fn layout_text(options: &Options, doc: &Document) -> LayoutText {
         encoding: options.encoding,
         ..LayoutOptions::default()
     };
-    let listed = options
-        .ranges()
-        .unwrap_or_else(|| vec![(0, doc.page_count().saturating_sub(1))]);
-    let ranges: Vec<std::ops::Range<u32>> = listed
-        .into_iter()
-        .map(|(first, last)| first..last.saturating_add(1))
-        .collect();
-    doc.layout_text_ranges(&ranges, &layout)
+    doc.layout_text_ranges(&runs(&options.pages(doc)), &layout)
 }
 
 /// One page's plain text, after its label on standard error unless
@@ -7015,16 +7024,21 @@ mod tests {
     #[test]
     fn page_lists_parse_in_order_and_refuse_what_they_cannot_mean() {
         let args = |list: &[&str]| -> Vec<String> { list.iter().map(|s| s.to_string()).collect() };
-        let asked = Options::parse(&args(&["--pages", "5-6,1,2-4", "a.pdf"])).expect("parses");
-        assert_eq!(asked.ranges(), Some(vec![(4, 5), (0, 0), (1, 3)]));
-        let one = Options::parse(&args(&["--page", "3", "a.pdf"])).expect("parses");
+        let items = |list: &[&str]| {
+            let asked = Options::parse(&args(list)).expect("parses");
+            asked.listed.map(|list| list.items(9))
+        };
         assert_eq!(
-            one.ranges(),
-            Some(vec![(2, 2)]),
+            items(&["--pages", "5-6,1,2-4", "a.pdf"]),
+            Some(vec![vec![4, 5], vec![0], vec![1, 2, 3]])
+        );
+        assert_eq!(
+            items(&["--page", "3", "a.pdf"]),
+            items(&["--pages", "3-3", "a.pdf"]),
             "--page N is the range N-N"
         );
-        let neither = Options::parse(&args(&["a.pdf"])).expect("parses");
-        assert_eq!(neither.ranges(), None, "every page");
+        assert_eq!(items(&["--page", "3", "a.pdf"]), Some(vec![vec![2]]));
+        assert_eq!(items(&["a.pdf"]), None, "every page");
 
         for (raw, why) in [
             ("3-1", "`--pages 3-1`: `3-1` runs backwards"),
@@ -7032,6 +7046,12 @@ mod tests {
             ("1,,2", "`--pages 1,,2`: `` is not a page or a range"),
             ("one", "`--pages one`: `one` is not a page or a range"),
             ("1-2-3", "`--pages 1-2-3`: `1-2-3` is not a page or a range"),
+            (
+                "1,3last-2",
+                "`--pages 1,3last-2`: `3last-2` goes from a page counted from the \
+              end to one counted from the start; the page before the last is `2last`",
+            ),
+            ("not 2-1", "`--pages not 2-1`: `not 2-1` runs backwards"),
         ] {
             assert_eq!(
                 Options::parse(&args(&["--pages", raw, "a.pdf"]))
@@ -7091,6 +7111,48 @@ mod tests {
             vec![0],
             "a range wholly past the end is empty"
         );
+    }
+
+    /// **`--pages` is the facade's grammar**: each form of a list selects in a
+    /// reading command the pages `PageRanges` gives of it, in its order, and
+    /// `text` prints those pages' texts.
+    #[test]
+    fn page_lists_are_the_facades_grammar() {
+        let mut builder = DocumentBuilder::new();
+        builder.add_base_font(b"F0", b"Helvetica");
+        for number in 1..=9 {
+            builder.add_page(200.0, 100.0, |page| {
+                page.text(b"F0", 12.0, 10.0, 50.0, &format!("page {number}"));
+            });
+        }
+        let bytes = builder.finish();
+        authored("nine pages, each saying its number", &bytes);
+        let doc = Document::open(bytes).expect("it opens");
+        let args = |list: &[&str]| -> Vec<String> { list.iter().map(|s| s.to_string()).collect() };
+        for (list, numbers) in [
+            ("2", &[2][..]),
+            ("4-6,1", &[4, 5, 6, 1]),
+            ("last", &[9]),
+            ("2last,3last-last", &[8, 7, 8, 9]),
+            ("7-last", &[7, 8, 9]),
+            ("odd", &[1, 3, 5, 7, 9]),
+            ("even 3-7", &[4, 6]),
+            ("not 2-8", &[1, 9]),
+            ("1-6,not even,not 3", &[1, 5]),
+            ("not odd, not last", &[2, 4, 6, 8]),
+            (" 1 - 3 , LAST", &[1, 2, 3, 9]),
+            ("8-12,11last-1last", &[8, 9, 1, 2, 3, 4, 5, 6, 7, 8, 9]),
+        ] {
+            let asked = Options::parse(&args(&["--pages", list, "a.pdf"])).expect(list);
+            let pages: Vec<u32> = numbers.iter().map(|number| number - 1).collect();
+            assert_eq!(asked.pages(&doc), pages, "{list}");
+            let facade = PageRanges::parse(list).expect(list);
+            assert_eq!(asked.pages(&doc), facade.pages(9), "{list}");
+            let laid = String::from_utf8(layout_text(&asked, &doc).bytes).expect("UTF-8");
+            let said: Vec<&str> = laid.split_whitespace().collect();
+            let each = numbers.iter().map(|number| format!("page {number}"));
+            assert_eq!(said.join(" "), each.collect::<Vec<_>>().join(" "), "{list}");
+        }
     }
 
     /// A page that will not write is counted, and every other page still runs.
