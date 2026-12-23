@@ -3499,9 +3499,11 @@ Each of these properties is a design decision:
   nothing. What an appearance's references claim counts in `matched`, while
   `orphans` and `unmarked` keep counting the page's own characters, and an
   appearance's sequences take no part in the `/ParentTree` cross-check,
-  which is the page stream's. `text_for_page` and `text_for_page_with` join
-  the `TextPage` they are handed alone (`tagged_pdf.rs`'s
-  `an_mcr_owned_by_an_annotation_claims_its_appearance_text`).
+  which is the page stream's; neither do those of a form that has a
+  `/StructParents`, whose list they are in (14.7.4.4). `text_for_page` and
+  `text_for_page_with` join the `TextPage` they are handed alone
+  (`tagged_pdf.rs`'s `an_mcr_owned_by_an_annotation_claims_its_appearance_text`
+  and `a_forms_sequences_are_in_the_forms_own_list`).
 
 Element types are kept **twice** — `raw_type` as the file wrote it and
 `standard_type` after `/RoleMap` — because a consumer that wants to know a

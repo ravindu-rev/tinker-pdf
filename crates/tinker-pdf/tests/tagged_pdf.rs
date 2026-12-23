@@ -543,6 +543,43 @@ fn a_parent_tree_that_agrees_is_silent() {
     assert!(structured.warnings.is_empty(), "{:?}", structured.warnings);
 }
 
+/// **The sequences of a form are in the list of its own `/StructParents`**
+/// (14.7.4.4), and the page's entry is measured against the page's own alone:
+/// one that has them all is no disagreement. A form with no such key has no
+/// list, so what it numbers is in its page's.
+#[test]
+fn a_forms_sequences_are_in_the_forms_own_list() {
+    let drawn = format!("{}{}", marked(0, 40, "one"), marked(1, 20, "two"));
+    let warnings = |key: &str| {
+        let form = form(30, &drawn).replace("/Subtype /Form", &format!("/Subtype /Form {key}"));
+        let page = page(build(
+            "",
+            "/K 10 0 R /ParentTree 20 0 R",
+            &format!("{}/Fm0 Do\n", marked(0, 5, "page")),
+            &format!(
+                "10 0 obj\n<< /S /Document /Pg 3 0 R /K [11 0 R 12 0 R] >>\nendobj\n\
+                 11 0 obj\n<< /S /P /Pg 3 0 R /K 0 >>\nendobj\n\
+                 12 0 obj\n<< /S /P /Pg 3 0 R /K [<< /Type /MCR /MCID 0 /Stm 30 0 R >> \
+                 << /Type /MCR /MCID 1 /Stm 30 0 R >>] >>\nendobj\n\
+                 20 0 obj\n<< /Nums [0 [11 0 R] 1 [12 0 R 12 0 R]] >>\nendobj\n{form}"
+            ),
+        ));
+        let structured = page.structured_text().expect("a structure tree");
+        assert_eq!(structured.plain_text(), "page\nonetwo\n");
+        assert_eq!(structured.orphans, 0);
+        structured.warnings
+    };
+    assert_eq!(warnings("/StructParents 1"), []);
+    assert_eq!(
+        warnings(""),
+        [StructureWarning::ParentTreeDisagreement {
+            page: 0,
+            walk: 2,
+            parent_tree: 1,
+        }],
+    );
+}
+
 /// 14.8.2.2: an `/Artifact` written with an *inline* property list is an
 /// artifact, and is excluded from the text.
 ///

@@ -483,6 +483,11 @@ pub struct StructureTree {
     struct_parents: BTreeMap<u32, i64>,
     /// How many content items each `/ParentTree` key accounts for.
     parent_tree: BTreeMap<i64, usize>,
+    /// The streams that content references name and that have a
+    /// `/StructParents` of their own, each packed as [`stream_id`] packs one:
+    /// their sequences are in the entry of that key and not in their page's
+    /// (14.7.4.4).
+    listed: BTreeSet<u64>,
 }
 
 impl StructureTree {
@@ -639,16 +644,17 @@ impl StructureTree {
         // only reports when the file disagrees with itself.
         //
         // Counted as **distinct `/MCID`s**, which is what a `/ParentTree`
-        // entry is an array of: 14.7.4.4 indexes it by identifier, so a page
-        // whose sequences live in two streams has one slot for both and the
-        // key's stream half is not part of the comparison.
-        // An appearance's sequences are its stream's own (its
-        // `/StructParents`), never the page's.
+        // entry is an array of: 14.7.4.4 indexes it by identifier, so where
+        // two streams' sequences are in the page's entry one slot is for both
+        // and the key's stream half is not part of the comparison.
+        // The sequences of a form that has a `/StructParents` of its own are
+        // in the entry of that, and so are an appearance's: neither are the
+        // page's.
         let mut warnings = join.warnings;
         let distinct: BTreeSet<u32> = crate::sort::set(
             claimed
                 .iter()
-                .filter(|(owner, _, _)| *owner == 0)
+                .filter(|(owner, stream, _)| *owner == 0 && !self.listed.contains(stream))
                 .map(|(_, _, mcid)| *mcid),
         );
         if let Some(key) = self.struct_parents.get(&index) {
@@ -961,6 +967,7 @@ pub(crate) fn bind_counted(
         stopped: false,
         warnings: Vec::new(),
         namespaces: BTreeMap::new(),
+        listed: BTreeSet::new(),
     };
     // `get`, not `resolve_key`: an indirect `/K` must arrive at the walk
     // **still a reference**, or the element it names has no object number and
@@ -989,7 +996,7 @@ pub(crate) fn bind_counted(
             namespaces.push(uri);
         }
     }
-    let warnings = walk.warnings;
+    let (warnings, listed) = (walk.warnings, walk.listed);
 
     let (struct_parents, parent_tree) = read_parent_tree(doc, root, &pages);
 
@@ -1003,6 +1010,7 @@ pub(crate) fn bind_counted(
         page_count,
         struct_parents,
         parent_tree,
+        listed,
     })
 }
 
@@ -1657,6 +1665,8 @@ struct Walk<'a> {
     /// share one map of [`limits::MAX_DICT_ENTRIES`] entries by reference — a
     /// file of 269 KB asked for 650 MB that way.
     namespaces: BTreeMap<ObjRef, bool>,
+    /// [`StructureTree::listed`].
+    listed: BTreeSet<u64>,
 }
 
 impl Walk<'_> {
@@ -2217,17 +2227,23 @@ impl Walk<'_> {
             None | Some(Object::Null) => None,
             Some(value) => {
                 let reference = value.as_objref();
-                let is_stream = reference
-                    .and_then(|r| self.doc.get(r).ok())
-                    .is_some_and(|object| object.as_stream().is_some());
-                if is_stream {
-                    reference
-                } else {
-                    self.warn(StructureWarning::ContentStreamNotAStream {
-                        element: parent,
-                        stream: reference,
-                    });
-                    None
+                let held = reference.and_then(|r| self.doc.get(r).ok());
+                let stream = held.as_ref().and_then(|held| held.as_stream());
+                match (reference, stream) {
+                    (Some(named), Some(stream)) => {
+                        let key = self.doc.intern(b"StructParents");
+                        if self.doc.resolve_key(&stream.dict, key).as_int().is_some() {
+                            self.listed.insert(stream_id(named));
+                        }
+                        Some(named)
+                    }
+                    _ => {
+                        self.warn(StructureWarning::ContentStreamNotAStream {
+                            element: parent,
+                            stream: reference,
+                        });
+                        None
+                    }
                 }
             }
         };
