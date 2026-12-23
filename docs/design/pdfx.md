@@ -295,9 +295,9 @@ field PDF/A's, and it lives in `tinker-pdf-cos`. The generalisation is a
 `Standard` the profile carries — `PdfA { part, level }`, `PdfX(flavour)`, or
 both — with the shared fields shared and three new ones: `trapped: bool`, the
 `/Info` identification strings derived from the flavour rather than supplied,
-and the box the writer puts on every page. `PageBuilder` has `set_crop_box`
-and `set_bleed_box` and **no `set_trim_box` or `set_art_box`**, and the
-flavour needs one of the two; the page reader reads all five boundaries and
+and the box the writer puts on every page. `PageBuilder` has `set_crop_box`,
+`set_bleed_box` and `set_trim_box`, which is the one of the trim and art boxes
+the flavour needs; the page reader reads all five boundaries and
 the editor writes the trim and art boxes. Refusals, in `ArchivalRefusal`'s
 style: `DeviceRGB` and `ICCBased` under X-1a, transparency under any 2003
 level, a page with no trim or art box, an annotation inside the trim box,

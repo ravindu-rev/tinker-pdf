@@ -152,7 +152,7 @@ fn n_up_and_booklets() {
                 ];
                 let times = (cell[0] / size[0]).min(cell[1] / size[1]);
                 for (sheet, pages) in sheets.iter().zip(pages.chunks(count as usize)) {
-                    assert_eq!(sheet.paper, on, "{label}");
+                    assert_eq!((sheet.paper, sheet.trim), (on, None), "{label}");
                     let wanted = pages.iter().map(|page| {
                         let place = page % count;
                         let (column, row) = match order {
@@ -625,6 +625,171 @@ fn tiles_render_as_their_regions() {
     }
 }
 
+/// Neighbouring sheets of a poster show the same in the strip they have in
+/// common, as wide as it was asked to be, and everything together is the page
+/// at the size of the poster; the crop marks are at the corners of what a sheet
+/// shows, and the registration marks of two neighbours at one place of the
+/// poster.
+#[test]
+fn posters_overlap_and_mark() {
+    // Sheets that show 100 by 90 points, of which 20 are the next one's: a page
+    // of 400 by 320 takes 1 + 300/80 across and 1 + 230/70 up, which show 420
+    // by 370 together, and is in the middle of that.
+    let source = open(&document(&[LYING]));
+    let poster = Poster {
+        margins: Insets {
+            left: 12.0,
+            bottom: 24.0,
+            right: 48.0,
+            top: 12.0,
+        },
+        overlap: 20.0,
+        turns: false,
+        ..Poster::of(PosterSize::Times(2.0), paper(160.0, 126.0))
+    };
+    let sheets = poster.sheets(&source, &[0]).expect("sheets");
+    let (columns, rows) = (5, 5);
+    assert_eq!(sheets.len(), columns * rows);
+    let made = made("a poster", &impose(&source, &sheets).expect("a document"));
+    let shown = rect([12.0, 24.0, 112.0, 114.0]);
+    let pages = [(0, LYING, [2.0, 0.0, 0.0, 2.0, 10.0, 25.0])];
+    let whole = drawn(paper(420.0, 370.0), &pages, "");
+    let whole = pictures(&whole.page(0).expect("a page"));
+    for (at, sheet) in sheets.iter().enumerate() {
+        let (column, row) = (at % columns, at / columns);
+        let label = format!("the sheet in column {column} of row {row}");
+        assert_eq!(
+            (sheet.trim, sheet.pages[0].within),
+            (Some(shown), Some(shown))
+        );
+
+        // The marks: 12 points and 24 are all of a margin, and of 48 it is ten
+        // millimetres. Lines from a quarter to three quarters of that.
+        let ten = 72.0 / 2.54;
+        let crop = |from: [f64; 2], to: [f64; 2]| Mark::Crop { from, to };
+        let mut marks = vec![
+            crop([12.0, 18.0], [12.0, 6.0]),
+            crop([112.0, 18.0], [112.0, 6.0]),
+            crop([12.0, 117.0], [12.0, 123.0]),
+            crop([112.0, 117.0], [112.0, 123.0]),
+            crop([9.0, 24.0], [3.0, 24.0]),
+            crop([9.0, 114.0], [3.0, 114.0]),
+            crop([112.0 + 0.25 * ten, 24.0], [112.0 + 0.75 * ten, 24.0]),
+            crop([112.0 + 0.25 * ten, 114.0], [112.0 + 0.75 * ten, 114.0]),
+        ];
+        // In the middle of a strip, 10 points in, and of the margin.
+        let mut register = |center: [f64; 2], radius: f64| {
+            marks.push(Mark::Registration { center, radius });
+        };
+        let xs = [
+            (column > 0).then_some(22.0),
+            (column + 1 < columns).then_some(102.0),
+        ];
+        for x in xs.into_iter().flatten() {
+            register([x, 12.0], 4.0);
+            register([x, 120.0], 2.0);
+        }
+        let ys = [(row + 1 < rows).then_some(34.0), (row > 0).then_some(104.0)];
+        for y in ys.into_iter().flatten() {
+            register([6.0, y], 2.0);
+            register([112.0 + ten / 2.0, y], ten / 6.0);
+        }
+        let near = |one: &[f64], other: &[f64]| {
+            one.iter()
+                .zip(other)
+                .all(|(one, other)| (one - other).abs() < 1e-9)
+        };
+        assert_eq!(sheet.marks.len(), marks.len(), "{label}");
+        for (is, wanted) in sheet.marks.iter().zip(&marks) {
+            let same = match (is, wanted) {
+                (
+                    Mark::Crop { from, to },
+                    Mark::Crop {
+                        from: start,
+                        to: end,
+                    },
+                ) => near(from, start) && near(to, end),
+                (
+                    Mark::Registration { center, radius },
+                    Mark::Registration {
+                        center: middle,
+                        radius: large,
+                    },
+                ) => near(center, middle) && near(&[*radius], &[*large]),
+                _ => false,
+            };
+            assert!(same, "{label}: {is:?}, not {wanted:?}");
+        }
+
+        // What it shows is what the poster has there, and the strips with it.
+        let page = made.page(at as u32).expect("a sheet");
+        assert_eq!(page.trim_box(), (12.0, 24.0, 112.0, 114.0));
+        for (picture, whole, times) in pictures(&page)
+            .into_iter()
+            .zip(&whole)
+            .zip([1.0, 2.5])
+            .map(|((picture, whole), times)| (picture, whole, times))
+        {
+            let pixels = |points: f64| (points * times) as usize;
+            let bytes = picture.components();
+            let up = rows - 1 - row;
+            let top = 370.0 - 90.0 - 70.0 * up as f64;
+            let left = 80.0 * column as f64;
+            for down in 0..pixels(90.0) {
+                let line = |bitmap: &Bitmap, x: f64, y: f64| {
+                    let from = (pixels(y) + down) * bitmap.stride + pixels(x) * bytes;
+                    bitmap.data[from..from + pixels(100.0) * bytes].to_vec()
+                };
+                let is = line(&picture, 12.0, 12.0);
+                assert!(is == line(whole, left, top), "{label}: row {down}");
+            }
+        }
+    }
+
+    // Nothing else is in the margins of a sheet that has a neighbour at every
+    // side, and each mark is there.
+    let (at, times) = (6, 4.0);
+    let marks = sheets[at].marks.iter().map(|mark| match *mark {
+        Mark::Crop { from, to } => [from[0], from[1], to[0], to[1]],
+        Mark::Registration {
+            center: [x, y],
+            radius,
+        } => {
+            let reach = 1.5 * radius;
+            [x - reach, y - reach, x + reach, y + reach]
+        }
+        _ => panic!("{mark:?}"),
+    });
+    let marks: Vec<[f64; 4]> = marks.collect();
+    assert_eq!(marks.len(), 8 + 8);
+    let mut found = vec![false; marks.len()];
+    let options = RenderOptions {
+        scale: times,
+        ..RenderOptions::default()
+    };
+    let picture = made.page(at as u32).expect("a sheet").render(&options);
+    for (row, line) in (0u32..).zip(picture.data.chunks(picture.stride)) {
+        for (column, pixel) in (0u32..).zip(line.chunks(picture.components())) {
+            let x = (f64::from(column) + 0.5) / times;
+            let y = 126.0 - (f64::from(row) + 0.5) / times;
+            let shows = (12.0..112.0).contains(&x) && (24.0..114.0).contains(&y);
+            if shows || pixel.iter().all(|part| *part == 255) {
+                continue;
+            }
+            // A line is a quarter of a point wide, and a pixel is as large.
+            let near = |at: f64, one: f64, other: f64| {
+                (one.min(other) - 0.3..=one.max(other) + 0.3).contains(&at)
+            };
+            let mark = marks
+                .iter()
+                .position(|[a, b, c, d]| near(x, *a, *c) && near(y, *b, *d));
+            let mark = mark.unwrap_or_else(|| panic!("something at {x}, {y}"));
+            found[mark] = true;
+        }
+    }
+    assert!(found.iter().all(|found| *found), "{found:?}");
+}
+
 /// The new document says what it is about as the old one does and nothing of
 /// where something was, each of its sheets names its own pages alone, and what
 /// it has of an encrypted document it is not saved in the clear with as if that
@@ -691,6 +856,14 @@ fn an_imposition_is_a_document_of_its_own() {
     assert_eq!(made.output_intents(), source.output_intents());
     let named = |page: u32| editor.page_forms(page).len();
     assert_eq!([named(0), named(1), named(2)], [4, 4, 2]);
+    let marked = |sheets: &[Sheet]| {
+        let editor = impose(&source, sheets).expect("a document");
+        let bytes = authored_bytes("sheets with marks or none", &editor);
+        String::from_utf8_lossy(&bytes).contains("/Separation")
+    };
+    let poster = Poster::of(PosterSize::Times(1.0), PaperSize::A4);
+    let poster = poster.sheets(&source, &[0]).expect("a poster");
+    assert_eq!((marked(&sheets), marked(&poster)), (false, true));
 
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let path = path.join("../../testdata/encrypted-aes256.pdf");
@@ -832,6 +1005,7 @@ fn what_is_no_sheet_is_not_drawn() {
         paper: PaperSize::A4,
         pages: Vec::new(),
         marks: Vec::new(),
+        trim: None,
     };
     let page = PlacedPage {
         page: 0,

@@ -2737,6 +2737,8 @@ pub struct PageBuilder {
     crop_box: Option<[f64; 4]>,
     /// `/BleedBox`, likewise.
     bleed_box: Option<[f64; 4]>,
+    /// `/TrimBox`, likewise.
+    trim_box: Option<[f64; 4]>,
     /// The page's link annotations, in the order they were added — which is
     /// the order they reach `/Annots`, and the order the reader reports them
     /// in. Written at `finish`, because a destination naming a page index
@@ -4330,6 +4332,12 @@ impl PageBuilder {
     /// [`PageBuilder::set_crop_box`].
     pub fn set_bleed_box(&mut self, x0: f64, y0: f64, x1: f64, y1: f64) {
         self.bleed_box = Some([x0, y0, x1, y1]);
+    }
+
+    /// Sets `/TrimBox` (14.11.2), what is left of the page once it is cut, in the
+    /// same coordinates as [`PageBuilder::set_crop_box`].
+    pub fn set_trim_box(&mut self, x0: f64, y0: f64, x1: f64, y1: f64) {
+        self.trim_box = Some([x0, y0, x1, y1]);
     }
 
     /// Writes text at a position, in points from the bottom-left.
@@ -9434,6 +9442,7 @@ impl DocumentBuilder {
             rotation: 0,
             crop_box: None,
             bleed_box: None,
+            trim_box: None,
             links: Vec::new(),
             next_mcid: 0,
             tag_roots: Vec::new(),
@@ -10256,6 +10265,7 @@ impl DocumentBuilder {
             for (key, rect) in [
                 (&b"CropBox"[..], page.crop_box),
                 (&b"BleedBox"[..], page.bleed_box),
+                (&b"TrimBox"[..], page.trim_box),
             ] {
                 let Some(rect) = rect else {
                     continue;
@@ -11891,6 +11901,7 @@ mod tests {
         builder.add_page(612.0, 792.0, |page| {
             page.set_crop_box(72.0, 684.0, 216.0, 756.0);
             page.set_bleed_box(0.0, 0.0, 612.0, 792.0);
+            page.set_trim_box(9.0, 18.0, 603.0, 774.0);
         });
         builder.add_page(612.0, 792.0, |page| {
             page.fill_rect(0.0, 0.0, 612.0, 792.0, 0.5);
@@ -11927,7 +11938,7 @@ mod tests {
         let bare = pages.get(1).expect("the second page");
         let object = doc.get(bare.reference).expect("the page object");
         let dict = object.as_dict().expect("a page dictionary");
-        for key in [&b"CropBox"[..], b"BleedBox"] {
+        for key in [&b"CropBox"[..], b"BleedBox", b"TrimBox"] {
             assert!(
                 dict.get(doc.intern(key)).is_none(),
                 "a page given no boxes carries none: /{}",
@@ -11935,14 +11946,19 @@ mod tests {
             );
         }
 
-        let bleed: Vec<f64> = doc
-            .get(stated.reference)
-            .expect("the page object")
-            .as_dict()
-            .and_then(|d| d.get_array(doc.intern(b"BleedBox")))
-            .map(|values| values.iter().filter_map(Object::as_number).collect())
-            .unwrap_or_default();
-        assert_eq!(bleed, vec![0.0, 0.0, 612.0, 792.0]);
+        for (key, stands) in [
+            (&b"BleedBox"[..], [0.0, 0.0, 612.0, 792.0]),
+            (b"TrimBox", [9.0, 18.0, 603.0, 774.0]),
+        ] {
+            let stated: Vec<f64> = doc
+                .get(stated.reference)
+                .expect("the page object")
+                .as_dict()
+                .and_then(|d| d.get_array(doc.intern(key)))
+                .map(|values| values.iter().filter_map(Object::as_number).collect())
+                .unwrap_or_default();
+            assert_eq!(stated, stands, "/{}", String::from_utf8_lossy(key));
+        }
     }
 
     #[test]

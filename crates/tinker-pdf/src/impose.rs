@@ -15,7 +15,8 @@ use std::fmt::Write;
 
 use tinker_pdf_cos::limits::MAX_PAGES;
 use tinker_pdf_cos::{
-    is_language_tag, DocumentBuilder, DocumentEditor, PageBuilder, Path, PathStyle, Rect, Stroke,
+    is_language_tag, DeviceSpace, DocumentBuilder, DocumentEditor, Function, PageBuilder, Path,
+    PathStyle, Rect, Stroke,
 };
 
 use crate::geometry::{Insets, PaperSize};
@@ -29,9 +30,16 @@ pub use crate::placing::Scale;
 /// How far apart two places have to be to be two, in points.
 const NEAR: f64 = 1e-6;
 
-/// Ten millimetres, in points: the margins of a [`Poster`]'s sheets, and what two
-/// of them have in common, where nothing else is said.
-const TEN_MILLIMETRES: f64 = 72.0 / 2.54;
+/// How far from what they mark into a margin marks are drawn, in points: ten
+/// millimetres. What is beyond stays blank.
+const MARKS: f64 = 72.0 / 2.54;
+
+/// How wide the line of a crop mark and of a registration mark is, in points.
+const HAIRLINE: f64 = 0.25;
+
+/// The colour space the marks a printer cuts and registers by are drawn in, in
+/// the resources: `/All` (8.6.6.4), which is on every plate.
+const EVERY_PLATE: &[u8] = b"All";
 
 /// One side of a sheet of paper, and what stands on it.
 #[derive(Clone, Debug, PartialEq)]
@@ -42,6 +50,9 @@ pub struct Sheet {
     pub pages: Vec<PlacedPage>,
     /// What is drawn over them.
     pub marks: Vec<Mark>,
+    /// What is left of the paper once it is cut, which the new page states as
+    /// its trim box (14.11.2.1), or `None` for paper that is not cut.
+    pub trim: Option<Rect>,
 }
 
 /// A page where it stands on a [`Sheet`].
@@ -66,6 +77,21 @@ pub enum Mark {
         around: Rect,
         /// How wide the line is, in points.
         width: f64,
+    },
+    /// A crop mark: a line in the margin, along which the sheet is cut.
+    Crop {
+        /// Its end at what is left of the sheet.
+        from: [f64; 2],
+        /// Its end towards the edge of the paper.
+        to: [f64; 2],
+    },
+    /// A registration mark, a circle and a cross over it: those of two sheets
+    /// lie one on the other when the sheets are put together as they belong.
+    Registration {
+        /// The middle of both.
+        center: [f64; 2],
+        /// How large the circle is. The cross reaches half as far again.
+        radius: f64,
     },
 }
 
@@ -203,6 +229,7 @@ impl Grid {
                 paper: cells.paper,
                 pages: Vec::with_capacity(pages.len()),
                 marks: Vec::new(),
+                trim: None,
             };
             for (place, page) in (0u64..).zip(pages) {
                 let Some(page) = page else {
@@ -494,6 +521,7 @@ impl Tiles {
                         within: None,
                     }],
                     marks: Vec::new(),
+                    trim: None,
                 });
             }
         }
@@ -539,21 +567,26 @@ pub struct Poster {
     /// width and the height it leaves: at `[0.0, 1.0]` in the upper left corner,
     /// and at `[0.5, 0.5]` in the middle.
     pub at: [f64; 2],
+    /// Whether the margins have marks: crop marks at the corners of what a
+    /// sheet shows, and registration marks in the middle of each strip that two
+    /// sheets have in common, at both of its ends.
+    pub marks: bool,
 }
 
 impl Poster {
     /// A poster of this size on sheets of `paper`, whichever way round takes
-    /// fewer of them, with margins of ten millimetres and strips as wide in
-    /// common.
+    /// fewer of them, with marks in margins of ten millimetres and strips as
+    /// wide in common.
     #[must_use]
     pub fn of(size: PosterSize, paper: PaperSize) -> Poster {
         Poster {
             size,
             paper,
             turns: true,
-            margins: Insets::all(TEN_MILLIMETRES),
-            overlap: TEN_MILLIMETRES,
+            margins: Insets::all(MARKS),
+            overlap: MARKS,
             at: [0.5; 2],
+            marks: true,
         }
     }
 
@@ -661,8 +694,77 @@ impl Poster {
                 matrix,
                 within: within.filter(|_| is_cut),
             }],
-            marks: Vec::new(),
+            marks: if self.marks {
+                self.marks(spread, [column, row])
+            } else {
+                Vec::new()
+            },
+            trim: is_cut.then_some(shown),
         }
+    }
+
+    /// The marks in the margins of the sheet in this column from the left and
+    /// row from the bottom: none in a margin there is no room in.
+    fn marks(&self, spread: &Spread, [column, row]: [f64; 2]) -> Vec<Mark> {
+        let shown = spread.shown;
+        let margins = self.margins;
+        // Each side of what the sheet shows, and how far the marks beside it
+        // reach from it.
+        let reach = |margin: f64| margin.min(MARKS);
+        let upright = [
+            (shown.x0, -reach(margins.left)),
+            (shown.x1, reach(margins.right)),
+        ];
+        let level = [
+            (shown.y0, -reach(margins.bottom)),
+            (shown.y1, reach(margins.top)),
+        ];
+        let has_room = |(_, reach): &&(f64, f64)| reach.abs() > NEAR;
+        let mut marks = Vec::new();
+        for (y, reach) in level.iter().filter(has_room) {
+            let [from, to] = [0.25, 0.75].map(|part| y + part * reach);
+            marks.extend(upright.map(|(x, _)| Mark::Crop {
+                from: [x, from],
+                to: [x, to],
+            }));
+        }
+        for (x, reach) in upright.iter().filter(has_room) {
+            let [from, to] = [0.25, 0.75].map(|part| x + part * reach);
+            marks.extend(level.map(|(y, _)| Mark::Crop {
+                from: [from, y],
+                to: [to, y],
+            }));
+        }
+        // The middle of the strip a sheet has in common with the one before it
+        // and with the one after it, where there is one.
+        let strips = |at: f64, many: u32, from: f64, to: f64| {
+            let before = (at > 0.0).then_some(from + self.overlap / 2.0);
+            let after = (at + 1.0 < f64::from(many)).then_some(to - self.overlap / 2.0);
+            [before, after].into_iter().flatten()
+        };
+        for x in strips(column, spread.many[0], shown.x0, shown.x1) {
+            marks.extend(
+                level
+                    .iter()
+                    .filter(has_room)
+                    .map(|(y, reach)| Mark::Registration {
+                        center: [x, y + reach / 2.0],
+                        radius: reach.abs() / 6.0,
+                    }),
+            );
+        }
+        for y in strips(row, spread.many[1], shown.y0, shown.y1) {
+            marks.extend(
+                upright
+                    .iter()
+                    .filter(has_room)
+                    .map(|(x, reach)| Mark::Registration {
+                        center: [x + reach / 2.0, y],
+                        radius: reach.abs() / 6.0,
+                    }),
+            );
+        }
+        marks
     }
 
     fn check(&self) -> Result<(), ImposeError> {
@@ -842,6 +944,17 @@ pub fn impose(document: &Document, sheets: &[Sheet]) -> Result<DocumentEditor, I
     if let Some(language) = language.filter(|language| is_language_tag(language)) {
         builder.set_language(&language);
     }
+    let mut marks = sheets.iter().flat_map(|sheet| &sheet.marks);
+    if marks.any(Mark::is_a_printers) {
+        // Each plate's ink where there is a tint: black, where they are one.
+        let tint = Function::Exponential {
+            domain: [0.0, 1.0],
+            c0: vec![1.0],
+            c1: vec![0.0],
+            n: 1.0,
+        };
+        builder.add_separation_color_space(EVERY_PLATE, b"All", DeviceSpace::Gray, &tint);
+    }
     for sheet in sheets {
         sheet.draw(document, &mut builder)?;
     }
@@ -895,8 +1008,18 @@ impl Sheet {
         settings(&[("paper", is_paper(self.paper))])?;
         let mut page = builder.begin_page(self.paper.width, self.paper.height);
         page.raw(content.trim_end().as_bytes());
-        let drawn = self.marks.iter().all(|mark| mark.draw(&mut page));
+        let (cut, borders): (Vec<&Mark>, Vec<&Mark>) =
+            self.marks.iter().partition(|mark| mark.is_a_printers());
+        let mut drawn = borders.iter().all(|mark| mark.draw(&mut page));
+        if !cut.is_empty() {
+            page.set_stroke_tint(EVERY_PLATE, &[1.0]);
+            drawn &= cut.iter().all(|mark| mark.draw(&mut page));
+        }
         settings(&[("mark", drawn)])?;
+        if let Some(Rect { x0, y0, x1, y1 }) = self.trim {
+            settings(&[("trim", [x0, y0, x1, y1].iter().all(|side| side.is_finite()))])?;
+            page.set_trim_box(x0, y0, x1, y1);
+        }
         builder.push_page(page);
         builder.clear_placed_pages();
         Ok(())
@@ -904,12 +1027,34 @@ impl Sheet {
 }
 
 impl Mark {
+    /// Whether it is there for whoever prints the sheet and cuts it, and is on
+    /// every plate.
+    fn is_a_printers(&self) -> bool {
+        !matches!(self, Mark::Border { .. })
+    }
+
     /// Draws it, in the stroking colour in force. Returns whether its numbers
     /// are a mark's.
     fn draw(&self, page: &mut PageBuilder) -> bool {
-        let Mark::Border { around, width } = *self;
-        let size = [around.width(), around.height()];
-        let path = Path::new().rectangle(around.x0, around.y0, size[0], size[1]);
+        let (path, width) = match *self {
+            Mark::Border { around, width } => {
+                let size = [around.width(), around.height()];
+                let path = Path::new().rectangle(around.x0, around.y0, size[0], size[1]);
+                (path, width)
+            }
+            Mark::Crop { from, to } => (Path::new().line(from, to), HAIRLINE),
+            Mark::Registration {
+                center: [x, y],
+                radius,
+            } => {
+                let reach = 1.5 * radius;
+                let path = Path::new()
+                    .circle([x, y], radius)
+                    .line([x - reach, y], [x + reach, y])
+                    .line([x, y - reach], [x, y + reach]);
+                (path, HAIRLINE)
+            }
+        };
         page.draw(&path, &PathStyle::stroked(Stroke::of_width(width)))
     }
 }

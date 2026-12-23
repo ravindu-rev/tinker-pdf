@@ -110,7 +110,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-08.5 | build | Posters: tiles with overlap, crop marks and registration marks in the margins. | `crates/tinker-pdf/src/impose.rs`, `crates/tinker-pdf/tests/impose.rs` | `posters_overlap_and_mark`: neighbouring tiles share the asked overlap and the marks lie where the test computes them. | ED-08.4 |
 | ED-08.6 | build | `tpdf impose`, a speed row for imposing 100 generated pages 4-up and a fingerprint of one sheet. | `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/benches/write.rs`, `crates/tinker-pdf/tests/determinism.rs` | `tpdf impose` runs each layout over `testdata/` fixtures to the facade's output; the speed row is in the benchmark set; the fingerprint holds on every K-07 target. | ED-08.3, ED-08.5, MS-04.8, K-07 |
 
 ## ED-12 — Split strategies

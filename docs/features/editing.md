@@ -1603,8 +1603,11 @@ it, and what is drawn over them, each a `Mark`.
   (`Poster::of(size, paper)`): so many times as large as they are, as large as fits
   on paper of a size, or as large as fits on so many sheets (`PosterSize`). Each
   sheet shows a strip of what its neighbour shows too, `overlap`, by which they are
-  put together, within margins that stay blank, and the paper is turned where a
-  page takes fewer sheets so.
+  put together, and the paper is turned where a page takes fewer sheets so. In the
+  margins there are `marks`: crop marks at the corners of what a sheet shows, and
+  registration marks in the middle of each strip two sheets have in common, at both
+  of its ends. They are drawn in `/All` (8.6.6.4), which is on every plate, and
+  what a sheet shows is its trim box (14.11.2.1).
 
 `impose(&document, &sheets)` draws sheets, a layout's or a caller's own, as the
 pages of a new document, and answers with the editor of it. A page stands on one
@@ -3732,7 +3735,9 @@ password that opens it.
   imposed is a sound document of its own, its pages in it once. The order of a
   booklet of 1 to 17 pages is worked out by folding, and its sheets are drawn so
   (`booklets_order_and_place`). A tile is the picture of its region of the page,
-  byte for byte (`tiles_render_as_their_regions`).
+  byte for byte (`tiles_render_as_their_regions`). The sheets of a poster have the
+  strip asked for in common, and their marks stand where the test works them out
+  (`posters_overlap_and_mark`).
 - `crates/tinker-pdf/tests/page_maps.rs` — maps of every kind over documents of
   several lengths put the page expected on each page and on no other, over what
   it draws and under it, by the forms it has and by the picture

@@ -46,8 +46,9 @@ a `<math>` set as text, a container past the nesting cap — first in the report
 `ArchiveWarning::Translation` ([opening](opening.md)).
 
 **Pages.** `add_page(width, height, |page| ...)` hands a `PageBuilder` to a
-closure; the page's `/MediaBox` is the given size, and `set_crop_box` /
-`set_bleed_box` add the two 14.11.2 boxes a fixed-layout source may state.
+closure; the page's `/MediaBox` is the given size, and `set_crop_box`,
+`set_bleed_box` and `set_trim_box` add the 14.11.2 boxes of what is shown, of what
+is printed and of what is left once it is cut.
 `set_media_box` states a media box whose corner is not at the origin, and
 `set_rotation` the quarter turns a page is shown at (7.7.3.3).
 Content is emitted as operators into the page's stream in the order the
