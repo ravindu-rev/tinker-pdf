@@ -464,7 +464,7 @@ impl<'a> Cff<'a> {
                 .and_then(<[f64]>::first)
                 .copied()
                 .unwrap_or(0.0);
-            read_encoding(data, at, &by_sid)
+            read_encoding(data, at, &by_sid, &strings)
         };
         read(steps, encoding.len());
 
@@ -1147,8 +1147,9 @@ fn invert_charset(charset: &[u16]) -> Vec<(u16, u16)> {
 ///
 /// Offsets 0 and 1 name the two predefined encodings; anything else is a
 /// table in the file. Both predefined encodings resolve through the charset,
-/// because the encoding names a glyph and only the charset knows where it is.
-fn read_encoding(data: &[u8], offset: f64, by_sid: &[(u16, u16)]) -> Vec<u16> {
+/// because the encoding names a glyph and only the charset knows where it is
+/// ([`encode_named`]).
+fn read_encoding(data: &[u8], offset: f64, by_sid: &[(u16, u16)], strings: &Index<'_>) -> Vec<u16> {
     let mut out = vec![0u16; 256];
     let lookup = |sid: u16| -> u16 {
         by_sid
@@ -1170,11 +1171,7 @@ fn read_encoding(data: &[u8], offset: f64, by_sid: &[(u16, u16)]) -> Vec<u16> {
             } else {
                 EXPERT_ENCODING
             };
-            for (code, sid) in table {
-                if let Some(slot) = out.get_mut(usize::from(*code)) {
-                    *slot = lookup(*sid);
-                }
-            }
+            encode_named(&mut out, table.iter().copied(), strings, lookup);
             return out;
         }
         _ => {}
@@ -1229,21 +1226,56 @@ fn read_encoding(data: &[u8], offset: f64, by_sid: &[(u16, u16)]) -> Vec<u16> {
         // which is how one glyph reaches two codes without being listed twice.
         let count = data.get(at).copied().unwrap_or(0);
         at += 1;
-        for i in 0..usize::from(count) {
-            let (Some(&code), Some(sid)) = (data.get(at + i * 3), be16(data, at + i * 3 + 1))
-            else {
-                break;
-            };
-            let glyph = lookup(sid);
-            if glyph != 0 {
-                if let Some(slot) = out.get_mut(usize::from(code)) {
-                    *slot = glyph;
-                }
-            }
-        }
+        let entries = (0..usize::from(count))
+            .map_while(|i| Some((*data.get(at + i * 3)?, be16(data, at + i * 3 + 1)?)));
+        encode_named(&mut out, entries, strings, lookup);
     }
 
     out
+}
+
+/// Puts into `out` the glyph of each code of `named`, which a SID names: the one
+/// the charset gives it (`lookup`, 0 for none), and otherwise the one it gives
+/// the font's own string of that standard name, as [`Cff::gid_for_name`] finds
+/// it.
+fn encode_named(
+    out: &mut [u16],
+    named: impl Iterator<Item = (u8, u16)>,
+    strings: &Index<'_>,
+    lookup: impl Fn(u16) -> u16,
+) {
+    let mut put = |code: u8, glyph: u16| {
+        if let Some(slot) = out.get_mut(usize::from(code)).filter(|_| glyph != 0) {
+            *slot = glyph;
+        }
+    };
+    // The codes of a standard name the charset does not have, by the name, for
+    // one walk of the font's strings.
+    let mut left: Vec<(&[u8], u8, u16)> = Vec::new();
+    for (code, sid) in named {
+        let glyph = lookup(sid);
+        put(code, glyph);
+        if let (0, Some(name)) = (glyph, STANDARD_STRINGS.get(usize::from(sid))) {
+            left.push((name.as_bytes(), code, 0));
+        }
+    }
+    if left.is_empty() {
+        return;
+    }
+    crate::sort::ascending(&mut left);
+    for at in 0..strings.len() {
+        let Some(own) = strings.get(at) else { break };
+        let first = left.partition_point(|(name, ..)| *name < own);
+        let same = left.iter_mut().skip(first);
+        for (.., glyph) in same.take_while(|(name, ..)| *name == own) {
+            if *glyph == 0 {
+                *glyph = u16::try_from(STANDARD_STRINGS.len() + at).map_or(0, &lookup);
+            }
+        }
+    }
+    for (_, code, glyph) in left {
+        put(code, glyph);
+    }
 }
 
 /// Reads the FDArray: one Font DICT per set of glyphs, each with its own
@@ -4229,6 +4261,49 @@ mod tests {
             (Some("B"), Some("B"))
         );
         assert_eq!(cff.gid_for_name("B"), Some(3));
+    }
+
+    /// **The predefined encodings, and a supplement, name such a glyph too**:
+    /// each gives a code a standard name, which is the font's own string where
+    /// the charset has no glyph for the standard one, the first of them that
+    /// has a glyph.
+    #[test]
+    fn a_standard_name_over_again_in_the_string_index_is_encoded() {
+        let font = |strings: [&[u8]; 2], charset: [u16; 3], encoding: Table| {
+            let font = Fixture {
+                strings: strings.map(<[u8]>::to_vec).to_vec(),
+                encoding,
+                ..abc(Table::Bytes(charset_0(&charset)))
+            };
+            font.build()
+        };
+        let codes = |data: &[u8], codes: &[u8]| -> Vec<Option<u16>> {
+            let cff = Cff::parse(data).expect("a CFF font");
+            codes.iter().map(|code| cff.gid_for_code(*code)).collect()
+        };
+        // `A`, its own `B`, and its own `C` twice over.
+        let own = font([b"B", b"C"], [34, 391, 392], Table::default());
+        assert_eq!(codes(&own, b"ABCD"), [Some(1), Some(2), Some(3), None]);
+        let twice = font([b"B", b"B"], [34, 392, 391], Table::default());
+        assert_eq!(codes(&twice, b"AB"), [Some(1), Some(3)]);
+        let both = font([b"B", b"C"], [391, 392, 35], Table::default());
+        assert_eq!(codes(&both, b"BC"), [Some(3), Some(2)]);
+
+        // SID 229 is `exclamsmall`, which the expert encoding has at 33.
+        let expert = font([b"exclamsmall", b"B"], [1, 391, 392], Table::Predefined(1));
+        assert_eq!(codes(&expert, b" !B"), [Some(1), Some(2), None]);
+
+        // A table of one code, and two codes that supplements give to `B`.
+        let mut table = vec![0x80, 1, b'x', 2];
+        for code in *b"yz" {
+            table.push(code);
+            table.extend_from_slice(&35u16.to_be_bytes());
+        }
+        let supplemented = font([b"B", b"C"], [34, 391, 392], Table::Bytes(table));
+        assert_eq!(
+            codes(&supplemented, b"xyzB"),
+            [Some(1), Some(2), Some(2), None]
+        );
     }
 
     #[test]
