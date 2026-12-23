@@ -761,7 +761,7 @@ pub(crate) fn scan(doc: &CosDocument, work: Option<&Arc<Work>>, used: &mut Used)
             // 8.6.8: `cs` names a space, either one of the four built-in names
             // or a resource.
             b"cs" | b"CS" => {
-                let Some(name) = op.first_name() else {
+                let Some(name) = op.name() else {
                     return;
                 };
                 if let Some(space) = device_name(name) {
@@ -774,12 +774,12 @@ pub(crate) fn scan(doc: &CosDocument, work: Option<&Arc<Work>>, used: &mut Used)
                 colour_space_resource(doc, resources, name, used);
             }
             b"ri" => {
-                if let Some(name) = op.first_name() {
+                if let Some(name) = op.name() {
                     used.intents.entry(name.to_vec()).or_insert(None);
                 }
             }
             b"gs" => {
-                let (Some(name), Some(resources)) = (op.first_name(), op.resources) else {
+                let (Some(name), Some(resources)) = (op.name(), op.resources) else {
                     return;
                 };
                 if let Some(reference) = content::lookup(doc, resources, b"ExtGState", name) {
@@ -787,7 +787,7 @@ pub(crate) fn scan(doc: &CosDocument, work: Option<&Arc<Work>>, used: &mut Used)
                 }
             }
             b"Do" => {
-                let (Some(name), Some(resources)) = (op.first_name(), op.resources) else {
+                let (Some(name), Some(resources)) = (op.name(), op.resources) else {
                     return;
                 };
                 let Some(reference) = content::lookup(doc, resources, b"XObject", name) else {

@@ -1125,6 +1125,20 @@ fn a_width_within_a_thousandth_or_never_painted_is_not_a_finding() {
     assert_eq!(widths_of(&invisible), []);
 }
 
+/// A justified or shaped line's array has a string and an adjustment for each glyph,
+/// so the one a width is wrong for stands anywhere in it: here past the first hundred
+/// of either, whose code is the space's and has no width of its own to judge.
+#[test]
+fn every_string_of_a_long_array_is_judged() {
+    let long = |last: &str| {
+        let mut fixture = measured("2", 600, "500");
+        let spaces = "( ) -20 ".repeat(100);
+        fixture.content = format!("BT /F1 12 Tf 10 10 Td [{spaces}{last}] TJ ET");
+        widths_of(&fixture).len()
+    };
+    assert_eq!((long("( )"), long("(A)")), (0, 1));
+}
+
 /// A code the program reaches only by 9.6.6.4's closing guess is not judged:
 /// `Z` is not in this face's `cmap`, so the glyph a reader draws for it is
 /// whichever its own guess picks, and a width compared against a guess is a

@@ -727,6 +727,18 @@ fn a_rendering_intent_outside_the_four_is_a_finding() {
     good_operator.content = "/Perceptual ri 1 0 0 rg 10 10 50 50 re f".to_string();
     assert_eq!(good_operator.findings(), Vec::<FindingKind>::new());
 
+    // An operator reads the operands that stand immediately before it (7.8.2), so
+    // what a list begins with is not the intent in force.
+    for (content, found) in [
+        ("/Wrong /Perceptual ri", 0),
+        ("/Perceptual /Wrong ri", 1),
+        ("/Perceptual 1 2 3 /Wrong ri", 1),
+    ] {
+        let mut stray = conforming();
+        stray.content = format!("{content} 1 0 0 rg 10 10 50 50 re f");
+        assert_eq!(stray.findings().len(), found, "{content}");
+    }
+
     let mut state = conforming();
     state.resources = "<< /ExtGState << /Gs 7 0 R >> >>".to_string();
     state.content = "/Gs gs 1 0 0 rg 10 10 50 50 re f".to_string();

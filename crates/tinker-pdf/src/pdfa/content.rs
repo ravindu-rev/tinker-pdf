@@ -27,7 +27,7 @@
 use std::collections::BTreeSet;
 
 use std::sync::Arc;
-use tinker_pdf_content::{Token, Tokenizer};
+use tinker_pdf_content::{Token, Tokenizer, MAX_OPERANDS};
 
 use tinker_pdf_cos::{CosDocument, Dict, ObjRef, Object};
 
@@ -46,9 +46,6 @@ const MAX_STREAMS: usize = 1 << 14;
 /// How many tokens one content stream contributes before the walk moves on.
 const MAX_TOKENS: usize = 1 << 22;
 
-/// How many operands one operator may carry into a visitor.
-const MAX_OPERANDS: usize = 64;
-
 /// The text rendering mode ISO 32000-1 9.3.6 gives to invisible text.
 pub(crate) const RENDER_MODE_INVISIBLE: f64 = 3.0;
 
@@ -59,7 +56,9 @@ pub(crate) struct Op<'a> {
     pub(crate) resources: Option<&'a Dict>,
     /// The operator's bytes, without a leading slash — `rg`, `Do`, `Tj`.
     pub(crate) operator: &'a [u8],
-    /// Its operands, in the order they were written.
+    /// The operands before it, in the order they were written, as many as the
+    /// interpreter keeps ([`MAX_OPERANDS`]). It reads its own from their end, and
+    /// what stands before those says nothing.
     pub(crate) operands: &'a [Token],
     /// The text rendering mode in force.
     pub(crate) mode: f64,
@@ -72,9 +71,9 @@ pub(crate) struct Op<'a> {
 }
 
 impl Op<'_> {
-    /// The first operand, when it is a name.
-    pub(crate) fn first_name(&self) -> Option<&[u8]> {
-        match self.operands.first() {
+    /// The last operand, when it is a name: what an operator that takes one reads.
+    pub(crate) fn name(&self) -> Option<&[u8]> {
+        match self.operands.last() {
             Some(Token::Name(name)) => Some(name),
             _ => None,
         }
@@ -244,8 +243,9 @@ impl Walker<'_> {
                 return;
             }
             let Token::Operator(operator) = &token else {
-                if operands.len() < MAX_OPERANDS {
-                    operands.push(token);
+                operands.push(token);
+                if operands.len() >= 2 * MAX_OPERANDS {
+                    operands.drain(..operands.len() - MAX_OPERANDS);
                 }
                 continue;
             };
@@ -258,10 +258,9 @@ impl Walker<'_> {
                     }
                 }
                 b"Tf" => {
-                    font = operands.iter().find_map(|token| match token {
-                        Token::Name(name) => Some(name.clone()),
-                        _ => None,
-                    });
+                    if let [.., Token::Name(name), Token::Number(_)] = operands.as_slice() {
+                        font = Some(name.clone());
+                    }
                 }
                 // 8.4.5: a graphics state that sets `/Font [font size]`
                 // selects the text font as `Tf` does, under the name the
@@ -277,7 +276,7 @@ impl Walker<'_> {
                     }
                 }
                 b"Tr" => {
-                    if let Some(Token::Number(value)) = operands.first() {
+                    if let Some(Token::Number(value)) = operands.last() {
                         mode = *value;
                     }
                 }
@@ -303,7 +302,7 @@ impl Walker<'_> {
             });
 
             if operator.as_slice() == b"Do" {
-                if let (Some(Token::Name(name)), Some(resources)) = (operands.first(), resources) {
+                if let (Some(Token::Name(name)), Some(resources)) = (operands.last(), resources) {
                     if let Some(reference) = lookup(self.doc, resources, b"XObject", name) {
                         let is_form = self
                             .doc
