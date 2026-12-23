@@ -625,6 +625,16 @@ impl Dom {
         (!title.is_empty()).then_some(title)
     }
 
+    /// What the document's `<base href>` names (HTML §4.2.3), as it was
+    /// written: the `href` of the first `base` element that has one.
+    #[must_use]
+    pub fn base(&self) -> Option<&str> {
+        self.nodes
+            .iter()
+            .filter(|node| node.is_html() && node.name == "base")
+            .find_map(|node| node.attr("href"))
+    }
+
     /// The `<body>`, or the document element when there is none.
     ///
     /// A content document without a `<body>` is not well-formed XHTML and is

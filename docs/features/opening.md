@@ -123,11 +123,12 @@ agency's search for its furthest block examines; each entry of the list of
 active formatting elements Noah's Ark examines, the reconstruction rewinds
 over or reopens, a marker's clearing pops or the adoption agency searches; and
 each iteration of the adoption agency's inner loop — both readings' steps when
-§13.2.3.4 parses the bytes again. A file opened from its bytes has nothing
-beside it, so a stylesheet, a picture or a face it names by a relative
-reference is **missing and named** (`StylesheetUnresolved`, `ImageNotDrawn`,
-`SvgImageUnresolved`, `FontFace`, and an SVG `<style>` element's `@import` as
-`Svg { warning: ImportUnresolved }`); RFC 2397's `data:` URL carries its own
+§13.2.3.4 parses the bytes again. What a file names outside itself is asked of
+its host ("What a document names outside itself", below); with none, a
+stylesheet, a picture or a face it names is **missing and named**
+(`StylesheetUnresolved`, `ImageNotDrawn`, `SvgImageUnresolved`,
+`BackgroundImageNotDrawn`, `FontFace`, and an SVG `<style>` element's `@import`
+as `Svg { warning: ImportUnresolved }`); RFC 2397's `data:` URL carries its own
 bytes and resolves. A streamed open of one is whole-file, as a container's is, and
 its wider sniff is read only when the first kilobyte holds no PDF header, so
 a streamed PDF whose header is in that kilobyte costs no extra read; one with
@@ -145,7 +146,8 @@ become HTML's; a note reference is a link that lands on the note's page;
 `<book-title>` and the first `<author>` are `/Title` and `/Author`, the cover
 is the first page's picture, and the rest of the `<description>` is metadata
 and not text. Pictures are `<img src="#id">`, answered from the book's own
-`<binary>` elements through the `epub::read::Resources` seam. **An FB2 in an
+`<binary>` elements through the `epub::read::Resources` seam, and one named any
+other way is asked of the host. **An FB2 in an
 8-bit encoding is read in it**: a declaration naming one of the WHATWG
 Encoding Standard's twenty-eight single-byte encodings — `windows-1251` and
 `koi8-r`, which a great many real books are, and their siblings, by any of
@@ -173,6 +175,64 @@ well-formed XML would stop the reader and lose the rest of the document. **A
 `<math>` element is a formula**: it is taken whole, from its start tag to its end
 tag, read by the HTML parser and laid out as the same element in a book is
 ([design/mathml.md](../design/mathml.md), *Markdown*).
+
+**What a document names outside itself is asked of its host.** The engine
+performs no I/O. A `ResourceProvider` in `OpenOptions::resources`
+(`with_resources`) is asked for the style sheets, `@import`s, pictures and
+faces a loose HTML, SVG, Markdown or FB2 file names, and for an EPUB's remote
+ones ([epub](epub.md)), and answers each with its bytes or with nothing. What a
+resource names itself is asked for from where that resource is. A file the
+host answers for whole draws as the same file with everything written into it,
+pixel for pixel; with no host nothing is asked, each reference is missing and
+named, and a host that answers nothing changes no byte of that document
+(`resource_provider.rs`). `HostResources` is the same provider for a creation
+call ([creation](creation.md)).
+
+*What it is asked for.* A reference is text an untrusted document wrote, and the
+host never sees it as it was written. It comes to a `ResourceName`, and every
+spelling of one resource to the same one:
+
+- **`Beside`, a path below the root the host serves.** The query and the
+  fragment are dropped, a `\` is the `/` a browser reads it as, a doubled `/`
+  is one, dot segments are removed (RFC 3986 5.2.4) and each name is
+  percent-decoded as UTF-8. What is left holds no `..`, begins with no `/` and
+  has no character OCF 4.2.3 keeps out of a file's name, a `:` among them, so a
+  host may join it to a folder. A reference that climbs above the root is never
+  asked for, and nor is one from the root (`/style.css`) where nothing says
+  where the document lies below it.
+- **`Url`, an absolute URL in its normal form** (RFC 3986 5.2 and 6.2): the
+  scheme and the host in lower case, no port that is the scheme's own, no dot
+  segments, an escape of an unreserved character undone and every other in
+  upper case, what no URL may hold written as escapes (RFC 3987 3.1), no
+  fragment. One that carries a user name is never asked for, since it reads as
+  one host's and is another's. `data:` carries its own bytes, and `javascript:`
+  is a script and no resource.
+
+Names are not folded and not normalised as Unicode text: which file a name
+matches is the host's file system's to say, and whether one may be read for
+this document is the host's to decide. `OpenOptions::address` (`with_address`)
+says where the document lies, as a path below the host's root or as an absolute
+URL; one that is neither is `UnusableOption(Address)`, and the document is read
+as lying at the root. A loose HTML file's first `<base href>` moves what its own
+references resolve against (HTML 4.2.3), a sheet's being the sheet's, and moves
+no link.
+
+*What it costs.* **No name is asked for twice in one open**, answered or not:
+an SVG read a second time to measure its text asks for nothing. The bounds are
+the numbers a container's entries are held to:
+
+| Bound | Of |
+| --- | --- |
+| `MAX_ZIP_ENTRIES`, 16 384 | names one document asks for |
+| `MAX_ZIP_ENTRY_BYTES`, 128 MiB | the bytes taken of one resource |
+| `MAX_ZIP_INFLATED`, 1 GiB | the bytes taken of them all |
+| `MAX_OCF_PATH_LEN`, 65 535 | the length of a reference, and of its name |
+| `MAX_ZIP_NAME_LEN`, 1 024 | the length of what a reference is resolved from, up to its last `/`, so that a short document cannot make many long names |
+
+What is past one of the first three is not taken and is named,
+`HostResourceRefused { name, refusal }`; a reference past one of the last two
+names nothing. `ArchiveReport::host_tally` counts the names answered, not
+answered and refused.
 
 **COS parsing.** A hand-written lexer covers the full token grammar of 7.2
 and every object form of 7.3: literal strings with all escapes and octal
@@ -461,6 +521,15 @@ window's steps included, and a door adds them to its tally once, at its end:
 the document and the object are the uncounted door's, and a read the store
 answers parses nothing and counts nothing.
 
+`tinker_pdf::host_resources` is what a document names outside itself:
+`ResourceProvider`, the trait a host implements, with its one method
+`resource(&ResourceName) -> Option<Vec<u8>>`; `ResourceName::{Beside, Url}`;
+`HostResources`, the provider as an `epub::read::Resources`, made by `new` or,
+with an address, `at`, whose `tally` and `refusals` are what a report's
+`host_tally` and `HostResourceRefused` warnings are made of; `HostTally`; and
+`HostRefusal::{TooLarge, BudgetSpent, TooMany}`. All are re-exported on the
+facade.
+
 `tinker_pdf::standalone` exposes the sniff as its own question —
 `sniff(bytes) -> Option<Standalone>` with `Standalone::{Svg, Html,
 Image(ImageFormat)}` (`#[non_exhaustive]`, re-exported on the facade) and
@@ -563,7 +632,7 @@ exceed it routinely — declared in one place,
 | A bare BMP | `OpenError::NotAPdf` | `BM` is two bytes, and also how a text file about a car begins; the comic path can afford it because an archive's entries are already pictures, and a sniff over every input cannot | `crates/tinker-pdf/src/standalone.rs` |
 | An SVG or HTML whose root element is past byte 4 096 | `OpenError::NotAPdf` | the prolog is walked inside `SNIFF_WINDOW` and not searched past it, because a sniff that scans is one that finds `<svg` inside a PDF's stream | `crates/tinker-pdf/src/standalone.rs` |
 | A bare AVIF | `ArchiveWarning::PlaceholderPage { defect: PageDefect::UnsupportedFormat(Avif), .. }` | recognised by magic and not decoded here; one placeholder page naming the format, which is what a one-entry comic archive holding it produces, because a bare picture is paged by the comic path itself | [cbz](cbz.md) |
-| What a loose file names beside itself | `StylesheetUnresolved`, `ImageNotDrawn { defect: Unresolved }`, `SvgImageUnresolved`, `FontFace { defect: ResourceMissing }`, `Svg { warning: ImportUnresolved }` | bytes arrive with no directory, so a relative reference has nothing to resolve against; each is named by the warning that already exists for it. RFC 2397's `data:` URL is the exception and resolves | `crates/tinker-pdf/src/standalone.rs` |
+| A resource a document's host answers with, past 128 MiB or past the 1 GiB taken of them all, and a name past the 16 384 one document asks for | `ArchiveWarning::HostResourceRefused { name, refusal: HostRefusal::{TooLarge, BudgetSpent, TooMany} }` | a container's entries are held to the same numbers; the page is set without the resource, and what named it is warned of as for any that is missing | `crates/tinker-pdf/src/host_resources.rs` |
 | Encrypted, nothing authenticated | `DocumentError::PasswordRequired` | The document opened; reading it is the thing that waits | [encryption](encryption.md) |
 | Encryption handler not implemented | `DocumentError::UnsupportedEncryption` | A handler outside R2–R6 cannot be pretended at | [encryption](encryption.md) |
 | Decompression bomb | `WarningKind::Filter(Warning::OutputCapHit)` | `stream_decoded` output capped at `MAX_DECODED_STREAM` (128 MiB), so a 1 KB stream cannot buy unbounded memory | `limits.rs` |
@@ -697,6 +766,18 @@ The tests that cover opening ([verification](../verification.md)):
   RFC 2397 §4's examples; `hostile_input.rs` sweeps every kind damaged,
   buffered and streamed; `fuzz/fuzz_targets/standalone.rs` is the deep
   version.
+- **`crates/tinker-pdf/tests/resource_provider.rs`** — what a document names
+  outside itself, answered by a test's host: a loose HTML and XHTML file with
+  its sheet, that sheet's `@import`, tile and face, and its picture; an SVG, a
+  Markdown file, an FB2 loose and zipped, an EPUB's remote resources and the
+  two creation calls, each **pixel for pixel** the file that carries its
+  resources itself, each name asked for once. With no host, and with one that
+  answers nothing, the warnings and the document are the ones they are
+  without. The names of traversing, rooted, deceiving and doubled references;
+  a document's address and its `<base href>`; a resource past its bound; and a
+  streamed open. The names themselves are unit tests in
+  `src/host_resources/tests.rs`, held to RFC 3986 5.4's own examples, with each
+  bound at a lowered number.
 - **`crates/tinker-pdf/tests/fb2.rs`** — an FB2 written from FictionBook
   2.1's schema: its words on its pages and its description off them, its
   title and author as document information, set by the format's sheet (a

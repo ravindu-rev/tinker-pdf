@@ -611,7 +611,6 @@ it.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FI-27.1 | build | A host resource provider for what a loose file names beside itself and for an EPUB's remote resources: the engine asks, the host answers with bytes or nothing, and the engine performs no I/O. | `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/src/html.rs`, `crates/tinker-pdf/src/epub.rs`, `crates/tinker-pdf/tests/resource_provider.rs` (new), `docs/features/opening.md` | `resource_provider.rs` (new): a test provider supplies the resources and each page draws as its self-contained twin; without one, today's warnings remain. | — |
 | FI-27.2 | doc | EPUB's `remote-resources` tally moved from unimplemented to provided-by-host in the feature doc and its census. | `docs/features/epub.md`, `crates/tinker-pdf/src/epub.rs` | The tally counts books whose remote resources the provider answered apart from those it could not. | FI-27.1 |
 
 ## FI-28 — Relayout of reflowable documents

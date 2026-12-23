@@ -67,20 +67,23 @@
 //!   `Document::open` also takes the `.fb2.zip` it is shipped as: a ZIP of one
 //!   file whose bytes sniff as FB2.
 //!
-//! # References, and the one kind a loose file can resolve
+//! # References, and what answers for them
 //!
-//! A file opened from its bytes alone has nothing beside it, so a stylesheet,
-//! a picture or a face it names by a relative reference is missing, and each
-//! is named as missing by the warning that already exists for it. The
-//! exception is RFC 2397's `data:` URL, which carries its own bytes and is how
-//! a self-contained HTML file embeds a picture: [`DataUrls`] answers those,
-//! and hands everything else to whatever stands behind it.
+//! A stylesheet, a picture or a face a loose file names is not in its bytes.
+//! RFC 2397's `data:` URL is the exception, which carries its own and is how a
+//! self-contained HTML file embeds a picture: [`DataUrls`] answers those, and
+//! hands everything else to whatever stands behind it. That is an FB2's own
+//! `<binary>` elements first, and then the host the document was opened with
+//! ([`crate::host_resources`]), which is asked for each by its name. Opened
+//! with none, the file has nothing beside it, and each reference is named as
+//! missing by the warning that is there for it.
 
 use std::borrow::Cow;
 
 use crate::cbz::{image_format, ArchiveRefusal, ArchiveReport, ArchiveWarning, ImageFormat};
 use crate::epub::read::{Resources, Unavailable};
 use crate::epub::{self, BookLayout, Loose};
+use crate::host_resources::HostResources;
 
 /// How many bytes [`sniff`] looks at.
 ///
@@ -358,7 +361,8 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 /// Opens one sniffed document as a synthesised PDF and its report.
 ///
 /// `layout` reaches the two markup kinds only: a bare image's page is its own
-/// pixels, which is the comic path's rule and is not the caller's number.
+/// pixels, which is the comic path's rule and is not the caller's number. So
+/// does `host`, for a picture names nothing outside itself.
 ///
 /// # Errors
 /// [`ArchiveRefusal::TooLarge`] when the synthesised document is past
@@ -368,6 +372,7 @@ pub(crate) fn synthesise(
     kind: Standalone,
     bytes: &[u8],
     layout: &BookLayout,
+    host: Option<HostResources>,
 ) -> Result<(Vec<u8>, ArchiveReport), ArchiveRefusal> {
     let limits = epub::Limits::DEFAULT;
     match kind {
@@ -378,14 +383,16 @@ pub(crate) fn synthesise(
         Standalone::Svg => laid_out(
             Loose::Svg(bytes),
             Vec::new(),
-            &mut DataUrls(epub::read::NoResources),
+            None,
+            host,
             Page::plain(layout),
         ),
-        Standalone::Fb2 => fb2(bytes, layout),
+        Standalone::Fb2 => fb2(bytes, layout, host),
         Standalone::Html => laid_out(
             Loose::Markup(epub::xhtml::read_markup_or_html(bytes, &limits.xml)),
             Vec::new(),
-            &mut DataUrls(epub::read::NoResources),
+            None,
+            host,
             Page::plain(layout),
         ),
     }
@@ -400,6 +407,7 @@ pub(crate) fn synthesise(
 pub(crate) fn markdown(
     bytes: &[u8],
     layout: &BookLayout,
+    host: Option<HostResources>,
 ) -> Result<(Vec<u8>, ArchiveReport), ArchiveRefusal> {
     let limits = epub::Limits::DEFAULT;
     let (text, malformed) = lossy_utf8(bytes);
@@ -422,7 +430,8 @@ pub(crate) fn markdown(
     laid_out(
         Loose::Markup(epub::read::markup(xhtml.as_bytes(), &limits.xml)),
         before,
-        &mut DataUrls(epub::read::NoResources),
+        None,
+        host,
         Page::plain(layout),
     )
 }
@@ -431,7 +440,11 @@ pub(crate) fn markdown(
 /// translated by [`crate::fb2`] into an XHTML document whose pictures are its
 /// own `<binary>` elements, and laid out with the format's reading-system sheet
 /// ahead of the book's own.
-fn fb2(bytes: &[u8], layout: &BookLayout) -> Result<(Vec<u8>, ArchiveReport), ArchiveRefusal> {
+fn fb2(
+    bytes: &[u8],
+    layout: &BookLayout,
+    host: Option<HostResources>,
+) -> Result<(Vec<u8>, ArchiveReport), ArchiveRefusal> {
     let limits = epub::Limits::DEFAULT;
     let mut before = Vec::new();
     let translated = match crate::fb2::translate(bytes, &limits.xml) {
@@ -458,7 +471,8 @@ fn fb2(bytes: &[u8], layout: &BookLayout) -> Result<(Vec<u8>, ArchiveReport), Ar
         return laid_out(
             Loose::Markup(epub::xhtml::Dom::default()),
             before,
-            &mut DataUrls(epub::read::NoResources),
+            None,
+            host,
             Page::plain(layout),
         );
     };
@@ -470,11 +484,11 @@ fn fb2(bytes: &[u8], layout: &BookLayout) -> Result<(Vec<u8>, ArchiveReport), Ar
         });
     }
     let dom = epub::read::markup(translated.xhtml.as_bytes(), &limits.xml);
-    let mut binaries = translated.binaries;
     laid_out(
         Loose::Markup(dom),
         before,
-        &mut DataUrls(&mut binaries),
+        Some(translated.binaries),
+        host,
         Page {
             layout,
             sheet: crate::fb2::STYLESHEET,
@@ -519,12 +533,39 @@ impl<'a> Page<'a> {
     }
 }
 
+/// The pictures a file carries itself, and behind them the host that answers
+/// for everything else.
+struct HeldOrHost {
+    held: Option<crate::fb2::Binaries>,
+    host: Option<HostResources>,
+}
+
+impl Resources for HeldOrHost {
+    fn fetch(
+        &mut self,
+        referring: &str,
+        reference: &str,
+        limits: &epub::Limits,
+    ) -> Result<(String, Vec<u8>), Unavailable> {
+        match self.held.fetch(referring, reference, limits) {
+            Err(Unavailable::Missing) => self.host.fetch(referring, reference, limits),
+            answer => answer,
+        }
+    }
+
+    fn rebase(&mut self, href: Option<&str>, limits: &epub::Limits) {
+        self.host.rebase(href, limits);
+    }
+}
+
 /// One loose content document laid out as a book of one chapter, written and
-/// reported; `before` is what was tolerated on the way to the tree.
-fn laid_out<R: Resources>(
+/// reported; `before` is what was tolerated on the way to the tree, and `held`
+/// and `host` are what [`HeldOrHost`] says.
+fn laid_out(
     content: Loose<'_>,
     before: Vec<ArchiveWarning>,
-    resources: &mut R,
+    held: Option<crate::fb2::Binaries>,
+    host: Option<HostResources>,
     page: Page<'_>,
 ) -> Result<(Vec<u8>, ArchiveReport), ArchiveRefusal> {
     let Page {
@@ -545,8 +586,9 @@ fn laid_out<R: Resources>(
     if let Some(author) = author {
         builder.set_info(b"Author", author);
     }
+    let mut resources = DataUrls(HeldOrHost { held, host });
     let laid = epub::lay_out_one(
-        resources,
+        &mut resources,
         &mut builder,
         "",
         content,
@@ -562,10 +604,12 @@ fn laid_out<R: Resources>(
     let synthesised_bytes = pdf.len();
     let mut warnings = before;
     warnings.extend(laid.warnings);
-    Ok((
-        pdf,
-        ArchiveReport::book(warnings, laid.pages, synthesised_bytes, *layout, laid.cost),
-    ))
+    let mut report =
+        ArchiveReport::book(warnings, laid.pages, synthesised_bytes, *layout, laid.cost);
+    if let Some(host) = &resources.0.host {
+        report.answered_by(host);
+    }
+    Ok((pdf, report))
 }
 
 // ---- data: URLs --------------------------------------------------------------
@@ -577,8 +621,8 @@ fn laid_out<R: Resources>(
 /// are one resource exactly when they are one string — which is what
 /// [`crate::epub::typeface::load`] deduplicates faces on — and because nothing
 /// a `data:` resource refers to can be resolved against it: a relative
-/// reference has no base inside one, and the provider behind refuses a base
-/// with a scheme.
+/// reference has no base inside one, and the providers behind refuse one with
+/// a `data:` URL for its base.
 pub struct DataUrls<R>(pub R);
 
 impl<R: Resources> Resources for DataUrls<R> {
@@ -595,6 +639,10 @@ impl<R: Resources> Resources for DataUrls<R> {
                 .ok_or(Unavailable::Unreadable),
             _ => self.0.fetch(referring, reference, limits),
         }
+    }
+
+    fn rebase(&mut self, href: Option<&str>, limits: &epub::Limits) {
+        self.0.rebase(href, limits);
     }
 }
 

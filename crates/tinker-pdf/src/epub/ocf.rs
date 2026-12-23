@@ -83,6 +83,7 @@ use tinker_pdf_zip::{Archive, Entry, EntryError, Method};
 
 use super::Limits;
 use crate::cbz::ArchiveRefusal;
+use crate::host_resources::{is_outside, HostResources};
 
 // ---- The names OCF fixes ----------------------------------------------------
 
@@ -410,7 +411,7 @@ pub fn resolve_reference(
 /// engine never writes to, and enforcing it would refuse a path that names an
 /// entry the container actually holds — which loses a book over somebody else's
 /// `PATH_MAX`. [`super::MAX_OCF_PATH_LEN`] is the bound; this is the grammar.
-fn segment_defect(segment: &str) -> Option<PathDefect> {
+pub(crate) fn segment_defect(segment: &str) -> Option<PathDefect> {
     if segment.is_empty() {
         return Some(PathDefect::EmptySegment);
     }
@@ -777,6 +778,9 @@ pub struct Ocf<'a> {
     /// `encryption.xml`, read at most once. The outer `Option` is "not tried
     /// yet" and the inner is "tried and refused".
     encryption: Option<Result<Encryption, ArchiveRefusal>>,
+    /// What answers for the book's remote resources, where its caller gave
+    /// anything.
+    host: Option<HostResources>,
 }
 
 impl<'a> Ocf<'a> {
@@ -802,10 +806,38 @@ impl<'a> Ocf<'a> {
             limits: *limits,
             rendition: None,
             encryption: None,
+            host: None,
         };
         ocf.check_mimetype();
         ocf.check_duplicate_paths();
         ocf
+    }
+
+    /// The same container, with `host` answering for what its documents name
+    /// outside it: the remote resources of EPUB 3.3 §3.6, by their URLs.
+    /// Nothing the container could hold is ever asked of it.
+    #[must_use]
+    pub fn with_host(mut self, host: HostResources) -> Ocf<'a> {
+        self.host = Some(host);
+        self
+    }
+
+    /// What answers for the book's remote resources, if anything does.
+    #[must_use]
+    pub fn host(&self) -> Option<&HostResources> {
+        self.host.as_ref()
+    }
+
+    /// The host, where it is the one to answer for a reference made at
+    /// `referring`.
+    pub(super) fn host_for(
+        &mut self,
+        referring: &str,
+        reference: &str,
+    ) -> Option<&mut HostResources> {
+        self.host
+            .as_mut()
+            .filter(|_| is_outside(referring, reference))
     }
 
     /// The archive underneath, for a caller that wants its warnings or its

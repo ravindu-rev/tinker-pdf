@@ -207,7 +207,11 @@ pub trait FromHtml: Sized {
     /// The markup's own address is the empty string, so a reference it makes
     /// reaches `resources` as it was written, and one made inside a sheet
     /// `resources` handed back is asked against the path that sheet came
-    /// back with.
+    /// back with. What a `<base href>` in the markup names is told to
+    /// [`Resources::rebase`] before anything is asked for.
+    ///
+    /// [`crate::HostResources`] is `resources` for a host that answers by
+    /// name, as [`crate::OpenOptions::resources`] is for a file opened.
     ///
     /// # Errors
     /// The same as [`FromHtml::from_html`].
@@ -233,8 +237,23 @@ pub trait FromHtml: Sized {
         stylesheet: &str,
         page: PageBox,
     ) -> Result<(Self, HtmlReport), HtmlError> {
+        Self::from_markdown_with(text, stylesheet, page, &mut NoResources)
+    }
+
+    /// [`FromHtml::from_markdown`], with `resources` answering for the
+    /// pictures the text and the stylesheet name, as
+    /// [`FromHtml::from_html_with`] says.
+    ///
+    /// # Errors
+    /// The same as [`FromHtml::from_html`].
+    fn from_markdown_with<R: Resources>(
+        text: &str,
+        stylesheet: &str,
+        page: PageBox,
+        resources: &mut R,
+    ) -> Result<(Self, HtmlReport), HtmlError> {
         let (xhtml, defects) = crate::markdown::to_xhtml(text);
-        let (built, mut report) = Self::from_html(xhtml, stylesheet, page)?;
+        let (built, mut report) = Self::from_html_with(xhtml, stylesheet, page, resources)?;
         let translation = defects
             .into_iter()
             .map(|(defect, count)| ArchiveWarning::Translation {

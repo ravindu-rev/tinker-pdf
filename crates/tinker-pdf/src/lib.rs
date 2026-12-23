@@ -76,6 +76,7 @@ pub mod form_data;
 pub mod geo;
 pub mod geometry;
 mod glyph_match;
+pub mod host_resources;
 pub mod html;
 mod icc_destination;
 mod images;
@@ -188,6 +189,9 @@ pub use fonts::{
     describe_faces, face_of_member, FaceDescription, FontProvider, FontRequest, SimpleFontProvider,
     MAX_DESCRIBED_FACES,
 };
+/// What a document names outside itself, asked of its host by name: the engine
+/// performs no I/O ([`host_resources`]).
+pub use host_resources::{HostRefusal, HostResources, HostTally, ResourceName, ResourceProvider};
 /// HTML and CSS to PDF as a creation API (tier 5): with [`FromHtml`] in scope,
 /// `DocumentBuilder::from_html(markup, stylesheet, page)` lays markup out
 /// through the EPUB reader's cascade, layout and painter.
@@ -2626,6 +2630,25 @@ pub struct OpenOptions {
     /// read. [`Document::with_cache_limits`] on the opened document holds its
     /// cache alone.
     pub cache_limits: Option<CacheLimits>,
+    /// What answers for the resources the document names outside itself: the
+    /// style sheets, pictures and faces a loose HTML, SVG, Markdown or FB2
+    /// file names beside itself, and an EPUB's remote ones, each by its
+    /// [`ResourceName`] and once in an open ([`host_resources`]).
+    ///
+    /// `None`, the default, asks for nothing: each is missing, and a warning
+    /// of [`Document::archive`]'s says so. The engine performs no I/O either
+    /// way.
+    pub resources: Option<Arc<dyn ResourceProvider>>,
+    /// Where the document lies, for the references it makes to resolve
+    /// against: a path below the root [`OpenOptions::resources`] serves
+    /// (`notes/2026/note.html`), or an absolute URL
+    /// (`https://example.com/notes/note.html`).
+    ///
+    /// `None`, the default, is a document at that root, whose `style.css` is
+    /// asked for as `style.css`, and whose `../style.css` and `/style.css` are
+    /// not asked for. An address that is neither a path nor such a URL is read
+    /// as `None` and named, by [`epub::BookOptionDefect::Address`].
+    pub address: Option<String>,
 }
 
 impl Default for OpenOptions {
@@ -2636,6 +2659,8 @@ impl Default for OpenOptions {
             fonts: None,
             metric_matching: false,
             cache_limits: None,
+            resources: None,
+            address: None,
         }
     }
 }
@@ -2672,6 +2697,38 @@ impl OpenOptions {
         self
     }
 
+    /// The same options with a host answering for the resources the document
+    /// names outside itself ([`OpenOptions::resources`]).
+    #[must_use]
+    pub fn with_resources(mut self, provider: Arc<dyn ResourceProvider>) -> OpenOptions {
+        self.resources = Some(provider);
+        self
+    }
+
+    /// The same options with where the document lies
+    /// ([`OpenOptions::address`]).
+    #[must_use]
+    pub fn with_address(mut self, address: impl Into<String>) -> OpenOptions {
+        self.address = Some(address.into());
+        self
+    }
+
+    /// What answers for a document's resources in one open, and which of these
+    /// options could not be used for it.
+    fn host(&self) -> (Option<HostResources>, Option<epub::BookOptionDefect>) {
+        let Some(provider) = &self.resources else {
+            return (None, None);
+        };
+        let here = || HostResources::new(Arc::clone(provider));
+        match &self.address {
+            None => (Some(here()), None),
+            Some(address) => match HostResources::at(Arc::clone(provider), address) {
+                Some(host) => (Some(host), None),
+                None => (Some(here()), Some(epub::BookOptionDefect::Address)),
+            },
+        }
+    }
+
     /// The document cache these options ask for: one of the budget stated,
     /// or none.
     fn cache(&self) -> Option<Arc<cache::DocumentCache>> {
@@ -2698,6 +2755,8 @@ impl core::fmt::Debug for OpenOptions {
             .field("fonts", &self.fonts.is_some())
             .field("metric_matching", &self.metric_matching)
             .field("cache_limits", &self.cache_limits)
+            .field("resources", &self.resources.is_some())
+            .field("address", &self.address)
             .finish()
     }
 }
@@ -2791,8 +2850,10 @@ fn open_container(
     // A caller's number is checked once, here, before any book is read: the
     // defects belong in the report of the document that was laid out at the
     // replacement, and a book that turns out not to be one never sees them.
-    let (layout, unusable) = epub::BookLayout::sanitised(options.page, options.font_size);
-    let archive = match epub::route(archive, &epub::Limits::DEFAULT, &layout) {
+    let (layout, mut unusable) = epub::BookLayout::sanitised(options.page, options.font_size);
+    let (host, unplaced) = options.host();
+    unusable.extend(unplaced);
+    let archive = match epub::route_with(archive, &epub::Limits::DEFAULT, &layout, host) {
         epub::Routing::Document(pdf, mut report) => {
             for defect in unusable {
                 report.warn(ArchiveWarning::UnusableOption(defect));
@@ -2820,9 +2881,9 @@ fn open_container(
     if let [only] = files[..] {
         if let Ok(inner) = cbz::read_entry(&mut archive, only) {
             if standalone::sniff(&inner) == Some(Standalone::Fb2) {
-                let (layout, unusable) =
-                    epub::BookLayout::sanitised(options.page, options.font_size);
-                let (pdf, mut report) = standalone::synthesise(Standalone::Fb2, &inner, &layout)?;
+                let (host, _) = options.host();
+                let (pdf, mut report) =
+                    standalone::synthesise(Standalone::Fb2, &inner, &layout, host)?;
                 for warning in archive.warnings() {
                     report.warn(ArchiveWarning::Zip(*warning));
                 }
@@ -2946,8 +3007,11 @@ impl Document {
         // header where the COS parser looks for one, so a PDF never reaches
         // this.
         if let Some(kind) = standalone::sniff(&bytes) {
-            let (layout, unusable) = epub::BookLayout::sanitised(options.page, options.font_size);
-            let (pdf, mut report) = standalone::synthesise(kind, &bytes, &layout)
+            let (layout, mut unusable) =
+                epub::BookLayout::sanitised(options.page, options.font_size);
+            let (host, unplaced) = options.host();
+            unusable.extend(unplaced);
+            let (pdf, mut report) = standalone::synthesise(kind, &bytes, &layout, host)
                 .map_err(OpenError::UnsupportedArchive)?;
             // A bare image's page is its own pixels and never the caller's
             // box, so a bad box is only news for a document laid out into one.
@@ -3045,9 +3109,11 @@ impl Document {
         if bytes.is_empty() {
             return Err(OpenError::Empty);
         }
-        let (layout, unusable) = epub::BookLayout::sanitised(options.page, options.font_size);
+        let (layout, mut unusable) = epub::BookLayout::sanitised(options.page, options.font_size);
+        let (host, unplaced) = options.host();
+        unusable.extend(unplaced);
         let (pdf, mut report) =
-            standalone::markdown(&bytes, &layout).map_err(OpenError::UnsupportedArchive)?;
+            standalone::markdown(&bytes, &layout, host).map_err(OpenError::UnsupportedArchive)?;
         for defect in unusable {
             report.warn(ArchiveWarning::UnusableOption(defect));
         }

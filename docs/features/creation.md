@@ -38,8 +38,14 @@ own stylesheet included — is `HtmlError::{StyleRefused, LayoutRefused}`
 rather than a placeholder page, because a creation call has no page count to
 keep. References: a `data:` URL
 carries its own bytes; anything else is missing and named under `from_html`,
-and asked of the caller's `epub::read::Resources` under `from_html_with`.
-`from_markdown(text, stylesheet, PageBox)` is the same call for Markdown:
+and asked of the caller's `epub::read::Resources` under `from_html_with`, of
+which `HostResources` is the one over a host's `ResourceProvider`: it names each
+reference, asks for it once and bounds what it takes ([opening](opening.md),
+"What a document names outside itself"). A `<base href>` in the markup is told
+to `Resources::rebase` first, for every document, so that resources held across
+two are resolved from each one's own.
+`from_markdown(text, stylesheet, PageBox)` is the same call for Markdown, and
+`from_markdown_with` with its resources:
 `tinker_pdf::markdown` translates CommonMark 0.31.2 into an XHTML document
 and `from_html` lays it out, with what the translation did — raw HTML other than
 a `<math>` set as text, a container past the nesting cap — first in the report as
@@ -640,7 +646,8 @@ let pdf: Vec<u8> = b.finish();
 which has `Artwork` (`svg`, `page`, `size`, `report`, `add_to`) beside them,
 and so are `FontInstance` and `FontCoordinate`, the font crate's `Instance`
 and `UserCoordinate` under the names a document's caller reads them by.
-The HTML half is `FromHtml` (`from_html`, `from_html_with`, `from_markdown`), `PageBox`
+The HTML half is `FromHtml` (`from_html`, `from_html_with`, `from_markdown`,
+`from_markdown_with`), `PageBox`
 (`new`, `with_margin`, `with_font_size`; `#[non_exhaustive]`), `HtmlReport`
 (`warnings`, `pages`, `layout`, `margin`, `cost`) and `HtmlError`, all on the
 facade:

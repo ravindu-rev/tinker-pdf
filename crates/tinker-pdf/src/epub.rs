@@ -122,6 +122,7 @@ use crate::cbz::{
     ArchiveRefusal, ArchiveReport, ArchiveWarning, ImageDefect, PageOrigin, DOCUMENT_OVERHEAD,
     MAX_SYNTHESISED_PDF, PAGE_OVERHEAD, PLACEHOLDER_GREY,
 };
+use crate::host_resources::HostResources;
 use ocf::resolve_reference;
 use package::{FallbackDefect, Package, RenditionLayout};
 use paint::{draw_page_tagged, page_target, run_rect, BookMetrics, Fonts, Frame};
@@ -531,6 +532,10 @@ pub enum BookOptionDefect {
     /// [`crate::FromHtml`]). A book's margin is [`PAGE_MARGIN`] and is never
     /// the caller's, so no book reports this.
     Margin,
+    /// [`crate::OpenOptions::address`] is neither a path below the root its
+    /// provider serves nor an absolute URL a reference can be resolved
+    /// against, so the document was read as lying at the root.
+    Address,
 }
 
 impl BookLayout {
@@ -651,10 +656,25 @@ pub enum Routing<'a> {
 /// [`Routing::NotEpub`] having spent nothing.
 #[must_use]
 pub fn route<'a>(archive: Archive<'a>, limits: &Limits, layout: &BookLayout) -> Routing<'a> {
+    route_with(archive, limits, layout, None)
+}
+
+/// [`route`], with `host` answering for the book's remote resources
+/// ([`ocf::Ocf::with_host`]) where there is one.
+#[must_use]
+pub fn route_with<'a>(
+    archive: Archive<'a>,
+    limits: &Limits,
+    layout: &BookLayout,
+    host: Option<HostResources>,
+) -> Routing<'a> {
     if !ocf::is_container(&archive) {
         return Routing::NotEpub(archive);
     }
     let mut book = ocf::Ocf::open(archive, limits);
+    if let Some(host) = host {
+        book = book.with_host(host);
+    }
     match read(&mut book, limits, layout) {
         Ok((pdf, report)) => Routing::Document(pdf, report),
         Err(why) => Routing::Refused(why),
@@ -1113,10 +1133,11 @@ pub fn synthesise(
         shaping_plans,
         shaping_indexes,
     };
-    Ok((
-        pdf,
-        ArchiveReport::book(warnings, pages, synthesised_bytes, *layout, cost),
-    ))
+    let mut report = ArchiveReport::book(warnings, pages, synthesised_bytes, *layout, cost);
+    if let Some(host) = book.host() {
+        report.answered_by(host);
+    }
+    Ok((pdf, report))
 }
 
 /// The initial style of a document that holds a formula, where the mathematics
@@ -1501,7 +1522,9 @@ fn spread_without_joining(style: &ComputedStyle, text: &str) -> bool {
 /// decides it.
 ///
 /// `name` is both the path the document's own references resolve against and
-/// the item every warning about it names. `author` is a stylesheet the caller
+/// the item every warning about it names; the first `<base href>` of the
+/// markup moves what they resolve against first
+/// ([`read::Resources::rebase`]). `author` is a stylesheet the caller
 /// supplies, applied ahead of every sheet the document links (see
 /// [`read::Context::author`]); `margin` is the margin inside `layout.page` for
 /// a reflowable document, and ignored for an SVG, which is its own page.
@@ -1532,6 +1555,11 @@ pub(crate) fn lay_out_one<R: read::Resources + ?Sized>(
     let mut layout_budget = LayoutBudget::new(&limits.layout);
     let ua = ua_sheet(&media, &limits.css, &mut css_budget);
     let initial = initial_style(layout.font_size);
+    let base = match &content {
+        Loose::Markup(dom) => dom.base(),
+        Loose::Svg(_) => None,
+    };
+    resources.rebase(base, limits);
     // The caller's sheet has no address of its own, so an `@import` in it is
     // resolved against the document it is applied to — what a `<style>`
     // element's would be.

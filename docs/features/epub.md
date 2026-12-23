@@ -1180,22 +1180,27 @@ let outline = doc.outline();                // from the nav document or NCX
 let pdf = doc.editor().save(&Default::default());
 ```
 
-`OpenOptions { page, font_size, fonts }` (`#[non_exhaustive]`; `at_page`,
-`with_fonts`), `Document::open_with`, `Document::archive() ->
-Option<&ArchiveReport>`. `tinker_pdf::epub` exposes `DEFAULT_PAGE`,
-`DEFAULT_FONT_SIZE`, `PAGE_MARGIN`, `MAX_PAGE_SIDE`, `Limits`, `BookLayout`,
-`BookCost`, `BookOptionDefect`, `SpineDefect` and the `ocf`, `package`,
-`nav`, `xhtml`, `read`, `typeface`, `paint` and `obfuscation` modules.
+`OpenOptions { page, font_size, fonts, resources }` (`#[non_exhaustive]`;
+`at_page`, `with_fonts`, `with_resources`), `Document::open_with`,
+`Document::archive() -> Option<&ArchiveReport>`. `tinker_pdf::epub` exposes
+`DEFAULT_PAGE`, `DEFAULT_FONT_SIZE`, `PAGE_MARGIN`, `MAX_PAGE_SIDE`, `Limits`,
+`BookLayout`, `BookCost`, `BookOptionDefect`, `SpineDefect` and the `ocf`,
+`package`, `nav`, `xhtml`, `read`, `typeface`, `paint` and `obfuscation`
+modules.
 
 **Where a content document's references are read from** is a trait:
 `read::Resources` resolves and reads a `<link href>`, an `@import`, an
 `<img src>` and an `@font-face` `url()` written in a given document,
 answering the path and the bytes or `Unavailable::{Missing, Unreadable}`.
-`Ocf` implements it as §4.2.5 says; `read::NoResources` answers every
-reference missing. So `read::read_document` — and `read::read_dom`, which
-takes a tree something else built, and `read::markup`, the XML reader that
-never fails — read a document that did not come out of a container by the
-same cascade and the same layout. `read::Context::author` carries sheets a
+`Ocf` implements it as §4.2.5 says, and hands a **remote resource** (§3.6), a
+reference with a scheme or one that such a resource makes itself, to the host
+the book was opened with (`Ocf::with_host`, `epub::route_with`), which is asked
+for it by its URL ([opening](opening.md), "What a document names outside
+itself"); what a container could hold is asked of nobody, whether it holds it or
+not. `read::NoResources` answers every reference missing. So
+`read::read_document` — and `read::read_dom`, which takes a tree something else
+built, and `read::markup`, the XML reader that never fails — read a document
+that did not come out of a container by the same cascade and the same layout. `read::Context::author` carries sheets a
 caller supplies ahead of every sheet the document links; a book's is empty. A
 **loose content document is a book of one chapter** through the same passes
 (`epub::lay_out_one`, crate-internal): a standalone SVG and a loose XHTML file
@@ -1203,7 +1208,9 @@ open that way ([opening](opening.md)), and `DocumentBuilder::from_html` builds
 one from markup and a stylesheet ([creation](creation.md)). Markdown and FB2
 reach it as translations into XHTML; an FB2's pictures are answered by a
 provider over its own `<binary>` elements, and every loose document's
-`data:` URLs by one in front of whatever else answers.
+`data:` URLs by one in front of whatever else answers. `Resources::rebase`
+tells a loose document's resources what its `<base href>` names; a book's
+reader never calls it.
 
 ## Tagged output
 
@@ -1398,7 +1405,7 @@ inside its `Link` element, with no `/Contents` and no `/Alt`, on a page with no
 | `local()` sources | `ArchiveWarning::FontFace(FaceDefect::LocalUnavailable)` | names a face installed on the reading system, and this engine reads no font directories **by policy** — that is an operating-system dependency `wasm32-unknown-unknown` does not have ([fonts](fonts.md)). Permanent for the engine; a host with installed faces answers it through `FontProvider`. WOFF and WOFF2 are unpacked, and only a container that will not unpack is refused, by `FaceDefect::PackedContainer` carrying the decoder's own reason | [fonts](fonts.md) |
 | Characters no face covers | `ArchiveWarning::{UnrepresentedCharacters, UncoveredCharacters}` | counted, never silently dropped — conservation still holds for the text. In a `bundled-fonts` build a character outside `WinAnsiEncoding` that the Liberation stand-in of its run's family covers — or, past the family list, the first stand-in that does — is drawn in it as a composite font (`/Identity-H`, so no 224-code ceiling and no notdef), and only what no stand-in has reaches either count; in a default build there is no face to key a CID font to and the ceiling stays (`epub_fallback.rs` asserts both). In a build with a fallback group or the region faces — `bundled-fonts` carries the second — what no stand-in has is drawn in the face the fallback lookup gives it, and only what no face the build carries covers is counted (`fallback_faces.rs`) | [fonts](fonts.md) |
 | Fonts attached after open | `ArchiveWarning::FontsAttachedAfterPagination` | advances decide line breaks, so faces must arrive in `OpenOptions` | — |
-| Page box or font size the caller passed that cannot be used | `ArchiveWarning::UnusableOption(BookOptionDefect::{PageWidth, PageHeight, FontSize})`, and `Margin` from a creation call ([creation](creation.md)), which a book never reports since its margin is never the caller's | the default is laid out instead and the caller is told which number was thrown away — a warning, not a refusal, because it is a claim about the caller, not the file | — |
+| Page box, font size or address the caller passed that cannot be used | `ArchiveWarning::UnusableOption(BookOptionDefect::{PageWidth, PageHeight, FontSize, Address})`, and `Margin` from a creation call ([creation](creation.md)), which a book never reports since its margin is never the caller's | the default is laid out instead and the caller is told which was thrown away — a warning, not a refusal, because it is a claim about the caller, not the file | — |
 | Encrypted resources, missing rootfile, unreadable package document, unsupported package version, empty spine, a book that could not be paginated | `ArchiveRefusal::{EncryptedResources, RootfileMissing, UnreadablePackageDocument, UnsupportedPackageVersion, EmptySpine, UnpaginatedBook, UnreadableContainer}` | refused at open, by name | [cbz](cbz.md) |
 | Scripting, media overlays | `ArchiveWarning::UnimplementedFeature` | declared in `properties`, reported, content rendered as its fallback text | [ROADMAP](../ROADMAP.md) CD-05, CD-12 |
 | `equalrows`, `equalcolumns`, `groupalign`, `align`, `side` and `minlabelspacing` on a formula's table | — | MathML 3's attributes for what MathML Core leaves to CSS: a row is as tall and a column as wide as its own entries, the table is on the math axis, and a row's label is on its right | [design/mathml.md](../design/mathml.md) |

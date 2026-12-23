@@ -910,6 +910,21 @@ pub enum ArchiveWarning {
         /// How many of its `<link>` elements did not resolve.
         sheets: usize,
     },
+    /// A resource the document named outside itself was not taken from the
+    /// host that answers for them ([`crate::OpenOptions::resources`]): its
+    /// bytes were past a bound, or it was one name more than a document may
+    /// ask for.
+    ///
+    /// The document is set without it, so what named it is warned of as well,
+    /// as it is for a resource nothing answers for:
+    /// [`ArchiveWarning::StylesheetUnresolved`] and its companions say what is
+    /// missing from the page, and this one that the host had it.
+    HostResourceRefused {
+        /// The name the host was asked for, or would have been.
+        name: crate::ResourceName,
+        /// Why it was not taken.
+        refusal: crate::HostRefusal,
+    },
     /// What translating a Markdown or FB2 document into the reader's tree had
     /// to do (tier 5's formats rows), with how many times.
     ///
@@ -1109,6 +1124,7 @@ pub struct ArchiveReport {
     parsed_parts: usize,
     layout: Option<crate::epub::BookLayout>,
     cost: Option<crate::epub::BookCost>,
+    host: Option<crate::HostTally>,
     /// Boxed, and the reason is measured rather than stylistic: six
     /// `Option<String>`s inline push this struct past the point where
     /// `clippy::large_enum_variant` fires on `xps::Routing` and
@@ -1136,6 +1152,7 @@ impl ArchiveReport {
             parsed_parts,
             layout: None,
             cost: None,
+            host: None,
             info: None,
         }
     }
@@ -1179,7 +1196,20 @@ impl ArchiveReport {
             // acquiring a second meaning.
             parsed_parts: 0,
             layout: Some(layout),
+            host: None,
             info: None,
+        }
+    }
+
+    /// Records what came of the resources the document asked its host for:
+    /// the tally, and a warning for each that was not taken.
+    pub(crate) fn answered_by(&mut self, host: &crate::HostResources) {
+        self.host = Some(host.tally());
+        for (name, refusal) in host.refusals() {
+            self.warn(ArchiveWarning::HostResourceRefused {
+                name: name.clone(),
+                refusal: *refusal,
+            });
         }
     }
 
@@ -1298,6 +1328,14 @@ impl ArchiveReport {
     #[must_use]
     pub fn book_cost(&self) -> Option<crate::epub::BookCost> {
         self.cost
+    }
+
+    /// What came of the resources a book or a loose document named outside
+    /// itself, or `None` where it was opened with no
+    /// [`crate::OpenOptions::resources`] to ask, or has none to name.
+    #[must_use]
+    pub fn host_tally(&self) -> Option<crate::HostTally> {
+        self.host
     }
 }
 

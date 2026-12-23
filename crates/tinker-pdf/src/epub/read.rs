@@ -172,6 +172,16 @@ pub trait Resources {
         reference: &str,
         limits: &Limits,
     ) -> Result<(String, Vec<u8>), Unavailable>;
+
+    /// What the `<base href>` of a document about to be read names, as it was
+    /// written, or `None` for a document with none: its own references resolve
+    /// against that and not against where it lies (HTML §4.2.3).
+    ///
+    /// Told once for each loose document, before anything it names is
+    /// fetched. A provider with one place for everything has nothing to move,
+    /// so this does nothing unless it is written. It is never told of a book's
+    /// documents, whose references are paths in the container.
+    fn rebase(&mut self, _href: Option<&str>, _limits: &Limits) {}
 }
 
 /// A provider borrowed is a provider, so a caller can lend one to a reader
@@ -186,10 +196,37 @@ impl<R: Resources + ?Sized> Resources for &mut R {
     ) -> Result<(String, Vec<u8>), Unavailable> {
         (**self).fetch(referring, reference, limits)
     }
+
+    fn rebase(&mut self, href: Option<&str>, limits: &Limits) {
+        (**self).rebase(href, limits);
+    }
+}
+
+/// A provider there may not be is one that holds nothing where there is none.
+impl<R: Resources> Resources for Option<R> {
+    fn fetch(
+        &mut self,
+        referring: &str,
+        reference: &str,
+        limits: &Limits,
+    ) -> Result<(String, Vec<u8>), Unavailable> {
+        match self {
+            Some(resources) => resources.fetch(referring, reference, limits),
+            None => Err(Unavailable::Missing),
+        }
+    }
+
+    fn rebase(&mut self, href: Option<&str>, limits: &Limits) {
+        if let Some(resources) = self {
+            resources.rebase(href, limits);
+        }
+    }
 }
 
 /// An OCF container resolves a reference as §4.2.5 says: against the referring
 /// document, by [`resolve_reference`], to an entry compared case-sensitively.
+/// A reference out of the container, a remote resource's (EPUB 3.3 §3.6), is
+/// its host's to answer ([`Ocf::with_host`]).
 impl Resources for Ocf<'_> {
     fn fetch(
         &mut self,
@@ -197,6 +234,9 @@ impl Resources for Ocf<'_> {
         reference: &str,
         limits: &Limits,
     ) -> Result<(String, Vec<u8>), Unavailable> {
+        if let Some(host) = self.host_for(referring, reference) {
+            return host.fetch(referring, reference, limits);
+        }
         let path =
             resolve_reference(referring, reference, limits).map_err(|_| Unavailable::Missing)?;
         let index = self.index_of(&path).ok_or(Unavailable::Missing)?;
