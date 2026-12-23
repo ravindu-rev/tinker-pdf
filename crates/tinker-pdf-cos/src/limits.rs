@@ -284,6 +284,15 @@ pub const MAX_TREE_ENTRIES: usize = 1 << 18;
 /// thirty bytes come to this.
 pub const MAX_LABEL_BYTES: usize = 64 << 20;
 
+/// Bytes that the names, the values, the options and the default appearances of all the
+/// fields of a form may come to (12.7.3.1).
+///
+/// A field has its ancestors' names in its own, takes a value from them where it states
+/// none, and may name a list of options that other fields name too: what the file states
+/// once is copied for each of [`MAX_PAGES`] fields. An option counts for the text it is and
+/// the entry it has in its list.
+pub const MAX_FIELD_BYTES: usize = 256 << 20;
+
 /// Longest `/AA` or `/Names /JavaScript` source surfaced, in decoded bytes
 /// (12.6.4.16).
 ///

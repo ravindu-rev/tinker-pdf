@@ -64,9 +64,9 @@ pub enum WarningKind {
     /// 12.4.2: the labels of the pages came to more than
     /// [`limits::MAX_LABEL_BYTES`]; the pages after have none.
     PageLabelsTruncated,
-    /// 12.7.3.1: the field tree exceeded its depth or field cap, or has fields
-    /// that list each other in more ways than a walk follows
-    /// ([`limits::MAX_KIDS_FOLLOWED_AGAIN`]).
+    /// 12.7.3.1: the field tree exceeded its depth or field cap, its fields say
+    /// more than [`limits::MAX_FIELD_BYTES`], or they list each other in more
+    /// ways than a walk follows ([`limits::MAX_KIDS_FOLLOWED_AGAIN`]).
     FieldTreeTruncated,
     /// 7.3.4.2: a literal string ran to end of input; it was closed there.
     UnterminatedString,

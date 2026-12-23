@@ -9,13 +9,14 @@
 //!
 //! Filling lives in [`crate::edit`]; this module only reads.
 
-use std::borrow::Cow;
+use std::collections::HashMap;
+use std::mem::size_of;
 
 use crate::doc::CosDocument;
 use crate::kids::Walked;
 use crate::limits;
 use crate::name::Name;
-use crate::object::{Dict, ObjRef, Object};
+use crate::object::{Dict, ObjRef, Object, PdfString};
 use crate::resolve::{array_at, Resolve};
 use crate::text_string::decode_text_string;
 use crate::warn::WarningKind;
@@ -150,17 +151,24 @@ impl ScriptBudget {
         limits::MAX_SCRIPT_TOTAL.saturating_sub(self.left)
     }
 
-    /// Takes `len` bytes, or refuses and takes none.
+    /// Whether a script of `len` bytes may be surfaced: no longer than any may
+    /// be, and no longer than what is left.
+    fn has(self, len: usize) -> bool {
+        len <= limits::MAX_SCRIPT_LEN && len <= self.left
+    }
+
+    /// The script whose text string is `source`, which takes its length of the
+    /// budget where there is room for it.
     ///
     /// All or nothing: taking part of a script's length would leave the
     /// budget claiming to have surfaced source that was reported as
     /// [`Script::Oversize`] instead.
-    fn take(&mut self, len: usize) -> bool {
-        if len > self.left {
-            return false;
+    fn script(&mut self, source: &[u8]) -> Script {
+        if !self.has(source.len()) {
+            return Script::Oversize(source.len());
         }
-        self.left -= len;
-        true
+        self.left -= source.len();
+        Script::Source(decode_text_string(source))
     }
 }
 
@@ -335,10 +343,16 @@ pub fn fields_within(doc: &CosDocument, budget: &mut ScriptBudget) -> Vec<Field>
 ///
 /// Where the walk stops short of what the file states, the document says so
 /// ([`WarningKind::FieldTreeTruncated`]): past [`limits::MAX_NEST_DEPTH`]
-/// levels or [`limits::MAX_PAGES`] fields, or where fields list each other in
-/// more ways than it follows ([`limits::MAX_KIDS_FOLLOWED_AGAIN`]).
+/// levels, [`limits::MAX_PAGES`] fields or [`limits::MAX_FIELD_BYTES`] of what they
+/// say, or where fields list each other in more ways than it follows
+/// ([`limits::MAX_KIDS_FOLLOWED_AGAIN`]).
 #[must_use]
 pub fn fields_in<R: Resolve + ?Sized>(doc: &R, budget: &mut ScriptBudget) -> Vec<Field> {
+    read_fields(doc, budget, Room::default())
+}
+
+/// [`fields_in`], as far as there is `room` for what the fields say.
+fn read_fields<R: Resolve + ?Sized>(doc: &R, budget: &mut ScriptBudget, room: Room) -> Vec<Field> {
     let Some(form) = acro_form_in(doc) else {
         return Vec::new();
     };
@@ -350,49 +364,91 @@ pub fn fields_in<R: Resolve + ?Sized>(doc: &R, budget: &mut ScriptBudget) -> Vec
     // The inherited attributes a field may take from its ancestors, seeded
     // from the form itself: /DA and /Q are documented as form-level defaults.
     let inherited = Inherited {
-        kind: None,
-        flags: 0,
-        value: None,
-        default: None,
-        max_len: None,
-        appearance: doc
-            .resolve_key(&form, doc.intern(b"DA"))
-            .as_string()
-            .map(|s| s.bytes.clone()),
+        appearance: form.get(doc.intern(b"DA")),
+        ..Inherited::default()
     };
 
-    let mut out = Vec::new();
-    let mut walked = Walked::default();
+    let mut reading = Reading {
+        walked: Walked::default(),
+        room,
+        scripts: Scripts::new(budget),
+        fields: Vec::new(),
+    };
     for entry in roots {
         if let Some(reference) = entry.as_objref() {
-            walk(
-                doc,
-                reference,
-                "",
-                &inherited,
-                0,
-                &mut walked,
-                budget,
-                &mut out,
-            );
+            walk(doc, reference, "", inherited, 0, &mut reading);
         }
     }
-    if walked.is_cut() {
+    if reading.walked.is_cut() {
         doc.document()
             .warn_once(None, WarningKind::FieldTreeTruncated);
     }
-    out
+    reading.fields
 }
 
-/// Attributes a field takes from its ancestors when it does not say (12.7.3.1).
-#[derive(Clone)]
-struct Inherited {
+/// Attributes a field takes from its ancestors when it does not say (12.7.3.1), each as
+/// the nearest that says it has it: any number of fields may take one.
+#[derive(Clone, Copy, Default)]
+struct Inherited<'n> {
     kind: Option<Name>,
     flags: i64,
-    value: Option<Object>,
-    default: Option<Object>,
+    value: Option<&'n Object>,
+    default: Option<&'n Object>,
     max_len: Option<i64>,
-    appearance: Option<Vec<u8>>,
+    appearance: Option<&'n Object>,
+}
+
+/// A walk of the field tree, and what it has read.
+struct Reading<'b> {
+    walked: Walked,
+    room: Room,
+    scripts: Scripts<'b>,
+    fields: Vec<Field>,
+}
+
+/// What is left of the bytes that a form's fields may come to
+/// ([`limits::MAX_FIELD_BYTES`]), and nothing once something was more than that.
+struct Room(usize);
+
+impl Default for Room {
+    fn default() -> Room {
+        Room(limits::MAX_FIELD_BYTES)
+    }
+}
+
+impl Room {
+    /// Takes `bytes` of it: `false` where they are not left.
+    fn takes(&mut self, bytes: usize) -> bool {
+        let left = self.0.checked_sub(bytes);
+        self.0 = left.unwrap_or(0);
+        left.is_some()
+    }
+
+    fn is_spent(&self) -> bool {
+        self.0 == 0
+    }
+
+    /// `text`, decoded, where there is room for it.
+    fn text(&mut self, text: &PdfString) -> Option<String> {
+        let text = decode_text_string(&text.bytes);
+        self.takes(text.len()).then_some(text)
+    }
+
+    /// The name `name`, where there is room for it.
+    fn state<R: Resolve + ?Sized>(&mut self, doc: &R, name: Name) -> Option<String> {
+        let name = doc.name_bytes(name)?;
+        let name = String::from_utf8_lossy(&name).into_owned();
+        self.takes(name.len()).then_some(name)
+    }
+}
+
+/// What `read` makes of `value`, which may stand behind a reference (7.3.10): it is not
+/// copied to be read.
+fn behind<R: Resolve + ?Sized, T>(doc: &R, value: &Object, read: impl FnOnce(&Object) -> T) -> T {
+    match value {
+        Object::Ref(_) => read(&doc.resolve(value)),
+        own => read(own),
+    }
 }
 
 /// What the field at `field` has under `key`, an attribute it takes from its
@@ -420,40 +476,33 @@ pub(crate) fn inherited_in<R: Resolve + ?Sized>(
 
 /// Reads the field at `reference` and those under it, unless it is under
 /// itself, where following it again would never end.
-#[allow(clippy::too_many_arguments)]
 fn walk<R: Resolve + ?Sized>(
     doc: &R,
     reference: ObjRef,
     prefix: &str,
-    inherited: &Inherited,
+    inherited: Inherited<'_>,
     depth: u32,
-    walked: &mut Walked,
-    budget: &mut ScriptBudget,
-    out: &mut Vec<Field>,
+    reading: &mut Reading<'_>,
 ) {
-    if depth > limits::MAX_NEST_DEPTH || out.len() >= limits::MAX_PAGES {
-        walked.cut();
+    let is_full = reading.fields.len() >= limits::MAX_PAGES || reading.room.is_spent();
+    if depth > limits::MAX_NEST_DEPTH || is_full {
+        reading.walked.cut();
         return;
     }
-    if walked.enter(reference) {
-        read_field(
-            doc, reference, prefix, inherited, depth, walked, budget, out,
-        );
-        walked.leave(reference);
+    if reading.walked.enter(reference) {
+        read_field(doc, reference, prefix, inherited, depth, reading);
+        reading.walked.leave(reference);
     }
 }
 
 /// [`walk`] of a field that is on the way.
-#[allow(clippy::too_many_arguments)]
 fn read_field<R: Resolve + ?Sized>(
     doc: &R,
     reference: ObjRef,
     prefix: &str,
-    inherited: &Inherited,
+    inherited: Inherited<'_>,
     depth: u32,
-    walked: &mut Walked,
-    budget: &mut ScriptBudget,
-    out: &mut Vec<Field>,
+    reading: &mut Reading<'_>,
 ) {
     let Ok(object) = doc.get(reference) else {
         return;
@@ -462,40 +511,34 @@ fn read_field<R: Resolve + ?Sized>(
         return;
     };
 
-    // Any value may stand behind a reference (7.3.10).
-    let says = |key: &[u8]| match dict.get(doc.intern(key)) {
-        Some(Object::Ref(r)) => Cow::Owned(doc.resolve(&Object::Ref(*r)).as_ref().clone()),
-        Some(value) => Cow::Borrowed(value),
-        None => Cow::Owned(Object::Null),
-    };
-    let mut inherited = inherited.clone();
-    if let Some(kind) = says(b"FT").as_name() {
-        inherited.kind = Some(kind);
-    }
-    if let Some(flags) = says(b"Ff").as_int() {
-        inherited.flags = flags;
-    }
-    if let Some(max_len) = says(b"MaxLen").as_int() {
-        inherited.max_len = Some(max_len);
-    }
-    if let Some(value) = dict.get(doc.intern(b"V")) {
-        inherited.value = Some(value.clone());
-    }
-    if let Some(default) = dict.get(doc.intern(b"DV")) {
-        inherited.default = Some(default.clone());
-    }
-    if let Some(appearance) = says(b"DA").as_string() {
-        inherited.appearance = Some(appearance.bytes.clone());
-    }
+    let entry = |key: &[u8]| dict.get(doc.intern(key));
+    let integer = |key: &[u8]| behind(doc, entry(key)?, Object::as_int);
+    let mut inherited = inherited;
+    let kind = entry(b"FT").and_then(|kind| behind(doc, kind, Object::as_name));
+    inherited.kind = kind.or(inherited.kind);
+    inherited.flags = integer(b"Ff").unwrap_or(inherited.flags);
+    inherited.max_len = integer(b"MaxLen").or(inherited.max_len);
+    inherited.value = entry(b"V").or(inherited.value);
+    inherited.default = entry(b"DV").or(inherited.default);
+    let is_text = |value: &&Object| behind(doc, value, |value| value.as_string().is_some());
+    inherited.appearance = entry(b"DA").filter(is_text).or(inherited.appearance);
 
     // 12.7.3.2: the qualified name joins the /T of every ancestor that has
     // one. A node without /T contributes nothing and does not add a dot.
-    let own = says(b"T").as_string().map(|s| decode_text_string(&s.bytes));
-    let name = match (&own, prefix.is_empty()) {
-        (Some(own), true) => own.clone(),
-        (Some(own), false) => format!("{prefix}.{own}"),
-        (None, _) => prefix.to_string(),
+    let own = entry(b"T").and_then(|own| {
+        behind(doc, own, |own| {
+            own.as_string().map(|own| decode_text_string(&own.bytes))
+        })
+    });
+    let name = match own {
+        Some(own) if prefix.is_empty() => own,
+        Some(own) => format!("{prefix}.{own}"),
+        None => prefix.to_string(),
     };
+    if !reading.room.takes(name.len()) {
+        reading.walked.cut();
+        return;
+    }
 
     // Kids that are themselves fields, as opposed to the widgets that draw
     // this one. A widget has no /T and no /FT of its own; anything with
@@ -503,7 +546,8 @@ fn read_field<R: Resolve + ?Sized>(
     let mut held = None;
     let (list, kids) = array_at(doc, dict, Name::KIDS, &mut held).unwrap_or_default();
     // Followed for each field that lists it, within a bound.
-    if !walked.follow(list.unwrap_or(reference), kids.len()) {
+    let list = list.unwrap_or(reference);
+    if !reading.walked.follow(list, kids.len()) {
         return;
     }
 
@@ -524,7 +568,7 @@ fn read_field<R: Resolve + ?Sized>(
 
     if !field_kids.is_empty() {
         for kid in field_kids {
-            walk(doc, kid, &name, &inherited, depth + 1, walked, budget, out);
+            walk(doc, kid, &name, inherited, depth + 1, reading);
         }
         return;
     }
@@ -544,19 +588,31 @@ fn read_field<R: Resolve + ?Sized>(
     };
 
     let kind = classify(doc, kind, inherited.flags);
-    out.push(Field {
+    let room = &mut reading.room;
+    let appearance = |room: &mut Room, value: &Object| {
+        behind(doc, value, |value| {
+            let bytes = &value.as_string()?.bytes;
+            room.takes(bytes.len()).then(|| bytes.clone())
+        })
+    };
+    let field = Field {
         reference,
         name,
         kind,
-        value: read_value(doc, inherited.value.as_ref(), kind),
-        default: read_value(doc, inherited.default.as_ref(), kind),
+        value: read_value(doc, inherited.value, kind, room),
+        default: read_value(doc, inherited.default, kind, room),
         flags: inherited.flags,
         widgets,
-        options: options(doc, dict),
+        options: options(doc, dict, room),
         max_len: inherited.max_len,
-        default_appearance: inherited.appearance,
-        scripts: field_scripts(doc, dict, budget),
-    });
+        default_appearance: inherited.appearance.and_then(|it| appearance(room, it)),
+        scripts: field_scripts(doc, dict, &mut reading.scripts),
+    };
+    if reading.room.is_spent() {
+        reading.walked.cut();
+        return;
+    }
+    reading.fields.push(field);
 }
 
 /// What the field is whose `/FT` is `kind` and whose `/Ff` is `flags` (12.7.4).
@@ -589,38 +645,38 @@ pub(crate) fn classify<R: Resolve + ?Sized>(doc: &R, kind: Name, flags: i64) -> 
     }
 }
 
-/// Decodes a `/V` or `/DV` entry into a typed value.
+/// Decodes a `/V` or `/DV` entry into a typed value, a list of values as far as
+/// [`limits::MAX_FIELD_BYTES`] go.
 ///
 /// Public because an editor holding a changed `/V` in its overlay has to
 /// decode it the same way the tree walk did, and a second decoder is a second
 /// answer to give.
 #[must_use]
 pub fn field_value(doc: &CosDocument, value: Option<&Object>, kind: FieldKind) -> FieldValue {
-    read_value(doc, value, kind)
+    read_value(doc, value, kind, &mut Room::default())
 }
 
-fn read_value<R: Resolve + ?Sized>(doc: &R, value: Option<&Object>, kind: FieldKind) -> FieldValue {
+/// What `value` says, as far as there is `room` for it.
+fn read_value<R: Resolve + ?Sized>(
+    doc: &R,
+    value: Option<&Object>,
+    kind: FieldKind,
+    room: &mut Room,
+) -> FieldValue {
     let Some(value) = value else {
         return FieldValue::None;
     };
-    match doc.resolve(value).as_ref() {
-        Object::String(text) => FieldValue::Text(decode_text_string(&text.bytes)),
-        Object::Name(name) => FieldValue::State(
-            doc.name_bytes(*name)
-                .map(|b| String::from_utf8_lossy(&b).into_owned())
-                .unwrap_or_default(),
-        ),
+    behind(doc, value, |value| match value {
+        Object::String(text) => FieldValue::Text(room.text(text).unwrap_or_default()),
+        Object::Name(name) => FieldValue::State(room.state(doc, *name).unwrap_or_default()),
         Object::Array(items) => {
-            let values: Vec<String> = items
-                .iter()
-                .filter_map(|item| match doc.resolve(item).as_ref() {
-                    Object::String(text) => Some(decode_text_string(&text.bytes)),
-                    Object::Name(name) => doc
-                        .name_bytes(*name)
-                        .map(|b| String::from_utf8_lossy(&b).into_owned()),
+            let values = texts(items, room, |item, room| {
+                behind(doc, item, |item| match item {
+                    Object::String(text) => room.text(text),
+                    Object::Name(name) => room.state(doc, *name),
                     _ => None,
                 })
-                .collect();
+            });
             if values.is_empty() {
                 FieldValue::None
             } else {
@@ -632,33 +688,91 @@ fn read_value<R: Resolve + ?Sized>(doc: &R, value: Option<&Object>, kind: FieldK
             FieldValue::State("Off".to_string())
         }
         _ => FieldValue::None,
-    }
+    })
 }
 
 /// A choice field's `/Opt`, which is either strings or `[export, display]`
-/// pairs (12.7.4.4).
-fn options<R: Resolve + ?Sized>(doc: &R, dict: &Dict) -> Vec<String> {
-    let value = doc.resolve_key(dict, doc.intern(b"Opt"));
-    let Some(items) = value.as_array() else {
+/// pairs (12.7.4.4), as far as there is `room` for it.
+fn options<R: Resolve + ?Sized>(doc: &R, dict: &Dict, room: &mut Room) -> Vec<String> {
+    let Some(value) = dict.get(doc.intern(b"Opt")) else {
         return Vec::new();
     };
-    items
-        .iter()
-        .map(|item| match doc.resolve(item).as_ref() {
-            Object::String(text) => decode_text_string(&text.bytes),
-            Object::Array(pair) => pair
-                .iter()
-                // The display text is the second entry when there is one,
-                // because that is what a user picks by.
-                .filter_map(|v| {
-                    let text = doc.resolve(v);
-                    text.as_string().map(|s| decode_text_string(&s.bytes))
-                })
-                .next_back()
-                .unwrap_or_default(),
-            _ => String::new(),
+    let text =
+        |value: &Object, room: &mut Room| behind(doc, value, |value| room.text(value.as_string()?));
+    let option = |item: &Object, room: &mut Room| {
+        behind(doc, item, |item| match item {
+            Object::String(own) => room.text(own),
+            // The display text is the second entry when there is one,
+            // because that is what a user picks by.
+            Object::Array(pair) => pair.iter().rev().take(2).find_map(|item| text(item, room)),
+            _ => None,
         })
-        .collect()
+    };
+    behind(doc, value, |value| {
+        let items = value.as_array().unwrap_or_default();
+        texts(items, room, |item, room| {
+            Some(option(item, room).unwrap_or_default())
+        })
+    })
+}
+
+/// What `read` makes of each of `items`, as many as there is `room` for: a list that many
+/// fields name is read for each of them, and an entry of it costs what a text does that
+/// is empty.
+fn texts(
+    items: &[Object],
+    room: &mut Room,
+    read: impl Fn(&Object, &mut Room) -> Option<String>,
+) -> Vec<String> {
+    let mut texts = Vec::new();
+    for item in items {
+        if !room.takes(size_of::<String>()) {
+            break;
+        }
+        texts.extend(read(item, room));
+    }
+    texts
+}
+
+/// The scripts of one walk. Any number of actions may name one stream, which is decoded for
+/// the first of them.
+struct Scripts<'b> {
+    budget: &'b mut ScriptBudget,
+    /// What the streams read so far hold, by their numbers.
+    streams: HashMap<u32, Held>,
+}
+
+/// What a stream holds that an action names for its script.
+enum Held {
+    Source(Vec<u8>),
+    /// So many bytes, for which there was no room and is none later.
+    Oversize(usize),
+    /// Nothing that can be read.
+    Unread,
+}
+
+impl<'b> Scripts<'b> {
+    fn new(budget: &'b mut ScriptBudget) -> Scripts<'b> {
+        let streams = HashMap::new();
+        Scripts { budget, streams }
+    }
+
+    /// The script that `stream` holds.
+    fn held<R: Resolve + ?Sized>(&mut self, doc: &R, stream: ObjRef) -> Option<Script> {
+        let held = self.streams.entry(stream.num).or_insert_with(|| {
+            match doc.stream_decoded(stream) {
+                // What is kept is within the budget, too.
+                Ok(source) if self.budget.has(source.len()) => Held::Source(source),
+                Ok(source) => Held::Oversize(source.len()),
+                Err(_) => Held::Unread,
+            }
+        });
+        match held {
+            Held::Source(source) => Some(self.budget.script(source)),
+            Held::Oversize(len) => Some(Script::Oversize(*len)),
+            Held::Unread => None,
+        }
+    }
 }
 
 /// The `/JS` of one action dictionary (12.6.4.16, table 217).
@@ -666,32 +780,13 @@ fn options<R: Resolve + ?Sized>(doc: &R, dict: &Dict) -> Vec<String> {
 /// `/JS` is a text string or a stream holding one — a producer writes the
 /// stream form as soon as the script is longer than a line, so reading only
 /// the string form finds almost none of the scripts that matter.
-fn read_js<R: Resolve + ?Sized>(
-    doc: &R,
-    action: &Dict,
-    budget: &mut ScriptBudget,
-) -> Option<Script> {
+fn read_js<R: Resolve + ?Sized>(doc: &R, action: &Dict, scripts: &mut Scripts) -> Option<Script> {
     let js = action.get(doc.intern(b"JS"))?;
-    let bytes: Vec<u8> = match js {
-        Object::String(text) => text.bytes.clone(),
-        Object::Ref(r) => {
-            let object = doc.get(*r).ok()?;
-            match object.as_ref() {
-                Object::String(text) => text.bytes.clone(),
-                // 7.3.8: a stream is always an indirect object, so this is the
-                // only branch that can reach one.
-                Object::Stream(_) => doc.stream_decoded(*r).ok()?,
-                _ => return None,
-            }
-        }
-        _ => return None,
-    };
-
-    let len = bytes.len();
-    if len > limits::MAX_SCRIPT_LEN || !budget.take(len) {
-        return Some(Script::Oversize(len));
+    if let Some(stream) = doc.stream_named(js) {
+        return scripts.held(doc, stream);
     }
-    Some(Script::Source(decode_text_string(&bytes)))
+    let budget = &mut *scripts.budget;
+    behind(doc, js, |js| Some(budget.script(&js.as_string()?.bytes)))
 }
 
 /// One entry of an additional-actions dictionary.
@@ -699,28 +794,28 @@ fn action_js<R: Resolve + ?Sized>(
     doc: &R,
     aa: &Dict,
     key: &[u8],
-    budget: &mut ScriptBudget,
+    scripts: &mut Scripts,
 ) -> Option<Script> {
-    let action = doc.resolve_key(aa, doc.intern(key));
-    read_js(doc, action.as_dict()?, budget)
+    let action = aa.get(doc.intern(key))?;
+    behind(doc, action, |action| {
+        read_js(doc, action.as_dict()?, scripts)
+    })
 }
 
 /// A field's `/AA` scripts (12.6.3, table 198).
-fn field_scripts<R: Resolve + ?Sized>(
-    doc: &R,
-    dict: &Dict,
-    budget: &mut ScriptBudget,
-) -> FieldScripts {
-    let aa = doc.resolve_key(dict, doc.intern(b"AA"));
-    let Some(aa) = aa.as_dict() else {
+fn field_scripts<R: Resolve + ?Sized>(doc: &R, dict: &Dict, scripts: &mut Scripts) -> FieldScripts {
+    let Some(aa) = dict.get(doc.intern(b"AA")) else {
         return FieldScripts::default();
     };
-    FieldScripts {
-        calculate: action_js(doc, aa, b"C", budget),
-        format: action_js(doc, aa, b"F", budget),
-        keystroke: action_js(doc, aa, b"K", budget),
-        validate: action_js(doc, aa, b"V", budget),
-    }
+    behind(doc, aa, |aa| {
+        let mut script = |key: &[u8]| action_js(doc, aa.as_dict()?, key, scripts);
+        FieldScripts {
+            calculate: script(b"C"),
+            format: script(b"F"),
+            keystroke: script(b"K"),
+            validate: script(b"V"),
+        }
+    })
 }
 
 /// A script that belongs to the document rather than to a field.
@@ -796,12 +891,12 @@ pub(crate) fn document_scripts_in<R: Resolve + ?Sized>(
     };
 
     let mut out = Vec::new();
+    let mut scripts = Scripts::new(budget);
     for (name, value) in crate::trees::name_tree_of(doc, tree) {
-        let resolved = doc.resolve(&value);
-        let Some(action) = resolved.as_dict() else {
-            continue;
-        };
-        if let Some(script) = read_js(doc, action, budget) {
+        let script = behind(doc, &value, |action| {
+            read_js(doc, action.as_dict()?, &mut scripts)
+        });
+        if let Some(script) = script {
             out.push(DocumentScript {
                 name: decode_text_string(&name),
                 script,
@@ -832,8 +927,9 @@ pub fn catalog_scripts_within(doc: &CosDocument, budget: &mut ScriptBudget) -> V
     };
 
     let mut out = Vec::new();
+    let mut scripts = Scripts::new(budget);
     for key in CATALOG_TRIGGERS {
-        if let Some(script) = action_js(doc, aa, key, budget) {
+        if let Some(script) = action_js(doc, aa, key, &mut scripts) {
             out.push(DocumentScript {
                 name: String::from_utf8_lossy(key).into_owned(),
                 script,
@@ -1218,6 +1314,90 @@ trailer\n<< /Size 12 /Root 1 0 R >>\n%%EOF\n";
             let doc = chain(levels);
             assert_eq!((fields(&doc).len(), told(&doc)), (found, cuts), "{levels}");
         }
+    }
+
+    /// **What fields share is read for each of them within a bound**: the name of
+    /// the group they are in, the value, the default and the appearance they
+    /// take from it, and the options they name, each of a thousand bytes here
+    /// for two hundred fields. Where a form comes to more than there is room
+    /// for, the fields read are whole and the document says that there are
+    /// others.
+    #[test]
+    fn what_fields_share_is_read_for_each_within_a_bound() {
+        let long = "x".repeat(1000);
+        let options = "(four)".repeat(36);
+        let shared = [
+            (format!("/T ({long})"), ""),
+            (format!("/T (g) /V ({long})"), ""),
+            (format!("/T (g) /V /{long}"), ""),
+            (format!("/T (g) /DV [({long})]"), ""),
+            (format!("/T (g) /DA ({long})"), ""),
+            ("/T (g)".to_string(), options.as_str()),
+        ];
+        for (group, list) in shared {
+            let kids: Vec<String> = (5..205).map(|kid| format!("{kid} 0 R")).collect();
+            let kids = kids.join(" ");
+            let mut objects = vec![format!("<< {group} /Kids [{kids}] >>"), format!("[{list}]")];
+            objects.extend((0..200).map(|kid| format!("<< /T (f{kid}) /FT /Ch /Opt 4 0 R >>")));
+            let doc = a_form("3 0 R", &objects);
+            let whole = fields(&doc);
+            assert_eq!((whole.len(), told(&doc)), (200, 0), "{group}");
+            let read = read_fields(&doc, &mut ScriptBudget::new(), Room(20_000));
+            assert!((15..20).contains(&read.len()), "{} of {group}", read.len());
+            assert_eq!(told(&doc), 1);
+            for (read, whole) in read.iter().zip(&whole) {
+                assert_eq!((&read.name, &read.value), (&whole.name, &whole.value));
+                assert_eq!(
+                    (&read.default, &read.options),
+                    (&whole.default, &whole.options)
+                );
+            }
+        }
+    }
+
+    /// A script in a stream is decoded once, however many fields name it, and
+    /// so is one that is too long, or that cannot be read.
+    #[test]
+    fn a_stream_of_a_script_is_decoded_once_for_all_that_name_it() {
+        use crate::resolve::Counting;
+        use crate::work::Work;
+
+        let field = |kid: usize| {
+            let action = |stream: usize| format!("<< /S /JavaScript /JS {stream} 0 R >>");
+            let (format, validate) = (action(4), action(5));
+            format!(
+                "<< /T (f{kid}) /FT /Tx /AA << /C {} /F {format} /V {validate} >> >>",
+                action(3)
+            )
+        };
+        let stream = |filter: &str, text: &str| {
+            format!(
+                "<< /Length {} {filter} >>\nstream\n{text}\nendstream",
+                text.len()
+            )
+        };
+        let mut objects = vec![
+            stream("", "event.value = 1;"),
+            stream("", &"x".repeat(limits::MAX_SCRIPT_LEN + 1)),
+            stream(
+                "/Filter /FlateDecode /DecodeParms << /Predictor 9 >>",
+                "event.value = 2;",
+            ),
+        ];
+        objects.extend((0..20).map(field));
+        let roots: Vec<String> = (6..26).map(|field| format!("{field} 0 R")).collect();
+        let doc = a_form(&roots.join(" "), &objects);
+        let work = Work::new();
+        let found = fields_in(&Counting::new(&doc, &work), &mut ScriptBudget::new());
+        assert_eq!(found.len(), 20);
+        for field in &found {
+            let scripts = &field.scripts;
+            let source = scripts.calculate.as_ref().and_then(Script::source);
+            assert_eq!(source, Some("event.value = 1;"));
+            let long = Script::Oversize(limits::MAX_SCRIPT_LEN + 1);
+            assert_eq!((&scripts.format, &scripts.validate), (&Some(long), &None));
+        }
+        assert_eq!(work.stats().most_decodes_of_one_stream, 1);
     }
 
     /// A form whose total is calculated: two inputs, one total with an `/AA`
