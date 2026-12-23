@@ -4,11 +4,13 @@
 use std::ops::Range;
 use std::sync::LazyLock;
 
-use tinker_pdf::page_objects::{read, ObjectKind, PageObjects, Paragraph};
+use tinker_pdf::page_objects::{
+    edit_paragraphs, read, EditError, ObjectKind, PageObjects, Paragraph, ParagraphEdit,
+};
 use tinker_pdf::shaping::{write_run, Run};
 use tinker_pdf::{
     Alignment, Document, DocumentBuilder, DocumentEditor, Glyph, LayoutWritingMode, PageBuilder,
-    Tag,
+    Tag, WriteOptions,
 };
 use tinker_pdf_cos::write::write_object;
 use tinker_pdf_cos::{Dict, Name, Object};
@@ -1057,6 +1059,44 @@ fn right_to_left_paragraphs_edit() {
             }
         }
     }
+}
+
+/// **A paragraph that goes from right to left is named by what it says**, in the order it is
+/// read, over the end of a line as well, and not by the order its glyphs are drawn in.
+#[test]
+fn a_right_to_left_paragraph_is_named_by_what_it_says() {
+    let was = hebrew("THE HOUSE STANDS ON A HILL OVER THE TOWN, AND smith brothers BUILT IT.");
+    let is = was.replace(&hebrew("HILL"), &hebrew("ROCK"));
+    let drawn_on = broken(&was, 200.0);
+    assert!(drawn_on.len() > 1);
+    let document = typeset("named by what it says", &drawn_on);
+    let page = read(&document.editor(), 0).expect("the page reads");
+    let given = |edit: ParagraphEdit| {
+        let mut editor = document.editor();
+        let edited = edit_paragraphs(&mut editor, &page, &[edit], &[]);
+        edited.map(|_| editor.save(&WriteOptions::default()))
+    };
+    let expected = given(ParagraphEdit::new(0, &*is)).expect("it is given another text");
+    let ends_and_begins = {
+        let last = drawn_on[0].split_whitespace().next_back();
+        let first = drawn_on[1].split_whitespace().next();
+        format!("{} {}", last.expect("a word"), first.expect("a word"))
+    };
+    for held in [&hebrew("AND smith brothers BUILT"), &*ends_and_begins, &was] {
+        let made = given(ParagraphEdit::holding(held, &*is)).expect("the paragraph holds it");
+        assert!(made == expected, "{held}");
+    }
+    let turned: String = hebrew("HOUSE STANDS").chars().rev().collect();
+    let refused = given(ParagraphEdit::holding(&*turned, &*is));
+    let paragraphs = Vec::new();
+    let holding = turned;
+    assert_eq!(
+        refused,
+        Err(EditError::NotOneParagraph {
+            holding,
+            paragraphs
+        })
+    );
 }
 
 /// Characters drawn as one run, and where that begins.

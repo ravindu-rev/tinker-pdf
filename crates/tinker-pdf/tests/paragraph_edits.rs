@@ -1,8 +1,10 @@
 //! Paragraphs of a page given other texts (`docs/design/text-editing.md`): what that
 //! changes of the page, and what stays where it was.
 
-use tinker_pdf::page_objects::{edit_paragraphs, EditError, ObjectKind, ParagraphEdit};
-use tinker_pdf::{Alignment, Document, FormXObject, Glyph, Tag, WriteOptions};
+use tinker_pdf::page_objects::{
+    edit_paragraphs, EditError, Edited, FaceWarning, ObjectKind, ParagraphEdit,
+};
+use tinker_pdf::{Alignment, Document, FontMetrics, FormXObject, Glyph, Tag, WriteOptions};
 
 mod content_grammar_support;
 mod embed_support;
@@ -739,6 +741,183 @@ fn a_paragraph_is_named_by_its_place() {
     assert_eq!(editor.save(&options), was.editor().save(&options));
 }
 
+/// A page of `paragraphs`, each of lines 12 points apart in a `P` of its own, the first line
+/// of one 60 points below the first of another.
+#[track_caller]
+fn page_of_lines(paragraphs: &[&[&str]]) -> Document {
+    let mut builder = text_edit_support::builder();
+    builder.add_page(400.0, 400.0, |page| {
+        for (lines, at) in paragraphs.iter().zip(0..) {
+            page.tagged(b"P", |page| {
+                for (line, below) in lines.iter().zip(0..) {
+                    let y = 300 - 60 * at - 12 * below;
+                    page.raw(format!("BT /F0 10 Tf 60 {y} Td ({line}) Tj ET\n").as_bytes());
+                }
+            });
+        }
+    });
+    authored("paragraphs one under another", builder.finish())
+}
+
+/// **A paragraph is named by a text it holds** where no other of the page holds it, as it
+/// reads: whatever white space stands between its words, on one line or on two, and with a
+/// word that is parted at the end of a line in one piece or as it is drawn. One that
+/// none holds, or that more than one does, names nothing, and is refused with those that do.
+#[test]
+fn a_paragraph_is_named_by_a_text_it_holds() {
+    let was = page_of_lines(&[
+        &[
+            "The first of them has a word that is par-",
+            "ted at the end of a line.",
+        ],
+        &["In all 42 lines"],
+        &["In all 420 lines"],
+        &["The last"],
+    ]);
+    let page = read(&was.editor(), 0);
+    let parted = "that is par\u{AD}ted at the end";
+    assert!(page.paragraphs()[0].text.contains(parted));
+    let by = |edit: ParagraphEdit| {
+        let mut editor = was.editor();
+        let edited = edit_paragraphs(&mut editor, &page, &[edit], &[]);
+        edited.map(|edited| (edited, editor.save(&WriteOptions::default())))
+    };
+    for (at, held) in [
+        (0, "The first of them"),
+        (0, "a word that is parted at"),
+        (0, "word  that\u{A0}is\npar-\nted at the"),
+        (0, parted),
+        (1, "42 lines"),
+        (2, "420"),
+        (2, "all 420 lines"),
+        (3, "The last"),
+    ] {
+        let is = by(ParagraphEdit::holding(held, "Another")).expect("one holds it");
+        let expected = by(ParagraphEdit::new(at, "Another")).expect("there is one");
+        assert!(is == expected, "{held}");
+    }
+    for (held, paragraphs) in [
+        ("In all 42", vec![1, 2]),
+        ("st", vec![0, 3]),
+        ("In all 43", vec![]),
+        ("in all 42", vec![]),
+        ("lines In all", vec![]),
+        ("", vec![0, 1, 2, 3]),
+    ] {
+        let refused = by(ParagraphEdit::holding(held, "Another")).expect_err("not one");
+        let said = match paragraphs.len() {
+            0 => format!("no paragraph of the page holds {held:?}"),
+            count => format!("{count} paragraphs of the page hold {held:?}"),
+        };
+        assert_eq!(refused.to_string(), said);
+        let holding = held.to_owned();
+        assert_eq!(
+            refused,
+            EditError::NotOneParagraph {
+                holding,
+                paragraphs
+            }
+        );
+    }
+}
+
+/// The exit criterion of ED-02.14: **every way a paragraph is edited is reached by its
+/// place and by a text it holds alike**: one an element claims and one none does; a text
+/// whose font gains a glyph for it out of the face it was cut from, one that is shown in
+/// another face, and one that no face draws; and one there is no room for but in an area
+/// that has some.
+#[test]
+fn every_path_is_reached_by_place_and_by_text() {
+    let face = |face: &[u8]| FontMetrics::from_bytes(face.to_vec()).expect("the face reads");
+    let serif = include_bytes!("../../tinker-pdf-font/data/liberation/LiberationSerif-Regular.ttf");
+    let own = [
+        "Some words of a paragraph that",
+        "goes on to a second line.",
+    ];
+    let page = "BT /F0 10 Tf 60 300 Td (Some words of a paragraph that) Tj 0 -12 Td \
+                (goes on to a second line.) Tj 0 -48 Td (Another) Tj ET";
+    let is_tagged = page_of_lines(&[&own, &["Another"]]);
+    let is_not = authored("not tagged", text_edit_support::page_of(&[page]));
+    let (longer_by, other) = (" And on to a third one.", " And on to a third \u{3A9}.");
+    let told = |edited: &Edited| -> Vec<&'static str> {
+        let warnings = edited.warnings.iter();
+        let told = warnings.map(|warning| match warning {
+            FaceWarning::Fallback { .. } => "fallback",
+            FaceWarning::NotDrawn { .. } => "not drawn",
+            _ => "another",
+        });
+        told.collect()
+    };
+    for (label, was) in [("tagged", &is_tagged), ("untagged", &is_not)] {
+        let own = own.join(" ");
+        let page = read(&was.editor(), 0);
+        assert_eq!(page.paragraphs()[0].text, own, "{label}");
+        assert_eq!(page.paragraphs()[0].element.is_some(), label == "tagged");
+        let area = text_edit_support::longer(&page.paragraphs()[0], 1.0);
+        let changed = own.replace("Some", "The");
+        let greek = own.replace("Some", "\u{3A9}");
+        let private = own.replace("Some", "\u{E001}");
+        type Case<'c> = (&'c str, &'c str, Vec<FontMetrics>, bool, &'c [&'c str]);
+        let cases: [Case<'_>; 5] = [
+            ("changed", &changed, vec![], false, &[]),
+            (
+                "extended",
+                &greek,
+                vec![face(text_edit_support::WHOLE)],
+                false,
+                &[],
+            ),
+            ("fallback", &greek, vec![face(serif)], false, &["fallback"]),
+            ("not drawn", &private, vec![], false, &["not drawn"]),
+            ("longer", longer_by, vec![], true, &[]),
+        ];
+        for (kind, text, faces, is_longer, warnings) in cases {
+            let label = format!("{label}, {kind}");
+            let text = match is_longer {
+                true => format!("{own}{text}"),
+                false => text.to_owned(),
+            };
+            let edits = [
+                ParagraphEdit::new(0, &*text),
+                ParagraphEdit::holding("words of a", &*text),
+            ];
+            let made = edits.map(|edit| {
+                let edit = if is_longer { edit.in_area(area) } else { edit };
+                let mut editor = was.editor();
+                let page = read(&editor, 0);
+                let edited = edit_paragraphs(&mut editor, &page, &[edit], &faces);
+                let edited = edited.unwrap_or_else(|refused| panic!("{label}: {refused}"));
+                assert_eq!(told(&edited), warnings, "{label}");
+                (
+                    editor.save(&WriteOptions::default()),
+                    saved(&label, &editor),
+                )
+            });
+            let [(by_place, is), (by_text, _)] = made;
+            assert!(by_place == by_text, "{label}");
+            let page = read(&is.editor(), 0);
+            assert_eq!(page.paragraphs()[0].text, text, "{label}");
+            assert_eq!(page.paragraphs()[1].text, "Another", "{label}");
+        }
+
+        // There is no room for a third line without the area.
+        let text = format!("{own}{other}");
+        for edit in [
+            ParagraphEdit::new(0, &*text),
+            ParagraphEdit::holding("words of a", &*text),
+        ] {
+            let mut editor = was.editor();
+            let page = read(&editor, 0);
+            let refused = edit_paragraphs(&mut editor, &page, &[edit], &[face(serif)]);
+            let Err(EditError::Overflow { paragraph, lines }) = refused else {
+                panic!("{label}: {refused:?}");
+            };
+            assert_eq!((paragraph, lines.len()), (0, 1), "{label}: {lines:?}");
+            assert!(!editor.is_dirty(), "{label}");
+        }
+    }
+}
+
 /// Each new character is set as the one it stands for, whatever that is set in; and text
 /// that is turned, spread and raised is set anew by what does so.
 #[test]
@@ -874,6 +1053,27 @@ fn a_paragraph_of_a_form_is_edited_there() {
         &[(0, "One."), (1, "And another.")],
     );
     assert_eq!(says(&is), ["One.", "And another."]);
+
+    // What both say is a name of neither.
+    let mut editor = is.editor();
+    let page = read(&editor, 0);
+    let edits = [ParagraphEdit::holding("another", "A third.")];
+    edit_paragraphs(&mut editor, &page, &edits, &[]).expect("one holds it");
+    assert_eq!(
+        says(&saved("the second alone", &editor)),
+        ["One.", "A third."]
+    );
+    let mut editor = was.editor();
+    let page = read(&editor, 0);
+    let edits = [ParagraphEdit::holding("a text of its own", "A third.")];
+    let refused = edit_paragraphs(&mut editor, &page, &edits, &[]);
+    let holding = "a text of its own".to_owned();
+    let paragraphs = vec![0, 1];
+    let expected = EditError::NotOneParagraph {
+        holding,
+        paragraphs,
+    };
+    assert_eq!(refused, Err(expected));
 }
 
 /// Numbers that follow from each other as if by chance.

@@ -2124,9 +2124,10 @@ once each, and white space is never one (`white_space_is_never_missing`). Nothin
 changed by it.
 
 `edit_paragraphs(editor, page, edits, faces)` has paragraphs of a page say other texts,
-each by a `ParagraphEdit`: which paragraph, by its place among the page's, and all that
-it is to say. The text is laid out where the old one stood
-(`a_reflowed_paragraph_stays_in_its_box`, `any_change_reads_back`):
+each by a `ParagraphEdit`: which paragraph, by its place among the page's or by a text
+it holds, and all that it is to say (`every_path_is_reached_by_place_and_by_text`). The
+text is laid out where the old one stood (`a_reflowed_paragraph_stays_in_its_box`,
+`any_change_reads_back`):
 
 - **what stays the same stays as it is.** A word the paragraph had keeps the glyphs it
   was shown by and what stands between them, and a run no word of which changes or moves
@@ -2231,12 +2232,22 @@ refused as `EditError::CutByClip`, naming the run (`what_a_clip_would_cut_is_ref
 A clip that is tighter than the letters' boxes, or cut some of the paragraph already, is
 no reason to refuse what it cuts no more of (`a_clip_cuts_as_much_as_it_did`).
 
-A paragraph that is to say nothing is taken off, what it says already is no change, and
-one the page has not is refused as `EditError::NoSuchParagraph`
-(`a_paragraph_is_named_by_its_place`). One a form draws is edited where it is drawn and
-nowhere else (`a_paragraph_of_a_form_is_edited_there`). The list applies whole or not at
-all, as `apply`'s does. What is drawn beside the text — an underline, the rectangle of a
-link — is no part of it and stays where it is.
+A paragraph is named by its place among `PageObjects::paragraphs`
+(`ParagraphEdit::new`), and one the page has not is refused as
+`EditError::NoSuchParagraph` (`a_paragraph_is_named_by_its_place`); or by any text it
+holds (`ParagraphEdit::holding`), in the order that is read
+(`a_right_to_left_paragraph_is_named_by_what_it_says`) and however it and the paragraph
+are broken into lines: white space, and a hyphen a word may be parted by, are no
+difference. No other paragraph of the page may hold it: where none does, or several, as
+where a form is drawn twice, the edit is refused as `EditError::NotOneParagraph`, which
+has the places of those that do (`a_paragraph_is_named_by_a_text_it_holds`).
+
+A paragraph that is to say nothing is taken off, and what it says already is no change.
+One a form draws is edited where it is drawn and nowhere else
+(`a_paragraph_of_a_form_is_edited_there`). The list applies whole or not at all, as
+`apply`'s does, and of two edits of one paragraph the later wins. What is drawn beside
+the text — an underline, the rectangle of a link — is no part of it and stays where it
+is.
 
 **What says something of a text says it of the new one**
 ([design](../design/text-editing.md), "What states the text"), whichever of these edits
@@ -3828,17 +3839,22 @@ if report.untouched.is_empty() {
 `page_objects` reads a page of an editor into objects: `read(&editor, page)` for
 one page and `Reader::new(&editor)` with `page(index)` and `page_count()` for
 several, each handing back a `PageObjects` — `objects()`, `object(&ObjectId)`,
-`walk()`, `clips()`, `scopes()`, `index()`, `drawn()`, `kept()`, and
-`copy(&ObjectId)`, an `ObjectCopy` that `under(matrix)` places — or a
-`ReadError`: `NoSuchPage`, or `Unreadable` where the edited document does not
-read back. `apply(&mut editor, &page, &[Edit])` edits one — `Edit::Remove`,
+`walk()`, `clips()`, `scopes()`, `index()`, `drawn()`, `kept()`, `paragraphs()`,
+`shaped(paragraph, text, &[FontMetrics])`, a `Shaped` with its `glyphs` and what
+is `missing`, and `copy(&ObjectId)`, an `ObjectCopy` that `under(matrix)` places
+— or a `ReadError`: `NoSuchPage`, or `Unreadable` where the edited document does
+not read back. `apply(&mut editor, &page, &[Edit])` edits one — `Edit::Remove`,
 `Matrix`, `Fill`, `Stroke`, `Blend`, `Dash`, `Text`, `Font`, `Insert` with
-`Inserted::Object` or `Inserted::Operators`, `Move` — and returns `Applied` or an
-`EditError`. `replace_placeholders(&mut editor, &page, &[Placeholder],
-&[FontMetrics])` returns `Replaced` — `applied`, `places`, a `PlaceholderPlace` each,
-`warnings`, a `FaceWarning` each, and `count(index)` — or an `EditError`; a
-`Placeholder` stands as its `PlaceholderAlign` has it: `Start`, `Left`, `Center` or
-`Right`.
+`Inserted::Object` or `Inserted::Operators`, `Move` — and returns `Applied` or
+an `EditError`; `apply_with_faces`, given `&[FontMetrics]` as well, returns
+`Edited`: `applied`, and `warnings`, a `FaceWarning` each. `edit_paragraphs(&mut
+editor, &page, &[ParagraphEdit], &[FontMetrics])` returns that or an `EditError`
+too; a `ParagraphEdit`, made by `new(index, text)` or `holding(held, text)` and
+given more room by `in_area(quad)`, names its paragraph by a `WhichParagraph`:
+`At` or `Holding`. `replace_placeholders(&mut editor, &page, &[Placeholder],
+&[FontMetrics])` returns `Replaced` — `applied`, `places`, a `PlaceholderPlace`
+each, `warnings` and `count(index)` — or an `EditError`; a `Placeholder` stands
+as its `PlaceholderAlign` has it: `Start`, `Left`, `Center` or `Right`.
 
 `content_filter` rewrites content: `page(&mut editor, index, &mut filter)` for one
 page, and `Pass::new(&mut editor)` with `page(index, &mut filter)` and
@@ -4057,6 +4073,7 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
 | The square of a cross-section as wide as the artwork gets while its motions play | it is as wide as the diagonal of the box round the artwork at rest (`a_square_is_as_wide_as_all_there_is`) | a scene's motions are read, and nothing lays them on its nodes yet. **Not permanent**: [ROADMAP](../ROADMAP.md) AN-11c | 13.6.4.6 |
 | A text down a column, a run's or a placeholder's value, with a character neither the run's font nor any face at hand shows | `EditError::NoCode` and `NoGlyph`, and nothing written (`a_value_nothing_shows_changes_nothing`) | along a line it would go in a standard font under its name, and a simple font writes down no column. A face that has it, handed over, shows it | 9.7.4.3 |
 | Embedding a face for a value from a program that is no `sfnt`, a bare CFF or a Type 1, or one whose licence keeps it out of a document | the face is passed over for the next at hand, and `FaceWarning` names the one that was used | the shaper reads an `sfnt`'s tables; what the licence of a face forbids is not this engine's to do | 9.9.1 |
+| Naming a paragraph by a text none of the page's holds, or several do | `EditError::NotOneParagraph`, with the places of those that hold it, and nothing written (`a_paragraph_is_named_by_a_text_it_holds`) | which of them is meant nothing says, not even that one says that text and no more. A longer text, or its place, names one. Permanent | — |
 | A text a paragraph's box has no room for, nor an area given with it | `EditError::Overflow`, with the text of each line that would stand outside, and nothing written (`overflow_is_refused_and_changes_nothing`) | what is beside a paragraph on its page is not the paragraph's, and nothing in the file says which of it is free. The caller who knows gives the area. Permanent | — |
 | A paragraph's text where every clip its runs are drawn under would cut some of it | `EditError::CutByClip`, naming the run, and nothing written (`what_a_clip_would_cut_is_refused`) | no operator draws outside a clip, and a run is not taken out of the graphics state it is drawn in. Permanent | 8.5.4 |
 | Finding a placeholder over the end of a line, or one part of which a page draws and a form it draws the rest | it is not found: its `count` is 0 | its value has one line to stand on, and nothing on a page says that the text of one line goes on in another. Permanent | — |
@@ -4210,6 +4227,38 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
   analysis reads and the part of the page's render that is in it. The units of `trim/runs.rs`
   hold which images stay of those that are put together, and those of
   `content_filter/marks.rs` what a clip lets through.
+- `crates/tinker-pdf/tests/text_editing.rs` — pages the builder tags, with a paragraph
+  of each alignment, lists, tables, notes, spans and links, and pages it does not, of
+  prose, columns and headings, read as the paragraphs drawn, field by field: their
+  lines, their runs, their element, their box and how they are set. The same pages, with
+  a word of one paragraph another, say that and all else what they said.
+- `crates/tinker-pdf/tests/paragraph_fonts.rs` and `font_gains.rs` — a text shaped with
+  the font of its paragraph has the glyphs the whole face has for it, its ligatures and
+  joined forms among them, by their numbers in the program and their codes; and a font
+  given a text it lacks characters of gains the glyphs the text needs and no other, by
+  count and by number, in each kind of program, with their widths, their names and what
+  they read as.
+- `crates/tinker-pdf/tests/paragraph_edits.rs` — paragraphs given other texts. Where the
+  lines are broken and where each word stands on them is held to a page the builder
+  typesets with the new text, for each alignment, over runs of several fonts, sizes and
+  colours, drawn by each operator that shows text and in a form; pages of random words,
+  broken, spaced and coloured at random, read back as what each is given, inside their
+  box; and what is drawn over a box is seen over it after.
+- `crates/tinker-pdf/tests/paragraph_room.rs` — texts there is no room for, refused with
+  the lines that would stand outside, or with the run a clip would cut, and the document
+  as it was to the byte; and those there is room for once an area is given, a line is
+  set tighter or another run shows a word.
+- `crates/tinker-pdf/tests/text_directions.rs` — paragraphs from the right and of both
+  directions, in Hebrew and Arabic with words of Latin and numbers, read as the text
+  their lines are drawn from; given another text they are the page typeset with it, and
+  extraction has them line for line as what they say, over random words, runs, colours,
+  clips and sequences.
+- `crates/tinker-pdf/tests/text_columns.rs` — paragraphs down columns: a Japanese one
+  given another text is the page typeset with it, its marks in the forms a column has
+  for them, and so are random ones.
+- `crates/tinker-pdf/tests/text_statements.rs` — what sequences and elements say of a
+  text that changes, read from the property lists and the structure tree of the file
+  saved.
 - `crates/tinker-pdf/tests/editor_stamp.rs` — a stamp over paints on top and
   one under beneath; the page's own content streams are the same objects,
   unredefined by the update, with the same bytes; two pages sharing one

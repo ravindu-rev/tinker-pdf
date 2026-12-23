@@ -633,6 +633,14 @@ pub enum EditError {
         /// The place among [`PageObjects::paragraphs`] there is none at.
         paragraph: usize,
     },
+    /// A text is to name the one paragraph of the page that holds it
+    /// ([`WhichParagraph::Holding`]), and none does or more than one.
+    NotOneParagraph {
+        /// The text.
+        holding: String,
+        /// Those that hold it, by their places among [`PageObjects::paragraphs`].
+        paragraphs: Vec<usize>,
+    },
     /// There is no room for the text in the paragraph's own box, nor in the area given
     /// for more of it ([`ParagraphEdit::area`]).
     Overflow {
@@ -833,6 +841,13 @@ impl fmt::Display for EditError {
             EditError::NoSuchParagraph { paragraph } => {
                 write!(f, "the page has no paragraph {paragraph}")
             }
+            EditError::NotOneParagraph {
+                holding,
+                paragraphs,
+            } => match paragraphs.len() {
+                0 => write!(f, "no paragraph of the page holds {holding:?}"),
+                count => write!(f, "{count} paragraphs of the page hold {holding:?}"),
+            },
             EditError::Overflow { paragraph, lines } => {
                 let count = lines.len();
                 write!(

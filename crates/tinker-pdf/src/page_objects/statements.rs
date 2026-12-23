@@ -304,6 +304,24 @@ fn letters(text: &str, on_one: bool) -> Vec<Letter> {
     out
 }
 
+/// The texts of a page's paragraphs, to be told by what they hold.
+pub(super) struct Told(Vec<Vec<Letter>>);
+
+impl Told {
+    pub(super) fn of<'t>(texts: impl IntoIterator<Item = &'t str>) -> Told {
+        Told(texts.into_iter().map(|text| letters(text, false)).collect())
+    }
+
+    /// Those that hold `text`, by their places, however it and they are broken into lines.
+    pub(super) fn holding(&self, text: &str) -> Vec<usize> {
+        let wanted = letters(text, false);
+        let holds = |own: &[Letter]| wanted.is_empty() || places(own, &wanted, 0).next().is_some();
+        let texts = self.0.iter().enumerate();
+        let held = texts.filter(|(_, own)| holds(own));
+        held.map(|(at, _)| at).collect()
+    }
+}
+
 /// Whether two texts are the same but for how they are broken into lines.
 fn alike(a: &str, b: &str) -> bool {
     let (a, b) = (letters(a, false), letters(b, false));

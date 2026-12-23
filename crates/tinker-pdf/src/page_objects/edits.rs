@@ -15,7 +15,7 @@ use super::plan::{Plans, Wanted};
 use super::reflow::{laid, Asked};
 use super::setting::warnings;
 use super::shaped::Styles;
-use super::statements::{Changed, Parts};
+use super::statements::{Changed, Parts, Told};
 use super::stretch::turns;
 use super::write::{applied, Planned};
 use super::{EditError, Edited, ObjectId, ObjectKind, PageObjects, Paragraph};
@@ -47,6 +47,16 @@ impl ParagraphEdit {
         }
     }
 
+    /// Has the one paragraph of the page that holds `held` say `text`, all of it
+    /// ([`WhichParagraph::Holding`]).
+    pub fn holding(held: impl Into<String>, text: impl Into<String>) -> ParagraphEdit {
+        ParagraphEdit {
+            paragraph: WhichParagraph::Holding(held.into()),
+            text: text.into(),
+            area: None,
+        }
+    }
+
     /// The same with `area` for its lines as well.
     #[must_use]
     pub fn in_area(self, area: Quad) -> ParagraphEdit {
@@ -63,6 +73,9 @@ impl ParagraphEdit {
 pub enum WhichParagraph {
     /// The one at this place among [`PageObjects::paragraphs`].
     At(usize),
+    /// The one that holds this text, which no other of the page may hold. White space, and a
+    /// hyphen a word may be parted by at the end of a line, are no difference between the two.
+    Holding(String),
 }
 
 /// Has paragraphs of the page `page` was read from say other texts, each set in the lines
@@ -121,7 +134,8 @@ pub enum WhichParagraph {
 ///
 /// # Errors
 ///
-/// [`EditError`], naming what is refused: [`EditError::NoSuchParagraph`],
+/// [`EditError`], naming what is refused: [`EditError::NoSuchParagraph`] and
+/// [`EditError::NotOneParagraph`] where nothing says which paragraph is meant,
 /// [`EditError::Overflow`] and [`EditError::CutByClip`] where the page has no room for the
 /// text, and what [`apply_with_faces`](super::apply_with_faces) refuses.
 pub fn edit_paragraphs(
@@ -144,11 +158,25 @@ fn planned<'e>(
 ) -> Result<Planned<'e, ()>, EditError> {
     let (paragraphs, found) = page.found();
     let mut wanted: BTreeMap<usize, &ParagraphEdit> = BTreeMap::new();
+    let told = OnceCell::new();
     for edit in edits {
-        let WhichParagraph::At(paragraph) = edit.paragraph;
-        if paragraph >= paragraphs.len() {
-            return Err(EditError::NoSuchParagraph { paragraph });
-        }
+        let paragraph = match &edit.paragraph {
+            WhichParagraph::At(at) if *at < paragraphs.len() => *at,
+            WhichParagraph::At(at) => {
+                return Err(EditError::NoSuchParagraph { paragraph: *at });
+            }
+            WhichParagraph::Holding(text) => {
+                let texts = paragraphs.iter().map(|paragraph| &*paragraph.text);
+                let held = told.get_or_init(|| Told::of(texts)).holding(text);
+                let [paragraph] = held[..] else {
+                    return Err(EditError::NotOneParagraph {
+                        holding: text.clone(),
+                        paragraphs: held,
+                    });
+                };
+                paragraph
+            }
+        };
         wanted.insert(paragraph, edit);
     }
     let around = Around {
