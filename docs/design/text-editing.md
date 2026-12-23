@@ -594,7 +594,7 @@ past the layout crate's limits is refused as `TooLarge`. What is read of the ele
 that state a text is bounded as `Document::structure` bounds it, by
 `MAX_STRUCTURE_BYTES`; one past that is read as stating nothing. Reading paragraphs and
 editing them count into the reader's tally. The arithmetic is IEEE 754's four operations
-(ruling 4), so an edited paragraph is the same bytes on every target.
+and its square root (ruling 4), so an edited paragraph is the same bytes on every target.
 
 ## Milestones
 

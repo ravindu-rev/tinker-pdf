@@ -14,7 +14,7 @@ use tinker_pdf_shape::bidi::BaseDirection;
 use super::edges::{alignment, both, by_itself, middle, Edges, KERNED_EMS};
 use super::paragraph::{ideographic, Placed, Whose};
 use super::readings::goes;
-use super::stretch::{boxes, standing, Along, Reading, Stating, Stood, Stretch, Visual};
+use super::stretch::{boxes, length, standing, Along, Reading, Stating, Stood, Stretch, Visual};
 use super::ObjectKind;
 use crate::resources::PageResources;
 use crate::{Alignment, Quad};
@@ -121,7 +121,7 @@ const GOES_ON: f64 = 0.5;
 /// Whether one of two em boxes begins where the other ends, along a line or down a
 /// column.
 fn touches(a: &Quad, b: &Quad) -> bool {
-    let apart = |p: (f64, f64), q: (f64, f64)| (p.0 - q.0).hypot(p.1 - q.1);
+    let apart = |p: (f64, f64), q: (f64, f64)| length((p.0 - q.0, p.1 - q.1));
     let near = GOES_ON * apart(a.ul, a.ll).max(apart(b.ul, b.ll));
     let edges = [(a.lr, b.ll), (a.ll, b.lr), (a.ll, b.ul), (a.ul, b.ll)];
     edges.iter().any(|(end, begin)| apart(*end, *begin) <= near)

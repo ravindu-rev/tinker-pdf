@@ -149,6 +149,13 @@ pub(super) struct Baseline {
     pub(super) vertical: bool,
 }
 
+/// How far `(x, y)` is from where both are nothing: the root of a sum of squares, which IEEE
+/// 754 rounds alike on every target, where each platform's library rounds its `hypot` in its
+/// own way (ruling 4).
+pub(super) fn length((x, y): (f64, f64)) -> f64 {
+    (x * x + y * y).sqrt()
+}
+
 impl Baseline {
     /// The one a glyph placed by `text` under `ctm` stands on, and how long an
     /// em is along it; `None` for one with no direction.
@@ -159,15 +166,15 @@ impl Baseline {
         vertical: bool,
     ) -> Option<(Baseline, f64)> {
         let placed = text.then(ctm);
-        let across = placed.a.hypot(placed.b) * state.size * state.horizontal_scale;
-        let down = placed.c.hypot(placed.d) * state.size;
+        let across = length((placed.a, placed.b)) * state.size * state.horizontal_scale;
+        let down = length((placed.c, placed.d)) * state.size;
         let ((x, y), em, tall) = match vertical {
             // 9.4.4: a column goes down.
             true => ((-placed.c, -placed.d), down, across),
             false => ((placed.a, placed.b), across, down),
         };
-        let length = x.hypot(y) * em.signum();
-        let along = (x / length, y / length);
+        let long = length((x, y)) * em.signum();
+        let along = (x / long, y / long);
         let turns = (placed.a * placed.d - placed.b * placed.c) * state.horizontal_scale;
         let up = if turns < 0.0 { -1.0 } else { 1.0 };
         let baseline = Baseline {
@@ -1327,6 +1334,16 @@ mod tests {
     use super::*;
     use crate::subset::tests_support::written_support::authored;
     use crate::DocumentBuilder;
+
+    /// A length is what the four operations and the root of the standard come to, to the last
+    /// bit, and not what a library makes of it.
+    #[test]
+    fn a_length_is_alike_on_every_target() {
+        let length = |x: f64, y: f64| length((x, y)).to_bits();
+        assert_eq!(length(0.01, 0.18), 0x3FC7_1355_D04D_E190);
+        assert_eq!(length(0.01, 0.39), 0x3FD8_F7DC_33F2_FF58);
+        assert_eq!(length(0.0, -0.1), 0.1f64.to_bits());
+    }
 
     /// Page 0 of a document that draws `drawn`, `/F1` Helvetica, whose widths a
     /// reader has with no program (9.6.2.2), and `/F2` two Hebrew letters, alef

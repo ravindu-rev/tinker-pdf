@@ -29,7 +29,8 @@ chased:
   transcendental family diverges between libms, and last-ulp differences
   become visible pixels after quantization. `cargo xtask libm`, part of
   `cargo xtask check`, fails if a pixel-path crate calls a platform
-  transcendental.
+  transcendental, or the facade's page objects do, whose numbers are
+  written into the files they edit.
 - **No environment-dependent behavior**: no locale-sensitive parsing, no
   hash-map iteration order on any output path, no time or randomness in the
   render path. Where a step count or level count is computed from geometry,

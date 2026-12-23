@@ -1286,6 +1286,10 @@ const PIXEL_PATHS: &[&str] = &[
     "tinker-pdf-font",
 ];
 
+/// Folders of other crates held to the same: `tinker-pdf`'s page objects, whose
+/// numbers are written into the file an edit saves, to their last place.
+const PIXEL_FOLDERS: &[&str] = &["tinker-pdf/src/page_objects"];
+
 /// Method calls that are not correctly rounded, and so differ between
 /// platforms. Spelled with the dot so `f.exp()` matches and a local named
 /// `exp` does not.
@@ -1320,10 +1324,11 @@ fn check_libm() -> Result<(), Vec<String>> {
     let root = repo_root();
     let mut problems = Vec::new();
 
-    for crate_name in PIXEL_PATHS {
-        let src = root.join("crates").join(crate_name).join("src");
+    let crates = PIXEL_PATHS.iter().map(|name| format!("{name}/src"));
+    let folders = PIXEL_FOLDERS.iter().map(|folder| folder.to_string());
+    for folder in crates.chain(folders) {
         let mut files = Vec::new();
-        collect_rust_files(&src, &mut files);
+        collect_rust_files(&root.join("crates").join(folder), &mut files);
 
         for file in files {
             let Ok(text) = std::fs::read_to_string(&file) else {
