@@ -78,6 +78,7 @@ mod glyph_match;
 pub mod html;
 mod icc_destination;
 mod images;
+pub mod impose;
 pub mod layers;
 mod layout_text;
 mod links;

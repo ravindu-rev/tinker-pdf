@@ -1568,6 +1568,44 @@ page's structure, labels, outline and destinations stays behind.
 draws alone, in the page's own space, for a caller that places it itself
 (`DocumentEditor::import_shown_pages` is what the others are made with).
 
+**Imposition.** `tinker_pdf::impose` puts the pages of a document on the sides of
+sheets of paper: several to a side, in the order a folded booklet has them, or
+cut into pieces that make up the page again. A layout works out what stands
+where. Its `sheets(&document, &pages)` answers with a `Sheet` for each side: how
+large the paper is, the pages on it, each a `PlacedPage` of its place in the
+document and the matrix that takes it to its place, from the page as it is shown
+and in points, with the part of the sheet it is seen in where that is not all of
+it, and what is drawn over them, each a `Mark`.
+
+- **`Grid`** has so many places side by side and one above the other.
+  `Grid::n_up(count, paper)` puts that many pages on each side of the paper as
+  large as fits: as many side by side as one above the other, or as nearly as many
+  as `count` divides into, whichever way round that and the paper leave them the
+  most room, so that two pages that stand are side by side on paper that lies and
+  two that lie are one above the other on paper that stands. `Grid::of(columns,
+  rows)` has them as large as they are, on paper as large as they make it. The
+  fields say the rest: an `Order` by rows or by columns, from the left or from the
+  right, the margins, the gaps, the `Scale` of a page in its place, where in it it
+  stands, and how wide the line around each page is. What of a page is beyond its
+  place is cut off there.
+- **`Booklet`** has two pages on each side of sheets that are printed on both,
+  laid one on the other and folded once down the middle (`Booklet::on(paper)`).
+  Its pages are the document's in their order, with blank ones after the last
+  until there are four for each sheet. The sheets follow one another from the
+  outermost to the innermost, the front of each before its back, and are turned at
+  their short edge to print the back. `sides(count)` says which two pages of so
+  many each side has, and `right_to_left` makes it a booklet that opens the other
+  way.
+- **`Tiles`** cuts each page into pieces that are all as wide and as high as one
+  another (`Tiles::of(columns, rows)`), which is what a `Grid` puts together taken
+  apart again.
+- **`Poster`** has pages larger than the paper they are printed on
+  (`Poster::of(size, paper)`): so many times as large as they are, as large as fits
+  on paper of a size, or as large as fits on so many sheets (`PosterSize`). Each
+  sheet shows a strip of what its neighbour shows too, `overlap`, by which they are
+  put together, within margins that stay blank, and the paper is turned where a
+  page takes fewer sheets so.
+
 **Cleaning.** `clean::apply(&mut editor, &CleanOptions::default())` cleans the content
 of a document, and `clean::page` that of one page. Nothing is drawn or read otherwise
 after it: every determinism fixture renders the same bytes and gives the same text
@@ -3116,6 +3154,18 @@ let map = PageMap {
 let laid = Overlay::under(map).lay(&mut editor, &paper)?;
 ```
 
+`impose::{Grid, Booklet, Tiles, Poster}`, with `Order`, `Scale` and `PosterSize`,
+lay pages on `Sheet`s of `PlacedPage`s and `Mark`s, or say with an `ImposeError`
+why there are none:
+
+```rust
+use tinker_pdf::geometry::PaperSize;
+use tinker_pdf::impose::Grid;
+
+let pages = PageRanges::default().pages(document.page_count());
+let sheets = Grid::n_up(6, PaperSize::A4).sheets(&document, &pages)?;
+```
+
 `Merge` is on the facade — `new(&mut editor, MergeOptions)`,
 `append(&document, name)`, `insert(&document, name, index)`, `editor()`, for
 asking `check_save` of what has been put in so far, and `finish()` — with
@@ -3660,6 +3710,11 @@ password that opens it.
   `crates/tinker-pdf-cos/src/edit/layers.rs`'s the layers that are added and
   taken out. The determinism suite holds the bytes and the pixels of a page with
   three of them ([determinism](determinism.md)).
+- `crates/tinker-pdf/tests/impose.rs` — where every layout puts a page is worked
+  out anew from the size of the paper and of the page: grids of 2, 4, 6, 8, 9 and
+  16 by row and by column, from the left and from the right, with gaps, margins and
+  borders, booklets, tiles, and posters with their overlap
+  (`placement_matrices_are_recomputed`).
 - `crates/tinker-pdf/tests/page_maps.rs` — maps of every kind over documents of
   several lengths put the page expected on each page and on no other, over what
   it draws and under it, by the forms it has and by the picture

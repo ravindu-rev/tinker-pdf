@@ -197,7 +197,7 @@ impl PaperSize {
 
     /// The same paper upright for something `shown` as large that is higher
     /// than it is wide, and on its side for something that is wider.
-    fn like(self, [width, height]: [f64; 2]) -> PaperSize {
+    pub(crate) fn like(self, [width, height]: [f64; 2]) -> PaperSize {
         match (width - height) * (self.width - self.height) < 0.0 {
             true => self.turned(),
             false => self,
