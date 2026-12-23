@@ -922,10 +922,9 @@ impl Writer<'_> {
     fn leaf(&mut self, leaf: Leaf, heading: Option<u32>) -> Option<ExportBlock> {
         let rows = match leaf {
             Leaf::Image(at) => {
-                return Some(ExportBlock::Image {
-                    image: self.image(at),
-                    provenance: self.drawn.images_drawn(&[at], true),
-                })
+                let mut text = Composer::default();
+                self.image(at, &mut text);
+                return text.finish(self.drawn, true).map(Composed::block);
             }
             // A part of a table that began on a page before is that page's.
             Leaf::Table(frame) => {
@@ -975,17 +974,14 @@ impl Writer<'_> {
         })
     }
 
-    fn image(&self, at: usize) -> ExportImage {
-        ExportImage {
+    /// Adds the image `at` to `text`, with its link.
+    fn image(&self, at: usize, text: &mut Composer) {
+        let drawn = self.drawn.images.get(at);
+        let image = ExportImage {
             alt: self.alts.get(&at).cloned(),
-            placements: self
-                .drawn
-                .images
-                .get(at)
-                .map(|image| image.at)
-                .into_iter()
-                .collect(),
-        }
+            placements: drawn.map(|image| image.at).into_iter().collect(),
+        };
+        text.image(image, &[at], drawn.and_then(|image| image.link));
     }
 
     /// The text of `rows`, without the first `skip` atoms of it, which are the mark
@@ -1003,7 +999,7 @@ impl Writer<'_> {
         for atom in atoms.into_iter().flatten().skip(skip) {
             match atom {
                 Atom::Piece(at) => text.piece(self.drawn, at, self.drawn.drawn_as(at)),
-                Atom::Image(at) => text.image(self.image(at), &[at]),
+                Atom::Image(at) => self.image(at, &mut text),
             }
         }
         let text = text.finish(self.drawn, true)?;

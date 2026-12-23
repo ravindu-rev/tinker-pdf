@@ -11,6 +11,8 @@ use crate::doc::CosDocument;
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object, PdfString};
 use crate::pages::{Page, PageIndex, Rect};
+use crate::resolve::Resolve;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// How a destination positions the page it names (12.3.2.2, Table 151).
@@ -266,7 +268,7 @@ impl<'d> Resolver<'d> {
         let names = self.doc.resolve_key(&catalog, self.names);
         if let Some(tree) = names.as_dict().and_then(|d| d.get(self.dests)) {
             if let Some(found) = crate::trees::lookup_name(self.doc, tree, name) {
-                return self.dest_from_entry(&found);
+                return self.entry(&found);
             }
         }
 
@@ -274,12 +276,38 @@ impl<'d> Resolver<'d> {
         let legacy = self.doc.resolve_key(&catalog, self.dests);
         let key = self.doc.intern(name);
         let entry = legacy.as_dict()?.get(key)?.clone();
-        self.dest_from_entry(&entry)
+        self.entry(&entry)
     }
 
-    /// A destination table entry is either the array itself or a dictionary
-    /// with the array under `/D` (12.3.2.3).
-    fn dest_from_entry(&self, entry: &Object) -> Option<Destination> {
+    /// The entry of every named destination, by its name: the one
+    /// [`Resolver::resolve_named`] follows for it, which reads the tables whole
+    /// for each name it is asked, where this reads them once for all.
+    /// [`Resolver::entry`] says where an entry goes.
+    #[must_use]
+    pub fn named(&self) -> BTreeMap<Vec<u8>, Object> {
+        let mut out = BTreeMap::new();
+        let Some(catalog) = self.doc.catalog() else {
+            return out;
+        };
+        let names = self.doc.resolve_key(&catalog, self.names);
+        if let Some(tree) = names.as_dict().and_then(|dict| dict.get(self.dests)) {
+            for (name, entry) in crate::trees::name_tree_of(self.doc, tree) {
+                out.entry(name).or_insert(entry);
+            }
+        }
+        let legacy = self.doc.resolve_key(&catalog, self.dests);
+        for (key, entry) in legacy.as_dict().into_iter().flat_map(Dict::iter) {
+            if let Some(name) = self.doc.name_bytes(*key) {
+                out.entry(name.to_vec()).or_insert_with(|| entry.clone());
+            }
+        }
+        out
+    }
+
+    /// Where the entry `entry` of a named destination goes, which is either the
+    /// array itself or a dictionary with the array under `/D` (12.3.2.3).
+    #[must_use]
+    pub fn entry(&self, entry: &Object) -> Option<Destination> {
         let resolved = self.doc.resolve(entry);
         if let Some(dict) = resolved.as_dict() {
             let inner = dict.get(self.d)?.clone();
@@ -348,6 +376,26 @@ impl<'d> Resolver<'d> {
         f.as_string().map(|s| s.bytes.clone())
     }
 
+    /// What a link annotation does (12.5.6.5): goes where its `/Dest` says, or
+    /// what its `/A` is.
+    ///
+    /// The two are alternatives, and a file that carries both is malformed.
+    /// `/Dest` wins, because a destination cannot launch anything and an action
+    /// can.
+    #[must_use]
+    pub fn link_target(&self, annotation: &Dict) -> Option<Action> {
+        annotation
+            .get(self.dest)
+            .and_then(|value| self.destination(value))
+            .map(Action::GoTo)
+            .or_else(|| {
+                // 12.5.3: /A holds the action dictionary itself, not the
+                // annotation that carries it.
+                let action = self.doc.resolve_key(annotation, self.a);
+                self.action(action.as_dict()?)
+            })
+    }
+
     /// The destination of an entry that may carry either `/Dest` or `/A`
     /// (12.3.3 for outlines, 12.5.6.5 for links).
     ///
@@ -383,38 +431,50 @@ pub struct Link {
     pub target: Option<Action>,
 }
 
-/// The link annotations of a page, in `/Annots` order.
+/// The link annotations of a page, in `/Annots` order, each with where it goes
+/// ([`Resolver::link_target`]).
 ///
 /// Only `/Subtype /Link` is returned. Every other annotation subtype belongs
 /// to the annotation model in [`crate::edit`], and reaching for them from here
 /// is how one gets written twice.
-///
-/// 12.5.6.5: `/Dest` and `/A` are alternatives, and a file that carries both
-/// is malformed. `/Dest` wins, because a destination cannot launch anything
-/// and an action can.
 #[must_use]
 pub fn links(doc: &CosDocument, page: ObjRef) -> Vec<Link> {
+    let mut resolver = None;
+    let mut out = Vec::new();
+    each_link(doc, page, &mut |reference, annotation, rect| {
+        let resolver = resolver.get_or_insert_with(|| Resolver::new(doc));
+        out.push(Link {
+            reference,
+            rect,
+            target: resolver.link_target(annotation),
+        });
+    });
+    out
+}
+
+/// Calls `each` with every link annotation that [`links`] lists of a page, in its
+/// order: the annotation's reference, where `/Annots` names it by one, its
+/// dictionary, and its `/Rect` with the corners ordered.
+pub fn each_link(
+    doc: &CosDocument,
+    page: ObjRef,
+    each: &mut dyn FnMut(Option<ObjRef>, &Dict, Rect),
+) {
     let Ok(object) = doc.get(page) else {
-        return Vec::new();
+        return;
     };
     let Some(dict) = object.as_dict() else {
-        return Vec::new();
+        return;
     };
-
     let annots = doc.resolve_key(dict, doc.intern(b"Annots"));
     let Some(items) = annots.as_array() else {
-        return Vec::new();
+        return;
     };
 
-    let resolver = Resolver::new(doc);
     let subtype_key = doc.intern(b"Subtype");
     let link_name = doc.intern(b"Link");
     let rect_key = doc.intern(b"Rect");
-    let dest_key = doc.intern(b"Dest");
-
-    let mut out = Vec::new();
     for item in items.iter().take(crate::limits::MAX_ARRAY_LEN) {
-        let reference = item.as_objref();
         let resolved = doc.resolve(item);
         let Some(annot) = resolved.as_dict() else {
             continue;
@@ -422,30 +482,55 @@ pub fn links(doc: &CosDocument, page: ObjRef) -> Vec<Link> {
         if doc.resolve_key(annot, subtype_key).as_name() != Some(link_name) {
             continue;
         }
-
-        let Some(rect) = Rect::read(doc, annot, rect_key) else {
-            // 12.5.2 requires /Rect; without one there is nothing to click.
-            continue;
-        };
-
-        let target = annot
-            .get(dest_key)
-            .and_then(|value| resolver.destination(value))
-            .map(Action::GoTo)
-            .or_else(|| {
-                // 12.5.3: /A holds the action dictionary itself, not the
-                // annotation that carries it.
-                let action = doc.resolve_key(annot, doc.intern(b"A"));
-                resolver.action(action.as_dict()?)
-            });
-
-        out.push(Link {
-            reference,
-            rect,
-            target,
-        });
+        // 12.5.2 requires /Rect; without one there is nothing to click.
+        if let Some(rect) = Rect::read(doc, annot, rect_key) {
+            each(doc.object_named(item), annot, rect);
+        }
     }
-    out
+}
+
+/// What the link annotation `annotation`, whose `/Rect` is `rect`, is live over
+/// (12.5.6.5), each a quadrilateral's four corners in default user space: its
+/// `/QuadPoints`, where it has a whole number of quadrilaterals, `most` at most,
+/// of finite numbers inside `rect`, and `rect` otherwise, which is what a reader
+/// uses when `/QuadPoints` is absent or has a corner outside it.
+#[must_use]
+pub fn link_areas<R: Resolve + ?Sized>(
+    view: &R,
+    annotation: &Dict,
+    rect: Rect,
+    most: usize,
+) -> Vec<[(f64, f64); 4]> {
+    let quads = view.resolve_key(annotation, view.intern(b"QuadPoints"));
+    let points = quads
+        .as_array()
+        .filter(|values| !values.is_empty() && values.len() % 8 == 0 && values.len() / 8 <= most);
+    let inside = |(x, y): (f64, f64)| {
+        let across = rect.x0 <= x && x <= rect.x1;
+        x.is_finite() && y.is_finite() && across && rect.y0 <= y && y <= rect.y1
+    };
+    let corners: Option<Vec<(f64, f64)>> = points.and_then(|values| {
+        let corners = values.chunks_exact(2).map(|corner| match corner {
+            [x, y] => {
+                let number = |value| view.resolve(value).as_number();
+                Some((number(x)?, number(y)?)).filter(|corner| inside(*corner))
+            }
+            _ => None,
+        });
+        corners.collect()
+    });
+    match corners {
+        Some(corners) => corners
+            .chunks_exact(4)
+            .filter_map(|quad| <[(f64, f64); 4]>::try_from(quad).ok())
+            .collect(),
+        None => vec![[
+            (rect.x0, rect.y0),
+            (rect.x1, rect.y0),
+            (rect.x1, rect.y1),
+            (rect.x0, rect.y1),
+        ]],
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -796,5 +881,80 @@ trailer\n<< /Size 13 /Root 1 0 R >>\n%%EOF\n";
             other => panic!("expected the tree's entry, got {other:?}"),
         }
         assert!(Resolver::new(&doc).resolve_named(b"absent").is_none());
+    }
+
+    /// The entry of every named destination is the one its name alone is looked up
+    /// to: the name tree's before the catalog's own `/Dests`, the first of two of one
+    /// name, and an entry in either of its forms (12.3.2.3).
+    #[test]
+    fn the_entries_of_all_names_are_those_each_name_has() {
+        let bytes: &[u8] = b"%PDF-1.7\n\
+1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Names << /Dests 5 0 R >>\n\
+   /Dests << /one [4 0 R /Fit] /old << /D [4 0 R /Fit] >> /none 7 0 R >> >>\nendobj\n\
+2 0 obj\n<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>\nendobj\n\
+3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>\nendobj\n\
+4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>\nendobj\n\
+5 0 obj\n<< /Kids [6 0 R] >>\nendobj\n\
+6 0 obj\n<< /Limits [(one) (two)]\n\
+   /Names [(one) [3 0 R /Fit] (one) [4 0 R /Fit] (two) << /D [4 0 R /XYZ 1 2 3] >>] >>\nendobj\n\
+trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n";
+        let doc = CosDocument::open(bytes).expect("it opens");
+        let resolver = Resolver::new(&doc);
+        let named = resolver.named();
+        let page = |name: &str| {
+            let one = resolver.resolve_named(name.as_bytes());
+            let all = named.get(name.as_bytes());
+            let all = all.and_then(|entry| resolver.entry(entry));
+            assert_eq!(one, all, "{name}");
+            match one {
+                Some(Destination::Explicit { page_index, .. }) => page_index,
+                _ => None,
+            }
+        };
+        let pages = ["one", "two", "old", "none", "missing"].map(page);
+        assert_eq!(pages, [Some(0), Some(1), Some(1), None, None]);
+    }
+
+    /// A link is live over its quadrilaterals where a reader can use all of them, and
+    /// over its rectangle where it cannot: where one is cut short, is no number, or
+    /// leaves the rectangle, and where there are more of them than are asked for
+    /// (12.5.6.5).
+    #[test]
+    fn a_link_is_live_over_its_quadrilaterals_or_its_rectangle() {
+        let areas = |quads: &str, most: usize| {
+            let bytes = format!(
+                "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+                 2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n\
+                 3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200]\n\
+                 /Annots [<< /Type /Annot /Subtype /Link /Rect [90 40 10 20] {quads} >>] >>\n\
+                 endobj\ntrailer\n<< /Size 4 /Root 1 0 R >>\n%%EOF\n"
+            );
+            let doc = CosDocument::open(bytes.as_bytes()).expect("it opens");
+            let mut out = Vec::new();
+            each_link(&doc, ObjRef::new(3, 0), &mut |own, annotation, rect| {
+                assert_eq!(own, None, "it is no object of its own");
+                out.push(link_areas(&doc, annotation, rect, most));
+            });
+            assert_eq!(out.len(), 1);
+            out.remove(0)
+        };
+        let quad = "10 40 50 40 10 30 50 30";
+        let two = format!("/QuadPoints [{quad} 50 30 90 30 50 20 90 20]");
+        let read = [
+            [(10.0, 40.0), (50.0, 40.0), (10.0, 30.0), (50.0, 30.0)],
+            [(50.0, 30.0), (90.0, 30.0), (50.0, 20.0), (90.0, 20.0)],
+        ];
+        assert_eq!(areas(&two, 2), read);
+        let whole = [[(10.0, 20.0), (90.0, 20.0), (90.0, 40.0), (10.0, 40.0)]];
+        assert_eq!(areas(&two, 1), whole);
+        for quads in [
+            String::new(),
+            "/QuadPoints []".into(),
+            format!("/QuadPoints [{quad} 50 30]"),
+            "/QuadPoints [10 40 50 40 10 30 50 /x]".into(),
+            "/QuadPoints [10 40 50 40 10 30 91 30]".into(),
+        ] {
+            assert_eq!(areas(&quads, 9), whole, "{quads}");
+        }
     }
 }

@@ -15,7 +15,7 @@ mod written_support;
 use std::fmt::Write as _;
 
 use epub_support::{ocf_zip, OcfEntry};
-use tinker_pdf::export::{ExportImage, ExportWarning, Inline};
+use tinker_pdf::export::{ExportImage, ExportWarning, Inline, LinkTarget};
 use tinker_pdf::{
     DeclineReason, Document, Export, ExportBlock, ExportOptions, InferenceOptions, OpenOptions,
     TableWarning,
@@ -82,8 +82,8 @@ fn put(blocks: &[ExportBlock], depth: usize, out: &mut String) {
     }
 }
 
-/// `content` as an outline has it: what is emphasised in asterisks as Markdown
-/// has it, and an image and a formula in brackets.
+/// `content` as an outline has it: what is emphasised in asterisks and a link in
+/// brackets as Markdown has them, and an image and a formula in brackets alone.
 fn text(content: &[Inline]) -> String {
     let parts = content.iter().map(|part| match part {
         Inline::Text(text) => text.clone(),
@@ -98,9 +98,27 @@ fn text(content: &[Inline]) -> String {
             let mark = "*".repeat(usize::from(*emphasis) + 2 * usize::from(*strong));
             format!("{mark}{}{mark}", text(content))
         }
+        Inline::Link { target, content } => format!("[{}]({})", text(content), goes(target)),
         other => format!("[{other:?}]"),
     });
     parts.collect()
+}
+
+/// Where a link goes, as an outline has it.
+fn goes(target: &LinkTarget) -> String {
+    let name = |named: &Option<String>| match named {
+        Some(name) => format!(" {name:?}"),
+        None => String::new(),
+    };
+    match target {
+        LinkTarget::Uri(uri) => uri.clone(),
+        LinkTarget::Page { page, named } => format!("page {page}{}", name(named)),
+        LinkTarget::Remote { file, page, named } => {
+            let page = page.map_or(String::new(), |page| format!(" page {page}"));
+            format!("{file}{page}{}", name(named))
+        }
+        other => format!("{other:?}"),
+    }
 }
 
 fn shown(image: &ExportImage) -> String {
@@ -210,14 +228,17 @@ fn book(style: &str, body: &str, options: &OpenOptions) -> Document {
 /// reads as U+2265, `/F2` one that sets the same ideographs down the page, two
 /// bytes each, `/F3` one whose letters read as the Hebrew ones from U+05D0 on,
 /// `/Im0` an image, object 30, and `/Fm0` object 40, where that is a form. `/B0`,
-/// `/I0` and `/Z0` are Helvetica's bold, its oblique and its bold oblique, and
-/// `/B1`, `/I1` and `/I2` faces that are not named so and say it otherwise: one
-/// flagged bold, one flagged italic and one whose angle is stated.
+/// `/I0` and `/Z0` are Helvetica's bold, its oblique and its bold oblique, `/C0` is
+/// Courier, and `/B1`, `/I1` and `/I2` faces that are not named so and say it
+/// otherwise: one flagged bold, one flagged italic and one whose angle is stated.
+/// Object 60 is the first page's annotations and so on, 58 the catalog's `/Dests` and
+/// 59 its tree of named destinations, where there are such.
 fn tagged(pages: &[&str], tree: &str, objects: &[(u32, String)]) -> Document {
     let mut file: Vec<(u32, String)> = Vec::new();
     let kids = 10..10 + u32::try_from(pages.len()).expect("a few pages");
     let kids: String = kids.map(|page| format!("{page} 0 R ")).collect();
-    let catalog = "<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 5 0 R >>";
+    let catalog = "<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 5 0 R /Dests 58 0 R \
+                   /Names << /Dests 59 0 R >> >>";
     file.push((1, catalog.to_string()));
     let count = pages.len();
     file.push((
@@ -244,6 +265,8 @@ fn tagged(pages: &[&str], tree: &str, objects: &[(u32, String)]) -> Document {
     for (number, name) in [(32, "Bold"), (33, "Oblique"), (34, "BoldOblique")] {
         file.push((number, format!("{face}-{name} >>")));
     }
+    let typed = "<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>";
+    file.push((38, typed.to_string()));
     for (number, says) in [
         (35, "/Flags 262176"),
         (36, "/Flags 96"),
@@ -258,10 +281,13 @@ fn tagged(pages: &[&str], tree: &str, objects: &[(u32, String)]) -> Document {
     }
     for (at, content) in (0u32..).zip(pages) {
         let page = format!(
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 240] /Contents {} 0 R /Resources \
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 240] /Contents {} 0 R /Annots {} 0 R \
+             /Resources \
              << /Font << /F0 3 0 R /F1 4 0 R /F2 7 0 R /F3 9 0 R /B0 32 0 R /I0 33 0 R /Z0 34 0 R \
-             /B1 35 0 R /I1 36 0 R /I2 37 0 R >> /XObject << /Im0 30 0 R /Fm0 40 0 R >> >> >>",
-            20 + at
+             /B1 35 0 R /I1 36 0 R /I2 37 0 R /C0 38 0 R >> \
+             /XObject << /Im0 30 0 R /Fm0 40 0 R >> >> >>",
+            20 + at,
+            60 + at
         );
         file.push((10 + at, page));
         file.push((20 + at, stream("", content)));
@@ -2869,4 +2895,320 @@ fn a_mark_goes_on_over_what_stands_in_it() {
         p The paragraph opens with a letter that is set to drop into its rows, and in bold, as such a letter often is, and that marks no word of it at all.
         ";
     exports_with(&untagged(&[page]), &hidden(), wanted, &[]);
+}
+
+/// The annotation of a link over `rect` that does what `does` says.
+fn link(rect: [u32; 4], does: &str) -> String {
+    let [left, foot, right, top] = rect;
+    format!("<< /Type /Annot /Subtype /Link /Rect [{left} {foot} {right} {top}] {does} >>")
+}
+
+/// `/A` of a link to a URI.
+fn to(uri: &str) -> String {
+    format!("/A << /S /URI /URI ({uri}) >>")
+}
+
+/// A line of text: where it is down the page, and its runs, each with the link that is
+/// round it.
+type Linked<'t> = (u32, Vec<(&'t str, Option<usize>)>);
+
+/// A document of two pages, the first of which has `paragraphs`, each of whose
+/// characters is six points wide, and links that do what `links` say. A link is live
+/// from two points before each of its runs to two past it, and where it is round no
+/// run, at the foot of the page. In the structure tree a `Link` element holds the runs of
+/// each with its annotation, over a line's end too.
+fn linked(paragraphs: &[Vec<Linked>], links: &[String], others: &[(u32, String)]) -> Document {
+    let (mut content, mut tree) = (String::new(), String::new());
+    let mut areas: Vec<Vec<[u32; 4]>> = vec![Vec::new(); links.len()];
+    let mut mcid = 0u32;
+    for lines in paragraphs {
+        let mut kids = String::new();
+        let mut open: Option<(usize, String)> = None;
+        let end = |open: &mut Option<(usize, String)>| {
+            let link = open.take().map(|(link, kids)| {
+                let own = format!("{kids} << /Type /OBJR /Obj {} 0 R >>", 70 + link);
+                element("Link", 0, &own, "")
+            });
+            link.unwrap_or_default()
+        };
+        for (y, runs) in lines {
+            let mut x = 40;
+            for (text, link) in runs {
+                let _ = writeln!(
+                    content,
+                    "/Span << /MCID {mcid} >> BDC BT /C0 10 Tf {x} {y} Td ({text}) Tj ET EMC"
+                );
+                let right = x + 6 * u32::try_from(text.len()).expect("a short line");
+                if let Some(link) = link {
+                    areas[*link].push([x - 2, y - 2, right + 2, y + 8]);
+                }
+                if open.as_ref().map(|(open, _)| *open) != *link {
+                    kids += &end(&mut open);
+                }
+                match link {
+                    Some(link) => {
+                        let (_, kids) = open.get_or_insert_with(|| (*link, String::new()));
+                        let _ = write!(kids, " {mcid}");
+                    }
+                    None => {
+                        let _ = write!(kids, " {mcid}");
+                    }
+                }
+                (x, mcid) = (right, mcid + 1);
+            }
+        }
+        kids += &end(&mut open);
+        tree += &element("P", 0, &kids, "");
+    }
+    let mut objects = others.to_vec();
+    let numbers: String = (0..links.len())
+        .map(|link| format!("{} 0 R ", 70 + link))
+        .collect();
+    objects.push((60, format!("[{numbers}]")));
+    for ((number, does), areas) in (70u32..).zip(links).zip(areas) {
+        let whole = areas.iter().copied().reduce(|a, b| {
+            [
+                a[0].min(b[0]),
+                a[1].min(b[1]),
+                a[2].max(b[2]),
+                a[3].max(b[3]),
+            ]
+        });
+        let quads = areas.iter().map(|[left, foot, right, top]| {
+            format!("{left} {top} {right} {top} {left} {foot} {right} {foot} ")
+        });
+        let quads = match areas.len() {
+            0 | 1 => String::new(),
+            _ => format!("/QuadPoints [{}]", quads.collect::<String>()),
+        };
+        let whole = whole.unwrap_or([40, 10, 200, 20]);
+        objects.push((number, link(whole, &format!("{does} {quads}"))));
+    }
+    tagged(&[&content, ""], &format!("[{tree}]"), &objects)
+}
+
+/// **A link marks exactly the characters it is over, with where it goes** (FT-25.7): a
+/// URI, a page of the document, a named destination in either of its tables and a place
+/// in another file, a link over a line's end by its `/QuadPoints` and one round a part
+/// of a word; by the tree's `Link` elements and, with that hidden, by where the links
+/// are. One that is round nothing or goes nowhere is named, and one that no one can
+/// follow is none.
+#[test]
+fn links_mark_exactly_their_characters() {
+    let paragraphs = [
+        vec![(
+            200,
+            vec![
+                ("By ", None),
+                ("its URI", Some(0)),
+                (", a ", None),
+                ("page", Some(1)),
+                (", a ", None),
+                ("name", Some(2)),
+                (" or ", None),
+                ("an old", Some(3)),
+                (" one.", None),
+            ],
+        )],
+        vec![
+            (170, vec![("One over ", None), ("the end", Some(4))]),
+            (
+                158,
+                vec![
+                    ("of a line", Some(4)),
+                    (", and half a w", None),
+                    ("or", Some(5)),
+                    ("d.", None),
+                ],
+            ),
+        ],
+        vec![(
+            128,
+            vec![
+                ("Of ", None),
+                ("two", Some(6)),
+                (" ", None),
+                ("files", Some(7)),
+                (", or of ", None),
+                ("none", Some(8)),
+                (" and ", None),
+                ("not seen", Some(9)),
+                (".", None),
+            ],
+        )],
+    ];
+    let links = [
+        to("https://example.com/a?b=c&d"),
+        "/Dest [11 0 R /XYZ 0 100 null]".into(),
+        "/A << /S /GoTo /D (chapter) >>".into(),
+        "/Dest /old".into(),
+        to("https://example.com/over"),
+        to("https://example.com/\\303\\251\\377"),
+        "/A << /S /GoToR /F (other.pdf) /D [4 /Fit] >>".into(),
+        "/A << /S /GoToR /F << /Type /Filespec /F (b.pdf) >> /D (there) >>".into(),
+        "/A << /S /JavaScript /JS (app.beep) >>".into(),
+        format!("/F 2 {}", to("https://example.com/hidden")),
+        to("https://example.com/none"),
+        "/Dest (missing)".into(),
+    ];
+    let others = [
+        (
+            58,
+            "<< /old << /D [10 0 R /Fit] >> /chapter [10 0 R /Fit] >>".to_string(),
+        ),
+        (59, "<< /Names [(chapter) [11 0 R /Fit]] >>".to_string()),
+    ];
+    let doc = linked(&paragraphs, &links, &others);
+    let wanted = r#"
+        page 0
+        p By [its URI](https://example.com/a?b=c&d), a [page](page 1), a [name](page 1 "chapter") or [an old](page 0 "old") one.
+        p One over [the end of a line](https://example.com/over), and half a w[or](https://example.com/é%FF)d.
+        p Of [two](other.pdf page 4) [files](b.pdf "there"), or of none and not seen.
+        page 1
+        "#;
+    let warnings = [
+        ExportWarning::LinkGoesNowhere { page: 0, index: 8 },
+        ExportWarning::LinkHoldsNoText { page: 0, index: 10 },
+        ExportWarning::LinkGoesNowhere { page: 0, index: 11 },
+    ];
+    exports_with(&doc, &ExportOptions::default(), wanted, &warnings);
+    exports_with(&doc, &hidden(), wanted, &warnings);
+    let listed = doc.page(0).expect("the first page").links();
+    assert_eq!(listed.len(), links.len(), "each at its place among them");
+}
+
+/// What a `Link` element claims is the link's wherever the annotation is, and one that
+/// claims nothing leaves its link to what it is over, as a page with no tree does. Of
+/// two over one text the last is the one, a link whose `/QuadPoints` leave its `/Rect`
+/// is live over that, and one that takes in a picture is the picture's where it is over
+/// most of it.
+#[test]
+fn a_link_is_an_element_s_or_else_what_it_is_over() {
+    let at = |mcid: u32, x: u32, y: u32, text: &str| {
+        format!("/Span << /MCID {mcid} >> BDC BT /C0 10 Tf {x} {y} Td ({text}) Tj ET EMC\n")
+    };
+    let objr = |number: u32| format!("<< /Type /OBJR /Obj {number} 0 R >>");
+    let content = [
+        at(0, 40, 200, "Here "),
+        at(1, 70, 200, "or there"),
+        at(2, 40, 170, "Two "),
+        at(3, 64, 170, "of them"),
+        at(4, 40, 140, "Out of bounds"),
+        "/Figure << /MCID 5 >> BDC q 60 0 0 40 40 80 cm /Im0 Do Q EMC\n".to_string(),
+        "/Figure << /MCID 6 >> BDC q 60 0 0 40 140 80 cm /Im0 Do Q EMC\n".to_string(),
+        at(7, 40, 40, "Over"),
+        at(8, 40, 28, "a line"),
+    ];
+    let kids = |kids: &str| element("P", 0, kids, "");
+    let tree = [
+        kids(&format!(
+            "{} 1",
+            element("Link", 0, &format!("0 {}", objr(70)), "")
+        )),
+        kids(&format!("2 {} 3", element("Link", 0, &objr(71), ""))),
+        kids("4"),
+        element("Figure", 0, "5", "/Alt (whole)"),
+        element("Figure", 0, "6", "/Alt (a part)"),
+        kids(&element(
+            "Link",
+            0,
+            &format!("7 {} 8 {}", objr(76), objr(77)),
+            "",
+        )),
+    ];
+    let quads = |[left, foot, right, top]: [u32; 4]| {
+        format!("/QuadPoints [{left} {top} {right} {top} {left} {foot} {right} {foot}]")
+    };
+    let annotations = [
+        link([69, 198, 119, 208], &to("https://example.com/a")),
+        link([64, 168, 106, 178], &to("https://example.com/under")),
+        link([64, 168, 106, 178], &to("https://example.com/b")),
+        link(
+            [40, 138, 58, 148],
+            &format!(
+                "{} {}",
+                to("https://example.com/c"),
+                quads([40, 138, 118, 148])
+            ),
+        ),
+        link([30, 75, 105, 125], &to("https://example.com/d")),
+        link([150, 90, 180, 110], &to("https://example.com/e")),
+        link([40, 38, 64, 48], &to("https://example.com/f")),
+        link([40, 26, 76, 36], &to("https://example.com/f")),
+    ];
+    let numbers: String = (70..78).map(|number| format!("{number} 0 R ")).collect();
+    let mut objects: Vec<(u32, String)> = (70u32..).zip(annotations).collect();
+    objects.push((60, format!("[{numbers}]")));
+    let doc = tagged(
+        &[&content.concat()],
+        &format!("[{}]", tree.concat()),
+        &objects,
+    );
+    let wanted = |first: &str, images: [&str; 2]| {
+        format!(
+            r#"
+        page 0
+        p {first}
+        p Two [of them](https://example.com/b)
+        p [Out](https://example.com/c) of bounds
+        p [[img {}]](https://example.com/d)
+        img {}
+        p [Over a line](https://example.com/f)
+        "#,
+            images[0], images[1]
+        )
+    };
+    let warnings = [ExportWarning::LinkHoldsNoText { page: 0, index: 5 }];
+    let stated = wanted(
+        "[Here](https://example.com/a) or there",
+        [r#""whole" 0/0/0"#, r#""a part" 0/0/1"#],
+    );
+    exports_with(&doc, &ExportOptions::default(), &stated, &warnings);
+    let read = wanted(
+        "Here [or there](https://example.com/a)",
+        [r#""-" 0/0/0"#, r#""-" 0/0/1"#],
+    );
+    exports_with(&doc, &hidden(), &read, &warnings);
+}
+
+/// The links of a converted document are the ones its source has, round what they are
+/// round there: an emphasis, a part of a heading, and a text that a line's end cuts,
+/// which the page has a link on each line for; and a page of more links than are read
+/// says so.
+#[test]
+fn a_converted_document_s_links_are_its_source_s() {
+    let source = "\
+# Of [links](https://example.com/links)
+
+A [*long* one](https://example.com/long), of which there is so much that the line which holds it \
+[has no room for all the words that there are in it](https://example.com/wrapped), and *so [on](#more)*.
+
+## More
+";
+    let doc = markdown(source, &OpenOptions::at_page(300.0, 400.0));
+    let wanted = "
+        page 0
+        h1 Of [links](https://example.com/links)
+        p A [*long* one](https://example.com/long), of which there is so much that the line which holds it [has no room for all the words that there are in it](https://example.com/wrapped), and *so [on](page 0)*.
+        h2 More
+        ";
+    exports(&doc, wanted);
+    exports_with(&doc, &hidden(), wanted, &[]);
+
+    let page = "/Span << /MCID 0 >> BDC BT /C0 10 Tf 40 200 Td (Here) Tj ET EMC";
+    let objects = [
+        (60, format!("[{}]", "70 0 R ".repeat(5000))),
+        (70, link([40, 198, 64, 208], &to("https://example.com/"))),
+    ];
+    let doc = tagged(&[page], &element("P", 0, "0", ""), &objects);
+    let wanted = "
+        page 0
+        p [Here](https://example.com/)
+        ";
+    exports_with(
+        &doc,
+        &hidden(),
+        wanted,
+        &[ExportWarning::LinksUnread { page: 0 }],
+    );
 }

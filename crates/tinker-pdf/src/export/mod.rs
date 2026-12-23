@@ -14,8 +14,8 @@
 //! Every block's text is put together one way ([`text`]): a line's characters
 //! as the page's text has them, a space wherever they are set apart, one for a
 //! line's end — but none between two characters of a script that sets none —
-//! and a word a line's end cuts at a hyphen in one piece, with its emphasis round
-//! the parts of it that have some ([`marks`]).
+//! and a word a line's end cuts at a hyphen in one piece, with its emphasis and its
+//! links round the parts of it that have some ([`marks`], [`links`]).
 
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -32,6 +32,7 @@ use crate::Document;
 
 pub(crate) mod classify;
 mod inferred;
+mod links;
 mod marks;
 mod tagged;
 mod text;
@@ -144,6 +145,41 @@ pub enum Inline {
         emphasis: bool,
         /// What it says.
         content: Vec<Inline>,
+    },
+    /// A part of the text that a link is round, an image alone among them: one an
+    /// element of the structure tree holds the link of, or else whatever the page
+    /// draws where the link can be followed.
+    Link {
+        /// Where the link goes.
+        target: LinkTarget,
+        /// What it is round, with no white space at its ends.
+        content: Vec<Inline>,
+    },
+}
+
+/// Where a link goes ([`Inline::Link`]).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[non_exhaustive]
+pub enum LinkTarget {
+    /// A URI (12.6.4.7) as the document states it, relative where it is stated so. A
+    /// byte of it that is of no character is written as `%` and its two digits.
+    Uri(String),
+    /// A page of the document.
+    Page {
+        /// The page, from 0, one of those exported or not.
+        page: u32,
+        /// The destination's name, for a link that states a name and no page
+        /// (12.3.2.3).
+        named: Option<String>,
+    },
+    /// Another file (12.6.4.3).
+    Remote {
+        /// The file, as the link specifies it.
+        file: String,
+        /// The page of that file, from 0, where the link states one.
+        page: Option<u32>,
+        /// The name of a destination in it, where the link states that.
+        named: Option<String>,
     },
 }
 
@@ -299,6 +335,29 @@ pub enum ExportWarning {
         /// The page, from 0.
         page: u32,
     },
+    /// A link is round nothing the export has: the page draws nothing where it can
+    /// be followed, or nothing but what is left out.
+    LinkHoldsNoText {
+        /// The page, from 0.
+        page: u32,
+        /// Its place among [`crate::Page::links`].
+        index: usize,
+    },
+    /// A link goes nowhere that a [`LinkTarget`] is: it states no destination, or
+    /// one the document does not have, or does something other than go to one, as a
+    /// script does. What it is round is not marked.
+    LinkGoesNowhere {
+        /// The page, from 0.
+        page: u32,
+        /// Its place among [`crate::Page::links`].
+        index: usize,
+    },
+    /// A page has more links than are read of one, or more of them on one another:
+    /// what is left of them marks nothing.
+    LinksUnread {
+        /// The page, from 0.
+        page: u32,
+    },
 }
 
 impl ExportWarning {
@@ -311,7 +370,10 @@ impl ExportWarning {
             | ExportWarning::Unclaimed { page, .. }
             | ExportWarning::Table { page, .. }
             | ExportWarning::FigureUnplaced { page }
-            | ExportWarning::FormulaUnread { page } => *page,
+            | ExportWarning::FormulaUnread { page }
+            | ExportWarning::LinkHoldsNoText { page, .. }
+            | ExportWarning::LinkGoesNowhere { page, .. }
+            | ExportWarning::LinksUnread { page } => *page,
         }
     }
 }

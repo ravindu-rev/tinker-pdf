@@ -800,6 +800,7 @@ impl Sheets {
     fn write(mut self) -> Pages {
         let (pages, written) = blocks::write(&mut self);
         self.warnings.extend(self.drawn.unwritten(&written));
+        self.warnings.extend(self.drawn.links.warnings(|_| true));
         Pages {
             pages,
             warnings: self.warnings,

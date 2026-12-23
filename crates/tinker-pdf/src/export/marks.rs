@@ -1,15 +1,15 @@
-//! What the parts of a text are marked with: strong, or emphasised
-//! (`docs/design/markdown-export.md`, "Emphasis").
+//! What the parts of a text are marked with: strong, emphasised, or a link's
+//! (`docs/design/markdown-export.md`, "Emphasis" and "Links").
 //!
 //! Where the structure tree marks any text, with `Em` and `Strong`, its marks are
 //! what the document says. Where it marks none, or there is none, how the characters
 //! are drawn says it: strong in a bold face or emboldened by a stroke, emphasised in
 //! a face that states it is an italic ([`Faces`]) or slanted by how it is set
-//! ([`is_slanted`]).
+//! ([`is_slanted`]). Which link a text is of, [`super::links`] says.
 //!
 //! A block's text has its marks round it as runs ([`marked`]): one round as much as
 //! goes on being marked so, with no white space at its ends, and one in another
-//! where that goes on for longer.
+//! where that goes on for longer. A link is round all it holds and nothing cuts it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -17,8 +17,7 @@ use std::ops::Range;
 use tinker_pdf_content::Quad;
 use tinker_pdf_cos::ObjRef;
 
-use super::text::OBJECT;
-use super::{ExportBlock, Inline};
+use super::{ExportBlock, Inline, LinkTarget};
 use crate::{fontlist, fonts, Page};
 
 /// What a part of a text is marked with.
@@ -26,14 +25,17 @@ use crate::{fontlist, fonts, Page};
 pub(super) struct Marks {
     pub(super) strong: bool,
     pub(super) emphasis: bool,
+    /// Where the link goes that it is of, in [`super::links::Links::targets`].
+    pub(super) link: Option<u32>,
 }
 
 impl Marks {
-    /// What either is marked with.
+    /// What is marked with `other` in what is marked with this.
     pub(super) fn with(self, other: Marks) -> Marks {
         Marks {
             strong: self.strong || other.strong,
             emphasis: self.emphasis || other.emphasis,
+            link: other.link.or(self.link),
         }
     }
 
@@ -42,6 +44,7 @@ impl Marks {
         Marks {
             strong: self.strong && other.strong,
             emphasis: self.emphasis && other.emphasis,
+            link: self.link.filter(|_| self.link == other.link),
         }
     }
 
@@ -50,6 +53,7 @@ impl Marks {
         Marks {
             strong: self.strong && !other.strong,
             emphasis: self.emphasis && !other.emphasis,
+            link: self.link.filter(|_| self.link != other.link),
         }
     }
 }
@@ -102,113 +106,202 @@ pub(super) fn is_slanted(quad: &Quad) -> Option<bool> {
     (whole > 0.0 && whole.is_finite()).then_some(turned * turned > FIVE_DEGREES * whole)
 }
 
-/// A part of a block's text that is marked alike, or what stands between two such.
-#[derive(Clone, Debug)]
-struct Run {
+/// A part of a block's text that is marked alike, or an image or a formula in it.
+#[derive(Debug)]
+pub(super) struct Part {
     /// Where it is in the text.
-    range: Range<usize>,
-    marks: Marks,
-    /// Whether it is white space, an image or a formula, no more: it is marked with
-    /// what the text at either side of it is, and no mark starts with it.
-    between: bool,
+    pub(super) range: Range<usize>,
+    /// What it is marked with; an image or a formula with no more than its link.
+    pub(super) marks: Marks,
+    pub(super) object: Option<Inline>,
 }
 
-/// `text` as what a block says, with the marks that the parts of it `parts` have
-/// round them and each [`OBJECT`] what `objects` has for it.
-pub(super) fn marked(
-    text: &str,
-    parts: &[(Range<usize>, Marks)],
-    objects: Vec<(usize, Inline)>,
-) -> Vec<Inline> {
+/// What a [`Run`] of a block's text is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum What {
+    /// Characters, white space at neither end.
+    Text,
+    /// An image or a formula, which has no emphasis of its own: it has that of the
+    /// text round it.
+    Object,
+    /// White space, which has the marks of what is at both sides of it.
+    Space,
+}
+
+/// A part of a block's text on its way to being marked.
+#[derive(Clone, Debug)]
+struct Run {
+    range: Range<usize>,
+    what: What,
+    marks: Marks,
+}
+
+/// `text` as what a block says, with the marks of its `parts` round them, and each
+/// link going where `targets` has it going.
+pub(super) fn marked(text: &str, parts: Vec<Part>, targets: &[LinkTarget]) -> Vec<Inline> {
     let mut runs: Vec<Run> = Vec::with_capacity(2 * parts.len() + 1);
-    let mut last: Option<(usize, Marks)> = None;
-    for (range, marks) in parts {
-        // A space no line is broken at is a character of a part, and white space.
-        let own = text.get(range.start..range.end.min(text.len()));
-        let own = own.unwrap_or_default();
-        let start = range.start + own.len() - own.trim_start().len();
-        let range = start..start + own.trim().len();
+    let mut objects = Vec::new();
+    let mut end = 0usize;
+    let space = |range| Run {
+        range,
+        what: What::Space,
+        marks: Marks::default(),
+    };
+    for part in parts {
+        let mut range = part.range;
+        let what = if part.object.is_some() {
+            What::Object
+        } else {
+            // A space no line is broken at is a character of a part, and white space.
+            let own = text.get(range.clone()).unwrap_or_default();
+            range.start += own.len() - own.trim_start().len();
+            range.end = range.start + own.trim().len();
+            What::Text
+        };
         if range.is_empty() {
             continue;
         }
-        let from = last.map_or(0, |(end, _)| end);
-        if from < range.start {
-            runs.push(Run {
-                range: from..range.start,
-                marks: last.map_or(Marks::default(), |(_, before)| before.shared(*marks)),
-                between: true,
-            });
+        if end < range.start {
+            runs.push(space(end..range.start));
         }
-        last = Some((range.end, *marks));
+        end = range.end;
+        objects.extend(part.object);
         runs.push(Run {
             range,
-            marks: *marks,
-            between: false,
+            what,
+            marks: part.marks,
         });
     }
-    let from = last.map_or(0, |(end, _)| end);
-    if from < text.len() {
-        runs.push(Run {
-            range: from..text.len(),
-            marks: Marks::default(),
-            between: true,
-        });
+    if end < text.len() {
+        runs.push(space(end..text.len()));
+    }
+
+    // What stands between two texts, by the one before it, and then by both.
+    let mut side = Marks::default();
+    for run in &mut runs {
+        run.marks = match run.what {
+            What::Text => run.marks,
+            What::Object => Marks {
+                link: run.marks.link,
+                ..side
+            },
+            What::Space => side,
+        };
+        side = run.marks;
+    }
+    let mut side = Marks::default();
+    for run in runs.iter_mut().rev() {
+        run.marks = match run.what {
+            What::Text => run.marks,
+            What::Object => Marks {
+                link: run.marks.link,
+                ..run.marks.shared(side)
+            },
+            What::Space => run.marks.shared(side),
+        };
+        side = run.marks;
     }
     let mut writer = Writer {
         text,
-        objects: objects.into_iter().peekable(),
+        targets,
+        objects: objects.into_iter(),
     };
     writer.nest(&runs, Marks::default())
 }
 
 struct Writer<'t> {
     text: &'t str,
-    objects: std::iter::Peekable<std::vec::IntoIter<(usize, Inline)>>,
+    targets: &'t [LinkTarget],
+    /// The images and the formulas that have yet to be met.
+    objects: std::vec::IntoIter<Inline>,
 }
 
 impl Writer<'_> {
     /// `runs`, which stand in the marks `open`, with the others they have round
-    /// them: the one that goes on for the longest first.
+    /// them: the one that goes on for the longest first, and a link before an
+    /// emphasis that ends where it does or in it.
     fn nest(&mut self, mut runs: &[Run], open: Marks) -> Vec<Inline> {
         let mut out: Vec<Inline> = Vec::new();
         while let Some(first) = runs.first() {
             let own = first.marks.past(open);
-            if first.between || own == Marks::default() {
-                self.say(first.range.clone(), &mut out);
-                runs = runs.get(1..).unwrap_or_default();
-                continue;
-            }
-            let far = |marked: fn(&Marks) -> bool| {
-                let on = runs.iter().take_while(|run| marked(&run.marks.past(open)));
+            let far = |marked: &dyn Fn(Marks) -> bool| {
+                let on = runs.iter().take_while(|run| marked(run.marks.past(open)));
                 on.count()
             };
-            let (strong, emphasis) = (far(|m| m.strong), far(|m| m.emphasis));
-            let far = strong.max(emphasis);
-            let here = Marks {
-                strong: strong == far,
-                emphasis: emphasis == far,
+            let link = own.link.filter(|_| first.what != What::Space);
+            let linked = link.map_or(0, |link| far(&|marks| marks.link == Some(link)));
+            let is_text = first.what == What::Text;
+            let strong = if own.strong && is_text {
+                far(&|marks| marks.strong)
+            } else {
+                0
             };
-            let content = self.nest(runs.get(..far).unwrap_or_default(), open.with(here));
-            out.push(Inline::Emphasis {
-                strong: here.strong,
-                emphasis: here.emphasis,
-                content,
-            });
-            runs = runs.get(far..).unwrap_or_default();
+            let emphasis = if own.emphasis && is_text {
+                far(&|marks| marks.emphasis)
+            } else {
+                0
+            };
+            let target = link.and_then(|link| self.targets.get(link as usize));
+            let (part, rest) = if let Some(target) =
+                target.filter(|_| linked >= strong.max(emphasis))
+            {
+                let (within, rest) = runs.split_at(linked);
+                let inside = Marks {
+                    link,
+                    ..Marks::default()
+                };
+                let content = self.nest(within, open.with(inside));
+                (
+                    Some(Inline::Link {
+                        target: target.clone(),
+                        content,
+                    }),
+                    rest,
+                )
+            } else if strong.max(emphasis) > 0 {
+                let (strong, emphasis) = (uncut(runs, strong, open), uncut(runs, emphasis, open));
+                let (within, rest) = runs.split_at(strong.max(emphasis));
+                let inside = Marks {
+                    strong: strong == within.len(),
+                    emphasis: emphasis == within.len(),
+                    link: None,
+                };
+                let content = self.nest(within, open.with(inside));
+                let part = Inline::Emphasis {
+                    strong: inside.strong,
+                    emphasis: inside.emphasis,
+                    content,
+                };
+                (Some(part), rest)
+            } else {
+                match first.what {
+                    What::Object => out.extend(self.objects.next()),
+                    _ => put(
+                        &mut out,
+                        self.text.get(first.range.clone()).unwrap_or_default(),
+                    ),
+                }
+                (None, runs.get(1..).unwrap_or_default())
+            };
+            out.extend(part);
+            runs = rest;
         }
         out
     }
+}
 
-    /// Adds what is at `range` of the text.
-    fn say(&mut self, range: Range<usize>, out: &mut Vec<Inline>) {
-        let mut from = range.start;
-        while let Some((at, object)) = self.objects.next_if(|(at, _)| *at < range.end) {
-            put(out, self.text.get(from..at).unwrap_or_default());
-            out.push(object);
-            from = at + OBJECT.len_utf8();
-        }
-        put(out, self.text.get(from..range.end).unwrap_or_default());
-    }
+/// How many of the first `far` of `runs`, which stand in the marks `open`, a mark
+/// can be round: all, but where that would end in the middle of a link, up to where
+/// the link starts, and no white space before it.
+fn uncut(runs: &[Run], far: usize, open: Marks) -> usize {
+    let link = |run: &Run| run.marks.past(open).link;
+    let next = runs.get(far).and_then(link);
+    let within = runs.get(..far).unwrap_or_default().iter().rev();
+    let mut within = within
+        .skip_while(|run| next.is_some() && link(run) == next)
+        .peekable();
+    while within.next_if(|run| run.what != What::Text).is_some() {}
+    within.count()
 }
 
 /// Adds `text` to `out`, with the text that ends it as one.
@@ -225,39 +318,56 @@ fn put(out: &mut Vec<Inline>, text: &str) {
 /// `content` without the strong mark where all of its text has it: a heading in bold
 /// is a heading, and the bold says no more of it.
 pub(super) fn not_strong(content: Vec<Inline>) -> Vec<Inline> {
-    let is_strong = |part: &Inline| match part {
-        Inline::Emphasis { strong, .. } => *strong,
-        Inline::Text(text) => text.trim().is_empty(),
-        Inline::Image(_) | Inline::Formula(_) => true,
-    };
-    if !content.iter().all(is_strong) {
+    if !is_strong(&content) {
         return content;
     }
-    let mut out: Vec<Inline> = Vec::with_capacity(content.len());
+    let mut out = Vec::with_capacity(content.len());
+    weaken(content, &mut out);
+    out
+}
+
+/// Whether all the text of `content` is strong.
+fn is_strong(content: &[Inline]) -> bool {
+    content.iter().all(|part| match part {
+        Inline::Emphasis {
+            strong, content, ..
+        } => *strong || is_strong(content),
+        Inline::Link { content, .. } => is_strong(content),
+        Inline::Text(text) => text.trim().is_empty(),
+        Inline::Image(_) | Inline::Formula(_) => true,
+    })
+}
+
+/// Adds `content` to `out` with none of it strong.
+fn weaken(content: Vec<Inline>, out: &mut Vec<Inline>) {
     for part in content {
         match part {
             Inline::Emphasis {
                 emphasis: false,
                 content,
                 ..
-            } => {
-                for part in content {
-                    match part {
-                        Inline::Text(text) => put(&mut out, &text),
-                        part => out.push(part),
-                    }
-                }
+            } => weaken(content, out),
+            Inline::Emphasis { content, .. } => {
+                let mut inside = Vec::with_capacity(content.len());
+                weaken(content, &mut inside);
+                out.push(Inline::Emphasis {
+                    strong: false,
+                    emphasis: true,
+                    content: inside,
+                });
             }
-            Inline::Emphasis { content, .. } => out.push(Inline::Emphasis {
-                strong: false,
-                emphasis: true,
-                content,
-            }),
-            Inline::Text(text) => put(&mut out, &text),
+            Inline::Link { target, content } => {
+                let mut inside = Vec::with_capacity(content.len());
+                weaken(content, &mut inside);
+                out.push(Inline::Link {
+                    target,
+                    content: inside,
+                });
+            }
+            Inline::Text(text) => put(out, &text),
             part => out.push(part),
         }
     }
-    out
 }
 
 /// `blocks`, which the head of a row or of a column of a table holds, without the
@@ -274,7 +384,8 @@ pub(super) fn head(blocks: &mut [ExportBlock]) {
 mod tests {
     use super::*;
 
-    /// `content` as Markdown marks it, with an image as `!`.
+    /// `content` as Markdown marks it, with an image as `!`, and a link going where its
+    /// number says.
     fn written(content: &[Inline]) -> String {
         let parts = content.iter().map(|part| match part {
             Inline::Text(text) => text.clone(),
@@ -286,34 +397,47 @@ mod tests {
                 let mark = "*".repeat(usize::from(*emphasis) + 2 * usize::from(*strong));
                 format!("{mark}{}{mark}", written(content))
             }
+            Inline::Link {
+                target: LinkTarget::Page { page, .. },
+                content,
+            } => format!("[{}]({page})", written(content)),
             _ => "!".to_string(),
         });
         parts.collect()
     }
 
-    /// `words` with a space between, each marked as the asterisks before it say, and
-    /// `!` an image.
+    /// `words` with a space between, each marked as the asterisks before it say and of
+    /// the link whose number, of one figure, and a colon are before those, and `!` an
+    /// image.
     fn read(words: &str) -> Vec<Inline> {
-        let (mut text, mut parts, mut objects) = (String::new(), Vec::new(), Vec::new());
+        let targets: Vec<LinkTarget> = (0..9)
+            .map(|page| LinkTarget::Page { page, named: None })
+            .collect();
+        let (mut text, mut parts) = (String::new(), Vec::new());
         for word in words.split(' ') {
             if !text.is_empty() {
                 text.push(' ');
             }
             let start = text.len();
-            if word == "!" {
-                objects.push((start, Inline::Image(super::super::ExportImage::default())));
-                text.push(OBJECT);
-                continue;
-            }
+            let (link, word) = match word.split_once(':') {
+                Some((link, word)) => (link.parse().ok(), word),
+                None => (None, word),
+            };
             let says = word.trim_start_matches('*');
             let marks = Marks {
                 strong: word.len() - says.len() >= 2,
                 emphasis: (word.len() - says.len()) % 2 == 1,
+                link,
             };
+            let image = (says == "!").then(|| Inline::Image(super::super::ExportImage::default()));
             text.push_str(says);
-            parts.push((start..text.len(), marks));
+            parts.push(Part {
+                range: start..text.len(),
+                marks,
+                object: image,
+            });
         }
-        marked(&text, &parts, objects)
+        marked(&text, parts, &targets)
     }
 
     #[test]
@@ -337,7 +461,33 @@ mod tests {
         // Nor is a space at an end of it that no line is broken at.
         as_read("*\u{A0}one\u{A0} two", "\u{A0}*one*\u{A0} two");
         as_read("one *\u{A0} two", "one \u{A0} two");
-        assert!(marked("", &[], Vec::new()).is_empty());
+        assert!(marked("", Vec::new(), &[]).is_empty());
+    }
+
+    #[test]
+    fn a_link_is_round_all_it_holds_and_nothing_cuts_it() {
+        let as_read = |words: &str, wanted: &str| {
+            assert_eq!(written(&read(words)), wanted, "{words}");
+        };
+        as_read("1:one 1:two three", "[one two](1) three");
+        as_read("1:one 2:two", "[one](1) [two](2)");
+        // Round an emphasis that is on all of it, and in one that is on more.
+        as_read("1:*one 1:*two", "[*one two*](1)");
+        as_read("*one 1:*two *three", "*one [two](1) three*");
+        as_read("**one 1:**two 1:***three", "**one [two *three*](1)**");
+        // An emphasis that ends in it, or starts in it, is cut at its end.
+        as_read("*one 1:*two 1:three", "*one* [*two* three](1)");
+        as_read("1:one 1:*two *three", "[one *two*](1) *three*");
+        as_read("*one 1:! 1:two", "*one* [! two](1)");
+        as_read(
+            "***one 1:***two 1:**three four",
+            "***one* [*two* three](1)** four",
+        );
+        // An image is a link's by itself, whatever is beside it.
+        as_read("1:! one", "[!](1) one");
+        as_read("1:one ! 1:two", "[one](1) ! [two](1)");
+        as_read("1:one 1:! 1:two", "[one ! two](1)");
+        as_read("*one 1:! *two", "*one [!](1) two*");
     }
 
     #[test]
@@ -350,6 +500,9 @@ mod tests {
         assert_eq!(plain("**A heading"), "**A** heading");
         assert_eq!(plain("*A *heading"), "*A heading*");
         assert_eq!(plain("A heading"), "A heading");
+        assert_eq!(plain("1:**A 1:**heading"), "[A heading](1)");
+        assert_eq!(plain("**A 1:***heading"), "A [*heading*](1)");
+        assert_eq!(plain("1:**A 1:heading"), "[**A** heading](1)");
     }
 
     #[test]

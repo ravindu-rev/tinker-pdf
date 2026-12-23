@@ -14,6 +14,7 @@ use std::ops::Range;
 use tinker_pdf_cos::{ListAttributes, ObjRef};
 
 use super::classify::{numbered, Numbering};
+use super::links::{self, Links};
 use super::marks::{self, Marks};
 use super::text::{Atom, Composed, Composer, Drawn};
 use super::{
@@ -28,10 +29,12 @@ use crate::{Document, Page};
 /// Reads the pages `pages` of `document`, whose structure tree is `index`'s.
 pub(super) fn read(document: &Document, index: &StatedIndex, pages: &Range<u32>) -> Export {
     let places = index.tree().places();
+    let mut says = Says::default();
+    says.read(&index.tree().kids);
     let mut sheets = Sheets {
         places: &places,
         formulas: Formulas::of(Some(index.tree())),
-        drawn: Drawn::default(),
+        drawn: Drawn::with(Links::of(says.linked)),
         objects: BTreeMap::new(),
         alts: BTreeMap::new(),
         warnings: Vec::new(),
@@ -52,7 +55,9 @@ pub(super) fn read(document: &Document, index: &StatedIndex, pages: &Range<u32>)
         shown: BTreeSet::new(),
         alts: &sheets.alts,
         pages,
-        marked: marks_text(&index.tree().kids),
+        marked: says.marks,
+        said: 0,
+        linked: BTreeSet::new(),
         elements: 0,
         stated: 0,
         tables: 0,
@@ -68,6 +73,11 @@ pub(super) fn read(document: &Document, index: &StatedIndex, pages: &Range<u32>)
     };
     out.warnings.append(&mut walk.warnings);
     out.warnings.extend(sheets.drawn.unwritten(&walk.formulas));
+    let linked = std::mem::take(&mut walk.linked);
+    sheets.drawn.links.hold(&linked);
+    // What the tree says nothing of is read below, its links too.
+    let read = |page: u32| sheets.untagged.binary_search(&page).is_err();
+    out.warnings.extend(sheets.drawn.links.warnings(read));
 
     let mut runs: Vec<Range<u32>> = Vec::new();
     for page in sheets.untagged {
@@ -84,18 +94,36 @@ pub(super) fn read(document: &Document, index: &StatedIndex, pages: &Range<u32>)
     out
 }
 
-/// Whether any element under `kids` marks a text as strong or as emphasised.
-fn marks_text(kids: &[StructKid]) -> bool {
-    let mut left: Vec<&StructKid> = kids.iter().collect();
-    while let Some(kid) = left.pop() {
-        if let StructKid::Element(element) = kid {
-            if marks_of(element) != Marks::default() {
-                return true;
-            }
-            left.extend(&element.kids);
+/// What a structure tree says of a document's text beside what each part of it is.
+#[derive(Default)]
+struct Says {
+    /// Whether any element marks its text as strong or as emphasised.
+    marks: bool,
+    /// The annotations that `Link` elements hold beside what they are round. One held
+    /// beside nothing says no more than that there is a link.
+    linked: BTreeSet<ObjRef>,
+}
+
+impl Says {
+    /// Reads the elements under `kids`, and says whether they hold any content.
+    fn read(&mut self, kids: &[StructKid]) -> bool {
+        let mut any = false;
+        for kid in kids {
+            any |= match kid {
+                StructKid::Content { .. } => true,
+                StructKid::Object(_) => false,
+                StructKid::Element(element) => {
+                    self.marks |= marks_of(element) != Marks::default();
+                    let holds = self.read(&element.kids) || element.actual_text.is_some();
+                    if holds && element.standard_type == "Link" {
+                        self.linked.extend(links::objects(element));
+                    }
+                    holds
+                }
+            };
         }
+        any
     }
-    false
 }
 
 /// What `element` marks the text it holds with, as one of ISO 32000-2's inline types
@@ -104,6 +132,7 @@ fn marks_of(element: &StructElement) -> Marks {
     Marks {
         strong: element.standard_type == "Strong",
         emphasis: element.standard_type == "Em",
+        link: None,
     }
 }
 
@@ -392,6 +421,10 @@ struct Walk<'a> {
     /// Whether the tree marks any text: one that marks none says nothing of what is
     /// drawn as marked.
     marked: bool,
+    /// How many pieces and images the export has so far, and the annotations of the
+    /// `Link` elements that hold any of them.
+    said: usize,
+    linked: BTreeSet<ObjRef>,
     /// What no element has claimed yet, by its place.
     left: BTreeMap<u32, Vec<Atom>>,
     /// How many elements, stated texts and tables the walk has met.
@@ -410,9 +443,16 @@ impl Walk<'_> {
         self.elements = self.elements.saturating_add(1);
         let table = (element.standard_type == "Table").then_some(self.tables);
         self.tables += usize::from(table.is_some());
+        let link = (element.standard_type == "Link")
+            .then(|| self.drawn.links.of_element(element))
+            .flatten();
+        let own = Marks {
+            link,
+            ..marks_of(element)
+        };
         let mut inside = Context {
             page: element.page.or(context.page),
-            marks: context.marks.with(marks_of(element)),
+            marks: context.marks.with(own),
             ..context
         };
         let mut said = Vec::new();
@@ -464,8 +504,11 @@ impl Walk<'_> {
     fn show(&mut self, drawings: &[usize], context: Context, flow: &mut Flow) {
         let new = drawings.iter().copied().filter(|at| self.shown.insert(*at));
         let new: Vec<usize> = new.collect();
+        if new.is_empty() || context.left_out {
+            return;
+        }
+        self.said += new.len();
         match &mut flow.figure {
-            _ if new.is_empty() || context.left_out => {}
             Some(figure) => figure.drawings.extend(new),
             None => self.image(None, &new, None, context, flow),
         }
@@ -504,11 +547,12 @@ impl Walk<'_> {
                     if context.text == Kind::Loose && block != Some(piece.block) {
                         self.close(flow);
                     }
-                    let marks = if self.marked {
-                        context.marks
-                    } else {
-                        self.drawn.drawn_as(at)
+                    let drawn = self.drawn.drawn_as(at);
+                    let marks = Marks {
+                        link: context.marks.link.or(drawn.link),
+                        ..if self.marked { context.marks } else { drawn }
                     };
+                    self.said += 1;
                     flow.text(context.text).piece(self.drawn, at, marks);
                 }
                 Atom::Image(at) => self.show(&[at], context, flow),
@@ -526,18 +570,23 @@ impl Walk<'_> {
         context: Context,
         flow: &mut Flow,
     ) {
-        let placed = drawings.iter().filter_map(|at| self.drawn.images.get(*at));
+        let placed = || drawings.iter().filter_map(|at| self.drawn.images.get(*at));
         let image = ExportImage {
             alt,
-            placements: placed.map(|image| image.at).collect(),
+            placements: placed().map(|image| image.at).collect(),
         };
-        if context.text == Kind::Loose {
-            self.close(flow);
-            let mut provenance = self.drawn.images_drawn(drawings, false);
-            provenance.page = provenance.page.or(page);
-            flow.blocks.push(ExportBlock::Image { image, provenance });
-        } else {
-            flow.text(context.text).image(image, drawings);
+        let link = context.marks.link;
+        let link = link.or_else(|| placed().find_map(|image| image.link));
+        if context.text != Kind::Loose {
+            flow.text(context.text).image(image, drawings, link);
+            return;
+        }
+        self.close(flow);
+        let mut alone = Composer::default();
+        alone.image(image, drawings, link);
+        if let Some(mut text) = alone.finish(self.drawn, false) {
+            text.provenance.page = text.provenance.page.or(page);
+            flow.blocks.push(text.block());
         }
     }
 
@@ -571,8 +620,12 @@ impl Walk<'_> {
 
     fn element(&mut self, element: &StructElement, context: Context, flow: &mut Flow) {
         let class = Class::of(&element.standard_type, context.sects);
+        let before = self.said;
         let entered = self.enter(element, context);
         self.entered(element, class, entered, context, flow);
+        if self.said > before && element.standard_type == "Link" {
+            self.linked.extend(links::objects(element));
+        }
     }
 
     fn entered(
@@ -940,7 +993,7 @@ impl Walk<'_> {
 fn plain(content: &[Inline]) -> String {
     let text = content.iter().map(|part| match part {
         Inline::Text(text) => text.clone(),
-        Inline::Emphasis { content, .. } => plain(content),
+        Inline::Emphasis { content, .. } | Inline::Link { content, .. } => plain(content),
         Inline::Image(_) | Inline::Formula(_) => String::new(),
     });
     text.collect()

@@ -7,7 +7,7 @@ use super::looks::Look;
 use super::{without, DocumentEditor};
 use crate::appearance::{subtype_of, Appearance, Turned};
 use crate::build::Target;
-use crate::dest::{no_border, uri_action, DestKind};
+use crate::dest::{link_areas, no_border, uri_action, DestKind};
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::pages::Rect;
@@ -303,11 +303,8 @@ impl DocumentEditor {
 
     /// The regions a page's link annotations make live, as this editor has
     /// the page — a link it added among them — each a quadrilateral's four
-    /// corners in default user space: a link's `/QuadPoints`, where it has a
-    /// whole number of quadrilaterals of finite numbers inside its `/Rect`,
-    /// and its `/Rect` otherwise, which is what 12.5.6.5 has a reader use when
-    /// `/QuadPoints` is absent or has a corner outside it. A link with no
-    /// rectangle a reader can use makes nothing live.
+    /// corners in default user space ([`crate::dest::link_areas`]). A link with
+    /// no rectangle a reader can use makes nothing live.
     ///
     /// `None` where the page does not exist.
     #[must_use]
@@ -316,7 +313,7 @@ impl DocumentEditor {
         let Some(Object::Dict(dict)) = self.get(reference) else {
             return None;
         };
-        let (rect_key, quads_key) = (self.intern(b"Rect"), self.intern(b"QuadPoints"));
+        let rect_key = self.intern(b"Rect");
         let mut regions = Vec::new();
         for entry in &self.annotations_of(&dict) {
             let annot = Resolve::resolve(self, entry);
@@ -329,38 +326,7 @@ impl DocumentEditor {
             let Some(rect) = Rect::read(self, annot, rect_key) else {
                 continue;
             };
-            let inside =
-                |x: f64, y: f64| rect.x0 <= x && x <= rect.x1 && rect.y0 <= y && y <= rect.y1;
-            let points: Option<Vec<f64>> = Resolve::resolve_key(self, annot, quads_key)
-                .as_array()
-                .and_then(|values| {
-                    let number = |value| Resolve::resolve(self, value).as_number();
-                    values.iter().map(number).collect()
-                });
-            let usable = points.filter(|points| {
-                !points.is_empty()
-                    && points.len() % 8 == 0
-                    && points.chunks_exact(2).all(|corner| match *corner {
-                        [x, y] => x.is_finite() && y.is_finite() && inside(x, y),
-                        _ => false,
-                    })
-            });
-            match usable {
-                Some(points) => {
-                    regions.extend(points.chunks_exact(8).filter_map(|quad| match *quad {
-                        [x1, y1, x2, y2, x3, y3, x4, y4] => {
-                            Some([(x1, y1), (x2, y2), (x3, y3), (x4, y4)])
-                        }
-                        _ => None,
-                    }))
-                }
-                None => regions.push([
-                    (rect.x0, rect.y0),
-                    (rect.x1, rect.y0),
-                    (rect.x1, rect.y1),
-                    (rect.x0, rect.y1),
-                ]),
-            }
+            regions.extend(link_areas(self, annot, rect, usize::MAX));
         }
         Some(regions)
     }

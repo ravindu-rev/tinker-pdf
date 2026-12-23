@@ -70,7 +70,7 @@ content }`, `target` a `LinkTarget`: `Uri(String)`, or `Page { page, named:
 Option<String> }` for a destination in the document, its name kept where the
 page states one, so a named destination is never collapsed to its page in the
 model (ruling 6 keeps the three apart); a destination in another file is
-`Remote { file, page }`.
+`Remote { file, page, named }`.
 
 An item and a cell hold blocks and no less, since a cell holds a list or two
 paragraphs as an item does, and an image or a formula stands in a line of text
@@ -373,17 +373,43 @@ header cell of a table. A mark the tree states is kept in both.
 
 ### Links
 
-Each `Page::links` annotation's areas are its `/QuadPoints` quadrilaterals
-where it states them (12.5.6.5) and its `/Rect` otherwise, and a character is
-the link's where the centre of its quad's enclosing rectangle lies inside one
-of them, edges included — the rectangle rule of
-[extraction-options](extraction-options.md) (option 8), a quadrilateral read as
-the convex area it is. On a tagged page a `Link` element's `/OBJR` names its
-annotations and its claimed characters are the link's. A link whose areas hold
-no character is reported, `ExportWarning::LinkHoldsNoText { page, index }`,
-never dropped in silence (ruling 10). A URI action is `LinkTarget::Uri`, a
-`/GoTo` or a named destination `LinkTarget::Page`, a `/GoToR`
-`LinkTarget::Remote`; any other action marks nothing.
+Each link annotation `Page::links` lists that can be followed — one that is
+hidden, kept off the screen or of a hidden layer cannot — is live over its
+`/QuadPoints` quadrilaterals where it states any a reader can use (12.5.6.5) and
+its `/Rect` otherwise. A character is the link's where the centre of its quad's
+enclosing rectangle lies inside one of them, edges included: the rectangle rule
+of [extraction-options](extraction-options.md) (option 8), a quadrilateral read
+as the convex area it is. Of two links that hold it, it is the one later in
+`/Annots`, which lies on the other and is the one a click follows. An image is a
+link's where an area of it covers more than half of the image's rectangle, for a
+link on one place in a picture is not the picture's.
+
+On a tagged page a `Link` element that holds an annotation by an `/OBJR` beside
+some content is round that link: what the element claims is the link's, wherever
+the annotation is, and nothing else is. One that holds an annotation and no
+content says no more than that there is a link, which is then round what it is
+drawn over.
+
+- **Where it goes.** A URI action is `LinkTarget::Uri`, as the document states
+  it, a byte that is of no UTF-8 character written as `%` and its digits; a
+  `/Dest`, a `/GoTo` or a named destination is `LinkTarget::Page { page, named
+  }`, and a `/GoToR` `LinkTarget::Remote { file, page, named }`, each keeping a
+  name beside what it stands for (ruling 6). Any other action, an empty URI and
+  a destination the document does not have mark nothing.
+- **What is reported** (ruling 10). A link that goes nowhere the export can say
+  is `ExportWarning::LinkGoesNowhere { page, index }`, and one that is round
+  nothing the export has `ExportWarning::LinkHoldsNoText { page, index }`, each
+  by its place among `Page::links`.
+- **What is one link.** Parts of a text that go to one place with no more than
+  white space between them are one link: a converter writes an annotation for
+  each line that one is on. A link is in one piece: an emphasis that ends in the
+  middle of it is cut at its start, and one round just what the link is round is
+  inside it.
+- **What it costs.** The areas of a page are sorted by their feet, so a
+  character asks only those beside it. A page's links are read to 4,096, as its
+  annotations are, and the areas asked of within a budget that only links heaped
+  on one another reach; a page past either is named,
+  `ExportWarning::LinksUnread`.
 
 ### Writing CommonMark
 

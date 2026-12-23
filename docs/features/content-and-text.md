@@ -3750,6 +3750,17 @@ degrees. The marks are round exactly the characters drawn so, with no white
 space at their ends. A heading in bold is a heading and is marked no further, as
 the head of a table's column is.
 
+**A link is round what it can be followed from** (`Inline::Link`), an image
+alone too, and says where it goes (`LinkTarget`): a URI as the document states
+it, a page, or another file, with the name of the destination where it states
+one. What a link is round is what its `Link` element claims, where it has one
+that claims anything, and else the characters whose middle lies in its
+`/QuadPoints` or its `/Rect`. One that is round nothing the export has, one that
+goes nowhere — to a destination the document does not have, or to run a script —
+and a page of more links than are read are each named
+(`ExportWarning::LinkHoldsNoText`, `ExportWarning::LinkGoesNowhere`,
+`ExportWarning::LinksUnread`).
+
 **Each block says where it is drawn.** `Provenance::boxes()` is a page and a quad
 for each line its characters are on, the smallest along the line that encloses
 them and none of another block's; `Provenance::inferred()` says whether an
@@ -3792,6 +3803,7 @@ inference made the block, and not the tree.
 | Reading order on a page whose lines are mostly vertical or turned, in an export | `ExportWarning::OrderDeclined { page, reason }` | the inferred order is of lines that run across the page ([design](../design/reading-order.md)); the page's lines are exported as its content draws them, in paragraphs, rather than as an empty page or in an order nothing supports | [design](../design/markdown-export.md) |
 | A formula that `Page::math` gives no elements of, that the tree gives to two blocks, or a part of which is in a running head, in an export | `ExportWarning::FormulaUnread { page }` | it is exported as its characters, where they stand: a formula whose elements would be a guess, or whose halves the document says are apart, is none | [design](../design/markdown-export.md) |
 | A figure that claims no image drawn on its page, in an export | `ExportWarning::FigureUnplaced { page }` | a chart drawn as paths is no image `Page::images()` lists; the figure stands with its alternate text and names none | [design](../design/markdown-export.md) |
+| A link that is round nothing an export has; one that goes nowhere, to a destination the document does not have or to run a script; and what a page has past 4 096 links, or past 2²⁶ questions of whether one of them holds a character | `ExportWarning::LinkHoldsNoText { page, index }`, `ExportWarning::LinkGoesNowhere { page, index }`, `ExportWarning::LinksUnread { page }` | a link stands in a text round some of it, and one that no reader of the text could follow is not marked: each is named by its place in `Page::links` rather than dropped (ruling 10), and annotations, and their heaping on one another, are a hostile file's to make many | [design](../design/markdown-export.md), 12.5.6.5, 12.6 |
 | An `/MCR` whose `/Stm` does not name a content stream | `StructureWarning::ContentStreamNotAStream { element, stream }` | a stream is always indirect (7.3.8), so the value names nothing that could hold a sequence; read as though `/Stm` were absent rather than keyed on an object with no content, which would make the sequence findable nowhere | 14.7.4.2 |
 | An `/MCR` carrying `/StmOwn` without the `/Stm` it qualifies | `StructureWarning::StreamOwnerWithoutStream { element, owner }` | Table 324 permits the owner only beside a stream; an owner alone names the owner of a stream nobody named, so it is dropped | 14.7.4.2 |
 | An `/MCR` with no `/Stm` whose `/MCID` is in no page-stream sequence but in exactly one other stream on the page | `StructureWarning::ContentStreamAssumed { page, mcid }` | a producer that tags content inside a form and omits `/Stm` writes something 14.7.4.2 does not define; where one reading exists it is taken and named, and where two streams share the identifier it is refused, because that is the collision `/Stm` exists to resolve | 14.7.4.2 |
@@ -4386,7 +4398,14 @@ italic and both, in ones that are flagged so, struck by a stroke and slanted by
 a matrix are marked to the character on both readings, and what is beside them
 is not (`emphasis_marks_exactly_the_characters_drawn_emphasised`); a tree that
 marks its text is taken at its word against the faces it is drawn in
-(`a_tree_that_marks_its_text_says_what_is_emphasised`). Beside the code,
+(`a_tree_that_marks_its_text_says_what_is_emphasised`). Links to a URI, a page,
+a named destination in either table and another file, one over a line's end by
+its `/QuadPoints` and one round a part of a word, mark exactly their characters
+on both readings, with one that is round nothing and one that goes nowhere named
+(`links_mark_exactly_their_characters`); what an element claims is held against
+where its annotation is, and one link against another over it, a `/Rect` its
+quadrilaterals leave and a picture
+(`a_link_is_an_element_s_or_else_what_it_is_over`). Beside the code,
 `export/marks.rs` holds the nesting of marks and the angle at which a box leans,
 `export/classify.rs` and the modules under it hold the marks and the numbers of
 lists, the sizes of headings, the measure of a document's rows and the nesting

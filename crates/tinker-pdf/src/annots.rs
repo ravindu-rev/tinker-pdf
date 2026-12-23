@@ -939,6 +939,13 @@ fn kept_off(doc: &CosDocument, annotation: &Dict, op: &Operation) -> Option<NotD
     layer_hiding(doc, annotation, op).map(|_| NotDrawn::OptionalContentOff)
 }
 
+/// Whether `annotation` is one that whoever has the page before them under `op`'s
+/// states can follow or open: a reader neither shows a hidden one nor lets it be
+/// clicked (12.5.3).
+pub(crate) fn is_live(doc: &CosDocument, annotation: &Dict, op: &Operation) -> bool {
+    kept_off(doc, annotation, op).is_none()
+}
+
 /// Where an annotation is on its page and what its flags say, or that it is nowhere: it
 /// has no `/Rect` with an area.
 fn place_of(doc: &CosDocument, annotation: &Dict) -> Result<(Rect, AnnotationFlags), NotDrawn> {

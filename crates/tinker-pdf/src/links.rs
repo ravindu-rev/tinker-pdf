@@ -200,7 +200,7 @@ fn centre(quad: &Quad) -> (f64, f64) {
 /// order: a point of a convex quadrilateral lies in the triangle of some
 /// three of its corners (Carathéodory), so the four triangles cover it
 /// whichever order a producer wrote its corners in.
-fn holds(region: &[(f64, f64); 4], point: (f64, f64)) -> bool {
+pub(crate) fn holds(region: &[(f64, f64); 4], point: (f64, f64)) -> bool {
     let [a, b, c, d] = *region;
     [(a, b, c), (a, b, d), (a, c, d), (b, c, d)]
         .into_iter()

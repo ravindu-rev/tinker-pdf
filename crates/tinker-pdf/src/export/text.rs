@@ -39,6 +39,7 @@ use tinker_pdf_content::words::{ends_sentence, oriented_union};
 use tinker_pdf_content::{hyphen_join, sentence_boundaries, CharFlags, Quad, TextChar, TextLine};
 
 use super::classify::{tenths, Letters};
+use super::links::Links;
 use super::marks::{self, Marks};
 use super::{
     ExportBlock, ExportBox, ExportFormula, ExportImage, ExportWarning, Inline, Provenance,
@@ -83,8 +84,8 @@ struct Style {
     size: u32,
     /// Their face, in [`Drawn::faces`].
     face: Option<u32>,
-    /// What how they are drawn marks them with: bold is strong, and an italic is
-    /// emphasis.
+    /// What how they are drawn marks them with: bold is strong, an italic is
+    /// emphasis, and the link they are of is the one drawn round them.
     marks: Marks,
 }
 
@@ -124,6 +125,8 @@ pub(super) struct DrawnImage {
     pub(super) at: super::ImagePlacement,
     line: u32,
     quad: Quad,
+    /// Where the link goes that is round it, in [`Links::targets`].
+    pub(super) link: Option<u32>,
 }
 
 /// A formula with a reading, on a page.
@@ -172,6 +175,7 @@ pub(super) struct Drawn {
     face_numbers: BTreeMap<Arc<str>, u32>,
     /// Which of those of the page read last lean.
     leaning: marks::Faces,
+    pub(super) links: Links,
 }
 
 /// A word of a row of text, or what stands in the row as one: an image or a
@@ -216,9 +220,18 @@ pub(super) struct Counted {
 }
 
 impl Drawn {
+    /// Nothing read yet, of a document with `links`.
+    pub(super) fn with(links: Links) -> Drawn {
+        Drawn {
+            links,
+            ..Drawn::default()
+        }
+    }
+
     /// Turns to `page`: what is read next is what it draws.
     pub(super) fn turn(&mut self, page: &Page) {
         self.leaning.of(page);
+        self.links.turn(page);
     }
 
     /// Reads the page turned to, of which `zones` are the formulas with a reading
@@ -387,15 +400,18 @@ impl Drawn {
         let [a, b, c, d, e, f] = matrix;
         let corner = |x: f64, y: f64| (a * x + c * y + e, b * x + d * y + f);
         let line = self.line_alone(at.page);
+        let quad = Quad {
+            ul: corner(0.0, 1.0),
+            ur: corner(1.0, 1.0),
+            ll: corner(0.0, 0.0),
+            lr: corner(1.0, 0.0),
+        };
+        let link = self.links.round_image(&quad);
         self.images.push(DrawnImage {
             at,
             line,
-            quad: Quad {
-                ul: corner(0.0, 1.0),
-                ur: corner(1.0, 1.0),
-                ll: corner(0.0, 0.0),
-                lr: corner(1.0, 0.0),
-            },
+            quad,
+            link,
         });
         self.images.len() - 1
     }
@@ -521,19 +537,6 @@ impl Drawn {
             }
         };
         quad.filter(Quad::is_finite).map(|quad| quad.bounds())
-    }
-
-    /// Where the drawings of images `drawn` are, as the provenance of a block
-    /// that shows them and says nothing, `inferred` or stated.
-    pub(super) fn images_drawn(&self, drawn: &[usize], inferred: bool) -> Provenance {
-        let images = || drawn.iter().filter_map(|at| self.images.get(*at));
-        Provenance {
-            inferred,
-            page: images().next().map(|image| image.at.page),
-            drawn: images()
-                .filter_map(|image| self.stretch(0, &Mark::alone(image.line, image.quad)))
-                .collect(),
-        }
     }
 }
 
@@ -680,7 +683,15 @@ impl Reader<'_> {
                 (gap, apart, ends) = (gap + 1, true, true);
             }
             let claim = place(c);
-            let style = self.style(c);
+            let mut style = self.style(c);
+            // White space by itself is nothing a link is round.
+            let says = claim.is_some_and(|claim| match c.text.as_str() {
+                "" => claim.stated.is_some(),
+                text => text.chars().any(|c| !collapses(c)),
+            });
+            if says {
+                style.marks.link = self.drawn.links.round(&c.quad);
+            }
             let on = u32::try_from(on.get(at).copied().unwrap_or(0)).unwrap_or(u32::MAX);
             let rank = ranks.get(at).copied().unwrap_or(0);
             let mark = Mark {
@@ -795,6 +806,7 @@ impl Reader<'_> {
             marks: Marks {
                 strong: has(CharFlags::BOLD) || has(CharFlags::SYNTHETIC_BOLD),
                 emphasis: self.leans || self.slanted,
+                link: None,
             },
         }
     }
@@ -919,8 +931,9 @@ fn ranks(line: &TextLine, on: &[usize], frame: &Line) -> Vec<u32> {
 enum Part {
     /// A piece, in [`Drawn::pieces`], and what it is marked with.
     Piece(usize, Marks),
-    /// An image, with its drawings in [`Drawn::images`].
-    Image(ExportImage, Vec<usize>),
+    /// An image, with its drawings in [`Drawn::images`], and where the link goes that
+    /// is round it.
+    Image(ExportImage, Vec<usize>, Option<u32>),
     /// What comes after stands apart from what came before.
     Apart,
 }
@@ -979,9 +992,9 @@ impl Composer {
         }
     }
 
-    /// Adds an image, of which `drawings` are the drawings.
-    pub(super) fn image(&mut self, image: ExportImage, drawings: &[usize]) {
-        self.parts.push(Part::Image(image, drawings.to_vec()));
+    /// Adds an image, of which `drawings` are the drawings and which `link` is round.
+    pub(super) fn image(&mut self, image: ExportImage, drawings: &[usize], link: Option<u32>) {
+        self.parts.push(Part::Image(image, drawings.to_vec(), link));
     }
 
     /// Sets what comes next apart from what the block has.
@@ -1016,13 +1029,16 @@ impl Composer {
         for part in self.parts {
             match part {
                 Part::Apart => out.apart = true,
-                Part::Image(image, drawings) => out.image(drawn, image, &drawings),
+                Part::Image(image, drawings, link) => out.image(drawn, image, &drawings, link),
                 Part::Piece(at, marks) => {
                     let Some(piece) = drawn.pieces.get(at) else {
                         continue;
                     };
                     match piece.zone.filter(|(number, _)| held.contains_key(number)) {
-                        Some((number, here)) => out.formula(drawn, number, here, piece),
+                        Some((number, here)) => {
+                            let at = here.then_some(marks.link);
+                            out.formula(drawn, number, at, piece);
+                        }
                         None => out.piece(drawn, piece, marks),
                     }
                 }
@@ -1041,13 +1057,11 @@ impl Composer {
 #[derive(Default)]
 struct Joined {
     text: String,
-    /// What each [`OBJECT`] of the text stands for, by where it is.
-    objects: Vec<(usize, Inline)>,
     /// Where each part of the text is drawn.
     spans: Vec<(Range<usize>, Mark)>,
     /// What each part of it is marked with, those that go on from one another alike
-    /// as one, with what stands between them.
-    marks: Vec<(Range<usize>, Marks)>,
+    /// as one, with what stands between them, and each image and formula by itself.
+    marks: Vec<marks::Part>,
     /// Where the last piece ends; `None` after an image.
     last: Option<Stand>,
     /// The formula written last.
@@ -1069,11 +1083,11 @@ impl Joined {
         }
         let marks = drawn.marks.get(piece.marks.clone()).unwrap_or_default();
         let opened = self.join(piece, text, marks.first().map(|mark| mark.quad));
-        if let Some((range, marks)) = self.marks.last_mut().filter(|_| opened) {
+        if let Some(part) = self.marks.last_mut().filter(|_| opened) {
             // A letter dropped into the rows is marked as its word is.
-            let letter = self.text.get(range.clone()).unwrap_or_default();
+            let letter = self.text.get(part.range.clone()).unwrap_or_default();
             if letter.chars().count() == 1 {
-                *marks = marked;
+                part.marks = marked;
             }
         }
         let start = self.text.len();
@@ -1081,35 +1095,40 @@ impl Joined {
         for mark in marks {
             self.spans.push((start..self.text.len(), *mark));
         }
-        match self.marks.last_mut().filter(|(_, last)| *last == marked) {
-            Some((range, _)) => range.end = self.text.len(),
-            None => self.marks.push((start..self.text.len(), marked)),
+        let alike = |last: &&mut marks::Part| last.object.is_none() && last.marks == marked;
+        match self.marks.last_mut().filter(alike) {
+            Some(last) => last.range.end = self.text.len(),
+            None => self.marks.push(marks::Part {
+                range: start..self.text.len(),
+                marks: marked,
+                object: None,
+            }),
         }
         self.last = Some(piece.to);
     }
 
-    /// Adds the formula `number`, of which `piece` is a part, where `here`
-    /// says it is written; the rest of what draws it is none of the text, but
-    /// that what follows on its line goes on from there.
-    fn formula(&mut self, drawn: &Drawn, number: usize, here: bool, piece: &Piece) {
-        if !here {
+    /// Adds the formula `number`, of which `piece` is a part, where `here` says it
+    /// is written, with the link that is round it there; the rest of what draws it is
+    /// none of the text, but that what follows on its line goes on from there.
+    fn formula(&mut self, drawn: &Drawn, number: usize, here: Option<Option<u32>>, piece: &Piece) {
+        let Some(link) = here else {
             if self.formula == Some(number) && self.last.is_some_and(|l| l.line == piece.to.line) {
                 self.last = Some(piece.to);
             }
             return;
-        }
+        };
         let Some(formula) = drawn.formulas.get(number) else {
             return;
         };
         let mark = Mark::alone(formula.line, formula.formula.zone.quad);
         self.join(piece, "\u{FFFC}", Some(mark.quad));
         let formula = Box::new(formula.formula.clone());
-        self.object(Inline::Formula(formula), &[mark]);
+        self.object(Inline::Formula(formula), &[mark], link);
         self.formula = Some(number);
         self.last = Some(piece.to);
     }
 
-    fn image(&mut self, drawn: &Drawn, image: ExportImage, drawings: &[usize]) {
+    fn image(&mut self, drawn: &Drawn, image: ExportImage, drawings: &[usize], link: Option<u32>) {
         let marks: Vec<Mark> = drawings
             .iter()
             .filter_map(|at| drawn.images.get(*at))
@@ -1120,7 +1139,7 @@ impl Joined {
         if !self.text.is_empty() && apart {
             self.text.push(' ');
         }
-        self.object(Inline::Image(image), &marks);
+        self.object(Inline::Image(image), &marks, link);
         self.last = None;
     }
 
@@ -1151,13 +1170,20 @@ impl Joined {
             && gap.abs() <= INSERTED_SPACE_GAP * height
     }
 
-    fn object(&mut self, inline: Inline, marks: &[Mark]) {
+    fn object(&mut self, inline: Inline, marks: &[Mark], link: Option<u32>) {
         let start = self.text.len();
-        self.objects.push((start, inline));
         self.text.push(OBJECT);
         for mark in marks {
             self.spans.push((start..self.text.len(), *mark));
         }
+        self.marks.push(marks::Part {
+            range: start..self.text.len(),
+            marks: Marks {
+                link,
+                ..Marks::default()
+            },
+            object: Some(inline),
+        });
     }
 
     /// Puts what stands between the last piece and `piece`, whose text is
@@ -1184,8 +1210,8 @@ impl Joined {
             (Some(_), None) if hyphen_join(&self.text, Some(text)).is_some() => {
                 self.text.pop();
                 let end = self.text.len();
-                if let Some((range, _)) = self.marks.last_mut() {
-                    range.end = range.end.min(end);
+                if let Some(last) = self.marks.last_mut() {
+                    last.range.end = last.range.end.min(end);
                 }
                 for (range, _) in self.spans.iter_mut().rev() {
                     if range.end <= end {
@@ -1228,7 +1254,7 @@ impl Joined {
                 None => stretches.push(next),
             }
         }
-        let content = marks::marked(&self.text, &self.marks, self.objects);
+        let content = marks::marked(&self.text, self.marks, drawn.links.targets());
         let provenance = Provenance {
             inferred,
             page,
