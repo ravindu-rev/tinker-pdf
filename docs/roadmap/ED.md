@@ -155,11 +155,10 @@ API and by layout, each held to the strict validator (K-03).
 
 **Exit criterion.** each preset's output validates and renders within its stated tolerance; unification leaves one program per face; savings recorded on the committed fixtures; `tpdf optimise` runs it on `testdata/` fixtures
 
-**Doc:** — · **Depends on:** FT-11
+**Doc:** [design/optimisation.md](../design/optimisation.md) · **Depends on:** FT-11
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-24.1 | design | Create `docs/design/optimisation.md`: what each preset (screen, ebook, print, prepress) sets, the render tolerance each states, how two subsets of one face are recognised and unified, when a standard-14 program may be dropped, and what content minification may change. | `docs/design/optimisation.md` (new) | The doc exists in the design-doc order, states each preset's settings and tolerance, names ED-24.2 to ED-24.6's exit tests. | — |
 | ED-24.2 | build | The four presets as bundles of save options: image recoding and resolution, deduplication, subsetting and object streams. | `crates/tinker-pdf/src/write.rs`, `crates/tinker-pdf/tests/optimise.rs` (new), `docs/features/writing.md` | `optimise.rs` (new) `each_preset_validates_and_renders_within_its_tolerance`: every committed fixture under each preset validates strictly and renders within the preset's stated tolerance. | ED-24.1 |
 | ED-24.3 | build | Font unification: two subsets of one face across merged documents replaced by one program holding the union of their glyphs, through FT-11's subsetting. | `crates/tinker-pdf/src/subset.rs`, `crates/tinker-pdf/tests/optimise.rs` (new) | `unification_leaves_one_program_per_face`: a merge of documents subsetting one face differently keeps one program per face, and every page renders byte-identically; in the default and `bundled-fonts` builds. | ED-24.1, FT-11.4, FT-11.6, FT-11.9 |
 | ED-24.4 | build | Embedded standard-14 programs dropped on request, the font left a standard-14 reference when its name and metrics match. | `crates/tinker-pdf/src/write.rs`, `crates/tinker-pdf/tests/optimise.rs` (new) | `standard_14_programs_drop`: a fixture embedding a standard-14 face loses the program and renders within the design's tolerance; a face whose metrics differ keeps its program. | ED-24.1 |
