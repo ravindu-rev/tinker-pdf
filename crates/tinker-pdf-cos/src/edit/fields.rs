@@ -1,8 +1,9 @@
 //! The fields of a document's form (12.7.2, 12.7.3.1) as their widgets leave its pages.
 //!
 //! The form lists its fields in a tree whose leaves are widgets, or fields that are their
-//! one widget themselves. A field without a widget is one nobody can fill in, so it goes
-//! with its last, and so does whatever above it is then left with nothing.
+//! one widget themselves. A field without a widget on a page is one nobody can fill in, so
+//! it goes with the last that was on one, and so does whatever above it is then left with
+//! nothing.
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
@@ -56,6 +57,9 @@ impl Said {
 struct Node {
     r: ObjRef,
     is_widget: bool,
+    /// Whether it is a field, by its name (12.7.3.2), and not a widget of the one above it
+    /// alone.
+    is_named: bool,
     /// How many nodes it lists, or more where not all of them were looked at.
     kids: usize,
     /// The nodes that list it, each as often as it does.
@@ -88,6 +92,20 @@ impl Fields {
             }
         }
         gone
+    }
+
+    /// The other widgets of the fields that those that `leave` are widgets of.
+    fn beside(&self, leave: &HashSet<u32>) -> HashSet<u32> {
+        let nodes = self.nodes.iter();
+        let widgets = nodes.filter(|node| node.is_widget && !node.is_named);
+        let (gone, left): (Vec<&Node>, Vec<&Node>) =
+            widgets.partition(|node| leave.contains(&node.r.num));
+        let fields = gone.iter().flat_map(|node| &node.parents);
+        let fields: HashSet<usize> = fields.copied().collect();
+        let beside = left
+            .into_iter()
+            .filter(|node| node.parents.iter().any(|field| fields.contains(field)));
+        beside.map(|node| node.r.num).collect()
     }
 }
 
@@ -130,6 +148,7 @@ impl DocumentEditor {
                 fields.nodes.push(Node {
                     r,
                     is_widget: subtype_of(self, &dict).as_deref() == Some(b"Widget"),
+                    is_named: dict.contains_key(self.intern(b"T")),
                     // One whose kids are too many to be looked at is never without any.
                     kids: if whole { 0 } else { usize::MAX },
                     parents: Vec::new(),
@@ -251,12 +270,15 @@ impl DocumentEditor {
 
     /// Takes the widgets that `leave`, which are on no page any more, out of the form
     /// whose fields are `fields`, with what is then a field no more, and the form itself
-    /// where nothing is left of it.
+    /// where nothing is left of it. Another widget of such a field that no page has keeps
+    /// nothing of it, and leaves too.
     ///
     /// An `/XFA`, which describes the whole form anew (12.7.8), describes one that is not
     /// there any more, and goes.
     pub(super) fn leave_form(&mut self, fields: &Fields, leave: &HashSet<u32>) {
-        let gone = fields.gone(leave);
+        let mut leave = leave.clone();
+        leave.extend(self.unlisted(fields.beside(&leave)));
+        let gone = fields.gone(&leave);
         let nodes = || gone.iter().filter_map(|at| fields.nodes.get(*at));
         let nums: HashSet<u32> = nodes().map(|node| node.r.num).collect();
         let above = nodes().flat_map(|node| node.parents.iter().copied());
@@ -345,6 +367,29 @@ impl DocumentEditor {
 
     /// Whether some page has a free text annotation.
     fn has_free_text(&self) -> bool {
+        self.some_page_lists(|entry| {
+            let annotation = Resolve::resolve(self, entry);
+            let annotation = annotation.as_dict();
+            annotation
+                .and_then(|dict| subtype_of(self, dict))
+                .as_deref()
+                == Some(b"FreeText")
+        })
+    }
+
+    /// Those of the objects `nums` that no page lists.
+    fn unlisted(&self, mut nums: HashSet<u32>) -> HashSet<u32> {
+        if !nums.is_empty() {
+            self.some_page_lists(|entry| {
+                self.number_of(entry).is_some_and(|num| nums.remove(&num)) && nums.is_empty()
+            });
+        }
+        nums
+    }
+
+    /// Whether `is_it` is so of an annotation that some page lists, asked of one after
+    /// another until it is.
+    fn some_page_lists(&self, mut is_it: impl FnMut(&Object) -> bool) -> bool {
         let annots = self.intern(b"Annots");
         let mut read = HashSet::new();
         self.page_refs().into_iter().any(|page| {
@@ -356,14 +401,7 @@ impl DocumentEditor {
             if shared.is_some_and(|shared| !read.insert(shared)) {
                 return false;
             }
-            self.annotations_of(&page).iter().any(|entry| {
-                let annotation = Resolve::resolve(self, entry);
-                let annotation = annotation.as_dict();
-                annotation
-                    .and_then(|dict| subtype_of(self, dict))
-                    .as_deref()
-                    == Some(b"FreeText")
-            })
+            self.annotations_of(&page).iter().any(&mut is_it)
         })
     }
 }
@@ -492,7 +530,9 @@ mod tests {
             (&[3, 5, 30], format!("{whole}; 5 8 9 13; 8 14")),
             (&every, "none".into()),
         ] {
-            let mut editor = editor(FORM, "", &FIELDS);
+            let left_on = every.iter().filter(|num| !leave.contains(num));
+            let left_on: Vec<_> = left_on.map(|num| format!("{num} 0 R")).collect();
+            let mut editor = editor(FORM, &left_on.join(" "), &FIELDS);
             let was = form(&editor);
             assert_eq!(was, format!("{whole}; 5 8 9 13; 8 14"));
             let fields = editor.fields_of_the_form();
@@ -510,6 +550,36 @@ mod tests {
             for key in [&b"DR"[..], b"DA", b"Q", b"NeedAppearances", b"SigFlags"] {
                 assert!(says(&root, key), "without {leave:?}");
             }
+        }
+    }
+
+    /// A widget that no page has keeps no field whose last widget on a page goes, and one
+    /// that another page has does. A field that none of them is of stays, wherever it is.
+    #[test]
+    fn a_widget_that_no_page_has_keeps_no_field() {
+        let rest = "8: , (9): 10 11, 13: 14";
+        for (listed, leave, left) in [
+            (
+                "8 0 R",
+                6,
+                format!("{rest}, 10: , (11): 12, 14: , 12: ; 8 9 13; 8 14"),
+            ),
+            (
+                "8 0 R 7 0 R",
+                6,
+                format!("(5): 7, {rest}, 7: , 10: , (11): 12, 14: , 12: ; 5 8 9 13; 8 14"),
+            ),
+            // The other of the two under the name is a field by itself.
+            (
+                "",
+                12,
+                "(5): 6 7, 8: , (9): 10, 13: 14, 6: , 7: , 10: , 14: ; 5 8 9 13; 8 14".into(),
+            ),
+        ] {
+            let mut editor = editor(FORM, listed, &FIELDS);
+            let fields = editor.fields_of_the_form();
+            editor.leave_form(&fields, &HashSet::from([leave]));
+            assert_eq!(form(&editor), left, "{leave} beside {listed:?}");
         }
     }
 

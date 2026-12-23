@@ -2373,13 +2373,13 @@ With an annotation goes what is there only for it
 of it, where it is a 3D annotation, since its page has no view of it any more
 (`what_is_made_for_a_view_goes_with_the_picture`); and what answers it and is not seen,
 with its windows. An answer that is seen, and a subordinate of its group, is painted for
-itself or stays, answering nothing. A widget leaves the form: its
-field goes when it has no widget left, and so does a field above that has nothing under
-it any more; none of them stays in the `/CO`; an `/XFA`, which describes the whole form
-anew (12.7.8), goes with the first; and a form without a field goes, but for the fonts a
-free text annotation is set in (`edit/fields.rs`). What an annotation had beside its look,
-as the file it attached, the sound it played or what was written in it, is no longer
-reached by anything, and a save that collects garbage leaves it out.
+itself or stays, answering nothing. A widget leaves the form: its field goes when no page
+has a widget of it any more, and so does a field above that has nothing under it any
+more; none of them stays in the `/CO`; an `/XFA`, which describes the whole form anew
+(12.7.8), goes with the first; and a form without a field goes, but for the fonts a free
+text annotation is set in (`edit/fields.rs`). What an annotation had beside its look, as
+the file it attached, the sound it played or what was written in it, is no longer reached
+by anything, and a save that collects garbage leaves it out.
 
 In a tagged document what is painted is in the structure tree where the annotation was
 (14.7.4.2; `a_tagged_page_is_flattened_into_its_structure`). It is a marked sequence of

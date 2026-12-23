@@ -251,13 +251,13 @@ impl DocumentEditor {
     /// With a flattened annotation goes what is there only for it: its window, what is made
     /// for a view of it, where it is a 3D annotation and its page has no view of it any
     /// more (13.6.6), and what answers it and is not seen itself; an answer that is seen
-    /// stays, and answers nothing any more. A widget leaves the form: its field goes where it has no other,
-    /// with the fields above that have none, out of the `/CO` too, and an `/XFA` goes, which
-    /// describes the form anew (12.7.2). A form that is left without a field goes, but for
-    /// the fonts that a free text annotation is set in. What it had beside what it looks
-    /// like — the file it attached, the sound it played, what was said in it — is no longer
-    /// reached by anything, and a save that collects garbage leaves it out
-    /// ([`crate::WriteOptions::garbage_collect`]).
+    /// stays, and answers nothing any more. A widget leaves the form: its field goes where
+    /// no page has another of it, with the fields above that have none, out of the `/CO`
+    /// too, and an `/XFA` goes, which describes the form anew (12.7.2). A form that is left
+    /// without a field goes, but for the fonts that a free text annotation is set in. What
+    /// it had beside what it looks like — the file it attached, the sound it played, what
+    /// was said in it — is no longer reached by anything, and a save that collects garbage
+    /// leaves it out ([`crate::WriteOptions::garbage_collect`]).
     ///
     /// In a tagged document (14.8) the element that had an annotation has the content in
     /// its place, where that was. A `Form` says by its attributes what the field was that
