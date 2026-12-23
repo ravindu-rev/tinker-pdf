@@ -614,6 +614,14 @@ pub trait FontSource {
         None
     }
 
+    /// The `/FontMatrix` of a Type 3 font, whose widths are in its own units
+    /// (9.6.5): what a code of it advances by that has no procedure. `None` for
+    /// every other kind of font, whose widths are thousandths of an em.
+    fn type3_matrix(&self, font: &[u8]) -> Option<Matrix> {
+        let _ = font;
+        None
+    }
+
     /// The RGB a named colour space gives these components, converted in
     /// `intent`, the rendering intent in force (8.6.5.8).
     ///
@@ -4482,6 +4490,8 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
         let font_label = self.fonts.font_name(&font_name);
         // Asked once an operator, in this scope, as the name is.
         let font_bold = self.fonts.font_bold(&font_name);
+        // The unit of its widths, where it has one of its own (9.6.5).
+        let own_unit = self.fonts.type3_matrix(&font_name).map(|matrix| matrix.a);
         // Asked once an operator, and only of a device that wants it: the
         // font's ascent and descent are the font's, whichever glyph shows.
         let ascent_descent = if self.queries.extents {
@@ -4689,6 +4699,13 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                 continue;
             }
 
+            // How far it moves the pen, but for the spacing: a code of a Type 3
+            // font that has no procedure too, which draws nothing.
+            let across = match own_unit {
+                Some(unit) => width * unit * ts.size,
+                None => width / 1000.0 * ts.size,
+            };
+
             // Only a device that asks has a glyph read by its outline, or is
             // told which glyph a code with no text selects, since answering
             // either reads the font program.
@@ -4718,7 +4735,10 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                 text: text.clone(),
                 transform,
                 baseline,
-                advance: if vertical { w1_y } else { width } / 1000.0 * ts.size,
+                advance: match vertical {
+                    true => w1_y / 1000.0 * ts.size,
+                    false => across,
+                },
                 size: ts.size,
                 vertical,
                 font_id,
@@ -4758,7 +4778,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                 let ty = w1_y / 1000.0 * ts.size + ts.char_spacing + word;
                 Matrix::translate(0.0, ty).then(&self.text_matrix)
             } else {
-                let tx = (width / 1000.0 * ts.size + ts.char_spacing + word) * ts.horizontal_scale;
+                let tx = (across + ts.char_spacing + word) * ts.horizontal_scale;
                 Matrix::translate(tx, 0.0).then(&self.text_matrix)
             };
             self.set_text(false);
@@ -5679,6 +5699,51 @@ mod tests {
             _ => None,
         });
         assert_eq!(segments.collect::<Vec<_>>(), [5, 2]);
+    }
+
+    /// A code of a Type 3 font that has no procedure draws nothing, and is as wide as
+    /// its font says in the units of that (9.6.5), no thousandths of an em.
+    #[test]
+    fn a_code_without_a_procedure_is_as_wide_as_its_font_says() {
+        struct Font;
+        impl FontSource for Font {
+            fn decode(&self, _font: &[u8], bytes: &[u8]) -> Vec<(u32, String, f64)> {
+                let code = |&byte: &u8| (u32::from(byte), String::new(), 50.0);
+                bytes.iter().map(code).collect()
+            }
+            fn vertical_metrics(&self, _font: &[u8], _code: u32) -> (f64, f64, f64) {
+                (0.0, 0.0, 0.0)
+            }
+            fn type3_matrix(&self, _font: &[u8]) -> Option<Matrix> {
+                Some(Matrix::scale(0.01, 0.01))
+            }
+            fn type3_glyph(&self, font: &[u8], code: u32) -> Option<Type3Glyph> {
+                (code == 0x41).then(|| Type3Glyph {
+                    content: b"0 0 1 1 re f".to_vec(),
+                    matrix: self.type3_matrix(font).unwrap_or(Matrix::IDENTITY),
+                    stream: 0,
+                    font: 0,
+                })
+            }
+        }
+        let mut device = RecordingDevice::new();
+        let content = b"BT /T3 10 Tf 200 Tz 1 Tc <41424241> Tj ET";
+        interpret(content, Matrix::IDENTITY, &mut device, &Font);
+        let from = |event: &Event| match event {
+            Event::FillPath { path, .. } => match path.first() {
+                Some(PathSegment::MoveTo { x, .. }) => Some(*x),
+                _ => None,
+            },
+            _ => None,
+        };
+        let from: Vec<f64> = device.events().iter().filter_map(from).collect();
+        // Half an em of ten units and one more a code, twice as wide.
+        assert_eq!(from, [0.0, 36.0]);
+        let advances = device.events().iter().filter_map(|event| match event {
+            Event::ShowGlyph { glyph, .. } => Some(glyph.advance),
+            _ => None,
+        });
+        assert_eq!(advances.collect::<Vec<_>>(), [5.0, 5.0]);
     }
 
     /// 8.10: a form that draws itself has no last run, and one that draws

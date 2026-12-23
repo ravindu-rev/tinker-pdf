@@ -231,6 +231,28 @@ fn an_unmapped_code_draws_nothing() {
     assert_eq!(inked(&bitmap), 0);
 }
 
+/// And it is as wide as `/Widths` says, in the units of `/FontMatrix`: what follows
+/// it stands an em on.
+#[test]
+fn an_unmapped_code_is_as_wide_as_its_font_says() {
+    let one = document(
+        "100 0 d0 0 0 100 100 re f",
+        "[0.01 0 0 0.01 0 0]",
+        "BT /F0 20 Tf 10 40 Td (ba) Tj ET",
+    );
+    let bytes = String::from_utf8(one).expect("it is text");
+    let bytes = bytes.replace(
+        "/LastChar 97 /Widths [1000]",
+        "/LastChar 98 /Widths [100 100]",
+    );
+    let bitmap = render(bytes.into_bytes());
+    let inked = |x| pixel(&bitmap, x, 50) == (0, 0, 0);
+    assert_eq!(
+        [15, 25, 35, 45, 55].map(inked),
+        [false, false, true, true, false]
+    );
+}
+
 /// A glyph whose procedure shows the same glyph has no last run (9.6.5):
 /// showing itself twice, it was two to the sixteenth runs inside the depth
 /// cap. The procedure's own identity says it is already running, so it draws

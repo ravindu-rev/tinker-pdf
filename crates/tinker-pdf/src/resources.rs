@@ -5830,6 +5830,13 @@ impl FontSource for PageResources {
         })
     }
 
+    fn type3_matrix(&self, font: &[u8]) -> Option<Matrix> {
+        let found = self.scope_font(font)?;
+        let dict = found.dict.as_dict().filter(|_| found.type3)?;
+        let procedures = found.procedures.get_or_init(|| self.read_type3(dict));
+        procedures.matrix
+    }
+
     fn form_scope(&self, name: &[u8]) -> Option<Arc<PageResources>> {
         self.form_resources(name)
     }
