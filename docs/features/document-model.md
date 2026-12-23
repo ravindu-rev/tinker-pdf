@@ -55,6 +55,8 @@ normalised: corners ordered, `/CropBox` clipped to `/MediaBox` and equal to
 it when absent (7.7.3.3), `/Rotate` reduced to {0, 90, 180, 270} with
 off-quarter values rounding to the nearest turn, and `Page::size()`
 reporting the displayed size with the quarter-turn axis swap applied.
+What a page draws is the stream its `/Contents` names, or each of an array of
+them in turn, the array written inline or an object of its own.
 `/Count` is a claim like any other: a document that lies about it gets
 counted by walking instead of believed. Counting the pages keeps that walk as
 the document's **page index**, shared by every clone of the `Document`: once
@@ -581,7 +583,8 @@ a question about targets rather than about annotations (ruling 6).
   `trees.rs`, `text_string.rs` and `viewer.rs`: version comparison as numbers,
   blank against absent for every `/Info` field, `/Trapped`'s three names,
   corner ordering, rotation normalisation, the production boxes neither
-  inherited nor left outside the media box, the 27 → "AA" letter repetition,
+  inherited nor left outside the media box, each way `/Contents` names a page's
+  streams, the 27 → "AA" letter repetition,
   every Table 147 entry read and a stated default told from an absent one, and
   the URI/named-destination distinction pinned as a type inequality.
 - `crates/tinker-pdf/tests/editor_docops.rs` — the writing side: page

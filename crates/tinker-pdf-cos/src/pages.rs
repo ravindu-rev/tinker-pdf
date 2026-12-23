@@ -1295,6 +1295,34 @@ mod tests {
         );
     }
 
+    /// 7.7.3.3: a page draws one stream, or each of an array of them in turn, and
+    /// the array may be an object of its own (7.3.10).
+    #[test]
+    fn a_page_draws_the_streams_its_contents_name() {
+        let stream =
+            |data: &str| format!("<< /Length {} >>\nstream\n{data}\nendstream", data.len());
+        let drawn = |contents: &str| {
+            let doc = CosDocument::open(pdf(&[
+                "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+                "<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 9 9] >>".to_string(),
+                format!("<< /Type /Page /Parent 2 0 R {contents} >>"),
+                stream("q"),
+                stream("Q"),
+                "[4 0 R 5 0 R]".to_string(),
+                "[]".to_string(),
+            ]))
+            .expect("it opens");
+            let page = &collect(&doc)[0];
+            String::from_utf8(content_bytes(&doc, page)).expect("text")
+        };
+        assert_eq!(drawn("/Contents 4 0 R"), "q\n");
+        assert_eq!(drawn("/Contents [5 0 R 4 0 R]"), "Q\nq\n");
+        assert_eq!(drawn("/Contents 6 0 R"), "q\nQ\n");
+        for nothing in ["/Contents 7 0 R", "/Contents []", "/Contents 99 0 R", ""] {
+            assert_eq!(drawn(nothing), "", "{nothing}");
+        }
+    }
+
     /// What `/Pages` node `level` of a generated tree writes besides its kids:
     /// each attribute 7.7.3.4 lets a node pass down, at some levels and not
     /// others, so a page inherits each from a different ancestor.
