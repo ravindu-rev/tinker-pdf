@@ -2410,7 +2410,6 @@ impl<'a> Fonts<'a> {
             }
         }
         *self.drawings.borrow_mut() = drawings;
-        *self.readings.borrow_mut() = crate::text_order::Readings::default();
         let stated = self.stating(runs, &mut spans, &mut alone, &mut reads);
         *self.stated.borrow_mut() = stated;
         // A reader reads a line in the paragraph it finds round it: each line
@@ -2426,6 +2425,9 @@ impl<'a> Fonts<'a> {
             let stated = self.stating(runs, &mut spans, &mut alone, &mut reads);
             *self.stated.borrow_mut() = stated;
         }
+        // The page read whole met most of its lines before: only now is what
+        // they read as let go.
+        *self.readings.borrow_mut() = crate::text_order::Readings::default();
     }
 
     /// The spans that state the lines of the page's `runs` no drawing reads
