@@ -14,7 +14,7 @@
 //! `impl DocumentEditor` block. A child module sees the private fields, so an
 //! operation added later is a new file rather than a longer one.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -133,6 +133,12 @@ pub struct DocumentEditor {
     next: u32,
     /// The page order, as references, once it has been disturbed.
     page_order: Option<Vec<ObjRef>>,
+    /// The pages [`DocumentEditor::delete_page`] and
+    /// [`DocumentEditor::keep_pages`] took out of the page order, by their
+    /// numbers: what else the document says of them a save leaves out
+    /// ([`DocumentEditor::without_removed_pages`]), and they are here until
+    /// one does or they are back in the order.
+    removed_pages: BTreeSet<u32>,
     /// Trailer entries (7.5.5) this editor sets, laid over the document's
     /// own by every save: incremental, rewrite and signed.
     ///
@@ -191,7 +197,7 @@ static REVISIONS: AtomicU64 = AtomicU64::new(1);
 
 /// Everything a rollback restores: an editor's state, taken as a value.
 ///
-/// Exhaustive by construction: [`DocumentEditor`] holds these nine fields and
+/// Exhaustive by construction: [`DocumentEditor`] holds these ten fields and
 /// six more -- the `Arc<CosDocument>` it overlays, which is immutable and
 /// therefore has nothing to restore; how much of the file that document leaves
 /// out, which is as fixed as it is; the tally
@@ -227,6 +233,7 @@ pub struct EditCheckpoint {
     deleted: HashSet<u32>,
     next: u32,
     page_order: Option<Vec<ObjRef>>,
+    removed_pages: BTreeSet<u32>,
     trailer: Dict,
     encrypted_source: bool,
     copies: BTreeMap<u32, ObjRef>,
@@ -243,6 +250,7 @@ impl core::fmt::Debug for EditCheckpoint {
             .field("deleted", &self.deleted.len())
             .field("next", &self.next)
             .field("page_order_disturbed", &self.page_order.is_some())
+            .field("removed_pages", &self.removed_pages.len())
             .field("trailer_entries", &self.trailer.len())
             .field("copies", &self.copies.len())
             .field("grafted", &self.grafted.len())
@@ -263,6 +271,7 @@ impl DocumentEditor {
             deleted: HashSet::new(),
             next,
             page_order: None,
+            removed_pages: BTreeSet::new(),
             trailer: Dict::new(),
             encrypted_source: false,
             copies: BTreeMap::new(),
@@ -594,6 +603,7 @@ impl DocumentEditor {
             deleted: self.deleted.clone(),
             next: self.next,
             page_order: self.page_order.clone(),
+            removed_pages: self.removed_pages.clone(),
             trailer: self.trailer.clone(),
             encrypted_source: self.encrypted_source,
             copies: self.copies.clone(),
@@ -606,10 +616,10 @@ impl DocumentEditor {
     ///
     /// Restores exactly what a rolled-back [`DocumentEditor::transaction`]
     /// restores, because it is the same function: objects written, objects
-    /// deleted, the page order, the trailer entries, and the object-number
-    /// counter (see [`DocumentEditor`]'s `next` for why that last one, and
-    /// what it costs), the copies recorded, and which objects are the looks this
-    /// editor drew.
+    /// deleted, the page order and which pages were taken out of it, the
+    /// trailer entries, and the object-number counter (see
+    /// [`DocumentEditor`]'s `next` for why that last one, and what it costs),
+    /// the copies recorded, and which objects are the looks this editor drew.
     ///
     /// **Idempotent.** Restoring the same checkpoint twice leaves the editor
     /// where restoring it once did, so a caller that cannot tell whether it
@@ -625,6 +635,7 @@ impl DocumentEditor {
         self.deleted = saved.deleted.clone();
         self.next = saved.next;
         self.page_order = saved.page_order.clone();
+        self.removed_pages = saved.removed_pages.clone();
         self.trailer = saved.trailer.clone();
         self.encrypted_source = saved.encrypted_source;
         self.copies = saved.copies.clone();

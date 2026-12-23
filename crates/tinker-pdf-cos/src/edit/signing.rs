@@ -134,7 +134,8 @@ impl DocumentEditor {
         reserved: impl FnOnce(Option<ObjRef>) -> crate::sign::Reserved,
         producer: &dyn Signer,
     ) -> Result<Vec<u8>, SignError> {
-        let parts = self.update_parts();
+        let settled = self.without_removed_pages();
+        let parts = settled.as_ref().unwrap_or(self).update_parts();
         let key = self.doc.file_key();
         let cipher = key.as_ref().map(|key| write::InheritedCipher { key });
         let catalog = parts.trailer.get_ref(Name::ROOT);
@@ -338,9 +339,13 @@ impl DocumentEditor {
         });
     }
 
-    /// Points an existing empty signature field at `signature`.
+    /// Points an existing empty signature field at `signature`. A field that
+    /// went with its page is none: the update does not have it.
     fn attach_to_field(&mut self, name: &str, signature: ObjRef) -> Result<(), SignError> {
-        let field = self
+        let settled = self.without_removed_pages();
+        let field = settled
+            .as_ref()
+            .unwrap_or(self)
             .fields()
             .into_iter()
             .find(|field| field.name == name)

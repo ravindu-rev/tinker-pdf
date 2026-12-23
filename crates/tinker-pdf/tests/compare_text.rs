@@ -10,6 +10,8 @@
 //! change's words.
 
 mod epub_support;
+#[path = "../../tinker-pdf-cos/tests/removed_support/mod.rs"]
+mod removed_support;
 mod text_support;
 mod written_support;
 
@@ -1673,6 +1675,7 @@ fn a_revision_is_compared_with_the_document_as_it_is() {
         })
     };
     let held = |updated: &Document| {
+        removed_support::none_is_left("the first text's pages", updated.cos());
         assert_eq!(updated.revision_count(), 2);
         let first = updated.at_revision(1).unwrap();
         assert_eq!(first.compare_text(updated), old.compare_text(&new));

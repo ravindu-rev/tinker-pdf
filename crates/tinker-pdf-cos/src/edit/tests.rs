@@ -136,6 +136,7 @@ fn deleting_a_page_removes_it() {
 
     let saved = reopen(&editor, WriteMode::Incremental);
     assert_eq!(pages::count(&saved), 2);
+    crate::removed_support::none_is_left("a page deleted", &saved);
 
     // The page that remains in the middle is the one that was third.
     let text = pages::content_bytes(&saved, &pages::collect(&saved)[1]);
@@ -368,6 +369,7 @@ fn an_incremental_save_chains_to_the_table_it_updates() {
     assert!(saved.warnings().is_empty(), "{:?}", saved.warnings());
     assert_eq!(saved.revisions().len(), 2, "two revisions, chained");
     assert_eq!(pages::count(&saved), 2);
+    crate::removed_support::none_is_left("a page deleted", &saved);
 }
 
 #[test]

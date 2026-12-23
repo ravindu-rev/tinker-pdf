@@ -147,6 +147,10 @@ impl DocumentEditor {
 
     /// Removes a page. Returns false when the index does not exist.
     ///
+    /// What else the document says of the page, an item of the outline that
+    /// goes there or a link, stands in the editor and is left out by a save
+    /// ([`DocumentEditor::save`]), so a page put back before one is as it was.
+    ///
     /// Bounds are checked **before** the page order is materialized, so a
     /// refused operation leaves the editor genuinely unchanged rather than
     /// merely unchanged in content — `is_dirty` must not become true because
@@ -155,7 +159,8 @@ impl DocumentEditor {
         if index >= self.page_count() {
             return false;
         }
-        self.ensure_order().remove(index as usize);
+        let page = self.ensure_order().remove(index as usize);
+        self.removed_pages.insert(page.num);
         true
     }
 
@@ -358,18 +363,16 @@ impl DocumentEditor {
     /// Keeps only the pages in `keep`, in that order.
     ///
     /// The split half of split-and-merge: saving the result with different
-    /// selections divides a document, **on a rewrite with
-    /// [`crate::write::WriteOptions::garbage_collect`]** — without it a
+    /// selections divides a document. What it says of a page it no longer has
+    /// a save leaves out, as after [`DocumentEditor::delete_page`]; the page
+    /// itself goes **on a rewrite with
+    /// [`crate::write::WriteOptions::garbage_collect`]**, and without it a
     /// rewrite keeps every object, so each piece still carries every dropped
     /// page and its content, unreferenced and readable by anyone who scans the
-    /// file. Even collected, a dropped page that something this call leaves —
-    /// an outline item, a named destination, a link on a kept page — still
-    /// names is reached and kept, outside the page tree, so a piece is not a
-    /// redaction (`docs/features/editing.md`, refused by name). Pages appear
-    /// in the order given, so this reorders as well, and a repeated index
-    /// appears twice — both are what a caller asking for an explicit order
-    /// means. A page has one place in the page tree (7.7.3.2), so the second
-    /// time it is a copy ([`DocumentEditor::part_page`]).
+    /// file. Pages appear in the order given, so this reorders as well, and a
+    /// repeated index appears twice — both are what a caller asking for an
+    /// explicit order means. A page has one place in the page tree (7.7.3.2),
+    /// so the second time it is a copy ([`DocumentEditor::part_page`]).
     ///
     /// Returns false when any index is out of range, having changed nothing.
     pub fn keep_pages(&mut self, keep: &[u32]) -> bool {
@@ -387,6 +390,8 @@ impl DocumentEditor {
             .filter(|(_, page)| !met.insert(**page))
             .map(|(place, _)| place)
             .collect();
+        let removed = order.iter().filter(|page| !met.contains(page));
+        self.removed_pages.extend(removed.map(|page| page.num));
         *self.ensure_order() = kept;
         for place in again {
             self.part_page(place);
@@ -502,7 +507,7 @@ impl DocumentEditor {
     /// Object `r` as a save of this editor writes it: as the editor has it,
     /// and, while a page operation's order waits for a save to write it, the
     /// page tree's root and each page under it as [`Self::page_tree_updates`]
-    /// has them.
+    /// has them. What it says of a page that is gone is still in it.
     pub(super) fn as_saved(&self, r: ObjRef) -> Option<Arc<Object>> {
         let object = Resolve::get(self, r).ok()?;
         let (Some((root, node, order)), Object::Dict(dict)) = (self.pending_tree(), &*object)

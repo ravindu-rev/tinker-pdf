@@ -1,6 +1,8 @@
 //! A document split into pieces, by each of the ways there is: where the
 //! pieces are, what they are named, and that each is a document of its own.
 
+#[path = "../../tinker-pdf-cos/tests/removed_support/mod.rs"]
+mod removed_support;
 mod render_support;
 mod written_support;
 
@@ -141,7 +143,9 @@ fn plain() -> SaveOptions {
 /// The document `piece` of `source` is, held to be a sound one.
 fn made(source: &[u8], piece: &Piece) -> Document {
     let saved = piece.save(&open(source), &plain()).expect("it is a piece");
-    written_support::rewritten(&piece.name, source, &saved.bytes)
+    let made = written_support::rewritten(&piece.name, source, &saved.bytes);
+    removed_support::none_is_left(&piece.name, made.cos());
+    made
 }
 
 /// Each piece's name and its pages, counted from one as a reader does.

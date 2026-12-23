@@ -457,16 +457,14 @@ fn merged_lines(mut said: Vec<Vec<String>>, merged: &Merged) -> Vec<String> {
 /// other pages between the same two, as `odd` is beside `1-last`, has a `-2`
 /// after that.
 ///
-/// A piece carries what its pages reach and, with one exception that is the
-/// facade's, nothing else: a page something in the catalog still names — an
-/// outline item, a named destination, a link on a kept page — stays in the
-/// file outside the page tree, because [`DocumentEditor::keep_pages`] keeps
-/// the catalog and the garbage collector follows every reference in it
-/// (`a_page_the_outline_names_stays_in_a_piece_that_dropped_it`). A split is
-/// not a redaction.
+/// A piece carries what its pages reach and nothing else: what the outline, the
+/// named destinations, the links, the fields and the structure say of a page
+/// that is not in it, a save leaves out ([`DocumentEditor::keep_pages`]), and
+/// then nothing leads the garbage collector there
+/// (`a_page_the_outline_names_is_not_in_a_piece_that_dropped_it`).
 ///
-/// With `--by` the pieces are the ones the facade parts a document into, and what
-/// each carries is said there ([`assembly::split_by`]).
+/// With `--by` the pieces are the ones the facade parts a document into
+/// ([`assembly::split_by`]).
 pub(crate) fn split(options: &Options) -> Result<Vec<String>, String> {
     if let Some(by) = &options.by {
         return assembly::split_by(options, by);
@@ -2553,15 +2551,11 @@ pub(crate) mod tests {
         }
     }
 
-    /// **A named limit, pinned.** `keep_pages` keeps the catalog, and the
-    /// garbage-collecting rewrite follows every reference in it, so a page an
-    /// outline item still names stays in a piece that dropped it — out of the
-    /// page tree, and readable by anyone who scans the file. The facade's to
-    /// change, not this wrapper's (ruling 11); `docs/features/editing.md`
-    /// names it. When the facade prunes such references this fails, and the
-    /// docs change with it.
+    /// The outline goes to four pages the piece does not have, and the garbage
+    /// collector follows what the catalog names: a page that stayed in the file
+    /// out of the page tree would be there for anyone who scans it.
     #[test]
-    fn a_page_the_outline_names_stays_in_a_piece_that_dropped_it() {
+    fn a_page_the_outline_names_is_not_in_a_piece_that_dropped_it() {
         let dir = scratch("split-outline");
         let source = fixture("outline-3level.pdf");
         split(&parse(&[&source, "--pages", "6", "--out", &dir])).expect("splits");
@@ -2574,12 +2568,12 @@ pub(crate) mod tests {
         let piece = reopen(&format!("{dir}/outline-3level-0006.pdf"), None);
         assert_eq!(piece.page_count(), 1);
         assert_eq!(texts(&piece), vec!["Outline fixture, page 6"]);
-        assert_eq!(
-            count_named(&piece, b"Type", b"Page"),
-            5,
-            "page 6, and the four pages the outline's items name"
-        );
-        assert!(any_stream_says(&piece, b"page 1"));
+        assert_eq!(count_named(&piece, b"Type", b"Page"), 1);
+        assert_eq!(count_named(&piece, b"Type", b"Outlines"), 0);
+        for page in 1..=5 {
+            assert!(!any_stream_says(&piece, format!("page {page}").as_bytes()));
+        }
+        assert!(any_stream_says(&piece, b"page 6"));
     }
 
     #[test]

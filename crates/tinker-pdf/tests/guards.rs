@@ -18,6 +18,8 @@
 mod epub_support;
 mod guard_support;
 mod region_support;
+#[path = "../../tinker-pdf-cos/tests/removed_support/mod.rs"]
+mod removed_support;
 mod render_support;
 mod written_support;
 
@@ -1280,7 +1282,7 @@ fn a2_split_is_linear_in_pages() {
             let mut editor = document.editor();
             editor.count_work();
             assert!(editor.keep_pages(&half), "the half is kept");
-            total += held_save(
+            let saved = held_save(
                 &mut editor,
                 &SaveOptions {
                     write: tinker_pdf::WriteOptions {
@@ -1291,9 +1293,10 @@ fn a2_split_is_linear_in_pages() {
                     stats: true,
                     ..SaveOptions::default()
                 },
-            )
-            .stats
-            .expect("asked");
+            );
+            total += saved.stats.expect("asked");
+            let saved = Document::open(saved.bytes).expect("it opens");
+            removed_support::none_is_left("a half", saved.cos());
         }
         total
     });

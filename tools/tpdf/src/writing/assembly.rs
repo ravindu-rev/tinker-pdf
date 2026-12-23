@@ -512,8 +512,8 @@ pub(crate) fn impose(options: &Options) -> Result<Vec<String>, String> {
 /// `--by size --limit SIZE` or `--by blank`: a file for each piece the facade parts
 /// the document into ([`tinker_pdf::split`]), named after the input and the piece.
 ///
-/// A piece of this is a document of its pages alone: what the other pages are
-/// named by is left out of it, which [`super::split`] of a list leaves in.
+/// A page of a piece keeps the label it has in the document, where
+/// [`super::split`] of a list leaves the labels with the places they are for.
 pub(super) fn split_by(options: &Options, by: &str) -> Result<Vec<String>, String> {
     let own: &[&str] = match by {
         "count" => &["--by", "--each"],

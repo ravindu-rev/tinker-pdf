@@ -233,3 +233,9 @@ extern crate self as tinker_pdf_cos;
 #[cfg(test)]
 #[path = "../tests/written_support/mod.rs"]
 mod written_support;
+
+// What a save leaves of pages taken out of a document, for this crate's own
+// test modules that take one out.
+#[cfg(test)]
+#[path = "../tests/removed_support/mod.rs"]
+mod removed_support;

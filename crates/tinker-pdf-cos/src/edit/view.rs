@@ -21,13 +21,16 @@ impl DocumentEditor {
     ///
     /// # How
     ///
-    /// The update section [`DocumentEditor::save_update`] would write is
-    /// built in memory and the document reopened over it
-    /// ([`CosDocument::reopen`]). So object numbers are the editor's own — a
-    /// reference the editor handed out means the same object here — and
-    /// everything the view reads, it reads through the ordinary reader,
-    /// filters and all. An untouched editor answers with the document it was
-    /// opened with, and no copy.
+    /// The update section of the editor is built in memory and the document
+    /// reopened over it ([`CosDocument::reopen`]). So object numbers are the
+    /// editor's own — a reference the editor handed out means the same object
+    /// here — and everything the view reads, it reads through the ordinary
+    /// reader, filters and all. An untouched editor answers with the document
+    /// it was opened with, and no copy.
+    ///
+    /// The section is the one [`DocumentEditor::save_update`] writes, but that
+    /// what the document says of pages taken out of it is in the view, as it
+    /// is in the editor.
     ///
     /// **An encrypted document** is viewed decrypted: the update is sealed
     /// with the file's own key, as a save seals it (7.6.2), and the view is
@@ -72,7 +75,7 @@ impl DocumentEditor {
         if !self.is_dirty() {
             return Ok(Arc::clone(&self.doc));
         }
-        let update = self.save_update(&WriteOptions {
+        let update = self.update_section(&WriteOptions {
             mode: WriteMode::Incremental,
             ..WriteOptions::default()
         });

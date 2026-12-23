@@ -13,6 +13,8 @@ use tinker_pdf::{
 };
 
 mod pdfa_support;
+#[path = "../../tinker-pdf-cos/tests/removed_support/mod.rs"]
+mod removed_support;
 mod render_support;
 use render_support::{ink, naming_again, pixel, same_picture};
 mod written_support;
@@ -315,6 +317,7 @@ fn a_drawing_goes_with_its_page() {
     let input = document.cos().bytes().to_vec();
     let output = editor.save(&WriteOptions::default());
     let drawn_on = rewritten("two pages of three", input, output);
+    removed_support::none_is_left("two pages of three", drawn_on.cos());
     assert_eq!(drawn_on.page_count(), 2);
     for (index, page) in [(0, 2u8), (1, 0)] {
         let text = drawn_on.page(index).expect("the page").text().plain_text();

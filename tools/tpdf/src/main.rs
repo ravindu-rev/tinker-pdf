@@ -808,14 +808,10 @@ PDF, and Markdown where the file is named .md or .markdown. Each thing of it
 that was not converted is named under its line. `--insert` puts the pages of a
 second file, of any of these too, among its own, each drawn as it was and its
 links leading where they led, and joins the two as `merge` does.
-`split` writes one file per item of `--pages`, or one per page, and each piece
-carries only what its pages reach, with one exception it does not fix: a page
-the outline, a named destination or a link still names stays in the file,
-outside the page tree. `split` is not a redaction.
-
-With `--by`, a piece keeps of the outline, the named destinations, the links, the
-fields and the structure what is about its own pages, so that it names no other
-and none stays in the file.
+`split` writes one file per item of `--pages`, or one per page, or with `--by`
+one per part of the document. A piece keeps of the outline, the named
+destinations, the links, the fields and the structure what is about its own
+pages, so that it names no other and none stays in the file.
 
 `clean` changes nothing that is drawn or read: it writes the content of every
 page, and of every stream the pages name, plainly, with every `q` given its

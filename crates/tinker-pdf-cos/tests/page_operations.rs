@@ -4,6 +4,7 @@
 //! *assemble* a document — add a page, take a page from another file, keep a
 //! subset, make an annotation permanent — was missing.
 
+mod removed_support;
 mod written_support;
 
 use std::sync::Arc;
@@ -259,6 +260,7 @@ fn keeping_a_subset_splits_a_document() {
     let out = saved(&editor);
 
     assert_eq!(pages::count(&out), 2);
+    removed_support::none_is_left("a subset", &out);
     assert!(text_of(&out, 0).contains("page 2"), "in the order given");
     assert!(text_of(&out, 1).contains("page 0"));
 }
@@ -1364,6 +1366,7 @@ fn a_page_keeps_what_the_tree_hands_it_when_the_order_changes() {
         let incremental = held_save(label, &editor, &WriteOptions::default());
         let incremental = CosDocument::open(incremental).expect("it reopens");
         for out in [saved(&editor), incremental] {
+            removed_support::none_is_left(label, &out);
             let after = read(&out);
             assert_eq!(after.len(), order.len(), "{label}");
             for (page, was) in after.iter().zip(order) {
@@ -1416,6 +1419,7 @@ fn a_page_kept_twice_is_two_pages() {
     let incremental = CosDocument::open(incremental).expect("it reopens");
     for out in [saved(&editor), incremental] {
         assert_eq!(read(&out), expected);
+        removed_support::none_is_left("a page kept twice", &out);
     }
 }
 
@@ -1794,6 +1798,7 @@ fn a_page_keeps_what_the_nodes_above_it_gave_it() {
             ))
             .expect("it reopens");
             assert_eq!(pages::count(&saved) as usize, order.len(), "{what}");
+            removed_support::none_is_left(what, &saved);
             for (now, was) in order.iter().enumerate() {
                 assert_eq!(
                     reads(&saved, now),

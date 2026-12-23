@@ -1,6 +1,7 @@
 //! The object graph on an editor: objects by path, copied from one document to
 //! another, and compared.
 
+mod removed_support;
 mod written_support;
 
 use std::sync::{Arc, Mutex};
@@ -579,6 +580,7 @@ fn a_path_sees_the_page_order_a_save_would_write() {
     );
     for (mode, saved) in saves("pages in a new order", &input, &editor) {
         assert_eq!(widths(saved.document()), [4, 2, 3, 9], "{mode:?}");
+        removed_support::none_is_left("pages in a new order", saved.document());
         let turned = saved.object_at("/Root/Pages/Kids/3/Rotate");
         assert_eq!(turned, Ok(Object::Int(90)), "{mode:?}");
     }

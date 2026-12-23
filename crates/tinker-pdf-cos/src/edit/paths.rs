@@ -8,7 +8,9 @@
 //!
 //! A path reads the document a save of the editor would write: everything the
 //! editor has put, and, while a page operation's order waits for a save to
-//! write it, the page tree over that order.
+//! write it, the page tree over that order. What a save leaves out with a page
+//! that a page operation took out ([`DocumentEditor::delete_page`]) a path
+//! reads until then.
 
 use std::fmt;
 use std::str::FromStr;
@@ -713,6 +715,10 @@ impl DocumentEditor {
         let after = pages::references_of(self, self.work.as_deref());
         if after != before {
             self.share_resources_of_nodes(&after);
+            // One that a page operation took out may be back.
+            for page in &after {
+                self.removed_pages.remove(&page.num);
+            }
             self.page_order = Some(after);
         }
     }

@@ -235,6 +235,21 @@ array and whether either stands behind a reference
 apply to whichever object set the save mode builds — rewrite or incremental
 — so a reordered `/Kids` reaches the file either way.
 
+What a save writes leads to no page that `delete_page` or `keep_pages` took out
+(`no_removed_page_is_reachable`). What the document says of such a page is left
+out of the file, each kind of it as the table under *Splitting a document* has it:
+the items under an item of the outline that went there take its place, a link
+with nowhere to go is not on its page, a structure element with no content left
+is not in the tree. So a rewrite with `WriteOptions::garbage_collect` has nothing
+of the page in it, and an update, or a rewrite without, has it as an object
+nothing names. The editor keeps all of it until then, and its `view` with it, so a
+page put back before the save, by a rollback or among the page tree's `/Kids`, is
+the page it was with what led to it (`a_page_that_is_put_back_is_as_it_was`).
+Three things a save leaves as they are: a page that has been made a template since,
+which is out of the page tree on purpose (12.7.6, `a_page_made_a_template_stays`);
+one that `remove_entry` took from `/Kids`, which stays for what else names it, as
+any object does; and the page labels, which are of places and not of pages.
+
 A page has one place in the page tree (7.7.3.2), but a document may name one at
 several, and what is changed on it is then changed at each. `part_page(index)`
 makes the page at one of them a page of its own: a copy with the same content
@@ -1658,8 +1673,8 @@ otherwise than was asked. Nothing is changed or written by that:
   blank, and nor is a picture of blank paper.
 
 **A piece has what belongs to its pages and names no other.** What the document
-says of pages the piece does not have is taken out of it, each kind so that what
-is left is whole:
+says of pages the piece does not have is taken out of it, as every save after a
+page operation leaves it out, each kind so that what is left is whole:
 
 | What | What stays of it |
 | --- | --- |
@@ -1670,7 +1685,7 @@ is left is whole:
 | Articles | the beads on a page of the piece, one after another; an article goes with its last |
 | Structure elements | those with content on a page of the piece, with that content, and those that never had any; the rest are out of the tree and of the parent and ID trees |
 | Document parts | those with a page of the piece, from its first to its last of them |
-| Page labels | each page's own |
+| Page labels | each page's own, in a piece; a save after `keep_pages` leaves them with the places they are for |
 
 The title and the metadata, the files, the layers and the viewer preferences are
 the document's, and in every piece. So no page of the document but a piece's own
@@ -3759,7 +3774,6 @@ password that opens it.
 | Subsetting a font written **directly** into a resource dictionary rather than by reference | whole face, `NotAnObject` (`a_font_written_directly_into_the_resources_is_left_whole_and_reported`) | there is no object to key glyph usage by; the refusal also protects a program such a font *shares* with one that does have an object, which would otherwise be cut to the other font's glyphs | — |
 | Subsetting a program a `/FontDescriptor` embeds that **no font dictionary names** | whole face, `NoFontNamesIt` (`a_program_no_font_dictionary_names_is_left_whole_and_reported`) | there is no font, so no encoding and no glyph usage — nothing to subset it against. It is *reported* because a `Rewrite` keeps unreferenced objects unless `garbage_collect` asks otherwise, so every outline is still in the output | 9.8.1 |
 | Running the subsetter automatically from `DocumentEditor::save` | it cannot: `save` takes `&self` and the pass rewrites the editor, and `WriteOptions` is a crate below the interpreter that drives the walk. That door writes every program through as it arrived and does not offer to do otherwise | a flag the crate carrying it cannot act on would read as done and do nothing, on the one path where that is a disclosure. The switch is `tinker_pdf::write::SaveOptions::fonts`, which **defaults to subsetting** | [writing](writing.md) |
-| Dropping every reference to a page `keep_pages` or `delete_page` removed | the page leaves the page tree and nothing else: an outline item, a named destination, a link, the structure tree or `/OpenAction` that names it still does, so a rewrite keeps the page and its content outside the tree, and `garbage_collect` keeps them too, because they are reached — page 6 of `outline-3level.pdf` kept alone still carries the four pages its outline names (`tools/tpdf/src/writing.rs`'s `a_page_the_outline_names_stays_in_a_piece_that_dropped_it`) | which references to null and which entries to drop is decided kind by kind for the pieces of a split document (`split::Piece`, *Splitting a document*), and no save or `keep_pages` does it by itself. **Not permanent**: [ROADMAP](../ROADMAP.md) ED-34. A document cut down with `keep_pages` is not a redaction | 7.7.3, 12.3 |
 | Merging what only one document can say of the whole: a second portfolio (`/Collection`), a hierarchy of document parts, an XFA form, a place to open at, preferences of how it is viewed | the document's stands, or it has none, and a source's that is not the same is a typed `MergeWarningKind`, `NotCarried` with its key (`what_one_document_says_for_all_is_told_of`, `what_a_form_leaves_behind_is_told_of`) | each is of its own document's pages, and of two a reader would take one | [design](../design/merge.md) |
 | Keeping `/Info` and the XMP packet in step | each `/Info` setter and `set_xmp_metadata` returns `MetadataSync::OtherHalfUnchanged` when the other half exists and was left as it was (`a_caller_supplied_packet_is_written_verbatim_and_uncompressed`) | `tinker-pdf-cos` neither parses nor rewrites XML, and deriving `/Info` from a caller's packet would be a second XMP reader; the caller who is told is the one who can make them agree | [document model](document-model.md) |
 | Page labels with no range at page 0, past the last page, numbering from 0, or two at one page | `PageLabelError`, nothing written (`page_label_refusals_write_nothing`) | 12.4.2 requires page 0's entry and Table 159 a `/St` of at least 1; which of two ranges at one page the caller meant is theirs to say | 12.4.2 |
@@ -4098,6 +4112,14 @@ password that opens it.
   modes. `crates/tinker-pdf-cos/src/edit/part.rs`'s tests read every object a
   page made one of its own brings: its annotations and what they name, a
   field's second widget and the structure's second items.
+- `crates/tinker-pdf-cos/tests/removed_pages.rs` — every page of documents whose
+  outline, named destinations and links go to pages in every way there is taken
+  out, by itself, with another and as all but one, in each mode of saving:
+  nothing in the file leads to a page that is not in the page tree, and one that
+  collects has none. The outline that is left is written out in the test; a page
+  put back is as it was; a page that came with an edit goes as well; and a signed
+  save leads to none. Other suites that take pages out hold what they save to the
+  same check (`removed_support`).
 - `crates/tinker-pdf-cos/tests/editor_to_unicode.rs` — text added to a simple
   font keeps its encoding's and its `/ToUnicode`'s, and to a composite one is
   written in the widths of its codes; a code no string shows is named and left;

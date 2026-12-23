@@ -810,6 +810,10 @@ pub fn append(
         .work()
         .cloned()
         .or_else(|| stats::tally(options.stats));
+    // The update and its numbers are asked of one editor, which is without the
+    // pages taken out of this one where any were.
+    let settled = editor.without_removed_pages();
+    let editor = settled.as_ref().unwrap_or(editor);
     let update: Arc<[u8]> = editor
         .save_update(&WriteOptions {
             mode: WriteMode::Incremental,

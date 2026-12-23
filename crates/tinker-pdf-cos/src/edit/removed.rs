@@ -3,8 +3,14 @@
 //! [`DocumentEditor::keep_pages`] and [`DocumentEditor::delete_page`] take a
 //! page out of the page tree. Something else in the document may name it all
 //! the same, and what is named a save writes: the page would go along in the
-//! file, with everything on it, where nobody sees it. What names one is taken
-//! out here, each kind of it so that what is left is whole:
+//! file, with everything on it, where nobody sees it. So a save writes the
+//! document without what names one ([`DocumentEditor::without_removed_pages`]).
+//! The editor keeps it: until it is saved a page may come back, by a rollback
+//! or put among the page tree's kids again, and then it is the page it was,
+//! and what led to it leads there.
+//!
+//! What names a page is taken out so that what is left is whole, each kind of
+//! it in its own way:
 //!
 //! - An item of the outline (12.3.3) that goes to such a page is left out, and
 //!   the items under it take its place. One that goes nowhere itself, a
@@ -26,7 +32,8 @@
 //!   longer.
 
 use std::cell::Cell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 
 use super::save::refs_in;
 use super::{without, DocumentEditor};
@@ -95,8 +102,8 @@ struct Gone {
     /// The pages the document was opened with, in order: a destination may
     /// name one by its place.
     order: Vec<u32>,
-    /// The ones of them it has no longer, and every other object there is no
-    /// place for without them, by their numbers.
+    /// The pages it has no longer, and every other object there is no place
+    /// for without them, by their numbers.
     objects: BTreeSet<u32>,
     /// The names of destinations on such a page.
     names: BTreeSet<Vec<u8>>,
@@ -147,26 +154,86 @@ struct Element {
 }
 
 impl DocumentEditor {
-    /// Takes out of the document what it says of the pages it was opened with
-    /// and has no longer, so that nothing leads to one of them and a save that
-    /// writes what is reached writes none. Returns whether there are any.
+    /// This editor as a save writes it where a page operation took pages out
+    /// of the document: one over the same document, holding the same edits,
+    /// that has forgotten them ([`DocumentEditor::forget_removed_pages`]).
+    /// `None` where no page is gone, and a save writes this one.
+    ///
+    /// What it allocates it takes from this one's next number on, and this one
+    /// does not know of it: the numbers are what a save writes and nothing
+    /// an edit may name.
     ///
     /// Plumbing, hidden as [`DocumentEditor::record_copy`] is: the facade's
-    /// pieces of a split document are made with it.
+    /// append asks two things of the update of one editor, and settles it once
+    /// for both.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn without_removed_pages(&self) -> Option<DocumentEditor> {
+        if self.gone_pages().is_empty() {
+            return None;
+        }
+        let mut settled = DocumentEditor {
+            doc: Arc::clone(&self.doc),
+            overlay: self.overlay.clone(),
+            deleted: self.deleted.clone(),
+            next: self.next,
+            page_order: self.page_order.clone(),
+            removed_pages: self.removed_pages.clone(),
+            trailer: self.trailer.clone(),
+            encrypted_source: self.encrypted_source,
+            copies: self.copies.clone(),
+            grafted: self.grafted.clone(),
+            drawings: self.drawings.clone(),
+            whereabouts: HashMap::new(),
+            work: self.work.clone(),
+            revision: self.revision,
+            left_out: self.left_out,
+            stand_ins: self.stand_ins.clone(),
+        };
+        settled.forget_removed_pages();
+        Some(settled)
+    }
+
+    /// The pages a page operation took out that are not back, by their
+    /// numbers. One that has been made a template since is out of the page
+    /// tree on purpose, and stays in the document (12.7.6).
+    fn gone_pages(&self) -> BTreeSet<u32> {
+        if self.removed_pages.is_empty() {
+            return BTreeSet::new();
+        }
+        let kept = crate::sort::set(self.page_refs().iter().map(|page| page.num));
+        let template = self.intern(b"Template");
+        let is_gone = |page: &u32| {
+            let itself = || self.dict_of(ObjRef::new(*page, 0));
+            !kept.contains(page)
+                && itself().and_then(|page| page.get_name(Name::TYPE)) != Some(template)
+        };
+        let removed = self.removed_pages.iter().copied();
+        crate::sort::set(removed.filter(is_gone))
+    }
+
+    /// Takes out of the document what it says of the pages that a page
+    /// operation took out of it, so that nothing leads to one of them and a
+    /// save that writes what is reached writes none. Returns whether there are
+    /// any.
+    ///
+    /// Plumbing, hidden as [`DocumentEditor::record_copy`] is: the facade's
+    /// pieces of a split document are made with it, and no page is put back
+    /// into one.
     #[doc(hidden)]
     pub fn forget_removed_pages(&mut self) -> bool {
         let had = crate::pages::index_or_walked(&self.doc);
         let order: Vec<u32> = had.pages().iter().map(|page| page.reference.num).collect();
-        let kept = crate::sort::set(self.page_refs().iter().map(|page| page.num));
         let mut gone = Gone {
             keys: Keys::new(self),
-            objects: crate::sort::set(order.iter().copied().filter(|page| !kept.contains(page))),
+            objects: self.gone_pages(),
             order,
             names: BTreeSet::new(),
             articles: Vec::new(),
             elements: BTreeMap::new(),
             steps: Cell::new(limits::MAX_TREE_ENTRIES),
         };
+        self.removed_pages.clear();
         if gone.objects.is_empty() {
             return false;
         }

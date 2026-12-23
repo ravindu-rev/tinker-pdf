@@ -36,6 +36,7 @@
 //!
 //! Both were found by running the injections, not by reading the code.
 
+mod removed_support;
 mod surface_support;
 mod written_support;
 
@@ -708,7 +709,9 @@ fn a_rewrite_keeps_the_permanent_identifier_and_moves_the_other() {
         object_streams: false,
         ..WriteOptions::default()
     });
-    let after = identifier(&CosDocument::open(second).expect("it opens"));
+    let second = CosDocument::open(second).expect("it opens");
+    removed_support::none_is_left("a page deleted", &second);
+    let after = identifier(&second);
 
     assert_eq!(before.0, after.0, "the permanent half is the document's");
     assert_ne!(before.1, after.1, "the other half is the revision's");

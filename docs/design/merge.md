@@ -31,8 +31,9 @@ PDF is this merge at an index, since every format opens as a PDF, and mail merge
 ## Non-goals
 
 - **Some of a source's pages.** A merge takes a document whole. Splitting is
-  ED-12's, and dropping what names a page that is gone is ED-34's; a document
-  cut by either merges like any other.
+  ED-12's, and what names a page that is gone is left out by the save
+  (`DocumentEditor::keep_pages`); a document cut by either merges like any
+  other.
 - **Rewriting a script.** A script that names a field, a destination or a page
   by its name is text of a language this engine does not edit. The merge says
   which scripts name something it renamed.
@@ -424,7 +425,6 @@ so is an outline deeper or longer than `Document::outline` reads.
 ### What the rows that wait on this one take from it
 
 - **AN-21** takes `append` of one form's copies and the field policy.
-- **ED-34** takes the inverse of each table: what names a page.
 - **ED-21** and **SD-14** take the two entries reported here and not carried.
 
 ## Milestones

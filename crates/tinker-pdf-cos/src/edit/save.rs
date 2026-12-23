@@ -273,6 +273,15 @@ impl DocumentEditor {
     /// for a document rolled back to a revision ([`CosDocument::roll_back`]),
     /// whose own bytes are what there is to save.
     ///
+    /// Where [`DocumentEditor::delete_page`] or [`DocumentEditor::keep_pages`]
+    /// took a page out, nothing that is written leads to it. An item of the
+    /// outline that went there is left out, those under it in its place; what
+    /// a named destination, a link, a form field, an article, a structure
+    /// element or an action says of the page goes, and so does each of them
+    /// that has nothing left. Every object the document reaches is read for
+    /// it. The editor itself keeps what it says of the page, which is as it
+    /// was if it is put back.
+    ///
     /// It writes what it is asked to: [`DocumentEditor::check_save`] is the
     /// question of whether that undoes an encryption.
     ///
@@ -291,7 +300,9 @@ impl DocumentEditor {
     /// not asked to count carries a tally of its own.
     #[must_use]
     pub fn save_counted(&self, options: &WriteOptions, work: Option<&Work>) -> Vec<u8> {
-        self.save_with(options, write::Sealing::from_options(options), work)
+        let settled = self.without_removed_pages();
+        let editor = settled.as_ref().unwrap_or(self);
+        editor.save_with(options, write::Sealing::from_options(options), work)
     }
 
     /// The update an incremental save of these edits appends, **alone**: the
@@ -305,7 +316,9 @@ impl DocumentEditor {
     /// bytes followed by these are that save, byte for byte; and nothing of
     /// the document's own bytes is read or copied to write it — its length
     /// and its last byte are all an update needs ([`CosDocument::prefix`]),
-    /// so a streamed document is not fetched for it.
+    /// so a streamed document is not fetched for it. One that pages were
+    /// taken out of is read for what names them, and an object whose bytes
+    /// there are none of is left as it is.
     /// [`CosDocument::open_appended`] opens the document's bytes and these
     /// together without joining them.
     ///
@@ -313,6 +326,13 @@ impl DocumentEditor {
     /// [`CosDocument::open_appended`]: crate::CosDocument::open_appended
     #[must_use]
     pub fn save_update(&self, options: &WriteOptions) -> Vec<u8> {
+        let settled = self.without_removed_pages();
+        settled.as_ref().unwrap_or(self).update_section(options)
+    }
+
+    /// The update of this editor as it is ([`DocumentEditor::save_update`]),
+    /// what it says of pages that are gone with it.
+    pub(super) fn update_section(&self, options: &WriteOptions) -> Vec<u8> {
         if self.is_as_rolled_back() {
             return Vec::new();
         }
@@ -339,18 +359,25 @@ impl DocumentEditor {
 
     /// The numbers of the objects [`DocumentEditor::save_update`]'s section
     /// writes, ascending: every object this editor has put or written, every
-    /// one it has deleted, and each page-tree node a page operation rewrites
-    /// — and, over a document the repair scanner rebuilt, each member of an
-    /// object stream the section writes out, and the catalog it writes for a
-    /// document that has none. They are the numbers a reopen over that
-    /// section parses afresh ([`crate::CosDocument::reopen`]); object zero's
-    /// free head, which its table also states, is not one.
+    /// one it has deleted, each page-tree node a page operation rewrites and
+    /// each object that said something of a page one took out — and, over a
+    /// document the repair scanner rebuilt, each member of an object stream
+    /// the section writes out, and the catalog it writes for a document that
+    /// has none. They are the numbers a reopen over that section parses afresh
+    /// ([`crate::CosDocument::reopen`]); object zero's free head, which its
+    /// table also states, is not one.
     #[must_use]
     pub fn changed_numbers(&self) -> Vec<u32> {
         if self.is_as_rolled_back() {
             return Vec::new();
         }
-        self.update_parts().set.numbers()
+        let settled = self.without_removed_pages();
+        settled
+            .as_ref()
+            .unwrap_or(self)
+            .update_parts()
+            .set
+            .numbers()
     }
 
     /// Whether an update of this editor is its document's bytes and nothing
@@ -390,13 +417,17 @@ impl DocumentEditor {
         if options.encryption.is_some() {
             return Err(crate::pubsec::SealError::PasswordAlsoRequested);
         }
-        Ok(self.save_with(
+        let settled = self.without_removed_pages();
+        Ok(settled.as_ref().unwrap_or(self).save_with(
             options,
             Some(write::Sealing::PublicKey(sealed)),
             self.work.as_deref(),
         ))
     }
 
+    /// Writes this editor as it is, what it says of pages that are gone with
+    /// it: every door here takes that out first
+    /// ([`DocumentEditor::without_removed_pages`]).
     fn save_with(
         &self,
         options: &WriteOptions,
