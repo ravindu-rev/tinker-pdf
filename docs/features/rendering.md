@@ -445,7 +445,11 @@ table's or a pipeline's linear light, a matrix's sum — through
 a 16-bit sRGB colour by `srgb_to_lab`'s evaluation, each sample over
 65 535, so a byte widened to sixteen bits, `257·v`, reads exactly as the
 byte does. The renderer paints the bytes; nothing on a page asks for the
-sixteen bits.
+sixteen bits. `ColorSpace::to_unrounded_light_in` is the light that both are
+rounded from, and `light_steps` the steps by which a calculator function
+(7.10.5) has it from a colour of a device space, a calibrated one or L\*a\*b\*
+(`a_calculator_has_the_light_that_a_colour_is_drawn_in`): what a shading is
+recoloured by ([editing](editing.md)).
 
 **Default colour spaces** (8.6.5.6). A scope's `/DefaultGray`, `/DefaultRGB`
 and `/DefaultCMYK` — entries of the `/ColorSpace` subdictionary of a page's, a

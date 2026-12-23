@@ -60,7 +60,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-06a.3 | build | Shadings converted: Type 2 and 3 functions under a linear conversion by converting their endpoints, every other shading resampled into a sampled function in the target space. *Note:* If a resampled shading's render differs from the converted original between samples, the run records the figures and stops for the owner (a price), never widens the comparison. | `crates/tinker-pdf/src/recolour.rs` (new), `crates/tinker-pdf/tests/recolour.rs` (new) | `shadings_convert`: linear-class shadings render equal to the original converted in the test; resampled shadings equal it at every sample point. | ED-06a.1 |
 | ED-06a.4 | build | Output intents optionally removed, `tpdf recolour --to gray\|rgb\|cmyk`, and a fingerprint of one recoloured page. | `tools/tpdf/src/main.rs`, `crates/tinker-pdf/src/recolour.rs` (new), `crates/tinker-pdf/tests/recolour.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | `tpdf recolour` runs over every `testdata/` fixture to the facade's output; with the option the output intents are gone; the fingerprint holds on every K-07 target. | ED-06a.2, ED-06a.3, K-07 |
 
 ## ED-06b — ICC-managed colour conversion of documents

@@ -307,9 +307,9 @@ pub(super) struct Versions {
     /// What each Type 3 font came to that is written into the resources that name it, by
     /// what it was, spelled.
     fonts: HashMap<Vec<u8>, Dict>,
-    /// The forms made of glyphs' procedures and the resources they share, by what each
-    /// is.
-    flat: HashMap<[u8; 32], ObjRef>,
+    /// The forms made of glyphs' procedures and the resources they share, and what else is
+    /// made of nothing that was there, by what each is.
+    pub(super) flat: HashMap<[u8; 32], ObjRef>,
     /// What runs by itself and brings no resources, by the object it is where it is named.
     borrowers: Borrowers,
     /// What the names of each stream, and of each font, stand for as it begins that brings
@@ -322,6 +322,8 @@ pub(super) struct Versions {
     /// was settled in all.
     waiting: HashMap<u32, Settled>,
     settled: usize,
+    /// How often some of it was let go of.
+    pub(super) let_go: usize,
     /// How many bytes were written, and how many may be.
     bytes: usize,
     most: usize,
@@ -375,6 +377,8 @@ pub(super) enum Put {
     /// A form, and the procedure it is made of where that is an object.
     Form(StreamData, Option<ObjRef>),
     Resources(Dict),
+    /// A stream that is no content, and is made of nothing that was there.
+    Stream(StreamData),
     /// What one that is no content comes to.
     Another(Another),
 }
@@ -822,6 +826,7 @@ impl Pass<'_> {
                 (_, Some(Put::Resources(resources))) => {
                     self.editor.put_dict_stated(to, resources);
                 }
+                (_, Some(Put::Stream(stream))) => self.editor.put_stream_stated(to, stream),
                 _ => continue,
             }
             applied.written.push(to);
@@ -928,6 +933,7 @@ impl Versions {
             others,
             waiting: HashMap::new(),
             settled: 0,
+            let_go: 0,
             bytes: 0,
             most,
         }
@@ -977,6 +983,7 @@ impl Versions {
     /// Lets go of what was settled since a mark, none of which was written.
     fn forget(&mut self, (settled, bytes): (usize, usize)) {
         self.bytes = bytes;
+        self.let_go += 1;
         let since = self.waiting.iter().filter(|(_, one)| one.at >= settled);
         let since: Vec<u32> = since.map(|(object, _)| *object).collect();
         for one in since
@@ -1102,6 +1109,18 @@ impl<H> Running<H> {
         &self.names
     }
 
+    /// The stream it is, where something else draws it and it has its resources itself, which
+    /// are the same ones each time.
+    pub(crate) fn drawn(&self) -> Option<ObjRef> {
+        let is_drawn = matches!(self.how, How::Form | How::Mask) && self.brings;
+        self.stream.filter(|_| is_drawn)
+    }
+
+    /// Has `objects`, which something names that the stream at hand does, be written with it.
+    pub(crate) fn takes(&mut self, objects: &[ObjRef]) {
+        self.draws.extend_from_slice(objects);
+    }
+
     /// Has what was written stand that draws `form`, which a glyph is drawn by
     /// ([`Flat::form`]): where nothing says so there is no such form.
     pub(crate) fn keeps(&mut self, form: ObjRef) {
@@ -1161,25 +1180,32 @@ struct Nothing {
 }
 
 impl DrawnFilter for Nothing {
-    type Held = ();
+    /// Whether the stream has begun.
+    type Held = bool;
 
-    fn begin(&mut self, _how: How, _around: Option<&mut Running<()>>) {}
+    fn begin(&mut self, _how: How, _around: Option<&mut Running<bool>>) -> bool {
+        false
+    }
 
     fn operation(
         &mut self,
-        at: &mut Running<()>,
+        at: &mut Running<bool>,
         operation: &Operation<'_>,
         _state: &GraphicsState,
         objects: &mut Objects<'_>,
     ) {
+        let has_begun = std::mem::replace(&mut at.held, true);
+        if !has_begun && at.brings() {
+            objects.keeps_shadings(at);
+        }
         self.draws.extend(objects.as_it_was(at, operation));
     }
 
-    fn draws(&mut self, _at: &mut Running<()>, _drawn: Drawn<'_>) {}
+    fn draws(&mut self, _at: &mut Running<bool>, _drawn: Drawn<'_>) {}
 
-    fn ran(&mut self, _at: &mut Running<()>, _passed_over: bool) {}
+    fn ran(&mut self, _at: &mut Running<bool>, _passed_over: bool) {}
 
-    fn ended(&mut self, (): (), _came_to: CameTo, _around: Option<&mut Running<()>>) {}
+    fn ended(&mut self, _held: bool, _came_to: CameTo, _around: Option<&mut Running<bool>>) {}
 }
 
 /// The device a run reports to.
@@ -1787,8 +1813,9 @@ mod tests {
     use crate::subset::tests_support::written_support::authored;
     use crate::{DocumentBuilder, ImageData};
 
-    /// Has as many bytes stand for each `n` as it says and each image have an entry that says
-    /// it was seen, and keeps what came of each root and which images stayed.
+    /// Has as many bytes stand for each `n` as it says, and each image and each shading by
+    /// itself have an entry that says it was seen, and keeps what came of each root and which
+    /// images stayed.
     struct Grows(usize, Vec<CameTo>, Vec<ObjRef>);
 
     impl DrawnFilter for Grows {
@@ -1819,6 +1846,19 @@ mod tests {
                     let given = given.expect("a name for it");
                     assert!(given.is_made);
                     at.edits.write(&[Token::Name(given.name)], b"Do");
+                }
+                (b"sh", [Token::Name(name)]) => {
+                    let entry = (&b"Shading"[..], &name[..]);
+                    let shading = objects.own(at, entry).expect("a shading");
+                    let shading = objects.resolve(&shading);
+                    let mut dict = shading.as_dict().cloned().expect("a dictionary");
+                    let seen = |editor: &DocumentEditor| {
+                        dict.insert(editor.intern(b"Seen"), Object::Bool(true));
+                        Some(Another::Dict(dict))
+                    };
+                    let given = objects.another(at, entry, Some([0; 32]), true, seen);
+                    let given = given.expect("a name for it");
+                    at.edits.write(&[Token::Name(given.name)], b"sh");
                 }
                 _ => {}
             }
@@ -1934,6 +1974,84 @@ mod tests {
         assert_eq!(images.len(), 2);
     }
 
+    /// The file of `objects`, which are written as they are from 1 on.
+    fn stated(objects: &[String]) -> Arc<CosDocument> {
+        let mut file = String::from("%PDF-1.7\n");
+        for (num, object) in (1..).zip(objects) {
+            file += &format!("{num} 0 obj\n{object}\nendobj\n");
+        }
+        let size = objects.len() + 1;
+        file += &format!("trailer\n<< /Size {size} /Root 1 0 R >>\n%%EOF\n");
+        Arc::new(CosDocument::open(file.into_bytes()).expect("it opens"))
+    }
+
+    /// The same of its shadings, whatever names one: the resources, a pattern that is an
+    /// object or is written there, by one that is a dictionary or a stream.
+    #[test]
+    fn a_page_that_stays_draws_its_shadings_as_they_were() {
+        let page = |content: u32| {
+            let patterns = "/P 10 0 R /Q << /PatternType 2 /Shading 8 0 R >> /R 11 0 R";
+            format!(
+                "<< /Type /Page /Parent 2 0 R /Contents {content} 0 R /Resources << /Pattern \
+                 << {patterns} >> /Shading << /A 8 0 R /B 9 0 R /C << /ShadingType 2 >> >> >> >>"
+            )
+        };
+        let content = |content: &str| {
+            let length = content.len();
+            format!("<< /Length {length} >>\nstream\n{content}\nendstream")
+        };
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+            "<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>".to_owned(),
+            page(5),
+            page(6),
+            content("/A sh /B sh"),
+            content("n n n /A sh /B sh"),
+            "null".to_owned(),
+            "<< /ShadingType 2 /First true >>".to_owned(),
+            "<< /ShadingType 4 /Length 2 >>\nstream\nAB\nendstream".to_owned(),
+            "<< /PatternType 2 /Shading 9 0 R >>".to_owned(),
+            // One that is not of a shading is what it was.
+            "<< /PatternType 1 /Length 0 >>\nstream\n\nendstream".to_owned(),
+        ];
+        let mut editor = DocumentEditor::new(stated(&objects));
+        let mut filter = Grows(1_000, Vec::new(), Vec::new());
+        let ran = Pass::new(&mut editor).filter_drawn_within(2_500, None, &mut filter);
+        ran.expect("it runs");
+        let [.., CameTo::This(_), CameTo::Refused(_)] = filter.1[..] else {
+            panic!("{:?}", filter.1);
+        };
+
+        let seen = editor.intern(b"Seen");
+        let pages = editor.page_refs();
+        // By the page, whether what each of its resources paints is as it was.
+        let stands = pages.into_iter().map(|page| {
+            let resources = editor.page_resources(page).expect("its resources");
+            let of = |category: Name, name: &[u8]| {
+                let names = resources.get(category).and_then(Object::as_dict);
+                let value = names.and_then(|names| names.get(editor.intern(name)));
+                let object = editor.resolve(value.expect("a name"));
+                object.as_dict().cloned().expect("a dictionary")
+            };
+            let [first, second] = [&b"A"[..], b"B"].map(|name| of(Name::SHADING, name));
+            let through = [&b"P"[..], b"Q"].map(|name| {
+                let pattern = of(Name::PATTERN, name);
+                let shading = editor.resolve(pattern.get(Name::SHADING).expect("a shading"));
+                shading.as_dict().cloned().expect("a dictionary")
+            });
+            assert_eq!(of(Name::SHADING, b"C").len(), 1);
+            assert_eq!(of(Name::PATTERN, b"R").get(seen), None);
+            let mut shadings = [first, second].into_iter().chain(through);
+            [(); 4].map(|()| shadings.next().is_some_and(|dict| dict.get(seen).is_none()))
+        });
+        let stands: Vec<[bool; 4]> = stands.collect();
+        assert_eq!(stands, [[false; 4], [true; 4]]);
+        // The data of the one that is a stream is there twice.
+        let data = |num: u32| editor.stream_bytes(ObjRef::new(num, 0));
+        let is_copy = |num: &u32| data(*num).is_some_and(|data| data == *b"AB");
+        assert_eq!((1..30).filter(is_copy).count(), 2);
+    }
+
     /// Has everything stay that it reaches.
     struct Reaches;
 
@@ -1986,13 +2104,7 @@ mod tests {
                 cell.len()
             ),
         ];
-        let mut file = String::from("%PDF-1.7\n");
-        for (num, object) in (1..).zip(objects) {
-            file += &format!("{num} 0 obj\n{object}\nendobj\n");
-        }
-        file += "trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n";
-        let document = CosDocument::open(file.into_bytes()).expect("it opens");
-        let document = Arc::new(document);
+        let document = stated(&objects);
         let run = |most: usize| {
             let mut editor = DocumentEditor::new(Arc::clone(&document));
             let ran = Pass::new(&mut editor).filter_drawn_within(most, None, &mut Reaches);

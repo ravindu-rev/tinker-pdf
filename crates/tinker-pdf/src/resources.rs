@@ -5317,6 +5317,31 @@ impl PageResources {
     ) -> Option<Mesh> {
         let data = self.decoded(reference?).ok()?;
 
+        // 8.7.4.5.5: with a `/Function` each vertex carries one parametric
+        // value and the function turns it into a colour, so the component
+        // count is 1 rather than the space's. Reading the space's count
+        // instead cuts the stream up wrongly from the first vertex on.
+        let has_function = self.states_function(dict);
+        let components = if has_function { 1 } else { space.components() };
+        let params = self.mesh_params(dict, kind, components);
+        let mesh = tinker_pdf_render::mesh::read_mesh(
+            &params,
+            &data,
+            space,
+            has_function.then_some(function),
+        )?;
+        (!mesh.is_empty()).then_some(mesh)
+    }
+
+    /// Whether a shading states a `/Function`, whatever that reads as.
+    fn states_function(&self, dict: &Dict) -> bool {
+        let function = self.doc.resolve_key(dict, self.name(b"Function"));
+        function.as_dict().is_some() || function.as_array().is_some()
+    }
+
+    /// How the vertices of the mesh `dict` are packed, `components` numbers the
+    /// colour of each.
+    fn mesh_params(&self, dict: &Dict, kind: i64, components: usize) -> MeshParams {
         let integer = |key: &[u8]| {
             self.doc
                 .resolve_key(dict, self.name(key))
@@ -5324,22 +5349,6 @@ impl PageResources {
                 .unwrap_or(0)
         };
         let width = |key: &[u8]| u32::try_from(integer(key)).unwrap_or(0);
-
-        // 8.7.4.5.5: with a `/Function` each vertex carries one parametric
-        // value and the function turns it into a colour, so the component
-        // count is 1 rather than the space's. Reading the space's count
-        // instead cuts the stream up wrongly from the first vertex on.
-        let has_function = self
-            .doc
-            .resolve_key(dict, self.name(b"Function"))
-            .as_dict()
-            .is_some()
-            || self
-                .doc
-                .resolve_key(dict, self.name(b"Function"))
-                .as_array()
-                .is_some();
-        let components = if has_function { 1 } else { space.components() };
 
         let decode = self.doc.resolve_key(dict, self.name(b"Decode"));
         let decode: Vec<(f64, f64)> = decode
@@ -5355,7 +5364,7 @@ impl PageResources {
             .map(|pair| (pair[0], pair[1]))
             .collect();
 
-        let params = MeshParams {
+        MeshParams {
             kind,
             bits_per_coordinate: width(b"BitsPerCoordinate"),
             bits_per_component: width(b"BitsPerComponent"),
@@ -5363,14 +5372,7 @@ impl PageResources {
             decode,
             vertices_per_row: width(b"VerticesPerRow"),
             components,
-        };
-        let mesh = tinker_pdf_render::mesh::read_mesh(
-            &params,
-            &data,
-            space,
-            has_function.then_some(function),
-        )?;
-        (!mesh.is_empty()).then_some(mesh)
+        }
     }
 }
 
@@ -11857,6 +11859,20 @@ pub(crate) struct Light {
     pub(crate) is_shape: bool,
 }
 
+/// What the colours of a shading are made of (8.7.4.3).
+pub(crate) struct Shades {
+    /// Its `/ShadingType`.
+    pub(crate) kind: i64,
+    /// The space they are of where it is painted (8.6.5.6).
+    pub(crate) space: ColorSpace,
+    /// What gives them, where it is read: `None` too where the shading states none.
+    pub(crate) function: Option<Function>,
+    /// Whether it states one, whatever that reads as.
+    pub(crate) has_function: bool,
+    /// The two numbers that each input of the function lies between.
+    pub(crate) inputs: Vec<(f64, f64)>,
+}
+
 /// The channels of an image's light, at the depth its samples have.
 pub(crate) enum Channels {
     /// Samples of eight bits or fewer.
@@ -11884,8 +11900,30 @@ impl PageResources {
         intent: RenderingIntent,
     ) -> (icc::Conversion, Vec<u8>) {
         let colour = self.image_colour(dict, b"");
+        let turns_on = self.turns_on(dict, colour.key(intent));
+        (colour.conversion(intent), turns_on)
+    }
+
+    /// The same of shading `dict` (8.7.4.3), which has no intent of its own.
+    pub(crate) fn shaded_in(
+        &self,
+        dict: &Dict,
+        intent: RenderingIntent,
+    ) -> (icc::Conversion, Vec<u8>) {
+        let conversion = intent.conversion();
+        let space = self.image_space(dict, b"");
+        let by_intent = space.is_some_and(|space| reads_an_intent(&space));
+        (
+            conversion,
+            self.turns_on(dict, by_intent.then_some(conversion)),
+        )
+    }
+
+    /// What the colours of the `/ColorSpace` of `dict` turn on where they take `conversion`,
+    /// written: that, and what stands for the device spaces, where one does.
+    fn turns_on(&self, dict: &Dict, conversion: Option<icc::Conversion>) -> Vec<u8> {
         let mut turns_on = Vec::new();
-        if let Some(conversion) = colour.key(intent) {
+        if let Some(conversion) = conversion {
             turns_on.extend_from_slice(format!("{:?} ", conversion.intent).as_bytes());
         }
         if !self.defaults().puts_nothing_in() {
@@ -11895,7 +11933,56 @@ impl PageResources {
                 turns_on.extend_from_slice(self.defaults().written.bytes());
             }
         }
-        (colour.conversion(intent), turns_on)
+        turns_on
+    }
+
+    /// What the colours of shading `dict` are made of, as it is read where it is painted;
+    /// `None` of what is no shading.
+    pub(crate) fn shades(&self, dict: &Dict) -> Option<Shades> {
+        let kind = self.doc.resolve_key(dict, self.name(b"ShadingType"));
+        let kind = kind.as_int().filter(|kind| (1..=7).contains(kind))?;
+        let numbers = |key: &[u8]| -> Vec<f64> {
+            let stated = self.doc.resolve_key(dict, self.name(key));
+            let stated = stated.as_array().unwrap_or_default().iter();
+            let read = stated.filter_map(|o| self.doc.resolve(o).as_number());
+            read.collect()
+        };
+        let has_function = self.states_function(dict);
+        let inputs = match kind {
+            1 => {
+                let domain = numbers(b"Domain");
+                let of = |at: usize, otherwise| domain.get(at).copied().unwrap_or(otherwise);
+                vec![(of(0, 0.0), of(1, 1.0)), (of(2, 0.0), of(3, 1.0))]
+            }
+            2 | 3 => match numbers(b"Domain")[..] {
+                [first, last, ..] => vec![(first, last)],
+                _ => vec![(0.0, 1.0)],
+            },
+            _ => {
+                let params = self.mesh_params(dict, kind, 1);
+                params.decode.get(2).copied().into_iter().collect()
+            }
+        };
+        let space = self.image_space(dict, b"");
+        Some(Shades {
+            kind,
+            space: space.unwrap_or(ColorSpace::DeviceRgb),
+            function: self.function(dict).filter(|_| has_function),
+            has_function,
+            inputs,
+        })
+    }
+
+    /// How the vertices of the mesh are packed that is the stream `reference` under `dict`,
+    /// each in a colour of `components` numbers, and the bytes they are packed in.
+    pub(crate) fn packed_mesh(
+        &self,
+        dict: &Dict,
+        reference: ObjRef,
+        (kind, components): (i64, usize),
+    ) -> Option<(MeshParams, Arc<Vec<u8>>)> {
+        let data = self.decoded(reference).ok()?;
+        Some((self.mesh_params(dict, kind, components), data))
     }
 
     /// How the samples of `picture` are stored; `None` where that is not to be read, or is of

@@ -1845,6 +1845,25 @@ operator short of its operands, which sets none, goes (`what_states_no_colour_le
   (`deep_images_are_converted_at_sixteen_bits`), which takes more room than a photograph's
   JPEG did. Drawn smaller than it is, it mixes samples that are converted, and not the
   light it mixed before.
+- **Of a shading** it is the light its colours are drawn in, by the same rules, and that of
+  its `/Background` with it, whatever paints it: `sh`, or a pattern that fills or strokes
+  (`a_shading_is_converted_wherever_it_is_painted`, `a_shading_is_whole_in_its_space`). The
+  function that gives those colours becomes one that gives what they come to, and is exact
+  wherever a function can say that (`shadings_convert`,
+  `shadings_of_every_function_convert`): a ramp, or ramps one after another, go by their
+  converted ends where the way between those is straight (7.10.3, 7.10.4), and everything
+  else in a device space, a calibrated one or one of L\*a\*b\* by a calculator that does what
+  the function does and then converts (7.10.5). What is of a profile, and what a table
+  gives, no function says: a ramp goes by its ends still where that is within half a level
+  of 255, and the rest by samples of sixteen bits, as many as it takes for what lies between
+  two of them to be so near, among which a table keeps its own.
+- **Of a mesh** the colours at its vertices are converted, at sixteen bits, and its geometry
+  is kept to the bit. Where what goes evenly between two of them is off by more than half a
+  level in the space asked for, the triangle or the patch is divided until it is not, and
+  the mesh is written as one of type 4 or of type 7 (`meshes_convert`); a patch is drawn as
+  flat pieces, which are others in one that was divided, by a level or two. A mesh whose
+  vertices choose among the colours of a function or a palette keeps its data to the byte,
+  and that is converted (`a_mesh_keeps_its_data_where_another_says_its_colours`).
 - **What masks an image** masks what it comes to
   (`what_masks_an_image_masks_what_it_comes_to`): a colour key over samples that are written
   anew, a codec's among them, becomes a stencil, what a JPEG 2000 codestream says of its
@@ -1863,7 +1882,10 @@ operator short of its operands, which sets none, goes (`what_states_no_colour_le
   written into the content is converted there (8.9.7,
   `inline_images_are_converted_where_they_are`); and so are those that nothing draws, and
   the thumbnail of a page unless the document goes to ink, which that cannot be of (12.3.4,
-  `what_is_drawn_nowhere_is_converted`). A cell or a font that brings no
+  `what_is_drawn_nowhere_is_converted`). A shading is converted in place too, with each
+  pattern that paints it, and copied where it is painted in two default spaces or two
+  intents: that in force at the paint, and not where the pattern was set
+  (`a_shading_is_converted_for_each_way_it_is_painted`). A cell or a font that brings no
   resources is converted in those of what names it, once for each meaning that its names
   have in them (`what_brings_no_resources_is_converted_for_each_meaning_of_its_names`), and
   is given what it names of them where it is to name something new
@@ -1878,17 +1900,21 @@ operator short of its operands, which sets none, goes (`what_states_no_colour_le
   (`annotations_state_their_colours_in_the_space`). The `/IC` of a redaction is of
   DeviceRGB always (Table 192): it goes to a grey of three equal components, and is light
   still in a document that goes to ink.
-- **What stays**: shadings, each in the space it is of; the space that a
-  transparency group blends in (11.6.6) and the backdrop of a mask, so that what is
-  translucent comes out as it did; transfer functions, halftones and overprint; and what
-  is no paint, the style of rich text, the colour of an outline's item and those of a
-  structure element's layout.
+- **What stays**: the space that a transparency group blends in (11.6.6) and the backdrop
+  of a mask, so that what is translucent comes out as it did; transfer functions, halftones
+  and overprint; and what is no paint, the style of rich text, the colour of an outline's
+  item and those of a structure element's layout.
+- **What is off is said**: `RecolourReport::deviation` is how far a colour of any shading is
+  at most from what it was in the space asked for, in levels of 255, none where all of them
+  are exact, and never more than one.
 - **What is left is said**, by its object and why, in `RecolourReport::left`: a part of a
-  page, a stream or an image that does not decode (`Unread`,
-  `what_is_not_read_is_said_to_stay`), one that would come out longer than it may be or
-  holds more than 2²⁸ samples (`TooLarge`), and an image with a mask that no other could have
-  (`Masked`, `an_image_that_stays_is_said_to`): an opacity that a JPEG 2000 codestream says
-  is its own, beside an `/SMask` or of an inline image.
+  page, a stream or an image that does not decode, and a shading that has no function which
+  gives its colours (`Unread`, `what_is_not_read_is_said_to_stay`); one that would come out
+  longer than it may be, holds more than 2²⁸ samples, or is a shading that no table of some
+  half a million comes within a level of (`TooLarge`, `a_shading_that_stays_is_said_to`); and
+  an image with a mask that no other could have (`Masked`,
+  `an_image_that_stays_is_said_to`): an opacity that a JPEG 2000 codestream says is its own,
+  beside an `/SMask` or of an inline image.
 
 **Paragraphs** ([design](../design/text-editing.md)). `PageObjects::paragraphs()` has
 the text of a page as paragraphs, each of what one stream draws. First come those of the
@@ -3861,9 +3887,13 @@ password that opens it.
   calibrated colours, default spaces and those that name them, colours in force across
   saves and forms, fonts that share their procedures and none of their resources, and what
   brings none; images of each depth and codec, by their samples and by the page, with each
-  kind of mask, in the content, drawn in several ways and nowhere; what annotations and
-  fields state; what is not read and which images stay; and over arbitrary
-  pages of such streams, that each is drawn converted and converts to nothing more.
+  kind of mask, in the content, drawn in several ways and nowhere; shadings of each type
+  and each kind of function, by what the function gives and by the page, painted by `sh` and
+  through patterns, in several ways, with a function or a palette of their own; what
+  annotations and fields state; what is not read and which images and shadings stay; and
+  over arbitrary pages of such streams, that each is drawn converted and converts to nothing
+  more. The units of `recolour/functions.rs` hold each way of converting a function to
+  what it is of between its samples too.
 - `crates/tinker-pdf/tests/editor_stamp.rs` — a stamp over paints on top and
   one under beneath; the page's own content streams are the same objects,
   unredefined by the update, with the same bytes; two pages sharing one

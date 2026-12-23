@@ -2,6 +2,7 @@
 //! have a name stand for something else, and an object that is no content, an image say, be
 //! something else where it is drawn, as the run has a stream be ([`super::drawn`]).
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use tinker_pdf_content::{Operation, Token};
@@ -17,7 +18,7 @@ pub(crate) type Entry<'n> = (&'n [u8], &'n [u8]);
 
 /// What an object that is no content comes to.
 pub(crate) enum Another {
-    /// The stream it is, under this dictionary.
+    /// This dictionary, or the stream it is under that.
     Dict(Dict),
     /// This stream, and what it names that is no object yet.
     Stream(StreamData, Option<Part>),
@@ -66,15 +67,16 @@ impl Another {
         if to != of {
             editor.record_copy(to, of);
         }
+        let is_stream = || view.get(of).is_ok_and(|of| of.as_stream().is_some());
         let (mut stream, part) = match self {
-            Another::Dict(dict) if to == of => {
-                editor.put_dict_stated(of, dict);
-                return None;
-            }
-            Another::Dict(dict) => {
+            Another::Dict(dict) if to != of && is_stream() => {
                 // What does not read back is drawn by nothing.
                 let data = view.stream_raw(of).unwrap_or_default();
                 (StreamData { dict, data }, None)
+            }
+            Another::Dict(dict) => {
+                editor.put_dict_stated(to, dict);
+                return None;
             }
             Another::Stream(stream, part) => (stream, part),
         };
@@ -126,6 +128,35 @@ impl Objects<'_> {
     /// anything was made of it.
     pub(crate) fn own<H>(&self, at: &Running<H>, (category, name): Entry<'_>) -> Option<Object> {
         at.scope.borrow().own(self.editor, category, name)
+    }
+
+    /// Everything that the resources of the stream at hand had in `category` before anything
+    /// was made of it.
+    pub(crate) fn entries<H>(&self, at: &Running<H>, category: &[u8]) -> Vec<(Name, Object)> {
+        at.scope.borrow().entries(self.editor, category)
+    }
+
+    /// How often something that was made was let go of: what was made is there as long as
+    /// that is the same.
+    pub(crate) fn let_go(&self) -> usize {
+        self.versions.let_go
+    }
+
+    /// The object that is `stream`, which is made of nothing that was there: one for all that
+    /// are alike.
+    pub(crate) fn made(&mut self, stream: StreamData) -> ObjRef {
+        let mut key = spelled(&stream.dict);
+        key.extend_from_slice(&stream.data);
+        let key = sha256(&key);
+        if let Some(object) = self.versions.flat.get(&key) {
+            return *object;
+        }
+        let to = self.editor.allocate();
+        self.versions.flat.insert(key, to);
+        let stream = Some(Put::Stream(stream));
+        self.versions
+            .settle(Known::Flat(key), to, stream, Vec::new());
+        to
     }
 
     /// The name of `object` in the resources of the stream at hand: that of `entry`, where
@@ -181,6 +212,7 @@ impl Objects<'_> {
         let Some(Object::Ref(of)) = self.own(at, (category, name)) else {
             return None;
         };
+        let make = |objects: &mut Objects<'_>| (make(objects.editor), Vec::new());
         let (object, is_made) = self.version(of, turns_on, is_own, make);
         let name = match object == of {
             true => name.to_vec(),
@@ -194,20 +226,26 @@ impl Objects<'_> {
         })
     }
 
-    /// The object that is what `make` makes of `of`, and whether that is something else.
-    fn version(
+    /// The object that is what `make` makes of `of`, and whether that is something else, as
+    /// [`Objects::another`] has it of one that is named: `make` hands back what it names too
+    /// that is to be written with it.
+    pub(crate) fn version(
         &mut self,
         of: ObjRef,
         turns_on: Key,
         is_own: bool,
-        make: impl FnOnce(&DocumentEditor) -> Option<Another>,
+        make: impl FnOnce(&mut Objects<'_>) -> (Option<Another>, Vec<ObjRef>),
     ) -> (ObjRef, bool) {
         let known = self.versions.made.entry(of.num).or_default();
         if let Some(to) = known.get(&turns_on) {
             return (*to, known.get(&None) != Some(to));
         }
-        let made = turns_on.and_then(|_| make(self.editor));
+        let (made, draws) = match turns_on {
+            Some(_) => make(self),
+            None => (None, Vec::new()),
+        };
         let (key, is_made) = (made.as_ref().map(Another::key), made.is_some());
+        let known = self.versions.made.entry(of.num).or_default();
         if let Some(to) = known.get(&key).copied() {
             known.insert(turns_on, to);
             return (to, is_made);
@@ -231,8 +269,47 @@ impl Objects<'_> {
         };
         let known = Known::Made(of);
         self.versions
-            .settle(known, to, put.map(Put::Another), Vec::new());
+            .settle(known, to, put.map(Put::Another), draws);
         (to, is_made)
+    }
+
+    /// Has the resources of the stream at hand name each shading as it was, and each pattern
+    /// of one, where that comes to something else for others.
+    pub(super) fn keeps_shadings<H>(&mut self, at: &mut Running<H>) {
+        for category in [&b"Shading"[..], b"Pattern"] {
+            let mut kept = HashMap::new();
+            for (name, value) in self.entries(at, category) {
+                kept.extend(self.unshaded(at, &value).map(|value| (name, value)));
+            }
+            if !kept.is_empty() {
+                self.replace_each(at, category, |name, _| kept.get(&name).cloned());
+            }
+        }
+    }
+
+    /// What names what `value` was, a shading or a pattern, where that is something else than
+    /// `value` by now.
+    fn unshaded<H>(&mut self, at: &mut Running<H>, value: &Object) -> Option<Object> {
+        let object = self.resolve(value);
+        let dict = object.as_dict()?;
+        let is_pattern = dict.contains_key(self.intern(b"PatternType"));
+        let shading = dict.get(Name::SHADING).filter(|_| is_pattern);
+        let is_one = shading.is_some() || dict.contains_key(self.intern(b"ShadingType"));
+        let shading = shading.and_then(|shading| self.unshaded(at, shading));
+        let of = value.as_objref().filter(|_| is_one);
+        let another = shading.map(|shading| {
+            let mut dict = dict.clone();
+            dict.insert(Name::SHADING, shading);
+            dict
+        });
+        let Some(of) = of else {
+            return another.map(Object::Dict);
+        };
+        let turns_on = another.as_ref().map(|_| sha256(b"as it was"));
+        let make = |_: &mut Objects<'_>| (another.map(Another::Dict), Vec::new());
+        let (to, _) = self.version(of, turns_on, false, make);
+        at.draws.push(to);
+        (to != of).then_some(Object::Ref(to))
     }
 
     /// Has the operator at hand draw what it drew, where the object it names comes to

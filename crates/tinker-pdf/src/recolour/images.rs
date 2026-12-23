@@ -363,7 +363,7 @@ fn samples<T: Copy + Into<u32>>(to: DeviceSpace, rgb: &[T], bytes: usize) -> Vec
 }
 
 /// The space `to` as an image of one component chooses `colours` in it (8.6.6.3).
-fn choice(editor: &DocumentEditor, to: DeviceSpace, colours: &[[u8; 3]]) -> Object {
+pub(super) fn choice(editor: &DocumentEditor, to: DeviceSpace, colours: &[[u8; 3]]) -> Object {
     let bytes = samples(to, colours.as_flattened(), 1);
     let last = colours.len().saturating_sub(1);
     Object::Array(vec![
@@ -401,7 +401,7 @@ fn digits(data: &[u8]) -> Vec<u8> {
 }
 
 /// `dict` but for `keys`.
-fn but_for(dict: &Dict, keys: &[Name]) -> Dict {
+pub(super) fn but_for(dict: &Dict, keys: &[Name]) -> Dict {
     let kept = dict.iter().filter(|(key, _)| !keys.contains(key));
     kept.cloned().collect()
 }

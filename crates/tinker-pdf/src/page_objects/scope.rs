@@ -378,6 +378,12 @@ impl Scope {
         self.resources.named(editor, category, name)
     }
 
+    /// Everything the resources themselves have in `category`, by its name.
+    pub(crate) fn entries(&self, editor: &DocumentEditor, category: &[u8]) -> Vec<(Name, Object)> {
+        let table = self.resources.table(editor, editor.intern(category));
+        table.entries.clone()
+    }
+
     /// Has each entry that the resources have in `category` be what `other` says of it, by
     /// its name.
     pub(crate) fn replace_each(

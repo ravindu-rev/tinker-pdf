@@ -3943,6 +3943,30 @@ impl Transform {
         self.evaluate16(components)
     }
 
+    /// The linear light that [`Transform::apply16`] encodes, held to no byte
+    /// and to no depth of its own.
+    pub(crate) fn linear(&self, components: &[f64]) -> [f64; 3] {
+        if let (Some(source), Some(grid)) = (self.light_source(), &self.grid) {
+            let (cells, fractions) = grid.located(components);
+            let light = grid.light_with(source, grid.nodes(), &cells, &fractions);
+            return light.map(|value| value as f64 / LIGHT_ONE as f64);
+        }
+        let then = self.then.as_deref();
+        if let Some(lut) = &self.lut {
+            if then.is_none() {
+                return lut.to_linear(components, self.media);
+            }
+            let (pcs, lab) = standardised(lut.connection(components), lut.lab, then);
+            return pcs_to_linear(pcs, lab, self.media);
+        }
+        if let Some(pipeline) = &self.pipeline {
+            let (pcs, lab) = standardised(pipeline.evaluate(components), pipeline.lab(), then);
+            return pcs_to_linear(pcs, lab, self.media);
+        }
+        self.matrix_light(components)
+            .map(|sum| sum as f64 / ONE as f64)
+    }
+
     /// [`Transform::evaluate`] at sixteen bits, as [`Transform::apply16`]
     /// quantises it.
     pub(crate) fn evaluate16(&self, components: &[f64]) -> [u16; 3] {
@@ -9485,6 +9509,29 @@ profile\tinputs\tpoints\tinterpolation\tnodes\tbytes\tevaluations\tworst\tmean
                 wide.len(),
                 narrow.len()
             );
+        }
+    }
+
+    /// **What a transform holds to its bytes is its linear light**
+    /// ([`Transform::linear`]): encoded and held to each byte that is what
+    /// [`Transform::apply16`] gives, on every path that reads.
+    #[test]
+    fn a_transform_holds_its_linear_light_to_its_bytes() {
+        for (name, bytes) in sixteen_bit_profiles() {
+            let profile = Profile::parse(&bytes).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+            let transforms =
+                Transforms::compile(profile).unwrap_or_else(|| panic!("{name}: no transforms"));
+            let inputs = transforms.inputs();
+            for intent in Intent::ALL {
+                let transform = transforms.get(intent);
+                for x in sixteen_bit_inputs(inputs) {
+                    let (r, g, b) = transform.apply(&x);
+                    let light = transform.linear(&x).map(crate::srgb_transfer);
+                    let held = [(light[0], r), (light[1], g), (light[2], b)]
+                        .map(|(channel, byte)| crate::held16(channel, byte));
+                    assert_eq!(held, transform.apply16(&x), "{name}, {intent:?}, at {x:?}");
+                }
+            }
         }
     }
 

@@ -5,6 +5,8 @@
 //! converted by the relations of the device spaces, which are written out here again
 //! over the bytes a page is drawn in ([`converted`]).
 
+use std::sync::Arc;
+
 use proptest::prelude::*;
 use tinker_pdf::recolour::{
     self, ColourLeft, DeviceSpace, RecolourOptions, RecolourReport, WhyLeft,
@@ -12,18 +14,25 @@ use tinker_pdf::recolour::{
 use tinker_pdf::{
     Bitmap, Document, DocumentEditor, ImageSamples, ImageSpace, ObjRef, RenderOptions, WriteOptions,
 };
+use tinker_pdf_color::function::parse_postscript;
+use tinker_pdf_color::icc::{Conversion, Transforms};
+use tinker_pdf_color::{ColorSpace, Function};
 use tinker_pdf_content::filter::Operations;
 use tinker_pdf_content::Token;
 use tinker_pdf_cos::write::write_object;
-use tinker_pdf_cos::{Object, Resolve};
+use tinker_pdf_cos::{Dict, Object, Resolve};
 use tinker_pdf_filters::{
     ccitt_g4_encode, jpeg_encode, jpx_encode, zlib_compress, CcittSource, JpegOptions, JpegSource,
     JpegSourceColour, JpxColour, JpxOptions, JpxSource,
 };
+use tinker_pdf_render::mesh::{read_mesh, Mesh};
+use tinker_pdf_render::MeshParams;
 
+mod icc_support;
 mod render_support;
 mod written_support;
-use render_support::{ink, raw_pdf, raw_stream, twelve_bit_jpeg};
+use icc_support::{cmyk_profile, rgb_profile};
+use render_support::{ink, intent_lut_profile, raw_pdf, raw_stream, twelve_bit_jpeg};
 use written_support::rewritten;
 
 const TARGETS: [DeviceSpace; 3] = [DeviceSpace::Gray, DeviceSpace::Rgb, DeviceSpace::Cmyk];
@@ -95,6 +104,11 @@ fn renders(document: &Document) -> Vec<Bitmap> {
         .collect()
 }
 
+fn pictures(document: &Document) -> Vec<Vec<u8>> {
+    let renders = renders(document).into_iter();
+    renders.map(|picture| picture.data).collect()
+}
+
 /// Each pixel of `picture` as the relations of the device spaces have it in `to` (8.6.4):
 /// its grey is three tenths of its red, 59 hundredths of its green and eleven of its
 /// blue, to the nearest level, and in light or in inks it is the colour it was.
@@ -110,11 +124,15 @@ fn converted(picture: &Bitmap, to: DeviceSpace) -> Vec<u8> {
     }
 }
 
-/// The first pixel of `after` that is not that of `before` converted to `to`.
-fn first_other(before: &Bitmap, after: &Bitmap, to: DeviceSpace) -> Option<String> {
+/// The first pixel of `after` that is not that of `before` converted to `to`, by more than
+/// `most` levels.
+fn first_other(before: &Bitmap, after: &Bitmap, to: DeviceSpace, most: u8) -> Option<String> {
     let wanted = converted(before, to);
     let mut pixels = wanted.chunks_exact(3).zip(after.data.chunks_exact(3));
-    let pixel = pixels.position(|(wanted, found)| wanted != found)?;
+    let pixel = pixels.position(|(wanted, found)| {
+        let mut channels = wanted.iter().zip(found);
+        channels.any(|(wanted, found)| wanted.abs_diff(*found) > most)
+    })?;
     let (x, y) = (pixel % after.width as usize, pixel / after.width as usize);
     let of = |data: &[u8]| data[3 * pixel..][..3].to_vec();
     let [was, wanted, found] = [&before.data, &wanted, &after.data].map(|data| of(data));
@@ -144,6 +162,17 @@ fn saved(what: &str, input: &[u8], editor: &DocumentEditor) -> Document {
 /// pixel, and is not changed by another.
 #[track_caller]
 fn converts(what: &str, input: &[u8], to: DeviceSpace) -> (Document, RecolourReport) {
+    converts_within(0, what, input, to)
+}
+
+/// The same, where a channel of a pixel may be off by `most` levels.
+#[track_caller]
+fn converts_within(
+    most: u8,
+    what: &str,
+    input: &[u8],
+    to: DeviceSpace,
+) -> (Document, RecolourReport) {
     let what = format!("{what} to {to:?}");
     let before = Document::open(input.to_vec()).expect("it opens");
     let (after, report) = recoloured(&what, input, to);
@@ -151,7 +180,7 @@ fn converts(what: &str, input: &[u8], to: DeviceSpace) -> (Document, RecolourRep
     for (page, (before, after)) in pictures.enumerate() {
         assert!(ink(&before) > 100, "{what}: page {page} draws something");
         assert_eq!(
-            first_other(&before, &after, to),
+            first_other(&before, &after, to, most),
             None,
             "{what}: page {page}"
         );
@@ -727,6 +756,7 @@ fn operator() -> impl Strategy<Value = String> {
         "[/I /RGB 1 <204060A0C0E0>]",
         "/Nope",
     ]);
+    let patterns = one_of(&["/Cell", "/Shape", "/Ramp", "/Dye", "/Nope"]);
     prop_oneof![
         8 => (components(1, 4), device).prop_map(|(components, operator)| {
             format!("{} {operator}", components.join(" "))
@@ -739,10 +769,15 @@ fn operator() -> impl Strategy<Value = String> {
         }),
         // Of a space for patterns nothing is painted before one is named (8.6.8).
         3 => components(3, 3).prop_map(|of| format!("/On cs {} /Shape scn", of.join(" "))),
-        3 => (components(0, 3), one_of(&["/Cell", "/Shape", "/Nope"]), one_of(&["scn", "SCN"]))
+        3 => one_of(&["/Pattern cs /Ramp scn", "/Pattern cs /Dye scn", "/Pattern CS /Dye SCN"])
+            .prop_map(String::from),
+        3 => (components(0, 3), patterns, one_of(&["scn", "SCN"]))
             .prop_map(|(components, name, operator)| {
                 format!("{} {name} {operator}", components.join(" "))
             }),
+        3 => (0..5u32, 0..5u32, one_of(&["/Shade", "/Even", "/Nope"])).prop_map(|(x, y, name)| {
+            format!("q {} {} 30 20 re W n {name} sh Q", 20 * x, 20 * y)
+        }),
         10 => (0..5u32, 0..5u32).prop_map(|(x, y)| format!("{} {} 30 20 re f", 20 * x, 20 * y)),
         4 => (0..5u32, 1..5u32).prop_map(|(x, y)| {
             format!("8 w {} {} m {} {} l S", 20 * x, 20 * y, 20 * x + 40, 20 * y)
@@ -768,7 +803,8 @@ fn operator() -> impl Strategy<Value = String> {
 
 /// A document whose page is the first of `streams` and draws the rest: two forms, of which
 /// the second brings resources with a default of its own, the cells of two patterns, and
-/// the glyphs `a` and `b` of a Type 3 font. All but the glyphs name three images too.
+/// the glyphs `a` and `b` of a Type 3 font. All but the glyphs name three images too, and
+/// shadings of one colour each, which is of whole levels.
 fn everything(streams: &[String]) -> Vec<u8> {
     let [page, first, second, cells @ .., one, other] = streams else {
         panic!("a stream for each");
@@ -782,7 +818,14 @@ fn everything(streams: &[String]) -> Vec<u8> {
              /Of [/Indexed /DeviceRGB 1 <204060A0C0E0>] /Own {own} >> /ExtGState << /Plain << >> >>"
         )
     };
-    let cells = "/Pattern << /Cell 7 0 R /Shape 8 0 R >> /Font << /T3 9 0 R >>";
+    let of_one = |space: &str, colour: &[f64]| axial(space, &ramp(colour, colour, 1.0));
+    let through = |shading: &str| format!("<< /PatternType 2 /Shading {shading} >>");
+    let cells = format!(
+        "/Pattern << /Cell 7 0 R /Shape 8 0 R /Ramp 16 0 R /Dye {} >> /Font << /T3 9 0 R >> \
+         /Shading << /Shade 15 0 R /Even {} >>",
+        through("15 0 R"),
+        of_one("/DeviceGray", &[0.6]),
+    );
     let named = |default: &str, own: &str| {
         let images = "/Red 12 0 R /Inks 13 0 R /Few 14 0 R";
         let drawn = format!("/XObject << /X 5 0 R /Y 6 0 R {images} >>");
@@ -818,6 +861,8 @@ fn everything(streams: &[String]) -> Vec<u8> {
             "/ColorSpace [/Indexed /DeviceGray 2 <20D088>] /BitsPerComponent 2",
             b"\x10\x90",
         ),
+        of_one("/DeviceRGB", &[0.8, 0.4, 0.2]).into_bytes(),
+        through(&of_one("/DeviceCMYK", &[0.0, 0.5, 0.25, 0.2])).into_bytes(),
     ];
     let light = CALIBRATED.replace("/Light", "/DefaultRGB");
     document(&named(&light, "/DeviceRGB"), page, &more)
@@ -856,14 +901,14 @@ proptest! {
             let options = RecolourOptions::to(to);
             let report = recolour::apply(&mut editor, &options).expect("it recolours");
             let after = Document::open(editor.save(&WriteOptions::default())).expect("it opens");
-            let other = first_other(&drawn, &renders(&after).remove(0), to);
+            let other = first_other(&drawn, &renders(&after).remove(0), to, 0);
             let is_held = other.is_none() || !report.left.is_empty();
             prop_assert!(is_held, "{to:?}: {other:?}: {}", content(&after, 4));
             let mut editor = after.editor();
             let again = recolour::apply(&mut editor, &options).expect("it recolours");
             // A form that draws itself is written without that, and what was stated for it
             // is then of no use.
-            let found = again.colours + again.images;
+            let found = again.colours + again.images + again.shadings;
             prop_assert!(found == 0, "{to:?}: {}", content(&after, 4));
         }
     }
@@ -1811,6 +1856,960 @@ fn an_image_that_stays_is_said_to() {
                 (words(&spelled), document.cos().stream_raw(at(num)).ok())
             };
             assert!(of(&before) == of(&after), "{to:?}: {num} 0 R");
+        }
+    }
+}
+
+/// The operators that paint the shading `name` over the square `at` of a page of [`shaded`],
+/// 24 points a side, which is a unit a side to it.
+fn paints(name: &str, at: usize) -> String {
+    let (left, up) = (4 + at % 7 * 28, 4 + at / 7 * 28);
+    format!("q 24 0 0 24 {left} {up} cm 0 0 1 1 re W n /{name} sh Q ")
+}
+
+/// A page that paints each of `shadings` over a square of its own, as `/Sh0` and on.
+fn shaded(resources: &str, shadings: &[String], more: &[Vec<u8>]) -> Vec<u8> {
+    let all = shadings.iter().enumerate();
+    let named: String = all.map(|(at, one)| format!("/Sh{at} {one} ")).collect();
+    let each = 0..shadings.len();
+    let page: String = each.map(|at| paints(&format!("Sh{at}"), at)).collect();
+    document(&format!("/Shading << {named} >> {resources}"), &page, more)
+}
+
+fn array(values: &[f64]) -> String {
+    let values: Vec<String> = values.iter().map(f64::to_string).collect();
+    format!("[{}]", values.join(" "))
+}
+
+/// The function that goes from one colour to another (7.10.3).
+fn ramp(first: &[f64], last: &[f64], n: f64) -> String {
+    let (first, last) = (array(first), array(last));
+    format!("<< /FunctionType 2 /Domain [0 1] /C0 {first} /C1 {last} /N {n} >>")
+}
+
+/// Two functions one after the other (7.10.4), the second backwards.
+fn stitched(first: &str, second: &str) -> String {
+    format!(
+        "<< /FunctionType 3 /Domain [0 1] /Functions [{first} {second}] /Bounds [.3] \
+         /Encode [0 1 1 0] >>"
+    )
+}
+
+/// The shading from the left of the square to the right, or from its middle out.
+fn axial(space: &str, function: &str) -> String {
+    let coords = "/ShadingType 2 /Coords [0 0 1 0]";
+    format!("<< {coords} /ColorSpace {space} /Function {function} /Extend [true true] >>")
+}
+
+fn radial(space: &str, function: &str) -> String {
+    let coords = "/ShadingType 3 /Coords [.5 .5 0 .5 .5 .75]";
+    format!("<< {coords} /ColorSpace {space} /Function {function} /Extend [true true] >>")
+}
+
+/// The components in `to` of the colour that this light is (8.6.4).
+fn stated_exactly(to: DeviceSpace, [red, green, blue]: [f64; 3]) -> Vec<f64> {
+    let lightest = red.max(green).max(blue);
+    let ink = |light: f64| {
+        if lightest > 0.0 {
+            1.0 - light / lightest
+        } else {
+            0.0
+        }
+    };
+    match to {
+        DeviceSpace::Gray => vec![0.3 * red + 0.59 * green + 0.11 * blue],
+        DeviceSpace::Rgb => vec![red, green, blue],
+        DeviceSpace::Cmyk => vec![ink(red), ink(green), ink(blue), 1.0 - lightest],
+    }
+}
+
+fn space_of(space: DeviceSpace) -> ColorSpace {
+    match space {
+        DeviceSpace::Gray => ColorSpace::DeviceGray,
+        DeviceSpace::Rgb => ColorSpace::DeviceRgb,
+        DeviceSpace::Cmyk => ColorSpace::DeviceCmyk,
+    }
+}
+
+fn image_space(space: DeviceSpace) -> (&'static str, ImageSpace) {
+    match space {
+        DeviceSpace::Gray => ("/DeviceGray", ImageSpace::DeviceGray),
+        DeviceSpace::Rgb => ("/DeviceRGB", ImageSpace::DeviceRgb),
+        DeviceSpace::Cmyk => ("/DeviceCMYK", ImageSpace::DeviceCmyk),
+    }
+}
+
+/// What `dict` says under `key`.
+fn said(document: &Document, dict: &Dict, key: &str) -> Object {
+    let editor = document.editor();
+    let value = editor.resolve_key(dict, editor.intern(key.as_bytes()));
+    Object::clone(&value)
+}
+
+/// The numbers of the array that it has there, and those by twos.
+fn numbers_in(document: &Document, dict: &Dict, key: &str) -> Vec<f64> {
+    let value = said(document, dict, key);
+    let items = value.as_array().unwrap_or_default().iter();
+    items
+        .map(|item| item.as_number().expect("a number"))
+        .collect()
+}
+
+fn pairs_in(document: &Document, dict: &Dict, key: &str) -> Vec<(f64, f64)> {
+    let numbers = numbers_in(document, dict, key);
+    let pairs = numbers.chunks_exact(2);
+    pairs.map(|pair| (pair[0], pair[1])).collect()
+}
+
+/// The function that `object` is (7.10), of those that a recolouring writes.
+fn function(document: &Document, object: &Object) -> Function {
+    let read = document.editor().resolve(object);
+    let dict = read.as_dict().expect("a function's dictionary");
+    let value = |key: &str| said(document, dict, key);
+    let numbers = |key: &str| numbers_in(document, dict, key);
+    let pairs = |key: &str| pairs_in(document, dict, key);
+    let data = || {
+        let stream = object.as_objref().expect("a stream is an object");
+        document.cos().stream_decoded(stream).expect("it decodes")
+    };
+    let domain = pairs("Domain");
+    match value("FunctionType").as_int() {
+        Some(0) => Function::Sampled {
+            domain,
+            range: pairs("Range"),
+            size: numbers("Size")
+                .into_iter()
+                .map(|size| size as usize)
+                .collect(),
+            bits: value("BitsPerSample").as_int().expect("bits") as u32,
+            encode: pairs("Encode"),
+            decode: pairs("Decode"),
+            samples: data().to_vec(),
+        },
+        Some(2) => Function::Exponential {
+            domain: domain[0],
+            c0: numbers("C0"),
+            c1: numbers("C1"),
+            n: value("N").as_number().expect("an exponent"),
+        },
+        Some(3) => {
+            let functions = value("Functions");
+            let functions = functions.as_array().expect("functions").iter();
+            Function::Stitching {
+                domain: domain[0],
+                functions: functions.map(|piece| function(document, piece)).collect(),
+                bounds: numbers("Bounds"),
+                encode: pairs("Encode"),
+            }
+        }
+        Some(4) => Function::PostScript {
+            domain,
+            range: pairs("Range"),
+            program: parse_postscript(&data()).expect("a program"),
+        },
+        other => panic!("a function of type {other:?}"),
+    }
+}
+
+/// The inputs that a function of one has samples for, or every hundredth where it has none.
+fn sampled_at(function: &Function) -> Vec<f64> {
+    match function {
+        Function::Sampled { domain, size, .. } => {
+            let ((first, last), steps) = (domain[0], size[0] - 1);
+            let place = |at: usize| first + (last - first) * at as f64 / steps as f64;
+            (0..=steps).map(place).collect()
+        }
+        Function::Stitching {
+            domain,
+            functions,
+            bounds,
+            encode,
+        } => {
+            let ends: Vec<f64> = bounds.iter().copied().chain([domain.1]).collect();
+            let mut first = domain.0;
+            let mut places = Vec::new();
+            for ((piece, encode), last) in functions.iter().zip(encode).zip(ends) {
+                let rise = (last - first) / (encode.1 - encode.0);
+                let inside = sampled_at(piece).into_iter();
+                places.extend(inside.map(|at| first + (at - encode.0) * rise));
+                first = last;
+            }
+            places
+        }
+        _ => (0..=100).map(|at| f64::from(at) / 100.0).collect(),
+    }
+}
+
+/// Whether `function` gives what samples say.
+fn is_sampled(function: &Function) -> bool {
+    match function {
+        Function::Stitching { functions, .. } => functions.iter().all(is_sampled),
+        function => matches!(function, Function::Sampled { .. }),
+    }
+}
+
+/// The shading `/Sh{at}` of the page of `document`: the object that it is, where it is one, and
+/// what that says.
+fn shading_of(document: &Document, at_: usize) -> (Option<ObjRef>, Dict) {
+    let editor = document.editor();
+    let resources = editor.page_resources(at(3)).expect("its resources");
+    let shadings = said(document, &resources, "Shading");
+    let shadings = shadings.as_dict().expect("its shadings");
+    let name = editor.intern(format!("Sh{at_}").as_bytes());
+    let shading = shadings.get(name).expect("a shading");
+    let dict = editor.resolve(shading);
+    let dict = dict.as_dict().expect("a dictionary").clone();
+    (shading.as_objref(), dict)
+}
+
+/// The function of that shading.
+fn function_of(document: &Document, at_: usize) -> Function {
+    let (_, shading) = shading_of(document, at_);
+    let key = document.editor().intern(b"Function");
+    function(document, shading.get(key).expect("a function"))
+}
+
+/// Calibrated spaces and one of L*a*b* as a shading states them, and as they are reckoned.
+fn calibrated() -> [(&'static str, ColorSpace); 3] {
+    let white = [0.9505, 1.0, 1.089];
+    let matrix = [
+        0.4124, 0.2126, 0.0193, 0.3576, 0.7152, 0.1192, 0.1805, 0.0722, 0.9505,
+    ];
+    let gamma = [2.2, 1.0, 1.8];
+    [
+        (
+            "[/CalRGB << /WhitePoint [.9505 1 1.089] /Gamma [2.2 1 1.8] /Matrix [.4124 .2126 \
+             .0193 .3576 .7152 .1192 .1805 .0722 .9505] >>]",
+            ColorSpace::CalRgb {
+                white,
+                gamma,
+                matrix,
+            },
+        ),
+        (
+            "[/CalGray << /WhitePoint [.9505 1 1.089] /Gamma 1.4 >>]",
+            ColorSpace::CalGray { white, gamma: 1.4 },
+        ),
+        (
+            "[/Lab << /WhitePoint [.9505 1 1.089] /Range [-100 100 -100 100] >>]",
+            ColorSpace::Lab {
+                range: [-100.0, 100.0, -100.0, 100.0],
+            },
+        ),
+    ]
+}
+
+/// ED-06a.3's exit test. **Where what is between two colours is, in the space asked for,
+/// between what those are there, a shading is what the ends of its functions come to**, and is
+/// drawn to the byte as one whose ends the test has converted. **Any other is what its
+/// function is at each of the samples it has then**, and at every place one that a calculator
+/// gives; between those it is off by no more than is said.
+#[test]
+fn shadings_convert() {
+    // Greys, light whose lightest is the same, and inks with as much black.
+    let straight: [(DeviceSpace, [&[f64]; 3]); 3] = [
+        (DeviceSpace::Gray, [&[0.1], &[0.9], &[0.35]]),
+        (
+            DeviceSpace::Rgb,
+            [&[0.9, 0.2, 0.1], &[0.1, 0.9, 0.7], &[0.2, 0.4, 0.9]],
+        ),
+        (
+            DeviceSpace::Cmyk,
+            [
+                &[0.1, 0.8, 0.3, 0.2],
+                &[0.9, 0.0, 0.2, 0.2],
+                &[0.4, 0.4, 0.0, 0.2],
+            ],
+        ),
+    ];
+    for (from, colours) in straight {
+        let (named, space) = image_space(from);
+        let shadings = |space: &str, of: &dyn Fn(&[f64]) -> Vec<f64>| {
+            let [a, b, c] = colours.map(of);
+            let two = stitched(&ramp(&a, &b, 1.0), &ramp(&c, &b, 2.0));
+            [
+                axial(space, &ramp(&a, &b, 1.0)),
+                radial(space, &ramp(&b, &c, 1.0)),
+                axial(space, &ramp(&a, &c, 2.5)),
+                axial(space, &two),
+                radial(space, &two),
+            ]
+        };
+        let input = shaded("", &shadings(named, &<[f64]>::to_vec), &[]);
+        for to in TARGETS {
+            let (after, report) = converts_within(1, "shadings", &input, to);
+            assert_eq!(report.left, []);
+            if to == from {
+                assert_eq!(report, RecolourReport::default());
+                continue;
+            }
+            let by_hand = |colour: &[f64]| stated_exactly(to, light_of(&space, colour));
+            let wanted = shaded("", &shadings(image_space(to).0, &by_hand), &[]);
+            let wanted = Document::open(wanted).expect("it opens");
+            assert_eq!(
+                (report.shadings, report.deviation),
+                (5, 0.0),
+                "{from:?} to {to:?}"
+            );
+            assert!(
+                pictures(&after) == pictures(&wanted),
+                "{from:?} to {to:?}: another picture"
+            );
+        }
+    }
+
+    // Colours whose light goes no straight way to that of another, in each space.
+    let profiles = [rgb_profile(), intent_lut_profile(), cmyk_profile()];
+    let mut others: Vec<(String, ColorSpace)> = calibrated()
+        .map(|(named, space)| (named.to_owned(), space))
+        .to_vec();
+    others.push(("/DeviceRGB".to_owned(), ColorSpace::DeviceRgb));
+    others.push(("/DeviceCMYK".to_owned(), ColorSpace::DeviceCmyk));
+    others.extend((5..).zip(&profiles).map(|(object, profile)| {
+        let transforms = Transforms::compile_bytes(profile).expect("a profile");
+        let space = ColorSpace::Icc {
+            components: transforms.inputs(),
+            transforms: Arc::new(transforms),
+        };
+        (format!("[/ICCBased {object} 0 R]"), space)
+    }));
+    let profiles: Vec<Vec<u8>> = profiles
+        .iter()
+        .zip([3, 3, 4])
+        .map(|(profile, count)| raw_stream(&format!("/N {count}"), profile))
+        .collect();
+    for (named, space) in others {
+        let [first, last]: [&[f64]; 2] = match (&space, space.components()) {
+            (ColorSpace::Lab { .. }, _) => [&[20.0, 90.0, -40.0], &[95.0, -80.0, 60.0]],
+            (_, 1) => [&[0.05], &[0.95]],
+            (_, 3) => [&[0.02, 0.9, 0.4], &[0.6, 0.1, 0.95]],
+            _ => [&[0.1, 0.8, 0.3, 0.9], &[0.9, 0.0, 0.2, 0.05]],
+        };
+        let stated = [ramp(first, last, 1.0), ramp(last, first, 3.0)];
+        let shadings = [
+            axial(&named, &stated[0]),
+            radial(&named, &stated[1]),
+            axial(&named, &stitched(&stated[0], &stated[1])),
+        ];
+        let input = shaded("", &shadings, &profiles);
+        let before = Document::open(input.clone()).expect("it opens");
+        // No calculator can reckon what a profile does.
+        let is_exact = !matches!(space, ColorSpace::Icc { .. });
+        for to in TARGETS {
+            let (after, report) = converts_within(1, &named, &input, to);
+            assert_eq!(report.left, []);
+            if report.shadings == 0 {
+                // It is of the space asked for, or has the components that has.
+                continue;
+            }
+            assert_eq!(report.shadings, 3);
+            for at in 0..3 {
+                let [was, is] = [&before, &after].map(|document| function_of(document, at));
+                let off = |input: f64| {
+                    let conversion = Conversion::default();
+                    let light = space.to_unrounded_light_in(&was.eval(&[input]), conversion);
+                    let wanted = stated_exactly(to, light);
+                    let pairs = wanted.into_iter().zip(is.eval(&[input]));
+                    pairs.fold(0.0, |far: f64, (wanted, found)| {
+                        far.max((wanted - found).abs())
+                    })
+                };
+                for input in sampled_at(&is) {
+                    let off = 65_535.0 * off(input);
+                    assert!(off < 0.6, "{named} {at} to {to:?} at {input}: {off}");
+                }
+                let has_samples = is_sampled(&is);
+                assert_eq!(has_samples, !is_exact, "{named} {at} to {to:?}: {is:?}");
+            }
+            assert!(
+                report.deviation <= 0.5,
+                "{named} to {to:?}: {}",
+                report.deviation
+            );
+            assert_eq!(report.deviation == 0.0, is_exact, "{named} to {to:?}");
+        }
+    }
+}
+
+/// A function that is a stream (7.10.2, 7.10.5), of `inputs` between 0 and 1.
+fn streamed(kind: u32, inputs: usize, outputs: usize, entries: &str, data: &[u8]) -> Vec<u8> {
+    let ranges = |count: usize| "0 1 ".repeat(count);
+    let (domain, range) = (ranges(inputs), ranges(outputs));
+    let entries = format!("/FunctionType {kind} /Domain [{domain}] /Range [{range}] {entries}");
+    raw_stream(&entries, data)
+}
+
+/// **Whatever gives a shading its colours**: a table and a calculator, one function for each
+/// component, and one of two inputs that gives a colour to every point.
+#[test]
+fn shadings_of_every_function_convert() {
+    let calculator = b"{ dup .4 lt { 2 mul .3 exch } { .9 exch .5 mul } ifelse 2 copy mul }";
+    let of_ink = b"{ dup dup .5 mul exch 1 exch sub .2 3 -1 roll .8 mul }";
+    let over = b"{ 2 copy add 2 div }";
+    let functions = [
+        streamed(
+            0,
+            1,
+            3,
+            "/Size [5] /BitsPerSample 8",
+            b"\x10\xF0\x20\x80\x00\xC0\xFF\xFF\x00\x00\x30\x60\x90\xA0\xE0",
+        ),
+        // Read from its end, with samples of twelve bits that stand for half as much.
+        streamed(
+            0,
+            1,
+            4,
+            "/Size [3] /BitsPerSample 12 /Encode [2 0] /Decode [0 .5 0 1 .5 1 0 .5]",
+            &scattered(18),
+        ),
+        streamed(4, 1, 3, "", calculator),
+        streamed(4, 1, 4, "", of_ink),
+        streamed(4, 2, 3, "", over),
+        streamed(0, 2, 3, "/Size [3 2] /BitsPerSample 4", &scattered(9)),
+        streamed(4, 1, 1, "", b"{ 360 mul sin 2 div .5 add }"),
+    ];
+    let of_one = |first: f64, last: f64, n: f64| ramp(&[first], &[last], n);
+    let one_each = |third: &str| {
+        let (red, green) = (of_one(0.1, 0.9, 1.0), of_one(0.8, 0.2, 2.0));
+        format!("[{red} {green} {third}]")
+    };
+    let plane = |space: &str, function: &str| {
+        format!("<< /ShadingType 1 /ColorSpace {space} /Function {function} >>")
+    };
+    let [light, _, _] = calibrated();
+    let shadings = [
+        axial("/DeviceRGB", "5 0 R"),
+        axial("/DeviceCMYK", "6 0 R"),
+        radial("/DeviceRGB", "7 0 R"),
+        radial("/DeviceCMYK", "8 0 R"),
+        plane("/DeviceRGB", "9 0 R"),
+        plane("/DeviceRGB", "10 0 R"),
+        axial("/DeviceRGB", &one_each(&of_one(0.3, 0.6, 1.0))),
+        // A calculator among them, and a table.
+        axial("/DeviceRGB", &one_each("11 0 R")),
+        axial(
+            "/DeviceRGB",
+            &stitched("5 0 R", &ramp(&[1.0; 3], &[0.2; 3], 1.0)),
+        ),
+        axial(light.0, "7 0 R"),
+        plane(light.0, "9 0 R"),
+        axial(light.0, "5 0 R"),
+        axial("/DeviceGray", "11 0 R"),
+    ];
+    let input = shaded("", &shadings, &functions);
+    for to in TARGETS {
+        let (_, report) = converts_within(1, "functions of every kind", &input, to);
+        assert_eq!(report.left, [], "{to:?}");
+        let already = match to {
+            DeviceSpace::Gray => 1,
+            DeviceSpace::Rgb => 10,
+            DeviceSpace::Cmyk => 2,
+        };
+        assert_eq!(report.shadings, shadings.len() - already, "{to:?}");
+        assert!(report.deviation <= 0.5, "{to:?}: {}", report.deviation);
+    }
+}
+
+/// Bits from the highest of each byte, as the vertices of a mesh are packed.
+#[derive(Default)]
+struct Bits {
+    data: Vec<u8>,
+    taken: usize,
+}
+
+impl Bits {
+    fn push(&mut self, value: u32, bits: usize) {
+        for bit in (0..bits).rev() {
+            if self.taken % 8 == 0 {
+                self.data.push(0);
+            }
+            let last = self.data.last_mut().expect("a byte");
+            *last |= ((value >> bit & 1) as u8) << (7 - self.taken % 8);
+            self.taken += 1;
+        }
+    }
+
+    fn align(&mut self) {
+        self.taken = self.taken.next_multiple_of(8);
+    }
+}
+
+/// A mesh over the unit square, of `kind` and in `space`, whose vertices have the bytes of
+/// `colours` by `components`: a flag of two bits, and coordinates of twelve. What follows the
+/// first of its patches, and some of its triangles, goes on from an edge of what is before.
+fn mesh(kind: u32, space: &str, components: usize, colours: &[u8], entries: &str) -> Vec<u8> {
+    let mut colours = colours.iter();
+    let mut bits = Bits::default();
+    let point = |bits: &mut Bits, (x, y): (f64, f64)| {
+        for value in [x, y] {
+            bits.push((value * 4095.0).round() as u32, 12);
+        }
+    };
+    let mut colour = |bits: &mut Bits| {
+        for value in colours.by_ref().take(components) {
+            bits.push(u32::from(*value), 8);
+        }
+    };
+    match kind {
+        4 => {
+            for (flag, at) in [
+                (0, (0.0, 0.0)),
+                (0, (1.0, 0.0)),
+                (0, (0.0, 1.0)),
+                (1, (1.0, 1.0)),
+            ] {
+                bits.push(flag, 2);
+                point(&mut bits, at);
+                colour(&mut bits);
+                bits.align();
+            }
+        }
+        5 => {
+            for at in 0..9u32 {
+                let place = (f64::from(at % 3) / 2.0, f64::from(at / 3) / 2.0);
+                point(&mut bits, place);
+                colour(&mut bits);
+            }
+        }
+        _ => {
+            // Up the left edge of the left half, over the top, down the right one and back, by
+            // sixths of the square; and from there on over the right half.
+            let around = [
+                (0.0, 0.0),
+                (0.0, 2.0),
+                (0.0, 4.0),
+                (0.0, 6.0),
+                (1.0, 6.0),
+                (2.0, 6.0),
+                (3.0, 6.0),
+                (3.0, 4.0),
+                (3.0, 2.0),
+                (3.0, 0.0),
+                (2.0, 0.0),
+                (1.0, 0.0),
+            ];
+            let on = [
+                (4.0, 0.0),
+                (5.0, 0.0),
+                (6.0, 0.0),
+                (6.0, 2.0),
+                (6.0, 4.0),
+                (6.0, 6.0),
+                (5.0, 6.0),
+                (4.0, 6.0),
+            ];
+            // One of type 7 has points of its own within.
+            let within = [
+                [(1.0, 2.0), (1.0, 4.25), (2.0, 4.0), (2.0, 1.75)],
+                [(4.0, 4.25), (4.0, 1.75), (5.0, 2.0), (5.0, 4.0)],
+            ];
+            for (flag, edge, within, corners) in
+                [(0, &around[..], within[0], 4), (2, &on[..], within[1], 2)]
+            {
+                bits.push(flag, 2);
+                let own = within.iter().take(if kind == 7 { 4 } else { 0 });
+                for (x, y) in edge.iter().chain(own) {
+                    point(&mut bits, (x / 6.0, y / 6.0));
+                }
+                (0..corners).for_each(|_| colour(&mut bits));
+                bits.align();
+            }
+        }
+    }
+    let ranges = match space.contains("/Lab") {
+        true => "20 90 -50 50 -50 50".to_owned(),
+        false => "0 1 ".repeat(components),
+    };
+    let entries = format!(
+        "/ShadingType {kind} /ColorSpace {space} /BitsPerCoordinate 12 /BitsPerComponent 8 \
+         /BitsPerFlag 2 /VerticesPerRow 3 /Decode [0 1 0 1 {ranges}] {entries}"
+    );
+    raw_stream(&entries, &bits.data)
+}
+
+/// What paints the shading `/Sh0` over nearly all of the page.
+const LARGE: &str = "120 0 0 120 4 4 cm 0 0 1 1 re W n /Sh0 sh";
+
+/// The mesh of the shading `/Sh0` of the page of `document`, in `space`.
+fn mesh_of(document: &Document, space: &ColorSpace) -> Mesh {
+    let (stream, dict) = shading_of(document, 0);
+    let stream = stream.expect("a stream is an object");
+    let data = document.cos().stream_decoded(stream).expect("it decodes");
+    let number = |key: &str| said(document, &dict, key).as_int().unwrap_or(0);
+    let params = MeshParams {
+        kind: number("ShadingType"),
+        bits_per_coordinate: number("BitsPerCoordinate") as u32,
+        bits_per_component: number("BitsPerComponent") as u32,
+        bits_per_flag: number("BitsPerFlag") as u32,
+        decode: pairs_in(document, &dict, "Decode"),
+        vertices_per_row: number("VerticesPerRow") as u32,
+        components: space.components(),
+    };
+    read_mesh(&params, &data, space.clone(), None).expect("a mesh")
+}
+
+/// Every place that `mesh` states, and every colour.
+fn stated_by(mesh: &Mesh) -> (Vec<(f64, f64)>, Vec<&[f64]>) {
+    let patches = mesh.patches.iter();
+    let points = patches
+        .clone()
+        .flat_map(|patch| patch.points.iter().flatten());
+    let corners = patches.flat_map(|patch| patch.corners.chunks_exact(mesh.components));
+    (
+        mesh.positions.iter().chain(points).copied().collect(),
+        mesh.values
+            .chunks_exact(mesh.components)
+            .chain(corners)
+            .collect(),
+    )
+}
+
+/// **A mesh has at each vertex what its colour there comes to**, and keeps its geometry to the
+/// bit where what is between two of them is between what those come to. Where it is not, its
+/// triangles and its patches are divided until it nearly is.
+#[test]
+fn meshes_convert() {
+    let one_black: Vec<u8> = scattered(36)
+        .into_iter()
+        .enumerate()
+        .map(|(at, value)| if at % 4 == 3 { 51 } else { value })
+        .collect();
+    let [light, _, lab] = calibrated();
+    // Each with the spaces that what is between two of its colours is between those in.
+    let spaces = [
+        (
+            "/DeviceGray",
+            ColorSpace::DeviceGray,
+            scattered(36),
+            &TARGETS[..],
+        ),
+        (
+            "/DeviceRGB",
+            ColorSpace::DeviceRgb,
+            scattered(36),
+            &TARGETS[..1],
+        ),
+        (
+            "/DeviceCMYK",
+            ColorSpace::DeviceCmyk,
+            one_black,
+            &TARGETS[..],
+        ),
+        ("/DeviceCMYK", ColorSpace::DeviceCmyk, scattered(36), &[]),
+        (light.0, light.1, scattered(36), &[]),
+        (lab.0, lab.1, scattered(36), &[]),
+    ];
+    for (named, space, colours, straight) in spaces {
+        let kinds = if straight.is_empty() { 5..=6 } else { 4..=7 };
+        for kind in kinds {
+            let what = format!("a mesh of type {kind} in {named}");
+            let stream = mesh(kind, named, space.components(), &colours, "");
+            let input = document("/Shading << /Sh0 5 0 R >>", LARGE, &[stream]);
+            let before = Document::open(input.clone()).expect("it opens");
+            let was = mesh_of(&before, &space);
+            for to in TARGETS {
+                // A patch that is not even within is drawn as flat pieces, which are others of
+                // each it is divided into.
+                let most = if kind == 7 { 2 } else { 1 };
+                let (after, report) = converts_within(most, &what, &input, to);
+                assert_eq!(report.left, [], "{what} to {to:?}");
+                // One of light or of grey is of the space with as many components.
+                let is_of_it = space.components() == space_of(to).components();
+                if is_of_it && !matches!(space, ColorSpace::Lab { .. }) {
+                    assert_eq!(report, RecolourReport::default());
+                    continue;
+                }
+                assert_eq!(report.shadings, 1);
+                let is = mesh_of(&after, &space_of(to));
+                let off = report.deviation;
+                if !straight.contains(&to) {
+                    assert!((1e-6..=0.5).contains(&off), "{what} to {to:?}: {off}");
+                    assert!(
+                        is.triangles.len() + is.patches.len()
+                            > was.triangles.len() + was.patches.len(),
+                        "{what} to {to:?} is divided"
+                    );
+                    continue;
+                }
+                assert!(off < 1e-6, "{what} to {to:?}: {off}");
+                let ((places, colours), (now, stated)) = (stated_by(&was), stated_by(&is));
+                assert_eq!((is.kind, &is.triangles), (was.kind, &was.triangles));
+                assert_eq!(places, now, "{what} to {to:?}");
+                for (colour, stated) in colours.into_iter().zip(stated) {
+                    let light = space.to_unrounded_light_in(colour, Conversion::default());
+                    let wanted = stated_exactly(to, light);
+                    let pairs = wanted.into_iter().zip(stated);
+                    let off = pairs.map(|(wanted, found)| (wanted - found).abs());
+                    let off = 65_535.0 * off.fold(0.0, f64::max);
+                    assert!(off < 0.6, "{what} to {to:?}: {off}");
+                }
+            }
+        }
+    }
+}
+
+/// **A mesh whose vertices have no colours of their own keeps its data**: those of one with a
+/// function choose among what that gives, and those of a palette among what it holds.
+#[test]
+fn a_mesh_keeps_its_data_where_another_says_its_colours() {
+    let colours = ramp(&[0.9, 0.2, 0.1], &[0.1, 0.7, 0.8], 1.0);
+    let by_function = format!("/Function {colours}");
+    let palette = "[/Indexed /DeviceRGB 255 7 0 R]";
+    for kind in 4..=7 {
+        let meshes = [
+            mesh(kind, "/DeviceRGB", 1, &scattered(9), &by_function),
+            // One colour to a triangle: what is between two that a palette holds is a third.
+            mesh(kind, palette, 1, &[90; 9], ""),
+            raw_stream("", &scattered(768)),
+        ];
+        let paints = "q 80 0 0 80 4 4 cm 0 0 1 1 re W n /Sh0 sh Q \
+            q 80 0 0 80 88 4 cm 0 0 1 1 re W n /Sh1 sh Q";
+        let input = document("/Shading << /Sh0 5 0 R /Sh1 6 0 R >>", paints, &meshes);
+        let before = Document::open(input.clone()).expect("it opens");
+        for to in TARGETS {
+            let what = format!("a mesh of type {kind} without colours");
+            let (after, report) = converts_within(1, &what, &input, to);
+            assert_eq!(report.left, []);
+            if to == DeviceSpace::Rgb {
+                assert_eq!(report, RecolourReport::default());
+                continue;
+            }
+            assert_eq!(report.shadings, 2);
+            for object in [5, 6] {
+                let [was, is] = [&before, &after].map(|document| {
+                    let data = document.cos().stream_raw(at(object)).expect("its data");
+                    data.to_vec()
+                });
+                assert!(was == is, "{object} 0 R to {to:?}: other data");
+            }
+            let [_, (_, dict)] = [0, 1].map(|at| shading_of(&after, at));
+            let space = said(&after, &dict, "ColorSpace");
+            let space = space.as_array().expect("a palette");
+            let of = after.editor().intern(&image_space(to).0.as_bytes()[1..]);
+            assert_eq!(space[1], Object::Name(of));
+        }
+    }
+}
+
+/// From one colour to another with as light a channel, which goes straight in every space.
+fn even_ramp() -> String {
+    ramp(&[0.9, 0.2, 0.1], &[0.1, 0.9, 0.7], 1.0)
+}
+
+/// How many objects of `document` are shadings.
+fn shadings_in(document: &Document) -> usize {
+    let editor = document.editor();
+    let kind = editor.intern(b"ShadingType");
+    let is_one = |num: &u32| {
+        let object = editor.get(at(*num));
+        object.is_some_and(|object| {
+            object
+                .as_dict()
+                .is_some_and(|dict| dict.get(kind).is_some())
+        })
+    };
+    (1..=document.cos().max_object_number())
+        .filter(is_one)
+        .count()
+}
+
+/// **A shading is converted wherever it is painted**: by `sh`, and through a pattern that fills
+/// or strokes, on the page, in a form, in a cell and in a glyph; named, or written where it is.
+/// One that all of them name stays one.
+#[test]
+fn a_shading_is_converted_wherever_it_is_painted() {
+    let shading = axial("/DeviceRGB", &even_ramp());
+    let through = |shading: &str| {
+        format!("<< /PatternType 2 /Matrix [200 0 0 200 0 0] /Shading {shading} >>")
+    };
+    let own = |more: &str| {
+        let shadings = format!("/Shading << /Sh 10 0 R {more} >>");
+        format!("/Resources << {shadings} /Pattern << /P 11 0 R >> >>")
+    };
+    let paint =
+        |name: &str, left: u32| format!("q 24 0 0 24 {left} 4 cm 0 0 1 1 re W n /{name} sh Q ");
+    let filled = "/Pattern cs /P scn 60 4 40 24 re f ";
+    let more = [
+        form(
+            &own(&format!("/Own {shading}")),
+            &format!("{}{}{filled}", paint("Sh", 4), paint("Own", 32)),
+        ),
+        form("", &format!("{}{filled}", paint("Sh", 4))),
+        type_3(9, 1, &own("")),
+        cell(1, &own(""), "q 10 0 0 10 0 0 cm 0 0 1 1 re W n /Sh sh Q"),
+        raw_stream("", b"10 0 d0 q 10 0 0 10 0 0 cm 0 0 1 1 re W n /Sh sh Q"),
+        shading.clone().into_bytes(),
+        through("10 0 R").into_bytes(),
+    ];
+    let resources = format!(
+        "/Shading << /Sh 10 0 R /Own {shading} >> /XObject << /Fa 5 0 R /Fb 6 0 R >> \
+         /Pattern << /P 11 0 R /Q {} /Cell 8 0 R >> /Font << /T3 7 0 R >>",
+        through(&shading)
+    );
+    let page = format!(
+        "{}{}{filled} /Pattern CS 8 w /Q SCN 104 16 m 144 16 l S /Cell scn 148 4 40 24 re f \
+         q 1 0 0 1 0 40 cm /Fa Do Q q 1 0 0 1 0 80 cm /Fb Do Q \
+         BT /T3 2 Tf 4 120 Td (a) Tj ET",
+        paint("Sh", 4),
+        paint("Own", 32),
+    );
+    let input = document(&resources, &page, &more);
+    let there = shadings_in(&Document::open(input.clone()).expect("it opens"));
+    for to in TARGETS {
+        let (after, report) = converts_within(1, "shadings", &input, to);
+        assert_eq!((report.left, report.deviation), (vec![], 0.0), "{to:?}");
+        // The one that all name, those that the page and the form have in their resources, and
+        // that of the pattern there.
+        let wanted = if to == DeviceSpace::Rgb { 0 } else { 4 };
+        assert_eq!(report.shadings, wanted, "{to:?}");
+        assert_eq!(shadings_in(&after), there, "{to:?}");
+        for num in [4, 5, 6, 9] {
+            let [before, after] = [input.clone(), after.cos().bytes().to_vec()]
+                .map(|bytes| content(&Document::open(bytes).expect("it opens"), num));
+            assert_eq!(before, after, "{to:?}: {num} 0 R names them as it did");
+        }
+    }
+}
+
+/// **A shading is converted for each way it is painted**, once where it comes to the same: in a
+/// default space of the page and in none of a form, and in each intent that its space has
+/// colours of its own for, be it `ri` or a graphics state that selects it, and after the
+/// pattern was set that paints it.
+#[test]
+fn a_shading_is_converted_for_each_way_it_is_painted() {
+    let profile = raw_stream("/N 3", &intent_lut_profile());
+    let shading = |space: &str| axial(space, &even_ramp()).into_bytes();
+    let names = "/Shading << /A 6 0 R /B 7 0 R >>";
+    let more = [
+        profile,
+        shading("/DeviceRGB"),
+        shading("[/ICCBased 5 0 R]"),
+        b"<< /PatternType 2 /Matrix [200 0 0 200 0 0] /Shading 7 0 R >>".to_vec(),
+        form(
+            &format!("/Resources << {names} >>"),
+            &format!("{}{}", paints("A", 14), paints("B", 15)),
+        ),
+    ];
+    let resources = format!(
+        "{names} /Pattern << /P 8 0 R >> /XObject << /Fm 9 0 R >> \
+         /ColorSpace << {} >> /ExtGState << /Whole << /RI /Saturation >> >>",
+        CALIBRATED.replace("/Light", "/DefaultRGB")
+    );
+    let page = format!(
+        "{}{}/Fm Do q /Perceptual ri {} Q q /Whole gs {} Q /RelativeColorimetric ri {}\
+         /Pattern cs /P scn 4 100 40 20 re f /Perceptual ri 50 100 40 20 re f \
+         /RelativeColorimetric ri 100 100 40 20 re f 100 130 40 20 re f \
+         /P scn /Perceptual ri /P scn 50 130 40 20 re f",
+        paints("A", 0),
+        paints("B", 1),
+        paints("B", 2),
+        paints("B", 3),
+        paints("B", 4),
+    );
+    let input = document(&resources, &page, &more);
+    for (to, wanted) in [
+        // The first in either space, and the second in three intents.
+        (DeviceSpace::Gray, 5),
+        (DeviceSpace::Cmyk, 5),
+        // The first is what it was by the default of the page.
+        (DeviceSpace::Rgb, 1),
+    ] {
+        let (_, report) = converts_within(1, "ways to paint", &input, to);
+        assert_eq!((report.shadings, report.left), (wanted, vec![]), "{to:?}");
+        assert!(report.deviation <= 0.5, "{to:?}: {}", report.deviation);
+    }
+}
+
+/// **What a shading states beside its function is of its space too**, and a function that two
+/// have the same colours of is written once.
+#[test]
+fn a_shading_is_whole_in_its_space() {
+    let backed = |function: &str| {
+        let shading = axial("/DeviceRGB", function);
+        shading.replace("<< /ShadingType", "<< /Background [.9 .2 .1] /ShadingType")
+    };
+    let calculator = streamed(4, 1, 3, "", b"{ dup .5 mul exch dup .3 }");
+    let shadings = [backed("5 0 R"), backed("5 0 R"), backed(&even_ramp())];
+    let input = shaded("", &shadings, &[calculator]);
+    for to in [DeviceSpace::Gray, DeviceSpace::Cmyk] {
+        let (after, report) = converts_within(1, "shadings with a background", &input, to);
+        assert_eq!((report.shadings, report.deviation), (3, 0.0), "{to:?}");
+        let backgrounds = [0, 1, 2].map(|at| {
+            let (_, dict) = shading_of(&after, at);
+            numbers_in(&after, &dict, "Background")
+        });
+        let wanted = stated_exactly(to, [0.9, 0.2, 0.1]);
+        for background in backgrounds {
+            let pairs = background.iter().zip(&wanted);
+            let off = pairs.fold(0.0, |far: f64, (is, wanted)| far.max((is - wanted).abs()));
+            assert_eq!(background.len(), wanted.len());
+            assert!(off < 1e-9, "{to:?}: {background:?} is {wanted:?}");
+        }
+        let functions = [0, 1].map(|at| {
+            let (_, dict) = shading_of(&after, at);
+            dict.get(after.editor().intern(b"Function")).cloned()
+        });
+        assert!(matches!(functions[0], Some(Object::Ref(_))));
+        assert_eq!(functions[0], functions[1], "{to:?}");
+    }
+}
+
+/// **What stays is as it was**: a shading in a colorant; and, which is said, one whose function
+/// is not read, and one that no table comes near to.
+#[test]
+fn a_shading_that_stays_is_said_to() {
+    let spot = "[/Separation /Spot /DeviceCMYK << /FunctionType 2 /Domain [0 1] \
+        /C0 [0 0 0 0] /C1 [0 1 1 0] /N 1 >>]";
+    let profile = raw_stream("/N 3", &intent_lut_profile());
+    let noise = b"{ 3600000000 mul sin abs dup dup }";
+    let light = "[/ICCBased 5 0 R]";
+    let broken = raw_stream(
+        "/FunctionType 4 /Domain [0 1] /Range [0 1 0 1 0 1]",
+        b"{ dup",
+    );
+    let functions = [profile, streamed(4, 1, 3, "", noise), broken];
+    let shadings = [
+        axial(spot, &ramp(&[0.2], &[0.9], 1.0)),
+        axial(light, "6 0 R"),
+        axial("/DeviceRGB", "7 0 R"),
+        // It gives nothing to be a colour of.
+        "<< /ShadingType 2 /Coords [0 0 1 0] /ColorSpace /DeviceRGB >>".to_owned(),
+        axial("/DeviceRGB", &even_ramp()),
+    ];
+    let mut objects = functions.to_vec();
+    objects.extend(shadings.iter().map(|shading| shading.clone().into_bytes()));
+    let named: Vec<String> = (8..13).map(|num| format!("{num} 0 R")).collect();
+    let input = shaded("", &named, &objects);
+    let before = Document::open(input.clone()).expect("it opens");
+    let written = |document: &Document, num| {
+        let mut out = Vec::new();
+        let object = document.editor().get(at(num)).expect("an object");
+        let names = document.cos().names_table();
+        write_object(&mut out, &object, names);
+        String::from_utf8_lossy(&out).into_owned()
+    };
+    for to in [DeviceSpace::Gray, DeviceSpace::Cmyk] {
+        let (after, report) = recoloured("shadings that stay", &input, to);
+        let left = |num, why| ColourLeft {
+            within: at(num),
+            why,
+        };
+        assert_eq!(
+            report.left,
+            [
+                left(9, WhyLeft::TooLarge),
+                left(10, WhyLeft::Unread),
+                left(11, WhyLeft::Unread)
+            ],
+            "{to:?}"
+        );
+        assert_eq!(report.shadings, 1);
+        for num in 8..12 {
+            assert_eq!(
+                written(&before, num),
+                written(&after, num),
+                "{to:?}: {num} 0 R"
+            );
         }
     }
 }
