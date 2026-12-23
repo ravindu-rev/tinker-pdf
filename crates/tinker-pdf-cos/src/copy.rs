@@ -153,13 +153,32 @@ impl Copies {
         let mut out = Dict::with_capacity(dict.len());
         for (key, value) in dict.iter() {
             let key = source.name_bytes(*key)?;
-            if matches!(&*key, b"StructParent" | b"StructParents" | b"MCID") {
+            // A resource may be called so too, and is no number.
+            if matches!(&*key, b"StructParent" | b"StructParents" | b"MCID")
+                && source.resolve(value).as_int().is_some()
+            {
                 continue;
             }
             let copied = self.value(into, source, value, depth + 1)?;
             out.insert(into.symbol(&key), copied);
         }
         Some(out)
+    }
+
+    /// The group `page` of `source` says it is (11.4.7), as `into` says it: what a form
+    /// made of the page is too. `None` where it says nothing of one, or something that is
+    /// no dictionary.
+    pub(crate) fn group_of<T: CopyInto>(
+        &mut self,
+        into: &mut T,
+        source: &CosDocument,
+        page: &Dict,
+    ) -> Option<Object> {
+        let group = page.get(source.intern(b"Group"))?;
+        if !matches!(source.resolve(group).as_ref(), Object::Dict(_)) {
+            return None;
+        }
+        self.value(into, source, group, 0)
     }
 
     /// A copy of the form at `form` of `source` whose dictionary says `unsaid` too, in

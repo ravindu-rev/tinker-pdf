@@ -550,6 +550,65 @@ fn a_page_of_another_document_stamps_as_a_form() {
     assert_eq!(at(&stamped, 0, 30.0, 30.0), BLUE, "the page's own square");
 }
 
+/// 11.4.7: a page that is imposed on another is the transparency group its `/Group`
+/// says it is, whose elements blend with the page under it unless that is isolated, and
+/// with one another unless it is a knockout group. One that says nothing is no group.
+#[test]
+fn a_page_stamped_as_a_form_is_the_group_it_was() {
+    const BLACK: (u8, u8, u8) = (0, 0, 0);
+    let over_yellow = |group: &str| {
+        // Blue from 10 to 40 and then green from 20 to 50, each multiplied.
+        let content = "/M gs 0 0 1 rg 10 10 30 30 re f 0 1 0 rg 20 20 30 30 re f";
+        let source = format!(
+            "%PDF-1.7\n\
+1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n\
+3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 60 60] {group} \
+/Resources << /ExtGState << /M << /BM /Multiply >> >> >> /Contents 4 0 R >>\nendobj\n\
+4 0 obj\n<< /Length {} >>\nstream\n{content}\nendstream\nendobj\n\
+trailer\n<< /Size 5 /Root 1 0 R >>\n%%EOF\n",
+            content.len()
+        );
+        let source = Document::open(source.into_bytes()).expect("the source opens");
+        let mut builder = DocumentBuilder::new();
+        builder.add_page(PAGE, PAGE, |page| page.raw(b"1 1 0 rg 0 0 60 60 re f"));
+        let document = authored("a yellow page", builder.finish());
+        let mut editor = document.editor();
+        let form = editor
+            .import_page_as_form(source.cos(), 0, None)
+            .expect("the source page");
+        assert!(editor.stamp(0, form, StampPlacement::Over).is_some());
+        let stamped = authored(
+            "a page stamped as a form is the group it was",
+            incremental(&editor),
+        );
+        // On the blue alone, on both, on the green alone, and beside them.
+        [15.0, 30.0, 45.0, 55.0].map(|side| at(&stamped, 0, side, side))
+    };
+    for (group, seen) in [
+        ("", [BLACK, BLACK, GREEN, YELLOW]),
+        (
+            "/Group << /S /Transparency >>",
+            [BLACK, BLACK, GREEN, YELLOW],
+        ),
+        (
+            "/Group << /S /Transparency /K true >>",
+            [BLACK, GREEN, GREEN, YELLOW],
+        ),
+        (
+            "/Group << /S /Transparency /I true >>",
+            [BLUE, BLACK, GREEN, YELLOW],
+        ),
+        (
+            "/Group << /S /Transparency /I true /K true >>",
+            [BLUE, GREEN, GREEN, YELLOW],
+        ),
+        ("/Group (none)", [BLACK, BLACK, GREEN, YELLOW]),
+    ] {
+        assert_eq!(over_yellow(group), seen, "{group}");
+    }
+}
+
 /// What cannot be stamped is refused before anything changes.
 #[test]
 fn what_is_not_a_form_or_a_page_is_refused_and_changes_nothing() {

@@ -456,7 +456,8 @@ impl DocumentEditor {
     /// redactor's copy of a form for a placement (the facade's `redact`);
     /// [`DocumentEditor::import_page`], the page and every object it reaches,
     /// and [`DocumentEditor::import_page_as_form`], every object the page's
-    /// resources reach, when the page comes from the document itself.
+    /// resources and its `/Group` reach, when the page comes from the document
+    /// itself.
     ///
     /// Nothing a save writes depends on it. A copy of a copy names its own
     /// source, the copy, and a reader follows the chain. A rollback forgets

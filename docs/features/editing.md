@@ -688,8 +688,10 @@ the file.
 
 `add_form(&FormXObject, resources)` writes a form in the editor, and
 `import_page_as_form(source, page, matrix)` turns another document's page into
-one: its content joined, its crop box the `/BBox`, its `/Group` its own, and
-its resources copied with everything they reach.
+one: its content joined, its crop box the `/BBox`, and its resources copied with
+everything they reach, in the numbers its file states. A page with a `/Group` is
+that group as a form (11.4.7): what it blends blends with the page under the
+stamp, unless the group is isolated.
 `import_pages_as_forms(source, &[PageForm])` does so for many, copying what
 two of them draw with once and making one form of two that come out alike; a
 `PageForm` states a page, the form's `/Matrix` and what else its dictionary
@@ -1236,9 +1238,10 @@ writes as they are but a linearized one. Every writer that copies one of the
 document's objects records it: the redactor's copy of a form for a
 placement, `import_page` of the document's own page (the page and every
 object it reaches) and `import_page_as_form` of one (every object its
-resources reach). Nothing a save writes depends on the records, a rollback
-forgets them, and an object is no copy of itself. They are what lets the
-validate-on-save helper count a defect a copy carries as its source's
+resources and its `/Group` reach). Nothing a save writes depends on the
+records, a rollback forgets them, and an object is no copy of itself. They are
+what lets the validate-on-save helper count a defect a copy carries as its
+source's
 (`docs/design/validate-on-save.md`;
 `copies_are_recorded_with_their_sources_and_rolled_back`). They are plumbing
 rather than the surface — the redactor that records copies is the facade's

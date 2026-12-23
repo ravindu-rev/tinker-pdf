@@ -602,8 +602,7 @@ impl DocumentEditor {
             let mut dict = self.form_dict(&bbox, matrix, resources);
             let own = source.get(page.reference).ok();
             let own = own.as_deref().and_then(Object::as_dict);
-            if let Some(group) = own.and_then(|own| own.get(source.intern(b"Group"))) {
-                let group = copies.value(self, source, group, 0)?;
+            if let Some(group) = own.and_then(|own| copies.group_of(self, source, own)) {
                 dict.insert(self.intern(b"Group"), group);
             }
             for (key, value) in wanted.entries.iter() {
@@ -803,6 +802,57 @@ trailer\n<< /Size 5 /Root 1 0 R >>\n%%EOF\n",
         let editor = DocumentEditor::new(Arc::new(doc));
         let parts = editor.page_contents(ObjRef::new(3, 0));
         (editor, parts)
+    }
+
+    /// A page turned into a form says what its file does, number for number, but for
+    /// what ties an object to that file's structure tree (14.7.4.4).
+    #[test]
+    fn a_page_is_a_form_in_the_numbers_of_its_file() {
+        let source = "%PDF-1.7\n\
+1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n\
+3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 59.527559055 9.12345678] /StructParents 0 \
+/Group 5 0 R /Resources << /ExtGState << /G << /ca 0.123456789 >> >> \
+/XObject << /StructParent 4 0 R >> >> >>\nendobj\n\
+4 0 obj\n<< /Subtype /Form /BBox [0 0 1.23456789 1] /StructParent 7 /StructParents 1 /Length 0 >>\n\
+stream\n\nendstream\nendobj\n\
+5 0 obj\n<< /S /Transparency /CS /DeviceRGB /I true >>\nendobj\n\
+trailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF\n";
+        let source = CosDocument::open(source.as_bytes()).expect("it opens");
+        let (mut editor, _) = editor("");
+        let form = editor
+            .import_page_as_form(&source, 0, None)
+            .expect("a page");
+
+        let numbers = |dict: &Dict, key: &[u8]| -> Vec<f64> {
+            let array = Resolve::resolve_key(&editor, dict, editor.intern(key));
+            let array = array.as_array().expect("an array");
+            array.iter().filter_map(Object::as_number).collect()
+        };
+        let within = |dict: &Dict, key: &[u8]| -> Dict {
+            let value = Resolve::resolve_key(&editor, dict, editor.intern(key));
+            value.as_dict().expect("a dictionary").clone()
+        };
+        let object = DocumentEditor::get(&editor, form).expect("it is written");
+        let form = object.as_dict().expect("a form");
+        assert_eq!(numbers(form, b"BBox"), [0.0, 0.0, 59.527559055, 9.12345678]);
+        let group = within(form, b"Group");
+        let entry = |key: &[u8]| group.get(editor.intern(key)).cloned();
+        assert_eq!(entry(b"I"), Some(Object::Bool(true)));
+        assert_eq!(
+            entry(b"CS"),
+            Some(Object::Name(editor.intern(b"DeviceRGB")))
+        );
+
+        let resources = within(form, b"Resources");
+        let state = within(&within(&resources, b"ExtGState"), b"G");
+        assert_eq!(state.get_number(editor.intern(b"ca")), Some(0.123456789));
+        // The name of a resource, and not a key of the structure tree's.
+        let inner = within(&within(&resources, b"XObject"), b"StructParent");
+        assert_eq!(numbers(&inner, b"BBox"), [0.0, 0.0, 1.23456789, 1.0]);
+        for tie in [&b"StructParent"[..], b"StructParents"] {
+            assert!(!inner.contains_key(editor.intern(tie)));
+        }
     }
 
     fn bracket(content: &str) -> Bracket {

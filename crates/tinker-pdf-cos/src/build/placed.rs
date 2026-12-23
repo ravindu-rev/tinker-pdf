@@ -237,8 +237,7 @@ impl DocumentBuilder {
         }
         // 11.4.7: a page's group, where it states one, is a group like any
         // other when the page is drawn on another.
-        if let Some(group) = own.and_then(|own| own.get(source.intern(b"Group"))) {
-            let group = copies.value(self, source, group, 0)?;
+        if let Some(group) = own.and_then(|own| copies.group_of(self, source, own)) {
             dict.insert(self.names.intern(b"Group"), group);
         }
         dict.insert(Name::RESOURCES, Object::Dict(resources));
