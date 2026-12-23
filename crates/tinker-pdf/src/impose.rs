@@ -6,15 +6,23 @@
 //!
 //! A layout — a [`Grid`], a [`Booklet`], [`Tiles`] or a [`Poster`] — works out
 //! what stands where: a [`Sheet`] for each side, with the pages that are on it
-//! and what puts each in its place.
+//! and what puts each in its place. [`impose`] draws sheets, a layout's or any
+//! others, as the pages of a new document.
+
+use std::collections::hash_map::Entry;
+use std::collections::HashMap;
+use std::fmt::Write;
 
 use tinker_pdf_cos::limits::MAX_PAGES;
-use tinker_pdf_cos::Rect;
+use tinker_pdf_cos::{
+    is_language_tag, DocumentBuilder, DocumentEditor, PageBuilder, Path, PathStyle, Rect, Stroke,
+};
 
 use crate::geometry::{Insets, PaperSize};
 use crate::placing::{are_parts, Placing};
 use crate::stamps::turned;
-use crate::Document;
+use crate::structure::document_language;
+use crate::{Document, OpenError};
 
 pub use crate::placing::Scale;
 
@@ -784,7 +792,129 @@ fn room_for(sheets: Option<u64>) -> Result<usize, ImposeError> {
     sheets.ok_or(ImposeError::TooMany)
 }
 
-/// Why sheets were not laid out.
+/// Draws `sheets` as the pages of a new document, with the pages of `document`
+/// that stand on them.
+///
+/// ```no_run
+/// use tinker_pdf::geometry::PaperSize;
+/// use tinker_pdf::impose::{impose, Grid};
+/// use tinker_pdf::{Document, WriteOptions};
+///
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let slides = Document::open(std::fs::read("slides.pdf")?)?;
+/// let pages: Vec<u32> = (0..slides.page_count()).collect();
+/// let sheets = Grid::n_up(6, PaperSize::A4).sheets(&slides, &pages)?;
+/// let handout = impose(&slides, &sheets)?;
+/// std::fs::write("handout.pdf", handout.save(&WriteOptions::default()))?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// A page stands on a sheet as it is shown: within its crop box, turned as it
+/// is, and with what is seen of its annotations over it. That is a picture: its
+/// links and its fields do nothing there, and what of it is in a layer is in
+/// one of the new document's. What it draws is written once, on however many
+/// sheets it stands. Of what a document has besides its pages the new one keeps
+/// the title, the author, the subject, the keywords, the language and the output
+/// intents, and nothing that says where in the old one something was: no outline,
+/// no page labels, no structure and no form.
+///
+/// # Errors
+///
+/// [`ImposeError`].
+pub fn impose(document: &Document, sheets: &[Sheet]) -> Result<DocumentEditor, ImposeError> {
+    if sheets.is_empty() {
+        return Err(ImposeError::NoSheets);
+    }
+    let mut builder = DocumentBuilder::new();
+    let about = document.metadata();
+    for (key, text) in [
+        (&b"Title"[..], about.title),
+        (b"Author", about.author),
+        (b"Subject", about.subject),
+        (b"Keywords", about.keywords),
+    ] {
+        if let Some(text) = text {
+            builder.set_info(key, &text);
+        }
+    }
+    let language = document_language(&document.inner);
+    if let Some(language) = language.filter(|language| is_language_tag(language)) {
+        builder.set_language(&language);
+    }
+    for sheet in sheets {
+        sheet.draw(document, &mut builder)?;
+    }
+    let is_encrypted = builder.holds_encrypted();
+    let made = Document::open(builder.finish()).map_err(ImposeError::Unreadable)?;
+    let mut editor = made.editor();
+    editor.take_output_intents(&document.inner);
+    if is_encrypted {
+        editor.note_encrypted_source();
+    }
+    Ok(editor)
+}
+
+impl Sheet {
+    /// Draws it as the next page of a new document.
+    fn draw(&self, document: &Document, builder: &mut DocumentBuilder) -> Result<(), ImposeError> {
+        let mut content = String::new();
+        // A page that stands on it twice is one of its resources.
+        let mut names: HashMap<u32, String> = HashMap::new();
+        for placed in &self.pages {
+            let page = placed.page;
+            let within = placed.within;
+            let within = within.map(|r| [r.x0, r.y0, r.width(), r.height()]);
+            let mut numbers = placed.matrix.iter().chain(within.iter().flatten());
+            if !numbers.all(|number| number.is_finite()) {
+                return Err(ImposeError::Setting("place"));
+            }
+            let known = names.len();
+            let name = match names.entry(page) {
+                Entry::Occupied(name) => name.into_mut(),
+                Entry::Vacant(free) => {
+                    let name = format!("Page{known}");
+                    let shown = builder.add_placed_page(name.as_bytes(), &document.inner, page);
+                    if shown.is_none() {
+                        let count = document.page_count();
+                        return Err(match page < count {
+                            true => ImposeError::Empty { page },
+                            false => ImposeError::NoPage { page, count },
+                        });
+                    }
+                    free.insert(name)
+                }
+            };
+            content.push_str("q ");
+            if let Some([x, y, width, height]) = within {
+                let _ = write!(content, "{x} {y} {width} {height} re W n ");
+            }
+            let [a, b, c, d, e, f] = placed.matrix;
+            let _ = writeln!(content, "{a} {b} {c} {d} {e} {f} cm /{name} Do Q");
+        }
+        settings(&[("paper", is_paper(self.paper))])?;
+        let mut page = builder.begin_page(self.paper.width, self.paper.height);
+        page.raw(content.trim_end().as_bytes());
+        let drawn = self.marks.iter().all(|mark| mark.draw(&mut page));
+        settings(&[("mark", drawn)])?;
+        builder.push_page(page);
+        builder.clear_placed_pages();
+        Ok(())
+    }
+}
+
+impl Mark {
+    /// Draws it, in the stroking colour in force. Returns whether its numbers
+    /// are a mark's.
+    fn draw(&self, page: &mut PageBuilder) -> bool {
+        let Mark::Border { around, width } = *self;
+        let size = [around.width(), around.height()];
+        let path = Path::new().rectangle(around.x0, around.y0, size[0], size[1]);
+        page.draw(&path, &PathStyle::stroked(Stroke::of_width(width)))
+    }
+}
+
+/// Why sheets were not laid out, or not drawn.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum ImposeError {
@@ -801,12 +931,16 @@ pub enum ImposeError {
         page: u32,
     },
     /// A setting, which this names, is no number, or not one a sheet can be
-    /// laid out with.
+    /// laid out or drawn with.
     Setting(&'static str),
     /// What stays blank of a sheet leaves no room for a page.
     NoRoom,
     /// There would be more sheets than a document can have pages.
     TooMany,
+    /// There are no sheets to draw.
+    NoSheets,
+    /// The new document could not be read.
+    Unreadable(OpenError),
 }
 
 impl core::fmt::Display for ImposeError {
@@ -828,6 +962,10 @@ impl core::fmt::Display for ImposeError {
             ImposeError::NoRoom => f.write_str("there is no room for a page on such a sheet"),
             ImposeError::TooMany => {
                 f.write_str("there would be more sheets than a document can have pages")
+            }
+            ImposeError::NoSheets => f.write_str("there is no sheet to draw"),
+            ImposeError::Unreadable(error) => {
+                write!(f, "the sheets cannot be read: {error}")
             }
         }
     }

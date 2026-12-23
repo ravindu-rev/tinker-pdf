@@ -139,6 +139,17 @@ impl DocumentBuilder {
         Some(size)
     }
 
+    /// Stops later pages from inheriting the placed pages registered so far, as
+    /// [`DocumentBuilder::clear_image_resources`] does it for images: every page
+    /// begun after one is registered names it in its resources, and a caller that
+    /// places other pages on each has no use for that. A page placed again after
+    /// this is written no second time.
+    pub fn clear_placed_pages(&mut self) {
+        let placed = std::mem::take(&mut self.resources.placed);
+        let forms = &mut self.resources.forms;
+        forms.retain(|(resource, _)| !placed.contains_key(resource));
+    }
+
     /// Whether a page of an encrypted document is placed in this one
     /// ([`DocumentBuilder::add_placed_page`]). What it draws was read with that
     /// document's key, and [`DocumentBuilder::finish`] writes it in the clear:

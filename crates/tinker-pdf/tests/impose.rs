@@ -1,14 +1,21 @@
 //! Pages laid out on sheets (`tinker_pdf::impose`): where each layout puts
-//! them, against what the sizes of the paper and of the pages come to.
+//! them, against what the sizes of the paper and of the pages come to, and what
+//! the sheets then look like, against pages that draw the same.
 
+mod render_support;
 #[allow(clippy::duplicate_mod)]
 mod written_support;
 
+use render_support::same_picture;
 use tinker_pdf::geometry::{Insets, PaperSize};
 use tinker_pdf::impose::{
-    Booklet, Grid, ImposeError, Mark, Order, PlacedPage, Poster, PosterSize, Scale, Sheet, Tiles,
+    impose, Booklet, Grid, ImposeError, Mark, Order, PlacedPage, Poster, PosterSize, Scale, Sheet,
+    Tiles,
 };
-use tinker_pdf::{Document, DocumentBuilder, Rect};
+use tinker_pdf::{
+    Bitmap, Document, DocumentBuilder, DocumentEditor, Object, Page, PdfString, Rect,
+    RenderOptions, SaveRefusal, WriteOptions,
+};
 use written_support::authored;
 
 /// A page higher than it is wide, and one that is wider.
@@ -374,6 +381,221 @@ fn tiles_and_posters() {
     );
 }
 
+/// What an imposition is saved as, read again.
+#[track_caller]
+fn made(label: &str, editor: &DocumentEditor) -> Document {
+    open(&authored_bytes(label, editor))
+}
+
+fn authored_bytes(label: &str, editor: &DocumentEditor) -> Vec<u8> {
+    let bytes = editor.save(&WriteOptions::default());
+    authored(label, bytes.clone());
+    bytes
+}
+
+/// The pictures of `page` at 72 and at 180 dots an inch.
+fn pictures(page: &Page) -> [Bitmap; 2] {
+    [1.0, 2.5].map(|scale| {
+        page.render(&RenderOptions {
+            scale,
+            ..RenderOptions::default()
+        })
+    })
+}
+
+/// A page that draws what `sheet` has by itself: each page's own content, cut
+/// at its edges, by the matrix this was told, and the lines this was told.
+fn drawn(sheet: PaperSize, pages: &[(u32, [f64; 2], [f64; 6])], lines: &str) -> Document {
+    let mut builder = DocumentBuilder::new();
+    assert!(builder.add_base_font(b"F", b"Helvetica"));
+    builder.add_page(sheet.width, sheet.height, |page| {
+        for (index, size, [a, b, c, d, e, f]) in pages {
+            let content = content(*index, *size);
+            let [width, height] = size;
+            let drawn =
+                format!("q {a} {b} {c} {d} {e} {f} cm 0 0 {width} {height} re W n {content} Q");
+            page.raw(drawn.as_bytes());
+        }
+        page.raw(lines.as_bytes());
+    });
+    open(&builder.finish())
+}
+
+#[track_caller]
+fn same_page(label: &str, sheet: &Page, wanted: &Page) {
+    for (drawn, wanted) in pictures(sheet).into_iter().zip(pictures(wanted)) {
+        same_picture(drawn, wanted, label);
+    }
+    let texts = [sheet, wanted].map(|page| page.text().plain_text());
+    assert_eq!(texts[0], texts[1], "{label}");
+}
+
+/// Each sheet looks like a page that draws its pages' own content by the
+/// matrices the test works out, and a line around each where one is asked for;
+/// it has the pages as its forms, each of them written once.
+#[test]
+fn n_up_sheets_render_as_placed() {
+    // 440 by 340 points less ten at each side and twenty between: places of 200
+    // by 150, in which a page that lies is 0.9375 times as large and one that
+    // stands 0.75 times.
+    let sizes = [LYING, STANDING, LYING, LYING, STANDING, LYING];
+    let bytes = document(&sizes);
+    let source = open(&bytes);
+    let grid = Grid {
+        margins: Insets::all(10.0),
+        gaps: [20.0; 2],
+        border: Some(1.0),
+        ..Grid::n_up(4, paper(440.0, 340.0))
+    };
+    let mut pages = every_page(&source);
+    // One of them stands on both sheets, and on the second one twice.
+    pages.extend([0, 5]);
+    let sheets = grid.sheets(&source, &pages).expect("sheets");
+    let editor = impose(&source, &sheets).expect("a document");
+    let made = made("sheets of four", &editor);
+    assert_eq!((sheets.len(), made.page_count()), (2, 2));
+    for (index, pages) in (0u32..).zip(pages.chunks(4)) {
+        let corners = [[10.0, 180.0], [230.0, 180.0], [10.0, 10.0], [230.0, 10.0]];
+        let placed = pages.iter().zip(corners).map(|(page, [x, y])| {
+            let size = sizes[*page as usize];
+            let (times, right, up) = match size == LYING {
+                true => (0.9375, 6.25, 0.0),
+                false => (0.75, 40.0, 0.0),
+            };
+            (*page, size, [times, 0.0, 0.0, times, x + right, y + up])
+        });
+        let placed: Vec<_> = placed.collect();
+        same_places(
+            "sheets of four",
+            &sheets[index as usize],
+            &placed
+                .iter()
+                .map(|(page, _, matrix)| (*page, *matrix))
+                .collect::<Vec<_>>(),
+        );
+        let lines = placed
+            .iter()
+            .map(|(_, [width, height], [times, .., x, y])| {
+                format!("1 w {x} {y} {} {} re S\n", times * width, times * height)
+            });
+        let wanted = drawn(paper(440.0, 340.0), &placed, &lines.collect::<String>());
+        let label = format!("sheet {index}");
+        let [sheet, wanted] =
+            [&made.page(index), &wanted.page(0)].map(|page| page.as_ref().expect("a page").clone());
+        assert_eq!(sheet.size(), (440.0, 340.0));
+        same_page(&label, &sheet, &wanted);
+    }
+    // Its own pages are all a sheet names, and each is there once: the first of
+    // the first sheet is the third of the second.
+    let forms = |page: u32| editor.page_forms(page);
+    assert_eq!([forms(0).len(), forms(1).len()], [4, 3]);
+    assert_eq!(forms(0)[0].1, forms(1)[2].1);
+}
+
+/// A page that is turned, cropped and of a unit of its own, with an annotation,
+/// is on a sheet what it is by itself.
+#[test]
+fn a_page_stands_on_a_sheet_as_it_is_shown() {
+    let bytes = render_support::raw_pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /CropBox [20 30 120 90] \
+          /Rotate 90 /UserUnit 2 /Contents 4 0 R /Resources << >> /Annots [5 0 R] >>"
+            .to_vec(),
+        render_support::raw_stream("", b"1 0 0 rg 0 0 300 300 re f 0 1 0 rg 25 35 40 20 re f"),
+        b"<< /Type /Annot /Subtype /Stamp /F 4 /Rect [80 40 100 60] /AP << /N 6 0 R >> >>".to_vec(),
+        render_support::raw_stream(
+            "/Type /XObject /Subtype /Form /BBox [0 0 10 10]",
+            b"0 0 1 rg 0 0 10 5 re f",
+        ),
+    ]);
+    let source = open(&bytes);
+    let sheets = Grid::of(1, 1).sheets(&source, &[0]).expect("a sheet");
+    let editor = impose(&source, &sheets).expect("a document");
+    let made = made("a page on a sheet of its own", &editor);
+    let [sheet, page] = [&made, &source].map(|document| document.page(0).expect("a page"));
+    assert_eq!(sheet.size(), (120.0, 200.0));
+    same_page("a page on a sheet of its own", &sheet, &page);
+}
+
+/// The new document says what it is about as the old one does and nothing of
+/// where something was, each of its sheets names its own pages alone, and what
+/// it has of an encrypted document it is not saved in the clear with as if that
+/// had been nobody's.
+#[test]
+fn an_imposition_is_a_document_of_its_own() {
+    let mut builder = DocumentBuilder::new();
+    assert!(builder.add_base_font(b"F", b"Helvetica"));
+    for index in 0..10 {
+        let [width, height] = LYING;
+        builder.add_page(width, height, |page| {
+            page.raw(content(index, LYING).as_bytes())
+        });
+    }
+    for (key, said) in [
+        (&b"Title"[..], "Ten pages"),
+        (b"Author", "Somebody"),
+        (b"Subject", "Sheets"),
+        (b"Keywords", "paper, printing"),
+        (b"Creator", "Something else"),
+    ] {
+        assert!(builder.set_info(key, said));
+    }
+    builder.set_language("de-AT");
+    let source = open(&builder.finish());
+    // What its colours are meant for, which a builder says of an archival one.
+    let mut editor = source.editor();
+    let condition = PdfString::literal(b"FOGRA39".to_vec());
+    let intent = [
+        (&b"Type"[..], Object::Name(editor.intern(b"OutputIntent"))),
+        (b"S", Object::Name(editor.intern(b"GTS_PDFX"))),
+        (b"OutputConditionIdentifier", Object::String(condition)),
+    ];
+    let intent = intent.map(|(key, value)| (editor.intern(key), value));
+    let intents = Object::Array(vec![Object::Dict(intent.into_iter().collect())]);
+    let key = editor.intern(b"OutputIntents");
+    assert!(editor.update_catalog(|catalog| {
+        catalog.insert(key, intents);
+    }));
+    let source = open(&editor.save(&WriteOptions::default()));
+
+    let up = Grid::n_up(4, PaperSize::A4);
+    let sheets = up.sheets(&source, &every_page(&source)).expect("sheets");
+    let editor = impose(&source, &sheets).expect("a document");
+    let made = made("ten pages on sheets", &editor);
+    let (had, has) = (source.metadata(), made.metadata());
+    assert_eq!(
+        (&has.title, &has.author, &has.subject, &has.keywords),
+        (&had.title, &had.author, &had.subject, &had.keywords)
+    );
+    assert_eq!(
+        (has.title.as_deref(), has.creator),
+        (Some("Ten pages"), None)
+    );
+    let language = |document: &Document| {
+        let cos = document.cos();
+        let catalog = cos.catalog().expect("a catalog");
+        cos.resolve_key(&catalog, cos.intern(b"Lang"))
+            .as_string()
+            .map(|said| said.bytes.clone())
+    };
+    assert_eq!(language(&made).as_deref(), Some(&b"de-AT"[..]));
+    assert_eq!(source.output_intents().len(), 1);
+    assert_eq!(made.output_intents(), source.output_intents());
+    let named = |page: u32| editor.page_forms(page).len();
+    assert_eq!([named(0), named(1), named(2)], [4, 4, 2]);
+
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let path = path.join("../../testdata/encrypted-aes256.pdf");
+    let sealed = open(&std::fs::read(path).expect("the fixture"));
+    sealed.authenticate("open-sesame").expect("its password");
+    for (source, refused) in [(&source, None), (&sealed, Some(SaveRefusal::WouldDecrypt))] {
+        let sheets = Grid::of(1, 1).sheets(source, &[0]).expect("a sheet");
+        let editor = impose(source, &sheets).expect("a document");
+        assert_eq!(editor.check_save(&WriteOptions::default()).err(), refused);
+    }
+}
+
 /// Pages are not laid out with a setting that cannot be used, on a sheet there
 /// is no room on, or on more of them than there may be: what is wrong is said.
 #[test]
@@ -493,4 +715,47 @@ fn what_cannot_be_laid_out_is_said() {
     assert!(many
         .into_iter()
         .all(|sheets| matches!(sheets, Err(ImposeError::TooMany))));
+}
+
+/// What is no sheet is not drawn, and nor is nothing; blank paper is one.
+#[test]
+fn what_is_no_sheet_is_not_drawn() {
+    let source = open(&document(&[LYING; 3]));
+    let sheet = Sheet {
+        paper: PaperSize::A4,
+        pages: Vec::new(),
+        marks: Vec::new(),
+    };
+    let page = PlacedPage {
+        page: 0,
+        matrix: [f64::NAN; 6],
+        within: None,
+    };
+    let refused = |sheets: &[Sheet]| impose(&source, sheets).err().map(|error| error.to_string());
+    let setting = |which: &str| Some(format!("no sheet can be made with this {which}"));
+    assert_eq!(refused(&[]).as_deref(), Some("there is no sheet to draw"));
+    let wrong = Sheet {
+        pages: vec![page],
+        ..sheet.clone()
+    };
+    assert_eq!(refused(&[wrong]), setting("place"));
+    let page = PlacedPage {
+        page: 7,
+        matrix: [1.0; 6],
+        ..page
+    };
+    let wrong = Sheet {
+        pages: vec![page],
+        ..sheet.clone()
+    };
+    assert_eq!(
+        refused(&[wrong]).as_deref(),
+        Some("there is no page 8 in a document of 3")
+    );
+    let wrong = Sheet {
+        paper: paper(-1.0, 1.0),
+        ..sheet.clone()
+    };
+    assert_eq!(refused(&[wrong]), setting("paper"));
+    assert!(impose(&source, &[sheet]).is_ok());
 }

@@ -1606,6 +1606,17 @@ it, and what is drawn over them, each a `Mark`.
   put together, within margins that stay blank, and the paper is turned where a
   page takes fewer sheets so.
 
+`impose(&document, &sheets)` draws sheets, a layout's or a caller's own, as the
+pages of a new document, and answers with the editor of it. A page stands on one
+as a picture of itself, as one does that is laid on another page, and what it
+draws is written once, on however many sheets it stands. A line around a page is
+drawn over it. The new document has the title, the author, the subject and the
+keywords of the old one, its language and its output intents, which say what its
+colours are; the outline, the labels, the structure and the form of the old one
+were of pages it does not have. The pages of an encrypted document are the new
+one's in the clear, and a save asks for that as it does of any document that was
+encrypted (`SaveRefusal::WouldDecrypt`).
+
 **Cleaning.** `clean::apply(&mut editor, &CleanOptions::default())` cleans the content
 of a document, and `clean::page` that of one page. Nothing is drawn or read otherwise
 after it: every determinism fixture renders the same bytes and gives the same text
@@ -3155,15 +3166,16 @@ let laid = Overlay::under(map).lay(&mut editor, &paper)?;
 ```
 
 `impose::{Grid, Booklet, Tiles, Poster}`, with `Order`, `Scale` and `PosterSize`,
-lay pages on `Sheet`s of `PlacedPage`s and `Mark`s, or say with an `ImposeError`
-why there are none:
+lay pages on `Sheet`s of `PlacedPage`s and `Mark`s, which `impose::impose` draws,
+or say with an `ImposeError` why there are none:
 
 ```rust
 use tinker_pdf::geometry::PaperSize;
-use tinker_pdf::impose::Grid;
+use tinker_pdf::impose::{impose, Grid};
 
 let pages = PageRanges::default().pages(document.page_count());
 let sheets = Grid::n_up(6, PaperSize::A4).sheets(&document, &pages)?;
+let handout = impose(&document, &sheets)?;
 ```
 
 `Merge` is on the facade — `new(&mut editor, MergeOptions)`,
@@ -3714,7 +3726,10 @@ password that opens it.
   out anew from the size of the paper and of the page: grids of 2, 4, 6, 8, 9 and
   16 by row and by column, from the left and from the right, with gaps, margins and
   borders, booklets, tiles, and posters with their overlap
-  (`placement_matrices_are_recomputed`).
+  (`placement_matrices_are_recomputed`). A sheet is drawn as the pictures of its
+  pages are, put where the matrices say (`n_up_sheets_render_as_placed`), whatever
+  the turn, the crop box, the unit and the annotations of a page; and what is
+  imposed is a sound document of its own, its pages in it once.
 - `crates/tinker-pdf/tests/page_maps.rs` — maps of every kind over documents of
   several lengths put the page expected on each page and on no other, over what
   it draws and under it, by the forms it has and by the picture

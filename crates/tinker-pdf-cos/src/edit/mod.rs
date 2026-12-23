@@ -35,6 +35,7 @@ mod files;
 mod flatten;
 mod forms;
 mod graft;
+mod intents;
 mod layers;
 mod looks;
 mod metadata;

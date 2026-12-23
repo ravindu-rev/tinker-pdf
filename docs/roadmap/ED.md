@@ -110,7 +110,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-08.2 | build | N-up sheets: each source page placed as a form (ED-10) by its matrix, with borders drawn. | `crates/tinker-pdf/src/impose.rs`, `crates/tinker-pdf/tests/impose.rs`, `docs/features/editing.md` | `n_up_sheets_render_as_placed`: each sheet renders as the sources rendered and placed by the matrices in the test. | ED-08.1, ED-10.1 |
 | ED-08.3 | build | Saddle-stitch booklets: pages ordered for folded sheets, padded with blanks to a multiple of four, placed two up front and back. | `crates/tinker-pdf/src/impose.rs`, `crates/tinker-pdf/tests/impose.rs` | `booklets_order_and_place`: page order equals the test's for 1 to 17 pages; sheets render as placed. | ED-08.2 |
 | ED-08.4 | build | Grids and tiles: a page cut into tiles, each a page cropped to its cell. | `crates/tinker-pdf/src/impose.rs`, `crates/tinker-pdf/tests/impose.rs` | `tiles_render_as_their_regions`: each tile renders byte-equal to the same region of the source page. | ED-08.1 |
 | ED-08.5 | build | Posters: tiles with overlap, crop marks and registration marks in the margins. | `crates/tinker-pdf/src/impose.rs`, `crates/tinker-pdf/tests/impose.rs` | `posters_overlap_and_mark`: neighbouring tiles share the asked overlap and the marks lie where the test computes them. | ED-08.4 |

@@ -433,6 +433,10 @@ one source that share them, and a page placed under two names is one form
   figure is tagged as an image is, by drawing it inside `PageBuilder::tagged`.
   A layer it draws in is listed among the document's own, shown or hidden as
   the source's default configuration has it.
+- **Which pages name it** is every page begun after it is registered, as it is of
+  an image. After `DocumentBuilder::clear_placed_pages` those begun then name
+  none of the ones registered before, for a document that places other pages on
+  each of its own.
 - **Under an archival profile** the page is read first, and one that draws
   text in a font that is not embedded, a device colour the output intent gives
   no meaning, or under part 1 transparency or optional content, is refused as
