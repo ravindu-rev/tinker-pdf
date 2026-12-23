@@ -48,9 +48,10 @@ version is not enforcing one: no feature is gated on it.
 **Page tree.** One walk (7.7.3) builds the whole index: pages in document
 order, each with the four inheritable attributes of 7.7.3.4 — `/Resources`,
 `/MediaBox`, `/CropBox`, `/Rotate` — already resolved. What a node states, its
-`/Kids` and `/Count` too, is read in its dictionary or behind a reference, as
-any value may be written (7.3.10;
-`a_tree_is_read_wherever_what_its_nodes_state_stands`). A node without `/Kids`
+`/Kids` and `/Count` and each corner of a box too, is read in its dictionary or
+behind a reference, as any value may be written (7.3.10;
+`a_tree_is_read_wherever_what_its_nodes_state_stands`,
+`a_pages_boxes_and_its_rotation_may_be_objects_of_their_own`). A node without `/Kids`
 is a leaf whatever its `/Type` claims, because plenty of files claim nothing.
 What several nodes list is under each of them, so a page listed twice is in the
 document twice, and a node listed under itself is not entered again

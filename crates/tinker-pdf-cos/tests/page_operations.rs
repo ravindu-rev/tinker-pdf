@@ -310,7 +310,15 @@ fn a_pages_box_is_the_edited_documents() {
     });
     set(&mut editor, page, Object::Null);
     assert_eq!(size(&editor, 0), Some((612.0, 792.0)), "there is none");
-    let corners = [0, 0, 50, 70].map(Object::Int).to_vec();
+    // The tree's, a corner of which is an object of its own (7.3.10).
+    let wide = editor.allocate();
+    editor.put(wide, Object::Int(50));
+    let corners = vec![
+        Object::Int(0),
+        Object::Int(0),
+        Object::Ref(wide),
+        Object::Int(70),
+    ];
     set(
         &mut editor,
         parent.expect("its parent"),

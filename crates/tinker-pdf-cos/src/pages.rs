@@ -53,13 +53,19 @@ impl Rect {
         Rect::between([n(0)?, n(1)?, n(2)?, n(3)?])
     }
 
-    /// The rectangle `dict` has under `key` (7.9.5), wherever that is: the array may be
-    /// an object of its own, and so may each of its numbers (7.3.10). It is the first four
-    /// that make it, and no more of an array is read, nor any of it copied, since one can be
-    /// as long as its file and the entry of any number of dictionaries. `None` where one of
-    /// the four is not there, or is no finite number.
+    /// The rectangle `dict` has under `key`: [`Rect::of`] what is there.
     #[must_use]
     pub fn read<R: Resolve + ?Sized>(doc: &R, dict: &Dict, key: Name) -> Option<Rect> {
+        Rect::of(doc, dict.get(key)?)
+    }
+
+    /// The rectangle `value` is (7.9.5), wherever that is: the array may be an object of
+    /// its own, and so may each of its numbers (7.3.10). It is the first four that make it,
+    /// and no more of an array is read, nor any of it copied, since one can be as long as its
+    /// file and the entry of any number of dictionaries. `None` where one of the four is not
+    /// there, or is no finite number.
+    #[must_use]
+    pub fn of<R: Resolve + ?Sized>(doc: &R, value: &Object) -> Option<Rect> {
         let number = |item: &Object| match item {
             Object::Ref(_) => doc.resolve(item).as_number(),
             own => own.as_number(),
@@ -68,8 +74,8 @@ impl Rect {
             [a, b, c, d] => Rect::between([number(a)?, number(b)?, number(c)?, number(d)?]),
             _ => None,
         };
-        match dict.get(key)? {
-            apart @ Object::Ref(_) => corners(&doc.resolve(apart)),
+        match value {
+            Object::Ref(_) => corners(&doc.resolve(value)),
             own => corners(own),
         }
     }
@@ -279,12 +285,10 @@ struct Inherited {
 }
 
 impl Inherited {
-    /// Overlays whatever this node defines onto what it inherited.
+    /// Overlays whatever this node defines onto what it inherited, wherever that is: each
+    /// of these, and each corner of a box, may be an object of its own (7.3.10).
     fn extend(self, dict: &Dict, doc: &CosDocument) -> Inherited {
-        let rect = |key: Name| {
-            let value = doc.resolve_key(dict, key);
-            value.as_array().and_then(Rect::from_array)
-        };
+        let rect = |key: Name| Rect::read(doc, dict, key);
         // Resolved through the reference when there is one, taken as it
         // stands when the dictionary is written inline.
         let resources = doc
@@ -1987,6 +1991,44 @@ trailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF\n";
             .as_ref()
             .expect("inherited from the parent node");
         assert!(resources.get(doc.intern(b"Font")).is_some());
+    }
+
+    /// 7.3.10: what a page states, and what it inherits, may be an object of its own, and
+    /// so may each corner of a box. One that is not what it should be is not there.
+    #[test]
+    fn a_pages_boxes_and_its_rotation_may_be_objects_of_their_own() {
+        let doc = pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R >>".into(),
+            "<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] /MediaBox [0 0 6 0 R 100] \
+             /Rotate 5 0 R >>"
+                .into(),
+            "<< /Type /Page /Parent 2 0 R >>".into(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox 7 0 R /CropBox [10 10 6 0 R 8 0 R] \
+             /TrimBox [20 20 100 8 0 R] /ArtBox [20 20 9 0 R 80] /Rotate 9 0 R >>"
+                .into(),
+            "90".into(),
+            "200".into(),
+            "[0 0 300 6 0 R]".into(),
+            "180".into(),
+            "(180)".into(),
+        ]);
+        let doc = CosDocument::open(doc).expect("it opens");
+        let walked = collect(&doc);
+        assert_eq!(walked.len(), 2);
+        for page in &walked {
+            let found = at(&doc, page.index).expect("the page by its number");
+            assert!(same(&found, page), "{found:?} and {page:?}");
+        }
+        let [first, second] = &walked[..] else {
+            panic!("two pages");
+        };
+        assert_eq!(corners(first.media_box), (0.0, 0.0, 200.0, 100.0));
+        assert_eq!(first.rotation, 90);
+        assert_eq!(corners(second.media_box), (0.0, 0.0, 300.0, 200.0));
+        assert_eq!(corners(second.crop_box), (10.0, 10.0, 200.0, 180.0));
+        assert_eq!(corners(second.trim_box), (20.0, 20.0, 100.0, 180.0));
+        assert_eq!(second.art_box, second.crop_box, "a string is no corner");
+        assert_eq!(second.rotation, 90, "nor is it a turn");
     }
 
     fn corners(r: Rect) -> (f64, f64, f64, f64) {

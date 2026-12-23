@@ -451,13 +451,10 @@ impl DocumentEditor {
         let Some(Object::Dict(page)) = self.get(self.page_ref(index)?) else {
             return None;
         };
-        let rect = |value: &Object| Rect::from_array(value.as_array()?);
+        let rect = |value: &Object| Rect::of(self, value);
         let stated = self.inherited(&page, Name::MEDIA_BOX, rect);
-        Some(
-            stated
-                .filter(|rect| !rect.is_empty())
-                .unwrap_or(Rect::US_LETTER),
-        )
+        let stated = stated.filter(|stated| !stated.is_empty());
+        Some(stated.unwrap_or(Rect::US_LETTER))
     }
 
     /// The page tree and page dictionaries a reordering changes.

@@ -2066,20 +2066,15 @@ impl Validator<'_> {
         leaves
     }
 
-    /// 7.7.3.3: four numbers, and an area rather than a line.
+    /// 7.7.3.3: four numbers, and an area rather than a line. Each of them may be an
+    /// object of its own (7.3.10).
     fn media_box(&mut self, node: ObjRef, dict: &Dict) {
         let value = self.doc.resolve_key(dict, Name::MEDIA_BOX);
-        let Some(box_) = value.as_array() else {
-            self.report(Some(node), None, DefectKind::MediaBoxDegenerate);
-            return;
-        };
-        let numbers: Option<Vec<f64>> = (box_.len() == 4)
-            .then(|| {
-                box_.iter()
-                    .map(Object::as_number)
-                    .collect::<Option<Vec<f64>>>()
-            })
-            .flatten();
+        let number = |corner| self.doc.resolve(corner).as_number();
+        let numbers: Option<Vec<f64>> = value
+            .as_array()
+            .filter(|corners| corners.len() == 4)
+            .and_then(|corners| corners.iter().map(number).collect());
         let Some(numbers) = numbers else {
             self.report(Some(node), None, DefectKind::MediaBoxDegenerate);
             return;

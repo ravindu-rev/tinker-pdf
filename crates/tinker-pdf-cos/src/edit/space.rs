@@ -578,14 +578,14 @@ impl DocumentEditor {
 
     /// The rectangle `dict` has under `key`.
     fn rect_of(&self, dict: &Dict, key: Name) -> Option<Rect> {
-        Rect::from_array(self.resolve_key(dict, key).as_array()?)
+        Rect::read(self, dict, key)
     }
 
     /// The media box and the crop box of a page whose dictionary is `page`, its
     /// own or the ones it inherits, neither held to the other: US Letter for
     /// the media box of one that has none, which is how it is read.
     fn outer_boxes(&self, page: &Dict) -> (Rect, Option<Rect>) {
-        let rect = |value: &Object| Rect::from_array(value.as_array()?);
+        let rect = |value: &Object| Rect::of(self, value);
         let media = self.inherited(page, Name::MEDIA_BOX, rect);
         let media = media.filter(|media| !media.is_empty());
         let crop = self.inherited(page, self.intern(b"CropBox"), rect);

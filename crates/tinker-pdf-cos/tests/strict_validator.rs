@@ -1417,6 +1417,39 @@ fn a_media_box_that_encloses_nothing_is_refused() {
     );
 }
 
+/// 7.3.10: a corner of that box may be an object of its own, and is held to the rule by
+/// what it is.
+#[test]
+fn a_page_may_state_its_size_by_an_object_of_its_own() {
+    let sized = |wide: Object| {
+        let doc = CosDocument::open(navigation()).expect("it opens");
+        let mut editor = DocumentEditor::new(Arc::new(doc));
+        let page = editor.page_refs()[0];
+        let Some(Object::Dict(mut dict)) = editor.get(page) else {
+            panic!("the page is a dictionary");
+        };
+        let corner = editor.allocate();
+        editor.put(corner, wide);
+        let corners = [
+            Object::Int(0),
+            Object::Int(0),
+            Object::Ref(corner),
+            Object::Int(300),
+        ];
+        dict.insert(Name::MEDIA_BOX, Object::Array(corners.to_vec()));
+        editor.put(page, Object::Dict(dict));
+        editor.save(&WriteOptions::default())
+    };
+    written_support::authored("a width that is an object", sized(Object::Int(200)));
+    for wide in [Object::Int(0), Object::Bool(true)] {
+        written_support::expecting(
+            "a width that is an object, and nothing",
+            sized(wide),
+            &[Expected::Defect(DefectKind::MediaBoxDegenerate)],
+        );
+    }
+}
+
 /// 12.5.2: the corners are stated lower-left then upper-right. This engine's
 /// own reader normalises a reversed pair on the way out, which is exactly why
 /// nothing else here notices one.
