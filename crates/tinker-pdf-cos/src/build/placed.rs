@@ -121,7 +121,7 @@ impl DocumentBuilder {
                     Some(at) => self.placed.remove(at),
                     None => Placed {
                         source: Arc::clone(source),
-                        copies: Copies::drawn(),
+                        copies: Copies::default(),
                         pages: BTreeMap::new(),
                     },
                 };

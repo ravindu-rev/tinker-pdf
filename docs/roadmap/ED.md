@@ -231,7 +231,7 @@ API and by layout, each held to the strict validator (K-03).
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
 | ED-13.1 | design | Create `docs/design/merge.md`: the per-source object map, what each catalog structure becomes when two sources carry it, the renaming policy on conflict, and what is kept or warned when values disagree (output intents, viewer preferences). | `docs/design/merge.md` (new) | The doc exists in the design-doc order, names ED-13.2 to ED-13.8's exit tests. | — |
-| ED-13.2 | build | A facade merge built on `import_page` with a per-source object map, so links and outline destinations are retargeted to the merged pages. | `crates/tinker-pdf/src/merge.rs` (new), `crates/tinker-pdf-cos/src/edit/page_ops.rs`, `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/merge.rs` (new) | `merge.rs` (new) `links_land_on_the_right_pages`: links and destinations in both sources land on their own pages in the merged document. | ED-13.1, ED-30.2 |
+| ED-13.2 | build | A facade merge built on `graft_page`, each source's `GraftMap` its object map, so links and outline destinations are retargeted to the merged pages. | `crates/tinker-pdf/src/merge.rs` (new), `crates/tinker-pdf-cos/src/edit/page_ops.rs`, `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/merge.rs` (new) | `merge.rs` (new) `links_land_on_the_right_pages`: links and destinations in both sources land on their own pages in the merged document. | ED-13.1 |
 | ED-13.3 | build | Name trees merged with renaming on conflict: destinations, embedded files and document JavaScript. | `crates/tinker-pdf/src/merge.rs` (new), `crates/tinker-pdf-cos/src/edit/trees.rs`, `crates/tinker-pdf/tests/merge.rs` (new) | `name_trees_merge_and_rename`: each tree holds both sources' entries, a conflicting name renamed by the policy, and every link to a renamed destination still resolves. | ED-13.2 |
 | ED-13.4 | build | AcroForms merged: fields renamed on conflict by the policy, `/DR` resources merged, `/CO` joined. | `crates/tinker-pdf/src/merge.rs` (new), `crates/tinker-pdf-cos/src/edit/forms.rs`, `crates/tinker-pdf/tests/merge.rs` (new) | `two_forms_merge_and_fill`: a merged document of two forms fills both through the form API, calculation order kept, appearances regenerated. | ED-13.2 |
 | ED-13.5 | build | Structure trees merged: the roots' children joined, the parent tree renumbered, role maps, class maps, ID trees and namespaces merged with renaming on conflict. | `crates/tinker-pdf/src/merge.rs` (new), `crates/tinker-pdf/src/structure.rs`, `crates/tinker-pdf/tests/merge.rs` (new) | `a_merged_tagged_document_passes_what_each_source_passed`: the merged document passes every PDF/UA check each tagged source passed. | ED-13.2 |
@@ -406,18 +406,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-29.3 | build | The journal saved beside the file with the identity of the bytes it belongs to, and reloaded only when they match. | `crates/tinker-pdf-cos/src/edit/journal.rs` (new), `crates/tinker-pdf-cos/tests/journal.rs` (new) | `a_journal_round_trips`: a saved journal reloads and undoes as before; against any other bytes it is refused by a typed error. | ED-29.2 |
 | ED-29.4 | test | A property test of random operation sequences: every sequence undone to its start saves byte-identically to the original. | `crates/tinker-pdf-cos/tests/journal.rs` (new) | `random_sequences_undo_to_the_original` runs a fixed number of proptest cases and finds no failure. | ED-29.3 |
 
-## ED-30 — The low-level object API
-
-**The low-level object API**: get, set and remove by path (`/Root/AcroForm/NeedAppearances`), deep copy and compare, a graft map that keeps sharing when copying objects between documents
-
-**Exit criterion.** path operations held to fixtures; grafting two pages that share a font copies the font once
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-30.2 | build | Deep copy and comparison with cycles handled, and a graft map reused across copies between two documents so shared objects stay shared. | `crates/tinker-pdf-cos/src/edit/paths.rs`, `crates/tinker-pdf-cos/src/edit/page_ops.rs`, `crates/tinker-pdf-cos/tests/object_paths.rs` | `grafting_two_pages_copies_their_font_once`: two pages sharing a font, grafted through one map, copy the font once; deep comparison tells equal and unequal graphs apart, cyclic ones included. | — |
-
 ## ED-31 — Revisions
 
 **Revisions**: count incremental revisions with byte ranges, open as of revision N, extract revision N, diff two revisions by value, roll back
@@ -430,7 +418,7 @@ API and by layout, each held to the strict validator (K-03).
 | --- | --- | --- | --- | --- | --- |
 | ED-31.1 | build | Revisions counted: each incremental section's byte range, from the cross-reference chain and each `%%EOF`. | `crates/tinker-pdf-cos/src/revisions.rs` (new), `crates/tinker-pdf-cos/src/lib.rs`, `crates/tinker-pdf-cos/tests/revisions.rs` (new) | `revisions.rs` (new) `revisions_are_counted_with_their_ranges`: builder fixtures saved incrementally n times report n revisions with the exact byte ranges the test recorded while saving. | — |
 | ED-31.2 | build | Revision N extracted and opened: its prefix of the file, and a document opened as of it. | `crates/tinker-pdf-cos/src/revisions.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf-cos/tests/revisions.rs` (new) | `revision_n_is_its_prefix`: the extracted revision is byte-equal to its prefix, and opened as of it the document holds that revision's objects. | ED-31.1 |
-| ED-31.3 | build | A value diff of two revisions: objects added, removed and changed by value, compared deeply through ED-30, beyond the cross-reference comparison signatures' `modifications()` makes. | `crates/tinker-pdf-cos/src/revisions.rs` (new), `crates/tinker-pdf-cos/tests/revisions.rs` (new) | `the_value_diff_lists_exactly_the_changed_objects`: fixtures with known edits, including an object rewritten with the same value, list exactly the objects whose values changed. | ED-31.2, ED-30 |
+| ED-31.3 | build | A value diff of two revisions: objects added, removed and changed by value, compared deeply through `CosDocument::difference`, beyond the cross-reference comparison signatures' `modifications()` makes. | `crates/tinker-pdf-cos/src/revisions.rs` (new), `crates/tinker-pdf-cos/tests/revisions.rs` (new) | `the_value_diff_lists_exactly_the_changed_objects`: fixtures with known edits, including an object rewritten with the same value, list exactly the objects whose values changed. | ED-31.2 |
 | ED-31.4 | build | Roll back to revision N, and `tpdf revisions` to list, extract, diff and roll back. | `crates/tinker-pdf/src/lib.rs`, `tools/tpdf/src/main.rs`, `docs/features/editing.md` | A rolled-back save equals revision N's prefix; CLI tests run each subcommand over the revision fixtures. | ED-31.3 |
 
 ## ED-32 — Check and repair on demand

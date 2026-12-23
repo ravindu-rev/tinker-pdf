@@ -90,6 +90,7 @@ pub mod xref;
 // store and the object-stream cache are implementation of the ladder rather
 // than surface for callers.
 mod build_text;
+mod compare;
 mod copy;
 mod image_file;
 mod objstm;
@@ -142,8 +143,10 @@ pub use edit::{
     AttachError, DeletedObject, EmbeddedFile, EntryHolder, MetadataSync, PageLabelError,
     PageLabelRange, PathStep, Removal, RemovedEntry, Sanitise, SanitiseReport, SaveRefusal,
 };
-// The object graph by path, on the editor.
-pub use edit::{ObjectPath, ObjectPathError};
+// The object graph on the editor: by path, compared, and copied from one
+// document to another.
+pub use compare::{Difference, DifferenceKind};
+pub use edit::{GraftMap, ObjectPath, ObjectPathError};
 pub use extensions::{extensions, DeveloperExtension};
 pub use fill::{text_appearance, TextLayout};
 pub use flight::{fill_open, Filled, Flights, OpenFill};

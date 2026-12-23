@@ -54,6 +54,55 @@ order; and setting what decides which pages the tree reaches — a node's
 the tree then reaches are the page order (`a_path_sees_the_page_order_a_save_would_write`,
 `a_path_edit_of_the_page_tree_is_a_page_order`).
 
+**Objects copied with what they reach.** `graft(&mut map, &value)` copies a
+value of another document here, with every object it reaches, and hands it back
+as it reads here; `graft_page(&mut map, page, index)` imports a page so. A
+`GraftMap` — `Document::graft_map` makes one for the document copied from —
+holds what each object became, so what the source's objects share their copies
+share, across every copy made through one map: two pages that draw with one font
+copy it once, and a link on one lands on the other, whichever is imported first
+(`grafting_two_pages_copies_their_font_once`). `GraftMap::set` says that an
+object of the source is one already here, which a copy then names
+(`an_object_set_in_a_map_is_named_and_not_copied`). The walk visits each object
+once and keeps its place in a list rather than on the stack, so a cycle ends, a
+chain of any length is copied to its end and the cost is that of what is copied
+(`a_long_chain_and_a_ring_are_copied_whole`). A rollback that takes back a copy,
+a copy deleted and a second editor are all noticed, and the object is copied
+afresh (`a_map_is_held_to_what_the_editor_still_has`).
+
+A page is copied by importing it and never by naming it. A reference to one —
+a link's destination, an annotation's `/P`, a structure element's `/Pg` — is a
+reference to its import, which is null until the page arrives and stays null if
+it never does; `import_page` is `graft_page` through a map of its own, so a link
+from the page it copies to another leads nowhere, and no other page comes along
+(`a_page_imported_alone_brings_no_other_page`), while the pages of one
+`import_pages` know each other (`pages_imported_together_link_to_each_other`).
+In the editor's own document the other pages are there, and a duplicate's links lead to them
+(`a_page_duplicated_links_to_the_pages_that_are_there`). A page imported twice
+through one map is two pages with one content, one set of resources, and
+annotations of their own, since an annotation belongs to one page
+(`a_page_grafted_twice_shares_all_but_its_annotations`).
+
+`copy_object(&value)` copies within the document, as the editor has it, so that
+the copy and what it copies can change apart
+(`a_copy_in_the_editor_changes_apart_from_its_original`).
+
+**Two values compared.** `difference(&ours, &other, &theirs)`, on the editor and
+on `CosDocument`, says where a value here and one of another document first part,
+or that they are the same: the steps to the place, the object it is in on each
+side, and whether one side alone has something there, the two are not the same,
+or two streams have different data. It compares what they mean and not how each
+file writes it (7.3): a dictionary's keys in any order and one whose value is
+null left out, 1 and 1.0 the same number, a string by its bytes, a value in
+place the same as one behind a reference, and a stream by what its filters undo
+to, whatever they are (`a_graph_is_alike_however_it_is_written`). Data that
+cannot be undone exactly — an image's codec, damage — is compared as it is
+stored. The difference reported is the nearest, by the references between
+(`the_nearest_difference_between_two_graphs_is_named`). Two graphs that come
+round to themselves are the same when no way through both ends at a difference,
+and comparing them costs the size of both
+(`comparing_two_rings_costs_their_links_and_not_their_product`).
+
 **Every read of the editor's own state goes through the overlay.** The
 editor implements `Resolve` — the trait `CosDocument` implements too, with
 `CosDocument`'s own method names — and the walks that serve its edits take
@@ -142,20 +191,20 @@ own or the page tree's; any other turn is refused and changes nothing —
 `set_crop_box` (14.11.2, written as the caller states it and never clipped
 here — 14.11.2 lets a crop box and a media box disagree and the *reader*
 reconciles them; a rectangle of no area is refused), `insert_page` (a blank
-page of the given size), `import_page` (a page and its resource closure
-copied from another `CosDocument`, or from the edited document itself, which
-duplicates the page and records every object it copies as a copy of its
-source — `record_copy`, below), `import_pages` (several, in the order asked
-for, what two of them reach copied once), `keep_pages` (the complement of
-delete, in one call; a page kept twice is two pages), `part_page` (below),
-`append_content` (operators drawn after a page's content: `/Contents`
-becomes one new stream holding what its streams held between `q` and `Q`,
-then the operators between a `q` and `Q` of their own, and the page's old
-streams are left where they were) and `page_box` (the media box of the page
-the editor has at an index, its own or the page tree's). `page_contents`
-lists the streams a page's `/Contents` names, in order, as the editor has
-the page, whether the entry is one stream or an array and whether either
-stands behind a reference
+page of the given size), `import_page` (a page and everything it reaches but
+other pages copied from another `CosDocument`, or from the edited document
+itself, which duplicates the page and records every object it copies as a copy
+of its source — `record_copy`, below), `import_pages` (several, in the order
+asked for, what two of them reach copied once and a link from one to another
+leading there), `keep_pages` (the complement of delete, in one call; a page
+kept twice is two pages), `part_page` (below), `append_content` (operators
+drawn after a page's content: `/Contents` becomes one new stream holding what
+its streams held between `q` and `Q`, then the operators between a `q` and `Q`
+of their own, and the page's old streams are left where they were) and
+`page_box` (the media box of the page the editor has at an index, its own or
+the page tree's). `page_contents` lists the streams a page's `/Contents` names,
+in order, as the editor has the page, whether the entry is one stream or an
+array and whether either stands behind a reference
 (`appended_content_keeps_what_an_indirect_array_draws`). Page operations
 apply to whichever object set the save mode builds — rewrite or incremental
 — so a reordered `/Kids` reaches the file either way.
@@ -1561,7 +1610,8 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `document()`, `is_dirty()`, `has_changed()`, `changed_numbers()`, `revision()`,
 `allocate()`, `upcoming()`, `get()`, `put()`,
 `put_stream()`, `delete()`, `intern()`, `stream_bytes()`, `object_at()`,
-`entry_at()`, `set_entry()`, `remove_entry()`, `catalog()`,
+`entry_at()`, `set_entry()`, `remove_entry()`, `graft()`, `graft_page()`,
+`copy_object()`, `difference()`, `catalog()`,
 `update_catalog()`,
 `add_name_tree()`, `add_number_tree()`, `add_named_destination()`,
 `set_layer_visible()`, `add_layer()`, `remove_layer()`,
@@ -1592,8 +1642,9 @@ facade beside it: `PageLabelRange`, `PageLabelError`, `LabelStyle`,
 enums, `PageBoundary`, `LayerUsage` with `PageElement` and `PrintElement`,
 `TreeWriteError`, `ToUnicodeAdded`, `ToUnicodeError`,
 for sanitising `Sanitise`, `SanitiseReport`, `RemovedEntry`,
-`DeletedObject`, `EntryHolder`, `PathStep` and `Removal`, and for paths
-`ObjectPath`, of the same holder and steps, and `ObjectPathError`.
+`DeletedObject`, `EntryHolder`, `PathStep` and `Removal`, for paths
+`ObjectPath`, of the same holder and steps, and `ObjectPathError`, and for
+copies and comparisons `GraftMap`, `Difference` and `DifferenceKind`.
 `Stamps` (`new`, `builder`, `page_size`, `draw`, `apply`) draws on the
 editor's pages with a builder:
 

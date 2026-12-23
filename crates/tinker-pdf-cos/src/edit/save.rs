@@ -539,22 +539,12 @@ impl DocumentEditor {
     }
 
     /// A stream's content as stream deduplication compares it: decoded
-    /// through its whole `/Filter` chain when that is exact, and its stored
-    /// bytes when it is not.
+    /// through its whole `/Filter` chain when that is exact
+    /// ([`CosDocument::decode_exact`]), and its stored bytes when it is not.
     ///
     /// Asked only of a stream whose dictionary another shares under a
     /// different encoding, and of each at most once a save (ruling 23): a
     /// byte-identical copy is merged without asking.
-    ///
-    /// "Exact" is a decode that raised no warning at all: a filter this build
-    /// cannot run, an image codec the chain stops at, damage, and the output
-    /// cap each warn, and a truncated decode compared as if whole could make
-    /// two different streams look alike. The warnings go nowhere: a save that
-    /// changed what `CosDocument::warnings` reports would make the document's
-    /// answer depend on whether it had been saved.
-    ///
-    /// A decode counts into `work` when the save is counting; a stream with no
-    /// `/Filter` is compared as it is stored, and runs no chain.
     fn dedup_content(
         &self,
         num: u32,
@@ -562,18 +552,11 @@ impl DocumentEditor {
         work: Option<&Work>,
     ) -> crate::dedup::Content {
         use crate::dedup::Content;
-        if stream.dict.get(crate::name::Name::FILTER).is_none() {
-            return Content::Decoded(stream.data.clone());
-        }
-        let mut sink = crate::warn::WarningSink::new();
-        let decoded = self
-            .doc
-            .decode_with(&stream.data, &stream.dict, num, &mut sink);
         // Keyed as the rewrite reads the object, at generation zero.
-        crate::streams::count_run(work, ObjRef::new(num, 0), &decoded);
-        match decoded {
-            Ok(decoded) if sink.is_empty() => Content::Decoded(decoded),
-            _ => Content::Stored(stream.data.clone()),
+        let r = ObjRef::new(num, 0);
+        match self.doc.decode_exact(&stream.data, &stream.dict, r, work) {
+            Some(decoded) => Content::Decoded(decoded),
+            None => Content::Stored(stream.data.clone()),
         }
     }
 

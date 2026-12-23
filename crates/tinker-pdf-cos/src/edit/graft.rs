@@ -1,0 +1,558 @@
+//! Copying objects with everything they reach: out of another document, or
+//! within this one.
+//!
+//! One walk does it for a page, a page's resources, a value out of another
+//! document and an object of this one. It follows every reference, each source
+//! object once whatever names it, so a cycle ends and what two objects share
+//! their copies share; it holds its place in a list of its own rather than on
+//! the stack, so a chain of a million references is copied whole; and it costs
+//! what it visits. (What is drawn as part of other content, a page made a form
+//! or placed on another, is copied by rules of its own, `copy.rs`'s.)
+//!
+//! **A page is copied by importing it and never by naming it.** What an object
+//! says of a page — a link's destination, an annotation's `/P`, a structure
+//! element's `/Pg` — would otherwise bring that page along as an object outside
+//! the page tree, its `/Parent` after it, and the whole tree after that. So a
+//! reference to a page of the source is one to that page's import, which takes
+//! its object number the first time anything names it and stands as null until
+//! the page arrives.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+
+use super::page_ops::rect_array;
+use super::{without, DocumentEditor};
+use crate::doc::CosDocument;
+use crate::limits;
+use crate::name::Name;
+use crate::object::{Dict, ObjRef, Object};
+use crate::pages;
+use crate::resolve::Resolve;
+use crate::write::StreamData;
+
+/// What one document's objects have become in another's editor.
+///
+/// Copies made through one map share what their sources share: the font two
+/// pages draw with is copied for the first and named by the second, and a link
+/// on one lands on the other. A map belongs to the document its objects come
+/// from and to the editor they go to;
+/// [`DocumentEditor::graft`] and [`DocumentEditor::graft_page`] read it and
+/// add to it.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, GraftMap};
+/// # let mut two = DocumentBuilder::new();
+/// # two.add_page(200.0, 100.0, |_| {});
+/// # two.add_page(200.0, 100.0, |_| {});
+/// # let source = Arc::new(CosDocument::open(two.finish())?);
+/// # let mut one = DocumentBuilder::new();
+/// # one.add_page(200.0, 100.0, |_| {});
+/// let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(one.finish())?));
+/// let mut map = GraftMap::new(Arc::clone(&source));
+/// for page in 0..2 {
+///     let end = editor.page_count();
+///     editor.graft_page(&mut map, page, end).ok_or("no such page")?;
+/// }
+/// assert_eq!(editor.page_count(), 3);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// A rollback that takes back a copy is noticed, and so is a copy deleted: the
+/// map's word is held to what the editor made through it, so an object whose
+/// copy is gone is copied again, and a map used with another editor starts anew
+/// there.
+#[derive(Clone)]
+pub struct GraftMap {
+    source: Arc<CosDocument>,
+    grafts: Grafts,
+}
+
+impl std::fmt::Debug for GraftMap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // The source is a whole document, which is not what a caller printing
+        // a map wants to see.
+        f.debug_struct("GraftMap")
+            .field("copied", &self.grafts.copies.len())
+            .field("pages", &self.grafts.pages.len())
+            .field("given", &self.grafts.given.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl GraftMap {
+    /// A map for `source`, which has copied nothing.
+    #[must_use]
+    pub fn new(source: Arc<CosDocument>) -> GraftMap {
+        static MAPS: AtomicU64 = AtomicU64::new(1);
+        GraftMap {
+            source,
+            grafts: Grafts {
+                map: Some(MAPS.fetch_add(1, Ordering::Relaxed)),
+                ..Grafts::default()
+            },
+        }
+    }
+
+    /// The document whose objects it copies.
+    #[must_use]
+    pub fn source(&self) -> &CosDocument {
+        &self.source
+    }
+
+    /// Says that `source`, an object of the source, is `target` in the
+    /// editor's document: a reference to it copied from now on names `target`,
+    /// and it is not copied itself.
+    ///
+    /// For an object the two documents are to have one of: a structure tree's
+    /// root, or a layer both have.
+    pub fn set(&mut self, source: ObjRef, target: ObjRef) {
+        self.grafts.given.insert(source.num, target);
+    }
+}
+
+/// What a walk has made of its source's objects, by their numbers there.
+#[derive(Clone, Default)]
+pub(super) struct Grafts {
+    /// Which map this is, which each object made through it is marked with in
+    /// the editor; `None` for one that ends with the call it is made in, whose
+    /// word nothing can have taken back.
+    map: Option<u64>,
+    /// Objects copied.
+    copies: HashMap<u32, ObjRef>,
+    /// Pages, each at the number of its import, whether that has come yet.
+    pages: HashMap<u32, ObjRef>,
+    /// Objects a caller said stand for others ([`GraftMap::set`]).
+    given: HashMap<u32, ObjRef>,
+}
+
+/// Where a walk reads.
+#[derive(Clone, Copy)]
+pub(super) enum From<'s> {
+    /// A document: another, or the one this editor edits, as it was opened.
+    Document(&'s CosDocument),
+    /// This editor's own state.
+    Editor,
+}
+
+/// One walk, over as many values as it is given.
+pub(super) struct Graft<'g> {
+    from: From<'g>,
+    grafts: &'g mut Grafts,
+    /// The page being imported, by its number in the source, and the number of
+    /// the import once anything has named it.
+    page: Option<(u32, Option<ObjRef>)>,
+    /// Pages of this editor's own document that something copied names, which
+    /// are here already.
+    here: HashSet<u32>,
+    /// The editor's own pages, once a walk of its state has had to ask.
+    pages: Option<HashSet<u32>>,
+}
+
+impl<'g> Graft<'g> {
+    pub(super) fn new(from: From<'g>, grafts: &'g mut Grafts) -> Graft<'g> {
+        Graft {
+            from,
+            grafts,
+            page: None,
+            here: HashSet::new(),
+            pages: None,
+        }
+    }
+}
+
+impl DocumentEditor {
+    /// Copies `value`, a value of `map`'s source, into this document, and
+    /// returns it as it is here: every object it reaches copied and renumbered,
+    /// each once however many name it, and those the map has copied before
+    /// named and not copied again.
+    ///
+    /// Pages are not copied. A reference to one is a reference to its import by
+    /// [`DocumentEditor::graft_page`] through the same map, before or after
+    /// this; a page never imported is null. In the editor's own document a page
+    /// is there already, and stays what a copy names.
+    ///
+    /// Numbers are written as the source states them.
+    pub fn graft(&mut self, map: &mut GraftMap, value: &Object) -> Object {
+        let source = Arc::clone(&map.source);
+        let mut graft = Graft::new(From::Document(&source), &mut map.grafts);
+        self.copy_reached(&mut graft, value)
+    }
+
+    /// Copies page `page` of `map`'s source into this document at `index`, as
+    /// [`DocumentEditor::import_page`] does, sharing with what the map has
+    /// copied: a font, an image or a form two pages draw is copied once, and a
+    /// link from one page of the source to another lands on that page's import,
+    /// whichever comes first.
+    ///
+    /// A page imported again through one map is a second page: it shares the
+    /// first's content and resources, and its annotations are copied again with
+    /// everything they reach, since an annotation belongs to one page (12.5.2).
+    ///
+    /// Returns the new page's reference, or `None`, having changed nothing,
+    /// when the source has no such page or `index` is past the end.
+    pub fn graft_page(&mut self, map: &mut GraftMap, page: u32, index: u32) -> Option<ObjRef> {
+        let source = Arc::clone(&map.source);
+        self.import_through(&source, &[page], index, &mut map.grafts)?
+            .pop()
+    }
+
+    /// Copies `object`, a value as this editor has it, with everything it
+    /// reaches, so that either can be changed and the other stays as it was.
+    ///
+    /// A reference comes back as one to the copy. Pages are not copied: what
+    /// `object` says of one, its copy says too.
+    /// ([`DocumentEditor::import_page`] duplicates a page.)
+    pub fn copy_object(&mut self, object: &Object) -> Object {
+        let mut grafts = Grafts::default();
+        self.copy_reached(&mut Graft::new(From::Editor, &mut grafts), object)
+    }
+
+    /// Imports `pages` of `source` through `grafts`, the first at `index` and
+    /// the others after it. `None`, having changed nothing, where the source
+    /// does not have one of them or `index` is past the end.
+    pub(super) fn import_through(
+        &mut self,
+        source: &CosDocument,
+        pages: &[u32],
+        index: u32,
+        grafts: &mut Grafts,
+    ) -> Option<Vec<ObjRef>> {
+        if index > self.page_count() {
+            return None;
+        }
+        // Counting builds the source's page index, which each of many pages
+        // is then looked up in rather than walked to.
+        if pages.len() > 1 {
+            let _ = pages::count_counted(source, self.work.as_deref());
+        }
+        let mut read = Vec::with_capacity(pages.len());
+        for page in pages {
+            let from = pages::at_counted(source, *page, self.work.as_deref())?;
+            // The page's own dictionary, minus the entries that describe where
+            // it sat in a tree it is leaving.
+            let object = source.get(from.reference).ok()?;
+            let mut dict = without(object.as_dict()?, Name::PARENT);
+            // Inheritable attributes are resolved rather than inherited,
+            // because the ancestors that carried them are not coming along.
+            let [resources, media_box, crop_box, rotate] = pages::inheritable_keys(source);
+            let [_, _, own_crop, _] = pages::stated(source, &dict);
+            dict.insert(media_box, rect_array(from.media_box));
+            if own_crop.is_none() && from.crop_box != from.media_box {
+                dict.insert(crop_box, rect_array(from.crop_box));
+            }
+            let drawn_with = from.resources.unwrap_or_default();
+            dict.insert(resources, Object::Dict(drawn_with));
+            if from.rotation != 0 {
+                dict.insert(rotate, Object::Int(i64::from(from.rotation)));
+            }
+            read.push((from.reference, dict));
+        }
+
+        let mut graft = Graft::new(From::Document(source), grafts);
+        let mut brought = Vec::with_capacity(read.len());
+        for (from, dict) in read {
+            brought.push(self.import(&mut graft, source, from, &dict));
+        }
+        let at = index as usize;
+        self.ensure_order().splice(at..at, brought.iter().copied());
+        Some(brought)
+    }
+
+    /// Copies `dict`, what page `from` of `source` is brought here as, and
+    /// returns where it is.
+    fn import(
+        &mut self,
+        graft: &mut Graft<'_>,
+        source: &CosDocument,
+        from: ObjRef,
+        dict: &Dict,
+    ) -> ObjRef {
+        // A number the page took when something named it is this import's; one
+        // a page already stands at is an earlier import's.
+        let number = from.num;
+        let taken = graft.grafts.pages.get(&number).copied();
+        let taken = taken.filter(|at| self.made(graft.grafts, number, *at));
+        let awaited = taken.filter(|at| self.get(*at).is_none_or(|object| object.is_null()));
+        let again = taken.is_some() && awaited.is_none();
+        let of_one_page = [source.intern(b"Annots"), source.intern(b"B")];
+
+        graft.page = Some((number, awaited));
+        let mut copied = Dict::with_capacity(dict.len());
+        for (key, value) in dict.iter() {
+            // What belongs to one page is copied for each import of it.
+            let apart = again && of_one_page.contains(key);
+            let shared = apart.then(|| std::mem::take(&mut graft.grafts.copies));
+            let value = self.copy_reached(graft, value);
+            if let Some(shared) = shared {
+                graft.grafts.copies = shared;
+            }
+            copied.insert(self.named(source, *key), value);
+        }
+        let reference = match graft.page.take() {
+            Some((_, Some(reference))) => reference,
+            _ => self.allocate(),
+        };
+        // Every number is the source's own.
+        self.put_stated(reference, Object::Dict(copied));
+        if !again {
+            graft.grafts.pages.insert(number, reference);
+            self.mark(graft.grafts, number, reference);
+        }
+        // A duplicate of one of the document's own pages, and every object it
+        // reaches, is recorded with what it copies, for the save path's
+        // readers (`DocumentEditor::record_copy`).
+        if self.is_own(source) {
+            self.record_copy(reference, from);
+        }
+        reference
+    }
+
+    /// Whether `source` is the very document this editor edits, so that what
+    /// is copied from it is a copy of one of its own objects.
+    pub(super) fn is_own(&self, source: &CosDocument) -> bool {
+        std::ptr::eq(source, Arc::as_ptr(&self.doc))
+    }
+
+    /// Whether `from` reads this editor's own document, so that what is copied
+    /// is a copy of an object here.
+    fn is_here(&self, from: From<'_>) -> bool {
+        match from {
+            From::Document(source) => self.is_own(source),
+            From::Editor => true,
+        }
+    }
+
+    /// Copies everything `value` reaches that `graft` has not copied, and
+    /// returns `value` with each reference naming the copy.
+    ///
+    /// Each object takes its number as the walk first meets it, before what it
+    /// refers to is walked, depth first: the numbering follows the source's
+    /// own reading order, and a cycle finds a number and not a way round.
+    pub(super) fn copy_reached(&mut self, graft: &mut Graft<'_>, value: &Object) -> Object {
+        if let From::Document(source) = graft.from {
+            self.hold_encrypted(source);
+        }
+        let mut fresh = Vec::new();
+        let mut open = vec![references(value).into_iter()];
+        while let Some(names) = open.last_mut() {
+            let Some(r) = names.next() else {
+                open.pop();
+                continue;
+            };
+            if self.became(graft, r).is_some() {
+                continue;
+            }
+            if self.names_the_import(graft, r.num) {
+                continue;
+            }
+            let read = match graft.from {
+                From::Document(source) => source.get(r),
+                From::Editor => Resolve::get(self, r),
+            };
+            let object = read.unwrap_or_else(|_| Arc::new(Object::Null));
+            if self.is_page(graft, r, &object) {
+                self.name_a_page(graft, r);
+                continue;
+            }
+            let target = self.allocate();
+            graft.grafts.copies.insert(r.num, target);
+            self.mark(graft.grafts, r.num, target);
+            if self.is_here(graft.from) {
+                self.record_copy(target, r);
+            }
+            open.push(references(&object).into_iter());
+            fresh.push((r, target, object));
+        }
+
+        for (r, target, object) in fresh {
+            // The stored bytes, which are plaintext once the source has been
+            // authenticated, plus the dictionary with the references inside it
+            // renumbered.
+            let data = match graft.from {
+                From::Document(source) if object.as_stream().is_some() => {
+                    Some(source.stream_raw(r).unwrap_or_default())
+                }
+                From::Document(_) => None,
+                From::Editor => self.stored_data(r).unwrap_or_else(|_| Some(Vec::new())),
+            };
+            let copied = match object.as_stream() {
+                Some(stream) => Object::Dict(self.renumbered_dict(graft, &stream.dict, 0)),
+                None => self.renumbered(graft, &object, 0),
+            };
+            match (data, copied) {
+                (Some(data), Object::Dict(dict)) => {
+                    self.put_stream_stated(target, StreamData { dict, data });
+                }
+                (_, copied) => self.put_stated(target, copied),
+            }
+        }
+        self.renumbered(graft, value, 0)
+    }
+
+    /// What `r`, an object of the source, is here, where that is settled.
+    fn became(&self, graft: &Graft<'_>, r: ObjRef) -> Option<ObjRef> {
+        let grafts = &*graft.grafts;
+        if let Some((_, import)) = graft.page.filter(|(number, _)| *number == r.num) {
+            return import;
+        }
+        if let Some(target) = grafts.given.get(&r.num) {
+            return Some(*target);
+        }
+        let made = grafts.pages.get(&r.num).or(grafts.copies.get(&r.num));
+        made.copied()
+            .filter(|target| self.made(grafts, r.num, *target))
+            .or_else(|| graft.here.contains(&r.num).then_some(r))
+    }
+
+    /// Gives the page being imported its number, where `num` is that page's:
+    /// something it reaches names it.
+    fn names_the_import(&mut self, graft: &mut Graft<'_>, num: u32) -> bool {
+        match &mut graft.page {
+            Some((number, import @ None)) if *number == num => {
+                *import = Some(self.allocate());
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Settles what `r`, a page of the source that is not being imported, is
+    /// here: itself, in its own document, and elsewhere the import that has
+    /// yet to come.
+    fn name_a_page(&mut self, graft: &mut Graft<'_>, r: ObjRef) {
+        if self.is_here(graft.from) {
+            graft.here.insert(r.num);
+            return;
+        }
+        let target = self.allocate();
+        self.put_stated(target, Object::Null);
+        graft.grafts.pages.insert(r.num, target);
+        self.mark(graft.grafts, r.num, target);
+    }
+
+    /// Whether `object`, `r` of the source, is one of its pages: a leaf its
+    /// page tree reaches.
+    ///
+    /// The tree is asked only of a dictionary that could be one, so that a walk
+    /// which meets none costs no pass over the pages.
+    fn is_page(&self, graft: &mut Graft<'_>, r: ObjRef, object: &Object) -> bool {
+        let Object::Dict(dict) = object else {
+            return false;
+        };
+        let typed = dict.get_name(Name::TYPE);
+        let page = self.named_in(graft.from, b"Page");
+        let shaped = [Name::PARENT, Name::MEDIA_BOX, Name::CONTENTS];
+        if typed != Some(page) && !shaped.iter().any(|key| dict.contains_key(*key)) {
+            return false;
+        }
+        match graft.from {
+            From::Document(source) => {
+                let index = pages::index_counted(source, self.work.as_deref());
+                index.position(r).is_some() || index.position(ObjRef::new(r.num, 0)).is_some()
+            }
+            From::Editor => graft
+                .pages
+                .get_or_insert_with(|| self.page_refs().iter().map(|page| page.num).collect())
+                .contains(&r.num),
+        }
+    }
+
+    /// The symbol for `bytes` where `from` reads.
+    fn named_in(&self, from: From<'_>, bytes: &[u8]) -> Name {
+        match from {
+            From::Document(source) => source.intern(bytes),
+            From::Editor => self.intern(bytes),
+        }
+    }
+
+    /// Marks `target` as what `grafts` made of object `num` of its source.
+    fn mark(&mut self, grafts: &Grafts, num: u32, target: ObjRef) {
+        if let Some(map) = grafts.map {
+            self.grafted.insert(target.num, (map, num));
+        }
+    }
+
+    /// Whether `target` is still what `grafts` made of object `num` of its
+    /// source, in this editor.
+    fn made(&self, grafts: &Grafts, num: u32, target: ObjRef) -> bool {
+        let Some(map) = grafts.map else {
+            return true;
+        };
+        self.grafted.get(&target.num) == Some(&(map, num))
+    }
+
+    /// `value` with each reference in it naming what `graft` made of the
+    /// object, and each name one of this document's.
+    fn renumbered(&self, graft: &Graft<'_>, value: &Object, depth: u32) -> Object {
+        // No value a file states nests so deep (the parser's own cap).
+        if depth > limits::MAX_NEST_DEPTH {
+            return Object::Null;
+        }
+        match value {
+            Object::Ref(r) => self.became(graft, *r).map_or(Object::Null, Object::Ref),
+            Object::Array(items) => Object::Array(
+                items
+                    .iter()
+                    .map(|item| self.renumbered(graft, item, depth + 1))
+                    .collect(),
+            ),
+            Object::Dict(dict) => Object::Dict(self.renumbered_dict(graft, dict, depth + 1)),
+            Object::Name(name) => Object::Name(match graft.from {
+                From::Document(source) => self.named(source, *name),
+                From::Editor => *name,
+            }),
+            other => other.clone(),
+        }
+    }
+
+    fn renumbered_dict(&self, graft: &Graft<'_>, dict: &Dict, depth: u32) -> Dict {
+        let mut out = Dict::with_capacity(dict.len());
+        for (key, value) in dict.iter() {
+            let key = match graft.from {
+                From::Document(source) => self.named(source, *key),
+                From::Editor => *key,
+            };
+            out.insert(key, self.renumbered(graft, value, depth));
+        }
+        out
+    }
+
+    /// `name`, one of `source`'s, in this document's table.
+    ///
+    /// Names are interned per document, so the *bytes* travel and the number
+    /// is found again: copying the number would name whatever this document
+    /// happens to have at that index.
+    fn named(&self, source: &CosDocument, name: Name) -> Name {
+        if self.is_own(source) {
+            return name;
+        }
+        self.intern(&source.name_bytes(name).unwrap_or_default())
+    }
+}
+
+/// Every reference in `value`, in the order they are written.
+fn references(value: &Object) -> Vec<ObjRef> {
+    fn within(value: &Object, out: &mut Vec<ObjRef>, depth: u32) {
+        if depth > limits::MAX_NEST_DEPTH {
+            return;
+        }
+        match value {
+            Object::Ref(r) => out.push(*r),
+            Object::Array(items) => {
+                for item in items {
+                    within(item, out, depth + 1);
+                }
+            }
+            other => {
+                for (_, value) in other.as_dict().into_iter().flat_map(Dict::iter) {
+                    within(value, out, depth + 1);
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    within(value, &mut out, 0);
+    out
+}

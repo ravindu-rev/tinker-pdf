@@ -1,10 +1,19 @@
-//! Objects of one document copied into another: what an imported page, a page
-//! made a form and a page placed on another bring with them.
+//! Objects of one document copied into another for what is drawn there as part
+//! of other content: what a page made a form and a page placed on another bring
+//! with them.
 //!
 //! Two documents number their objects and intern their names apart, so a value
 //! that travels takes what it refers to with it: every object it reaches is
 //! copied, once, under a number of the target's own, and every name is
 //! interned again from its bytes.
+//!
+//! What is drawn inside other content is no page of the target's, and no piece
+//! of the structure it was written for. So the copies leave behind what finds
+//! an object's place in the structure of the document it came from,
+//! `/StructParent` and `/StructParents` (14.7.4.4) and a property list's
+//! `/MCID` (14.7.4.2), which in the target would name elements of its own, in
+//! the forms among them as in what draws those; and they gather the layers met
+//! ([`Copies::layers`]). A page copied as a page is `edit/graft.rs`'s.
 //!
 //! Feature documentation: `docs/features/editing.md`, `docs/features/creation.md`.
 
@@ -47,34 +56,13 @@ pub(crate) trait CopyInto {
 pub(crate) struct Copies {
     /// Each object's number in the source, and the copy of it.
     numbers: HashMap<u32, ObjRef>,
-    /// Whether what is copied is drawn as part of other content rather than
-    /// being a page of the target's own ([`Copies::drawn`]).
-    drawn: Option<Drawn>,
-}
-
-/// What is noted of copies that are drawn.
-#[derive(Default)]
-struct Drawn {
-    /// The layers among them, and whether the source shows each.
+    /// The layers among the copies, and whether the source shows each.
     layers: Vec<(ObjRef, bool)>,
     /// Which layers the source shows, read when the first is met.
     shown: Option<Shown>,
 }
 
 impl Copies {
-    /// Copies of what is drawn as part of other content. They leave behind
-    /// what finds an object's place in the structure of the document it came
-    /// from — `/StructParent` and `/StructParents` (14.7.4.4) and a property
-    /// list's `/MCID` (14.7.4.2), which in the target would name elements of
-    /// its own — in the forms among them as in what draws those, and they
-    /// gather the layers met ([`Copies::layers`]).
-    pub(crate) fn drawn() -> Copies {
-        Copies {
-            drawn: Some(Drawn::default()),
-            ..Copies::default()
-        }
-    }
-
     /// The optional content groups (8.11.2.1) copied since this was last
     /// asked, and whether the source shows each until it is asked to do
     /// otherwise: a group no `/OCProperties` lists is one a reader shows, so
@@ -82,8 +70,7 @@ impl Copies {
     /// is not copied and not among them: what draws in it is shown and hidden
     /// with everything else that does.
     pub(crate) fn layers(&mut self) -> Vec<(ObjRef, bool)> {
-        let drawn = self.drawn.as_mut();
-        drawn.map_or_else(Vec::new, |drawn| std::mem::take(&mut drawn.layers))
+        std::mem::take(&mut self.layers)
     }
 
     /// `value` of `source` as `into` says it, with everything it reaches
@@ -108,9 +95,8 @@ impl Copies {
                     return Some(Object::Ref(*copied));
                 }
                 let loaded = source.get(*r).ok()?;
-                let is_layer = self.drawn.is_some()
-                    && matches!(loaded.as_ref(), Object::Dict(dict)
-                        if dict.get_name(Name::TYPE) == Some(source.intern(b"OCG")));
+                let is_layer = matches!(loaded.as_ref(), Object::Dict(dict)
+                    if dict.get_name(Name::TYPE) == Some(source.intern(b"OCG")));
                 if is_layer && into.has(source, *r) {
                     self.numbers.insert(r.num, *r);
                     return Some(Object::Ref(*r));
@@ -126,9 +112,9 @@ impl Copies {
                         into.write_stream(target, copied);
                     }
                     other => {
-                        if let (Some(drawn), true) = (&mut self.drawn, is_layer) {
-                            let shown = drawn.shown.get_or_insert_with(|| Shown::of(source));
-                            drawn.layers.push((target, shown.has(*r)));
+                        if is_layer {
+                            let shown = self.shown.get_or_insert_with(|| Shown::of(source));
+                            self.layers.push((target, shown.has(*r)));
                         }
                         let copied = self.value(into, source, other, depth + 1)?;
                         into.write(target, copied);
@@ -167,8 +153,7 @@ impl Copies {
         let mut out = Dict::with_capacity(dict.len());
         for (key, value) in dict.iter() {
             let key = source.name_bytes(*key)?;
-            let structure = matches!(&*key, b"StructParent" | b"StructParents" | b"MCID");
-            if structure && self.drawn.is_some() {
+            if matches!(&*key, b"StructParent" | b"StructParents" | b"MCID") {
                 continue;
             }
             let copied = self.value(into, source, value, depth + 1)?;
@@ -179,7 +164,7 @@ impl Copies {
 
     /// The stream at `r`, whose dictionary is `dict`: its raw bytes, which are
     /// plaintext once the source has been authenticated, under its dictionary
-    /// with the references inside it remapped — and a drawn form's content
+    /// with the references inside it remapped — and a form's content
     /// ([`contained`]) decoded, where it has marks of its document's structure
     /// to leave behind.
     fn stream<T: CopyInto>(
@@ -194,7 +179,7 @@ impl Copies {
             let subtype = source.resolve_key(dict, source.intern(b"Subtype"));
             subtype.as_name() == Some(source.intern(b"Form"))
         };
-        if self.drawn.is_some() && is_form() {
+        if is_form() {
             let content = source.stream_decoded(r).ok();
             if let Some(data) = content.and_then(|content| contained(&content)) {
                 let stored = [b"Filter".as_slice(), b"DecodeParms", b"Length"];

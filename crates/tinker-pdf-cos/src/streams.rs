@@ -448,6 +448,34 @@ impl CosDocument {
         self.decode_chain(data, dict, num, sink, true)
     }
 
+    /// `data`, stored under `dict`, with its whole `/Filter` chain undone;
+    /// `None` where that is not exact.
+    ///
+    /// "Exact" is a decode that raised no warning at all: a filter this build
+    /// cannot run, an image codec the chain stops at, damage, and the output
+    /// cap each warn, and a truncated decode compared as if whole could make
+    /// two different streams look alike. The warnings go nowhere: a comparison
+    /// that changed what [`CosDocument::warnings`] reports would make the
+    /// document's answer depend on whether it had been compared.
+    ///
+    /// A decode counts into `work` when the operation is counting; a stream
+    /// with no `/Filter` is its stored bytes, and runs no chain.
+    pub(crate) fn decode_exact(
+        &self,
+        data: &[u8],
+        dict: &Dict,
+        r: ObjRef,
+        work: Option<&Work>,
+    ) -> Option<Vec<u8>> {
+        if dict.get(Name::FILTER).is_none() {
+            return Some(data.to_vec());
+        }
+        let mut sink = WarningSink::new();
+        let decoded = self.decode_with(data, dict, r.num, &mut sink);
+        count_run(work, r, &decoded);
+        decoded.ok().filter(|_| sink.is_empty())
+    }
+
     /// The chain, with `warn_undecoded` deciding whether stopping at an image
     /// codec is worth saying so.
     fn decode_chain(

@@ -38,7 +38,8 @@ in force at each object, the token writer and the splice.
 - **Placeholders** found and aligned across runs: ED-03.
 - **Cleaning** a stream, and the content filter as a public pipeline: ED-04.
 - **Another document's objects.** An object is copied between pages of one
-  document; one from another needs its resources grafted, ED-30's graft map.
+  document; one from another needs its resources grafted, through a
+  `GraftMap` ([editing](../features/editing.md)).
 - **The bindings.** The facade's shape is one that crosses
   ([bindings-write](bindings-write.md)); the projections are SU-12.54's.
 - **Annotations' appearances, tiling cells, soft masks' groups and Type 3

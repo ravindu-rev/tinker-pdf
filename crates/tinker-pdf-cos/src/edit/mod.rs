@@ -30,6 +30,7 @@ mod boxes;
 mod dests;
 mod docops;
 mod forms;
+mod graft;
 mod layers;
 mod metadata;
 mod overlay;
@@ -54,6 +55,7 @@ pub use forms::{
 };
 
 pub use docops::{AttachError, EmbeddedFile, PageLabelError, PageLabelRange};
+pub use graft::GraftMap;
 pub use layers::{LayerUsage, PageElement, PrintElement};
 pub use metadata::MetadataSync;
 pub use paths::{EntryHolder, ObjectPath, ObjectPathError, PathStep};
@@ -128,6 +130,11 @@ pub struct DocumentEditor {
     /// The objects this editor wrote as copies of the document's own, each
     /// with the object it copies ([`DocumentEditor::record_copy`]).
     copies: BTreeMap<u32, ObjRef>,
+    /// The objects this editor made through a [`GraftMap`], each with the map
+    /// it was and the source's number for it: what holds a map to its word
+    /// once a copy is deleted, or a rollback hands its number to something
+    /// else.
+    grafted: HashMap<u32, (u64, u32)>,
     /// The tally [`DocumentEditor::count_work`] started, which the editor's
     /// page walks and decodes and every pass over it count into until it is
     /// dropped.
@@ -149,7 +156,7 @@ static REVISIONS: AtomicU64 = AtomicU64::new(1);
 
 /// Everything a rollback restores: an editor's state, taken as a value.
 ///
-/// Exhaustive by construction: [`DocumentEditor`] holds these seven fields and
+/// Exhaustive by construction: [`DocumentEditor`] holds these eight fields and
 /// three more -- the `Arc<CosDocument>` it overlays, which is immutable and
 /// therefore has nothing to restore; the tally
 /// [`DocumentEditor::count_work`] starts, which a rollback keeps because the
@@ -185,6 +192,7 @@ pub struct EditCheckpoint {
     trailer: Dict,
     encrypted_source: bool,
     copies: BTreeMap<u32, ObjRef>,
+    grafted: HashMap<u32, (u64, u32)>,
 }
 
 impl core::fmt::Debug for EditCheckpoint {
@@ -198,6 +206,7 @@ impl core::fmt::Debug for EditCheckpoint {
             .field("page_order_disturbed", &self.page_order.is_some())
             .field("trailer_entries", &self.trailer.len())
             .field("copies", &self.copies.len())
+            .field("grafted", &self.grafted.len())
             .finish()
     }
 }
@@ -217,6 +226,7 @@ impl DocumentEditor {
             trailer: Dict::new(),
             encrypted_source: false,
             copies: BTreeMap::new(),
+            grafted: HashMap::new(),
             work: None,
             revision: 0,
         }
@@ -512,6 +522,7 @@ impl DocumentEditor {
             trailer: self.trailer.clone(),
             encrypted_source: self.encrypted_source,
             copies: self.copies.clone(),
+            grafted: self.grafted.clone(),
         }
     }
 
@@ -540,6 +551,7 @@ impl DocumentEditor {
         self.trailer = saved.trailer.clone();
         self.encrypted_source = saved.encrypted_source;
         self.copies = saved.copies.clone();
+        self.grafted = saved.grafted.clone();
     }
 
     /// Reads an object, seeing this editor's changes.
@@ -691,6 +703,8 @@ impl DocumentEditor {
         self.changes();
         self.overlay.remove(&r.num);
         self.deleted.insert(r.num);
+        // A map that copied something here is to copy it again.
+        self.grafted.remove(&r.num);
     }
 
     /// Interns a name in the document's table.

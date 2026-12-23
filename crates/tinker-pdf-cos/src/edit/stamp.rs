@@ -517,7 +517,7 @@ impl DocumentEditor {
             read.push((page, bbox));
         }
         self.hold_encrypted(source);
-        let mut copies = Copies::drawn();
+        let mut copies = Copies::default();
         // The forms made of these pages, by the hash of their content.
         let mut made: HashMap<u64, Vec<ObjRef>> = HashMap::new();
         let mut forms = Vec::with_capacity(pages.len());

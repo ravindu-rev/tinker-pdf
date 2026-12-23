@@ -4,8 +4,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use super::{without, DocumentEditor};
-use crate::copy::{Copies, CopyInto};
+use super::graft::Grafts;
+use super::DocumentEditor;
+use crate::copy::CopyInto;
 use crate::doc::CosDocument;
 use crate::limits;
 use crate::name::Name;
@@ -13,15 +14,6 @@ use crate::object::{Dict, ObjRef, Object};
 use crate::pages::{self, Rect, Stated};
 use crate::resolve::Resolve;
 use crate::write::StreamData;
-
-/// A rectangle as 7.9.5 writes one.
-fn rectangle(rect: &Rect) -> Object {
-    Object::Array(
-        [rect.x0, rect.y0, rect.x1, rect.y1]
-            .map(Object::Real)
-            .to_vec(),
-    )
-}
 
 impl CopyInto for DocumentEditor {
     fn next_number(&mut self) -> ObjRef {
@@ -272,13 +264,19 @@ impl DocumentEditor {
     ///
     /// Every object the page reaches is copied with it and renumbered, because
     /// the two documents number independently and the source's numbers mean
-    /// nothing here. A shared resource copied twice is copied twice here;
+    /// nothing here. A resource two imports share is copied for each;
     /// a rewrite with [`crate::write::WriteOptions::deduplicate_streams`]
     /// merges the streams among the copies, by dictionary and content, since a
     /// guess at sameness silently merges two different fonts.
+    /// [`DocumentEditor::graft_page`] shares it between them instead.
+    ///
+    /// Other pages of the source are not copied. A link to one leads nowhere
+    /// here, its destination null, where `graft_page` has the pages of one
+    /// document know each other.
     ///
     /// `source` may be the document this editor edits: the page is then
-    /// duplicated.
+    /// duplicated, and a link on it to another page of the document leads
+    /// there still.
     ///
     /// Returns the new page's reference, or `None` when the source has no such
     /// page.
@@ -288,8 +286,10 @@ impl DocumentEditor {
 
     /// Copies pages of another document into this one, in the order given,
     /// the first of them at `index`: each as
-    /// [`DocumentEditor::import_page`] copies it, with what several of them
-    /// reach — a font, an image, a form — copied once for all of them.
+    /// [`DocumentEditor::import_page`] copies it, but knowing each other, as
+    /// pages grafted through one map do ([`DocumentEditor::graft_page`]). What
+    /// several of them reach — a font, an image, a form — is copied once for
+    /// all of them, and a link from one to another leads there.
     ///
     /// Returns the new pages' references, or `None`, having changed nothing,
     /// when the source does not have one of the pages or `index` is past the
@@ -300,57 +300,7 @@ impl DocumentEditor {
         pages: &[u32],
         index: u32,
     ) -> Option<Vec<ObjRef>> {
-        if index > self.page_count() {
-            return None;
-        }
-        // Counting builds the source's page index, which each of many pages
-        // is then looked up in rather than walked to.
-        if pages.len() > 1 {
-            let _ = pages::count_counted(source, self.work.as_deref());
-        }
-        let mut read = Vec::with_capacity(pages.len());
-        for page in pages {
-            let from = pages::at_counted(source, *page, self.work.as_deref())?;
-            // The page's own dictionary, minus the entries that describe
-            // where it sat in a tree it is leaving.
-            let object = source.get(from.reference).ok()?;
-            let dict = without(object.as_dict()?, Name::PARENT);
-            read.push((from, dict));
-        }
-
-        self.hold_encrypted(source);
-        let mut copies = Copies::default();
-        let mut brought = Vec::with_capacity(pages.len());
-        for (from, mut dict) in read {
-            // Inheritable attributes are resolved rather than inherited,
-            // because the ancestors that carried them are not coming along.
-            let [_, media_box, crop_box, rotate] = pages::inheritable_keys(source);
-            let [_, _, own_crop, _] = pages::stated(source, &dict);
-            dict.insert(media_box, rectangle(&from.media_box));
-            if own_crop.is_none() && from.crop_box != from.media_box {
-                dict.insert(crop_box, rectangle(&from.crop_box));
-            }
-            let resources = from.resources.clone().unwrap_or_default();
-            dict.insert(Name::RESOURCES, Object::Dict(resources));
-            if from.rotation != 0 {
-                dict.insert(rotate, Object::Int(i64::from(from.rotation)));
-            }
-            let copied = copies.dict(self, source, &dict, 0)?;
-
-            let reference = self.allocate();
-            // Every number is the source's own.
-            self.put_stated(reference, Object::Dict(copied));
-            // A duplicate of one of the document's own pages, and every object
-            // it reaches, is recorded with what it copies, for the save path's
-            // readers (`DocumentEditor::record_copy`).
-            if self.is_own(source) {
-                self.record_copy(reference, from.reference);
-            }
-            brought.push(reference);
-        }
-        let at = index as usize;
-        self.ensure_order().splice(at..at, brought.iter().copied());
-        Some(brought)
+        self.import_through(source, pages, index, &mut Grafts::default())
     }
 
     /// An inheritable attribute of `page`, a page or a node of the page tree,
@@ -375,12 +325,6 @@ impl DocumentEditor {
             said = self.reading(parent, says)?;
         }
         said.ok()
-    }
-
-    /// Whether `source` is the very document this editor edits, so that what
-    /// is copied from it is a copy of one of its own objects.
-    pub(super) fn is_own(&self, source: &CosDocument) -> bool {
-        std::ptr::eq(source, Arc::as_ptr(&self.doc))
     }
 
     /// Remembers that something of `source` is copied here: what an encrypted
@@ -659,4 +603,13 @@ struct AbovePages {
     /// What each page takes from the nodes between it and the root, where a
     /// page of the order has any.
     inner: HashMap<u32, Stated>,
+}
+
+/// `rect` as a file states one: four reals, the corners ordered.
+pub(super) fn rect_array(rect: Rect) -> Object {
+    Object::Array(
+        [rect.x0, rect.y0, rect.x1, rect.y1]
+            .map(Object::Real)
+            .to_vec(),
+    )
 }

@@ -226,7 +226,8 @@ apart. Off by default, because it decodes each stream whose dictionary
 another shares under a different encoding to compare it, and a file whose
 streams all differ pays that for nothing; ignored on an incremental update,
 which appends and must not rewrite what a signature's revision covers.
-`DocumentEditor::import_page` copies a shared resource per import, and this
+`DocumentEditor::import_page` copies a shared resource per import, where
+`graft_page` shares it ([editing](editing.md)), and this
 pass merges the copies **only where
 every object the copies' dictionaries name is a stream or is direct**. A copy
 whose dictionary names an indirect object that is not a stream — an indirect

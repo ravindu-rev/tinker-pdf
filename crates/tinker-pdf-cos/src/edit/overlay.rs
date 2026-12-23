@@ -9,6 +9,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use super::DocumentEditor;
+use crate::compare::Stored;
 use crate::doc::{CosDocument, CosError};
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
@@ -47,6 +48,22 @@ impl Resolve for DocumentEditor {
 
     fn stream_decoded(&self, r: ObjRef) -> Result<Vec<u8>, CosError> {
         self.stream_bytes(r).ok_or(CosError::NotAStream(r))
+    }
+}
+
+impl Stored for DocumentEditor {
+    fn is_stream(&self, r: ObjRef) -> bool {
+        match self.overlay.get(&r.num) {
+            Some(written) => matches!(written, Written::Stream(_)),
+            None => !self.deleted.contains(&r.num) && self.doc.is_stream(r),
+        }
+    }
+
+    fn stored(&self, r: ObjRef) -> Option<Vec<u8>> {
+        if self.deleted.contains(&r.num) {
+            return None;
+        }
+        self.stored_data(r).ok().flatten()
     }
 }
 

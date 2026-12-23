@@ -1,12 +1,14 @@
-//! Objects by path: read, set and removed, and what is refused.
+//! The object graph on an editor: objects by path, copied from one document to
+//! another, and compared.
 
 mod written_support;
 
 use std::sync::Arc;
 
 use tinker_pdf_cos::{
-    pages, CosDocument, Dict, DocumentBuilder, DocumentEditor, EntryHolder, ObjRef, Object,
-    ObjectPath, ObjectPathError, PathStep, PdfString, StreamData, WriteMode, WriteOptions,
+    pages, CosDocument, Dict, Difference, DifferenceKind, DocumentBuilder, DocumentEditor,
+    EntryHolder, GraftMap, ObjRef, Object, ObjectPath, ObjectPathError, PathStep, PdfString,
+    StreamData, WriteMode, WriteOptions,
 };
 
 /// `objects` as a file of its own, numbered from one, the first the catalog,
@@ -743,4 +745,658 @@ fn a_path_is_its_text() {
             .index(u32::MAX as usize)
             .key(b"4294967296"))
     );
+}
+
+// ---- copying a graph ---------------------------------------------------------
+
+/// Two pages that draw with one font and one form, each linking to the other,
+/// the second page's font reached through resources both share. The first has
+/// two links, the second a note; every annotation names its page. The third
+/// page, which the first links to, names nothing.
+fn linked_pages() -> Vec<u8> {
+    file(
+        &[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 50] /Contents 6 0 R \
+             /Resources << /Font << /F1 8 0 R >> /XObject << /Fm 9 0 R >> >> \
+             /Annots [11 0 R 12 0 R] >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 50] /Contents 7 0 R \
+             /Resources 10 0 R /Annots 14 0 R >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 50] /Resources << >> >>",
+            "<< /Length 32 >>\nstream\nBT /F1 9 Tf 9 9 Td (One) Tj ET  \nendstream",
+            "<< /Length 32 >>\nstream\nBT /F1 9 Tf 9 9 Td (Two) Tj ET  \nendstream",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            "<< /Type /XObject /Subtype /Form /BBox [0 0 9 9] /Length 7 \
+             /Resources << /Font << /F1 8 0 R >> >> >>\nstream\n0 0 m n\nendstream",
+            "<< /Font << /F1 8 0 R >> /XObject << /Fm 9 0 R >> >>",
+            "<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /P 3 0 R /Dest [4 0 R /Fit] >>",
+            "<< /Type /Annot /Subtype /Link /Rect [9 9 18 18] /P 3 0 R /Dest [5 0 R /Fit] >>",
+            "<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /P 4 0 R \
+             /A << /S /GoTo /D [3 0 R /Fit] >> >>",
+            "[13 0 R]",
+        ],
+        "",
+    )
+}
+
+/// How many objects of `editor`'s are a dictionary, a stream's among them,
+/// whose `key` is the name `value`.
+fn count_of(editor: &DocumentEditor, key: &str, value: &str) -> usize {
+    let last = editor.upcoming().num;
+    let name = |object: &Object| {
+        let found = object.as_dict()?.get_name(editor.intern(key.as_bytes()))?;
+        Some(*editor.document().name_bytes(found)? == *value.as_bytes())
+    };
+    (1..last)
+        .filter_map(|num| editor.get(ObjRef::new(num, 0)))
+        .filter(|object| name(object) == Some(true))
+        .count()
+}
+
+/// **Two pages sharing a font, grafted through one map, copy it once**, and
+/// the form and the links between them with it: each link lands on the page its
+/// source meant, and each annotation names the page it is on.
+#[test]
+fn grafting_two_pages_copies_their_font_once() {
+    let bytes = linked_pages();
+    let source = opened(&bytes);
+    let input = numbered(1);
+    for order in [[0, 1], [1, 0]] {
+        let mut editor = DocumentEditor::new(opened(&input));
+        let fonts = count_of(&editor, "Type", "Font");
+        let mut map = GraftMap::new(Arc::clone(&source));
+        let made = order.map(|page| {
+            let end = editor.page_count();
+            let made = editor.graft_page(&mut map, page, end);
+            (page, made.expect("the source has it"))
+        });
+        assert_eq!(editor.page_count(), 3);
+        for (mode, saved) in saves("two pages of one document", &input, &editor) {
+            let what = format!("{order:?}, {mode:?}");
+            assert_eq!(count_of(&saved, "Type", "Font"), fonts + 1, "{what}");
+            assert_eq!(count_of(&saved, "Subtype", "Form"), 1, "{what}");
+            assert_eq!(
+                count_of(&saved, "Type", "Page"),
+                3,
+                "{what}: no page beside"
+            );
+            assert_eq!(count_of(&saved, "Type", "Pages"), 1, "{what}: and no tree");
+            for (at, (page, _)) in made.iter().enumerate() {
+                let at = at + 1;
+                let here = saved.entry_at(&format!("/Root/Pages/Kids/{at}"));
+                let other = saved.entry_at(&format!("/Root/Pages/Kids/{}", 3 - at));
+                let annot = format!("/Root/Pages/Kids/{at}/Annots/0");
+                let to = match page {
+                    0 => format!("{annot}/Dest/0"),
+                    _ => format!("{annot}/A/D/0"),
+                };
+                assert_eq!(saved.entry_at(&to), other, "{what}: page {page}'s link");
+                assert_eq!(saved.entry_at(&format!("{annot}/P")), here, "{what}");
+                // What the page draws, compared with what it drew.
+                for key in ["Contents", "Resources", "MediaBox"] {
+                    let theirs = DocumentEditor::new(Arc::clone(&source))
+                        .object_at(&format!("/Root/Pages/Kids/{page}/{key}"));
+                    let ours = saved.entry_at(&format!("/Root/Pages/Kids/{at}/{key}"));
+                    let theirs = match key {
+                        "Contents" => Object::Ref(ObjRef::new(6 + page, 0)),
+                        _ => theirs.expect("it is there"),
+                    };
+                    let found = saved.difference(&ours.expect("copied"), &source, &theirs);
+                    assert_eq!(found, None, "{what}: page {page}'s {key}");
+                }
+            }
+            // The page no one imported is null where it was named.
+            let first = order
+                .iter()
+                .position(|page| *page == 0)
+                .expect("it is there")
+                + 1;
+            let gone = format!("/Root/Pages/Kids/{first}/Annots/1/Dest/0");
+            assert_eq!(saved.object_at(&gone), Ok(Object::Null), "{what}");
+        }
+    }
+}
+
+/// A page brings no other with it: imported on its own, a link to another page
+/// of its document has none to lead to, and nothing of that page is written.
+#[test]
+fn a_page_imported_alone_brings_no_other_page() {
+    let bytes = linked_pages();
+    let source = opened(&bytes);
+    let input = numbered(1);
+    let mut editor = DocumentEditor::new(opened(&input));
+    let made = editor.import_page(&source, 0, 1).expect("the page");
+    for (mode, saved) in saves("one page of three", &input, &editor) {
+        assert_eq!(count_of(&saved, "Type", "Page"), 2, "{mode:?}");
+        assert_eq!(count_of(&saved, "Type", "Pages"), 1, "{mode:?}");
+        let page = "/Root/Pages/Kids/1";
+        let named = |path: &str| saved.entry_at(&format!("{page}/Annots/{path}"));
+        assert_eq!(named("0/P"), saved.entry_at(page), "{mode:?}");
+        assert_eq!(named("1/P"), saved.entry_at(page), "{mode:?}");
+        for link in ["0/Dest/0", "1/Dest/0"] {
+            let to = saved.object_at(&format!("{page}/Annots/{link}"));
+            assert_eq!(to, Ok(Object::Null), "{mode:?}");
+        }
+    }
+    assert_eq!(editor.page_ref(1), Some(made));
+}
+
+/// Pages imported together know each other: a link from one to another leads
+/// there, whichever comes first, and a page asked for twice is two, each with
+/// annotations of its own.
+#[test]
+fn pages_imported_together_link_to_each_other() {
+    let bytes = linked_pages();
+    let source = opened(&bytes);
+    let input = numbered(1);
+    let mut editor = DocumentEditor::new(opened(&input));
+    let made = editor.import_pages(&source, &[1, 0, 0], 1);
+    assert_eq!(Some(editor.page_refs().split_off(1)), made);
+    for (mode, saved) in saves("three pages of one document", &input, &editor) {
+        assert_eq!(count_of(&saved, "Type", "Page"), 4, "{mode:?}");
+        let page = |at: usize| saved.entry_at(&format!("/Root/Pages/Kids/{at}"));
+        let named =
+            |at: usize, path: &str| saved.entry_at(&format!("/Root/Pages/Kids/{at}/Annots/{path}"));
+        assert_eq!(named(1, "0/A/D/0"), page(2), "{mode:?}");
+        for at in [2, 3] {
+            assert_eq!(named(at, "0/P"), page(at), "{mode:?}");
+            assert_eq!(named(at, "0/Dest/0"), page(1), "{mode:?}");
+        }
+    }
+}
+
+/// A page duplicated in its own document still links to the document's other
+/// pages, which are there, and its annotations name the duplicate.
+#[test]
+fn a_page_duplicated_links_to_the_pages_that_are_there() {
+    let bytes = linked_pages();
+    let doc = opened(&bytes);
+    let mut editor = DocumentEditor::new(Arc::clone(&doc));
+    editor.import_page(&doc, 0, 3).expect("the page");
+    let named = |path: &str| editor.entry_at(&format!("/Root/Pages/Kids/3/Annots/{path}"));
+    let kid = |at: usize| editor.entry_at(&format!("/Root/Pages/Kids/{at}"));
+    assert_eq!(named("0/P"), kid(3));
+    assert_eq!(named("0/Dest/0"), kid(1));
+    assert_eq!(named("1/Dest/0"), kid(2));
+    for (mode, saved) in saves_with_copies("a page twice", &bytes, &editor) {
+        assert_eq!(count_of(&saved, "Type", "Page"), 4, "{mode:?}");
+    }
+}
+
+/// [`saves`], for an editor that copied objects of the document it edits.
+fn saves_with_copies(
+    label: &str,
+    input: &[u8],
+    editor: &DocumentEditor,
+) -> Vec<(WriteMode, DocumentEditor)> {
+    [WriteMode::Incremental, WriteMode::Rewrite]
+        .into_iter()
+        .map(|mode| {
+            let bytes = editor.save(&WriteOptions {
+                mode,
+                ..WriteOptions::default()
+            });
+            let input = written_support::Handed::from(input).with_copies(editor.copies());
+            written_support::rewritten(&format!("{label}, {mode:?}"), input, &bytes);
+            (mode, DocumentEditor::new(opened(&bytes)))
+        })
+        .collect()
+}
+
+/// A page grafted twice through one map is two pages: they draw with one
+/// content and one font, and each has annotations of its own that name it.
+#[test]
+fn a_page_grafted_twice_shares_all_but_its_annotations() {
+    let bytes = linked_pages();
+    let source = opened(&bytes);
+    let input = numbered(1);
+    let mut editor = DocumentEditor::new(opened(&input));
+    let fonts = count_of(&editor, "Type", "Font");
+    let mut map = GraftMap::new(source);
+    for at in [1, 2] {
+        editor.graft_page(&mut map, 0, at).expect("the page");
+    }
+    let link = editor.graft_page(&mut map, 1, 3).expect("the page");
+    for (mode, saved) in saves("one page twice", &input, &editor) {
+        assert_eq!(count_of(&saved, "Type", "Font"), fonts + 1, "{mode:?}");
+        let entry = |path: &str| saved.entry_at(&format!("/Root/Pages/Kids/{path}"));
+        assert_eq!(entry("1/Contents"), entry("2/Contents"), "{mode:?}");
+        assert_ne!(entry("1"), entry("2"), "{mode:?}");
+        for annot in [0, 1] {
+            let of = |page: usize| entry(&format!("{page}/Annots/{annot}"));
+            assert_ne!(of(1), of(2), "{mode:?}");
+            for page in [1, 2] {
+                let named = entry(&format!("{page}/Annots/{annot}/P"));
+                assert_eq!(named, entry(&page.to_string()), "{mode:?}");
+            }
+        }
+        // Both copies' links lead to the one import of the page they mean,
+        // and that page's link to the first of the two.
+        assert_eq!(entry("1/Annots/0/Dest/0"), entry("3"), "{mode:?}");
+        assert_eq!(entry("2/Annots/0/Dest/0"), entry("3"), "{mode:?}");
+        assert_eq!(entry("3/Annots/0/A/D/0"), entry("1"), "{mode:?}");
+    }
+    assert_eq!(editor.page_ref(3), Some(link));
+}
+
+/// A map says nothing of a copy a rollback took back, though another object
+/// has its number by then, nor of one deleted, nor of one made in another
+/// editor; and what an earlier graft made stays shared.
+#[test]
+fn a_map_is_held_to_what_the_editor_still_has() {
+    let bytes = linked_pages();
+    let source = opened(&bytes);
+    let input = numbered(1);
+    let font = Object::Ref(ObjRef::new(8, 0));
+    let mut editor = DocumentEditor::new(opened(&input));
+    let mut map = GraftMap::new(Arc::clone(&source));
+    let undone: Result<(), ()> = editor.transaction(|editor| {
+        editor.graft(&mut map, &font);
+        editor.graft_page(&mut map, 0, 1);
+        Err(())
+    });
+    assert!(undone.is_err());
+    // The number the font had goes to the form's stream, and then to more.
+    let form = editor.graft(&mut map, &Object::Ref(ObjRef::new(9, 0)));
+    let page = editor.graft_page(&mut map, 1, 1).expect("the page");
+    let copied = editor.graft(&mut map, &font);
+    for (label, theirs, ours) in [("the form", 9, &form), ("the font", 8, &copied)] {
+        let theirs = Object::Ref(ObjRef::new(theirs, 0));
+        assert_eq!(editor.difference(ours, &source, &theirs), None, "{label}");
+    }
+    assert_eq!(editor.entry_at("/Root/Pages/Kids/1"), Ok(Object::Ref(page)));
+    let drawn = editor.entry_at("/Root/Pages/Kids/1/Resources/XObject/Fm");
+    assert_eq!(
+        drawn,
+        Ok(form.clone()),
+        "one form, before the page and for it"
+    );
+
+    let Object::Ref(gone) = form else {
+        panic!("a reference");
+    };
+    editor.delete(gone);
+    let again = editor.graft(&mut map, &Object::Ref(ObjRef::new(9, 0)));
+    assert_ne!(
+        again,
+        Object::Ref(gone),
+        "another in place of the one deleted"
+    );
+    let theirs = Object::Ref(ObjRef::new(9, 0));
+    assert_eq!(editor.difference(&again, &source, &theirs), None);
+    editor
+        .set_entry("/Root/Pages/Kids/1/Resources/XObject/Fm", again)
+        .expect("the page draws the new one");
+
+    let mut other = DocumentEditor::new(opened(&input));
+    let there = other.graft(&mut map, &font);
+    assert_eq!(other.difference(&there, &source, &font), None);
+    for (label, editor) in [("the first", &editor), ("another", &other)] {
+        saves(label, &input, editor);
+    }
+}
+
+/// An object a caller says is another is named and not copied, and nothing
+/// only it reaches is.
+#[test]
+fn an_object_set_in_a_map_is_named_and_not_copied() {
+    let source = opened(&linked_pages());
+    let input = numbered(1);
+    let mut editor = DocumentEditor::new(opened(&input));
+    let own = editor.allocate();
+    let mut dict = Dict::new();
+    dict.insert(editor.intern(b"Type"), Object::Name(editor.intern(b"Font")));
+    dict.insert(
+        editor.intern(b"Subtype"),
+        Object::Name(editor.intern(b"Type1")),
+    );
+    dict.insert(
+        editor.intern(b"BaseFont"),
+        Object::Name(editor.intern(b"Courier")),
+    );
+    editor.put(own, Object::Dict(dict));
+    let fonts = count_of(&editor, "Type", "Font");
+    let mut map = GraftMap::new(source);
+    map.set(ObjRef::new(8, 0), own);
+    editor.graft_page(&mut map, 0, 1).expect("the page");
+    for font in ["Font/F1", "XObject/Fm/Resources/Font/F1"] {
+        let named = editor.entry_at(&format!("/Root/Pages/Kids/1/Resources/{font}"));
+        assert_eq!(named, Ok(Object::Ref(own)), "{font}");
+    }
+    assert_eq!(count_of(&editor, "Type", "Font"), fonts);
+    saves("a font of its own", &input, &editor);
+}
+
+/// A chain longer than any nesting a reader follows is copied to its end, and
+/// a graph that comes round to itself is copied once round.
+#[test]
+fn a_long_chain_and_a_ring_are_copied_whole() {
+    const LINKS: usize = 5000;
+    let mut objects = vec![
+        "<< /Type /Catalog /Pages 2 0 R /Chain 4 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Resources << >> >>".to_string(),
+    ];
+    for link in 0..LINKS {
+        let next = match link + 1 {
+            LINKS => 4,
+            next => 4 + next,
+        };
+        objects.push(format!("<< /Link {link} /Next {next} 0 R >>"));
+    }
+    let objects: Vec<&str> = objects.iter().map(String::as_str).collect();
+    let bytes = file(&objects, "");
+    let source = opened(&bytes);
+    let input = numbered(1);
+    let mut editor = DocumentEditor::new(opened(&input));
+    let before = editor.upcoming().num;
+    let mut map = GraftMap::new(Arc::clone(&source));
+    let chain = Object::Ref(ObjRef::new(4, 0));
+    let Object::Ref(first) = editor.graft(&mut map, &chain) else {
+        panic!("a reference");
+    };
+    assert_eq!(editor.upcoming().num as usize, before as usize + LINKS);
+    let mut at = first;
+    for link in 0..LINKS {
+        let link = Ok(Object::Int(link as i64));
+        assert_eq!(editor.object_at(&format!("{at}/Link")), link);
+        let Ok(Object::Ref(next)) = editor.entry_at(&format!("{at}/Next")) else {
+            panic!("a reference");
+        };
+        at = next;
+    }
+    assert_eq!(at, first, "round to where it began");
+    assert_eq!(
+        editor.difference(&Object::Ref(first), &source, &chain),
+        None
+    );
+
+    // The same graph copied within the editor is one more, apart from it.
+    let copied = editor.copy_object(&Object::Ref(first));
+    assert_eq!(editor.upcoming().num as usize, before as usize + 2 * LINKS);
+    assert_ne!(copied, Object::Ref(first));
+    assert_eq!(editor.difference(&copied, &source, &chain), None);
+    editor
+        .set_entry("/Root/Chain", copied)
+        .expect("the catalog takes it");
+    saves("a ring", &input, &editor);
+}
+
+/// A copy within an editor is of what the editor has, a stream it wrote and
+/// all, and stands apart from what it copies; a page it names is the same one.
+#[test]
+fn a_copy_in_the_editor_changes_apart_from_its_original() {
+    let bytes = linked_pages();
+    let mut editor = DocumentEditor::new(opened(&bytes));
+    editor
+        .set_entry(
+            "9 0 R/Resources/Font/F1/BaseFont",
+            Object::Name(editor.intern(b"Courier")),
+        )
+        .expect("the form's font");
+    let form = ObjRef::new(9, 0);
+    let mut dict = Dict::new();
+    dict.insert(editor.intern(b"Form"), Object::Ref(form));
+    dict.insert(editor.intern(b"Page"), Object::Ref(ObjRef::new(3, 0)));
+    let copied = editor.copy_object(&Object::Dict(dict));
+    let page = copied
+        .as_dict()
+        .and_then(|dict| dict.get_ref(editor.intern(b"Page")));
+    assert_eq!(page, Some(ObjRef::new(3, 0)), "the page is the page");
+    let Some(copy) = copied
+        .as_dict()
+        .and_then(|dict| dict.get_ref(editor.intern(b"Form")))
+    else {
+        panic!("a reference");
+    };
+    assert_ne!(copy, form);
+    assert_eq!(editor.stream_bytes(copy).as_deref(), Some(&b"0 0 m n"[..]));
+    let base = |editor: &DocumentEditor, form: ObjRef| {
+        let read = editor.object_at(&format!("{form}/Resources/Font/F1/BaseFont"));
+        read.map(|name| shown(editor, &name))
+    };
+    assert_eq!(base(&editor, copy), Ok("/Courier".to_string()), "as edited");
+    let times = Object::Name(editor.intern(b"Times-Roman"));
+    editor
+        .set_entry(&format!("{copy}/Resources/Font/F1/BaseFont"), times)
+        .expect("the copy's font");
+    assert_eq!(base(&editor, copy), Ok("/Times-Roman".to_string()));
+    assert_eq!(base(&editor, form), Ok("/Courier".to_string()));
+    editor
+        .set_entry("/Root/PieceInfo", Object::Ref(copy))
+        .expect("the catalog takes it");
+    for (mode, saved) in saves_with_copies("a copied form", &bytes, &editor) {
+        assert_eq!(base(&saved, form), Ok("/Courier".to_string()), "{mode:?}");
+    }
+}
+
+// ---- comparing two graphs ------------------------------------------------------
+
+/// `objects` from the fourth on, in a document of one page.
+fn graph(objects: &[&str]) -> Arc<CosDocument> {
+    let mut all = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Resources << >> >>",
+    ];
+    all.extend(objects);
+    opened(&file(&all, ""))
+}
+
+/// The first of the objects [`graph`] was given.
+const START: Object = Object::Ref(ObjRef::new(4, 0));
+
+/// **Graphs that say the same are alike however each file writes them**,
+/// cyclic ones among them.
+#[test]
+fn a_graph_is_alike_however_it_is_written() {
+    let flate = tinker_pdf_filters::zlib_compress(b"0 0 m 9 9 l S");
+    let hex: String = flate.iter().map(|byte| format!("{byte:02X}")).collect();
+    let encoded = format!(
+        "<< /Filter [/ASCIIHexDecode /FlateDecode] /Length 5 0 R >>\nstream\n{hex}>\nendstream"
+    );
+    let length = (hex.len() + 1).to_string();
+    let plain = "<< /Length 13 >>\nstream\n0 0 m 9 9 l S\nendstream";
+    let cases: [(&str, &[&str], &[&str]); 9] = [
+        (
+            "a dictionary in another order, a null in it",
+            &["<< /A 1 /B [true null] /C null >>"],
+            &["<< /B [true null] /D null /A 1 >>"],
+        ),
+        (
+            "numbers, strings and names spelled otherwise",
+            &["[1 -2.50 (ab) /A#42 0.0]"],
+            &["[1.0 -2.5 <6162> /AB -0.0]"],
+        ),
+        (
+            "values in place and behind references",
+            &["<< /A [1 2] /B << /C (x) >> >>"],
+            &[
+                "<< /A 5 0 R /B << /C 6 0 R >> >>",
+                "[7 0 R 2]",
+                "8 0 R",
+                "1",
+                "(x)",
+            ],
+        ),
+        (
+            "a reference to nothing",
+            &["<< /A 1 /B 9 0 R /C [8 0 R] >>"],
+            &["<< /A 1 /C [null] >>"],
+        ),
+        (
+            "a ring and one twice as long",
+            &["<< /Next 4 0 R >>"],
+            &["<< /Next 5 0 R >>", "<< /Next 4 0 R >>"],
+        ),
+        (
+            "rings of two and three",
+            &["<< /Next 5 0 R >>", "<< /Next 4 0 R >>"],
+            &[
+                "<< /Next 5 0 R >>",
+                "<< /Next 6 0 R >>",
+                "<< /Next 4 0 R >>",
+            ],
+        ),
+        (
+            "rings whose links stand in place and behind references by turns",
+            &["[[4 0 R]]"],
+            &["[5 0 R]", "[[[4 0 R]]]"],
+        ),
+        (
+            "a ring in place on one side at every link of the other",
+            &["[[4 0 R]]"],
+            &["[4 0 R]"],
+        ),
+        (
+            "a stream under other filters",
+            &[&encoded, &length],
+            &[plain],
+        ),
+    ];
+    for (what, ours, theirs) in cases {
+        let (one, other) = (graph(ours), graph(theirs));
+        assert_eq!(one.difference(&START, &other, &START), None, "{what}");
+        assert_eq!(
+            other.difference(&START, &one, &START),
+            None,
+            "{what}, turned"
+        );
+        assert_eq!(one.difference(&START, &one, &START), None, "{what}, itself");
+        let editor = DocumentEditor::new(Arc::clone(&one));
+        assert_eq!(editor.difference(&START, &other, &START), None, "{what}");
+        assert!(one.warnings().is_empty(), "{what}: {:?}", one.warnings());
+    }
+}
+
+/// **Unequal graphs are told apart**, and the nearest place they part is
+/// named, by the steps both take to it and the object it is in on each side.
+#[test]
+fn the_nearest_difference_between_two_graphs_is_named() {
+    use DifferenceKind::{Data, OnlyLeft, OnlyRight, Value};
+    let plain = "<< /Length 13 >>\nstream\n0 0 m 9 9 l S\nendstream";
+    let turned = "<< /Length 13 >>\nstream\n9 9 m 0 0 l S\nendstream";
+    let longer = "<< /Length 13 /Type /XObject >>\nstream\n0 0 m 9 9 l S\nendstream";
+    type Case<'a> = (
+        &'a [&'a str],
+        &'a [&'a str],
+        &'a str,
+        (u32, u32),
+        DifferenceKind,
+    );
+    let cases: [Case<'_>; 14] = [
+        (&["1"], &["2"], "", (4, 4), Value),
+        (&["1"], &["(1)"], "", (4, 4), Value),
+        (
+            &["9007199254740993"],
+            &["9007199254740992.0"],
+            "",
+            (4, 4),
+            Value,
+        ),
+        (
+            &["<< /A 1 >>"],
+            &["<< /A 1 /B 2 >>"],
+            "/B",
+            (4, 4),
+            OnlyRight,
+        ),
+        (
+            &["<< /A 1 /B [2] >>"],
+            &["<< /A 1 >>"],
+            "/B",
+            (4, 4),
+            OnlyLeft,
+        ),
+        (&["[1 2 3]"], &["[1 2]"], "/2", (4, 4), OnlyLeft),
+        (&["[1 [2 3]]"], &["[1 [2 4]]"], "/1/1", (4, 4), Value),
+        (&["[1 null]"], &["[1 5 0 R]", "0"], "/1", (4, 4), Value),
+        (
+            &["<< /A 5 0 R >>", "[1]"],
+            &["<< /A [2] >>"],
+            "/A/0",
+            (5, 4),
+            Value,
+        ),
+        // The nearer of two, though the one behind the reference is met first.
+        (
+            &["[5 0 R 6 0 R]", "[7 0 R]", "/A", "1"],
+            &["[5 0 R 6 0 R]", "[7 0 R]", "/B", "2"],
+            "/1",
+            (6, 6),
+            Value,
+        ),
+        // Alike once round, and not the next time.
+        (
+            &["<< /Next 4 0 R >>"],
+            &["<< /Next 5 0 R >>", "<< /Next 4 0 R /Last true >>"],
+            "/Next/Last",
+            (4, 5),
+            OnlyRight,
+        ),
+        (&[plain], &[turned], "", (4, 4), Data),
+        (&[plain], &[longer], "/Type", (4, 4), OnlyRight),
+        (&[plain], &["<< >>"], "", (4, 4), Value),
+    ];
+    for (ours, theirs, path, (left, right), kind) in cases {
+        let (one, other) = (graph(ours), graph(theirs));
+        let path: ObjectPath = path.parse().expect("a path");
+        let expected = |left, right, kind| {
+            Some(Difference {
+                path: path.steps.clone(),
+                left: Some(ObjRef::new(left, 0)),
+                right: Some(ObjRef::new(right, 0)),
+                kind,
+            })
+        };
+        let what = format!("{ours:?} and {theirs:?}");
+        let found = one.difference(&START, &other, &START);
+        assert_eq!(found, expected(left, right, kind), "{what}");
+        let found = other.difference(&START, &one, &START);
+        let kind = match kind {
+            OnlyLeft => OnlyRight,
+            OnlyRight => OnlyLeft,
+            kind => kind,
+        };
+        assert_eq!(found, expected(right, left, kind), "{what}, turned");
+    }
+}
+
+/// Two rings of lengths with no common measure come back to where they began
+/// together only after as many links as their product; comparing them costs
+/// their sum.
+#[test]
+fn comparing_two_rings_costs_their_links_and_not_their_product() {
+    let ring = |links: usize, last: &str| {
+        let objects: Vec<String> = (0..links)
+            .map(|link| match link + 1 == links {
+                true => format!("<< /Next 4 0 R {last} >>"),
+                false => format!("<< /Next {} 0 R >>", 5 + link),
+            })
+            .collect();
+        graph(&objects.iter().map(String::as_str).collect::<Vec<_>>())
+    };
+    let (one, other) = (ring(9973, ""), ring(9967, ""));
+    assert_eq!(one.difference(&START, &other, &START), None);
+    let marked = ring(9967, "/Last true");
+    let found = one.difference(&START, &marked, &START).expect("one mark");
+    assert_eq!(found.path.len(), 9967, "at the link that has it");
+    assert_eq!(found.kind, DifferenceKind::OnlyRight);
+}
+
+/// A value of more keys than a dictionary is looked through for is compared by
+/// a table of them, to the same end.
+#[test]
+fn a_dictionary_of_many_keys_is_compared_whole() {
+    let keyed = |keys: std::ops::Range<usize>| {
+        let entries: Vec<String> = keys.map(|key| format!("/K{key} {key}")).collect();
+        graph(&[&format!("<< {} >>", entries.join(" "))])
+    };
+    let one = keyed(0..400);
+    assert_eq!(one.difference(&START, &keyed(0..400), &START), None);
+    let found = one.difference(&START, &keyed(0..399), &START);
+    let found = found.expect("one key fewer");
+    assert_eq!(found.path, [PathStep::Key(b"K399".to_vec())]);
+    assert_eq!(found.kind, DifferenceKind::OnlyLeft);
 }

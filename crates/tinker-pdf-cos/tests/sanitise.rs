@@ -815,9 +815,8 @@ fn an_action_dressed_as_something_else_is_still_taken_out() {
 
 // ---- pages a save has not yet put in the tree --------------------------------
 
-/// A page with text in a font, and a link whose `/P` names the page — which
-/// `import_page` follows, so the copied link's `/P` names a copy of the
-/// source page that shares the imported page's content and font.
+/// A page with text in a font, and a link whose `/P` names the page, as the
+/// copied link's names the import.
 const LINKED: &str = "%PDF-1.7
 1 0 obj
 << /Type /Catalog /Pages 2 0 R >>

@@ -765,6 +765,11 @@ pub use tinker_pdf_cos::{
     CosDocument, CosError, Dict, Name, ObjRef, Object, PdfString, Revision, StreamObj, XrefEntry,
     XrefTable,
 };
+/// Copying objects between documents, and comparing them: [`GraftMap`], which
+/// [`Document::graft_map`] makes and [`DocumentEditor::graft`] and
+/// [`DocumentEditor::graft_page`] copy through; and where two values part, as
+/// [`DocumentEditor::difference`] and [`CosDocument::difference`] find it.
+pub use tinker_pdf_cos::{Difference, DifferenceKind, GraftMap};
 pub use tinker_pdf_cos::{EntropySource, PubSecError, PublicKeyEncryption, Recipient, SealError};
 /// Lines, shapes and curves for [`PageBuilder::draw`]: a [`Path`] and the
 /// [`Stroke`] and [`Fill`] of its [`PathStyle`]. A stroke's ends and corners
@@ -3856,6 +3861,33 @@ impl Document {
     #[must_use]
     pub fn editor(&self) -> DocumentEditor {
         DocumentEditor::new(self.inner.clone())
+    }
+
+    /// A map for copying this document's objects and pages into another's
+    /// editor, so that what they share there they share here:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// # fn pages(count: u32) -> Document {
+    /// #     let mut builder = DocumentBuilder::new();
+    /// #     for _ in 0..count {
+    /// #         builder.add_page(200.0, 100.0, |_| {});
+    /// #     }
+    /// #     Document::open(builder.finish()).expect("it was just written")
+    /// # }
+    /// let (source, target) = (pages(2), pages(1));
+    /// let mut editor = target.editor();
+    /// let mut map = source.graft_map();
+    /// for page in 0..source.page_count() {
+    ///     let end = editor.page_count();
+    ///     editor.graft_page(&mut map, page, end).ok_or("no such page")?;
+    /// }
+    /// assert_eq!(editor.page_count(), 3);
+    /// # Ok::<(), &str>(())
+    /// ```
+    #[must_use]
+    pub fn graft_map(&self) -> GraftMap {
+        GraftMap::new(self.inner.clone())
     }
 }
 
