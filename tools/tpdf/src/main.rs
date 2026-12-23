@@ -3423,11 +3423,6 @@ fn show_string(string: &tinker_pdf::PdfString) -> String {
     out
 }
 
-/// Opens every file and reports what happened, without rendering.
-///
-/// This is the corpus pass: it exits non-zero only when a file could not be
-/// opened at all, because a file that opens with warnings is the case the
-/// leniency ladder exists to handle rather than a failure.
 /// How `check` reads its files: whole for a verdict flag, whose passes read
 /// the file's bytes whole, and on demand otherwise.
 fn check_reads(options: &Options) -> Reads {
@@ -3451,6 +3446,11 @@ fn checked(path: &str, doc: &Document) -> (String, Vec<tinker_pdf::Warning>) {
     (line, warnings)
 }
 
+/// Opens every file and reports what happened, without rendering.
+///
+/// This is the corpus pass: it exits non-zero only when a file could not be
+/// opened at all, because a file that opens with warnings is the case the
+/// leniency ladder exists to handle rather than a failure.
 fn check(options: &Options) -> Result<(), String> {
     let fonts = options.font_provider()?;
     let mut failed = 0usize;

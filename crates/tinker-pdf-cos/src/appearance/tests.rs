@@ -252,7 +252,7 @@ fn a_degenerate_rectangle_has_no_appearance() {
 fn an_unknown_subtype_is_left_alone() {
     let doc = doc();
     let mut dict = annot::square(&doc, rect(), RED, 1.0);
-    // This used to be `/Polygon`, until a polygon was drawn.
+    // No table of 12.5.6 has such a one.
     dict.insert(
         doc.intern(b"Subtype"),
         Object::Name(doc.intern(b"Trapezium")),
@@ -473,10 +473,9 @@ fn a_line_needs_two_distinct_points() {
 
 /// An entry that is present and not what its table says declines the
 /// appearance rather than being read past. Each base dictionary draws;
-/// each variant, one entry spoiled, draws nothing. Before October 2026's
-/// review a bad element was dropped and the rest re-paired, so
-/// `/L [10 (x) 50 90 50]` drew a horizontal line from (10, 50) to
-/// (90, 50) that is nowhere in the data.
+/// each variant, one entry spoiled, draws nothing. Were a bad element dropped
+/// and the rest re-paired, `/L [10 (x) 50 90 50]` would draw a horizontal
+/// line from (10, 50) to (90, 50) that is nowhere in the data.
 #[test]
 fn a_malformed_entry_declines_the_appearance() {
     let doc = helvetica_form();
