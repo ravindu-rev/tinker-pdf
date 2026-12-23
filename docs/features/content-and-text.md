@@ -648,13 +648,18 @@ character and reads as nothing
 most of them private on the list too, read as the characters Annex D.4 shows
 them by: the small capital `Asmall` as the `a` it is used in place of,
 `oneoldstyle` as 1, and `rupiah` as the two letters Rp
-(`a_name_of_the_expert_set_reads_as_its_character`). Any other code reads as
-the character Annex D.2 gives it in the base encoding, MacRomanEncoding's
-`currency` at 0xDB and `space` at 0xCA among them, or, in MacExpertEncoding,
-Annex D.4 (`a_font_in_mac_expert_encoding_names_and_reads_its_codes_by_it`); and
-a code MacRomanEncoding
-does not encode, one of the fifteen ISO 32000-2 Table 113 adds to it, reads as
-Mac OS Roman reads it, the mapping of its own choosing 9.6.5.4 leaves a reader.
+(`a_name_of_the_expert_set_reads_as_its_character`). A code of a font named
+Symbol or ZapfDingbats that the document gives no name reads as the glyph the
+font's own encoding gives it does (Annex D.5, D.6; Table 114), 0x61 as `α` in
+the one and 0x34 as `✔` in the other, and a code its table does not list as
+nothing (`a_symbolic_standard_fonts_codes_read_by_its_own_encoding`). Any other
+code reads as the character Annex D.2 gives it in the base encoding,
+MacRomanEncoding's `currency` at 0xDB and `space` at 0xCA among them, or, in
+MacExpertEncoding, Annex D.4
+(`a_font_in_mac_expert_encoding_names_and_reads_its_codes_by_it`); and a code
+MacRomanEncoding does not encode, one of the fifteen ISO 32000-2 Table 113 adds
+to it, reads as Mac OS Roman reads it, the mapping of its own choosing 9.6.5.4
+leaves a reader.
 A composite font's codes select CIDs (9.7.5), which no encoding names: a code
 its `/ToUnicode` leaves out reads as nothing, however low it is, as the later
 glyphs of a cluster a writer states once are left out (`crates/tinker-pdf-cos`'s
@@ -722,7 +727,8 @@ than a three-hundredth of an em from the other's, which is what converting a
 design may move it and less than sets two glyphs of a face apart. A glyph that
 draws nothing and moves the pen is a space, and `.notdef` is never matched. A
 code the text would otherwise give by last resort — a symbolic font's, or a
-composite font's of one byte, by the standard encoding — is read so too.
+composite font's of one byte, by the standard encoding, or a program's named
+Symbol or ZapfDingbats by Annex D's for the font of that name — is read so too.
 
 The page says each code it read, once, as `TextWarning::MatchedByOutline {
 code, text }`, in place of the code's `UnmappedCode`: a match is an inference,

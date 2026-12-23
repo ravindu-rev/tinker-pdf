@@ -6647,7 +6647,7 @@ const COMMAND_STREAMS: &[(&str, &str)] = &[
     ),
     (
         "substituted_symbols",
-        "4501c9c1a5e067a2af1976a86de8b7797e4246ed9d3441593506c3638d3d6319",
+        "8f93334c45320ce816bc581b3886f09205a1c5153745f9e7d058f6232bbbf292",
     ),
     (
         "multiple_master",

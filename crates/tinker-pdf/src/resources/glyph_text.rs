@@ -89,7 +89,7 @@ impl OwnProgram<'_> {
             FaceOutlines::Type1(type1) => 2 * type1.name_count() as u64,
             // By the code's text, and by the code itself.
             FaceOutlines::Glyf(sfnt) | FaceOutlines::Cff2 { sfnt, .. } => {
-                let text = font.text_of(code).chars().next();
+                let text = font.text_asked_by(code).chars().next();
                 [text, char::from_u32(code)]
                     .into_iter()
                     .flatten()

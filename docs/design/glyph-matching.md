@@ -228,11 +228,13 @@ which no reading of a page's text reads an outline.
 **Which codes.** `Font::stated_text` says what text the document states for a
 code: its `/ToUnicode`'s, or, for a simple font, the character of its encoding
 — through `/Differences`, through a base encoding the dictionary names, or,
-where it names none and the font is not symbolic, through the standard one
+where it names none, through the standard one for a font that is not symbolic
+and through its own for a Symbol or ZapfDingbats that embeds no program
 (9.6.5.1). A code with such a text is never matched. Any other has no text, or
 has one by last resort, which no entry of the document says: the character the
 standard encoding gives a symbolic font's code, or a composite font's code of
-one byte. Both are matched. A subset's codes are commonly its glyphs' numbers,
+one byte, or Annex D the code of a program named Symbol or ZapfDingbats. All
+are matched. A subset's codes are commonly its glyphs' numbers,
 so what the last resort makes of them is a string of other letters; and where
 it is right, a match says the same.
 

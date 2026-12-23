@@ -26,6 +26,7 @@ what follows from each of H-94's two answers.
 - **Precedence**: an embedded program keeps its own encoding and is never
   asked by name, and a document's names win over the built-in ones.
 - **Widths** when `/Widths` is absent (FT-03.4).
+- **What a code reads as**, by the same names.
 - **The census** (FT-03.3): the candidate faces, what it measures of each, and
   where its figures go.
 - **H-94's two answers**: a face vendored and answered by the bundled set
@@ -33,10 +34,6 @@ what follows from each of H-94's two answers.
 
 ## Non-goals
 
-- **Text extraction of these fonts' built-in codes.** The Unicode values could
-  serve it; what a Symbol or ZapfDingbats code no `/Differences` names extracts
-  as stays what it is. A name `/Differences` gives is read from both sets, as
-  9.10.2 has it ([content and text](../features/content-and-text.md)).
 - **An embedded Symbol or ZapfDingbats program.** It draws by its own
   encoding, as every embedded program does (9.6.6).
 - **Any other symbolic font.** Wingdings, a symbolic TrueType that embeds
@@ -204,6 +201,23 @@ another face's. `base14.rs` holds the two files' every name and advance,
 sorted by name (`Standard14::advance_of_name`), and `cos::Font::width_of`
 asks them through `symbolic_glyph_name`; a code no name reaches keeps the
 character reading, and a font Zapf Chancery names keeps its 600.
+
+### What a code reads as
+
+`cos::Font::text_of` reads a code by its `/ToUnicode` (9.10.2) and otherwise by
+the name it is drawn and measured by: what `BuiltInEncoding::text_of` has for a
+name of the two tables, and the Glyph List for any other a document gives. So
+0x61 of Symbol is `α`, and a code with no name, or with the name of a radical's
+bar, is no text.
+
+An embedded program of either name has an encoding of its own (Table 114), which
+extraction does not parse. Its codes read by the table of its name by last
+resort: `Font::stated_text` answers nothing for them, so a reader that matches
+outlines (`docs/design/glyph-matching.md`) asks those first. What such a program
+**draws** is never looked for by the table, since its encoding may have the name
+at another code: where the document names no glyph, `simple_sfnt_glyph` and
+`type1_selection` ask by `Font::text_asked_by`, which reads the font as any
+other, and the program's own encoding.
 
 ### The census
 

@@ -459,7 +459,7 @@ impl Gaining {
         .into_iter()
         .collect();
         let of = |character: char| program.glyph_for(character);
-        let read = |code: u32| font.text_of(code).chars().next().and_then(of);
+        let read = |code: u32| font.text_asked_by(code).chars().next().and_then(of);
         let mut selecting: HashMap<u16, Vec<u8>> = HashMap::new();
         for byte in 0..=u8::MAX {
             let code = u32::from(byte);

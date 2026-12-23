@@ -654,11 +654,28 @@ impl Font {
         })
     }
 
-    /// All the text a code's encoding gives it: the whole of what its name in
-    /// `/Differences` stands for, which for a pointed Hebrew letter's or an
-    /// Arabic ligature's is more than one character, and otherwise the base
-    /// encoding's, where one name of MacExpertEncoding's, `rupiah`, is more too.
+    /// All the text a code's encoding gives it: [`Font::lettered_text`], but
+    /// in a font named Symbol or ZapfDingbats a code the document names no
+    /// glyph for reads as the one the font's own encoding gives it (Table 114,
+    /// Annex D.5 and D.6), and as nothing where that has none; and a name of
+    /// ZapfDingbats' own list reads by it.
     fn encoded_text(&self, code: u32) -> Option<String> {
+        let Some(own) = self.built_in else {
+            return self.lettered_text(code);
+        };
+        let read = |name: &str| own.text_of(name).map(String::from);
+        match self.glyph_name(code) {
+            Some(name) => self.lettered_text(code).or_else(|| read(name)),
+            None => read(own.glyph_name(u8::try_from(code).ok()?)?),
+        }
+    }
+
+    /// All the text the encodings of text give a code: the whole of what its
+    /// name in `/Differences` stands for, which for a pointed Hebrew letter's
+    /// or an Arabic ligature's is more than one character, and otherwise the
+    /// base encoding's, where one name of MacExpertEncoding's, `rupiah`, is
+    /// more too.
+    fn lettered_text(&self, code: u32) -> Option<String> {
         let named = self.differences.get(&code).map(String::as_str);
         let named = named.or_else(|| {
             let expert = self.base_encoding == BaseEncoding::MacExpert;
@@ -736,12 +753,14 @@ impl Font {
     /// of them gives any.
     ///
     /// Unlike [`Font::text_of`], a reading of last resort is not taken: a
-    /// code of a symbolic font — by the descriptor's flag, or one of the
-    /// standard `Symbol` and `ZapfDingbats` — through the standard encoding,
-    /// where the code names a glyph of the program's own, and a composite
-    /// font's code through a simple font's encoding. No entry of the document
-    /// says either, so a reader that has another way to tell what the glyph
-    /// is (`docs/design/glyph-matching.md`) asks this first.
+    /// code of a symbolic font — by the descriptor's flag — through the
+    /// standard encoding, where the code names a glyph of the program's own;
+    /// one of a program named Symbol or ZapfDingbats through the encoding
+    /// Annex D gives the standard font of that name, where the program has its
+    /// own (Table 114); and a composite font's code through a simple font's
+    /// encoding. No entry of the document says any of them, so a reader that
+    /// has another way to tell what the glyph is
+    /// (`docs/design/glyph-matching.md`) asks this first.
     #[must_use]
     pub fn stated_text(&self, code: u32) -> Option<String> {
         self.to_unicode_text(code).or_else(|| {
@@ -750,9 +769,12 @@ impl Font {
                 let own = (!spoken).then(|| self.collection_char(code)).flatten();
                 return own.map(String::from);
             }
-            let encoded = self.base_encoding_named
-                || self.differences.contains_key(&code)
-                || !(self.symbolic || self.built_in_encoding().is_some());
+            let implied = match self.built_in {
+                Some(_) => self.program.is_none(),
+                None => !self.symbolic,
+            };
+            let encoded =
+                implied || self.base_encoding_named || self.differences.contains_key(&code);
             encoded.then(|| self.encoded_text(code)).flatten()
         })
     }
@@ -832,9 +854,10 @@ impl Font {
     /// The text a code stands for.
     ///
     /// `/ToUnicode` wins where it exists, because it is the producer's own
-    /// statement of what the glyph means; the encoding is the fallback. An
-    /// empty result means nothing could map the code, which a caller reports
-    /// rather than papering over with a replacement character.
+    /// statement of what the glyph means; the encoding is the fallback, for
+    /// Symbol and ZapfDingbats their own (Annex D.5, D.6) where the document
+    /// names no other. An empty result means nothing could map the code, which
+    /// a caller reports rather than papering over with a replacement character.
     ///
     /// A composite font has no encoding to fall back to: its codes select
     /// CIDs through a CMap (9.7.5), and no simple font's encoding (9.6.5)
@@ -849,6 +872,23 @@ impl Font {
     /// choosing.
     #[must_use]
     pub fn text_of(&self, code: u32) -> String {
+        self.text_by(code, Font::encoded_text)
+    }
+
+    /// The text by which a program the font embeds is asked for `code`'s
+    /// glyph where the document names none: [`Font::text_of`]'s, but that a
+    /// font named Symbol or ZapfDingbats is read as any other. Its program has
+    /// an encoding of its own (Table 114), and the name Annex D gives a code
+    /// may be one the program has for another.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn text_asked_by(&self, code: u32) -> String {
+        self.text_by(code, Font::lettered_text)
+    }
+
+    /// The text `code` stands for, by `encoded` where neither the font's
+    /// `/ToUnicode` nor its descendant's collection says.
+    fn text_by(&self, code: u32, encoded: fn(&Font, u32) -> Option<String>) -> String {
         if let Some(cmap) = &self.to_unicode {
             if let Some(text) = cmap.to_unicode_string(code) {
                 if !text.is_empty() {
@@ -862,7 +902,7 @@ impl Font {
         if let Some(c) = self.collection_char(code) {
             return String::from(c);
         }
-        self.encoded_text(code).unwrap_or_default()
+        encoded(self, code).unwrap_or_default()
     }
 }
 

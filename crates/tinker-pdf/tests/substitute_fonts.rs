@@ -2651,6 +2651,53 @@ fn an_embedded_symbol_program_keeps_its_own_encoding() {
     );
 }
 
+/// **So does a Type 1 program named Symbol**, whose codes reach its glyphs
+/// through its own encoding (9.6.5.2): one with a `beta` where Annex D.5 has
+/// `alpha` draws the `beta`, and its `alpha` by the code it has that at.
+#[test]
+fn an_embedded_symbol_type1_program_is_drawn_by_its_own_encoding() {
+    use type1_support::{n, rect, ENDCHAR, HSBW};
+    let (alpha, beta) = ((300, 250), (700, 100));
+    let program = type1_support::program(
+        &[
+            (".notdef", [n(&[0, 800]), vec![HSBW, ENDCHAR]].concat()),
+            ("alpha", rect(800, 0, 0, alpha.0, alpha.1)),
+            ("beta", rect(800, 0, 0, beta.0, beta.1)),
+        ],
+        &[],
+        &[(0x61, "beta"), (0x62, "alpha")],
+    );
+    let page = symbolic_page(
+        &[(
+            "E",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+Symbol /FontDescriptor 6 0 R >>",
+        )],
+        &[("E", 0x61), ("E", 0x62)],
+        &[
+            b"<< /Type /FontDescriptor /FontName /ABCDEF+Symbol /Flags 4 \
+              /FontBBox [0 0 1000 1000] /ItalicAngle 0 /Ascent 1000 /Descent 0 \
+              /CapHeight 700 /StemV 80 /FontFile 7 0 R >>"
+                .to_vec(),
+            type1_support::font_file(&program),
+        ],
+    );
+    let bitmap = drawn_with(page, symbol_face(true, &[]));
+    assert!(!reports(&bitmap), "{:?}", bitmap.warnings);
+    for (at, (width, height)) in [beta, alpha].into_iter().enumerate() {
+        let (x, y) = symbol_pen(at);
+        let foot = symbols_page_size().1 - y;
+        let unit = SYMBOL_SIZE / 1000.0;
+        let edges = [
+            x,
+            foot - f64::from(height) * unit,
+            x + f64::from(width) * unit,
+            foot,
+        ];
+        let drawn = edges.map(|edge| edge.round() as usize);
+        assert_eq!(symbol_ink(&bitmap, at), Some(drawn), "glyph {at}");
+    }
+}
+
 /// **A face with neither names nor a `cmap` keeps the index reading**, as it
 /// does for a composite font: it has nothing to be read by name through, so
 /// Symbol's `0x41` draws glyph 65, the code as a glyph number, and nothing is
@@ -2767,14 +2814,14 @@ fn a_code_with_no_widths_takes_its_names_advance() {
         })
         .collect();
     for (read, want, why) in [
-        ("AB", [7.22, 6.67], "Symbol's Alpha and Beta"),
-        ("!4", [9.74, 8.46], "ZapfDingbats' a1 and a20"),
+        ("\u{391}\u{392}", [7.22, 6.67], "Symbol's Alpha and Beta"),
+        ("\u{2701}\u{2714}", [9.74, 8.46], "ZapfDingbats' a1 and a20"),
         (
-            "AB",
+            "A\u{392}",
             [6.0, 6.67],
             "a name the metrics do not list, then Beta",
         ),
-        ("AB", [4.0, 5.0], "the font's own /Widths"),
+        ("\u{391}\u{392}", [4.0, 5.0], "the font's own /Widths"),
     ] {
         assert!(
             lines.iter().any(|(text, widths)| text == read

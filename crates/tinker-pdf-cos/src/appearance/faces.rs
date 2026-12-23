@@ -793,7 +793,7 @@ fn symbol_of(font: &Font, code: u8) -> Option<char> {
 /// reader looks for one (9.6.6), or `None` where it embeds none that reads.
 fn glyphs_of(doc: &dyn Resolve, font: &Font) -> Option<Vec<bool>> {
     let program = doc.stream_decoded(font.program()?.stream).ok()?;
-    let character = |code: u8| font.text_of(u32::from(code)).chars().next();
+    let character = |code: u8| font.text_asked_by(u32::from(code)).chars().next();
     let names = |code: u8| {
         let by_encoding = font.glyph_name(u32::from(code)).map(str::to_owned);
         by_encoding

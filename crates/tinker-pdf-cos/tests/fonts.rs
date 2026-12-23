@@ -1327,14 +1327,17 @@ fn a_composite_fonts_character_collection_is_read() {
 /// **A font states the text of a code where an entry of the document says
 /// it**: its `/ToUnicode`, or, of a simple font, a name of `/Differences`, a
 /// base encoding it names, or, where it is not symbolic, the standard
-/// encoding that then holds. A symbolic font's other codes read as text by
-/// last resort alone, which is not stated, and so do those of a composite font
-/// with no `/ToUnicode` and no published collection; a code a composite font's
+/// encoding that then holds; and of the standard Symbol the encoding it has of
+/// its own (Table 114). A symbolic font's other codes read as text by last
+/// resort alone, which is not stated, and so do those of a program named
+/// Symbol, which has its own encoding, and those of a composite font with no
+/// `/ToUnicode` and no published collection; a code a composite font's
 /// `/ToUnicode` leaves out is no text at all.
 #[test]
 fn a_reading_of_last_resort_is_not_the_text_a_font_states() {
-    // Object 4 is a symbolic font's descriptor, and 5 a `/ToUnicode` that
-    // gives code 0x41 a text and 0x42 an empty one.
+    // Object 4 is a symbolic font's descriptor, 5 a `/ToUnicode` that gives
+    // code 0x41 a text and 0x42 an empty one, and 6 the descriptor of a font
+    // that embeds a program.
     let to_unicode = stream(
         b"1 begincodespacerange <00> <FF> endcodespacerange\n\
           2 beginbfchar <41> <005A0061> <42> <> endbfchar\n",
@@ -1344,6 +1347,7 @@ fn a_reading_of_last_resort_is_not_the_text_a_font_states() {
             dict.as_bytes().to_vec(),
             b"<< /Type /FontDescriptor /FontName /F /Flags 4 >>".to_vec(),
             to_unicode.clone(),
+            b"<< /Type /FontDescriptor /FontName /F /Flags 4 /FontFile2 5 0 R >>".to_vec(),
         ]);
         let font = font_at(&doc, 3);
         [0x41, 0x42, 0x43].map(|code| (font.stated_text(code), font.text_of(code)))
@@ -1365,8 +1369,17 @@ fn a_reading_of_last_resort_is_not_the_text_a_font_states() {
     );
     assert_eq!(
         simple("/BaseFont /Symbol"),
-        [last_resort("A"), last_resort("B"), last_resort("C")],
-        "the standard Symbol is symbolic with no descriptor to say so"
+        [stated("\u{391}"), stated("\u{392}"), stated("\u{3A7}")],
+        "the standard Symbol's own encoding"
+    );
+    assert_eq!(
+        simple("/BaseFont /ABCDEF+Symbol /FontDescriptor 6 0 R"),
+        [
+            last_resort("\u{391}"),
+            last_resort("\u{392}"),
+            last_resort("\u{3A7}")
+        ],
+        "a program of that name has its own"
     );
     assert_eq!(
         symbolic("/Encoding /WinAnsiEncoding"),
@@ -1494,6 +1507,64 @@ fn a_name_of_the_symbol_set_reads_as_its_character() {
             assert_eq!(font.stated_text(code), stated, "{base} {code}");
         }
     }
+}
+
+/// **Symbol's and ZapfDingbats' codes read by the encodings the two have of
+/// their own** (Annex D.5, D.6), where the document names no other: a code
+/// neither table lists stands for nothing, and neither does a radical's bar. A
+/// `/Differences` name goes over them, one of ZapfDingbats' own list read by
+/// it, and so do a base encoding the dictionary names and a `/ToUnicode`.
+#[test]
+fn a_symbolic_standard_fonts_codes_read_by_its_own_encoding() {
+    let to_unicode = stream(
+        b"1 begincodespacerange <00> <FF> endcodespacerange\n\
+          1 beginbfchar <61> <005A> endbfchar\n",
+    );
+    let font = |rest: &str| {
+        let dict = format!("<< /Type /Font /Subtype /Type1 {rest} >>");
+        font_at(&document(&[dict.into_bytes(), to_unicode.clone()]), 3)
+    };
+    let symbol = [
+        (0x61, "\u{3B1}"),
+        (0x22, "\u{2200}"),
+        (0x2D, "\u{2212}"),
+        (0x31, "1"),
+        (0xB7, "\u{2022}"),
+        (0xE5, "\u{2211}"),
+        (0xE6, "\u{239B}"),
+        (0x60, ""),
+        (0x7F, ""),
+    ];
+    let dingbats = [
+        (0x20, " "),
+        (0x34, "\u{2714}"),
+        (0x6C, "\u{25CF}"),
+        (0xD5, "\u{2192}"),
+        (0x80, ""),
+    ];
+    for (name, codes) in [
+        ("Symbol", &symbol[..]),
+        ("ABCDEF+Symbol", &symbol[..]),
+        ("ZapfDingbats", &dingbats[..]),
+    ] {
+        let read = font(&format!("/BaseFont /{name}"));
+        for (code, text) in codes {
+            assert_eq!(read.text_of(*code), *text, "{name} {code:#x}");
+            let stated = (!text.is_empty()).then(|| (*text).to_string());
+            assert_eq!(read.stated_text(*code), stated, "{name} {code:#x}");
+        }
+    }
+
+    let renamed = font("/BaseFont /ZapfDingbats /Encoding << /Differences [65 /a9 /one] >>");
+    let read = [65, 66, 0x34].map(|code| renamed.text_of(code));
+    assert_eq!(read, ["\u{2720}", "1", "\u{2714}"]);
+    let based = font("/BaseFont /Symbol /Encoding /WinAnsiEncoding");
+    assert_eq!(based.text_of(0x61), "a");
+    let mapped = font("/BaseFont /Symbol /ToUnicode 4 0 R");
+    assert_eq!(
+        [0x61, 0x62].map(|code| mapped.text_of(code)),
+        ["Z", "\u{3B2}"]
+    );
 }
 
 /// **A font in MacExpertEncoding names and reads its codes by it** (Annex

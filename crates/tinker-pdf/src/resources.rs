@@ -14079,7 +14079,7 @@ pub(crate) fn simple_sfnt_glyph(
             listed().or_else(named)
         }
     };
-    let by_text = || of_char(font.text_of(code).chars().next()?);
+    let by_text = || of_char(font.text_asked_by(code).chars().next()?);
     let by_code = || {
         char::from_u32(code)
             .and_then(|c| sfnt.glyph_for_char(c))
@@ -14244,7 +14244,7 @@ pub(crate) fn type1_selection(
     if let Some(glyph) = named.and_then(|name| type1.glyph_for_name(name.as_bytes())) {
         return Some(Selection::stated(glyph));
     }
-    let by_text = font.text_of(code).chars().next().and_then(|c| {
+    let by_text = font.text_asked_by(code).chars().next().and_then(|c| {
         let name = tinker_pdf_font::glyph_name_for_char(c)?;
         type1.glyph_for_name(name.as_bytes())
     });
