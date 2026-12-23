@@ -86,8 +86,10 @@ and are `/ICCBased` like any other three- or four-channel profile), a
 evaluated over a grid; section 15's brushes — `SolidColorBrush`, `LinearGradientBrush`,
 `RadialGradientBrush`, `ImageBrush` and `VisualBrush` with `TileMode`
 (through a PDF tiling pattern, whose cell is a picture for the one and a
-**drawing** for the other) — with colours in both the eight- and
-six-digit spellings. A
+**drawing** for the other, and shows the part of it that `Viewbox` names,
+which may be smaller than the source, larger or off it, in space that runs
+down from the source's top left corner: 13.4.1) — with colours in both the
+eight- and six-digit spellings. A
 gradient strokes and sets text through a `/PatternType 2` shading pattern,
 because 8.7.4.1's `sh` floods a clip and neither a stroke nor a glyph
 outline is one. 14.3's `OpacityMask` is a brush used as an **alpha

@@ -3703,7 +3703,7 @@ const FINGERPRINTS: &[(&str, &str)] = &[
     // wrote, as well as the renderer every other row here covers.
     (
         "xps",
-        "3a5663d510c1d4a3e67ce6d2a1bb40c0f2b8b881507db75a75afc71d1450c908",
+        "f9e8b854e570d421cf027f36ca887971b06e1d70da0f24622f5fea2d745180d3",
     ),
     // Added August 2026 with gap 31 milestone 13, and **the first entry
     // here whose page number is not a property of the file**: this is page
@@ -4271,7 +4271,7 @@ const FINGERPRINTS16: &[(&str, &str)] = &[
     ),
     (
         "xps",
-        "aff5b63bfecb27b77ec6b3536cd8921461c0f312739346d16c6b03d19c13e0d4",
+        "910eafe130e0f6c2e47766fc48d9b0194c4f298073a4989d681079fee00aaa98",
     ),
     #[cfg(not(feature = "fallback-scripts"))]
     (
@@ -4770,7 +4770,7 @@ fn svg_output_is_stable_across_targets() {
         ),
         (
             "xps",
-            "7002837758fdfcf2bb8a3753f44a4c2f53f0385546704109d421986df6531840",
+            "05f24992b8a9985791c2b2977b517f5f491353806daf7c5b3934b84c8d7c9b78",
         ),
         #[cfg(not(feature = "fallback-scripts"))]
         (
@@ -5989,7 +5989,7 @@ fn the_synthesised_fixed_document_is_the_same_bytes_on_every_target() {
         .collect();
     assert_eq!(
         hash,
-        "5aa40f7b728dac39497eed83de5552c0aebde34d546370f56c02b3d348c6a02d",
+        "679e354e1fd8a3c3b99035d4e4e5c7bc8bb8429a1a289e0e728e9d192ecbd886",
         "the synthesised fixed document is not the bytes it was; see this \
          test's doc comment for what that means and how to tell it apart from \
          a rendering change. The document is {} bytes.",
@@ -6575,7 +6575,7 @@ const COMMAND_STREAMS: &[(&str, &str)] = &[
     ),
     (
         "xps",
-        "d3b4399a79be766787579e8d50eba76ec971472d7d3f7b53f5191ce95c319a03",
+        "1b815a5566e2dc604dcb36a581408dc3c338df6d5a909d47721d4341cb88953f",
     ),
     #[cfg(not(feature = "fallback-scripts"))]
     (
@@ -13342,7 +13342,7 @@ fn merged_documents_are_the_same_bytes_on_every_target() {
 /// What `pages_of_every_format_put_into_a_pdf_are_the_same_bytes_on_every_target`
 /// hashes: the saved file. Recorded from the first target it runs on, which prints
 /// what to paste, and held on every other.
-const INSERTED_FORMATS: &str = "447b4ac828a579b65db63dd64b8f2060a0b3af0edcec199b3ace2bf13a344ed6";
+const INSERTED_FORMATS: &str = "4affb21aee1ba9ffa59be6624a75eaa0061a1804e2029d84a3d6211af1f90e3d";
 
 /// **A PDF with pages of every other format among its own is the same bytes on
 /// every target** (ED-42.2, `docs/design/merge.md`): the documents of

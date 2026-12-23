@@ -363,20 +363,23 @@ impl Placed {
         })
     }
 
-    /// The cell, in the source's own units, and how many sources across it is.
+    /// The cell, in the source's own units, as its corner and its two sides: the
+    /// viewbox, which is the part of the source a tile shows (13.4.1), and what
+    /// it is reflected into.
     ///
     /// The reflections are the only reason it is ever more than one: 8.7.3.1
     /// gives a cell and two steps and **no reflection at all**, so `FlipX`,
-    /// `FlipY` and `FlipXY` are built by making the cell twice the source in
+    /// `FlipY` and `FlipXY` are built by making the cell twice the viewbox in
     /// the flipped direction and drawing the source into it twice.
-    fn cell(&self) -> (f64, f64) {
-        let (x, y) = match self.tile {
+    fn cell(&self) -> [f64; 4] {
+        let [x, y, w, h] = self.viewbox;
+        let (across, down) = match self.tile {
             TileMode::None | TileMode::Tile => (1.0, 1.0),
             TileMode::FlipX => (2.0, 1.0),
             TileMode::FlipY => (1.0, 2.0),
             TileMode::FlipXY => (2.0, 2.0),
         };
-        (self.viewbox[2] * x, self.viewbox[3] * y)
+        [x, y, w * across, h * down]
     }
 
     /// One `(x, y)` sign pair per copy the cell holds.
@@ -389,12 +392,36 @@ impl Placed {
         }
     }
 
-    /// Where a mirrored copy's origin sits: on the far side of the cell,
-    /// drawing backwards into its own half.
-    fn mirror_origin(fx: f64, fy: f64, w: f64, h: f64) -> (f64, f64) {
-        let x = if fx < 0.0 { 2.0 * w } else { 0.0 };
-        let y = if fy < 0.0 { 2.0 * h } else { 0.0 };
-        (x, y)
+    /// The cell's content: `source`, the operators that draw it in its own
+    /// units, once for each of [`Placed::flips`].
+    ///
+    /// A reflected copy is mirrored about the viewbox's far side, which puts it
+    /// beside the original and drawing back towards it. `extent` is the box the
+    /// source draws in, where that is known: one that goes past the viewbox is
+    /// clipped to it in every copy, since the cell's `/BBox` holds the others
+    /// too and would let each into the next.
+    fn copies(&self, source: &[u8], extent: Option<[f64; 4]>) -> Vec<u8> {
+        let [x, y, w, h] = self.viewbox;
+        let flips = self.flips();
+        let past = extent.is_some_and(|[left, top, right, bottom]| {
+            left < x || top < y || right > x + w || bottom > y + h
+        });
+        let mut cell = Vec::new();
+        for &(fx, fy) in flips {
+            let e = if fx < 0.0 { 2.0 * (x + w) } else { 0.0 };
+            let f = if fy < 0.0 { 2.0 * (y + h) } else { 0.0 };
+            cell.extend_from_slice(b"q\n");
+            if flips.len() > 1 {
+                markup::op(&mut cell, &[fx, 0.0, 0.0, fy, e, f], "cm");
+                if past {
+                    markup::op(&mut cell, &[x, y, w, h], "re");
+                    cell.extend_from_slice(b"W n\n");
+                }
+            }
+            cell.extend_from_slice(source);
+            cell.extend_from_slice(b"Q\n");
+        }
+        cell
     }
 
     /// Pattern space into the element's space: the viewbox-to-viewport scale
@@ -1489,11 +1516,15 @@ impl State<'_> {
     /// transform is in force when the pattern is set, which is the trap this
     /// method exists to keep in one place.
     ///
-    /// So the cell is built in image-unit space, one image across, and the
+    /// So the cell is built in image-unit space, one viewbox across, and the
     /// matrix carries three things at once: the viewbox-to-viewport scale, the
     /// viewport's own offset, and the element's current transform. A build that
     /// left the last of those out would draw every tiled picture at the page's
     /// origin, which looks like a clipping bug and is not one.
+    ///
+    /// Image-unit space runs down from the picture's top left corner (13.4.1),
+    /// and 8.9.5.2 has an image's first row along the *top* of the unit square,
+    /// where `y` is 1: the picture's own `cm` turns the one into the other.
     ///
     /// # Only the cell's content is this method's own
     ///
@@ -1532,19 +1563,15 @@ impl State<'_> {
         }
         let placed = Placed::of(&tile.placement, source, bbox)?;
 
-        // The cell's content: the image drawn once per reflection. 8.9.5.2 puts
-        // an image in the unit square, so the `cm` is the image's own extent
-        // and a negative scale with a compensating translation is the mirror.
-        let (w, h) = (placed.viewbox[2], placed.viewbox[3]);
-        let mut cell = Vec::new();
-        for (fx, fy) in placed.flips() {
-            let (ox, oy) = Placed::mirror_origin(*fx, *fy, w, h);
-            cell.extend_from_slice(b"q\n");
-            markup::op(&mut cell, &[w * fx, 0.0, 0.0, h * fy, ox, oy], "cm");
-            cell.push(b'/');
-            cell.extend_from_slice(&resource);
-            cell.extend_from_slice(b" Do\nQ\n");
-        }
+        // The whole picture at its own extent, whatever part of it the viewbox
+        // is: 13.4.1 has a viewbox smaller than the image, or larger, or off it.
+        let (w, h) = source;
+        let mut picture = Vec::new();
+        markup::op(&mut picture, &[w, 0.0, 0.0, -h, 0.0, h], "cm");
+        picture.push(b'/');
+        picture.extend_from_slice(&resource);
+        picture.extend_from_slice(b" Do\n");
+        let cell = placed.copies(&picture, Some([0.0, 0.0, w, h]));
         self.pattern(&placed, &cell, ctm)
     }
 
@@ -1624,18 +1651,9 @@ impl State<'_> {
         let source = extent.map_or((1.0, 1.0), |b| (b[2] - b[0], b[3] - b[1]));
         let placed = Placed::of(&tile.placement, source, bbox)?;
 
-        // The reflections place that copy, mirrored, the way `tile` places the
-        // image — and unlike 8.9.5.2's image there is no unit square to scale
-        // out of, so the mirror is a bare `-1` about the far edge of the cell.
-        let (w, h) = (placed.viewbox[2], placed.viewbox[3]);
-        let mut cell = Vec::new();
-        for (fx, fy) in placed.flips() {
-            let (ox, oy) = Placed::mirror_origin(*fx, *fy, w, h);
-            cell.extend_from_slice(b"q\n");
-            markup::op(&mut cell, &[*fx, 0.0, 0.0, *fy, ox, oy], "cm");
-            cell.extend_from_slice(&copy);
-            cell.extend_from_slice(b"Q\n");
-        }
+        // Unlike 8.9.5.2's image there is no unit square to scale out of: the
+        // drawing is in the visual's own space already, and runs down as it does.
+        let cell = placed.copies(&copy, extent);
         self.pattern(&placed, &cell, ctm)
     }
 
@@ -1652,10 +1670,10 @@ impl State<'_> {
         // viewbox-to-viewport factor, which puts a 200-unit picture four
         // thousand points down the page.
         let matrix = markup::concat(placed.place(), ctm);
-        let (cell_w, cell_h) = placed.cell();
+        let [x, y, cell_w, cell_h] = placed.cell();
         let name = self.painter.name("P");
         let pattern = TilingPattern {
-            bbox: [0.0, 0.0, cell_w, cell_h],
+            bbox: [x, y, x + cell_w, y + cell_h],
             // `TileMode::None` draws the source once. PDF has no such thing —
             // a pattern always repeats — so the step is made large enough that
             // no second cell can reach the shape, and the clip does the rest.

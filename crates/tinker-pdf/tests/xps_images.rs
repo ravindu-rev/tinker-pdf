@@ -386,8 +386,8 @@ fn each_flip_makes_the_cell_large_enough_to_hold_its_reflections() {
 /// with a gap; a cell with two copies stacked in the same place tiles with a
 /// gap and a double exposure. Neither is a flip.
 ///
-/// The count is the number of `Do` operators and the placement is the `cm`
-/// before each: a mirrored copy has a negative scale and an origin on the far
+/// The count is the number of `Do` operators and the placement is the `cm` that
+/// opens each copy: a mirrored one has a negative scale and an origin on the far
 /// side of the cell, which is the only arrangement that reflects rather than
 /// translates.
 #[test]
@@ -409,18 +409,97 @@ fn each_flip_draws_its_copies_and_puts_them_beside_the_original() {
             copies,
             "{mode}: {copies} copies of the image: {cell}"
         );
-        if mode != "Tile" {
+        // 8 across for FlipX and FlipXY, 4 down for FlipY and FlipXY: the
+        // mirrored copy starts on the far side and draws back.
+        let mirrors: &[&str] = match mode {
+            "FlipX" => &["-1 0 0 1 8 0 cm"],
+            "FlipY" => &["1 0 0 -1 0 4 cm"],
+            "FlipXY" => &["-1 0 0 1 8 0 cm", "1 0 0 -1 0 4 cm", "-1 0 0 -1 8 4 cm"],
+            _ => &[],
+        };
+        for mirror in mirrors {
             assert!(
-                cell.contains("-4 0 0 2") || cell.contains("4 0 0 -2"),
-                "{mode}: a copy is mirrored: {cell}"
+                cell.contains(mirror),
+                "{mode}: the mirror sits beside the original, by {mirror}: {cell}"
             );
-            // 8 across for FlipX and FlipXY, 4 down for FlipY and FlipXY: the
-            // mirrored copy starts on the far side and draws back.
-            let far = if mode == "FlipY" { " 0 4" } else { " 8 0" };
-            assert!(
-                cell.contains(far) || cell.contains("8 4"),
-                "{mode}: the mirror sits beside the original, at {far}: {cell}"
+        }
+    }
+}
+
+/// **A tile shows the part of the picture its viewbox names, the right way up**
+/// (13.4.1), and a flipped tile shows that part reflected about the side it
+/// shares with the one before (13.4.2). A viewbox that goes past the picture
+/// shows what there is of it, and leaves the rest of the tile clear.
+///
+/// Read off the drawn page, a picture's pixel at a time: the operators can say
+/// all of the above of a picture that is upside down.
+#[test]
+fn a_tile_shows_the_part_of_the_picture_its_viewbox_names() {
+    // A unit across at 96 to an inch, each pixel its own colour.
+    const ACROSS: i64 = 6;
+    const DOWN: i64 = 5;
+    let colour = |x: i64, y: i64| [(40 * x) as u8, (50 * y) as u8, (8 * (y * ACROSS + x)) as u8];
+    let pixels: Vec<u8> = (0..DOWN)
+        .flat_map(|y| (0..ACROSS).flat_map(move |x| colour(x, y)))
+        .collect();
+    let picture = rgb_png(ACROSS as u32, DOWN as u32, &pixels);
+    // The tile begins at (40, 30) and is drawn four times as large as it is.
+    const TIMES: i64 = 4;
+    let (left, top) = (40i64, 30i64);
+    for viewbox in [
+        [0, 0, ACROSS, DOWN],
+        [1, 2, 3, 2],
+        [-1, -2, 9, 8],
+        [4, 3, 5, 4],
+    ] {
+        let [x, y, w, h] = viewbox;
+        for mode in ["None", "Tile", "FlipX", "FlipY", "FlipXY"] {
+            let bytes = package_with(
+                binary_part("Resources/i.png", picture.clone()),
+                &format!(
+                    r#"ViewboxUnits="Absolute" ViewportUnits="Absolute"
+                       Viewbox="{x},{y},{w},{h}" TileMode="{mode}"
+                       Viewport="{left},{top},{},{}""#,
+                    w * TIMES,
+                    h * TIMES
+                ),
+                None,
             );
+            assert_eq!(defects(&bytes), []);
+            let document = synthesised("a tile", Document::open(bytes).expect("an XPS"));
+            let page = document.page(0).expect("a page");
+            let drawn = page.render(&RenderOptions {
+                scale: 96.0 / 72.0,
+                ..RenderOptions::default()
+            });
+            // The rectangle the brush fills is 200 units each way, and every
+            // fourth pixel is inside one of the picture's.
+            for py in (top.rem_euclid(TIMES) + 2..200).step_by(TIMES as usize) {
+                for px in (left.rem_euclid(TIMES) + 2..200).step_by(TIMES as usize) {
+                    let (column, row) =
+                        ((px - left).div_euclid(TIMES), (py - top).div_euclid(TIMES));
+                    let within = |at: i64, side: i64, flips: bool| {
+                        let (tile, at) = (at.div_euclid(side), at.rem_euclid(side));
+                        let back = flips && tile.rem_euclid(2) == 1;
+                        (tile, if back { side - 1 - at } else { at })
+                    };
+                    let (across, u) = within(column, w, mode.contains('X'));
+                    let (down, v) = within(row, h, mode.contains('Y'));
+                    let (u, v) = (x + u, y + v);
+                    let there = (0..ACROSS).contains(&u) && (0..DOWN).contains(&v);
+                    let shown = if there && (mode != "None" || (across, down) == (0, 0)) {
+                        colour(u, v)
+                    } else {
+                        [255; 3]
+                    };
+                    let at = py as usize * drawn.stride + px as usize * drawn.components();
+                    assert_eq!(
+                        drawn.data[at..at + 3],
+                        shown,
+                        "{mode} of {viewbox:?}, at ({px}, {py})"
+                    );
+                }
+            }
         }
     }
 }
