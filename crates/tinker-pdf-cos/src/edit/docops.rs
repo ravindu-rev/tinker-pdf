@@ -1,23 +1,25 @@
 //! Document-level structures the catalog carries: page labels (12.4.2), the
-//! outline (12.3.3) and viewer preferences (12.2). The embedded files (7.11.4)
-//! are in [`super::files`].
+//! outline (12.3.3), viewer preferences (12.2), and what a document says of the
+//! whole of it — its language, how it opens and its tags (7.7.2). The embedded
+//! files (7.11.4) are in [`super::files`].
 //!
 //! Each is written by a typed setter and read back by the reader this crate
-//! already had — `outline::page_labels`, `outline::outline` and
-//! `viewer::viewer_preferences` — so a write followed by a read is an equality
-//! rather than a translation. A setter that refuses writes nothing: every
-//! check runs before the first object is put.
+//! already had — `outline::page_labels`, `outline::outline`,
+//! `viewer::viewer_preferences` and those of `settings` — so a write followed by a
+//! read is an equality rather than a translation. A setter that refuses writes
+//! nothing: every check runs before the first object is put.
 
 use std::collections::{BTreeMap, HashSet};
 
 use super::{without, DocumentEditor};
-use crate::build::{outline_is_writable, OutlineEntry};
+use crate::build::{is_language_tag, outline_is_writable, OutlineEntry};
 use crate::dest::DestKind;
 use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::outline::LabelStyle;
 use crate::resolve::Resolve;
+use crate::settings::{MarkInfo, PageArrangement, PageMode, MARK_INFO_KEYS};
 use crate::text_string::{encode_text_string, Date};
 use crate::trees::{self, TreeWriteError};
 use crate::viewer::{self, ViewerPreferences};
@@ -585,7 +587,79 @@ impl DocumentEditor {
         if !prefs.is_writable() {
             return false;
         }
-        let key = self.intern(b"ViewerPreferences");
+        let entries = prefs.entries(self);
+        self.state_settings(b"ViewerPreferences", &viewer::KEYS, entries)
+    }
+
+    /// Sets the language the document states for its content, the catalog's
+    /// `/Lang` (14.9.2): a language tag, or an empty text to state that it is not
+    /// known. `None` has it state none.
+    ///
+    /// Returns false, writing nothing, for a text that has not the shape of a tag
+    /// ([`is_language_tag`]) and where there is no catalog.
+    pub fn set_language(&mut self, language: Option<&str>) -> bool {
+        if !language.is_none_or(is_language_tag) {
+            return false;
+        }
+        let version = self.text_version();
+        let language = language.map(|tag| Object::String(encode_text_string(tag, version)));
+        self.state_setting(b"Lang", language)
+    }
+
+    /// Sets the panel the document opens with, the catalog's `/PageMode` (7.7.2).
+    /// `None` has it state none, which is [`PageMode::UseNone`] to a viewer.
+    ///
+    /// Returns false, writing nothing, where there is no catalog.
+    pub fn set_page_mode(&mut self, mode: Option<PageMode>) -> bool {
+        let mode = mode.map(|mode| self.name_object(mode.name().as_bytes()));
+        self.state_setting(b"PageMode", mode)
+    }
+
+    /// Sets how the document's pages are arranged when it opens, the catalog's
+    /// `/PageLayout` (7.7.2). `None` has it state nothing, which is
+    /// [`PageArrangement::SinglePage`] to a viewer.
+    ///
+    /// Returns false, writing nothing, where there is no catalog.
+    pub fn set_page_layout(&mut self, arrangement: Option<PageArrangement>) -> bool {
+        let name = arrangement.map(|of| self.name_object(of.name().as_bytes()));
+        self.state_setting(b"PageLayout", name)
+    }
+
+    /// Sets what the document says of its tags, the catalog's `/MarkInfo`
+    /// (14.7.1), as `info` states it: a `Some` is written and a `None` is not
+    /// there. A key [`MarkInfo`] does not have is kept as it was.
+    ///
+    /// It says so of the tags the document has and gives it none: whether there are
+    /// any, and whether they are right, is the caller's to know.
+    ///
+    /// Returns false, writing nothing, where there is no catalog.
+    pub fn set_mark_info(&mut self, info: &MarkInfo) -> bool {
+        let entries = info.entries(self);
+        self.state_settings(b"MarkInfo", &MARK_INFO_KEYS, entries)
+    }
+
+    /// Has the catalog state `value` for `key`, or nothing.
+    fn state_setting(&mut self, key: &[u8], value: Option<Object>) -> bool {
+        let key = self.intern(key);
+        self.update_catalog(|catalog| match value {
+            Some(value) => {
+                catalog.insert(key, value);
+            }
+            None => *catalog = without(catalog, key),
+        })
+    }
+
+    /// Has the dictionary under `key` in the catalog state `entries` and nothing
+    /// more of the keys `modelled`; what else is in it stays. It is updated where
+    /// it lives: an indirect one in its own object, a direct one in the catalog,
+    /// which has none that would be empty.
+    fn state_settings(
+        &mut self,
+        key: &[u8],
+        modelled: &[&[u8]],
+        entries: Vec<(Name, Object)>,
+    ) -> bool {
+        let key = self.intern(key);
         let Some(catalog) = self.catalog() else {
             return false;
         };
@@ -597,13 +671,13 @@ impl DocumentEditor {
             Some(Object::Dict(dict)) => (dict.clone(), None),
             _ => (Dict::new(), None),
         };
-        let modelled: Vec<Name> = viewer::KEYS.iter().map(|k| self.intern(k)).collect();
+        let modelled: Vec<Name> = modelled.iter().map(|k| self.intern(k)).collect();
         let mut dict: Dict = existing
             .iter()
             .filter(|(k, _)| !modelled.contains(k))
             .cloned()
             .collect();
-        for (k, v) in prefs.entries(self) {
+        for (k, v) in entries {
             dict.insert(k, v);
         }
         match holder {

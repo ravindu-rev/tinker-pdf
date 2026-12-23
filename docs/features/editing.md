@@ -747,6 +747,15 @@ it was.
 - `set_viewer_preferences(&ViewerPreferences)` writes 12.2 Table 147 typed:
   every entry the type models is written as stated, a `None` removed, and a key
   it does not model kept where it was.
+- `set_language(Option<&str>)`, `set_page_mode(Option<PageMode>)`,
+  `set_page_layout(Option<PageArrangement>)` and `set_mark_info(&MarkInfo)` write
+  what the catalog says of the whole document: `/Lang` (14.9.2), the panel it opens
+  with and how its pages are arranged then, `/PageMode` and `/PageLayout` (7.7.2),
+  and `/MarkInfo` (14.7.1). A `None` takes the entry out, or the one of its three, and
+  each reads back as it was written (`settings_round_trip`). `/MarkInfo` is written as
+  `/ViewerPreferences` is, in its own object where it has one and with a key that is
+  not modelled kept. What it says of the document's tags is the caller's to know:
+  nothing here makes a document tagged by having it say that it is.
 
 **`/Info` and XMP are not kept in step.** Keeping them in step means parsing
 a packet and rewriting part
@@ -3469,11 +3478,13 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `set_title()`, `set_author()`, `set_subject()`, `set_keywords()`,
 `set_creator()`, `set_producer()`, `set_creation_date()`,
 `set_modification_date()`, `set_trapped()`, `set_xmp_metadata()`,
-`set_viewer_preferences()`, `sanitise()`, the [forms](forms.md) methods, and
+`set_viewer_preferences()`, `set_language()`, `set_page_mode()`, `set_page_layout()`,
+`set_mark_info()`, `sanitise()`, the [forms](forms.md) methods, and
 `save(&WriteOptions) -> Vec<u8>`. The document operations' types are on the
 facade beside it: `PageLabelRange`, `PageLabelError`, `LabelStyle`,
 `EmbeddedFile`, `AttachError`, `Detached`, `MetadataSync`, `ViewerPreferences` and its
-enums, `PageBoundary`, `LayerUsage` with `PageElement` and `PrintElement`,
+enums, `PageMode`, `PageArrangement`, `MarkInfo`, `PageBoundary`, `LayerUsage` with
+`PageElement` and `PrintElement`,
 `TreeWriteError`, `ToUnicodeAdded`, `ToUnicodeError`, for flattening
 `FlattenPolicy`, `FlattenUsage`, `Flattened`, `KeptAnnotation` and `WhyKept`,
 for sanitising `Sanitise`, `SanitiseReport`, `RemovedEntry`,
@@ -3966,6 +3977,7 @@ password that opens it.
 | An attached file read back, replaced or detached by a name nothing is filed under; read back or replaced by one that two are | `AttachError::NotAttached`, `AttachError::NameShared`, nothing written | which of two files is meant is not to be told by the name they share; `detach_file` takes both out, since both are what the name says | 7.9.6 |
 | Reading back an attached file that is not in the document, or whose stream is missing or cannot be decoded | `AttachError::Unreadable` | a specification may name a file outside the document, and no bytes are made up for one; it can be replaced and detached all the same | 7.11.3 |
 | A MIME type that cannot be a name, or a date 7.9.4 cannot spell | `AttachError::MimeType`, `AttachError::Date`; `set_creation_date` returns `None` | a `/Subtype` with a space in it is not a MIME type, and a year of five digits is not a PDF date | 7.9.4 |
+| A language that has not the shape of a language tag, such as `en_US` | `set_language` returns false, nothing written (`a_language_that_is_none_is_refused`) | `/Lang` is a tag of BCP 47, and a reader makes nothing of what is none; an empty one is written, since it says that the language is not known | 14.9.2.2 |
 | A viewer preference page range from page 0 or backwards, or zero copies | `set_viewer_preferences` returns false (`ViewerPreferences::is_writable`) | Table 147 numbers pages from 1; which of two numbers the caller meant is theirs to say | 12.2 |
 | Sanitising the bytes an incremental save keeps | nothing is refused; the original objects stay in the prefix, as redaction's do | 7.5.6: an update appends. The report says what left the *document*; only a rewrite makes that what left the *file* | [writing](writing.md) |
 | A link left with neither `/A` nor `/Dest` after sanitising | the link leaves its page's `/Annots` with its action, for its action's reason (`actions_alone_leave_the_scripts`) | 12.5.6.5: a link exists to be followed, and the strict validator refuses one that goes nowhere | 12.5.6.5 |
@@ -4208,7 +4220,10 @@ password that opens it.
   outline generated of each committed book is the headings its structure tree tags,
   read from the tree and the text of the pages, in their places and nested by their
   levels; read as if it had no tags, each has the same headings, inferred; and a
-  document with tagged pages and one that is not has those of each page, by either. In
+  document with tagged pages and one that is not has those of each page, by either.
+  Every value of the language, the page mode, the page layout and the marks is set on a
+  built document, on a fixture and on one that states others, one after another in an
+  editor and by itself, and read back from it, from an update and from a rewrite. In
   `bookmarks/forms.rs`, both forms are held to texts written out by hand, each defect
   of one to its line, and arbitrary entries to what comes back of them.
 - `crates/tinker-pdf/tests/toc.rs` — the contents of an outline of three

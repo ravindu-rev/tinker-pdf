@@ -117,8 +117,7 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-17.4 | build | Document settings on an existing document: `/Lang`, `/PageMode`, `/PageLayout` and `/MarkInfo` set through `DocumentEditor`. | `crates/tinker-pdf-cos/src/edit/docops.rs`, `crates/tinker-pdf-cos/src/edit/view.rs`, `crates/tinker-pdf/tests/outline_settings.rs` (new) | `settings_round_trip`: each key set on a fixture reads back as written and validates strictly. | — |
-| ED-17.5 | build | `tpdf bookmarks`, `tpdf labels` and `tpdf metadata`, each with get and set. | `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs`, `docs/features/editing.md` | CLI tests get and set each over `testdata/` fixtures and read the result back through the facade. | ED-17.4 |
+| ED-17.5 | build | `tpdf bookmarks`, `tpdf labels` and `tpdf metadata`, each with get and set. | `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs`, `docs/features/editing.md` | CLI tests get and set each over `testdata/` fixtures and read the result back through the facade. | — |
 
 ## ED-19 — Article threads and page transitions
 

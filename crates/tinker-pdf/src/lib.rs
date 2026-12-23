@@ -153,7 +153,7 @@ pub mod xps;
 use std::sync::{Arc, Mutex};
 
 use tinker_pdf_content::{interpret, Matrix, TextDevice};
-use tinker_pdf_cos::{outline as cos_outline, pages as cos_pages, Resolve};
+use tinker_pdf_cos::{outline as cos_outline, pages as cos_pages, settings, Resolve};
 
 /// The read surface's own projections (ruling 11), and the argument for them.
 ///
@@ -665,6 +665,8 @@ pub use tinker_pdf_cos::{
 /// [`ViewerPreferences`] and [`PageBoundary`] are the reading side's types too
 /// — [`Document::viewer_preferences`] and [`Page::trim_box`] hand back the
 /// same values the editor takes, so a write followed by a read is an equality.
+/// So are [`PageMode`], [`PageArrangement`] and [`MarkInfo`]
+/// ([`Document::page_mode`], [`Document::page_layout`], [`Document::mark_info`]).
 /// [`SanitiseReport`] is what [`DocumentEditor::sanitise`] answers with, and
 /// every type its entries are built from comes with it, because a report whose
 /// fields cannot be named cannot be read. [`SaveRefusal`] is what
@@ -675,10 +677,10 @@ pub use tinker_pdf_cos::{
 /// of them.
 pub use tinker_pdf_cos::{
     AttachError, DeletedObject, Detached, Duplex, EmbeddedFile, EnforcedPreference, EntryHolder,
-    FlattenPolicy, FlattenUsage, Flattened, KeptAnnotation, LabelStyle, MetadataSync,
-    NonFullScreenPageMode, PageBoundary, PageLabelError, PageLabelRange, PathStep, PrintScaling,
-    ReadingDirection, Removal, RemovedEntry, Sanitise, SanitiseReport, SaveRefusal, TreeWriteError,
-    ViewerPreferences, WhyKept,
+    FlattenPolicy, FlattenUsage, Flattened, KeptAnnotation, LabelStyle, MarkInfo, MetadataSync,
+    NonFullScreenPageMode, PageArrangement, PageBoundary, PageLabelError, PageLabelRange, PageMode,
+    PathStep, PrintScaling, ReadingDirection, Removal, RemovedEntry, Sanitise, SanitiseReport,
+    SaveRefusal, TreeWriteError, ViewerPreferences, WhyKept,
 };
 /// Form calculations: running the `/AA` calculate actions a form carries.
 ///
@@ -3879,6 +3881,40 @@ impl Document {
         tinker_pdf_cos::viewer_preferences(self.inner.as_ref())
     }
 
+    /// The language the document states for its content, the catalog's `/Lang`
+    /// (14.9.2): a language tag such as `en-GB`, or an empty text where it states
+    /// that the language is not known. `None` where it states none.
+    #[must_use]
+    pub fn language(&self) -> Option<String> {
+        settings::language(self.inner.as_ref())
+    }
+
+    /// The panel the document asks to open with, the catalog's `/PageMode`
+    /// (7.7.2). `None` where it asks for none, which is [`PageMode::UseNone`] to a
+    /// viewer, or for one the standard does not have.
+    #[must_use]
+    pub fn page_mode(&self) -> Option<PageMode> {
+        settings::page_mode(self.inner.as_ref())
+    }
+
+    /// How the document asks for its pages to be arranged when it opens, the
+    /// catalog's `/PageLayout` (7.7.2). `None` where it does not say, which is
+    /// [`PageArrangement::SinglePage`] to a viewer, or says what the standard does
+    /// not have.
+    #[must_use]
+    pub fn page_layout(&self) -> Option<PageArrangement> {
+        settings::page_layout(self.inner.as_ref())
+    }
+
+    /// What the document says of its tags, the catalog's `/MarkInfo` (14.7.1).
+    ///
+    /// It is what the file claims, which [`Document::validate_pdfua`] holds to the
+    /// tags there are.
+    #[must_use]
+    pub fn mark_info(&self) -> MarkInfo {
+        settings::mark_info(self.inner.as_ref())
+    }
+
     /// Every developer extension the document declares: the catalog's
     /// `/Extensions` (7.12), in the file's order.
     ///
@@ -5269,7 +5305,7 @@ impl Page {
         page: &mut TextPage,
         languages: &std::collections::BTreeMap<(u64, u32), Arc<str>>,
     ) {
-        let document = structure::document_language(&self.doc);
+        let document = settings::language(self.doc.as_ref()).map(Arc::<str>::from);
         if document.is_none() && languages.is_empty() {
             return;
         }

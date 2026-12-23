@@ -9,9 +9,11 @@ use tinker_pdf::bookmarks::{
     self, GenerateOptions, Heading, HeadingSource, OutlineFormat, Unwritten,
 };
 use tinker_pdf::{
-    DestKind, Destination, Document, DocumentBuilder, OutlineEntry, OutlineItem, OutlineStyle,
-    StructElement, StructKid, Target, TextPage, WriteMode, WriteOptions,
+    DestKind, Destination, Document, DocumentBuilder, DocumentEditor, MarkInfo, OutlineEntry,
+    OutlineItem, OutlineStyle, PageArrangement, PageMode, StructElement, StructKid, Target,
+    TextPage, WriteMode, WriteOptions,
 };
+use tinker_pdf_cos::settings;
 
 /// A document this engine did not write, with an outline of its own.
 const FIXTURE: &[u8] = include_bytes!("../../../testdata/outline-3level.pdf");
@@ -674,4 +676,145 @@ fn a_heading_is_stated_or_inferred_page_by_page() {
         ("What comes of the tide?", "Annex"),
     ];
     assert_eq!(entries, expected);
+}
+
+/// What a document's catalog says of the whole of it.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Settings {
+    language: Option<String>,
+    mode: Option<PageMode>,
+    arrangement: Option<PageArrangement>,
+    marks: MarkInfo,
+}
+
+impl Settings {
+    fn of(document: &Document) -> Settings {
+        Settings {
+            language: document.language(),
+            mode: document.page_mode(),
+            arrangement: document.page_layout(),
+            marks: document.mark_info(),
+        }
+    }
+
+    /// Those of what `editor` edits, before it is saved.
+    fn being_edited(editor: &DocumentEditor) -> Settings {
+        let view = editor.view().expect("it reads");
+        Settings {
+            language: settings::language(&*view),
+            mode: settings::page_mode(&*view),
+            arrangement: settings::page_layout(&*view),
+            marks: settings::mark_info(&*view),
+        }
+    }
+
+    fn set(&self, editor: &mut DocumentEditor) {
+        assert!(editor.set_language(self.language.as_deref()));
+        assert!(editor.set_page_mode(self.mode));
+        assert!(editor.set_page_layout(self.arrangement));
+        assert!(editor.set_mark_info(&self.marks));
+    }
+}
+
+/// The language, the panel, the arrangement of pages and the marks of a document
+/// read back as they are set, each value there is, over none and over another, and
+/// all are gone once they are set to none (7.7.2, 14.7.1, 14.9.2).
+#[test]
+fn settings_round_trip() {
+    let mut builder = DocumentBuilder::new();
+    builder.add_page(200.0, 300.0, |_| {});
+    let stated = raw_pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R /Lang (de) /PageMode /UseThumbs \
+           /PageLayout /TwoColumnRight /MarkInfo 4 0 R >>"
+            .to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 99 99] >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R >>".to_vec(),
+        b"<< /Marked false /Suspects true /X-Mine (kept) >>".to_vec(),
+    ]);
+    let had = Settings {
+        language: Some("de".to_string()),
+        mode: Some(PageMode::UseThumbs),
+        arrangement: Some(PageArrangement::TwoColumnRight),
+        marks: MarkInfo {
+            marked: Some(false),
+            user_properties: None,
+            suspects: Some(true),
+        },
+    };
+    assert_eq!(Settings::of(&Document::open(&stated[..]).unwrap()), had);
+
+    let languages = [
+        None,
+        Some(""),
+        Some("en"),
+        Some("zh-Hant-TW"),
+        Some("x-1-a"),
+    ];
+    let flags = [None, Some(true), Some(false)];
+    // Each value of each, with some of the others.
+    let all: Vec<Settings> = (0..18)
+        .map(|at| Settings {
+            language: languages[at % languages.len()].map(str::to_string),
+            mode: PageMode::ALL.get(at % 7).copied(),
+            arrangement: PageArrangement::ALL.get((at + 3) % 7).copied(),
+            marks: MarkInfo {
+                marked: flags[at % 3],
+                user_properties: flags[at / 3 % 3],
+                suspects: flags[(at + at / 3) % 3],
+            },
+        })
+        .chain([Settings::default()])
+        .collect();
+    let of = |of: fn(&Settings) -> bool| all.iter().any(of);
+    for mode in PageMode::ALL {
+        assert!(all.iter().any(|settings| settings.mode == Some(mode)));
+    }
+    for arrangement in PageArrangement::ALL {
+        let is_it = |settings: &Settings| settings.arrangement == Some(arrangement);
+        assert!(all.iter().any(is_it));
+    }
+    assert!(of(
+        |settings| settings.mode.is_none() && settings.arrangement.is_some()
+    ));
+
+    for input in [&builder.finish()[..], &stated[..], FIXTURE] {
+        let document = Document::open(input).expect("it opens");
+        // Every one after the last in one editor, and by itself in a document.
+        let mut one_after_another = document.editor();
+        for settings in &all {
+            settings.set(&mut one_after_another);
+            assert_eq!(&Settings::being_edited(&one_after_another), settings);
+            let mut alone = document.editor();
+            settings.set(&mut alone);
+            for how in MODES {
+                for editor in [&one_after_another, &alone] {
+                    let bytes = editor.save(&mode(how));
+                    let saved = written_support::rewritten("settings", input, &bytes);
+                    assert_eq!(&Settings::of(&saved), settings, "{how:?}");
+                }
+            }
+        }
+        // What a document says of its marks that is not modelled stays its own.
+        let marks = one_after_another.object_at("/Root/MarkInfo/X-Mine");
+        assert_eq!(marks.is_ok(), input.len() == stated.len());
+    }
+}
+
+/// A language that is no language tag is refused, and what the document states
+/// stays (14.9.2.2).
+#[test]
+fn a_language_that_is_none_is_refused() {
+    let document = Document::open(FIXTURE).expect("it opens");
+    let mut editor = document.editor();
+    for language in [
+        "english language",
+        "en_GB",
+        "-en",
+        "en-",
+        "123",
+        "abcdefghi",
+    ] {
+        assert!(!editor.set_language(Some(language)), "{language}");
+    }
+    assert!(!editor.is_dirty());
 }

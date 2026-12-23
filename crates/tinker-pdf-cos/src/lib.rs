@@ -75,6 +75,7 @@ pub mod raster_embed;
 pub mod resolve;
 pub mod script;
 pub mod security;
+pub mod settings;
 pub mod sign;
 pub mod source;
 pub mod text_string;
@@ -190,6 +191,7 @@ pub use resolve::{first_numbers, first_numbers_at, Cached, Counting, DecodedStre
 pub use revisions::{ObjectChange, ObjectChangeKind, RevisionChanges, RevisionError};
 pub use script::{Budget, Event, Host, Outcome, ScriptError, ScriptPolicy, ScriptScope, Trigger};
 pub use security::{AuthError, AuthLevel, Authenticated, StandardDecryptor};
+pub use settings::{MarkInfo, PageArrangement, PageMode};
 pub use sign::{
     digest_spans, Certification, DigestAlgorithm, FieldLock, SignError, SignRefused,
     SignatureAppearance, SignatureImage, Signer, SigningRequest, SigningTarget, TimestampRequest,

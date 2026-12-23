@@ -22,7 +22,6 @@ use tinker_pdf_cos::{
 use crate::geometry::{Insets, PaperSize};
 use crate::placing::{are_parts, Placing};
 use crate::stamps::turned;
-use crate::structure::document_language;
 use crate::{Document, OpenError};
 
 pub use crate::placing::Scale;
@@ -940,7 +939,7 @@ pub fn impose(document: &Document, sheets: &[Sheet]) -> Result<DocumentEditor, I
             builder.set_info(key, &text);
         }
     }
-    let language = document_language(&document.inner);
+    let language = document.language();
     if let Some(language) = language.filter(|language| is_language_tag(language)) {
         builder.set_language(&language);
     }

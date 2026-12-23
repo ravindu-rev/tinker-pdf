@@ -31,7 +31,8 @@ use std::sync::Arc;
 use tinker_pdf_content::{PlainText, PlainTextOptions, TextChar, TextPage, TextPosition};
 use tinker_pdf_cos::trees::{number_tree_lookup_of, number_tree_of};
 use tinker_pdf_cos::{
-    limits, pages as cos_pages, CosDocument, Dict, Name, ObjRef, Object, Resolve, PDF_1_7_NAMESPACE,
+    limits, pages as cos_pages, settings, CosDocument, Dict, Name, ObjRef, Object, Resolve,
+    PDF_1_7_NAMESPACE,
 };
 
 use crate::copies::{decodes_to_nothing, value, Copies};
@@ -966,14 +967,7 @@ pub(crate) fn bind_counted(
 
     // 14.7.1 Table 321. Absent means false for all three: a document saying
     // nothing about its marking is claiming nothing.
-    let mark_info = doc.resolve_key(&catalog, doc.intern(b"MarkInfo"));
-    let flag = |key: &[u8]| {
-        mark_info
-            .as_dict()
-            .map(|d| doc.resolve_key(d, doc.intern(key)))
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false)
-    };
+    let marks = settings::mark_info(&**doc);
 
     let all = crate::stats::pages(doc, work);
     let page_count = u32::try_from(all.len()).unwrap_or(u32::MAX);
@@ -1032,9 +1026,9 @@ pub(crate) fn bind_counted(
 
     Some(StructureTree {
         kids,
-        marked: flag(b"Marked"),
-        suspects: flag(b"Suspects"),
-        user_properties: flag(b"UserProperties"),
+        marked: marks.marked.unwrap_or_default(),
+        suspects: marks.suspects.unwrap_or_default(),
+        user_properties: marks.user_properties.unwrap_or_default(),
         namespaces,
         warnings,
         page_count,
@@ -1483,13 +1477,6 @@ fn text_string(value: &Object) -> Option<Arc<str>> {
     value
         .as_string()
         .map(|s| Arc::from(tinker_pdf_cos::decode_text_string(&s.bytes)))
-}
-
-/// The language the document states for its content: the catalog's `/Lang`
-/// (14.9.2), an empty one kept as the statement that it is unknown.
-pub(crate) fn document_language(doc: &CosDocument) -> Option<Arc<str>> {
-    let catalog = doc.catalog()?;
-    text_string(&doc.resolve_key(&catalog, doc.intern(b"Lang")))
 }
 
 /// The direction `element` declares or inherits ([`Declarations::directions`]),

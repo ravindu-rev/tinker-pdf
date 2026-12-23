@@ -138,6 +138,16 @@ the wrong type or a name the table does not define reads as absent — the table
 has a processor use the default then, which is what absent means — and a
 half pair in `/PrintPageRange` is dropped.
 
+**What the catalog says of the whole document.** `language()` is its `/Lang`
+(14.9.2), a tag or the empty text that says that the language is not known;
+`page_mode()` and `page_layout()` the panel it opens with and how its pages are
+arranged then, `/PageMode` and `/PageLayout` (7.7.2); and `mark_info()` the three flags
+of `/MarkInfo` (14.7.1). As with the preferences, a value of the wrong type or a name
+the standard does not have is one the document does not state
+(`a_setting_is_read_wherever_it_is_and_nothing_is_made_of_what_is_none`). `/Marked` is
+what the file claims; whether its tags hold up is
+[PDF/UA validation](pdfua.md)'s to say.
+
 **Name and number trees.** One module (7.9.6, 7.9.7) reads every tree a
 document has: `/Dests`, `/EmbeddedFiles`, `/JavaScript`, `/PageLabels` and a
 structure tree's `/ParentTree`. Keys are byte strings matched literally, never
@@ -370,7 +380,8 @@ each of its pages a copy of it (`a_page_is_labelled_by_the_range_it_is_in`,
 Everything is on the facade `Document` and `Page`: `metadata()`,
 `pdf_version()`, `outline()`, `page_labels()`, `attachments()`,
 `embedded_file_info()`, `embedded_file_data()`,
-`xmp_metadata()`, `viewer_preferences()`, `output_intents()`,
+`xmp_metadata()`, `viewer_preferences()`, `language()`, `page_mode()`,
+`page_layout()`, `mark_info()`, `output_intents()`,
 `associated_files()`, `extensions()`, `page_count()`, `pages()`, `page(index)`, `layers()`,
 `fonts()`, and `Page::media_box()`, `crop_box()`, `bleed_box()`,
 `trim_box()`, `art_box()`, `boundary(PageBoundary)`, `rotation()`, `size()`,
@@ -380,8 +391,9 @@ types they hand back — `Metadata`, `Trapped`, `OutlineItem`, `OutlineStyle`,
 `Destination`, `DestKind`, `Action`, `Link`, `Attachment`, `EmbeddedFileInfo`,
 `EmbeddedFileData`, `FileChecksum`, `LabelStyle`,
 `ViewerPreferences`, `NonFullScreenPageMode`, `ReadingDirection`,
-`PrintScaling`, `Duplex`, `EnforcedPreference`, `PageBoundary`,
-`OptionalGroup`, `Annotation`, `AnnotationKind`, `AnnotationFlags`,
+`PrintScaling`, `Duplex`, `EnforcedPreference`, `PageBoundary`, `PageMode`,
+`PageArrangement`, `MarkInfo`, `OptionalGroup`, `Annotation`, `AnnotationKind`,
+`AnnotationFlags`,
 `OutputIntent`, `AssociatedFile`, `FileRelationship`, `DeveloperExtension` — are re-exported from the same crate. The writing side takes the same vocabulary: `Target` wraps a page
 plus `DestKind`, a registered name or a URI for `PageBuilder::link` and
 `OutlineEntry`, so a write followed by a read is an equality, not a
