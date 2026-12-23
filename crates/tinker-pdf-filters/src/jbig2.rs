@@ -359,9 +359,9 @@ pub enum Jbig2Refusal {
     PageSizeDisagrees,
 
     // --- coding variants, named apart from a segment this build does not decode ---
-    /// 7.4.3.1.1: the `SDHUFFDH` selector chose its reserved value, 2.
+    /// 7.4.2.1.1: the `SDHUFFDH` selector chose its reserved value, 2.
     HuffmanDhSelector,
-    /// 7.4.3.1.1: the `SDHUFFDW` selector chose its reserved value, 2.
+    /// 7.4.2.1.1: the `SDHUFFDW` selector chose its reserved value, 2.
     ///
     /// Bits 6 and 7, `SDHUFFBMSIZE` and `SDHUFFAGGINST`, have no refusal of
     /// their own: each is one bit, B.1 or the next custom table, so neither
@@ -386,7 +386,7 @@ pub enum Jbig2Refusal {
     /// a template 2 dictionary's contexts is reading 65 536 states out of
     /// 1 024, which is a file contradicting itself rather than a capability.
     RetainedContextMismatch,
-    /// 7.4.4.1.2: a text region's `SBHUFFFS` selector, or one of a refining
+    /// 7.4.3.1.2: a text region's `SBHUFFFS` selector, or one of a refining
     /// region's `SBHUFFRDW` to `SBHUFFRDY` selectors, chose its reserved value,
     /// 2, or a refinement selector's custom table was not there to take
     /// ([`Jbig2Refusal::CustomTableMissing`] is recorded before it).
@@ -425,7 +425,7 @@ pub enum Jbig2Refusal {
     WorkCap,
     /// 6.5.10's export-run loop ran longer than [`MAX_JBIG2_SYMBOLS`] turns.
     ExportRunGuard,
-    /// 7.4.4.5's `SBNUMINSTANCES` past [`MAX_JBIG2_TEXT_INSTANCES`].
+    /// 7.4.3.1.4's `SBNUMINSTANCES` past [`MAX_JBIG2_TEXT_INSTANCES`].
     TextInstanceCap,
     /// A region or page above the caller's output ceiling.
     RegionTooLarge,
@@ -453,7 +453,7 @@ pub enum Jbig2Refusal {
     /// A selector asked for clause 7.4.13's custom table and the segment
     /// referred to fewer Tables segments than its selectors need.
     ///
-    /// 7.4.3.1.6 and 7.4.4.1.2 hand the referred-to tables out by *position*,
+    /// 7.4.2.1.6 and 7.4.3.1.6 hand the referred-to tables out by *position*,
     /// so a segment one short does not lose the last selector's table -- every
     /// selector after the gap takes the wrong one, which decodes to a
     /// plausible wrong picture. Refused whole, for `DanglingReference`'s
@@ -1470,7 +1470,7 @@ fn table_b12() -> HuffTable {
 /// **7.4.2's retained bitmap-coding contexts**: the adaptive state one symbol
 /// dictionary leaves behind for another to start from.
 ///
-/// A symbol dictionary's flags carry two bits (7.4.3.1.1): one says this
+/// A symbol dictionary's flags carry two bits (7.4.2.1.1): one says this
 /// dictionary *consumes* a context, the other says it *retains* one. A file
 /// that codes a page as a run of dictionaries can then let the second start
 /// where the first finished, which is worth a few per cent on a scan and is
@@ -1566,7 +1566,7 @@ impl ArithContexts {
 /// direction that makes an estimate safe rather than the one that makes it
 /// wrong.
 ///
-/// Reachable: `SDNUMNEWSYMS` is a 32-bit field at 7.4.3.1.5, read straight off
+/// Reachable: `SDNUMNEWSYMS` is a 32-bit field at 7.4.2.1.5, read straight off
 /// the segment header, so **twelve bytes of dictionary data** may ask for
 /// 4 294 967 295 symbols — which
 /// `a_dictionary_declaring_more_symbols_than_the_cap_is_refused_by_name`
@@ -1992,7 +1992,7 @@ fn symbol_dictionary_huffman(
     warnings: &mut Vec<Jbig2Refusal>,
 ) -> Option<Vec<Bitmap>> {
     let ceiling = page.ceiling;
-    // 7.4.3.1.1 bits 2 to 7 pick the tables, and 7.4.3.1.6 says a selector
+    // 7.4.2.1.1 bits 2 to 7 pick the tables, and 7.4.2.1.6 says a selector
     // asking for a custom one takes the next referred-to Tables segment in
     // reference order -- so these four are read in the clause's own order and
     // the cursor is only advanced by the ones that ask.
@@ -2035,8 +2035,8 @@ fn symbol_dictionary_huffman(
     // reference offsets come through B.15 and the count through B.1.
     let offsets = table_b15();
 
-    // 7.4.3.1.3: the refinement AT pair sits between the flags and the two
-    // counts. 7.4.3.1.2's generic AT does not exist on this road — a Huffman
+    // 7.4.2.1.3: the refinement AT pair sits between the flags and the two
+    // counts. 7.4.2.1.2's generic AT does not exist on this road — a Huffman
     // dictionary codes no generic region — so this is the first thing read.
     let mut refine_at = NOMINAL_REFINE_AT;
     if refagg && rtemplate == 0 {
@@ -2384,11 +2384,11 @@ fn symbol_dictionary(
     let ceiling = page.ceiling;
     let mut custom = CustomTables::new(tables);
     let mut reader = Reader::new(segment.data);
-    // 7.4.3.1.1.
+    // 7.4.2.1.1.
     let flags = reader.u16()?;
     let huff = flags & 0x0001 != 0;
     let refagg = flags & 0x0002 != 0;
-    // 7.4.3.1.1 bits 8 and 9. Both are meaningless on the Huffman road --
+    // 7.4.2.1.1 bits 8 and 9. Both are meaningless on the Huffman road --
     // there are no arithmetic contexts to hand over -- so they are read here
     // and acted on below, after the road has been chosen.
     let context_used = flags & 0x0100 != 0;
@@ -2411,7 +2411,7 @@ fn symbol_dictionary(
         );
     }
 
-    // 7.4.3.1.2: four AT pairs for template 0, one for the others. Reading the
+    // 7.4.2.1.2: four AT pairs for template 0, one for the others. Reading the
     // wrong number puts the coded data at the wrong offset, so this decodes as
     // noise rather than as a slightly wrong picture.
     let mut at = NOMINAL_AT[template as usize];
@@ -2424,7 +2424,7 @@ fn symbol_dictionary(
         *slot = (i32::from(dx), i32::from(dy));
     }
 
-    // 7.4.3.1.3: and the refinement pair after them, present only for an
+    // 7.4.2.1.3: and the refinement pair after them, present only for an
     // aggregating dictionary at template 0. One more offset that has to be
     // right before the coded data begins.
     let mut refine_at = NOMINAL_REFINE_AT;
@@ -2438,7 +2438,7 @@ fn symbol_dictionary(
         }
     }
 
-    // 7.4.3.1.4 and 7.4.3.1.5.
+    // 7.4.2.1.4 and 7.4.2.1.5.
     let num_ex = reader.u32()?;
     let num_new = reader.u32()?;
     if num_new > MAX_JBIG2_SYMBOLS || num_ex > MAX_JBIG2_SYMBOLS {
@@ -2767,14 +2767,14 @@ fn symbol_dictionary(
 /// `crates/tinker-pdf/tests/bounds_ledger.rs` says why. This cap clears the
 /// real figure by 944x either way.
 ///
-/// Reachable: `SBNUMINSTANCES` is a 32-bit field at 7.4.4.5, checked before a
+/// Reachable: `SBNUMINSTANCES` is a 32-bit field at 7.4.3.1.4, checked before a
 /// symbol is placed, so **twenty-three bytes of region data** may ask for
 /// 4 294 967 295 placements — which
 /// `a_text_region_declaring_more_instances_than_the_cap_is_refused_by_name`
 /// builds.
 pub const MAX_JBIG2_TEXT_INSTANCES: u32 = 1 << 22;
 
-/// The tables a Huffman text region reads its coordinates through (7.4.4.1.2).
+/// The tables a Huffman text region reads its coordinates through (7.4.3.1.2).
 struct RefineTables {
     rdw: HuffTable,
     rdh: HuffTable,
@@ -2784,7 +2784,7 @@ struct RefineTables {
 }
 
 struct TextTables {
-    /// 7.4.4.1.2's four refinement tables and its size table, present only for
+    /// 7.4.3.1.2's four refinement tables and its size table, present only for
     /// a region that refines.
     refine: Option<RefineTables>,
     fs: HuffTable,
@@ -2807,7 +2807,7 @@ impl TextTables {
             note(warnings, Jbig2Refusal::TextTableSelector);
             None
         };
-        // 7.4.4.1.2 lists the selectors in this order and 7.4.13 hands out the
+        // 7.4.3.1.2 lists the selectors in this order and 7.4.13 hands out the
         // referred-to Tables segments in it, so the reads below are ordered by
         // the clause rather than by convenience: moving one moves which table
         // every selector after it gets.
@@ -2829,7 +2829,7 @@ impl TextTables {
             2 => table_b13(),
             _ => custom.take(warnings)?,
         };
-        // 7.4.4.1.2's bits 6 to 14, read only by a refining region. Value 2 is
+        // 7.4.3.1.2's bits 6 to 14, read only by a refining region. Value 2 is
         // reserved and stays refused; 3 is a custom table.
         let refine = if refine {
             let table = |shift: u32,
@@ -2936,7 +2936,7 @@ fn symbol_id_codes(bits: &mut BitReader<'_>, symbols: usize) -> Option<HuffTable
     ))
 }
 
-/// 7.4.4.1.1's REFCORNER values.
+/// 7.4.3.1.1's REFCORNER values.
 mod corner {
     pub const BOTTOMLEFT: u8 = 0;
     pub const TOPLEFT: u8 = 1;
@@ -3146,7 +3146,7 @@ fn custom_table(data: &[u8]) -> Option<HuffTable> {
 
 /// How many custom tables a run of selectors will consume, and which.
 ///
-/// 7.4.3.1.6 and 7.4.4.1.2 both say the same thing in different words: a
+/// 7.4.2.1.6 and 7.4.3.1.6 both say the same thing in different words: a
 /// segment's referred-to Tables segments are handed out **in reference order**
 /// to the selectors that ask for one, in the fixed order the clause lists the
 /// selectors. So the reader is a cursor over the referred tables rather than a
@@ -3532,7 +3532,7 @@ fn text_region(
     let mut custom = CustomTables::new(tables);
     let mut reader = Reader::new(segment.data);
     let info = RegionInfo::read(&mut reader)?;
-    // 7.4.4.1.1.
+    // 7.4.3.1.1.
     let flags = reader.u16()?;
     let huff = flags & 0x0001 != 0;
     let refine = flags & 0x0002 != 0;
@@ -3559,11 +3559,11 @@ fn text_region(
     };
     let rtemplate = ((flags >> 15) & 0x0001) as u8;
 
-    // 7.4.4.1.2 sits *before* 7.4.4.5, and reading them the other way round
+    // 7.4.3.1.2 sits *before* 7.4.3.1.4, and reading them the other way round
     // makes the instance count the two flag bytes followed by half of itself.
     let selectors = if huff { Some(reader.u16()?) } else { None };
 
-    // 7.4.4.1.3 sits between them: the refinement AT pair, present only for a
+    // 7.4.3.1.3 sits between them: the refinement AT pair, present only for a
     // refining region at template 0.
     let mut rat = NOMINAL_REFINE_AT;
     if refine && rtemplate == 0 {
@@ -3576,7 +3576,7 @@ fn text_region(
         }
     }
 
-    // 7.4.4.5.
+    // 7.4.3.1.4.
     let instances = reader.u32()?;
     if instances > MAX_JBIG2_TEXT_INSTANCES {
         note(warnings, Jbig2Refusal::TextInstanceCap);
@@ -3613,7 +3613,7 @@ fn text_region(
         region.fill_black();
     }
 
-    // 7.4.4.1.2: a Huffman region names its tables in a second flags field,
+    // 7.4.3.1.2: a Huffman region names its tables in a second flags field,
     // then carries the symbol-ID code lengths of 7.4.3.1.7 before its data.
     let mut huffman = None;
     if let Some(selectors) = selectors {
@@ -4183,7 +4183,7 @@ impl Bitmap {
     /// checked multiply of [`packed_size`], before any allocation.
     /// Paints every pixel black (1 in JBIG2's sense, 6.2.2).
     ///
-    /// 7.4.4.1.1's default pixel value: a text region may start from a black
+    /// 7.4.3.1.1's default pixel value: a text region may start from a black
     /// page and knock symbols out of it.
     fn fill_black(&mut self) {
         self.bits.iter_mut().for_each(|byte| *byte = 0xFF);
@@ -4542,7 +4542,7 @@ const REFINE_0_THERE: [(i8, i8); 8] = [
 ];
 
 /// Template 1's destination positions. It has no adaptive pixels, which is
-/// why 7.4.4.1.3's `SBRAT` is absent whenever `SBRTEMPLATE` is one.
+/// why 7.4.3.1.3's `SBRAT` is absent whenever `SBRTEMPLATE` is one.
 const REFINE_1_HERE: [(i8, i8); 4] = [(-1, -1), (0, -1), (1, -1), (-1, 0)];
 
 /// Template 1's reference positions.
@@ -4619,8 +4619,8 @@ impl Tap {
 ///
 /// Two layers at once: what has already been decoded of the target, and the
 /// reference the target is a refinement *of*, shifted by the offset the caller
-/// decoded. Template 0 forms thirteen bits, two of them adaptive (7.4.3.1.3's
-/// `SDRAT`, 7.4.4.1.3's `SBRAT`); template 1 forms ten and has none.
+/// decoded. Template 0 forms thirteen bits, two of them adaptive (7.4.2.1.3's
+/// `SDRAT`, 7.4.3.1.3's `SBRAT`); template 1 forms ten and has none.
 ///
 /// [`RolledContext`]'s argument, over two layers. Every fixed position of
 /// either template lies in the target's row above, the target pixel just
@@ -5729,7 +5729,7 @@ struct Page {
     /// reference 6.3.2 asks for — and that is the whole reason the two exist
     /// as separate segment types.
     intermediate: BTreeMap<u32, Bitmap>,
-    /// What each symbol dictionary exported, by its segment number (7.4.3).
+    /// What each symbol dictionary exported, by its segment number (7.4.2).
     ///
     /// A `BTreeMap` rather than a hash map because a text region's symbol list
     /// is the concatenation of its referred-to dictionaries' exports *in
@@ -5936,14 +5936,14 @@ impl Page {
         self.intermediate.insert(segment.number, region);
     }
 
-    /// 7.4.3: decodes a symbol dictionary and keeps what it exported.
+    /// 7.4.2: decodes a symbol dictionary and keeps what it exported.
     ///
     /// Nothing draws yet — a dictionary is not a region and does not count as
     /// one, so a file of dictionaries alone still refuses. The text region that
     /// reads these is the next milestone.
     ///
     /// Its imports are the concatenation of the dictionaries it refers to, in
-    /// reference order (7.4.3). A reference this file has not seen is not an
+    /// reference order (7.4.2). A reference this file has not seen is not an
     /// error here: it leaves the import list short, the export count then
     /// disagrees with the header, and the dictionary refuses by name rather
     /// than exporting symbols numbered against a list that was never built.
@@ -6021,7 +6021,7 @@ impl Page {
         }
     }
 
-    /// 7.4.4: decodes a text region and composites it.
+    /// 7.4.3: decodes a text region and composites it.
     ///
     /// Its symbols are the concatenation of the dictionaries it refers to, in
     /// reference order (7.4.3) — the same rule a dictionary uses for its own
@@ -6175,7 +6175,7 @@ impl Page {
 
     /// The custom tables this segment refers to, **in reference order**.
     ///
-    /// 7.4.3.1.6 and 7.4.4.1.2 both hand them out by position rather than by
+    /// 7.4.2.1.6 and 7.4.3.1.6 both hand them out by position rather than by
     /// number, so the order of `segment.referred` is load-bearing and is the
     /// reason `read_segment` keeps that list at all.
     fn referred_tables(&self, segment: &Segment<'_>) -> Vec<&HuffTable> {
@@ -6629,7 +6629,7 @@ mod tests {
     /// bitmap, which is the same thing: every template reads only pixels
     /// above the current row or left of it on it, so by the time a decoder
     /// forms a context it holds exactly these values.
-    /// Encodes a symbol dictionary segment's data part (7.4.3 and 6.5), the
+    /// Encodes a symbol dictionary segment's data part (7.4.2 and 6.5), the
     /// arithmetic variant, exporting every new symbol.
     ///
     /// The mirror of [`symbol_dictionary`], written from the clause: height
@@ -6660,7 +6660,7 @@ mod tests {
         let count: usize = classes.iter().map(|class| class.len()).sum();
 
         let mut data = Vec::new();
-        // 7.4.3.1.1: arithmetic, no refinement, this template.
+        // 7.4.2.1.1: arithmetic, no refinement, this template.
         data.extend_from_slice(&(u16::from(template) << 10).to_be_bytes());
         for (dx, dy) in at.iter().take(if template == 0 { 4 } else { 1 }) {
             data.push(*dx as u8);
@@ -6789,7 +6789,7 @@ mod tests {
         rows: &'a [&'a str],
     }
 
-    /// Encodes an **arithmetic refining** symbol dictionary (7.4.3.1 with
+    /// Encodes an **arithmetic refining** symbol dictionary (7.4.2.1 with
     /// `SDREFAGG` set), every new symbol of which is one instance of 6.5.8.2.2.
     ///
     /// The mirror of the `refagg` arm of [`symbol_dictionary`]. Each symbol is
@@ -6804,17 +6804,17 @@ mod tests {
     fn symbol_dictionary_refining(imported: &[Bitmap], symbols: &[Refined<'_>]) -> Vec<u8> {
         let num_new = symbols.len();
         let mut data = Vec::new();
-        // 7.4.3.1.1: arithmetic, SDREFAGG, generic template 0, refinement
+        // 7.4.2.1.1: arithmetic, SDREFAGG, generic template 0, refinement
         // template 0.
         data.extend_from_slice(&0x0002u16.to_be_bytes());
-        // 7.4.3.1.2's generic AT pairs are read on the arithmetic road whether
+        // 7.4.2.1.2's generic AT pairs are read on the arithmetic road whether
         // or not a generic region is ever coded, so they are here even though
         // every symbol below is refined.
         for (dx, dy) in NOMINAL_AT[0] {
             data.push(dx as u8);
             data.push(dy as u8);
         }
-        // 7.4.3.1.3's refinement pair, present because SDREFAGG is set and
+        // 7.4.2.1.3's refinement pair, present because SDREFAGG is set and
         // SDRTEMPLATE is zero.
         for (dx, dy) in NOMINAL_REFINE_AT {
             data.push(dx as u8);
@@ -7050,7 +7050,7 @@ mod tests {
         t: i32,
     }
 
-    /// A text region segment (7.4.4) over an arithmetic coder, laid out the way
+    /// A text region segment (7.4.3) over an arithmetic coder, laid out the way
     /// [`symbol_dictionary_with_exports`] lays a dictionary out: one context
     /// array with a base per procedure, which is the same stream the decoder's
     /// array-per-procedure reads.
@@ -7075,7 +7075,7 @@ mod tests {
         data.extend_from_slice(&0u32.to_be_bytes()); // x
         data.extend_from_slice(&0u32.to_be_bytes()); // y
         data.push(0); // external combination operator: OR
-                      // 7.4.4.1.1: arithmetic, no refinement, no transposition, OR, and no
+                      // 7.4.3.1.1: arithmetic, no refinement, no transposition, OR, and no
                       // SBDSOFFSET — every knob this milestone does not implement is off, and
                       // the ones it does are exercised by the fixtures rather than defaulted.
         let flags = ((log_strips as u16) << 2) | (u16::from(corner) << 4);
@@ -7484,7 +7484,7 @@ mod tests {
         // custom tables and 7.4.2's retained bitmap-coding contexts. So
         // `0x0100` refuses here because this segment refers to nothing that
         // retained a context, and `0x000D` because it refers to no Tables
-        // segment while 7.4.3.1.6 hands them out by position -- one short
+        // segment while 7.4.2.1.6 hands them out by position -- one short
         // renumbers every selector after the gap.
         for (flags, expected) in [
             (0x0100u16, Jbig2Refusal::RetainedContextMissing),
@@ -7531,7 +7531,7 @@ mod tests {
     }
 
     /// **`SDHUFFBMSIZE` and `SDHUFFAGGINST` have no value this build does not
-    /// read.** 7.4.3.1.1 gives each one bit: 0 is Table B.1 and 1 the next
+    /// read.** 7.4.2.1.1 gives each one bit: 0 is Table B.1 and 1 the next
     /// custom table the dictionary refers to. So a set bit takes the custom
     /// road, and a dictionary that refers to no Tables segment is refused for
     /// the missing table, by that name, and for nothing about the selector.
@@ -7612,12 +7612,12 @@ mod tests {
 
     /// A symbol dictionary segment carrying nothing but a header.
     ///
-    /// Template 1 rather than 0 so 7.4.3.1.2 asks for one AT pair instead of
+    /// Template 1 rather than 0 so 7.4.2.1.2 asks for one AT pair instead of
     /// four, which is what makes the whole thing twelve bytes: two of flags,
     /// two of AT, and the two 32-bit counts the caps are read from.
     fn dictionary_header(num_ex: u32, num_new: u32) -> Vec<u8> {
         let mut data = Vec::new();
-        // 7.4.3.1.1: arithmetic, no refinement, no retained context, template 1.
+        // 7.4.2.1.1: arithmetic, no refinement, no retained context, template 1.
         data.extend_from_slice(&(1u16 << 10).to_be_bytes());
         data.extend_from_slice(&[2, -1i8 as u8]); // the nominal AT pair
         data.extend_from_slice(&num_ex.to_be_bytes());
@@ -7629,7 +7629,7 @@ mod tests {
     ///
     /// The test `crates/tinker-pdf/tests/bounds_ledger.rs` names as proving
     /// this cap. `SDNUMNEWSYMS` and `SDNUMEXSYMS` are 32-bit fields at
-    /// 7.4.3.1.4 and 7.4.3.1.5 and nothing behind them is read first, so a
+    /// 7.4.2.1.4 and 7.4.2.1.5 and nothing behind them is read first, so a
     /// twelve-byte segment reaches the refusal — which is the point: the
     /// allocation the cap exists to prevent is one `Vec` per symbol, and a
     /// build that sized it from the count before checking would have asked for
@@ -7703,7 +7703,7 @@ mod tests {
     #[test]
     fn a_dictionary_past_the_symbol_pixel_cap_is_refused_before_it_allocates() {
         // A Huffman dictionary: DH over B.4, DW over B.2, no refinement, no
-        // custom tables. 7.4.3.1.2's AT pair does not exist on this road.
+        // custom tables. 7.4.2.1.2's AT pair does not exist on this road.
         let dictionary = |height: i32, width: i32| {
             let mut data = Vec::new();
             data.extend_from_slice(&1u16.to_be_bytes());
@@ -7964,7 +7964,7 @@ mod tests {
             data.extend_from_slice(&0u32.to_be_bytes()); // x
             data.extend_from_slice(&0u32.to_be_bytes()); // y
             data.push(0); // external combination operator: OR
-                          // 7.4.4.1.1: arithmetic, one strip, TOPLEFT, OR, no offset.
+                          // 7.4.3.1.1: arithmetic, one strip, TOPLEFT, OR, no offset.
             data.extend_from_slice(&0u16.to_be_bytes());
             data.extend_from_slice(&instances.to_be_bytes());
             // 6.4.5 step 1 still reads STRIPT off the coder, so there has to
@@ -8025,7 +8025,7 @@ mod tests {
     /// **[`MAX_JBIG2_TEXT_INSTANCES`] fires, and it fires off the header.**
     ///
     /// The test `crates/tinker-pdf/tests/bounds_ledger.rs` names as proving
-    /// this cap. `SBNUMINSTANCES` is a 32-bit field at 7.4.4.5 and the check
+    /// this cap. `SBNUMINSTANCES` is a 32-bit field at 7.4.3.1.4 and the check
     /// sits **before** 6.4.5's placement loop and before the region bitmap is
     /// made, so twenty-three bytes reach it: seventeen of region information,
     /// two of flags, four of count.
@@ -8045,7 +8045,7 @@ mod tests {
             data.extend_from_slice(&0u32.to_be_bytes()); // x
             data.extend_from_slice(&0u32.to_be_bytes()); // y
             data.push(0); // external combination operator: OR
-                          // 7.4.4.1.1: arithmetic, one strip, TOPLEFT, OR, no offset.
+                          // 7.4.3.1.1: arithmetic, one strip, TOPLEFT, OR, no offset.
             data.extend_from_slice(&0u16.to_be_bytes());
             data.extend_from_slice(&instances.to_be_bytes());
             data
@@ -11254,10 +11254,10 @@ mod tests {
         table: u16,
     }
 
-    /// A **Huffman** text region (7.4.4) placing one instance of the single
+    /// A **Huffman** text region (7.4.3) placing one instance of the single
     /// symbol its dictionary exported, at `(s, t)`.
     ///
-    /// 7.4.4.1.2's other selectors are fixed here: B.6 for `FS`, B.8 for `DS`,
+    /// 7.4.3.1.2's other selectors are fixed here: B.6 for `FS`, B.8 for `DS`,
     /// B.11 for `DT` and B.1 for the refinement size.
     ///
     /// **No standard `SBHUFFDT` table can code zero.** B.11, B.12 and B.13 all
@@ -11278,17 +11278,17 @@ mod tests {
         data.extend_from_slice(&0u32.to_be_bytes());
         data.extend_from_slice(&0u32.to_be_bytes());
         data.push(0); // external combination operator: OR
-                      // 7.4.4.1.1: SBHUFF, SBREFINE, one strip, TOPLEFT, OR, no
+                      // 7.4.3.1.1: SBHUFF, SBREFINE, one strip, TOPLEFT, OR, no
                       // SBDSOFFSET, refinement template 0.
         let flags =
             0x0001u16 | (u16::from(refined.is_some()) << 1) | (u16::from(corner::TOPLEFT) << 4);
         data.extend_from_slice(&flags.to_be_bytes());
-        // 7.4.4.1.2's bits 0 to 14.
+        // 7.4.3.1.2's bits 0 to 14.
         let choice = refined.as_ref().map_or(0, |r| r.table);
         // FS, DS and DT all take selector 0 -- B.6, B.8 and B.11.
         let selectors = (choice << 6) | (choice << 8) | (choice << 10) | (choice << 12);
         data.extend_from_slice(&selectors.to_be_bytes());
-        // 7.4.4.1.3: the refinement AT pair, present at template 0.
+        // 7.4.3.1.3: the refinement AT pair, present at template 0.
         if refined.is_some() {
             for (dx, dy) in NOMINAL_REFINE_AT {
                 data.push(dx as u8);
@@ -11556,7 +11556,7 @@ mod tests {
         );
     }
 
-    /// Encodes a **Huffman refining** symbol dictionary (7.4.3.1 with `SDHUFF`
+    /// Encodes a **Huffman refining** symbol dictionary (7.4.2.1 with `SDHUFF`
     /// and `SDREFAGG` both set) carrying one symbol, one instance of 6.5.8.2.2.
     ///
     /// 6.5.8.2.2 fixes this road's tables by the clause rather than by a
@@ -11565,10 +11565,10 @@ mod tests {
     /// `RDX` and `RDY` are the only deltas there are.
     fn huffman_dictionary_refining(imported: &[Bitmap], symbol: &Refined<'_>) -> Vec<u8> {
         let mut data = Vec::new();
-        // 7.4.3.1.1: SDHUFF and SDREFAGG, B.4 for DH, B.2 for DW, refinement
+        // 7.4.2.1.1: SDHUFF and SDREFAGG, B.4 for DH, B.2 for DW, refinement
         // template 0.
         data.extend_from_slice(&0x0003u16.to_be_bytes());
-        // 7.4.3.1.3's refinement AT pair. 7.4.3.1.2's generic pair is absent
+        // 7.4.2.1.3's refinement AT pair. 7.4.2.1.2's generic pair is absent
         // on this road: a Huffman dictionary codes no generic region.
         for (dx, dy) in NOMINAL_REFINE_AT {
             data.push(dx as u8);
@@ -11724,7 +11724,7 @@ mod tests {
     /// of 3 asks for clause 7.4.13's custom table, and a region that refers to
     /// no Tables segment to take it from is refused by name; and a delta that
     /// sizes the refined instance to nothing is refused rather than allocated,
-    /// because `RDW` and `RDH` are attacker-controlled and 7.4.4.1.2 does not
+    /// because `RDW` and `RDH` are attacker-controlled and 7.4.3.1.2 does not
     /// bound them.
     #[test]
     fn a_refining_huffman_region_still_refuses_what_it_cannot_read() {
@@ -11757,7 +11757,7 @@ mod tests {
             warnings
         };
 
-        // 7.4.4.1.2: a selector of 3 for RDW asks for clause 7.4.13's custom
+        // 7.4.3.1.2: a selector of 3 for RDW asks for clause 7.4.13's custom
         // table, and this region refers to the dictionary alone. The selector
         // field starts 19 bytes into the segment, after the region
         // information and the flags; its low byte carries bits 0 to 7, and
@@ -11784,7 +11784,7 @@ mod tests {
         );
 
         // And `RDH` of −8 against a six-high symbol, which sizes the instance
-        // to nothing. B.15 codes it, 7.4.4.1.2 does not bound it, and the
+        // to nothing. B.15 codes it, 7.4.3.1.2 does not bound it, and the
         // decoder refuses rather than allocating what the deltas name.
         let region = huffman_text_region(
             size,

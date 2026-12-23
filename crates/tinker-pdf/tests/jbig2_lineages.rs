@@ -58,7 +58,7 @@ const TRANSPOSED: [(&str, &str); 4] = [
 ///
 /// The census counted 21 Tables segments in 6 files, and five of the six reach
 /// them through a *refining* Huffman text region -- which is the interesting
-/// half, because 7.4.4.1.2 hands the referred-to tables to the selectors by
+/// half, because 7.4.3.1.6 hands the referred-to tables to the selectors by
 /// position, so a build that consumed them in the wrong order would take the
 /// right number of tables and give each one to the wrong field.
 const CUSTOM_TABLES: [(&str, &str); 6] = [

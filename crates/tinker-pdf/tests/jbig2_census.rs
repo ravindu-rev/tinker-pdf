@@ -20,7 +20,7 @@
 //! **how large a dictionary's symbols are.** 6.5.5 accumulates a symbol's
 //! height from `IADH` deltas and its width from `IADW` deltas *inside the
 //! arithmetic coder*, and on the Huffman road from Annex B deltas inside the bit
-//! stream, so neither dimension is a field anywhere in clause 7.4.3. A walk that
+//! stream, so neither dimension is a field anywhere in clause 7.4.2. A walk that
 //! shares nothing with the decoder therefore cannot see one, and [`Tally`]'s
 //! `max_symbol_pixels` field sat declared, merged by [`Tally::add`] and assigned
 //! by nothing from the day this file was written — reading a structural zero
@@ -137,7 +137,7 @@ impl<'a> Reader<'a> {
 #[derive(Default, Clone)]
 struct Tally {
     segments: BTreeMap<u8, u32>,
-    /// Symbol dictionaries coded with Huffman tables (7.4.3.1.1 bit 0).
+    /// Symbol dictionaries coded with Huffman tables (7.4.2.1.1 bit 0).
     sdhuff: u32,
     /// Symbol dictionaries using refinement/aggregate coding (bit 1).
     sdrefagg: u32,
@@ -145,7 +145,7 @@ struct Tally {
     context_used: u32,
     /// Symbol dictionaries that retain their context (bit 9).
     context_retained: u32,
-    /// Text regions coded with Huffman tables (7.4.4.1.1 bit 0).
+    /// Text regions coded with Huffman tables (7.4.3.1.1 bit 0).
     sbhuff: u32,
     /// Text regions that refine their symbols (bit 1).
     sbrefine: u32,
@@ -158,7 +158,7 @@ struct Tally {
     /// `SDREFAGG`, or `SBHUFF` with `SBREFINE`. Refused by name, so the count
     /// is what decides whether that refusal is worth closing.
     huffman_refinement: u32,
-    /// 7.4.4.1.2's refinement table selectors on a Huffman refining text
+    /// 7.4.3.1.2's refinement table selectors on a Huffman refining text
     /// region: `SBHUFFRDW`, `RDH`, `RDX`, `RDY` (0 = B.14, 1 = B.15,
     /// 3 = custom) and `SBHUFFRSIZE` (0 = B.1, 1 = custom). Which of these
     /// appear is what decides which of Annex B has to exist.
@@ -358,7 +358,7 @@ fn census_stream(bytes: &[u8], tally: &mut Tally) {
         let mut data = Reader::new(segment.data);
         match segment.kind {
             kind::SYMBOL_DICTIONARY => {
-                // 7.4.3.1.1: two bytes of flags open the data part.
+                // 7.4.2.1.1: two bytes of flags open the data part.
                 if let Some(flags) = data.u16() {
                     if flags & 0x0001 != 0 {
                         tally.sdhuff += 1;
@@ -373,7 +373,7 @@ fn census_stream(bytes: &[u8], tally: &mut Tally) {
                         tally.context_retained += 1;
                     }
 
-                    // 7.4.3.1.2 onwards: the AT pixels sit between the flags
+                    // 7.4.2.1.2 onwards: the AT pixels sit between the flags
                     // and the two counts, and how many there are depends on
                     // the flags just read. Getting this wrong reads the counts
                     // from the wrong offset, so it is worth being explicit.
@@ -407,7 +407,7 @@ fn census_stream(bytes: &[u8], tally: &mut Tally) {
             | kind::IMMEDIATE_LOSSLESS_TEXT_REGION => {
                 // 7.4.1: the region segment information field is seventeen
                 // bytes — width, height, x, y, then one byte of flags — and
-                // 7.4.4.1.1's own flags follow it.
+                // 7.4.3.1.1's own flags follow it.
                 if let Some(flags) = data.skip(17).and_then(|()| data.u16()) {
                     if flags & 0x0001 != 0 {
                         tally.sbhuff += 1;
@@ -428,11 +428,11 @@ fn census_stream(bytes: &[u8], tally: &mut Tally) {
                     if (flags >> 10) & 0x1F != 0 {
                         tally.dsoffset += 1;
                     }
-                    // 7.4.4: the Huffman flags, then the refinement AT
+                    // 7.4.3: the Huffman flags, then the refinement AT
                     // pixels, then the instance count.
                     let mut ok = Some(());
                     if flags & 0x0001 != 0 {
-                        // 7.4.4.1.2's selectors, and for a refining region the
+                        // 7.4.3.1.2's selectors, and for a refining region the
                         // four refinement tables plus the size table are the
                         // part that decides what Annex B must carry.
                         match data.u16() {

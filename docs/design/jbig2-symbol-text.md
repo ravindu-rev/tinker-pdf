@@ -338,8 +338,8 @@ origin so the bit reader is **not** on a byte boundary when `BMSIZE` has been
 read; 6.4.11's alignment before the sub-stream is then a fact they depend on.
 
 What refuses: a reserved selector value, a custom-table selector the segment
-refers to no Tables segment for (`CustomTableMissing` — 7.4.3.1.6 and
-7.4.4.1.2 hand referred-to tables out by position, so one short renumbers
+refers to no Tables segment for (`CustomTableMissing` — 7.4.2.1.6 and
+7.4.3.1.6 hand referred-to tables out by position, so one short renumbers
 every selector after the gap), and a delta that sizes an instance to nothing
 (`RefinedSizeOutOfRange`). `a_refining_huffman_region_still_refuses_what_it_cannot_read`
 asserts the selector and size cases by name.

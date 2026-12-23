@@ -2243,7 +2243,7 @@ fn ledger() -> Vec<Bound> {
             // An EPUB carries no JBIG2: its pictures are PNG, JPEG, GIF or SVG
             // and there is no PDF image filter anywhere in the reflowable path.
             book: 0,
-            // `SDNUMNEWSYMS` is a 32-bit field at 7.4.3.1.5, read straight off
+            // `SDNUMNEWSYMS` is a 32-bit field at 7.4.2.1.5, read straight off
             // the segment header, so twelve bytes may ask for four billion.
             reachable: 1 << 32,
             reachable_because: "`SDNUMNEWSYMS`, a 32-bit field read off the segment header",
@@ -2321,7 +2321,7 @@ fn ledger() -> Vec<Bound> {
             comic: SCAN_TEXT_INSTANCES,
             document: SCAN_TEXT_INSTANCES,
             book: 0,
-            // `SBNUMINSTANCES` is a 32-bit field at 7.4.4.5, checked before a
+            // `SBNUMINSTANCES` is a 32-bit field at 7.4.3.1.4, checked before a
             // symbol is placed and before the region bitmap is made, so
             // twenty-three bytes may ask for four billion composites.
             reachable: 1 << 32,
