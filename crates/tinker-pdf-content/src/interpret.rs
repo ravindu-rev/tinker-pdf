@@ -816,7 +816,8 @@ pub trait FontSource {
 /// colorant, the pen, the text state and its font's name, the alphas, the
 /// blend mode and the stored parameters — the text and line matrices, the
 /// current point and the subpath's start, a clip waiting for a path, how deep
-/// the form is and the streams running around it, which device spaces the
+/// the form is and the streams running around it, whether it draws a glyph that
+/// gives only its shape, which device spaces the
 /// scope in force remaps, and whether the device composites colorants, since a
 /// drawing recorded for
 /// one carries them in every state and one recorded for any other carries
@@ -1309,6 +1310,30 @@ pub const NESTED_WORK_RATE: u64 = 4096;
 /// stream's length: a run is a lookup, a decode and a saved state before its
 /// first byte, so a tree of empty forms is bounded too.
 pub const NESTED_RUN_COST: u64 = 256;
+
+/// Whether `operator` says a colour, or what one is made by, or paints in colours of
+/// its own (8.6.8): what is ignored where the colour is given from outside, as a
+/// glyph's is that begins with `d1` (9.6.5).
+#[must_use]
+pub fn is_colour_operator(operator: &[u8]) -> bool {
+    matches!(
+        operator,
+        b"cs"
+            | b"CS"
+            | b"sc"
+            | b"SC"
+            | b"scn"
+            | b"SCN"
+            | b"g"
+            | b"G"
+            | b"rg"
+            | b"RG"
+            | b"k"
+            | b"K"
+            | b"ri"
+            | b"sh"
+    )
+}
 
 /// Whether a run of `len` bytes fits the nested-content budget an
 /// interpretation that has spent `spent` and reached `reached` bytes has:
@@ -2270,6 +2295,12 @@ struct Interpreter<'d, F: FontSource> {
     /// interpretation has run, in every stream it ran them in: the next
     /// one's place ([`Glyph::show`]).
     shows: u32,
+    /// How deep the innermost Type 3 glyph's procedure runs, whose own `d1` means
+    /// something and no other stream's; `0` where none does.
+    describes_at: u32,
+    /// Whether what runs gives the shape of a glyph and no colour, which is its
+    /// text's: a procedure since its `d1`, and all it draws (9.6.5).
+    shape_only: bool,
 }
 
 impl<'d, F: FontSource> Interpreter<'d, F> {
@@ -2317,6 +2348,8 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
             texts_handed: 0,
             text_objects: 0,
             shows: 0,
+            describes_at: 0,
+            shape_only: false,
         }
     }
 
@@ -2559,6 +2592,8 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
         // ignored, so every glyph of a text object carries the value in force
         // at its `BT`.
         let in_text_object = self.text_objects > 0;
+        // 8.6.8: and what a colour is made by where only a shape is given.
+        let shape_only = self.shape_only;
         self.gs.set_stored(|s| {
             if let Some(intent) = set.rendering_intent {
                 s.rendering_intent = intent;
@@ -2590,17 +2625,19 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
             if let Some(knockout) = set.text_knockout.filter(|_| !in_text_object) {
                 s.text_knockout = knockout;
             }
-            if let Some(generation) = &set.black_generation {
-                s.black_generation.clone_from(generation);
-            }
-            if let Some(removal) = &set.undercolor_removal {
-                s.undercolor_removal.clone_from(removal);
-            }
-            if let Some(transfer) = &set.transfer {
-                s.transfer.clone_from(transfer);
-            }
-            if let Some(halftone) = &set.halftone {
-                s.halftone.clone_from(halftone);
+            if !shape_only {
+                if let Some(generation) = &set.black_generation {
+                    s.black_generation.clone_from(generation);
+                }
+                if let Some(removal) = &set.undercolor_removal {
+                    s.undercolor_removal.clone_from(removal);
+                }
+                if let Some(transfer) = &set.transfer {
+                    s.transfer.clone_from(transfer);
+                }
+                if let Some(halftone) = &set.halftone {
+                    s.halftone.clone_from(halftone);
+                }
             }
             if let Some([x, y]) = set.halftone_origin {
                 let (x, y) = ctm.apply(x, y);
@@ -2627,7 +2664,14 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
     }
 
     fn operator(&mut self, op: &[u8]) {
+        if self.shape_only && is_colour_operator(op) {
+            return;
+        }
         match op {
+            // 9.6.5: the glyph has its text's colour. A `d0`, which says that it
+            // gives its own, asks for nothing.
+            b"d1" if self.describes_at == self.depth && self.depth > 0 => self.shape_only = true,
+
             // 8.4.4 graphics state
             b"q" => {
                 if self.saved.len() < MAX_SAVED_STATES {
@@ -4030,6 +4074,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
         // A drawing recorded for a device compositing colorants carries them
         // in every state, and one recorded for any other device carries none.
         out.flag(self.colorants);
+        out.flag(self.shape_only);
         out.flag(self.defaults.gray);
         out.flag(self.defaults.rgb);
         out.flag(self.defaults.cmyk);
@@ -4349,9 +4394,12 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
             self.gs.soft_masked = false;
 
             let outer_running = mem::replace(&mut self.running, mask.form.stream);
+            // Its colours are what the mask is made of, and no part of a glyph's.
+            let outer_shape = mem::replace(&mut self.shape_only, false);
             self.depth += 1;
             self.run(&mask.form.content);
             self.depth -= 1;
+            self.shape_only = outer_shape;
             self.running = outer_running;
             self.close_open_marked_content();
             self.close_open_saves();
@@ -4531,6 +4579,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                         self.procedures.push(glyph.stream);
                     }
                     let saved_gs = self.gs.clone();
+                    let saved_path = std::mem::take(&mut self.path);
                     let saved_text = self.text_matrix;
                     let saved_line = self.line_matrix;
                     self.runs.push(RunMarks::default());
@@ -4567,7 +4616,11 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                     self.depth += 1;
                     self.device.save_state();
                     let outer_running = mem::replace(&mut self.running, glyph.stream);
+                    let outer_describes = mem::replace(&mut self.describes_at, self.depth);
+                    let outer_shape = self.shape_only;
                     self.run(&glyph.content);
+                    self.shape_only = outer_shape;
+                    self.describes_at = outer_describes;
                     self.running = outer_running;
                     self.close_open_marked_content();
                     self.close_open_saves();
@@ -4585,6 +4638,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                     self.marked = saved_marked;
                     self.marked_over_cap = saved_over_cap;
                     self.gs = saved_gs;
+                    self.path = saved_path;
                     self.text_matrix = saved_text;
                     self.line_matrix = saved_line;
                     self.runs.pop();
@@ -5350,7 +5404,8 @@ mod tests {
     /// A source whose streams have identities, for cycles and the
     /// nested-content budget: forms by name, each with an identity and the
     /// content a test gives; `/M`, a graphics state whose soft mask's group a
-    /// test gives; and the font `/T3`, each of whose codes' procedures a test
+    /// test gives; `/S`, one that sets a pen and how colours are made; and the
+    /// font `/T3`, each of whose codes' procedures a test
     /// gives, with the identity `0x100` and the code.
     struct Named {
         forms: Vec<(Vec<u8>, u64, Vec<u8>)>,
@@ -5406,6 +5461,13 @@ mod tests {
             })
         }
         fn ext_g_state(&self, name: &[u8]) -> Option<Arc<StateParameters>> {
+            if name == b"S" {
+                return Some(Arc::new(StateParameters {
+                    line_width: Some(3.0),
+                    transfer: Some(Some(crate::state::Transfer::Identity)),
+                    ..StateParameters::default()
+                }));
+            }
             let (stream, content) = self.mask.as_ref().filter(|_| name == b"M")?;
             Some(Arc::new(StateParameters {
                 soft_mask: Some(SoftMask::Group(Box::new(MaskGroup {
@@ -5540,6 +5602,83 @@ mod tests {
             "the glyph's: the font matrix onto the text space, {glyph:?}"
         );
         assert_eq!(spaces[1], Matrix::IDENTITY, "and the page's after it");
+    }
+
+    /// **A glyph that gives only its shape has the colour of its text** (9.6.5):
+    /// after its `d1` whatever says a colour, or what one is made by, is ignored
+    /// (8.6.8), in a form it draws too, and the rest stands; but the group of a mask
+    /// has its own. One that begins with `d0` paints in its own colours, and in any
+    /// other stream a `d1` is nothing.
+    #[test]
+    fn a_glyph_that_gives_only_its_shape_has_the_colour_of_its_text() {
+        let says = "/Red cs .4 sc 1 0 0 rg 0 1 0 RG /Perceptual ri /Shade sh /S gs";
+        let glyph = |begins: &str| format!("9 0 0 0 9 9 {begins} {says} 0 0 1 1 re B /F Do");
+        let fonts = Named {
+            mask: Some((9, b"1 g 0 0 1 1 re f".to_vec())),
+            glyphs: vec![(0x41, glyph("d1").into()), (0x42, glyph("d0").into())],
+            ..Named::forms(&[("F", 7, "9 0 0 0 9 9 d1 0 0 1 rg /M gs 0 0 1 1 re f")])
+        };
+        let mut device = RecordingDevice::new().answering(Answers {
+            soft_masks: true,
+            ..Answers::default()
+        });
+        let content = b"0 g 0 G BT /T3 10 Tf <41> Tj <42> Tj ET /F Do";
+        interpret(content, Matrix::IDENTITY, &mut device, &fonts);
+        let painted = |event: &Event| {
+            let (kind, colour, state) = match event {
+                Event::FillPath { state, .. } => ("fill", state.as_ref()?.fill_color, state),
+                Event::StrokePath { state, .. } => ("stroke", state.as_ref()?.stroke_color, state),
+                Event::DrawShading { state, .. } => ("shading", Rgb::BLACK, state),
+                _ => return None,
+            };
+            let state = state.as_ref()?;
+            let stored = state.stored_parameters();
+            let is_made = stored.transfer.is_some();
+            let is_meant = stored.rendering_intent == RenderingIntent::Perceptual;
+            Some((kind, colour, state.line_width, is_made, is_meant))
+        };
+        let (red, green, blue) = ((255, 0, 0), (0, 255, 0), (0, 0, 255));
+        let [red, green, blue] = [red, green, blue].map(|(r, g, b)| Rgb { r, g, b });
+        let (black, white) = (
+            Rgb::BLACK,
+            Rgb {
+                r: 255,
+                g: 255,
+                b: 255,
+            },
+        );
+        let painted: Vec<_> = device.events().iter().filter_map(painted).collect();
+        assert_eq!(
+            painted,
+            [
+                ("fill", black, 3.0, false, false),
+                ("stroke", black, 3.0, false, false),
+                ("fill", white, 3.0, false, false),
+                ("fill", black, 3.0, false, false),
+                ("shading", black, 1.0, false, true),
+                ("fill", red, 3.0, true, true),
+                ("stroke", green, 3.0, true, true),
+                ("fill", white, 3.0, true, true),
+                ("fill", blue, 3.0, true, true),
+                ("fill", white, 1.0, false, false),
+                ("fill", blue, 1.0, false, false),
+            ]
+        );
+    }
+
+    /// A path is its stream's: a glyph shown while one is under construction paints
+    /// its own, and leaves none behind.
+    #[test]
+    fn a_glyphs_procedure_has_a_path_of_its_own() {
+        let glyphs = Named::glyphs(vec![(0x41, b"9 0 d0 0 0 1 1 re f 5 5 m 6 6 l".to_vec())]);
+        let mut device = RecordingDevice::new();
+        let content = b"0 0 m 9 9 l BT /T3 10 Tf <41> Tj ET S";
+        interpret(content, Matrix::IDENTITY, &mut device, &glyphs);
+        let segments = device.events().iter().filter_map(|event| match event {
+            Event::FillPath { path, .. } | Event::StrokePath { path, .. } => Some(path.len()),
+            _ => None,
+        });
+        assert_eq!(segments.collect::<Vec<_>>(), [5, 2]);
     }
 
     /// 8.10: a form that draws itself has no last run, and one that draws

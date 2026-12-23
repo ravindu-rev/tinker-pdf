@@ -660,6 +660,11 @@ can fill, stroke, draw images. The content interpreter fetches the procedure
 named by `/Encoding /Differences` out of `/CharProcs` and runs it recursively
 under the font's `/FontMatrix` — which is required, because a Type 3 font
 chooses its own glyph-space units rather than the 1/1000 convention. A
+procedure that begins with `d0` paints in the colours it sets. One that begins
+with `d1` gives a shape alone and is painted in the colour of its text: what
+says a colour in it, or in a form it draws, is ignored (8.6.8), but not what
+the group of a soft mask says of its own
+(`a_glyph_that_gives_only_its_shape_has_the_colour_of_its_text`). A
 resource scope reads the font's `/Differences` once, on its first glyph, into
 a table of each code's glyph name — the first name an array gives a code is
 the one it keeps, every item resolved, an integer or a real setting the code

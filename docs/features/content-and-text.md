@@ -184,7 +184,8 @@ stand, and every drawing device leaves it alone. A procedure that handed the
 device text of its own is not reported as well, so a glyph its procedure
 draws with text reads once. Each of the three runs as a stream of its own: it
 starts with no operand of the operator that ran it, so its first operator takes
-only its own (7.8.2; `a_nested_stream_reads_no_operand_of_its_callers`), and
+only its own (7.8.2; `a_nested_stream_reads_no_operand_of_its_callers`), with
+a path of its own (`a_glyphs_procedure_has_a_path_of_its_own`), and
 with an empty `q` stack, so a `Q` it has no `q` for restores nothing
 of its caller's, and every `q` and marked-content scope it leaves open is
 closed, at the device too, before control returns — so no nested stream, and
@@ -1406,7 +1407,8 @@ source keeps the recordings; the interpreter holds no cache. The key,
 `FormInvocation`, is the form's identity and everything the interpreter
 carries into a form and does not reset there, written exactly, every number
 by its bits: the whole graphics state, a clip waiting for a path, the depth,
-the streams running around the form and which device spaces the scope remaps —
+the streams running around the form, whether it draws a glyph that gives only
+its shape and which device spaces the scope remaps —
 a state holding a stored function or a
 halftone has none, and its forms are interpreted. The scope a form without
 resources of its own resolves its names in is the source's to add. A

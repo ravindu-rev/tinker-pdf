@@ -165,6 +165,18 @@ fn a_procedure_may_set_its_own_colour() {
     );
 }
 
+/// One that begins with `d1` gives the shape of its glyph and no colour: whatever says
+/// one in it is ignored, and the glyph is painted in its text's (9.6.5, 8.6.8).
+#[test]
+fn a_procedure_of_shape_alone_is_painted_in_the_texts_colour() {
+    let bitmap = render(document(
+        "1000 0 0 0 1000 1000 d1 1 0 0 rg 0 0 1000 1000 re f",
+        "[0.001 0 0 0.001 0 0]",
+        "0 0 1 rg BT /F0 50 Tf 10 20 Td (a) Tj ET",
+    ));
+    assert_eq!(pixel(&bitmap, 30, 55), (0, 0, 255));
+}
+
 /// A procedure must not leak its state onto the page. `q`/`Q` inside a glyph
 /// is the caller's business, but the glyph's own transform and colour are not.
 #[test]
