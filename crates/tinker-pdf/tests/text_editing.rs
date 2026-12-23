@@ -1368,6 +1368,27 @@ fn what_a_layer_hides_is_a_paragraph_of_its_own() {
     }
 }
 
+/// **A glyph that says nothing is a space only where it draws nothing**: a part of a
+/// syllable that another glyph says is of the word it stands in, and a space the font
+/// states no text for stands between two.
+#[test]
+fn what_says_nothing_is_a_space_where_nothing_is_drawn() {
+    for (between, reads) in [("x", "andon"), (" ", "and on")] {
+        let mut shown = in_glyphs("and");
+        for glyph in &in_glyphs(between) {
+            shown.push(tinker_pdf::Glyph {
+                id: glyph.id,
+                text: "",
+            });
+        }
+        shown.extend(in_glyphs("on"));
+        let (_, page) = page(reads, |page| {
+            assert!(page.glyphs(b"C0", 16.0, 40.0, 300.0, &shown));
+        });
+        assert_eq!(texts(page.paragraphs()), [reads]);
+    }
+}
+
 /// **Every glyph of an untagged page is in the paragraph it is drawn in**, whatever is
 /// stated in its place and whether it says anything itself: a text of more letters
 /// than its glyphs, or of fewer, one of several lines, and glyphs of no text in a line,
@@ -1860,6 +1881,98 @@ fn missing_glyphs_fall_back() {
                 (&was.text, was.at, was.to),
                 "{font}"
             );
+        }
+    }
+}
+
+/// The exit criterion of ED-02.8: a longer text and a shorter one in the place of a
+/// paragraph's, on the left of its box, on the right and in the middle of it, break into
+/// lines whose ink lies inside the box, each glyph where the widths of the face have it.
+#[test]
+fn a_reflowed_paragraph_stays_in_its_box() {
+    const TEXT: &str = "A paragraph set by hand goes on over several lines, and each of them \
+        ends where the next word would not fit, but the last, which is short.";
+    const LONGER: &str = "A longer paragraph set by hand goes on over several lines, and each \
+        one of them ends where the next word would not fit, but the last, which is less short.";
+    const SHORTER: &str = "A paragraph goes on over lines, and each ends where the next word \
+        would not fit, but the last, which is short.";
+    let aligned = [
+        (Alignment::Left, 0.0),
+        (Alignment::Center, 0.5),
+        (Alignment::Right, 1.0),
+    ];
+    for (alignment, before) in aligned {
+        // Where a line begins between two edges.
+        let begins = |(from, to): (f64, f64), line: &str| {
+            let left = to - from - wide(line, "F0", 10.0);
+            from + before * left
+        };
+        let (document, page) = page("a paragraph of five lines", |page| {
+            page.tagged(b"P", |page| {
+                for (line, y) in broken(TEXT, |_| 150.0)
+                    .iter()
+                    .zip([300, 288, 276, 264, 252])
+                {
+                    let x = begins((60.0, 210.0), line);
+                    page.raw(format!("BT /F0 10 Tf {x} {y} Td ({line}) Tj ET").as_bytes());
+                }
+            });
+        });
+        let [paragraph] = page.paragraphs() else {
+            panic!("one paragraph and not {}", page.paragraphs().len());
+        };
+        assert_eq!((&*paragraph.text, paragraph.alignment), (TEXT, alignment));
+        let (x0, y0, x1, y1) = paragraph.area.bounds();
+
+        for says in [LONGER, SHORTER] {
+            let is = text_edit_support::reworded("a paragraph reworded", &document, &[(0, says)]);
+            let lines = broken(says, |_| x1 - x0);
+            assert!(lines.len() <= paragraph.lines.len(), "{lines:?}");
+            let mut glyphs = text_edit_support::seen(&is, 0).into_iter();
+            for (line, y) in lines.iter().zip([300.0, 288.0, 276.0, 264.0, 252.0]) {
+                let mut x = begins((x0, x1), line);
+                for c in line.chars() {
+                    let wide = width(&SANS, c) * 10.0;
+                    if c != ' ' {
+                        let glyph = glyphs.next().expect("another glyph");
+                        let near = |a: f64, b: f64| (a - b).abs() < 1e-4;
+                        assert_eq!(glyph.text, c.to_string(), "{line}");
+                        let (from, to) = (glyph.at, glyph.to);
+                        assert!(
+                            near(from.0, x) && near(to.0, x + wide),
+                            "{line}: {glyph:?}, {x}"
+                        );
+                        assert!(near(from.1, y - 2.0), "{line}: {glyph:?}, {y}");
+                        assert!(
+                            from.0 >= x0 - 1e-4 && to.0 <= x1 + 1e-4,
+                            "{line}: {glyph:?}"
+                        );
+                    }
+                    x += wide;
+                }
+            }
+            assert_eq!(glyphs.next(), None);
+
+            // And so does what is drawn: a point is a pixel.
+            let [picture, _] = text_edit_support::pictures(&is, 0);
+            let (mut inked, height) = (0, f64::from(picture.height));
+            for (x, y) in (0..picture.height).flat_map(|y| (0..picture.width).map(move |x| (x, y)))
+            {
+                if render_support::pixel(&picture, x, y) != (255, 255, 255) {
+                    inked += 1;
+                    let (x, y) = (f64::from(x), height - f64::from(y));
+                    let inside = x + 1.0 >= x0 && x <= x1 && y >= y0 && y - 1.0 <= y1;
+                    assert!(inside, "ink at {x} {y}, outside of {:?}", paragraph.area);
+                }
+            }
+            assert!(inked > 0);
+
+            let again = read(&is.editor(), 0);
+            let [paragraph] = again.paragraphs() else {
+                panic!("one paragraph and not {}", again.paragraphs().len());
+            };
+            assert_eq!(paragraph.text, says);
+            assert_eq!(paragraph.alignment, alignment, "{says}");
         }
     }
 }

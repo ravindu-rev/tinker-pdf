@@ -14,6 +14,7 @@ use super::edges::{alignment, both, middle, Edges, KERNED_EMS};
 use super::paragraph::{ideographic, Placed, Whose};
 use super::stretch::{boxes, standing, Along, Reading, Stating, Stood, Stretch};
 use super::ObjectKind;
+use crate::resources::PageResources;
 use crate::{Alignment, Quad};
 
 /// The space between two words where a line has none to say how wide one is, in ems.
@@ -225,7 +226,7 @@ pub(super) fn paragraphs(
         };
         for rows in boxes(group.glyphs) {
             let rows = cut(&rows, drawing.read).into_iter();
-            let rows = rows.map(|row| row_of(row, stating));
+            let rows = rows.map(|row| row_of(row, stating, &drawing.names));
             for column in columns(rows) {
                 let mut column = VecDeque::from(column);
                 for lines in divided(column.make_contiguous()) {
@@ -253,15 +254,15 @@ struct Part {
 }
 
 /// The parts `row` of one line, as they stand.
-fn row_of(row: Vec<Stretch>, stating: &Stating<'_>) -> Vec<Part> {
+fn row_of(row: Vec<Stretch>, stating: &Stating<'_>, names: &PageResources) -> Vec<Part> {
     let read = row.into_iter().map(|line| {
-        let reading = line.line(stating, &BTreeMap::new());
+        let reading = line.line(stating, names, &BTreeMap::new());
         let text = reading.text();
         let item = is_item(&text);
         let label = item && text.split_whitespace().nth(1).is_none();
         let part = Part {
             edges: Edges::of(&line, &reading),
-            word: first_word(&line, &reading),
+            word: first_words(&line, &reading, 1),
             item,
             rtl: reading.is_right_to_left(),
             line,
@@ -351,10 +352,10 @@ fn columns(rows: impl Iterator<Item = Vec<Part>>) -> Vec<Vec<Part>> {
     done
 }
 
-/// How wide the first word of `line` is, which reads as `reading`: what stands before
-/// the first place anything ends a line at, a space or one beside an ideograph (UAX
-/// #14). Not everything ends one after a hyphen.
-fn first_word(line: &Stretch, reading: &Reading) -> f64 {
+/// How wide the first `words` words of `line` are together, which reads as `reading`: what
+/// stands before the last of as many places anything ends a line at, a space or one beside
+/// an ideograph (UAX #14). Not everything ends one after a hyphen.
+pub(super) fn first_words(line: &Stretch, reading: &Reading, words: usize) -> f64 {
     let text = reading.text();
     let ends = |at: &usize| {
         let (before, after) = (text.get(..*at), text.get(*at..));
@@ -362,8 +363,9 @@ fn first_word(line: &Stretch, reading: &Reading) -> f64 {
         let after = after.and_then(|after| after.chars().next());
         before.is_some_and(char::is_whitespace) || before.into_iter().chain(after).any(ideographic)
     };
-    let mut breaks = opportunities(&text, Tailoring::UAX14).into_iter();
-    let end = breaks.find_map(|end| Some(end.at).filter(ends));
+    let breaks = opportunities(&text, Tailoring::UAX14).into_iter();
+    let mut breaks = breaks.map(|end| end.at).filter(ends);
+    let end = words.checked_sub(1).and_then(|last| breaks.nth(last));
     let end = end.unwrap_or(text.len());
     let mut at = 0;
     let word = reading.units.iter().take_while(|unit| {
@@ -375,6 +377,12 @@ fn first_word(line: &Stretch, reading: &Reading) -> f64 {
         .filter(|unit| !unit.is_blank())
         .map(|unit| line.room(unit));
     rooms.reduce(both).map_or(0.0, |(from, to)| to - from)
+}
+
+/// Whether a line at `above` had room for what begins the next one, `wide` and an em of it
+/// `em`, after a space as wide as its own: `room` is what it left of the lines' box.
+pub(super) fn had_room(above: &Edges, room: f64, wide: f64, em: f64) -> bool {
+    room > above.space.unwrap_or(WORD_SPACE * em) + wide + TO_SPARE * em
 }
 
 /// A part of a line with no space in it as wide as one between two columns.
@@ -574,9 +582,8 @@ fn divided(lines: &[Part]) -> Vec<usize> {
         own.and_then(|own| steps.get(own))
             .is_some_and(|own| *own > PARTED * least)
     };
-    // Whether the line over `line` had room for the word that begins it, after a space
-    // as wide as its own.
-    let had_room = |line: usize| {
+    // Whether the line over `line` had room for the word that begins it.
+    let over_had_room = |line: usize| {
         let above = line.checked_sub(1).and_then(|above| lines.get(above));
         let (Some(above), Some(own)) = (above, lines.get(line)) else {
             return false;
@@ -587,14 +594,13 @@ fn divided(lines: &[Part]) -> Vec<usize> {
             Alignment::Center => (greatest - to) + (from - least),
             _ => from - least,
         };
-        let em = own.edges.baseline.tall;
-        room > above.edges.space.unwrap_or(WORD_SPACE * em) + own.word + TO_SPARE * em
+        had_room(&above.edges, room, own.word, own.edges.baseline.tall)
     };
     // Whether `line` begins a paragraph, wherever it begins, after one that begins with
     // the line `first`.
     let begun = |line: usize, first: usize| {
         let items = [first, line].map(|line| lines.get(line).is_some_and(|line| line.item));
-        wide(line) || had_room(line) || items == [true, true]
+        wide(line) || over_had_room(line) || items == [true, true]
     };
     // How far further in than the line over it each begins, in ems.
     let further = |line: usize| {

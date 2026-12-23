@@ -9,7 +9,8 @@
 //! marked content. [`Reader`] reads any number of pages from one view of the
 //! editor, and [`apply`] makes a list of edits to one and writes back the
 //! streams they change. [`PageObjects::paragraphs`] has a page's text as the
-//! paragraphs its runs are of (`docs/design/text-editing.md`, ROADMAP row ED-02).
+//! paragraphs its runs are of, and [`edit_paragraphs`] has them say other texts
+//! (`docs/design/text-editing.md`, ROADMAP row ED-02).
 //!
 //! The objects are the interpreter's own reading
 //! ([`tinker_pdf_content::objects`]), over the resources a render resolves
@@ -25,16 +26,20 @@ mod clusters;
 mod codes;
 mod cuts;
 mod edges;
+mod edits;
 mod faces;
 mod forms;
 mod gains;
 mod insert;
+mod lines;
 mod own;
 mod paragraph;
 mod parameters;
+mod pieces;
 mod placeholders;
 mod plan;
 mod read;
+mod reflow;
 mod remove;
 mod rewrite;
 pub(crate) mod scope;
@@ -52,6 +57,7 @@ use std::fmt;
 use tinker_pdf_content::MarkedProps;
 use tinker_pdf_cos::{FontKind, ObjRef, OpenError};
 
+pub use edits::{edit_paragraphs, ParagraphEdit, WhichParagraph};
 pub use faces::FaceWarning;
 pub use insert::ObjectCopy;
 pub use paragraph::{Paragraph, ParagraphElement, ParagraphLine, ParagraphRun};
@@ -608,6 +614,11 @@ pub enum EditError {
         /// The name that names none.
         object: ObjectId,
     },
+    /// The page has no such paragraph.
+    NoSuchParagraph {
+        /// The place among [`PageObjects::paragraphs`] there is none at.
+        paragraph: usize,
+    },
     /// An edit names an object an edit before it in the list removed, or one
     /// drawn by a form that was.
     Removed {
@@ -790,6 +801,9 @@ impl fmt::Display for EditError {
                 write!(f, "the edits write {bytes} bytes, more than one list may")
             }
             EditError::NoSuchObject { object } => write!(f, "the page draws no object {object}"),
+            EditError::NoSuchParagraph { paragraph } => {
+                write!(f, "the page has no paragraph {paragraph}")
+            }
             EditError::Removed { object } => {
                 write!(f, "object {object} is removed earlier in the list")
             }

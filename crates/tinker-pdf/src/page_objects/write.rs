@@ -54,7 +54,7 @@ pub fn apply(
     page: &PageObjects,
     edits: &[Edit],
 ) -> Result<Applied, EditError> {
-    let planned = |_: &Known| Ok((plan(page, edits, false)?, ()));
+    let planned = |_: &Known, _: &DocumentEditor| Ok((plan(page, edits, false)?, ()));
     let (applied, _, ()) = applied(editor, page, &[], planned)?;
     Ok(applied)
 }
@@ -106,7 +106,7 @@ pub fn apply_with_faces(
     edits: &[Edit],
     faces: &[FontMetrics],
 ) -> Result<Edited, EditError> {
-    let planned = |_: &Known| Ok((plan(page, edits, true)?, ()));
+    let planned = |_: &Known, _: &DocumentEditor| Ok((plan(page, edits, true)?, ()));
     let (applied, warnings, ()) = applied(editor, page, faces, planned)?;
     Ok(Edited { applied, warnings })
 }
@@ -122,7 +122,7 @@ pub(super) fn applied<'e, T>(
     editor: &mut DocumentEditor,
     page: &PageObjects,
     faces: &[FontMetrics],
-    planned: impl Fn(&Known) -> Result<(Plans<'e>, T), EditError>,
+    planned: impl Fn(&Known, &DocumentEditor) -> Result<(Plans<'e>, T), EditError>,
 ) -> Result<(Applied, Vec<FaceWarning>, T), EditError> {
     let source = &*page.source;
     if !Arc::ptr_eq(&editor.shared_document(), &source.shared.document) {
@@ -135,7 +135,7 @@ pub(super) fn applied<'e, T>(
     let mut barred = BTreeSet::new();
     loop {
         let known = Known::of(editor, faces, Gains::barring(barred.clone()));
-        let (plans, found) = planned(&known)?;
+        let (plans, found) = planned(&known, editor)?;
         if plans.is_empty() {
             return Ok((Applied::default(), Vec::new(), found));
         }

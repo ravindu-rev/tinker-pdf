@@ -190,7 +190,7 @@ pub fn replace_placeholders(
     placeholders: &[Placeholder],
     faces: &[FontMetrics],
 ) -> Result<Replaced, EditError> {
-    let (applied, warnings, places) = applied(editor, page, faces, |known| {
+    let (applied, warnings, places) = applied(editor, page, faces, |known, _| {
         let mut finding = Finding::of(placeholders);
         let names = Rc::new(ReadScope::of_page(&page.source, known.work()));
         let content = Stream::of_page(&page.source, names);

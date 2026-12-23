@@ -95,6 +95,23 @@ pub(super) fn as_read(
     Some((coded, says))
 }
 
+/// `code` of the font `name` of `resources`, which glyphs are shown by already.
+pub(super) fn as_shown(
+    resources: &ReadScope<'_>,
+    name: &[u8],
+    code: Spelled,
+    vertical: bool,
+) -> Option<Coded> {
+    let (font, _) = resources.named_font(name)?;
+    let (width, _) = moves(&font, code.code, vertical);
+    Some(Coded {
+        code,
+        width,
+        stated: true,
+        gained: false,
+    })
+}
+
 /// The code of the font as it was read that selects `glyph`, held or not.
 fn spelled(
     resources: &ReadScope<'_>,

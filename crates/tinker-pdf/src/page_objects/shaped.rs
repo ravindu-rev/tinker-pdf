@@ -6,7 +6,6 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 
-use tinker_pdf_content::objects::StreamObjects;
 use tinker_pdf_content::TextState;
 use tinker_pdf_shape::bidi::{self, BaseDirection};
 
@@ -16,9 +15,10 @@ use super::codes::{marks_nothing, ShownBy};
 use super::paragraph::Found;
 use super::scope::ReadScope;
 use super::setting::{Said, Setter, Shows};
-use super::words::{compared, is_space, Was};
+use super::text::language_of;
+use super::words::{as_one, compared, is_space, Was};
 use super::{ObjectId, ObjectKind, PageObjects, Paragraph, ShownGlyph, TextRun};
-use crate::{FontMetrics, WritingMode};
+use crate::{DocumentEditor, FontMetrics, WritingMode};
 
 /// What the fonts of a paragraph show a text by, as [`PageObjects::shaped`] has it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -88,20 +88,30 @@ impl PageObjects {
         let first = ObjectId::within(&found.path, found.glyphs().next()?.run);
         let names = known.names(&self.source);
         let (streams, _) = Stream::drawing(&self.source, names, &first, &known)?;
-        let mut styles = Styles::of(self, paragraph, found, &streams.last()?.names, &known)?;
+        let mut styles = Styles::of(self, paragraph, found, &streams, &known);
         Some(styles.shaped(paragraph, text))
     }
 }
 
+/// Which way `text` goes in the place of `paragraph`, whatever lines are ended in it.
+pub(super) fn levels(paragraph: &Paragraph, text: &str) -> bidi::Paragraph {
+    let direction = match paragraph.rtl {
+        true => BaseDirection::RightToLeft,
+        false => BaseDirection::LeftToRight,
+    };
+    bidi::Paragraph::new(&as_one(text), direction)
+}
+
 /// The runs of a paragraph, each as the style of what is set anew in it.
-struct Styles<'s> {
+pub(super) struct Styles<'s> {
     page: &'s PageObjects,
     found: &'s Found,
-    /// The stream they are written in, and what its names stand for.
-    read: &'s StreamObjects,
-    names: &'s ReadScope<'s>,
+    /// The streams that draw them, the one they are written in the last.
+    streams: &'s [Stream<'s>],
     vertical: bool,
     known: &'s Known,
+    /// What has their fonts, where those can be given something.
+    editor: Option<&'s DocumentEditor>,
     /// What sets a text as each does, by its place in the stream.
     setters: BTreeMap<usize, Setter<'s>>,
     /// What all of them that are in a font show, by its name.
@@ -109,62 +119,83 @@ struct Styles<'s> {
 }
 
 impl<'s> Styles<'s> {
-    fn of(
+    pub(super) fn of(
         page: &'s PageObjects,
         paragraph: &Paragraph,
         found: &'s Found,
-        names: &'s ReadScope<'s>,
+        streams: &'s [Stream<'s>],
         known: &'s Known,
-    ) -> Option<Styles<'s>> {
-        Some(Styles {
+    ) -> Styles<'s> {
+        Styles {
             page,
             found,
-            read: page.source.drawn_by(&found.path)?,
-            names,
+            streams,
             vertical: paragraph.wmode == WritingMode::Vertical,
             known,
+            editor: None,
             setters: BTreeMap::new(),
             around: BTreeMap::new(),
-        })
+        }
+    }
+
+    /// The same, for an edit of what `editor` has.
+    pub(super) fn editing(self, editor: &'s DocumentEditor) -> Styles<'s> {
+        Styles {
+            editor: Some(editor),
+            ..self
+        }
+    }
+
+    /// What the names of the stream they are written in stand for.
+    pub(super) fn names(&self) -> Option<&'s ReadScope<'s>> {
+        self.streams.last().map(|stream| &*stream.names)
     }
 
     /// The run at `index` in the stream, and the state it is shown in.
-    fn run(&self, index: usize) -> Option<(&'s TextRun, &'s TextState)> {
+    pub(super) fn run(&self, index: usize) -> Option<(&'s TextRun, &'s TextState)> {
         let object = self
             .page
             .object(&ObjectId::within(&self.found.path, index))?;
         let ObjectKind::Text(run) = &object.kind else {
             return None;
         };
-        let state = &self.read.objects.get(index)?.state;
+        let state = &self.streams.last()?.read.objects.get(index)?.state;
         Some((run, &state.graphics.text))
     }
 
     /// The font of that run, by its name.
-    fn font(&self, index: usize) -> Option<&'s [u8]> {
+    pub(super) fn font(&self, index: usize) -> Option<&'s [u8]> {
         self.run(index)?.1.font.as_deref()
     }
 
     /// What sets a text as the run at `index` shows its own; `None` where its font is
     /// not among the names.
-    fn setter(&mut self, index: usize) -> Option<&mut Setter<'s>> {
+    pub(super) fn setter(&mut self, index: usize) -> Option<&mut Setter<'s>> {
         if !self.setters.contains_key(&index) {
             let (run, state) = self.run(index)?;
+            let names = self.names()?;
             let name = state.font.as_deref()?;
             let around = match self.around.get(name) {
                 Some(around) => Rc::clone(around),
                 None => {
-                    let shown = self
-                        .names
-                        .codes(name, |codes| codes.shown(self.shown_in(name)));
+                    let shown = names.codes(name, |codes| codes.shown(self.shown_in(name)));
                     let shown = Rc::new(shown?);
                     self.around.insert(name, Rc::clone(&shown));
                     shown
                 }
             };
-            let (names, known) = (self.names, self.known);
-            let setter = Setter::of(names, state, self.vertical, &run.glyphs, None, known)?;
-            self.setters.insert(index, setter.among(around));
+            let (known, own) = (self.known, &run.glyphs);
+            let streams = self.streams;
+            let language = self
+                .editor
+                .and_then(|editor| language_of(streams, index, editor));
+            let setter = Setter::of(names, state, self.vertical, own, language, known)?;
+            let setter = setter.among(around);
+            let setter = match self.editor {
+                Some(editor) => setter.editing(editor),
+                None => setter,
+            };
+            self.setters.insert(index, setter);
         }
         self.setters.get_mut(&index)
     }
@@ -185,7 +216,7 @@ impl<'s> Styles<'s> {
     /// The bytes `word` of `text` by the runs they are set as, `styled` having for each
     /// of its characters the byte of the one it is set as: characters that are drawn as
     /// one have the style of the first.
-    fn parts(
+    pub(super) fn parts(
         &self,
         text: &str,
         word: &Range<usize>,
@@ -212,12 +243,7 @@ impl<'s> Styles<'s> {
 
     /// What shows `text` in the place of `paragraph`, whose runs they are.
     fn shaped(&mut self, paragraph: &Paragraph, text: &str) -> Shaped {
-        // The way it goes is one of the paragraph, whatever lines are ended in it.
-        let direction = match paragraph.rtl {
-            true => BaseDirection::RightToLeft,
-            false => BaseDirection::LeftToRight,
-        };
-        let levels = bidi::Paragraph::new(&text.replace('\n', " "), direction);
+        let levels = levels(paragraph, text);
         let said = Said::of(text, &levels);
         let mut out = Shaped::default();
         // By the run each is of.
@@ -291,8 +317,10 @@ impl<'s> Styles<'s> {
         for (name, code) in runs.iter().zip(&*glyphs).filter_map(of) {
             asked.entry(name).or_default().insert(code);
         }
+        let names = self.names();
         let stated = asked.into_iter().flat_map(|(name, codes)| {
-            let stated = self.names.stated_glyphs(name, codes).into_iter();
+            let stated = names.map(|names| names.stated_glyphs(name, codes));
+            let stated = stated.unwrap_or_default().into_iter();
             stated.map(move |(code, glyph)| ((name, code), glyph))
         });
         let stated: HashMap<(&[u8], u32), u16> = stated.collect();

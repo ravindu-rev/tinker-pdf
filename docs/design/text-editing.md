@@ -134,9 +134,12 @@ A line reads as extraction reads it (ruling 14): its glyphs as they stand, marks
 their letters, in the logical order the bidi algorithm gives the drawn line, with a
 space where the glyphs stand apart as far as extraction has a space from. A glyph that
 says nothing and is drawn over a letter is of that, as the dots of an Arabic letter are
-in a font that has them apart. Glyphs in a sequence that states a text (14.9.4) read one by one where they say as much
-themselves, and are one unit with that text where they do not. Those on several lines
-that do not are read on the first of them.
+in a font that has them apart. One drawn between two letters is of a word with them, as
+the later parts of a syllable are where the first says all of it; but one that draws
+nothing either is a space, which a font may state no text for. Glyphs in a sequence that
+states a text (14.9.4) read one by one where they say as much themselves, and are one
+unit with that text where they do not. Those on several lines that do not are read on
+the first of them.
 
 Lines are joined into the paragraph's text by what a break between them stood for:
 
@@ -201,10 +204,11 @@ long, and no text costs the product of the two.
   them, whatever they read as: a ligature stays one, a letter shown by a code of its
   own keeps it, a kern is kept.
 - **A word that is not is set anew**, whole, since letters join and kern across all
-  of it. Each of its characters has the style of the character it stands for, by what
-  the two begin and end alike with; what stands for nothing has the style of what it
-  is put in the place of, or else of the character before it, or at the very beginning
-  after it.
+  of it. It stands for the word it is most like of those between the same two that
+  stay, by the letters the two begin and end alike with, one after another. Each of its
+  characters has the style of the character it stands for, by the same; what stands for
+  nothing has the style of what it is put in the place of, or else of the character
+  before it, or at the very beginning after it.
 - **A style is a run**: its font, its size, its spacing, its colour, its layer and its
   marked content all at once. No style is made that the paragraph has none of.
 
@@ -277,22 +281,50 @@ run, in a font of its own, and is named by a `FaceWarning`.
 
 ### The lines
 
-**Where a line ends is the layout crate's.** The paragraph is one block as wide as the
-box, white space kept, each word a run of text whose width is known already; `layout`
-breaks it by UAX #14, hangs the white space at a line's end, and keeps room for a hyphen
-at a soft one. A word too wide for the box is not broken: it does not fit.
+**Where a line ends is the layout crate's.** Its UAX #14 says where one may, which is
+what parts the words. How many of them a line holds is asked of `layout` for each line by
+itself, since each has a room of its own: the words are handed over as runs of text whose
+widths are known, white space kept, and what comes to stand on the first line of the block
+they make is the line. It hangs the white space at a line's end, and keeps room for a
+hyphen at a soft one. A word too wide for the box is not broken: it does not fit. A script
+that sets no space between its words and has none of its rules in UAX #14, as Thai, is
+broken at a space or where a line of the paragraph ended, for want of a dictionary.
 
 **Only what the edit reaches is broken again.** Lines before the first word changed
 stay, but for the one before it where that word begins its line, since the word may
 now fit there. Breaking goes on until a line begins with a word that an old line began
 with and every word from there on is the same: the lines from there on are the old ones,
-and are moved by whole lines where there are more or fewer of them than there were.
+and are moved by whole lines where there are more or fewer of them than there were, unless
+one of them has a place of its own by its number.
+
+**A line that ended by itself does so still.** One that had room for the next two words,
+or for the next and three ems more, was ended by whoever set the paragraph, as each line
+of an address is. It ends where it did as long as something tells where that was: the word
+it ended in, or the one the next began with. A line feed the new text has does the same.
+Every other line goes on as far as it can, whatever its end was: what a producer evened
+out over the paragraph is not told from what it could not avoid.
 
 **Where a line stands.** The first keeps its baseline. A line stands on the baseline of
 the old line of its number, and past the last of those a leading below the one before
-it. Along it, the line begins at the box's start after the first line's indent, ends at
-its end, or has its middle at the middle of it, as the paragraph is aligned; trailing
+it. Along it, as the paragraph is aligned, the line begins where the old lines after the
+first did, those that go on from the one before them best; ends where they did; or has
+its middle at the middle of theirs. The first begins where it did, and so does a line
+whose number had another place than the rest, as the second of a hanging indent. One that
+is held by its end or its middle stays inside the box as long as it fits it. Trailing
 white space is outside of it, as every reader has it.
+
+**What stands beside what.** Two words that stood side by side and still do are as far
+apart as they were. Others are apart by what the white space between them says: a space is
+as wide as the paragraph's are, and one that is a place, wider than that by more than an
+em, has what comes after it stand where it did while there is room. Glyphs that say
+nothing, a bullet's for one, go with what they stood beside, and what comes after one
+that begins the paragraph stays where it was. Where nothing shows the spaces between the
+words, and their font has none, none is shown between the new ones either.
+
+**A hyphen is shown where a line ends in it.** A soft hyphen of the text takes up no room
+inside a line and shows nothing there. At a line's end it is shown by the font's own or by
+its `-`, in a sequence that states U+00AD (14.9.4), so that the text reads back as it was
+given. One the paragraph had where a line ended is gone with the end of that line.
 
 **A justified line is filled by its word spaces** (ED-02.9): each is the paragraph's word
 spacing and an equal share of what is left of the box. A line with no space in it, as a

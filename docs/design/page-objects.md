@@ -746,6 +746,9 @@ holds what knows a document:
   of each page, `blocks.rs`, what the lines of the rest say, and `edges.rs`, how a
   paragraph is set; and `shaped.rs`, what a paragraph's fonts show another text by, over
   `words.rs`, which words of the two are the same;
+- `edits.rs`, what the texts paragraphs are to have ask of the runs that show them, over
+  `reflow.rs`, where each part of such a text stands, `pieces.rs`, what those parts are,
+  and `lines.rs`, how many of them a line holds;
 - `forms.rs`, the order the streams are worked out in and the choice between a
   form and a copy of it;
 - `write.rs`, what reaches the editor.
@@ -757,7 +760,8 @@ the scan of what draws each form, which redaction asks as well. The tests are
 `crates/tinker-pdf/tests/placeholders.rs`,
 `crates/tinker-pdf/tests/placeholder_faces.rs`,
 `crates/tinker-pdf/tests/font_gains.rs`,
-`crates/tinker-pdf/tests/text_editing.rs` and
+`crates/tinker-pdf/tests/text_editing.rs`,
+`crates/tinker-pdf/tests/paragraph_edits.rs` and
 `crates/tinker-pdf/tests/paragraph_fonts.rs`, the unit tests beside each module, and
 `crates/tinker-pdf/tests/fuzz_seeds.rs`.
 

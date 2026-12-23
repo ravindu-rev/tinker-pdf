@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
+use tinker_pdf_layout::grapheme;
 use tinker_pdf_layout::uax14::{opportunities, Tailoring};
 use tinker_pdf_layout::unicode::{line_break_class, Class};
 
@@ -25,31 +26,60 @@ pub(super) enum Was {
     Other(Vec<usize>),
 }
 
+/// `text` as the one paragraph it is, whatever lines are ended in it: each of what
+/// parts two paragraphs (UAX #9, class B) as white space of as many bytes.
+pub(super) fn as_one(text: &str) -> String {
+    let space = |c| match c {
+        '\n' | '\r' | '\u{1C}'..='\u{1E}' => ' ',
+        '\u{85}' => '\u{A0}',
+        '\u{2029}' => '\u{2003}',
+        c => c,
+    };
+    text.chars().map(space).collect()
+}
+
 /// Whether a line may end in `c`, which is then no part of it to be seen.
 pub(super) fn is_space(c: char) -> bool {
     c.is_whitespace() && line_break_class(c) != Class::GL
 }
 
-/// The words of `text`, what stands between two places a line may end (UAX #14),
-/// white space apart from them and a line feed by itself.
-fn words(text: &str) -> Vec<Range<usize>> {
+/// Whether a line ends at `c` whatever room it has (UAX #14, LB4 and LB5): at a line
+/// feed, a carriage return and their like.
+pub(super) fn is_end(c: char) -> bool {
+    let ends = [Class::BK, Class::CR, Class::LF, Class::NL];
+    ends.contains(&line_break_class(c))
+}
+
+/// The words of `text`, what stands between two places a line may end (UAX #14) that
+/// part no character from its marks, white space apart from them and what ends a line by
+/// itself.
+pub(super) fn words(text: &str) -> Vec<Range<usize>> {
+    let units = grapheme::units(text);
     let mut out: Vec<Range<usize>> = Vec::new();
     let mut from = 0;
     for end in opportunities(text, Tailoring::UAX14) {
+        if units.binary_search(&end.at).is_err() {
+            continue;
+        }
         let said = text.get(from..end.at).unwrap_or_default();
         let word = said.trim_end_matches(is_space);
         let mut at = from + word.len();
         if at > from {
             out.push(from..at);
         }
-        let mut open = false;
+        // What the last one of them goes on with.
+        let mut last = None;
         for c in said[word.len()..].chars() {
             let next = at + c.len_utf8();
-            match out.last_mut().filter(|_| open && c != '\n') {
+            let goes_on = last.is_some_and(|last| match (is_end(last), is_end(c)) {
+                (true, _) => (last, c) == ('\r', '\n'),
+                (false, ends) => !ends,
+            });
+            match out.last_mut().filter(|_| goes_on) {
                 Some(space) => space.end = next,
                 None => out.push(at..next),
             }
-            open = c != '\n';
+            last = Some(c);
             at = next;
         }
         from = end.at;
@@ -71,9 +101,20 @@ pub(super) fn compared(old: &str, new: &str, goes_on: impl Fn(usize) -> bool) ->
         numbers.push(*known.entry(word).or_insert(next));
     }
     let (numbers, others) = numbers.split_at(was.len());
-    let mut same = matched(numbers, others);
+    let mut likeness = Likeness {
+        old: (old, &was),
+        new: (new, &is),
+        left: LOOKED_AT,
+    };
+    let stands = matched(numbers, others, &mut likeness);
 
-    // What is drawn as one goes on as one.
+    // What is the same; and what is drawn as one goes on as one.
+    let same = stands.iter().zip(numbers);
+    let same = same.map(|(other, number)| {
+        let own = (*other)?;
+        (others.get(own) == Some(number)).then_some(own)
+    });
+    let mut same: Vec<Option<usize>> = same.collect();
     let mut at = 0;
     while at < was.len() {
         let next = |at: &usize| was.get(*at).is_some_and(|word| goes_on(word.start));
@@ -89,15 +130,15 @@ pub(super) fn compared(old: &str, new: &str, goes_on: impl Fn(usize) -> bool) ->
         at = end;
     }
 
-    // Between one that is the same and the next, what is gone and what has come.
-    let kept = same.iter().enumerate();
-    let kept = kept.filter_map(|(at, same)| Some((at, (*same)?)));
+    // Between one that stands for another and the next, what is gone and what has come.
+    let pairs = stands.iter().enumerate();
+    let pairs = pairs.filter_map(|(at, other)| Some((at, (*other)?)));
     let begins = |words: &[Range<usize>], at: usize, text: &str| {
         words.get(at).map_or(text.len(), |word| word.start)
     };
     let mut out = Vec::with_capacity(is.len());
     let (mut gone, mut come) = (0, 0);
-    for (at, other) in kept.chain([(was.len(), is.len())]) {
+    for (at, other) in pairs.chain([(was.len(), is.len())]) {
         let place = begins(&was, gone, old)..begins(&was, at, old);
         let said = begins(&is, come, new)..begins(&is, other, new);
         let mut styles = styled(old, place, new.get(said).unwrap_or_default()).into_iter();
@@ -108,10 +149,14 @@ pub(super) fn compared(old: &str, new: &str, goes_on: impl Fn(usize) -> bool) ->
                 was: Was::Other(styles.by_ref().take(letters).collect()),
             });
         }
-        if let (Some(same), Some(word)) = (was.get(at), is.get(other)) {
+        if let (Some(own), Some(word)) = (was.get(at), is.get(other)) {
+            let says = new.get(word.clone()).unwrap_or_default();
             out.push(Word {
                 of: word.clone(),
-                was: Was::Same(same.start),
+                was: match same.get(at).copied().flatten() {
+                    Some(_) => Was::Same(own.start),
+                    None => Was::Other(styled(old, own.clone(), says)),
+                },
             });
         }
         (gone, come) = (at + 1, other + 1);
@@ -157,11 +202,97 @@ fn styled(old: &str, gone: Range<usize>, new: &str) -> Vec<usize> {
 /// of the other.
 const DEEPEST: usize = 32;
 
-/// Which of `new` each of `old` is, where it is one: those the two begin with and end
-/// in, those between that stand once in each and in one order, and so on between
-/// those. Where nothing more is said of two stretches of as many words, those that are
-/// the same and stand at the same place.
-fn matched(old: &[usize], new: &[usize]) -> Vec<Option<usize>> {
+/// How many pairs of words of two texts are looked at for what they have in common: past
+/// what two paragraphs of a thousand words each have.
+const LOOKED_AT: usize = 1 << 20;
+
+/// How many letters of a word are, from either end.
+const LETTERS: usize = 32;
+
+/// What words of two texts that are not the same have in common.
+struct Likeness<'t> {
+    old: (&'t str, &'t [Range<usize>]),
+    new: (&'t str, &'t [Range<usize>]),
+    /// How many pairs may yet be looked at.
+    left: usize,
+}
+
+impl Likeness<'_> {
+    /// Which words of `was` and `is`, stretches of the two texts, stand for each other: in
+    /// one order, those that have the most letters alike together, of as many the first.
+    /// None where there are too many to look at.
+    fn pairs(&mut self, was: Range<usize>, is: Range<usize>) -> Vec<(usize, usize)> {
+        let (rows, columns) = (was.len() + 1, is.len() + 1);
+        let looked_at = was.len().saturating_mul(is.len());
+        if looked_at == 0 || looked_at > self.left {
+            return Vec::new();
+        }
+        self.left -= looked_at;
+        let (old, new) = (
+            letters(self.old, was.clone()),
+            letters(self.new, is.clone()),
+        );
+        let like = |row: usize, column: usize| match (old.get(row), new.get(column)) {
+            (Some(a), Some(b)) => alike(a, b),
+            _ => 0,
+        };
+        // The most that the words from each on have.
+        let mut most = vec![0; rows * columns];
+        for row in (0..was.len()).rev() {
+            for column in (0..is.len()).rev() {
+                let place = row * columns + column;
+                let paired = like(row, column) + most[place + columns + 1];
+                most[place] = paired.max(most[place + 1]).max(most[place + columns]);
+            }
+        }
+        let mut out = Vec::new();
+        let (mut row, mut column) = (0, 0);
+        while row < was.len() && column < is.len() {
+            let place = row * columns + column;
+            let own = like(row, column);
+            if own > 0 && most[place] == own + most[place + columns + 1] {
+                out.push((was.start + row, is.start + column));
+                (row, column) = (row + 1, column + 1);
+            } else if most[place] == most[place + 1] {
+                column += 1;
+            } else {
+                row += 1;
+            }
+        }
+        out
+    }
+}
+
+/// The letters of the words `of` of a text, in lower case; white space has none.
+fn letters((text, words): (&str, &[Range<usize>]), of: Range<usize>) -> Vec<Vec<char>> {
+    let words = words.get(of).unwrap_or_default().iter();
+    let letters = words.map(|word| {
+        let said = text.get(word.clone()).unwrap_or_default().chars();
+        let said = said.filter(|c| !is_space(*c));
+        said.flat_map(char::to_lowercase).collect()
+    });
+    letters.collect()
+}
+
+/// How much two words are like each other: twice as many letters as they begin and end
+/// alike with, and one more where they are of the same letters.
+fn alike(a: &[char], b: &[char]) -> usize {
+    let same = |(a, b): &(&char, &char)| a == b;
+    let begin = a.iter().zip(b).take(LETTERS).take_while(same).count();
+    let (rest, other) = (a[begin..].iter().rev(), b[begin..].iter().rev());
+    let end = rest.zip(other).take(LETTERS).take_while(same).count();
+    match begin + end {
+        0 => 0,
+        letters => 2 * letters + usize::from(a == b),
+    }
+}
+
+/// Which of `new` stands for each of `old`, where one does: those the two begin with and
+/// end in, those between that stand once in each and in one order, and so on between
+/// those. Where no more are the same, those that are most like each other; and of what is
+/// left between two of all these the ones at the same place, where there are as many, that
+/// are the same.
+fn matched(old: &[usize], new: &[usize], likeness: &mut Likeness<'_>) -> Vec<Option<usize>> {
     let mut out = vec![None; old.len()];
     let mut left = vec![(0..old.len(), 0..new.len(), DEEPEST)];
     while let Some((mut was, mut is, deeper)) = left.pop() {
@@ -173,11 +304,17 @@ fn matched(old: &[usize], new: &[usize]) -> Vec<Option<usize>> {
             (was.end, is.end) = (was.end - 1, is.end - 1);
             out[was.end] = Some(is.end);
         }
-        let once = match deeper {
+        let mut deeper = deeper;
+        let mut stands = match deeper {
             0 => Vec::new(),
             _ => once_in_each((old, was.clone()), (new, is.clone())),
         };
-        if once.is_empty() {
+        if stands.is_empty() && deeper > 0 {
+            stands = likeness.pairs(was.clone(), is.clone());
+            // Between two of those nothing is like anything.
+            deeper = 1;
+        }
+        if stands.is_empty() {
             for (at, other) in was.clone().zip(is.clone()) {
                 if was.len() == is.len() && old[at] == new[other] {
                     out[at] = Some(other);
@@ -186,7 +323,7 @@ fn matched(old: &[usize], new: &[usize]) -> Vec<Option<usize>> {
             continue;
         }
         let end = (was.end, is.end);
-        for (at, other) in once.into_iter().chain([end]) {
+        for (at, other) in stands.into_iter().chain([end]) {
             left.push((was.start..at, is.start..other, deeper - 1));
             if (at, other) != end {
                 out[at] = Some(other);
@@ -275,6 +412,11 @@ mod tests {
         };
         assert_eq!(cut("Two  words."), ["Two", "  ", "words."]);
         assert_eq!(cut(" a \n\nb"), [" ", "a", " ", "\n", "\n", "b"]);
+        // Whatever ends a line, a carriage return and its line feed as one.
+        assert_eq!(
+            cut("a\r\n b\u{2028}c\u{B}\r\u{85}"),
+            ["a", "\r\n", " ", "b", "\u{2028}", "c", "\u{B}", "\r", "\u{85}"]
+        );
         assert_eq!(
             cut("well-known soft\u{AD}ly a\u{A0}b"),
             ["well-", "known", " ", "soft\u{AD}", "ly", " ", "a\u{A0}b"]
@@ -283,6 +425,8 @@ mod tests {
             cut("\u{4F7F}\u{7528}\u{8005}\u{3002}"),
             ["\u{4F7F}", "\u{7528}", "\u{8005}\u{3002}"]
         );
+        // A space with a mark over it is a letter like another.
+        assert_eq!(cut("a \u{301}b c"), ["a \u{301}b", " ", "c"]);
         assert!(cut("").is_empty());
     }
 
@@ -318,6 +462,60 @@ mod tests {
         );
         assert_eq!(shown("", "new"), ["new=???"]);
         assert!(shown("gone", "").is_empty());
+    }
+
+    /// A word that is not the same stands for the one it is most like, and what is between
+    /// two that do for what was: a label stays one, whatever it is made longer by.
+    #[test]
+    fn a_word_stands_for_the_one_it_is_most_like() {
+        assert_eq!(
+            shown("Name: A value", "Family name: Some value"),
+            [
+                "Family=NNNNNN",
+                " =N",
+                "name:=Name:",
+                "[ ]",
+                "Some=AAAA",
+                "[ ]",
+                "[value]"
+            ]
+        );
+        assert_eq!(
+            shown("Note: x y z", "The full footnotes: q z"),
+            [
+                "The=NNN",
+                " =N",
+                "full=NNNN",
+                " =N",
+                "footnotes:=NNNNNNNNN:",
+                "[ ]",
+                "q=x",
+                "[ ]",
+                "[z]"
+            ]
+        );
+        // Of as many letters alike the word itself, and then the first.
+        assert_eq!(
+            shown("so a word or a word is", "so the words of a word are"),
+            [
+                "[so]",
+                "[ ]",
+                "the=aaa",
+                "[ ]",
+                "words=wordd",
+                "[ ]",
+                "of=or",
+                "[ ]",
+                "[a]",
+                "[ ]",
+                "[word]",
+                "[ ]",
+                "are=iii"
+            ]
+        );
+        let long = |word: &str| [word; 2_000].join(" ");
+        let compared = compared(&long("one"), &long("two"), |_| false);
+        assert_eq!(compared.len(), 3_999, "past what is looked at");
     }
 
     /// Each character of a word set anew is set as the one it stands for, and what

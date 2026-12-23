@@ -9,9 +9,9 @@ use tinker_pdf_content::{
 };
 use tinker_pdf_cos::{decode_text_string, Resolve};
 
-use super::carry::{scope_at, Carry, Drawn};
+use super::carry::{scope_at, Carry, Drawn, Stream};
 use super::codes::Lacks;
-use super::cuts::{cut, whole, Cut};
+use super::cuts::{cut, laid, whole, Cut, Items};
 use super::parameters::{set_here, Parameter, Parameters};
 use super::placeholders::one_line;
 use super::remove::{displacement, spacings, write_displacement};
@@ -46,11 +46,16 @@ pub(super) struct Words {
     /// The glyphs something else is shown in place of, in their order, where the
     /// rest stay as they are: asked for by itself.
     pub(super) cuts: Vec<Cut>,
+    /// All it shows, each of it where a paragraph has it: asked for by itself too.
+    pub(super) items: Option<Items>,
 }
 
 impl Words {
     pub(super) fn is_empty(&self) -> bool {
-        self.text.is_none() && self.font.is_none() && self.cuts.is_empty()
+        let Words {
+            text, font, cuts, ..
+        } = self;
+        text.is_none() && font.is_none() && cuts.is_empty() && self.items.is_none()
     }
 
     /// Whether the size asked for is one `Tf` admits.
@@ -118,6 +123,8 @@ pub(super) struct Shown {
     /// Where they leave the pen, shown where the run stands, for operators its
     /// stream was not read with the names of.
     pen: Option<Matrix>,
+    /// Whether they set the matrices themselves.
+    is_placed: bool,
 }
 
 impl Shown {
@@ -127,6 +134,7 @@ impl Shown {
             state,
             operators,
             pen: None,
+            is_placed: false,
         }
     }
 
@@ -134,6 +142,14 @@ impl Shown {
     pub(super) fn ending(self, pen: Matrix) -> Shown {
         Shown {
             pen: Some(pen),
+            ..self
+        }
+    }
+
+    /// The same, for operators that set the matrices themselves.
+    pub(super) fn placed(self) -> Shown {
+        Shown {
+            is_placed: true,
             ..self
         }
     }
@@ -255,6 +271,9 @@ fn show_in_place(
     }
     with.extend_from_slice(&shown.operators);
     let reads = rewrite.reads_from(run.span.end);
+    if shown.is_placed {
+        return rewrite.put_back(index, reads, &run.after);
+    }
     if reads.pen.is_none() {
         return Ok(());
     }
@@ -306,6 +325,9 @@ pub(super) fn reworded(
     // A path drawn later begins at the point a procedure of it left.
     if drawn.is_some_and(|drawn| drawn.read_later) {
         return Err(rewrite.entangled(index));
+    }
+    if let Some(items) = &words.items {
+        return laid(rewrite, edited, state, items, editor, scope);
     }
     if !words.cuts.is_empty() {
         return cut(rewrite, edited, state, &words.cuts, editor, scope);
@@ -449,15 +471,14 @@ pub(super) fn put_back(
     Ok(carry.out)
 }
 
-/// The language of what the object at `index` shows: that of the innermost
-/// sequence it stands in that states one (14.9.2), or the document's.
+/// The language of what the object at `index` of the last of `streams` shows: that of
+/// the innermost sequence it stands in that states one (14.9.2), or the document's.
 pub(super) fn language_of(
-    rewrite: &Rewrite<'_>,
+    streams: &[Stream<'_>],
     index: usize,
     editor: &DocumentEditor,
 ) -> Option<String> {
-    let streams = rewrite.streams;
-    let own = rewrite.read.objects.get(index)?.scope;
+    let own = streams.last()?.read.objects.get(index)?.scope;
     for (at, stream) in streams.iter().enumerate().rev() {
         let mut scope = scope_at(streams, at, own);
         while let Some(of) = scope.and_then(|scope| stream.read.scopes.get(scope)) {

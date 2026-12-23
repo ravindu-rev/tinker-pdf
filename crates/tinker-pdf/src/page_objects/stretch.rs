@@ -76,6 +76,8 @@ pub(super) struct Written {
     pub(super) string: usize,
     /// Its code in that string.
     pub(super) bytes: Range<usize>,
+    /// How far it moves the pen.
+    pub(super) moves: Moves,
     /// The text matrix it is placed by.
     pub(super) from: Matrix,
     /// The text matrix it leaves, moved on by its spacing as well.
@@ -107,6 +109,7 @@ pub(super) fn written(run: &TextRun, state: &TextState, font: &Font) -> Option<V
                     out.push(Written {
                         string,
                         bytes: at..end,
+                        moves,
                         from: pen,
                         to,
                     });
@@ -252,6 +255,11 @@ pub(super) struct Stood {
 }
 
 impl Stood {
+    /// The spacing after it.
+    pub(super) fn spacing(&self) -> f64 {
+        self.pen - self.to
+    }
+
     fn middle(&self) -> f64 {
         (self.from + self.to) / 2.0
     }
@@ -727,16 +735,39 @@ impl Stretch {
         self.in_order(self.units(stating, &BTreeMap::new()))
     }
 
-    /// What the stretch reads as as a line, as extraction reads one: a space
-    /// stands where the glyphs do apart, and the sequences in `given` read as they
-    /// have it.
-    pub(super) fn line(&self, stating: &Stating<'_>, given: &BTreeMap<usize, &str>) -> Reading {
+    /// What the stretch reads as as a line, as extraction reads one, `names` the names
+    /// of its stream: a space stands where two glyphs that say something do apart, what
+    /// is drawn between them that says nothing itself being of a word with them; and the
+    /// sequences in `given` read as they have it.
+    pub(super) fn line(
+        &self,
+        stating: &Stating<'_>,
+        names: &PageResources,
+        given: &BTreeMap<usize, &str>,
+    ) -> Reading {
+        // What a sequence has said on a line before is said all the same.
+        let went_before = |unit: &Unit| {
+            let given = unit.stated.filter(|scope| given.contains_key(scope));
+            let text = given.and_then(|scope| stating.text(scope));
+            text.is_some_and(|text| !text.is_empty())
+        };
         let mut units: Vec<Unit> = Vec::new();
+        let mut said: Option<usize> = None;
         for unit in self.units(stating, given) {
-            let parted = units.last().is_some_and(|before| {
+            if unit.text.is_empty() && !went_before(&unit) {
+                units.push(unit);
+                continue;
+            }
+            let before = said.and_then(|before| units.get(before..)?.split_first());
+            let parted = before.is_some_and(|(before, silent)| {
                 let blank = before.text.ends_with(char::is_whitespace)
                     || unit.text.starts_with(char::is_whitespace);
-                !blank && self.gap(before, &unit) > INSERTED_SPACE_GAP
+                let seen = |unit: &&Unit| {
+                    let glyphs = self.glyphs.get(unit.glyphs.clone()).unwrap_or_default();
+                    let mut glyphs = glyphs.iter();
+                    glyphs.any(|glyph| is_seen(glyph, stating.read, names))
+                };
+                !blank && self.is_parted(before, silent.iter().filter(seen), &unit)
             });
             if parted {
                 units.push(Unit {
@@ -746,6 +777,7 @@ impl Stretch {
                     stated: None,
                 });
             }
+            said = Some(units.len());
             units.push(unit);
         }
         self.in_order(units)
@@ -914,15 +946,57 @@ impl Stretch {
         if before.glyphs.is_empty() || after.glyphs.is_empty() {
             return 0.0;
         }
-        let of = |unit: &Unit| self.glyphs.get(unit.glyphs.clone()).unwrap_or_default();
-        let ends = of(before).iter().map(|glyph| glyph.pen.max(glyph.to));
-        let end = ends.fold(f64::NEG_INFINITY, f64::max);
-        let begins = of(after).iter().map(|glyph| glyph.from);
-        let begin = begins.fold(f64::INFINITY, f64::min);
-        let ems = of(before).iter().chain(of(after)).map(|glyph| glyph.em);
-        let em = ems.fold(0.0, f64::max);
-        (begin - end) / em
+        let ((_, end, em), (begin, _, other)) = (self.reach(before), self.reach(after));
+        (begin - end) / em.max(other)
     }
+
+    /// Whether a reader sees a space somewhere from `before` to `after`, `between` them
+    /// what is drawn there, as it stands.
+    fn is_parted<'u>(
+        &self,
+        before: &'u Unit,
+        between: impl Iterator<Item = &'u Unit>,
+        after: &'u Unit,
+    ) -> bool {
+        if self.gap(before, after) <= INSERTED_SPACE_GAP {
+            return false;
+        }
+        let ((_, mut end, em), (_, _, other)) = (self.reach(before), self.reach(after));
+        let space = INSERTED_SPACE_GAP * em.max(other);
+        between.chain([after]).any(|unit| {
+            let (begin, to, _) = self.reach(unit);
+            let parted = begin - end > space;
+            end = end.max(to);
+            parted
+        })
+    }
+
+    /// Where `unit` begins along the baseline and where it leaves the pen, and an em of it.
+    fn reach(&self, unit: &Unit) -> (f64, f64, f64) {
+        let glyphs = self.glyphs.get(unit.glyphs.clone()).unwrap_or_default();
+        let none = (f64::INFINITY, f64::NEG_INFINITY, 0.0);
+        glyphs.iter().fold(none, |(begin, end, em), glyph| {
+            let to = glyph.pen.max(glyph.to);
+            (begin.min(glyph.from), end.max(to), glyph.em.max(em))
+        })
+    }
+}
+
+/// Whether anything is known to be drawn by `glyph`, of the stream `read` whose names
+/// `names` has. What says nothing and draws nothing is a space, as far as a reader sees.
+fn is_seen(glyph: &Stood, read: &StreamObjects, names: &PageResources) -> bool {
+    let object = read.objects.get(glyph.run);
+    let shown = object.and_then(|object| match &object.kind {
+        ObjectKind::Text(run) => {
+            let font = object.state.graphics.text.font.as_deref()?;
+            Some((font, run.glyphs.get(glyph.glyph)?.code))
+        }
+        _ => None,
+    });
+    shown.is_some_and(|(font, code)| {
+        FontSource::glyph_ink(names, font, code).is_some()
+            || FontSource::type3_glyph(names, font, code).is_some()
+    })
 }
 
 #[cfg(test)]

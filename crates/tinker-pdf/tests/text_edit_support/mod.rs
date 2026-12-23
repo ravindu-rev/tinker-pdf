@@ -10,7 +10,7 @@
 
 use std::sync::LazyLock;
 
-use tinker_pdf::page_objects::{self, ObjectId, ObjectKind, PageObjects};
+use tinker_pdf::page_objects::{self, ObjectId, ObjectKind, PageObjects, ParagraphEdit};
 use tinker_pdf::{
     Bitmap, Dict, Document, DocumentBuilder, DocumentEditor, Glyph, ObjRef, Object, Quad,
     RenderOptions, WriteMode, WriteOptions,
@@ -278,6 +278,32 @@ pub fn shown(document: &Document, index: u32) -> Vec<Shown> {
         }
     }
     out
+}
+
+/// The same without its white space, a line after another from the top of the page down and
+/// each from left to right.
+#[track_caller]
+pub fn seen(document: &Document, index: u32) -> Vec<Shown> {
+    let mut glyphs = shown(document, index);
+    glyphs.retain(|glyph| !glyph.text.trim().is_empty());
+    let line = |glyph: &Shown| (glyph.at.1 * 1e3).round();
+    glyphs.sort_by(|a, b| line(b).total_cmp(&line(a)).then(a.at.0.total_cmp(&b.at.0)));
+    glyphs
+}
+
+/// `document` with each paragraph of its first page `edits` names saying the text it has
+/// for it, saved both ways; `faces` at hand. Nothing is told of it.
+#[track_caller]
+pub fn reworded(label: &str, document: &Document, edits: &[(usize, &str)]) -> Document {
+    let mut editor = document.editor();
+    let page = read(&editor, 0);
+    let edits = edits.iter();
+    let edits = edits.map(|(index, text)| ParagraphEdit::new(*index, *text));
+    let edits: Vec<ParagraphEdit> = edits.collect();
+    let edited = page_objects::edit_paragraphs(&mut editor, &page, &edits, &[]);
+    let edited = edited.unwrap_or_else(|refused| panic!("{label}: {refused}"));
+    assert_eq!(edited.warnings, [], "{label}");
+    saved(label, &editor)
 }
 
 /// What page `index` of `document` reads as, line for line.

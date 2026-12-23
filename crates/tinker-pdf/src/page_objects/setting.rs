@@ -20,8 +20,9 @@ use super::carry::Known;
 use super::clusters::{clusters, is_drawn_over, join, leans_on_others};
 use super::codes::{marks_nothing, Codes, Finds, Lacks, ShownBy, Spelled, LIGATURE};
 use super::faces::{em_of, Face, FaceWarning, Lent, Style, Wanted};
-use super::gains::{as_read, natural, Coded, Place};
+use super::gains::{as_read, as_shown, natural, Coded, Place};
 use super::own::{Cluster, OwnGlyph, Program};
+use super::rewrite::write_matrix;
 use super::scope::ReadScope;
 use super::stretch::Moves;
 use super::{ObjectId, ShownGlyph};
@@ -139,14 +140,7 @@ impl Set {
     /// What its caller may want to know of it, where the run `object` shows it.
     pub(super) fn warnings(&self, object: &ObjectId) -> Vec<FaceWarning> {
         let elsewhere = self.elsewhere.iter();
-        let warnings = elsewhere.map(|Elsewhere { text, face }| {
-            let (object, text) = (object.clone(), text.clone());
-            match face.clone() {
-                Some(face) => FaceWarning::Fallback { object, text, face },
-                None => FaceWarning::NotDrawn { object, text },
-            }
-        });
-        warnings.collect()
+        elsewhere.map(|of| of.warning(object)).collect()
     }
 }
 
@@ -158,15 +152,35 @@ struct Elsewhere {
     face: Option<String>,
 }
 
+impl Elsewhere {
+    /// What the caller may want to know of it, where the run `object` shows it.
+    fn warning(&self, object: &ObjectId) -> FaceWarning {
+        let (object, text) = (object.clone(), self.text.clone());
+        match self.face.clone() {
+            Some(face) => FaceWarning::Fallback { object, text, face },
+            None => FaceWarning::NotDrawn { object, text },
+        }
+    }
+}
+
 /// Characters of a text not shown in its run's own font, by their bytes in it, and
 /// the face that draws them, where one does.
-type Share = (Range<usize>, Option<Rc<Face>>);
+pub(super) type Share = (Range<usize>, Option<Rc<Face>>);
+
+/// What the caller may want to know of `shares` of `text`, which the run `object`
+/// shows.
+pub(super) fn warnings(text: &str, shares: Vec<Share>, object: &ObjectId) -> Vec<FaceWarning> {
+    let told = told(text, shares).into_iter();
+    told.map(|of| of.warning(object)).collect()
+}
 
 /// What `shares` of `text` come to, in the order they read: those of one face with
 /// nothing to see between them are one, and one with nothing to see is none.
 fn told(text: &str, mut shares: Vec<Share>) -> Vec<Elsewhere> {
     let nothing = |of: Range<usize>| text.get(of).is_none_or(|of| of.chars().all(marks_nothing));
-    shares.retain(|(of, _)| !nothing(of.clone()));
+    // A soft hyphen by itself is shown where a line ends in it.
+    let hyphen = |of: Range<usize>| text.get(of).is_some_and(|of| of.chars().eq([SOFT_HYPHEN]));
+    shares.retain(|(of, _)| !nothing(of.clone()) || hyphen(of.clone()));
     crate::sort::by_key(&mut shares, |(of, _)| of.start);
     let mut joined: Vec<Share> = Vec::new();
     for (of, face) in shares {
@@ -385,21 +399,13 @@ impl<'s> Setter<'s> {
     ) -> Vec<(OwnGlyph, Option<Spelled>)> {
         let (name, resources) = (self.name, self.resources);
         if let [glyph] = &glyphs[..] {
-            // A character that nothing beside it changes is shown as it is already: by
-            // a small capital or a figure of another style, where the text has those.
-            let mut characters = text.chars();
-            let only = characters.next().filter(|_| characters.next().is_none());
-            let plain = only.filter(|c| glyph.id.is_some_and(|id| program.is_plain(*c, id)));
-            let shown = plain.and_then(|_| self.finds.shown(text));
-            let glyphs = shown.map(|code| resources.stated_glyphs(name, [code.code]));
-            let id = glyphs.and_then(|glyphs| Some(glyphs.first()?.1));
-            if let (Some(code), Some(id)) = (shown, id) {
+            if let Some((code, id)) = self.as_shown(program, text, glyph) {
                 let shown = OwnGlyph {
                     id: Some(id),
                     text: text.to_owned(),
                     ..glyph.clone()
                 };
-                return vec![(shown, Some(code.clone()))];
+                return vec![(shown, Some(code))];
             }
         }
         let coded = glyphs.into_iter().map(|glyph| {
@@ -411,13 +417,28 @@ impl<'s> Setter<'s> {
         coded.collect()
     }
 
+    /// The code that glyphs shown already have for `text`, and which glyph of `program`
+    /// that is, where `glyph` alone draws it: a character that nothing beside it
+    /// changes is shown as it is already, by a small capital or a figure of another
+    /// style where the text has those.
+    fn as_shown(&self, program: &Program, text: &str, glyph: &OwnGlyph) -> Option<(Spelled, u16)> {
+        let mut characters = text.chars();
+        let only = characters.next().filter(|_| characters.next().is_none())?;
+        let is_plain = glyph.id.is_some_and(|id| program.is_plain(only, id));
+        let code = self.finds.shown(text).filter(|_| is_plain)?;
+        let glyphs = self.resources.stated_glyphs(self.name, [code.code]);
+        Some((code.clone(), glyphs.first()?.1))
+    }
+
     /// The glyphs of the run's own program that show the characters `places` of
-    /// `characters`, in the order they read: by where each stretch of them that shows
-    /// all or nothing begins, and up to which character it goes. `begins` is where a
-    /// stretch may begin.
+    /// `characters`, which are of the bytes `word` of the text or a word by themselves,
+    /// in the order they read: by where each stretch of them that shows all or nothing
+    /// begins, and up to which character it goes. `begins` is where a stretch may
+    /// begin.
     fn by_glyphs(
         &self,
         said: &Said<'_>,
+        word: Option<&Range<usize>>,
         characters: &[(usize, char)],
         places: Range<usize>,
         begins: &[usize],
@@ -429,8 +450,9 @@ impl<'s> Setter<'s> {
             return out;
         };
         let of = bytes_of(said, characters, &places);
+        let word = word.unwrap_or(&of);
         let (column, size) = (self.vertical, self.size());
-        let clusters = program.draws(said, &of, &of, column, size);
+        let clusters = program.draws(said, word, &of, column, size);
         for group in groups(said, characters, begins, places, clusters) {
             let Group { places, glyphs } = group;
             let shown = |glyphs| self.owned(editor, &program, glyphs);
@@ -439,7 +461,7 @@ impl<'s> Setter<'s> {
             } else if places.len() > 1 {
                 // There may be codes for the letters of a ligature that has none.
                 let part = bytes_of(said, characters, &places);
-                let letters = program.letters(said, &of, &part, column, size);
+                let letters = program.letters(said, word, &part, column, size);
                 for Group { places, glyphs } in groups(said, characters, begins, places, letters) {
                     if let Some(glyphs) = glyphs.and_then(shown) {
                         out.insert(places.start, (places.end, glyphs));
@@ -460,6 +482,13 @@ impl<'s> Setter<'s> {
         glyphs: Vec<(usize, OwnGlyph)>,
     ) -> Option<Vec<SetGlyph>> {
         let (resources, name, vertical) = (self.resources, self.name, self.vertical);
+        if let [(cluster, glyph)] = &glyphs[..] {
+            let shown = self.as_shown(program, &glyph.text, glyph);
+            let coded = shown.and_then(|(code, _)| as_shown(resources, name, code, vertical));
+            if let Some(coded) = coded {
+                return Some(vec![self.own_glyph(glyph.clone(), coded, *cluster)]);
+            }
+        }
         let read = glyphs.iter().map(|(_, glyph)| {
             let held = glyph.id.is_some();
             held.then(|| as_read(resources, name, program, glyph, vertical))
@@ -642,21 +671,98 @@ impl<'s> Setter<'s> {
             // 9.7.4.3 has a column go down whatever it holds.
             let turns = level.is_rtl() && !self.vertical;
             let characters = characters.get(places.clone()).unwrap_or_default();
-            let mut glyphs = self.stretch(&said, characters, turns, &mut shares)?;
+            let mut glyphs = self.stretch(&said, None, characters, turns, &mut shares)?;
             tie(&mut glyphs, turns);
             set.glyphs.append(&mut glyphs);
         }
-        self.part(&mut set.glyphs);
-        set.off = place(&mut set.glyphs, self.text, self.vertical, self.spaces);
+        self.end(&mut set);
         set.elsewhere = told(text, shares);
         Ok(set)
     }
 
+    /// Has each of the glyphs of `set` stand where it is to.
+    fn end(&self, set: &mut Set) {
+        self.part(&mut set.glyphs);
+        set.off = place(&mut set.glyphs, self.text, self.vertical, self.spaces);
+    }
+
+    /// The bytes `of` of a text, which are of the word `word` of it and stand at the one
+    /// level that `turns` them or does not, as the run's own font shows what it can of
+    /// them ([`Setter::in_own`]) and other faces the rest; and what those show.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Setter::set`].
+    pub(super) fn piece(
+        &mut self,
+        said: &Said<'_>,
+        word: &Range<usize>,
+        of: &Range<usize>,
+        turns: bool,
+    ) -> Result<(Set, Vec<Share>), Lacks> {
+        let turns = turns && !self.vertical;
+        let text = said.text.get(of.clone()).unwrap_or_default();
+        let characters = text.char_indices().map(|(at, c)| (of.start + at, c));
+        let characters: Vec<(usize, char)> = characters.collect();
+        let mut shares = Vec::new();
+        let mut set = Set {
+            glyphs: self.stretch(said, Some(word), &characters, turns, &mut shares)?,
+            ..Set::default()
+        };
+        tie(&mut set.glyphs, turns);
+        self.end(&mut set);
+        Ok((set, shares))
+    }
+
+    /// The hyphen a line ends in where the soft one at the byte `at` of a text is, by the
+    /// code of the run's own font for that or as a hyphen that stands for it; and what
+    /// other faces show of it.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Setter::set`].
+    pub(super) fn hyphen(&mut self, at: usize) -> Result<(Set, Vec<Share>), Lacks> {
+        let mut shares = Vec::new();
+        let glyphs = match self.next(&[(at, SOFT_HYPHEN)], false) {
+            Ok((glyph, _)) => vec![glyph],
+            Err(_) => {
+                let paragraph = Paragraph::new("-", BaseDirection::LeftToRight);
+                let said = Said::of("-", &paragraph);
+                let mut glyphs = self.stretch(&said, None, &[(0, '-')], false, &mut shares)?;
+                for glyph in &mut glyphs {
+                    (glyph.text, glyph.cluster) = (SOFT_HYPHEN.to_string(), at);
+                }
+                for (of, _) in &mut shares {
+                    *of = at..at + SOFT_HYPHEN.len_utf8();
+                }
+                glyphs
+            }
+        };
+        let mut set = Set {
+            glyphs,
+            ..Set::default()
+        };
+        self.end(&mut set);
+        Ok((set, shares))
+    }
+
+    /// How far on in ems a code of the run's own font for one of `characters` moves the
+    /// pen, the spacing after it not counted: the first of them that has one.
+    pub(super) fn wide(&mut self, characters: &[char]) -> Option<f64> {
+        let code = |c: &char| self.next(&[(0, *c)], false).ok();
+        let (glyph, _) = characters.iter().find_map(code)?;
+        let sign = if self.vertical { -1.0 } else { 1.0 };
+        Some(sign * glyph.moves.advance / self.text.size).filter(|wide| wide.is_finite())
+    }
+
     /// The glyphs that show `characters`, which stand at one level, in the order
-    /// they read; `shares` are told of what the run's own font does not show.
+    /// they read; `shares` are told of what the run's own font does not show. The
+    /// glyphs of its program come before its codes where they are of the word `word`
+    /// of a paragraph.
     fn stretch(
         &mut self,
         said: &Said<'_>,
+        word: Option<&Range<usize>>,
         characters: &[(usize, char)],
         turns: bool,
         shares: &mut Vec<Share>,
@@ -666,11 +772,24 @@ impl<'s> Setter<'s> {
         let mut out = Vec::new();
         // What glyphs of the run's own program show, as far as it was asked.
         let (mut by_glyphs, mut asked) = (BTreeMap::new(), 0);
+        if word.is_some() {
+            asked = characters.len();
+            by_glyphs = self.by_glyphs(said, word, characters, 0..asked, &begins);
+        }
         // What one face shows is shaped together, as far as it goes on.
         let mut open: Option<(Rc<Face>, Range<usize>)> = None;
         let mut at = 0;
         while at < characters.len() {
-            let (glyphs, until, lacks) = self.own(characters, at, &begins, turns);
+            if let Some((until, glyphs)) = by_glyphs.remove(&at) {
+                self.close(said, characters, open.take(), &mut out)?;
+                out.extend(glyphs);
+                at = until;
+                continue;
+            }
+            // Codes show what is before the next of them.
+            let next = by_glyphs.range(at..).next();
+            let next = next.map_or(characters.len(), |(next, _)| *next);
+            let (glyphs, until, lacks) = self.own(&characters[..next], at, &begins, turns);
             if until > at {
                 self.close(said, characters, open.take(), &mut out)?;
                 out.extend(glyphs);
@@ -695,16 +814,13 @@ impl<'s> Setter<'s> {
                     Some(_) => end,
                     None => {
                         let until = self.gap(characters, at, &begins, turns);
-                        by_glyphs = self.by_glyphs(said, characters, at..until, &begins);
+                        by_glyphs = self.by_glyphs(said, None, characters, at..until, &begins);
                         until
                     }
                 };
-            }
-            if let Some((until, glyphs)) = by_glyphs.remove(&at) {
-                self.close(said, characters, open.take(), &mut out)?;
-                out.extend(glyphs);
-                at = until;
-                continue;
+                if by_glyphs.contains_key(&at) {
+                    continue;
+                }
             }
             // White space is shown in no other face, but where one goes on over it.
             let blank = |(_, c): &(usize, char)| default_ignorable(*c) || is_blank(*c);
@@ -1145,8 +1261,11 @@ impl<'s> Setter<'s> {
     }
 }
 
-/// How wide a space is down a column, in a font that has none, in ems.
-const SPACE_EMS: f64 = 0.25;
+/// How wide a space is in a font that has none, in ems.
+pub(super) const SPACE_EMS: f64 = 0.25;
+
+/// What says where a word may be parted at the end of a line, and is seen nowhere else.
+pub(super) const SOFT_HYPHEN: char = '\u{AD}';
 
 /// How wide white space is that is not as wide as a font's space.
 enum Wide {
@@ -1449,6 +1568,12 @@ impl Showing {
             Token::DictClose,
         ];
         write_operation(&mut self.out, &operands, b"BDC");
+    }
+
+    /// Has what is shown next stand at `place`.
+    pub(super) fn place(&mut self, place: &Matrix) {
+        self.flush();
+        write_matrix(&mut self.out, place, b"Tm");
     }
 
     fn flush(&mut self) {

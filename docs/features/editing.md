@@ -1551,6 +1551,51 @@ where it has one (`a_glyph_of_no_code_is_told`); the characters nothing shows ar
 once each, and white space is never one (`white_space_is_never_missing`). Nothing is
 changed by it.
 
+`edit_paragraphs(editor, page, edits, faces)` has paragraphs of a page say other texts,
+each by a `ParagraphEdit`: which paragraph, by its place among the page's, and all that
+it is to say. The text is laid out where the old one stood
+(`a_reflowed_paragraph_stays_in_its_box`, `any_change_reads_back`):
+
+- **what stays the same stays as it is.** A word the paragraph had keeps the glyphs it
+  was shown by and what stands between them, and a run no word of which changes or moves
+  is not written (`what_stays_the_same_is_shown_as_it_was`). A word that changed is set
+  anew, each of its characters with the font, the size, the colour and the spacing of
+  the one it stands for (`new_text_is_set_as_what_it_stands_for`), out of the faces that
+  show a placeholder's value;
+- **only the lines a change reaches are broken again**: from the one before the first
+  word changed, which may have room for more, up to where a line begins with a word that
+  began one and all after it is the same. The lines from there on stay, or move whole by
+  as many lines as there are more or fewer
+  (`what_follows_a_change_stands_where_it_can`). A line holds the words that fit the box
+  from where it begins, by the layout crate's line breaking (UAX #14), and one that fits
+  no line stands on one by itself;
+- **a line stands where one of the paragraph did**: on the baseline of the one of its
+  number, and past the last a leading below the one before it. It begins where the
+  paragraph's lines begin, ends where they end or has its middle where theirs is, as the
+  paragraph is aligned. The indent of the first line stays, and so does a place of its
+  own a later one has;
+- **a line that ended by itself ends there still**, as the lines of an address do, which
+  had room for what comes next; and so does one at each line feed of the new text
+  (`a_line_that_ends_by_itself_does_so_still`);
+- **a word is parted at a soft hyphen, U+00AD**, where a line ends in it and nowhere
+  else. The hyphen that is shown there is in a sequence that states it, so the text
+  reads back with it, and one that was shown for that alone is taken off where no line
+  ends in it any more (`a_word_is_parted_where_a_line_ends_in_it`);
+- **what stands apart stays apart**: a bullet that has no text and what comes after it,
+  a value after its label and a wide space (`a_bullet_and_a_tab_stay_where_they_are`),
+  and the words of a font that has no space (`words_that_stand_apart_go_on_to`).
+
+The lines of a justified paragraph are broken as the others, and those that are set anew
+begin at its start with the spaces of a line nothing stretches. A text longer than the
+box has room for goes on below it.
+
+A paragraph that is to say nothing is taken off, what it says already is no change, and
+one the page has not is refused as `EditError::NoSuchParagraph`
+(`a_paragraph_is_named_by_its_place`). One a form draws is edited where it is drawn and
+nowhere else (`a_paragraph_of_a_form_is_edited_there`). The list applies whole or not at
+all, as `apply`'s does. What is drawn beside the text — an underline, the rectangle of a
+link — is no part of it and stays where it is.
+
 **Transactions.** `transaction(|tx| ...)` snapshots every field an edit
 changes — the objects written and deleted, the object-number counter, the
 page order, the trailer entries, whether anything came from an encrypted
@@ -2934,7 +2979,7 @@ password that opens it.
 | A text down a column, a run's or a placeholder's value, with a character neither the run's font nor any face at hand shows | `EditError::NoCode` and `NoGlyph`, and nothing written (`a_value_nothing_shows_changes_nothing`) | along a line it would go in a standard font under its name, and a simple font writes down no column. A face that has it, handed over, shows it | 9.7.4.3 |
 | Embedding a face for a value from a program that is no `sfnt`, a bare CFF or a Type 1, or one whose licence keeps it out of a document | the face is passed over for the next at hand, and `FaceWarning` names the one that was used | the shaper reads an `sfnt`'s tables; what the licence of a face forbids is not this engine's to do | 9.9.1 |
 | Finding a placeholder over the end of a line, or one part of which a page draws and a form it draws the rest | it is not found: its `count` is 0 | its value has one line to stand on, and nothing on a page says that the text of one line goes on in another. Permanent | — |
-| Saying again what a structure element says of text that is replaced: its own `/ActualText`, `/Alt` or `/E` | it is left as it is | `page_objects` writes no structure tree. **Not permanent**: [ROADMAP](../ROADMAP.md) ED-02 | 14.9.4 |
+| Saying again what a structure element says of text that is replaced: its own `/ActualText`, `/Alt` or `/E`; and what a sequence states of a paragraph's text that `edit_paragraphs` changes in it | it is left as it is | `page_objects` writes no structure tree, and only the text of a placeholder is stated again. **Not permanent**: [ROADMAP](../ROADMAP.md) ED-02 | 14.9.4 |
 | Showing a run in another font where a glyph of it has no text, or in another font or size where it is written with more operands than are read | `EditError::NoText` and `PartlyRead`, and nothing written | what the run says is not known whole, so what would be shown again is not what it shows. Either may be given text instead | 9.10.2 |
 | Keeping a structure element's claim on what a form draws where an edit copies the form | the copy keeps the form's marked content, its `/MCID`s with it, and an `/MCR` whose `/Stm` names the form goes on naming it, so what the copy draws is claimed by no element (`a_copy_of_a_form_is_claimed_by_no_element`) | `page_objects::apply` writes no structure tree, and claiming the copy's sequences is an edit to it. **Not permanent**: [ROADMAP](../ROADMAP.md) SD-08 | 14.7.4.2 |
 | Paying for the walk on a save that changed one annotation | `FontPolicy::Keep` on `write::save`, or `DocumentEditor::save`, which does not subset | the pass is whole-document and order-dependent and costs a full interpretation of every page. The default is `Subset`, because forgetting costs a disclosure and paying costs time | [writing](writing.md) |

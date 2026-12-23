@@ -1,8 +1,11 @@
 //! Glyphs taken out of a run and a text shown in their place, the run's other
 //! glyphs staying as they are, where they are
-//! (`docs/design/page-objects.md`, "Text found on a line").
+//! (`docs/design/page-objects.md`, "Text found on a line"); and a run whose glyphs,
+//! and the texts it shows beside them, each stand where a paragraph has them
+//! (`docs/design/text-editing.md`, "Writing it back").
 
 use std::ops::Range;
+use std::rc::Rc;
 
 use tinker_pdf_content::objects::DrawnState;
 use tinker_pdf_content::{write_operation, FontSource, GraphicsState, Matrix, TextState, Token};
@@ -10,6 +13,7 @@ use tinker_pdf_cos::Object;
 use tinker_pdf_shape::bidi::BaseDirection;
 
 use super::codes::Lacks;
+use super::faces::FaceWarning;
 use super::parameters::{Parameter, Parameters};
 use super::placeholders::{direction_of, one_line};
 use super::remove::numbers_to;
@@ -46,6 +50,104 @@ pub(super) struct Value {
     pub(super) before: f64,
 }
 
+/// What a run shows of a paragraph set anew, in the order it shows it.
+#[derive(Clone, Debug)]
+pub(super) struct Items {
+    pub(super) list: Vec<Item>,
+    /// The size another font than its own is selected at ([`Setter::size`]).
+    pub(super) size: f64,
+    /// What of it another font shows.
+    pub(super) warnings: Vec<FaceWarning>,
+}
+
+/// Something a run shows at a place of its own.
+#[derive(Clone, Debug)]
+pub(super) struct Item {
+    /// The glyph of the run it is placed by, and how far from where that stands it
+    /// begins, in the page's default user space.
+    pub(super) beside: usize,
+    pub(super) by: (f64, f64),
+    pub(super) puts: Puts,
+}
+
+#[derive(Clone, Debug)]
+pub(super) enum Puts {
+    /// Glyphs the run shows already, the first of them the one it is placed by.
+    Kept(Range<usize>),
+    /// A text set as the run shows its own.
+    Set(Rc<Set>),
+}
+
+/// What a run shows with each of `items` where that is to stand, and nothing else.
+pub(super) fn laid(
+    rewrite: &Rewrite<'_>,
+    edited: &Run<'_>,
+    state: &DrawnState,
+    items: &Items,
+    editor: &DocumentEditor,
+    scope: &mut Scope,
+) -> Result<Shown, EditError> {
+    let &Run { index, run, .. } = edited;
+    let partly = || EditError::PartlyRead {
+        object: rewrite.id(index),
+    };
+    let text = &state.graphics.text;
+    let name = text.font.as_deref().unwrap_or_default();
+    let (font, _) = edited.resources.named_font(name).ok_or_else(partly)?;
+    let written = written(run, text, &font).ok_or_else(partly)?;
+    for warning in &items.warnings {
+        rewrite.known.faces.warn(warning.clone());
+    }
+    let mut wears = Wears::of(rewrite, index, state, items.size);
+    let mut kept = Kept {
+        text,
+        vertical: run.vertical,
+        operands: run.shown().1,
+        written: &written,
+        showing: Showing::default(),
+        pen: run.placed,
+        is_placed: false,
+    };
+    for Item { beside, by, puts } in &items.list {
+        let from = written.get(*beside).ok_or_else(partly)?.from;
+        let place = match *by {
+            (0.0, 0.0) => None,
+            by => {
+                let moved = moved(&from, by, &state.graphics.ctm);
+                Some(moved.ok_or_else(|| rewrite.singular(index))?)
+            }
+        };
+        match place {
+            Some(place) => kept.place(&place),
+            None => kept.stay(&from),
+        }
+        match puts {
+            Puts::Kept(places) => kept.again(places.clone()),
+            Puts::Set(set) => {
+                wears.take(set, editor, scope)?;
+                kept.showing.glyphs(&set.glyphs, &wears.dress, text);
+                kept.pen = set.after(text, kept.pen, run.vertical);
+            }
+        }
+    }
+    let (pen, is_placed) = (kept.pen, kept.is_placed);
+    let shown = Shown::of(state.graphics.clone(), kept.showing.finish()).ending(pen);
+    Ok(match is_placed {
+        true => shown.placed(),
+        false => shown,
+    })
+}
+
+/// The text matrix `from` with what it places `by` as far from there, in the space
+/// `ctm` maps to; `None` where that maps all of it onto a line.
+fn moved(from: &Matrix, (x, y): (f64, f64), ctm: &Matrix) -> Option<Matrix> {
+    let turns = ctm.a * ctm.d - ctm.b * ctm.c;
+    let e = from.e + (x * ctm.d - y * ctm.c) / turns;
+    let f = from.f + (y * ctm.a - x * ctm.b) / turns;
+    let sound = turns != 0.0 && e.is_finite() && f.is_finite();
+    sound.then_some(Matrix { e, f, ..*from })
+}
+
 /// What a run shows with `cuts` made in it, in their order: its own strings up
 /// to each, the text in the place of the glyphs cut, and its own strings on from
 /// the glyph after them, which stands where it stood.
@@ -72,7 +174,7 @@ pub(super) fn cut(
     let (font, _) = resources.named_font(name).ok_or_else(partly)?;
     let written = written(run, text, &font).ok_or_else(partly)?;
     let (known, vertical) = (rewrite.known, run.vertical);
-    let language = language_of(rewrite, index, editor);
+    let language = language_of(rewrite.streams, index, editor);
     let own = &own.glyphs;
     let setter = Setter::of(resources, text, vertical, own, language, known);
     let mut setter = setter.ok_or_else(partly)?.editing(editor);
@@ -84,6 +186,7 @@ pub(super) fn cut(
         written: &written,
         showing: Showing::default(),
         pen: run.placed,
+        is_placed: false,
     };
     let mut at = 0;
     for cut in cuts {
@@ -147,7 +250,7 @@ pub(super) fn whole(
         true => &own.glyphs,
         false => &[],
     };
-    let language = language_of(rewrite, index, editor);
+    let language = language_of(rewrite.streams, index, editor);
     let refused = |lacks| lacking(rewrite.id(index), lacks, resources, name);
     let setter = Setter::of(resources, state, vertical, own, language, rewrite.known);
     let first = || Lacks::Code(says.chars().next().unwrap_or_default());
@@ -255,6 +358,12 @@ impl<'w, 'r> Wears<'w, 'r> {
     }
 }
 
+/// How far off a baseline what stands on it may be worked out to be, in ems, and how
+/// far from where it is to stand it is not moved for, in thousandths of one: a
+/// thousandth of a pixel is more than either.
+const ROUNDED: f64 = 1e-6;
+const UNMOVED: f64 = 0.01;
+
 /// A run's own operands being shown again, less what is cut out of them.
 struct Kept<'k> {
     text: &'k TextState,
@@ -264,9 +373,105 @@ struct Kept<'k> {
     showing: Showing,
     /// Where what is shown so far leaves the pen.
     pen: Matrix,
+    /// Whether a `Tm` has put it anywhere.
+    is_placed: bool,
 }
 
 impl Kept<'_> {
+    /// How far on from the pen `place` is, by the number that moves it there, and how
+    /// far off the baseline, in ems; `None` where the pen draws nothing.
+    fn off(&self, place: &Matrix) -> Option<(f64, f64)> {
+        let Matrix { a, b, c, d, e, f } = self.pen;
+        let (x, y, turns) = (place.e - e, place.f - f, a * d - b * c);
+        let across = (x * d - y * c) / turns / (self.text.size * self.text.horizontal_scale);
+        let up = (y * a - x * b) / turns / self.text.size;
+        // 9.4.3: a number is taken from where the pen is, in either writing mode.
+        let (number, off) = match self.vertical {
+            true => (-1000.0 * up, across),
+            false => (-1000.0 * across, up),
+        };
+        (number.is_finite() && off.is_finite()).then_some((number, off))
+    }
+
+    /// Has the pen stand at `place` as nearly as is to be seen: by a number where that is
+    /// on the baseline it is on, and by the matrix itself where it is not.
+    fn place(&mut self, place: &Matrix) {
+        match self.off(place) {
+            Some((number, off)) if off.abs() <= ROUNDED => {
+                if number.abs() >= UNMOVED {
+                    let number = (number * 1000.0).round() / 1000.0;
+                    self.showing.number(number);
+                    self.pen = self.text.adjusted(&self.pen, number, self.vertical);
+                }
+            }
+            _ => self.put(&self.rounded(place)),
+        }
+    }
+
+    /// `place` in as few digits as say where it is to be seen to be.
+    fn rounded(&self, place: &Matrix) -> Matrix {
+        let Matrix { a, b, c, d, e, f } = *place;
+        let em = [a, b, c, d].into_iter().map(f64::abs).fold(0.0, f64::max);
+        let em = em * self.text.size.abs();
+        let mut parts: f64 = 1.0;
+        while parts * em * ROUNDED < 1.0 && parts < 1e15 {
+            parts *= 10.0;
+        }
+        let near = |at: f64| match (at * parts).round() / parts {
+            near if near.is_finite() => near,
+            _ => at,
+        };
+        Matrix {
+            e: near(e),
+            f: near(f),
+            ..*place
+        }
+    }
+
+    /// Has it stand at `place` exactly, where the run had it.
+    fn stay(&mut self, place: &Matrix) {
+        let on = self.off(place);
+        match on.is_some_and(|(_, off)| off.abs() <= ROUNDED) {
+            true => self.go_to(place),
+            false => self.put(place),
+        }
+        if self.pen != *place {
+            self.put(place);
+        }
+    }
+
+    fn put(&mut self, place: &Matrix) {
+        self.showing.place(place);
+        (self.pen, self.is_placed) = (*place, true);
+    }
+
+    /// Shows the glyphs at `places` as the run does, the first of them where the pen
+    /// stands.
+    fn again(&mut self, places: Range<usize>) {
+        let kept = self.written.get(places).unwrap_or_default();
+        let (Some(first), Some(last)) = (kept.first(), kept.last()) else {
+            return;
+        };
+        let mut glyphs = kept.iter().peekable();
+        for string in first.string..=last.string {
+            match self.operands.get(string) {
+                Some(Token::Number(number)) => {
+                    self.showing.number(*number);
+                    self.pen = self.text.adjusted(&self.pen, *number, self.vertical);
+                }
+                Some(Token::String(bytes)) => {
+                    let mut shown = Vec::new();
+                    while let Some(glyph) = glyphs.next_if(|glyph| glyph.string == string) {
+                        shown.extend(bytes.get(glyph.bytes.clone()).unwrap_or_default());
+                        self.pen = glyph.moves.after(self.text, &self.pen, self.vertical);
+                    }
+                    self.showing.string(&shown);
+                }
+                _ => {}
+            }
+        }
+    }
+
     fn go_to(&mut self, place: &Matrix) {
         for number in numbers_to(self.text, &self.pen, place, self.vertical) {
             self.showing.number(number);

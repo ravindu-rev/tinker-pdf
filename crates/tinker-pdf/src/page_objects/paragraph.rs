@@ -115,15 +115,23 @@ pub struct ParagraphRun {
 pub(super) struct Found {
     /// The forms it is drawn inside, outermost first.
     pub(super) path: Vec<usize>,
+    /// How it is set.
+    pub(super) frame: Frame,
     /// Its lines, each with what it reads as.
-    lines: Vec<(Stretch, Reading)>,
+    pub(super) lines: Vec<(Stretch, Reading)>,
     /// Where each character of its text begins, and which unit of which line it is of:
     /// none for the space a break between two lines stood for.
-    characters: Vec<(usize, Option<(usize, usize)>)>,
+    pub(super) characters: Vec<(usize, Option<(usize, usize)>)>,
 }
 
 impl Found {
-    fn of(path: &[usize], lines: Vec<(Stretch, Reading)>, text: &str, of: Vec<Origin>) -> Found {
+    fn of(
+        path: &[usize],
+        frame: Frame,
+        lines: Vec<(Stretch, Reading)>,
+        text: &str,
+        of: Vec<Origin>,
+    ) -> Found {
         // The unit each character of a line is of.
         let units = lines.iter().map(|(_, reading)| {
             let units = reading.units.iter().enumerate();
@@ -138,17 +146,18 @@ impl Found {
         Found {
             path: path.to_vec(),
             characters: characters.collect(),
+            frame,
             lines,
         }
     }
 
-    fn unit(&self, (line, unit): (usize, usize)) -> Option<(&Stretch, &Unit)> {
+    pub(super) fn unit(&self, (line, unit): (usize, usize)) -> Option<(&Stretch, &Unit)> {
         let (stretch, reading) = self.lines.get(line)?;
         Some((stretch, reading.units.get(unit)?))
     }
 
     /// The characters of its text that begin in its bytes `of`.
-    fn within(&self, of: Range<usize>) -> Range<usize> {
+    pub(super) fn within(&self, of: Range<usize>) -> Range<usize> {
         let place = |at: usize| self.characters.partition_point(|(byte, _)| *byte < at);
         place(of.start)..place(of.end)
     }
@@ -387,7 +396,7 @@ fn paragraph(
     stating: &Stating<'_>,
     sequence: &dyn Fn(&PageObject) -> Option<Sequence>,
 ) -> Option<(Paragraph, Found)> {
-    let readings = readings(&lines, stating);
+    let readings = readings(&lines, stating, &drawing.names);
     let frame = Frame::of(&lines, &readings)?;
     let vertical = lines.first()?.baseline.vertical;
     let texts: Vec<String> = readings.iter().map(Reading::text).collect();
@@ -401,7 +410,6 @@ fn paragraph(
     });
     let shown = shown.collect();
     let lines = lines.into_iter().zip(readings).collect();
-    let found = Found::of(&drawing.path, lines, &text, of);
     let paragraph = Paragraph {
         text,
         lines: shown,
@@ -416,14 +424,16 @@ fn paragraph(
             false => WritingMode::Horizontal,
         },
     };
+    let found = Found::of(&drawing.path, frame, lines, &paragraph.text, of);
     Some((paragraph, found))
 }
 
 /// What each of `lines` reads as. The text a sequence states for glyphs on
 /// several of them, which say something else themselves, is read on the first.
-fn readings(lines: &[Stretch], stating: &Stating<'_>) -> Vec<Reading> {
+fn readings(lines: &[Stretch], stating: &Stating<'_>, names: &PageResources) -> Vec<Reading> {
     let none = BTreeMap::new();
-    let mut readings: Vec<Reading> = lines.iter().map(|line| line.line(stating, &none)).collect();
+    let readings = lines.iter().map(|line| line.line(stating, names, &none));
+    let mut readings: Vec<Reading> = readings.collect();
     // On which lines each stands, how many glyphs it has there, and what they say.
     let mut across: BTreeMap<usize, (BTreeSet<usize>, usize, String)> = BTreeMap::new();
     for (line, reading) in readings.iter().enumerate() {
@@ -451,7 +461,7 @@ fn readings(lines: &[Stretch], stating: &Stating<'_>) -> Vec<Reading> {
     }
     for (line, given) in given {
         if let (Some(stretch), Some(reading)) = (lines.get(line), readings.get_mut(line)) {
-            *reading = stretch.line(stating, &given);
+            *reading = stretch.line(stating, names, &given);
         }
     }
     readings
