@@ -44,6 +44,7 @@
 
 pub mod accountant;
 pub mod appearance;
+pub mod articles;
 pub mod bmp_embed;
 pub mod build;
 pub mod calc;
@@ -112,6 +113,7 @@ mod streams;
 
 pub use accountant::{Accountant, Admitted, Entries, Ledger, NoEntries};
 pub use appearance::synthesize as synthesize_appearance;
+pub use articles::{article_threads, ArticleThread, Bead};
 pub use bmp_embed::bmp_image;
 pub use build::{
     is_language_tag, is_standard_namespace, is_standard_structure_type, jpeg_complemented,
@@ -153,9 +155,10 @@ pub use edit::{
 // metadata, each read back by the readers in `outline` and `embedded`; flattening and
 // sanitising.
 pub use edit::{
-    AttachError, DeletedObject, Detached, EmbeddedFile, EntryHolder, FlattenPolicy, FlattenUsage,
-    Flattened, InternaliseError, KeptAnnotation, MetadataSync, PageLabelError, PageLabelRange,
-    PathStep, Removal, RemovedEntry, Sanitise, SanitiseReport, SaveRefusal, WhyKept,
+    ArticleError, AttachError, DeletedObject, Detached, EmbeddedFile, EntryHolder, FlattenPolicy,
+    FlattenUsage, Flattened, InternaliseError, KeptAnnotation, MetadataSync, PageLabelError,
+    PageLabelRange, PathStep, Removal, RemovedEntry, Sanitise, SanitiseReport, SaveRefusal,
+    WhyKept,
 };
 // The object graph on the editor: by path, compared, and copied from one
 // document to another.

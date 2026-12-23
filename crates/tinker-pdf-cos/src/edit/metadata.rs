@@ -136,13 +136,8 @@ impl DocumentEditor {
     /// Sets `/Info /Trapped` (14.3.3 Table 349), which is a name rather than
     /// a text string.
     pub fn set_trapped(&mut self, trapped: Trapped) -> MetadataSync {
-        let value: &[u8] = match trapped {
-            Trapped::True => b"True",
-            Trapped::False => b"False",
-            Trapped::Unknown => b"Unknown",
-        };
         let key = self.intern(b"Trapped");
-        let value = self.name_object(value);
+        let value = self.name_object(trapped.name());
         self.set_info_entry(key, value);
         self.xmp_sync()
     }

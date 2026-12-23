@@ -187,6 +187,7 @@ fn readings(document: &Document) -> Readings {
     say("viewer", told(&document.viewer_preferences()));
     say("extensions", told(&document.extensions()));
     say("outline", told(&document.outline()));
+    say("articles", told(&document.article_threads()));
     say("labels", told(&document.page_labels()));
     say("label ranges", told(&document.page_label_ranges()));
     say("attachments", told(&document.attachments()));
@@ -997,6 +998,14 @@ const EDITS: &[Edit] = &[
     ("take the thumbnails out", |document, editor| {
         let pages: Vec<u32> = (0..document.page_count()).collect();
         told(&editor.remove_page_thumbnails(&pages))
+    }),
+    ("turn the articles round", |document, editor| {
+        let mut articles = document.article_threads();
+        for article in &mut articles {
+            article.beads.reverse();
+        }
+        articles.reverse();
+        told(&editor.set_article_threads(&articles))
     }),
     ("take the files out", |document, editor| {
         let files = document.attachments();

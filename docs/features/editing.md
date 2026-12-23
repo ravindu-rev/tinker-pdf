@@ -747,6 +747,15 @@ it was.
   `OutlineStyle` is its title's `/C` and `/F` (`colour_and_style_round_trip`). The
   builder's writability rule is the editor's — a tree the reader would truncate, or
   a colour that is none, is refused whole (`a_colour_outside_the_range_is_refused`).
+- `set_article_threads(&[ArticleThread])` gives the document its articles (12.4.3) in
+  the place of those it has: `/Threads`, the beads of each in a ring with the page and
+  the rectangle of every one, and in each page's `/B` the beads on it, article by
+  article. `article_threads()` reads them back as they were given
+  (`threads_read_back_as_written`). A bead names its page by reference, so it goes where
+  the page goes. An empty list takes the articles out, and what was there goes with
+  them unless something else leads to it, as an action that opens an article does
+  (12.6.4.6). An article without a bead, and a bead on a page there is not or of no
+  area, is an `ArticleError` (`an_article_that_leads_nowhere_is_refused`).
 - Replacing labels, attachments or an outline **deletes the old structure's
   nodes, and only those**. The old structure's links are the producer's, so
   they are not trusted to stay inside it: below the root, a node is a
@@ -3561,14 +3570,15 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `set_art_box()`,
 `set_bleed_box()`, `set_page_labels()`, `shift_page_labels()`,
 `attach_file()`, `attached_file()`, `replace_attached_file()`, `detach_file()`,
-`detach_files()`, `embed_file()`, `set_outline()`,
+`detach_files()`, `embed_file()`, `set_outline()`, `set_article_threads()`,
 `set_title()`, `set_author()`, `set_subject()`, `set_keywords()`,
 `set_creator()`, `set_producer()`, `set_creation_date()`,
 `set_modification_date()`, `set_trapped()`, `set_xmp_metadata()`,
 `set_viewer_preferences()`, `set_language()`, `set_page_mode()`, `set_page_layout()`,
 `set_mark_info()`, `sanitise()`, the [forms](forms.md) methods, and
 `save(&WriteOptions) -> Vec<u8>`. The document operations' types are on the
-facade beside it: `PageLabelRange`, `PageLabelError`, `LabelStyle`,
+facade beside it: `PageLabelRange`, `PageLabelError`, `LabelStyle`, `ArticleThread`,
+`Bead`, `ArticleError`,
 `EmbeddedFile`, `AttachError`, `Detached`, `MetadataSync`, `ViewerPreferences` and its
 enums, `PageMode`, `PageArrangement`, `MarkInfo`, `PageBoundary`, `LayerUsage` with
 `PageElement` and `PrintElement`,
@@ -4101,6 +4111,7 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
 | A heading of a page with no tags that is set as the text around it is, or that differs from it in anything but its size and its weight | not in the outline that `bookmarks::generate` makes, whose `Heading::source` says `Inferred` of those that are (`a_heading_is_stated_or_inferred_page_by_page`) | nothing the page draws says that it is one; a number, a colour or a line of capitals is in the text as often as over it. An entry it should have is one to add to `Generated::entries` | 14.8.4.3 |
 | Page labels with no range at page 0, past the last page, numbering from 0, or two at one page | `PageLabelError`, nothing written (`page_label_refusals_write_nothing`) | 12.4.2 requires page 0's entry and Table 159 a `/St` of at least 1; which of two ranges at one page the caller meant is theirs to say | 12.4.2 |
 | Text for the codes of an object that is no font a content stream selects, a composite font's descendant among them; of a composite font whose `/Encoding` is no CMap that reads; or of a font that would state more than 65 536 codes or 2²⁰ UTF-16 units | `ToUnicodeError::NotAFont`, `EncodingUnread`, `TooLarge`, nothing written | only a font that is selected has a `/ToUnicode` a reader looks in; a CMap over codes nobody knows says nothing; and what is written is bounded as what is read is | 9.5, 9.7.5, 9.10.3 |
+| An article with no bead, or a bead on a page that is not there or of no area | `ArticleError`, nothing written (`an_article_that_leads_nowhere_is_refused`) | Table 160 has an article name its first bead, and a bead is a place on a page | 12.4.3 |
 | A second attachment under a name already filed | `AttachError::NameTaken`, nothing written | two entries under one key is a tree a reader resolves by whichever it reaches first | 7.9.6 |
 | An attached file read back, replaced or detached by a name nothing is filed under; read back or replaced by one that two are | `AttachError::NotAttached`, `AttachError::NameShared`, nothing written | which of two files is meant is not to be told by the name they share; `detach_file` takes both out, since both are what the name says | 7.9.6 |
 | Reading back an attached file that is not in the document, or whose stream is missing or cannot be decoded | `AttachError::Unreadable` | a specification may name a file outside the document, and no bytes are made up for one; it can be replaced and detached all the same | 7.11.3 |
@@ -4400,6 +4411,10 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
   drawn again as a page is by then, and are taken out with nothing left of them. One of
   another producer's is read by its space and its `/Decode`, in samples of two, four and
   twelve bits, and refused where it is not whole.
+- `crates/tinker-pdf/tests/threads.rs` — articles over several pages, two of them on
+  one, written in an update and in a rewrite: what is read back is what was given, each
+  bead leads to the next and the one before and is on its page's list, they go where
+  their pages go, and what is replaced or taken out leaves no bead in the file.
 - `crates/tinker-pdf/tests/toc.rs` — the contents of an outline of three
   levels extract as its titles and the places of its pages, each entry as far
   in as its level and its dots in columns

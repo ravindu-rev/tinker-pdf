@@ -828,6 +828,8 @@ fn repair_tier(kind: WarningKind) -> Tier {
         | WarningKind::OutlineCycle
         | WarningKind::OutlineTruncated
         | WarningKind::PageLabelsTruncated
+        | WarningKind::ArticleBroken
+        | WarningKind::BeadUnplaced
         | WarningKind::FieldTreeTruncated
         | WarningKind::FilterUnknown
         | WarningKind::FilterParamsBad

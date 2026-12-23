@@ -654,6 +654,9 @@ pub use tinker_pdf_cos::{
 pub use tinker_pdf_cos::{
     AddFieldError, NewField, NewFieldKind, RadioButton, Rect, SignatureAppearance, SignatureImage,
 };
+/// The articles of a document (12.4.3): what [`Document::article_threads`] reads
+/// and [`DocumentEditor::set_article_threads`] takes, and why it may refuse them.
+pub use tinker_pdf_cos::{ArticleError, ArticleThread, Bead};
 /// Document operations on [`DocumentEditor`]: page labels, embedded files,
 /// `/Info` and XMP, viewer preferences, the production page boundaries,
 /// flattening, and sanitising.
@@ -3833,6 +3836,16 @@ impl Document {
     #[must_use]
     pub fn outline(&self) -> Vec<OutlineItem> {
         cos_outline::outline(&self.inner)
+    }
+
+    /// The document's article threads (12.4.3): each a text that runs on over
+    /// parts of pages, with the parts in the order it is read in. Empty where the
+    /// document has none.
+    ///
+    /// [`DocumentEditor::set_article_threads`] writes them.
+    #[must_use]
+    pub fn article_threads(&self) -> Vec<ArticleThread> {
+        tinker_pdf_cos::article_threads(&self.inner)
     }
 
     /// Page labels, when the document defines them.

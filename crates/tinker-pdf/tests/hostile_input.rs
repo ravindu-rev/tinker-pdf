@@ -279,6 +279,7 @@ fn exercise(bytes: Vec<u8>) {
     let _ = doc.pdf_version();
     let _ = doc.page_count();
     let _ = doc.outline();
+    let _ = doc.article_threads();
     let _ = doc.page_labels();
     let _ = doc.viewer_preferences();
     let _ = doc.form_fields();

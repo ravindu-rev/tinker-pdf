@@ -64,6 +64,13 @@ pub enum WarningKind {
     /// 12.4.2: the labels of the pages came to more than
     /// [`limits::MAX_LABEL_BYTES`]; the pages after have none.
     PageLabelsTruncated,
+    /// 12.4.3: the beads of an article do not lead round to its first, and are read
+    /// as far as they go; an article is listed again or is none, and is left out; or
+    /// what the articles say of themselves is more than is read of it.
+    ArticleBroken,
+    /// 12.4.3: a bead is on no page of the document or gives no rectangle; its
+    /// article is read without it.
+    BeadUnplaced,
     /// 12.7.3.1: the field tree exceeded its depth or field cap, its fields say
     /// more than [`limits::MAX_FIELD_BYTES`], or they list each other in more
     /// ways than a walk follows ([`limits::MAX_KIDS_FOLLOWED_AGAIN`]).
@@ -471,6 +478,8 @@ impl WarningKind {
             WarningKind::OutlineCycle => "outline-cycle",
             WarningKind::OutlineTruncated => "outline-truncated",
             WarningKind::PageLabelsTruncated => "page-labels-truncated",
+            WarningKind::ArticleBroken => "article-broken",
+            WarningKind::BeadUnplaced => "bead-unplaced",
             WarningKind::FieldTreeTruncated => "field-tree-truncated",
             WarningKind::UnterminatedString => "unterminated-string",
             WarningKind::UnterminatedHexString => "unterminated-hex-string",

@@ -27,6 +27,7 @@ use crate::write::{self, StreamData, Written};
 
 pub mod annot;
 mod annotations;
+mod articles;
 mod basis;
 mod boxes;
 mod dests;
@@ -68,6 +69,7 @@ pub use forms::{
     WidgetDefect,
 };
 
+pub use articles::ArticleError;
 pub use docops::{byte_file_name, pdf_date, PageLabelError, PageLabelRange};
 pub use external::InternaliseError;
 pub use files::{AttachError, Detached, EmbeddedFile};

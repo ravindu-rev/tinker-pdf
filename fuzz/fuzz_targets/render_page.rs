@@ -51,6 +51,7 @@ fuzz_target!(|data: &[u8]| {
     let _ = text.serialize(tinker_pdf::TextFormat::Json, &page.text_frame());
     let _ = doc.form_fields();
     let _ = doc.outline();
+    let _ = doc.article_threads();
     // 14.7's `/K` graph and `/RoleMap` rewriting system, both attacker-shaped
     // rather than merely attacker-corrupted, and the join over the same
     // `TextPage` the line above already built.

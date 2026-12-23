@@ -101,7 +101,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-19.1 | build | Article threads: `/Threads` and their beads read and followed in order, and written. | `crates/tinker-pdf-cos/src/threads.rs` (new), `crates/tinker-pdf-cos/src/lib.rs`, `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/threads.rs` (new) | `threads.rs` (new) `threads_read_back_as_written`: fixtures with threads across pages read back to what was written, beads in order, and validate strictly. | — |
 | ED-19.2 | build | Page transitions: `/Trans` and `/Dur` read and written. | `crates/tinker-pdf-cos/src/edit/page_ops.rs`, `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/threads.rs` (new) | `transitions_read_back_as_written`: every 12.4.4 style with its parameters reads back as written. | — |
 | ED-19.3 | build | Transition frames for a presenting host: frame n of a transition between two rendered pages, computed as 12.4.4 describes each effect. | `crates/tinker-pdf/src/transitions.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/threads.rs` (new), `docs/features/rendering.md` | `frames_equal_the_effect`: each style's frames equal the effect the test computes from the two renders. | ED-19.2 |
 

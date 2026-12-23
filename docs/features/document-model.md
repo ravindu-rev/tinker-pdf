@@ -220,6 +220,19 @@ where `/C` is not three numbers, and the two bits of `/F` for italics and bold
 (`a_titles_style_is_read_as_far_as_it_is_one`). An absent `/Outlines` is an empty
 outline, which is an ordinary answer and not an error.
 
+**Articles.** An article (12.4.3) is a text that runs on over parts of pages.
+`article_threads()` reads the catalog's `/Threads`, each as an `ArticleThread`: what
+its information dictionary says of it, a `Metadata` like the document's own, and its
+beads, every one a page and a rectangle of it, in the order the text is read in, which
+is the way their `/N` entries lead from the first. The beads of an article go round,
+its last leading to its first. Where they do not, for one leads nowhere or back into
+the middle, they are read as far as they go, with `WarningKind::ArticleBroken`. That
+also says that an article was listed a second time, and is read once, and that the
+articles say more of themselves than is read, which is 64 MiB of text in all. A bead
+that is on no page of the document or has no rectangle is left out of its article, with
+`BeadUnplaced`, and one that two articles lead to is in the first of them
+(`beads_that_do_not_go_round_are_read_as_far_as_they_go`).
+
 **Actions and links.** `/GoTo`, `/GoToR`, `/URI`, `/Named` and `/Launch`
 (12.6.4) are read as data; anything else is preserved as `Action::Other`
 with its `/S` subtype rather than discarded. `Page::links()` reads
@@ -380,8 +393,8 @@ pages before the document's first (`the_ranges_are_the_ones_the_labels_are_of`).
 ## API
 
 Everything is on the facade `Document` and `Page`: `metadata()`,
-`pdf_version()`, `outline()`, `page_labels()`, `page_label_ranges()`,
-`attachments()`, `embedded_file_info()`, `embedded_file_data()`,
+`pdf_version()`, `outline()`, `article_threads()`, `page_labels()`,
+`page_label_ranges()`, `attachments()`, `embedded_file_info()`, `embedded_file_data()`,
 `xmp_metadata()`, `viewer_preferences()`, `language()`, `page_mode()`,
 `page_layout()`, `mark_info()`, `output_intents()`,
 `associated_files()`, `extensions()`, `page_count()`, `pages()`, `page(index)`, `layers()`,
@@ -390,7 +403,8 @@ Everything is on the facade `Document` and `Page`: `metadata()`,
 `links()`, `annotations()`, `output_intents()`, `associated_files()`, and
 `viewports()` with the measures it hands back ([editing](editing.md)). The
 types they hand back — `Metadata`, `Trapped`, `OutlineItem`, `OutlineStyle`,
-`Destination`, `DestKind`, `Action`, `Link`, `Attachment`, `EmbeddedFileInfo`,
+`ArticleThread`, `Bead`, `Destination`, `DestKind`, `Action`, `Link`, `Attachment`,
+`EmbeddedFileInfo`,
 `EmbeddedFileData`, `FileChecksum`, `LabelStyle`,
 `ViewerPreferences`, `NonFullScreenPageMode`, `ReadingDirection`,
 `PrintScaling`, `Duplex`, `EnforcedPreference`, `PageBoundary`, `PageMode`,
@@ -631,6 +645,8 @@ a question about targets rather than about annotations (ruling 6).
 | An associated file whose MIME type is not one `/` between two runs of letters, digits, `_`, `-`, `+` and `.`, or whose relationship is `EncryptedPayload` | `NewAssociatedFile::is_writable` → `false` | veraPDF's PDF/A rule 6.8-1 tests that shape, which also keeps out the `;`, `=` and `#` the errata's Table 44 forbids; an encrypted payload needs an `/EP` dictionary this writer does not write | ISO 32000-2 7.11.4 |
 | A `/Count` that disagrees with the walk | `WarningKind::PageCountMismatch` | the count is a claim; the walk is the fact | [ruling 10](../rulings.md) |
 | An outline `/First`/`/Next` loop, or one past the caps | `WarningKind::OutlineCycle`, `OutlineTruncated` | a looping sibling chain never ends on its own | [ruling 1](../rulings.md) |
+| The rest of an article whose beads do not lead round to its first, and a bead with no place on a page | `WarningKind::ArticleBroken`, `BeadUnplaced` | a chain that leads back into its middle never ends on its own, and a bead is nothing but its place | 12.4.3 |
+| What articles say of themselves past 64 MiB of text in all | `WarningKind::ArticleBroken`, the articles whole but for that | one title may be that of every article, and each has a copy | 12.4.3 |
 | The label of a page past `MAX_LABEL_BYTES` of the labels before it | an empty one, `WarningKind::PageLabelsTruncated` | one prefix of any length is copied for any number of pages | [ruling 1](../rulings.md) |
 | A name/number tree cycle, cap breach, or odd-length leaf | `WarningKind::TreeCycle`, `TreeTruncated`, `TreeOddEntries` | the last key of an odd `/Names` array has no value | [ruling 10](../rulings.md) |
 | An embedded file whose bytes are not those its `/CheckSum` is of, or not as many as its `/Size` | `FileChecksum::Differs` and `WarningKind::EmbeddedFileChecksum`; `WarningKind::EmbeddedFileSize` | the bytes there are are handed over; a file damaged or changed since it was embedded is on the record | [ruling 10](../rulings.md); 7.11.4 |
@@ -688,8 +704,13 @@ a question about targets rather than about annotations (ruling 6).
 - `crates/tinker-pdf/tests/attachments.rs` — each way a specification names its
   stream and its file, a checksum and a size that are and are not the file's, with
   the warnings they raise, and the files of `testdata/annotations.pdf`.
+- `crates/tinker-pdf/tests/threads.rs` — articles over several pages, two of them on
+  one, are read back as they were written and hold to 12.4.3 object by object: each bead
+  leads to the next and the one before, round and round, and each page has its own.
+  Beads that lead nowhere, into a circle or to another article's are read as far as they
+  go, with the warnings.
 - `crates/tinker-pdf/tests/hostile_input.rs` — mutation rounds that call
-  `metadata()`, `pdf_version()`, `outline()`, `page_labels()`,
+  `metadata()`, `pdf_version()`, `outline()`, `article_threads()`, `page_labels()`,
   `viewer_preferences()` and every page boundary on every damaged document
   that still opens.
 - `crates/tinker-pdf-cos/tests/semantics.rs` and `semantics_extras.rs` —

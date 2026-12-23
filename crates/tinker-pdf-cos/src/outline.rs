@@ -264,6 +264,17 @@ pub enum Trapped {
     Unknown,
 }
 
+impl Trapped {
+    /// The name `/Trapped` has for it.
+    pub(crate) fn name(self) -> &'static [u8] {
+        match self {
+            Trapped::True => b"True",
+            Trapped::False => b"False",
+            Trapped::Unknown => b"Unknown",
+        }
+    }
+}
+
 impl Metadata {
     /// `/CreationDate` parsed, when it parses.
     #[must_use]
@@ -300,10 +311,15 @@ pub fn metadata(doc: &CosDocument) -> Metadata {
     let Some(object) = from_trailer.or(from_catalog) else {
         return Metadata::default();
     };
-    let Some(dict) = object.as_dict() else {
-        return Metadata::default();
-    };
+    match object.as_dict() {
+        Some(dict) => information(doc, dict),
+        None => Metadata::default(),
+    }
+}
 
+/// What the information dictionary `dict` says (14.3.3): the document's, or an
+/// article's (12.4.3).
+pub(crate) fn information(doc: &CosDocument, dict: &Dict) -> Metadata {
     let field = |key: &[u8]| -> Option<String> {
         let name = doc.intern(key);
         let value = doc.resolve_key(dict, name);
