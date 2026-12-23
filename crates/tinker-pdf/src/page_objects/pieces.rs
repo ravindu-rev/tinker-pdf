@@ -965,6 +965,18 @@ impl<'s, 't> Pieces<'s, 't> {
         }
     }
 
+    /// From where to where each glyph of `set` is, which the run at `run` shows, from where
+    /// it begins.
+    pub(super) fn spans(&self, run: usize, set: &Set) -> Vec<(f64, f64)> {
+        let em = self.em(run);
+        let spans = self.styles.run(run);
+        let spans = spans.map_or_else(Vec::new, |(_, state)| set.spans(state, self.vertical));
+        spans
+            .into_iter()
+            .map(|(from, to)| (from * em, to * em))
+            .collect()
+    }
+
     /// How long an em of the run at `run` is.
     fn em(&self, run: usize) -> f64 {
         self.anchors.get(&run).map_or(0.0, |(_, stood)| stood.em)

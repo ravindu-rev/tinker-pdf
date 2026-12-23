@@ -1,8 +1,8 @@
 //! Paragraphs of a page given other texts (`docs/design/text-editing.md`): what that
 //! changes of the page, and what stays where it was.
 
-use tinker_pdf::page_objects::{edit_paragraphs, EditError, ParagraphEdit};
-use tinker_pdf::{Alignment, Document, FormXObject, Glyph, WriteOptions};
+use tinker_pdf::page_objects::{edit_paragraphs, EditError, ObjectKind, ParagraphEdit};
+use tinker_pdf::{Alignment, Document, FormXObject, Glyph, Tag, WriteOptions};
 
 mod content_grammar_support;
 mod embed_support;
@@ -10,7 +10,9 @@ mod render_support;
 mod text_edit_support;
 mod written_support;
 use embed_support::Face;
-use text_edit_support::{content, read, reworded, saved, seen, text, width, BOLD, SANS};
+use text_edit_support::{
+    content, over_boxes, read, reworded, saved, seen, text, width, BOLD, SANS,
+};
 use written_support::authored;
 
 /// A line of a paragraph: what it reads as, where it begins and the height of its baseline,
@@ -875,6 +877,11 @@ fn a_paragraph_of_a_form_is_edited_there() {
 /// Numbers that follow from each other as if by chance.
 struct Chance(u64);
 
+/// `text` as a string of a content stream has it.
+fn escaped(text: &str) -> String {
+    text.replace('(', "\\(").replace(')', "\\)")
+}
+
 impl Chance {
     fn below(&mut self, end: usize) -> usize {
         let next = self.0.wrapping_mul(6_364_136_223_846_793_005);
@@ -886,11 +893,24 @@ impl Chance {
         of[self.below(of.len())]
     }
 
+    /// `text` with a few of its words gone, others put between them and in their place.
+    fn changed(&mut self, text: &str) -> String {
+        let mut new: Vec<&str> = text.split(' ').collect();
+        for _ in 0..1 + self.below(4) {
+            let at = self.below(new.len().max(1));
+            match self.below(3) {
+                0 if new.len() > 1 => drop(new.remove(at)),
+                1 => new.insert(at, self.one(&WORDS)),
+                _ => new[at] = self.one(&WORDS),
+            }
+        }
+        new.join(" ")
+    }
+
     /// Operators that show `line`, a line of 10 points, in one of the ways there are: no
     /// wider than `measure`, where one is given, and where it is filled as wide as that, by
     /// its spaces.
     fn shown(&mut self, line: &str, measure: Option<f64>, is_filled: bool) -> String {
-        let escaped = |text: &str| text.replace('(', "\\(").replace(')', "\\)");
         let spaces = line.matches(' ').count();
         let filled = measure.filter(|_| is_filled && spaces > 0);
         let each = |own: f64| filled.map_or(0.0, |measure| (measure - own) / spaces as f64);
@@ -936,6 +956,134 @@ impl Chance {
             Some(_) => format!("{} Tw {shown}", each(own)),
             None => shown,
         }
+    }
+}
+
+/// What the first page of `document` shows, in the order it is drawn in: the text of its runs,
+/// and a `|` for every path.
+fn in_order(document: &Document) -> String {
+    let page = read(&document.editor(), 0);
+    let objects = page.walk().into_iter();
+    let objects = objects.map(|(_, object)| match &object.kind {
+        ObjectKind::Text(run) => run.text.clone(),
+        _ => "|".to_owned(),
+    });
+    objects.collect()
+}
+
+/// Holds all that is shown on one of the boxes painted on the first page of `document` to be
+/// drawn over it.
+#[track_caller]
+fn is_seen(label: &str, document: &Document) {
+    let on = over_boxes(document);
+    let hidden: Vec<_> = on.iter().filter(|(_, _, is_over)| !is_over).collect();
+    assert!(hidden.is_empty(), "{label}: {hidden:?}");
+}
+
+/// **A word that goes onto a box is drawn over it**, by a run that is drawn after that and
+/// stands in the same sequence as its own, or in another that the same element claims; and it
+/// has the colour it had.
+#[test]
+fn a_word_goes_over_the_box_it_goes_onto() {
+    let before = "One of the words is ";
+    let (x, on) = (60.0 + wide(before), wide("marked"));
+    let end = x + on;
+    let shown = [
+        format!("BT 0 g /F0 10 Tf 60 300 Td ({before}) Tj ET\n"),
+        format!("BT 1 0 0 rg /F0 10 Tf {x} 300 Td (marked) Tj ET\n"),
+        format!("BT 0 g /F0 10 Tf {end} 300 Td ( in yellow.) Tj ET\n"),
+    ];
+    let painted = format!("1 1 0 rg {x} 297 {on} 12 re f\n");
+    let [first, marked, after] = &shown;
+    let one = tagged("one", &format!("{first}{painted}{marked}{after}"));
+    let mut builder = text_edit_support::builder();
+    builder.add_page(400.0, 400.0, |page| {
+        for (at, shown) in shown.iter().enumerate() {
+            if at == 1 {
+                page.raw(format!("/Artifact BMC {painted}EMC").as_bytes());
+            }
+            let tag = Tag::new(b"P").keyed(1, at as u64);
+            page.tagged_with(&tag, |page| page.raw(shown.as_bytes()));
+        }
+    });
+    let several = authored("several", builder.finish());
+
+    for (label, was) in [("one", one), ("several", several)] {
+        let is = "One of quite a few words is marked in yellow.";
+        let edited = reworded(label, &was, &[(0, is)]);
+        is_seen(label, &edited);
+        assert_eq!(
+            in_order(&edited),
+            "One of quite a few |words is marked in yellow.",
+            "{label}"
+        );
+        let lines = text(&edited, 0);
+        let lines: Vec<&str> = lines.lines().map(str::trim_end).collect();
+        assert_eq!(lines.join(" "), is, "{label}");
+        let page = read(&edited.editor(), 0);
+        let mut red = String::new();
+        for (_, object) in page.walk() {
+            if let ObjectKind::Text(run) = &object.kind {
+                if object.fill.light == [255, 0, 0] {
+                    red += &run.text;
+                }
+            }
+        }
+        assert_eq!(red, "marked", "{label}");
+        let [paragraph] = page.paragraphs() else {
+            panic!("{label}: one paragraph");
+        };
+        assert_eq!(paragraph.text, is, "{label}");
+        assert!(paragraph.element.is_some(), "{label}");
+    }
+}
+
+/// **What follows a word that waits for a box waits for the word**: a line that stays as it was
+/// is drawn after the one before it still.
+#[test]
+fn what_follows_a_word_is_drawn_after_it() {
+    let (first, on) = ("Some of the words", 60.0 + wide("Some of the words "));
+    let (second, last) = ("highlighted in yellow ", "and so on.");
+    let shown = format!(
+        "BT /F0 10 Tf 60 300 Td ({first}) Tj 0 -12 Td ({second}) Tj ET \
+         q .9 g {on} 297 40 12 re f Q \
+         BT /F0 10 Tf {} 288 Td ({last}) Tj ET",
+        60.0 + wide(second)
+    );
+    let was = tagged("lines", &shown);
+    let is = format!("{first} here {second}{last}");
+    let edited = reworded("lines", &was, &[(0, &is)]);
+    is_seen("lines", &edited);
+    assert_eq!(
+        in_order(&edited),
+        format!("{first} |here {second}{last}"),
+        "the box is painted before the last run"
+    );
+    let lines = text(&edited, 0);
+    let lines: Vec<&str> = lines.lines().map(str::trim_end).collect();
+    assert_eq!(lines, [format!("{first} here"), format!("{second}{last}")]);
+}
+
+/// **A word is shown by its own run where nothing painted there hides it**: beside a box, and
+/// on a line that is under it, which covers of a letter as good as nothing.
+#[test]
+fn a_word_stays_with_its_run_where_it_is_seen() {
+    let (x, on) = (60.0 + wide("One is "), wide("marked"));
+    for (tall, is, order) in [
+        (
+            12.0,
+            "One marked in it, so far.",
+            "One |marked in it, so far.",
+        ),
+        (0.6, "One is i marked in it.", "One is i |marked in it."),
+    ] {
+        let shown = format!(
+            "BT /F0 10 Tf 60 300 Td (One is ) Tj ET {x} 298.4 {on} {tall} re f \
+             BT 1 g /F0 10 Tf {x} 300 Td (marked in it.) Tj ET"
+        );
+        let was = tagged(is, &shown);
+        let edited = reworded(is, &was, &[(0, is)]);
+        assert_eq!(in_order(&edited), order);
     }
 }
 
@@ -986,6 +1134,59 @@ fn broken(words: &[&str], measure: f64) -> Vec<String> {
     lines
 }
 
+/// **Whatever a paragraph is given to say, no word of it is hidden by what is painted there**,
+/// and it is extracted as that: words in runs of their own, some of them on a box painted
+/// before them, in one sequence or in one for each.
+#[test]
+fn any_change_is_seen_over_what_is_painted() {
+    for seed in 0..64 {
+        let mut chance = Chance(seed * 0x9E37_79B9);
+        let count = 3 + chance.below(30);
+        let words: Vec<&str> = (0..count).map(|_| chance.one(&WORDS)).collect();
+        let is_apart = chance.below(2) == 0;
+        let mut runs: Vec<(String, String)> = Vec::new();
+        let broken = broken(&words, 140.0);
+        for (at, line) in broken.iter().enumerate() {
+            let (mut x, y) = (60.0, 380.0 - 12.0 * at as f64);
+            for word in line.split_inclusive(' ') {
+                let on = match chance.below(3) {
+                    0 => format!(".9 g {x} {} {} 12 re f", y - 3.0, wide(word.trim_end())),
+                    _ => String::new(),
+                };
+                let (light, shown) = (chance.one(&["0", ".4"]), escaped(word));
+                let shown = format!("BT {light} g /F0 10 Tf {x} {y} Td ({shown}) Tj ET");
+                runs.push((on, shown));
+                x += wide(word);
+            }
+        }
+        let mut builder = text_edit_support::builder();
+        builder.add_page(400.0, 400.0, |page| match is_apart {
+            true => {
+                for ((on, shown), order) in runs.iter().zip(0..) {
+                    page.raw(on.as_bytes());
+                    let tag = Tag::new(b"P").keyed(1, order);
+                    page.tagged_with(&tag, |page| page.raw(shown.as_bytes()));
+                }
+            }
+            false => page.tagged(b"P", |page| {
+                for (on, shown) in &runs {
+                    page.raw(format!("{on}\n{shown}").as_bytes());
+                }
+            }),
+        });
+        let label = format!("{seed}: {broken:?}, apart: {is_apart}");
+        let was = authored(&label, builder.finish());
+        let page = read(&was.editor(), 0);
+        let new = chance.changed(&page.paragraphs()[0].text);
+        let label = format!("{label}, given {new:?}");
+        let edited = reworded(&label, &was, &[(0, &new)]);
+        is_seen(&label, &edited);
+        // Lines, and the parts of a word a line ends in, without what parts them.
+        let plain = |text: &str| text.replace([' ', '\n', '-', '\u{AD}'], "");
+        assert_eq!(plain(&text(&edited, 0)), plain(&new), "{label}");
+    }
+}
+
 /// **Whatever a paragraph says and however it is shown, what is changed of it reads back**,
 /// and its lines stay in its box, which those of a justified one fill: texts of any words, on
 /// the left, the right, in the middle or from side to side, words of which come, go and
@@ -1014,16 +1215,7 @@ fn any_change_reads_back() {
         let [paragraph] = page.paragraphs() else {
             panic!("{seed}: one paragraph");
         };
-        let mut new: Vec<&str> = paragraph.text.split(' ').collect();
-        for _ in 0..1 + chance.below(4) {
-            let at = chance.below(new.len().max(1));
-            match chance.below(3) {
-                0 if new.len() > 1 => drop(new.remove(at)),
-                1 => new.insert(at, chance.one(&WORDS)),
-                _ => new[at] = chance.one(&WORDS),
-            }
-        }
-        let new = new.join(" ");
+        let new = chance.changed(&paragraph.text);
         let edited = edit_paragraphs(&mut editor, &page, &[ParagraphEdit::new(0, &*new)], &[]);
         edited.unwrap_or_else(|refused| panic!("{seed}: {refused}"));
         let is = saved("words by chance", &editor);

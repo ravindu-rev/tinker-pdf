@@ -145,21 +145,28 @@ impl Set {
     /// How long it is in ems: as far as it moves the pen, less the spacing after
     /// the last glyph.
     pub(super) fn length(&self, text: &TextState, vertical: bool) -> f64 {
-        let Some(last) = self.shown().last() else {
-            return self.off;
+        let last = self.spans(text, vertical).last().copied();
+        last.map_or(self.off, |(_, to)| to + self.off)
+    }
+
+    /// From where to where each of its glyphs is that is placed, in ems from where it
+    /// begins: as far as that moves the pen, less the spacing after it.
+    pub(super) fn spans(&self, text: &TextState, vertical: bool) -> Vec<(f64, f64)> {
+        let along = |place: &Matrix| match vertical {
+            true => -place.f,
+            false => place.e / text.horizontal_scale,
         };
-        let after = self.after(text, Matrix::IDENTITY, vertical);
-        let moved = match vertical {
-            true => -after.f,
-            false => after.e / text.horizontal_scale,
-        };
-        let word = if last.moves.spaced {
-            text.word_spacing
-        } else {
-            0.0
-        };
-        let spacing = (text.char_spacing + word) * if vertical { -1.0 } else { 1.0 };
-        (moved - spacing) / text.size + self.off
+        let places = self.placed(text, Matrix::IDENTITY, vertical);
+        let spans = self.shown().zip(places).map(|(glyph, place)| {
+            let word = match glyph.moves.spaced {
+                true => text.word_spacing,
+                false => 0.0,
+            };
+            let spacing = (text.char_spacing + word) * if vertical { -1.0 } else { 1.0 };
+            let after = along(&glyph.moves.after(text, &place, vertical));
+            (along(&place) / text.size, (after - spacing) / text.size)
+        });
+        spans.collect()
     }
 
     /// Its glyphs but for the gaps, which nothing shows.

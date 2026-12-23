@@ -4,7 +4,7 @@
 use std::ops::Range;
 use std::sync::LazyLock;
 
-use tinker_pdf::page_objects::{read, ObjectKind, PageObject, PageObjects, Paragraph};
+use tinker_pdf::page_objects::{read, ObjectKind, PageObjects, Paragraph};
 use tinker_pdf::shaping::{write_run, Run};
 use tinker_pdf::{
     Alignment, Document, DocumentBuilder, DocumentEditor, Glyph, LayoutWritingMode, PageBuilder,
@@ -24,7 +24,7 @@ mod render_support;
 mod text_edit_support;
 mod written_support;
 use embed_support::Face;
-use text_edit_support::{reworded, saved, seen, text, SANS};
+use text_edit_support::{over_boxes, reworded, saved, seen, text, SANS};
 use written_support::authored;
 
 /// A face with a glyph for every letter shown here, each of them half an em wide.
@@ -1152,32 +1152,6 @@ fn a_word_is_shown_where_its_line_is_drawn() {
             keep_their_lights(&label, (&document, &was), (&edited, &is));
         }
     }
-}
-
-/// Whether each glyph `document`'s first page shows inside one of the boxes painted there is
-/// drawn after that: by the box and what the glyph reads as, as they are drawn.
-fn over_boxes(document: &Document) -> Vec<(usize, String, bool)> {
-    let page = read(&document.editor(), 0).expect("the page reads");
-    let objects: Vec<&PageObject> = page.walk().into_iter().map(|(_, object)| object).collect();
-    let is_box = |at: &usize| matches!(objects[*at].kind, ObjectKind::Path { .. });
-    let boxes: Vec<usize> = (0..objects.len()).filter(is_box).collect();
-    let mut out = Vec::new();
-    for (at, object) in objects.iter().enumerate() {
-        let ObjectKind::Text(run) = &object.kind else {
-            continue;
-        };
-        for glyph in run.glyphs.iter().filter(|glyph| glyph.text != " ") {
-            let (x0, y0, x1, y1) = glyph.quad.bounds();
-            let (x, y) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
-            for (place, own) in boxes.iter().enumerate() {
-                let (x0, y0, x1, y1) = objects[*own].bbox.expect("a box");
-                if (x0..x1).contains(&x) && (y0..y1).contains(&y) {
-                    out.push((place, glyph.text.clone(), at > *own));
-                }
-            }
-        }
-    }
-    out
 }
 
 /// **What is painted behind the words of a line stays behind them, and what is painted over

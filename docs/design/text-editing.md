@@ -386,11 +386,20 @@ wider than the box is such a line. Nothing is written then (ED-02.13).
 **Each word is shown where its run is in the stream**, wherever its line stands on the
 page. What a run sets of colour, font, layer and marked content is in force there and
 nowhere else, and the order of a stream is the order of its structure (14.8.2.3), so
-text that stays with its run stays with its element and in its order. Text from the
-right to the left may ask for more than that ("What a reader has of the lines"). A `Tm`
-takes the pen to the place, by the run's own scale and slant and a translation that the
-inverse of the CTM gives; the words of one line that one run shows are one `TJ` as far
-as they go on.
+text that stays with its run stays with its element and in its order. Two things may ask
+for more than that: what else is painted there, and text from the right to the left
+("What a reader has of the lines"). A `Tm` takes the pen to the place, by the run's own
+scale and slant and a translation that the inverse of the CTM gives; the words of one
+line that one run shows are one `TJ` as far as they go on.
+
+**Text stays over what it was over, and under what it was under.** Of what else is
+painted between the runs of a paragraph, a box behind a word or a cover over it, each
+word is drawn after what the text that stood there was drawn after, and before what that
+was drawn before; and over what had no text on it. Where its own run is not drawn there
+another shows it as that did, one of those "What a reader has of the lines" says may.
+The words of the line it stands on are drawn one after another then, and those of the
+lines after it, though they stay where they were, once it is drawn. A line under a word,
+or one through it, covers as good as nothing of it, and asks for nothing.
 
 - A run no word of which changes or moves is not written.
 - A run of which something else shows a part has the paragraph's glyphs cut out of it,
@@ -434,10 +443,6 @@ on the lines that change:
   are inside the same clip, under the same mask, and their text is turned and stretched
   alike. What no operator sets again, the black a page begins with where its resources
   have DeviceGray stand for another space (8.6.5.6), only a run that has it shows.
-- **Text stays over what it was over, and under what it was under.** Of what else is
-  painted between the runs of a paragraph, a box behind a line or a cover over it, each
-  word is drawn after what the text that stood there was drawn after, and before what
-  that was drawn before; and over what had no text on it.
 - **What no run can show in its turn stays with its own**, as little as may be for all
   the rest to be drawn in turn: the word of a `Span` that stands before all of the line
   it goes behind. A reader has it where it is drawn, by itself.

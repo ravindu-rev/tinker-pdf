@@ -69,10 +69,11 @@ pub(super) struct Moved {
 /// A text set anew.
 pub(super) struct Put {
     /// The glyph it is placed by, of the run that shows it, how far from where that stands
-    /// it begins, and how much of the line it takes up.
+    /// it begins, how much of the line it takes up, and which of that each of its glyphs.
     pub(super) beside: Stood,
     pub(super) to: Moved,
     pub(super) wide: f64,
+    pub(super) spans: Vec<(f64, f64)>,
     pub(super) set: Rc<Set>,
 }
 
@@ -927,6 +928,7 @@ impl<'s, 't> Reflow<'s, 't> {
                             at: begins,
                         },
                         wide: to - from,
+                        spans: self.pieces.spans(run, &set),
                         set,
                     });
                 }

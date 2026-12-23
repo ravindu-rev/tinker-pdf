@@ -1,12 +1,14 @@
 //! Which run shows what of a paragraph that is set anew.
 //!
-//! Each word is shown where its run is in the stream, and a reader has a page's text in the
-//! order it is drawn in: a line whose words are drawn here and there it may have in pieces.
-//! Where it would, the runs of the paragraph share out what stands on its lines anew, for
-//! each line to be drawn after the one before it and the words of each one after another
-//! (`docs/design/text-editing.md`, "What a reader has of the lines").
+//! Each word is shown where its run is in the stream. There it may be drawn before a box it
+//! is moved onto, which then hides it; and a reader has a page's text in the order it is
+//! drawn in, so that a line whose words are drawn here and there it may have in pieces.
+//! Where either would be, the runs of the paragraph share out what stands on its lines
+//! anew, for each line to be drawn after the one before it and the words of each one after
+//! another (`docs/design/text-editing.md`, "Writing it back" and "What a reader has of the
+//! lines").
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use std::rc::Rc;
@@ -26,7 +28,7 @@ use super::read_back::{Claim, ReadBack};
 use super::reflow::{Laid, Line, Moved, Put};
 use super::stretch::{written, Stating, Stood};
 use super::{PageObject, PageObjects};
-use crate::DocumentEditor;
+use crate::{DocumentEditor, Quad};
 
 /// How many of the other things drawn between two runs of a paragraph are looked at by
 /// themselves, for what they cover of it. All past them are taken to cover everything.
@@ -76,7 +78,7 @@ pub(super) struct Way {
     pub(super) is_alike: bool,
     /// The lines with something on them that is drawn under what else is painted there and
     /// not over it, or over that and not under it, whichever the text there was.
-    covered: BTreeSet<usize>,
+    pub(super) covered: BTreeSet<usize>,
 }
 
 /// What is set anew of `laid`, and where.
@@ -156,57 +158,100 @@ pub(super) fn at_home(found: &Found, laid: &Laid) -> Way {
 /// What the text of a page stands in, for all the paragraphs that are edited there.
 pub(super) struct Standing<'p> {
     page: &'p PageObjects,
-    tree: Elements<'p>,
-    /// Which of its elements have a writing mode of their own, of those asked.
+    editor: &'p DocumentEditor,
+    tree: OnceCell<Tree<'p>>,
+    /// By the forms a stream is drawn in: which things it draws that are not text, and its
+    /// kinds of runs.
+    others: RefCell<BTreeMap<Vec<usize>, Rc<[usize]>>>,
+    kinds: RefCell<BTreeMap<Vec<usize>, Rc<Kinds<'p>>>>,
+}
+
+/// The structure tree over a page.
+struct Tree<'p> {
+    elements: Elements<'p>,
+    /// Which of them have a writing mode of their own, of those asked.
     modes: RefCell<BTreeMap<usize, bool>>,
     /// How many paragraphs of what holds each go from the left, and how many from the
     /// right.
     go: BTreeMap<usize, [usize; 2]>,
-    /// By the forms a stream is drawn in.
-    kinds: RefCell<BTreeMap<Vec<usize>, Rc<Kinds<'p>>>>,
 }
 
 impl<'p> Standing<'p> {
     /// Of `page`, as `editor` has the structure tree over it.
     pub(super) fn on(page: &'p PageObjects, editor: &'p DocumentEditor) -> Standing<'p> {
-        let tree = Elements::on(page, editor);
-        let mut go: BTreeMap<usize, [usize; 2]> = BTreeMap::new();
-        for own in &page.found().1 {
-            let holders = own.sequences.iter().flatten();
-            let holders = holders.filter_map(|of| tree.claimed.get(of));
-            for holder in crate::sort::set(holders.map(|claimed| claimed.holder)) {
-                go.entry(holder).or_default()[usize::from(own.frame.rtl)] += 1;
-            }
-        }
         Standing {
             page,
-            tree,
-            modes: RefCell::default(),
-            go,
+            editor,
+            tree: OnceCell::new(),
+            others: RefCell::default(),
             kinds: RefCell::default(),
         }
+    }
+
+    fn tree(&self) -> &Tree<'p> {
+        self.tree.get_or_init(|| {
+            let elements = Elements::on(self.page, self.editor);
+            let mut go: BTreeMap<usize, [usize; 2]> = BTreeMap::new();
+            for own in &self.page.found().1 {
+                let holders = own.sequences.iter().flatten();
+                let holders = holders.filter_map(|of| elements.claimed.get(of));
+                for holder in crate::sort::set(holders.map(|claimed| claimed.holder)) {
+                    go.entry(holder).or_default()[usize::from(own.frame.rtl)] += 1;
+                }
+            }
+            Tree {
+                elements,
+                modes: RefCell::default(),
+                go,
+            }
+        })
     }
 
     fn kinds(&self, path: &[usize], stream: &Stream<'p>) -> Rc<Kinds<'p>> {
         if let Some(known) = self.kinds.borrow().get(path) {
             return Rc::clone(known);
         }
-        let own = Rc::new(Kinds::of(stream, &self.tree.claimed));
+        let own = Rc::new(Kinds::of(stream, &self.tree().elements.claimed));
         let mut known = self.kinds.borrow_mut();
         Rc::clone(known.entry(path.to_vec()).or_insert(own))
+    }
+
+    /// What else is painted between the runs of `found`.
+    pub(super) fn others(&self, found: &Found) -> Others<'p> {
+        let objects = drawn_by(self.page, &found.path).unwrap_or_default();
+        let all = self.others.borrow().get(&found.path).map(Rc::clone);
+        let all = all.unwrap_or_else(|| {
+            let is_other = |object: &PageObject| !matches!(object.kind, super::ObjectKind::Text(_));
+            let all = objects.iter().enumerate();
+            let all = all.filter(|(_, object)| is_other(object));
+            let all: Rc<[usize]> = all.map(|(at, _)| at).collect();
+            let mut known = self.others.borrow_mut();
+            Rc::clone(known.entry(found.path.clone()).or_insert(all))
+        });
+        let runs = || found.glyphs().map(|glyph| glyph.run);
+        let place = |run: usize| all.partition_point(|at| *at < run);
+        let between = runs().min().map(place).zip(runs().max().map(place));
+        let between = between.and_then(|(from, to)| all.get(from..to));
+        let between = between.unwrap_or_default();
+        let text: Vec<&Stood> = match between.is_empty() {
+            true => Vec::new(),
+            false => found.glyphs().collect(),
+        };
+        Others::of(objects, between, &text)
     }
 
     /// The element all of `found` is of, by its place in the structure tree, where that is
     /// one paragraph, has no writing mode of its own, and has no other part that goes
     /// another way than `rtl` says.
     pub(super) fn element(&self, found: &Found, rtl: bool) -> Option<usize> {
-        let holder = |of: &Option<Sequence>| Some(self.tree.claimed.get(&(*of)?)?.holder);
+        let tree = self.tree();
+        let holder = |of: &Option<Sequence>| Some(tree.elements.claimed.get(&(*of)?)?.holder);
         let mut holders = found.sequences.iter().map(holder);
         let first = holders.next()??;
         if holders.any(|other| other != Some(first)) {
             return None;
         }
-        let mut go = *self.go.get(&first)?;
+        let mut go = *tree.go.get(&first)?;
         let own = &mut go[usize::from(found.frame.rtl)];
         *own = own.saturating_sub(1);
         if go[usize::from(!rtl)] > 0 {
@@ -217,9 +262,9 @@ impl<'p> Standing<'p> {
         let place = holder.place?;
         // What another page shows of it goes the way it did.
         let is_all = claims.element(place)?.is_on_one_page || found.frame.rtl == rtl;
-        let mut modes = self.modes.borrow_mut();
+        let mut modes = tree.modes.borrow_mut();
         let has_mode = modes.entry(place);
-        let has_mode = *has_mode.or_insert_with(|| self.tree.has_writing_mode(place));
+        let has_mode = *has_mode.or_insert_with(|| tree.elements.has_writing_mode(place));
         (is_all && !has_mode).then_some(place)
     }
 }
@@ -234,8 +279,6 @@ pub(super) struct Kinds<'s> {
     alike: Vec<usize>,
     /// How many objects stand in each sequence, and how many of those in none inside it.
     holds: Vec<(usize, usize)>,
-    /// The objects that are not text.
-    others: Vec<usize>,
 }
 
 /// What has to be the same of two runs for one to show what the other does.
@@ -348,15 +391,12 @@ impl<'s> Kinds<'s> {
                 around.0 += all;
             }
         }
-        let others = read.objects.iter().enumerate();
-        let others = others.filter(|(_, object)| !matches!(object.kind, ObjectKind::Text(_)));
         Kinds {
             read,
             stating: Stating::of(read),
             clips,
             alike,
             holds,
-            others: others.map(|(at, _)| at).collect(),
         }
     }
 
@@ -429,32 +469,40 @@ struct Other {
 }
 
 impl Other {
-    /// Whether text that stands in `area` stands on it. What a line under a word or through
-    /// it covers of that is as good as nothing.
-    fn holds(&self, area: &Area) -> bool {
-        let least = (area.2 - area.0).min(area.3 - area.1) / 4.0;
+    /// Whether text in `area`, whose em is `em`, stands on it: with more than a quarter of
+    /// that, or of itself where it is less, each way. What a line under a word or through it
+    /// covers of that is as good as nothing.
+    fn holds(&self, area: &Area, em: f64) -> bool {
         let wide = self.area.2.min(area.2) - self.area.0.max(area.0);
         let tall = self.area.3.min(area.3) - self.area.1.max(area.1);
-        wide > least && tall > least
+        let least = |own: f64| own.min(em) / 4.0;
+        wide > least(area.2 - area.0) && tall > least(area.3 - area.1)
     }
 }
 
-/// All of those.
-struct Others {
+/// All of those, among the objects of the stream that draws it.
+pub(super) struct Others<'p> {
+    objects: &'p [PageObject],
     painted: Vec<Other>,
     /// The first that was not looked at.
     rest: usize,
+    /// The least em of the text.
+    em: f64,
 }
 
-impl Others {
-    /// Those at `places` of `objects`, between runs that show glyphs in the areas of `text`,
-    /// each with the run that shows it.
-    fn of(objects: &[PageObject], places: &[usize], text: &[(usize, Area)]) -> Others {
+impl<'p> Others<'p> {
+    /// Those at `places` of `objects`, between the runs that show the glyphs of `text`.
+    fn of(objects: &'p [PageObject], places: &[usize], text: &[&Stood]) -> Others<'p> {
         let mut left = OTHERS;
+        let ems = text.iter().map(|glyph| glyph.on.tall);
         let mut out = Others {
+            objects,
             painted: Vec::new(),
             rest: usize::MAX,
+            em: ems.fold(f64::INFINITY, f64::min),
         };
+        let stands = |glyph: &&Stood| (glyph.run, area(objects, glyph, (0.0, 0.0)));
+        let text: Vec<(usize, Area)> = text.iter().map(stands).collect();
         for at in places {
             if left == 0 {
                 out.rest = *at;
@@ -466,7 +514,7 @@ impl Others {
                 area: object.map_or(NOWHERE, |object| painted(object, &mut left)),
                 is_under: Some(true),
             };
-            let on = text.iter().filter(|(_, area)| other.holds(area));
+            let on = text.iter().filter(|(_, area)| other.holds(area, out.em));
             let mut on = on.map(|(run, _)| run > at);
             if let Some(first) = on.next() {
                 other.is_under = on.all(|is_after| is_after == first).then_some(first);
@@ -484,7 +532,8 @@ impl Others {
             return as_it_is;
         }
         let mut free = 0..self.rest;
-        for other in self.painted.iter().filter(|other| other.holds(area)) {
+        let on = |other: &&Other| other.holds(area, self.em);
+        for other in self.painted.iter().filter(on) {
             match other.is_under.unwrap_or(home > other.at) {
                 true => free.start = free.start.max(other.at + 1),
                 false => free.end = free.end.min(other.at),
@@ -496,24 +545,95 @@ impl Others {
             free
         }
     }
+
+    /// The same of all `items`, which stand in `area`.
+    fn free_all(&self, items: &[Item], area: &Area) -> Range<usize> {
+        let free = items.iter().map(|item| self.free(item.run, area));
+        free.fold(0..usize::MAX, within)
+    }
+
+    /// The same of what `put` shows, each glyph of which stands in an area of its own.
+    fn free_put(&self, put: &Put) -> Range<usize> {
+        if self.painted.is_empty() {
+            return self.free(put.beside.run, &NOWHERE);
+        }
+        let areas = put.spans.iter();
+        let areas = areas.map(|span| strip(self.objects, &put.beside, *span, put.to.by));
+        let free = areas.map(|area| self.free(put.beside.run, &area));
+        free.fold(0..usize::MAX, within)
+    }
+
+    /// The lines `found` has as it is `laid` out with something on them that is not over and
+    /// under these as what stood there was, where each run shows what it did.
+    pub(super) fn covered(&self, found: &Found, laid: &Laid) -> BTreeSet<usize> {
+        if self.painted.is_empty() {
+            return BTreeSet::new();
+        }
+        let kept = glyphs(found, laid).filter_map(|(_, glyph, to)| {
+            let to = to?;
+            let free = self.free(glyph.run, &area(self.objects, glyph, to.by));
+            Some((to.line, glyph.run, free))
+        });
+        let puts = laid.puts.iter();
+        let puts = puts.map(|put| (put.to.line, put.beside.run, self.free_put(put)));
+        let covered = kept
+            .chain(puts)
+            .filter(|(_, run, free)| !free.contains(run));
+        crate::sort::set(covered.map(|(line, _, _)| line))
+    }
 }
 
-/// The box of `glyph`, which a run of `objects` shows, `by` as far on.
-fn area(objects: &[PageObject], glyph: &Stood, (x, y): (f64, f64)) -> Area {
-    let own = objects.get(glyph.run).map(|object| &object.kind);
-    let own = own.and_then(|kind| match kind {
-        super::ObjectKind::Text(run) => run.glyphs.get(glyph.glyph),
+/// The box `glyph` has on the page, a glyph of a run of `objects`.
+fn quad(objects: &[PageObject], glyph: &Stood) -> Option<Quad> {
+    match &objects.get(glyph.run)?.kind {
+        super::ObjectKind::Text(run) => Some(run.glyphs.get(glyph.glyph)?.quad),
         _ => None,
-    });
-    let (x0, y0, x1, y1) = own.map_or(NOWHERE, |own| own.quad.bounds());
+    }
+}
+
+/// The bounds of that, `by` as far on.
+fn area(objects: &[PageObject], glyph: &Stood, (x, y): (f64, f64)) -> Area {
+    let own = quad(objects, glyph);
+    let (x0, y0, x1, y1) = own.map_or(NOWHERE, |own| own.bounds());
     (x0 + x, y0 + y, x1 + x, y1 + y)
 }
 
-/// Things drawn one after another, and the box of all of them.
+/// The bounds of what stands from `from` to `to` along the line from where `glyph` begins,
+/// as tall as that is, `by` as far on.
+fn strip(
+    objects: &[PageObject],
+    glyph: &Stood,
+    (from, to): (f64, f64),
+    (x, y): (f64, f64),
+) -> Area {
+    let Some(own) = quad(objects, glyph) else {
+        return NOWHERE;
+    };
+    let begins = match glyph.on.vertical {
+        true => [own.ul, own.ur],
+        false => [own.ll, own.ul],
+    };
+    let corners = begins.into_iter().flat_map(|(left, low)| {
+        [from, to].map(|along| {
+            let (on_x, on_y) = glyph.on.point((along, 0.0));
+            let (x, y) = (left + on_x + x, low + on_y + y);
+            (x, y, x, y)
+        })
+    });
+    corners.fold(NOWHERE, both)
+}
+
+/// What is both in `a` and in `b`.
+fn within(a: Range<usize>, b: Range<usize>) -> Range<usize> {
+    a.start.max(b.start)..a.end.min(b.end)
+}
+
+/// Things drawn one after another, and from where to where in the stream they may be, for
+/// what else is painted where they stand.
 #[derive(Clone)]
 struct Group {
     items: Vec<Item>,
-    area: Area,
+    free: Range<usize>,
 }
 
 /// Something that stands on a line of a paragraph: which line and from where to where along
@@ -533,13 +653,12 @@ pub(super) struct Hosts<'h, 'p> {
     /// The last of them, which draws it.
     stream: &'h Stream<'p>,
     kinds: Rc<Kinds<'p>>,
-    objects: &'p [PageObject],
     found: &'h Found,
     laid: &'h Laid,
     /// Its runs, in the order they are drawn: with which of its glyphs word spacing goes,
     /// and `None` for one no glyph of is known to be written where.
     runs: BTreeMap<usize, Option<Vec<bool>>>,
-    others: Others,
+    others: Others<'p>,
     /// Its lines, by their numbers.
     lines: BTreeMap<usize, Line>,
     /// Those that are one it had, all of that and nothing else moved as one, and are to be
@@ -567,8 +686,10 @@ struct Part {
     /// Which runs may, by their kind.
     kind: usize,
     /// From where to where in the stream it is drawn in its turn, nowhere where it cannot
-    /// be; and whether what else is painted there covers it then.
+    /// be; the run that shows it where it is left out of that; and whether what else is
+    /// painted there covers it in either.
     turn: Range<usize>,
+    out: usize,
     is_covered: bool,
 }
 
@@ -587,24 +708,22 @@ fn state(items: &mut [Item], text: &str) {
 
 /// Puts `group`, which stands next on a line from the left on, to what stands `on` it
 /// already: to the last of that where they are glyphs of one run that follow one another
-/// there. Says whether those go back from the right to the left, where they go any way, as
-/// `turns` does of the last.
+/// there and may be drawn from and to the same places. Says whether those go back from the
+/// right to the left, where they go any way, as `turns` does of the last.
 fn join(on: &mut Vec<Group>, group: Group, turns: Option<bool>) -> Option<bool> {
-    if let (Some(own), Some((next, rest))) = (on.last_mut(), group.items.split_first()) {
-        let area = both(own.area, group.area);
+    let own = on.last_mut().filter(|own| own.free == group.free);
+    if let (Some(own), Some((next, rest))) = (own, group.items.split_first()) {
         let is_one = own.items.len() == 1;
         if let Some(last) = own.items.last_mut() {
             if turns != Some(true) && last.goes_on(next) {
                 last.extend(next);
                 own.items.extend(rest.iter().cloned());
-                own.area = area;
                 return rest.is_empty().then_some(false);
             }
             if turns != Some(false) && is_one && rest.is_empty() && next.goes_on(last) {
                 let mut both = next.clone();
                 both.extend(last);
                 *last = both;
-                own.area = area;
                 return Some(true);
             }
         }
@@ -632,7 +751,7 @@ fn lay_over(on: &mut [Group], group: &Group) -> bool {
             None => own.items.push(item),
         }
     }
-    own.area = both(own.area, group.area);
+    own.free = within(own.free.clone(), group.free.clone());
     true
 }
 
@@ -734,9 +853,10 @@ impl Tried {
 }
 
 impl<'h, 'p> Hosts<'h, 'p> {
-    /// For `found` as it is `laid` out, which the last of `streams` draws.
+    /// For `found` as it is `laid` out, which the last of `streams` draws, and `others`
+    /// between its runs.
     pub(super) fn of(
-        standing: &'h Standing<'p>,
+        (standing, others): (&'h Standing<'p>, Others<'p>),
         known: &'h Known,
         streams: &'h [Stream<'p>],
         found: &'h Found,
@@ -744,21 +864,7 @@ impl<'h, 'p> Hosts<'h, 'p> {
     ) -> Option<Hosts<'h, 'p>> {
         let stream = streams.last()?;
         let kinds = standing.kinds(&found.path, stream);
-        let objects = drawn_by(standing.page, &found.path).unwrap_or_default();
         let runs = crate::sort::set(found.glyphs().map(|glyph| glyph.run));
-        let others = &kinds.others;
-        let from = |run: &usize| others.partition_point(|at| at < run);
-        let others = runs.first().map(from).zip(runs.last().map(from));
-        let others = others.and_then(|(from, to)| kinds.others.get(from..to));
-        let others = others.filter(|others| !others.is_empty()).map(|others| {
-            let text = found.glyphs();
-            let text = text.map(|glyph| (glyph.run, area(objects, glyph, (0.0, 0.0))));
-            Others::of(objects, others, &text.collect::<Vec<_>>())
-        });
-        let others = others.unwrap_or(Others {
-            painted: Vec::new(),
-            rest: usize::MAX,
-        });
         let runs = runs.into_iter().map(|run| {
             let own = kinds.read.objects.get(run);
             let own = own.zip(kinds.run(run)).and_then(|(object, own)| {
@@ -774,7 +880,6 @@ impl<'h, 'p> Hosts<'h, 'p> {
             known,
             streams,
             stream,
-            objects,
             found,
             laid,
             runs: crate::sort::map(runs),
@@ -867,31 +972,6 @@ impl<'h, 'p> Hosts<'h, 'p> {
         crate::sort::map(plain)
     }
 
-    /// The box of `put`, where it is to stand.
-    fn put(&self, put: &Put) -> Area {
-        let (glyph, (x, y)) = (&put.beside, put.to.by);
-        let more = (put.wide - (glyph.to - glyph.from)).max(0.0);
-        let (on_x, on_y) = glyph.on.point((more, 0.0));
-        let begins = area(self.objects, glyph, (x, y));
-        both(begins, area(self.objects, glyph, (x + on_x, y + on_y)))
-    }
-
-    /// The lines with something on them that is covered where each run shows what it did.
-    fn covered(&self) -> BTreeSet<usize> {
-        if self.others.painted.is_empty() {
-            return BTreeSet::new();
-        }
-        let kept = glyphs(self.found, self.laid).filter_map(|(_, glyph, to)| {
-            let to = to?;
-            Some((to.line, glyph.run, area(self.objects, glyph, to.by)))
-        });
-        let puts = self.laid.puts.iter();
-        let puts = puts.map(|put| (put.to.line, put.beside.run, self.put(put)));
-        let all = kept.chain(puts);
-        let covered = all.filter(|(_, run, area)| !self.others.free(*run, area).contains(run));
-        crate::sort::set(covered.map(|(line, _, _)| line))
-    }
-
     /// The glyphs `places` of the line `line` of the paragraph, which are drawn as one, where
     /// they stand now; `None` where they do nowhere.
     fn thing(&self, line: usize, places: Range<usize>) -> Option<Thing> {
@@ -905,22 +985,24 @@ impl<'h, 'p> Hosts<'h, 'p> {
             to: first.at,
             group: Group {
                 items: Vec::new(),
-                area: NOWHERE,
+                free: 0..0,
             },
         };
+        let mut on = NOWHERE;
         for (glyph, to) in glyphs.zip(to) {
             let Some(to) = to else {
                 continue;
             };
             thing.to = thing.to.max(to.at + glyph.to - glyph.from);
-            let group = &mut thing.group;
-            group.area = both(group.area, area(self.objects, glyph, to.by));
+            on = both(on, area(self.others.objects, glyph, to.by));
+            let items = &mut thing.group.items;
             let own = Item::kept(glyph.run, glyph.glyph..glyph.glyph + 1, to.by);
-            match group.items.last_mut().filter(|last| last.goes_on(&own)) {
+            match items.last_mut().filter(|last| last.goes_on(&own)) {
                 Some(last) => last.extend(&own),
-                None => group.items.push(own),
+                None => items.push(own),
             }
         }
+        thing.group.free = self.others.free_all(&thing.group.items, &on);
         Some(thing)
     }
 
@@ -960,8 +1042,8 @@ impl<'h, 'p> Hosts<'h, 'p> {
                 from: to.at,
                 to: to.at + put.wide,
                 group: Group {
+                    free: self.others.free_put(put),
                     items: vec![item],
-                    area: self.put(put),
                 },
             });
         }
@@ -1070,23 +1152,40 @@ impl<'h, 'p> Hosts<'h, 'p> {
     /// The way of showing the paragraph that has the fewest of its lines covered, that a
     /// reader has the most of them right by, and of those the first: `home`, where each run
     /// shows what it did; then those where each sequence shows what it did, one run after
-    /// another along a line or back along it; then those where each element does. After
-    /// them the same with the element the paragraph is of saying that it goes as `goes` has
-    /// it, where that may be said; and last those where the lines that are read otherwise
-    /// than they go are stated.
-    pub(super) fn best(mut self, mut home: Way, goes: Option<BaseDirection>) -> Way {
-        home.covered = self.covered();
+    /// another along a line or back along it; then those where each element does.
+    ///
+    /// Where what a reader has of it is to be mended too, `mends`, come after them the same
+    /// with the element the paragraph is of saying that it goes as `goes` has it, where that
+    /// may be said; and then those where the lines that are read otherwise than they go are
+    /// stated.
+    ///
+    /// A line that is what it was, and nothing is wrong with, is left so in all of these.
+    /// One before it may have to wait for something that is painted after it: the last ways
+    /// there are, are the same with no line left so.
+    pub(super) fn best(mut self, home: Way, mends: bool, goes: Option<BaseDirection>) -> Way {
         let mut best = Tried {
             wrong: self.read_back().wrong(&home),
             way: home.clone(),
         };
-        if best.is_right() {
-            return best.way;
-        }
-        // A line that stays what it was is left so but where something is wrong with it.
-        let is_right = |line: &usize| !best.wrong.contains(line) && !home.covered.contains(line);
+        let is_right = |line: &usize| {
+            let is_wrong = mends && best.wrong.contains(line);
+            !is_wrong && !home.covered.contains(line)
+        };
         self.whole.retain(|line, _| is_right(line));
-        self.plain = self.plain();
+        while !best.is_right() {
+            self.plain = self.plain();
+            self.better(&mut best, &home, mends, goes);
+            if self.whole.is_empty() {
+                break;
+            }
+            self.whole.clear();
+        }
+        best.way
+    }
+
+    /// Goes on from `best` to those, as far as there is better than that, each line that is
+    /// `whole` left as it is.
+    fn better(&self, best: &mut Tried, home: &Way, mends: bool, goes: Option<BaseDirection>) {
         let (back, anew, own) = (self.read_back(), self.anew(), self.turns());
         let orders = [(false, own), (false, !own), (true, own), (true, !own)];
         let way = |(is_alike, turns): (bool, bool), stated: &BTreeSet<usize>| {
@@ -1095,7 +1194,7 @@ impl<'h, 'p> Hosts<'h, 'p> {
         let ways = orders.map(|order| way(order, &BTreeSet::new()));
         let ways: Vec<Way> = ways.into_iter().flatten().collect();
         let said = goes.filter(|_| back.declared.is_empty()).map(|goes| {
-            let all = std::iter::once(&home).chain(&ways);
+            let all = std::iter::once(home).chain(&ways);
             all.map(move |way| (way, Some(goes)))
         });
         let unsaid = ways.iter().map(|way| (way, None));
@@ -1106,8 +1205,11 @@ impl<'h, 'p> Hosts<'h, 'p> {
             };
             best.or(way, &back);
             if best.is_right() {
-                return best.way;
+                return;
             }
+        }
+        if !mends {
+            return;
         }
         let goes = best.way.goes;
         for order in orders {
@@ -1119,7 +1221,7 @@ impl<'h, 'p> Hosts<'h, 'p> {
                 };
                 let wrong = best.or(Way { goes, ..way }, &back);
                 if best.is_right() {
-                    return best.way;
+                    return;
                 }
                 let known = stated.len();
                 stated.extend(wrong);
@@ -1128,14 +1230,13 @@ impl<'h, 'p> Hosts<'h, 'p> {
                 }
             }
         }
-        best.way
     }
 
     fn read_back(&self) -> ReadBack<'_, 'p> {
         let page = self.standing.page;
         let claims = self.runs.keys().map(|run| {
-            let object = self.objects.get(*run);
-            let tree = &self.standing.tree;
+            let object = self.others.objects.get(*run);
+            let tree = &self.standing.tree().elements;
             let sequence = object.and_then(|object| tree.shown.around(object));
             let claimed = sequence.and_then(|own| tree.claimed.get(&own));
             let place = claimed.map(|claimed| claimed.place);
@@ -1199,24 +1300,24 @@ impl<'h, 'p> Hosts<'h, 'p> {
         let kind = own.first().copied().flatten().filter(|_| own.len() == 1);
         let runs = kind.and_then(|kind| sharing.of.get(kind));
         let runs = runs.map(Vec::as_slice).unwrap_or_default();
-        let free = homes().map(|run| self.others.free(run, &group.area));
-        let mut free = free.fold(0..usize::MAX, |free, own| {
-            free.start.max(own.start)..free.end.min(own.end)
-        });
+        let mut free = group.free.clone();
+        let from = |at: usize| runs.partition_point(|run| *run < at);
+        let there = runs.get(from(free.start)..from(free.end));
+        let there = there.unwrap_or_default().iter();
+        let nearest = there.min_by_key(|run| run.abs_diff(home));
         // Where no run that may show it is drawn there, it stays with its own.
-        let next = runs.get(runs.partition_point(|run| *run < free.start));
-        let is_covered = !next.is_some_and(|next| free.contains(next));
-        if is_covered {
+        if nearest.is_none() {
             free = home..home + 1;
         }
-        let turn = free.start.max(turn.start)..free.end.min(turn.end);
+        let turn = within(free, turn.clone());
         Some(Part {
             line,
             group,
             home,
             kind: kind.unwrap_or_default(),
             turn: if kind.is_some() { turn } else { 0..0 },
-            is_covered,
+            out: nearest.copied().unwrap_or(home),
+            is_covered: nearest.is_none(),
         })
     }
 
@@ -1226,8 +1327,9 @@ impl<'h, 'p> Hosts<'h, 'p> {
     ///
     /// A run may show what another does where they are `is_alike` or, but for that, of one
     /// sequence. What is shown as it was stays with its run where that has it in its turn.
-    /// What no run may show in that stays with its own as well, and as little as may be is
-    /// left out for all the rest to be drawn in turn; `None` where that is too much.
+    /// What no run may show in that stays with its own as well, or goes no further from it
+    /// than what else is painted has it. As little as may be is left out for all the rest to
+    /// be drawn in turn, and all of it where that is too much.
     fn way(
         &self,
         home: &Hosted,
@@ -1260,9 +1362,10 @@ impl<'h, 'p> Hosts<'h, 'p> {
             }
             if stated.contains(line) {
                 let items = on.iter().flat_map(|group| group.items.iter().cloned());
+                let free = on.iter().map(|group| group.free.clone());
                 let mut all = Group {
                     items: items.collect(),
-                    area: on.iter().fold(NOWHERE, |all, own| both(all, own.area)),
+                    free: free.fold(0..usize::MAX, within),
                 };
                 state(&mut all.items, &says.says);
                 let is_shared = |item: &Item| !sharing.alone.contains(&item.run);
@@ -1282,7 +1385,7 @@ impl<'h, 'p> Hosts<'h, 'p> {
                 for item in &group.items {
                     let one = Group {
                         items: vec![item.clone()],
-                        area: group.area,
+                        free: group.free.clone(),
                     };
                     parts.push(self.part(*line, one, &turn, &sharing)?);
                 }
@@ -1293,28 +1396,17 @@ impl<'h, 'p> Hosts<'h, 'p> {
         for items in hosted.values_mut() {
             items.retain(|(line, _)| self.whole.contains_key(line));
         }
-        let mut covered: BTreeSet<usize> = BTreeSet::new();
-        let left = out_of_turn(&parts, &sharing.of)?;
+        let covered = parts.iter().filter(|part| part.is_covered);
+        let covered = crate::sort::set(covered.map(|part| part.line));
+        let left = out_of_turn(&parts, &sharing.of);
+        let left = left.unwrap_or_else(|| vec![true; parts.len()]);
         let (left, mut parts): (Vec<_>, Vec<_>) = parts
             .into_iter()
             .zip(left)
             .partition(|(_, is_left)| *is_left);
-        for (
-            Part {
-                line, group, home, ..
-            },
-            _,
-        ) in left
-        {
-            // What is stated is shown as one.
-            let is_stated = group.items.iter().any(|item| item.states.is_some());
-            for item in group.items {
-                let run = if is_stated { home } else { item.run };
-                if !self.others.free(item.run, &group.area).contains(&run) {
-                    covered.insert(line);
-                }
-                hosted.entry(run).or_default().push((line, item));
-            }
+        for (part, _) in left {
+            let items = part.group.items.into_iter().map(|item| (part.line, item));
+            hosted.entry(part.out).or_default().extend(items);
         }
         // The last that may show each for what comes after it to have one that does.
         let mut next = usize::MAX;
@@ -1338,9 +1430,6 @@ impl<'h, 'p> Hosts<'h, 'p> {
                 }
             };
             from = run;
-            if part.is_covered {
-                covered.insert(part.line);
-            }
             let items = part.group.items.into_iter().map(|item| (part.line, item));
             hosted.entry(run).or_default().extend(items);
         }
@@ -1365,7 +1454,7 @@ mod tests {
     fn part(kind: usize, home: usize, turn: Range<usize>) -> Part {
         let group = Group {
             items: Vec::new(),
-            area: NOWHERE,
+            free: 0..usize::MAX,
         };
         Part {
             line: 0,
@@ -1373,6 +1462,7 @@ mod tests {
             home,
             kind,
             turn,
+            out: home,
             is_covered: false,
         }
     }
@@ -1447,6 +1537,33 @@ mod tests {
         assert_eq!(in_turn(&parts), [true, false, true]);
     }
 
+    /// Glyphs of one run that follow one another are drawn as one, back along a line too, as
+    /// far as nothing painted under some of them has those drawn after it.
+    #[test]
+    fn glyphs_are_drawn_together_that_may_be() {
+        let glyph = |at: usize, free: Range<usize>| Group {
+            items: vec![Item::kept(4, at..at + 1, (1.0, 0.0))],
+            free,
+        };
+        let drawn = |glyphs: [Group; 4]| -> Vec<Range<usize>> {
+            let (mut on, mut turns) = (Vec::new(), None);
+            for glyph in glyphs {
+                turns = join(&mut on, glyph, turns);
+            }
+            let items = on.iter().flat_map(|group: &Group| &group.items);
+            let places = items.map(|item| match &item.puts {
+                Puts::Kept(places) => places.clone(),
+                Puts::Set(_) => 0..0,
+            });
+            places.collect()
+        };
+        assert_eq!(drawn([2, 3, 4, 6].map(|at| glyph(at, 0..9))), [2..5, 6..7]);
+        assert_eq!(drawn([5, 4, 3, 1].map(|at| glyph(at, 0..9))), [3..6, 1..2]);
+        let on = |at: usize| glyph(at, if at == 3 || at == 4 { 6..9 } else { 0..9 });
+        assert_eq!(drawn([2, 3, 4, 5].map(on)), [2..3, 3..5, 5..6]);
+        assert_eq!(drawn([5, 4, 3, 2].map(on)), [5..6, 3..5, 2..3]);
+    }
+
     /// **What moves onto something painted is drawn after that where the text on it was, and
     /// before it where that was**; and where its own run is where it cannot be both.
     #[test]
@@ -1457,6 +1574,8 @@ mod tests {
             is_under,
         };
         let others = Others {
+            objects: &[],
+            em: 10.0,
             painted: vec![
                 other(2, 0.0, Some(true)),
                 other(5, 20.0, Some(false)),
@@ -1473,15 +1592,22 @@ mod tests {
         // Of nothing, everywhere; and of what nothing is known of, where it is.
         assert_eq!(others.free(1, &on(60.0)), 0..12);
         assert_eq!(others.free(14, &on(0.0)), 14..15);
-        // A line under it is not what it stands on.
-        let line = Others {
+        // A line under it is not what it stands on, however narrow it is; a box as narrow
+        // as that is.
+        let one = |area| Others {
+            objects: &[],
+            em: 10.0,
             painted: vec![Other {
                 at: 2,
-                area: (0.0, 0.0, 100.0, 0.5),
+                area,
                 is_under: Some(true),
             }],
             rest: 12,
         };
+        let line = one((0.0, 0.0, 100.0, 0.6));
+        let narrow = (1.0, 0.0, 3.2, 10.0);
         assert_eq!(line.free(1, &on(0.0)), 0..12);
+        assert_eq!(line.free(1, &narrow), 0..12);
+        assert_eq!(one(narrow).free(1, &narrow), 3..12);
     }
 }

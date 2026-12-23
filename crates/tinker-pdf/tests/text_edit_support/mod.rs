@@ -10,7 +10,9 @@
 
 use std::sync::LazyLock;
 
-use tinker_pdf::page_objects::{self, ObjectId, ObjectKind, PageObjects, ParagraphEdit};
+use tinker_pdf::page_objects::{
+    self, ObjectId, ObjectKind, PageObject, PageObjects, ParagraphEdit,
+};
 use tinker_pdf::{
     Bitmap, Dict, Document, DocumentBuilder, DocumentEditor, Glyph, ObjRef, Object, Quad,
     RenderOptions, WriteMode, WriteOptions,
@@ -289,6 +291,33 @@ pub fn seen(document: &Document, index: u32) -> Vec<Shown> {
     let line = |glyph: &Shown| (glyph.at.1 * 1e3).round();
     glyphs.sort_by(|a, b| line(b).total_cmp(&line(a)).then(a.at.0.total_cmp(&b.at.0)));
     glyphs
+}
+
+/// Whether each glyph `document`'s first page shows inside one of the boxes painted there is
+/// drawn after that: by the box and what the glyph reads as, as they are drawn.
+#[track_caller]
+pub fn over_boxes(document: &Document) -> Vec<(usize, String, bool)> {
+    let page = read(&document.editor(), 0);
+    let objects: Vec<&PageObject> = page.walk().into_iter().map(|(_, object)| object).collect();
+    let is_box = |at: &usize| matches!(objects[*at].kind, ObjectKind::Path { .. });
+    let boxes: Vec<usize> = (0..objects.len()).filter(is_box).collect();
+    let mut out = Vec::new();
+    for (at, object) in objects.iter().enumerate() {
+        let ObjectKind::Text(run) = &object.kind else {
+            continue;
+        };
+        for glyph in run.glyphs.iter().filter(|glyph| glyph.text != " ") {
+            let (x0, y0, x1, y1) = glyph.quad.bounds();
+            let (x, y) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+            for (place, own) in boxes.iter().enumerate() {
+                let (x0, y0, x1, y1) = objects[*own].bbox.expect("a box");
+                if (x0..x1).contains(&x) && (y0..y1).contains(&y) {
+                    out.push((place, glyph.text.clone(), at > *own));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// `document` with each paragraph of its first page `edits` names saying the text it has

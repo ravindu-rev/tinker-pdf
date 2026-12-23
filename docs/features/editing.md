@@ -2034,14 +2034,22 @@ it is to say. The text is laid out where the old one stood
   stands for, and so in that run's marked content: the element that claimed the
   paragraph claims the new text, and what another does reads as it did
   (`an_edited_paragraph_keeps_its_structure`);
+- **no word is hidden by what is painted there.** One that goes onto a box behind the
+  text, as a marked word has, is drawn after that
+  (`a_word_goes_over_the_box_it_goes_onto`, `any_change_is_seen_over_what_is_painted`):
+  by another run where its own is drawn before it, one of the same marked content or of
+  the same element, in the word's own font and colour. What follows the word is drawn
+  after it still (`what_follows_a_word_is_drawn_after_it`). What is painted over the
+  text stays over what stands there then
+  (`what_is_painted_with_a_line_stays_where_it_was`), and a line under a word asks for
+  nothing (`a_word_stays_with_its_run_where_it_is_seen`). The boxes and lines themselves
+  stay where they are;
 - **text from the right is extracted as what it says**, a line after another
-  (`right_to_left_paragraphs_edit`, `any_change_is_extracted_as_it_reads`). Where a word
-  that goes to another line would be drawn between those of the one it was on, the runs
-  of the same marked content, or of the same element, show it where its line is drawn,
-  in its own font and colour (`a_word_is_shown_where_its_line_is_drawn`), over and under
-  what is painted there as the text there was
-  (`what_is_painted_with_a_line_stays_where_it_was`). A line that a reader would have go
-  the other way, as one that begins and ends in Latin words does, has the paragraph's
+  (`right_to_left_paragraphs_edit`, `any_change_is_extracted_as_it_reads`). A word that
+  goes to another line, and would be drawn between those of the one it was on, is shown
+  by a run that is drawn with its line, in its own font and colour
+  (`a_word_is_shown_where_its_line_is_drawn`). A line that a reader would have go the
+  other way, as one that begins and ends in Latin words does, has the paragraph's
   element say which way it goes, by a `/WritingMode`
   (`an_element_is_made_to_say_which_way_its_text_goes`,
   `an_element_on_two_pages_says_what_holds_on_both`), or else states its own text. A

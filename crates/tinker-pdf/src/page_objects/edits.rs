@@ -248,20 +248,24 @@ impl Around<'_> {
             }
         }
 
+        let standing = || Standing::on(page, self.editor);
+        let standing = self.standing.get_or_init(standing);
+        let others = standing.others(found);
+        let (mut way, mut element) = (at_home(found, &laid), None);
+        way.covered = others.covered(found, &laid);
+        // Text that goes from the left is drawn as it reads.
         let is_turned = |text: &str| text.chars().any(turns);
         let is_across = paragraph.wmode == WritingMode::Horizontal;
-        let is_read = is_across && (is_turned(text) || is_turned(&paragraph.text));
-        let (mut way, mut element) = (at_home(found, &laid), None);
-        if is_read && !known.is_at_home {
-            let standing = || Standing::on(page, self.editor);
-            let standing = self.standing.get_or_init(standing);
-            if let Some(hosts) = Hosts::of(standing, known, &streams, found, &laid) {
-                element = standing.element(found, laid.rtl);
+        let mends = is_across && (is_turned(text) || is_turned(&paragraph.text));
+        if (mends || !way.covered.is_empty()) && !known.is_at_home {
+            let hosts = Hosts::of((standing, others), known, &streams, found, &laid);
+            if let Some(hosts) = hosts {
+                element = standing.element(found, laid.rtl).filter(|_| mends);
                 let goes = match laid.rtl {
                     true => BaseDirection::RightToLeft,
                     false => BaseDirection::LeftToRight,
                 };
-                way = hosts.best(way, element.map(|_| goes));
+                way = hosts.best(way, mends, element.map(|_| goes));
             }
         }
 
