@@ -787,6 +787,30 @@ fn a_flattened_cff_subset_draws_the_used_glyphs_identically() {
     assert_eq!(doc.validate(), Vec::new());
 }
 
+/// **A program that came with a page of another document is cut as the
+/// document's own is**: every page draws as it did, and the stream still says
+/// that it is a CFF.
+#[test]
+fn a_program_brought_in_with_a_page_is_cut_and_stays_what_it_is() {
+    let (own, other) = (two_pages(), cff_document());
+    let source = CosDocument::open(other.clone()).expect("it opens");
+    let mut editor = Document::open(own.clone()).expect("it opens").editor();
+    editor
+        .import_page(&source, 0, 2)
+        .expect("the page is brought in");
+    let saved = save(&mut editor, &SaveOptions::default());
+    written_support::authored("a page brought in", &saved.bytes);
+    let drawn = [pages_drawn(&own), pages_drawn(&other)].concat();
+    assert_eq!(pages_drawn(&saved.bytes), drawn);
+
+    let report = saved.fonts.report().expect("a rewriting save cuts");
+    assert_eq!((report.subsetted.len(), report.untouched.len()), (2, 0));
+    let (stream, program, _, doc) = converted_program(&saved.bytes);
+    assert_eq!(subtype(&stream, &doc).as_deref(), Some(&b"Type1C"[..]));
+    let font = Cff::parse(&program).expect("a CFF");
+    assert!(font.outline(4).expect("D answers").is_empty());
+}
+
 // ---------------------------------------------------------------------------
 // FT-11.8: a Type 1 program converted to CFF on save, when asked.
 // ---------------------------------------------------------------------------

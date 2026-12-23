@@ -219,7 +219,9 @@ impl Gains {
         let mut gained = Gained::default();
         let mut barred = BTreeSet::new();
         let programs = self.programs.borrow();
-        let sites = (!programs.is_empty()).then(|| counted.sites(editor));
+        let asked = self.fonts.borrow();
+        let named = asked.keys().copied();
+        let sites = (!programs.is_empty()).then(|| counted.sites(editor, named));
         for (stream, Growing { program, glyphs }) in programs.iter() {
             let face = program.grows_from().and_then(|face| face.program());
             let grown = face.zip(sites).map(|(face, sites)| {
@@ -243,7 +245,7 @@ impl Gains {
             }
         }
         let mut fonts: Vec<(ObjRef, FontGain)> = Vec::new();
-        for (object, gaining) in self.fonts.borrow().iter() {
+        for (object, gaining) in asked.iter() {
             let Some(gaining) = gaining.as_ref().filter(|font| !font.given.is_empty()) else {
                 continue;
             };

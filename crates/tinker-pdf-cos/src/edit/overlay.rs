@@ -6,7 +6,6 @@
 //! from it discards the first.
 
 use std::borrow::Cow;
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use super::DocumentEditor;
@@ -148,16 +147,14 @@ impl DocumentEditor {
     /// and those written here, without those deleted.
     ///
     /// Plumbing, hidden as [`DocumentEditor::record_copy`] is and for its
-    /// reason: the facade's merge reads them.
+    /// reason: the facade's merge and its font pass read them.
     #[doc(hidden)]
     #[must_use]
     pub fn object_numbers(&self) -> Vec<u32> {
         let document = self.doc.xref().iter().map(|(num, _)| num);
-        let numbers: BTreeSet<u32> = document
-            .chain(self.overlay.keys().copied())
-            .filter(|num| *num > 0 && !self.deleted.contains(num))
-            .collect();
-        numbers.into_iter().collect()
+        let there = document.chain(self.overlay.keys().copied());
+        let there = there.filter(|num| *num > 0 && !self.deleted.contains(num));
+        crate::sort::set(there).into_iter().collect()
     }
 
     /// The object `r` names, with where it is: `r`, or what an `r` that is itself a

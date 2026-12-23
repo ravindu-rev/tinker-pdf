@@ -319,8 +319,16 @@ impl Counted {
         self.drawers.get_or_insert_with(|| Drawers::read(editor))
     }
 
-    pub(super) fn sites(&mut self, editor: &DocumentEditor) -> &Sites {
-        self.sites.get_or_insert_with(|| Sites::of(editor))
+    /// The fonts that name each program, `fonts` among them, which a resource dictionary
+    /// names as such.
+    pub(super) fn sites(
+        &mut self,
+        editor: &DocumentEditor,
+        fonts: impl IntoIterator<Item = ObjRef>,
+    ) -> &Sites {
+        let sites = self.sites.get_or_insert_with(|| Sites::of(editor));
+        sites.name(editor, fonts);
+        sites
     }
 }
 

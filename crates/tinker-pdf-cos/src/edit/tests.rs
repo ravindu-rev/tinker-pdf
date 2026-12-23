@@ -2,6 +2,7 @@ use super::*;
 use crate::build::DocumentBuilder;
 use crate::form;
 use crate::pages::{self, Rect};
+use crate::resolve::Resolve;
 use crate::write::{WriteMode, WriteOptions};
 use crate::written_support::{authored, rewritten};
 
@@ -1361,10 +1362,40 @@ fn an_object_is_changed_once_written_or_deleted() {
     editor.delete(other);
     assert!(editor.has_changed(other), "a deletion is a change");
     assert_eq!(editor.stream_bytes(other), None);
+}
 
-    let mut numbers: Vec<u32> = editor.written_numbers().collect();
-    numbers.sort_unstable();
-    assert_eq!(numbers, [content.num, written.num], "what is there of it");
+/// The objects there are are the file's and those the editor has written,
+/// without those it has deleted, and which of them are streams is told of
+/// both: [`DocumentEditor::get`] hands a stream back as its dictionary where
+/// the editor wrote it.
+#[test]
+fn an_editor_tells_which_objects_there_are_and_which_are_streams() {
+    let doc = document(1);
+    let page = pages::collect(&doc)[0].clone();
+    let content = pages::contents(&doc, &page)[0];
+    let mut editor = DocumentEditor::new(Arc::clone(&doc));
+    let own = editor.object_numbers();
+    assert!(own.contains(&content.num) && own.contains(&page.reference.num));
+    assert!(!own.contains(&0), "the head of the free list is none");
+    assert!(editor.is_stream(content) && !editor.is_stream(page.reference));
+
+    let (plain, stream) = (editor.allocate(), editor.allocate());
+    assert_eq!(editor.object_numbers(), own, "allocated, not written");
+    editor.put(plain, Object::Dict(Dict::new()));
+    let data = StreamData {
+        dict: Dict::new(),
+        data: b"0 0 m".to_vec(),
+    };
+    editor.put_stream(stream, data);
+    assert_eq!(editor.get(stream), editor.get(plain), "a dictionary each");
+    assert!(editor.is_stream(stream) && !editor.is_stream(plain));
+
+    editor.put(content, Object::Dict(Dict::new()));
+    editor.delete(stream);
+    assert!(!editor.is_stream(content) && !editor.is_stream(stream));
+    let mut numbers = own;
+    numbers.push(plain.num);
+    assert_eq!(editor.object_numbers(), numbers);
 }
 
 #[test]

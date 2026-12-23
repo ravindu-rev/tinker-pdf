@@ -202,6 +202,14 @@
 //! sayable at all, since it is the only place the document's fonts are
 //! enumerated rather than reached.
 //!
+//! **Two streams that hold one program are one program as well.** A page
+//! brought in from another document ([`DocumentEditor::import_page`]) brings a
+//! copy of all it reaches, so two pages of one document bring each of its
+//! faces twice; cut each to what its own page draws, they would be two
+//! programs where the document they came from has one. Every font of theirs
+//! names the first of the streams, the others go, and
+//! [`SubsetReport::joined`] names them ([`join_equal`]).
+//!
 //! # The recording device, and the one thing it did not give this walk
 //!
 //! [`tinker_pdf_content::record`] was promoted out of the interpreter's test
@@ -494,6 +502,21 @@ pub struct Type3Subsetted {
     pub emptied: usize,
 }
 
+/// One stream that held a program another stream holds, and is gone: the fonts
+/// that named it name the other.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Joined {
+    /// The stream there was.
+    pub program: ObjRef,
+    /// The stream its fonts draw from now, which [`SubsetReport::subsetted`]
+    /// or [`SubsetReport::untouched`] names.
+    pub into: ObjRef,
+    /// The `/BaseFont` of the first font dictionary that named it, as written.
+    pub base_font: String,
+    /// How many bytes it carried.
+    pub bytes: usize,
+}
+
 /// What a subsetting pass did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SubsetReport {
@@ -525,6 +548,9 @@ pub struct SubsetReport {
     /// [`crate::write::Type1Programs::Convert`] asked; a program left whole is
     /// in [`SubsetReport::untouched`] and is not converted either.
     pub unconverted: Vec<Unconverted>,
+    /// Every stream whose program another holds too and whose fonts name that
+    /// one now, in object order. It is in no other list, and not in the file.
+    pub joined: Vec<Joined>,
 }
 
 impl SubsetReport {
@@ -534,6 +560,7 @@ impl SubsetReport {
     pub fn bytes_before(&self) -> usize {
         self.subsetted.iter().map(|s| s.before).sum::<usize>()
             + self.untouched.iter().map(|u| u.bytes).sum::<usize>()
+            + self.joined.iter().map(|j| j.bytes).sum::<usize>()
             + self.type3.iter().map(|t| t.before).sum::<usize>()
             + self.type3_untouched.iter().map(|u| u.bytes).sum::<usize>()
     }
@@ -1194,11 +1221,7 @@ fn type3_procedures(doc: &impl Resolve, font: &Dict) -> Vec<(ObjRef, Name)> {
         .map(|procs| {
             procs
                 .iter()
-                .filter_map(|(name, value)| {
-                    let stream = value.as_objref()?;
-                    matches!(doc.resolve(value).as_ref(), Object::Stream(_))
-                        .then_some((stream, *name))
-                })
+                .filter_map(|(name, value)| Some((doc.stream_named(value)?, *name)))
                 .collect()
         })
         .unwrap_or_default()
@@ -1629,10 +1652,16 @@ struct Site {
 }
 
 /// One program stream, with every font that names it.
+#[derive(Default)]
 struct Job {
+    /// The `/BaseFont` of the first font that names it, as written.
+    base_font: Vec<u8>,
+    /// Every one of the fonts that is an object.
     sites: Vec<Site>,
     glyphs: BTreeSet<u16>,
     refused: Option<UntouchedReason>,
+    /// The program, once it has been read ([`Job::read`]).
+    bytes: Option<Arc<Vec<u8>>>,
 }
 
 fn rewrite(
@@ -1643,9 +1672,9 @@ fn rewrite(
     written: &BTreeSet<ObjRef>,
     convert: bool,
 ) -> SubsetReport {
+    let numbers = objects(editor);
     let mut jobs: BTreeMap<ObjRef, Job> = BTreeMap::new();
-    let numbers = doc.xref().iter().map(|(number, _)| number);
-    for site in sweep(editor, doc, numbers) {
+    for site in sweep(editor, doc, &numbers, &usage.seen) {
         let Some(program) = program_of(editor, doc, &site) else {
             continue;
         };
@@ -1654,11 +1683,9 @@ fn rewrite(
         if written.contains(&program) {
             continue;
         }
-        let job = jobs.entry(program).or_insert_with(|| Job {
-            sites: Vec::new(),
-            glyphs: BTreeSet::new(),
-            refused: None,
-        });
+        let job = jobs
+            .entry(program)
+            .or_insert_with(|| Job::named(&site.base_font));
 
         if let Some(reason) = usage.unbounded.get(&site.font) {
             job.refused.get_or_insert(*reason);
@@ -1674,46 +1701,29 @@ fn rewrite(
     // A program a directly written font embeds. If some other font reaches it
     // by reference it is already a job, and refusing that job is what keeps
     // the direct font's glyphs — they were never counted, and cutting to the
-    // other font's set would drop them. If nothing else reaches it there is no
-    // job at all, and one is made solely so that ruling 10 can name it.
-    let mut report = SubsetReport::default();
+    // other font's set would drop them. If nothing else reaches it one is made
+    // solely so that ruling 10 can name it.
     for (program, base_font) in &usage.direct {
-        match jobs.get_mut(program) {
-            Some(job) => {
-                job.refused.get_or_insert(UntouchedReason::NotAnObject);
-            }
-            None => {
-                let Some(bytes) = bytes_of(editor, *program, op) else {
-                    continue;
-                };
-                report.untouched.push(Untouched {
-                    program: *program,
-                    base_font: String::from_utf8_lossy(base_font).into_owned(),
-                    bytes: bytes.len(),
-                    reason: UntouchedReason::NotAnObject,
-                });
-            }
-        }
+        let job = jobs
+            .entry(*program)
+            .or_insert_with(|| Job::named(base_font));
+        job.refused.get_or_insert(UntouchedReason::NotAnObject);
     }
 
     // Every program some font in the document reaches, before the jobs are
     // consumed below. What is left over is what `orphans` reports.
-    let covered: BTreeSet<u32> = crate::sort::set(
-        jobs.keys()
-            .chain(usage.direct.keys())
-            .chain(written.iter())
-            .map(|program| program.num),
-    );
+    let reached = jobs.keys().chain(written.iter());
+    let covered: BTreeSet<u32> = crate::sort::set(reached.map(|program| program.num));
 
-    for (program, job) in jobs {
-        let Some(bytes) = bytes_of(editor, program, op) else {
+    let mut report = SubsetReport {
+        joined: join_equal(editor, &mut jobs, usage, op),
+        ..SubsetReport::default()
+    };
+    for (program, mut job) in jobs {
+        let Some(bytes) = job.read(editor, program, op) else {
             continue;
         };
-        let base_font = job
-            .sites
-            .first()
-            .map(|s| String::from_utf8_lossy(&s.base_font).into_owned())
-            .unwrap_or_default();
+        let base_font = String::from_utf8_lossy(&job.base_font).into_owned();
 
         let leave = |reason: UntouchedReason, report: &mut SubsetReport| {
             report.untouched.push(Untouched {
@@ -1765,13 +1775,13 @@ fn rewrite(
         let after = reduced.bytes.len();
         let names = reduced.names.clone();
         let is_converted = reduced.converted;
-        write_program(editor, doc, program, &job, reduced);
+        write_program(editor, program, &job, reduced);
         let named = rename(editor, doc, &job, &tag);
         if let Some(names) = names {
             charset(editor, &job, &names);
         }
         if is_converted {
-            rekey(editor, &job, program);
+            point_at(editor, &job, program, true);
         }
 
         report.subsetted.push(Subsetted {
@@ -1783,17 +1793,19 @@ fn rewrite(
             converted: is_converted,
         });
     }
-    report.untouched.extend(orphans(editor, doc, &covered, op));
-    type3(editor, doc, usage, &mut report, op);
+    report
+        .untouched
+        .extend(orphans(editor, doc, &numbers, &covered, op));
+    type3(editor, &numbers, usage, &mut report, op);
 
-    // Object order, as every field promises. The jobs are already in it — a
-    // `BTreeMap` keyed by the program — but the directly-written fonts above
-    // were appended before the loop ran.
+    // Object order, as every field promises: the jobs are in it, and what is
+    // found after them is put among them.
     crate::sort::by_key(&mut report.untouched, |u| u.program.num);
     crate::sort::by_key(&mut report.subsetted, |s| s.program.num);
     crate::sort::by_key(&mut report.type3, |t| t.font.num);
     crate::sort::by_key(&mut report.type3_untouched, |u| u.program.num);
     crate::sort::by_key(&mut report.unconverted, |u| u.program.num);
+    crate::sort::by_key(&mut report.joined, |j| j.program.num);
     report
 }
 
@@ -1805,8 +1817,8 @@ const EMPTY_PROCEDURE: &[u8] = b"0 0 d0";
 
 /// Empties every Type 3 glyph procedure nothing the document shows runs.
 ///
-/// The sweep is [`sweep`]'s — every `/Type /Font /Subtype /Type3` the file's
-/// cross-reference table holds, read through the editor — and the rule is
+/// The sweep is [`sweep`]'s — every Type 3 font among the objects there are,
+/// read through the editor — and the rule is
 /// the module's: include, and leave a font whole wherever inclusion cannot
 /// be bounded. A font is left whole for the reasons a program is: the
 /// AcroForm `/DR` names it ([`UntouchedReason::FieldResource`]), a Type 3
@@ -1827,18 +1839,11 @@ const EMPTY_PROCEDURE: &[u8] = b"0 0 d0";
 /// `/Widths` — is exactly what it was.
 fn type3(
     editor: &mut DocumentEditor,
-    doc: &Arc<CosDocument>,
+    numbers: &[u32],
     usage: &Usage,
     report: &mut SubsetReport,
     op: &Operation,
 ) {
-    let numbers: Vec<u32> = doc
-        .xref()
-        .iter()
-        .map(|(number, _)| number)
-        .take(MAX_SWEPT_OBJECTS)
-        .collect();
-
     struct Face {
         font: ObjRef,
         name: Vec<u8>,
@@ -1847,13 +1852,12 @@ fn type3(
         used: HashSet<Name>,
     }
     let mut faces: Vec<Face> = Vec::new();
-    for number in numbers {
+    for &number in numbers {
         let font = ObjRef::new(number, 0);
         let Some(dict) = editor.get(font).and_then(|o| o.as_dict().cloned()) else {
             continue;
         };
-        let kind = named_at(&*editor, &dict, b"Type");
-        if kind.as_deref() != Some(b"Font".as_slice()) {
+        if !(says_font(editor, &dict) || usage.seen.contains(&font)) {
             continue;
         }
         let procedures = type3_procedures(&*editor, &dict);
@@ -1992,20 +1996,37 @@ fn names_of(doc: &impl Resolve, font: &Dict) -> Vec<(u32, Name)> {
     out
 }
 
-/// Every font dictionary that embeds a program, among the objects `numbers`.
+/// The objects a sweep goes over, as far as one does: the file's, and those
+/// the editor has written since — a page brought in from another document is
+/// nothing but such.
+fn objects(editor: &DocumentEditor) -> Vec<u32> {
+    let mut numbers = editor.object_numbers();
+    numbers.truncate(MAX_SWEPT_OBJECTS);
+    numbers
+}
+
+/// Whether a dictionary says that it is a font, as 9.5 requires of one.
+fn says_font(editor: &DocumentEditor, dict: &Dict) -> bool {
+    named_at(editor, dict, b"Type").as_deref() == Some(b"Font".as_slice())
+}
+
+/// Every font dictionary among `numbers` that embeds a program: each object
+/// that says it is a font, and each of `seen`, which a resource dictionary
+/// names as one.
 ///
-/// A sweep of the cross-reference table rather than a walk of the page tree,
+/// A sweep of the objects there are rather than a walk of the page tree,
 /// because the question it answers is "is there any font naming this program
 /// that the walk did not reach" — which a walk cannot answer about itself.
 fn sweep(
     editor: &DocumentEditor,
     doc: &Arc<CosDocument>,
-    numbers: impl Iterator<Item = u32>,
+    numbers: &[u32],
+    seen: &BTreeSet<ObjRef>,
 ) -> Vec<Site> {
     let mut sites: Vec<Site> = Vec::new();
     let mut descendants: HashSet<u32> = HashSet::new();
 
-    for number in numbers.take(MAX_SWEPT_OBJECTS) {
+    for &number in numbers {
         let reference = ObjRef::new(number, 0);
         let Some(object) = editor.get(reference) else {
             continue;
@@ -2013,8 +2034,7 @@ fn sweep(
         let Some(dict) = object.as_dict() else {
             continue;
         };
-        let kind = named_at(editor, dict, b"Type");
-        if kind.as_deref() != Some(b"Font".as_slice()) {
+        if !(says_font(editor, dict) || seen.contains(&reference)) {
             continue;
         }
         let subtype = named_at(editor, dict, b"Subtype").map(|b| b.to_vec());
@@ -2026,7 +2046,7 @@ fn sweep(
         // 9.7.6: a Type 0 font has no descriptor of its own; the descendant
         // carries it, and both dictionaries name the face.
         let descendant = if subtype.as_deref() == Some(b"Type0".as_slice()) {
-            let array = doc.resolve_key(dict, doc.intern(b"DescendantFonts"));
+            let array = editor.resolve_key(dict, doc.intern(b"DescendantFonts"));
             array
                 .as_array()
                 .and_then(|items| items.first().and_then(Object::as_objref))
@@ -2094,21 +2114,16 @@ fn sweep(
 fn orphans(
     editor: &DocumentEditor,
     doc: &Arc<CosDocument>,
+    numbers: &[u32],
     covered: &BTreeSet<u32>,
     op: &Operation,
 ) -> Vec<Untouched> {
     let mut out: Vec<Untouched> = Vec::new();
     let mut seen: BTreeSet<u32> = BTreeSet::new();
 
-    let numbers: Vec<u32> = doc
-        .xref()
-        .iter()
-        .map(|(number, _)| number)
-        .take(MAX_SWEPT_OBJECTS)
-        .collect();
-
-    for number in numbers {
-        let Some(object) = editor.get(ObjRef::new(number, 0)) else {
+    for &number in numbers {
+        let at = ObjRef::new(number, 0);
+        let Some(object) = editor.get(at) else {
             continue;
         };
         // A plain dictionary, never a stream: a descriptor is one (9.8.1), and
@@ -2117,19 +2132,13 @@ fn orphans(
         let Object::Dict(dict) = &object else {
             continue;
         };
-        let kind = named_at(editor, dict, b"Type");
-        if kind.as_deref() == Some(b"Font".as_slice()) {
+        if says_font(editor, dict) {
             continue;
         }
-        let Some(key) = program_key(doc, dict) else {
+        let Some(key) = program_key(doc, dict).filter(|_| !editor.is_stream(at)) else {
             continue;
         };
-        let name = match key {
-            cos_font::ProgramKey::FontFile => b"FontFile".as_slice(),
-            cos_font::ProgramKey::FontFile2 => b"FontFile2",
-            cos_font::ProgramKey::FontFile3 => b"FontFile3",
-        };
-        let Some(program) = dict.get_ref(doc.intern(name)) else {
+        let Some(program) = dict.get_ref(doc.intern(file_key(key))) else {
             continue;
         };
         if covered.contains(&program.num) || !seen.insert(program.num) {
@@ -2172,12 +2181,81 @@ fn program_key(doc: &CosDocument, descriptor: &Dict) -> Option<cos_font::Program
 fn program_of(editor: &DocumentEditor, doc: &CosDocument, site: &Site) -> Option<ObjRef> {
     let descriptor = editor.get(site.descriptor)?;
     let descriptor = descriptor.as_dict()?;
-    let key = match site.key {
-        cos_font::ProgramKey::FontFile => b"FontFile".as_slice(),
+    descriptor.get_ref(doc.intern(file_key(site.key)))
+}
+
+/// The key a descriptor names its program under.
+fn file_key(key: cos_font::ProgramKey) -> &'static [u8] {
+    match key {
+        cos_font::ProgramKey::FontFile => b"FontFile",
         cos_font::ProgramKey::FontFile2 => b"FontFile2",
         cos_font::ProgramKey::FontFile3 => b"FontFile3",
-    };
-    descriptor.get_ref(doc.intern(key))
+    }
+}
+
+/// Makes one job of those whose streams hold one program (*One program, two
+/// font dictionaries*): every font of theirs names the first of the streams,
+/// and the others go. Where one of them has to stay whole the one there is
+/// does, as a stream does that two fonts name.
+///
+/// Only programs under one name are read for it. A font written into a
+/// resource dictionary has no object to be told of another stream, so one that
+/// such a font names is the one that stays.
+fn join_equal(
+    editor: &mut DocumentEditor,
+    jobs: &mut BTreeMap<ObjRef, Job>,
+    usage: &Usage,
+    op: &Operation,
+) -> Vec<Joined> {
+    /// What says what a stream holds, the `/Subtype` a `/FontFile3` has, and
+    /// what it holds, its length first.
+    type Held = (Option<Name>, usize, Arc<Vec<u8>>);
+
+    let mut named: BTreeMap<Vec<u8>, Vec<ObjRef>> = BTreeMap::new();
+    for (program, job) in jobs.iter() {
+        let name = strip_tag(&job.base_font).to_vec();
+        named.entry(name).or_default().push(*program);
+    }
+    let mut joined = Vec::new();
+    for programs in named.into_values().filter(|programs| programs.len() > 1) {
+        let stays = |program: &ObjRef| usage.direct.contains_key(program);
+        let (fixed, others): (Vec<ObjRef>, Vec<ObjRef>) = programs.into_iter().partition(stays);
+        let mut first: BTreeMap<Held, ObjRef> = BTreeMap::new();
+        for program in fixed.iter().chain(&others).copied() {
+            let Some(job) = jobs.get_mut(&program) else {
+                continue;
+            };
+            let Some(bytes) = job.read(editor, program, op) else {
+                continue;
+            };
+            let kind = editor.get(program).and_then(|stream| {
+                let dict = stream.as_dict()?;
+                editor.resolve_key(dict, Name::SUBTYPE).as_name()
+            });
+            let length = bytes.len();
+            let into = *first.entry((kind, length, bytes)).or_insert(program);
+            if into == program || fixed.contains(&program) {
+                continue;
+            }
+            let Some(job) = jobs.remove(&program) else {
+                continue;
+            };
+            point_at(editor, &job, into, false);
+            editor.delete(program);
+            joined.push(Joined {
+                program,
+                into,
+                base_font: String::from_utf8_lossy(&job.base_font).into_owned(),
+                bytes: length,
+            });
+            if let Some(held) = jobs.get_mut(&into) {
+                held.sites.extend(job.sites);
+                held.glyphs.extend(job.glyphs);
+                held.refused = held.refused.or(job.refused);
+            }
+        }
+    }
+    joined
 }
 
 /// A program cut down, and what its stream and its descriptors state of it.
@@ -2281,11 +2359,10 @@ fn convert_type1(
     }
 }
 
-/// Names a converted program under `/FontFile3` in every descriptor of
-/// `job`, where `/FontFile` named it: Table 126 puts a CFF there, its
-/// `/Subtype /Type1C` saying what it is.
-fn rekey(editor: &mut DocumentEditor, job: &Job, program: ObjRef) {
-    let (from, to) = (editor.intern(b"FontFile"), editor.intern(b"FontFile3"));
+/// Has every descriptor of `job` name `program`: under the key it named its
+/// own by, or, for a Type 1 program `converted` to a CFF, under `/FontFile3`,
+/// where Table 126 puts one, its `/Subtype /Type1C` saying what it is.
+fn point_at(editor: &mut DocumentEditor, job: &Job, program: ObjRef, converted: bool) {
     let mut done: HashSet<u32> = HashSet::new();
     for site in &job.sites {
         if !done.insert(site.descriptor.num) {
@@ -2293,6 +2370,11 @@ fn rekey(editor: &mut DocumentEditor, job: &Job, program: ObjRef) {
         }
         let Some(Object::Dict(dict)) = editor.get(site.descriptor) else {
             continue;
+        };
+        let from = editor.intern(file_key(site.key));
+        let to = match converted {
+            true => editor.intern(b"FontFile3"),
+            false => from,
         };
         let mut rebuilt = Dict::with_capacity(dict.len());
         for (name, value) in dict.iter() {
@@ -2307,16 +2389,9 @@ fn rekey(editor: &mut DocumentEditor, job: &Job, program: ObjRef) {
 }
 
 /// Replaces the program, keeping the stream's dictionary consistent with it.
-fn write_program(
-    editor: &mut DocumentEditor,
-    doc: &CosDocument,
-    program: ObjRef,
-    job: &Job,
-    reduced: Cut,
-) {
-    let existing = doc
+fn write_program(editor: &mut DocumentEditor, program: ObjRef, job: &Job, reduced: Cut) {
+    let existing = editor
         .get(program)
-        .ok()
         .and_then(|o| o.as_dict().cloned())
         .unwrap_or_default();
 
@@ -2326,9 +2401,9 @@ fn write_program(
     // A Type 1 program converted to CFF is `/Type1C` from here on.
     if reduced.converted {
         let type1c = editor.intern(b"Type1C");
-        dict.insert(editor.intern(b"Subtype"), Object::Name(type1c));
-    } else if let Some(subtype) = doc.resolve_key(&existing, Name::SUBTYPE).as_name() {
-        dict.insert(editor.intern(b"Subtype"), Object::Name(subtype));
+        dict.insert(Name::SUBTYPE, Object::Name(type1c));
+    } else if let Some(subtype) = editor.resolve_key(&existing, Name::SUBTYPE).as_name() {
+        dict.insert(Name::SUBTYPE, Object::Name(subtype));
     }
     // Table 126: `/Length1` is the decoded length of a `/FontFile2` program,
     // so it moves with the program. A `/FontFile3` has none — its `/Subtype`
@@ -2345,7 +2420,7 @@ fn write_program(
         dict.insert(editor.intern(b"Length1"), length(clear));
         dict.insert(editor.intern(b"Length2"), length(encrypted));
         dict.insert(editor.intern(b"Length3"), length(fixed));
-    } else if matches!(job.key(), Some(cos_font::ProgramKey::FontFile2)) {
+    } else if job.is_under(cos_font::ProgramKey::FontFile2) {
         dict.insert(editor.intern(b"Length1"), length(reduced.bytes.len()));
     }
 
@@ -2418,6 +2493,32 @@ fn charset_names(names: &[Vec<u8>]) -> Option<Vec<u8>> {
 }
 
 impl Job {
+    /// A program that a font of this `/BaseFont` is the first to name.
+    fn named(base_font: &[u8]) -> Job {
+        Job {
+            base_font: base_font.to_vec(),
+            ..Job::default()
+        }
+    }
+
+    /// Whether some font names the program under `key`.
+    fn is_under(&self, key: cos_font::ProgramKey) -> bool {
+        self.sites.iter().any(|site| site.key == key)
+    }
+
+    /// The program's bytes, read the once.
+    fn read(
+        &mut self,
+        editor: &DocumentEditor,
+        program: ObjRef,
+        op: &Operation,
+    ) -> Option<Arc<Vec<u8>>> {
+        if self.bytes.is_none() {
+            self.bytes = bytes_of(editor, program, op);
+        }
+        self.bytes.clone()
+    }
+
     /// Which key named the program, when every site agrees.
     fn key(&self) -> Option<cos_font::ProgramKey> {
         let first = self.sites.first()?.key;
@@ -2552,35 +2653,62 @@ pub fn extend(
     face: &[u8],
     glyphs: &BTreeSet<u16>,
 ) -> Result<Extension, ExtendError> {
-    let sites = Sites::of(editor);
+    let mut sites = Sites::of(editor);
+    sites.name(editor, [font]);
     let program = sites.program_of(font).ok_or(ExtendError::NoProgram)?;
     let grown = sites.grown(editor, program, face, glyphs)?;
     Ok(grown.write(editor, &mut Vec::new()))
 }
 
-/// The fonts of a document that embed a program, by the program: what a program that
-/// is written again is renamed in.
+/// The fonts of a document that embed a program: what a program that is written again
+/// is renamed in.
 #[derive(Debug)]
-pub(crate) struct Sites(BTreeMap<ObjRef, Vec<Site>>);
+pub(crate) struct Sites {
+    by_program: BTreeMap<ObjRef, Vec<Site>>,
+    /// Those that do not say they are fonts, and are because a resource dictionary
+    /// names each as one.
+    silent: BTreeSet<ObjRef>,
+}
 
 impl Sites {
     /// Those `editor` has: the file's, and the ones it has written itself.
     pub(crate) fn of(editor: &DocumentEditor) -> Sites {
+        Sites::with(editor, BTreeSet::new())
+    }
+
+    fn with(editor: &DocumentEditor, silent: BTreeSet<ObjRef>) -> Sites {
         let doc = editor.shared_document();
-        let numbers = doc.xref().iter().map(|(number, _)| number);
-        let numbers = crate::sort::set(numbers.chain(editor.written_numbers()));
-        let mut sites: BTreeMap<ObjRef, Vec<Site>> = BTreeMap::new();
-        for site in sweep(editor, &doc, numbers.into_iter()) {
+        let mut by_program: BTreeMap<ObjRef, Vec<Site>> = BTreeMap::new();
+        for site in sweep(editor, &doc, &objects(editor), &silent) {
             if let Some(program) = program_of(editor, &doc, &site) {
-                sites.entry(program).or_default().push(site);
+                by_program.entry(program).or_default().push(site);
             }
         }
-        Sites(sites)
+        Sites { by_program, silent }
+    }
+
+    /// Has `fonts` among them, which resource dictionaries name as fonts, whatever they
+    /// say of themselves.
+    pub(crate) fn name(
+        &mut self,
+        editor: &DocumentEditor,
+        fonts: impl IntoIterator<Item = ObjRef>,
+    ) {
+        let is_silent = |font: &ObjRef| {
+            let object = editor.get(*font);
+            let dict = object.as_ref().and_then(Object::as_dict);
+            dict.is_some_and(|dict| !says_font(editor, dict))
+        };
+        let mut silent = self.silent.clone();
+        silent.extend(fonts.into_iter().filter(is_silent));
+        if silent != self.silent {
+            *self = Sites::with(editor, silent);
+        }
     }
 
     /// The program the font at `font` embeds.
     fn program_of(&self, font: ObjRef) -> Option<ObjRef> {
-        let mut sites = self.0.iter();
+        let mut sites = self.by_program.iter();
         let names = |sites: &[Site]| sites.iter().any(|site| site.font == font);
         let (program, _) = sites.find(|(_, sites)| names(sites))?;
         Some(*program)
@@ -2600,10 +2728,10 @@ impl Sites {
         glyphs: &BTreeSet<u16>,
     ) -> Result<Grown, ExtendError> {
         // Every font naming the program draws with it, and every one is renamed.
+        let sites = self.by_program.get(&program);
         let job = Job {
-            sites: self.0.get(&program).ok_or(ExtendError::NoProgram)?.clone(),
-            glyphs: BTreeSet::new(),
-            refused: None,
+            sites: sites.ok_or(ExtendError::NoProgram)?.clone(),
+            ..Job::default()
         };
         let op = Operation::new(editor.work().cloned());
         let bytes = bytes_of(editor, program, &op).ok_or(ExtendError::Unreadable)?;
@@ -2651,7 +2779,7 @@ impl Grown {
         let tag = subset_tag(&cut.bytes);
         let after = cut.bytes.len();
         let names = cut.names.clone();
-        write_program(editor, &doc, program, &job, cut);
+        write_program(editor, program, &job, cut);
         let base_font = rename(editor, &doc, &job, &tag);
         if let Some(names) = names {
             charset(editor, &job, &names);
@@ -4455,6 +4583,135 @@ mod identity_and_naming {
     }
 }
 
+/// Fonts that no table of the file lists under `/Type /Font`: those of a page
+/// brought in from another document, which are objects the editor wrote, and
+/// one that does not say what it is.
+#[cfg(test)]
+mod what_no_table_lists {
+    use super::tests_support::*;
+    use super::*;
+
+    /// A page a line, all in one font over the whole of `face`.
+    #[track_caller]
+    fn pages(name: &[u8], face: &[u8], lines: &[&str]) -> Vec<u8> {
+        let mut builder = DocumentBuilder::new();
+        builder.set_subset_fonts(false);
+        assert!(builder.add_embedded_font(b"F0", name, face));
+        for line in lines {
+            builder.add_page(300.0, 100.0, |page| {
+                page.text(b"F0", 24.0, 20.0, 40.0, line);
+            });
+        }
+        let bytes = builder.finish();
+        written_support::authored("a page a line", &bytes);
+        bytes
+    }
+
+    /// Every page of a document, drawn.
+    fn drawn(bytes: &[u8]) -> Vec<Vec<u8>> {
+        let doc = crate::Document::open(bytes.to_vec()).expect("it opens");
+        let page = |at| doc.page(at).expect("a page");
+        (0..doc.page_count())
+            .map(|at| page(at).render(&crate::RenderOptions::default()).data)
+            .collect()
+    }
+
+    /// An editor of the document `own` with the `count` pages of `other`
+    /// brought in after its one.
+    #[track_caller]
+    fn with_pages_of(own: Vec<u8>, other: Vec<u8>, count: u32) -> DocumentEditor {
+        let mut editor = DocumentEditor::new(open(own));
+        let source = open(other);
+        for page in 0..count {
+            editor
+                .import_page(&source, page, page + 1)
+                .expect("the page is brought in");
+        }
+        editor
+    }
+
+    /// **The programs of pages brought in are cut as the document's own are**,
+    /// so nothing their text does not draw is left in the file; and the one two
+    /// such pages share, of which each brings a copy, is one program with what
+    /// both draw.
+    #[test]
+    fn the_programs_of_pages_brought_in_are_cut_and_equal_ones_are_one() {
+        let own = pages(b"LiberationSerif", &face(), &["agate"]);
+        let other = pages(b"LiberationSans", &sans_face(), &["beryl", "onyx"]);
+        let before = [drawn(&own), drawn(&other)].concat();
+        let mut editor = with_pages_of(own, other, 2);
+        let report = apply(&mut editor);
+        let after = saved(&editor);
+
+        assert_eq!(report.untouched, []);
+        let [serif, sans] = report.subsetted.as_slice() else {
+            panic!("one program a face: {report:?}");
+        };
+        let [copy] = report.joined.as_slice() else {
+            panic!("the second page brought another: {report:?}");
+        };
+        assert_eq!((copy.into, copy.bytes), (sans.program, sans.before));
+        assert_eq!(sans.glyphs, 8, "b, e, r, y, l, o, n and x");
+        assert_eq!(report.bytes_before(), serif.before + 2 * sans.before);
+        assert_eq!(report.bytes_after(), serif.after + sans.after);
+
+        let doc = open(after.clone());
+        assert_eq!(program_refs(&doc).len(), 2);
+        assert_eq!(doc.get(copy.program).ok().as_deref(), Some(&Object::Null));
+        let (sans, whole) = (program_named(&doc, b"LiberationSans"), sans_face());
+        for (letter, is_drawn) in [('b', true), ('x', true), ('a', false), ('q', false)] {
+            let glyph = glyph_of(&whole, letter);
+            assert_eq!(draws(&sans, glyph), is_drawn, "{letter:?}");
+        }
+        assert!(drawn(&after) == before, "every page draws what it did");
+    }
+
+    /// What one of two fonts over equal programs keeps whole, both have whole:
+    /// here the form's `/DR` names the document's own.
+    #[test]
+    fn equal_programs_are_left_whole_together() {
+        let own = with_default_resources(whole_face_document(&[(40.0, "agate")]));
+        let mut editor = with_pages_of(own, pages(b"LiberationSerif", &face(), &["onyx"]), 1);
+        let report = apply(&mut editor);
+        let doc = open(saved(&editor));
+
+        assert_eq!(report.subsetted, []);
+        let reasons: Vec<_> = report.untouched.iter().map(|left| left.reason).collect();
+        assert_eq!(reasons, [UntouchedReason::FieldResource]);
+        assert_eq!(report.joined.len(), 1);
+        assert_eq!(report.bytes_before(), 2 * report.bytes_after());
+        assert_eq!(only_program(&doc), face());
+    }
+
+    /// A font without the `/Type` that 9.5 requires is a font where a resource
+    /// dictionary names it as one, and its glyphs are kept in a program it
+    /// shares with one that says what it is.
+    #[test]
+    fn a_font_that_does_not_say_it_is_one_keeps_its_glyphs() {
+        let doc = open(whole_face_document(&[(60.0, "agate")]));
+        let mut editor = DocumentEditor::new(Arc::clone(&doc));
+        let Some(Object::Dict(dict)) = editor.get(only_font(&doc)) else {
+            panic!("the font is a dictionary");
+        };
+        let mut silent = Dict::new();
+        for (key, value) in dict.iter().filter(|(key, _)| *key != Name::TYPE) {
+            silent.insert(*key, value.clone());
+        }
+        let font = editor.allocate();
+        editor.put(font, Object::Dict(silent));
+        let name = editor.add_resource(0, b"Font", b"S", Object::Ref(font));
+        let name = String::from_utf8(name.expect("a name")).expect("ASCII");
+        let shown = format!("BT /{name} 24 Tf 20 20 Td (onyx) Tj ET");
+        assert!(editor.append_content(0, shown.as_bytes()));
+        let own = saved(&editor);
+
+        let (after, report) = subset(own.clone());
+        assert_eq!((report.subsetted.len(), report.untouched.len()), (1, 0));
+        assert!(drawn(&after) == drawn(&own));
+        assert!(drawn(&own) != drawn(&whole_face_document(&[(60.0, "agate")])));
+    }
+}
+
 /// Type 3 fonts (9.6.5): procedures nothing shown runs, emptied in place.
 ///
 /// One page, three Type 3 fonts, every procedure a filled box of its own
@@ -4571,6 +4828,35 @@ mod type3_fonts {
             before.data,
             "the page renders as it did"
         );
+    }
+
+    /// The fonts of a page brought in from another document are objects the
+    /// editor wrote, their procedures streams it wrote, and are emptied alike.
+    #[test]
+    fn a_procedure_of_a_page_brought_in_is_emptied_too() {
+        let bytes = document("[65 /a /b]", "BT /T3 20 Tf 10 10 Td (A) Tj ET");
+        let before = render(bytes.clone());
+        let mut editor = DocumentEditor::new(open(whole_face_document(&[(40.0, "agate")])));
+        editor
+            .import_page(&open(bytes), 0, 0)
+            .expect("the page is brought in");
+        let report = apply(&mut editor);
+        let after = saved(&editor);
+
+        // `/V3` is only in the resources of a form that the page does not draw.
+        let fonts: Vec<(usize, usize)> = report
+            .type3
+            .iter()
+            .map(|font| (font.kept, font.emptied))
+            .collect();
+        assert_eq!(fonts, vec![(1, 1), (1, 1)], "/T3 and /U3");
+        let left: Vec<UntouchedReason> = report
+            .type3_untouched
+            .iter()
+            .map(|font| font.reason)
+            .collect();
+        assert_eq!(left, vec![UntouchedReason::ScopeNotWalked], "/V3");
+        assert_eq!(render(after).data, before.data);
     }
 
     /// A `/CharProcs` entry that names something other than a stream is no

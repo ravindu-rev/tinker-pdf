@@ -25,7 +25,7 @@ use crate::operators::{Next, Operators};
 use crate::pages::{PageBoundary, Rect};
 use crate::resolve::{integer, integer_at, Resolve};
 use crate::write::{
-    long_reals, write_object, write_own_real, write_real, written_real, StreamData, Written,
+    long_reals, write_object, write_own_real, write_real, written_real, StreamData,
 };
 
 /// The matrix that leaves a space as it is.
@@ -566,14 +566,6 @@ impl DocumentEditor {
     /// The dictionary at `r`, which may be a stream's.
     pub(super) fn dict_of(&self, r: ObjRef) -> Option<Dict> {
         Resolve::get(self, r).ok()?.as_dict().cloned()
-    }
-
-    /// Whether a stream is at `r`.
-    fn is_stream(&self, r: ObjRef) -> bool {
-        match self.overlay.get(&r.num) {
-            Some(written) => matches!(written, Written::Stream(_)),
-            None => Resolve::get(self, r).is_ok_and(|object| object.as_stream().is_some()),
-        }
     }
 
     /// The rectangle `dict` has under `key`.

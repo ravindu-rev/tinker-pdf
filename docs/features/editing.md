@@ -3481,7 +3481,14 @@ Type 1 program, naming it in `SubsetReport::unconverted`
 dictionaries may point at one `/FontFile2`, and subsetting it for one of them
 would take the other's glyphs away, so every font that names a given stream is
 found first, their glyph sets unioned, and the stream left whole if any one of
-those fonts is one this pass will not bound.
+those fonts is one this pass will not bound. The fonts are found among the
+objects the editor has, a page brought in from another document as well as the
+file's own, by the `/Type /Font` that 9.5 requires of one or by a resource
+dictionary that names them as one. Two streams that hold one program are one
+as well: pages brought in one by one from a document each bring a copy of the
+faces they share, and every font of the copies then names the first of them,
+the others going and `SubsetReport::joined` naming them
+(`the_programs_of_pages_brought_in_are_cut_and_equal_ones_are_one`).
 
 **Each stream is decoded once a pass.** The walk and the cut are one
 operation: every page's scope, and every form, cell, group and appearance
@@ -3825,16 +3832,17 @@ Playing, Units, Unit, ArtworkRendering, MAX_ARTWORK_BYTES}` are on the facade, w
 `Page::artworks()` and `Document::artwork()`, and what an artwork holds is
 `three_d::scene`.
 
-`subset::{SubsetReport, Subsetted, Type3Subsetted, Untouched, UntouchedReason, apply}` are on
-the facade too. `apply(&mut editor) -> SubsetReport` takes no page: it is
+`subset::{SubsetReport, Subsetted, Joined, Type3Subsetted, Untouched, UntouchedReason, apply}`
+are on the facade too. `apply(&mut editor) -> SubsetReport` takes no page: it is
 whole-document by construction. `SubsetReport::subsetted` carries each
 program's object, its new `/BaseFont`, the bytes before and after, and how many
 glyphs were asked for; `untouched` carries every program written through whole
 with its `UntouchedReason`; `type3` carries each Type 3 font measured — its
 object, its name, its procedures' bytes before and after, and how many it
 kept and emptied — and `type3_untouched` each one left whole, with the font
-dictionary as `Untouched::program`; `bytes_before()`/`bytes_after()` total
-all four.
+dictionary as `Untouched::program`; `joined` names each stream that is gone
+because another holds the same program, with the one its fonts name now;
+`bytes_before()`/`bytes_after()` total all five.
 An empty `untouched` is the answer a caller wants; a non-empty one is not an
 error list, since a document whose every face is already a tight subset reports
 all of them and is right to.

@@ -56,7 +56,7 @@
 //! chain with it — the chain is part of the action (12.6.2) — except for
 //! whatever else still reaches.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 
 use super::paths::{EntryHolder, PathStep};
 use super::save::refs_in;
@@ -692,17 +692,7 @@ impl DocumentEditor {
 
         // Every object the editor has, ascending, so the report is in object
         // order whatever order the overlay's map keeps.
-        let mut numbers: BTreeSet<u32> = crate::sort::set(
-            self.doc
-                .xref()
-                .iter()
-                .map(|(num, _)| num)
-                .filter(|num| *num != 0),
-        );
-        numbers.extend(self.overlay.keys().copied());
-        for num in &self.deleted {
-            numbers.remove(num);
-        }
+        let numbers = self.object_numbers();
 
         // The read-only half: what every object becomes.
         let mut sweep = Sweep {

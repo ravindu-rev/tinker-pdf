@@ -443,12 +443,12 @@ fn face_descriptor(program: u32) -> String {
 }
 
 /// The subset walk's document: six pages of 200 by 100 points whose pages
-/// share fonts. Page 0 shows `F1`; page 1 `F1` and `F2`, a second font over a
-/// program of its own; page 2 `F1` and `F3`, a font written directly into its
-/// resource dictionary as `/DirectA`; page 3 a line in `F1` that the test
-/// redacts; page 4 `F3` again, written directly as `/DirectB` over the same
-/// program as `/DirectA`; page 5 fills with a tiling pattern whose cell shows
-/// `F1`, and carries a square whose appearance shows `F2`.
+/// share fonts. Page 0 shows `F1`; page 1 `F1` and `F2`, a second font over
+/// another stream of the same program; page 2 `F1` and `F3`, a font written
+/// directly into its resource dictionary as `/DirectA`; page 3 a line in `F1`
+/// that the test redacts; page 4 `F3` again, written directly as `/DirectB`
+/// over the same program as `/DirectA`; page 5 fills with a tiling pattern
+/// whose cell shows `F1`, and carries a square whose appearance shows `F2`.
 ///
 /// 1 the catalog, 2 the page tree, 3 to 8 the pages, 9 to 14 their contents,
 /// 15 to 17 `F1`, its descriptor and its program, 18 to 20 `F2`'s, 21 the
@@ -589,6 +589,12 @@ fn a_subset_walk_on_2_3_4_and_7_threads_cuts_what_the_serial_walk_cuts() {
         ["DirectA"],
         "the direct program, under the first font that named it"
     );
+    let joined: Vec<(u32, u32)> = report
+        .joined
+        .iter()
+        .map(|joined| (joined.program.num, joined.into.num))
+        .collect();
+    assert_eq!(joined, [(20, 17)], "`F2` holds the program `F1` does");
     let programs: HashSet<u32> = report
         .subsetted
         .iter()
@@ -599,6 +605,7 @@ fn a_subset_walk_on_2_3_4_and_7_threads_cuts_what_the_serial_walk_cuts() {
                 .iter()
                 .map(|untouched| untouched.program.num),
         )
+        .chain(joined.iter().map(|(program, _)| *program))
         .collect();
     assert_eq!(
         programs,

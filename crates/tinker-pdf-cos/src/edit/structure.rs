@@ -364,7 +364,7 @@ impl DocumentEditor {
                 let mut others = kids.filter(|(at, _)| !node.leaving.contains_key(at));
                 let is_annotation = |kid: &Object| {
                     let named = known.named(self, kid);
-                    named.is_some_and(|named| !Resolve::is_stream(self, named))
+                    named.is_some_and(|named| !self.is_stream(named))
                 };
                 if others.clone().map(|(_, kid)| kid).any(is_annotation) {
                     return;

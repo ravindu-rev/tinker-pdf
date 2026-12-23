@@ -338,7 +338,8 @@ fn a_dictionary_no_route_takes_draws_nothing() {
 /// it came with: the subsetter's glyph-usage walk reaches the glyphs the page
 /// draws, as the renderer does, and the subsetter, which rewrites no Type 42
 /// wrapper, leaves each program as it is and names why, so the saved page
-/// draws what it drew.
+/// draws what it drew. The first font's program is the third's as well, and is
+/// there once.
 #[test]
 fn a_type42_program_is_written_whole_on_save() {
     use tinker_pdf::subset::UntouchedReason;
@@ -366,10 +367,16 @@ fn a_type42_program_is_written_whole_on_save() {
         [
             ("Curvy".to_string(), UntouchedReason::ProgramNotRebuildable),
             ("Curvy".to_string(), UntouchedReason::ProgramNotRebuildable),
-            ("Curvy".to_string(), UntouchedReason::ProgramNotRebuildable),
         ],
         "{report:?}"
     );
+    // The three fonts' programs are objects 7, 11 and 15 (`type42_support::page`).
+    let joined: Vec<(u32, u32)> = report
+        .joined
+        .iter()
+        .map(|one| (one.program.num, one.into.num))
+        .collect();
+    assert_eq!(joined, [(15, 7)], "{report:?}");
     let saved_document = Document::open(saved.bytes.clone()).expect("the save opens");
     let fonts = saved_document.fonts();
     assert!(

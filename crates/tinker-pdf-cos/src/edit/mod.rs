@@ -438,14 +438,6 @@ impl DocumentEditor {
         self.overlay.contains_key(&r.num) || self.deleted.contains(&r.num)
     }
 
-    /// The numbers of the objects this editor has written and not deleted since, in
-    /// no order: what a sweep of the file's own table does not come to, beside what it
-    /// does.
-    #[doc(hidden)]
-    pub fn written_numbers(&self) -> impl Iterator<Item = u32> + '_ {
-        self.overlay.keys().copied()
-    }
-
     /// Whether anything has been changed: something edited, or what a roll
     /// back left out ([`CosDocument::roll_back`]).
     #[must_use]

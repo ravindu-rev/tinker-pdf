@@ -589,6 +589,25 @@ fn every_font_naming_the_program_is_renamed() {
     }
 }
 
+/// A font without the `/Type` that 9.5 requires is one because a resource dictionary
+/// names it as a font: it is extended, and so is another of its program that says what
+/// it is.
+#[test]
+fn a_font_that_does_not_say_it_is_one_is_extended() {
+    let face = serif();
+    let program = tinker_pdf_font::subset(&face, &glyphs_of(&face, "Hel")).expect("it subsets");
+    let mut original = page(&truetype(&program), &program, "Hel", true);
+    let said = b"/Type /Font ";
+    let at = original.windows(said.len()).position(|bytes| bytes == said);
+    let at = at.expect("the first font says it");
+    original[at..at + said.len()].fill(b' ');
+    let (result, bytes) = extended(&original, &face, &glyphs_of(&face, "o"));
+    let extension = result.expect("it extends");
+    for font in [F0, ObjRef::new(8, 0)] {
+        assert_eq!(base_font(&bytes, font), extension.base_font.as_bytes());
+    }
+}
+
 /// **A font the editor added is one of the document's**: its program is extended, and
 /// what the file has is extended by itself.
 #[test]
