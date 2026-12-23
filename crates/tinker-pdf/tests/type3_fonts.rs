@@ -253,6 +253,18 @@ fn an_unmapped_code_is_as_wide_as_its_font_says() {
     );
 }
 
+/// Nor does it clip anything away in a rendering mode that clips: no mode has an
+/// effect on the text of a Type 3 font (9.3.6).
+#[test]
+fn an_unmapped_code_clips_nothing() {
+    let bitmap = render(document(
+        "100 0 d0 0 0 100 100 re f",
+        "[0.01 0 0 0.01 0 0]",
+        "BT /F0 20 Tf 7 Tr 10 40 Td (ba) Tj ET 60 0 40 40 re f",
+    ));
+    assert_eq!(pixel(&bitmap, 80, 80), (0, 0, 0));
+}
+
 /// A glyph whose procedure shows the same glyph has no last run (9.6.5):
 /// showing itself twice, it was two to the sixteenth runs inside the depth
 /// cap. The procedure's own identity says it is already running, so it draws

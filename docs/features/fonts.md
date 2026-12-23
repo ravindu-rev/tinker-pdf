@@ -665,8 +665,9 @@ with `d1` gives a shape alone and is painted in the colour of its text: what
 says a colour in it, or in a form it draws, is ignored (8.6.8), but not what
 the group of a soft mask says of its own
 (`a_glyph_that_gives_only_its_shape_has_the_colour_of_its_text`). A code that
-names no procedure draws nothing, and is as wide as `/Widths` says in the
-font's own units (`an_unmapped_code_is_as_wide_as_its_font_says`). A
+names no procedure draws nothing, clips nothing away in any rendering mode
+(9.3.6, `an_unmapped_code_clips_nothing`), and is as wide as `/Widths` says in
+the font's own units (`an_unmapped_code_is_as_wide_as_its_font_says`). A
 resource scope reads the font's `/Differences` once, on its first glyph, into
 a table of each code's glyph name — the first name an array gives a code is
 the one it keeps, every item resolved, an integer or a real setting the code

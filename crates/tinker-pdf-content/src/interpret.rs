@@ -4755,7 +4755,15 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
             if self.operations {
                 self.device.place_glyph(&to_user);
             }
-            self.device.show_glyph(&glyph, &self.gs);
+            if own_unit.is_some() && ts.render_mode.clips() {
+                // 9.3.6: no rendering mode has an effect on the text of a Type 3
+                // font, so one that draws nothing clips nothing away either.
+                let mut state = self.gs.clone();
+                state.text.render_mode = TextRenderMode::Fill;
+                self.device.show_glyph(&glyph, &state);
+            } else {
+                self.device.show_glyph(&glyph, &self.gs);
+            }
 
             // 9.4.4: word spacing applies to a single-byte code 32 only, which
             // is why it must not be added for a two-byte CID font.
@@ -5702,7 +5710,8 @@ mod tests {
     }
 
     /// A code of a Type 3 font that has no procedure draws nothing, and is as wide as
-    /// its font says in the units of that (9.6.5), no thousandths of an em.
+    /// its font says in the units of that (9.6.5), no thousandths of an em; and no
+    /// rendering mode has an effect on it (9.3.6).
     #[test]
     fn a_code_without_a_procedure_is_as_wide_as_its_font_says() {
         struct Font;
@@ -5739,11 +5748,20 @@ mod tests {
         let from: Vec<f64> = device.events().iter().filter_map(from).collect();
         // Half an em of ten units and one more a code, twice as wide.
         assert_eq!(from, [0.0, 36.0]);
-        let advances = device.events().iter().filter_map(|event| match event {
-            Event::ShowGlyph { glyph, .. } => Some(glyph.advance),
-            _ => None,
-        });
-        assert_eq!(advances.collect::<Vec<_>>(), [5.0, 5.0]);
+        let shown = |device: &RecordingDevice| {
+            let shown = device.events().iter().filter_map(|event| match event {
+                Event::ShowGlyph { glyph, .. } => {
+                    Some((glyph.advance, event.state()?.text.render_mode))
+                }
+                _ => None,
+            });
+            shown.collect::<Vec<_>>()
+        };
+        assert_eq!(shown(&device), [(5.0, TextRenderMode::Fill); 2]);
+        let mut device = RecordingDevice::new();
+        let content = b"BT /T3 10 Tf 7 Tr <42> Tj ET";
+        interpret(content, Matrix::IDENTITY, &mut device, &Font);
+        assert_eq!(shown(&device), [(5.0, TextRenderMode::Fill)]);
     }
 
     /// 8.10: a form that draws itself has no last run, and one that draws
