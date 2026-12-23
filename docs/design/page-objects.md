@@ -612,8 +612,17 @@ a form or a group that is named and that nothing drew.
   the operators that ask for a running stream taken out. What the filter leaves as it was
   has no such second run and may name the stream too, so a filter is told of it
   (`DrawnFilter::declines`).
+- *Names.* A filter may have a name of the stream at hand stand for something else in its
+  resources, or for nothing (`Objects`). What is changed is the scope of the names: that
+  of the stream, or of what draws it where it brings none. A cell or a procedure may
+  bring none either. It reads those of what names it, then, and as they are not its own
+  its names stay what they are, and the filter is told so.
 - *Type 3 procedures* are not rewritten, nor is what they draw: a procedure is what its
-  font has it be for every text that shows the glyph. A filter may have it drawn by what
+  font has it be for every text that shows the glyph. A filter that is to reach
+  everything (`DrawnFilter::reaches_all`) has them run by themselves, before anything
+  that shows them: each once for every font it is of, whose resources its names stand in,
+  the first thing it comes to its own object and each other a copy, which the font is made
+  to name. A filter may have one drawn by what
   shows the glyph instead (`DrawnFilter::enters`), where no text shows it any more. The
   procedure is then run as a stream that the text draws, its operators handed over in the
   state the glyph is shown in, and what it comes to is handed back as what draws it there

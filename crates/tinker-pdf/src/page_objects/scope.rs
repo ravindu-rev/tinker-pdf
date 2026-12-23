@@ -3,7 +3,7 @@
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::btree_map::Entry;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Deref;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -92,7 +92,7 @@ impl Deref for ReadScope<'_> {
 }
 
 /// One category of resources, found by name and by what each is.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct Table {
     entries: Vec<(Name, Object)>,
     /// The entry of each name, by its place.
@@ -196,10 +196,14 @@ impl Resources {
 
 /// The resources a stream's names resolve in, as the editor has them, with what
 /// the edits planned so far add.
+#[derive(Clone)]
 pub(crate) struct Scope {
     resources: Rc<Resources>,
-    /// What is added, by category, in the order it was.
+    /// What is added, by category, in the order it was: an entry of a name that the
+    /// resources have stands in the place of theirs.
     added: Vec<(Name, Table)>,
+    /// The entries that go, by category and name.
+    removed: BTreeSet<(Name, Name)>,
     /// The number the next name that begins so is tried with, by category.
     next: HashMap<(Name, Vec<u8>), usize>,
     /// The graphics states added, by what each sets.
@@ -213,33 +217,50 @@ impl Scope {
         Scope {
             resources,
             added: Vec::new(),
+            removed: BTreeSet::new(),
             next: HashMap::new(),
             states: HashMap::new(),
             reserved: HashMap::new(),
         }
     }
 
-    /// The resources as the edits have them, where they add to them.
+    /// The resources as the edits have them, where those change them.
     pub(crate) fn changed(&self, editor: &DocumentEditor) -> Option<Dict> {
-        if self.added.is_empty() {
+        if self.added.is_empty() && self.removed.is_empty() {
             return None;
         }
         let mut resources = self.resources.dict.clone();
-        for (category, added) in &self.added {
-            let own = Resolve::resolve_key(editor, &self.resources.dict, *category);
-            let mut dict = own.as_dict().cloned().unwrap_or_default();
-            for (name, object) in &added.entries {
+        let mut categories: Vec<Name> = self.added.iter().map(|(category, _)| *category).collect();
+        for (category, _) in &self.removed {
+            if !categories.contains(category) {
+                categories.push(*category);
+            }
+        }
+        for category in categories {
+            let own = Resolve::resolve_key(editor, &self.resources.dict, category);
+            let own = own.as_dict().into_iter().flat_map(Dict::iter);
+            let mut dict = Dict::new();
+            for (name, object) in own.filter(|(name, _)| !self.removed.contains(&(category, *name)))
+            {
                 dict.insert(*name, object.clone());
             }
-            resources.insert(*category, Object::Dict(dict));
+            for (name, object) in self.table(category).iter().flat_map(|added| &added.entries) {
+                dict.insert(*name, object.clone());
+            }
+            resources.insert(category, Object::Dict(dict));
         }
         Some(resources)
     }
 
-    /// What the edits add, spelled: two placements of one stream whose edits add
-    /// the same leave it the same resources.
+    /// What the edits add and what goes, spelled: two placements of one stream whose
+    /// edits do the same leave it the same resources.
     pub(crate) fn what_is_added(&self) -> Vec<u8> {
         let mut out = Vec::new();
+        for (category, name) in &self.removed {
+            out.push(b'-');
+            spell_name(&mut out, *category);
+            spell_name(&mut out, *name);
+        }
         for (category, added) in &self.added {
             spell_name(&mut out, *category);
             spell_length(&mut out, added.entries.len());
@@ -258,6 +279,9 @@ impl Scope {
     }
 
     fn get(&self, editor: &DocumentEditor, category: Name, name: Name) -> Option<Object> {
+        if self.removed.contains(&(category, name)) {
+            return None;
+        }
         let added = self.table(category).and_then(|added| added.get(name));
         added.cloned().or_else(|| {
             let table = self.resources.table(editor, category);
@@ -267,7 +291,9 @@ impl Scope {
 
     fn name_of(&self, editor: &DocumentEditor, category: Name, object: &Object) -> Option<Vec<u8>> {
         let table = self.resources.table(editor, category);
-        let name = table.name_of(object).or_else(|| {
+        // An entry that went, or was given to another, is that object's no more.
+        let is_still = |name: &Name| self.get(editor, category, *name).as_ref() == Some(object);
+        let name = table.name_of(object).filter(is_still).or_else(|| {
             let added = self.table(category);
             added.and_then(|added| added.name_of(object))
         });
@@ -275,6 +301,8 @@ impl Scope {
     }
 
     fn add(&mut self, category: Name, name: Name, object: Object) {
+        // It stands where the entry that went did.
+        self.removed.remove(&(category, name));
         let of = self.added.iter().position(|(name, _)| *name == category);
         let of = of.unwrap_or_else(|| {
             self.added.push((category, Table::default()));
@@ -327,6 +355,40 @@ impl Scope {
         let digits = name.iter().rev().take_while(|byte| byte.is_ascii_digit());
         let prefix = &name[..name.len() - digits.count()];
         self.register(editor, category, prefix, object)
+    }
+
+    /// What the resources themselves have by `name` in `category`, whatever was made of
+    /// that.
+    pub(crate) fn own(
+        &self,
+        editor: &DocumentEditor,
+        category: &[u8],
+        name: &[u8],
+    ) -> Option<Object> {
+        self.resources.named(editor, category, name)
+    }
+
+    /// Has each entry that the resources have in `category` be what `other` says of it, by
+    /// its name.
+    pub(crate) fn replace_each(
+        &mut self,
+        editor: &DocumentEditor,
+        category: &[u8],
+        other: impl Fn(Name, &Object) -> Option<Object>,
+    ) {
+        let category = editor.intern(category);
+        let table = self.resources.table(editor, category);
+        for (name, object) in &table.entries {
+            if let Some(object) = other(*name, object) {
+                self.add(category, *name, object);
+            }
+        }
+    }
+
+    /// Has the entry `name` in `category` go.
+    pub(crate) fn remove(&mut self, editor: &DocumentEditor, category: &[u8], name: &[u8]) {
+        let entry = (editor.intern(category), editor.intern(name));
+        self.removed.insert(entry);
     }
 
     /// The name the form `form` has, or is to have once it is kept ([`Scope::keep`]):

@@ -1665,6 +1665,57 @@ of a pixel apart elsewhere. The thinnest stroke drawn is 0.6 pixels wide on text
 0.8 on a path; and hinting, stem darkening, stripes and the render options that treat
 text apart reach text alone.
 
+**Recolouring.** `recolour::apply(&mut editor, &RecolourOptions::to(DeviceSpace::Gray))`
+states the colours of a document in one device space (8.6.4): `Gray`, `Rgb` or `Cmyk`. A
+colour becomes the one that is drawn as it is, and in grey the one that is as light, three
+tenths of the red it is drawn in, 59 hundredths of the green and eleven of the blue
+(10.4.2.2), to the level nearest to that. So a page of opaque paint comes to its own
+render, converted pixel by pixel (`operators_convert_by_the_device_formulas`,
+`any_page_is_converted`). Each colour is written by the operator of the space, in the
+fewest decimals that are drawn alike, and as ink with the most black there is in it
+(10.4.2.4, `a_colour_is_stated_in_few_decimals`). One that a stream sets again before
+anything can be drawn in it goes, and one that is in force already is not set again
+(`a_colour_in_force_is_stated_once`): a second recolouring converts nothing. A pattern
+that is named by itself, to paint in the colour in force, stays as it is written, and an
+operator short of its operands, which sets none, goes (`what_states_no_colour_leaves_it`).
+
+- **Which colours are converted**: those of another device space, by their components, and
+  those of any other space, calibrated, indexed, of a profile or of `/Lab`, by the light
+  they are drawn in. One that has the components of the space asked for stays as it is
+  stated, in its space: a calibrated grey in a document that goes to grey, and light by a
+  profile in one that goes to light (`a_calibrated_colour_is_what_it_is_drawn_in`). So do
+  the colorants of a `/Separation` or a `/DeviceN` space, whose plates are their own, and
+  an index among such (`a_colorant_stays_on_its_plate`). The colour that an uncoloured
+  pattern paints in is converted with the space it is of (8.7.3.3).
+- **What is reached** is everything a page draws. A form and the group of a soft mask take
+  the colours of what draws them, and a form is copied where it comes to two things; a
+  cell, an appearance, and a form that is drawn nowhere are converted once. The procedures
+  of a Type 3 font (9.6.5) are converted once too, in place, and copied for a font whose
+  resources have the same names stand for other spaces; what states a colour after a `d1`
+  goes, for it does nothing there (8.6.8,
+  `the_procedures_of_fonts_are_converted_for_each`). A cell or a font that brings no
+  resources has those of what names it, where nothing new can be named for it
+  (`what_brings_no_resources_is_converted_in_those_around_it`).
+- **Default spaces** (8.6.5.6): what is converted is of the device space itself, so what
+  the resources have that space be goes from them, and what was painted in that names it
+  (`a_default_space_is_named_by_what_was_painted_in_it`). What they have the other two be
+  stays, and is the space their colours are converted from.
+- **Of an annotation and a field** the colours are converted that say how an appearance is
+  still to be made: an annotation's `/C` and `/IC`, the `/BC` and `/BG` of a widget's
+  `/MK`, and the operators of a `/DA`, wherever each is written
+  (`annotations_state_their_colours_in_the_space`). The `/IC` of a redaction is of
+  DeviceRGB always (Table 192): it goes to a grey of three equal components, and is light
+  still in a document that goes to ink.
+- **What stays**: images and shadings, each in the space it is of; the space that a
+  transparency group blends in (11.6.6) and the backdrop of a mask, so that what is
+  translucent comes out as it did; transfer functions, halftones and overprint; and what
+  is no paint, the style of rich text, the colour of an outline's item and those of a
+  structure element's layout.
+- **What is left is said**, by its object and why, in `RecolourReport::left`: a part of a
+  page or a stream that does not decode (`Unread`, `what_is_not_read_is_said_to_stay`),
+  one that would come out longer than it may be (`TooLarge`), and one that brings no
+  resources and would have to name something new (`Borrowed`).
+
 **Paragraphs** ([design](../design/text-editing.md)). `PageObjects::paragraphs()` has
 the text of a page as paragraphs, each of what one stream draws. First come those of the
 structure tree, in its order, one for what each element with text of its own claims
@@ -3085,8 +3136,9 @@ page, and `Pass::new(&mut editor)` with `page(index, &mut filter)` and
 `is_complete()` and `state()`, a `ContentState` — and says what stands in its place
 with `ContentEdits`: `keep`, `remove`, `write`, `write_bytes`, `write_first`,
 `place` and `take_back`. `clean::{CleanOptions, CleanReport, apply, page}` is a filter
-of the facade's own, and `outline_text::{OutlineOptions, OutlineReport, TextLeft,
-WhyLeft, apply, page}` another.
+of the facade's own, and so are `outline_text::{OutlineOptions, OutlineReport, TextLeft,
+WhyLeft, apply, page}` and `recolour::{DeviceSpace, RecolourOptions, RecolourReport,
+ColourLeft, WhyLeft, apply}`.
 
 **From the command line.** `tpdf`'s write half is these calls (ruling 11,
 `tools/tpdf/src/writing.rs`): `merge` is `Merge` over the later files, in the
@@ -3373,6 +3425,14 @@ password that opens it.
   a page draws what it drew and holds no text but what is said to stay.
   `determinism.rs` holds the file of one such page to a fingerprint
   (`an_outlined_page_is_the_same_bytes_on_every_target`).
+- `crates/tinker-pdf/tests/recolour.rs` — a page that states its colours by every
+  operator there is, itself and in a form, the cells of a coloured and an uncoloured
+  pattern, a mask's group, an appearance and the glyphs of a Type 3 font, is in each space
+  its own render converted in the test, and no stream of it states a colour in another;
+  calibrated colours, default spaces and those that name them, colours in force across
+  saves and forms, fonts that share their procedures and none of their resources, and what
+  brings none; what annotations and fields state; what is not read; and over arbitrary
+  pages of such streams, that each is drawn converted and converts to nothing more.
 - `crates/tinker-pdf/tests/editor_stamp.rs` — a stamp over paints on top and
   one under beneath; the page's own content streams are the same objects,
   unredefined by the update, with the same bytes; two pages sharing one

@@ -1161,6 +1161,36 @@ fn type3_codes(doc: &CosDocument, differences: &[Object]) -> HashMap<u32, Name> 
     names
 }
 
+/// The code names of the Type 3 font `font`: what `/Encoding`'s `/Differences` says
+/// ([`type3_codes`]). An `/Encoding` that is no dictionary and a `/Differences` that is
+/// no array name nothing.
+fn type3_names(doc: &CosDocument, font: &Dict) -> HashMap<u32, Name> {
+    let encoding = doc.resolve_key(font, Name::ENCODING);
+    let differences = encoding
+        .as_dict()
+        .map(|encoding| doc.resolve_key(encoding, Name::DIFFERENCES));
+    let items = differences.as_deref().and_then(Object::as_array);
+    items
+        .map(|items| type3_codes(doc, items))
+        .unwrap_or_default()
+}
+
+/// The procedures that text in the Type 3 font `font` can show (9.6.5), each once by its
+/// name in `/CharProcs`, in the order of the codes that show them: a code is one byte.
+pub(crate) fn type3_procedures(doc: &CosDocument, font: &Dict) -> Vec<(Name, ObjRef)> {
+    let names = type3_names(doc, font);
+    let procedures = doc.resolve_key(font, Name::CHAR_PROCS);
+    let Some(procedures) = procedures.as_dict() else {
+        return Vec::new();
+    };
+    let mut met = std::collections::HashSet::new();
+    let shown = (0..=255).filter_map(|code| names.get(&code));
+    let shown = shown.filter(|name| met.insert(**name));
+    shown
+        .filter_map(|name| Some((*name, procedures.get_ref(*name)?)))
+        .collect()
+}
+
 #[cfg(test)]
 thread_local! {
     /// The `/Differences` items [`type3_codes`] has read on this thread, so a
@@ -4403,6 +4433,17 @@ impl PageResources {
             intent,
             |space, components, conversion| proof.colour(space, components, conversion.intent),
         )
+    }
+
+    /// `read` of the colour space that what is painted in the one named `space` is
+    /// painted in, or `None` for a name that selects none
+    /// ([`PageResources::named_space`]).
+    pub(crate) fn painted_space<R>(
+        &self,
+        space: &[u8],
+        read: impl FnOnce(&ColorSpace) -> R,
+    ) -> Option<R> {
+        self.named_space(space, Answer::Painted, read)
     }
 
     /// `read` of the colour space a resource name selects (8.6.6), as
@@ -8678,17 +8719,7 @@ impl PageResources {
     /// that is no array and a `/CharProcs` that is no dictionary give a record
     /// that answers every code with nothing, as the walk this replaced did.
     fn read_type3(&self, font: &Dict) -> Type3Procedures {
-        let encoding = self.doc.resolve_key(font, Name::ENCODING);
-        let names = encoding
-            .as_dict()
-            .map(|encoding| {
-                let differences = self.doc.resolve_key(encoding, Name::DIFFERENCES);
-                differences
-                    .as_array()
-                    .map(|items| type3_codes(&self.doc, items))
-                    .unwrap_or_default()
-            })
-            .unwrap_or_default();
+        let names = type3_names(&self.doc, font);
         // 9.6.5: /FontMatrix maps glyph space to text space. Unlike every
         // other font it is not 1/1000 by convention — a Type 3 font chooses
         // its own units, and the matrix is required for that reason.

@@ -7,6 +7,7 @@
 //! named and never drawn may be drawn by what is appended later.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use tinker_pdf_cos::{Dict, Name, ObjRef, Object, Resolve};
 
@@ -38,6 +39,33 @@ enum Role {
     Content(Way),
 }
 
+/// An object that is to be read as what its role says.
+struct Met {
+    role: Role,
+    object: Object,
+    /// The resources that name it, where some do.
+    around: Option<Arc<Object>>,
+}
+
+/// A stream that a page reaches.
+pub(crate) struct Reached {
+    /// A way it is named to be drawn.
+    pub(crate) way: Way,
+    pub(crate) stream: ObjRef,
+    /// The resources that name it so, which its own names stand in where it brings
+    /// none; `None` of an appearance.
+    pub(crate) around: Option<Arc<Object>>,
+}
+
+/// A Type 3 font (9.6.5) that a page reaches.
+#[derive(Debug)]
+pub(crate) struct ShownFont {
+    /// `None` where it is written into the resources that name it.
+    pub(crate) object: Option<ObjRef>,
+    pub(crate) dict: Dict,
+    pub(crate) around: Option<Arc<Object>>,
+}
+
 /// Which streams the pages of a document reach, one page after another.
 #[derive(Debug, Default)]
 pub(crate) struct Nested {
@@ -45,26 +73,31 @@ pub(crate) struct Nested {
     read: HashSet<(Role, u32)>,
     /// The streams [`Nested::reached_by`] gave.
     given: HashSet<u32>,
+    /// The Type 3 fonts among it, in the order they were met.
+    fonts: Vec<ShownFont>,
 }
 
 impl Nested {
     /// The streams `page` reaches that no page asked about before it did.
     pub(crate) fn reached_by(&mut self, editor: &DocumentEditor, page: ObjRef) -> Vec<ObjRef> {
         let reached = self.reached(editor, page).into_iter();
-        let each = reached.map(|(_, stream)| stream);
+        let each = reached.map(|reached| reached.stream);
         each.filter(|stream| self.given.insert(stream.num))
             .collect()
     }
 
-    /// The streams `page` reaches, each with a way it is named to be drawn, that
-    /// no page asked about before it reached so.
-    pub(crate) fn reached(&mut self, editor: &DocumentEditor, page: ObjRef) -> Vec<(Way, ObjRef)> {
+    /// The streams `page` reaches that no page asked about before it reached so.
+    pub(crate) fn reached(&mut self, editor: &DocumentEditor, page: ObjRef) -> Vec<Reached> {
         let mut found = Vec::new();
         let mut todo = Vec::new();
         if let Some((holder, resources)) = self.resources_of(editor, page) {
             // One that is no object of its own is known by the node it is in.
             if resources.as_objref().is_some() || self.read.insert((Role::Resources, holder.num)) {
-                todo.push((Role::Resources, resources));
+                todo.push(Met {
+                    role: Role::Resources,
+                    object: resources,
+                    around: None,
+                });
             }
         }
         if let Some(Object::Dict(page)) = editor.get(page) {
@@ -73,7 +106,12 @@ impl Nested {
                 appearances(editor, annotation, &mut todo);
             }
         }
-        while let Some((role, object)) = todo.pop() {
+        while let Some(Met {
+            role,
+            object,
+            around,
+        }) = todo.pop()
+        {
             let reference = object.as_objref();
             if reference.is_some_and(|at| !self.read.insert((role, at.num))) {
                 continue;
@@ -85,13 +123,35 @@ impl Nested {
             if let Role::Content(way) = role {
                 // An image is no content, whatever names it as if it were.
                 let subtype = dict.get_name(editor.intern(b"Subtype"));
-                if let Some(at) = reference.filter(|_| subtype != Some(editor.intern(b"Image"))) {
-                    found.push((way, at));
+                if let Some(stream) = reference.filter(|_| subtype != Some(editor.intern(b"Image")))
+                {
+                    found.push(Reached {
+                        way,
+                        stream,
+                        around: around.clone(),
+                    });
                 }
             }
-            named(editor, role, reference, dict, &mut todo);
+            if role == Role::Font && is_type_3(editor, dict) {
+                self.fonts.push(ShownFont {
+                    object: reference,
+                    dict: dict.clone(),
+                    around: around.clone(),
+                });
+            }
+            let around = match role {
+                Role::Resources => Some(Arc::clone(&object)),
+                _ => around,
+            };
+            named(editor, role, reference, dict, around.as_ref(), &mut todo);
         }
         found
+    }
+
+    /// The Type 3 fonts that the pages asked about reach, one that is an object of its
+    /// own once, and one after what names it.
+    pub(crate) fn fonts(self) -> Vec<ShownFont> {
+        self.fonts
     }
 
     /// The `/Resources` of `page` as they are stated, and the node of the page
@@ -115,17 +175,29 @@ impl Nested {
     }
 }
 
-/// Adds to `todo` what `dict`, read as `role`, names that may hold content.
+fn is_type_3(editor: &DocumentEditor, font: &Dict) -> bool {
+    let subtype = editor.resolve_key(font, Name::SUBTYPE);
+    subtype.as_name() == Some(editor.intern(b"Type3"))
+}
+
+/// Adds to `todo` what `dict`, read as `role` and in the resources `around`, names that
+/// may hold content.
 fn named(
     editor: &DocumentEditor,
     role: Role,
     reference: Option<ObjRef>,
     dict: &Dict,
-    todo: &mut Vec<(Role, Object)>,
+    around: Option<&Arc<Object>>,
+    todo: &mut Vec<Met>,
 ) {
+    let met = |role: Role, object: &Object| Met {
+        role,
+        object: object.clone(),
+        around: around.cloned(),
+    };
     let mut names = |key: &[u8], role: Role| {
         if let Some(object) = dict.get(editor.intern(key)) {
-            todo.push((role, object.clone()));
+            todo.push(met(role, object));
         }
     };
     let is = |key: &[u8], value: &[u8]| {
@@ -156,12 +228,12 @@ fn named(
                 }
             };
             if let (true, Some(at)) = (is_content, reference) {
-                todo.push((Role::Content(way), Object::Ref(at)));
+                todo.push(met(Role::Content(way), &Object::Ref(at)));
             }
             return;
         }
         Role::Font => {
-            if is(b"Subtype", b"Type3") {
+            if is_type_3(editor, dict) {
                 names(b"CharProcs", Role::Procedures);
                 names(b"Resources", Role::Resources);
             }
@@ -170,11 +242,11 @@ fn named(
         Role::State => {
             let mask = editor.resolve_key(dict, editor.intern(b"SMask"));
             if let Some(group) = mask.as_dict().and_then(|m| m.get(editor.intern(b"G"))) {
-                todo.push((Role::Content(Way::Masks), group.clone()));
+                todo.push(met(Role::Content(Way::Masks), group));
             }
             let font = editor.resolve_key(dict, editor.intern(b"Font"));
             if let Some(font) = font.as_array().and_then(<[Object]>::first) {
-                todo.push((Role::Font, font.clone()));
+                todo.push(met(Role::Font, font));
             }
             return;
         }
@@ -183,12 +255,12 @@ fn named(
             return;
         }
     };
-    todo.extend(dict.iter().map(|(_, object)| (each, object.clone())));
+    todo.extend(dict.iter().map(|(_, object)| met(each, object)));
 }
 
 /// Adds to `todo` every appearance `annotation` can show (12.5.5): a stream, or
 /// a dictionary of one for each state.
-fn appearances(editor: &DocumentEditor, annotation: &Object, todo: &mut Vec<(Role, Object)>) {
+fn appearances(editor: &DocumentEditor, annotation: &Object, todo: &mut Vec<Met>) {
     let annotation = editor.resolve(annotation);
     let Some(annotation) = annotation.as_dict() else {
         return;
@@ -200,8 +272,11 @@ fn appearances(editor: &DocumentEditor, annotation: &Object, todo: &mut Vec<(Rol
     for key in [b"N", b"R", b"D"] {
         if let Some(appearance) = shown.get(editor.intern(key)) {
             let streams = appearance_streams(editor, appearance).into_iter();
-            let role = Role::Content(Way::Appearance);
-            todo.extend(streams.map(|(_, at)| (role, Object::Ref(at))));
+            todo.extend(streams.map(|(_, at)| Met {
+                role: Role::Content(Way::Appearance),
+                object: Object::Ref(at),
+                around: None,
+            }));
         }
     }
 }

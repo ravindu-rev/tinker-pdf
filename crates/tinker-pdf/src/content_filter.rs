@@ -78,12 +78,14 @@ use crate::{BlendMode, DocumentEditor};
 mod bounds;
 mod drawn;
 mod glyphs;
+mod objects;
 
 pub use drawn::MAX_DRAWN_BYTES;
 
 pub(crate) use bounds::{bounds_of, corners, inverse, is_bounded, Bounds, EVERYWHERE};
 pub(crate) use drawn::{without, CameTo, Drawn, DrawnFilter, How, Running, MAX_OPEN_SAVES};
 pub(crate) use glyphs::Flat;
+pub(crate) use objects::Objects;
 
 /// What rewrites content, an operator at a time ([`page`]).
 ///

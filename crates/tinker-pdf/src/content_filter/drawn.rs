@@ -12,7 +12,12 @@
 //! the stream there is made to name.
 //!
 //! The procedure of a Type 3 glyph (9.6.5) is run so too for a filter that asks for
-//! it, to be drawn by what shows the glyph: no text shows what it comes to.
+//! it, to be drawn by what shows the glyph: no text shows what it comes to. For one
+//! that is to reach everything ([`DrawnFilter::reaches_all`]) it runs by itself, and
+//! text goes on showing the glyph.
+//!
+//! What the names of a stream stand for in its resources a filter has at hand
+//! ([`Objects`]), and may have them name something else.
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -34,15 +39,16 @@ use tinker_pdf_crypto::sha2::sha256;
 
 use super::bounds::corners;
 use super::glyphs::{points_of, Flat, Procedure};
+use super::objects::Objects;
 use super::{contents_of, FilterError, PageWritten, Pass};
 use crate::drawers::{Drawers, Way};
 use crate::fonts::Faces;
-use crate::nested::Nested;
+use crate::nested::{Nested, Reached, ShownFont};
 use crate::page_objects::scope::{spelled, Resources, Scope};
 use crate::page_objects::write::PartsWritten;
 use crate::page_objects::Applied;
 use crate::redact::plain_stream_dict;
-use crate::resources::{Operation as Reading, PageResources};
+use crate::resources::{type3_procedures, Operation as Reading, PageResources};
 use crate::DocumentEditor;
 
 /// The most a run over everything a document draws may write, in bytes, all its
@@ -90,12 +96,14 @@ pub(crate) trait DrawnFilter {
 
     /// `operation` is about to run, with `state` the graphics state before it: the
     /// edits of the stream are at it, and stay there until it has run. What is to
-    /// stand after an operator that draws a stream is written once it has.
+    /// stand after an operator that draws a stream is written once it has. `objects` has
+    /// what the names of the stream stand for.
     fn operation(
         &mut self,
         at: &mut Running<Self::Held>,
         operation: &Operation<'_>,
         state: &GraphicsState,
+        objects: &mut Objects<'_>,
     );
 
     /// The operator at hand draws `drawn`.
@@ -136,6 +144,14 @@ pub(crate) trait DrawnFilter {
         true
     }
 
+    /// Whether everything is to come out rewritten that a page draws, whatever draws it:
+    /// the procedures of Type 3 fonts are run too, each by itself and for each font it is
+    /// of; and a stream that runs by itself and brings no resources is run over those of
+    /// what names it, where it can name nothing new.
+    fn reaches_all(&self) -> bool {
+        false
+    }
+
     /// The procedure of a glyph has ended that the operator at hand of `around` shows:
     /// `flat` draws there what it drew.
     fn flattened(&mut self, held: Self::Held, flat: Flat, around: &mut Running<Self::Held>) {
@@ -152,11 +168,13 @@ pub(crate) enum How {
     /// pattern (8.7.3.1) and an annotation's appearance (12.5.5); and a form or a
     /// mask's group that is named and was drawn nowhere.
     Alone,
+    /// So too, as the procedure of a Type 3 glyph that text goes on showing.
+    Procedure,
     /// As the form of a `Do` (8.10.1).
     Form,
     /// As the group of the soft mask a `gs` sets (11.6.5.2).
     Mask,
-    /// As the procedure of a Type 3 glyph (9.6.5).
+    /// As the procedure of a Type 3 glyph (9.6.5) where that is shown.
     Glyph,
 }
 
@@ -200,9 +218,10 @@ pub(crate) struct Running<H> {
     stream: Option<ObjRef>,
     content: Vec<u8>,
     /// What is added to the resources its names stand in: its own where it brings
-    /// some, and otherwise those of what draws it.
-    scope: SharedScope,
+    /// some, and otherwise those of what draws it. Whether nothing can be.
+    pub(super) scope: SharedScope,
     brings: bool,
+    pub(super) is_fixed: bool,
     begun: bool,
     /// The name the operator at hand draws a form or sets a state by.
     drawn: Vec<u8>,
@@ -276,6 +295,9 @@ impl Made {
 struct Versions {
     /// By the stream and by what it came to, the object that is that.
     made: HashMap<u32, HashMap<Key, ObjRef>>,
+    /// What each Type 3 font came to that is written into the resources that name it, by
+    /// what it was, spelled.
+    fonts: HashMap<Vec<u8>, Dict>,
     /// The forms made of glyphs' procedures and the resources they share, by what each
     /// is.
     flat: HashMap<[u8; 32], ObjRef>,
@@ -352,7 +374,17 @@ struct Root<'a> {
     /// What the interpreter is told it is.
     identity: u64,
     names: Arc<PageResources>,
-    resources: Dict,
+    /// What its names stand in as it begins, and whether nothing can be added to that.
+    scope: Scope,
+    is_fixed: bool,
+}
+
+/// What the names of a stream that runs by itself stand for ([`Root`]).
+struct Named {
+    how: How,
+    names: Arc<PageResources>,
+    scope: Scope,
+    is_fixed: bool,
 }
 
 /// A root as it ran.
@@ -369,7 +401,7 @@ struct Ran<H> {
 
 /// The scope of a stream, which is that of each stream it draws that brings no
 /// resources.
-type SharedScope = Rc<RefCell<Scope>>;
+pub(super) type SharedScope = Rc<RefCell<Scope>>;
 
 impl Pass<'_> {
     /// Runs `filter` over everything the document draws, the faces text without a
@@ -397,34 +429,42 @@ impl Pass<'_> {
         let (mut alone, mut named) = (Vec::new(), Vec::new());
         let mut has_glyphs = false;
         for page in self.editor.page_refs() {
-            for (way, stream) in nested.reached(self.editor, page) {
-                match way {
-                    Way::Cell | Way::Appearance => alone.push(stream),
-                    Way::Invoked | Way::Masks => named.push(stream),
+            for reached in nested.reached(self.editor, page) {
+                match reached.way {
+                    Way::Cell | Way::Appearance => alone.push(reached),
+                    Way::Invoked | Way::Masks => named.push(reached),
                     // Of the text that shows it.
                     Way::Glyph => has_glyphs = true,
                 }
             }
         }
-        let others = has_glyphs.then(|| Others {
+        let others = (has_glyphs && !filter.reaches_all()).then(|| Others {
             drawers: Drawers::read(self.editor),
             page: None,
         });
         let mut versions = Versions::new(most, others);
+        // Known before the first of them is run, which may draw another as a form.
+        versions.alone = alone.iter().map(|reached| reached.stream.num).collect();
+        let mut fonts = nested.fonts();
+        fonts.retain(|_| filter.reaches_all());
+        // What a font names is met after it: the last names no other that is not run.
+        for font in fonts.into_iter().rev() {
+            self.drawn_font(&view, font, faces, filter, &mut versions, &mut applied);
+        }
         self.each_alone(&view, &alone, faces, filter, &mut versions, &mut applied);
         let pages = self.every_page(|pass, index, page| {
             let at = (&view, index, page);
             pass.drawn_page(at, faces, filter, &mut versions, &mut applied)
         });
         applied.written.extend(pages.written);
-        for stream in named {
+        for reached in named {
             let others = versions.others.as_mut();
-            let is_let = match others.is_some_and(|others| others.draw(stream)) {
+            let is_let = match others.is_some_and(|others| others.draw(reached.stream)) {
                 true => !filter.keeps_glyphs(),
-                false => !versions.made.contains_key(&stream.num),
+                false => !versions.made.contains_key(&reached.stream.num),
             };
             if is_let {
-                self.drawn_alone(&view, stream, faces, filter, &mut versions, &mut applied);
+                self.drawn_alone(&view, &reached, faces, filter, &mut versions, &mut applied);
             }
         }
         Ok(applied)
@@ -446,14 +486,14 @@ impl Pass<'_> {
         let page = self.editor.page_ref(index).ok_or(none)?;
         let view = self.view()?;
         let mut applied = Applied::default();
-        let reached = Nested::default().reached(self.editor, page).into_iter();
-        let alone = reached.filter(|(way, _)| matches!(way, Way::Cell | Way::Appearance));
-        let alone: Vec<ObjRef> = alone.map(|(_, stream)| stream).collect();
+        let mut alone = Nested::default().reached(self.editor, page);
+        alone.retain(|reached| matches!(reached.way, Way::Cell | Way::Appearance));
         let others = Others {
             drawers: Drawers::read(self.editor),
             page: Some(page),
         };
         let mut versions = Versions::new(MAX_DRAWN_BYTES, Some(others));
+        versions.alone = alone.iter().map(|reached| reached.stream.num).collect();
         self.each_alone(&view, &alone, faces, filter, &mut versions, &mut applied);
         let at = (&view, index, page);
         let written = self.drawn_page(at, faces, filter, &mut versions, &mut applied);
@@ -493,7 +533,8 @@ impl Pass<'_> {
             joints: joints(&content),
             identity: 0,
             names: Arc::new(PageResources::new_in(view, &read, faces, reading)),
-            resources: read.resources.unwrap_or_default(),
+            scope: versions.scope(self.editor, read.resources.unwrap_or_default()),
+            is_fixed: false,
         };
         let (with, scope) = self.run_root(view, &root, filter, versions, applied);
         // Where that is refused the run was.
@@ -511,55 +552,168 @@ impl Pass<'_> {
     fn each_alone<F: DrawnFilter>(
         &mut self,
         view: &Arc<CosDocument>,
-        streams: &[ObjRef],
+        streams: &[Reached],
         faces: Option<&Arc<Faces>>,
         filter: &mut F,
         versions: &mut Versions,
         applied: &mut Applied,
     ) {
-        // Known before the first is run, which may draw another as a form.
-        versions.alone = streams.iter().map(|stream| stream.num).collect();
         let mut run = HashSet::new();
-        for stream in streams.iter().filter(|stream| run.insert(stream.num)) {
-            self.drawn_alone(view, *stream, faces, filter, versions, applied);
+        for reached in streams.iter().filter(|at| run.insert(at.stream.num)) {
+            self.drawn_alone(view, reached, faces, filter, versions, applied);
         }
     }
 
     fn drawn_alone<F: DrawnFilter>(
         &mut self,
         view: &Arc<CosDocument>,
-        stream: ObjRef,
+        reached: &Reached,
         faces: Option<&Arc<Faces>>,
         filter: &mut F,
         versions: &mut Versions,
         applied: &mut Applied,
     ) {
-        let Some(content) = self.editor.stream_bytes(stream) else {
-            let held = filter.begin(How::Alone, None);
+        let own = self.brings(reached.stream);
+        let around = reached.around.as_ref().filter(|_| filter.reaches_all());
+        let around = around.and_then(|around| around.as_dict().cloned());
+        let is_fixed = own.is_none() && around.is_some();
+        let resources = own.or_else(|| around.map(Arc::new));
+        let named = Named {
+            is_fixed,
+            ..self.named(view, How::Alone, resources, faces, versions)
+        };
+        self.run_alone(view, reached.stream, named, filter, versions, applied);
+    }
+
+    /// Runs `filter` over each procedure that text in `font` shows, by itself, and what it
+    /// draws, and writes what changes. The font names what they came to, and in its
+    /// resources what is added there; one that brings none has its procedures' names stand
+    /// in those of what names it, where nothing is added.
+    fn drawn_font<F: DrawnFilter>(
+        &mut self,
+        view: &Arc<CosDocument>,
+        font: ShownFont,
+        faces: Option<&Arc<Faces>>,
+        filter: &mut F,
+        versions: &mut Versions,
+        applied: &mut Applied,
+    ) {
+        let own = Resolve::resolve_key(self.editor, &font.dict, Name::RESOURCES);
+        let own = own.as_dict().cloned();
+        let is_fixed = own.is_none();
+        let around = font.around.as_ref().and_then(|around| around.as_dict());
+        let resources = own.or_else(|| around.cloned()).map(Arc::new);
+        let mut named = Named {
+            is_fixed,
+            ..self.named(view, How::Procedure, resources, faces, versions)
+        };
+        let procedures = Resolve::resolve_key(self.editor, &font.dict, Name::CHAR_PROCS);
+        let mut procedures = procedures.as_dict().cloned().unwrap_or_default();
+        let mut is_changed = false;
+        for (name, procedure) in type3_procedures(view, &font.dict) {
+            let (to, scope) = self.run_alone(view, procedure, named, filter, versions, applied);
+            named = scope;
+            if to != procedure {
+                procedures.insert(name, Object::Ref(to));
+                is_changed = true;
+            }
+        }
+        let mut dict = font.dict.clone();
+        if is_changed {
+            dict.insert(Name::CHAR_PROCS, Object::Dict(procedures));
+        }
+        let added = named.scope.changed(self.editor).filter(|_| !is_fixed);
+        is_changed |= added.is_some();
+        if let Some(resources) = added {
+            dict.insert(Name::RESOURCES, Object::Dict(resources));
+        }
+        match font.object {
+            _ if !is_changed => {}
+            Some(object) => {
+                self.editor.put_dict_stated(object, dict);
+                applied.written.push(object);
+            }
+            None => {
+                versions.fonts.insert(spelled(&font.dict), dict);
+            }
+        }
+    }
+
+    /// What the names of a stream that runs by itself stand for, in `resources`.
+    fn named(
+        &self,
+        view: &Arc<CosDocument>,
+        how: How,
+        resources: Option<Arc<Dict>>,
+        faces: Option<&Arc<Faces>>,
+        versions: &Versions,
+    ) -> Named {
+        let reading = Reading::new(self.editor.work().cloned()).reporting_no_glyphs();
+        let names = PageResources::over(view, resources.clone(), faces, reading);
+        let resources = resources.map(Arc::unwrap_or_clone).unwrap_or_default();
+        Named {
+            how,
+            names: Arc::new(names),
+            scope: versions.scope(self.editor, resources),
+            is_fixed: false,
+        }
+    }
+
+    /// Runs `filter` over `stream` by itself and what it draws, and writes what changes:
+    /// the object that holds what it comes to, which is its own but where a procedure
+    /// comes to something else for another font; and what its names stand for then.
+    fn run_alone<F: DrawnFilter>(
+        &mut self,
+        view: &Arc<CosDocument>,
+        stream: ObjRef,
+        named: Named,
+        filter: &mut F,
+        versions: &mut Versions,
+        applied: &mut Applied,
+    ) -> (ObjRef, Named) {
+        // As it was, whatever it came to for another font.
+        let work = self.editor.work().map(|work| &**work);
+        let Ok(content) = view.stream_decoded_counted(stream, work) else {
+            let held = filter.begin(named.how, None);
             filter.ended(held, CameTo::Unread(stream), None);
-            return;
+            return (stream, named);
         };
         versions.alone.insert(stream.num);
-        let resources = self.brings(stream);
-        let reading = Reading::new(self.editor.work().cloned()).reporting_no_glyphs();
         let root = Root {
             of: stream,
-            how: How::Alone,
+            how: named.how,
             content: &content,
             joints: Vec::new(),
             identity: packed(stream),
-            names: Arc::new(PageResources::over(view, resources.clone(), faces, reading)),
-            resources: resources.map(Arc::unwrap_or_clone).unwrap_or_default(),
+            names: named.names,
+            scope: named.scope,
+            is_fixed: named.is_fixed,
         };
         let (with, scope) = self.run_root(view, &root, filter, versions, applied);
-        let made = Made::of(self.editor, content, &with, Some(&scope.borrow()));
-        let made = made.filter(|made| made.is_changed);
-        let of = versions.made.entry(stream.num).or_default();
-        of.insert(made.as_ref().and_then(Made::key), stream);
-        if let Some(made) = made {
-            put(self.editor, view, stream, stream, made);
-            applied.written.push(stream);
+        let named = Named {
+            how: root.how,
+            names: root.names,
+            scope: Rc::try_unwrap(scope)
+                .map_or_else(|shared| shared.borrow().clone(), RefCell::into_inner),
+            is_fixed: root.is_fixed,
+        };
+        // Those of a procedure are its font's.
+        let is_procedure = named.how == How::Procedure;
+        let own = (!is_procedure && !named.is_fixed).then_some(&named.scope);
+        let made = Made::of(self.editor, content, &with, own);
+        let known = versions.made.entry(stream.num).or_default();
+        let key = made.as_ref().and_then(Made::key);
+        let to = match known.get(&key).filter(|_| is_procedure) {
+            Some(to) => return (*to, named),
+            None if is_procedure && !known.is_empty() => self.editor.allocate(),
+            None => stream,
+        };
+        known.insert(key, to);
+        if let Some(made) = made.filter(|made| made.is_changed || to != stream) {
+            put(self.editor, view, stream, to, made);
+            applied.written.push(to);
         }
+        (to, named)
     }
 
     /// Runs `filter` over `root` and what it draws, and writes each stream it
@@ -573,7 +727,7 @@ impl Pass<'_> {
         applied: &mut Applied,
     ) -> (Vec<Replacement>, SharedScope) {
         let before = versions.mark();
-        let mut ran = self.run_whole(root, filter, versions);
+        let mut ran = self.run_whole(view, root, filter, versions);
         ran.made = ran
             .made
             .filter(|_| !filter.declines(&mut ran.held, ran.repeats));
@@ -587,7 +741,7 @@ impl Pass<'_> {
             None => {
                 versions.forget(before);
                 // It stays as it was, whatever others have what it draws be.
-                let ran = self.run_whole(root, &mut Nothing, versions);
+                let ran = self.run_whole(view, root, &mut Nothing, versions);
                 (ran.draws, ran.made.unwrap_or_default(), ran.scope)
             }
         };
@@ -620,33 +774,39 @@ impl Pass<'_> {
     /// itself taken out, which draws nothing.
     fn run_whole<F: DrawnFilter>(
         &mut self,
+        view: &CosDocument,
         root: &Root<'_>,
         filter: &mut F,
         versions: &mut Versions,
     ) -> Ran<F::Held> {
         let before = versions.mark();
-        let ran = self.run_drawn(root, filter, versions, false);
+        let ran = self.run_drawn(view, root, filter, versions, false);
         if !ran.repeats {
             return ran;
         }
         versions.forget(before);
-        self.run_drawn(root, filter, versions, true)
+        self.run_drawn(view, root, filter, versions, true)
     }
 
     fn run_drawn<F: DrawnFilter>(
         &mut self,
+        view: &CosDocument,
         root: &Root<'_>,
         filter: &mut F,
         versions: &mut Versions,
         cuts: bool,
     ) -> Ran<F::Held> {
         let held = filter.begin(root.how, None);
-        let (names, resources) = (Arc::clone(&root.names), root.resources.clone());
-        let mut running = Running::new(root.how, held, names, resources);
-        running.edits = Edits::in_parts(root.joints.clone());
+        let (names, scope) = (Arc::clone(&root.names), root.scope.clone());
+        let running = Running {
+            edits: Edits::in_parts(root.joints.clone()),
+            is_fixed: root.is_fixed,
+            ..Running::new(root.how, held, names, Rc::new(RefCell::new(scope)))
+        };
         let work = self.editor.work().cloned();
         let mut drawing = Drawing {
             filter,
+            view,
             editor: self.editor,
             versions,
             root: running,
@@ -698,6 +858,7 @@ impl Versions {
     fn new(most: usize, others: Option<Others>) -> Versions {
         Versions {
             made: HashMap::new(),
+            fonts: HashMap::new(),
             flat: HashMap::new(),
             alone: HashSet::new(),
             others,
@@ -706,6 +867,20 @@ impl Versions {
             bytes: 0,
             most,
         }
+    }
+
+    /// What the names of `resources` stand for as they are: a Type 3 font written into
+    /// them for what that came to.
+    fn scope(&self, editor: &DocumentEditor, resources: Dict) -> Scope {
+        let mut scope = Scope::new(Rc::new(Resources::new(resources)));
+        if !self.fonts.is_empty() {
+            let came_to = |font: &Dict| self.fonts.get(&spelled(font)).cloned();
+            scope.replace_each(editor, b"Font", |_, font| match font {
+                Object::Dict(font) => came_to(font).map(Object::Dict),
+                _ => None,
+            });
+        }
+        scope
     }
 
     /// How much was settled and how many bytes were written: what
@@ -791,8 +966,8 @@ fn unpacked(stream: u64) -> Option<ObjRef> {
 }
 
 impl<H> Running<H> {
-    fn new(how: How, held: H, names: Arc<PageResources>, resources: Dict) -> Running<H> {
-        let scope = Scope::new(Rc::new(Resources::new(resources)));
+    /// One that brings resources, in which its names stand as `scope` has them.
+    fn new(how: How, held: H, names: Arc<PageResources>, scope: SharedScope) -> Running<H> {
         Running {
             held,
             edits: Edits::new(),
@@ -800,8 +975,9 @@ impl<H> Running<H> {
             how,
             stream: None,
             content: Vec::new(),
-            scope: Rc::new(RefCell::new(scope)),
+            scope,
             brings: true,
+            is_fixed: false,
             begun: false,
             drawn: Vec::new(),
             waits: None,
@@ -819,6 +995,20 @@ impl<H> Running<H> {
     /// stream too.
     pub(crate) fn saves(&self) -> usize {
         self.begun_saves + self.saves
+    }
+
+    pub(crate) fn how(&self) -> How {
+        self.how
+    }
+
+    /// Whether its names stand in resources of its own, and not in those of what draws
+    /// it.
+    pub(crate) fn brings(&self) -> bool {
+        self.brings
+    }
+
+    pub(crate) fn names(&self) -> &Arc<PageResources> {
+        &self.names
     }
 
     /// Has what was written stand that draws `form`, which a glyph is drawn by
@@ -880,7 +1070,14 @@ impl DrawnFilter for Nothing {
 
     fn begin(&mut self, _how: How, _around: Option<&mut Running<()>>) {}
 
-    fn operation(&mut self, _: &mut Running<()>, _: &Operation<'_>, _: &GraphicsState) {}
+    fn operation(
+        &mut self,
+        _at: &mut Running<()>,
+        _operation: &Operation<'_>,
+        _state: &GraphicsState,
+        _objects: &mut Objects<'_>,
+    ) {
+    }
 
     fn draws(&mut self, _at: &mut Running<()>, _drawn: Drawn<'_>) {}
 
@@ -892,6 +1089,7 @@ impl DrawnFilter for Nothing {
 /// The device a run reports to.
 struct Drawing<'r, F: DrawnFilter> {
     filter: &'r mut F,
+    view: &'r CosDocument,
     editor: &'r mut DocumentEditor,
     versions: &'r mut Versions,
     /// The stream begun on, and those it draws, each drawn by the one before it.
@@ -933,13 +1131,17 @@ impl<F: DrawnFilter> Drawing<'_, F> {
         let running = match names {
             Some(names) => {
                 let own = names.dictionary().cloned().unwrap_or_default();
-                Running::new(how, held, names, own)
+                let scope = self.versions.scope(self.editor, own);
+                Running::new(how, held, names, Rc::new(RefCell::new(scope)))
             }
-            None => Running {
-                scope: Rc::clone(&around.scope),
-                brings: false,
-                ..Running::new(how, held, Arc::clone(&around.names), Dict::new())
-            },
+            None => {
+                let (names, scope) = (Arc::clone(&around.names), Rc::clone(&around.scope));
+                Running {
+                    brings: false,
+                    is_fixed: around.is_fixed,
+                    ..Running::new(how, held, names, scope)
+                }
+            }
         };
         let running = Running {
             begun_saves: around.saves() + 1,
@@ -972,11 +1174,12 @@ impl<F: DrawnFilter> Drawing<'_, F> {
         let units = FontSource::type3_matrix(&*around.names, font);
         let held = self.filter.begin(How::Glyph, Some(&mut *around));
         let procedure = Procedure::new(to_user, units, state, resources, is_alike);
+        let scope = self.versions.scope(self.editor, dict);
         let running = Running {
             begun_saves: around.saves() + 2,
             is_shape: around.is_shape,
             procedure: Some(procedure),
-            ..Running::new(How::Glyph, held, names, dict)
+            ..Running::new(How::Glyph, held, names, Rc::new(RefCell::new(scope)))
         };
         self.spending.begin();
         self.nested.push(running);
@@ -1367,7 +1570,13 @@ impl<F: DrawnFilter> Device for Drawing<'_, F> {
         }
         at.is_told = at.tells(operation);
         match at.is_told {
-            true => self.filter.operation(at, operation, state),
+            true => {
+                let mut objects = Objects {
+                    view: self.view,
+                    editor: self.editor,
+                };
+                self.filter.operation(at, operation, state, &mut objects);
+            }
             false => at.edits.remove(),
         }
         at.counts(operation);
@@ -1484,7 +1693,13 @@ mod tests {
 
         fn begin(&mut self, _how: How, _around: Option<&mut Running<()>>) {}
 
-        fn operation(&mut self, at: &mut Running<()>, its: &Operation<'_>, _: &GraphicsState) {
+        fn operation(
+            &mut self,
+            at: &mut Running<()>,
+            its: &Operation<'_>,
+            _: &GraphicsState,
+            _: &mut Objects<'_>,
+        ) {
             if its.operator == b"n" {
                 at.edits
                     .write_with(|out| out.resize(out.len() + self.0, b' '));

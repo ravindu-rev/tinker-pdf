@@ -1,0 +1,802 @@
+//! Recolouring: what a document draws, stated in one device space (ROADMAP row
+//! ED-06a).
+//!
+//! Feature documentation: `docs/features/editing.md`, "Recolouring".
+//!
+//! [`apply`] converts the colours of every page of a [`DocumentEditor`] and of all
+//! that the pages draw to DeviceGray, DeviceRGB or DeviceCMYK by the relations of the
+//! device spaces (8.6.4): a colour becomes the one that is drawn as it is, and in
+//! grey the one that is as light.
+//!
+//! ```
+//! use tinker_pdf::recolour::{self, DeviceSpace, RecolourOptions};
+//! use tinker_pdf::{Document, DocumentBuilder};
+//!
+//! let mut builder = DocumentBuilder::new();
+//! builder.add_page(200.0, 100.0, |page| {
+//!     page.raw(b"0.1 0.2 0.3 rg 0 0 50 50 re f 0 0.5 1 0 K 60 0 50 50 re S");
+//! });
+//! let document = Document::open(builder.finish())?;
+//! let mut editor = document.editor();
+//! recolour::apply(&mut editor, &RecolourOptions::to(DeviceSpace::Gray))?;
+//! let page = editor.page_ref(0).expect("the page");
+//! let content = editor.stream_bytes(editor.page_contents(page)[0]).expect("its content");
+//! let content = String::from_utf8(content)?;
+//! let words: Vec<&str> = content.split_whitespace().collect();
+//! assert_eq!(words.join(" "), "0.181 g 0 0 50 50 re f 0.595 G 60 0 50 50 re S");
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+
+mod annotations;
+mod colour;
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fmt;
+
+use tinker_pdf_color::ColorSpace;
+use tinker_pdf_content::filter::{Edits, Place};
+use tinker_pdf_content::{
+    ColorSource, FontSource, GraphicsState, Operation, Rgb16, Token, MAX_SAVED_STATES,
+};
+use tinker_pdf_cos::{ObjRef, Object};
+
+use crate::content_filter::{CameTo, Drawn, DrawnFilter, FilterError, How, Objects, Pass, Running};
+use crate::DocumentEditor;
+
+pub use colour::DeviceSpace;
+use colour::Light;
+
+/// How a document is recoloured ([`apply`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecolourOptions {
+    /// The space its colours are stated in then.
+    pub to: DeviceSpace,
+}
+
+impl RecolourOptions {
+    /// A recolouring to `space`.
+    #[must_use]
+    pub fn to(space: DeviceSpace) -> RecolourOptions {
+        RecolourOptions { to: space }
+    }
+}
+
+/// What a recolouring did.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RecolourReport {
+    /// The objects written: each content stream that changed, or the copy made of one
+    /// that is drawn in more ways than one; and each page, annotation and resource
+    /// that states another colour than it did or names something else.
+    pub written: Vec<ObjRef>,
+    /// How many times a colour is set to one that was converted; what is set in a
+    /// stream that is drawn more than once counts once.
+    pub colours: usize,
+    /// What stays in the colours it had.
+    pub left: Vec<ColourLeft>,
+}
+
+/// Colours that a recolouring left as they were.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ColourLeft {
+    /// The page, the content stream or the object they are in.
+    pub within: ObjRef,
+    /// Why they stay.
+    pub why: WhyLeft,
+}
+
+/// Why colours stay as they were.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
+pub enum WhyLeft {
+    /// It is not read: a stream of the page does not decode.
+    Unread,
+    /// What states them brings no resources, and would have to name something new in
+    /// those of what draws it.
+    Borrowed,
+    /// The page or the stream, with what it draws, would come out larger than it
+    /// may: [`tinker_pdf_content::splice::MAX_REPLACED_BYTES`] more in one stream, or
+    /// [`crate::content_filter::MAX_DRAWN_BYTES`] in all.
+    TooLarge,
+}
+
+impl fmt::Display for ColourLeft {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let ColourLeft { within, why } = self;
+        write!(
+            f,
+            "{} {} R keeps its colours: {why}",
+            within.num, within.gen
+        )
+    }
+}
+
+impl fmt::Display for WhyLeft {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            WhyLeft::Unread => "it is not read whole",
+            WhyLeft::Borrowed => "it brings no resources to name others in",
+            WhyLeft::TooLarge => "it would come out larger than it may",
+        })
+    }
+}
+
+/// Converts the colours of every page, and those of everything the pages draw: their
+/// forms, their soft masks' groups, the cells of their tiling patterns, the procedures
+/// of their Type 3 fonts and their annotations' appearances, at any remove; and what
+/// an annotation and a field state of the appearance that is made of them.
+///
+/// A colour of a space with the components of the one asked for stays as it is stated,
+/// a CIE-based one (8.6.5) too, and what is drawn of it.
+///
+/// # Errors
+///
+/// [`FilterError::Unreadable`] where the editor's document does not read back.
+pub fn apply(
+    editor: &mut DocumentEditor,
+    options: &RecolourOptions,
+) -> Result<RecolourReport, FilterError> {
+    let to = options.to;
+    let mut recolours = Recolours {
+        to,
+        tally: Tally::default(),
+    };
+    let applied = Pass::new(editor).filter_drawn(None, &mut recolours)?;
+    let mut report = recolours.tally.report(applied.written);
+    annotations::recolour(editor, to, &mut report);
+    let mut seen = BTreeSet::new();
+    report.written.retain(|object| seen.insert(*object));
+    Ok(report)
+}
+
+/// What came of the streams that ran.
+#[derive(Default)]
+struct Tally {
+    /// By each page and each stream, how many times a colour is set in it that was
+    /// converted.
+    colours: BTreeMap<ObjRef, usize>,
+    left: BTreeSet<ColourLeft>,
+}
+
+impl Tally {
+    /// Of a stream that stays as it was.
+    fn left(within: ObjRef, why: WhyLeft) -> Tally {
+        Tally {
+            left: BTreeSet::from([ColourLeft { within, why }]),
+            ..Tally::default()
+        }
+    }
+
+    fn add(&mut self, other: Tally) {
+        self.colours.extend(other.colours);
+        self.left.extend(other.left);
+    }
+
+    fn report(self, written: Vec<ObjRef>) -> RecolourReport {
+        RecolourReport {
+            written,
+            colours: self.colours.values().sum(),
+            left: self.left.into_iter().collect(),
+        }
+    }
+}
+
+/// Where a colour goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Side {
+    /// What is filled.
+    Fill,
+    /// What is stroked.
+    Stroke,
+}
+
+const SIDES: [Side; 2] = [Side::Fill, Side::Stroke];
+
+/// How deep a colour space may name another: a pattern's, an indexed one's, a spot's.
+const MAX_SPACE_DEPTH: u32 = 8;
+
+/// The colour of a side in a graphics state.
+struct Seen<'s> {
+    space: Option<&'s [u8]>,
+    pattern: Option<&'s [u8]>,
+    light: Rgb16,
+    source: Option<&'s ColorSource>,
+}
+
+impl Side {
+    /// The side whose colour `operator` states.
+    fn of(operator: &[u8]) -> Option<Side> {
+        match operator {
+            b"g" | b"rg" | b"k" | b"cs" | b"sc" | b"scn" => Some(Side::Fill),
+            b"G" | b"RG" | b"K" | b"CS" | b"SC" | b"SCN" => Some(Side::Stroke),
+            _ => None,
+        }
+    }
+
+    /// The operator that states a colour of `space`, the one that selects a space by
+    /// its name and the one that states a colour in that.
+    fn operators(self, space: DeviceSpace) -> [&'static [u8]; 3] {
+        let device: [&[u8]; 2] = match space {
+            DeviceSpace::Gray => [b"g", b"G"],
+            DeviceSpace::Rgb => [b"rg", b"RG"],
+            DeviceSpace::Cmyk => [b"k", b"K"],
+        };
+        match self {
+            Side::Fill => [device[0], b"cs", b"scn"],
+            Side::Stroke => [device[1], b"CS", b"SCN"],
+        }
+    }
+
+    fn seen(self, state: &GraphicsState) -> Seen<'_> {
+        match self {
+            Side::Fill => Seen {
+                space: state.fill_space.as_deref(),
+                pattern: state.fill_pattern.as_deref(),
+                light: state.fill_wide,
+                source: state.fill_source.as_deref(),
+            },
+            Side::Stroke => Seen {
+                space: state.stroke_space.as_deref(),
+                pattern: state.stroke_pattern.as_deref(),
+                light: state.stroke_wide,
+                source: state.stroke_source.as_deref(),
+            },
+        }
+    }
+}
+
+/// A colour as a stream states it.
+#[derive(Clone, Debug, PartialEq)]
+struct Paint {
+    /// The space it selects by its name; `None` where a device operator states it.
+    space: Option<Vec<u8>>,
+    /// None where nothing followed the space, which has it be its first (8.6.8).
+    components: Vec<f64>,
+    pattern: Option<Vec<u8>>,
+    /// Whether it is that of what draws the stream, which has other names or is not known:
+    /// none that the stream states is the same.
+    is_around: bool,
+}
+
+impl Paint {
+    /// Black in DeviceGray, as a page's content begins (8.4.1).
+    fn initial() -> Paint {
+        Paint {
+            space: None,
+            components: vec![0.0],
+            pattern: None,
+            is_around: false,
+        }
+    }
+
+    /// Whether it is stated in the space `other` is, by the same name.
+    fn is_in_the_space_of(&self, other: &Paint) -> bool {
+        self.space == other.space && !self.is_around && !other.is_around
+    }
+
+    /// Writes what states it where `was` is in force on `side`.
+    fn write(&self, was: &Paint, side: Side, to: DeviceSpace, edits: &mut Edits) {
+        let [device, selects, sets] = side.operators(to);
+        let components = self.components.iter().copied().map(Token::Number);
+        let mut operands: Vec<Token> = components.collect();
+        let pattern = self.pattern.clone().map(Token::Name);
+        let Some(space) = &self.space else {
+            edits.write(&operands, device);
+            if let Some(pattern) = pattern {
+                edits.write(&[pattern], sets);
+            }
+            return;
+        };
+        if operands.is_empty() || !self.is_in_the_space_of(was) {
+            edits.write(&[Token::Name(space.clone())], selects);
+        }
+        operands.extend(pattern);
+        if !operands.is_empty() {
+            edits.write(&operands, sets);
+        }
+    }
+}
+
+/// The colour of one side of a stream.
+struct Slot {
+    /// The one in force in what is written.
+    written: Paint,
+    /// The operators that stated one since the last that states none, and whether each
+    /// selects a space, whatever was in force.
+    said: Vec<(Place, bool)>,
+    /// Whether the last of them that turns on it gave components, and not a space alone.
+    gives: Option<bool>,
+    /// What the last of them states in a device space, by its operands.
+    stated: Option<(DeviceSpace, Vec<f64>)>,
+    /// What the colour in force was drawn in before an operator that may have it be
+    /// drawn in something else (8.6.5.8).
+    before: Option<Rgb16>,
+}
+
+impl Slot {
+    fn begin(written: Paint) -> Slot {
+        Slot {
+            written,
+            said: Vec::new(),
+            gives: None,
+            stated: None,
+            before: None,
+        }
+    }
+
+    /// Hears that the operator at `place` states `stated`.
+    fn hears(&mut self, stated: Stated, place: Place) {
+        let (selects, colour) = match stated {
+            Stated::Space => {
+                self.gives = Some(false);
+                (true, None)
+            }
+            Stated::Device(space, components) => (true, Some((space, components))),
+            Stated::Colour(space, components) => (false, Some((space, components))),
+            Stated::Pattern => (false, None),
+        };
+        if colour.is_some() {
+            self.stated = colour;
+            self.gives = Some(true);
+        }
+        self.said.push((place, selects));
+    }
+}
+
+/// What an operator that states a colour says, as the run reads it (8.6.8).
+enum Stated {
+    /// A space, in its first colour.
+    Space,
+    /// A colour of a device space, whatever is in force.
+    Device(DeviceSpace, Vec<f64>),
+    /// A colour of the space in force, which the number of its components has be of a
+    /// device space where none is, and a pattern where it names one.
+    Colour(DeviceSpace, Vec<f64>),
+    /// A pattern, and no colour.
+    Pattern,
+}
+
+impl Stated {
+    /// What `operation` says where the space in force has `wanted` components, or none is
+    /// known. Nothing, where it is short of its operands.
+    fn by(operation: &Operation<'_>, wanted: Option<usize>) -> Option<Stated> {
+        let named = match operation.operands.split_last() {
+            Some((Token::Name(_), others)) => Some(others),
+            _ => None,
+        };
+        match operation.operator {
+            b"cs" | b"CS" => named.map(|_| Stated::Space),
+            b"sc" | b"SC" | b"scn" | b"SCN" => {
+                let taken = match wanted {
+                    Some(wanted) => {
+                        let operands = named.unwrap_or(operation.operands).iter().rev();
+                        let mut taken: Vec<f64> = operands.take(wanted).map_while(number).collect();
+                        taken.reverse();
+                        taken
+                    }
+                    // What is before a pattern is of no space then.
+                    None if named.is_some() => Vec::new(),
+                    None => numbers(operation.operands),
+                };
+                match taken.len() {
+                    0 => named.map(|_| Stated::Pattern),
+                    count if wanted.is_some_and(|wanted| count < wanted) => None,
+                    _ => {
+                        let (space, components) = DeviceSpace::by_count(taken);
+                        Some(Stated::Colour(space, components))
+                    }
+                }
+            }
+            _ => {
+                let (space, components) = device_colour(operation)?;
+                Some(Stated::Device(space, components))
+            }
+        }
+    }
+}
+
+/// `operand` where it is a number, and finite.
+fn number(operand: &Token) -> Option<f64> {
+    match operand {
+        Token::Number(number) if number.is_finite() => Some(*number),
+        _ => None,
+    }
+}
+
+fn numbers(operands: &[Token]) -> Vec<f64> {
+    operands.iter().filter_map(number).collect()
+}
+
+/// The colour that `operation` states where it is one of the operators of a device space
+/// (8.6.8): its last operands, as many as that has components.
+fn device_colour(operation: &Operation<'_>) -> Option<(DeviceSpace, Vec<f64>)> {
+    let space = match operation.operator {
+        b"g" | b"G" => DeviceSpace::Gray,
+        b"rg" | b"RG" => DeviceSpace::Rgb,
+        b"k" | b"K" => DeviceSpace::Cmyk,
+        _ => return None,
+    };
+    let wanted = space.components();
+    let first = operation.operands.len().checked_sub(wanted)?;
+    let components = numbers(operation.operands.get(first..)?);
+    (components.len() == wanted).then_some((space, components))
+}
+
+/// What a colour space is to a recolouring.
+#[derive(Clone, Debug, PartialEq)]
+enum Space {
+    /// Its colours stay, and it is selected by this name.
+    Stays(Vec<u8>),
+    /// It has no colours: `/Pattern` by itself (8.7.3.1).
+    Plain,
+    /// Its colours are the light they are drawn in.
+    Light,
+    /// They are of this device space.
+    Device(DeviceSpace),
+    /// It has the colours of an uncoloured pattern (8.7.3.3), and is selected by this name
+    /// where they are of the space asked for; they were of the device space given, or are
+    /// the light they are drawn in.
+    Under(Vec<u8>, Option<DeviceSpace>),
+}
+
+/// What is held of one stream.
+struct Held {
+    fill: Slot,
+    stroke: Slot,
+    /// What was in force at each save open here.
+    saved: Vec<[Paint; 2]>,
+    has_begun: bool,
+    /// What the resources its names stand in have the space asked for be (8.6.5.6).
+    default: Option<Object>,
+    /// What each space it names is.
+    spaces: HashMap<Vec<u8>, Space>,
+    /// Whether it gives a shape alone, whose colour is that of the text (9.6.5).
+    is_shape: bool,
+    colours: usize,
+    left: BTreeSet<WhyLeft>,
+    below: Tally,
+}
+
+impl Held {
+    fn slot(&mut self, side: Side) -> &mut Slot {
+        match side {
+            Side::Fill => &mut self.fill,
+            Side::Stroke => &mut self.stroke,
+        }
+    }
+}
+
+/// The recolouring, as the run over what is drawn hears it.
+struct Recolours {
+    to: DeviceSpace,
+    tally: Tally,
+}
+
+impl DrawnFilter for Recolours {
+    type Held = Held;
+
+    fn begin(&mut self, how: How, around: Option<&mut Running<Held>>) -> Held {
+        let around = around.map(|around| &around.held);
+        let begins = |slot: fn(&Held) -> &Slot| {
+            let written = around.map(|around| slot(around).written.clone());
+            Slot::begin(written.unwrap_or_else(|| Paint {
+                is_around: how != How::Page,
+                ..Paint::initial()
+            }))
+        };
+        Held {
+            fill: begins(|held| &held.fill),
+            stroke: begins(|held| &held.stroke),
+            saved: Vec::new(),
+            has_begun: false,
+            default: around.and_then(|around| around.default.clone()),
+            spaces: HashMap::new(),
+            // The colours a mask is made of are its own.
+            is_shape: around.is_some_and(|around| around.is_shape) && how != How::Mask,
+            colours: 0,
+            left: BTreeSet::new(),
+            below: Tally::default(),
+        }
+    }
+
+    fn operation(
+        &mut self,
+        at: &mut Running<Held>,
+        operation: &Operation<'_>,
+        state: &GraphicsState,
+        objects: &mut Objects<'_>,
+    ) {
+        if !at.held.has_begun {
+            at.held.has_begun = true;
+            self.begins(at, objects);
+        }
+        let is_shape = at.held.is_shape;
+        if let Some(side) = Side::of(operation.operator) {
+            let space = side.seen(state).space;
+            let wanted = space.and_then(|space| at.names().color_components(space));
+            let stated = Stated::by(operation, wanted).filter(|_| !is_shape);
+            if let (Some(Stated::Pattern), [_, .., pattern]) = (&stated, operation.operands) {
+                at.edits
+                    .write(std::slice::from_ref(pattern), operation.operator);
+            }
+            let place = at.edits.place();
+            match stated {
+                Some(stated) => at.held.slot(side).hears(stated, place),
+                // It does nothing, and might where another space is in force.
+                None => at.edits.remove(),
+            }
+            return;
+        }
+        let mut has_written = false;
+        for side in SIDES.into_iter().filter(|_| !is_shape) {
+            let slot = at.held.slot(side);
+            let before = slot.before.take();
+            let seen = side.seen(state);
+            let is_another = before.is_some_and(|before| before != seen.light);
+            let is_said = !slot.said.is_empty();
+            if is_said && !is_another && slot.gives.is_none() {
+                // Patterns by themselves, which leave the colour what it was.
+                slot.written.pattern = seen.pattern.map(<[u8]>::to_vec);
+                let mut said = std::mem::take(&mut slot.said);
+                said.pop();
+                for (place, _) in said {
+                    at.edits.take_back(place);
+                }
+            } else if is_said || is_another {
+                has_written |= self.settle(side, at, state, objects);
+            }
+        }
+        if has_written {
+            at.edits.keep();
+        }
+        let how = at.how();
+        let held = &mut at.held;
+        match operation.operator {
+            b"q" if held.saved.len() < MAX_SAVED_STATES => {
+                let paints = [&held.fill, &held.stroke].map(|slot| slot.written.clone());
+                held.saved.push(paints);
+            }
+            b"Q" => {
+                if let Some([fill, stroke]) = held.saved.pop() {
+                    held.fill.written = fill;
+                    held.stroke.written = stroke;
+                }
+            }
+            b"gs" | b"ri" => {
+                for side in SIDES {
+                    held.slot(side).before = Some(side.seen(state).light);
+                }
+            }
+            b"d1" => held.is_shape |= how == How::Procedure,
+            _ => {}
+        }
+    }
+
+    fn draws(&mut self, _at: &mut Running<Held>, _drawn: Drawn<'_>) {}
+
+    fn ran(&mut self, _at: &mut Running<Held>, _passed_over: bool) {}
+
+    fn reaches_all(&self) -> bool {
+        true
+    }
+
+    fn ended(&mut self, held: Held, came_to: CameTo, around: Option<&mut Running<Held>>) {
+        let mut tally = held.below;
+        match came_to {
+            CameTo::This(within) => {
+                if held.colours > 0 {
+                    tally.colours.insert(within, held.colours);
+                }
+                let left = held.left.into_iter();
+                tally
+                    .left
+                    .extend(left.map(|why| ColourLeft { within, why }));
+            }
+            CameTo::Refused(within) => tally = Tally::left(within, WhyLeft::TooLarge),
+            CameTo::Unread(within) => tally = Tally::left(within, WhyLeft::Unread),
+        }
+        let below = around.map_or(&mut self.tally, |around| &mut around.held.below);
+        below.add(tally);
+    }
+}
+
+impl Recolours {
+    /// The stream at hand begins. What its resources have the space asked for be goes from
+    /// them, for what is converted is of the space itself, and what is of that names it.
+    fn begins(&self, at: &mut Running<Held>, objects: &mut Objects<'_>) {
+        if !at.brings() {
+            return;
+        }
+        for side in SIDES {
+            let written = &mut at.held.slot(side).written;
+            written.is_around |= written.space.is_some() || written.pattern.is_some();
+        }
+        let defaults = at.names().device_defaults();
+        let is_another = match self.to {
+            DeviceSpace::Gray => defaults.gray,
+            DeviceSpace::Rgb => defaults.rgb,
+            DeviceSpace::Cmyk => defaults.cmyk,
+        };
+        let entry = (&b"ColorSpace"[..], self.to.default());
+        let default = objects.drop_name(at, entry).filter(|_| is_another);
+        if let Some(default) = &default {
+            // What stands for another device space is never read in it (8.6.5.6).
+            let defaults = DeviceSpace::ALL.map(|space| objects.intern(space.default()));
+            objects.replace_each(at, b"ColorSpace", |name, space| {
+                match defaults.contains(&name) {
+                    true => None,
+                    false => self.in_full(space, default, objects, 0),
+                }
+            });
+        }
+        at.held.default = default;
+    }
+
+    /// Has the colour of `side` that is in force be in force in what is written, before
+    /// the operator at hand. Whether something is written there.
+    fn settle(
+        &self,
+        side: Side,
+        at: &mut Running<Held>,
+        state: &GraphicsState,
+        objects: &mut Objects<'_>,
+    ) -> bool {
+        let (paint, is_stated) = self.wanted(side, at, state, objects);
+        let slot = at.held.slot(side);
+        (slot.gives, slot.stated) = (None, None);
+        let said = std::mem::take(&mut slot.said);
+        let selects = said.iter().rposition(|(_, selects)| *selects);
+        let is_in_its_space = paint.is_in_the_space_of(&slot.written);
+        let stays = is_stated && (selects.is_some() || is_in_its_space);
+        let was = std::mem::replace(&mut slot.written, paint.clone());
+        let gone = match stays {
+            true => selects.unwrap_or(0),
+            false => said.len(),
+        };
+        for (place, _) in said.into_iter().take(gone) {
+            at.edits.take_back(place);
+        }
+        if stays || was == paint {
+            return false;
+        }
+        paint.write(&was, side, self.to, &mut at.edits);
+        at.held.colours += 1;
+        true
+    }
+
+    /// The colour of `side` in `state` as it is to be stated, and whether the operators
+    /// that stated it did so.
+    fn wanted(
+        &self,
+        side: Side,
+        at: &mut Running<Held>,
+        state: &GraphicsState,
+        objects: &mut Objects<'_>,
+    ) -> (Paint, bool) {
+        let seen = side.seen(state);
+        let paint = |space: Option<Vec<u8>>, components: Vec<f64>| Paint {
+            space,
+            components,
+            pattern: seen.pattern.map(<[u8]>::to_vec),
+            is_around: false,
+        };
+        // An operator of a device space whose colours are of what stands for that states
+        // its components in the same.
+        let family = seen.source.and_then(|source| source.family);
+        let family = family.filter(|family| *family == self.to.name());
+        let space = seen.space.or(family);
+        let space = space.map(|name| (name, self.space(name, at, objects)));
+        let slot = at.held.slot(side);
+        let is_bare = slot
+            .gives
+            .map_or(slot.written.components.is_empty(), |gives| !gives);
+        let components = seen.source.map(|source| match source.family {
+            Some(_) => DeviceSpace::by_count(source.components.clone()).1,
+            None => source.components.clone(),
+        });
+        let (name, stated) = match space {
+            Some((name, Space::Stays(new))) => {
+                let is_stated = seen.space == Some(name) && new == name;
+                let components = components.filter(|_| !is_bare).unwrap_or_default();
+                return (paint(Some(new), components), is_stated);
+            }
+            Some((name, Space::Plain)) => return (paint(Some(name.to_vec()), Vec::new()), true),
+            Some((_, Space::Under(new, _))) if is_bare => {
+                return (paint(Some(new), Vec::new()), false);
+            }
+            Some((_, Space::Under(new, under))) => (Some(new), under.zip(components)),
+            Some((_, Space::Device(space))) => (None, Some(space).zip(components)),
+            Some((_, Space::Light)) => (None, None),
+            None => (None, slot.stated.clone().filter(|_| seen.source.is_none())),
+        };
+        let stated =
+            stated.filter(|(space, components)| Light::of(*space, components).is_drawn(seen.light));
+        let light = match stated {
+            Some((space, components)) if name.is_none() && space == self.to => {
+                return (paint(None, components), seen.space.is_none());
+            }
+            Some((space, components)) => Light::of(space, &components),
+            None => Light::drawn(seen.light),
+        };
+        (paint(name, self.to.colour(&light)), false)
+    }
+
+    /// What the space is that the stream at hand names `name`.
+    fn space(&self, name: &[u8], at: &mut Running<Held>, objects: &mut Objects<'_>) -> Space {
+        if let Some(space) = at.held.spaces.get(name) {
+            return space.clone();
+        }
+        let read = |space: &ColorSpace| self.kind(space, name);
+        let read = at.names().painted_space(name, read);
+        let space = match (read.unwrap_or(Space::Light), at.held.default.clone()) {
+            // The space asked for by its own name, which is that of what it was read as.
+            (Space::Stays(_), Some(default)) if name == self.to.name() => {
+                let entry = (&b"ColorSpace"[..], &b"CS0"[..]);
+                let name = objects.bind(at, entry, default);
+                name.map_or(Space::Light, Space::Stays)
+            }
+            (Space::Under(_, under), _) => {
+                let names = [&b"Pattern"[..], self.to.name()];
+                let space = names.map(|name| Object::Name(objects.intern(name)));
+                match objects.bind(at, (b"ColorSpace", name), Object::Array(space.to_vec())) {
+                    Some(name) => Space::Under(name, under),
+                    None => {
+                        at.held.left.insert(WhyLeft::Borrowed);
+                        Space::Stays(name.to_vec())
+                    }
+                }
+            }
+            (space, _) => space,
+        };
+        at.held.spaces.insert(name.to_vec(), space.clone());
+        space
+    }
+
+    /// The colour space `space` with `default` in the place of the space asked for, where
+    /// that would stand for it (8.6.5.6); `None` where it does nowhere.
+    fn in_full(
+        &self,
+        space: &Object,
+        default: &Object,
+        objects: &Objects<'_>,
+        depth: u32,
+    ) -> Option<Object> {
+        let space = objects.resolve(space);
+        let is = |name: &Object, bytes: &[u8]| name.as_name() == Some(objects.intern(bytes));
+        let Some(items) = space.as_array().filter(|_| depth < MAX_SPACE_DEPTH) else {
+            return is(&space, self.to.name()).then(|| default.clone());
+        };
+        let any = |item: Option<&Object>, names: &[&[u8]]| {
+            item.is_some_and(|item| names.iter().any(|name| is(item, name)))
+        };
+        let family = items.first();
+        // What `/All` and `/None` paint turns on no other space (8.6.6.4).
+        let is_spot =
+            any(family, &[b"Separation", b"DeviceN"]) && !any(items.get(1), &[b"All", b"None"]);
+        let base = match any(family, &[b"Indexed", b"I", b"Pattern"]) {
+            true => 1,
+            false if is_spot => 2,
+            false => return None,
+        };
+        let full = self.in_full(items.get(base)?, default, objects, depth + 1)?;
+        let mut items = items.to_vec();
+        *items.get_mut(base)? = full;
+        Some(Object::Array(items))
+    }
+
+    /// What `space` is, which goes by `name`.
+    fn kind(&self, space: &ColorSpace, name: &[u8]) -> Space {
+        let stays = || Space::Stays(name.to_vec());
+        match space {
+            ColorSpace::Pattern { base: None } => Space::Plain,
+            ColorSpace::Pattern { base: Some(base) } => match self.kind(base, name) {
+                Space::Stays(_) => stays(),
+                Space::Device(under) => Space::Under(name.to_vec(), Some(under)),
+                _ => Space::Under(name.to_vec(), None),
+            },
+            // The colorants are what they are, whatever stands in for them.
+            space if colour::is_spot(space) => stays(),
+            space if DeviceSpace::of(space) == Some(self.to) => stays(),
+            space => DeviceSpace::is(space).map_or(Space::Light, Space::Device),
+        }
+    }
+}

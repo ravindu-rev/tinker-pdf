@@ -109,6 +109,7 @@ mod placing;
 mod png_read;
 pub mod reading_order;
 mod recode;
+pub mod recolour;
 pub mod redact;
 mod render_part;
 mod resample;

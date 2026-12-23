@@ -44,7 +44,7 @@ use tinker_pdf_render::GlyphSource;
 
 use crate::content_filter::{
     bounds_of, corners, inverse, is_bounded, without, Bounds, CameTo, Drawn, DrawnFilter,
-    FilterError, Flat, How, Pass, Running, EVERYWHERE, MAX_OPEN_SAVES,
+    FilterError, Flat, How, Objects, Pass, Running, EVERYWHERE, MAX_OPEN_SAVES,
 };
 use crate::drawers::Way;
 use crate::fonts::{Faces, FontProvider};
@@ -214,8 +214,8 @@ fn name_no_font(editor: &mut DocumentEditor, written: &mut Vec<ObjRef>) {
     for page in editor.page_refs() {
         brings.extend(nested.resources_of(editor, page).map(|(node, _)| node));
         let reached = nested.reached(editor, page).into_iter();
-        let drawn = reached.filter(|(way, _)| *way != Way::Glyph);
-        brings.extend(drawn.map(|(_, stream)| stream));
+        let drawn = reached.filter(|reached| reached.way != Way::Glyph);
+        brings.extend(drawn.map(|reached| reached.stream));
     }
     for holder in brings {
         let held = editor.get(holder);
@@ -1199,6 +1199,7 @@ impl DrawnFilter for Outlines {
         at: &mut Running<Held>,
         operation: &Operation<'_>,
         state: &GraphicsState,
+        _objects: &mut Objects<'_>,
     ) {
         at.held.saves = at.saves();
         let (held, edits) = (&mut at.held, &mut at.edits);
