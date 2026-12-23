@@ -43,6 +43,7 @@
 //! | `PhotometricInterpretation` 0 outside the fax codings | it needs `/Decode [1 0]`, which [`CompressedImage`] does not carry | decode (inverted) |
 //! | `PlanarConfiguration` 2 | PDF has no planar image; the samples have to be interleaved | decode |
 //! | `FillOrder` 2 | PDF has no equivalent, and the bytes would have to be reversed to mean anything | decode |
+//! | `T4Options` bit 2 | it has each end-of-line end on a byte boundary, and `/EncodedByteAlign` has a reader go on to the boundary after a row, which there is inside the end-of-line | decode |
 //! | 16-bit samples in an `II` file | 8.9.5.2's samples are big-endian; a little-endian file's are not | decode (swapped) |
 //! | `SampleFormat` 2 or 3, or 32 bits | a signed or floating-point sample is a number, not an intensity, and Table 89 stops at 16 bits; `tiff.rs`'s `TiffSampleRange` maps it | decode |
 //! | `ExtraSamples` | PDF wants a separate `/SMask` image, so the samples have to be split | decode, split, `/SMask` |
@@ -393,6 +394,10 @@ fn choose(scan: &TiffScan<'_>) -> Option<Placed> {
                 return None;
             }
             let fax = scan.ccitt?;
+            // Table 11 has nothing to say `T4Options` bit 2 with.
+            if scan.compression == TiffCompression::CcittG3 && fax.byte_align {
+                return None;
+            }
             let photometric = match scan.photometric {
                 TiffPhotometric::WhiteIsZero => false,
                 TiffPhotometric::BlackIsZero => true,

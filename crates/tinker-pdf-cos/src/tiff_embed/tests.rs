@@ -13,7 +13,7 @@
 //! route is a fact about the directory, and a test that had to encode a real
 //! G4 page to find out which route it took would be testing the encoder.
 
-use tinker_pdf_filters::{zlib_compress, Limits};
+use tinker_pdf_filters::{flate_decode, zlib_compress, Limits};
 
 use super::*;
 use crate::object::Object;
@@ -296,15 +296,11 @@ fn the_photometric_reaches_the_page_as_black_is_one() {
     assert!(dict.contains("/BlackIs1 true"), "{dict}");
 }
 
-/// `Compression` 3's `T4Options` decide two of Table 11's entries, and this is
+/// `Compression` 3's `T4Options` decide one of Table 11's entries, and this is
 /// the only place the directory's own bits reach a `/DecodeParms`.
 #[test]
-fn the_t4_options_bits_become_k_and_encoded_byte_align() {
-    for (options, k, align) in [
-        (0u32, "/K 0", "false"),
-        (1, "/K 4", "false"),
-        (5, "/K 4", "true"),
-    ] {
+fn the_t4_options_bits_become_k() {
+    for (options, k) in [(0u32, "/K 0"), (1, "/K 4")] {
         let mut tags = base(16, 6, 1, 1, 0, 3);
         tags.push(long(292, options));
         let file = build(tags, vec![G4_STRIP.to_vec()]);
@@ -312,11 +308,55 @@ fn the_t4_options_bits_become_k_and_encoded_byte_align() {
         assert_eq!(prepared.route(), TiffRoute::Placed);
         let (dict, _) = image_stream(&write_one(&prepared));
         assert!(dict.contains(k), "T4Options {options}: {dict}");
-        assert!(
-            dict.contains(&format!("/EncodedByteAlign {align}")),
-            "T4Options {options}: {dict}"
-        );
+        assert!(dict.contains("/EncodedByteAlign false"), "{dict}");
     }
+}
+
+/// **End-of-lines that end on a byte boundary are nothing Table 11 says**
+/// (TIFF 6.0 Section 11, `T4Options` bit 2): `/EncodedByteAlign` has a reader go
+/// on to the boundary after a row, and there it is inside the end-of-line. Such
+/// a strip is not placed, and its rows are the ones it codes.
+#[test]
+fn a_strip_whose_end_of_lines_end_on_a_byte_is_not_placed() {
+    // T.4 Tables 2 and 3a: so many white of eight, and the rest black.
+    let rows = [
+        ("0111", "0010", 0b0011_1111u8),
+        ("1011", "011", 0b0000_1111),
+        ("1100", "10", 0b0000_0111),
+        ("00110101", "000101", 0b1111_1111),
+        ("1111", "010", 0b0000_0001),
+    ];
+    let mut bits = String::new();
+    for (white, black, _) in rows {
+        while (bits.len() + 12) % 8 != 0 {
+            bits.push('0');
+        }
+        bits.push_str("000000000001");
+        bits.push_str(white);
+        bits.push_str(black);
+    }
+    let strip: Vec<u8> = bits
+        .as_bytes()
+        .chunks(8)
+        .map(|byte| {
+            let ones = byte.iter().enumerate().filter(|(_, bit)| **bit == b'1');
+            ones.map(|(at, _)| 0x80 >> at).sum()
+        })
+        .collect();
+    // `WhiteIsZero`: a sample of 1 is black, and `/DeviceGray` has it as 0.
+    let mut tags = base(8, 5, 1, 1, 0, 3);
+    tags.push(long(292, 4));
+    let prepared = tiff_image(&build(tags, vec![strip]), &CAP).expect("decodes");
+    assert_ne!(prepared.route(), TiffRoute::Placed);
+    assert!(prepared.complete());
+    let grey: Vec<u8> = rows
+        .iter()
+        .flat_map(|(_, _, row)| (0..8).map(move |at| if row << at & 0x80 == 0 { 255 } else { 0 }))
+        .collect();
+    let (dict, data) = image_stream(&write_one(&prepared));
+    assert!(dict.contains("/BitsPerComponent 8"), "{dict}");
+    let samples = flate_decode(&data, &CAP, None).expect("it inflates");
+    assert_eq!(samples.data, grey);
 }
 
 /// Compression 2 is §10's one-dimensional coding with every row byte-aligned,

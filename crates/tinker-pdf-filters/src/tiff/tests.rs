@@ -507,6 +507,14 @@ impl BitString {
         }
     }
 
+    /// Zeros, as many as have a code of `length` bits after them end on a byte
+    /// boundary.
+    fn fill_to_end_on_a_byte(&mut self, length: usize) {
+        while (self.0.len() + length) % 8 != 0 {
+            self.0.push('0');
+        }
+    }
+
     fn finish(self) -> Vec<u8> {
         let mut out = Vec::new();
         let mut byte = 0u8;
@@ -632,11 +640,18 @@ enum Fax {
     /// One-dimensional with no EOL and no fill: one row's codes after the
     /// last.
     OneDimensionalBare,
+    /// Compression 3, `T4Options` 4: each EOL *ending* on a byte boundary, the
+    /// fill before it, which is how Section 11 has bit 2 read.
+    G3OneDimensionalFilled,
+    /// The same without the first row's EOL.
+    G3OneDimensionalFilledAfter,
     /// Compression 3, `T4Options` 1: an EOL and a tag bit a row, the first row
     /// one-dimensional and the rest two-dimensional (T.4 §4.2.1.3.1).
     G3Mixed,
     /// The same with each EOL starting on a byte boundary.
     G3MixedAligned,
+    /// Compression 3, `T4Options` 5: the same with each EOL ending on one.
+    G3MixedFilled,
     /// Compression 4: two-dimensional throughout, no EOLs.
     G4,
 }
@@ -651,17 +666,26 @@ fn encode_ccitt(rows: &[Vec<bool>], kind: Fax) -> Vec<u8> {
                 encode_1d(row, &mut bits);
                 bits.align();
             }
-            Fax::G3OneDimensional | Fax::G3OneDimensionalAligned => {
-                if kind == Fax::G3OneDimensionalAligned {
-                    bits.align();
+            Fax::G3OneDimensional
+            | Fax::G3OneDimensionalAligned
+            | Fax::G3OneDimensionalFilled
+            | Fax::G3OneDimensionalFilledAfter => {
+                if index > 0 || kind != Fax::G3OneDimensionalFilledAfter {
+                    match kind {
+                        Fax::G3OneDimensionalAligned => bits.align(),
+                        Fax::G3OneDimensional => {}
+                        _ => bits.fill_to_end_on_a_byte(EOL.len()),
+                    }
+                    bits.push(EOL);
                 }
-                bits.push(EOL);
                 encode_1d(row, &mut bits);
             }
             Fax::OneDimensionalBare => encode_1d(row, &mut bits),
-            Fax::G3Mixed | Fax::G3MixedAligned => {
-                if kind == Fax::G3MixedAligned {
-                    bits.align();
+            Fax::G3Mixed | Fax::G3MixedAligned | Fax::G3MixedFilled => {
+                match kind {
+                    Fax::G3MixedAligned => bits.align(),
+                    Fax::G3MixedFilled => bits.fill_to_end_on_a_byte(EOL.len()),
+                    _ => {}
                 }
                 bits.push(EOL);
                 if index == 0 {
@@ -1843,10 +1867,15 @@ fn every_ccitt_coding_produces_the_same_bilevel_picture() {
         .flat_map(|row| row.iter().map(|&black| if black { 0u8 } else { 255 }))
         .collect();
 
-    let cases: [(u16, Fax, u32); 4] = [
+    let cases: [(u16, Fax, u32); 9] = [
         (2, Fax::ModifiedHuffman, 0),
         (3, Fax::G3OneDimensional, 0),
+        (3, Fax::G3OneDimensionalFilled, 4),
+        (3, Fax::G3OneDimensionalFilledAfter, 4),
+        (3, Fax::G3OneDimensionalAligned, 4),
         (3, Fax::G3Mixed, 1),
+        (3, Fax::G3MixedFilled, 5),
+        (3, Fax::G3MixedAligned, 5),
         (4, Fax::G4, 0),
     ];
     for (compression, kind, t4options) in cases {

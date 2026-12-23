@@ -589,7 +589,8 @@ pub struct TiffCcitt {
     /// `/K`'s sense: 0 one-dimensional, positive mixed, negative G4.
     pub k: i32,
     /// Whether each row starts on a byte boundary — always for compression 2
-    /// (§10), and for compression 3 when `T4Options` bit 2 is set.
+    /// (§10), and for compression 3 when `T4Options` bit 2 is set, whose rows
+    /// have an EOL before them that ends on it.
     pub byte_align: bool,
 }
 
@@ -1163,7 +1164,9 @@ impl TiffScan<'_> {
                     // which end of the range the file meant.
                     black_is_1: true,
                     byte_align: ccitt.byte_align,
-                    end_of_line: false,
+                    // Bit 2 of `T4Options` is a statement about the EOLs, and so
+                    // says that they are there, the first row's or not.
+                    end_of_line: ccitt.byte_align && self.compression == TiffCompression::CcittG3,
                     // The strip's own row count is the authority: TIFF cuts a
                     // fax into strips and an EOFB, where there is one at all,
                     // is at the end of the last one.

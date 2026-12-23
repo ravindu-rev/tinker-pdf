@@ -219,7 +219,9 @@ as its own bytes.
 What sends a TIFF to the decoder is a shorter list than it looks:
 `PhotometricInterpretation` 0 outside the fax codings (it needs `/Decode [1 0]`,
 which the writer's compressed-image path does not carry), `PlanarConfiguration`
-2, `FillOrder` 2, `ExtraSamples` (PDF wants a separate `/SMask`), tiles (an
+2, `FillOrder` 2, `T4Options` bit 2 (its end-of-lines end on a byte boundary,
+where `/EncodedByteAlign` has a reader go to the boundary before it looks for
+one), `ExtraSamples` (PDF wants a separate `/SMask`), tiles (an
 edge tile is stored padded out to the tile size), 16-bit samples in an `II`
 file (8.9.5.2's are big-endian), PackBits (7.4.5 reads the byte 128 as
 end-of-data where TIFF 6.0 §9 reads it as a no-op, so a PackBits strip is not a

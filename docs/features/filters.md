@@ -236,9 +236,11 @@ mixed two-dimensional (`/K > 0`, each line announcing its mode with the tag
 bit of T.4 4.2.1.3.1) and G4 (`/K < 0`). All the decode-relevant Table 11
 parameters are honoured — `/K`, `/Columns`, `/Rows`, `/BlackIs1`,
 `/EncodedByteAlign`, `/EndOfLine`, `/EndOfBlock` — with EOL, RTC and EOFB
-recognised wherever they appear (T.4 4.1.2). A row that will not decode is
-one row, not the rest of the page: the row above is replicated with a warning,
-which is the standard fax recovery. Codes are read by table lookup on a word
+recognised wherever they appear (T.4 4.1.2), and an EOL past fill of any
+length, whether it starts on the byte boundary that `/EncodedByteAlign` names
+or ends on it, as in a TIFF whose `T4Options` bit 2 is set. A row that will not
+decode is one row, not the rest of the page: the row above is replicated with a
+warning, which is the standard fax recovery. Codes are read by table lookup on a word
 read at the cursor: a run's next thirteen bits index its colour's run table,
 built at compile time from T.4's Tables 2, 3a and 3b, in one probe for a code
 of up to nine bits and two through a second-level table for a longer one, and

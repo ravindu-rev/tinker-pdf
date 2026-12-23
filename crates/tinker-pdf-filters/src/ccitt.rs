@@ -39,7 +39,9 @@ pub struct CcittParams {
     pub rows: u32,
     /// `/BlackIs1`: whether a 1 bit means black.
     pub black_is_1: bool,
-    /// `/EncodedByteAlign`: whether each row starts on a byte boundary.
+    /// `/EncodedByteAlign`: whether each row starts on a byte boundary. Where
+    /// the rows have end-of-lines it may be the end-of-line that starts on one,
+    /// or the row after it.
     pub byte_align: bool,
     /// `/EndOfLine`: whether the encoding is *required* to carry an EOL
     /// before every line. An EOL is honoured wherever it appears whatever
@@ -106,24 +108,18 @@ impl<'a> Bits<'a> {
 
     /// Whether an EOL sits at the cursor (T.4 §4.1.2: eleven zeros then a one).
     ///
-    /// A stream may pad with extra zeros to byte-align the code that follows,
-    /// so any run of at least eleven zeros ending in a one is an EOL.
+    /// A stream may pad with extra zeros, to byte-align the code that follows or
+    /// to give a slow machine time, and §4.1.3 bounds that fill by nothing: any
+    /// run of at least eleven zeros ending in a one is an EOL. No row begins with
+    /// as many, so a long run is passed over or ends the image, and is not looked
+    /// at row after row.
     fn at_eol(&self) -> bool {
-        let mut zeros = 0u32;
-        let mut index = self.at;
         let end = self.data.len() * 8;
-        while index < end && zeros < 64 {
-            let bit = self
-                .data
-                .get(index / 8)
-                .map_or(0, |byte| (byte >> (7 - (index % 8))) & 1);
-            if bit == 1 {
-                return zeros >= 11;
-            }
-            zeros += 1;
-            index += 1;
-        }
-        false
+        let one = (self.at..end).find(|index| {
+            let byte = self.data.get(index / 8).copied().unwrap_or(0);
+            (byte >> (7 - (index % 8))) & 1 == 1
+        });
+        one.is_some_and(|one| one - self.at >= 11)
     }
 
     /// Steps past an EOL, however much zero padding it carries.
@@ -762,7 +758,8 @@ fn decode_with(
         // with one. Two in a row is EOFB (T.6) or RTC (T.4) — the end of the
         // image, not a damaged row. Reading an EOL as data aborted the whole
         // image, which is what happened to every fax stream that carried them.
-        if bits.at_eol() {
+        let at_eol = bits.at_eol();
+        if at_eol {
             bits.skip_eol();
             if bits.at_eol() {
                 // EOFB/RTC: whatever follows is not image data.
@@ -830,7 +827,15 @@ fn decode_with(
         reference.push(columns);
         reference.push(columns);
 
-        if params.byte_align {
+        // The fill that has a row start on a byte boundary stands before its
+        // end-of-line, and may have that end on the boundary rather than start
+        // there (TIFF 6.0 Section 11, `T4Options` bit 2): going to the boundary
+        // would then be going into it. `skip_eol` takes any fill, so where there
+        // is an end-of-line there is nothing to go to. It is looked for where
+        // the rows have them, as `/EndOfLine` says or this row did: with none,
+        // the fill and the zeros the next row begins with are enough like one.
+        let ended = params.end_of_line || at_eol;
+        if params.byte_align && !(ended && bits.at_eol()) {
             bits.align();
         }
     }
@@ -1252,6 +1257,92 @@ mod tests {
         let (out, _) = decode(&data, &params, 1 << 20);
         assert_eq!(out.len(), (1728 / 8) * 2, "both rows decoded");
         assert!(out.iter().all(|p| *p == 0xFF), "and both are white");
+    }
+
+    /// **The fill that has a row start on a byte boundary is before its
+    /// end-of-line** (T.4 4.1.3), which may start on the boundary or end on it
+    /// (TIFF 6.0 Section 11): either way the rows are the ones coded, whether
+    /// the first of them has one or `/EndOfLine` says that they do. Rows with
+    /// none of them are not taken for rows with one, whose fill and next code
+    /// would make eleven zeros and a one.
+    #[test]
+    fn a_row_on_a_byte_boundary_is_found_past_its_end_of_line() {
+        const EOL: &str = "000000000001";
+        // T.4 Tables 2 and 3a: so many white of eight, and the rest black.
+        let rows = [
+            ("0111", "0010", 0b1100_0000u8),
+            ("1011", "011", 0b1111_0000),
+            ("1100", "10", 0b1111_1000),
+            ("00110101", "000101", 0b0000_0000),
+            ("1111", "010", 0b1111_1110),
+            ("1000", "0011", 0b1110_0000),
+        ];
+        let expected: Vec<u8> = rows.iter().map(|row| row.2).collect();
+        for ends_on_the_byte in [false, true] {
+            for first_has_one in [false, true] {
+                let mut data = String::new();
+                for (index, (white, black, _)) in rows.iter().enumerate() {
+                    if index > 0 || first_has_one {
+                        let past = if ends_on_the_byte { EOL.len() } else { 0 };
+                        while (data.len() + past) % 8 != 0 {
+                            data.push('0');
+                        }
+                        data.push_str(EOL);
+                    }
+                    data.push_str(white);
+                    data.push_str(black);
+                }
+                let params = CcittParams {
+                    k: 0,
+                    columns: 8,
+                    rows: 6,
+                    byte_align: true,
+                    end_of_line: !first_has_one,
+                    ..CcittParams::default()
+                };
+                let (pixels, warnings) = decode(&bits_from(&data), &params, 1 << 20);
+                let case = (ends_on_the_byte, first_has_one);
+                assert_eq!(pixels, expected, "{case:?}");
+                let missing = [Warning::MissingEndOfLine];
+                let named = if first_has_one { &[][..] } else { &missing };
+                assert_eq!(warnings, named, "{case:?}");
+            }
+        }
+
+        // Fill has no length it may not be (4.1.3): a machine that is slow to
+        // print has rows as far apart as it needs.
+        for fill in [0, 40, 53, 200, 1000] {
+            let data: String = rows
+                .iter()
+                .map(|(white, black, _)| format!("{}{EOL}{white}{black}", "0".repeat(fill)))
+                .collect();
+            let params = CcittParams {
+                k: 0,
+                columns: 8,
+                rows: 6,
+                ..CcittParams::default()
+            };
+            let (pixels, warnings) = decode(&bits_from(&data), &params, 1 << 20);
+            assert_eq!((pixels, warnings), (expected.clone(), Vec::new()), "{fill}");
+        }
+
+        // 1 799 white and one black: eighteen bits and six of fill, and then a
+        // code of seven zeros and a one.
+        let row = "00000001000 1111 010 000000";
+        let params = CcittParams {
+            k: 0,
+            columns: 1800,
+            rows: 3,
+            byte_align: true,
+            ..CcittParams::default()
+        };
+        let (pixels, warnings) = decode(&bits_from(&row.repeat(3)), &params, 1 << 20);
+        assert_eq!(warnings, []);
+        assert_eq!(pixels.len(), 3 * 225);
+        for line in pixels.chunks(225) {
+            assert!(line[..224].iter().all(|byte| *byte == 0xFF));
+            assert_eq!(line[224], 0b1111_1110);
+        }
     }
 
     /// Packs a sequence of `(length, code)` pairs into bytes.
