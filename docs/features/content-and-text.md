@@ -3501,9 +3501,11 @@ Each of these properties is a design decision:
   another are two sequences; `/MCR /Stm` says which, `/StmOwn` says which
   object owns that stream, and both are read. An `/MCR` naming no `/Stm`
   means the page's own content stream, which is what almost every one of
-  them is. Without the pair, two forms on one page with overlapping ids
-  give every element both sequences — a page that says everything twice
-  while `matched`, `orphans` and `unmarked` all still look right.
+  them is, and so does one whose `/Stm` names a stream of the page's
+  `/Contents`, where Table 324 would have it left out. Without the pair,
+  two forms on one page with overlapping ids give every element both
+  sequences — a page that says everything twice while `matched`, `orphans`
+  and `unmarked` all still look right.
 - **An annotation's appearance is claimed where a reference names it.**
   `Page::text` reads no annotation, so `Page::structured_text` joins, beside
   the page's own text, the text `Page::annotation_text` reads of each

@@ -25,12 +25,14 @@
 //!
 //! Feature documentation: `docs/features/content-and-text.md`.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use tinker_pdf_content::{PlainText, PlainTextOptions, TextChar, TextPage, TextPosition};
 use tinker_pdf_cos::trees::{number_tree_lookup_of, number_tree_of};
-use tinker_pdf_cos::{limits, CosDocument, Dict, Name, ObjRef, Object, Resolve, PDF_1_7_NAMESPACE};
+use tinker_pdf_cos::{
+    limits, pages as cos_pages, CosDocument, Dict, Name, ObjRef, Object, Resolve, PDF_1_7_NAMESPACE,
+};
 
 use crate::copies::{decodes_to_nothing, value, Copies};
 use tinker_pdf_shape::bidi::BaseDirection;
@@ -958,11 +960,12 @@ pub(crate) fn bind_counted(
     let all = crate::stats::pages(doc, work);
     let page_count = u32::try_from(all.len()).unwrap_or(u32::MAX);
     let pages: BTreeMap<ObjRef, u32> =
-        crate::sort::map(all.into_iter().map(|page| (page.reference, page.index)));
+        crate::sort::map(all.iter().map(|page| (page.reference, page.index)));
     let role_map = read_role_map(&**doc, root);
 
     let mut walk = Walk {
         doc,
+        all: &all,
         pages: &pages,
         role_map: &role_map,
         path: HashSet::new(),
@@ -975,6 +978,7 @@ pub(crate) fn bind_counted(
         warnings: Vec::new(),
         namespaces: BTreeMap::new(),
         listed: BTreeSet::new(),
+        contents: HashMap::new(),
     };
     // `get`, not `resolve_key`: an indirect `/K` must arrive at the walk
     // **still a reference**, or the element it names has no object number and
@@ -1643,6 +1647,8 @@ fn read_parent_tree(
 /// recursion.
 struct Walk<'a> {
     doc: &'a CosDocument,
+    /// The pages, in their order, and the place of each by its reference.
+    all: &'a [cos_pages::Page],
     pages: &'a BTreeMap<ObjRef, u32>,
     role_map: &'a BTreeMap<Vec<u8>, Vec<u8>>,
     /// Object numbers on the path from the root: inserted on entry and removed
@@ -1677,6 +1683,9 @@ struct Walk<'a> {
     namespaces: BTreeMap<ObjRef, bool>,
     /// [`StructureTree::listed`].
     listed: BTreeSet<u64>,
+    /// The streams that the content of each page asked about so far is in, by the object
+    /// that lists them: any number of pages may share one.
+    contents: HashMap<ObjRef, HashSet<ObjRef>>,
 }
 
 impl Walk<'_> {
@@ -1771,7 +1780,7 @@ impl Walk<'_> {
                     .as_int()
                     .and_then(|n| u32::try_from(n).ok())?;
                 let page = self.page_of(dict).or(page);
-                let (stream, stream_owner) = self.stream_of(dict, parent);
+                let (stream, stream_owner) = self.stream_of(dict, page, parent);
                 Some(StructKid::Content {
                     page,
                     mcid,
@@ -2294,11 +2303,36 @@ impl Walk<'_> {
         self.pages.get(&reference).copied()
     }
 
-    /// An `/MCR`'s `/Stm` and `/StmOwn` (14.7.4.2 Table 324).
+    /// Whether the content of page `page`, or of the only one there is, is in `stream`
+    /// (7.7.3.3).
+    fn is_page_content(&mut self, page: Option<u32>, stream: ObjRef) -> bool {
+        let page = match (page, self.all) {
+            (Some(index), all) => usize::try_from(index).ok().and_then(|at| all.get(at)),
+            (None, [only]) => Some(only),
+            (None, _) => None,
+        };
+        let Some(page) = page else {
+            return false;
+        };
+        let doc = self.doc;
+        let own = doc.get(page.reference).ok();
+        let own = own.as_deref().and_then(Object::as_dict);
+        let Some(entry) = own.and_then(|own| own.get(Name::CONTENTS)) else {
+            return false;
+        };
+        let listed_by = doc.object_named(entry).unwrap_or(page.reference);
+        let read = || cos_pages::contents(doc, page).into_iter().collect();
+        let streams = self.contents.entry(listed_by).or_insert_with(read);
+        streams.contains(&stream)
+    }
+
+    /// An `/MCR`'s `/Stm` and `/StmOwn` (14.7.4.2 Table 324), of a sequence on page
+    /// `page`.
     ///
-    /// `/Stm` names the content stream the sequence resides in, and is
+    /// `/Stm` names the content stream the sequence resides in, and should be
     /// present only when that is not the page's own — so `None` is both the
-    /// ordinary case and the meaning of the entry's absence. `/StmOwn` names
+    /// ordinary case and the meaning of the entry's absence, and of one that
+    /// names the page's own all the same. `/StmOwn` names
     /// the object owning that stream, and Table 324 permits it only beside a
     /// `/Stm`.
     ///
@@ -2311,34 +2345,34 @@ impl Walk<'_> {
     fn stream_of(
         &mut self,
         dict: &Dict,
+        page: Option<u32>,
         parent: Option<ObjRef>,
     ) -> (Option<ObjRef>, Option<ObjRef>) {
         let stream = match dict.get(self.doc.intern(b"Stm")) {
             None | Some(Object::Null) => None,
-            Some(value) => {
-                let reference = value.as_objref();
-                let held = reference.and_then(|r| self.doc.get(r).ok());
-                let stream = held.as_ref().and_then(|held| held.as_stream());
-                match (reference, stream) {
-                    (Some(named), Some(stream)) => {
-                        let key = self.doc.intern(b"StructParents");
-                        if self.doc.resolve_key(&stream.dict, key).as_int().is_some() {
-                            self.listed.insert(stream_id(named));
-                        }
-                        Some(named)
+            Some(value) => match self.doc.stream_named(value) {
+                Some(named) if self.is_page_content(page, named) => return (None, None),
+                Some(named) => {
+                    let key = self.doc.intern(b"StructParents");
+                    let held = self.doc.resolve(value);
+                    let listed = held.as_dict().map(|held| self.doc.resolve_key(held, key));
+                    if listed.is_some_and(|listed| listed.as_int().is_some()) {
+                        self.listed.insert(stream_id(named));
                     }
-                    _ => {
-                        self.warn(StructureWarning::ContentStreamNotAStream {
-                            element: parent,
-                            stream: reference,
-                        });
-                        None
-                    }
+                    Some(named)
                 }
-            }
+                None => {
+                    self.warn(StructureWarning::ContentStreamNotAStream {
+                        element: parent,
+                        stream: value.as_objref(),
+                    });
+                    None
+                }
+            },
         };
 
-        let owner = dict.get_ref(self.doc.intern(b"StmOwn"));
+        let owner = dict.get(self.doc.intern(b"StmOwn"));
+        let owner = owner.and_then(|owner| self.doc.object_named(owner));
         match (stream, owner) {
             (None, Some(owner)) => {
                 self.warn(StructureWarning::StreamOwnerWithoutStream {

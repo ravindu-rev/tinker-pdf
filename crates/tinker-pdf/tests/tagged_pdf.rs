@@ -1075,6 +1075,38 @@ fn a_stm_that_names_no_stream_is_a_warning_and_reads_as_the_page() {
     assert_eq!(structured.orphans, 0);
 }
 
+/// A `/Stm` should be there only where the sequence is outside the page's own content
+/// (Table 324), so one that names a stream of that all the same, wherever the page has its
+/// list of them, says what leaving it out would have, and whatever it says owns it.
+#[test]
+fn a_stm_that_names_the_pages_own_content_reads_as_the_page() {
+    let more = marked(1, 20, "more");
+    let built = build(
+        "",
+        "/K 10 0 R",
+        &marked(0, 40, "body"),
+        &format!(
+            "10 0 obj\n<< /S /Document /Pg 3 0 R /K [11 0 R 12 0 R] >>\nendobj\n\
+             11 0 obj\n<< /S /P /K << /Type /MCR /MCID 0 /Stm 6 0 R /StmOwn 3 0 R >> >>\nendobj\n\
+             12 0 obj\n<< /S /P /K << /Type /MCR /MCID 1 /Stm 40 0 R >> >>\nendobj\n\
+             40 0 obj\n<< /Length {} >>\nstream\n{more}\nendstream\nendobj\n\
+             41 0 obj\n[6 0 R 40 0 R]\nendobj\n",
+            more.len()
+        ),
+    );
+    let built = String::from_utf8(built).expect("it is text");
+    for list in ["[6 0 R 40 0 R]", "41 0 R"] {
+        let bytes = built.replace("/Contents 6 0 R", &format!("/Contents {list}"));
+        let doc = Document::open(bytes.into_bytes()).expect("it opens");
+        let tree = doc.structure().expect("a structure tree");
+        assert!(tree.warnings.is_empty(), "{:?}", tree.warnings);
+        let page = doc.page(0).expect("a page");
+        let structured = tree.text_for_page(0, &page.text());
+        assert_eq!(structured.plain_text(), "body\nmore\n");
+        assert_eq!(structured.orphans, 0);
+    }
+}
+
 /// 14.7.4.2 Table 324 permits `/StmOwn` only beside the `/Stm` it qualifies.
 /// One on its own names the owner of a stream nobody named, so it is dropped —
 /// with a warning, because dropping it silently would make an unresolvable
