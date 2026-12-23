@@ -4,7 +4,7 @@
 //! What flattening draws into a page, and what a page placed on another shows
 //! of its annotations. The renderer decides the same of a page it draws.
 
-use crate::appearance::blend_of;
+use crate::appearance::{blend_of, box_and_matrix, fit, normal_form, Matrix};
 use crate::build::BlendMode;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
@@ -106,7 +106,7 @@ pub(crate) struct Appearance {
     /// The form XObject drawn.
     pub(crate) form: ObjRef,
     /// The matrix to concatenate before drawing it.
-    pub(crate) matrix: [f64; 6],
+    pub(crate) matrix: Matrix,
     /// The blend mode it is painted in, the annotation's `/BM`: in any but
     /// `Normal` as the one transparency group it is (ISO 32000-2 12.5.5).
     pub(crate) mode: BlendMode,
@@ -135,8 +135,9 @@ pub(crate) fn appearance(on: &impl Resolve, annotation: &Dict, turn: u16) -> Opt
     }
     let rect = on.resolve_key(annotation, on.intern(b"Rect"));
     let rect = rect.as_array().and_then(Rect::from_array)?;
-    let form = normal(on, annotation)?;
-    let fitted = fitted(on, form, rect)?;
+    let form = normal_form(on, annotation)?;
+    let (bbox, matrix) = box_and_matrix(on, form);
+    let fitted = fit(bbox, matrix, rect)?;
     let turned = if flags & NO_ROTATE == 0 { 0 } else { turn };
     Some(Appearance {
         form,
@@ -154,29 +155,13 @@ pub(crate) fn blend_state(mode: BlendMode, intern: impl Fn(&[u8]) -> Name) -> Ob
     ]))
 }
 
-/// What the dictionary of a form has to say beside what it says, `form`, to be the
-/// transparency group its appearance is (11.6.6): one that is neither isolated nor
-/// knockout, which 12.5.5 takes an appearance without a `/Group` for. `None` where it
-/// is a group already.
-pub(crate) fn group_unsaid(on: &impl Resolve, form: &Dict) -> Option<(Name, Object)> {
-    let (key, subtype) = (on.intern(b"Group"), on.intern(b"S"));
-    let transparency = on.intern(b"Transparency");
-    let own = on.resolve_key(form, key);
-    let own = own.as_dict().map(|own| on.resolve_key(own, subtype));
-    if own.is_some_and(|own| own.as_name() == Some(transparency)) {
-        return None;
-    }
-    let group = Dict::from_iter([(subtype, Object::Name(transparency))]);
-    Some((key, Object::Dict(group)))
-}
-
 /// Writes the operators that draw the form registered as `name` through
 /// `matrix`, in the layer registered as `layer` where it is in one, and under the
 /// graphics state registered as `state` where there is one, leaving the state as
 /// it was.
 pub(crate) fn draw(
     out: &mut Vec<u8>,
-    matrix: &[f64; 6],
+    matrix: &Matrix,
     name: &[u8],
     state: Option<&[u8]>,
     layer: Option<&[u8]>,
@@ -200,96 +185,10 @@ pub(crate) fn draw(
     out.push(b'\n');
 }
 
-/// The stream `/AP /N` is, or the one of its states `/AS` names. A dictionary
-/// of states and no `/AS` is the only state it has, where it has one.
-fn normal(on: &impl Resolve, annotation: &Dict) -> Option<ObjRef> {
-    let appearances = on.resolve_key(annotation, on.intern(b"AP"));
-    let normal = appearances.as_dict()?.get(on.intern(b"N"))?;
-    let states = on.resolve(normal);
-    // By being a stream, and not by a `/BBox`: a form that leaves it out is
-    // drawn unclipped, where a dictionary of states with no such state would
-    // draw nothing. A stream an editor wrote is read as its dictionary, and
-    // that it has bytes says what it is.
-    let is_stream = states.as_stream().is_some()
-        || normal
-            .as_objref()
-            .is_some_and(|form| on.stream_decoded(form).is_ok());
-    if is_stream {
-        return normal.as_objref();
-    }
-    let states = states.as_dict()?;
-    match annotation.get_name(on.intern(b"AS")) {
-        Some(state) => states.get_ref(state),
-        None => {
-            let mut all = states.iter().filter_map(|(_, state)| state.as_objref());
-            all.next().filter(|_| all.next().is_none())
-        }
-    }
-}
-
-/// 12.5.5's algorithm, reduced to the scale and the offset it comes to: the
-/// box of the form's `/BBox` through its `/Matrix`, fitted onto `rect`. A form
-/// with no box is drawn where its own matrix puts it; a box or a rectangle of
-/// no area has nothing drawn in it.
-fn fitted(on: &impl Resolve, form: ObjRef, rect: Rect) -> Option<[f64; 6]> {
-    let object = on.get(form).ok()?;
-    let dict = object.as_dict()?;
-    if rect.is_empty() {
-        return None;
-    }
-    let bbox = on.resolve_key(dict, on.intern(b"BBox"));
-    let Some(bbox) = bbox.as_array().and_then(Rect::from_array) else {
-        return Some([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
-    };
-    if bbox.is_empty() {
-        return None;
-    }
-    let matrix = matrix_of(on, dict, on.intern(b"Matrix"));
-    let [a, b, c, d, e, f] = matrix.unwrap_or([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
-    let (mut low, mut high) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
-    for (x, y) in [
-        (bbox.x0, bbox.y0),
-        (bbox.x1, bbox.y0),
-        (bbox.x1, bbox.y1),
-        (bbox.x0, bbox.y1),
-    ] {
-        let (x, y) = (a * x + c * y + e, b * x + d * y + f);
-        low = [low[0].min(x), low[1].min(y)];
-        high = [high[0].max(x), high[1].max(y)];
-    }
-    let (wide, tall) = (high[0] - low[0], high[1] - low[1]);
-    let usable = |extent: f64| extent > f64::EPSILON && extent.is_finite();
-    if !usable(wide) || !usable(tall) {
-        return None;
-    }
-    let across = (rect.x1 - rect.x0) / wide;
-    let up = (rect.y1 - rect.y0) / tall;
-    Some([
-        across,
-        0.0,
-        0.0,
-        up,
-        rect.x0 - low[0] * across,
-        rect.y0 - low[1] * up,
-    ])
-}
-
-/// Six numbers under `key` of `dict`, or `None` where there are not six.
-pub(crate) fn matrix_of(on: &impl Resolve, dict: &Dict, key: Name) -> Option<[f64; 6]> {
-    let numbers = on.resolve_key(dict, key);
-    let numbers: Vec<f64> = numbers
-        .as_array()?
-        .iter()
-        .filter_map(Object::as_number)
-        .collect();
-    let numbers: [f64; 6] = numbers.try_into().ok()?;
-    numbers.iter().all(|n| n.is_finite()).then_some(numbers)
-}
-
 /// `matrix`, then turned counter-clockwise by `turn` degrees about the upper
 /// left corner of `rect`: what stands an annotation whose `NoRotate` is set
 /// upright on a page turned clockwise by as much (12.5.3).
-fn upright(matrix: [f64; 6], rect: Rect, turn: u16) -> [f64; 6] {
+fn upright(matrix: Matrix, rect: Rect, turn: u16) -> Matrix {
     let (cos, sin) = match turn {
         90 => (0.0, 1.0),
         180 => (-1.0, 0.0),

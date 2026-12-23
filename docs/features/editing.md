@@ -1558,10 +1558,15 @@ not viewed or a pop-up draws nothing. A 3D annotation is its normal appearance
 there, so a markup made for a view of its artwork (13.6.6) draws nothing either.
 The appearances are drawn as a stamp over the page is: under names the page's
 resources, its own or inherited, do not have; from a stream of their own after
-the page's; and outside whatever those leave changed or open. One
-whose annotation has a `/BM` (ISO 32000-2) is still painted in that blend mode,
-which a graphics state of the page's selects, as one transparency group: its form
-where that says it is one, and else a copy of the form that does.
+the page's; and outside whatever those leave changed or open. One whose annotation
+has a `/BM` (ISO 32000-2) is still painted in that blend mode, which a graphics state
+of the page's selects, as one transparency group: its form where that says it is one,
+and else a copy of the form that does. An appearance is flattened as it is drawn: the
+one state there is where no `/AS` chooses, a `/Matrix` that is not six numbers as
+none, and one that nothing is seen of not at all. What a page's content draws has to
+say that it is a form and have a `/BBox`, which an appearance is drawn without, so one
+that does not is painted by a copy that does
+(`an_appearance_is_flattened_as_it_is_drawn`).
 
 **Making an annotation.** `annotate::add(&mut editor, page, &annotation)` writes an
 `Annotation`, the type `Page::annotations()` answers with
@@ -2573,8 +2578,9 @@ password that opens it.
 - `crates/tinker-pdf/tests/flatten_policies.rs` — a page's pixels before its
   annotations are flattened and after, twice over, where it draws with resources
   it inherits and its content ends with the state changed, a save open and a
-  hidden layer's sequence open; and where its annotations have blend modes, over
-  forms of every kind of group and of none.
+  hidden layer's sequence open; where its annotations have blend modes, over
+  forms of every kind of group and of none; and where an appearance is a stream that
+  does not say it is a form, has no box, or has a matrix that is none.
 - `crates/tinker-pdf-cos/tests/form_transactions.rs` — `transaction`
   restores the first four fields (the fifth, the trailer entries, is
   `trailer_overlay.rs`'s).

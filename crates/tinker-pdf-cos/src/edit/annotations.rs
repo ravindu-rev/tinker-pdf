@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use super::{without, DocumentEditor, StampPlacement};
-use crate::appearance::{Appearance, Drawn};
+use crate::appearance::{painted_by, unsaid, Appearance, Drawn, Matrix};
 use crate::build::BlendMode;
 use crate::dest::{no_border, uri_action};
 use crate::name::Name;
@@ -57,21 +57,40 @@ impl DocumentEditor {
         };
 
         let annots_key = self.intern(b"Annots");
-        let list = self.resolve_key(&dict, annots_key);
-        let Some(list) = list.as_array() else {
-            return Some(0);
-        };
-
+        let list = self.annotations_of(&dict);
+        let media = self.page_box(page)?;
         let rotate = self.intern(b"Rotate");
         let turn = self.inherited(&dict, rotate, Object::as_int).unwrap_or(0);
         let turn = pages::normalize_rotation(turn);
-        let shown: Vec<on_page::Appearance> = list
-            .iter()
-            .filter_map(|entry| {
-                let annotation = Resolve::resolve(self, entry);
-                on_page::appearance(self, annotation.as_dict()?, turn)
-            })
-            .collect();
+
+        let mut shown: Vec<on_page::Appearance> = Vec::new();
+        let mut modes: Vec<BlendMode> = Vec::new();
+        let mut painted = BTreeMap::new();
+        for entry in &list {
+            let annotation = Resolve::resolve(self, entry);
+            let look = annotation
+                .as_dict()
+                .and_then(|annotation| on_page::appearance(self, annotation, turn));
+            let Some(mut look) = look else {
+                continue;
+            };
+            let blends = look.mode != BlendMode::Normal;
+            let by = painted_by(self, look.form, look.matrix, blends);
+            look.form = match painted.get(&by) {
+                Some(form) => *form,
+                None => {
+                    let Some(form) = self.painted(look.form, look.matrix, media, blends) else {
+                        continue;
+                    };
+                    painted.insert(by, form);
+                    form
+                }
+            };
+            if blends && !modes.contains(&look.mode) {
+                modes.push(look.mode);
+            }
+            shown.push(look);
+        }
         if shown.is_empty() {
             return Some(0);
         }
@@ -80,23 +99,7 @@ impl DocumentEditor {
         // whatever the page draws with already, what each is painted in beside
         // `Normal` a graphics state of it, and the layers they are in properties of
         // it.
-        let mut forms = Vec::with_capacity(shown.len());
-        let mut modes: Vec<BlendMode> = Vec::new();
-        let mut groups = BTreeMap::new();
-        for shown in &shown {
-            let mut form = shown.form;
-            if shown.mode != BlendMode::Normal {
-                form = match groups.get(&form) {
-                    Some(group) => *group,
-                    None => self.as_group(form)?,
-                };
-                groups.insert(shown.form, form);
-                if !modes.contains(&shown.mode) {
-                    modes.push(shown.mode);
-                }
-            }
-            forms.push(Object::Ref(form));
-        }
+        let forms = shown.iter().map(|shown| Object::Ref(shown.form)).collect();
         let names = self.add_resources(page, b"XObject", b"TpdfFlat", forms)?;
         let state = |mode: &BlendMode| on_page::blend_state(*mode, |name| self.intern(name));
         let states: Vec<Object> = modes.iter().map(state).collect();
@@ -104,15 +107,15 @@ impl DocumentEditor {
         let layers: Vec<Object> = shown.iter().filter_map(|s| s.layer.clone()).collect();
         let layers = self.add_resources(page, b"Properties", b"TpdfLayer", layers)?;
         let mut layers = layers.iter().map(Vec::as_slice);
-        let mut painted = Vec::new();
+        let mut content = Vec::new();
         for (shown, name) in shown.iter().zip(&names) {
             let state = modes.iter().position(|mode| *mode == shown.mode);
             let state = state.and_then(|state| states.get(state));
             let layer = shown.layer.as_ref().and_then(|_| layers.next());
             let state = state.map(Vec::as_slice);
-            on_page::draw(&mut painted, &shown.matrix, name, state, layer);
+            on_page::draw(&mut content, &shown.matrix, name, state, layer);
         }
-        self.run_beside(reference, &painted, StampPlacement::Over)?;
+        self.run_beside(reference, &content, StampPlacement::Over)?;
 
         // The annotations go: a flattened one that stayed would be drawn
         // twice, once as content and once as itself.
@@ -122,15 +125,27 @@ impl DocumentEditor {
         Some(names.len())
     }
 
-    /// The form that paints what `form` does as one transparency group (11.6.6):
-    /// `form` where its `/Group` says it is one, and else a copy whose does. The form
-    /// itself stays as it is, for whatever else draws it.
-    fn as_group(&mut self, form: ObjRef) -> Option<ObjRef> {
-        let mut dict = self.get(form)?.as_dict()?.clone();
-        let Some((key, group)) = on_page::group_unsaid(self, &dict) else {
+    /// The form that paints in `region`, `placed` there, what the appearance `form` does
+    /// where the content of a page or of a form draws it, as a `group` or not: `form`
+    /// where it says all of itself that takes ([`unsaid`]), and else a copy that does. The
+    /// form itself stays as it is, for whatever else draws it.
+    ///
+    /// `None` for one that nothing is seen of, or that cannot be read.
+    fn painted(
+        &mut self,
+        form: ObjRef,
+        placed: Matrix,
+        region: Rect,
+        group: bool,
+    ) -> Option<ObjRef> {
+        let unsaid = unsaid(self, form, placed, region, group)?;
+        if unsaid.is_empty() {
             return Some(form);
-        };
-        dict.insert(key, group);
+        }
+        let mut dict = self.get(form)?.as_dict()?.clone();
+        for (key, value) in unsaid {
+            dict.insert(key, value);
+        }
         let data = self.stored_data(form).ok()??;
         let copy = self.allocate();
         self.put_stream_stated(copy, StreamData { dict, data });
@@ -279,6 +294,12 @@ impl DocumentEditor {
         }
     }
 
+    /// The entries of a page's `/Annots`, which is an array or refers to one.
+    fn annotations_of(&self, page: &Dict) -> Vec<Object> {
+        let list = Resolve::resolve_key(self, page, self.intern(b"Annots"));
+        list.as_array().map(<[Object]>::to_vec).unwrap_or_default()
+    }
+
     /// Writes `annotation` as an object of its own at the end of the page's
     /// `/Annots`, by `put`, with `look`, where there is one, as its `/AP`.
     fn append_annotation(
@@ -303,19 +324,10 @@ impl DocumentEditor {
         let annot_ref = self.allocate();
         put(self, annot_ref, Object::Dict(annotation));
 
-        let annots = self.intern(b"Annots");
-        // /Annots may be direct or indirect; both are read, and the result is
-        // written back directly, which is always legal.
-        let mut list: Vec<Object> = match dict.get(annots) {
-            Some(Object::Array(items)) => items.clone(),
-            Some(Object::Ref(r)) => self
-                .get(*r)
-                .and_then(|o| o.as_array().map(<[Object]>::to_vec))
-                .unwrap_or_default(),
-            _ => Vec::new(),
-        };
+        // Written back directly, which is always legal.
+        let mut list = self.annotations_of(&dict);
         list.push(Object::Ref(annot_ref));
-        dict.insert(annots, Object::Array(list));
+        dict.insert(self.intern(b"Annots"), Object::Array(list));
         self.put(reference, Object::Dict(dict));
 
         Some(annot_ref)

@@ -2404,7 +2404,7 @@ own page order when an edit has made one, and the document's index otherwise,
 without walking or copying either: a lookup is one entry copied. Every
 per-page operation in `edit/` uses them, and facade redaction's `apply` looks
 its page up the same way; `import_page` and `import_page_as_form` read the
-source page through `pages::at`, and `page_box` its own. `page_refs()` stays
+source page through `pages::at`. `page_refs()` stays
 for its callers, the CLI's merge loop and the C ABI's and bindings' editor
 page counts among them: it clones the editor's order, or copies every
 reference out of the index. `dest::Resolver` holds the index — the

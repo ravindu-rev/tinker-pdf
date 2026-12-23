@@ -222,6 +222,55 @@ fn keeping_an_index_that_does_not_exist_changes_nothing() {
     assert!(!editor.is_dirty(), "nothing was written");
 }
 
+/// A page's box is that of the page the editor has there: one that was added, one that
+/// has moved, and one that inherits what the tree has been given since (7.7.3.4).
+#[test]
+fn a_pages_box_is_the_edited_documents() {
+    let doc = document(2, "src");
+    let mut editor = DocumentEditor::new(Arc::clone(&doc));
+    let size = |editor: &DocumentEditor, index| {
+        let rect = editor.page_box(index)?;
+        Some((rect.width(), rect.height()))
+    };
+    assert!(editor.insert_page(0, 300.0, 400.0).is_some());
+    let boxes = [0, 1, 2, 3].map(|index| size(&editor, index));
+    assert_eq!(
+        boxes,
+        [
+            Some((300.0, 400.0)),
+            Some((200.0, 100.0)),
+            Some((200.0, 100.0)),
+            None
+        ]
+    );
+    assert!(editor.move_page(0, 2));
+    assert_eq!(size(&editor, 2), Some((300.0, 400.0)));
+
+    let media_box = editor.intern(b"MediaBox");
+    let set = |editor: &mut DocumentEditor, r, value: Object| {
+        let Some(Object::Dict(mut dict)) = editor.get(r) else {
+            panic!("a dictionary");
+        };
+        dict.insert(media_box, value);
+        editor.put(r, Object::Dict(dict));
+    };
+    let page = editor.page_ref(0).expect("the page");
+    let parent = editor.get(page).and_then(|page| {
+        let page = page.as_dict()?;
+        page.get_ref(editor.intern(b"Parent"))
+    });
+    set(&mut editor, page, Object::Null);
+    assert_eq!(size(&editor, 0), Some((612.0, 792.0)), "there is none");
+    let corners = [0, 0, 50, 70].map(Object::Int).to_vec();
+    set(
+        &mut editor,
+        parent.expect("its parent"),
+        Object::Array(corners),
+    );
+    assert_eq!(size(&editor, 0), Some((50.0, 70.0)));
+    assert_eq!(size(&editor, 1), Some((200.0, 100.0)), "its own");
+}
+
 /// 7.7.3.3: a page's `/Contents` is a stream or an array of them, and the array may
 /// be an object of its own.
 #[test]

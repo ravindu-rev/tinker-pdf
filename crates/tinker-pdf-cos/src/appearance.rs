@@ -109,6 +109,7 @@ mod line;
 mod markup;
 mod own;
 mod paint;
+mod placed;
 mod popup;
 mod poster;
 mod printer;
@@ -128,6 +129,8 @@ pub use own::{StandIn, StandInAsked, StandIns};
 pub(crate) use widget::{button, signature, ButtonStyle};
 
 pub(crate) use entries::blend_of;
+pub(crate) use placed::{box_and_matrix, fit, normal_form, painted_by, unsaid, Matrix, PaintedBy};
+
 use entries::{drawable, opacity_of, quads_of, rect_of};
 use extent::Extent;
 use own::Objects;

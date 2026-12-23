@@ -177,3 +177,65 @@ fn a_flattened_annotation_keeps_its_blend_mode() {
         }
     }
 }
+
+/// **What is flattened is what is drawn**, of an appearance a file says less of than the
+/// tables ask, or more: a stream that does not say it is a form, a form without a box,
+/// the one state there is where no `/AS` chooses, a matrix that is no matrix; and what
+/// nothing is drawn of is not painted. What the page then draws with says all a form is
+/// asked to.
+#[test]
+fn an_appearance_is_flattened_as_it_is_drawn() {
+    let one = "<< /N 5 0 R >>";
+    let boxed = "/Subtype /Form /BBox [0 0 40 20]";
+    // What each is painted by: its own object, a copy that says the rest, or nothing.
+    let (own, copy) = (Some(true), Some(false));
+    for (appearance, form, painted) in [
+        (one, "/Subtype /Form", copy),
+        (one, "/Subtype /Form /Matrix [1.5 1 -1 1.5 30.5 -20]", copy),
+        (one, "/BBox [0 0 40 20]", copy),
+        (one, "/Subtype /Image /Matrix [1 0 0 1 20 30]", copy),
+        ("<< /N << /On 5 0 R >> >>", boxed, own),
+        ("<< /N << /On 5 0 R /Off 5 0 R >> >>", boxed, None),
+        (one, &format!("{boxed} /Matrix [0 1 -1 0 0 0 9]"), copy),
+        (one, &format!("{boxed} /Matrix [0 1 -1 0 0 0]"), own),
+        (one, "/Subtype /Form /BBox [0 0 40 0]", None),
+        (one, &format!("{boxed} /Matrix [1 0 0 0 0 0]"), None),
+        (one, "/Subtype /Form /Matrix [1 0 0 0 0 0]", None),
+    ] {
+        let what = format!("{appearance} {form}");
+        let object = |text: String| text.into_bytes();
+        let file = pdf_file(&[
+            object("<< /Type /Catalog /Pages 2 0 R >>".into()),
+            object("<< /Type /Pages /Count 1 /Kids [3 0 R] >>".into()),
+            object(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << >> \
+                 /Contents 4 0 R /Annots [6 0 R] >>"
+                    .into(),
+            ),
+            stream_object("", b"0.9 g 0 0 100 50 re f"),
+            stream_object(
+                &format!("/Type /XObject {form}"),
+                b"0 0 1 rg -9 0 60 20 re f 1 0 0 rg 0 0 10 5 re f",
+            ),
+            object(format!(
+                "<< /Type /Annot /Subtype /Square /Rect [40 10 80 70] /AP {appearance} >>"
+            )),
+        ]);
+        let kept = Document::open(file.clone()).expect("it opens");
+        let flattened = edited(&what, file, |editor| {
+            let count = usize::from(painted.is_some());
+            assert_eq!(editor.flatten_annotations(0), Some(count), "{what}");
+        });
+        let kept = pixels(&kept);
+        assert!(kept == pixels(&flattened), "{what}: the pixels differ");
+        let bare = kept[0].chunks_exact(4).all(|pixel| pixel[0] == pixel[2]);
+        assert_eq!(bare, painted.is_none(), "{what}: what is drawn");
+        let cos = flattened.cos();
+        let page = &tinker_pdf_cos::pages::collect(cos)[0];
+        let resources = page.resources.clone().expect("the page's resources");
+        let drawn = cos.resolve_key(&resources, cos.intern(b"XObject"));
+        let mut drawn = drawn.as_dict().into_iter().flat_map(Dict::iter);
+        let form = drawn.next().and_then(|(_, form)| form.as_objref());
+        assert_eq!(form.map(|form| form.num == 5), painted, "{what}");
+    }
+}

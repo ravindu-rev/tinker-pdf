@@ -9,6 +9,7 @@ use std::sync::Arc;
 use super::{
     ArchivalPart, ArchivalProfile, ArchivalRefusal, BlendMode, DeviceSpace, DocumentBuilder,
 };
+use crate::appearance::{painted_by, unsaid, PaintedBy};
 use crate::copy::{Copies, CopyInto};
 use crate::doc::CosDocument;
 use crate::lexer::{Lexer, TokenKind};
@@ -164,9 +165,9 @@ impl DocumentBuilder {
         let own = source.get(page.reference).ok();
         let own = own.as_deref().and_then(Object::as_dict);
         let annotations = own.map(|own| source.resolve_key(own, source.intern(b"Annots")));
-        // The forms copied as groups, and the names of the graphics states that select
-        // the modes those are painted in.
-        let mut groups: BTreeMap<ObjRef, Object> = BTreeMap::new();
+        // The forms copied to say what theirs do not, and the names of the graphics states
+        // that select the modes they are painted in.
+        let mut painted: BTreeMap<PaintedBy, Object> = BTreeMap::new();
         let mut states: Vec<(BlendMode, Vec<u8>)> = Vec::new();
         for entry in annotations.iter().filter_map(|a| a.as_array()).flatten() {
             let entry = source.resolve(entry);
@@ -176,19 +177,20 @@ impl DocumentBuilder {
             let Some(shown) = shown else {
                 continue;
             };
+            let (form, placed) = (shown.form, shown.matrix);
             let blends = shown.mode != BlendMode::Normal;
-            let object = source.get(shown.form).ok();
-            let dict = object.as_deref().and_then(Object::as_dict);
-            let unsaid = dict.filter(|_| blends);
-            let unsaid = unsaid.and_then(|dict| on_page::group_unsaid(source, dict));
-            let form = match (unsaid, groups.get(&shown.form)) {
-                (Some(_), Some(group)) => group.clone(),
-                (Some(unsaid), None) => {
-                    let group = copies.saying(self, source, shown.form, [unsaid])?;
-                    groups.insert(shown.form, group.clone());
-                    group
+            let Some(unsaid) = unsaid(source, form, placed, page.crop_box, blends) else {
+                continue;
+            };
+            let by = painted_by(source, form, placed, blends);
+            let form = match painted.get(&by) {
+                _ if unsaid.is_empty() => copies.value(self, source, &Object::Ref(form), 0)?,
+                Some(copy) => copy.clone(),
+                None => {
+                    let copy = copies.saying(self, source, form, unsaid)?;
+                    painted.insert(by, copy.clone());
+                    copy
                 }
-                (None, _) => copies.value(self, source, &Object::Ref(shown.form), 0)?,
             };
             let name = self.name_among(&mut resources, b"XObject", b"Annotation", form);
             let known = states.iter().position(|(mode, _)| *mode == shown.mode);
