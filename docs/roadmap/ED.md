@@ -243,8 +243,7 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-22.3 | build | Revisions as inputs (`Document::at_revision`'s revision N against the current), the report as JSON and text, and the changes written as annotations. | `crates/tinker-pdf/src/compare.rs`, `crates/tinker-pdf/tests/compare_text.rs` | `reports_and_annotations`: the report re-reads to the edits; the annotated output marks each change's quads and validates strictly. | — |
-| ED-22.4 | build | `tpdf compare --text` and a fingerprint of one report. | `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/determinism.rs`, `docs/features/content-and-text.md` | `tpdf compare --text` runs over `testdata/` fixture pairs to the facade's report; the fingerprint holds on every K-07 target. | ED-22.3, K-07 |
+| ED-22.4 | build | `tpdf compare --text` and a fingerprint of one report. | `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/determinism.rs`, `docs/features/content-and-text.md` | `tpdf compare --text` runs over `testdata/` fixture pairs to the facade's report; the fingerprint holds on every K-07 target. | K-07 |
 
 ## ED-23 — Document comparison, visual
 

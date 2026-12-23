@@ -2195,12 +2195,78 @@ comparisons of each word at most. A document's pages are read until it has
 `MAX_COMPARED_WORDS` words, and `CompareWarning::TooManyWords` names the first
 page not read (`a_page_past_the_limit_is_not_read`).
 
+**Revisions.** A revision of a file is a document like any other, so
+`doc.at_revision(n)?.compare_text(&doc)` says what was changed in the text
+since revision `n` was saved: the same changes that the two texts have as two
+files, and with no other password where the file is encrypted
+(`a_revision_is_compared_with_the_document_as_it_is`).
+
+**The report.** `Comparison::serialize` writes a comparison out in a
+`ComparisonFormat`:
+
+- **`Json`** says all of it: an object of its `format`,
+  `tinker-pdf/comparison`, its `version`, `COMPARISON_FORMAT_VERSION`, its
+  `changes`, one a line, and its `warnings`. A change has a `class` and its two
+  sides, and a side its `text`, its `regions` and, where it has one, its
+  `place` and its `format`, by the names the types give them
+  (`a_comparison_is_one_json_object` pins every key). A page is counted from 0,
+  and a quad is its eight numbers at three decimals: the upper left corner, the
+  upper right, the lower left and the lower right.
+- **`Text`** is lines to be read. A change begins with where it is and what it
+  is, `page 2, now page 3: replaced`, its pages counted from 1 and those of the
+  new document given where they are others; then come the words of the old
+  document after `- ` and those of the new after `+ `, or once after two spaces
+  where both have the same; and for words set another way, how each document
+  sets them. The warnings are the last lines, and a comparison with no change
+  is `nothing changed`. A control character is U+FFFD, so the words of a file
+  tell a terminal nothing (`a_comparison_is_lines_to_be_read`).
+
+```text
+page 1: replaced
+- first
++ fifth
+page 1: deleted
+- of heating
+page 1, now page 2: set another way
+  Either party may end this lease.
+- in Helvetica 12 #000000
++ in Helvetica-Bold 12 #000000
+```
+
+`reports_and_annotations` reads both forms back to the edits its generated
+pairs were made with, and `COMPARISON_FORMAT_VERSION` changes when a key
+changes meaning or goes away.
+
+**The changes marked on the pages.** `Comparison::annotate` adds the changes to
+one of the two documents as annotations, through an editor over it, and answers
+with a `ChangeMark` for each: the change, the page and the annotation. Words the
+document has are under a `Highlight`, one on each page they are on, over all of
+their quads there. Where only the other document has words there is a `Caret` at
+their place, and so there is for words drawn with no width a highlight would show
+(`only_what_is_on_a_page_is_marked`). A caret stands as its line does, on its
+side beside a line that runs up the page (`a_caret_stands_as_its_line_does`).
+Green is inserted, red deleted, orange replaced, blue moved and violet set
+another way, light over words and darker for a caret. A mark's `/Contents` is
+what the `Text` report says of its change, each line cut at 400 characters
+(`a_note_is_short`), and its `/Subj` the class in words. It has no author and
+no date, which are the caller's to add. The marks of a page stand in the changes'
+order, so an edit made to a stretch that moved lies over it. They add no text to
+the page, and either document with its changes marked is a strictly valid file,
+saved as an update or written anew (`reports_and_annotations`). A mark is given
+no structure element, so a tagged document that claims PDF/UA does not keep to it
+once it is marked.
+
 ```rust
 let old = Document::open(std::fs::read("contract-1.pdf")?)?;
 let new = Document::open(std::fs::read("contract-2.pdf")?)?;
-for change in old.compare_text(&new)?.changes {
+let comparison = old.compare_text(&new)?;
+for change in &comparison.changes {
     for region in &change.new.regions { /* a page and a quad */ }
 }
+print!("{}", comparison.serialize(ComparisonFormat::Text));
+let mut editor = new.editor();
+comparison.annotate(&mut editor, ComparedDocument::New);
+std::fs::write("marked.pdf", editor.save(&WriteOptions::default()))?;
 ```
 
 ### Link detection

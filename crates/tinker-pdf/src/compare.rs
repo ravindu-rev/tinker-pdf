@@ -3,7 +3,8 @@
 //! text in reading order.
 //!
 //! [`read`] reads each document into words, in three flows, [`text`] compares
-//! them, and what they answer with is made here.
+//! them, and what they answer with is made here. [`report`] writes that out,
+//! and [`marks`] puts it on the pages of one of the two.
 
 use tinker_pdf_content::Quad;
 
@@ -13,9 +14,14 @@ mod diff;
 mod formats;
 mod furniture;
 mod margins;
+mod marks;
 mod moves;
 mod read;
+mod report;
 mod text;
+
+pub use marks::ChangeMark;
+pub use report::{ComparisonFormat, COMPARISON_FORMAT_VERSION};
 
 /// The most words deleted and inserted that the search for the fewest goes
 /// through at once ([`Document::compare_text`]).

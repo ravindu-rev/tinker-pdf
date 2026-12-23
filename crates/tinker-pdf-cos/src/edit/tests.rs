@@ -1065,6 +1065,52 @@ fn an_annotation_is_given_an_appearance_stream() {
     assert!(text.contains(" re"), "which draws the square: {text}");
 }
 
+/// Several added at once stand after those the page has, in their order, each
+/// with an appearance of its own; none is written for a page that is not there.
+#[test]
+fn annotations_added_together_stand_in_their_order() {
+    let doc = document(2);
+    let mut editor = DocumentEditor::new(doc.clone());
+    let note = |at: f64| {
+        let rect = Rect {
+            x0: at,
+            y0: 10.0,
+            x1: at + 20.0,
+            y1: 30.0,
+        };
+        annot::text_note(&doc, rect, "a remark", false)
+    };
+    let first = editor.add_annotation(1, note(10.0)).expect("it is added");
+    let notes = vec![note(40.0), note(70.0), note(100.0)];
+    let others = editor.add_annotations(1, notes).expect("they are added");
+    assert_eq!(others.len(), 3);
+    assert_eq!(editor.add_annotations(1, Vec::new()), Some(Vec::new()));
+    let before = editor.object_numbers();
+    assert_eq!(editor.add_annotations(2, vec![note(10.0)]), None);
+    assert_eq!(editor.object_numbers(), before, "no form is left behind");
+
+    let saved = reopen(&editor, WriteMode::Incremental);
+    let page = saved.get(pages::collect(&saved)[1].reference);
+    let page = page.expect("the page loads");
+    let list = page
+        .as_dict()
+        .and_then(|page| page.get_array(saved.intern(b"Annots")));
+    let list = list.expect("the page has annotations").iter();
+    let list: Vec<ObjRef> = list.filter_map(Object::as_objref).collect();
+    assert_eq!(list, [&[first][..], &others].concat());
+    let drawn = list.iter().map(|annotation| {
+        let annotation = saved.get(*annotation).expect("it loads");
+        let states = annotation
+            .as_dict()
+            .and_then(|dict| dict.get_dict(saved.intern(b"AP")));
+        states
+            .and_then(|states| states.get_ref(saved.intern(b"N")))
+            .expect("it is drawn")
+    });
+    let drawn: std::collections::BTreeSet<ObjRef> = drawn.collect();
+    assert_eq!(drawn.len(), 4, "each by its own form");
+}
+
 /// An appearance supplied by the caller is theirs, not ours to replace.
 #[test]
 fn a_supplied_appearance_is_left_alone() {

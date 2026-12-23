@@ -10,18 +10,22 @@
 //! change's words.
 
 mod epub_support;
+mod text_support;
 mod written_support;
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 
 use epub_support::typeface::Face;
+use text_support::Json;
 use tinker_pdf::{
-    ChangeClass, ChangeFormat, ChangeRegion, ChangeSide, CompareError, CompareWarning,
-    ComparedDocument, Comparison, ComparisonChange, Document, DocumentError, InferenceOptions,
-    InferredOrder, OpenOptions, TextBlock, TextPage, MAX_EDITS_SEARCHED,
+    AnnotationKind, AnnotationPayload, Bitmap, ChangeClass, ChangeFormat, ChangeMark, ChangeRegion,
+    ChangeSide, CompareError, CompareWarning, ComparedDocument, Comparison, ComparisonChange,
+    ComparisonFormat, Document, DocumentError, Encryption, InferenceOptions, InferredOrder,
+    OpenOptions, Quad, RenderOptions, TextBlock, TextPage, WriteMode, WriteOptions,
+    COMPARISON_FORMAT_VERSION, MAX_EDITS_SEARCHED,
 };
 use tinker_pdf_cos::build::{DocumentBuilder, Glyph, PageBuilder, PlacedGlyph, Tag};
-use written_support::authored;
+use written_support::{authored, Key, Locked};
 
 // ---- a text, and known edits to it ----------------------------------------
 
@@ -675,40 +679,30 @@ fn known_edits_to_a_short_document_are_found() {
     assert!(lengths[0] > 10 && lengths[1] > 10, "{lengths:?}");
 }
 
-/// **Generated pairs with known moves and format changes yield exactly
-/// those**: a paragraph moved down, two moved up as one, words of some
-/// paragraphs in another font, size or colour and whole ones too, among edits
-/// to the words of others and of one that moved, through texts of several
-/// pages, tagged and not, set to another width.
-#[test]
-fn moves_and_format_changes_are_classed() {
-    let book = Setting {
-        head: "A Treatise On Columns",
-        foot: "#",
-        ..PLAIN
-    };
-    let report = Setting {
-        head: "Second Quarter",
-        foot: "Page # of ##",
-        tagged: true,
-        ..PLAIN
-    };
-    let narrow = |setting| Setting {
-        width: 51,
-        ..setting
-    };
-    let settings = [
-        (PLAIN, PLAIN),
-        (book, narrow(book)),
-        (report, report),
-        (
-            report,
-            Setting {
-                tagged: false,
-                ..narrow(report)
-            },
-        ),
-    ];
+/// A text edited in every way.
+struct EditedInAllWays {
+    text: Vec<Vec<String>>,
+    edited: Vec<Vec<String>>,
+    /// How each word of `edited` looks; all of `text` is [`BOOK`].
+    looks: Vec<Vec<Look>>,
+    /// What was done, in the order of the new text.
+    edits: Vec<Made>,
+    /// How the words of each change of format among them look, in order.
+    set_apart: Vec<Look>,
+}
+
+impl EditedInAllWays {
+    /// The two texts set, the old as `from` says and the new as `to`.
+    fn set(&self, from: Setting, to: Setting) -> (Document, Document) {
+        let look = |paragraph: usize, word: usize| self.looks[paragraph][word];
+        (set(&self.text, from), set_in(&self.edited, look, to))
+    }
+}
+
+/// Fourteen paragraphs of which one is moved down and two are moved up as one,
+/// words of some are set in another font, size or colour, and some whole, and
+/// words of others are put in, taken out and replaced, of one that moved too.
+fn edited_in_all_ways(seed: u64) -> EditedInAllWays {
     // The paragraphs of the new text by their numbers in the old, those that
     // moved together in one group.
     let order: [(&[usize], bool); 6] = [
@@ -729,46 +723,93 @@ fn moves_and_format_changes_are_classed() {
         (12, 60..=69) => BOLD,
         _ => BOOK,
     };
-    for (seed, (from, to)) in settings.into_iter().cycle().take(8).enumerate() {
-        let mut numbers = Numbers(u64::try_from(seed).unwrap() * 977 + 11);
-        let text = prose(&mut numbers, 14, 70);
-        let mut edited: Vec<Vec<String>> = Vec::new();
-        let mut expected: Vec<Made> = Vec::new();
-        let mut looks: Vec<Vec<Look>> = Vec::new();
-        let mut set_apart: Vec<Look> = Vec::new();
-        for (group, is_moved) in order {
-            let before = expected.len();
-            let first = edited.len();
-            for at in group {
-                let paragraph = &text[*at];
-                let (words, edits) = if at % 3 == 1 {
-                    edit_words(&mut numbers, paragraph)
-                } else {
-                    (paragraph.clone(), Vec::new())
-                };
-                let own: Vec<Look> = (0..words.len()).map(|word| look(*at, word)).collect();
-                expected.extend(edits);
-                let mut start = 0usize;
-                for same in own.chunk_by(|a, b| a == b) {
-                    let end = start + same.len();
-                    if same[0] != BOOK {
-                        expected.push(reset(&words[start..end].join(" ")));
-                        set_apart.push(same[0]);
-                    }
-                    start = end;
+    let mut numbers = Numbers(seed * 977 + 11);
+    let text = prose(&mut numbers, 14, 70);
+    let mut edited: Vec<Vec<String>> = Vec::new();
+    let mut edits: Vec<Made> = Vec::new();
+    let mut looks: Vec<Vec<Look>> = Vec::new();
+    let mut set_apart: Vec<Look> = Vec::new();
+    for (group, is_moved) in order {
+        let before = edits.len();
+        let first = edited.len();
+        for at in group {
+            let paragraph = &text[*at];
+            let (words, made) = if at % 3 == 1 {
+                edit_words(&mut numbers, paragraph)
+            } else {
+                (paragraph.clone(), Vec::new())
+            };
+            let own: Vec<Look> = (0..words.len()).map(|word| look(*at, word)).collect();
+            edits.extend(made);
+            let mut start = 0usize;
+            for same in own.chunk_by(|a, b| a == b) {
+                let end = start + same.len();
+                if same[0] != BOOK {
+                    edits.push(reset(&words[start..end].join(" ")));
+                    set_apart.push(same[0]);
                 }
-                edited.push(words);
-                looks.push(own);
+                start = end;
             }
-            if is_moved {
-                let olds: Vec<String> = group.iter().map(|at| text[*at].join(" ")).collect();
-                let news: Vec<String> = edited[first..].iter().map(|p| p.join(" ")).collect();
-                expected.insert(before, moved(&olds.join(" "), &news.join(" ")));
-            }
+            edited.push(words);
+            looks.push(own);
         }
-        let old = set(&text, from);
-        let new = set_in(&edited, |paragraph, word| looks[paragraph][word], to);
-        let changes = compared(&old, &new, &expected);
+        if is_moved {
+            let olds: Vec<String> = group.iter().map(|at| text[*at].join(" ")).collect();
+            let news: Vec<String> = edited[first..].iter().map(|p| p.join(" ")).collect();
+            edits.insert(before, moved(&olds.join(" "), &news.join(" ")));
+        }
+    }
+    EditedInAllWays {
+        text,
+        edited,
+        looks,
+        edits,
+        set_apart,
+    }
+}
+
+/// How a text is set by [`moves_and_format_changes_are_classed`] and
+/// [`reports_and_annotations`]: plain, as a book and as a tagged report, and
+/// the new one narrower, or not tagged.
+fn four_settings() -> [(Setting, Setting); 4] {
+    let book = Setting {
+        head: "A Treatise On Columns",
+        foot: "#",
+        ..PLAIN
+    };
+    let report = Setting {
+        head: "Second Quarter",
+        foot: "Page # of ##",
+        tagged: true,
+        ..PLAIN
+    };
+    let narrow = |setting| Setting {
+        width: 51,
+        ..setting
+    };
+    let untagged = Setting {
+        tagged: false,
+        ..narrow(report)
+    };
+    [
+        (PLAIN, PLAIN),
+        (book, narrow(book)),
+        (report, report),
+        (report, untagged),
+    ]
+}
+
+/// **Generated pairs with known moves and format changes yield exactly
+/// those**: a paragraph moved down, two moved up as one, words of some
+/// paragraphs in another font, size or colour and whole ones too, among edits
+/// to the words of others and of one that moved, through texts of several
+/// pages, tagged and not, set to another width.
+#[test]
+fn moves_and_format_changes_are_classed() {
+    for (seed, (from, to)) in (0..).zip(four_settings().into_iter().cycle().take(8)) {
+        let made = edited_in_all_ways(seed);
+        let (old, new) = made.set(from, to);
+        let changes = compared(&old, &new, &made.edits);
         let formats = changes.iter().filter(|c| c.class == ChangeClass::Format);
         let formats: Vec<(ChangeFormat, ChangeFormat)> = formats
             .map(|c| (c.old.format.clone().unwrap(), c.new.format.clone().unwrap()))
@@ -789,13 +830,48 @@ fn moves_and_format_changes_are_classed() {
                 [0, 0, 0]
             }),
         };
-        let expected_formats: Vec<_> = set_apart.iter().map(|look| (of(BOOK), of(*look))).collect();
+        let looks = made.set_apart.iter();
+        let expected_formats: Vec<_> = looks.map(|look| (of(BOOK), of(*look))).collect();
         assert_eq!(formats, expected_formats);
         let others = changes.iter().filter(|c| c.class != ChangeClass::Format);
         assert!(others
             .flat_map(|c| [&c.old, &c.new])
             .all(|side| side.format.is_none()));
-        the_other_way(&old, &new, &expected);
+        the_other_way(&old, &new, &made.edits);
+    }
+}
+
+/// **The report re-reads to the edits, and the marks are over them**: pairs
+/// edited in every way, their comparison read back from the JSON and from the
+/// lines, and either document with the changes marked on its pages a strictly
+/// valid file, whose annotations have each change's quads, or stand where its
+/// words would, and say what it is.
+#[test]
+fn reports_and_annotations() {
+    for (seed, (from, to)) in (40..).zip(four_settings()) {
+        let made = edited_in_all_ways(seed);
+        let (old, new) = made.set(from, to);
+        let comparison = old.compare_text(&new).unwrap();
+
+        let read = read_json(&comparison.serialize(ComparisonFormat::Json));
+        assert_eq!(found(&read), made.edits);
+        let ((read, there), (comparison_alone, here)) = (corners(&read), corners(&comparison));
+        assert_eq!(read, comparison_alone);
+        assert_eq!(there.len(), here.len());
+        let mut off = there
+            .iter()
+            .zip(&here)
+            .map(|(there, here)| (there - here).abs());
+        assert!(off.all(|off| off < 0.000_6), "to three decimals");
+
+        let read = read_lines(&comparison.serialize(ComparisonFormat::Text));
+        let expected: Vec<Read> = comparison.changes.iter().map(Read::of).collect();
+        assert_eq!(read, expected);
+        let words: Vec<Made> = read.into_iter().map(|read| read.made).collect();
+        assert_eq!(words, made.edits);
+
+        marked(&old, ComparedDocument::Old, &comparison);
+        marked(&new, ComparedDocument::New, &comparison);
     }
 }
 
@@ -1389,6 +1465,510 @@ fn a_running_head_set_another_way_is_one_change() {
         assert_eq!(change.old.regions.len(), 2 * all.len());
         assert!(change.old.format.is_some() && change.new.format.is_some());
     }
+}
+
+// ---- the report -----------------------------------------------------------------------
+
+/// `comparison` with no quad, and the corners of all of them in order.
+fn corners(comparison: &Comparison) -> (Comparison, Vec<f64>) {
+    let mut comparison = comparison.clone();
+    let mut corners = Vec::new();
+    for change in &mut comparison.changes {
+        for side in [&mut change.old, &mut change.new] {
+            for region in side.regions.iter_mut().chain(&mut side.place) {
+                let Quad { ul, ur, ll, lr } = &mut region.quad;
+                for corner in [ul, ur, ll, lr] {
+                    corners.extend([corner.0, corner.1]);
+                    *corner = (0.0, 0.0);
+                }
+            }
+        }
+    }
+    (comparison, corners)
+}
+
+/// The comparison a JSON report says.
+fn read_json(report: &str) -> Comparison {
+    let report = text_support::parse(report).unwrap();
+    let string = |json: &Json, key: &str| json.get(key).unwrap().str().unwrap().to_owned();
+    assert_eq!(string(&report, "format"), "tinker-pdf/comparison");
+    let version = report.get("version").and_then(Json::num);
+    assert_eq!(version, Some(f64::from(COMPARISON_FORMAT_VERSION)));
+    let region = |json: &Json| {
+        let corners = json.get("quad").unwrap().arr().unwrap();
+        let corners: Vec<f64> = corners.iter().map(|at| at.num().unwrap()).collect();
+        let [ulx, uly, urx, ury, llx, lly, lrx, lry] = corners[..] else {
+            panic!("{corners:?}");
+        };
+        ChangeRegion {
+            page: json.get("page").unwrap().num().unwrap() as u32,
+            quad: Quad {
+                ul: (ulx, uly),
+                ur: (urx, ury),
+                ll: (llx, lly),
+                lr: (lrx, lry),
+            },
+        }
+    };
+    let format = |json: &Json| ChangeFormat {
+        font: json.get("font").unwrap().str().map(str::to_owned),
+        size: json.get("size").unwrap().num().unwrap(),
+        color: json.get("color").unwrap().arr().map(|parts| {
+            let parts: Vec<u8> = parts.iter().map(|p| p.num().unwrap() as u8).collect();
+            parts.try_into().unwrap()
+        }),
+    };
+    let side = |json: &Json| ChangeSide {
+        text: string(json, "text"),
+        regions: json
+            .get("regions")
+            .unwrap()
+            .arr()
+            .unwrap()
+            .iter()
+            .map(region)
+            .collect(),
+        place: json.get("place").map(region),
+        format: json.get("format").map(format),
+    };
+    let change = |json: &Json| ComparisonChange {
+        class: match string(json, "class").as_str() {
+            "insert" => ChangeClass::Insert,
+            "delete" => ChangeClass::Delete,
+            "replace" => ChangeClass::Replace,
+            "move" => ChangeClass::Move,
+            "format" => ChangeClass::Format,
+            other => panic!("{other}"),
+        },
+        old: side(json.get("old").unwrap()),
+        new: side(json.get("new").unwrap()),
+    };
+    assert_eq!(report.get("warnings"), Some(&Json::Array(Vec::new())));
+    Comparison {
+        changes: report
+            .get("changes")
+            .unwrap()
+            .arr()
+            .unwrap()
+            .iter()
+            .map(change)
+            .collect(),
+        warnings: Vec::new(),
+    }
+}
+
+/// A change as the lines of a report say it.
+#[derive(Debug, PartialEq)]
+struct Read {
+    made: Made,
+    /// The pages it is on in the old document, from 1, and those in the new
+    /// one.
+    pages: [BTreeSet<u32>; 2],
+    /// How the words are set in each, of a change of format.
+    formats: Option<[ChangeFormat; 2]>,
+}
+
+impl Read {
+    /// What the lines are to say of `change`.
+    fn of(change: &ComparisonChange) -> Read {
+        let sides = [&change.old, &change.new];
+        Read {
+            made: (
+                change.class,
+                change.old.text.clone(),
+                change.new.text.clone(),
+            ),
+            pages: sides.map(|side| {
+                let regions = side.regions.iter().chain(&side.place);
+                regions.map(|region| region.page + 1).collect()
+            }),
+            formats: change
+                .old
+                .format
+                .clone()
+                .zip(change.new.format.clone())
+                .map(Into::into),
+        }
+    }
+}
+
+/// The changes the lines of a report say.
+fn read_lines(report: &str) -> Vec<Read> {
+    let pages = |text: &str| -> BTreeSet<u32> {
+        let list = text.strip_prefix("pages ").or(text.strip_prefix("page "));
+        let ranges = list.unwrap().split(", ").map(|range| {
+            let (first, last) = range.split_once('-').unwrap_or((range, range));
+            first.parse::<u32>().unwrap()..=last.parse::<u32>().unwrap()
+        });
+        ranges.flatten().collect()
+    };
+    let format = |text: &str| {
+        let [font, size, color] = text.split(' ').collect::<Vec<_>>()[..] else {
+            panic!("{text}");
+        };
+        let part = |at: usize| u8::from_str_radix(&color[at..at + 2], 16).unwrap();
+        assert!(color.starts_with('#') && color.len() == 7, "{color}");
+        ChangeFormat {
+            font: Some(font.to_owned()),
+            size: size.parse().unwrap(),
+            color: Some([part(1), part(3), part(5)]),
+        }
+    };
+    let mut lines = report.lines().peekable();
+    let mut all = Vec::new();
+    while let Some(heading) = lines.next() {
+        let (on, what) = heading.rsplit_once(": ").unwrap();
+        let (before, now) = on.split_once(", now ").unwrap_or((on, on));
+        let class = match what {
+            "inserted" => ChangeClass::Insert,
+            "deleted" => ChangeClass::Delete,
+            "replaced" => ChangeClass::Replace,
+            "moved" => ChangeClass::Move,
+            "set another way" => ChangeClass::Format,
+            other => panic!("{other}"),
+        };
+        let mut words = [String::new(), String::new()];
+        if let Some(both) = lines.next_if(|line| line.starts_with("  ")) {
+            words = [both[2..].to_owned(), both[2..].to_owned()];
+        } else {
+            for (words, sign) in words.iter_mut().zip(["- ", "+ "]) {
+                if let Some(line) = lines.next_if(|line| line.starts_with(sign)) {
+                    *words = line[2..].to_owned();
+                }
+            }
+        }
+        let [old, new] = words;
+        let formats = (class == ChangeClass::Format).then(|| {
+            ["- in ", "+ in "].map(|s| format(lines.next().unwrap().strip_prefix(s).unwrap()))
+        });
+        all.push(Read {
+            made: (class, old, new),
+            pages: [pages(before), pages(now)],
+            formats,
+        });
+    }
+    all
+}
+
+/// **A revision is compared as any document is**: a file whose text was edited
+/// and saved as an update has its first revision's changes in it, those the two
+/// texts have as files of their own, and so has one that is encrypted, which
+/// the revision needs no password for again.
+#[test]
+fn a_revision_is_compared_with_the_document_as_it_is() {
+    let made = edited_in_all_ways(3);
+    let (old, new) = made.set(PLAIN, PLAIN);
+    let update = |first: &Document| {
+        let mut editor = first.editor();
+        let pages = first.page_count();
+        for page in 0..new.page_count() {
+            assert!(editor.import_page(new.cos(), page, pages + page).is_some());
+        }
+        for _ in 0..pages {
+            assert!(editor.delete_page(0));
+        }
+        editor.save(&WriteOptions {
+            mode: WriteMode::Incremental,
+            ..WriteOptions::default()
+        })
+    };
+    let held = |updated: &Document| {
+        assert_eq!(updated.revision_count(), 2);
+        let first = updated.at_revision(1).unwrap();
+        assert_eq!(first.compare_text(updated), old.compare_text(&new));
+        assert_eq!(first.compare_text(&old), Ok(Comparison::default()));
+        assert_eq!(updated.compare_text(&new), Ok(Comparison::default()));
+        compared(&first, updated, &made.edits);
+    };
+    held(&authored("a text updated in its file", update(&old)));
+
+    let locked = old.editor().save(&WriteOptions {
+        encryption: Some(Encryption {
+            user_password: "one".to_owned(),
+            owner_password: "two".to_owned(),
+            permissions: -4,
+            entropy: [0x31; 48],
+        }),
+        ..WriteOptions::default()
+    });
+    let key = |bytes: Vec<u8>| Locked {
+        bytes,
+        key: Key::Password("one"),
+    };
+    let first = authored("a text encrypted", key(locked));
+    let updated = update(&first);
+    held(&authored(
+        "an encrypted text updated in its file",
+        key(updated),
+    ));
+}
+
+// ---- the marks ------------------------------------------------------------------------
+
+/// Marks `comparison`'s changes on `document`, which of its two `which` says,
+/// holds the file that makes to the strict validator, and each mark to its
+/// change.
+#[track_caller]
+fn marked(document: &Document, which: ComparedDocument, comparison: &Comparison) {
+    let mut editor = document.editor();
+    let marks = comparison.annotate(&mut editor, which);
+    let save = |mode| WriteOptions {
+        mode,
+        ..WriteOptions::default()
+    };
+    for mode in [WriteMode::Rewrite, WriteMode::Incremental] {
+        let marked = authored(
+            "a document with its changes marked",
+            editor.save(&save(mode)),
+        );
+        assert_eq!(
+            document.compare_text(&marked),
+            Ok(Comparison::default()),
+            "a mark is no text"
+        );
+        let pages: Vec<_> = (0..marked.page_count())
+            .map(|page| marked.page(page).unwrap().annotations())
+            .collect();
+        assert_eq!(pages.iter().map(Vec::len).sum::<usize>(), marks.len());
+        let mut seen: BTreeSet<(usize, u32)> = BTreeSet::new();
+        let mut next = vec![0usize; pages.len()];
+        for ChangeMark {
+            change: number,
+            page,
+            ..
+        } in &marks
+        {
+            let at = usize::try_from(*page).unwrap();
+            // They stand on their page in the order they are answered in.
+            let mark = &pages[at][next[at]];
+            next[at] += 1;
+            assert!(seen.insert((*number, *page)));
+            let change = &comparison.changes[*number];
+            let (side, text) = match which {
+                ComparedDocument::Old => (&change.old, &change.old.text),
+                ComparedDocument::New => (&change.new, &change.new.text),
+            };
+            let on_page = |region: &&ChangeRegion| region.page == *page;
+            if text.is_empty() {
+                assert_eq!(mark.kind, AnnotationKind::Caret);
+                let place = side.place.unwrap().quad;
+                let (x0, y0, x1, y1) = mark.rect;
+                let centre = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+                let away = (centre.0 - place.ll.0).abs() + (centre.1 - place.ll.1).abs();
+                assert!(away < 1e-3, "{mark:?} at {place:?}");
+            } else {
+                assert_eq!(mark.kind, AnnotationKind::Highlight);
+                let AnnotationPayload::TextMarkup { quads, .. } = &mark.payload else {
+                    panic!("{mark:?}");
+                };
+                let quads: Vec<[f64; 8]> = quads.iter().map(|q| q.map(f64::round)).collect();
+                let regions = side.regions.iter().filter(on_page);
+                let regions: Vec<[f64; 8]> = regions
+                    .map(|region| {
+                        let Quad { ul, ur, ll, lr } = region.quad;
+                        [ul.0, ul.1, ur.0, ur.1, ll.0, ll.1, lr.0, lr.1].map(f64::round)
+                    })
+                    .collect();
+                assert_eq!(quads, regions);
+            }
+            assert!(mark.has_appearance);
+            // The note is the report's lines of the change, a paragraph each.
+            let mut alone = comparison.clone();
+            alone.changes = vec![change.clone()];
+            let says = alone.serialize(ComparisonFormat::Text);
+            let note = mark.contents.as_deref().unwrap();
+            for (said, line) in note.split('\r').zip(says.lines()) {
+                let cut = said.strip_suffix('…');
+                assert!(cut.map_or(said == line, |said| line.starts_with(said)));
+            }
+            assert_eq!(note.split('\r').count(), says.lines().count());
+            let what = says.lines().next().unwrap().rsplit(": ").next();
+            assert_eq!(mark.subject.as_deref(), what);
+        }
+        // Every page of every change has its mark.
+        let sides = comparison
+            .changes
+            .iter()
+            .enumerate()
+            .map(|(number, change)| {
+                let side = match which {
+                    ComparedDocument::Old => &change.old,
+                    ComparedDocument::New => &change.new,
+                };
+                (number, side)
+            });
+        let all: BTreeSet<(usize, u32)> = sides
+            .flat_map(|(number, side)| {
+                let regions = side.regions.iter().chain(&side.place);
+                regions.map(move |region| (number, region.page))
+            })
+            .collect();
+        assert_eq!(seen, all);
+    }
+}
+
+/// A comparison whose one change is at `quads` of the first page.
+fn at(class: ChangeClass, quads: &[Quad]) -> Comparison {
+    let regions = quads.iter().map(|quad| ChangeRegion {
+        page: 0,
+        quad: *quad,
+    });
+    let side = ChangeSide {
+        text: "words".to_owned(),
+        regions: regions.collect(),
+        ..ChangeSide::default()
+    };
+    Comparison {
+        changes: vec![ComparisonChange {
+            class,
+            old: side.clone(),
+            new: side,
+        }],
+        warnings: Vec::new(),
+    }
+}
+
+/// How the ink of `picture` lies: the share of it in the left, the lower, the
+/// right and the upper third.
+fn thirds(picture: &Bitmap) -> [f64; 4] {
+    let (width, height) = (picture.width, picture.height);
+    let mut ink = [0.0; 4];
+    let mut all = 0.0;
+    for y in 0..height {
+        for x in 0..width {
+            let at = y as usize * picture.stride + x as usize * picture.components();
+            let dark: u32 = picture.data[at..at + 3]
+                .iter()
+                .map(|c| 255 - u32::from(*c))
+                .sum();
+            let dark = f64::from(dark);
+            all += dark;
+            let (across, down) = (3 * x / width, 3 * y / height);
+            for (side, is) in [across == 0, down == 2, across == 2, down == 0]
+                .into_iter()
+                .enumerate()
+            {
+                ink[side] += if is { dark } else { 0.0 };
+            }
+        }
+    }
+    assert!(all > 0.0, "it draws nothing");
+    ink.map(|part| part / all)
+}
+
+/// **A caret stands as its line does**: its point up the line and its foot
+/// away from it, for a line that runs in any of the four directions, whose
+/// place is found on the page, and for a column of vertical text, whose place
+/// has no height.
+#[test]
+fn a_caret_stands_as_its_line_does() {
+    // The side of the page the caret's foot is on: left, below, right, above.
+    let foot = |document: &Document, comparison: &Comparison| {
+        let mut editor = document.editor();
+        let marks = comparison.annotate(&mut editor, ComparedDocument::New);
+        assert_eq!(marks.len(), 1);
+        let marked = authored("a caret", editor.save(&WriteOptions::default()));
+        let page = marked.page(0).unwrap();
+        assert_eq!(page.annotations()[0].kind, AnnotationKind::Caret);
+        let picture = page
+            .render_annotation(
+                0,
+                &RenderOptions {
+                    scale: 10.0,
+                    ..RenderOptions::default()
+                },
+            )
+            .unwrap();
+        let ink = thirds(&picture);
+        let most = ink.iter().copied().fold(0.0, f64::max);
+        ink.iter().position(|part| *part == most).unwrap()
+    };
+    for (side, turn) in [
+        (1, "1 0 0 1 200 300"),
+        (2, "0 1 -1 0 200 300"),
+        (3, "-1 0 0 -1 400 300"),
+        (0, "0 -1 1 0 200 500"),
+    ] {
+        let line = |text: &str| shown(&format!("BT /F1 24 Tf {turn} Tm ({text}) Tj ET"));
+        let (old, new) = (line("one two three four"), line("one two four"));
+        let comparison = old.compare_text(&new).unwrap();
+        assert_eq!(found(&comparison), [deleted("three")]);
+        assert_eq!(foot(&new, &comparison), side, "{turn}");
+    }
+    // Between two characters of a column, whose right side is the way up.
+    let blank = shown("");
+    let across = |y| Quad {
+        ul: (300.0, y),
+        ur: (320.0, y),
+        ll: (300.0, y),
+        lr: (320.0, y),
+    };
+    let missing = |place: Quad| Comparison {
+        changes: vec![ComparisonChange {
+            class: ChangeClass::Delete,
+            old: ChangeSide {
+                text: "words".to_owned(),
+                ..ChangeSide::default()
+            },
+            new: ChangeSide {
+                place: Some(ChangeRegion {
+                    page: 0,
+                    quad: place,
+                }),
+                ..ChangeSide::default()
+            },
+        }],
+        warnings: Vec::new(),
+    };
+    assert_eq!(foot(&blank, &missing(across(400.0))), 2);
+}
+
+/// Words that have a place and nothing a highlight would show have a caret,
+/// quads that say nothing are left out, and a change that is on no page of the
+/// document marked has no mark.
+#[test]
+fn only_what_is_on_a_page_is_marked() {
+    let blank = shown("");
+    let quad = |width: f64, height: f64| Quad {
+        ul: (100.0, 400.0 + height),
+        ur: (100.0 + width, 400.0 + height),
+        ll: (100.0, 400.0),
+        lr: (100.0 + width, 400.0),
+    };
+    let (whole, thin, point) = (quad(30.0, 12.0), quad(0.0, 12.0), quad(0.0, 0.0));
+    let nowhere = quad(f64::NAN, 12.0);
+    let kinds = |comparison: &Comparison| {
+        let mut editor = blank.editor();
+        let marks = comparison.annotate(&mut editor, ComparedDocument::New);
+        let marked = authored("quads of every kind", editor.save(&WriteOptions::default()));
+        let made = marked.page(0).unwrap().annotations();
+        assert_eq!(made.len(), marks.len());
+        let quads = |payload: &AnnotationPayload| match payload {
+            AnnotationPayload::TextMarkup { quads, .. } => quads.len(),
+            _ => 0,
+        };
+        made.iter()
+            .map(|mark| (mark.kind.clone(), quads(&mark.payload)))
+            .collect::<Vec<_>>()
+    };
+    let (over, between) = (AnnotationKind::Highlight, AnnotationKind::Caret);
+    for (quads, expected) in [
+        (&[whole][..], vec![(over.clone(), 1)]),
+        (&[thin, nowhere, whole, whole], vec![(over, 2)]),
+        (&[thin], vec![(between.clone(), 0)]),
+        (&[point], vec![(between, 0)]),
+        (&[nowhere], vec![]),
+        (&[], vec![]),
+    ] {
+        assert_eq!(
+            kinds(&at(ChangeClass::Format, quads)),
+            expected,
+            "{quads:?}"
+        );
+    }
+    let mut elsewhere = at(ChangeClass::Insert, &[whole]);
+    elsewhere.changes[0].new.regions[0].page = 1;
+    assert_eq!(kinds(&elsewhere), vec![]);
 }
 
 // ---- what a word is ------------------------------------------------------------

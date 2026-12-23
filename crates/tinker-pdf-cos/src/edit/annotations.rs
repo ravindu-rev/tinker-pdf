@@ -35,6 +35,26 @@ impl DocumentEditor {
         self.added(page, annotation, None, Self::put)
     }
 
+    /// [`DocumentEditor::add_annotation`] for several, one after the other:
+    /// the page's list of annotations is read and written once for all of
+    /// them, so that what a page of many costs is each of them.
+    ///
+    /// Plumbing, hidden as [`DocumentEditor::record_copy`] is and for its
+    /// reason: the facade's comparison marks a page's changes with it.
+    #[doc(hidden)]
+    pub fn add_annotations(&mut self, page: u32, annotations: Vec<Dict>) -> Option<Vec<ObjRef>> {
+        self.page_dict(page)?;
+        let mut looks = Vec::with_capacity(annotations.len());
+        for mut annotation in annotations {
+            let look = self.look_given(&mut annotation, None)?;
+            looks.push((annotation, look));
+        }
+        if looks.is_empty() {
+            return Some(Vec::new());
+        }
+        self.append_annotations(page, looks, Self::put)
+    }
+
     /// [`DocumentEditor::add_annotation`] for a dictionary whose numbers are its
     /// caller's own, each of which is written as it is given
     /// ([`DocumentEditor::put_stated`]), and for one that stands `turned`, as
@@ -152,14 +172,31 @@ impl DocumentEditor {
         look: Look,
         put: fn(&mut Self, ObjRef, Object),
     ) -> Option<ObjRef> {
+        self.append_annotations(page, vec![(annotation, look)], put)?
+            .pop()
+    }
+
+    /// Writes `annotations` at the end of the page's `/Annots`, in their order,
+    /// each as [`DocumentEditor::append_annotation`] writes one.
+    fn append_annotations(
+        &mut self,
+        page: u32,
+        annotations: Vec<(Dict, Look)>,
+        put: fn(&mut Self, ObjRef, Object),
+    ) -> Option<Vec<ObjRef>> {
         let (reference, mut dict) = self.page_dict(page)?;
-        let added = self.add_with_look(annotation, look, put);
+        let mut added = Vec::with_capacity(annotations.len());
+        for (annotation, look) in annotations {
+            added.push(self.add_with_look(annotation, look, put));
+        }
         // Written back directly, which is always legal.
         let mut list = self.annotations_of(&dict);
-        list.push(Object::Ref(added));
+        list.extend(added.iter().map(|annotation| Object::Ref(*annotation)));
         dict.insert(self.intern(b"Annots"), Object::Array(list));
         self.put(reference, Object::Dict(dict));
-        self.whereabouts.insert(added.num, reference);
+        for annotation in &added {
+            self.whereabouts.insert(annotation.num, reference);
+        }
         Some(added)
     }
 

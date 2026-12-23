@@ -768,7 +768,10 @@ pub fn json_bbox(out: &mut String, bounds: Option<(f64, f64, f64, f64)>) {
     }
 }
 
-fn json_quad(out: &mut String, quad: &Quad) {
+/// A quad as a JSON array of its corners' eight numbers, each at the three
+/// places every number is written at: upper left, upper right, lower left,
+/// lower right. Also a comparison's (`tinker_pdf::compare`).
+pub fn json_quad(out: &mut String, quad: &Quad) {
     json_numbers(
         out,
         &[
