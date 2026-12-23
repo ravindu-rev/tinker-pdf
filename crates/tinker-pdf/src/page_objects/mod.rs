@@ -27,6 +27,7 @@ mod cuts;
 mod edges;
 mod faces;
 mod forms;
+mod gains;
 mod insert;
 mod own;
 mod paragraph;
@@ -561,11 +562,12 @@ impl Edit {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Applied {
-    /// The objects written, in the order they were: each font that is new; each
-    /// form that changed, or the copy of it that is drawn instead, after the forms
-    /// it draws; then the page's streams that changed, and the page itself where it
-    /// names another stream than it did or its resources something new. None where
-    /// the edits changed nothing.
+    /// The objects written, in the order they were: each font that is new; the
+    /// programs that hold more glyphs than they did, and what of the fonts that show
+    /// them says so; each form that changed, or the copy of it that is drawn instead,
+    /// after the forms it draws; then the page's streams that changed, and the page
+    /// itself where it names another stream than it did or its resources something
+    /// new. None where the edits changed nothing.
     pub written: Vec<ObjRef>,
 }
 

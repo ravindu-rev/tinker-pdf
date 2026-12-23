@@ -589,6 +589,30 @@ fn every_font_naming_the_program_is_renamed() {
     }
 }
 
+/// **A font the editor added is one of the document's**: its program is extended, and
+/// what the file has is extended by itself.
+#[test]
+fn a_font_the_editor_added_is_extended() {
+    let face = serif();
+    let program = tinker_pdf_font::subset(&face, &glyphs_of(&face, "Hel")).expect("it subsets");
+    let doc = Document::open(truetype_page(&program, "Hel")).expect("it opens");
+    let mut editor = doc.editor();
+    let font = editor.allocate();
+    assert!(editor.graft_as(&mut doc.graft_map(), F0, font));
+    let new = glyphs_of(&face, "o");
+    let extension = extend(&mut editor, font, &face, &new).expect("it extends");
+    let after = editor.stream_bytes(extension.program).expect("its program");
+    let mut expected = &glyphs_of(&face, "Hel") | &new;
+    assert_eq!(held(&after), expected);
+
+    let own = extend(&mut editor, F0, &face, &glyphs_of(&face, "a")).expect("it extends");
+    assert_ne!(own.program, extension.program);
+    assert_eq!(editor.stream_bytes(extension.program), Some(after));
+    let own = editor.stream_bytes(own.program).expect("its program");
+    expected = &glyphs_of(&face, "Hel") | &glyphs_of(&face, "a");
+    assert_eq!(held(&own), expected);
+}
+
 /// An object that is no font embedding a program, and a glyph past the
 /// face's last, write nothing.
 #[test]

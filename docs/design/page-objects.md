@@ -37,11 +37,11 @@ by operator.
 
 ## Non-goals
 
-- **Reflow, shaping with the page's own fonts and subset extension.** A run given
-  new text keeps its place and its font's glyphs, a character the font cannot draw
-  is refused, and a value shown in the place of a text has one line.
-  [ROADMAP](../ROADMAP.md) ED-02, whose [design](text-editing.md) builds on this
-  document.
+- **Reflow, and shaping with the page's own fonts.** A run given new text keeps its
+  place and its font's codes, a character the font cannot draw is refused, and a value
+  shown in the place of a text has one line. [ROADMAP](../ROADMAP.md) ED-02, whose
+  [design](text-editing.md) builds on this document, and whose means of showing in a
+  font what it has no code for a value is given as well.
 - **Cleaning** a stream: ED-04, a filter as the design below has them.
 - **Another document's objects.** An object is copied between pages of one
   document; one from another needs its resources grafted, through a
@@ -452,13 +452,16 @@ shows together, and then what is left of it.
 **The faces are asked in this order** (`faces.rs`):
 
 1. the run's own font, by its codes;
-2. those the caller hands over, in their order, but one as heavy and as upright as the
+2. the run's own font, by the glyphs of its program, given the codes it needs for them,
+   and the glyphs it lacks where the face it was cut from is one of those the caller
+   hands over ([text-editing](text-editing.md), "The font a word is set in");
+3. those the caller hands over, in their order, but one as heavy and as upright as the
    run's font before the others;
-3. the one the build carries as the stand-in of a font that looks as the run's does;
-4. those the build carries for a script, by the lookup of
+4. the one the build carries as the stand-in of a font that looks as the run's does;
+5. those the build carries for a script, by the lookup of
    [fallback-faces](fallback-faces.md), asked with the language in force where the run
    is drawn (14.9.2) and the character collection of its font;
-5. none: the characters go in a **font of names**, a standard font as heavy, as upright
+6. none: the characters go in a **font of names**, a standard font as heavy, as upright
    and of as much serif as the run's, whose `/Differences` name them and whose
    `/ToUnicode` says them. The text is there to be read, searched and copied, and a
    reader draws what it has for it. 9.7.4.3 gives a simple font no way down a column,
@@ -725,14 +728,14 @@ holds what knows a document:
   `stretch.rs`, which gathers and reads the glyphs of a line; `cuts.rs`, a run with
   some of its glyphs taken out and a text in their place; `setting.rs`, a text in the
   order it is drawn and the operators that show it, over `clusters.rs`, which
-  characters go together, and `faces.rs`, the faces at hand and the fonts made of
-  them; and `sequence.rs`, what a sequence states;
+  characters go together, `own.rs`, the glyphs of the program a font embeds, `gains.rs`,
+  the glyphs and the codes the fonts of a document are given, and `faces.rs`, the faces
+  at hand and the fonts made of them; and `sequence.rs`, what a sequence states;
 - `paragraph.rs`, the text of a page as paragraphs ([text-editing](text-editing.md)),
   their lines gathered by `stretch.rs`, over `claims.rs`, what the structure tree claims
   of each page, `blocks.rs`, what the lines of the rest say, and `edges.rs`, how a
   paragraph is set; and `shaped.rs`, what a paragraph's fonts show another text by, over
-  `words.rs`, which words of the two are the same, and `own.rs`, the glyphs of the
-  program a font embeds;
+  `words.rs`, which words of the two are the same;
 - `forms.rs`, the order the streams are worked out in and the choice between a
   form and a copy of it;
 - `write.rs`, what reaches the editor.
@@ -743,6 +746,7 @@ the scan of what draws each form, which redaction asks as well. The tests are
 `crates/tinker-pdf/tests/page_objects.rs`,
 `crates/tinker-pdf/tests/placeholders.rs`,
 `crates/tinker-pdf/tests/placeholder_faces.rs`,
+`crates/tinker-pdf/tests/font_gains.rs`,
 `crates/tinker-pdf/tests/text_editing.rs` and
 `crates/tinker-pdf/tests/paragraph_fonts.rs`, the unit tests beside each module, and
 `crates/tinker-pdf/tests/fuzz_seeds.rs`.
@@ -774,10 +778,10 @@ taking a pair the interpreter composes back to the row exactly. Some rows have n
 such pair; the nearest is written, and the matrix read back is a unit in the last
 place from the one asked for.
 
-**A character needs a code, and not only an outline.** The `/ToUnicode` the
-builder writes for a composite font maps the glyphs drawn through it, so a
-character no page draws in the font is refused as `NoCode`, whatever its program
-holds. Giving a font more codes is part of extending its subset, ED-02's.
+**A character needs a code, and not only an outline.** The `/ToUnicode` the builder
+writes for a composite font maps the glyphs drawn through it, so `Edit::Text` refuses a
+character no page draws in the font as `NoCode`, whatever its program holds. What shows
+a value asks the program as well, and gives the font the code (`gains.rs`).
 
 **The structure tree is not written.** It is read for what it claims of a page's text
 ([text-editing](text-editing.md)). An object that is moved takes

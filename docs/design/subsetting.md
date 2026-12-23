@@ -485,8 +485,13 @@ glyphs)` (FT-11.9) answers the subset with exactly the asked-for glyphs — and
 the components a composite among them names, and `.notdef` — added at their
 own identifiers, or an `ExtendRefusal`; `tinker_pdf::subset::extend` writes it
 over the program a font embeds, its stream's lengths stated, under a new
-subset tag on every font naming the program, and a Type 1 `/CharSet`
-rewritten. The dictionary entries for new codes stay the editor's (ED-02).
+subset tag on every font naming the program — one the editor has added as one
+the file holds — with a Type 1 `/CharSet` rewritten, and with it the `/CIDSet`
+of a composite font (ISO 32000-2 Table 122), which lists the CIDs there are
+then. The two halves are apart (`Sites::grown`, `Grown::write`): an editor
+learns that a program cannot be extended before it has written anything. The
+dictionary entries for new codes are the editor's
+([text-editing](text-editing.md)).
 The asked-for glyphs are the face's identifiers: glyph indices for TrueType
 and CFF, and for Type 1 the face's charstrings in the order `Type1::parse`
 reads them.

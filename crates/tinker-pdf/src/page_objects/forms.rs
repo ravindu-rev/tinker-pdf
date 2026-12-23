@@ -20,6 +20,7 @@ use tinker_pdf_cos::{Dict, Name, ObjRef, Object, Resolve, StreamData};
 
 use super::carry::{Known, Stream};
 use super::faces::MadeFont;
+use super::gains::Gained;
 use super::insert::{Drawing, Unit};
 use super::parameters::{Parameters, Taken};
 use super::plan::{above, drawn_by, Placed, Plan, Plans, Wanted};
@@ -42,6 +43,8 @@ pub(super) struct Rewritten {
     pub(super) named: u32,
     /// The fonts it shows text in that the document has not.
     pub(super) fonts: Vec<MadeFont>,
+    /// What the fonts and the programs the document has gain.
+    pub(super) gained: Gained,
     /// The forms, each after the ones it draws.
     pub(super) forms: Vec<NewForm>,
     /// What stands in place of what in the page's own content.
@@ -91,6 +94,7 @@ pub(super) fn rewritten(
     Ok(Rewritten {
         named: known.named(),
         fonts: known.faces.made(),
+        gained: Gained::default(),
         forms: work.forms,
         page: replaced,
         resources: scope.and_then(|scope| scope.changed(editor)),

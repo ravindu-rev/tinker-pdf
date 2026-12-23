@@ -28,6 +28,7 @@ use tinker_pdf_content::{
 use tinker_pdf_cos::{Dict, FontKind, ObjRef, Object, Resolve};
 
 use super::faces::Faces;
+use super::gains::Gains;
 use super::own::Program;
 use super::parameters::{adopt, same, taken, Colour, Parameter, Parameters, Taken, STATES};
 use super::read::{reference, scope_of, Shared, Source};
@@ -356,6 +357,8 @@ pub(super) struct Known {
     written: RefCell<HashMap<(*const u8, *const StreamObjects), Rc<Written>>>,
     /// The faces there are for what a run's own font does not show.
     pub(super) faces: Faces,
+    /// What the fonts there are gain to show more.
+    pub(super) gains: Gains,
     /// The programs of the fonts text was set in, by the stream each is in.
     programs: RefCell<HashMap<ObjRef, Option<Rc<Program>>>>,
     /// The number the editor hands out next, and how many new objects what is planned
@@ -383,11 +386,12 @@ pub(super) struct Written {
 
 impl Known {
     /// Nothing yet, for an edit list made to what `editor` has, with `faces` for
-    /// what a run's own font does not show.
-    pub(super) fn of(editor: &DocumentEditor, faces: &[FontMetrics]) -> Known {
+    /// what a run's own font does not show, and `gains` for what it is given to do so.
+    pub(super) fn of(editor: &DocumentEditor, faces: &[FontMetrics], gains: Gains) -> Known {
         Known {
             work: editor.work().cloned(),
             faces: Faces::of(faces),
+            gains,
             upcoming: editor.upcoming().num,
             ..Known::default()
         }

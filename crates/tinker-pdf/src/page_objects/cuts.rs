@@ -72,8 +72,9 @@ pub(super) fn cut(
     let language = language_of(rewrite, index, editor);
     let own = &own.glyphs;
     let setter = Setter::of(resources, text, vertical, own, language, known);
-    let mut setter = setter.ok_or_else(partly)?;
+    let mut setter = setter.ok_or_else(partly)?.editing(editor);
     let mut dress = Dress::default();
+    let mut gains = false;
     let mut kept = Kept {
         text,
         vertical: run.vertical,
@@ -93,6 +94,7 @@ pub(super) fn cut(
         let set = setter
             .set(&value.text, value.direction)
             .map_err(|lacks| lacking(rewrite.id(index), lacks, resources, name))?;
+        gains |= set.gains();
         for warning in set.warnings(&rewrite.id(index)) {
             known.faces.warn(warning);
         }
@@ -110,9 +112,9 @@ pub(super) fn cut(
     }
     kept.keep(at..written.len());
     let shown = Shown::of(state.graphics.clone(), kept.showing.finish());
-    // What names a font the stream was not read with cannot be run to see where
-    // it leaves the pen.
-    Ok(match dress.fonts.is_empty() {
+    // What names a font the stream was not read with, or shows a code of one that says
+    // more by then, cannot be run to see where it leaves the pen.
+    Ok(match dress.fonts.is_empty() && !gains {
         true => shown,
         false => shown.ending(kept.pen),
     })

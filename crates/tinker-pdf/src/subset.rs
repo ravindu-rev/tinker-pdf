@@ -1639,6 +1639,7 @@ fn type3_dict_resource_fonts(doc: &CosDocument, dict: &Dict) -> Vec<ObjRef> {
 // ---------------------------------------------------------------------------
 
 /// One font dictionary that embeds a program.
+#[derive(Clone, Debug)]
 struct Site {
     /// The dictionary a resource name points at.
     font: ObjRef,
@@ -1668,7 +1669,8 @@ fn rewrite(
     convert: bool,
 ) -> SubsetReport {
     let mut jobs: BTreeMap<ObjRef, Job> = BTreeMap::new();
-    for site in sweep(editor, doc) {
+    let numbers = doc.xref().iter().map(|(number, _)| number);
+    for site in sweep(editor, doc, numbers) {
         let Some(program) = program_of(editor, doc, &site) else {
             continue;
         };
@@ -2017,23 +2019,20 @@ fn names_of(doc: &impl Resolve, font: &Dict) -> Vec<(u32, Name)> {
     out
 }
 
-/// Every font dictionary in the document that embeds a program.
+/// Every font dictionary that embeds a program, among the objects `numbers`.
 ///
 /// A sweep of the cross-reference table rather than a walk of the page tree,
 /// because the question it answers is "is there any font naming this program
 /// that the walk did not reach" — which a walk cannot answer about itself.
-fn sweep(editor: &DocumentEditor, doc: &Arc<CosDocument>) -> Vec<Site> {
+fn sweep(
+    editor: &DocumentEditor,
+    doc: &Arc<CosDocument>,
+    numbers: impl Iterator<Item = u32>,
+) -> Vec<Site> {
     let mut sites: Vec<Site> = Vec::new();
     let mut descendants: HashSet<u32> = HashSet::new();
 
-    let numbers: Vec<u32> = doc
-        .xref()
-        .iter()
-        .map(|(number, _)| number)
-        .take(MAX_SWEPT_OBJECTS)
-        .collect();
-
-    for number in numbers {
+    for number in numbers.take(MAX_SWEPT_OBJECTS) {
         let reference = ObjRef::new(number, 0);
         let Some(object) = editor.get(reference) else {
             continue;
@@ -2591,46 +2590,189 @@ pub fn extend(
     face: &[u8],
     glyphs: &BTreeSet<u16>,
 ) -> Result<Extension, ExtendError> {
-    let doc = editor.shared_document();
-    let sites = sweep(editor, &doc);
-    let program = sites
-        .iter()
-        .find(|site| site.font == font)
-        .and_then(|site| program_of(editor, &doc, site))
-        .ok_or(ExtendError::NoProgram)?;
-    // Every font naming the program draws with it, and every one is renamed.
-    let job = Job {
-        sites: sites
-            .into_iter()
-            .filter(|site| program_of(editor, &doc, site) == Some(program))
-            .collect(),
-        glyphs: BTreeSet::new(),
-        refused: None,
-    };
-    let op = Operation::new(editor.work().cloned());
-    let bytes = bytes_of(editor, program, &op).ok_or(ExtendError::Unreadable)?;
-    let extended =
-        tinker_pdf_font::extend_subset(&bytes, face, glyphs).map_err(ExtendError::Refused)?;
-    let reduced = Cut {
-        bytes: extended.program,
-        lengths: extended.lengths,
-        names: extended.names,
-        converted: false,
-    };
-    let tag = subset_tag(&reduced.bytes);
-    let after = reduced.bytes.len();
-    let names = reduced.names.clone();
-    write_program(editor, &doc, program, &job, reduced);
-    let base_font = rename(editor, &doc, &job, &tag);
-    if let Some(names) = names {
-        charset(editor, &job, &names);
+    let sites = Sites::of(editor);
+    let program = sites.program_of(font).ok_or(ExtendError::NoProgram)?;
+    let grown = sites.grown(editor, program, face, glyphs)?;
+    Ok(grown.write(editor, &mut Vec::new()))
+}
+
+/// The fonts of a document that embed a program, by the program: what a program that
+/// is written again is renamed in.
+#[derive(Debug)]
+pub(crate) struct Sites(BTreeMap<ObjRef, Vec<Site>>);
+
+impl Sites {
+    /// Those `editor` has: the file's, and the ones it has written itself.
+    pub(crate) fn of(editor: &DocumentEditor) -> Sites {
+        let doc = editor.shared_document();
+        let numbers = doc.xref().iter().map(|(number, _)| number);
+        let numbers = crate::sort::set(numbers.chain(editor.written_numbers()));
+        let mut sites: BTreeMap<ObjRef, Vec<Site>> = BTreeMap::new();
+        for site in sweep(editor, &doc, numbers.into_iter()) {
+            if let Some(program) = program_of(editor, &doc, &site) {
+                sites.entry(program).or_default().push(site);
+            }
+        }
+        Sites(sites)
     }
-    Ok(Extension {
-        program,
-        base_font,
-        before: bytes.len(),
-        after,
-    })
+
+    /// The program the font at `font` embeds.
+    fn program_of(&self, font: ObjRef) -> Option<ObjRef> {
+        let mut sites = self.0.iter();
+        let names = |sites: &[Site]| sites.iter().any(|site| site.font == font);
+        let (program, _) = sites.find(|(_, sites)| names(sites))?;
+        Some(*program)
+    }
+
+    /// `program` with `glyphs` of `face` as well, as [`extend`] writes it, and nothing
+    /// written: for a caller that works an edit out whole before it changes anything.
+    ///
+    /// # Errors
+    ///
+    /// [`ExtendError`], as [`extend`]'s.
+    pub(crate) fn grown(
+        &self,
+        editor: &DocumentEditor,
+        program: ObjRef,
+        face: &[u8],
+        glyphs: &BTreeSet<u16>,
+    ) -> Result<Grown, ExtendError> {
+        // Every font naming the program draws with it, and every one is renamed.
+        let job = Job {
+            sites: self.0.get(&program).ok_or(ExtendError::NoProgram)?.clone(),
+            glyphs: BTreeSet::new(),
+            refused: None,
+        };
+        let op = Operation::new(editor.work().cloned());
+        let bytes = bytes_of(editor, program, &op).ok_or(ExtendError::Unreadable)?;
+        let extended =
+            tinker_pdf_font::extend_subset(&bytes, face, glyphs).map_err(ExtendError::Refused)?;
+        Ok(Grown {
+            program,
+            before: bytes.len(),
+            listed: listed_cids(editor, &job, &extended.program, face),
+            job,
+            cut: Cut {
+                bytes: extended.program,
+                lengths: extended.lengths,
+                names: extended.names,
+                converted: false,
+            },
+        })
+    }
+}
+
+/// A program worked out with more glyphs of the face it was cut from, and not
+/// written.
+pub(crate) struct Grown {
+    program: ObjRef,
+    /// The fonts that name it.
+    job: Job,
+    before: usize,
+    cut: Cut,
+    /// The streams that list its CIDs, as they are to be.
+    listed: Vec<(ObjRef, Vec<u8>)>,
+}
+
+impl Grown {
+    /// Writes it over the program and has every font that names it say so, telling
+    /// `written` of each object that is.
+    pub(crate) fn write(self, editor: &mut DocumentEditor, written: &mut Vec<ObjRef>) -> Extension {
+        let Grown {
+            program,
+            job,
+            before,
+            cut,
+            listed,
+        } = self;
+        let doc = editor.shared_document();
+        let tag = subset_tag(&cut.bytes);
+        let after = cut.bytes.len();
+        let names = cut.names.clone();
+        write_program(editor, &doc, program, &job, cut);
+        let base_font = rename(editor, &doc, &job, &tag);
+        if let Some(names) = names {
+            charset(editor, &job, &names);
+        }
+        written.push(program);
+        for site in &job.sites {
+            let named = [Some(site.font), site.descendant, Some(site.descriptor)];
+            for object in named.into_iter().flatten() {
+                if !written.contains(&object) {
+                    written.push(object);
+                }
+            }
+        }
+        for (stream, data) in listed {
+            let dict = Dict::new();
+            editor.put_stream(stream, StreamData { dict, data });
+            written.push(stream);
+        }
+        Extension {
+            program,
+            base_font,
+            before,
+            after,
+        }
+    }
+}
+
+/// The `/CIDSet` of each descriptor of `job` that has one, as it is for `program`, cut
+/// from `face` (ISO 32000-2 Table 122): a bit for each CID the program holds a glyph
+/// of, the first the highest of its byte.
+fn listed_cids(
+    editor: &DocumentEditor,
+    job: &Job,
+    program: &[u8],
+    face: &[u8],
+) -> Vec<(ObjRef, Vec<u8>)> {
+    let key = editor.intern(b"CIDSet");
+    let mut listed: Vec<(ObjRef, Vec<u8>)> = Vec::new();
+    for site in &job.sites {
+        let dict = |at: ObjRef| editor.get(at).and_then(|object| object.as_dict().cloned());
+        let set = dict(site.descriptor).and_then(|descriptor| descriptor.get_ref(key));
+        let Some((set, font)) = set.zip(dict(site.font)) else {
+            continue;
+        };
+        if listed.iter().any(|(done, _)| *done == set) {
+            continue;
+        }
+        let font = cos_font::read_in(editor, &font);
+        let sfnt = tinker_pdf_font::Sfnt::parse(program);
+        let table = match &sfnt {
+            Some(sfnt) => sfnt.table(u32::from_be_bytes(*b"CFF ")),
+            None => Some(program),
+        };
+        let cff = table.and_then(tinker_pdf_font::Cff::parse);
+        let held = tinker_pdf_font::glyphs_kept(program, face).unwrap_or_default();
+        // 9.7.4.2: by the program's own CIDs, by its glyphs' numbers, or by the map from
+        // one to the other, which has glyph 0 for a CID it says nothing of.
+        let cids: Vec<u16> = match &cff {
+            Some(cff) if cff.is_cid() => {
+                let cids = held.iter().filter_map(|glyph| cff.cid_for_gid(*glyph));
+                cids.collect()
+            }
+            Some(_) => held.into_iter().collect(),
+            None => {
+                let glyph = |cid: u16| font.gid_for_cid(u32::from(cid));
+                let cids = (0..=u16::MAX).filter(|cid| match glyph(*cid) {
+                    0 => *cid == 0,
+                    glyph => held.contains(&glyph),
+                });
+                cids.collect()
+            }
+        };
+        let mut bits: Vec<u8> = Vec::new();
+        for cid in cids {
+            let at = usize::from(cid / 8);
+            if bits.len() <= at {
+                bits.resize(at + 1, 0);
+            }
+            bits[at] |= 0x80 >> (cid % 8);
+        }
+        listed.push((set, bits));
+    }
+    listed
 }
 
 // ---------------------------------------------------------------------------

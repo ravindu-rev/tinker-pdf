@@ -71,7 +71,8 @@ impl DocumentEditor {
     /// ([`crate::Font::stated_text`]), which is written into the `/ToUnicode`
     /// too, since a reader that finds one need look no further (9.10.2). A
     /// code of `texts` that has such a text keeps it, and one given no text is
-    /// passed over.
+    /// passed over. A control character is no text an encoding gives: Annex D
+    /// names no glyph for its code.
     ///
     /// The CMap is a new stream, of the font's own: another font may name the
     /// one it had. Its codespace is the font's encoding's, as 9.10.3 asks.
@@ -92,7 +93,31 @@ impl DocumentEditor {
         font: ObjRef,
         texts: &BTreeMap<u32, String>,
     ) -> Result<ToUnicodeAdded, ToUnicodeError> {
-        let Some(Object::Dict(mut dict)) = self.get(font) else {
+        let (done, stream) = self.to_unicode_with(font, texts)?;
+        if let (Some(stream), Some(Object::Dict(mut dict))) = (stream, self.get(font)) {
+            let cmap = self.allocate();
+            self.put_stream(cmap, stream);
+            dict.insert(Name::TO_UNICODE, Object::Ref(cmap));
+            self.put(font, Object::Dict(dict));
+        }
+        Ok(done)
+    }
+
+    /// What [`DocumentEditor::add_to_unicode`] writes, and nothing written: the
+    /// stream the font is to name as its `/ToUnicode`, where any code is added.
+    ///
+    /// For a caller that works an edit out whole before it changes anything.
+    ///
+    /// # Errors
+    ///
+    /// [`ToUnicodeError`].
+    #[doc(hidden)]
+    pub fn to_unicode_with(
+        &self,
+        font: ObjRef,
+        texts: &BTreeMap<u32, String>,
+    ) -> Result<(ToUnicodeAdded, Option<StreamData>), ToUnicodeError> {
+        let Some(Object::Dict(dict)) = self.get(font) else {
             return Err(ToUnicodeError::NotAFont);
         };
         let selected = dict
@@ -106,7 +131,7 @@ impl DocumentEditor {
             return Err(ToUnicodeError::NotAFont);
         }
 
-        let read = font::read_in(&*self, &dict);
+        let read = font::read_in(self, &dict);
         if read.kind() == FontKind::Type0 && !read.has_encoding_cmap() {
             return Err(ToUnicodeError::EncodingUnread);
         }
@@ -125,8 +150,13 @@ impl DocumentEditor {
 
         let mut stated: BTreeMap<u32, (u8, String)> = BTreeMap::new();
         for code in mapped {
+            let encoded = || {
+                let text = read.stated_text(code)?;
+                (!text.chars().all(char::is_control)).then_some(text)
+            };
+            let text = read.to_unicode_text(code).or_else(encoded);
             // An entry for a code the font has no string of states nothing.
-            if let (Some(bytes), Some(text)) = (read.code_width(code), read.stated_text(code)) {
+            if let (Some(bytes), Some(text)) = (read.code_width(code), text) {
                 stated.insert(code, (bytes, text));
             }
         }
@@ -152,21 +182,11 @@ impl DocumentEditor {
         let entries = stated
             .iter()
             .map(|(&code, (bytes, text))| (code, *bytes, text.as_str()));
-        let Some(data) =
-            to_unicode_cmap_over(&codespaces, entries).filter(|_| !done.added.is_empty())
-        else {
-            return Ok(done);
-        };
-        let cmap = self.allocate();
-        self.put_stream(
-            cmap,
-            StreamData {
-                dict: Dict::new(),
-                data,
-            },
-        );
-        dict.insert(Name::TO_UNICODE, Object::Ref(cmap));
-        self.put(font, Object::Dict(dict));
-        Ok(done)
+        let data = to_unicode_cmap_over(&codespaces, entries).filter(|_| !done.added.is_empty());
+        let stream = data.map(|data| StreamData {
+            dict: Dict::new(),
+            data,
+        });
+        Ok((done, stream))
     }
 }

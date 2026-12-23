@@ -665,16 +665,18 @@ closed. Before it hashes, it holds the page's content to what it comes to.
 
 **A page with its placeholders replaced is pinned as a file.**
 `a_replaced_page_is_the_same_bytes_on_every_target` shows a value in the place of
-each of a template's placeholders, set in a subset of a Latin face: a Greek one in
-the middle of its room and one down a column, in the whole face; an Arabic one held
-to the right on a line turned, spaced, narrowed and raised, in Noto Sans Arabic; and
-a character no face has, by its name. It saves the document, holds it to the
-validate-on-save helper and its SHA-256 to a committed value (`REPLACED_PAGE`): the
-numbers that place each value and each glyph of it, and the subset, the widths and
-the vertical metrics of each font made. Both faces are handed over, so a default
-build and a `bundled-fonts` one write the same bytes. Before it hashes, it holds
-what is told of each value and reads each back, so a page that lost a value fails
-rather than becoming the pin.
+each of a template's placeholders, set in subsets of two Latin faces: a Greek one
+in the middle of its room and one down a column of the first, whose fonts gain the
+glyphs from the whole face; a Greek one on a line and one down a column of the
+second, which are shown in the first; an Arabic one held to the right on a line
+turned, spaced, narrowed and raised, in Noto Sans Arabic; and a character no face
+has, by its name. It saves the document, holds it to the validate-on-save helper
+and its SHA-256 to a committed value (`REPLACED_PAGE`): the numbers that place
+each value and each glyph of it; the subset, the widths and the vertical metrics
+of each font made; and the programs that gained glyphs, with what their fonts say
+of those. The faces are handed over, so a default build and a `bundled-fonts` one
+write the same bytes. Before it hashes, it holds what is told of each value and
+reads each back, so a page that lost a value fails rather than becoming the pin.
 
 **An annotation's text is pinned by its JSON.**
 `annotation_text_is_stable_across_targets` reads every annotation of the

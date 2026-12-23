@@ -583,10 +583,13 @@ source, a glyph past the face's last, a cut that does not rebuild, and a
 comparison past its work budget. `tinker_pdf::subset::extend(editor, font,
 face, glyphs)` writes the answer over the program a font dictionary embeds,
 its stream's lengths stated, a new 9.6.4 subset tag on every font naming the
-program, its descendant and its descriptor, and a Type 1 descriptor's
-`/CharSet` rewritten to the new names; which codes reach the new glyphs —
-`/Encoding`, `/Widths`, `/W`, `/ToUnicode` — stays the caller's, and a later
-save cuts glyphs nothing draws, so the text that draws them comes first.
+program, its descendant and its descriptor, and a descriptor's `/CharSet` or
+`/CIDSet` rewritten to what the program holds then, in the fonts the editor has
+added as in the file's; which codes reach the new glyphs — `/Encoding`,
+`/Widths`, `/W`, `/ToUnicode` — stays the caller's
+(`page_objects::replace_placeholders` gives a font both,
+[editing](editing.md)), and a later save cuts glyphs nothing draws, so the text
+that draws them comes first.
 
 **A multiple-master program** (the Type 1 Font Format Supplement's section 3;
 [design](../design/type42-and-multiple-master.md)) is read with its

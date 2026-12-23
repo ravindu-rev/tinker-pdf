@@ -226,26 +226,46 @@ or nothing. The shaper then has what it needs, so letters join, conjuncts form, 
 stand where the face puts them and pairs are kerned. A ligature the program lacks where
 it has the letters is not asked for.
 
-**A glyph is shown by a code of the font.** One that has a code keeps it: the code that
-stands for what it is to say, or in a composite font whose codes are its CIDs the CID of
-the glyph (9.7.4.2). A character that nothing beside it changes is shown as the text
-around it shows it, by the code its run or else most of the paragraph has for it, so
-among small capitals or old-style figures it is one of those. A glyph that has no code
-is given one (ED-02.6):
+**A glyph is shown by a code of the font** (`gains.rs`). One that has a code keeps it:
+the code that stands for what it is to say, or in a composite font the one its encoding
+has for the CID of the glyph (9.7.4.2), whether the program holds the glyph yet or not.
+A character that nothing beside it changes is shown as the text around it shows it, by
+the code its run or else most of the paragraph has for it, so among small capitals or
+old-style figures it is one of those. A glyph that has no code is given one where the
+font can say which glyph a code selects:
 
 | The font | A glyph with no code is given |
 | --- | --- |
-| composite, its CMap `Identity-H` or `Identity-V` | its CID, with the width of it in `/W` and what it stands for in `/ToUnicode` |
-| simple, with an encoding by names | the first code that shows nothing, with the glyph's name in `/Differences`, its width in `/Widths` and what it stands for in `/ToUnicode` |
-| any other | none: the next face is asked |
+| composite | none: one its encoding has no code for the CID of is not shown by it |
+| simple, over a Type 1 or a CFF program | the first code that shows nothing, by the glyph's name in the program |
+| simple, over a TrueType program, not symbolic and with an `/Encoding` | the first code that shows nothing, by the name of the character that the program's `cmap` has the glyph for (9.6.6.4) |
+| simple, over another TrueType program | none: its codes are its program's, and an encoding would have them read otherwise |
+
+**The font then says what it did not** of a code it is to show: its name in
+`/Differences`, its width in `/Widths` or `/W`, how it goes down a column in `/W2`, and
+what it stands for in `/ToUnicode`, where the name does not say that. What it says
+already stays as it is, but for a width of nothing that a glyph taken out of the program
+was left with; and a width is left unsaid where text elsewhere may be spaced by there
+being none. A code shows nothing that has no name in the encoding, no text and no glyph.
+Annex D has no names for the codes of the control characters, so those are among them
+but for the tab, the line feed and the carriage return, which a string may hold as they
+were typed; and code 32 never is, which word spacing moves (9.3.3). A font of a
+published character collection that has no `/ToUnicode` is given none, since one of a
+few codes would have a reader ask for no other's (9.10.2). A font that is written in a
+page's resources and is no object of its own says no more than it did.
 
 **A glyph the program lacks is taken from the full face**, and the program written again
-with it: `subset::extend`, which keeps every glyph the subset had and adds exactly the
-ones asked for and what those are composed of, under a new subset tag. All that a list
-of edits asks of a font is asked for at once, and it is worked out whole before
-anything is written. Where the caller hands over no face the program was cut from,
-where the source test fails, or where the licence of the face forbids it to be embedded
-or to be cut (OS/2 `fsType`), the program stays as it is and the next face is asked.
+with it: the subset keeps every glyph it had and gains exactly the ones asked for and
+what those are composed of, under a new subset tag. All that a list of edits asks of a
+font is asked for at once, and it is worked out whole before anything is written. Where
+that shows that a program cannot be written again, or a font not say more, the list is
+planned without it. Where the caller hands over no face the program was cut from, where
+the source test fails, or where the licence of the face forbids it to be embedded or to
+be cut (OS/2 `fsType`), the program stays as it is and the next face is asked.
+
+**What is drawn as one is shown in one font.** The font shows all the glyphs of what is
+shaped together, or the next face does. A ligature that no code can be had for is shown
+by its letters before another face is asked.
 
 **What is missing is told.** `PageObjects::shaped` answers for a paragraph and a text
 the glyphs its fonts show it by, and exactly the characters they do not, so a host can

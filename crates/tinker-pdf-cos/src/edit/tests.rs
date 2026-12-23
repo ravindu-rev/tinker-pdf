@@ -1210,6 +1210,10 @@ fn an_object_is_changed_once_written_or_deleted() {
     editor.delete(other);
     assert!(editor.has_changed(other), "a deletion is a change");
     assert_eq!(editor.stream_bytes(other), None);
+
+    let mut numbers: Vec<u32> = editor.written_numbers().collect();
+    numbers.sort_unstable();
+    assert_eq!(numbers, [content.num, written.num], "what is there of it");
 }
 
 #[test]

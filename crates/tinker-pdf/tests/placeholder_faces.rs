@@ -30,6 +30,12 @@ use text_edit_support::{
     shown, text, tight, width, Shown, SANS, WHOLE,
 };
 
+/// Liberation Serif and its bold: none of the runs here is set in either.
+const SERIF: &[u8] =
+    include_bytes!("../../tinker-pdf-font/data/liberation/LiberationSerif-Regular.ttf");
+const SERIF_BOLD: &[u8] =
+    include_bytes!("../../tinker-pdf-font/data/liberation/LiberationSerif-Bold.ttf");
+
 /// Noto Sans Arabic, unpacked.
 static ARABIC: LazyLock<Vec<u8>> = LazyLock::new(|| {
     let packed: &[u8] = include_bytes!(
@@ -235,13 +241,13 @@ fn replacements_fall_back_for_missing_glyphs() {
         true => shown_in(1, JOINED, "NotoSansArabic-Regular"),
         false => not_drawn(1, JOINED),
     };
-    let handed = [metrics(WHOLE), metrics(&ARABIC)];
+    let handed = [metrics(SERIF), metrics(&ARABIC)];
     let arabic = shown_in(1, JOINED, "NotoSansArabic-Regular");
     for (label, faces, warnings) in [
         (
             "faces handed over",
             &handed[..],
-            [shown_in(0, GREEK, "LiberationSans"), arabic],
+            [shown_in(0, GREEK, "LiberationSerif"), arabic],
         ),
         ("none handed over", &[], [carried, named]),
     ] {
@@ -269,11 +275,11 @@ fn replacements_fall_back_for_missing_glyphs() {
     let (is, made) = replaced("drawn", &bytes, &values, &handed);
     let mut builder = DocumentBuilder::new();
     assert!(builder.add_embedded_font(b"F0", b"LiberationSans", WHOLE));
-    assert!(builder.add_cid_font(b"C0", b"LiberationSans", WHOLE));
+    assert!(builder.add_cid_font(b"C0", b"LiberationSerif", SERIF));
     assert!(builder.add_cid_font(b"C1", b"NotoSansArabic", &ARABIC));
     let mut contents = Vec::new();
     let mut ids = Vec::new();
-    let faces: [(&[u8], &[u8], &str); 2] = [(b"C0", WHOLE, GREEK), (b"C1", &ARABIC, JOINED)];
+    let faces: [(&[u8], &[u8], &str); 2] = [(b"C0", SERIF, GREEK), (b"C1", &ARABIC, JOINED)];
     for ((before, _, _, y), (name, face, value)) in lines.into_iter().zip(faces) {
         let begins = 40.0 + before.chars().map(|c| width(WHOLE, c) * 16.0).sum::<f64>();
         let (glyphs, _) = laid(face, value, 16.0, |_| 0.0);
@@ -318,10 +324,10 @@ fn a_value_in_another_face_is_spaced_as_its_run_is() {
         &'static [bool],
         &'static [bool],
     );
-    let faces = [metrics(WHOLE), metrics(&ARABIC)];
+    let faces = [metrics(SERIF), metrics(&ARABIC)];
     let cases: [Case; 4] = [
-        (WHOLE, GREEK, &[true; 5], &[false; 5]),
-        (WHOLE, "\u{3B1} \u{3B2}", &[true; 3], &[false, true, false]),
+        (SERIF, GREEK, &[true; 5], &[false; 5]),
+        (SERIF, "\u{3B1} \u{3B2}", &[true; 3], &[false, true, false]),
         // Meem, which the alef before it does not join, and that alef, a lam and a
         // seen.
         (
@@ -418,23 +424,18 @@ fn a_face_makes_one_font() {
         Placeholder::new("{by}", "\u{3B4}"),
         Placeholder::new("{bold}", "\u{3B5}"),
     ];
-    let bold = include_bytes!("../../tinker-pdf-font/data/liberation/LiberationSans-Bold.ttf");
-    let (is, made) = replaced(
-        "one font",
-        &bytes,
-        &values,
-        &[metrics(WHOLE), metrics(bold)],
-    );
+    let faces = [metrics(SERIF), metrics(SERIF_BOLD)];
+    let (is, made) = replaced("one font", &bytes, &values, &faces);
     let in_form = FaceWarning::Fallback {
         object: ObjectId::from(2).child(0),
         text: "\u{3B4}".into(),
-        face: "LiberationSans".into(),
+        face: "LiberationSerif".into(),
     };
     let warnings = [
-        shown_in(0, "\u{3B1}", "LiberationSans"),
-        shown_in(0, "\u{3B2}", "LiberationSans"),
-        shown_in(0, "\u{3B2} \u{3B3}", "LiberationSans"),
-        shown_in(1, "\u{3B5}", "LiberationSans-Bold"),
+        shown_in(0, "\u{3B1}", "LiberationSerif"),
+        shown_in(0, "\u{3B2}", "LiberationSerif"),
+        shown_in(0, "\u{3B2} \u{3B3}", "LiberationSerif"),
+        shown_in(1, "\u{3B5}", "LiberationSerif-Bold"),
         in_form,
     ];
     assert_eq!(made.warnings, warnings);
@@ -467,8 +468,8 @@ fn a_face_makes_one_font() {
         .iter()
         .map(|font| embedded(&editor, *font))
         .collect();
-    let greek = glyphs(WHOLE, "\u{3B1}\u{3B2}\u{3B3}\u{3B4}");
-    assert_eq!(holds, [greek, glyphs(bold, "\u{3B5}")]);
+    let greek = glyphs(SERIF, "\u{3B1}\u{3B2}\u{3B3}\u{3B4}");
+    assert_eq!(holds, [greek, glyphs(SERIF_BOLD, "\u{3B5}")]);
     let page = editor.page_ref(0).expect("the page");
     let resources = editor.page_resources(page).expect("its resources");
     let forms = editor.resolve_key(&resources, editor.intern(b"XObject"));

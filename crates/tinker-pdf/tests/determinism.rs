@@ -9032,19 +9032,22 @@ fn an_edited_document_is_the_same_bytes_on_every_target() {
     );
 }
 
-/// The content of a template: a name and a mark on one line, and a sum on another,
-/// turned, spaced, narrowed and raised.
+/// The content of a template: a name and a mark on one line, a sum on another, turned,
+/// spaced, narrowed and raised, and a place on a third, in another face.
 const TEMPLATE: &str = "BT /F0 14 Tf 20 165 Td (Dear ) Tj ({na) Tj (me}, your {mark}) Tj ET
 BT /F0 11 Tf 0.3 Tc 1.7 Tw 91 Tz 2 Ts 0.98 0.17 -0.17 0.98 30 90 Tm
 (In all {the whole sum} due) Tj ET
-0 Tc 0 Tw 100 Tz 0 Ts";
+0 Tc 0 Tw 100 Tz 0 Ts
+BT /F1 12 Tf 20 40 Td (Sent from {place}.) Tj ET";
 
-/// **A page with its placeholders replaced** (ED-03.3, `docs/design/page-objects.md`),
-/// saved: [`TEMPLATE`]'s and one that goes down a column, set in Liberation Sans cut to
-/// what they show, given values that has no glyph for. A Greek one is shown in the
-/// whole face and an Arabic one in Noto Sans Arabic, both handed over, so a default
-/// build and a `bundled-fonts` one write the same bytes; and a character of private
-/// use, which no face has, by its name.
+/// **A page with its placeholders replaced** (ED-03.3 and ED-02.6,
+/// `docs/design/page-objects.md`), saved: [`TEMPLATE`]'s and one in each of two columns,
+/// set in faces cut to what they show, given values those have no glyph for. The Greek
+/// ones are gained from the whole of Liberation Sans where they are set in that, on a
+/// line and down a column, and shown in it where they are set in Liberation Serif; an
+/// Arabic one is shown in Noto Sans Arabic. Both faces are handed over, so a default
+/// build and a `bundled-fonts` one write the same bytes. And a character of private use,
+/// which no face has, is shown by its name.
 ///
 /// Before it hands the document back it reads each value from it, so one that lost
 /// a value fails rather than becoming the pin.
@@ -9054,6 +9057,7 @@ fn replaced_page() -> Vec<u8> {
     use tinker_pdf_cos::{Name, Resolve};
 
     let whole = hinted_face();
+    let other = include_bytes!("../../tinker-pdf-font/data/liberation/LiberationSerif-Regular.ttf");
     let arabic = tinker_pdf_font::woff::decode(
         include_bytes!(
             "../../tinker-pdf-font-fallback-scripts/data/noto/NotoSansArabic-Regular.woff2"
@@ -9061,31 +9065,36 @@ fn replaced_page() -> Vec<u8> {
         1 << 22,
     );
     let arabic = arabic.expect("the face unpacks");
-    let [name, sum, column, mark] = [
+    let [name, sum, column, mark, place] = [
         "\u{391}\u{3B8}\u{3AE}\u{3BD}\u{3B1}",
         "\u{627}\u{644}\u{633}\u{644}\u{627}\u{645}",
         "\u{3A9}\u{3B4}\u{3AE}",
         "\u{E001}",
+        "\u{3A0}\u{3AC}\u{3C4}\u{3C1}\u{3B1}",
     ];
 
     let mut builder = DocumentBuilder::new();
     assert!(builder.add_embedded_font(b"F0", b"LiberationSans", &whole));
+    assert!(builder.add_embedded_font(b"F1", b"LiberationSerif", other));
     assert!(builder.add_cid_font(b"C0", b"LiberationSans", &whole));
-    let sfnt = tinker_pdf_font::Sfnt::parse(&whole).expect("the face reads");
-    let shown = "of {down} on".split_inclusive(|_: char| true);
-    let shown: Vec<Glyph<'_>> = shown
-        .map(|text| Glyph {
+    assert!(builder.add_cid_font(b"C1", b"LiberationSerif", other));
+    let glyphs = |face: &[u8]| -> Vec<Glyph<'static>> {
+        let sfnt = tinker_pdf_font::Sfnt::parse(face).expect("the face reads");
+        let shown = "of {down} on".split_inclusive(|_: char| true);
+        let shown = shown.map(|text| Glyph {
             id: text
                 .chars()
                 .next()
                 .and_then(|c| sfnt.glyph_for_char(c))
                 .expect("a glyph for it"),
             text,
-        })
-        .collect();
+        });
+        shown.collect()
+    };
     builder.add_page(300.0, 200.0, |page| {
         page.raw(TEMPLATE.as_bytes());
-        assert!(page.glyphs(b"C0", 13.0, 270.0, 185.0, &shown));
+        assert!(page.glyphs(b"C0", 13.0, 270.0, 185.0, &glyphs(&whole)));
+        assert!(page.glyphs(b"C1", 13.0, 240.0, 185.0, &glyphs(other)));
     });
     let input = built("the template", builder);
 
@@ -9094,16 +9103,18 @@ fn replaced_page() -> Vec<u8> {
     let page = editor.page_ref(0).expect("the page");
     let resources = editor.page_resources(page).expect("its resources");
     let fonts = editor.resolve_key(&resources, Name::FONT);
-    let font = fonts
-        .as_dict()
-        .and_then(|fonts| fonts.get_ref(editor.intern(b"C0")));
-    let font = font.expect("the composite font");
-    let Some(Object::Dict(mut dict)) = editor.get(font) else {
-        panic!("a font is a dictionary");
-    };
-    let down = Object::Name(editor.intern(b"Identity-V"));
-    dict.insert(editor.intern(b"Encoding"), down);
-    editor.put(font, Object::Dict(dict));
+    for name in [b"C0", b"C1"] {
+        let font = fonts
+            .as_dict()
+            .and_then(|fonts| fonts.get_ref(editor.intern(name)));
+        let font = font.expect("the composite font");
+        let Some(Object::Dict(mut dict)) = editor.get(font) else {
+            panic!("a font is a dictionary");
+        };
+        let down = Object::Name(editor.intern(b"Identity-V"));
+        dict.insert(editor.intern(b"Encoding"), down);
+        editor.put(font, Object::Dict(dict));
+    }
 
     let page = page_objects::read(&editor, 0).expect("it reads");
     let placeholders = [
@@ -9111,6 +9122,7 @@ fn replaced_page() -> Vec<u8> {
         Placeholder::new("{the whole sum}", sum).aligned(PlaceholderAlign::Right),
         Placeholder::new("{down}", column),
         Placeholder::new("{mark}", mark),
+        Placeholder::new("{place}", place),
     ];
     let faces =
         [whole, arabic].map(|face| FontMetrics::from_bytes(face).expect("the face measures"));
@@ -9128,10 +9140,10 @@ fn replaced_page() -> Vec<u8> {
     assert_eq!(
         made.warnings,
         [
-            shown_in(1, name, "LiberationSans"),
             unseen,
             shown_in(3, sum, "NotoSansArabic-Regular"),
-            shown_in(4, column, "LiberationSans"),
+            shown_in(4, place, "LiberationSans"),
+            shown_in(6, column, "LiberationSans"),
         ]
     );
     let saved = editor.save(&WriteOptions::default());
@@ -9142,24 +9154,27 @@ fn replaced_page() -> Vec<u8> {
     for line in [
         format!("Dear {name}, your {mark}"),
         format!("In all {sum} due"),
-        format!("of {column} on"),
+        format!("Sent from {place}."),
     ] {
         assert!(text.contains(&line), "{line}: {text}");
     }
+    let columns = text.matches(&*format!("of {column} on")).count();
+    assert_eq!(columns, 2, "{text}");
     saved
 }
 
 /// What `a_replaced_page_is_the_same_bytes_on_every_target` hashes: the saved file,
 /// recorded from the first target it runs on, which prints the line to paste, and
 /// held on every other.
-const REPLACED_PAGE: &str = "d472c0acd78581c7ee70e324da1a32a6deccddade4ca2feb792652720774b557";
+const REPLACED_PAGE: &str = "1541f40b53a16c91ba6856b8533a183ead951a204bc730f2cea3cf2b92bfeb71";
 
 /// **A page with its placeholders replaced is the same bytes on every target**
-/// (ED-03.3): [`replaced_page`], by the SHA-256 of its file, which holds what places
-/// each value to its last digit — the number a `TJ` begins it with where it is held to
-/// an edge or the middle, those that have a glyph stand where the shaper has it, the
-/// displacement after it, the metrics a glyph goes down a column by — and the subset
-/// and the widths of each font made for it.
+/// (ED-03.3 and ED-02.6): [`replaced_page`], by the SHA-256 of its file, which holds what
+/// places each value to its last digit — the number a `TJ` begins it with where it is
+/// held to an edge or the middle, those that have a glyph stand where the shaper has it,
+/// the displacement after it, the metrics a glyph goes down a column by —, the subset
+/// and the widths of each font made for it, and each program that gains glyphs with what
+/// its font then says of them.
 #[test]
 fn a_replaced_page_is_the_same_bytes_on_every_target() {
     let hash = sha(&replaced_page());
@@ -10387,7 +10402,7 @@ fn table_exports_are_stable_across_targets() {
 /// fonts, recorded from the first target it runs on, which prints the line to
 /// paste, and held on every other.
 const CORRECTED_TO_UNICODE: &str =
-    "d7297ff1f678ce1913fad616cda0e71fe37796b7c7f976f1611f735c1aa5a238";
+    "2ed7c24ade69051ec8f5e90b8e545d19651f4c5aabec1fc1ac0c8621b47c4e42";
 
 /// Fonts that say nothing of their codes, one for each way a code reaches its
 /// glyph, corrected by the outlines of the committed face

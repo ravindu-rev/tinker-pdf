@@ -270,3 +270,66 @@ fn more_than_one_cmap_holds_is_refused() {
     );
     assert!(!dear.is_dirty());
 }
+
+/// **What would be added is told with nothing written**: which codes, and the stream
+/// the font would name, which is the one that is written where it is asked for.
+#[test]
+fn what_would_be_added_is_told_first() {
+    let mut editor = editor(&document(TWO));
+    let offered = texts(&[(3, "Z"), (4, "B"), (0x0001_0000, "x")]);
+    let (told, stream) = editor
+        .to_unicode_with(FIRST, &offered)
+        .expect("it is a font");
+    assert_eq!(told.added, BTreeSet::from([4]));
+    assert_eq!(told.undefined, BTreeSet::from([0x0001_0000]));
+    let stream = stream.expect("a code is added");
+    assert!(!editor.is_dirty());
+    assert_eq!(editor.add_to_unicode(FIRST, &offered), Ok(told));
+    let font = editor.get(FIRST).expect("the font");
+    let key = editor.intern(b"ToUnicode");
+    let at = font.as_dict().and_then(|font| font.get_ref(key));
+    assert_eq!(editor.stream_bytes(at.expect("one")), Some(stream.data));
+
+    let (told, stream) = editor
+        .to_unicode_with(FIRST, &texts(&[(3, "Z"), (4, "C")]))
+        .expect("it is a font");
+    assert_eq!(told, Default::default());
+    assert!(stream.is_none());
+    let refused = editor.to_unicode_with(DESCENDANT, &offered);
+    assert_eq!(refused.err(), Some(ToUnicodeError::NotAFont));
+}
+
+/// **A control character is no text an encoding gives a code** (Annex D): such a code is
+/// given the text it is offered, and nothing is said of the ones beside it. One a
+/// `/ToUnicode` gives a code stays.
+#[test]
+fn a_code_no_encoding_names_is_given_a_text() {
+    let encoded = |rest: &str| {
+        let named = "/Encoding << /Type /Encoding /Differences [65 /bullet /g17] >>";
+        // As long, so that every object is where the table has it.
+        let win = format!(
+            "{:<width$}",
+            format!("/Encoding /WinAnsiEncoding{rest}"),
+            width = named.len()
+        );
+        let document = String::from_utf8(document(TWO)).expect("it is text");
+        document.replace(named, &win).into_bytes()
+    };
+    let input = encoded("");
+    let mut editor = editor(&input);
+    let offered = texts(&[(1, "\u{3B1}"), (0x81, "\u{3B2}"), (65, "x")]);
+    let done = editor
+        .add_to_unicode(SIMPLE, &offered)
+        .expect("it is a font");
+    assert_eq!(done.added, BTreeSet::from([1, 0x81]));
+    let doc = saved(&editor, &input, WriteMode::Rewrite);
+    let states = states(&doc, SIMPLE, &[1, 0x81, 65]);
+    assert_eq!(states, ["\u{3B1}", "\u{3B2}", "A"]);
+    let (_, cmap) = to_unicode(&doc, SIMPLE);
+    assert!(cmap.contains("\n<01> <03B1>\n<20> <0020>\n"), "{cmap}");
+
+    let input = encoded(" /ToUnicode 9 0 R");
+    let mut editor = self::editor(&input);
+    let done = editor.add_to_unicode(SIMPLE, &texts(&[(3, "x"), (4, "y")]));
+    assert_eq!(done.expect("it is a font").added, BTreeSet::from([4]));
+}

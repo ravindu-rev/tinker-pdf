@@ -15,11 +15,13 @@ use tinker_pdf_cos::{Dict, Name, ObjRef, Object, StreamData};
 use super::carry::Known;
 use super::faces::FaceWarning;
 use super::forms::{rewritten, NewForm, Rewritten};
+use super::gains::Gains;
 use super::plan::{plan, Plans};
 use super::read::Source;
 use super::{Applied, Edit, EditError, ObjectKind, PageObject, PageObjects};
 use crate::drawers::Drawers;
 use crate::redact::plain_stream_dict;
+use crate::subset::Sites;
 use crate::{DocumentEditor, FontMetrics};
 
 /// Applies `edits` to the page `page` was read from.
@@ -59,11 +61,15 @@ pub fn apply(
 /// Applies what `planned` asks of the page `page` was read from, as the editor
 /// has it, `faces` at hand for the text it shows; and hands back what of that its
 /// caller may want to know of, and what `planned` found out on the way.
+///
+/// It is planned again, without what a font or its program could not be given after
+/// all, for as long as that happens: each time another of them is known to gain
+/// nothing.
 pub(super) fn applied<'e, T>(
     editor: &mut DocumentEditor,
     page: &PageObjects,
     faces: &[FontMetrics],
-    planned: impl FnOnce(&Known) -> Result<(Plans<'e>, T), EditError>,
+    planned: impl Fn(&Known) -> Result<(Plans<'e>, T), EditError>,
 ) -> Result<(Applied, Vec<FaceWarning>, T), EditError> {
     let source = &*page.source;
     if !Arc::ptr_eq(&editor.shared_document(), &source.shared.document) {
@@ -73,14 +79,24 @@ pub(super) fn applied<'e, T>(
     let mut counted = counted.lock().unwrap_or_else(PoisonError::into_inner);
     counted.settle(editor);
     unchanged(editor, page, &mut counted)?;
-    let known = Known::of(editor, faces);
-    let (plans, found) = planned(&known)?;
-    if plans.is_empty() {
-        return Ok((Applied::default(), Vec::new(), found));
+    let mut barred = BTreeSet::new();
+    loop {
+        let known = Known::of(editor, faces, Gains::barring(barred.clone()));
+        let (plans, found) = planned(&known)?;
+        if plans.is_empty() {
+            return Ok((Applied::default(), Vec::new(), found));
+        }
+        let mut rewritten = rewritten(editor, page, &plans, &known, &mut counted)?;
+        rewritten.gained = match known.gains.worked_out(editor, &mut counted) {
+            Ok(gained) => gained,
+            Err(more) => {
+                barred.extend(more);
+                continue;
+            }
+        };
+        let applied = write(editor, source, rewritten, &mut counted)?;
+        return Ok((applied, known.faces.warnings(), found));
     }
-    let rewritten = rewritten(editor, page, &plans, &known, &mut counted)?;
-    let applied = write(editor, source, rewritten, &mut counted)?;
-    Ok((applied, known.faces.warnings(), found))
 }
 
 /// Refuses a page the editor no longer has, or whose content, or a form it
@@ -149,7 +165,8 @@ fn forms_of(objects: &[PageObject], forms: &mut BTreeSet<ObjRef>) {
 #[derive(Default)]
 pub(super) struct Uses(Mutex<Counted>);
 
-/// What draws the streams of a document, as an editor had it at one revision.
+/// What draws the streams of a document, and what its fonts are, as an editor had it
+/// at one revision.
 #[derive(Default)]
 pub(super) struct Counted {
     revision: u64,
@@ -159,6 +176,10 @@ pub(super) struct Counted {
     named: Option<HashMap<u32, usize>>,
     /// What draws each form.
     drawers: Option<Drawers>,
+    /// The fonts that name each program.
+    sites: Option<Sites>,
+    /// The `/ToUnicode` each font was given by an edit, which names it alone.
+    maps: HashMap<ObjRef, ObjRef>,
 }
 
 impl Counted {
@@ -184,6 +205,10 @@ impl Counted {
 
     pub(super) fn drawers(&mut self, editor: &DocumentEditor) -> &mut Drawers {
         self.drawers.get_or_insert_with(|| Drawers::read(editor))
+    }
+
+    pub(super) fn sites(&mut self, editor: &DocumentEditor) -> &Sites {
+        self.sites.get_or_insert_with(|| Sites::of(editor))
     }
 }
 
@@ -214,6 +239,7 @@ fn write(
     let Rewritten {
         named: new_objects,
         fonts,
+        gained,
         forms,
         page: replacements,
         resources,
@@ -223,12 +249,13 @@ fn write(
         return Ok(Applied::default());
     }
 
-    let named = counted.named(editor);
     let mut applied = Applied::default();
     // What is written names these already.
     for _ in 0..new_objects {
         editor.allocate();
     }
+    gained.write(editor, &mut counted.maps, &mut applied.written);
+    let named = counted.named(editor);
     for font in fonts {
         font.write(editor);
         applied.written.push(font.object);

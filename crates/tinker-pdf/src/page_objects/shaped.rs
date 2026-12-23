@@ -259,7 +259,7 @@ impl<'s> Styles<'s> {
                     match shows {
                         Shows::Glyphs(glyphs) => {
                             for (own, code) in glyphs {
-                                glyph(run, Some(own.id), code.map(|code| code.code), own.text);
+                                glyph(run, own.id, code.map(|code| code.code), own.text);
                             }
                         }
                         Shows::Codes(codes) => {

@@ -4,10 +4,14 @@
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
-use tinker_pdf::page_objects::{ObjectId, ObjectKind, PageObject, PageObjects, Paragraph, Shaped};
+use tinker_pdf::page_objects::{
+    replace_placeholders, ObjectId, ObjectKind, PageObject, PageObjects, Paragraph, Placeholder,
+    Shaped,
+};
 use tinker_pdf::shaping::{cluster_texts, write_run, Run};
 use tinker_pdf::{
-    Alignment, Document, DocumentBuilder, FontMetrics, PageBuilder, Quad, Tag, WritingMode,
+    Alignment, Document, DocumentBuilder, DocumentEditor, FontMetrics, Glyph, PageBuilder, Quad,
+    Tag, WritingMode,
 };
 use tinker_pdf_font::Sfnt;
 use tinker_pdf_shape::bidi::{self, BaseDirection};
@@ -18,7 +22,10 @@ mod content_grammar_support;
 mod render_support;
 mod text_edit_support;
 mod written_support;
-use text_edit_support::{builder, content, down, in_glyphs, open, read, width, BOLD, SANS, WHOLE};
+use text_edit_support::{
+    builder, content, down, draws_as, fonts, in_glyphs, open, program, read, saved, text, width,
+    BOLD, SANS, WHOLE,
+};
 use written_support::authored;
 
 /// What a line shows by one operator: the text, the name of its font and its size;
@@ -1628,5 +1635,149 @@ fn new_text_is_shaped_with_the_subset() {
             let says: String = shaped.glyphs.iter().map(|glyph| &*glyph.text).collect();
             assert_eq!(says, words.collect::<Vec<_>>().join(" "));
         }
+    }
+}
+
+/// The exit criterion of ED-02.6: **text that needs glyphs its font's subset has not
+/// takes those from the face it was cut from, and no others**. Three of them, of letters
+/// the font has a code for and of ones it has none for, in a font of one byte a code and
+/// in one with a code for every glyph: the page reads as the new text, in the fonts it
+/// had, and is drawn as the builder draws it with those.
+#[test]
+fn the_subset_gains_exactly_the_new_glyphs() {
+    /// What stands before the placeholder on its line, it, and what stands after.
+    const LINE: [&str; 3] = ["Say ", "{x}", " here"];
+    let glyphs_of = |text: &str| glyphs(WHOLE, text);
+    let shows = |page: &mut PageBuilder, font: &str, text: &str, x: f64| {
+        let glyphs = glyphs_of(text);
+        let glyphs = glyphs.iter().map(|(id, text)| Glyph { id: *id, text });
+        let glyphs: Vec<Glyph<'_>> = glyphs.collect();
+        assert!(page.glyphs(font.as_bytes(), 16.0, x, 60.0, &glyphs));
+    };
+    let ends = |text: &str, x: f64| -> f64 {
+        x + text.chars().map(|c| width(WHOLE, c)).sum::<f64>() * 16.0
+    };
+    let after = ends(&LINE[..2].concat(), 20.0);
+    for (font, value) in [
+        ("F0", "yonder"),
+        ("C0", "yonder"),
+        ("F0", "\u{3B1}r\u{3B2} \u{3B3}"),
+        ("C0", "\u{3B1}r\u{3B2} \u{3B3}"),
+    ] {
+        let label = format!("{value} in {font}");
+        let mut builder = DocumentBuilder::new();
+        assert!(builder.add_embedded_font(b"F0", b"LiberationSans", WHOLE));
+        assert!(builder.add_cid_font(b"C0", b"LiberationSans", WHOLE));
+        builder.add_page(400.0, 100.0, |page| match font {
+            "F0" => page.text(b"F0", 16.0, 20.0, 60.0, &LINE.concat()),
+            _ => shows(page, font, &LINE.concat(), 20.0),
+        });
+        let was = authored(&label, builder.finish());
+        let mut editor = was.editor();
+        let held = |editor: &DocumentEditor| {
+            let program = program(editor, 0, font.as_bytes());
+            tinker_pdf_font::glyphs_kept(&program, WHOLE).expect("it is cut from the face")
+        };
+        let (fonts, old) = (fonts(&editor, 0), held(&editor));
+        let needs: BTreeSet<u16> = glyphs_of(value).iter().map(|(id, _)| *id).collect();
+        let new: BTreeSet<u16> = needs.difference(&old).copied().collect();
+        assert_eq!(new.len(), 3, "{label}");
+
+        let page = read(&editor, 0);
+        let values = [Placeholder::new(LINE[1], value)];
+        let made = replace_placeholders(&mut editor, &page, &values, &[metrics(WHOLE)]);
+        let made = made.expect("it is replaced");
+        assert_eq!(made.warnings, [], "{label}");
+        let is = saved(&label, &editor);
+        let editor = is.editor();
+        assert_eq!(held(&editor), &old | &new, "{label}");
+        assert_eq!(text_edit_support::fonts(&editor, 0), fonts, "{label}");
+        let reads = format!("{}{value}{}", LINE[0], LINE[2]);
+        assert_eq!(text(&is, 0).trim(), reads, "{label}");
+
+        let mut builder = DocumentBuilder::new();
+        assert!(builder.add_cid_font(b"C0", b"LiberationSans", WHOLE));
+        builder.add_page(400.0, 100.0, |page| {
+            shows(page, "C0", LINE[0], 20.0);
+            shows(page, "C0", value, ends(LINE[0], 20.0));
+            shows(page, "C0", LINE[2], after);
+        });
+        draws_as(&label, &is, &builder.finish());
+    }
+}
+
+/// **Letters that join are gained as they are drawn**: in the shapes they have beside
+/// one another, which are glyphs no character has, and no others. A character that says
+/// how the ones beside it join draws nothing and is read back.
+#[test]
+fn letters_that_join_are_gained_in_the_shapes_they_have() {
+    /// What is read before the placeholder, it, and what is read after.
+    const LINE: [&str; 3] = [
+        "\u{627}\u{644}\u{633}\u{644}\u{627}\u{645} ",
+        "\u{627}\u{644}\u{645}\u{633}\u{62A}\u{642}\u{628}\u{644}\u{64A}\u{629}",
+        " \u{639}\u{644}\u{64A}\u{643}\u{645}",
+    ];
+    let face: &[u8] = &ARABIC;
+    let sfnt = Sfnt::parse(face).expect("the face reads");
+    let wide = |text: &str| -> f64 {
+        let runs = itemize(
+            text,
+            &bidi::Paragraph::new(text, BaseDirection::RightToLeft),
+        );
+        let runs = runs.iter().map(|run| {
+            let shaped = Shaper::new(&sfnt).shape(text, run);
+            let advances = shaped
+                .glyphs()
+                .iter()
+                .map(|glyph| f64::from(glyph.x_advance));
+            advances.sum::<f64>() / f64::from(shaped.units_per_em())
+        });
+        runs.sum::<f64>() * 20.0
+    };
+    let drawn = |runs: &[(f64, &str)]| -> Vec<u8> {
+        let mut builder = DocumentBuilder::new();
+        assert!(builder.add_cid_font(b"C0", b"NotoSansArabic", face));
+        let mut content = Vec::new();
+        for (x, text) in runs {
+            let run = Run {
+                font: b"C0",
+                shaper: Shaper::new(&sfnt),
+                size: 20.0,
+                matrix: [1.0, 0.0, 0.0, 1.0, *x, 40.0],
+                text,
+                direction: BaseDirection::RightToLeft,
+                colour: None,
+            };
+            assert!(write_run(&mut builder, &mut content, &run));
+        }
+        builder.add_page(400.0, 100.0, |page| page.raw(&content));
+        builder.finish()
+    };
+    // From the left: what is read last, the placeholder, and what is read first.
+    let [begins, placeholder, ends] = LINE;
+    let (right, first) = (20.0 + wide(ends) + wide(placeholder), 20.0);
+    let bytes = drawn(&[(first, &LINE.concat())]);
+    for value in [
+        "\u{645}\u{62D}\u{645}\u{62F}",
+        "\u{645}\u{6CC}\u{200C}\u{62E}\u{648}\u{627}\u{647}\u{645}",
+    ] {
+        let mut editor = authored(value, bytes.clone()).editor();
+        let held = |editor: &DocumentEditor| {
+            let program = program(editor, 0, b"C0");
+            tinker_pdf_font::glyphs_kept(&program, face).expect("it is cut from the face")
+        };
+        let old = held(&editor);
+        let needs: BTreeSet<u16> = glyphs(face, value).iter().map(|(id, _)| *id).collect();
+        assert!(!needs.is_subset(&old), "{value}");
+        let page = read(&editor, 0);
+        let values = [Placeholder::new(placeholder, value)];
+        let made = replace_placeholders(&mut editor, &page, &values, &[metrics(face)]);
+        let made = made.expect("it is replaced");
+        assert_eq!((made.count(0), &made.warnings[..]), (1, &[][..]), "{value}");
+        let is = saved(value, &editor);
+        assert_eq!(held(&is.editor()), &old | &needs, "{value}");
+        assert_eq!(text(&is, 0).trim(), [begins, value, ends].concat());
+        let built = [(first, ends), (right - wide(value), value), (right, begins)];
+        draws_as(value, &is, &drawn(&built));
     }
 }

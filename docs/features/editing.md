@@ -1043,7 +1043,23 @@ template does not have is seen to be missing
   it (`a_value_is_shown_in_its_own_direction`). A value is one line, so a line break
   or a tab in it is a space. One of nothing leaves the place empty, and a run that
   showed nothing else is taken off the page.
-- **What that font cannot show is shown in another face**
+- **What that font has no code for it is given one for**
+  ([design](../design/text-editing.md), "The font a word is set in"), where the program
+  it embeds has the glyph, or where one of `faces` is the full face that program was cut
+  from, which is proven glyph by glyph. The program then gains exactly the glyphs the
+  values need (`the_subset_gains_exactly_the_new_glyphs`), in the shapes letters have
+  where they join (`letters_that_join_are_gained_in_the_shapes_they_have`), and the font
+  says of each new code its name, its width, how it goes down a column and what it reads
+  as (`a_font_of_one_byte_a_code_gains_glyphs_and_codes`,
+  `a_composite_font_gains_glyphs_by_their_cids`,
+  `a_column_gains_glyphs_that_go_down_it`). A font of one byte a code has codes as long
+  as any shows nothing (`a_font_is_given_codes_as_long_as_it_has_any`), and one whose
+  codes are its program's is given glyphs alone
+  (`a_font_whose_codes_are_its_programs_gains_glyphs_alone`). Whatever else the fonts of
+  the document show they show as they did. A font that can be given no more, or whose
+  face's licence allows no subset or keeps it out of a document, stays as it is
+  (`a_font_that_gains_nothing_leaves_the_text_to_another`).
+- **What that font cannot be given is shown in another face**
   ([design](../design/page-objects.md), "A character the run's font lacks"): the
   first of `faces` that draws it, one as heavy and as upright as the font before the
   others, and then one the build carries. A letter and its marks, or whatever else is
@@ -1087,7 +1103,8 @@ template does not have is seen to be missing
 
 The whole list applies or none of it does, and what is written is what `apply` would
 write: the streams that changed, with a copy of a form that something else draws too,
-and before them the fonts made for the values. A character of a value down a column
+and before them the fonts made for the values and what the document's own gained. A
+character of a value down a column
 that neither the run's font nor a face at hand shows is refused as `Edit::Text` refuses
 one, by name and with the run it was for (`a_value_nothing_shows_changes_nothing`), and
 so is a page that is not what was read (`a_page_is_read_again_to_replace_again`). A
@@ -1689,7 +1706,9 @@ text of codes it states none of. The font is given a `/ToUnicode` CMap of its
 own, since another may name the one it had, in the codespace of its encoding;
 and the CMap holds what the font stated already, by its `/ToUnicode` and, for a
 simple font, by its encoding, since a reader that finds one need look no
-further (9.10.2). A code that has a text keeps it. `ToUnicodeAdded` says which
+further (9.10.2). A code that has a text keeps it, and a control character is no
+text an encoding gives: Annex D names no glyph for its code
+(`a_code_no_encoding_names_is_given_a_text`). `ToUnicodeAdded` says which
 codes the font states now and did not before, and which no string of it can
 show (9.7.6.2), and where no code is added nothing is written. The facade's
 `write_matched_to_unicode` calls it with what glyphs read as by their outlines

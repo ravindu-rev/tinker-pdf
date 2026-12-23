@@ -16,6 +16,7 @@ use tinker_pdf::{
     RenderOptions, WriteMode, WriteOptions,
 };
 
+use tinker_pdf_cos::font::{self, Font};
 use tinker_pdf_cos::Resolve;
 
 use crate::written_support::{authored, Handed};
@@ -135,6 +136,22 @@ pub fn fonts_of(editor: &DocumentEditor, resources: &Dict) -> Vec<(Vec<u8>, ObjR
         (name.to_vec(), font.as_objref().expect("a font of its own"))
     });
     fonts.collect()
+}
+
+/// The font `/name` of page `index` as `editor` has it.
+#[track_caller]
+pub fn font(editor: &DocumentEditor, index: u32, name: &[u8]) -> Font {
+    let dict = editor.get(named(editor, index, name));
+    let dict = dict.as_ref().and_then(Object::as_dict);
+    font::read_in(editor, dict.expect("a font is a dictionary"))
+}
+
+/// The program that font embeds.
+#[track_caller]
+pub fn program(editor: &DocumentEditor, index: u32, name: &[u8]) -> Vec<u8> {
+    let embedded = font(editor, index, name).program();
+    let stream = embedded.expect("it embeds one").stream;
+    Resolve::stream_decoded(editor, stream).expect("the program decodes")
 }
 
 /// `bytes` with every composite font its first page names writing down a column
