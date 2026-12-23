@@ -10517,11 +10517,16 @@ impl PageResources {
         };
         let count = image.components;
         let space = self.codec_space(named, usize::from(count), name).or(own);
+        let space = space.ok_or_else(|| format!("JPXDecode with {count} components"))?;
+        let data = match &space {
+            ColorSpace::Indexed { .. } => jpx_indices(&image).into_owned(),
+            _ => image.samples,
+        };
         Ok(Whole {
+            data,
             bits: if image.precision > 8 { 16 } else { 8 },
             size: (image.width, image.height),
-            space: space.ok_or_else(|| format!("JPXDecode with {count} components"))?,
-            data: image.samples,
+            space,
         })
     }
 

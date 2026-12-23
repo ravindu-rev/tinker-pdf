@@ -1684,6 +1684,26 @@ fn a_matte_is_taken_out_of_its_image() {
     let mask = soft("/Matte [.2 .6 1]");
     holds("a codestream", &coded, &codestream, &mask, own);
 
+    // Indices are no colour to be blended, and are what they were coded as in four bits.
+    let codestream = jpx_encode(
+        &JpxSource {
+            width: 8,
+            height: 8,
+            components: 1,
+            precision: 4,
+            signed: false,
+            colour: JpxColour::Unstated,
+            stride: 8,
+            data: &[1; 64],
+        },
+        &JpxOptions::default(),
+    )
+    .expect("a codestream");
+    let chosen = of("[/Indexed /DeviceRGB 2 <000000C85A1E00FF00>]", 8);
+    let coded = format!("{chosen} /Filter /JPXDecode");
+    let mask = soft("/Matte [0]");
+    holds("indices", &coded, &codestream, &mask, own);
+
     // One that is seen as much everywhere, so that a JPEG has it as it is: grey 90 under a
     // black that leaves two fifths of it.
     let jpeg = tinker_pdf_filters::jpeg_encode(
