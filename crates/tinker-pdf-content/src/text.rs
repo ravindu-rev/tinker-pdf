@@ -1651,7 +1651,9 @@ struct PendingLine {
     origin: (f64, f64),
     /// Where the last glyph's box ended along the line — the furthest place
     /// of its corners ([`Frame::along`]) — which is where the pen would be if
-    /// the run continued.
+    /// the run continued. Down a column, where the baseline origin of the next
+    /// glyph would be: the box says where a glyph is drawn, a position vector
+    /// away from the pen (9.7.4.3), and not where that stopped.
     pen: f64,
     /// Where `Tc`, and after a word space `Tw`, left the pen, past
     /// [`Self::pen`], after the last glyph of a horizontal line that holds a
@@ -2943,7 +2945,7 @@ impl TextDevice {
                     && !carried
                     && match wmode {
                         WritingMode::Horizontal => along > line.pen + slack,
-                        WritingMode::Vertical => origin.1 < line.pen - slack,
+                        WritingMode::Vertical => anchor.1 < line.pen - slack,
                     };
                 let elsewhere = turned || far || backwards || (line.wmode != wmode && !same_font);
                 // A line cut only where the pen moved on along the same
@@ -3026,7 +3028,7 @@ impl TextDevice {
             let (nearest, furthest) = line.frame.extent(&quad, bounds);
             line.pen = match wmode {
                 WritingMode::Horizontal => furthest,
-                WritingMode::Vertical => bounds.1.min(bounds.3),
+                WritingMode::Vertical => anchor.1 + t.apply(0.0, -h).1 - origin.1,
             };
             line.word_extent = if blank {
                 None
@@ -3439,6 +3441,47 @@ mod tests {
             "A\nB\n",
             "two text objects far apart on one baseline became one line"
         );
+    }
+
+    /// **A column goes on past a text object's end as a line does**: where the
+    /// next glyph is shown from where the pen stopped, or within half an em of
+    /// it, however long the two are and wherever `Ts` has them drawn; and a
+    /// wider gap begins another, which is what two columns of one table row are
+    /// in vertical writing.
+    #[test]
+    fn a_column_goes_on_across_text_objects() {
+        // Each piece a glyph as many ems long as it says, in an object of its
+        // own, shown from where the one before it left the pen and as far on as
+        // it says, risen by what it says.
+        let lines = |pieces: &[(&str, f64, f64, f64)]| -> Vec<String> {
+            let mut device = TextDevice::new();
+            let state = GraphicsState::new(Matrix::IDENTITY);
+            let mut pen = 700.0;
+            for (text, long, apart, rise) in pieces {
+                pen -= apart * 10.0;
+                // 9.7.4.3: 0.88 of an em up and half the width across.
+                let mut shown = glyph(text, 95.0, pen - 8.8 + rise, 10.0);
+                shown.baseline = (*rise != 0.0).then_some((95.0, pen - 8.8));
+                (shown.vertical, shown.advance) = (true, -10.0 * long);
+                device.show_glyph(&shown, &state);
+                device.end_text();
+                pen -= long * 10.0;
+            }
+            let page = device.finish();
+            page.lines().iter().map(|line| line.text.clone()).collect()
+        };
+        let whole = |text: &'static str| (text, 1.0, 0.0, 0.0);
+        assert_eq!(lines(&[whole("山"), whole("川"), whole("水")]), ["山川水"]);
+        let short = [whole("山"), (" ", 0.25, 0.0, 0.0), whole("川")];
+        assert_eq!(lines(&short), ["山 川"]);
+        let halves = [("a", 0.5, 0.0, 0.0), whole("山"), ("b", 0.5, 0.0, 0.0)];
+        assert_eq!(lines(&halves), ["a山b"]);
+        let risen = [whole("山"), ("川", 1.0, 0.0, -6.0), whole("水")];
+        assert_eq!(lines(&risen), ["山川水"]);
+        let near = [whole("山"), ("川", 1.0, 0.45, 0.0)];
+        assert_eq!(lines(&near), ["山川"]);
+        let apart = [whole("山"), ("川", 1.0, 0.55, 0.0)];
+        assert_eq!(lines(&apart), ["山", "川"]);
     }
 
     /// Each of `pieces` shown as a text object of its own — a word, then a

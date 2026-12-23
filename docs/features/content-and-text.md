@@ -886,7 +886,11 @@ one under a positive scale — is measured on the page's `x` and `y`
 themselves, not by a dot product, so its lines are exactly those the page's
 axes give; so is a vertical line, and one whose direction has no length. The
 rest of a line cut at a word space's stretch, below, is measured along the
-line it is the rest of.
+line it is the rest of. Down a vertical line the pen is followed by the glyphs'
+origins on their baseline, not by their boxes, which stand a position vector
+away from it (9.7.4.3): the next one's is expected an advance below the last
+one's, and a glyph after a text object's end resumes the column where its own
+is no more than half an em further down.
 
 Within right-to-left text, where the pen stopped after a glyph is past the
 glyph's box by the spacing 9.4.4 moved it on by — `Tc` after every glyph,
