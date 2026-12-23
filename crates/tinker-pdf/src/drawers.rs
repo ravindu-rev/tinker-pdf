@@ -181,6 +181,23 @@ impl Drawers {
         page: ObjRef,
         own: impl Fn(Way) -> bool,
     ) -> Option<bool> {
+        self.outside(form, |of| of.num == page.num, own)
+    }
+
+    /// The same of the reading of every page: whether any draws `form` by a way that
+    /// reading does not go.
+    pub(crate) fn beyond(&mut self, form: ObjRef, own: impl Fn(Way) -> bool) -> Option<bool> {
+        self.outside(form, |_| true, own)
+    }
+
+    /// Whether something draws `form` that is no reading of a page that `reads` says is
+    /// read, by the ways `own` says that goes.
+    fn outside(
+        &mut self,
+        form: ObjRef,
+        reads: impl Fn(ObjRef) -> bool,
+        own: impl Fn(Way) -> bool,
+    ) -> Option<bool> {
         // From the form to what draws it, with whether the page's own reading
         // was left on the way.
         let mut waiting: Vec<(Place, bool)> = Vec::new();
@@ -213,7 +230,7 @@ impl Drawers {
                 next += 1;
                 let left = left || !own(way);
                 match &self.met[by].node {
-                    Node::Page(other) if left || other.num != page.num => return Some(true),
+                    Node::Page(page) if left || !reads(*page) => return Some(true),
                     Node::Page(_) => {}
                     Node::Stream(..) if seen.insert((by, left)) => waiting.push((by, left)),
                     Node::Stream(..) => {}

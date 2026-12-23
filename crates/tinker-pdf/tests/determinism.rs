@@ -13665,3 +13665,90 @@ fn a_cleaned_page_is_the_same_bytes_on_every_target() {
          const CLEANED_DOCUMENT: &str = \"{hash}\";\n"
     );
 }
+
+/// What `an_outlined_page_is_the_same_bytes_on_every_target` hashes: the saved
+/// file, recorded from the first target it runs on, which prints the line to
+/// paste, and held on every other.
+const OUTLINED_DOCUMENT: &str = "03034a6ca79d77e02bebc825297a5eeef27608a0222ba0cf1ac2f1c31c2f853d";
+
+/// **Text drawn as outlines is the same bytes on every target** (ED-05.3): one page
+/// and what the glyphs of it draw, by the SHA-256 of the file they are saved in. The
+/// quadratics of an embedded face are raised to cubics and are filled, stroked and
+/// clipped by, turned, raised and stretched; glyphs that overlap and let through what is
+/// under them are one path; and the glyphs of a Type 3 font are what their procedures
+/// draw, written out or as a form. Before it hashes, it holds the page to what it comes
+/// to, so text that stays fails rather than becoming the pin.
+#[test]
+fn an_outlined_page_is_the_same_bytes_on_every_target() {
+    use render_support::{raw_pdf, raw_stream};
+    use tinker_pdf::outline_text::{self, OutlineOptions};
+    use tinker_pdf::WriteOptions;
+
+    let content = b"1 0 0 rg .2 .3 .4 RG .7 w BT /F0 24 Tf 10 160 Td (AB C) Tj 1 Tr (DE) Tj 2 Tr \
+        3.3 Ts 7.7 -40.1 TD 130 Tz (FA) Tj 100 Tz 0 Ts 3 Tr (seen by nobody) Tj ET \
+        q BT /F0 31.4 Tf 5 Tr .9 .2 -.3 1.1 12.3 70 Tm (BC) Tj ET 0 40 200 70 re f Q \
+        q /Half gs BT 0 Tr /F0 40 Tf 100 120 Td [(E) 300 (E)] TJ ET Q \
+        .1 .2 .7 rg BT 0 Tr /T3 21.3 Tf 10 10.1 Td (abc) Tj .9 .1 -.2 1.2 100 20 Tm [(c) -9 (b)] TJ ET";
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << \
+          /Font << /F0 5 0 R /T3 8 0 R >> /ExtGState << /Half << /ca .5 >> >> >> >>"
+            .to_vec(),
+        raw_stream("", content),
+    ];
+    objects.extend(render_support::curvy_font_objects());
+    objects.extend([
+        b"<< /Type /Font /Subtype /Type3 /FontBBox [0 0 9 9] /FontMatrix [.11 0 0 .11 0 0] \
+          /CharProcs << /a 9 0 R /b 10 0 R /c 11 0 R >> /FirstChar 97 /LastChar 99 \
+          /Widths [9 9 9] /Encoding << /Differences [97 /a /b /c] >> \
+          /Resources << /XObject << /Box 12 0 R >> >> >>"
+            .to_vec(),
+        raw_stream(
+            "",
+            b"9 0 d0 0 .5 0 rg 1 1 7.3 6 re f 0 0 .6 RG 2 2 m 6 7 l S",
+        ),
+        raw_stream(
+            "",
+            b"9 0 0 0 8 8 d1 1 0 0 rg 8 0 0 8 0 0 cm BI /W 8 /H 8 /IM true /F /AHx ID \
+              3C42A58199A5423C> EI",
+        ),
+        raw_stream("", b"9 0 d0 /Box Do"),
+        raw_stream(
+            "/Type /XObject /Subtype /Form /BBox [0 0 8 8] /Resources << /Font << /F0 5 0 R >> >>",
+            b".4 g 0 0 8 4 re f BT /F0 3 Tf 1 5 Td (D) Tj ET",
+        ),
+    ]);
+    let input = raw_pdf(&objects);
+    let document = Document::open(input.clone()).expect("it opens");
+    let mut editor = document.editor();
+    let report = outline_text::apply(&mut editor, &OutlineOptions::default());
+    let report = report.expect("it reads back");
+    assert_eq!(
+        (report.outlined, report.dropped, report.left.len()),
+        (18, 14, 0),
+        "{report:?}"
+    );
+    let content = page_content(&editor, 0).remove(0).1;
+    let content = String::from_utf8(content).expect("ASCII");
+    let count = |operator: &str| content.lines().filter(|l| l.ends_with(operator)).count();
+    let counted = ["BT", " Tj", " c", "f", "S", "B", "W", " Do", " EI"].map(count);
+    assert_eq!(counted, [0, 0, 26, 4, 5, 2, 1, 2, 2], "{content}");
+
+    let saved = editor.save(&WriteOptions {
+        mode: tinker_pdf::WriteMode::Rewrite,
+        garbage_collect: true,
+        ..WriteOptions::default()
+    });
+    written_support::rewritten("a page of outlines", &input, saved.clone());
+    let after = Document::open(saved.clone()).expect("what was saved opens");
+    assert!(after.fonts().is_empty());
+    let hash = sha(&saved);
+    assert_eq!(
+        hash, OUTLINED_DOCUMENT,
+        "the document of outlines is not the bytes it was. If two targets disagree, \
+         this is a determinism bug; if what a conversion writes changed on purpose, \
+         read the content first, then paste:\n\n\
+         const OUTLINED_DOCUMENT: &str = \"{hash}\";\n"
+    );
+}

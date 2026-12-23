@@ -27,12 +27,13 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use tinker_pdf_content::filter::{Edits, Place};
+use tinker_pdf_content::splice::MAX_REPLACED_BYTES;
 use tinker_pdf_content::{
     write_number, write_operation, BlendMode, FontSource, Glyph, GraphicsState, Matrix, Operation,
     TextObjects, TextRenderMode, Token, MAX_PATH_SEGMENTS, MAX_SAVED_STATES,
@@ -41,7 +42,10 @@ use tinker_pdf_cos::{Dict, Name, ObjRef, Object, Resolve};
 use tinker_pdf_font::{Outline, Segment};
 use tinker_pdf_render::GlyphSource;
 
-use crate::content_filter::{without, CameTo, Drawn, DrawnFilter, FilterError, How, Pass, Running};
+use crate::content_filter::{
+    bounds_of, corners, inverse, is_bounded, without, Bounds, CameTo, Drawn, DrawnFilter,
+    FilterError, Flat, How, Pass, Running, EVERYWHERE, MAX_OPEN_SAVES,
+};
 use crate::drawers::Way;
 use crate::fonts::{Faces, FontProvider};
 use crate::nested::Nested;
@@ -76,8 +80,9 @@ pub struct OutlineReport {
     /// one that is drawn in more ways than one; and each page and each resource
     /// dictionary that names something else than it did.
     pub written: Vec<ObjRef>,
-    /// How many glyphs are drawn as their outlines now, those of a stream that is
-    /// drawn more than once counted once.
+    /// How many glyphs are drawn as their outlines now, or by the operators of their
+    /// procedures where the font is a Type 3 font; those of a stream that is drawn more
+    /// than once counted once.
     pub outlined: usize,
     /// How many glyphs are gone that were shown and painted nothing: those of the
     /// invisible rendering mode, as a scanned page's text layer has them.
@@ -100,7 +105,9 @@ pub struct TextLeft {
 #[non_exhaustive]
 pub enum WhyLeft {
     /// A glyph of it has no outline: its font has no program and no face stands in
-    /// for it, or the program draws the glyph with something else.
+    /// for it, or the program draws the glyph with something else. Or it is a procedure
+    /// of a Type 3 font that is not run: it does not decode, or stands deeper in other
+    /// streams than any is run.
     NoOutline,
     /// Its rendering mode adds it to the clipping path in a way that no path written
     /// at the `ET` repeats: it is shown at another flatness than is in force there, or
@@ -116,6 +123,10 @@ pub enum WhyLeft {
     /// shown outside a text object, where the last one left the text matrix, or a
     /// path begun from the current point.
     Follows,
+    /// A stream the page draws draws itself, which is drawn once (8.10): the procedure
+    /// of a glyph that stays would draw it once more where what is around it is drawn by
+    /// another stream.
+    DrawsItself,
     /// It is not read: a stream of the page does not decode, or it is shown with
     /// more operands than are read of an operator.
     Unread,
@@ -125,6 +136,30 @@ pub enum WhyLeft {
     /// for a path of more than [`tinker_pdf_content::MAX_PATH_SEGMENTS`], or shows
     /// more glyphs at once than are held of one, which is a million.
     TooLarge,
+}
+
+impl fmt::Display for TextLeft {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let TextLeft { within, why } = self;
+        write!(f, "{} {} R keeps text: {why}", within.num, within.gen)
+    }
+}
+
+impl fmt::Display for WhyLeft {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            WhyLeft::NoOutline => "a glyph of it has no outline",
+            WhyLeft::Clips => "no path at the end of its text object clips as it does",
+            WhyLeft::Overlaps => {
+                "it lets through what is under it where it is painted twice (9.3.8)"
+            }
+            WhyLeft::InPath => "it is shown while a path is under construction",
+            WhyLeft::Follows => "something goes on from where it ends",
+            WhyLeft::DrawsItself => "what draws it draws itself",
+            WhyLeft::Unread => "it is not read whole",
+            WhyLeft::TooLarge => "it would come out larger than it may",
+        })
+    }
 }
 
 /// Draws the text of every page as outlines, and that of everything the pages
@@ -148,6 +183,8 @@ pub fn apply(
     let mut report = outlines.report(applied.written);
     if report.left.is_empty() {
         name_no_font(editor, &mut report.written);
+        let mut seen = BTreeSet::new();
+        report.written.retain(|object| seen.insert(*object));
     }
     Ok(report)
 }
@@ -224,10 +261,6 @@ fn fontless(editor: &DocumentEditor, resources: &Dict) -> Option<Dict> {
     (has_changed || made.len() < resources.len()).then_some(made)
 }
 
-/// How many saves may be open where a glyph gets one of its own: Annex C, and
-/// PDF/A with it, let 28 be.
-const MAX_OPEN_SAVES: usize = 27;
-
 /// How many glyphs of a text object are held: of one operator, of those that clip
 /// together at its `ET` (9.3.6), and of those told apart where it is painted as one
 /// (9.3.8); and how many pairs of these are compared.
@@ -239,22 +272,6 @@ const UNITS: [f64; 13] = [
     1000.0, 2048.0, 1024.0, 4096.0, 2000.0, 500.0, 256.0, 512.0, 2500.0, 3000.0, 5000.0, 8192.0,
     16384.0,
 ];
-
-/// A box: its left, bottom, right and top.
-type Bounds = [f64; 4];
-
-/// The box of `points`; none of none.
-fn bounds_of(points: impl IntoIterator<Item = (f64, f64)>) -> Option<Bounds> {
-    points.into_iter().fold(None, |bounds, (x, y)| {
-        let [x0, y0, x1, y1] = bounds.unwrap_or([x, y, x, y]);
-        Some([x0.min(x), y0.min(y), x1.max(x), y1.max(y)])
-    })
-}
-
-/// The corners of a box, in turn.
-fn corners([x0, y0, x1, y1]: Bounds) -> [(f64, f64); 4] {
-    [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
-}
 
 /// A glyph's outline as a path has it.
 struct Shape {
@@ -538,40 +555,62 @@ struct TextObject {
     is_crowded: bool,
     /// How many paths it is painted in so far.
     paths: usize,
+    /// The forms that draw glyphs of it, and what is in those.
+    forms: Vec<ObjRef>,
+    below: Tally,
 }
 
 impl TextObject {
-    /// Takes the box of `glyph`, drawn with a pen that reaches `pen` from its path,
-    /// as one of a path of its own.
-    fn take(&mut self, glyph: &Placed, pen: f64) {
+    /// Takes the box `bounds` in the space of a glyph that `to_user` puts in its
+    /// place, drawn with a pen that reaches `pen` from it, as one of a path of its own.
+    fn take(&mut self, bounds: Bounds, to_user: &Matrix, pen: f64) {
         if self.boxes.len() >= MAX_BOXES {
             self.is_crowded = true;
+            return;
+        }
+        self.paths += 1;
+        if !is_bounded(&bounds) {
+            self.boxes.push((EVERYWHERE, self.paths));
             return;
         }
         let upright = *self.upright.get_or_insert_with(|| {
             let turned = Matrix {
                 e: 0.0,
                 f: 0.0,
-                ..glyph.to_user
+                ..*to_user
             };
             inverse(&turned).unwrap_or(Matrix::IDENTITY)
         });
-        let to = glyph.to_user.then(&upright);
-        let points = corners(glyph.shape.bounds).map(|(x, y)| to.apply(x, y));
+        let to = to_user.then(&upright);
+        let points = corners(bounds).map(|(x, y)| to.apply(x, y));
         let across = pen * upright.a.hypot(upright.c);
         let up = pen * upright.b.hypot(upright.d);
         if let Some([x0, y0, x1, y1]) = bounds_of(points) {
-            self.paths += 1;
             let bounds = [x0 - across, y0 - up, x1 + across, y1 + up];
             self.boxes.push((bounds, self.paths));
         }
     }
 }
 
+/// The glyphs an operator shows of a Type 3 font, as what draws them draws them.
+#[derive(Default)]
+struct Flats {
+    count: usize,
+    /// The operators that do.
+    content: Vec<u8>,
+    /// The boxes of what they paint, each with where its glyph stands.
+    boxes: Vec<(Bounds, Matrix)>,
+    /// Whether one of them is painted in more than one paint.
+    is_mixed: bool,
+    forms: Vec<ObjRef>,
+    below: Tally,
+}
+
 /// What the operator at hand shows.
 #[derive(Default)]
 struct Shown {
     glyphs: Vec<Placed>,
+    flats: Flats,
     paint: Paint,
     /// Whether they clip too, and the transformation matrix and the flatness they
     /// are shown under.
@@ -631,15 +670,15 @@ struct Mark {
 /// What a conversion came to, of one stream and those it draws.
 #[derive(Default)]
 struct Tally {
-    outlined: usize,
-    dropped: usize,
+    /// By each page and each stream, how many glyphs in it are outlines now, and how
+    /// many are gone.
+    glyphs: BTreeMap<ObjRef, (usize, usize)>,
     left: BTreeSet<TextLeft>,
 }
 
 impl Tally {
     fn add(&mut self, other: Tally) {
-        self.outlined += other.outlined;
-        self.dropped += other.dropped;
+        self.glyphs.extend(other.glyphs);
         self.left.extend(other.left);
     }
 }
@@ -647,8 +686,8 @@ impl Tally {
 /// What is held of one stream.
 #[derive(Default)]
 struct Held {
-    /// How many saves were open where the stream began.
-    begun: usize,
+    /// How many saves are open where the operator at hand stands.
+    saves: usize,
     /// How many `BT` are open, and how many were at each save open here. A restore
     /// ends the text objects begun since its save.
     texts: usize,
@@ -690,6 +729,8 @@ struct Held {
     /// text matrix or an outline the current point: nothing is converted of what it
     /// may be.
     follows: bool,
+    /// Whether text stays that may draw once more what draws itself: likewise.
+    repeats: bool,
     /// Whether text is left in something it draws.
     is_left_below: bool,
     below: Tally,
@@ -703,10 +744,11 @@ struct Outlines {
 
 impl Outlines {
     fn report(self, written: Vec<ObjRef>) -> OutlineReport {
+        let each = self.tally.glyphs.values();
         OutlineReport {
             written,
-            outlined: self.tally.outlined,
-            dropped: self.tally.dropped,
+            outlined: each.clone().map(|(outlined, _)| outlined).sum(),
+            dropped: each.map(|(_, dropped)| dropped).sum(),
             left: self.tally.left.into_iter().collect(),
         }
     }
@@ -750,19 +792,6 @@ fn paints(operation: &Operation<'_>) -> Option<Paint> {
     Some(Paint { fills, strokes })
 }
 
-fn inverse(m: &Matrix) -> Option<Matrix> {
-    let det = m.a * m.d - m.b * m.c;
-    let inverse = Matrix {
-        a: m.d / det,
-        b: -m.b / det,
-        c: -m.c / det,
-        d: m.a / det,
-        e: (m.c * m.f - m.d * m.e) / det,
-        f: (m.b * m.e - m.a * m.f) / det,
-    };
-    (det != 0.0 && inverse.is_finite()).then_some(inverse)
-}
-
 /// Whether nothing is drawn of `glyph` whatever face draws it: it is known to
 /// stand for a space.
 fn is_space(glyph: &Glyph) -> bool {
@@ -783,7 +812,7 @@ impl Held {
         // The last boxes taken are theirs.
         let from = object.boxes.len().saturating_sub(waiting.len());
         let own = object.boxes.get_mut(from..).unwrap_or_default();
-        let saves = self.begun + self.saved.len();
+        let saves = self.saves;
         if !overlap(&mut own.to_vec()) {
             let each = |out: &mut Vec<u8>| waiting.iter().for_each(|g| g.paint(out, paint, saves));
             edits.write_with(each);
@@ -925,18 +954,23 @@ impl Held {
             return;
         }
         let clips = shown.clips && shown.is_drawn;
-        object.converts |= clips || shown.dropped > 0 || !shown.glyphs.is_empty();
+        let glyphs = shown.glyphs.len() + shown.flats.count;
+        object.converts |= clips || shown.dropped > 0 || glyphs > 0;
         object.dropped += shown.dropped;
-        object.outlined += shown.glyphs.len();
+        object.outlined += glyphs;
         if clips {
             self.clips_by(&shown);
+        }
+        if shown.flats.count > 0 {
+            self.draw(shown.flats, edits);
+            return;
         }
         let object = &mut self.object;
         if !shown.paint.paints() || shown.glyphs.is_empty() {
             return;
         }
         for glyph in &shown.glyphs {
-            object.take(glyph, shown.pen);
+            object.take(glyph.shape.bounds, &glyph.to_user, shown.pen);
         }
         if object.knocks_out && object.is_crowded {
             object.whole.get_or_insert(WhyLeft::Overlaps);
@@ -949,12 +983,28 @@ impl Held {
             return;
         }
         (self.has_moved, self.begins_moved) = (true, true);
-        let saves = self.begun + self.saved.len();
+        let saves = self.saves;
         edits.write_with(|out| {
             for glyph in &shown.glyphs {
                 glyph.paint(out, shown.paint, saves);
             }
         });
+    }
+
+    /// Has what draws `flats` stand where they were shown.
+    fn draw(&mut self, flats: Flats, edits: &mut Edits) {
+        self.flush(edits);
+        let object = &mut self.object;
+        // What it paints is painted together, and each paint of its own alone.
+        object.is_mixed |= flats.is_mixed;
+        for (bounds, to_user) in flats.boxes {
+            object.take(bounds, &to_user, 0.0);
+        }
+        object.forms.extend(flats.forms);
+        object.below.add(flats.below);
+        if object.whole.is_none() {
+            edits.write_bytes(&flats.content);
+        }
     }
 
     /// `operation` adds to the path under construction (8.5.2), where its operands
@@ -1007,7 +1057,7 @@ impl Held {
         if is_one && (is_mixed || overlap(&mut object.boxes)) {
             object.whole = Some(WhyLeft::Overlaps);
         }
-        if !object.is_open && object.whole.is_some() {
+        if object.whole.is_some() && !object.is_open {
             // Where it stands is what the objects before it leave.
             self.follows = true;
         }
@@ -1022,8 +1072,8 @@ impl Held {
     }
 
     /// The stream has ended: what stands of its operators and of what was written
-    /// for them is known.
-    fn finish(&mut self, edits: &mut Edits) {
+    /// for them is known. The forms that draw what stands.
+    fn finish(&mut self, edits: &mut Edits) -> Vec<ObjRef> {
         let is_left = self.is_left();
         for mark in std::mem::take(&mut self.marks) {
             let object = self.objects.get(mark.object);
@@ -1041,6 +1091,29 @@ impl Held {
                 (Kind::State, _, _) | (Kind::Other, false, _) => {}
             }
         }
+        let converted = self.objects.iter_mut();
+        let converted = converted.filter(|object| object.whole.is_none());
+        converted
+            .flat_map(|o| std::mem::take(&mut o.forms))
+            .collect()
+    }
+
+    /// What it came to, by itself and with what it draws, where it is `within`.
+    fn tally(self, within: ObjRef) -> Tally {
+        let mut tally = self.below;
+        let (mut outlined, mut dropped) = (0, 0);
+        for object in self.objects {
+            if let Some(why) = object.whole.or(object.left).filter(|_| object.is_text) {
+                tally.left.insert(TextLeft { within, why });
+            }
+            if object.whole.is_none() {
+                outlined += object.outlined;
+                dropped += object.dropped;
+                tally.add(object.below);
+            }
+        }
+        tally.glyphs.insert(within, (outlined, dropped));
+        tally
     }
 }
 
@@ -1109,11 +1182,9 @@ impl DrawnFilter for Outlines {
 
     fn begin(&mut self, how: How, around: Option<&mut Running<Held>>) -> Held {
         let around = around.map(|around| &around.held);
-        let begun = around.map_or(0, |around| around.begun + around.saved.len() + 1);
         let is_mask = how == How::Mask;
         let is_within = |around: &Held| !is_mask && (around.is_within || around.object.is_open);
         Held {
-            begun,
             is_mask,
             is_within: around.is_some_and(is_within),
             is_clip: around.is_some_and(|around| around.is_clip),
@@ -1129,6 +1200,7 @@ impl DrawnFilter for Outlines {
         operation: &Operation<'_>,
         state: &GraphicsState,
     ) {
+        at.held.saves = at.saves();
         let (held, edits) = (&mut at.held, &mut at.edits);
         let own = edits.place();
         let mut gone = own.clone();
@@ -1191,6 +1263,11 @@ impl DrawnFilter for Outlines {
         };
         let sets = sets(operation);
         held.shown = shows(operation, state);
+        if let Some(shown) = held.shown.as_mut().filter(|shown| shown.clips) {
+            // No rendering mode has an effect on the text of a Type 3 font (9.3.6).
+            let font = state.text.font.as_deref().unwrap_or_default();
+            shown.clips = FontSource::type3_matrix(&*at.names, font).is_none();
+        }
         if !sets.is_empty() || held.shown.is_some() {
             edits.keep();
         }
@@ -1217,10 +1294,13 @@ impl DrawnFilter for Outlines {
             return;
         };
         shown.is_drawn = true;
-        let Drawn::Glyph(glyph, to_user, state) = drawn else {
-            // No rendering mode has an effect on it (9.3.6).
-            (shown.left, shown.clips) = (Some(WhyLeft::NoOutline), false);
-            return;
+        let (glyph, to_user, state) = match drawn {
+            Drawn::Glyph(glyph, to_user, state) => (glyph, to_user, state),
+            Drawn::Procedure => {
+                shown.left = Some(WhyLeft::NoOutline);
+                return;
+            }
+            Drawn::Nothing => return,
         };
         if state.text.render_mode == TextRenderMode::Invisible {
             shown.dropped += 1;
@@ -1240,6 +1320,7 @@ impl DrawnFilter for Outlines {
         let shape = match shape {
             Some(shape) => shape.clone(),
             None if is_space(glyph) => None,
+            None if at.names.lacks_procedure(glyph.font_id, glyph.code) => None,
             None => {
                 shown.left = Some(WhyLeft::NoOutline);
                 None
@@ -1249,6 +1330,51 @@ impl DrawnFilter for Outlines {
         if let Some(placed) = placed.filter(Placed::is_there) {
             shown.knocks_out |= knocks_out(state, shown.paint);
             shown.glyphs.push(placed);
+        }
+    }
+
+    fn enters(&self, at: &Running<Held>) -> bool {
+        let held = &at.held;
+        let is_let = held.object.whole.is_none() && !held.is_path && !held.is_clip;
+        is_let
+            && held
+                .shown
+                .as_ref()
+                .is_some_and(|shown| shown.left.is_none())
+    }
+
+    fn keeps_glyphs(&self) -> bool {
+        !self.tally.left.is_empty()
+    }
+
+    fn flattened(&mut self, held: Held, flat: Flat, around: &mut Running<Held>) {
+        let around = &mut around.held;
+        // Text that stays in it takes the state of what shows it, and what it leaves of
+        // the current point and of a clip that waits stays.
+        around.is_left_below |= held.is_left();
+        around.follows |= held.follows;
+        around.is_clip = held.is_clip;
+        (around.has_moved, around.begins_moved) = (held.has_moved, held.begins_moved);
+        let Some(shown) = &mut around.shown else {
+            return;
+        };
+        shown.is_drawn = true;
+        shown.knocks_out |= held.knocks_out;
+        let flats = &mut shown.flats;
+        flats.is_mixed |= flat.paints > 1;
+        flats
+            .boxes
+            .extend(flat.bounds.map(|bounds| (bounds, flat.to_user)));
+        if let Some(within) = flat.form {
+            flats.below.add(held.tally(within));
+        }
+        if !flat.content.is_empty() {
+            flats.count += 1;
+            flats.forms.extend(flat.form);
+            flats.content.extend_from_slice(&flat.content);
+        }
+        if flats.count > MAX_BOXES || flats.content.len() > MAX_REPLACED_BYTES {
+            around.object.whole.get_or_insert(WhyLeft::TooLarge);
         }
     }
 
@@ -1278,58 +1404,43 @@ impl DrawnFilter for Outlines {
             held.close();
         }
         if ends == Some(Ends::Stream) {
-            held.finish(edits);
+            let forms = held.finish(edits);
+            forms.into_iter().for_each(|form| at.keeps(form));
         }
     }
 
-    fn declines(&self, held: &Held) -> bool {
-        held.follows
+    fn declines(&self, held: &mut Held, repeats: bool) -> bool {
+        held.repeats = repeats && held.is_left();
+        held.repeats || held.follows
     }
 
     fn ended(&mut self, held: Held, came_to: CameTo, around: Option<&mut Running<Held>>) {
-        let is_left = held.is_left();
-        let mut tally = held.below;
-        let mut stays = |within, why| {
-            tally.left.insert(TextLeft { within, why });
-        };
-        match came_to {
-            CameTo::New(within) => {
-                for object in held.objects.iter().filter(|object| object.is_text) {
-                    if let Some(why) = object.whole.or(object.left) {
-                        stays(within, why);
-                    }
-                }
-                let converted = held.objects.iter().filter(|object| object.whole.is_none());
-                for object in converted {
-                    tally.outlined += object.outlined;
-                    tally.dropped += object.dropped;
-                }
+        if let Some(around) = around {
+            let around = &mut around.held;
+            around.is_left_below |= held.is_left();
+            if held.knocks_out && !held.is_mask {
+                around.paints_through();
             }
-            CameTo::Known => {}
-            CameTo::Refused(within) => {
-                let why = match held.follows {
-                    true => WhyLeft::Follows,
-                    false => WhyLeft::TooLarge,
-                };
-                tally = Tally::default();
-                tally.left.insert(TextLeft { within, why });
+            // A clip that waits goes into a form and comes out of it, and so does the
+            // current point.
+            around.is_clip = held.is_clip;
+            (around.has_moved, around.begins_moved) = (held.has_moved, held.begins_moved);
+            around.follows |= held.follows;
+            if let CameTo::This(within) = came_to {
+                around.below.add(held.tally(within));
             }
-            CameTo::Unread(within) => stays(within, WhyLeft::Unread),
-        }
-        let Some(around) = around else {
-            self.tally.add(tally);
             return;
-        };
-        let around = &mut around.held;
-        around.below.add(tally);
-        around.is_left_below |= is_left;
-        if held.knocks_out && !held.is_mask {
-            around.paints_through();
         }
-        // A clip that waits goes into a form and comes out of it, and so does the
-        // current point.
-        around.is_clip = held.is_clip;
-        (around.has_moved, around.begins_moved) = (held.has_moved, held.begins_moved);
-        around.follows |= held.follows;
+        let stays = |within, why| Tally {
+            left: BTreeSet::from([TextLeft { within, why }]),
+            ..Tally::default()
+        };
+        self.tally.add(match came_to {
+            CameTo::This(within) => held.tally(within),
+            CameTo::Refused(within) if held.repeats => stays(within, WhyLeft::DrawsItself),
+            CameTo::Refused(within) if held.follows => stays(within, WhyLeft::Follows),
+            CameTo::Refused(within) => stays(within, WhyLeft::TooLarge),
+            CameTo::Unread(within) => stays(within, WhyLeft::Unread),
+        });
     }
 }

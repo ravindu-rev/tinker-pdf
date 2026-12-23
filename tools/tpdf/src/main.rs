@@ -6,11 +6,12 @@
 //! runner needs has to be reachable from here; and its write half (`writing`)
 //! is how a person merges, converts, splits, rotates, encrypts, decrypts,
 //! attaches to, stamps, sanitises, cleans and puts headers, footers, Bates
-//! numbers and watermarks on a document, and makes one out of the text of its
-//! pages, without writing Rust either — each a wrapper over the facade (ruling
-//! 11), with the two refusals of its own that `writing`'s documentation names
-//! and the facade does not make yet — `annots` is how they see what a document
-//! is marked up with and take it out, and `barcode` is how one makes a symbol.
+//! numbers and watermarks on a document, draws its text as outlines, and makes
+//! one out of the text of its pages, without writing Rust either — each a
+//! wrapper over the facade (ruling 11), with the two refusals of its own that
+//! `writing`'s documentation names and the facade does not make yet — `annots`
+//! is how they see what a document is marked up with and take it out, and
+//! `barcode` is how one makes a symbol.
 //!
 //! Argument parsing is hand-rolled along with everything else. It is a
 //! sub-command, of two words for one of [`FAMILIES`], plus flags, which needs
@@ -132,6 +133,8 @@ takes the image flags too):
                            [--update | --remove]
   tpdf clean    <file.pdf> --out FILE [--normalise] [--balance] [--colours]
                            [--isolate]
+  tpdf outline-text <file.pdf> --out FILE [--fonts PATH]
+                           [--metric-matching on|off]
   tpdf annots remove <file.pdf> --out FILE [--page N | --pages LIST]
                            [--number LIST] [--subtype LIST] [--all]
 
@@ -546,8 +549,9 @@ directory, which is the only thing here that pays for a font program: the
 listing itself reads names and never a stream.
 
 Do not confuse it with the `--fonts` flag above. `fonts` *reads* the faces a
-document carries; `--fonts` *supplies* faces to `render` and `probe` for a
-document that carries none, which is the opposite direction.
+document carries; `--fonts` *supplies* faces to `render`, `probe` and
+`outline-text` for a document that carries none, which is the opposite
+direction.
 
 `objects` is the view underneath every other command: what the engine
 actually parsed, object by object. It is what a corpus failure gets looked
@@ -616,11 +620,11 @@ split left out or the scripts a sanitise removed would still be in the file.
 A signature over the original bytes does not cover the new ones.
 
 A writing command refuses a flag it would ignore rather than writing the file
-without it — `--fonts` (faces to draw with; the font policy is
-`--font-policy`), another command's flags, or `--password` on an input that is
-not encrypted — and refuses a page `--pages` names twice, which `rotate` would
-turn twice and `stamp` stamp twice. `split` pieces may overlap; the same piece
-twice is refused.
+without it — `--fonts` but with `outline-text` (faces to draw with; the font
+policy is `--font-policy`), another command's flags, or `--password` on an
+input that is not encrypted — and refuses a page `--pages` names twice, which
+`rotate` would turn twice and `stamp` stamp twice. `split` pieces may overlap;
+the same piece twice is refused.
 
 `create` makes a document of the text of its pages: the operators of their
 content as they are typed, and in comments that begin with %@ what a page has
@@ -654,6 +658,13 @@ outside the page tree. `split` is not a redaction.
 page, and of every stream the pages name, plainly, with every `q` given its
 `Q`, without the colours nothing is painted in, and with what a page's content
 leaves set or open closed at its end. It prints how much of each it did.
+
+`outline-text` draws the text of every page, and of all that the pages draw, as
+the outlines of its glyphs: the file shows the same, reads as no text and holds
+no font but those its form fields are filled in with. Text whose font the file
+does not carry is drawn in the faces `--fonts` names, as `render` draws it. Text
+it cannot draw so stays text, and each page or stream that keeps some is printed
+with the reason.
 
 `collate` puts the two sides of a stack of sheets together that a scanner read
 one side at a time: every front, and after them every back, in one file, or the
@@ -744,6 +755,7 @@ fn main() -> ExitCode {
         "bates" => writing::print(&options, writing::bates(&options)),
         "watermark" => writing::print(&options, writing::watermark(&options)),
         "clean" => writing::print(&options, writing::clean(&options)),
+        "outline-text" => writing::print(&options, writing::outline_text(&options)),
         "annots remove" => writing::print(&options, annots::remove(&options)),
         other => Err(format!("unknown command `{other}`; try --help")),
     };

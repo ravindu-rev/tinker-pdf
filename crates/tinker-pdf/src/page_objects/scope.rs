@@ -204,6 +204,8 @@ pub(crate) struct Scope {
     next: HashMap<(Name, Vec<u8>), usize>,
     /// The graphics states added, by what each sets.
     states: HashMap<Vec<u8>, Name>,
+    /// The names that forms are to have which are not added yet.
+    reserved: HashMap<ObjRef, Name>,
 }
 
 impl Scope {
@@ -213,6 +215,7 @@ impl Scope {
             added: Vec::new(),
             next: HashMap::new(),
             states: HashMap::new(),
+            reserved: HashMap::new(),
         }
     }
 
@@ -326,6 +329,28 @@ impl Scope {
         self.register(editor, category, prefix, object)
     }
 
+    /// The name the form `form` has, or is to have once it is kept ([`Scope::keep`]):
+    /// nothing else is given it.
+    pub(crate) fn reserve(&mut self, editor: &DocumentEditor, form: ObjRef) -> Vec<u8> {
+        if let Some(name) = self.name_of(editor, Name::XOBJECT, &Object::Ref(form)) {
+            return name;
+        }
+        let reserved = self.reserved.get(&form);
+        if let Some(name) = reserved.and_then(|name| bytes_of(editor, *name)) {
+            return name;
+        }
+        let name = self.unused(editor, Name::XOBJECT, b"Glyph");
+        self.reserved.insert(form, editor.intern(&name));
+        name
+    }
+
+    /// Has the form `form` have the name that was reserved for it.
+    pub(crate) fn keep(&mut self, form: ObjRef) {
+        if let Some(name) = self.reserved.remove(&form) {
+            self.add(Name::XOBJECT, name, Object::Ref(form));
+        }
+    }
+
     /// Names `object` in `category` under a new name beginning with `prefix`.
     fn register(
         &mut self,
@@ -334,6 +359,13 @@ impl Scope {
         prefix: &[u8],
         object: Object,
     ) -> Vec<u8> {
+        let name = self.unused(editor, category, prefix);
+        self.add(category, editor.intern(&name), object);
+        name
+    }
+
+    /// A name in `category` beginning with `prefix` that nothing has, given once.
+    fn unused(&mut self, editor: &DocumentEditor, category: Name, prefix: &[u8]) -> Vec<u8> {
         let beginning = (category, prefix.to_vec());
         // Only so many are taken, and none is ever let go.
         let mut number = self.next.get(&beginning).copied().unwrap_or(0);
@@ -345,7 +377,6 @@ impl Scope {
             }
         };
         self.next.insert(beginning, number);
-        self.add(category, editor.intern(&name), object);
         name
     }
 
@@ -394,6 +425,13 @@ fn what_it_sets(editor: &DocumentEditor, state: &Dict) -> Vec<u8> {
     }
     let mut out = Vec::new();
     spell(&mut out, &Object::Dict(sets));
+    out
+}
+
+/// `dict` spelled: two are spelled alike only where they say the same.
+pub(crate) fn spelled(dict: &Dict) -> Vec<u8> {
+    let mut out = Vec::new();
+    spell(&mut out, &Object::Dict(dict.clone()));
     out
 }
 

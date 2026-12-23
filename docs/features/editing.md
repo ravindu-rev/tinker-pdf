@@ -1569,14 +1569,27 @@ that makes an appearance anew writes text (`a_form_keeps_the_fonts_of_its_fields
   cubics they are. What is filled is written in the units of its em, whole numbers
   under a `cm` of its own; what is stroked in the space the text is shown in, which
   its pen is as wide as.
+- **A glyph of a Type 3 font** is what its procedure draws (9.6.5), where it stands:
+  the procedure's operators between a `q` and a `Q`, under a `cm` of the matrices of its
+  font and its text, in every rendering mode, for none has an effect on it (9.3.6,
+  `type_3_glyphs_flatten`). They are written out where they are no more than 4 096 bytes
+  that paint, clip, place an image written among them and set device colours, as the
+  glyph of a bitmap font does; any others are a form, one for all that show the glyph,
+  with the resources of its font in an object that all its forms share
+  (`a_procedure_is_written_out_or_a_form`). `d0` and `d1` go, and what says a colour
+  after a `d1` goes with it: the shape has the colour of its text there, and no other
+  (8.6.8). What the procedure shows as text is converted with it, and what it draws is
+  converted for it, as for a form, and left as it was for a glyph that stays text
+  (`what_stays_of_a_type_3_font_draws_what_it_drew`).
 - **What claims the text stays**: marked-content sequences with their `/MCID`s,
   `/ActualText` and `/Alt`, and the structure tree. They stand for the paths now.
   `Page::text` reads nothing, and the structured reading the text they state
   (`invisible_text_is_dropped`).
 - **Text that cannot be drawn so stays text**, and `OutlineReport::left` says where and
   why. A run with a glyph that has no outline (`NoOutline`), because no face is found
-  for its font, the face draws the glyph as a bitmap or the font is a Type 3 font, whose
-  glyphs are procedures, stays by itself where it was, the rest of its text object
+  for its font, the face draws the glyph as a bitmap or its Type 3 font has a procedure
+  for it that does not decode or no matrix to place that by, stays by itself where it
+  was, the rest of its text object
   converted (`text_without_an_outline_stays_where_it_was`); where the run clips, its
   whole text object stays, for its glyphs clip together. So does one whose clipping
   glyphs are shown at another flatness (10.7.2) than its `ET` finds in force (`Clips`,
@@ -1585,18 +1598,24 @@ that makes an appearance anew writes text (`a_form_keeps_the_fonts_of_its_fields
   through (9.3.8), so those that overlap are written as one path, which covers what
   they cover where they go round alike, and where they do not, or a stroke or something
   else than text is painted among them, the object stays
-  (`a_text_object_is_painted_as_one`). Text shown inside a path under construction
+  (`a_text_object_is_painted_as_one`), as it does where a glyph of a Type 3 font
+  overlaps another or is painted in more than one paint
+  (`a_text_object_of_procedures_is_painted_as_one`). Text shown inside a path under construction
   stays (`InPath`), and a page of which something that stays goes on from where text
   ended, a path begun at the current point or text shown outside every text object,
-  stays whole (`Follows`, `text_that_something_goes_on_from_stays`). A page or a stream
-  that would come out longer than it may be stays as it was with what it draws
-  (`TooLarge`), 64 MiB longer for one stream and `content_filter::MAX_DRAWN_BYTES` for
-  all of them, and so does a text object that would need a path of more segments than
+  stays whole (`Follows`, `text_that_something_goes_on_from_stays`). So does one that
+  draws something that draws itself, which is drawn once (8.10), and keeps text: where
+  another stream is drawn for it, the procedure of a glyph that stays would draw the
+  first once more (`DrawsItself`, `what_draws_itself_through_a_glyph_is_drawn_once`).
+  A page or a stream that would come out longer than it may be stays as it was with what
+  it draws (`TooLarge`), 64 MiB longer for one stream and
+  `content_filter::MAX_DRAWN_BYTES` for all of them, and so does a text object that would need a path of more segments than
   the interpreter reads of one or shows more than a million glyphs together; and what
   does not decode is said not to have been read (`Unread`).
 
 **A conversion renders the same** as far as text and a path do. What is stroked, or
-filled with a pattern, and what clips is drawn as a path either way. A glyph filled in
+filled with a pattern, what clips and what a Type 3 font's procedures draw is drawn as
+a path either way. A glyph filled in
 one colour is drawn from a mask that stands on sixteenths of a pixel, of an em square
 on steps of a 256th ([rendering](rendering.md)), where a path stands where it is: the
 two are the same bytes where the text falls on those steps, and less than a twentieth
@@ -3007,7 +3026,9 @@ per page, `sanitise` is `sanitise` with each flag one `Sanitise` field and
 `--all` `Sanitise::ALL` (no flag at all is refused, since the facade's
 `Sanitise::default()` is nothing), `clean` is `clean::apply` with each flag one
 `CleanOptions` field and none of them the default, which is all four
-(`clean_writes_the_bytes_the_facade_does`), `header-footer` is
+(`clean_writes_the_bytes_the_facade_does`), `outline-text` is `outline_text::apply`
+with the faces of `--fonts` and `--metric-matching`
+(`outline_text_writes_the_bytes_the_facade_does`), `header-footer` is
 `HeaderFooter::add`, and with `--update` or `--remove` the `replace` or the
 `remove` of what `recorded` finds, `bates` is one `BatesNumbering` over its files
 in the order they are given, or with `--remove` the `remove` of what its
@@ -3040,9 +3061,9 @@ which it otherwise leaves and counts (`remove_refuses_what_it_cannot_tell`,
 rewrite and takes `--font-policy subset|keep`, defaulting to the facade's
 subset and printing the report above, a program left whole named with its
 reason; the image policy is there too, off unless asked
-([writing](writing.md)). `split` and `annots remove` set `garbage_collect`, the
-option `keep_pages`' and `remove_annotation`'s own documentation pair with them, and
-`merge`, `convert --insert` and `collate` of two files `deduplicate_streams`, which
+([writing](writing.md)). `split`, `outline-text` and `annots remove` set
+`garbage_collect`, the option `keep_pages`', `outline_text`'s and
+`remove_annotation`'s own documentation pair with them, and `merge`, `convert --insert` and `collate` of two files `deduplicate_streams`, which
 writes once what two files both hold
 (`a_merge_writes_a_resource_its_pages_share_once`). Each of these asks the
 editor before it writes whether the save would undo an encryption, and maps the
@@ -3257,10 +3278,16 @@ password that opens it.
   by, with others around it, inside it and after it; a document converted, saved and
   opened again over each kind of stream a page draws, a form drawn in several states,
   a form that draws itself, pages that share their content and one page apart from the
-  others; each reason text stays for, with what it says and the picture unchanged; and
+  others; a page of two Type 3 fonts, one with resources of its own and one without,
+  whose glyphs are coloured, give their shape alone, and draw images, forms, shadings,
+  patterns, masks, themselves and what shows them; each reason text stays for, with what it says and the
+  picture unchanged; and
   over arbitrary pages of text state, text objects opened and closed anywhere,
-  translucent paints, masks, paths, forms that draw one another and tiling cells, that
+  translucent paints, masks, paths, forms that draw one another, tiling cells and
+  glyphs whose procedures are as arbitrary, that
   a page draws what it drew and holds no text but what is said to stay.
+  `determinism.rs` holds the file of one such page to a fingerprint
+  (`an_outlined_page_is_the_same_bytes_on_every_target`).
 - `crates/tinker-pdf/tests/editor_stamp.rs` — a stamp over paints on top and
   one under beneath; the page's own content streams are the same objects,
   unredefined by the update, with the same bytes; two pages sharing one

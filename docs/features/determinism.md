@@ -678,6 +678,14 @@ of those. The faces are handed over, so a default build and a `bundled-fonts` on
 write the same bytes. Before it hashes, it holds what is told of each value and
 reads each back, so a page that lost a value fails rather than becoming the pin.
 
+**A page of outlines is pinned as a file.**
+`an_outlined_page_is_the_same_bytes_on_every_target` draws the text of a page as
+outlines ([editing](editing.md), "Text to outlines") and holds the saved document the
+same way (`OUTLINED_DOCUMENT`): an embedded face's quadratics raised to cubics, filled,
+stroked, clipped by, and as one path where they overlap and let through what is under
+them; and a Type 3 font's procedures, written out and as a form. A point is the products
+and sums of its matrices, with nothing of the platform's in them.
+
 **An annotation's text is pinned by its JSON.**
 `annotation_text_is_stable_across_targets` reads every annotation of the
 subtype fixture page `annotation_text.rs` reads — one of each subtype but
@@ -1044,8 +1052,9 @@ document search's hits,
 a full-text index's dictionary and answers,
 a search pattern's hits under every switch, a
 selection's hits, quads and copied text, the five word-box formats' bytes,
-the links written from a page's detected links, a cleaned page's file, a filled
-text box's document, a table of contents' document and its pages' pixels,
+the links written from a page's detected links, a cleaned page's file, a file of
+text drawn as outlines, a filled text box's document, a table of contents'
+document and its pages' pixels,
 a paginated document and one page's pixels, two numbered documents and a
 page's pixels of each, a watermarked page's document and its pixels for paper
 and for a screen, a page whose 3D annotations show their artwork,

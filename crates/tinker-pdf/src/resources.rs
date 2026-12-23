@@ -8534,6 +8534,26 @@ impl PageResources {
             .is_some_and(|subtype| subtype.as_ref() == b"Type3")
     }
 
+    /// Whether the font whose glyphs carry `font_id` is a Type 3 font that gives
+    /// `code` no procedure: a glyph of it draws nothing (9.6.5). Not where it gives
+    /// one that is not read, or states no matrix to draw any by.
+    pub(crate) fn lacks_procedure(&self, font_id: u64, code: u32) -> bool {
+        let Some(found) = self.font_by_id(font_id).filter(|found| found.type3) else {
+            return false;
+        };
+        let Some(dict) = found.dict.as_dict() else {
+            return false;
+        };
+        let procedures = found.procedures.get_or_init(|| self.read_type3(dict));
+        let named = procedures.names.get(&code).zip(procedures.procs.as_dict());
+        let given = named.and_then(|(name, procs)| procs.get(*name));
+        let is_stream = given.is_some_and(|given| {
+            let given = self.doc.resolve(given);
+            matches!(*given, Object::Stream(_))
+        });
+        procedures.matrix.is_some() && !is_stream
+    }
+
     /// Whether the text font `name` selects in this scope is a Type 3 font
     /// (9.6.5), told from its dictionary alone: a walk of what a page draws
     /// images by ([`crate::recode`]) asks it of every font, and reads the ones

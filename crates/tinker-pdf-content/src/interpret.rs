@@ -1439,6 +1439,12 @@ impl NestedSpending {
         self.spent = self.spent.saturating_add(own);
     }
 
+    /// The last stream that began is run no more: the stream around it draws what it
+    /// drew, and it ran none itself.
+    pub fn withdraw(&mut self) {
+        self.open.pop();
+    }
+
     /// Whether an interpretation of `content` bytes that begins these streams
     /// passes none of them over.
     #[must_use]
@@ -4625,7 +4631,10 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                     // is closed before the device's own save is.
                     let saved_stack = std::mem::take(&mut self.saved);
 
-                    self.gs.ctm = font_matrix.then(&transform);
+                    // The matrix a `cm` of `font_matrix.then(&to_user)` gives,
+                    // to the last bit: a procedure written out in place of its
+                    // glyph stands where this one runs.
+                    self.gs.ctm = font_matrix.then(&to_user).then(&self.gs.ctm);
                     // 9.6.5: the description runs under the font matrix and
                     // the text space of the showing operator, and it is the
                     // content stream its patterns are resources of (8.7.2).

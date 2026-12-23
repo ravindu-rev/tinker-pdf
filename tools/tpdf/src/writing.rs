@@ -1,7 +1,8 @@
 //! The write half: `merge`, `convert`, `split`, `collate`, `rotate`,
 //! `encrypt`, `decrypt`, `attach`, `stamp`, `sanitise`, `clean`,
-//! `header-footer`, `bates` and `watermark` — the commands that write a
-//! document out again — and `create`, which writes one that was not there.
+//! `outline-text`, `header-footer`, `bates` and `watermark` — the commands that
+//! write a document out again — and `create`, which writes one that was not
+//! there.
 //! `header-footer`, `bates` and `watermark` are in a module of their own,
 //! [`furniture`], and `collate` is in [`assembly`].
 //!
@@ -13,7 +14,8 @@
 //! [`DocumentEditor::keep_pages`], [`DocumentEditor::rotate_page`],
 //! [`DocumentEditor::attach_file`],
 //! [`DocumentEditor::import_page_as_form`] with [`DocumentEditor::stamp`],
-//! [`DocumentEditor::sanitise`], [`tinker_pdf::clean::apply`], or none at all
+//! [`DocumentEditor::sanitise`], [`tinker_pdf::clean::apply`],
+//! [`tinker_pdf::outline_text::apply`], or none at all
 //! for the two that only change the cipher — and saves through
 //! [`tinker_pdf::write::save`], the facade's save door. That door is the one
 //! that carries the font policy, so **every one of these takes
@@ -52,7 +54,9 @@
 //! unless asked otherwise, so without it every piece would carry every
 //! page's content, unreferenced and readable by anyone who scans the file,
 //! which is why [`DocumentEditor::keep_pages`]' documentation names that
-//! option as what makes its result a split. `merge` sets
+//! option as what makes its result a split. `outline-text` sets it too: the
+//! fonts nothing is shown in any more are objects of the file until then.
+//! `merge` sets
 //! [`WriteOptions::deduplicate_streams`], and so do `convert --insert` and
 //! `collate` of two files: a [`Merge`], as
 //! [`DocumentEditor::import_pages`] does, copies what the pages of one
@@ -91,6 +95,7 @@ use std::path::Path;
 
 use tinker_pdf::clean::CleanOptions;
 use tinker_pdf::epub::{BookLayout, BookOptionDefect};
+use tinker_pdf::outline_text::OutlineOptions;
 use tinker_pdf::page_ranges::{PageRangeProblem, PageRanges};
 use tinker_pdf::write::{save, SaveOptions};
 use tinker_pdf::{
@@ -898,6 +903,55 @@ pub(crate) fn clean(options: &Options) -> Result<Vec<String>, String> {
     }
     lines.extend(save_to(options, &mut editor, out, rewrite())?);
     Ok(lines)
+}
+
+/// `tpdf outline-text <file.pdf> [--fonts PATH] [--metric-matching on|off]
+/// --out FILE`: the text of every page, and of everything the pages draw, drawn
+/// as the outlines of its glyphs.
+///
+/// Text whose font the document does not embed is drawn in the faces `--fonts`
+/// names, as `render` draws it. What stays text is named with the facade's
+/// reason.
+pub(crate) fn outline_text(options: &Options) -> Result<Vec<String>, String> {
+    const COMMAND: &str = "outline-text";
+    takes(options, COMMAND, &["--fonts", "--metric-matching"])?;
+    let out = needs_out(options, COMMAND, "FILE")?;
+    let path = only_input(options, COMMAND)?;
+    let doc = open_input(path, options)?;
+    let mut editor = doc.editor();
+    let inputs = [(path, doc.is_encrypted())];
+    check(&editor, &rewrite(), &inputs, "converting it")?;
+    let asked = OutlineOptions {
+        fonts: options.font_provider()?,
+        metric_matching: options.metric_matching,
+    };
+    let report = tinker_pdf::outline_text::apply(&mut editor, &asked)
+        .map_err(|error| format!("{path}: {error}"))?;
+
+    let mut lines = vec![
+        format!(
+            "  {path}: {} converted, {} written",
+            pages(doc.page_count()),
+            plural(report.written.len(), "object", "objects")
+        ),
+        format!(
+            "  text: {} drawn as outlines, {} taken out that nothing showed",
+            plural(report.outlined, "glyph", "glyphs"),
+            report.dropped
+        ),
+    ];
+    lines.extend(report.left.iter().map(|left| format!("  text: {left}")));
+    lines.extend(save_to(options, &mut editor, out, collected())?);
+    Ok(lines)
+}
+
+/// The options `outline-text` writes with: what nothing names any more is not
+/// written.
+fn collected() -> WriteOptions {
+    WriteOptions {
+        garbage_collect: true,
+        ..rewrite()
+    }
 }
 
 /// The options every command here writes with: a rewrite, as this module's
@@ -2865,6 +2919,7 @@ pub(crate) mod tests {
             ("stamp", stamp(&with(&["--stamp", &plain]))),
             ("sanitise", sanitise(&with(&["--javascript"]))),
             ("clean", clean(&with(&[]))),
+            ("outline-text", outline_text(&with(&[]))),
         ] {
             assert!(
                 refused
@@ -3024,6 +3079,15 @@ pub(crate) mod tests {
             (
                 refused(clean(&parse(&[&source, "--pages", "1", "--out", &out]))),
                 "clean takes no --pages",
+            ),
+            (
+                refused(outline_text(&parse(&[
+                    &source,
+                    "--normalise",
+                    "--out",
+                    &out,
+                ]))),
+                "outline-text takes no --normalise",
             ),
         ] {
             assert_eq!(got, want);
@@ -3509,6 +3573,104 @@ pub(crate) mod tests {
         );
     }
 
+    /// **`outline-text` writes what the facade does** (ED-05.3): the file its
+    /// conversion saves, byte for byte, what a document embeds no font for drawn in
+    /// the faces it is given; and it says what was done and what stays text.
+    #[test]
+    fn outline_text_writes_the_bytes_the_facade_does() {
+        let dir = scratch("outline-text");
+        let faces = write(&dir, "serif.ttf", &face());
+        let out = format!("{dir}/out.pdf");
+        let sources = [
+            fixture("simple-text.pdf"),
+            fixture("form-fields.pdf"),
+            fixture("outline-3level.pdf"),
+            write(&dir, "embedded.pdf", &whole_face_document()),
+        ];
+        for source in &sources {
+            let before = reopen(source, None);
+            for matching in ["on", "off"] {
+                let options = parse(&[
+                    source,
+                    "--fonts",
+                    &faces,
+                    "--metric-matching",
+                    matching,
+                    "--out",
+                    &out,
+                ]);
+                let lines = outline_text(&options).expect("it is converted");
+                let mut editor = before.editor();
+                let asked = OutlineOptions {
+                    fonts: options.font_provider().expect("the face is read"),
+                    metric_matching: matching == "on",
+                };
+                let report = tinker_pdf::outline_text::apply(&mut editor, &asked);
+                let report = report.expect("the facade converts it");
+                let write = collected();
+                let facade = save(
+                    &mut editor,
+                    &SaveOptions {
+                        write,
+                        ..SaveOptions::default()
+                    },
+                );
+                let written = std::fs::read(&out).expect("the output");
+                assert!(written == facade.bytes, "{source} {matching}");
+                assert_eq!(
+                    lines[..2],
+                    [
+                        format!(
+                            "  {source}: {} converted, {} written",
+                            pages(before.page_count()),
+                            plural(report.written.len(), "object", "objects")
+                        ),
+                        format!(
+                            "  text: {} glyphs drawn as outlines, 0 taken out that nothing showed",
+                            report.outlined
+                        ),
+                    ]
+                );
+                assert!(report.outlined > 4 && report.left.is_empty(), "{report:?}");
+                let after = reopen(&out, None);
+                assert!(texts(&after).iter().all(String::is_empty), "{source}");
+                // What a field's appearance is made anew in stays (12.7.3.3).
+                let kept = usize::from(source.ends_with("form-fields.pdf"));
+                assert_eq!(after.fonts().len(), kept, "{source}");
+                held("a file of outlines", (source, None), &out, None);
+            }
+        }
+        assert_eq!(
+            count_named(&reopen(&out, None), b"Type", b"Font"),
+            0,
+            "the last has no font at all"
+        );
+
+        // Text in a path is what another path would end.
+        let mut builder = DocumentBuilder::new();
+        builder.add_base_font(b"F0", b"Helvetica");
+        builder.add_page(99.0, 99.0, |page| {
+            page.raw(b"9 9 m BT /F0 9 Tf (A) Tj ET 50 50 l S BT 3 Tr /F0 9 Tf (BC) Tj ET");
+        });
+        let bytes = builder.finish();
+        authored("text in a path", &bytes);
+        let source = write(&dir, "in-path.pdf", &bytes);
+        let lines = outline_text(&parse(&[&source, "--out", &out])).expect("it is converted");
+        let page = reopen(&source, None).editor().page_ref(0).expect("a page");
+        assert_eq!(
+            lines[..3],
+            [
+                format!("  {source}: 1 page converted, 1 object written"),
+                "  text: 0 glyphs drawn as outlines, 2 taken out that nothing showed".to_string(),
+                format!(
+                    "  text: {} {} R keeps text: it is shown while a path is under construction",
+                    page.num, page.gen
+                ),
+            ]
+        );
+        held("text in a path", (&source, None), &out, None);
+    }
+
     /// A single-input command given two files refuses rather than write them
     /// both to one `--out`, and each says what it is missing.
     #[test]
@@ -3533,6 +3695,7 @@ pub(crate) mod tests {
             (bates(&bare), "bates needs --out DIR"),
             (watermark(&bare), "watermark needs --out FILE"),
             (clean(&bare), "clean needs --out FILE"),
+            (outline_text(&bare), "outline-text needs --out FILE"),
         ] {
             assert_eq!(refused.err().as_deref(), Some(why));
         }

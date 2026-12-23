@@ -75,10 +75,15 @@ use crate::resources::{Operation as Reading, PageResources};
 use crate::vector::{self, LineState, Paint};
 use crate::{BlendMode, DocumentEditor};
 
+mod bounds;
 mod drawn;
+mod glyphs;
 
 pub use drawn::MAX_DRAWN_BYTES;
-pub(crate) use drawn::{without, CameTo, Drawn, DrawnFilter, How, Running};
+
+pub(crate) use bounds::{bounds_of, corners, inverse, is_bounded, Bounds, EVERYWHERE};
+pub(crate) use drawn::{without, CameTo, Drawn, DrawnFilter, How, Running, MAX_OPEN_SAVES};
+pub(crate) use glyphs::Flat;
 
 /// What rewrites content, an operator at a time ([`page`]).
 ///

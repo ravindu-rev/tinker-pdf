@@ -366,14 +366,232 @@ fn a_text_object_clips_from_its_end_on() {
         assert_eq!(report.outlined, of_the_mask, "{content}");
     }
     // What stays and does not clip stays by itself.
-    for content in [
-        "BT /F0 32 Tf 20 20 Td (C) Tj 7 Tr (A) Tj ET".to_string(),
-        object("/T3 1 Tf (a) Tj /F0 32 Tf (A) Tj"),
+    let content = "BT /F0 32 Tf 20 20 Td (C) Tj 7 Tr (A) Tj ET";
+    let input = page(&format!("q {content}"));
+    let (after, report) = leaves(content, &input, &[(3, WhyLeft::NoOutline)]);
+    assert_eq!(report.outlined, 1 + of_the_mask);
+    assert_eq!(count(&self::content(&after, 4), "W"), 1);
+    // The glyphs of a Type 3 font do not clip, but what their procedures show does what
+    // they draw next.
+    let content = format!("q {}", object("/T3 1 Tf (a) Tj /F0 32 Tf (A) Tj"));
+    let (after, outlined) = converts(&content, &page(&content));
+    assert_eq!(outlined, 3 + of_the_mask);
+    assert_eq!(count(&self::content(&after, 4), "W"), 1);
+}
+
+/// What the Type 3 fonts of [`type_3`] draw with, `/Form` an object of its own.
+fn names(form: u32) -> String {
+    format!(
+        "/Resources << /Font << /F0 5 0 R /T3 8 0 R /T4 9 0 R >> \
+         /XObject << /Form {form} 0 R /Image 14 0 R >> /Pattern << /Cell 12 0 R >> \
+         /Shading << /Shade << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 90 90] \
+         /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >> >> \
+         /ExtGState << /Half << /ca .5 /CA .5 >> /Each << /TK false >> /Dark << /TR << \
+         /FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 1 >> >> \
+         /Mask << /SMask << /S /Luminosity /G 13 0 R >> >> >> >>"
+    )
+}
+
+/// Two Type 3 fonts whose letters from `a` on each run one of `procedures`, in an em of
+/// a hundred units: `/T3`, which brings the resources it draws with, and `/T4`, which
+/// draws with those of what shows it, that name another `/Form`. The objects 8 and on,
+/// for a page of [`names`] of 11.
+fn type_3(procedures: &[&str]) -> Vec<Vec<u8>> {
+    let letters = || (b'a'..).map(char::from).zip(15..).take(procedures.len());
+    let procs: String = letters()
+        .map(|(letter, at)| format!(" /{letter} {at} 0 R"))
+        .collect();
+    let named: String = letters().map(|(letter, _)| format!(" /{letter}")).collect();
+    let widths = "100 ".repeat(26);
+    let font = |entries: &str| {
+        let font = format!(
+            "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 100 100] /FontMatrix [.01 0 0 .01 0 0] \
+             /CharProcs <<{procs} >> /Encoding << /Differences [97{named}] >> /FirstChar 97 \
+             /LastChar 122 /Widths [{widths}] {entries} >>"
+        );
+        font.into_bytes()
+    };
+    let cell = "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 9 9] /XStep 9 /YStep 9";
+    let group = "/Group << /S /Transparency /CS /DeviceGray >>";
+    let image = "/Subtype /Image /Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray";
+    let mut objects = vec![
+        font(&names(10)),
+        font(""),
+        form("", "0 .6 0 rg 10 10 50 50 re f 40 40 50 50 re S"),
+        form("", "0 0 .6 rg 10 40 80 20 re f"),
+        raw_stream(cell, b".8 0 .8 rg 0 0 5 9 re f"),
+        form(group, ".5 g 0 0 50 200 re f 1 g 50 0 150 200 re f"),
+        raw_stream(image, b"\x20\xc0"),
+    ];
+    let procedures = procedures.iter().map(|it| raw_stream("", it.as_bytes()));
+    objects.extend(procedures);
+    objects
+}
+
+/// What says how wide a glyph is that gives its shape alone (9.6.5).
+const SHAPE: &str = "100 0 0 0 100 100 d1";
+
+/// ED-05.3's exit test: a page of Type 3 fonts, with resources of their own and with
+/// those of the page, whose glyphs are coloured and give their shape alone, draws the
+/// same after its conversion, and its text is gone. What the procedures say stands where
+/// the glyphs stood, at every size, turned, stretched and in every rendering mode, none
+/// of which has an effect on them (9.3.6).
+#[test]
+fn type_3_glyphs_flatten() {
+    let bits = "BI /W 8 /H 8 /IM true /F /AHx ID 3C42A58199A5423C> EI";
+    let colours = "BI /W 2 /H 2 /CS /RGB /BPC 8 /F /AHx ID FF000000FF000000FFFFFF00> EI";
+    let many: String = (0..400)
+        .map(|i| format!("{} {i} 3 3 re f\n", i % 90))
+        .collect();
+    let procedures = [
+        // Coloured, by two paints.
+        "100 0 d0 1 .5 0 rg 5 5 60 70 re f 0 .4 .8 RG 6 w 20 20 m 90 80 l S",
+        // A shape alone, whatever it says of a colour.
+        &format!("{SHAPE} 1 0 0 rg /Pattern cs /Cell scn 9 9 75 75 re 30 30 30 30 re f*"),
+        // Images: one of a bitmap font, one of colours, and one that has a name.
+        &format!("{SHAPE} 80 0 0 80 10 10 cm {bits}"),
+        &format!("100 0 d0 q 80 0 0 80 10 10 cm {colours} Q"),
+        "100 0 d0 90 0 0 90 5 5 cm /Image Do",
+        // A form, by each font's name for one, coloured and not.
+        "100 0 d0 .9 .2 .2 RG 5 w /Form Do",
+        &format!("{SHAPE} 5 w /Form Do /Dark gs 0 0 30 30 re f"),
+        // What a state sets, a shading and a pattern.
+        "100 0 d0 /Half gs 0 0 1 rg 0 0 70 70 re f",
+        "100 0 d0 /Mask gs /Dark gs .2 .2 .8 rg 0 0 95 95 re f",
+        "100 0 d0 q 5 50 90 40 re W n /Shade sh Q /Pattern cs /Cell scn 5 5 90 40 re f",
+        // The glyph itself, which has no last run (8.10).
+        "100 0 d0 .5 g 0 0 40 40 re f BT /T3 .5 Tf 40 40 Td (k) Tj ET",
+        // More than is written out, and nothing.
+        &format!("100 0 d0 0 .5 .5 rg {many}"),
+        "100 0 d0",
+    ];
+    let shown = "BT 6 170.3 Td (abcdefg) Tj 1 Tr 0 -23.7 TD (jklmnza) Tj 3 Tr 50 Tz 3 Ts 2 Tc \
+         (abcdefg) ' 7 Tr 1 Tw (jkl mnzb) Tj ET 100 Tz 0 Ts 0 Tc BT 163 170 Td (h) Tj 3 Tr \
+         0 -24 Td (i) Tj ET";
+    let page = format!(
+        ".2 .6 .3 rg .7 .1 .1 RG /T3 22 Tf {shown} q 1 0 0 .7 3 -20 cm /T4 24 Tf {shown} Q \
+         q .8 .3 -.3 .8 70 -20 cm 0 Tr /Pattern cs /Cell scn BT /T4 18.3 Tf 2 5 Td (abcdefg) Tj \
+         /T3 21 Tf 0 -22 Td (jkl) Tj ET BT 70 -17 Td (hi) Tj ET Q"
+    );
+    let resources = names(11);
+    let procedures: Vec<&str> = procedures.iter().map(|it| &**it).collect();
+    let input = document(&boxes(), &resources, &page, &type_3(&procedures));
+    let before = Document::open(input.clone()).expect("it opens");
+    assert!(text(&before).contains("abcdefg"), "{}", text(&before));
+    let (after, outlined) = converts("Type 3 glyphs", &input);
+    // All but the one that draws nothing and the letters that have no procedure.
+    assert_eq!(outlined, 2 * (2 * (7 + 4) + 2) + 7 + 3 + 2);
+    assert!(!names_font(&after));
+}
+
+/// The image mask of a glyph of a bitmap font.
+const BITS: &str = "80 0 0 80 0 0 cm BI /W 8 /H 8 /IM true /F /AHx ID 3C42A58199A5423C> EI";
+
+/// How many objects the file of `document` holds.
+fn objects_in(document: &Document) -> usize {
+    let bytes = document.cos().bytes();
+    bytes.windows(5).filter(|at| at == b" obj\n").count()
+}
+
+/// **A short procedure is written out wherever its glyph stands, and any other is a
+/// form** that all its glyphs draw, with the resources of its font.
+#[test]
+fn a_procedure_is_written_out_or_a_form() {
+    let bits = format!("{SHAPE} {BITS}");
+    let long = format!("{SHAPE} {}", "10 10 50 50 re f ".repeat(300));
+    let page = "BT /T3 20.3 Tf 9.1 9.7 Td (aabbcc) Tj 0 40 Td 80 Tz (abc) Tj ET";
+    let fonts = type_3(&[&bits, &long, "100 0 d0 /Form Do"]);
+    let input = document(&boxes(), &names(10), page, &fonts);
+    let (after, outlined) = converts("a procedure", &input);
+    assert_eq!(outlined, 6 + 3);
+    let content = content(&after, 4);
+    let made = ["BI", "Do", "f"].map(|operator| count(&content, operator));
+    assert_eq!(made, [3, 6, 0], "{content}");
+    // The catalog to the content, a form of each of the two, the resources they share,
+    // and the four streams those name.
+    assert_eq!(objects_in(&after), 4 + 2 + 1 + 4);
+    // Where as many saves are open as may be the form says where it stands.
+    for (saves, more) in [(27, [1, 1, 0]), (28, [0, 0, 1])] {
+        let page = format!(
+            "{} BT /T3 20.3 Tf 9.1 9.7 Td (a) Tj ET {}",
+            "q ".repeat(saves),
+            "Q ".repeat(saves)
+        );
+        let input = document(&boxes(), &names(10), &page, &fonts);
+        let (after, _) = converts("deep", &input);
+        let content = self::content(&after, 4);
+        let made = ["q", "BI", "Do"].map(|operator| count(&content, operator));
+        assert_eq!(made, [saves + more[0], more[1], more[2]], "{content}");
+    }
+}
+
+/// **What stays text of a Type 3 font draws what it drew**: what its procedures draw is
+/// converted for the glyphs that are, and stays as it is for those that are not.
+#[test]
+fn what_stays_of_a_type_3_font_draws_what_it_drew() {
+    let mut fonts = type_3(&["100 0 d0 /Form Do"]);
+    fonts[2] = form(FONT, "BT /F0 32 Tf 0 0 Td (A) Tj ET");
+    let page = "/T3 50 Tf BT 100 100 Td (a) Tj ET 60 60 m 90 90 l BT 10 10 Td (a) Tj ET 90 60 l f";
+    let input = document(&boxes(), &names(11), page, &fonts);
+    let (after, report) = leaves("a path", &input, &[(3, WhyLeft::InPath)]);
+    // The glyph, and that of the form its procedure draws.
+    assert_eq!(report.outlined, 2);
+    assert_eq!(text(&after).trim(), "A");
+    // And so does one whose procedures cannot be drawn, for no matrix says where.
+    let font = String::from_utf8(fonts[0].clone()).expect("ASCII");
+    fonts[0] = font
+        .replace("[.01 0 0 .01 0 0]", "[.01 0 0 .01]")
+        .into_bytes();
+    let page = "BT /T3 50 Tf 100 100 Td (a) Tj ET 0 0 90 90 re f";
+    let input = document(&boxes(), &names(11), page, &fonts);
+    let (_, report) = leaves("no matrix", &input, &[(3, WhyLeft::NoOutline)]);
+    assert_eq!(report.outlined, 0);
+}
+
+/// **What draws itself through a glyph is drawn once** (8.10): the form the page shows
+/// would be another without its text, and the procedure of the glyph that stays draws the
+/// one it was.
+#[test]
+fn what_draws_itself_through_a_glyph_is_drawn_once() {
+    let mut fonts = type_3(&["100 0 d0 0 0 60 60 re f 20 20 60 60 re f 99 0 0 99 0 0 cm /Form Do"]);
+    let shown = "BT 9 9 Td ET /Half gs BT /T3 50 Tf 90 90 Td (a) Tj ET 0 0 60 60 re f";
+    fonts[2] = form("", shown);
+    let input = document(&boxes(), &names(10), "/Form Do", &fonts);
+    let before = Document::open(input.clone()).expect("it opens");
+    let (after, report) = leaves("a cycle", &input, &[(3, WhyLeft::DrawsItself)]);
+    assert_eq!(report.written, []);
+    assert_eq!(placed(&after), placed(&before));
+}
+
+/// **The glyphs of a Type 3 font are painted with their text object** (9.3.8): each as
+/// one, so one that is painted twice is not to be told from it.
+#[test]
+fn a_text_object_of_procedures_is_painted_as_one() {
+    let once = format!("{SHAPE} 0 0 100 100 re f");
+    let twice = format!("{once} 20 20 40 40 re f");
+    let see_through = "100 0 d0 /Half gs 0 0 1 rg 0 0 100 100 re f";
+    let page = |state: &str, shown: &str| {
+        let content =
+            format!("1 0 0 rg 0 0 60 20 re f 0 .6 0 rg {state} BT /T3 40 Tf 10 10 Td {shown} ET");
+        let fonts = type_3(&[&once, &twice, see_through]);
+        document(&boxes(), &names(10), &content, &fonts)
+    };
+    for (state, shown, outlined) in [
+        ("/Half gs", "(a) Tj 50 0 Td (a) Tj", 2),
+        ("/Half gs /Each gs", "[(a) 50 (ab) 50 (c)] TJ", 4),
+        ("", "[(a) 50 (b)] TJ", 2),
+        ("", "[(a) -50 (c)] TJ", 2),
     ] {
-        let input = page(&format!("q {content}"));
-        let (after, report) = leaves(&content, &input, &[(3, WhyLeft::NoOutline)]);
-        assert_eq!(report.outlined, 1 + of_the_mask, "{content}");
-        assert_eq!(count(&self::content(&after, 4), "W"), 1, "{content}");
+        let (_, made) = converts(shown, &page(state, shown));
+        assert_eq!(made, outlined, "{shown}");
+    }
+    for (state, shown) in [
+        ("/Half gs", "[(a) 50 (a)] TJ"),
+        ("/Half gs", "(b) Tj"),
+        ("/Half gs", "(a) Tj /F0 32 Tf -8 0 Td (A) Tj"),
+        ("", "[(a) 50 (c)] TJ"),
+    ] {
+        leaves(shown, &page(state, shown), &[(3, WhyLeft::Overlaps)]);
     }
 }
 
@@ -489,6 +707,21 @@ fn boxes() -> Vec<Vec<u8>> {
     simple_font(1000, "FontFile", type1_support::font_file(&program))
 }
 
+/// Two Type 3 fonts, `/T3` that brings the resources `own` and `/T4` that brings none,
+/// whose glyphs for `A`, `B` and `D` are the procedures 15 to 17. Set at 16 points its
+/// procedures are written in the space the text is, and at 32 twice as large.
+fn drawn_letters(own: &str) -> [Vec<u8>; 2] {
+    let font = |entries: &str| {
+        let font = format!(
+            "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 16 16] /FontMatrix [.0625 0 0 .0625 0 0] \
+             /CharProcs << /A 15 0 R /B 16 0 R /D 17 0 R >> /Encoding << /Differences [65 /A /B \
+             68 /D] >> /FirstChar 65 /LastChar 69 /Widths [16 20 16 24 16] {entries} >>"
+        );
+        font.into_bytes()
+    };
+    [font(own), font("")]
+}
+
 /// An operator of a page of [`boxes`], everything it draws on whole pixels, at half
 /// the width too.
 fn operator() -> impl Strategy<Value = String> {
@@ -499,6 +732,7 @@ fn operator() -> impl Strategy<Value = String> {
         8 => one_of(&["BT", "BT", "ET", "/F0 16 Tf", "BT /F0 16 Tf"]).prop_map(String::from),
         2 => one_of(&["/F1 16 Tf", "/F0 32 Tf", "/Nope 16 Tf", "/F0 -16 Tf", "/Font gs"])
             .prop_map(String::from),
+        4 => one_of(&["/T3 16 Tf", "/T3 16 Tf", "/T3 32 Tf", "/T4 16 Tf"]).prop_map(String::from),
         3 => one_of(&["0 Tr", "1 Tr", "2 Tr", "3 Tr"]).prop_map(String::from),
         2 => one_of(&["4 Tr", "5 Tr", "6 Tr", "7 Tr", "7 Tr"]).prop_map(String::from),
         2 => one_of(&["2 Tc", "4 Tw", "50 Tz", "100 Tz", "20 TL", "4 Ts", "0 Ts", "T*"])
@@ -531,6 +765,39 @@ fn operator() -> impl Strategy<Value = String> {
     ]
 }
 
+/// A document whose page is the first of `streams` and draws the rest: two forms, of
+/// which the second brings resources, a mask's group and a tiling pattern's cell; and
+/// two Type 3 fonts whose glyphs `A` and `B` are `procedures`.
+fn everything(streams: &[String], procedures: &[String]) -> Vec<u8> {
+    let names = "/Font << /F0 5 0 R /F1 8 0 R /T3 13 0 R /T4 14 0 R >> \
+        /XObject << /X 9 0 R /Y 10 0 R >> \
+        /Pattern << /Cell 12 0 R >> /ExtGState << /Half << /ca .5 /CA .5 >> \
+        /Whole << /ca 1 /CA 1 /BM /Normal /SMask /None /TK true >> /Each << /TK false >> \
+        /Mul << /BM /Multiply >> /Font << /Font [5 0 R 16] >> \
+        /Mask << /SMask << /S /Luminosity /G 11 0 R >> >> \
+        /Both << /TK false /SMask << /S /Luminosity /G 11 0 R >> >> >>";
+    let page = format!("2 w {}", streams[0]);
+    let own = format!("/Resources << {names} >>");
+    let drawn = drawn_letters(&own);
+    let group = "/Group << /S /Transparency /CS /DeviceGray >>";
+    let more = [
+        font_of_width(500),
+        form("", &streams[1]),
+        form(&own, &streams[2]),
+        form(group, &format!("1 g 0 0 200 200 re f {}", streams[3])),
+        form(
+            &format!("/PatternType 1 /PaintType 1 /TilingType 1 /XStep 50 /YStep 50 {own}"),
+            &format!("0 1 1 rg 0 0 50 25 re f {}", streams[4]),
+        ),
+        drawn[0].clone(),
+        drawn[1].clone(),
+        raw_stream("", procedures[0].as_bytes()),
+        raw_stream("", procedures[1].as_bytes()),
+        raw_stream("", b"16 0 0 0 16 16 d1 0 0 16 16 re f"),
+    ];
+    document(&boxes(), &own, &page, &more)
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(256))]
 
@@ -541,28 +808,14 @@ proptest! {
     fn any_page_draws_what_it_drew(streams in proptest::collection::vec((
         proptest::sample::select(&["", "/F0 16 Tf BT 40 40 Td", "/Half gs /F0 16 Tf BT"][..]),
         proptest::collection::vec(operator(), 0..16),
-    ), 5)) {
+    ), 5), procedures in proptest::collection::vec((
+        proptest::sample::select(&["16 0 d0", "16 0 0 0 99 99 d1", "16 0 0 0 99 99 d1 BT", ""][..]),
+        proptest::collection::vec(operator(), 0..8),
+    ), 2)) {
         let whole = |(first, rest): &(&str, Vec<String>)| format!("{first} {}", rest.join("\n"));
         let streams: Vec<String> = streams.iter().map(whole).collect();
-        let names = "/Font << /F0 5 0 R /F1 8 0 R >> /XObject << /X 9 0 R /Y 10 0 R >> \
-            /Pattern << /Cell 12 0 R >> /ExtGState << /Half << /ca .5 /CA .5 >> \
-            /Whole << /ca 1 /CA 1 /BM /Normal /SMask /None /TK true >> /Each << /TK false >> \
-            /Mul << /BM /Multiply >> /Font << /Font [5 0 R 16] >> \
-            /Mask << /SMask << /S /Luminosity /G 11 0 R >> >> \
-            /Both << /TK false /SMask << /S /Luminosity /G 11 0 R >> >> >>";
-        let page = format!("2 w {}", streams[0]);
-        let own = format!("/Resources << {names} >>");
-        let group = "/Group << /S /Transparency /CS /DeviceGray >>";
-        let input = document(&boxes(), &own, &page, &[
-            font_of_width(500),
-            form("", &streams[1]),
-            form(&own, &streams[2]),
-            form(group, &format!("1 g 0 0 200 200 re f {}", streams[3])),
-            form(
-                &format!("/PatternType 1 /PaintType 1 /TilingType 1 /XStep 50 /YStep 50 {own}"),
-                &format!("0 1 1 rg 0 0 50 25 re f {}", streams[4]),
-            ),
-        ]);
+        let procedures: Vec<String> = procedures.iter().map(whole).collect();
+        let input = everything(&streams, &procedures);
         let before = Document::open(input.clone()).expect("it opens");
         let mut editor = before.editor();
         let report = outline_text::apply(&mut editor, &OutlineOptions::default());

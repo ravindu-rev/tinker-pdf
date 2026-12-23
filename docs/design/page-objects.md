@@ -609,8 +609,21 @@ a form or a group that is named and that nothing drew.
   that it names what it did wherever a form it draws has come to something else.
 - *A stream that draws itself* is drawn once, for the interpreter passes over one that
   is running. A copy is another object, so where a page has both it is run again with
-  the operators that ask for a running stream taken out.
-- *Type 3 procedures* are run and not rewritten, and what they draw is left to them.
+  the operators that ask for a running stream taken out. What the filter leaves as it was
+  has no such second run and may name the stream too, so a filter is told of it
+  (`DrawnFilter::declines`).
+- *Type 3 procedures* are not rewritten, nor is what they draw: a procedure is what its
+  font has it be for every text that shows the glyph. A filter may have it drawn by what
+  shows the glyph instead (`DrawnFilter::enters`), where no text shows it any more. The
+  procedure is then run as a stream that the text draws, its operators handed over in the
+  state the glyph is shown in, and what it comes to is handed back as what draws it there
+  (`Flat`, with the box of what it paints and in how many paints). That is its operators
+  under the `cm` that places the glyph, where they do the same there: they name no
+  resource, show no text, leave no save and no path open, set no colour in a device space
+  that the two scopes read otherwise (8.6.5.6), and no pattern is in force, whose space
+  is that of the stream that paints (8.7.3.1). Any others are a form with the font's
+  resources, clipped to a box that holds what is painted and four ems more on every side.
+  Its sides are on powers of two, for the glyph to be one form at every size.
 
 ### The caps
 

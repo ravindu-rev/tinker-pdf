@@ -10,6 +10,9 @@
 //! it is drawn in, each time it is drawn. Where they come to different things the
 //! object holds the first, and each other is a copy of its own, which what draws
 //! the stream there is made to name.
+//!
+//! The procedure of a Type 3 glyph (9.6.5) is run so too for a filter that asks for
+//! it, to be drawn by what shows the glyph: no text shows what it comes to.
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -21,18 +24,21 @@ use std::sync::Arc;
 use tinker_pdf_content::filter::Edits;
 use tinker_pdf_content::splice::{self, splice, Replacement, MAX_REPLACED_BYTES};
 use tinker_pdf_content::{
-    interpret_appearance, AppearanceForm, Device, Glyph, GraphicsState, Group, ImageRef, MaskGroup,
-    Matrix, NestedSpending, Operation, PathSegment, Token,
+    interpret_appearance, is_colour_operator, write_operation, AppearanceForm, Device,
+    DeviceDefaults, FontSource, Glyph, GraphicsState, Group, ImageRef, MaskGroup, Matrix,
+    NestedSpending, Operation, PathSegment, Token, MAX_SAVED_STATES,
 };
 use tinker_pdf_cos::pages::{self as cos_pages, Contents};
 use tinker_pdf_cos::{CosDocument, Dict, Name, ObjRef, Object, Resolve, StreamData};
 use tinker_pdf_crypto::sha2::sha256;
 
+use super::bounds::corners;
+use super::glyphs::{points_of, Flat, Procedure};
 use super::{contents_of, FilterError, PageWritten, Pass};
 use crate::drawers::{Drawers, Way};
 use crate::fonts::Faces;
 use crate::nested::Nested;
-use crate::page_objects::scope::{Resources, Scope};
+use crate::page_objects::scope::{spelled, Resources, Scope};
 use crate::page_objects::write::PartsWritten;
 use crate::page_objects::Applied;
 use crate::redact::plain_stream_dict;
@@ -50,16 +56,21 @@ use crate::DocumentEditor;
 ///
 /// | | Bytes written |
 /// | --- | --- |
-/// | The most any fixture in this repository writes | 12 432 |
+/// | The most any fixture in this repository writes | 17 218 |
 /// | A 200-page comic, whose pages show an image and no text | 0 |
 /// | A dense 200-page fixed document, 2 000 elements a page, each a glyph drawn as its outline | 256 000 000 |
 /// | A 300-page reflowable book, 2 500 glyphs a page, each drawn as its outline | 480 000 000 |
 /// | **This cap** | **1 GiB** |
 ///
 /// A glyph's outline is twenty segments, most of them curves of three points, and
-/// an operator that places it: 640 bytes. The fixtures' figure is three fonts' text
-/// in three rendering modes; the test that fires the cap lowers it.
+/// an operator that places it: 640 bytes. The fixtures' figure is a page of two Type 3
+/// fonts, whose glyphs are what their procedures draw; the test that fires the cap
+/// lowers it.
 pub const MAX_DRAWN_BYTES: usize = 16 * MAX_REPLACED_BYTES;
+
+/// How many saves may be open where one more is written: Annex C, and PDF/A with it,
+/// let 28 be.
+pub(crate) const MAX_OPEN_SAVES: usize = 27;
 
 /// What rewrites everything that is drawn, a stream at a time and each stream an
 /// operator at a time.
@@ -90,14 +101,24 @@ pub(crate) trait DrawnFilter {
     /// The operator at hand draws `drawn`.
     fn draws(&mut self, at: &mut Running<Self::Held>, drawn: Drawn<'_>);
 
+    /// Whether the procedure of a glyph that the operator at hand shows is run through
+    /// this too, and handed to [`DrawnFilter::flattened`]. Otherwise it stays as it is.
+    fn enters(&self, at: &Running<Self::Held>) -> bool {
+        let _ = at;
+        false
+    }
+
     /// The operator at hand has run, with everything it draws; where `passed_over`
     /// it asks for a form that was not run, past what the interpreter runs.
     fn ran(&mut self, at: &mut Running<Self::Held>, passed_over: bool);
 
     /// Whether a root is to stay as it was with all it draws, whatever was said of
-    /// their operators: `held` is what was held of it once it has run.
-    fn declines(&self, held: &Self::Held) -> bool {
-        let _ = held;
+    /// their operators: `held` is what was held of it once it has run. Where it
+    /// `repeats`, a stream in it draws itself, which is drawn once (8.10), and
+    /// something is drawn by another stream than drew it: a glyph that stays, whose
+    /// procedure is not rewritten, may draw the first once more there.
+    fn declines(&self, held: &mut Self::Held, repeats: bool) -> bool {
+        let _ = (held, repeats);
         false
     }
 
@@ -108,6 +129,18 @@ pub(crate) trait DrawnFilter {
         came_to: CameTo,
         around: Option<&mut Running<Self::Held>>,
     );
+
+    /// Whether glyphs stay, of all that were told, whose procedures draw what they drew:
+    /// the forms and masks they draw by are not for anything else to be then.
+    fn keeps_glyphs(&self) -> bool {
+        true
+    }
+
+    /// The procedure of a glyph has ended that the operator at hand of `around` shows:
+    /// `flat` draws there what it drew.
+    fn flattened(&mut self, held: Self::Held, flat: Flat, around: &mut Running<Self::Held>) {
+        let _ = (held, flat, around);
+    }
 }
 
 /// How a stream comes to run.
@@ -123,6 +156,8 @@ pub(crate) enum How {
     Form,
     /// As the group of the soft mask a `gs` sets (11.6.5.2).
     Mask,
+    /// As the procedure of a Type 3 glyph (9.6.5).
+    Glyph,
 }
 
 /// What an operator draws.
@@ -131,18 +166,19 @@ pub(crate) enum Drawn<'a> {
     /// takes it from its em square to the space of the stream
     /// ([`Device::place_glyph`]).
     Glyph(&'a Glyph, Matrix, &'a GraphicsState),
-    /// A glyph of a Type 3 font (9.6.5). Its procedure, and what that draws, is
-    /// left as it is.
+    /// A glyph of a Type 3 font (9.6.5) whose procedure, and what that draws, is left
+    /// as it is: the filter enters none, or it is not run, past what the interpreter
+    /// runs.
     Procedure,
+    /// One that draws nothing, for its procedure runs already and shows itself.
+    Nothing,
 }
 
 /// What came of a stream.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CameTo {
-    /// Something it came to nowhere before. It is this page or this stream.
-    New(ObjRef),
-    /// What it came to where it was drawn before.
-    Known,
+    /// What this page or this stream is, wherever it is that.
+    This(ObjRef),
     /// Nothing: this page, or this stream that runs by itself, stays as it was
     /// with all it draws, for the filter declines it, more would be written than may
     /// be, or not all of that would be run.
@@ -172,6 +208,20 @@ pub(crate) struct Running<H> {
     drawn: Vec<u8>,
     /// How that operator may run a stream, where it has run none.
     waits: Option<How>,
+    /// Whether the filter was handed it.
+    is_told: bool,
+    /// How many saves were open where the stream began, how many are in it, and how
+    /// many were at most.
+    begun_saves: usize,
+    saves: usize,
+    most_saves: usize,
+    /// The objects it draws as it comes out.
+    draws: Vec<ObjRef>,
+    /// Of a glyph's procedure, what it is to the stream that shows it.
+    procedure: Option<Procedure>,
+    /// Whether it gives a shape alone, whose colour is that of the text (9.6.5): a
+    /// procedure since its `d1`, and all it draws.
+    is_shape: bool,
 }
 
 /// What a stream comes to in one drawing.
@@ -226,22 +276,69 @@ impl Made {
 struct Versions {
     /// By the stream and by what it came to, the object that is that.
     made: HashMap<u32, HashMap<Key, ObjRef>>,
+    /// The forms made of glyphs' procedures and the resources they share, by what each
+    /// is.
+    flat: HashMap<[u8; 32], ObjRef>,
     /// The streams that run by themselves, which is what their objects hold.
     alone: HashSet<u32>,
-    /// For the pass over one page: that page, and what draws each form.
-    only: Option<(ObjRef, Drawers)>,
+    others: Option<Others>,
+    /// What was settled and is not written, by the number of its object, and how much
+    /// was settled in all.
+    waiting: HashMap<u32, Settled>,
+    settled: usize,
     /// How many bytes were written, and how many may be.
     bytes: usize,
     most: usize,
 }
 
-/// One thing a stream came to, to be written once what draws it is known to be.
+/// What draws the streams that a pass runs beside what it writes.
+struct Others {
+    drawers: Drawers,
+    /// The page a pass over one is over.
+    page: Option<ObjRef>,
+}
+
+impl Others {
+    /// Whether `stream` is to stay as it is, for something draws it that the pass does
+    /// not write: another page, or the procedure of a glyph, which is what it is for
+    /// any text that still shows it.
+    fn draw(&mut self, stream: ObjRef) -> bool {
+        let is_run = |way| way != Way::Glyph;
+        let is_drawn = match self.page {
+            Some(page) => self.drawers.elsewhere(stream, page, is_run),
+            None => self.drawers.beyond(stream, is_run),
+        };
+        is_drawn.unwrap_or(true)
+    }
+}
+
+/// An object to be written once something that stands draws it.
 struct Settled {
-    of: ObjRef,
-    key: Key,
+    /// Its place among all that were settled.
+    at: usize,
+    known: Known,
     to: ObjRef,
     /// `None` where the object is what it was.
-    made: Option<Made>,
+    put: Option<Put>,
+    /// What that draws in its turn.
+    draws: Vec<ObjRef>,
+}
+
+/// What an object is known by.
+enum Known {
+    /// The stream it is what was made of, and what that is.
+    Made(ObjRef, Key),
+    /// Itself.
+    Flat([u8; 32]),
+}
+
+/// What is put in an object.
+enum Put {
+    /// What a stream comes to, beside what its dictionary states.
+    Made(Made),
+    /// A form, and the procedure it is made of where that is an object.
+    Form(StreamData, Option<ObjRef>),
+    Resources(Dict),
 }
 
 /// A stream that is run for itself.
@@ -261,9 +358,10 @@ struct Root<'a> {
 /// A root as it ran.
 struct Ran<H> {
     held: H,
-    settled: Vec<Settled>,
-    /// Whether something that draws itself was drawn, and something as a copy.
-    is_loose: bool,
+    /// The objects it draws as it comes out.
+    draws: Vec<ObjRef>,
+    /// Whether something that draws itself was drawn, and something as another stream.
+    repeats: bool,
     /// What replaces what of it; `None` where that is refused.
     made: Option<Vec<Replacement>>,
     scope: SharedScope,
@@ -297,17 +395,22 @@ impl Pass<'_> {
         let mut applied = Applied::default();
         let mut nested = Nested::default();
         let (mut alone, mut named) = (Vec::new(), Vec::new());
+        let mut has_glyphs = false;
         for page in self.editor.page_refs() {
             for (way, stream) in nested.reached(self.editor, page) {
                 match way {
                     Way::Cell | Way::Appearance => alone.push(stream),
                     Way::Invoked | Way::Masks => named.push(stream),
                     // Of the text that shows it.
-                    Way::Glyph => {}
+                    Way::Glyph => has_glyphs = true,
                 }
             }
         }
-        let mut versions = Versions::new(most, None);
+        let others = has_glyphs.then(|| Others {
+            drawers: Drawers::read(self.editor),
+            page: None,
+        });
+        let mut versions = Versions::new(most, others);
         self.each_alone(&view, &alone, faces, filter, &mut versions, &mut applied);
         let pages = self.every_page(|pass, index, page| {
             let at = (&view, index, page);
@@ -315,7 +418,12 @@ impl Pass<'_> {
         });
         applied.written.extend(pages.written);
         for stream in named {
-            if !versions.made.contains_key(&stream.num) {
+            let others = versions.others.as_mut();
+            let is_let = match others.is_some_and(|others| others.draw(stream)) {
+                true => !filter.keeps_glyphs(),
+                false => !versions.made.contains_key(&stream.num),
+            };
+            if is_let {
                 self.drawn_alone(&view, stream, faces, filter, &mut versions, &mut applied);
             }
         }
@@ -341,8 +449,11 @@ impl Pass<'_> {
         let reached = Nested::default().reached(self.editor, page).into_iter();
         let alone = reached.filter(|(way, _)| matches!(way, Way::Cell | Way::Appearance));
         let alone: Vec<ObjRef> = alone.map(|(_, stream)| stream).collect();
-        let only = Some((page, Drawers::read(self.editor)));
-        let mut versions = Versions::new(MAX_DRAWN_BYTES, only);
+        let others = Others {
+            drawers: Drawers::read(self.editor),
+            page: Some(page),
+        };
+        let mut versions = Versions::new(MAX_DRAWN_BYTES, Some(others));
         self.each_alone(&view, &alone, faces, filter, &mut versions, &mut applied);
         let at = (&view, index, page);
         let written = self.drawn_page(at, faces, filter, &mut versions, &mut applied);
@@ -446,7 +557,7 @@ impl Pass<'_> {
         let of = versions.made.entry(stream.num).or_default();
         of.insert(made.as_ref().and_then(Made::key), stream);
         if let Some(made) = made {
-            put(self.editor, view, (stream, stream), made);
+            put(self.editor, view, stream, stream, made);
             applied.written.push(stream);
         }
     }
@@ -461,29 +572,42 @@ impl Pass<'_> {
         versions: &mut Versions,
         applied: &mut Applied,
     ) -> (Vec<Replacement>, SharedScope) {
-        let before = versions.bytes;
+        let before = versions.mark();
         let mut ran = self.run_whole(root, filter, versions);
-        ran.made = ran.made.filter(|_| !filter.declines(&ran.held));
+        ran.made = ran
+            .made
+            .filter(|_| !filter.declines(&mut ran.held, ran.repeats));
         let came_to = match &ran.made {
-            Some(_) => CameTo::New(root.of),
+            Some(_) => CameTo::This(root.of),
             None => CameTo::Refused(root.of),
         };
         filter.ended(ran.held, came_to, None);
-        let (settled, made, scope) = match ran.made {
-            Some(made) => (ran.settled, made, ran.scope),
+        let (draws, made, scope) = match ran.made {
+            Some(made) => (ran.draws, made, ran.scope),
             None => {
-                versions.forget(&ran.settled);
-                versions.bytes = before;
+                versions.forget(before);
                 // It stays as it was, whatever others have what it draws be.
                 let ran = self.run_whole(root, &mut Nothing, versions);
-                (ran.settled, ran.made.unwrap_or_default(), ran.scope)
+                (ran.draws, ran.made.unwrap_or_default(), ran.scope)
             }
         };
-        for Settled { of, to, made, .. } in settled {
-            if let Some(made) = made {
-                put(self.editor, view, (of, to), made);
-                applied.written.push(to);
+        for Settled { known, to, put, .. } in versions.stand(draws) {
+            match (known, put) {
+                (Known::Made(of, _), Some(Put::Made(made))) => {
+                    self::put(self.editor, view, of, to, made);
+                }
+                (_, Some(Put::Form(form, of))) => {
+                    if let Some(of) = of {
+                        self.editor.record_copy(to, of);
+                    }
+                    self.editor.put_stream_stated(to, form);
+                }
+                (_, Some(Put::Resources(resources))) => {
+                    self.editor.put_dict_stated(to, resources);
+                }
+                _ => continue,
             }
+            applied.written.push(to);
         }
         (made, scope)
     }
@@ -500,13 +624,12 @@ impl Pass<'_> {
         filter: &mut F,
         versions: &mut Versions,
     ) -> Ran<F::Held> {
-        let before = versions.bytes;
+        let before = versions.mark();
         let ran = self.run_drawn(root, filter, versions, false);
-        if !ran.is_loose {
+        if !ran.repeats {
             return ran;
         }
-        versions.forget(&ran.settled);
-        versions.bytes = before;
+        versions.forget(before);
         self.run_drawn(root, filter, versions, true)
     }
 
@@ -530,8 +653,8 @@ impl Pass<'_> {
             nested: Vec::new(),
             ignored: 0,
             placed: None,
+            brought: None,
             spending: NestedSpending::default(),
-            settled: Vec::new(),
             cuts,
             is_cyclic: false,
             is_copied: false,
@@ -546,7 +669,6 @@ impl Pass<'_> {
         let Drawing {
             root: running,
             spending,
-            settled,
             is_cyclic,
             is_copied,
             is_over,
@@ -564,8 +686,8 @@ impl Pass<'_> {
         let made = running.edits.finish().ok();
         Ran {
             held: running.held,
-            settled,
-            is_loose: is_cyclic && is_copied && !cuts,
+            draws: running.draws,
+            repeats: is_cyclic && is_copied,
             made: made.filter(|_| !is_over).filter(fits),
             scope: running.scope,
         }
@@ -573,26 +695,83 @@ impl Pass<'_> {
 }
 
 impl Versions {
-    fn new(most: usize, only: Option<(ObjRef, Drawers)>) -> Versions {
+    fn new(most: usize, others: Option<Others>) -> Versions {
         Versions {
             made: HashMap::new(),
+            flat: HashMap::new(),
             alone: HashSet::new(),
-            only,
+            others,
+            waiting: HashMap::new(),
+            settled: 0,
             bytes: 0,
             most,
         }
     }
 
-    /// Lets go of what is in `settled`, none of which was written.
-    fn forget(&mut self, settled: &[Settled]) {
-        for Settled { of, key, .. } in settled {
-            if let Entry::Occupied(mut known) = self.made.entry(of.num) {
-                known.get_mut().remove(key);
-                if known.get().is_empty() {
-                    known.remove();
+    /// How much was settled and how many bytes were written: what
+    /// [`Versions::forget`] goes back to.
+    fn mark(&self) -> (usize, usize) {
+        (self.settled, self.bytes)
+    }
+
+    /// Lets go of what was settled since a mark, none of which was written.
+    fn forget(&mut self, (settled, bytes): (usize, usize)) {
+        self.bytes = bytes;
+        let since = self.waiting.iter().filter(|(_, one)| one.at >= settled);
+        let since: Vec<u32> = since.map(|(object, _)| *object).collect();
+        for one in since
+            .iter()
+            .filter_map(|object| self.waiting.remove(object))
+        {
+            match one.known {
+                Known::Made(of, key) => {
+                    if let Entry::Occupied(mut known) = self.made.entry(of.num) {
+                        known.get_mut().remove(&key);
+                        if known.get().is_empty() {
+                            known.remove();
+                        }
+                    }
+                }
+                Known::Flat(key) => {
+                    self.flat.remove(&key);
                 }
             }
         }
+    }
+
+    /// Has `to` be `put`, which draws `draws`, once something that stands draws it.
+    /// Whether as much may be written.
+    fn settle(&mut self, known: Known, to: ObjRef, put: Option<Put>, draws: Vec<ObjRef>) -> bool {
+        let written = match &put {
+            Some(Put::Made(made)) => made.data.len(),
+            Some(Put::Form(form, _)) => form.data.len(),
+            _ => 0,
+        };
+        self.bytes = self.bytes.saturating_add(written);
+        let settled = Settled {
+            at: self.settled,
+            known,
+            to,
+            put,
+            draws,
+        };
+        self.settled += 1;
+        self.waiting.insert(to.num, settled);
+        self.bytes <= self.most
+    }
+
+    /// What waits of what `draws` names, and of what that draws at any remove, in the
+    /// order it was settled.
+    fn stand(&mut self, mut draws: Vec<ObjRef>) -> Vec<Settled> {
+        let mut stands = Vec::new();
+        while let Some(object) = draws.pop() {
+            if let Some(settled) = self.waiting.remove(&object.num) {
+                draws.extend_from_slice(&settled.draws);
+                stands.push(settled);
+            }
+        }
+        crate::sort::by_key(&mut stands, |settled| settled.at);
+        stands
     }
 }
 
@@ -626,13 +805,59 @@ impl<H> Running<H> {
             begun: false,
             drawn: Vec::new(),
             waits: None,
+            is_told: false,
+            begun_saves: 0,
+            saves: 0,
+            most_saves: 0,
+            draws: Vec::new(),
+            procedure: None,
+            is_shape: false,
+        }
+    }
+
+    /// How many saves are open where the operator at hand stands, those around the
+    /// stream too.
+    pub(crate) fn saves(&self) -> usize {
+        self.begun_saves + self.saves
+    }
+
+    /// Has what was written stand that draws `form`, which a glyph is drawn by
+    /// ([`Flat::form`]): where nothing says so there is no such form.
+    pub(crate) fn keeps(&mut self, form: ObjRef) {
+        self.scope.borrow_mut().keep(form);
+        self.draws.push(form);
+    }
+
+    /// Whether `operation`, its next one, is the filter's to say something of: where a
+    /// glyph is drawn by what shows it, what says how wide it is goes, and what says a
+    /// colour where that is its text's, which did nothing (8.6.8).
+    fn tells(&mut self, operation: &Operation<'_>) -> bool {
+        if self.procedure.is_some() && matches!(operation.operator, b"d0" | b"d1") {
+            self.is_shape |= operation.operator == b"d1";
+            return false;
+        }
+        !(self.is_shape && is_colour_operator(operation.operator))
+    }
+
+    /// Counts the save or the restore that `operation` is, once it is told.
+    fn counts(&mut self, operation: &Operation<'_>) {
+        if let Some(procedure) = &mut self.procedure {
+            procedure.reads(operation, self.saves, self.is_told);
+        }
+        match operation.operator {
+            b"q" if self.saves < MAX_SAVED_STATES => {
+                self.saves += 1;
+                self.most_saves = self.most_saves.max(self.saves);
+            }
+            b"Q" => self.saves = self.saves.saturating_sub(1),
+            _ => {}
         }
     }
 }
 
 /// Puts `made`, what `of` comes to, in the object `to`, with what the dictionary
 /// of `of` states beside its content.
-fn put(editor: &mut DocumentEditor, view: &CosDocument, (of, to): (ObjRef, ObjRef), made: Made) {
+fn put(editor: &mut DocumentEditor, view: &CosDocument, of: ObjRef, to: ObjRef, made: Made) {
     let object = view.get(of).ok();
     let dict = object.as_deref().and_then(Object::as_dict);
     let mut dict = plain_stream_dict(editor, dict.unwrap_or(&Dict::new()));
@@ -675,12 +900,13 @@ struct Drawing<'r, F: DrawnFilter> {
     /// How many streams run inside those that are left as they are: a glyph's
     /// procedure, and what that draws.
     ignored: usize,
-    /// Where the glyph stands that is about to be drawn.
+    /// Where the glyph stands that is about to be drawn, and the Type 3 font it is of
+    /// where that brings resources.
     placed: Option<Matrix>,
+    brought: Option<u64>,
     spending: NestedSpending,
-    settled: Vec<Settled>,
     /// Whether what draws a stream in itself is taken out ([`Pass::run_whole`]);
-    /// whether there was any, and whether something is drawn as a copy.
+    /// whether there was any, and whether something is drawn as another stream.
     cuts: bool,
     is_cyclic: bool,
     is_copied: bool,
@@ -715,30 +941,73 @@ impl<F: DrawnFilter> Drawing<'_, F> {
                 ..Running::new(how, held, Arc::clone(&around.names), Dict::new())
             },
         };
+        let running = Running {
+            begun_saves: around.saves() + 1,
+            // The colours a mask is made of are its own.
+            is_shape: around.is_shape && how != How::Mask,
+            ..running
+        };
         self.spending.begin();
         self.nested.push(running);
         true
     }
 
+    /// Has the operator at hand draw a glyph by its procedure, whose first operator is
+    /// about to run in `state`: `to_user` is where it stands. What it adds to its
+    /// resources is its own, wherever its names stand.
+    fn enter_glyph(&mut self, to_user: Matrix, state: &GraphicsState) {
+        let around = self.nested.last_mut().unwrap_or(&mut self.root);
+        let brought = self.brought.take();
+        let own = brought.and_then(|font| around.names.object_resources(font));
+        let resources = brought.filter(|_| own.is_some()).map(|font| {
+            let font = unpacked(font).and_then(|font| self.editor.get(font));
+            let font = font.as_ref().and_then(Object::as_dict);
+            font.and_then(|font| font.get_ref(Name::RESOURCES))
+        });
+        let names = own.unwrap_or_else(|| Arc::clone(&around.names));
+        let dict = names.dictionary().cloned().unwrap_or_default();
+        let defaults = [&names, &around.names].map(|names| FontSource::device_defaults(&**names));
+        let is_alike = resources.is_none() || defaults == [DeviceDefaults::NONE; 2];
+        let font = state.text.font.as_deref().unwrap_or_default();
+        let units = FontSource::type3_matrix(&*around.names, font);
+        let held = self.filter.begin(How::Glyph, Some(&mut *around));
+        let procedure = Procedure::new(to_user, units, state, resources, is_alike);
+        let running = Running {
+            begun_saves: around.saves() + 2,
+            is_shape: around.is_shape,
+            procedure: Some(procedure),
+            ..Running::new(How::Glyph, held, names, dict)
+        };
+        self.spending.begin();
+        self.nested.push(running);
+    }
+
     /// The operator at hand has run.
     fn has_run(&mut self) {
         let at = self.nested.last_mut().unwrap_or(&mut self.root);
-        if !at.begun {
+        if !at.begun || !at.is_told {
             return;
         }
         let waits = at.waits.take();
-        if let Some(how) = waits.filter(|_| self.cuts && self.is_cyclic) {
-            self.cut(how);
-        }
+        let cuts = waits.filter(|_| self.cuts && self.is_cyclic);
+        let is_cut = cuts.is_some_and(|how| self.cut(how));
         let at = self.nested.last_mut().unwrap_or(&mut self.root);
-        self.filter.ran(at, waits == Some(How::Form));
+        if waits == Some(How::Mask) && !is_cut {
+            keep_to_shape(self.editor, at);
+        }
+        self.filter.ran(at, waits == Some(How::Form) && !is_cut);
+    }
+
+    /// The streams that are running.
+    fn running(&self) -> Vec<ObjRef> {
+        let running = [&self.root].into_iter().chain(&self.nested);
+        running.filter_map(|running| running.stream).collect()
     }
 
     /// Has the operator at hand, which ran nothing, ask for no stream that is
-    /// running.
-    fn cut(&mut self, how: How) {
-        let running = [&self.root].into_iter().chain(&self.nested);
-        let running: Vec<ObjRef> = running.filter_map(|running| running.stream).collect();
+    /// running. Whether it asked for one.
+    fn cut(&mut self, how: How) -> bool {
+        let running = self.running();
         let is_running = |object: Object| matches!(object, Object::Ref(r) if running.contains(&r));
         let at = self.nested.last_mut().unwrap_or(&mut self.root);
         if how == How::Mask {
@@ -748,29 +1017,25 @@ impl<F: DrawnFilter> Drawing<'_, F> {
                 let group = mask.as_dict()?.get(self.editor.intern(b"G"))?.clone();
                 is_running(group).then(|| *state = without(state, key))
             };
-            state_another(self.editor, at, mask);
-            return;
+            return state_another(self.editor, at, mask);
         }
         let form = at.scope.borrow().named(self.editor, b"XObject", &at.drawn);
-        if form.is_some_and(is_running) {
+        let is_one = form.is_some_and(is_running);
+        if is_one {
             at.edits.withdraw();
         }
-    }
-
-    /// A glyph was drawn that is a procedure.
-    fn has_drawn_a_procedure(&mut self) {
-        if self.placed.take().is_some() {
-            let at = self.nested.last_mut().unwrap_or(&mut self.root);
-            self.filter.draws(at, Drawn::Procedure);
-        }
+        is_one
     }
 
     /// The stream at hand has ended: what draws it here is made to draw what it
     /// comes to.
     fn leave(&mut self) {
-        let Some(running) = self.nested.pop() else {
+        let Some(mut running) = self.nested.pop() else {
             return;
         };
+        if let Some(procedure) = running.procedure.take() {
+            return self.leave_glyph(running, procedure);
+        }
         let scope = running.scope.borrow();
         let with = running.edits.finish().ok();
         let made = with.and_then(|with| {
@@ -779,47 +1044,45 @@ impl<F: DrawnFilter> Drawing<'_, F> {
         });
         drop(scope);
         let length = made.as_ref().map_or(0, |made| made.data.len());
-        let settled = made.and_then(|made| match running.stream {
-            Some(of) => self.settle(of, made).map(|(to, is_new)| (of, to, is_new)),
-            None => None,
+        let draws = running.draws;
+        let settled = made.zip(running.stream).and_then(|(made, of)| {
+            let to = self.settle(of, made, draws)?;
+            Some((of, to))
         });
-        let Some((of, to, is_new)) = settled else {
+        let Some((of, to)) = settled else {
             self.is_over = true;
             return;
         };
         self.spending.end(packed(to), length);
         self.is_copied |= to != of;
         let around = self.nested.last_mut().unwrap_or(&mut self.root);
-        let is_named = to == of
-            || match running.how {
-                How::Mask => name_mask(self.editor, around, to),
-                _ => name_form(self.editor, around, to),
-            };
-        self.is_over |= !is_named;
-        let came_to = match is_new {
-            true => CameTo::New(to),
-            false => CameTo::Known,
+        around.draws.push(to);
+        let is_named = match running.how {
+            _ if to == of => true,
+            How::Mask => name_mask(self.editor, around, to),
+            _ => name_form(self.editor, around, to),
         };
+        self.is_over |= !is_named;
+        if to == of && running.how == How::Mask {
+            keep_to_shape(self.editor, around);
+        }
+        let came_to = CameTo::This(to);
         self.filter.ended(running.held, came_to, Some(around));
     }
 
-    /// The object that is `made`, what `of` comes to in this drawing, and whether
-    /// that is new: the first thing `of` comes to it is itself, unless something
-    /// else than what is run draws it. `None` where more would be written than may
-    /// be.
-    fn settle(&mut self, of: ObjRef, made: Made) -> Option<(ObjRef, bool)> {
+    /// The object that is `made`, what `of` comes to in this drawing and draws `draws`:
+    /// the first thing `of` comes to it is itself, unless something else than what is
+    /// run draws it. `None` where more would be written than may be.
+    fn settle(&mut self, of: ObjRef, made: Made, draws: Vec<ObjRef>) -> Option<ObjRef> {
         let versions = &mut *self.versions;
         // Its object holds what it comes to by itself, which may not be known yet.
         let is_alone = versions.alone.contains(&of.num);
         let known = match versions.made.entry(of.num) {
             Entry::Occupied(known) => known.into_mut(),
             Entry::Vacant(place) => {
-                let elsewhere = versions.only.as_mut().is_some_and(|(page, drawers)| {
-                    let is_run = |way| way != Way::Glyph;
-                    drawers.elsewhere(of, *page, is_run).unwrap_or(true)
-                });
                 let mut known = HashMap::new();
-                if elsewhere && !is_alone {
+                let others = versions.others.as_mut();
+                if !is_alone && others.is_some_and(|others| others.draw(of)) {
                     known.insert(None, of);
                 }
                 place.insert(known)
@@ -827,7 +1090,7 @@ impl<F: DrawnFilter> Drawing<'_, F> {
         };
         let key = made.key();
         if let Some(object) = known.get(&key) {
-            return Some((*object, false));
+            return Some(*object);
         }
         let to = match known.is_empty() && !is_alone {
             true => of,
@@ -835,12 +1098,147 @@ impl<F: DrawnFilter> Drawing<'_, F> {
         };
         known.insert(key, to);
         let made = Some(made).filter(|made| made.is_changed || to != of);
-        let written = made.as_ref().map_or(0, |made| made.data.len());
-        versions.bytes = versions.bytes.saturating_add(written);
-        self.settled.push(Settled { of, key, to, made });
-        (versions.bytes <= versions.most).then_some((to, true))
+        let is_let = versions.settle(Known::Made(of, key), to, made.map(Put::Made), draws);
+        is_let.then_some(to)
+    }
+
+    /// The procedure has ended of a glyph that the operator at hand shows: the filter is
+    /// handed what draws it there.
+    fn leave_glyph(&mut self, running: Running<F::Held>, procedure: Procedure) {
+        let with = running.edits.finish().ok();
+        let data = with.and_then(|with| {
+            let data = splice(&running.content, &with).ok()?;
+            Some(data.into_owned())
+        });
+        let Some(data) = data else {
+            self.is_over = true;
+            return;
+        };
+        let around = self.nested.last_mut().unwrap_or(&mut self.root);
+        let saves = around.saves();
+        let is_drawn = !data.trim_ascii().is_empty();
+        let is_written_out =
+            procedure.is_written_out(&data) && saves + running.most_saves <= MAX_OPEN_SAVES;
+        if is_drawn && !is_written_out && procedure.is_flat() {
+            // The box of a form would clip everything away.
+            let stream = running.stream.map_or(0, packed);
+            self.spending.end(stream, running.content.len());
+            self.filter.draws(around, Drawn::Procedure);
+            return;
+        }
+        self.is_copied |= is_drawn;
+        let flat = match (is_drawn, is_written_out) {
+            (false, _) => procedure.drawn_by(Vec::new(), None),
+            (true, true) => procedure.drawn_by(procedure.placed(&data), None),
+            (true, false) => {
+                let own = running.scope.borrow().changed(self.editor);
+                let mut draws = running.draws;
+                let resources = match (own, procedure.resources) {
+                    (Some(own), _) => Some(Object::Dict(own)),
+                    (None, Some(Some(shared))) => Some(Object::Ref(shared)),
+                    (None, Some(None)) => {
+                        let stated = running.names.dictionary().cloned();
+                        let shared = self.shared(stated.unwrap_or_default());
+                        draws.push(shared);
+                        Some(Object::Ref(shared))
+                    }
+                    (None, None) => None,
+                };
+                // Where no save may be written the form says where it stands.
+                let is_saved = saves <= MAX_OPEN_SAVES;
+                let mut dict = procedure.form(self.editor, !is_saved);
+                if let Some(resources) = resources {
+                    dict.insert(Name::RESOURCES, resources);
+                }
+                let length = data.len();
+                let form = StreamData { dict, data };
+                let Some(form) = self.settle_flat(running.stream, form, draws) else {
+                    self.is_over = true;
+                    return;
+                };
+                self.spending.end(packed(form), length);
+                let around = self.nested.last_mut().unwrap_or(&mut self.root);
+                let name = around.scope.borrow_mut().reserve(self.editor, form);
+                let mut draws = Vec::new();
+                write_operation(&mut draws, &[Token::Name(name)], b"Do");
+                let content = match is_saved {
+                    true => procedure.placed(&draws),
+                    false => draws,
+                };
+                procedure.drawn_by(content, Some(form))
+            }
+        };
+        if flat.form.is_none() {
+            // What it draws is drawn by the stream around it, and no stream is run.
+            self.spending.withdraw();
+        }
+        let around = self.nested.last_mut().unwrap_or(&mut self.root);
+        self.filter.flattened(running.held, flat, around);
+    }
+
+    /// The object that is `form`, made of the procedure `of` and drawing `draws`. `None`
+    /// where more would be written than may be.
+    fn settle_flat(
+        &mut self,
+        of: Option<ObjRef>,
+        form: StreamData,
+        draws: Vec<ObjRef>,
+    ) -> Option<ObjRef> {
+        let mut key = spelled(&form.dict);
+        key.extend_from_slice(&form.data);
+        let key = sha256(&key);
+        if let Some(form) = self.versions.flat.get(&key) {
+            return Some(*form);
+        }
+        let to = self.editor.allocate();
+        self.versions.flat.insert(key, to);
+        let form = Some(Put::Form(form, of));
+        let is_let = self.versions.settle(Known::Flat(key), to, form, draws);
+        is_let.then_some(to)
+    }
+
+    /// The object that holds the resources `stated`, which a font states in itself: one
+    /// for all the forms made of its procedures.
+    fn shared(&mut self, stated: Dict) -> ObjRef {
+        let key = sha256(&spelled(&stated));
+        if let Some(shared) = self.versions.flat.get(&key) {
+            return *shared;
+        }
+        let to = self.editor.allocate();
+        self.versions.flat.insert(key, to);
+        let stated = Some(Put::Resources(stated));
+        self.versions
+            .settle(Known::Flat(key), to, stated, Vec::new());
+        to
+    }
+
+    /// Something is painted in `state`, with a pen that reaches `pen` from it: what has
+    /// its corners at `points`, or anything where none are given.
+    fn paints(
+        &mut self,
+        points: impl FnOnce() -> Option<Vec<(f64, f64)>>,
+        pen: f64,
+        state: &GraphicsState,
+    ) {
+        if self.ignored > 0 || self.is_over {
+            return;
+        }
+        // The group of a mask paints nothing where the mask is set.
+        let around = self.nested.iter_mut().rev();
+        let around = around.take_while(|at| at.how != How::Mask);
+        let mut procedures = around.filter_map(|at| at.procedure.as_mut()).peekable();
+        if procedures.peek().is_none() {
+            return;
+        }
+        let points = points();
+        for procedure in procedures {
+            procedure.paints(points.as_deref(), pen, state);
+        }
     }
 }
+
+/// What a graphics state says of how colours are made (8.6.8).
+const MAKING_COLOURS: [&[u8]; 7] = [b"TR", b"TR2", b"HT", b"BG", b"BG2", b"UCR", b"UCR2"];
 
 /// Has the `Do` at hand in `around` draw `form`.
 fn name_form<H>(editor: &DocumentEditor, around: &mut Running<H>, form: ObjRef) -> bool {
@@ -864,8 +1262,17 @@ fn name_mask<H>(editor: &DocumentEditor, around: &mut Running<H>, group: ObjRef)
     })
 }
 
+/// Has the `gs` at hand in `around` say nothing of how colours are made where those are
+/// given, which did nothing.
+fn keep_to_shape<H>(editor: &DocumentEditor, around: &mut Running<H>) {
+    if around.is_shape {
+        state_another(editor, around, |_| None);
+    }
+}
+
 /// Has the `gs` at hand in `around` set the state that `change` makes of the one it
-/// names. Whether that made one.
+/// names, and no way of making colours where those are given (8.6.8). Whether that is
+/// another.
 fn state_another<H>(
     editor: &DocumentEditor,
     around: &mut Running<H>,
@@ -877,7 +1284,14 @@ fn state_another<H>(
     let Some(mut state) = state.as_deref().and_then(Object::as_dict).cloned() else {
         return false;
     };
-    if change(&mut state).is_none() {
+    let mut is_another = change(&mut state).is_some();
+    if around.is_shape {
+        for key in MAKING_COLOURS.map(|key| editor.intern(key)) {
+            is_another |= state.contains_key(key);
+            state = without(&state, key);
+        }
+    }
+    if !is_another {
         return false;
     }
     let name = scope.bind(editor, b"ExtGState", &around.drawn, Object::Dict(state));
@@ -909,9 +1323,19 @@ impl<F: DrawnFilter> Device for Drawing<'_, F> {
         if depth > self.nested.len() + self.ignored {
             // A glyph's procedure begins with no more said of it than where it
             // stands.
-            self.has_drawn_a_procedure();
-            self.ignored += 1;
-            self.spending.begin();
+            let at = self.nested.last_mut().unwrap_or(&mut self.root);
+            let placed = self.placed.take();
+            let enters = |to_user: &Matrix| to_user.is_finite() && self.filter.enters(at);
+            match placed.filter(enters) {
+                Some(to_user) => self.enter_glyph(to_user, state),
+                None => {
+                    if placed.is_some() {
+                        self.filter.draws(at, Drawn::Procedure);
+                    }
+                    self.ignored += 1;
+                    self.spending.begin();
+                }
+            }
         }
         if self.ignored > 0 {
             if has_ended {
@@ -941,7 +1365,12 @@ impl<F: DrawnFilter> Device for Drawing<'_, F> {
                 at.drawn.clone_from(name);
             }
         }
-        self.filter.operation(at, operation, state);
+        at.is_told = at.tells(operation);
+        match at.is_told {
+            true => self.filter.operation(at, operation, state),
+            false => at.edits.remove(),
+        }
+        at.counts(operation);
         if has_ended {
             self.has_run();
             self.leave();
@@ -950,9 +1379,15 @@ impl<F: DrawnFilter> Device for Drawing<'_, F> {
 
     fn place_glyph(&mut self, to_user: &Matrix) {
         self.placed = (self.ignored == 0 && !self.is_over).then_some(*to_user);
+        self.brought = None;
+    }
+
+    fn begin_type3_glyph(&mut self, font: u64) {
+        self.brought = self.placed.is_some().then_some(font);
     }
 
     fn show_glyph(&mut self, glyph: &Glyph, state: &GraphicsState) {
+        self.paints(|| None, 0.0, state);
         if let Some(to_user) = self.placed.take() {
             let at = self.nested.last_mut().unwrap_or(&mut self.root);
             let drawn = Drawn::Glyph(glyph, to_user, state);
@@ -960,9 +1395,36 @@ impl<F: DrawnFilter> Device for Drawing<'_, F> {
         }
     }
 
-    fn show_type3_glyph(&mut self, _glyph: &Glyph, _state: &GraphicsState) {
+    fn show_type3_glyph(&mut self, glyph: &Glyph, state: &GraphicsState) {
         // Whose procedure was not run, where nothing was said of it.
-        self.has_drawn_a_procedure();
+        if self.placed.take().is_none() {
+            return;
+        }
+        let at = self.nested.last().unwrap_or(&self.root);
+        let font = state.text.font.as_deref().unwrap_or_default();
+        let procedure = FontSource::type3_glyph(&*at.names, font, glyph.code);
+        let procedure = procedure.and_then(|procedure| unpacked(procedure.stream));
+        let drawn = match procedure.is_some_and(|stream| self.running().contains(&stream)) {
+            true => Drawn::Nothing,
+            false => Drawn::Procedure,
+        };
+        let at = self.nested.last_mut().unwrap_or(&mut self.root);
+        self.filter.draws(at, drawn);
+    }
+
+    fn fill_path(&mut self, path: &[PathSegment], state: &GraphicsState, _even_odd: bool) {
+        self.paints(|| Some(points_of(path)), 0.0, state);
+    }
+
+    fn stroke_path(&mut self, path: &[PathSegment], state: &GraphicsState) {
+        // A join reaches the miter limit's share of the pen, and the corner of a cap
+        // the diagonal of half of it (8.4.3).
+        let pen = state.line_width.abs() * state.miter_limit.max(1.5) / 2.0;
+        self.paints(|| Some(points_of(path)), pen, state);
+    }
+
+    fn draw_shading(&mut self, _name: &[u8], state: &GraphicsState) {
+        self.paints(|| None, 0.0, state);
     }
 
     fn begin_form(&mut self, _id: u64, name: &[u8]) -> bool {
@@ -985,10 +1447,20 @@ impl<F: DrawnFilter> Device for Drawing<'_, F> {
         true
     }
 
-    fn draw_image(&mut self, _image: &ImageRef, _state: &GraphicsState) {
-        if self.ignored == 0 {
-            let at = self.nested.last_mut().unwrap_or(&mut self.root);
-            at.waits = None;
+    fn draw_image(&mut self, image: &ImageRef, state: &GraphicsState) {
+        if self.ignored > 0 {
+            return;
+        }
+        let square = corners([0.0, 0.0, 1.0, 1.0]);
+        let square = square.map(|(x, y)| state.ctm.apply(x, y));
+        self.paints(|| Some(square.to_vec()), 0.0, state);
+        let at = self.nested.last_mut().unwrap_or(&mut self.root);
+        at.waits = None;
+        if let Some(procedure) = &mut at.procedure {
+            let dict = at.names.inline_dict(&image.inline_dict);
+            if !dict.is_some_and(|dict| image.inline && at.names.is_stencil(&dict)) {
+                procedure.draws_colours();
+            }
         }
     }
 
@@ -1044,7 +1516,7 @@ mod tests {
         let written = ran.expect("it runs").written;
         let pages = editor.page_refs();
         let of = |(page, came_to): (&ObjRef, &CameTo)| match came_to {
-            CameTo::New(of) if of == page => true,
+            CameTo::This(of) if of == page => true,
             CameTo::Refused(of) if of == page => false,
             _ => panic!("{came_to:?} of {page:?}"),
         };

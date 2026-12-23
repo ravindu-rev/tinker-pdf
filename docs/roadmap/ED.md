@@ -53,18 +53,6 @@ API and by layout, each held to the strict validator (K-03).
 | --- | --- | --- | --- | --- | --- |
 | ED-04.5 | test | The corpus subset re-run: a census, run locally over the fetched corpora, that cleans every page of a pinned subset and compares its render with the original's. | `crates/tinker-pdf/tests/content_clean_census.rs` (new) | The census prints `RAN` and asserts every page of the subset renders byte-identically after cleaning, in a local run over the fetched corpora, recorded here. | ED-04.4, MS-11 |
 
-## ED-05 — Text to outlines
-
-**Text to outlines**: convert all text to vector paths, Type 3 glyphs flattened
-
-**Exit criterion.** the converted page renders identically and extracts no text
-
-**Doc:** — · **Depends on:** ED-04
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-05.3 | build | Type 3 glyphs flattened: each glyph's procedure inlined in its font and text matrices, `d0` and `d1` honoured. | `crates/tinker-pdf/src/outline_text.rs`, `crates/tinker-pdf/tests/text_to_outlines.rs`, `crates/tinker-pdf/tests/determinism.rs` | `type_3_glyphs_flatten`: Type 3 fixtures, coloured and uncoloured, render identically after conversion and extract no text; a converted page is fingerprinted on every K-07 target; in the default and `bundled-fonts` builds. | ED-05.1, K-07 |
-
 ## ED-06a — Recolour a document to gray, RGB or CMYK
 
 **Recolour a document to gray, RGB or CMYK** by device-space arithmetic, shadings resampled, output intents optionally removed
