@@ -11,6 +11,7 @@ use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::resolve::Resolve;
 use crate::store::MutexExt;
+use crate::trail::Trail;
 use crate::warn::WarningKind;
 use crate::work::{Counter, Work};
 use std::borrow::Cow;
@@ -386,14 +387,15 @@ fn walk_view<R: Resolve + ?Sized, T>(
         work: Option<&'w Work>,
         below: &'w dyn Fn(&Dict, u32, &T) -> T,
         leaf: &'w mut dyn FnMut(ObjRef, &Dict, &T),
-        path: HashSet<u32>,
+        trail: Trail,
         pages: usize,
     }
     impl<R: Resolve + ?Sized, T> Walk<'_, R, T> {
         fn node(&mut self, node: ObjRef, depth: u32, carried: &T) {
+            let before = self.pages;
             if depth > limits::MAX_NEST_DEPTH
-                || self.pages >= limits::MAX_PAGES
-                || !self.path.insert(node.num)
+                || before >= limits::MAX_PAGES
+                || !self.trail.enter(node)
             {
                 return;
             }
@@ -402,6 +404,9 @@ fn walk_view<R: Resolve + ?Sized, T>(
             if let Some(dict) = object.as_deref().and_then(Object::as_dict) {
                 match self.view.resolve_key(dict, Name::KIDS).as_array() {
                     Some(kids) => {
+                        if !self.trail.look_at(kids.len()) {
+                            return;
+                        }
                         let carried = (self.below)(dict, depth, carried);
                         for kid in kids.iter().filter_map(Object::as_objref) {
                             self.node(kid, depth + 1, &carried);
@@ -413,7 +418,7 @@ fn walk_view<R: Resolve + ?Sized, T>(
                     }
                 }
             }
-            self.path.remove(&node.num);
+            self.trail.leave(node, self.pages > before);
         }
     }
 
@@ -426,7 +431,7 @@ fn walk_view<R: Resolve + ?Sized, T>(
         work,
         below,
         leaf,
-        path: HashSet::new(),
+        trail: Trail::new(),
         pages: 0,
     }
     .node(tree, 0, &carried);
@@ -620,7 +625,7 @@ fn tally_entries(work: Option<&Work>, n: usize) {
 /// [`collect_upto_counted`]'s walk, which the index is built by.
 fn collect_walked(doc: &CosDocument, limit: usize, work: Option<&Work>) -> Vec<Page> {
     let mut pages = Vec::new();
-    let mut visited = HashSet::new();
+    let mut trail = Trail::new();
     if limit == 0 {
         return pages;
     }
@@ -639,7 +644,7 @@ fn collect_walked(doc: &CosDocument, limit: usize, work: Option<&Work>) -> Vec<P
         Inherited::default(),
         0,
         limit,
-        &mut visited,
+        &mut trail,
         &mut pages,
         work,
     );
@@ -653,21 +658,22 @@ fn walk(
     inherited: Inherited,
     depth: u32,
     limit: usize,
-    visited: &mut HashSet<u32>,
+    trail: &mut Trail,
     out: &mut Vec<Page>,
     work: Option<&Work>,
 ) {
-    if out.len() >= limit {
+    let before = out.len();
+    if before >= limit {
         // The caller has what it asked for. Not truncation, so not a warning.
         return;
     }
-    if depth > limits::MAX_NEST_DEPTH || out.len() >= limits::MAX_PAGES {
+    if depth > limits::MAX_NEST_DEPTH || before >= limits::MAX_PAGES {
         doc.warn(WarningKind::PageTreeTruncated);
         return;
     }
-    if !visited.insert(node.num) {
-        // 7.7.3.2: the tree is a tree. A repeated node is a cycle or a
-        // shared subtree, and following either duplicates pages forever.
+    if !trail.enter(node) {
+        // 7.7.3.2: the tree is a tree. A node that is under itself has its
+        // pages forever, and one without a page has none the second time.
         doc.warn(WarningKind::PageTreeCycle);
         return;
     }
@@ -685,6 +691,10 @@ fn walk(
 
     match kids_of(doc, dict) {
         Some(kids) => {
+            if !trail.look_at(kids.len()) {
+                doc.warn(WarningKind::PageTreeTruncated);
+                return;
+            }
             for kid in kids.iter().filter_map(Object::as_objref) {
                 walk(
                     doc,
@@ -692,7 +702,7 @@ fn walk(
                     inherited.clone(),
                     depth + 1,
                     limit,
-                    visited,
+                    trail,
                     out,
                     work,
                 );
@@ -703,7 +713,7 @@ fn walk(
         None => out.push(leaf(node, out.len() as u32, inherited, doc)),
     }
 
-    visited.remove(&node.num);
+    trail.leave(node, out.len() > before);
 }
 
 fn leaf(reference: ObjRef, index: u32, inherited: Inherited, doc: &CosDocument) -> Page {

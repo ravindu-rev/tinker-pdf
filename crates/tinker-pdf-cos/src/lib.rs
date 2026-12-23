@@ -101,6 +101,7 @@ mod revisions;
 mod sort;
 mod store;
 mod streams;
+mod trail;
 
 pub use accountant::{Accountant, Admitted, Entries, Ledger, NoEntries};
 pub use appearance::synthesize as synthesize_appearance;

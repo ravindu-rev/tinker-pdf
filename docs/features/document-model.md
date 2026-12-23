@@ -536,7 +536,7 @@ a question about targets rather than about annotations (ruling 6).
 
 | What | Typed variant | Why (one line) | See |
 | --- | --- | --- | --- |
-| A `/Kids` graph that revisits a node | `WarningKind::PageTreeCycle` | 7.7.3.2 makes the tree a tree; following a repeat duplicates pages forever | [ruling 10](../rulings.md) |
+| A `/Kids` graph with a node under itself, or a second way to one with no page under it | `WarningKind::PageTreeCycle` | 7.7.3.2 makes the tree a tree: a node under itself has its pages forever, and nodes that share their kids, level after level, have more ways down to them than any walk ends; a page two nodes list is two pages | [ruling 10](../rulings.md) |
 | A page tree past the depth or page cap | `WarningKind::PageTreeTruncated` | bounded truncation beats an unbounded walk over hostile input | [ruling 1](../rulings.md) |
 | No usable `/MediaBox` on the whole path | `WarningKind::MediaBoxMissing` | 7.7.3.3 requires one; US Letter is guessed and the guess recorded | [ruling 10](../rulings.md) |
 | A `/BleedBox`, `/TrimBox` or `/ArtBox` on a `/Pages` node | none — the page reads its own or its crop box (`the_production_boxes_are_not_inherited`) | 7.7.3.3 Table 30 does not make them inheritable; taking a parent's would report a box the page never stated | 14.11.2 |

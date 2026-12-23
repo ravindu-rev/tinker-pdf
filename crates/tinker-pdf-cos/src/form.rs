@@ -10,7 +10,6 @@
 //! Filling lives in [`crate::edit`]; this module only reads.
 
 use std::borrow::Cow;
-use std::collections::HashSet;
 
 use crate::doc::CosDocument;
 use crate::limits;
@@ -18,6 +17,7 @@ use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::resolve::Resolve;
 use crate::text_string::decode_text_string;
+use crate::trail::Trail;
 
 /// What a field does (12.7.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -356,18 +356,11 @@ pub fn fields_in<R: Resolve + ?Sized>(doc: &R, budget: &mut ScriptBudget) -> Vec
     };
 
     let mut out = Vec::new();
-    let mut visited = HashSet::new();
+    let mut trail = Trail::new();
     for entry in roots {
         if let Some(reference) = entry.as_objref() {
             walk(
-                doc,
-                reference,
-                "",
-                &inherited,
-                0,
-                &mut visited,
-                budget,
-                &mut out,
+                doc, reference, "", &inherited, 0, &mut trail, budget, &mut out,
             );
         }
     }
@@ -415,16 +408,17 @@ fn walk<R: Resolve + ?Sized>(
     prefix: &str,
     inherited: &Inherited,
     depth: u32,
-    visited: &mut HashSet<u32>,
+    trail: &mut Trail,
     budget: &mut ScriptBudget,
     out: &mut Vec<Field>,
 ) {
-    if depth > limits::MAX_NEST_DEPTH || out.len() >= limits::MAX_PAGES {
+    let before = out.len();
+    if depth > limits::MAX_NEST_DEPTH || before >= limits::MAX_PAGES {
         return;
     }
-    if !visited.insert(reference.num) {
-        // A /Parent pointing back up, or a kid listed twice: either way,
-        // following it again never terminates.
+    if !trail.enter(reference) {
+        // A field that is under itself, or a node that no field is under:
+        // either way there is nothing to follow it again for.
         return;
     }
 
@@ -473,22 +467,20 @@ fn walk<R: Resolve + ?Sized>(
     // Kids that are themselves fields, as opposed to the widgets that draw
     // this one. A widget has no /T and no /FT of its own; anything with
     // either is a field in its own right.
-    let kids: Vec<ObjRef> = doc
-        .resolve_key(dict, Name::KIDS)
-        .as_array()
-        .map(|kids| kids.iter().filter_map(Object::as_objref).collect())
-        .unwrap_or_default();
+    let kids = doc.resolve_key(dict, Name::KIDS);
+    let kids = kids.as_array().unwrap_or_default();
+    if !trail.look_at(kids.len()) {
+        return;
+    }
 
+    let (t, ft) = (doc.intern(b"T"), doc.intern(b"FT"));
     let mut field_kids = Vec::new();
     let mut widget_kids = Vec::new();
-    for kid in kids {
-        let is_field = doc
-            .get(kid)
-            .ok()
-            .and_then(|o| o.as_dict().cloned())
-            .is_some_and(|d| {
-                d.get(doc.intern(b"T")).is_some() || d.get(doc.intern(b"FT")).is_some()
-            });
+    for kid in kids.iter().filter_map(Object::as_objref) {
+        let is_field = doc.get(kid).is_ok_and(|kid| {
+            kid.as_dict()
+                .is_some_and(|kid| kid.contains_key(t) || kid.contains_key(ft))
+        });
         if is_field {
             field_kids.push(kid);
         } else {
@@ -498,16 +490,15 @@ fn walk<R: Resolve + ?Sized>(
 
     if !field_kids.is_empty() {
         for kid in field_kids {
-            walk(doc, kid, &name, &inherited, depth + 1, visited, budget, out);
+            walk(doc, kid, &name, &inherited, depth + 1, trail, budget, out);
         }
-        visited.remove(&reference.num);
+        trail.leave(reference, out.len() > before);
         return;
     }
 
     // A leaf. Without a field type there is nothing to fill, so it is a
     // grouping node that happened to have no field children.
     let Some(kind) = inherited.kind else {
-        visited.remove(&reference.num);
         return;
     };
 
@@ -533,7 +524,7 @@ fn walk<R: Resolve + ?Sized>(
         default_appearance: inherited.appearance,
         scripts: field_scripts(doc, dict, budget),
     });
-    visited.remove(&reference.num);
+    trail.leave(reference, true);
 }
 
 fn classify<R: Resolve + ?Sized>(doc: &R, kind: Name, flags: i64) -> FieldKind {
