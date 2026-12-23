@@ -172,7 +172,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-11.1 | build | One page-range grammar in the facade: ranges, the last page, counting from the end, exclusions, odd and even, and the collation of interleaved duplex scans, with its syntax in the feature doc. | `crates/tinker-pdf/src/page_ranges.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/page_ranges.rs` (new), `docs/features/editing.md` | `page_ranges.rs` (new) `every_form_of_the_grammar`: a table of inputs and page lists covers every form; malformed inputs are typed errors. | — |
 | ED-11.2 | build | The CLI's `--pages` options parsed by the grammar in place of `page_ranges` in `tools/tpdf/src/main.rs`, and a collation command for duplex scans. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | CLI tests run each form of the grammar through `--pages` and the collation command over two-sided generated scans; every form `page_ranges` accepts selects the pages it did, and the tests of the forms it refuses pass. | ED-11.1 |
 
 ## ED-12 — Split strategies

@@ -97,6 +97,7 @@ mod outline_matches;
 pub mod outline_text;
 mod output_intents;
 pub mod page_objects;
+pub mod page_ranges;
 pub mod pagination;
 mod parallel;
 mod patch;

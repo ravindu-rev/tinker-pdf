@@ -265,6 +265,60 @@ every reference, a copy of the order or of the index. `set_trim_box`, `set_art_b
 does not make the three production boxes inheritable and a value on a
 `/Pages` node describes no page.
 
+**Naming pages.** Which pages of a document are meant is written in one line,
+the same wherever it is asked for, and `page_ranges::PageRanges::parse` reads it:
+
+```text
+list  = item *( "," item )
+item  = [ "not" ] ( pages / side [ pages ] )
+side  = "odd" / "even"
+pages = page [ "-" page ]
+page  = number / [ number ] "last"
+```
+
+| Written | The pages |
+| --- | --- |
+| `4` | the fourth |
+| `2-5` | the second to the fifth |
+| `last` | the last |
+| `2last` | the second last: a number before `last` counts from the end |
+| `3-last` | the third and all after it |
+| `3last-last` | the last three |
+| `odd`, `even` | every other page, from the first or from the second |
+| `odd 4-9` | those of a range: the fifth, the seventh and the ninth |
+| `not 4` | every page but the fourth |
+| `1-9,not even,not last` | the odd ones of the first nine, but not the last page |
+
+The pages come in the order of the list, and one it names twice comes twice.
+What stands after a `not` is taken out of all the list names, wherever in it the
+`not` is, and out of every page where the list names none. Pages are numbered
+from 1 by their places, whatever labels they bear. The words are read in capitals
+too, a number may have a plus sign and zeros before it, and white space between
+any two parts is passed over, so `not4` and `1 - 3` are `not 4` and `1-3`.
+Whatever else is written is refused with the item it is in and what is wrong with
+it, a `PageRangeError`: no page or range at all, a page 0, a range that runs
+backwards, and one from a page counted from the end to one counted from the
+start, which is what `last-1` says, so that nobody gets it for `2last`.
+
+A list is read before there is a document to hold it to, and then says which
+pages one of any length has of it. `pages(count)` passes over what the document
+does not have and cuts a range at its ends before counting it out; `items(count)`
+has the pages of each item by themselves; and `check(count)` refuses a list that
+numbers a page the document does not have, a range whose ends cross in it
+(`5-3last` in one of six pages) and an item that comes to no page, for whoever
+would otherwise do less than was asked and say nothing. `run(count)` is the
+`PageSet` of a list of one item, for what is laid on one run of pages.
+
+A stack of two-sided sheets that went through a scanner one side at a time is
+every front and after them every back. `DuplexScan` is the order that puts them
+together, by the places they have in one document: `DuplexScan::of(count)` for a
+document that has both sides, or with the number of each. The backs are taken from
+the last sheet to the first, as they come of a stack that is turned over as it
+lies, unless `BackOrder::Forward` says that they were scanned from the first.
+There may be one back fewer than there are fronts, the last sheet's; any other
+difference is `UnevenSides`, since a side is missing or there twice and nothing
+says which.
+
 **Merging** ([design](../design/merge.md)). `Merge` puts whole documents into
 the one an editor edits: `append(&document, name)` after the last page,
 `insert(&document, name, index)` before the page at `index`, each handing back
@@ -2635,6 +2689,24 @@ stamps.apply(&mut editor);
 let signed = editor.save(&WriteOptions::default());
 ```
 
+`page_ranges::PageRanges` (`parse`, `pages`, `items`, `check`, `run`), with
+`PageNumber` and the errors `PageRangeError` and `PageRangeProblem`, reads a list
+of pages, and `page_ranges::DuplexScan` (`of`, `collated`) with `BackOrder` and
+`UnevenSides` orders the sides of a stack of sheets:
+
+```rust
+use tinker_pdf::page_ranges::{DuplexScan, PageRanges};
+
+let list = PageRanges::parse("1-last,not 3")?;
+list.check(document.page_count())?;
+for index in list.pages(document.page_count()) {
+    editor.rotate_page(index, 90);
+}
+
+let read = DuplexScan::of(scan.page_count()).collated()?;
+scan_editor.keep_pages(&read);
+```
+
 `toc::TableOfContents` (`new`, `insert`) with its public fields,
 `toc::InsertedContents` and `toc::TocError` make a table of contents:
 
@@ -3117,6 +3189,14 @@ password that opens it.
   drawing is found in streams joined and parted between any two tokens, and
   nothing that only looks like one is; and what is deleted is what nothing
   reaches.
+- `crates/tinker-pdf/tests/page_ranges.rs` — a table of lists of pages has every
+  form of the grammar, over documents longer and shorter than it asks for, and
+  another every way of being none, each with the item and what is wrong with it
+  (`every_form_of_the_grammar`); a list of numbers alone names what counting them
+  out names, over every text of up to six of the characters it can have; a list
+  held to a document is refused for each page, range and item the document has
+  nothing for; and the sides of a stack, in either order of its backs and with the
+  last one missing, come out as the pages of its sheets.
 - `crates/tinker-pdf/tests/drawn_pages.rs` — what `Stamps` draws on a page of
   any turn and crop box is, pixel for pixel, the same calls made on a new page
   as large as that one is shown
