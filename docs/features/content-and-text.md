@@ -326,12 +326,13 @@ space is. `image_recode.rs` holds each codec's reading to what was coded
 (`codec_images_read_in_their_own_space`) and each refusal to its reason
 (`an_image_with_no_samples_to_give_is_refused_by_reason`).
 
-**Images in a tiling cell.** Where a fill, a stroke or a glyph paints with a
-tiling pattern — `GraphicsState::fill_pattern` for a fill and a glyph its mode
-fills, `stroke_pattern` for a stroke and a glyph its mode strokes — the
-collector walks the pattern's cell (`PageResources::cell_walk`, the pattern's
-geometry as the renderer reads it): once for each pattern stream and scope,
-however often it is painted, its content interpreted from the cell at pattern
+**Images in a tiling cell.** Where a fill, a stroke, a glyph or a stencil mask
+paints with a tiling pattern — `GraphicsState::fill_pattern` for a fill, a
+stencil and a glyph its mode fills, `stroke_pattern` for a stroke and a glyph
+its mode strokes — the collector walks the pattern's cell
+(`PageResources::cell_walk`, the pattern's geometry as the renderer reads it):
+once for each pattern stream and scope, however often it is painted, its
+content interpreted from the cell at pattern
 space's origin — `/Matrix` onto the painting stream's pattern space, where the
 renderer anchors the lattice (8.7.2) — in the pattern's own `/Resources`, or in
 the painting scope where it brings none (8.7.3.2). Each image the cell draws is

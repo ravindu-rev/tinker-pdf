@@ -344,6 +344,8 @@ pub enum Rasterised {
     TilingPattern,
     /// A stroke painted with a pattern.
     PatternedStroke,
+    /// A stencil mask painted with a pattern (8.9.6.2).
+    PatternedStencil,
 }
 
 impl Page {
@@ -998,11 +1000,28 @@ impl<'a> Writer<'a> {
             Some(PatternPaint::Tiling(_)) => {
                 self.rasterise_fill(path, even_odd, state, Rasterised::TilingPattern, name);
             }
-            Some(PatternPaint::Unsupported) | None => {
-                self.warn(SvgWarning::Render(RenderWarning::UnsupportedPattern {
-                    name: String::from_utf8_lossy(name).into_owned(),
-                }));
+            Some(PatternPaint::Unsupported) | None => self.unpainted_pattern(name),
+        }
+    }
+
+    /// Says that what the pattern `name` was to paint is not painted.
+    fn unpainted_pattern(&mut self, name: &[u8]) {
+        self.warn(SvgWarning::Render(RenderWarning::UnsupportedPattern {
+            name: String::from_utf8_lossy(name).into_owned(),
+        }));
+    }
+
+    /// The pattern `name` where the stencil mask `image` paints: in the fill
+    /// colour (8.9.6.2), which is a pattern here.
+    fn stencil_fill(&mut self, image: &ImageRef, name: &[u8], state: &GraphicsState) {
+        match self.glyphs.pattern(name) {
+            Some(PatternPaint::Shading(..) | PatternPaint::Tiling(_)) => {
+                let bounds = path_bounds(&UNIT_SQUARE, &state.ctm.then(&self.base));
+                self.rasterise(bounds, Rasterised::PatternedStencil, name, |renderer| {
+                    renderer.draw_image(image, state);
+                });
             }
+            Some(PatternPaint::Unsupported) | None => self.unpainted_pattern(name),
         }
     }
 
@@ -1278,15 +1297,8 @@ impl<'a> Writer<'a> {
 
     /// The grey rectangle the renderer draws for an image it could not read.
     fn placeholder(&mut self, state: &GraphicsState) {
-        let square = [
-            PathSegment::MoveTo { x: 0.0, y: 0.0 },
-            PathSegment::LineTo { x: 1.0, y: 0.0 },
-            PathSegment::LineTo { x: 1.0, y: 1.0 },
-            PathSegment::LineTo { x: 0.0, y: 1.0 },
-            PathSegment::Close,
-        ];
         let to_page = state.ctm.then(&self.base);
-        let d = path_data(&square, &to_page);
+        let d = path_data(&UNIT_SQUARE, &to_page);
         if d.is_empty() {
             return;
         }
@@ -1300,6 +1312,15 @@ impl<'a> Writer<'a> {
 
 /// 8.4.3.2's thinnest line, at the renderer's own thinnest at scale 1.
 const THINNEST: f64 = 0.8;
+
+/// The square an image is drawn into, in the user space of its draw (8.9.5.2).
+const UNIT_SQUARE: [PathSegment; 5] = [
+    PathSegment::MoveTo { x: 0.0, y: 0.0 },
+    PathSegment::LineTo { x: 1.0, y: 0.0 },
+    PathSegment::LineTo { x: 1.0, y: 1.0 },
+    PathSegment::LineTo { x: 0.0, y: 1.0 },
+    PathSegment::Close,
+];
 
 impl Device for Writer<'_> {
     fn show_glyph(&mut self, glyph: &Glyph, state: &GraphicsState) {
@@ -1425,7 +1446,10 @@ impl Device for Writer<'_> {
             }
         };
         match decoded {
-            Ok(decoded) => self.image(&decoded, state),
+            Ok(decoded) => match &state.fill_pattern {
+                Some(name) if decoded.stencil => self.stencil_fill(image, name, state),
+                _ => self.image(&decoded, state),
+            },
             Err(codec) => {
                 self.warn(SvgWarning::Render(RenderWarning::UnsupportedImage {
                     codec,

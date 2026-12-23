@@ -3141,11 +3141,13 @@ impl<'g> Renderer<'g> {
 
     /// A shape's bounding box in device pixels, control points included:
     /// a path's own, or the bounds of the stroke's outline in the scratch,
-    /// which are the ones that outline's path would have.
+    /// which are the ones that outline's path would have, or those of the
+    /// pixels a stencil reaches.
     fn bounds_of(&self, shape: Shape<'_>) -> Option<(f64, f64, f64, f64)> {
         match shape {
             Shape::Fill(path, _) => path.bounds(),
             Shape::Stroke => self.scratch.outline_bounds(),
+            Shape::Stencil(stencil) => Some(stencil.bounds),
         }
     }
 
@@ -6681,7 +6683,11 @@ impl<'g> Renderer<'g> {
                 .mask_pixels
                 .saturating_add(u64::from(width) * u64::from(height));
         }
-        let level = self.level();
+        // A stencil was drawn at the canvas's level, which is of its edge and not
+        // of its samples, and is an image wherever it is drawn: it takes neither
+        // a level here nor a glyph's curve.
+        let is_drawn = matches!(shape, Shape::Stencil(_));
+        let level = if is_drawn { 8 } else { self.level() };
         // A fitted glyph's own rules, where its programs chose them and it is
         // drawn whole or empty.
         let scan = self.scan.filter(|_| level == 0);
@@ -6727,11 +6733,12 @@ impl<'g> Renderer<'g> {
             (Shape::Stroke, Some(edge), _) => {
                 fill_outline_hard(&mut self.scratch, x0, y0, width, height, stop, edge)
             }
+            (Shape::Stencil(stencil), ..) => stencil.mask.clone(),
         };
         // A glyph's coverage takes the text contrast curve before the level
         // quantises it (`with_text_contrast`); a hard rule's whole-or-empty
         // mask is a fixed point of the curve.
-        if let Some(table) = self.contrasting() {
+        if let Some(table) = self.contrasting().filter(|_| !is_drawn) {
             for coverage in &mut mask.data {
                 *coverage = table[usize::from(*coverage)];
             }
@@ -6763,7 +6770,8 @@ impl<'g> Renderer<'g> {
     /// the shape is swept at sixteen bits (`fill_wide_with`,
     /// `fill_outline_wide`) and multiplied by the clip and the soft mask at
     /// sixteen bits, its top bytes the mask `coverage_bytes` makes; a hard
-    /// edge, which discards the precision on purpose, is its mask widened.
+    /// edge, which discards the precision on purpose, is its mask widened, and
+    /// so is a stencil, whose samples are drawn in bytes.
     fn coverage(&mut self, shape: Shape<'_>, stop: Option<&dyn Fn() -> bool>) -> Coverage {
         if !self.canvas.format.is_wide() {
             return Coverage::narrow(self.coverage_bytes(shape, stop));
@@ -6780,7 +6788,8 @@ impl<'g> Renderer<'g> {
                 .mask_pixels
                 .saturating_add(u64::from(width) * u64::from(height));
         }
-        let level = self.level();
+        let is_drawn = matches!(shape, Shape::Stencil(_));
+        let level = if is_drawn { 8 } else { self.level() };
         let scan = self.scan.filter(|_| level == 0);
         let mut mask = match (shape, self.hard_rule(level), scan) {
             (Shape::Fill(path, rule), _, Some(rules)) => {
@@ -6832,10 +6841,11 @@ impl<'g> Renderer<'g> {
                 stop,
                 edge,
             )),
+            (Shape::Stencil(stencil), ..) => WideMask::widen(&stencil.mask),
         };
         // The text contrast curve at sixteen bits, held to its byte, before
         // the level, as `coverage_bytes` takes it at eight.
-        if let Some(table) = self.contrasting() {
+        if let Some(table) = self.contrasting().filter(|_| !is_drawn) {
             for coverage in &mut mask.data {
                 *coverage = glyph::contrast_wide(self.text_contrast, table, *coverage);
             }
@@ -7328,6 +7338,95 @@ impl<'g> Renderer<'g> {
         }
     }
 
+    /// Paints the pattern `name` where the stencil mask `image` paints: in the
+    /// fill colour (8.9.6.2), which is a pattern where the current colour space
+    /// is one (8.7.1).
+    fn fill_stencil(&mut self, image: &DecodedImage, name: &[u8], state: &GraphicsState) {
+        // It is an image, and no part of a run of them.
+        self.flush_run();
+        let unit_to_device = transform(&state.ctm.then(&self.base));
+        let Some((x, y, width, height)) = image_bounds_in(&unit_to_device, self.frame.rect())
+        else {
+            return;
+        };
+        let mask = self.image_shape(image, &unit_to_device, 1.0, None, false);
+        let (left, top) = (f64::from(x), f64::from(y));
+        let stencil = Stencil {
+            // One that misses this canvas is one the page has, and what is
+            // decided of its paint is the page's (ruling 5).
+            mask: mask.unwrap_or_else(|| Mask::empty(x, y, 0, 0)),
+            bounds: (left, top, left + f64::from(width), top + f64::from(height)),
+        };
+        self.fill_with_pattern(
+            Shape::Stencil(&stencil),
+            name,
+            state,
+            state.fill_alpha,
+            Paint::fill(state),
+            state.fill_family,
+        );
+    }
+
+    /// How much of each pixel `image` paints in the unit square that
+    /// `unit_to_device` maps, at `alpha` and through `clip`: the image drawn
+    /// once more through the sampler, over nothing, as [`Renderer::blit`]
+    /// places it. `None` where it reaches none of this canvas. With `apart` the
+    /// opacity of a soft mask of its own is left out.
+    fn image_shape(
+        &mut self,
+        image: &DecodedImage,
+        unit_to_device: &Transform,
+        alpha: f64,
+        clip: Option<&Mask>,
+        apart: bool,
+    ) -> Option<Mask> {
+        let (x, y, width, height) = image_bounds_in(unit_to_device, self.device())?;
+        let mut probe =
+            Canvas::new(width, height, PixelFormat::GrayA8, Color::TRANSPARENT).at_origin(x, y);
+        let apart = image.soft_masked && apart;
+        // A reduced decode's samples over their own square, cut at the unit
+        // square.
+        let samples_to_device = image
+            .reduced
+            .and_then(|grid| reduced_square(unit_to_device, image.width, image.height, grid));
+        let draw = ImageDraw {
+            tint_wide: None,
+            image: ImageSource {
+                wide: None,
+                width: image.width,
+                height: image.height,
+                rgb: &image.rgb,
+                alpha: if apart { &[] } else { &image.alpha },
+                // A two-colour image's colours carry its alpha, which is its
+                // shape unless it is a soft mask's opacity.
+                two_colour: image.two_colour.as_ref().map(|two| TwoColour {
+                    samples: &two.samples,
+                    colours: if apart {
+                        two.colours.map(|[r, g, b, _]| [r, g, b, 255])
+                    } else {
+                        two.colours
+                    },
+                }),
+                // The rectangle the samples hold, as its own draw reads them.
+                window: image.window,
+            },
+            unit_to_device: samples_to_device.unwrap_or(*unit_to_device),
+            cut: samples_to_device.map(|_| *unit_to_device),
+            interpolate: image.interpolate && !self.no_interpolation,
+            alpha,
+            blend: RasterBlend::Normal,
+            clip,
+            tint: image.stencil.then_some(Color::WHITE),
+            ink: None,
+            plates: None,
+            stop: None,
+            edge_bits: self.level(),
+            edge_rule: self.hard_edge,
+        };
+        draw_image(&mut probe, &draw, &mut Pyramid::new(), &mut self.scratch);
+        Some(probe.to_mask((x, y), MaskKind::Alpha, None))
+    }
+
     /// Draws a decoded image into the unit square of the current transform.
     ///
     /// 8.9.5.2: an image occupies the unit square in user space whatever its
@@ -7414,67 +7513,19 @@ impl<'g> Renderer<'g> {
         // entry ... in an image dictionary", 11.6.4.3, 11.6.4.4).
         let ais = set.alpha_is_shape;
         let shaped = if self.records(set.entry) || self.reads_shape() {
-            image_bounds_in(&unit_to_device, self.device()).map(|(bx, by, bw, bh)| {
-                let mut probe =
-                    Canvas::new(bw, bh, PixelFormat::GrayA8, Color::TRANSPARENT).at_origin(bx, by);
-                let apart = image.soft_masked && !ais;
-                let shape_alpha: &[u8] = if apart { &[] } else { &image.alpha };
-                // A two-colour image's colours carry its alpha, which is its
-                // shape unless it is a soft mask's opacity.
-                let shape_two = image.two_colour.as_ref().map(|two| TwoColour {
-                    samples: &two.samples,
-                    colours: if apart {
-                        two.colours.map(|[r, g, b, _]| [r, g, b, 255])
-                    } else {
-                        two.colours
-                    },
-                });
-                let combined = if ais {
-                    combined_mask(&self.clip, &soft)
-                } else {
-                    None
-                };
-                let clip = if ais {
-                    combined.as_ref().or(self.clip.bytes()).or(soft.bytes())
-                } else {
-                    self.clip.bytes()
-                };
-                let probe_draw = ImageDraw {
-                    tint_wide: None,
-                    image: ImageSource {
-                        wide: None,
-                        width: image.width,
-                        height: image.height,
-                        rgb: &image.rgb,
-                        alpha: shape_alpha,
-                        two_colour: shape_two,
-                        // The rectangle the samples hold, as the draw below
-                        // reads them.
-                        window: image.window,
-                    },
-                    // Placed as the draw below places it: a reduced decode's
-                    // samples over their own square, cut at the unit square.
-                    unit_to_device: samples_to_device.unwrap_or(unit_to_device),
-                    cut: samples_to_device.map(|_| unit_to_device),
-                    interpolate: image.interpolate && !self.no_interpolation,
-                    alpha: if ais { state.fill_alpha } else { 1.0 },
-                    blend: RasterBlend::Normal,
-                    clip,
-                    tint: image.stencil.then_some(Color::WHITE),
-                    ink: None,
-                    plates: None,
-                    stop: None,
-                    edge_bits: self.level(),
-                    edge_rule: self.hard_edge,
-                };
-                draw_image(
-                    &mut probe,
-                    &probe_draw,
-                    &mut Pyramid::new(),
-                    &mut self.scratch,
-                );
-                probe.to_mask((bx, by), MaskKind::Alpha, None)
-            })
+            let combined = if ais {
+                combined_mask(&self.clip, &soft)
+            } else {
+                None
+            };
+            let own = self.clip.clone();
+            let clip = if ais {
+                combined.as_ref().or(own.bytes()).or(soft.bytes())
+            } else {
+                own.bytes()
+            };
+            let alpha = if ais { state.fill_alpha } else { 1.0 };
+            self.image_shape(image, &unit_to_device, alpha, clip, !ais)
         } else {
             None
         };
@@ -8289,6 +8340,17 @@ enum Shape<'a> {
     /// The outline the last [`Renderer::pen`] wrote into the scratch, filled
     /// under the non-zero rule.
     Stroke,
+    /// What a stencil mask paints (8.9.6.2), drawn already.
+    Stencil(&'a Stencil),
+}
+
+/// What a stencil mask paints of the canvas it is drawn on.
+struct Stencil {
+    /// How much of each pixel, the clip and the soft mask in force aside.
+    mask: Mask,
+    /// The pixels it reaches on a render of the whole page: their left, top,
+    /// right and bottom.
+    bounds: (f64, f64, f64, f64),
 }
 
 /// Which lattice indices of a tiling pattern reach `[lo, hi]` (8.7.3.2).
@@ -9397,7 +9459,10 @@ impl Device for Renderer<'_> {
                 let samples = u64::from(decoded.width).saturating_mul(u64::from(decoded.height));
                 self.counts.decoded_image_samples =
                     self.counts.decoded_image_samples.saturating_add(samples);
-                self.blit(&decoded, state);
+                match &state.fill_pattern {
+                    Some(name) if decoded.stencil => self.fill_stencil(&decoded, name, state),
+                    _ => self.blit(&decoded, state),
+                }
             }
             Err(codec) => {
                 // Ruling 2: the page renders without it and says so.

@@ -672,8 +672,9 @@ its bounds deciding the lattice as a path's do.
 **Images.** `/SMask` (Table 89, 11.6.5.3), a `/Mask` of either form, a
 stencil (8.9.6.3) or a colour key (8.9.6.4), which an `/SMask` overrides,
 `/Decode` (8.9.5.2), stencil masks that take the current fill colour
-(8.9.6.2) and inline images (8.9.7) all draw
-(`an_explicit_mask_paints_where_its_stencil_does`,
+(8.9.6.2), or the pattern that stands for one, as a path filled in it does
+(`Shape::Stencil`, `a_stencil_is_the_pattern_it_is_painted_with`), and inline
+images (8.9.7) all draw (`an_explicit_mask_paints_where_its_stencil_does`,
 `a_soft_mask_overrides_a_mask`); so does the opacity a JPEG 2000 codestream
 carries under `/SMaskInData` (11.6.4.3,
 `a_codestream_s_own_opacity_overrides_the_mask`). One mask at most is given to
@@ -2726,12 +2727,12 @@ linear function whose values stay inside 0 to 1, both ends extended, and for
 a radial one a first circle that is a point strictly inside the second, which
 is the only radial shape §13.2.3 and 8.7.4.5.4 draw alike — with a stop at
 every breakpoint and two at a discontinuity. Everything else — a mesh, a
-function-based shading, a CMYK ramp, a tiling pattern, a patterned stroke —
-is **rasterised** through the renderer at `SvgOptions::raster_scale`, clipped
-as the page clips it, and embedded as an image, and each is named
-(`SvgWarning::Rasterised`). The writer never emits a `<mask>`, a `<pattern>`
-or a `<filter>`; what would need one is the writer's own named refusal
-(below). What a render of the same page reports —
+function-based shading, a CMYK ramp, a tiling pattern, a patterned stroke or
+stencil mask — is **rasterised** through the renderer at
+`SvgOptions::raster_scale`, clipped as the page clips it, and embedded as an
+image, and each is named (`SvgWarning::Rasterised`). The writer never emits a
+`<mask>`, a `<pattern>` or a `<filter>`; what would need one is the writer's
+own named refusal (below). What a render of the same page reports —
 an undecodable image (drawn as the renderer's grey placeholder), a shading or
 pattern this build does not paint, an unreadable font, a hidden layer, an
 empty text clip, a damaged image, and anything the renderer said while
@@ -3357,10 +3358,10 @@ read as the default) and `max_bytes` (the markup's budget in bytes of
 elements, `tinker_pdf::MAX_SVG_BYTES` by default; a larger value is read as
 the cap, so it lowers the ceiling and cannot raise it). `SvgWarning` is
 `Rasterised { what: Rasterised, name }` with
-`Rasterised::{Shading, TilingPattern, PatternedStroke}` and the shading's or
-pattern's resource name, `SoftMaskRefused { group }` with the mask group's
-`ObjRef`, `BlendModeRefused { mode }`, `KnockoutRefused { form }` with the
-group form's resource name, `AppearanceKnockoutRefused { annotation }` with the
+`Rasterised::{Shading, TilingPattern, PatternedStroke, PatternedStencil}` and
+the shading's or pattern's resource name, `SoftMaskRefused { group }` with the
+mask group's `ObjRef`, `BlendModeRefused { mode }`, `KnockoutRefused { form }`
+with the group form's resource name, `AppearanceKnockoutRefused { annotation }` with the
 annotation's index, `Truncated { limit }` and
 `Render(RenderWarning)` — each naming what it touched (ruling 10), except
 the blend mode, whose `ExtGState` no device is told: the interpreter hands
@@ -3856,7 +3857,7 @@ walk as it stops a replay, and a host may stop stepping and drop the render
 | A 3D annotation's artwork drawn without something it has: a model whose data are broken, a texture that cannot be had, nodes in more places than are followed, a pixel with more see-through faces than there is room for, a form over a perspective view, a view not read whole | `RenderWarning::IncompleteArtwork { annotation, reason }`, once a render for each annotation and reason, `reason` `LostModel`, `BareTexture`, `TooManyPlaces`, `CrowdedPixel`, `PerspectiveOverlay` or `UnreadView` | What can be drawn is drawn (ruling 2) and what is missing is said (ruling 10). The form over a perspective view is permanent: it lies in the plane the camera stands in, which has no place on such a picture (`a_view_has_its_form_over_it`) | [design/3d.md](../design/3d.md) |
 | A markup annotation made for a view of a 3D annotation whose artwork is no longer the one the markup was made for, by the checksum it has of that (13.6.6, `/MD5`) | `RenderWarning::ChangedArtwork { annotation }`, once a render for each annotation | The markup is drawn, and what it points at may be gone: Table 313 has a reader warn of it (`a_markup_knows_the_artwork_it_was_made_for`) | [design/3d.md](../design/3d.md) |
 | A soft mask, a blend mode other than `Normal`, or a knockout group, on a page written as SVG | `SvgWarning::SoftMaskRefused { group }`, `BlendModeRefused { mode }`, `KnockoutRefused { form }`, `AppearanceKnockoutRefused { annotation }` | SVG 1.1 says the first two only with `<mask>` and `<filter>`'s `feBlend`, and the third not at all; the writer emits neither element — `tinker-pdf-svg` refuses `<filter>` — so what was masked is drawn unmasked, the blend as `Normal`, the group as an ordinary one | [design/svg.md](../design/svg.md) |
-| A shading no SVG gradient states exactly, a tiling pattern or a patterned stroke, on a page written as SVG | `SvgWarning::Rasterised { what, name }` | Drawn through the renderer at `SvgOptions::raster_scale` and embedded as pixels: a fallback rather than a refusal, named because the file is not vectors there. A `<pattern>` would be exact for a tiling pattern; the writer does not emit one | — |
+| A shading no SVG gradient states exactly, a tiling pattern, a patterned stroke or a patterned stencil mask, on a page written as SVG | `SvgWarning::Rasterised { what, name }` | Drawn through the renderer at `SvgOptions::raster_scale` and embedded as pixels: a fallback rather than a refusal, named because the file is not vectors there. A `<pattern>` would be exact for a tiling pattern; the writer does not emit one | — |
 | A page whose recording would hold more than `MAX_DISPLAY_LIST_BYTES` (64 MiB) | `DisplayList::is_retained()` is false | Not a warning, because nothing is drawn differently: the list keeps no calls and every render and SVG is a direct one, the same output at a direct render's cost. A fan of forms makes a short file record without bound, which a direct render's one canvas never does | `bounds_ledger.rs` |
 | A page whose SVG would pass `MAX_SVG_BYTES` (256 MiB) of elements, or the smaller `SvgOptions::max_bytes` | `SvgWarning::Truncated { limit }` | Markup grows with what the page does rather than with what the file holds, so it has a budget a render's one canvas does not need; what fits is written, the document is well-formed and ends there, and the replay stops | `bounds_ledger.rs` |
 | An ICC profile whose data space and tags contradict each other, carrying no `A2B*` table that reads | `ColorSpace::Approximated`, stated on the type | `icc_census.rs` names all three shapes. Not a capability gap: a matrix over Lab components, a data space no registry defines, and one tone curve for four channels of ink. A table beside such a model is what the profile converts through; without one, the fallback is 8.6.5.5's alternate-space reading | [ROADMAP](../ROADMAP.md) |

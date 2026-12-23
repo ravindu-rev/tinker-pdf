@@ -608,33 +608,31 @@ impl Collector {
         }
         self.closed = None;
     }
-}
 
-impl Device for Collector {
-    fn draw_image(&mut self, image: &ImageRef, state: &GraphicsState) {
-        let drawing = self.drawing(state);
-        if image.inline {
-            if let Some(found) = self
-                .scope
-                .extract_inline(&image.inline_dict, &image.inline_data)
-            {
-                let at = self.images.len();
-                if let Some(kept) = &mut self.inline {
-                    kept.push(InlineSource {
-                        at,
-                        dict: image.inline_dict.clone(),
-                        data: image.inline_data.clone(),
-                    });
-                }
-                self.images.push(found);
-                self.draw(at, drawing);
-            }
-            return;
-        }
-        let Some((dict, reference)) = self.scope.xobject(&image.name) else {
+    /// Lists the inline image `image`, drawn as `drawing` says.
+    fn list_inline(&mut self, image: &ImageRef, drawing: Drawing) {
+        let Some(found) = self
+            .scope
+            .extract_inline(&image.inline_dict, &image.inline_data)
+        else {
             return;
         };
-        let space = self.scope.image_substitute(&dict);
+        let at = self.images.len();
+        if let Some(kept) = &mut self.inline {
+            kept.push(InlineSource {
+                at,
+                dict: image.inline_dict.clone(),
+                data: image.inline_data.clone(),
+            });
+        }
+        self.images.push(found);
+        self.draw(at, drawing);
+    }
+
+    /// Lists the image XObject `reference` that `image` names, whose dictionary
+    /// is `dict`, drawn as `drawing` says.
+    fn list_named(&mut self, image: &ImageRef, dict: &Dict, reference: ObjRef, drawing: Drawing) {
+        let space = self.scope.image_substitute(dict);
         let seen = self.listed.get(&reference).and_then(|at| {
             at.iter()
                 .copied()
@@ -644,13 +642,36 @@ impl Device for Collector {
             self.draw(at, drawing);
             return;
         }
-        let Some(found) = self.scope.extract_image(&dict, reference, &image.name) else {
+        let Some(found) = self.scope.extract_image(dict, reference, &image.name) else {
             return;
         };
         let at = self.images.len();
         self.listed.entry(reference).or_default().push(at);
         self.images.push(found);
         self.draw(at, drawing);
+    }
+}
+
+impl Device for Collector {
+    fn draw_image(&mut self, image: &ImageRef, state: &GraphicsState) {
+        let drawing = self.drawing(state);
+        let dict = if image.inline {
+            self.list_inline(image, drawing);
+            self.scope.inline_dict(&image.inline_dict)
+        } else {
+            let Some((dict, reference)) = self.scope.xobject(&image.name) else {
+                return;
+            };
+            self.list_named(image, &dict, reference, drawing);
+            Some(dict)
+        };
+        // 8.9.6.2: a stencil mask is painted in the fill colour, which a pattern
+        // can be, and its cell is then drawn as a fill's is.
+        if let (Some(name), Some(dict)) = (&state.fill_pattern, dict) {
+            if self.scope.is_stencil(&dict) {
+                self.walk_cell(name, state);
+            }
+        }
     }
 
     fn begin_marked_content(

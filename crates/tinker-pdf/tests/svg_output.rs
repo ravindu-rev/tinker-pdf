@@ -20,7 +20,8 @@
 mod written_support;
 
 use tinker_pdf::{
-    Bitmap, Document, DocumentBuilder, Rasterised, RenderWarning, Svg, SvgOptions, SvgWarning,
+    Bitmap, Document, DocumentBuilder, PixelFormat, PixelRegion, Rasterised, RenderOptions,
+    RenderWarning, Svg, SvgOptions, SvgWarning,
 };
 use tinker_pdf_svg::path::Segment;
 use tinker_pdf_svg::{Limits, Node, Paint, Scene};
@@ -1077,6 +1078,78 @@ fn an_image_is_its_own_samples_where_the_page_places_it() {
         &[vec![[20.0, 60.0]], vec![[70.0, 90.0]]],
         "the image's corners",
     );
+}
+
+/// **A stencil mask painted with a pattern is the pixels a render of the page
+/// has there** (8.9.6.2), and is named by its pattern, under a shading that a
+/// gradient could state as well. One whose pattern cannot be painted is left
+/// out, and the pattern named.
+#[test]
+fn a_patterned_stencil_is_the_pages_pixels() {
+    let stencil = stream(
+        "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ImageMask true /BitsPerComponent 1 \
+         /Filter /ASCIIHexDecode",
+        "4080>",
+    );
+    let cell = stream(
+        "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 7 7] /XStep 7 /YStep 7 \
+         /Resources << >>",
+        "0 0 1 rg 0 0 5 5 re f",
+    );
+    let patterns = "/T 6 0 R /N << /PatternType 9 >> /A << /PatternType 2 /Shading << \
+         /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 100 0] /Function << \
+         /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> /Extend [true true] >> >>";
+    let resources = format!("<< /XObject << /Im 5 0 R >> /Pattern << {patterns} >> >>");
+    let page = |pattern: &str| {
+        let content = format!("/Pattern cs /{pattern} scn q 40 0 0 20 10 30 cm /Im Do Q");
+        pdf(
+            &content,
+            100,
+            60,
+            &resources,
+            &[stencil.clone(), cell.clone()],
+        )
+    };
+    for pattern in ["A", "T"] {
+        let svg = svg_of(page(pattern));
+        assert_eq!(
+            svg.warnings,
+            [SvgWarning::Rasterised {
+                what: Rasterised::PatternedStencil,
+                name: pattern.to_string(),
+            }]
+        );
+        let (scene, k) = read_back(&svg);
+        let [Node::Image { href, matrix, .. }] = &scene.nodes[..] else {
+            panic!("one image: {:?}", scene.nodes)
+        };
+        let [low, far] = [[matrix[4], matrix[5]], [matrix[0], matrix[3]]];
+        close(
+            &[vec![low.map(|v| v / k)], vec![far.map(|v| v / k)]],
+            &[vec![[10.0, 10.0]], vec![[40.0, 20.0]]],
+            "the image's square",
+        );
+        let document = Document::open(page(pattern)).expect("it opens");
+        let rendered = document.page(0).expect("a page").render(&RenderOptions {
+            scale: 2.0,
+            format: PixelFormat::Rgba8,
+            transparent: true,
+            region: Some(PixelRegion::new(20, 20, 80, 40)),
+            ..RenderOptions::default()
+        });
+        assert!(rendered.data.iter().any(|byte| *byte != 0));
+        let drawn = picture(href);
+        assert_eq!((drawn.width, drawn.height), (80, 40));
+        assert!(drawn.data == rendered.data, "{pattern}: the page's pixels");
+    }
+    let svg = svg_of(page("N"));
+    assert_eq!(
+        svg.warnings,
+        [SvgWarning::Render(RenderWarning::UnsupportedPattern {
+            name: "N".to_string(),
+        })]
+    );
+    assert_eq!(read_back(&svg).0.nodes.len(), 0);
 }
 
 /// **An exact shading is a gradient**: an axial RGB ramp with `N` 1 and both
