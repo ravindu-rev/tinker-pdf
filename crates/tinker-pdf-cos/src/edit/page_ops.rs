@@ -457,6 +457,18 @@ impl DocumentEditor {
         Some(stated.unwrap_or(Rect::US_LETTER))
     }
 
+    /// How far page `index` is shown turned clockwise as this editor has it, in degrees
+    /// (Table 30, `/Rotate`): the quarter turns that it has or inherits, and 0 where there
+    /// are none. `None` past the last page.
+    #[must_use]
+    pub fn page_rotation(&self, index: u32) -> Option<u16> {
+        let Object::Dict(page) = self.get(self.page_ref(index)?)? else {
+            return None;
+        };
+        let stated = self.inherited(&page, self.intern(b"Rotate"), Object::as_int);
+        Some(stated.map_or(0, pages::normalize_rotation))
+    }
+
     /// The page tree and page dictionaries a reordering changes.
     ///
     /// Returned rather than applied, because the two save modes build

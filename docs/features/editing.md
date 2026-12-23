@@ -3021,7 +3021,14 @@ one: every appearance an annotation on the page can show — each of `/N`,
 `/R` and `/D`, every state of each whatever `/AS` selects, and a hidden
 annotation's too — is a placement of its form at the transform the renderer
 draws it with, the `/BBox` carried through the form's `/Matrix` and fitted
-onto `/Rect`, each read by the function the renderer reads it by. One
+onto `/Rect`, each read by the function the renderer reads it by. An
+annotation that stays upright on a page that is shown turned (`/NoRotate`) is
+seen turned about the upper left corner of its `/Rect`, and its appearance
+loses what a rectangle covers there and what one covers where `/Rect` puts it,
+as a viewer that does not read the flag shows it
+(`an_appearance_that_stays_upright_is_cut_where_it_is_seen`); one that keeps
+its size however far a viewer zooms (`/NoZoom`) is measured in the size it has
+at magnification 1. One
 annotation's appearance is cut in place; one that
 annotations share and that is covered under one of them gives that one a
 copy, through an `/AP` of its own, since a shared `/AP` dictionary draws for

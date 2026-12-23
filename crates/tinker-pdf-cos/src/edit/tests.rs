@@ -215,7 +215,10 @@ fn a_page_is_turned_from_the_rotation_it_inherits() {
             assert_eq!(pages::collect(&saved)[0].rotation, seen, "{what}");
 
             let mut editor = DocumentEditor::new(Arc::new(saved));
+            assert_eq!(editor.page_rotation(0), Some(seen), "{what}");
             assert!(editor.rotate_page(0, 90));
+            assert_eq!(editor.page_rotation(0), Some(turned), "{what}");
+            assert_eq!(editor.page_rotation(2), None, "there are two pages");
             let saved = reopen(&editor, WriteMode::Incremental);
             let pages = pages::collect(&saved);
             assert_eq!(pages[0].rotation, turned, "{what}");

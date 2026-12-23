@@ -296,6 +296,14 @@
 //! appearance with no `/Resources` names things in the page's, as the
 //! subsetter reads it (8.10.1).
 //!
+//! An annotation flagged `/NoRotate` stays upright on a page that is shown
+//! turned (12.5.3): what **A** put on `/Rect` is turned about the upper left
+//! corner of that, and is seen beside it. Its appearance is measured there,
+//! and where `/Rect` puts it too, which is what a page turned back shows and
+//! a viewer that does not read the flag; it loses what a rectangle covers at
+//! either ([`Frame`]). One flagged `/NoZoom` is measured in the size it has
+//! at magnification 1.
+//!
 //! The annotation is **rewritten, not removed**: what goes is what the
 //! rectangle covers, and the rest of the note stays where it was, which is
 //! what a redaction does to a page's own text. What it does not reach is the
@@ -567,6 +575,9 @@ use tinker_pdf_cos::appearance::form_space;
 use tinker_pdf_cos::{
     font as cos_font, Dict, DocumentEditor, Font, Name, ObjRef, Object, Rect, Resolve, StreamData,
 };
+
+use crate::annotations::AnnotationFlags;
+use crate::annots::Placement;
 // Fonts are read through the editor now; the tests still open documents.
 #[cfg(test)]
 use tinker_pdf_cos::CosDocument;
@@ -1168,8 +1179,9 @@ fn apply_reading(
     // own ([`settle`]).
     let mut walk = Walk::default();
     walk.cells
-        .read(editor, &resources, &content, Matrix::IDENTITY, areas);
-    let children = walk.uses(editor, &resources, &uses, areas, &mut report, 0);
+        .read(editor, &resources, &content, &[Matrix::IDENTITY], areas);
+    let frame = Frame::new(areas, Matrix::IDENTITY);
+    let children = walk.uses(editor, &resources, &uses, &frame, &mut report, 0);
 
     // 12.5.5: every appearance stream an annotation on the page can show —
     // each of `/N`, `/R` and `/D`, every state — is a form XObject the page
@@ -1179,9 +1191,13 @@ fn apply_reading(
     // copy. Hidden ones too: a flag is one bit a viewer or a caller can
     // clear, and printing ignores `NoView`.
     let appearances = appearances_on(editor, reference);
+    let rotation = editor.page_rotation(page).unwrap_or(0);
     let shown: Vec<Option<usize>> = appearances
         .iter()
-        .map(|appearance| walk.appearance(editor, appearance, &resources, areas, &mut report))
+        .map(|appearance| {
+            let frame = Frame::new(areas, appearance.turn(rotation));
+            walk.appearance(editor, appearance, &resources, &frame, &mut report)
+        })
         .collect();
 
     let elsewhere = Elsewhere::new(reference, read);
@@ -1842,8 +1858,9 @@ impl Cells {
     ///
     /// Anchored twice when the two readings differ. 8.7.2 puts a pattern's
     /// space in the default space of the stream that paints with it, which
-    /// for a form is the form's at the `Do`: `initial`, where this engine's
-    /// renderer anchors it (`GraphicsState::pattern_space`). A reader that
+    /// for a form is the form's at the `Do`: each of `initials`, where this
+    /// engine's renderer anchors it (`GraphicsState::pattern_space`), one for
+    /// each place the stream is seen in ([`Frame`]). A reader that
     /// anchors every lattice to the page's own space draws the cell there
     /// instead. A reader either way draws the cell, so it is measured at
     /// both, as a glyph procedure is measured in both of its scopes.
@@ -1852,7 +1869,7 @@ impl Cells {
         editor: &DocumentEditor,
         scope: &Dict,
         content: &[u8],
-        initial: Matrix,
+        initials: &[Matrix],
         areas: &[Redaction],
     ) {
         if areas.is_empty() {
@@ -1874,7 +1891,7 @@ impl Cells {
                 }
                 b"scn" | b"SCN" => {
                     if let Some(Token::Name(name)) = operands.last() {
-                        self.add(editor, scope, name, initial);
+                        self.add(editor, scope, name, initials);
                     }
                 }
                 _ => {}
@@ -1883,7 +1900,7 @@ impl Cells {
         }
     }
 
-    fn add(&mut self, editor: &DocumentEditor, scope: &Dict, name: &[u8], initial: Matrix) {
+    fn add(&mut self, editor: &DocumentEditor, scope: &Dict, name: &[u8], initials: &[Matrix]) {
         let Some((reference, dict)) = resolve_tiling_cell(editor, scope, name) else {
             return;
         };
@@ -1903,12 +1920,12 @@ impl Cells {
                 name: name.to_vec(),
                 bases: Vec::new(),
             });
-        for base in [Matrix::IDENTITY, initial] {
-            let key = placement_key(base);
+        for base in std::iter::once(&Matrix::IDENTITY).chain(initials) {
+            let key = placement_key(*base);
             if cell.bases.len() < MAX_PLACEMENTS
                 && !cell.bases.iter().any(|b| placement_key(*b) == key)
             {
-                cell.bases.push(base);
+                cell.bases.push(*base);
             }
         }
     }
@@ -2322,6 +2339,8 @@ struct FormPlacement {
     /// The transform mapping the form's space to the page's, its `/Matrix`
     /// included.
     ctm: Matrix,
+    /// What turns the appearance it is drawn by after that ([`Frame::turn`]).
+    turn: Matrix,
     /// What the form's content names things in at this placement: its own
     /// `/Resources`, or the scope that invoked it when it has none (8.10.1).
     resources: Dict,
@@ -2341,7 +2360,8 @@ struct FormPlacement {
 /// transform, as that guard was ([`placement_key`]): a form that invokes
 /// itself arrives back at a placement already entered, and a form drawn
 /// somewhere else arrives under a different matrix and is a placement of its
-/// own.
+/// own. One that is seen turned beside there is another than one that is not
+/// ([`Frame`]).
 #[derive(Default)]
 struct Walk {
     /// Every form met, in the order first met.
@@ -2350,8 +2370,8 @@ struct Walk {
     by_number: HashMap<u32, usize>,
     /// Every placement, in the order entered.
     nodes: Vec<FormPlacement>,
-    /// The placement guard: (object, transform) to placement.
-    placed: HashMap<(u32, PlacementKey), usize>,
+    /// The placement guard: (object, transform, [`Frame::turn`]) to placement.
+    placed: HashMap<(u32, PlacementKey, PlacementKey), usize>,
     /// Images already scrubbed, so one image is reported once however many
     /// placements asked for it.
     scrubbed: HashSet<u32>,
@@ -2377,7 +2397,7 @@ impl Walk {
         editor: &mut DocumentEditor,
         resources: &Dict,
         uses: &[XObjectUse],
-        areas: &[Redaction],
+        frame: &Frame<'_>,
         report: &mut RedactionReport,
         depth: u32,
     ) -> Vec<Option<usize>> {
@@ -2385,7 +2405,7 @@ impl Walk {
             return vec![None; uses.len()];
         }
         uses.iter()
-            .map(|used| self.one(editor, resources, used, areas, report, depth))
+            .map(|used| self.one(editor, resources, used, frame, report, depth))
             .collect()
     }
 
@@ -2394,7 +2414,7 @@ impl Walk {
         editor: &mut DocumentEditor,
         resources: &Dict,
         used: &XObjectUse,
-        areas: &[Redaction],
+        frame: &Frame<'_>,
         report: &mut RedactionReport,
         depth: u32,
     ) -> Option<usize> {
@@ -2410,7 +2430,7 @@ impl Walk {
                 used,
                 scope: resources,
             };
-            let node = self.form(editor, placement, areas, report, depth);
+            let node = self.form(editor, placement, frame, report, depth);
             if let Some(entry) = self
                 .by_number
                 .get(&reference.num)
@@ -2432,7 +2452,7 @@ impl Walk {
                 // question is whether any placement is covered, and stopping
                 // at the first left an image covered only at its second in
                 // the file with `images: 0`.
-                if covers_unit_square(used, areas) && self.scrubbed.insert(reference.num) {
+                if covers_unit_square(used, &frame.areas) && self.scrubbed.insert(reference.num) {
                     scrub_image(editor, reference, &dict);
                     report.images += 1;
                 }
@@ -2446,7 +2466,7 @@ impl Walk {
                     used,
                     scope: resources,
                 };
-                self.form(editor, placement, areas, report, depth)
+                self.form(editor, placement, frame, report, depth)
             }
             _ => None,
         }
@@ -2456,7 +2476,7 @@ impl Walk {
         &mut self,
         editor: &mut DocumentEditor,
         placing: Placing<'_>,
-        areas: &[Redaction],
+        frame: &Frame<'_>,
         report: &mut RedactionReport,
         depth: u32,
     ) -> Option<usize> {
@@ -2499,7 +2519,11 @@ impl Walk {
         // back where it started, which is what ends that recursion. Either
         // way the link is recorded, and a form that links to itself is one
         // [`settle`] cannot order, which is how it knows.
-        let key = (reference.num, placement_key(inner));
+        let key = (
+            reference.num,
+            placement_key(inner),
+            placement_key(frame.turn),
+        );
         if let Some(&node) = self.placed.get(&key) {
             return Some(node);
         }
@@ -2522,7 +2546,7 @@ impl Walk {
             editor,
             &inner_resources,
             &entry.content,
-            areas,
+            &frame.areas,
             &fonts,
             inner,
             &mut report.warnings,
@@ -2530,8 +2554,13 @@ impl Walk {
         for warning in pass.warnings {
             note(&mut report.warnings, warning);
         }
-        self.cells
-            .read(editor, &inner_resources, &entry.content, inner, areas);
+        self.cells.read(
+            editor,
+            &inner_resources,
+            &entry.content,
+            &[inner, inner.then(frame.turn)],
+            &frame.areas,
+        );
         // A form over budget holds no cuts: it is cut the old way, from its
         // content, once every placement is known, and no placement of it
         // reads a cut.
@@ -2563,6 +2592,7 @@ impl Walk {
         self.nodes.push(FormPlacement {
             form,
             ctm: inner,
+            turn: frame.turn,
             resources: inner_resources.clone(),
             cut,
             children: Vec::new(),
@@ -2573,7 +2603,7 @@ impl Walk {
             editor,
             &inner_resources,
             &inner_uses,
-            areas,
+            frame,
             report,
             depth + 1,
         );
@@ -2581,6 +2611,46 @@ impl Walk {
             placement.children = children;
         }
         Some(node)
+    }
+}
+
+/// The rectangles as what is drawn from one root is measured against them: from the
+/// page's content, or from one appearance.
+///
+/// They are the redaction's own, but for an appearance that is turned upright on a page
+/// that is shown turned (12.5.3, `/NoRotate`). That is one stream and is seen in two
+/// places, so there is no copy for each: it is measured where its `/Rect` puts it, against
+/// each rectangle and against each as it is before the turn. A quarter turn leaves a
+/// rectangle one, so what is measured under the second is what the first covers where the
+/// appearance is seen, exactly.
+struct Frame<'a> {
+    areas: Cow<'a, [Redaction]>,
+    /// What turns what is drawn after it is placed, the identity where nothing does.
+    turn: Matrix,
+}
+
+impl<'a> Frame<'a> {
+    /// The rectangles `areas` for what `turn`, a quarter turn or none, turns.
+    fn new(areas: &'a [Redaction], turn: Matrix) -> Frame<'a> {
+        let back = invert(turn).filter(|_| turn != Matrix::IDENTITY);
+        let Some(back) = back else {
+            let areas = Cow::Borrowed(areas);
+            return Frame { areas, turn };
+        };
+        // A rectangle may have no end, and infinity times nothing is no number.
+        let finite = |at: f64| at.clamp(f64::MIN, f64::MAX);
+        let before = |x: f64, y: f64| back.apply(finite(x), finite(y));
+        let turned = areas.iter().map(|&Redaction { area, .. }| {
+            let ((x0, y0), (x1, y1)) = (before(area.x0, area.y0), before(area.x1, area.y1));
+            Redaction {
+                area: Rect { x0, y0, x1, y1 },
+                mark: false,
+            }
+        });
+        Frame {
+            areas: areas.iter().copied().chain(turned).collect(),
+            turn,
+        }
     }
 }
 
@@ -2962,11 +3032,12 @@ fn union(
             continue;
         };
         let fonts = fonts_in(editor, &node.resources);
+        let frame = Frame::new(areas, node.turn);
         let (next, pass, _) = cut_stream(
             editor,
             &node.resources,
             &data,
-            areas,
+            &frame.areas,
             &fonts,
             node.ctm,
             &mut report.warnings,
@@ -3576,6 +3647,28 @@ pub(crate) struct AppearanceAt {
     /// `/Matrix`, onto the page. The walk composes the two, as it does for any
     /// form.
     fit: Matrix,
+    /// The `/Rect` of one that stays upright on a page that is shown turned (12.5.3,
+    /// `/NoRotate`), about whose upper left corner it is turned there.
+    upright: Option<Rect>,
+}
+
+impl AppearanceAt {
+    /// What turns it after `fit` on a page that is shown turned by `rotation`, as the
+    /// renderer turns it ([`Placement::matrix`]).
+    fn turn(&self, rotation: u16) -> Matrix {
+        let placement = Placement::new(1.0, rotation);
+        let turn = self
+            .upright
+            .and_then(|rect| placement.matrix(rect, false, true));
+        turn.map_or(Matrix::IDENTITY, |turn| Matrix {
+            a: turn.a,
+            b: turn.b,
+            c: turn.c,
+            d: turn.d,
+            e: turn.e,
+            f: turn.f,
+        })
+    }
 }
 
 /// Every appearance stream every annotation on a page can show, read through
@@ -3614,6 +3707,8 @@ pub(crate) fn appearances_on(editor: &DocumentEditor, page: ObjRef) -> Vec<Appea
         let Some(ap) = ap.as_dict() else {
             continue;
         };
+        let flags = Resolve::resolve_key(editor, &annotation, editor.intern(b"F")).as_int();
+        let flags = AnnotationFlags::from_raw(flags.unwrap_or(0));
 
         for key in [b"N".as_slice(), b"R", b"D"] {
             let Some(value) = ap.get(editor.intern(key)) else {
@@ -3635,6 +3730,7 @@ pub(crate) fn appearances_on(editor: &DocumentEditor, page: ObjRef) -> Vec<Appea
                     dict,
                     matrix,
                     fit,
+                    upright: flags.no_rotate().then_some(rect),
                 });
             }
         }
@@ -3735,7 +3831,7 @@ impl Walk {
         editor: &mut DocumentEditor,
         appearance: &AppearanceAt,
         page_resources: &Dict,
-        areas: &[Redaction],
+        frame: &Frame<'_>,
         report: &mut RedactionReport,
     ) -> Option<usize> {
         let mut name = b"AP/".to_vec();
@@ -3757,7 +3853,7 @@ impl Walk {
             used: &used,
             scope: page_resources,
         };
-        self.form(editor, placing, areas, report, 0)
+        self.form(editor, placing, frame, report, 0)
     }
 }
 
@@ -10273,6 +10369,231 @@ mod appearance_streams {
             streams.contains("PUBLIC") && !streams.contains("SECRET"),
             "{streams}"
         );
+    }
+
+    /// An annotation of `stream` whose `/Rect` is 200 points right of its upper left
+    /// corner and 20 below, and whose `/F` is `flags`.
+    fn cornered(editor: &DocumentEditor, stream: ObjRef, corner: (f64, f64), flags: i64) -> Dict {
+        let (x, y) = corner;
+        let rect = [x, y - 20.0, x + 200.0, y];
+        let mut note = annotation(editor, b"FreeText", rect, normal(editor, stream));
+        note.insert(editor.intern(b"F"), Object::Int(flags));
+        note
+    }
+
+    /// Table 165's bit 5.
+    const NO_ROTATE: i64 = 16;
+
+    /// `SECRET` where the standard appearance has it on the `/Rect` with that corner, which
+    /// is from 46 points right of it to the end and all of its height, and where it is seen
+    /// once that is turned about the corner on a page that is shown turned by `rotation`:
+    /// 46 to 200 points up from the corner, left of it, or down, and 20 to its side.
+    fn secret_of(corner: (f64, f64), rotation: i64) -> (Rect, Rect) {
+        let (x, y) = corner;
+        let seen = match rotation {
+            90 => area(x, y + 46.0, x + 20.0, y + 200.0),
+            180 => area(x - 200.0, y, x - 46.0, y + 20.0),
+            _ => area(x - 20.0, y - 200.0, x, y - 46.0),
+        };
+        (area(x + 46.0, y - 20.0, x + 200.0, y), seen)
+    }
+
+    /// Where a render of the page turned clockwise by `rotation` has `area` of it, as
+    /// [`ink_in`] counts one from the bottom, and how tall that render is.
+    fn shown(area: Rect, rotation: i64) -> (Rect, f64) {
+        let Rect { x0, y0, x1, y1 } = area;
+        let rect = |x0, y0, x1, y1| Rect { x0, y0, x1, y1 };
+        match rotation {
+            90 => (rect(y0, 400.0 - x1, y1, 400.0 - x0), 400.0),
+            180 => (rect(400.0 - x1, 300.0 - y1, 400.0 - x0, 300.0 - y0), 300.0),
+            _ => (rect(300.0 - y1, x0, 300.0 - y0, x1), 400.0),
+        }
+    }
+
+    /// The corner of a `/Rect` that is on the page whole, as what is on it is when it is
+    /// turned.
+    fn corner_on(rotation: i64) -> (f64, f64) {
+        match rotation {
+            90 => (100.0, 80.0),
+            180 => (200.0, 100.0),
+            _ => (100.0, 250.0),
+        }
+    }
+
+    /// An annotation that stays upright on a page that is shown turned (12.5.3,
+    /// `/NoRotate`) is seen turned about the upper left corner of its `/Rect`, and its
+    /// appearance is cut where it is seen. It is cut where `/Rect` puts it as well, where a
+    /// viewer that does not read the flag shows it.
+    #[test]
+    fn an_appearance_that_stays_upright_is_cut_where_it_is_seen() {
+        for rotation in [90, 180, 270] {
+            let (doc, font) = page();
+            let mut editor = DocumentEditor::new(doc);
+            assert!(editor.rotate_page(0, rotation));
+            let stream = public_secret(&mut editor, font);
+            let note = cornered(&editor, stream, corner_on(rotation), NO_ROTATE);
+            let note = object(&mut editor, note);
+            annots(&mut editor, vec![note]);
+            let bytes = saved(&editor);
+
+            let (stated, seen) = secret_of(corner_on(rotation), rotation);
+            let (view, tall) = shown(seen, rotation);
+            let before = render(bytes.clone());
+            assert!(ink_in(&before, tall, view) > 20, "SECRET is seen there");
+
+            // One that has no end the way the text goes covers it too.
+            let mut endless = seen;
+            match rotation {
+                90 => endless.y1 = f64::INFINITY,
+                180 => endless.x0 = f64::NEG_INFINITY,
+                _ => endless.y0 = f64::NEG_INFINITY,
+            }
+            for over in [seen, endless, stated] {
+                let (after, report) = redact(open(bytes.clone()), &[band(over)]);
+                assert_eq!(report.glyphs, 6, "SECRET, {rotation}, {over:?}");
+                assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+                let rendered = render(after.clone());
+                assert_eq!(ink_in(&rendered, tall, view), 0, "{rotation}, {over:?}");
+                assert_eq!(
+                    differing_outside(&before, &rendered, tall, view),
+                    0,
+                    "PUBLIC renders exactly as it did, {rotation}"
+                );
+                let streams = all_streams(&CosDocument::open(after).expect("it reopens"));
+                assert!(
+                    streams.contains("PUBLIC") && !streams.contains("SECRET"),
+                    "{streams}"
+                );
+            }
+        }
+    }
+
+    /// `editor`'s `stream` with `what` as `name` in the `kind` of its resources.
+    fn with_resource(
+        editor: &mut DocumentEditor,
+        stream: ObjRef,
+        (kind, name): (&[u8], &[u8]),
+        what: ObjRef,
+    ) {
+        let form = editor.get(stream).expect("the form");
+        let form = form.as_dict().expect("its dictionary");
+        let resources = form.get(Name::RESOURCES).and_then(Object::as_dict);
+        let mut resources = resources.expect("it has some").clone();
+        let mut named = Dict::new();
+        named.insert(editor.intern(name), Object::Ref(what));
+        resources.insert(editor.intern(kind), Object::Dict(named));
+        with_entry(editor, stream, b"Resources", Object::Dict(resources));
+    }
+
+    /// What an appearance that stays upright draws by others is cut where it is seen as its
+    /// own text is: a form, an image, the cell of a pattern (8.7.3.1), and one that draws
+    /// itself, which is cut in its one stream.
+    #[test]
+    fn what_an_upright_appearance_draws_by_others_is_cut_where_it_is_seen() {
+        const TEXT: &str = "BT /F0 24 Tf 0 10 Td (PUBLIC SECRET) Tj ET";
+        let bbox = [0.0, 0.0, 400.0, 40.0];
+        let (stated, seen) = secret_of(corner_on(90), 90);
+        for (what, content) in [
+            ("form", "/Fm0 Do"),
+            ("image", "q 200 0 0 40 200 0 cm /Fm0 Do Q"),
+            ("cell", "/Pattern cs /Fm0 scn 0 0 400 40 re f"),
+            ("itself", &format!("{TEXT} /Fm0 Do")),
+        ] {
+            let (doc, font) = page();
+            let mut editor = DocumentEditor::new(doc);
+            assert!(editor.rotate_page(0, 90));
+            let stream = appearance(&mut editor, font, bbox, None, content);
+            let kind = if what == "cell" { "Pattern" } else { "XObject" };
+            let drawn = match what {
+                "itself" => stream,
+                "image" => {
+                    let image = editor.allocate();
+                    let named = |key: &[u8]| Object::Name(editor.intern(key));
+                    let dict: Dict = [
+                        (Name::SUBTYPE, named(b"Image")),
+                        (editor.intern(b"Width"), Object::Int(2)),
+                        (editor.intern(b"Height"), Object::Int(1)),
+                        (editor.intern(b"BitsPerComponent"), Object::Int(8)),
+                        (editor.intern(b"ColorSpace"), named(b"DeviceGray")),
+                    ]
+                    .into_iter()
+                    .collect();
+                    let data = vec![0, 0];
+                    editor.put_stream(image, StreamData { dict, data });
+                    image
+                }
+                _ => appearance(&mut editor, font, bbox, None, TEXT),
+            };
+            if what == "cell" {
+                for (key, value) in [
+                    (b"PatternType".as_slice(), 1),
+                    (b"PaintType", 1),
+                    (b"TilingType", 1),
+                    (b"XStep", 400),
+                    (b"YStep", 40),
+                ] {
+                    with_entry(&mut editor, drawn, key, Object::Int(value));
+                }
+            }
+            with_resource(&mut editor, stream, (kind.as_bytes(), b"Fm0"), drawn);
+            let note = cornered(&editor, stream, corner_on(90), NO_ROTATE);
+            let note = object(&mut editor, note);
+            annots(&mut editor, vec![note]);
+            let bytes = saved(&editor);
+
+            let (view, tall) = shown(seen, 90);
+            let before = render(bytes.clone());
+            assert!(ink_in(&before, tall, view) > 20, "{what} is seen there");
+            for over in [seen, stated] {
+                let (after, report) = redact(open(bytes.clone()), &[band(over)]);
+                // A cell loses what is covered where the page's own lattice has it as well.
+                let glyphs = report
+                    .glyphs
+                    .min(if what == "cell" { 6 } else { usize::MAX });
+                let cut = if what == "image" { (0, 1) } else { (6, 0) };
+                assert_eq!((glyphs, report.images), cut, "{what}, {over:?}");
+                assert_eq!(ink_in(&render(after.clone()), tall, view), 0, "{what}");
+                let streams = all_streams(&CosDocument::open(after).expect("it reopens"));
+                assert!(!streams.contains("SECRET"), "{what}: {streams}");
+            }
+        }
+    }
+
+    /// Two annotations have one appearance on one `/Rect`, of which one stays upright: it
+    /// is one form under one transform, seen in two places by the one and in one by the
+    /// other, and what a rectangle covers where only the first is seen goes from that one
+    /// alone.
+    #[test]
+    fn an_upright_appearance_is_told_from_one_that_turns_with_the_page() {
+        let (doc, font) = page();
+        let mut editor = DocumentEditor::new(doc);
+        assert!(editor.rotate_page(0, 90));
+        let stream = public_secret(&mut editor, font);
+        let entries = [NO_ROTATE, 0].map(|flags| {
+            let note = cornered(&editor, stream, corner_on(90), flags);
+            object(&mut editor, note)
+        });
+        annots(&mut editor, entries.to_vec());
+        let bytes = saved(&editor);
+
+        let (stated, seen) = secret_of(corner_on(90), 90);
+        let (after, report) = redact(open(bytes), &[band(seen)]);
+        assert_eq!(report.glyphs, 6);
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+        let rendered = render(after.clone());
+        let ink = |area| {
+            let (view, tall) = shown(area, 90);
+            ink_in(&rendered, tall, view)
+        };
+        assert_eq!(ink(seen), 0, "the upright one has lost it");
+        assert!(ink(stated) > 20, "and the other shows it");
+        let reopened = CosDocument::open(after).expect("it reopens");
+        let words = [0, 1].map(|index| {
+            let drawn = normal_of(&reopened, &annotation_at(&reopened, index));
+            let drawn = reopened.stream_decoded(drawn).expect("it decodes");
+            String::from_utf8_lossy(&drawn).contains("SECRET")
+        });
+        assert_eq!(words, [false, true]);
     }
 }
 
