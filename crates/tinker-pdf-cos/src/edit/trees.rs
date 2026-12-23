@@ -1,8 +1,8 @@
-//! Writing name and number trees (7.9.6, 7.9.7) into the editor's overlay, and taking
-//! an entry out of one.
+//! Writing name and number trees (7.9.6, 7.9.7) into the editor's overlay, and changing
+//! what one says under some of its keys.
 
 use std::cmp::Ordering;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use super::DocumentEditor;
@@ -13,7 +13,7 @@ use crate::resolve::Resolve;
 use crate::trees::{self, TreeWriteError};
 
 /// A key of a tree.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum TreeKey<'k> {
     /// A name tree's (7.9.6).
     Name(&'k [u8]),
@@ -21,7 +21,16 @@ pub(super) enum TreeKey<'k> {
     Number(i64),
 }
 
-impl TreeKey<'_> {
+impl<'k> TreeKey<'k> {
+    /// The key that `key` is, in a tree's pairs or its `/Limits`.
+    fn of(key: &'k Object) -> Option<TreeKey<'k>> {
+        match key {
+            Object::String(key) => Some(TreeKey::Name(&key.bytes)),
+            Object::Int(key) => Some(TreeKey::Number(*key)),
+            _ => None,
+        }
+    }
+
     /// The entry of a node that has the pairs.
     fn leaf(self) -> &'static [u8] {
         match self {
@@ -29,16 +38,11 @@ impl TreeKey<'_> {
             TreeKey::Number(_) => b"Nums",
         }
     }
-
-    /// How `other`, a key of the same tree, stands to this one.
-    fn ordered(self, other: &Object) -> Option<Ordering> {
-        match (self, other) {
-            (TreeKey::Name(key), Object::String(other)) => Some(other.bytes.as_slice().cmp(key)),
-            (TreeKey::Number(key), Object::Int(other)) => Some(other.cmp(&key)),
-            _ => None,
-        }
-    }
 }
+
+/// What becomes of the entries of a tree under some keys: the value one is given, or none
+/// where it goes.
+pub(super) type TreeChanges<'k> = BTreeMap<TreeKey<'k>, Option<Object>>;
 
 /// How two keys of one tree stand to each other.
 fn ordered(one: &Object, other: &Object) -> Ordering {
@@ -49,78 +53,92 @@ fn ordered(one: &Object, other: &Object) -> Ordering {
     }
 }
 
-/// An entry of a tree, with where it is.
-pub(super) struct TreeEntry {
-    /// The entry's value.
-    pub(super) value: Object,
-    /// The nodes on the way to it, the root first and the one that has it last, each
-    /// with the object it is: a root can be a value of whatever has the tree.
-    nodes: Vec<(Option<ObjRef>, Dict)>,
+/// A change of a tree on its way through it.
+struct TreeWalk<'c, 'k> {
+    changes: &'c TreeChanges<'k>,
+    /// The entry of a node that has the pairs.
+    leaf: Name,
+    /// The nodes met below the root, and whether each is left with nothing.
+    met: HashMap<u32, bool>,
+    /// How many of them are others now.
+    written: usize,
 }
 
 impl DocumentEditor {
-    /// The entry under `key` of the tree whose root is `root`, a reference to it or the
-    /// dictionary itself.
-    pub(super) fn tree_entry(&self, root: &Object, key: TreeKey<'_>) -> Option<TreeEntry> {
-        let (r, root) = match root {
-            Object::Dict(root) => (None, root.clone()),
-            other => self
-                .dictionary_at(other.as_objref()?)
-                .map(|(r, root)| (Some(r), root))?,
-        };
-        let mut nodes = Vec::new();
-        let value = self.descend(r, root, key, &mut HashSet::new(), &mut nodes)?;
-        Some(TreeEntry { value, nodes })
+    /// The root of the tree that `root` is, a reference to it or the dictionary itself.
+    fn tree_root(&self, root: &Object) -> Option<(Option<ObjRef>, Dict)> {
+        match root {
+            Object::Dict(root) => Some((None, root.clone())),
+            other => {
+                let (r, root) = self.dictionary_at(other.as_objref()?)?;
+                Some((Some(r), root))
+            }
+        }
     }
 
-    /// [`DocumentEditor::tree_entry`] from the node that is `r` down, whose way is left
-    /// in `nodes`.
-    fn descend(
+    /// What the tree whose root is `root` has under those of `keys` it has at all, each
+    /// node read once however many they are.
+    pub(super) fn tree_values<'k>(
         &self,
-        r: Option<ObjRef>,
-        node: Dict,
-        key: TreeKey<'_>,
-        visited: &mut HashSet<u32>,
-        nodes: &mut Vec<(Option<ObjRef>, Dict)>,
-    ) -> Option<Object> {
-        if nodes.len() > limits::MAX_NEST_DEPTH as usize {
-            return None;
-        }
-        let pairs = Resolve::resolve_key(self, &node, self.intern(key.leaf()));
-        let held = pairs.as_array().unwrap_or_default().chunks_exact(2);
-        let found = held.filter_map(|pair| match pair {
-            [own, value] if self.is_key(own, key) => Some(value.clone()),
-            _ => None,
-        });
-        let found = found.take(1).next();
-        let kids = Resolve::resolve_key(self, &node, Name::KIDS);
-        nodes.push((r, node));
-        if found.is_some() {
-            return found;
-        }
-        for kid in kids.as_array().unwrap_or_default() {
-            let Some((kid, node)) = kid.as_objref().and_then(|kid| self.dictionary_at(kid)) else {
-                continue;
-            };
-            // Limits that are damaged keep nothing out ([`trees::name_tree_lookup`]).
-            let outside = self.limits_of(&node).is_some_and(|(least, greatest)| {
-                key.ordered(&least) == Some(Ordering::Greater)
-                    || key.ordered(&greatest) == Some(Ordering::Less)
-            });
-            if outside || !visited.insert(kid.num) {
+        root: &Object,
+        keys: &BTreeSet<TreeKey<'k>>,
+    ) -> BTreeMap<TreeKey<'k>, Object> {
+        let mut values = BTreeMap::new();
+        let (Some(key), Some((_, root))) = (keys.first(), self.tree_root(root)) else {
+            return values;
+        };
+        let leaf = self.intern(key.leaf());
+        let asked: Vec<TreeKey<'k>> = keys.iter().copied().collect();
+        let mut visited = HashSet::new();
+        let mut next = vec![(root, 0)];
+        while let Some((node, depth)) = next.pop() {
+            let pairs = Resolve::resolve_key(self, &node, leaf);
+            for pair in pairs.as_array().unwrap_or_default().chunks_exact(2) {
+                let [own, value] = pair else {
+                    continue;
+                };
+                let own = Resolve::resolve(self, own);
+                let at = TreeKey::of(&own).and_then(|own| asked.binary_search(&own).ok());
+                if let Some(key) = at.and_then(|at| asked.get(at)) {
+                    values.entry(*key).or_insert_with(|| value.clone());
+                }
+            }
+            if depth >= limits::MAX_NEST_DEPTH {
                 continue;
             }
-            let found = self.descend(Some(kid), node, key, visited, nodes);
-            if found.is_some() {
-                return found;
+            let kids = Resolve::resolve_key(self, &node, Name::KIDS);
+            // The first of them is looked at first, whose entries come before others'.
+            for kid in kids.as_array().unwrap_or_default().iter().rev() {
+                let kid = kid.as_objref().filter(|kid| visited.insert(kid.num));
+                let Some((r, node)) = kid.and_then(|kid| self.dictionary_at(kid)) else {
+                    continue;
+                };
+                let is_new = kid == Some(r) || visited.insert(r.num);
+                let within = self.is_within(&node, |least, greatest| {
+                    keys.range(least..=greatest).next().is_some()
+                });
+                if is_new && within {
+                    next.push((node, depth.saturating_add(1)));
+                }
             }
         }
-        nodes.pop();
-        None
+        values
     }
 
-    fn is_key(&self, own: &Object, key: TreeKey<'_>) -> bool {
-        key.ordered(&Resolve::resolve(self, own)) == Some(Ordering::Equal)
+    /// Whether `is_there` has something between the ends of `node`, which are its
+    /// `/Limits`. Limits that are damaged keep nothing out ([`trees::name_tree_lookup`]).
+    fn is_within(
+        &self,
+        node: &Dict,
+        is_there: impl FnOnce(TreeKey<'_>, TreeKey<'_>) -> bool,
+    ) -> bool {
+        let Some((least, greatest)) = self.limits_of(node) else {
+            return true;
+        };
+        match (TreeKey::of(&least), TreeKey::of(&greatest)) {
+            (Some(least), Some(greatest)) if least <= greatest => is_there(least, greatest),
+            _ => true,
+        }
     }
 
     /// The `/Limits` of a node.
@@ -135,9 +153,10 @@ impl DocumentEditor {
         }
     }
 
-    /// The least and the greatest key that `node` has, or that its kids say they have.
-    fn ends_of(&self, node: &Dict, key: TreeKey<'_>) -> Option<(Object, Object)> {
-        let pairs = Resolve::resolve_key(self, node, self.intern(key.leaf()));
+    /// The least and the greatest key that `node` has in its entry `leaf`, or that its
+    /// kids say they have.
+    fn ends_of(&self, node: &Dict, leaf: Name) -> Option<(Object, Object)> {
+        let pairs = Resolve::resolve_key(self, node, leaf);
         let kids = Resolve::resolve_key(self, node, Name::KIDS);
         let own = pairs.as_array().unwrap_or_default().chunks_exact(2);
         let own = own.filter_map(|pair| {
@@ -159,62 +178,133 @@ impl DocumentEditor {
         })
     }
 
-    /// Takes `entry`, which [`DocumentEditor::tree_entry`] has just found under `key`,
-    /// out of its tree.
+    /// Has the tree whose root is `root` say what `changes` does under its keys, those of
+    /// them it has.
     ///
-    /// Written are the node that has it and, above that, those whose `/Limits` it was an
-    /// end of; one that is left with nothing goes, and its parent is written without it.
+    /// Written are the nodes that have them and, above those, the ones that are then
+    /// others in their `/Kids` or `/Limits`, each once; one that is left with nothing goes.
     /// The root stays, with no entry in it where there is no other.
     ///
     /// Returns the root where that is no object of its own and is changed, for whatever
     /// has it.
-    pub(super) fn remove_tree_entry(
+    pub(super) fn change_tree(
         &mut self,
-        entry: TreeEntry,
-        key: TreeKey<'_>,
+        root: &Object,
+        changes: &TreeChanges<'_>,
     ) -> Option<Object> {
-        let (leaf, limits) = (self.intern(key.leaf()), self.intern(b"Limits"));
-        let mut nodes = entry.nodes;
-        let (mut r, mut node) = nodes.pop()?;
-        let pairs = Resolve::resolve_key(self, &node, leaf);
-        let mut kept = Vec::new();
-        for pair in pairs.as_array().unwrap_or_default().chunks(2) {
-            if !pair.first().is_some_and(|own| self.is_key(own, key)) {
-                kept.extend_from_slice(pair);
+        let (key, _) = changes.first_key_value()?;
+        let (r, root) = self.tree_root(root)?;
+        let mut walk = TreeWalk {
+            changes,
+            leaf: self.intern(key.leaf()),
+            met: HashMap::new(),
+            written: 0,
+        };
+        walk.met.extend(r.map(|r| (r.num, false)));
+        let root = Object::Dict(self.change_node(root, &mut walk, 0)?);
+        match r {
+            Some(r) => {
+                self.put_stated(r, root);
+                None
             }
+            None => Some(root),
         }
-        node.insert(leaf, Object::Array(kept));
-        loop {
-            let empty = [leaf, Name::KIDS].into_iter().all(|key| {
-                let list = Resolve::resolve_key(self, &node, key);
-                list.as_array().is_none_or(<[Object]>::is_empty)
+    }
+
+    /// The node `node`, `depth` below its tree's root, as `walk` leaves it, what is below it
+    /// being written; `None` where it stays as it is.
+    fn change_node(
+        &mut self,
+        mut node: Dict,
+        walk: &mut TreeWalk<'_, '_>,
+        depth: u32,
+    ) -> Option<Dict> {
+        let pairs = Resolve::resolve_key(self, &node, walk.leaf);
+        let pairs = pairs.as_array().unwrap_or_default();
+        let mut own = Vec::with_capacity(pairs.len());
+        let mut changed = false;
+        for pair in pairs.chunks(2) {
+            let key = pair.first().map(|key| (key, Resolve::resolve(self, key)));
+            let change = key.as_ref().and_then(|(key, named)| {
+                let change = walk.changes.get(&TreeKey::of(named)?)?;
+                Some((*key, change))
             });
-            let above = if empty { nodes.pop() } else { None };
-            if let (Some(gone), Some((above, parent))) = (r, above) {
-                self.delete(gone);
-                let kids = Resolve::resolve_key(self, &parent, Name::KIDS);
-                let kids = kids.as_array().unwrap_or_default().iter();
-                let others = kids.filter(|kid| self.number_of(kid) != Some(gone.num));
-                let others = Object::Array(others.cloned().collect());
-                (r, node) = (above, parent);
-                node.insert(Name::KIDS, others);
-                continue;
+            match change {
+                Some((key, change)) => {
+                    changed = true;
+                    let value = change.iter();
+                    own.extend(value.flat_map(|value| [key.clone(), value.clone()]));
+                }
+                None => own.extend_from_slice(pair),
             }
-            let was = self.limits_of(&node);
-            let ends = was.as_ref().and_then(|_| self.ends_of(&node, key));
-            if let Some((least, greatest)) = ends.clone() {
-                node.insert(limits, Object::Array(vec![least, greatest]));
-            }
-            match r {
-                Some(r) => self.put_stated(r, Object::Dict(node)),
-                None => return Some(Object::Dict(node)),
-            }
-            // What is above says no more of it than its ends.
-            if was == ends {
-                return None;
-            }
-            (r, node) = nodes.pop()?;
         }
+        if changed {
+            node.insert(walk.leaf, Object::Array(own));
+        }
+
+        let kids = Resolve::resolve_key(self, &node, Name::KIDS);
+        let kids = kids.as_array().unwrap_or_default();
+        let before = walk.written;
+        let mut left = Vec::with_capacity(kids.len());
+        for entry in kids {
+            let is_empty = entry.as_objref().is_some_and(|kid| {
+                let known = walk.met.get(&kid.num).copied();
+                known.unwrap_or_else(|| self.change_kid(kid, walk, depth))
+            });
+            if !is_empty {
+                left.push(entry.clone());
+            }
+        }
+        if left.len() < kids.len() {
+            changed = true;
+            node.insert(Name::KIDS, Object::Array(left));
+        }
+        if changed || walk.written > before {
+            // What is above says no more of it than its ends.
+            let was = self.limits_of(&node);
+            let ends = was.as_ref().and_then(|_| self.ends_of(&node, walk.leaf));
+            if let Some((least, greatest)) = ends.filter(|ends| was.as_ref() != Some(ends)) {
+                changed = true;
+                let ends = Object::Array(vec![least, greatest]);
+                node.insert(self.intern(b"Limits"), ends);
+            }
+        }
+        changed.then_some(node)
+    }
+
+    /// Writes the node that `kid`, in a node `depth` below its tree's root, refers to as
+    /// `walk` leaves it, or deletes it where that is with nothing: returns whether it is.
+    fn change_kid(&mut self, kid: ObjRef, walk: &mut TreeWalk<'_, '_>, depth: u32) -> bool {
+        let Some((r, node)) = self.dictionary_at(kid) else {
+            return false;
+        };
+        // What is met again on the way down from it is not gone round again.
+        let mut is_empty = walk.met.get(&r.num).copied();
+        if is_empty.is_none() {
+            walk.met.insert(r.num, false);
+            let changes = walk.changes;
+            let within = self.is_within(&node, |least, greatest| {
+                changes.range(least..=greatest).next().is_some()
+            });
+            let within = within && depth < limits::MAX_NEST_DEPTH;
+            let now = within.then(|| self.change_node(node, walk, depth.saturating_add(1)));
+            if let Some(now) = now.flatten() {
+                walk.written = walk.written.saturating_add(1);
+                let bare = [walk.leaf, Name::KIDS].into_iter().all(|key| {
+                    let list = Resolve::resolve_key(self, &now, key);
+                    list.as_array().is_none_or(<[Object]>::is_empty)
+                });
+                if bare {
+                    self.delete(r);
+                } else {
+                    self.put_stated(r, Object::Dict(now));
+                }
+                is_empty = Some(bare);
+            }
+        }
+        let is_empty = is_empty.unwrap_or(false);
+        walk.met.extend([kid.num, r.num].map(|num| (num, is_empty)));
+        is_empty
     }
 
     /// The number of the object that `object` refers to, where it does.
@@ -334,62 +424,89 @@ mod tests {
 
     /// Every node of the tree under `root` but the root: how many there are, each of them
     /// with something in it, and with the `/Limits` of what is.
-    fn nodes(editor: &DocumentEditor, root: ObjRef, key: TreeKey<'_>) -> usize {
+    fn nodes(editor: &DocumentEditor, root: ObjRef) -> usize {
         let (_, dict) = editor.dictionary_at(root).expect("a node");
         let kids = dict.get_array(Name::KIDS).unwrap_or_default().to_vec();
         kids.iter().fold(0, |count, kid| {
             let kid = kid.as_objref().expect("a reference");
             let (_, node) = editor.dictionary_at(kid).expect("a node");
-            let ends = editor.ends_of(&node, key);
+            let ends = editor.ends_of(&node, editor.intern(b"Nums"));
             assert!(ends.is_some(), "a node with nothing in it");
             assert_eq!(editor.limits_of(&node), ends);
-            count + 1 + nodes(editor, kid, key)
+            count + 1 + nodes(editor, kid)
         })
     }
 
-    /// An entry goes with nothing said of it by any node, wherever in the tree it was,
-    /// and every other stays where a search finds it.
+    /// What a number tree has under `key`.
+    fn find(editor: &DocumentEditor, root: ObjRef, key: i64) -> Option<i64> {
+        let key = TreeKey::Number(key);
+        let found = editor.tree_values(&Object::Ref(root), &BTreeSet::from([key]));
+        found.get(&key).and_then(Object::as_int)
+    }
+
+    /// Entries go with nothing said of them by any node, wherever in the tree they were,
+    /// one gets the value it is given, and every other stays where a search finds it.
     #[test]
-    fn an_entry_goes_out_of_a_tree_and_the_rest_are_found() {
+    fn a_tree_is_changed_under_some_of_its_keys() {
         let mut editor = editor();
         // Three levels under the root.
         let count = 64 * 64 + 10;
-        let entries = (0..count).map(|n| (n * 2, Object::Int(n))).collect();
-        let root = editor.add_number_tree(entries).expect("a tree");
-        let all = nodes(&editor, root, TreeKey::Number(0));
-        assert_eq!(all, 65 + 2);
+        let entries: Vec<_> = (0..count).map(|n| (n * 2, Object::Int(n))).collect();
+        // The middle of a leaf, both ends of one, and of the whole tree; then all that is
+        // left of the last leaf, which was all of the last node above it.
+        let (some, last) = ([100, 128, 191, 0, count - 1], 64 * 64..count - 1);
+        let one_by_one: Vec<Vec<i64>> = some.into_iter().chain(last).map(|n| vec![n]).collect();
+        for together in [vec![one_by_one.concat()], one_by_one] {
+            let root = editor.add_number_tree(entries.clone()).expect("a tree");
+            let all = nodes(&editor, root);
+            assert_eq!(all, 65 + 2);
+            for some in &together {
+                // One that the tree does not have changes nothing.
+                let mut changes: TreeChanges = some
+                    .iter()
+                    .chain([&-7])
+                    .map(|n| (TreeKey::Number(n * 2), None))
+                    .collect();
+                changes.insert(TreeKey::Number(600), Some(Object::Int(-1)));
+                assert_eq!(editor.change_tree(&Object::Ref(root), &changes), None);
+            }
+            assert_eq!(nodes(&editor, root), all - 2);
+            let gone = together.concat();
+            for n in 0..count {
+                let expected = match n {
+                    300 => Some(-1),
+                    n => (!gone.contains(&n)).then_some(n),
+                };
+                assert_eq!(find(&editor, root, n * 2), expected);
+                assert_eq!(find(&editor, root, n * 2 + 1), None);
+            }
+            assert_eq!(
+                trees::number_tree_in(&editor, root).len(),
+                usize::try_from(count).expect("a count") - gone.len()
+            );
+        }
+    }
 
-        let find = |editor: &DocumentEditor, key: i64| {
-            let entry = editor.tree_entry(&Object::Ref(root), TreeKey::Number(key))?;
-            entry.value.as_int()
-        };
-        let mut gone = Vec::new();
-        let mut take = |editor: &mut DocumentEditor, n: i64| {
-            let key = TreeKey::Number(n * 2);
-            let entry = editor.tree_entry(&Object::Ref(root), key).expect("found");
-            assert_eq!(entry.value, Object::Int(n));
-            assert_eq!(editor.remove_tree_entry(entry, key), None);
-            gone.push(n);
-        };
-        // The middle of a leaf, both ends of one, and of the whole tree.
-        for n in [100, 128, 191, 0, count - 1] {
-            take(&mut editor, n);
+    /// Only what is another then is written, and nothing where nothing is.
+    #[test]
+    fn a_tree_is_written_where_it_changes() {
+        let mut editor = editor();
+        let entries = (0..64 * 64 + 10).map(|n| (n, Object::Int(n))).collect();
+        let root = editor.add_number_tree(entries).expect("a tree");
+        let doc = editor.view().expect("it opens");
+        for (key, value, count) in [
+            // A leaf; with the one above it, whose least is another; and none of them.
+            (70, None, 1),
+            (70, Some(7), 1),
+            (0, None, 2),
+            (0, Some(7), 1),
+            (-1, None, 0),
+        ] {
+            let mut editor = DocumentEditor::new(doc.clone());
+            let changes = TreeChanges::from([(TreeKey::Number(key), value.map(Object::Int))]);
+            assert_eq!(editor.change_tree(&Object::Ref(root), &changes), None);
+            assert_eq!(editor.changed_numbers().len(), count, "{key}: {value:?}");
         }
-        assert_eq!(nodes(&editor, root, TreeKey::Number(0)), all);
-        // All that is left of the last leaf, which was all of the last node above it.
-        for n in 64 * 64..count - 1 {
-            take(&mut editor, n);
-        }
-        assert_eq!(nodes(&editor, root, TreeKey::Number(0)), all - 2);
-        for n in 0..count {
-            let expected = (!gone.contains(&n)).then_some(n);
-            assert_eq!(find(&editor, n * 2), expected);
-            assert_eq!(find(&editor, n * 2 + 1), None);
-        }
-        assert_eq!(
-            trees::number_tree_in(&editor, root).len(),
-            usize::try_from(count).expect("a count") - gone.len()
-        );
     }
 
     /// A tree whose root is no object of its own is handed back for whatever has it, and
@@ -402,28 +519,39 @@ mod tests {
         let pairs = vec![name(b"a"), Object::Int(1), name(b"b"), Object::Int(2)];
         let mut tree = Object::Dict([(names, Object::Array(pairs))].into_iter().collect());
         for (key, left) in [(b"b", 2), (b"a", 0)] {
-            let key = TreeKey::Name(key);
-            let entry = editor.tree_entry(&tree, key).expect("found");
-            tree = editor.remove_tree_entry(entry, key).expect("changed");
+            let changes = TreeChanges::from([(TreeKey::Name(key), None)]);
+            tree = editor.change_tree(&tree, &changes).expect("changed");
             let dict = tree.as_dict().expect("a dictionary");
             assert_eq!(dict.get_array(names).map(<[Object]>::len), Some(left));
-            assert!(editor.tree_entry(&tree, key).is_none());
+            assert_eq!(editor.change_tree(&tree, &changes), None);
         }
         assert!(!editor.is_dirty());
     }
 
-    /// A tree that is its own kid is gone round once.
+    /// A tree that is its own kid is gone round once, and one that lists a node over and
+    /// over loses it wherever it does.
     #[test]
     fn a_tree_in_a_circle_ends() {
         let mut editor = editor();
-        let (one, other) = (editor.allocate(), editor.allocate());
-        for (r, kid) in [(one, other), (other, one)] {
-            let kids = Object::Array(vec![Object::Ref(kid)]);
+        let (one, other, leaf) = (editor.allocate(), editor.allocate(), editor.allocate());
+        let numbers = editor.intern(b"Nums");
+        let pairs = Object::Array(vec![Object::Int(3), Object::Int(9)]);
+        editor.put(leaf, Object::Dict(Dict::from_iter([(numbers, pairs)])));
+        for (r, kids) in [(one, [other, leaf, leaf]), (other, [one, leaf, one])] {
+            let kids = Object::Array(kids.map(Object::Ref).to_vec());
             let node = Dict::from_iter([(Name::KIDS, kids)]);
             editor.put(r, Object::Dict(node));
         }
-        assert!(editor
-            .tree_entry(&Object::Ref(one), TreeKey::Number(3))
-            .is_none());
+        assert_eq!(find(&editor, one, 4), None);
+        assert_eq!(find(&editor, one, 3), Some(9));
+        let changes = TreeChanges::from([(TreeKey::Number(3), None)]);
+        assert_eq!(editor.change_tree(&Object::Ref(one), &changes), None);
+        assert_eq!(find(&editor, one, 3), None);
+        assert!(editor.dictionary_at(leaf).is_none());
+        for (r, left) in [(one, vec![other]), (other, vec![one, one])] {
+            let (_, node) = editor.dictionary_at(r).expect("a node");
+            let kids = node.get_array(Name::KIDS).expect("its kids").iter();
+            assert_eq!(kids.filter_map(Object::as_objref).collect::<Vec<_>>(), left);
+        }
     }
 }

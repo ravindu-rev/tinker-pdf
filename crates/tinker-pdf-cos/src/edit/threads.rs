@@ -101,6 +101,8 @@ struct Removed {
     objects: Vec<ObjRef>,
     places: Vec<usize>,
     files: Vec<ObjRef>,
+    /// Those that the structure tree may have, each with its key there.
+    tagged: Vec<(ObjRef, i64)>,
 }
 
 /// Which of `members` go when `asked` do: they, what answers them, what answers that, and
@@ -162,7 +164,7 @@ impl DocumentEditor {
     /// window leaves the annotation it is of, which then says it has none. An annotation of
     /// a tagged document leaves the structure tree too: the element that had it no longer
     /// has it, and goes where it was an `Annot`, a `Link` or a `Form` with nothing else in
-    /// it.
+    /// it, as does one of those above it that is then left with nothing.
     ///
     /// The look this editor drew for one goes with it, and so does a file it attached that
     /// nothing else has. What else it referred to — the appearance the document came with, a
@@ -184,6 +186,7 @@ impl DocumentEditor {
             let listed = members.iter().any(|(id, _)| *id == first);
             (listed && own.kind != Kind::Widget).then(|| vec![first])
         })?;
+        self.leave_structure(&removed.tagged);
         self.let_go_of(removed.files);
         Some(removed.objects)
     }
@@ -221,12 +224,14 @@ impl DocumentEditor {
             asked.push((page, indices, ids?));
         }
 
-        let (mut gone, mut files) = (BTreeMap::new(), Vec::new());
+        let (mut gone, mut files, mut tagged) = (BTreeMap::new(), Vec::new(), Vec::new());
         for (page, indices, ids) in asked {
             let mut removed = self.take_from(page, |_, _| Some(ids)).unwrap_or_default();
             files.append(&mut removed.files);
+            tagged.append(&mut removed.tagged);
             gone.extend(indices.into_iter().map(|at| (at, removed.places.clone())));
         }
+        self.leave_structure(&tagged);
         self.let_go_of(files);
         Some(gone)
     }
@@ -304,9 +309,7 @@ impl DocumentEditor {
             };
             self.remove_look(r);
             self.delete(r);
-            if let Some(key) = ties.key {
-                self.leave_structure(r, key);
-            }
+            removed.tagged.extend(ties.key.map(|key| (r, key)));
             removed.objects.push(r);
         }
         Some(removed)

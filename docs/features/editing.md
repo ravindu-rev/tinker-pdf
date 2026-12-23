@@ -2521,7 +2521,8 @@ because it was on another page than Table 170 allows, is a comment of its own: i
 read with no `in_reply_to`, and stays (`an_answer_to_nothing_is_a_comment`). In a tagged
 document the annotation leaves the structure tree: the `/OBJR` of the element that had
 it and its key in the parent tree go, and so does that element where it is an `Annot`, a
-`Link` or a `Form` with nothing else in it, so that a link's text is still read in its
+`Link` or a `Form` with nothing else in it, and one of those three above it that is then
+left with nothing, so that a link's text is still read in its
 place (`a_tagged_link_leaves_its_text`). The files it attached go with it, by its `/FS`
 or its `/AF`, where nothing else has them. What else only the annotation referred to and
 this editor did not draw — the appearance it came with, a sound — is left out by a save

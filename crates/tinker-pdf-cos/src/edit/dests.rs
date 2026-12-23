@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 
-use super::trees::TreeKey;
 use super::DocumentEditor;
 use crate::dest::DestKind;
 use crate::object::{Dict, Object};
@@ -101,7 +100,7 @@ impl DocumentEditor {
         let find = || {
             let names = Resolve::resolve_key(self, &self.catalog()?, self.intern(b"Names"));
             let dests = names.as_dict()?.get(self.intern(b"Dests"))?;
-            self.tree_entry(dests, TreeKey::Name(name))
+            trees::name_tree_lookup_of(self, dests, name)
         };
         find().is_some()
     }
