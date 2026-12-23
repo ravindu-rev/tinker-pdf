@@ -1,13 +1,16 @@
-//! Viewports and rectilinear measures (ISO 32000-1 12.9), read and written.
+//! Viewports and rectilinear measures (ISO 32000-1 12.9), read and written, and what is
+//! measured by them.
 
+use tinker_pdf::annotate::{self, AnnotateError};
 use tinker_pdf::measure::{
-    add_viewport, remove_viewport, set_measured, set_viewport, Axes, Fault, FractionStyle, Measure,
-    MeasureError, Measured, Measurement, NumberFormat, RectilinearMeasure, Scale, UnitPlace,
-    Unmeasured, Viewport, MAX_MEASURE_BYTES,
+    add_viewport, caption_dimension, caption_dimensions, remove_viewport, set_measured,
+    set_viewport, Axes, CaptionError, Fault, FractionStyle, Measure, MeasureError, Measured,
+    Measurement, NumberFormat, RectilinearMeasure, Scale, UnitPlace, Unmeasured, Viewport,
+    MAX_MEASURE_BYTES,
 };
 use tinker_pdf::{
-    annotate, Annotation, AnnotationPayload, Dict, Document, DocumentBuilder, DocumentEditor,
-    FormXObject, ObjRef, Object, PathSegment, WriteMode, WriteOptions,
+    Annotation, AnnotationPayload, Dict, Document, DocumentBuilder, DocumentEditor, FormXObject,
+    ObjRef, Object, Page, PathSegment, RenderOptions, RichText, WriteMode, WriteOptions,
 };
 
 mod written_support;
@@ -1033,4 +1036,177 @@ fn a_scale_that_is_not_said_is_refused() {
     let page = beyond.page(0).expect("a page");
     assert_eq!(page.scale_at(0.5, 0.5), Err(Unmeasured::NoMeasure));
     assert_eq!(page.scale_at(2.0, 2.0), Err(Unmeasured::NoMeasure));
+}
+
+/// A page of 600 by 400 whose left part is a drawing at eight units to the foot, with
+/// `annotations` on it.
+fn plan_with(annotations: &[Annotation]) -> (Document, Vec<ObjRef>) {
+    let mut builder = DocumentBuilder::new();
+    builder.add_page(600.0, 400.0, |_| {});
+    let doc = authored("an empty page", builder.finish());
+    let mut editor = doc.editor();
+    let plan = Viewport::new([0.0, 0.0, 400.0, 400.0]).with_measure(nine_feet_to_the_inch());
+    add_viewport(&mut editor, 0, &plan).expect("a viewport");
+    let added = annotations.iter();
+    let added = added.map(|annotation| annotate::add(&mut editor, 0, annotation).expect("added"));
+    let added = added.collect();
+    (saved(&editor, WriteMode::Rewrite), added)
+}
+
+/// `annotation` with `text` for its contents.
+fn saying(annotation: &Annotation, text: &str) -> Annotation {
+    let mut annotation = annotation.clone();
+    annotation.contents = Some(text.to_owned());
+    annotation
+}
+
+/// The exit of AN-09.3: a dimension of each intent says what the shapes of
+/// [`a_known_scale_gives_known_lengths_and_areas`] measure, in its look as in its
+/// `/Contents`, and nothing else on the page is changed.
+#[test]
+fn dimension_captions_show_their_measurement() {
+    let line = Annotation::line((40.0, 30.0), (340.0, 30.0));
+    let wall = [
+        (100.0, 100.0),
+        (200.0, 100.0),
+        (200.0, 150.0),
+        (185.0, 170.0),
+    ];
+    let floor = [(20.0, 20.0), (260.0, 20.0), (20.0, 340.0)];
+    let away = Annotation::line((410.0, 30.0), (590.0, 30.0)).dimension();
+
+    // It said something else before, in rich text too; and one is a dimension line that
+    // shows no caption.
+    let mut stale = saying(&Annotation::polyline(&wall).dimension(), "before");
+    stale.rich_text = Some(RichText::Text(
+        "<body xmlns=\"http://www.w3.org/1999/xhtml\"><p>before</p></body>".into(),
+    ));
+    let mut bare = line.clone().dimension();
+    match &mut bare.payload {
+        AnnotationPayload::Line { caption, .. } => *caption = false,
+        other => panic!("{other:?}"),
+    }
+
+    let shapes = [
+        line.clone().dimension(),
+        stale,
+        Annotation::polygon(&floor).dimension(),
+        // On no viewport; and there with a measure of its own.
+        saying(&away, "unknown"),
+        saying(&away, "unknown"),
+        // No dimension, whatever it says.
+        saying(&line, "a comment"),
+        bare,
+    ];
+    let (doc, added) = plan_with(&shapes);
+    let mut editor = doc.editor();
+    let mut own = Measured::default();
+    own.measure = Some(drawing_in("km", 2.0).into());
+    set_measured(&mut editor, added[4], &own).expect("its own");
+    // The page holds the polygon in place.
+    let page = editor.page_ref(0).expect("a page");
+    let mut dict = at(&doc, &[]);
+    let annots = editor.intern(b"Annots");
+    let mut list = match dict.get(annots) {
+        Some(Object::Array(list)) => list.clone(),
+        other => panic!("{other:?}"),
+    };
+    list[2] = editor.get(added[2]).expect("the polygon");
+    dict.insert(annots, Object::Array(list));
+    editor.put(page, Object::Dict(dict));
+
+    let said = caption_dimensions(&mut editor, 0).expect("a page");
+    let said = said.into_iter();
+    let said = said.map(|said| (said.index, said.measured.map(|measured| measured.text)));
+    let said: Vec<_> = said.collect();
+    let text = |text: &str| Ok(text.to_owned());
+    let away = Err(CaptionError::Unmeasured(Unmeasured::NoMeasure));
+    assert_eq!(
+        said,
+        [
+            (0, text("37 ft 6 in")),
+            (1, text("21 ft 10 1/2 in")),
+            (2, text("600 sq ft")),
+            (3, away),
+            (4, text("360 km")),
+            (6, text("37 ft 6 in")),
+        ]
+    );
+
+    // What each says now, and what is written on the page where it is.
+    let shows = [
+        ("37 ft 6 in", true),
+        ("21 ft 10 1/2 in", true),
+        ("600 sq ft", true),
+        ("unknown", true),
+        ("360 km", true),
+        ("a comment", false),
+        ("37 ft 6 in", true),
+    ];
+    // The same shapes, their captions written by hand.
+    let by_hand = shapes.iter().zip(shows).map(|(shape, (says, _))| {
+        let mut shape = saying(shape, says);
+        shape.rich_text = None;
+        match shape.is_dimension() {
+            true => shape.dimension(),
+            false => shape,
+        }
+    });
+    let (by_hand, _) = plan_with(&by_hand.collect::<Vec<_>>());
+    let by_hand = by_hand.page(0).expect("a page");
+    let mut captioned = doc;
+    for mode in MODES {
+        let read = saved(&editor, mode);
+        let page = read.page(0).expect("a page");
+        let listed = page.annotations();
+        assert_eq!(listed.len(), shows.len());
+        for (index, (says, is_shown)) in shows.into_iter().enumerate() {
+            let annotation = &listed[index];
+            assert_eq!(annotation.contents.as_deref(), Some(says), "{mode:?}");
+            assert_eq!(annotation.rich_text, None, "{says}");
+            let written = page.annotation_text(index).expect("it draws");
+            let expected = if is_shown { says } else { "" };
+            assert_eq!(written.plain_text().trim(), expected, "{mode:?}");
+            let picture = |page: &Page| {
+                let options = RenderOptions::at_dpi(144.0);
+                let picture = page.render_annotation(index, &options).expect("it draws");
+                (picture.width, picture.height, picture.data)
+            };
+            assert!(picture(&page) == picture(&by_hand), "{says}, {mode:?}");
+        }
+        captioned = read;
+    }
+
+    // One that says so already is not written again, on the page or by itself.
+    let mut editor = captioned.editor();
+    let listed = captioned.page(0).expect("a page").annotations();
+    let again = caption_dimensions(&mut editor, 0).expect("a page");
+    assert_eq!(again.len(), 6);
+    let reference = |index: usize| listed[index].reference.expect("an object");
+    for said in again {
+        let measured = caption_dimension(&mut editor, reference(said.index));
+        assert_eq!(measured, said.measured);
+    }
+    let nobody = ObjRef::new(9999, 0);
+    for (reference, why) in [
+        (reference(5), CaptionError::NotADimension),
+        (nobody, CaptionError::Annotate(AnnotateError::NoAnnotation)),
+    ] {
+        assert_eq!(caption_dimension(&mut editor, reference), Err(why));
+    }
+    assert_eq!(
+        caption_dimensions(&mut editor, 1),
+        Err(AnnotateError::NoPage)
+    );
+    assert!(!editor.is_dirty());
+
+    // At another scale, one that is asked for says the new one, and the others wait.
+    let metres = Viewport::new([0.0, 0.0, 400.0, 400.0]).with_measure(drawing_in("m", 0.1));
+    set_viewport(&mut editor, 0, 0, &metres).expect("the viewport");
+    let measured = caption_dimension(&mut editor, reference(0)).expect("it is measured");
+    assert_eq!((measured.value, &*measured.text), (30.0, "30 m"));
+    let read = saved(&editor, WriteMode::Incremental);
+    let listed = read.page(0).expect("a page").annotations();
+    let says = |index: usize| listed[index].contents.as_deref();
+    assert_eq!([says(0), says(6)], [Some("30 m"), Some("37 ft 6 in")]);
 }

@@ -27,8 +27,8 @@ document (H-66).
   12.5.6.18, 13.6.2, ISO 32000-2 13.7.2).
 - **Borders**: the cloudy effect, the beveled, inset and underline styles, and
   a `/Border`'s rounded corners (12.5.2, 12.5.4).
-- **A line's caption** (12.5.6.7), and a free text's callout and its typewriter
-  (12.5.6.6).
+- **A line's caption** (12.5.6.7) and a dimension's (12.5.6.9), and a free text's
+  callout and its typewriter (12.5.6.6).
 
 ## Non-goals
 
@@ -475,6 +475,31 @@ as long as what the line's endings leave of it, is on top of it too. `/CO` moves
 the caption, to the right and up as it reads. The line is broken where the
 caption is then: an end of the line that the caption covers is not drawn, and a
 caption that is off the line leaves it whole.
+
+## A dimension's caption
+
+A polyline whose `/IT` is `/PolyLineDimension` and a polygon whose `/IT` is
+`/PolygonDimension` are on a drawing to show what they measure, and show their
+`/Contents`; Table 178 has no entry that turns it off. The words are set as a
+line's caption is, at the size and in the colour of the annotation's `/DA`, or
+nine units high where it has none: in the outline's colour, and over a polygon's
+interior in black or in white, as the contrast rule has it. The outline is whole
+behind them.
+
+A polyline's stand on top of its longest side, the one whose ends are the
+farthest apart, and of several as long the first: the last baseline a quarter of
+the size above the side's edge, over the middle of its ends, reading as a line's
+caption does. Over a side that is curved they stand as much higher as the curve,
+under the words and for a quarter of the size to each side of them, rises over the
+line that joins its ends.
+
+A polygon's are level, each line centred over the next, and stand in the middle of
+the shape: on the level of its centre of area, half above it and half below, in the
+middle of the widest part of the shape there is on that level. A shape that crosses
+itself so that it has no such centre within its own height has them half way up.
+
+A line that is a dimension, `/IT /LineDimension`, shows its caption where any line
+does, which `/Cap` says.
 
 ## A caret's paragraph symbol
 

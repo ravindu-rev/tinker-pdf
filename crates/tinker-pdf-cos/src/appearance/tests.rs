@@ -2224,8 +2224,20 @@ fn synthesis_never_panics_whatever_the_numbers() {
             doc.intern(b"LE"),
             Object::Array(vec![name(b"ClosedArrow"), name(b"Slash")]),
         );
-        if SUBTYPES[which] == b"FreeText" {
-            dict.insert(doc.intern(b"IT"), name(b"FreeTextCallout"));
+        // Of polygons and polylines, some are dimensions and show their words.
+        let intent: Option<&[u8]> = match SUBTYPES[which] {
+            b"FreeText" => Some(b"FreeTextCallout"),
+            b"Polygon" if take % 3 != 0 => Some(b"PolygonDimension"),
+            b"PolyLine" if take % 3 != 0 => Some(b"PolyLineDimension"),
+            _ => None,
+        };
+        if let Some(intent) = intent {
+            dict.insert(doc.intern(b"IT"), name(intent));
+        }
+        // A path with a curve in it, in the place of the vertices and the ink.
+        if take % 5 == 4 {
+            let path = vec![array(0, 2), array(2, 6), array(8, 2)];
+            dict.insert(doc.intern(b"Path"), Object::Array(path));
         }
         // `take` runs to nine, and each of these is some look's.
         const NAMES: [&[u8]; 10] = [

@@ -12,7 +12,7 @@ use super::entries::{
     Malformed,
 };
 use super::extent::{painted, Extent};
-use super::paint::{circle, op, set_up, unit, Paint, Point};
+use super::paint::{circle, contrast, op, set_up, unit, Paint, Point};
 use super::track::Track;
 use super::Look;
 
@@ -349,11 +349,15 @@ pub(super) fn track_of(doc: &dyn Resolve, annotation: &Dict) -> Result<Option<Tr
 /// polygon is, where a square's border is optional. A path that goes nowhere —
 /// fewer than two distinct vertices — draws nothing, and a malformed one declines
 /// the shape.
+///
+/// One that is a dimension ([`Caption::of_dimension`]) has its caption over it: a
+/// polyline on top of its longest side and a polygon in its middle, in the outline's
+/// colour or, over an interior, in the one that shows on that.
 pub(super) fn polygon(
     doc: &dyn Resolve,
     annotation: &Dict,
     rect: Rect,
-    out: &mut Vec<u8>,
+    look: &mut Look,
     closed: bool,
 ) -> Option<()> {
     let track = track_of(doc, annotation).ok()??;
@@ -363,20 +367,23 @@ pub(super) fn polygon(
         fill: color_of(doc, annotation, b"IC").ok()?,
         width: border_width(doc, annotation).ok()?,
     };
+    let interior = paint.fill.filter(|_| closed);
+    let ink = interior.map_or(paint.stroke, |interior| Some(contrast(Some(interior))));
+    let caption = Caption::of_dimension(doc, annotation, ink).ok()?;
     let (first_end, last_end) = if closed {
         (Ending::None, Ending::None)
     } else {
         endings_of(doc, annotation).ok()?
     };
-    let painter: &[u8] = if closed {
-        paint.closed()?
+    let painter = if closed {
+        paint.closed()
     } else {
-        let fills_an_end = paint.fill.is_some() && (first_end.is_closed() || last_end.is_closed());
-        if !paint.strokes() && !fills_an_end {
-            return None;
-        }
-        b"S\n"
+        paint.strokes().then_some(&b"S\n"[..])
     };
+    let fills_an_end = paint.fill.is_some() && (first_end.is_closed() || last_end.is_closed());
+    if painter.is_none() && !fills_an_end && caption.is_none() {
+        return None;
+    }
 
     // Table 178: `/BE` is a polygon's alone.
     let cloud = if closed {
@@ -385,35 +392,37 @@ pub(super) fn polygon(
         None
     };
 
+    let out = &mut look.out;
     let dashed = set_up(doc, annotation, &paint, out)?;
-    if let Some(cloud) = cloud {
-        cloud.track(out, &track);
-        out.extend_from_slice(painter);
-        return Some(());
-    }
-    if closed || paint.strokes() {
-        track.write(out);
-        if closed {
-            out.extend_from_slice(b"h\n");
+    if let Some(painter) = painter {
+        match cloud {
+            Some(cloud) => cloud.track(out, &track),
+            None => {
+                track.write(out);
+                if closed {
+                    out.extend_from_slice(b"h\n");
+                }
+            }
         }
         out.extend_from_slice(painter);
     }
-    if closed {
-        return Some(());
+    if !closed {
+        if dashed {
+            out.extend_from_slice(b"[] 0 d\n");
+        }
+        let (at, back) = (track.start(), (-start.0, -start.1));
+        ending(out, first_end, at, back, start, &paint);
+        let end = track.arrives()?;
+        ending(out, last_end, track.end(), end, end, &paint);
     }
-    if dashed {
-        out.extend_from_slice(b"[] 0 d\n");
+    if let Some(caption) = caption {
+        let placed = if closed {
+            caption.about(track.middle())
+        } else {
+            caption.over(&track.longest_side(), paint.width)
+        };
+        placed.write(look)?;
     }
-    let end = track.arrives()?;
-    ending(
-        out,
-        first_end,
-        track.start(),
-        (-start.0, -start.1),
-        start,
-        &paint,
-    );
-    ending(out, last_end, track.end(), end, end, &paint);
     Some(())
 }
 
@@ -421,18 +430,21 @@ pub(super) fn polygon(
 /// of it, and round a polygon the cloud its border is.
 pub(super) fn polygon_extent(doc: &dyn Resolve, annotation: &Dict, closed: bool) -> Option<Extent> {
     let track = track_of(doc, annotation).ok()??;
-    if closed {
+    let room = if closed {
         let width = border_width(doc, annotation).ok()?;
-        if let Some(room) = cloud::room(doc, annotation, &track, width).ok()? {
-            return Some(room);
-        }
-    }
-    let mut out = Vec::new();
-    let mut extent = Extent::of(track.outline().0);
+        cloud::room(doc, annotation, &track, width).ok()?
+    } else {
+        None
+    };
+    let mut extent = room.unwrap_or_else(|| Extent::of(track.outline().0));
     // The rectangle is a cloud's alone.
     let anywhere = extent.rect()?;
-    if polygon(doc, annotation, anywhere, &mut out, closed).is_some() {
-        extent.join(painted(&out));
+    let mut look = Look::default();
+    if polygon(doc, annotation, anywhere, &mut look, closed).is_some() {
+        if room.is_none() {
+            extent.join(painted(&look.out));
+        }
+        extent.join(Extent::of(look.lettered));
     }
     Some(extent)
 }

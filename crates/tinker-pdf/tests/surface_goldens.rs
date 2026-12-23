@@ -40,7 +40,8 @@ use golden_support::{
     Header, HeaderError, UNREVIEWED_MARK,
 };
 use look_support::{
-    annotated, curvy_objects, edited, page_file, pdf_file, stream_object, unlooked, FIRST_OBJECT,
+    annotated, annotated_in, curvy_objects, edited, page_file, pdf_file, stream_object, unlooked,
+    FIRST_OBJECT,
 };
 use render_support::curvy_font;
 use surface_support::{book_options, built, converted};
@@ -168,6 +169,15 @@ const SURFACES: &[Surface] = &[
         },
     },
     Surface {
+        name: "dimension-looks",
+        clause: "ISO 32000-2 12.5.6.9 Table 181; annotation-looks.md, A dimension's caption",
+        golden: Kind::Raster {
+            draw: dimension_looks,
+            // About half of what the page paints, 3 768 pixels.
+            least_ink: 1800,
+        },
+    },
+    Surface {
         name: "visible-signature",
         clause: "ISO 32000-1 12.7.4.5, 12.5.5",
         golden: Kind::Raster {
@@ -263,6 +273,7 @@ const UNREVIEWED: &[&str] = &[
     "border-looks",
     "caption-looks",
     "caret-looks",
+    "dimension-looks",
     "visible-signature",
     "epub-page",
     "html-page",
@@ -695,6 +706,46 @@ fn caret_looks() -> Bitmap {
     .map(caret);
     let name = "caret looks";
     drawn(name, &annotated(name, (80.0, 40.0), &[], &annotations))
+}
+
+/// Dimensions with their captions. Above, a floor of three parts whose area stands in
+/// the wider of its two arms, and a dark one with its own in white; below, a way whose
+/// length is on top of the longest of its sides, and one over an arch.
+fn dimension_looks() -> Bitmap {
+    let shape = |(subtype, entries): (&str, &str)| {
+        format!(
+            "<< /Type /Annot /Subtype /{subtype} /IT /{subtype}Dimension /Rect [0 0 130 90] \
+             /BS << /W 1 >> {entries} >>"
+        )
+    };
+    let annotations = [
+        (
+            "Polygon",
+            "/Vertices [6 46 64 46 64 84 36 84 36 58 22 58 22 84 6 84] /Contents (42) \
+             /C [0.2 0.3 0.6] /IC [0.85 0.9 1]",
+        ),
+        (
+            "Polygon",
+            "/Vertices [72 50 126 50 126 86] /Contents (7) /C [0.1 0.2 0.1] /IC [0.1 0.35 0.2]",
+        ),
+        (
+            "PolyLine",
+            "/Vertices [6 8 14 36 50 14 58 20] /Contents (Way) /DA (/Cv 8 Tf 0.6 0.1 0.1 rg) \
+             /C [0.6 0.1 0.1] /LE [/None /OpenArrow]",
+        ),
+        (
+            "PolyLine",
+            "/Path [[72 6] [82 38 114 38 124 6]] /Contents (Two\nlines) \
+             /DA (/Cv 6 Tf 0.1 0.2 0.6 rg) /C [0.4 0.1 0.5]",
+        ),
+    ]
+    .map(shape);
+    let name = "dimension looks";
+    let form = "/DA (/Cv 0 Tf 0 g)";
+    drawn(
+        name,
+        &annotated_in(name, (130.0, 90.0), form, &[], &annotations),
+    )
 }
 
 /// [`surface_support::visible_signature`]'s page, rendered with its widget.

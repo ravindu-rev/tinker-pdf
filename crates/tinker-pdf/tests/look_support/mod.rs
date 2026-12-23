@@ -142,10 +142,21 @@ pub fn annotated(
     objects: &[Vec<u8>],
     annotations: &[String],
 ) -> Document {
+    annotated_in(label, size, "", objects, annotations)
+}
+
+/// [`annotated`] in a document whose form has `form` besides the test's face.
+pub fn annotated_in(
+    label: &str,
+    size: (f64, f64),
+    form: &str,
+    objects: &[Vec<u8>],
+    annotations: &[String],
+) -> Document {
     let mut all = objects.to_vec();
     all.extend(annotations.iter().map(|a| a.clone().into_bytes()));
     let first = FIRST_OBJECT + objects.len() as u32;
-    let document = edited(label, page_file(size, "", &all), |editor| {
+    let document = edited(label, page_file(size, form, &all), |editor| {
         for num in (first..).take(annotations.len()) {
             let dict = unlooked(editor, num);
             editor

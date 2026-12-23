@@ -219,7 +219,8 @@ impl Annotation {
 
     /// A line between two points (12.5.6.7).
     ///
-    /// What it measures is its `/Measure`: [`crate::measure::set_measured`].
+    /// What it measures by is its `/Measure`, [`crate::measure::set_measured`], and one
+    /// that shows it is an [`Annotation::dimension`].
     #[must_use]
     pub fn line(from: Point, to: Point) -> Annotation {
         let payload = AnnotationPayload::Line {
@@ -259,7 +260,8 @@ impl Annotation {
 
     /// A polygon through `vertices`, closed from the last to the first (12.5.6.9).
     ///
-    /// What it measures is its `/Measure`: [`crate::measure::set_measured`].
+    /// What it measures by is its `/Measure`, [`crate::measure::set_measured`], and one
+    /// that shows it is an [`Annotation::dimension`].
     #[must_use]
     pub fn polygon(vertices: &[Point]) -> Annotation {
         Annotation::vertices(AnnotationKind::Polygon, vertices)
@@ -267,7 +269,8 @@ impl Annotation {
 
     /// A polyline through `vertices`, open (12.5.6.9).
     ///
-    /// What it measures is its `/Measure`: [`crate::measure::set_measured`].
+    /// What it measures by is its `/Measure`, [`crate::measure::set_measured`], and one
+    /// that shows it is an [`Annotation::dimension`].
     #[must_use]
     pub fn polyline(vertices: &[Point]) -> Annotation {
         Annotation::vertices(AnnotationKind::PolyLine, vertices)

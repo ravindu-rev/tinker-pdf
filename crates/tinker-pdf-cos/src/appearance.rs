@@ -53,7 +53,8 @@
 //! - `Square` and `Circle` (12.5.6.8) read `/RD` too.
 //! - `Polygon` and `PolyLine` (12.5.6.9): `/Vertices`, or ISO 32000-2's `/Path`
 //!   in their place, closed and filled for a polygon, open with a line's endings
-//!   for a polyline.
+//!   for a polyline. One that is a dimension shows its `/Contents`, a stated look:
+//!   in the middle of a polygon, on top of the longest side of a polyline.
 //! - `Squiggly` (12.5.6.10), the fourth text markup: a zigzag in each quad's
 //!   own frame, at a cost per quad that does not grow with its length.
 //! - `Caret` (12.5.6.11): the typographic caret, filled, inside `/RD`, and a
@@ -383,8 +384,8 @@ pub(crate) fn synthesize_in(doc: &dyn Resolve, annotation: &Dict) -> Option<Draw
         b"Sound" => icons::sound(doc, annotation, rect, out)?,
         b"Stamp" => stamp::stamp(doc, annotation, rect, out)?,
         b"Line" => line::line(doc, annotation, &mut look)?,
-        b"Polygon" => line::polygon(doc, annotation, rect, out, true)?,
-        b"PolyLine" => line::polygon(doc, annotation, rect, out, false)?,
+        b"Polygon" => line::polygon(doc, annotation, rect, &mut look, true)?,
+        b"PolyLine" => line::polygon(doc, annotation, rect, &mut look, false)?,
         b"Ink" => line::ink(doc, annotation, out)?,
         b"Caret" => caret::caret(doc, annotation, rect, out)?,
         b"FreeText" => free_text::free_text(doc, annotation, rect, &mut look)?,
@@ -439,9 +440,10 @@ pub fn redaction_overlay(doc: &dyn Resolve, redaction: &Dict, rect: Rect) -> Opt
 
 /// How far what an annotation's own points place goes: the least upright
 /// rectangle that holds a line with its leader lines, its endings and its caption;
-/// a polygon with its border and its cloud; a polyline with its endings; an ink
-/// annotation's strokes; the quadrilaterals of a text markup, of a redaction and of a
-/// link; and a free text's callout, without the box it leads to.
+/// a polygon with its border and its cloud; a polyline with its endings; the caption of
+/// either that is a dimension; an ink annotation's strokes; the quadrilaterals of a text
+/// markup, of a redaction and of a link; and a free text's callout, without the box it
+/// leads to.
 ///
 /// `/Rect` is not read: this is what an annotation's `/Rect` has to hold, for
 /// whoever writes one ([`crate::edit::annot::place`]).

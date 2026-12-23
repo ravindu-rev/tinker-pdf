@@ -6,6 +6,7 @@ use crate::object::Dict;
 use crate::resolve::Resolve;
 
 use super::entries::{items_in, numbers_in, Entry, Malformed};
+use super::extent::Extent;
 use super::paint::{op, unit, Point};
 
 /// How many straight lines stand in for a curve where something is spaced along
@@ -18,6 +19,26 @@ enum Step {
     Line(Point),
     /// A cubic, by way of two control points.
     Curve([Point; 3]),
+}
+
+impl Step {
+    /// Where it ends.
+    fn end(self) -> Point {
+        match self {
+            Step::Line(to) | Step::Curve([_, _, to]) => to,
+        }
+    }
+
+    /// The points along it, where it starts at `from`, but for its two ends.
+    fn between(self, from: Point) -> impl Iterator<Item = Point> {
+        let curve = match self {
+            Step::Line(_) => None,
+            Step::Curve([a, b, to]) => Some([from, a, b, to]),
+        };
+        let parts = curve
+            .map(|curve| (1..STEPS).map(move |n| cubic(curve, f64::from(n) / f64::from(STEPS))));
+        parts.into_iter().flatten()
+    }
 }
 
 /// A path.
@@ -71,10 +92,7 @@ impl Track {
 
     /// Where the path ends.
     pub(super) fn end(&self) -> Point {
-        match self.steps.last() {
-            Some(Step::Line(to) | Step::Curve([_, _, to])) => *to,
-            None => self.start,
-        }
+        self.steps.last().map_or(self.start, |step| step.end())
     }
 
     /// Whether the path has nothing after its start.
@@ -122,22 +140,87 @@ impl Track {
         let (mut points, mut given) = (vec![self.start], vec![true]);
         let mut from = self.start;
         for step in &self.steps {
-            let to = match *step {
-                Step::Line(to) => to,
-                Step::Curve([a, b, to]) => {
-                    for n in 1..STEPS {
-                        let t = f64::from(n) / f64::from(STEPS);
-                        points.push(cubic([from, a, b, to], t));
-                        given.push(false);
-                    }
-                    to
-                }
-            };
-            points.push(to);
+            points.extend(step.between(from));
+            given.resize(points.len(), false);
+            from = step.end();
+            points.push(from);
             given.push(true);
-            from = to;
         }
         (points, given)
+    }
+
+    /// The points along the step whose ends are farthest apart, the first of those as
+    /// far, its ends with them.
+    pub(super) fn longest_side(&self) -> Vec<Point> {
+        let mut longest: Option<(f64, Point, Step)> = None;
+        let mut from = self.start;
+        for step in &self.steps {
+            let to = step.end();
+            let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+            let apart = dx * dx + dy * dy;
+            if longest.is_none_or(|(farthest, ..)| apart > farthest) {
+                longest = Some((apart, from, *step));
+            }
+            from = to;
+        }
+        let Some((_, from, side)) = longest else {
+            return vec![self.start];
+        };
+        let mut points = vec![from];
+        points.extend(side.between(from));
+        points.push(side.end());
+        points
+    }
+
+    /// The middle of what the path encloses once it is closed: of the widest part of
+    /// that on the level of its centre of area, or half way up where one that crosses
+    /// itself has no such centre.
+    pub(super) fn middle(&self) -> Point {
+        let (points, _) = self.outline();
+        let next = points.iter().skip(1).chain(points.first());
+        let sides: Vec<(Point, Point)> = points.iter().copied().zip(next.copied()).collect();
+        let Some(around) = Extent::of(points.iter().copied()).rect() else {
+            return self.start;
+        };
+        // From where it starts, so that where it is on its page costs none of the digits.
+        let base = self.start.1;
+        let (mut twice, mut moment) = (0.0, 0.0);
+        for &((x0, y0), (x1, y1)) in &sides {
+            let (x0, x1) = (x0 - self.start.0, x1 - self.start.0);
+            let (y0, y1) = (y0 - base, y1 - base);
+            let cross = x0 * y1 - x1 * y0;
+            twice += cross;
+            moment += cross * (y0 + y1);
+        }
+        let centre = base + moment / (3.0 * twice);
+        let level = if centre > around.y0 && centre < around.y1 {
+            centre
+        } else {
+            (around.y0 + around.y1) / 2.0
+        };
+
+        // Where its sides cross that level, and which way: it is inside where they have
+        // gone round it, as it is filled (8.5.3.3.2).
+        let mut crossings: Vec<(f64, i64)> = Vec::new();
+        for &((x0, y0), (x1, y1)) in &sides {
+            if (y0 > level) != (y1 > level) {
+                let across = x0 + (level - y0) / (y1 - y0) * (x1 - x0);
+                crossings.push((across, if y1 > y0 { 1 } else { -1 }));
+            }
+        }
+        crossings.sort_by(|one, other| one.0.total_cmp(&other.0));
+        let (mut winding, mut enters) = (0, 0.0);
+        let mut widest = (0.0, (around.x0 + around.x1) / 2.0);
+        for (across, turn) in crossings {
+            if winding == 0 {
+                enters = across;
+            }
+            winding += turn;
+            if winding == 0 && across - enters > widest.0 {
+                widest = (across - enters, (enters + across) / 2.0);
+            }
+        }
+        (widest.1, level)
     }
 }
 

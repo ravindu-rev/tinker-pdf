@@ -8,7 +8,8 @@
 //! the [`NumberFormat`]s its lengths, areas, angles and slopes are written
 //! in. [`GeoMeasure`] is a map's, whose places are the earth's. An image, a
 //! form XObject and some annotations carry a measure without a viewport:
-//! [`Measured`]. What a drawing measures is worked out by a [`Scale`].
+//! [`Measured`]. What a drawing measures is worked out by a [`Scale`], and
+//! [`caption_dimension`] writes it on a dimension.
 //!
 //! Read as the file states it: an entry it leaves out, or states as something
 //! its table does not allow, is `None` or empty, and nothing is defaulted.
@@ -32,8 +33,10 @@ use crate::copies::{followed, value, Copies};
 use crate::geo::{self, GeoMeasure, PointData};
 use crate::{Document, Page};
 
+mod dimension;
 mod scale;
 
+pub use dimension::{caption_dimension, caption_dimensions, CaptionError, Captioned};
 pub use scale::{Axes, Measurement, Scale, Unmeasured};
 
 /// How many bytes one [`Page::viewports`] listing, or one

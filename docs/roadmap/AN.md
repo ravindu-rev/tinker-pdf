@@ -51,18 +51,6 @@ rows. Form JavaScript has its own tier, next.
 | AN-08.4 | build | Page mapping on import and delta export of what changed since a base revision. | `crates/tinker-pdf/src/form_data.rs`, `crates/tinker-pdf/tests/annotation_exchange.rs` (new) | `mapping_and_deltas`: a generated set imported with a page map lands on the mapped pages; a delta holds exactly the changed annotations. | AN-08.3 |
 | AN-08.5 | build | `tpdf annots export` and `import`. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | CLI tests exchange a generated set between two documents and the annotations match. | AN-08.4 |
 
-## AN-09 — Measurement
-
-**Measurement**: `/Measure` rectilinear dictionaries (scale ratio and number formats), viewports `/VP`, dimension intents with captions; distances, areas and perimeters computed
-
-**Exit criterion.** a drawing with a known scale yields the known lengths and areas
-
-**Doc:** — · **Depends on:** AN-05
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| AN-09.3 | build | Dimension intents with captions: each dimension annotation's caption set to its formatted measurement. | `crates/tinker-pdf/src/measure.rs` (new), `crates/tinker-pdf/tests/measurement.rs` (new), `docs/features/editing.md` | `dimension_captions_show_their_measurement`: each intent's caption equals the formatted value the test computes and is drawn by AN-05's captions. | AN-09.2, AN-05.1, AN-05.2 |
-
 ## AN-11a — 3D assets
 
 **3D assets**: U3D (ECMA-363) and PRC (ISO 14739-1) parsed, views (`/3DV`) read, models exported as meshes

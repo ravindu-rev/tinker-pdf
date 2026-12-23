@@ -10,6 +10,7 @@ use crate::object::{Dict, ObjRef, Object};
 use crate::pages::Rect;
 use crate::resolve::Resolve;
 
+use super::caption::is_dimension;
 use super::entries::rect_of;
 use super::paint::Point;
 use super::placed::{box_and_matrix, corners};
@@ -64,8 +65,8 @@ fn entries_of(subtype: &[u8]) -> &'static [&'static [u8]] {
         b"Line" => &[
             b"L", b"BS", b"Border", b"LE", b"IC", b"LL", b"LLE", b"LLO", b"Cap", b"CP", b"CO",
         ],
-        b"Polygon" => &[b"Vertices", b"Path", b"BS", b"Border", b"BE", b"IC"],
-        b"PolyLine" => &[b"Vertices", b"Path", b"BS", b"Border", b"LE", b"IC"],
+        b"Polygon" => &[b"Vertices", b"Path", b"BS", b"Border", b"BE", b"IC", b"IT"],
+        b"PolyLine" => &[b"Vertices", b"Path", b"BS", b"Border", b"LE", b"IC", b"IT"],
         b"Ink" => &[b"InkList", b"Path", b"BS", b"Border"],
         b"Caret" => &[b"RD", b"Sy"],
         // Its rich text is what one shows that has any, whoever set it.
@@ -112,8 +113,8 @@ const OF_A_STREAM: [&[u8]; 7] = [
     b"Subtype", b"BBox", b"Matrix", b"Width", b"Height", b"VA", b"DV",
 ];
 
-/// What a line's caption is set from (12.5.6.7), which one without a caption does not
-/// show.
+/// What a line's caption is set from (12.5.6.7), and that of a dimension, which one
+/// without a caption does not show.
 const CAPTION: [&[u8]; 3] = [b"Contents", b"DA", b"Lang"];
 
 /// Whether an annotation has an appearance its dictionary says how to draw, so that one
@@ -168,11 +169,13 @@ pub(crate) fn asked(
     let subtype = subtype_of(doc, annotation);
     let subtype = subtype.as_deref().unwrap_or_default();
     let entries = entries_of(subtype);
-    let captioned = subtype == b"Line"
-        && doc
-            .resolve_key(annotation, doc.intern(b"Cap"))
-            .as_bool()
-            .unwrap_or(false);
+    let captioned = match subtype {
+        b"Line" => {
+            let asks = doc.resolve_key(annotation, doc.intern(b"Cap"));
+            asks.as_bool().unwrap_or(false)
+        }
+        _ => is_dimension(doc, annotation),
+    };
     let (every, entries): (&[&[u8]], &[&[u8]]) = match subtype {
         b"Text" | b"FileAttachment" | b"Sound" if !own => (&EVERY[1..], entries),
         b"Stamp" if !own => (&[], entries),
@@ -205,11 +208,14 @@ pub(crate) fn asked(
 }
 
 /// Whether an annotation of `subtype` whose intent is `intent` looks as one without
-/// does: a text box, but for a callout's and what a typewriter typed (Table 174), and of
-/// stamps the one that says it is no picture (ISO 32000-2 Table 184).
+/// does: a text box, but for a callout's and what a typewriter typed (Table 174), a
+/// polygon and a polyline but for a dimension (Table 178), and of stamps the one that
+/// says it is no picture (ISO 32000-2 Table 184).
 fn looks_plain(subtype: &[u8], intent: &[u8]) -> bool {
     match subtype {
         b"Stamp" => intent == b"Stamp",
+        b"Polygon" => intent != b"PolygonDimension",
+        b"PolyLine" => intent != b"PolyLineDimension",
         _ => !matches!(
             intent,
             b"FreeTextCallout" | b"FreeTextTypeWriter" | b"FreeTextTypewriter"
@@ -481,7 +487,7 @@ mod tests {
 
     /// Annotations of every described subtype, in which between them each entry of its
     /// table shows, or would.
-    const SHOWING: [(&str, &str); 26] = [
+    const SHOWING: [(&str, &str); 28] = [
         ("Text", "/Name /Help"),
         ("FileAttachment", "/Name /Tag"),
         ("Sound", "/Name /Speaker"),
@@ -501,6 +507,14 @@ mod tests {
         (
             "PolyLine",
             "/Vertices [30 30 90 30 90 90] /LE [/Circle /None]",
+        ),
+        (
+            "Polygon",
+            "/Vertices [30 30 90 30 90 90] /IT /PolygonDimension /Contents (Four)",
+        ),
+        (
+            "PolyLine",
+            "/Vertices [30 30 90 30 90 90] /IT /PolyLineDimension /Contents (Four)",
         ),
         ("Ink", "/InkList [[30 30 90 90] [40 40]]"),
         ("Caret", "/RD [2 2 2 2]"),
@@ -531,8 +545,16 @@ mod tests {
     ];
 
     /// The looks that set an ideograph, whose font its language says.
-    const SPEAKING: [(&str, &str); 4] = [
+    const SPEAKING: [(&str, &str); 6] = [
         ("Line", "/L [30 30 150 60] /Cap true /Contents <FEFF4E2D>"),
+        (
+            "Polygon",
+            "/Vertices [30 30 90 30 90 90] /IT /PolygonDimension /Contents <FEFF4E2D>",
+        ),
+        (
+            "PolyLine",
+            "/Vertices [30 30 90 30 90 90] /IT /PolyLineDimension /Contents <FEFF4E2D>",
+        ),
         ("FreeText", "/DA (/Helv 9 Tf 0 g) /Contents <FEFF4E2D>"),
         ("Watermark", "/Contents <FEFF4E2D>"),
         ("Redact", "/OverlayText <FEFF4E2D> /DA (/Helv 9 Tf 1 g)"),
@@ -688,7 +710,10 @@ mod tests {
         }
         for (subtype, _) in SHOWING {
             let entries = entries_of(subtype.as_bytes()).iter().chain(&EVERY);
-            let captioned: &[&[u8]] = if subtype == "Line" { &CAPTION } else { &[] };
+            let captioned: &[&[u8]] = match subtype {
+                "Line" | "Polygon" | "PolyLine" => &CAPTION,
+                _ => &[],
+            };
             for key in entries.chain(captioned) {
                 let key = std::str::from_utf8(key).expect("a key");
                 // The rich text a text box has is its own, and nothing draws it yet; a

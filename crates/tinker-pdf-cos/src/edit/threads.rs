@@ -611,8 +611,11 @@ impl DocumentEditor {
     }
 
     /// The page whose `/Annots` has the annotation `r`: the one its `/P` names, where that
-    /// is so, and otherwise the first that does.
-    pub(super) fn page_of_annotation(&mut self, r: ObjRef) -> Option<ObjRef> {
+    /// is so, and otherwise the first that does. `None` where no page has it.
+    ///
+    /// Which page has which is noted the first time it has to be looked for, and looked for
+    /// again where the note is wrong.
+    pub fn page_of_annotation(&mut self, r: ObjRef) -> Option<ObjRef> {
         let (r, object) = self.object_behind(r)?;
         let own = object.as_dict()?.get_ref(self.intern(b"P"));
         let last = self.whereabouts.get(&r.num).copied();

@@ -1,12 +1,12 @@
-//! A line's caption (12.5.6.7 Table 175), by the design
-//! `docs/design/annotation-looks.md` states.
+//! A line's caption (12.5.6.7 Table 175) and a dimension's (12.5.6.9 Table 178), by
+//! the designs `docs/design/annotation-looks.md` states.
 
 use crate::object::Dict;
 use crate::pages::Rect;
 use crate::resolve::Resolve;
 
 use super::entries::{flag_in, name_of, numbers_of, text_in, Entry, Malformed};
-use super::paint::{op, Point};
+use super::paint::{op, unit, Point};
 use super::text::{block_of, style_of, Quadding, Setting, CAPITAL, FALL, LEADING, RISE};
 use super::typeface::{Text, Typeface};
 use super::Look;
@@ -52,9 +52,8 @@ impl<'d> Caption<'d> {
     /// The caption `/Cap` asks for, in the colour its `/DA` says or in `ink`, the
     /// line's.
     ///
-    /// `None` for a line that has none: `/Cap` is absent or false, there are no
-    /// words in `/Contents`, there is no colour to write them in, or its face has
-    /// no character for one of them. [`Malformed`]: a `/Cap` that is not a
+    /// `None` for a line that has none: `/Cap` is absent or false, or there is
+    /// nothing to write ([`Caption::said`]). [`Malformed`]: a `/Cap` that is not a
     /// boolean, and under one that is true, a `/CP` Table 175 does not name and a
     /// `/CO` that is not two finite numbers.
     pub(super) fn of(
@@ -75,6 +74,34 @@ impl<'d> Caption<'d> {
             Some(&[across, up]) => (across, up),
             Some(_) => return Err(Malformed),
         };
+        let caption = Self::said(doc, annotation, ink)?;
+        Ok(caption.map(|caption| Self {
+            on_top,
+            moved,
+            ..caption
+        }))
+    }
+
+    /// The caption of a polyline or a polygon that its `/IT` makes a dimension, which
+    /// shows its measurement as a line's caption does, or in `ink`; `None` for any
+    /// other.
+    pub(super) fn of_dimension(
+        doc: &'d dyn Resolve,
+        annotation: &Dict,
+        ink: Option<[f64; 3]>,
+    ) -> Entry<Self> {
+        match is_dimension(doc, annotation) {
+            true => Self::said(doc, annotation, ink),
+            false => Ok(None),
+        }
+    }
+
+    /// The words of `/Contents`, to stand on top of a line, in the colour that `/DA`
+    /// says or in `ink`.
+    ///
+    /// `None` where there are none, where there is no colour to write them in, and
+    /// where its face has no character for one of them.
+    fn said(doc: &'d dyn Resolve, annotation: &Dict, ink: Option<[f64; 3]>) -> Entry<Self> {
         let text = text_in(doc, annotation, b"Contents")?.unwrap_or_default();
         let lines = block_of(&text);
         let Some(style) = style_of(doc, annotation).filter(|_| !lines.is_empty()) else {
@@ -92,9 +119,34 @@ impl<'d> Caption<'d> {
             size: if style.size > 0.0 { style.size } else { SIZE },
             color,
             lines,
-            on_top,
-            moved,
+            on_top: true,
+            moved: (0.0, 0.0),
         }))
+    }
+
+    /// How wide its widest line is.
+    fn width(&self) -> f64 {
+        let lines = self.lines.iter();
+        lines
+            .filter_map(|line| self.face.line(line, self.size))
+            .map(|line| line.length)
+            .fold(0.0, f64::max)
+    }
+
+    /// How far its last baseline is under its first.
+    fn under(&self) -> f64 {
+        self.lines.len().saturating_sub(1) as f64 * LEADING * self.size
+    }
+
+    /// The box `wide` that its lines are written in, about a point that the first of
+    /// their baselines is `first` over.
+    fn frame(&self, wide: f64, first: f64) -> Rect {
+        Rect {
+            x0: -wide / 2.0,
+            y0: first - self.under() - FALL * self.size,
+            x1: wide / 2.0,
+            y1: first + RISE * self.size,
+        }
     }
 
     /// Where the caption is on a line `width` wide from `from`, `length` along the
@@ -109,37 +161,17 @@ impl<'d> Caption<'d> {
         width: f64,
         ends: f64,
     ) -> Placed<'_, 'd> {
-        let size = self.size;
-        let wide = self
-            .lines
-            .iter()
-            .filter_map(|line| self.face.line(line, size))
-            .map(|line| line.length)
-            .fold(0.0, f64::max);
-        let clear = CLEAR * size;
+        let (wide, clear) = (self.width(), CLEAR * self.size);
         let on_top = self.on_top || wide + 2.0 * clear >= length - ends;
-        // It reads from left to right, and up a line that is upright.
-        let back = if along.0.abs() < UPRIGHT {
-            along.1 < 0.0
-        } else {
-            along.0 < 0.0
-        };
-        let turn = if back { -1.0 } else { 1.0 };
+        let turn = if reads_back(along) { -1.0 } else { 1.0 };
 
-        // How far the last baseline is under the first, and the first over the
-        // line: the capitals of a caption in the line are centred on it.
-        let under = self.lines.len().saturating_sub(1) as f64 * LEADING * size;
+        // How far the first baseline is over the line.
         let first = if on_top {
-            width / 2.0 + clear + under
+            self.over_a_line(width)
         } else {
-            (under - CAPITAL * size) / 2.0
+            self.about_a_line()
         } + self.moved.1;
-        let frame = Rect {
-            x0: -wide / 2.0,
-            y0: first - under - FALL * size,
-            x1: wide / 2.0,
-            y1: first + RISE * size,
-        };
+        let frame = self.frame(wide, first);
         let middle = length / 2.0 + turn * self.moved.0;
         let crosses = frame.y0 < width / 2.0 && frame.y1 > -width / 2.0;
         let half = wide / 2.0 + clear;
@@ -151,23 +183,125 @@ impl<'d> Caption<'d> {
             gap: (!on_top && crosses).then_some((middle - half, middle + half)),
         }
     }
+
+    /// How far over a line `width` wide the first baseline of a caption on top of it is.
+    fn over_a_line(&self, width: f64) -> f64 {
+        width / 2.0 + CLEAR * self.size + self.under()
+    }
+
+    /// How far over a line the first baseline of a caption about it is: the capitals of
+    /// a single one are half above the line and half below.
+    fn about_a_line(&self) -> f64 {
+        (self.under() - CAPITAL * self.size) / 2.0
+    }
+
+    /// Where the caption is on a side of a path `width` wide, which `points` go along
+    /// from its start to its end: on top of the middle of it, over as much of a curved
+    /// one as is under the words.
+    pub(super) fn over(&self, points: &[Point], width: f64) -> Placed<'_, 'd> {
+        let from = points.first().copied().unwrap_or_default();
+        let to = points.last().copied().unwrap_or_default();
+        // One that ends where it starts reads as one that goes to the right.
+        let along = unit(to.0 - from.0, to.1 - from.1).unwrap_or((1.0, 0.0));
+        let turn = if reads_back(along) { -1.0 } else { 1.0 };
+        let reading = (turn * along.0, turn * along.1);
+        let origin = ((from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0);
+
+        let (wide, clear) = (self.width(), CLEAR * self.size);
+        let seen = points.iter().map(|(x, y)| {
+            let (dx, dy) = (x - origin.0, y - origin.1);
+            (
+                dx * reading.0 + dy * reading.1,
+                dy * reading.0 - dx * reading.1,
+            )
+        });
+        let lift = height_within(wide / 2.0 + clear, seen);
+        Placed {
+            caption: self,
+            origin,
+            reading,
+            frame: self.frame(wide, self.over_a_line(width) + lift),
+            gap: None,
+        }
+    }
+
+    /// Where the caption is about `middle`, level and centred on it.
+    pub(super) fn about(&self, middle: Point) -> Placed<'_, 'd> {
+        Placed {
+            caption: self,
+            origin: middle,
+            reading: (1.0, 0.0),
+            frame: self.frame(self.width(), self.about_a_line()),
+            gap: None,
+        }
+    }
+}
+
+/// Whether what reads along a line drawn in the direction `along` reads the other way: it
+/// reads from left to right, and up a line that is upright.
+fn reads_back(along: Point) -> bool {
+    if along.0.abs() < UPRIGHT {
+        along.1 < 0.0
+    } else {
+        along.0 < 0.0
+    }
+}
+
+/// How high the straight lines from each of `points` to the next go, no further than
+/// `half` across from where the axes meet, and no lower than there.
+fn height_within(half: f64, points: impl Iterator<Item = Point>) -> f64 {
+    let (mut highest, mut before) = (0.0f64, None);
+    for to in points {
+        let from: Point = before.replace(to).unwrap_or(to);
+        let across = to.0 - from.0;
+        // From where to where of the way it is above the words.
+        let (start, end) = if across == 0.0 {
+            (0.0, if to.0.abs() > half { -1.0 } else { 1.0 })
+        } else {
+            let (one, other) = ((-half - from.0) / across, (half - from.0) / across);
+            (one.min(other).max(0.0), one.max(other).min(1.0))
+        };
+        if start <= end {
+            let at = |part: f64| from.1 + part * (to.1 - from.1);
+            highest = highest.max(at(start)).max(at(end));
+        }
+    }
+    highest
+}
+
+/// Whether the `/IT` of `annotation` makes it a dimension that shows what it measures
+/// though no entry asks for a caption, as a line's `/Cap` does: a polygon's or a
+/// polyline's own (Table 178).
+pub(super) fn is_dimension(doc: &dyn Resolve, annotation: &Dict) -> bool {
+    let name = |key| name_of(doc, annotation, key).ok().flatten();
+    let (subtype, intent) = (name(b"Subtype"), name(b"IT"));
+    matches!(
+        (subtype.as_deref(), intent.as_deref()),
+        (Some(b"PolyLine"), Some(b"PolyLineDimension"))
+            | (Some(b"Polygon"), Some(b"PolygonDimension"))
+    )
 }
 
 impl Placed<'_, '_> {
+    /// The corners of the box its lines are written in.
+    pub(super) fn corners(&self) -> [Point; 4] {
+        let (cos, sin) = self.reading;
+        let Rect { x0, y0, x1, y1 } = self.frame;
+        [(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(x, y)| {
+            (
+                self.origin.0 + x * cos - y * sin,
+                self.origin.1 + x * sin + y * cos,
+            )
+        })
+    }
+
     /// Writes the caption, turned with its line.
     ///
     /// `None` where some of it is joined into a glyph that no font of its text's draws.
     pub(super) fn write(&self, look: &mut Look) -> Option<()> {
         let caption = self.caption;
         let (cos, sin) = self.reading;
-        let Rect { x0, y0, x1, y1 } = self.frame;
-        look.lettered
-            .extend([(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(x, y)| {
-                (
-                    self.origin.0 + x * cos - y * sin,
-                    self.origin.1 + x * sin + y * cos,
-                )
-            }));
+        look.lettered.extend(self.corners());
         let out = &mut look.out;
         out.extend_from_slice(b"q\n");
         op(
@@ -196,7 +330,8 @@ impl Placed<'_, '_> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{content_of, helvetica_form};
+    use super::super::extent;
+    use super::super::tests::{content_of, helvetica_form, parsed};
 
     /// A line's look, its dictionary holding `entries`.
     fn line(entries: &str) -> Option<String> {
@@ -401,5 +536,245 @@ mod tests {
                 None
             );
         }
+    }
+
+    /// A polyline's or a polygon's look, by its subtype and its other entries.
+    fn path(subtype: &str, entries: &str) -> Option<String> {
+        content_of(
+            &helvetica_form(),
+            &format!("<< /Subtype /{subtype} /Rect [0 0 120 120] {entries} >>"),
+        )
+    }
+
+    /// Where a dimension's caption `ONE` stands and how far over that its baseline is,
+    /// its size being nine units: what is written before it is what it is without one.
+    fn stands(subtype: &str, entries: &str) -> (String, f64) {
+        let dimension = format!("{entries} /IT /{subtype}Dimension");
+        let content = path(subtype, &format!("{dimension} /Contents (ONE)")).expect(entries);
+        let plain = path(subtype, &dimension).expect(entries);
+        let caption = content
+            .strip_prefix(&plain)
+            .expect("it is over the outline");
+        let caption = caption.strip_prefix("q\n").expect(caption);
+        let (place, rest) = caption.split_once(" cm\nBT\n/Helv 9 Tf\n").expect(caption);
+        let (_, rest) = rest.split_once("1 0 0 1 -9.7515 ").expect(caption);
+        let (over, rest) = rest.split_once(" Tm\n").expect(caption);
+        assert_eq!(rest, "(ONE) Tj\nET\nQ\n");
+        (place.to_owned(), over.parse().expect(caption))
+    }
+
+    /// A polyline that is a dimension has its caption on top of its longest side, the
+    /// first of those as long, reading as a line's does; over as much of a curve as is
+    /// under the words.
+    #[test]
+    fn a_polyline_that_is_a_dimension_shows_what_it_says() {
+        // Half of the line, a quarter of nine, and what of the side is over its ends.
+        let over = |more: f64| 0.5 + 2.25 + more;
+        for (side, place, up) in [
+            ("/Vertices [10 10 10 30 110 30]", "1 0 0 1 60 30", over(0.0)),
+            ("/Vertices [110 30 10 30 10 10]", "1 0 0 1 60 30", over(0.0)),
+            (
+                "/Vertices [10 10 10 50 50 50 50 10]",
+                "0 1 -1 0 10 30",
+                over(0.0),
+            ),
+            ("/Vertices [20 90 20 10]", "0 1 -1 0 20 50", over(0.0)),
+            (
+                "/Vertices [10 10 70 90]",
+                "0.6 0.8 -0.8 0.6 40 50",
+                over(0.0),
+            ),
+            // A curve is three quarters as high as its control points half way along, and
+            // one under the line that joins its ends is not over it.
+            (
+                "/Path [[10 10] [10 50 110 50 110 10]]",
+                "1 0 0 1 60 10",
+                over(30.0),
+            ),
+            (
+                "/Path [[110 10] [110 50 10 50 10 10]]",
+                "1 0 0 1 60 10",
+                over(30.0),
+            ),
+            (
+                "/Path [[10 90] [10 50 110 50 110 90]]",
+                "1 0 0 1 60 90",
+                over(0.0),
+            ),
+            // Round to where it starts, it is over the point.
+            (
+                "/Path [[50 50] [10 50 90 50 50 50]]",
+                "1 0 0 1 50 50",
+                over(0.0),
+            ),
+        ] {
+            assert_eq!(stands("PolyLine", side), (place.to_owned(), up), "{side}");
+        }
+    }
+
+    /// Only what of a curve is under the words lifts them.
+    #[test]
+    fn words_stand_over_what_is_under_them() {
+        let hill = [
+            (-20.0, 0.0),
+            (-10.0, 8.0),
+            (0.0, 3.0),
+            (10.0, -5.0),
+            (20.0, 9.0),
+        ];
+        let within = |half: f64| super::height_within(half, hill.into_iter());
+        assert_eq!(within(0.0), 3.0);
+        assert_eq!(within(5.0), 5.5);
+        assert_eq!(within(10.0), 8.0);
+        assert_eq!(within(20.0), 9.0);
+        assert_eq!(within(30.0), 9.0);
+        // Upright, there or past the words; and nothing is no height.
+        let wall = |x: f64| super::height_within(5.0, [(x, 0.0), (x, 7.0)].into_iter());
+        assert_eq!([wall(5.0), wall(-6.0)], [7.0, 0.0]);
+        assert_eq!(super::height_within(5.0, std::iter::empty()), 0.0);
+        assert_eq!(
+            super::height_within(5.0, [(-9.0, -1.0), (9.0, -1.0)].into_iter()),
+            0.0
+        );
+    }
+
+    /// A polygon that is a dimension has its caption level in the middle of the widest
+    /// part of it, on the level of its centre of area.
+    #[test]
+    fn a_polygon_that_is_a_dimension_shows_what_it_says() {
+        for (outline, place) in [
+            ("/Vertices [10 10 110 10 110 50 10 50]", "60 30"),
+            // A third of the way up a triangle.
+            ("/Vertices [10 10 100 10 10 100]", "40 40"),
+            ("/Vertices [10 100 100 10 10 10]", "40 40"),
+            // Two arms on a foot, 6000 less 1200 of area whose moments are 180000 less
+            // 48000, and the right one the wider.
+            (
+                "/Vertices [0 0 100 0 100 60 60 60 60 20 30 20 30 60 0 60]",
+                "80 27.5",
+            ),
+            // One that crosses itself, and has gone as far round one way as the other.
+            ("/Vertices [0 0 40 40 40 0 0 40]", "10 20"),
+            // Twice round the same, and flat.
+            (
+                "/Vertices [10 10 110 10 110 50 10 50 10 10 110 10 110 50 10 50]",
+                "60 30",
+            ),
+            ("/Vertices [10 20 90 20]", "50 20"),
+            // The outline is a cloud's, and the words are where they are without it.
+            (
+                "/Vertices [30 30 90 30 90 90 30 90] /BE << /S /C /I 1 >>",
+                "60 60",
+            ),
+            // Under a curve whose points are 70 over its foot, the centre is 9 / 28 of
+            // that over it, or a little lower under the lines that stand for the curve.
+            ("/Path [[20 20] [20 90 80 90 80 20]]", "50 42.4853"),
+        ] {
+            let place = format!("1 0 0 1 {place}");
+            assert_eq!(stands("Polygon", outline), (place, -3.24), "{outline}");
+        }
+    }
+
+    /// Its ink is its `/DA`'s, or the outline's, or the one that shows on its interior.
+    #[test]
+    fn a_dimension_has_an_ink_that_shows() {
+        let ink = |subtype: &str, more: &str| {
+            let entries = format!(
+                "/Vertices [10 10 110 10 110 50] /IT /{subtype}Dimension /Contents (ONE) {more}"
+            );
+            let content = path(subtype, &entries)?;
+            let (outline, caption) = content.split_once("q\n")?;
+            let (_, ink) = caption.split_once("Tf\n")?;
+            let (ink, _) = ink.split_once(" rg\n")?;
+            Some((
+                ink.to_owned(),
+                outline.ends_with("S\n") || outline.ends_with("B\n"),
+            ))
+        };
+        let drawn = |ink: &str| Some((ink.to_owned(), true));
+        for subtype in ["Polygon", "PolyLine"] {
+            assert_eq!(ink(subtype, ""), drawn("0 0 0"));
+            assert_eq!(ink(subtype, "/C [0 0 1]"), drawn("0 0 1"));
+            let its_own = "/DA (/Helv 9 Tf 0 1 0 rg)";
+            assert_eq!(
+                ink(subtype, &format!("/C [0 0 1] {its_own}")),
+                drawn("0 1 0")
+            );
+            // By itself where there is no outline, and none without either.
+            assert_eq!(
+                ink(subtype, &format!("/C [] {its_own}")),
+                Some(("0 1 0".to_owned(), false))
+            );
+            assert_eq!(ink(subtype, "/C []"), None);
+        }
+        assert_eq!(ink("Polygon", "/C [0 0 1] /IC [1 0 0]"), drawn("1 1 1"));
+        assert_eq!(ink("Polygon", "/C [0 0 1] /IC [1 1 0]"), drawn("0 0 0"));
+        // What is inside the endings of a polyline is no ground of its caption's.
+        assert_eq!(ink("PolyLine", "/C [0 0 1] /IC [1 0 0]"), drawn("0 0 1"));
+    }
+
+    /// No caption where the intent is another, or is none, and where there is nothing to
+    /// show; and one whose words are no text declines the shape.
+    #[test]
+    fn only_a_dimension_shows_what_it_says() {
+        let points = "/Vertices [10 10 110 10 110 50]";
+        for subtype in ["Polygon", "PolyLine"] {
+            let plain = path(subtype, points);
+            assert!(plain.is_some());
+            for none in [
+                "/Contents (ONE)",
+                "/Contents (ONE) /IT /PolygonCloud",
+                "/Contents (ONE) /IT /LineDimension",
+                "/Contents (ONE) /IT (PolygonDimension)",
+                "/Contents 7",
+                &format!("/IT /{subtype}Dimension"),
+                &format!("/IT /{subtype}Dimension /Contents ( )"),
+                &format!("/IT /{subtype}Dimension /Contents <FEFF0100>"),
+            ] {
+                assert_eq!(path(subtype, &format!("{points} {none}")), plain, "{none}");
+            }
+            let malformed = format!("{points} /IT /{subtype}Dimension /Contents 7");
+            assert_eq!(path(subtype, &malformed), None);
+        }
+        let other = "/Contents (ONE) /IT /PolyLineDimension";
+        assert_eq!(
+            path("Polygon", &format!("{points} {other}")),
+            path("Polygon", points)
+        );
+    }
+
+    /// The rectangle of one holds its caption: over the longest side, and either side of
+    /// a shape that is narrower than its words, in a cloud too.
+    #[test]
+    fn a_dimensions_rectangle_holds_its_caption() {
+        let extent = |subtype: &str, entries: &str| {
+            let entries = format!(
+                "<< /Subtype /{subtype} /IT /{subtype}Dimension /Contents (0123456789) {entries} >>"
+            );
+            let doc = helvetica_form();
+            let annotation = parsed(&doc, &entries);
+            let around = extent(&doc, &annotation).expect("it has one");
+            [around.x0, around.y0, around.x1, around.y1]
+        };
+        let near = |found: [f64; 4], wanted: [f64; 4]| {
+            for (found, wanted) in found.iter().zip(wanted) {
+                assert!((found - wanted).abs() < 1e-3, "{found} is not {wanted}");
+            }
+        };
+        // 2.75 over the line, and 0.85 of nine over that.
+        near(
+            extent("PolyLine", "/Vertices [0 0 100 0]"),
+            [0.0, -0.5, 100.0, 10.4],
+        );
+        // Ten figures are 5.56 em, half of them to each side of the middle, and stand
+        // from a quarter of nine under their baseline.
+        let square = "/Vertices [40 40 50 40 50 50 40 50]";
+        near(
+            extent("Polygon", square),
+            [45.0 - 25.02, 39.5, 45.0 + 25.02, 50.5],
+        );
+        let cloudy = extent("Polygon", &format!("{square} /BE << /S /C /I 1 >>"));
+        near([cloudy[0], 0.0, cloudy[2], 0.0], [19.98, 0.0, 70.02, 0.0]);
+        assert!(cloudy[1] < 39.0 && cloudy[3] > 51.0, "{cloudy:?}");
     }
 }

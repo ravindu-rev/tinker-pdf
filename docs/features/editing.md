@@ -2164,6 +2164,16 @@ factor that is not more than nothing; its axes have units that no `/CYX` turns
 into one another, which a slope and a change along an axis do without; it was
 read incompletely; or there is nothing of the kind to measure.
 
+`Annotation::dimension()` makes a line, a polyline or a polygon a dimension, which
+is there to show what it measures, by its `/IT` and a line by its `/Cap` too.
+`measure::caption_dimension(&mut editor, reference)` has one say it: its
+`/Contents` becomes how long a line or a polyline is, or the area of a polygon, at
+the scale `Page::scale_of` finds, and its appearance is drawn with that.
+`measure::caption_dimensions(&mut editor, page)` does so for every dimension of a
+page, and answers for each with what it measures or with why it was left as it was
+(`dimension_captions_show_their_measurement`). A caption does not follow the
+drawing by itself: after a dimension or a scale is changed it is asked for again.
+
 **Maps** (ISO 32000-2 12.10). A measure of the subtype `/GEO` is a
 `geo::GeoMeasure`: the `CoordinateSystem` its places are in, stated by
 well-known text, by a code of the EPSG registry or by both; the `Registration`,
@@ -2814,6 +2824,11 @@ stated in [annotation-looks](../design/annotation-looks.md):
   in the line's colour where it has none. `/Rect` holds what is shown of a caption
   as it does of an ending: one drawn past it is cut there. A caption with text
   nothing at hand draws is left out and the line is drawn whole.
+- **A dimension's caption** (12.5.6.9 Table 178): the `/Contents` of a `PolyLine`
+  whose `/IT` is `/PolyLineDimension`, on top of its longest side and clear of a
+  curved one, and of a `Polygon` whose `/IT` is `/PolygonDimension`, level in the
+  middle of the shape, in the `/DA`'s size and colour or in one that shows on the
+  interior. One nothing at hand draws leaves the shape as it is without.
 - **A caret's paragraph symbol** (12.5.6.11 Table 180's `/Sy /P`): a ¶ drawn as a
   path, in the caret's colour, standing at half the height of the caret's box in
   the quarter to the right of its spike.
@@ -3419,8 +3434,9 @@ that nothing has once one does not attach them any more.
 `measure::{Viewport, Measure, RectilinearMeasure, NumberFormat, FractionStyle,
 UnitPlace, Measured, MeasureError, Fault, add_viewport, set_viewport,
 remove_viewport, set_measured, MAX_MEASURE_BYTES, Scale, Axes, Measurement,
-Unmeasured}` are on the facade, with `Page::viewports()`, `Page::viewport_at()`,
-`Page::scale_at()`, `Page::scale_of()` and `Document::measured()`; and
+Unmeasured, CaptionError, Captioned, caption_dimension, caption_dimensions}` are on
+the facade, with `Page::viewports()`, `Page::viewport_at()`, `Page::scale_at()`,
+`Page::scale_of()` and `Document::measured()`; and
 `geo::{GeoMeasure, Registration, CoordinateSystem, SystemKind, DisplayUnits,
 LinearUnit, AreaUnit, AngularUnit, PointData, PointAxis, Georeference,
 GeoError}`, with `Viewport::georeference()`.
@@ -3642,9 +3658,9 @@ password that opens it.
 | Cutting a **soft mask's group** through a copy | the group is measured at its `gs`, as a form placement (`a_soft_mask_group_is_measured_where_its_gs_places_it`), and cut in its own stream, in place; `RepeatedForm` names it when that is wider than asked — a second placement, or another page that sets the same state (`a_mask_group_another_page_draws_is_cut_in_place_and_named`). A group a **Type 3 glyph's procedure** sets is measured at each use, and a use whose group draws under a rectangle is removed, but the group is **not cut**: what it showed there stays in the file, and `PatternOrMask` names the state (`a_glyph_whose_procedure_masks_text_under_a_rectangle_is_removed`) — whatever removed the use: the glyph's own box (`a_covered_glyph_whose_procedure_masks_text_under_a_rectangle_names_the_group`), text the procedure shows itself (`a_procedure_whose_own_text_removed_the_use_still_names_its_group`), or the group, in either scope a font with `/Resources` of its own is read in (`a_group_the_fonts_own_resources_bind_is_measured_when_the_first_reading_removed_the_use`). The measurement shares the use's budget of `MAX_PLACEMENTS` streams, and what that budget cuts short is said rather than absorbed: a group whose measurement it cut short, or that it left nothing to measure with, is named `PatternOrMask` too (`a_group_after_a_naming_that_spent_the_budget_is_named`), and a group set inside a form or a glyph's procedure is reached whatever comes before it (`what_a_form_or_a_glyph_drawn_after_the_answer_paints_with_is_named`) | a copy would need a copied graphics state under a fresh name and the `gs` pointed at it, for a state a stream nearly always sets once; over-removal is this module's direction, and it is named. A procedure's group is the procedure's: every use of the glyph draws it, and the procedure is not rewritten (the Type 3 row below) | 11.6.5 |
 | Measuring more than `MAX_PLACEMENTS` distinct placements of one form | the count in `RepeatedForm` saturates at the cap, which is how a caller tells "too much went" from "something may have survived" (`a_form_placed_more_times_than_the_cap_saturates_its_count`) | a form that invokes itself under a matrix that moves each round makes a fresh placement every time; a count bounds it, where a tolerance on matrices would have to be loose enough to call two real placements one | ruling 1 |
 | Following more than 4 096 `Do`s of one content stream | the ones past the bound are written back as they were and never resolved — an image they draw is tested against no rectangle, a form not entered — and `RedactionWarning::TooManyXObjects` counts them (`a_stream_of_more_xobjects_than_the_walk_follows_is_reported`) | the walk holds a use per `Do`, and a content stream may be 128 MiB of six-byte `/a Do`s; a page of more than four thousand XObject placements — a map, a tiled scan — has to be told it was not measured whole | ruling 1 |
-| The text of a free text annotation, a pop-up's window, a watermark, a redaction's overlay or a line's caption that holds something no font at hand draws: a letter neither the document's font nor a standard one has — Cyrillic, an `Ā` — or letters that join, stack or are drawn out of their order, as Arabic's and the Indic scripts' are, where none of the document's fonts embeds a program that draws them; each in a build that carries no face for them and an editor that was given none | no appearance is synthesised, or for a caption the line's is without it, and the annotation renders only if it carries its own (`what_nothing_draws_has_no_appearance`, `letters_nothing_can_shape_are_not_drawn`) | the only fonts a file can leave to its reader are the standard fourteen and the registered collections', and a box of wrong letters or question marks is a wrong appearance: this module draws none rather than one. Permanent for a build without a face; `DocumentEditor::set_stand_ins` gives an editor one | 9.6.2.2, 9.7.3, 12.5.6.6 |
-| An appearance whose text's `/DA` does not lex cleanly, or names no font | none, and for a caption the line's is without it (`a_default_appearance_is_lexed_as_a_content_stream`, `a_free_text_without_its_font_is_in_a_standard_one`) | what such a string names is a guess, and a free text annotation's `/DA` is required. Permanent | 12.5.6.6, 12.7.3.3 |
-| A free text annotation's rich text (`/RC`), a line caption's, a default style (`/DS`), and the operators of `/DA` other than its `Tf` and its `g`, `rg` or `k` | `/Contents` is drawn as plain text in the `/DA` font, size and colour; the rest is not read | `/RC` is XHTML and `/DS` CSS (12.7.3.4), which this module does not lay out — **not permanent**: [ROADMAP](../ROADMAP.md) AN-16; `/DA`'s other operators are the producer's text, and copying them into the appearance could unbalance its `q`/`Q` or `BT`/`ET` | 12.5.6.6 |
+| The text of a free text annotation, a pop-up's window, a watermark, a redaction's overlay or a caption that holds something no font at hand draws: a letter neither the document's font nor a standard one has — Cyrillic, an `Ā` — or letters that join, stack or are drawn out of their order, as Arabic's and the Indic scripts' are, where none of the document's fonts embeds a program that draws them; each in a build that carries no face for them and an editor that was given none | no appearance is synthesised, or for a caption what it is of is drawn without it, and the annotation renders only if it carries its own (`what_nothing_draws_has_no_appearance`, `letters_nothing_can_shape_are_not_drawn`) | the only fonts a file can leave to its reader are the standard fourteen and the registered collections', and a box of wrong letters or question marks is a wrong appearance: this module draws none rather than one. Permanent for a build without a face; `DocumentEditor::set_stand_ins` gives an editor one | 9.6.2.2, 9.7.3, 12.5.6.6 |
+| An appearance whose text's `/DA` does not lex cleanly, or names no font | none, and for a caption what it is of is drawn without it (`a_default_appearance_is_lexed_as_a_content_stream`, `a_free_text_without_its_font_is_in_a_standard_one`) | what such a string names is a guess, and a free text annotation's `/DA` is required. Permanent | 12.5.6.6, 12.7.3.3 |
+| A free text annotation's rich text (`/RC`), a caption's, a default style (`/DS`), and the operators of `/DA` other than its `Tf` and its `g`, `rg` or `k` | `/Contents` is drawn as plain text in the `/DA` font, size and colour; the rest is not read | `/RC` is XHTML and `/DS` CSS (12.7.3.4), which this module does not lay out — **not permanent**: [ROADMAP](../ROADMAP.md) AN-16; `/DA`'s other operators are the producer's text, and copying them into the appearance could unbalance its `q`/`Q` or `BT`/`ET` | 12.5.6.6 |
 | An appearance for a `Widget` or a `TrapNet` annotation that has none | `add_annotation` inserts the dictionary and synthesises no `/AP`, so the annotation renders only if it carries its own (`the_subtypes_no_dictionary_determines_are_declined`; `every_subtype_of_12_5_6_is_drawn_or_declined` fails if a subtype is neither drawn nor named in `appearance::UNDETERMINED_SUBTYPES`) | a widget's look is its field's, which the form filler builds from the value (`fill.rs`, 12.7) and the annotation alone does not say; a trap network's appearance is its traps (14.11.6.2), worked out from the colours that meet on the page and the inks they print in and printed over everything, so a picture put in their place is ink on the sheet. Permanent, for both; making the traps is [ROADMAP](../ROADMAP.md) FO-24 | 12.5.6.19, 12.5.6.21 |
 | An appearance for a `Stamp` that has none, where its `/IT` is `StampImage` or `StampSnapshot`, or its `/Name` holds a character that is not printable ASCII or more than 127 bytes | `add_annotation` inserts the dictionary and synthesises no `/AP` (`a_stamp_says_its_name_or_is_not_drawn`); an image stamp's image goes to `add_image_stamp` | the dictionary of a stamp that is a picture does not say which picture, and a name past ASCII has no letterform in the design. Permanent | 12.5.6.12, Annex C |
 | A place on a map whose coordinate system is stated by its EPSG code alone, by a definition with a projection the [design](../design/geospatial.md) does not list, or on a datum whose way to WGS 84 is a grid of differences | `GeoError::Code`, `Definition` or `NoTransformation` from the calls that need it; the system is handed back as the file states it, and what the file's own numbers answer is answered (`a_system_that_is_not_understood_says_so_and_answers_the_rest`) | the registry and the grids are data beside the document, under terms ruling 18 does not admit. Permanent | ISO 32000-2 12.10 |
@@ -4112,7 +4128,10 @@ password that opens it.
   `the_first_point_says_by_which_scale` has overlapping viewports and annotations
   with measures of their own; `axes_are_measured_along_as_the_viewport_turns_them`
   measures time against distance along axes turned each way; and
-  `a_scale_that_is_not_said_is_refused` names what is missing. The unit tests of
+  `a_scale_that_is_not_said_is_refused` names what is missing;
+  `dimension_captions_show_their_measurement` has a dimension of each kind say what
+  it measures and draw as one that was captioned by hand, and no other annotation
+  say anything new. The unit tests of
   `crates/tinker-pdf/src/measure/scale.rs` hold the texts: 12.9's own example, each
   entry of Table 263, and numbers too large or too odd to write.
 - `crates/tinker-pdf/tests/free_text.rs` — free text in every font its `/DA` can

@@ -73,11 +73,19 @@ fuzz_target!(|data: &[u8]| {
     let _ = doc.output_intents();
     let _ = page.associated_files();
     let _ = page.output_intents();
-    // 12.9's viewports and their measures, listed the same way, and what an
-    // annotation measures by on its own account.
+    // 12.9's viewports and their measures, listed the same way, what an
+    // annotation measures by on its own account, and what the first of them
+    // measure: the input's points, factors and precisions worked out and
+    // written as text.
     let _ = page.viewports();
-    for annotation in page.annotations() {
+    for (index, annotation) in page.annotations().iter().enumerate() {
         let _ = annotation.reference.and_then(|r| doc.measured(r));
+        if index < 16 {
+            if let Ok(scale) = page.scale_of(index) {
+                let _ = scale.length_of(annotation);
+                let _ = scale.area_of(annotation);
+            }
+        }
     }
     // 13.6's 3D annotations: the views of their artwork, copied within a budget
     // of the listing's, and the artwork itself, which the `u3d` target has for
