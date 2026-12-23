@@ -55,6 +55,8 @@ use super::ocf::{resolve_reference, Ocf};
 use super::xhtml::{Child, Dom, Node};
 use super::Limits;
 use crate::cbz::{image_format, ImageDefect, ImageFormat};
+use crate::host_resources::is_outside;
+use crate::standalone::carried;
 
 /// The user-agent stylesheet, as CSS, committed at `src/epub/ua.css`.
 pub const UA_STYLESHEET: &str = include_str!("ua.css");
@@ -226,7 +228,8 @@ impl<R: Resources> Resources for Option<R> {
 /// An OCF container resolves a reference as §4.2.5 says: against the referring
 /// document, by [`resolve_reference`], to an entry compared case-sensitively.
 /// A reference out of the container, a remote resource's (EPUB 3.3 §3.6), is
-/// its host's to answer ([`Ocf::with_host`]).
+/// its host's to answer ([`Ocf::with_host`]), and a `data:` URL answers for
+/// itself (§3.7).
 impl Resources for Ocf<'_> {
     fn fetch(
         &mut self,
@@ -234,8 +237,16 @@ impl Resources for Ocf<'_> {
         reference: &str,
         limits: &Limits,
     ) -> Result<(String, Vec<u8>), Unavailable> {
+        // EPUB 3.3 §3.7: what a `data:` URL names is in it, so it is nobody's to
+        // answer, and nothing is beside it.
+        if let Some(answer) = carried(reference) {
+            return answer;
+        }
         if let Some(answer) = self.ask_host(referring, reference, limits) {
             return answer;
+        }
+        if is_outside(referring, reference) {
+            return Err(Unavailable::Missing);
         }
         let path =
             resolve_reference(referring, reference, limits).map_err(|_| Unavailable::Missing)?;

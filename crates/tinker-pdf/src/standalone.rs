@@ -632,18 +632,23 @@ impl<R: Resources> Resources for DataUrls<R> {
         reference: &str,
         limits: &epub::Limits,
     ) -> Result<(String, Vec<u8>), Unavailable> {
-        let trimmed = reference.trim();
-        match trimmed.get(..5) {
-            Some(scheme) if scheme.eq_ignore_ascii_case("data:") => data_url(trimmed)
-                .map(|bytes| (trimmed.to_owned(), bytes))
-                .ok_or(Unavailable::Unreadable),
-            _ => self.0.fetch(referring, reference, limits),
-        }
+        carried(reference).unwrap_or_else(|| self.0.fetch(referring, reference, limits))
     }
 
     fn rebase(&mut self, href: Option<&str>, limits: &epub::Limits) {
         self.0.rebase(href, limits);
     }
+}
+
+/// The path and the bytes of a reference that carries its own, which is a
+/// `data:` URL, as [`Resources::fetch`] answers them; `None` for any other.
+pub(crate) fn carried(reference: &str) -> Option<Result<(String, Vec<u8>), Unavailable>> {
+    let url = reference.trim();
+    let scheme = url.get(..5)?;
+    scheme.eq_ignore_ascii_case("data:").then(|| {
+        let bytes = data_url(url).ok_or(Unavailable::Unreadable)?;
+        Ok((url.to_owned(), bytes))
+    })
 }
 
 /// The bytes a `data:` URL carries, or `None` when it is not one RFC 2397's

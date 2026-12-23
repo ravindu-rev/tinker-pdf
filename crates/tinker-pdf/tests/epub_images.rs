@@ -1064,6 +1064,50 @@ fn a_background_url_is_relative_to_its_sheet_and_a_missing_one_is_named() {
     );
 }
 
+/// **A `data:` URL answers for itself** (EPUB 3.3 §3.7): the picture in one is
+/// drawn as the entry that has the same bytes is, by an `<img>` and by a sheet,
+/// and a sheet in one is applied. Nothing is beside such a sheet, so what it
+/// names is unresolved even where a path of that name leads to an entry.
+#[test]
+fn a_data_url_in_a_book_answers_for_itself() {
+    let url = |media: &str, bytes: &[u8]| {
+        let coded: String = bytes.iter().map(|b| format!("%{b:02X}")).collect();
+        format!("data:{media},{coded}")
+    };
+    let body = |picture: &str| {
+        format!(
+            r#"<p>Words</p><img src="{picture}"/><div style="width: 90px; height: 60px; background: url({picture})"></div>"#
+        )
+    };
+    let png = plate(24, 16);
+    let held = open(&body("p.png"), &[("p.png", png.clone())]);
+    let carried = open(&body(&url("image/png", &png)), &[]);
+    assert_eq!(warnings(&carried), []);
+    assert_eq!(page_content(&carried, 0), page_content(&held, 0));
+    assert_eq!(placements(&page_content(&carried, 0)).len(), 1);
+    let drawn = |doc: &Document| {
+        let page = doc.page(0).expect("a page");
+        page.render(&RenderOptions::default()).data
+    };
+    assert!(drawn(&carried) == drawn(&held), "the pictures differ");
+
+    let sheet = b"div { width: 50px; height: 50px; background: #ff0000 url(../EPUB/p.png) }";
+    let link = url("text/css", sheet);
+    let doc = open(
+        &format!(r#"<link rel="stylesheet" href="{link}"/><div></div>"#),
+        &[("p.png", png)],
+    );
+    assert!(page_content(&doc, 0).contains("1 0 0 rg"), "the sheet");
+    assert_eq!(
+        warnings(&doc),
+        [ArchiveWarning::BackgroundImageNotDrawn {
+            item: "EPUB/ch1.xhtml".to_owned(),
+            defect: ImageDefect::Unresolved,
+            elements: 1,
+        }]
+    );
+}
+
 /// **Sixty thousand background references, each its own missing image, are
 /// one warning counting sixty thousand elements** — a chapter near
 /// `MAX_DOM_NODES` giving every box a texture of its own.

@@ -1201,7 +1201,9 @@ reference with a scheme or one that such a resource makes itself, to the host
 the book was opened with (`Ocf::with_host`, `epub::route_with`), which is asked
 for it by its URL ([opening](opening.md), "What a document names outside
 itself"); what a container could hold is asked of nobody, whether it holds it or
-not. `read::NoResources` answers every reference missing. So
+not. A `data:` URL (§3.7) carries what it names, in a book as in a loose
+document, and nothing is beside what it carries. `read::NoResources` answers
+every reference missing. So
 `read::read_document` — and `read::read_dom`, which takes a tree something else
 built, and `read::markup`, the XML reader that never fails — read a document
 that did not come out of a container by the same cascade and the same layout. `read::Context::author` carries sheets a
