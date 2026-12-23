@@ -5,7 +5,7 @@
 //! What is written reads back through [`crate::outline::attachments`] and the calls of
 //! [`crate::embedded`]. A call that refuses writes nothing.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::docops::{byte_file_name, pdf_date};
 use super::save::refs_in;
@@ -306,36 +306,68 @@ impl DocumentEditor {
     /// [`AttachError`], and then **nothing was written**: no file is filed under the name,
     /// the tree goes on past what is read of it, or there is no catalog.
     pub fn detach_file(&mut self, name: &str) -> Result<Detached, AttachError> {
-        let (gone, stay): (Vec<_>, Vec<_>) = self
-            .files_to_change()?
-            .into_iter()
-            .partition(|(key, _)| is_name(key, name));
-        if gone.is_empty() {
-            return Err(AttachError::NotAttached(name.to_owned()));
+        let detached = self.detach_files(&[name])?;
+        // One name has one answer.
+        Ok(detached.first().copied().unwrap_or(Detached::Deleted))
+    }
+
+    /// Takes each of the files that are filed under `names` out of the document's as
+    /// [`DocumentEditor::detach_file`] does, the document and its tree being read once
+    /// however many they are. Returns what became of each, in the order of the names.
+    ///
+    /// # Errors
+    ///
+    /// As [`DocumentEditor::detach_file`], for any of them, and then **nothing was
+    /// written**.
+    pub fn detach_files(&mut self, names: &[&str]) -> Result<Vec<Detached>, AttachError> {
+        if names.is_empty() {
+            return Ok(Vec::new());
         }
-        // The objects that are the file, and all that is left with it.
-        let (mut file, mut specs, mut left) = (HashSet::new(), HashSet::new(), Vec::new());
-        for (_, value) in &gone {
-            left.extend(value.as_objref());
-            let Some((holder, spec)) = self.dictionary_that_is(value) else {
+        let asked: HashSet<&str> = names.iter().copied().collect();
+        // Which specifications each name has, and the objects that each one's file is: one
+        // specification can be filed under many names.
+        let mut filed: HashMap<&str, Vec<usize>> = HashMap::new();
+        let mut files: Vec<HashSet<u32>> = Vec::new();
+        let mut specs: HashMap<u32, usize> = HashMap::new();
+        let (mut stay, mut left) = (Vec::new(), Vec::new());
+        for (key, value) in self.files_to_change()? {
+            let Some(name) = asked.get(decode_text_string(&key).as_str()) else {
+                stay.push((key, value));
                 continue;
             };
-            specs.extend(holder.map(|r| r.num));
-            let ef = Resolve::resolve_key(self, &spec, self.intern(b"EF"));
-            for (_, stream) in ef.as_dict().into_iter().flat_map(|ef| ef.iter()) {
-                file.extend(self.stream_named(stream).map(|r| r.num));
+            let file = filed.entry(name).or_default();
+            left.extend(value.as_objref());
+            let Some((holder, spec)) = self.dictionary_that_is(&value) else {
+                continue;
+            };
+            let known = holder.and_then(|r| specs.get(&r.num).copied());
+            file.push(known.unwrap_or(files.len()));
+            if known.is_some() {
+                continue;
             }
+            let ef = Resolve::resolve_key(self, &spec, self.intern(b"EF"));
+            let streams = ef.as_dict().into_iter().flat_map(|ef| ef.iter());
+            let streams = streams.filter_map(|(_, stream)| self.stream_named(stream));
+            files.push(streams.chain(holder).map(|r| r.num).collect());
+            specs.extend(holder.map(|r| (r.num, files.len() - 1)));
             left.extend(self.referred(&Object::Dict(spec), holder));
         }
-        file.extend(&specs);
+        if let Some(missing) = names.iter().find(|name| !filed.contains_key(*name)) {
+            return Err(AttachError::NotAttached((*missing).to_owned()));
+        }
         self.transaction(|editor| {
             editor.file_entries(stay)?;
-            left.extend(editor.leave_associated(&specs));
-            Ok(if file.is_disjoint(&editor.let_go(left)) {
-                Detached::Deleted
-            } else {
-                Detached::HeldElsewhere
-            })
+            left.extend(editor.leave_associated(&specs.into_keys().collect()));
+            let live = editor.let_go(left);
+            let held: Vec<bool> = files.iter().map(|file| !file.is_disjoint(&live)).collect();
+            let what = |name: &&str| {
+                let mut files = filed.get(name).into_iter().flatten();
+                match files.any(|file| held.get(*file) == Some(&true)) {
+                    true => Detached::HeldElsewhere,
+                    false => Detached::Deleted,
+                }
+            };
+            Ok(names.iter().map(what).collect())
         })
     }
 

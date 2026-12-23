@@ -651,17 +651,27 @@ pub(crate) fn decrypt(options: &Options) -> Result<Vec<String>, String> {
 /// already filed is the facade's refusal, `AttachError::NameTaken`, and
 /// nothing is written.
 pub(crate) fn attach(options: &Options) -> Result<Vec<String>, String> {
-    takes(
-        options,
-        "attach",
-        &["--attach", "--name", "--mime", "--description"],
-    )?;
+    let own = ["--attach", "--name", "--mime", "--description"];
+    attach_as(options, "attach", &own)
+}
+
+/// [`attach`], for a `command` that takes the flags `own`.
+///
+/// With `--replace` the file takes the place of the one that is filed under its
+/// name, which there has to be. It has that one's type and description where no
+/// flag gives another, and none of its dates, which were of other bytes.
+pub(crate) fn attach_as(
+    options: &Options,
+    command: &str,
+    own: &[&str],
+) -> Result<Vec<String>, String> {
+    takes(options, command, own)?;
     let file = options
         .attach
         .as_deref()
-        .ok_or_else(|| "attach needs --attach FILE".to_string())?;
-    let out = needs_out(options, "attach", "FILE")?;
-    let path = only_input(options, "attach")?;
+        .ok_or_else(|| format!("{command} needs --attach FILE"))?;
+    let out = needs_out(options, command, "FILE")?;
+    let path = only_input(options, command)?;
     let doc = open_input(path, options)?;
     check(
         &doc.editor(),
@@ -674,7 +684,7 @@ pub(crate) fn attach(options: &Options) -> Result<Vec<String>, String> {
         || file.to_string(),
         |name| name.to_string_lossy().into_owned(),
     );
-    let embedded = EmbeddedFile {
+    let mut embedded = EmbeddedFile {
         name: options.name.clone().unwrap_or_else(|| filename.clone()),
         filename,
         description: options.description.clone(),
@@ -684,11 +694,21 @@ pub(crate) fn attach(options: &Options) -> Result<Vec<String>, String> {
         data,
     };
     let mut editor = doc.editor();
-    editor
-        .attach_file(&embedded)
-        .map_err(|e| format!("{path}: {e}"))?;
+    let (done, how) = if options.replace {
+        let mut files = doc.attachments().into_iter();
+        if let Some(was) = files.find(|file| file.name == embedded.name) {
+            let info = was.stream.and_then(|r| doc.embedded_file_info(r));
+            let mime = info.and_then(|info| info.mime_type);
+            embedded.mime_type = embedded.mime_type.or(mime);
+            embedded.description = embedded.description.or(was.description);
+        }
+        (editor.replace_attached_file(&embedded), "put in place of")
+    } else {
+        (editor.attach_file(&embedded), "attached as")
+    };
+    done.map_err(|e| format!("{path}: {e}"))?;
     let mut lines = vec![format!(
-        "  {path}: {file} attached as `{}` ({} bytes)",
+        "  {path}: {file} {how} `{}` ({} bytes)",
         embedded.name,
         embedded.data.len()
     )];

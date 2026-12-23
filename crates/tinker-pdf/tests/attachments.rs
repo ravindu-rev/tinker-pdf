@@ -427,6 +427,52 @@ fn two_files_of_one_name_are_told_apart_by_no_name() {
     assert!(document.associated_files().is_empty());
 }
 
+/// Several files are detached at once, and what became of each is told by its name: two
+/// names of one specification have one file, and one that is asked for twice goes once.
+#[test]
+fn several_files_are_detached_together() {
+    let named = "(a) 4 0 R (b) 4 0 R (c) << /F (c.txt) /EF << /F 10 0 R >> >> (d) (d.txt)";
+    let document = shared(named, FULL);
+    let mut editor = document.editor();
+    let missing = AttachError::NotAttached("e".to_string());
+    assert_eq!(editor.detach_files(&["a", "e", "c"]), Err(missing));
+    assert_eq!(editor.detach_files(&[]), Ok(Vec::new()));
+    assert!(!editor.is_dirty(), "a refusal wrote something");
+
+    use Detached::{Deleted, HeldElsewhere};
+    let names = ["c", "b", "a", "c", "d"];
+    // The annotation has the specification that is under two names, which has the related
+    // file that is under a third.
+    let said = [
+        HeldElsewhere,
+        HeldElsewhere,
+        HeldElsewhere,
+        HeldElsewhere,
+        Deleted,
+    ];
+    assert_eq!(editor.detach_files(&names), Ok(said.to_vec()));
+    let (_, left) = saved(&editor, WriteMode::Rewrite);
+    assert!(left.attachments().is_empty());
+
+    // Without the annotation nothing has the specification: its twin has the stream.
+    let mut editor = document.editor();
+    editor.attach_file(&notes()).expect("another is attached");
+    let first = BTreeMap::from([(0, vec![0])]);
+    annotate::remove_from(&mut editor, &first).expect("removed");
+    let said = [HeldElsewhere, Deleted, HeldElsewhere];
+    assert_eq!(editor.detach_files(&["a", "c", "b"]), Ok(said.to_vec()));
+    let (_, left) = saved(&editor, WriteMode::Rewrite);
+    assert_eq!(files(&left), [notes()]);
+    // The one that is only a name is still filed.
+    let rest = left.editor().detach_files(&["d", "notes"]);
+    assert_eq!(rest, Ok(vec![Deleted; 2]));
+    let is_there = |number| {
+        let object = left.cos().get(ObjRef::new(number, 0)).expect("read");
+        *object != Object::Null
+    };
+    assert_eq!([4, 5, 7, 10].map(is_there), [false, true, true, false]);
+}
+
 /// A refusal writes nothing.
 #[test]
 fn what_is_refused_of_an_attached_file_writes_nothing() {

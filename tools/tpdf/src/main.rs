@@ -10,14 +10,16 @@
 //! one out of the text of its pages, without writing Rust either — each a
 //! wrapper over the facade (ruling 11), with the two refusals of its own that
 //! `writing`'s documentation names and the facade does not make yet — `annots`
-//! is how they see what a document is marked up with and take it out, and
-//! `barcode` is how one makes a symbol.
+//! is how they see what a document is marked up with and take it out,
+//! `attachments` how they do so with the files it carries, and `barcode` is
+//! how one makes a symbol.
 //!
 //! Argument parsing is hand-rolled along with everything else. It is a
 //! sub-command, of two words for one of [`FAMILIES`], plus flags, which needs
 //! no library.
 
 mod annots;
+mod attachments;
 mod barcode;
 #[cfg(test)]
 mod doubled_peak;
@@ -78,6 +80,11 @@ usage:
   tpdf outline <file.pdf> [--password P]
   tpdf annots list <file.pdf>... [--page N | --pages LIST]
                           [--number LIST] [--subtype LIST] [--password P]
+  tpdf attachments list <file.pdf>... [--name NAME | --page N | --pages LIST]
+                          [--number LIST] [--password P]
+  tpdf attachments extract <file.pdf> --out DIR
+                          [--name NAME | --page N | --pages LIST]
+                          [--number LIST] [--password P]
   tpdf objects <file.pdf> [--object N [--stream [--raw]]] [--password P]
   tpdf revisions <file.pdf>... [--diff M,N] [--password P]
   tpdf revisions <file.pdf> --extract N | --roll-back N --out FILE
@@ -137,6 +144,9 @@ takes the image flags too):
                            [--metric-matching on|off]
   tpdf annots remove <file.pdf> --out FILE [--page N | --pages LIST]
                            [--number LIST] [--subtype LIST] [--all]
+  tpdf attachments add <file.pdf> --attach FILE --out FILE [--name NAME]
+                           [--mime TYPE] [--description TEXT] [--replace]
+  tpdf attachments remove <file.pdf> --out FILE [--name NAME] [--all]
 
 making (a page the size of one symbol, from the symbology's data):
   tpdf barcode <symbology> <data>... --out FILE [--scale S] [--text SIZE]
@@ -360,19 +370,25 @@ writing options:
                with encrypt, where the 48 random bytes come from (default the
                system's /dev/urandom, where there is one)
   --attach FILE, --name NAME, --mime TYPE, --description TEXT
-               with attach, the file, the name it is filed under (default its
-               own), its MIME type and its description
+               with attach and attachments add, the file, the name it is filed
+               under (default its own), its MIME type and its description; the
+               other attachments commands' --name is the file they are of
+  --replace    with attachments add, the file takes the place of the one of
+               its name, whose type and description it has where no flag gives
+               it others
   --stamp FILE, --stamp-page N, --under
                with stamp and watermark, the document whose page is drawn,
                which page (default 1), and beneath the page's content rather
                than over it
   --javascript, --actions, --embedded-files, --metadata
                with sanitise, what to take out, at least one of them
-  --all        with sanitise, all four; with annots remove, every annotation
+  --all        with sanitise, all four; with annots remove, every annotation;
+               with attachments remove, every file of the document's own
   --number LIST, --subtype LIST
                with annots, only the annotations of those numbers on their
                page, as `annots list` counts them, `1-3,5`; and only those of
-               those subtypes, spelled as it prints them, `Highlight,Text`
+               those subtypes, spelled as it prints them, `Highlight,Text`;
+               with attachments, --number is whose files they are of
   --header-left, --header-center, --header-right TEXT,
   --footer-left, --footer-center, --footer-right TEXT
                with header-footer and bates, what stands at the top and at the
@@ -736,6 +752,8 @@ fn main() -> ExitCode {
         "images" => run(&options, images::images),
         "outline" => run(&options, outline),
         "annots list" => run(&options, annots::list),
+        "attachments list" => run(&options, attachments::list),
+        "attachments extract" => writing::print(&options, attachments::extract(&options)),
         "objects" => run_whole(&options, objects),
         "revisions" => revisions::revisions(&options),
         "check" => check(&options),
@@ -757,6 +775,8 @@ fn main() -> ExitCode {
         "clean" => writing::print(&options, writing::clean(&options)),
         "outline-text" => writing::print(&options, writing::outline_text(&options)),
         "annots remove" => writing::print(&options, annots::remove(&options)),
+        "attachments add" => writing::print(&options, attachments::add(&options)),
+        "attachments remove" => writing::print(&options, attachments::remove(&options)),
         other => Err(format!("unknown command `{other}`; try --help")),
     };
 
@@ -770,7 +790,10 @@ fn main() -> ExitCode {
 }
 
 /// The commands whose second word says what is done, each with those words.
-const FAMILIES: [(&str, &[&str]); 1] = [("annots", &["list", "remove"])];
+const FAMILIES: [(&str, &[&str]); 2] = [
+    ("annots", &["list", "remove"]),
+    ("attachments", &["list", "add", "remove", "extract"]),
+];
 
 /// The command `args` begin with — its first word, or, for one of [`FAMILIES`],
 /// its first two — and what follows it.
@@ -919,15 +942,19 @@ struct Options {
     permissions: Option<i32>,
     /// `--entropy FILE`, for `encrypt`: where the 48 random bytes come from.
     entropy: Option<String>,
-    /// `--number LIST`, for `annots`: the places in a page's list, as
-    /// inclusive 0-based ranges.
+    /// `--number LIST`, for `annots` and `attachments`: the places in a
+    /// page's list, as inclusive 0-based ranges.
     annotations_asked: Option<Vec<(u32, u32)>>,
     /// `--subtype LIST`, for `annots`: the subtypes, as a file spells them.
     subtypes: Option<Vec<String>>,
     /// `--attach FILE`, for `attach`.
     attach: Option<String>,
-    /// `--name NAME`, for `attach`: the key the file is filed under.
+    /// `--name NAME`, for `attach` and `attachments`: the key a file is filed
+    /// under.
     name: Option<String>,
+    /// `--replace`, for `attachments add`: in the place of the file that is
+    /// filed under the name.
+    replace: bool,
     /// `--mime TYPE`, for `attach`: the embedded file stream's `/Subtype`.
     mime: Option<String>,
     /// `--description TEXT`, for `attach`: the file specification's `/Desc`.
@@ -1141,6 +1168,7 @@ impl Options {
             subtypes: None,
             attach: None,
             name: None,
+            replace: false,
             mime: None,
             description: None,
             stamp: None,
@@ -1438,6 +1466,7 @@ impl Options {
                 "--entropy" => options.entropy = Some(value()?),
                 "--attach" => options.attach = Some(value()?),
                 "--name" => options.name = Some(value()?),
+                "--replace" => options.replace = true,
                 "--mime" => options.mime = Some(value()?),
                 "--description" => options.description = Some(value()?),
                 "--stamp" => options.stamp = Some(value()?),

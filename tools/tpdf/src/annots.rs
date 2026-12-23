@@ -83,7 +83,7 @@ fn list_lines(options: &Options, path: &str, doc: &Document) -> Result<Vec<Strin
 
 /// Has `say` each annotation of a page and its place in the page's list, as many at a time
 /// as the library reads: `read` gives those from a place on. Returns how many there are.
-fn each(
+pub(crate) fn each(
     read: impl Fn(usize) -> Result<AnnotationList, String>,
     mut say: impl FnMut(usize, &Annotation) -> Result<(), String>,
 ) -> Result<usize, String> {
@@ -102,7 +102,7 @@ fn each(
 
 /// Whether `--number` and `--subtype` ask for the annotation at the place `at`
 /// of its page's list: every one of them, where neither is given.
-fn is_asked(options: &Options, at: usize, annotation: &Annotation) -> bool {
+pub(crate) fn is_asked(options: &Options, at: usize, annotation: &Annotation) -> bool {
     let numbered = options.annotations_asked.as_ref().is_none_or(|ranges| {
         let has = |(first, last): &(u32, u32)| (*first as usize..=*last as usize).contains(&at);
         ranges.iter().any(has)
@@ -110,6 +110,11 @@ fn is_asked(options: &Options, at: usize, annotation: &Annotation) -> bool {
     let kind = annotation.kind.as_name();
     let subtypes = options.subtypes.as_ref();
     numbered && subtypes.is_none_or(|names| names.iter().any(|name| name == kind))
+}
+
+/// `annotation 3 on page 1`, where a line says one is.
+pub(crate) fn place(page: u32, at: usize) -> String {
+    format!("annotation {} on page {}", at + 1, page + 1)
 }
 
 /// `annotation 3 on page 1: Text (12 0 R)`, what a line says one is.
@@ -123,11 +128,7 @@ fn named(page: u32, at: usize, annotation: &Annotation) -> String {
     let object = annotation
         .reference
         .map_or_else(|| "held in the page".to_string(), object);
-    format!(
-        "annotation {} on page {}: {kind} ({object})",
-        at + 1,
-        page + 1
-    )
+    format!("{}: {kind} ({object})", place(page, at))
 }
 
 fn object(r: ObjRef) -> String {
@@ -306,7 +307,7 @@ pub(crate) fn remove(options: &Options) -> Result<Vec<String>, String> {
     Ok(lines)
 }
 
-fn is_given(options: &Options, flag: &str) -> bool {
+pub(crate) fn is_given(options: &Options, flag: &str) -> bool {
     options.given.iter().any(|given| given == flag)
 }
 

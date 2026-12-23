@@ -218,6 +218,18 @@ same, since they are what there is of it; `Document::warnings()` has the stream
 with `WarningKind::EmbeddedFileChecksum` or `EmbeddedFileSize`, once however often it
 is read.
 
+`tpdf attachments list` prints a line for each file, the document's own by its name and
+one that an annotation attaches by that annotation's number on its page: its file name,
+its type, its size, its dates and its description. `tpdf attachments extract --out DIR`
+writes them out, and says of each whose bytes are not those its checksum is of
+(`tools/tpdf/src/attachments.rs`, `files_are_extracted_as_the_facade_reads_them`).
+`--name` narrows either to the document's file of that name, and `--page` and
+`--number` to those that annotations attach. What a document calls a file is any text
+at all, so what is written has a name of `extract`'s own making: its last part, with `_`
+for what no system's file names can hold, and a number where two are the same. No name
+leads out of the directory (`no_name_leads_out_of_the_directory`), and nothing that is in
+it is written over.
+
 **XMP.** The catalog's `/Metadata` stream
 (14.3.2) comes back as decoded raw bytes: XMP is RDF/XML, and a caller that
 wants it parsed already has a reader.

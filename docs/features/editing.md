@@ -678,7 +678,9 @@ it was.
   tree, its specification in the catalog's `/AF`, and every object only that
   had. `Detached::Deleted` says that the file is gone; `Detached::HeldElsewhere`
   that an annotation, or another object's `/AF`, still has it
-  (`a_detached_file_that_something_else_has_stays`). A `/GoToE` action or a
+  (`a_detached_file_that_something_else_has_stays`). `detach_files(names)` does so
+  for several at once, reading the tree and the document once
+  (`several_files_are_detached_together`). A `/GoToE` action or a
   collection's `/D` that names the file is left naming it: a reader finds
   nothing there, and for a collection shows the document it is in.
 - `embed_file(&EmbeddedFile)` writes a file's stream and files it nowhere, for a
@@ -2801,7 +2803,7 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `set_art_box()`,
 `set_bleed_box()`, `set_page_labels()`, `shift_page_labels()`,
 `attach_file()`, `attached_file()`, `replace_attached_file()`, `detach_file()`,
-`embed_file()`, `set_outline()`,
+`detach_files()`, `embed_file()`, `set_outline()`,
 `set_title()`, `set_author()`, `set_subject()`, `set_keywords()`,
 `set_creator()`, `set_producer()`, `set_creation_date()`,
 `set_modification_date()`, `set_trapped()`, `set_xmp_metadata()`,
@@ -3110,16 +3112,22 @@ with no flag that says which, for a number the page does not have or one without
 its page where there are several, for a subtype that neither ISO 32000 nor the
 file has, and for a form's widget that is asked for by its number or its subtype,
 which it otherwise leaves and counts (`remove_refuses_what_it_cannot_tell`,
-`the_widgets_of_a_form_are_left`).
+`the_widgets_of_a_form_are_left`). `attachments add` is `attach`, and with
+`--replace` it is `replace_attached_file`, the type and the description left as
+they were where no flag gives another. `attachments remove` is `detach_files`,
+of the file that `--name` names or of `--all`, and says which of them something
+else in the document still has. (`attachments list` and `attachments extract`
+are [document-model](document-model.md)'s.)
 `create` alone edits nothing: it makes a document of the text of its pages
 ([creation](creation.md)). Every other one saves through `write::save` as a
 rewrite and takes `--font-policy subset|keep`, defaulting to the facade's
 subset and printing the report above, a program left whole named with its
 reason; the image policy is there too, off unless asked
-([writing](writing.md)). `split`, `outline-text` and `annots remove` set
-`garbage_collect`, the option `keep_pages`', `outline_text`'s and
-`remove_annotation`'s own documentation pair with them, and `merge`, `convert --insert` and `collate` of two files `deduplicate_streams`, which
-writes once what two files both hold
+([writing](writing.md)). `split`, `outline-text`, `annots remove` and
+`attachments remove` set `garbage_collect`, the option `keep_pages`',
+`outline_text`'s and `remove_annotation`'s own documentation pair with them, and
+`merge`, `convert --insert` and `collate` of two files `deduplicate_streams`,
+which writes once what two files both hold
 (`a_merge_writes_a_resource_its_pages_share_once`). Each of these asks the
 editor before it writes whether the save would undo an encryption, and maps the
 answer into its own words: every one but `encrypt` and `decrypt` refuses an
