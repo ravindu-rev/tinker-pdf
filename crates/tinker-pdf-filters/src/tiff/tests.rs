@@ -141,6 +141,7 @@ fn rational(tag: u16, n: u32, d: u32) -> Tag {
 }
 
 /// A TIFF under construction: p.13's header, p.14's directory and a data area.
+#[derive(Clone)]
 struct TiffFile {
     little: bool,
     tags: Vec<Tag>,
@@ -1890,14 +1891,27 @@ fn every_ccitt_coding_produces_the_same_bilevel_picture() {
         if compression == 3 {
             file = file.tag(long(TAG_T4_OPTIONS, t4options));
         }
-        let bytes = file
+        let whole = file
+            .clone()
             .segments(vec![encode_ccitt(&rows, kind)], false)
             .build();
-        let img = tiff_decode(&bytes, &CAP).expect("decodes");
-        assert_eq!(
-            img.data, expected,
-            "compression {compression}, T4Options {t4options}"
-        );
+        let img = tiff_decode(&whole, &CAP).expect("decodes");
+        let case = format!("compression {compression}, T4Options {t4options}");
+        assert_eq!(img.data, expected, "{case}");
+        assert!(img.complete, "{case}");
+
+        // Without its last two rows the picture is as high, those two white,
+        // and says that it is not whole.
+        let short = file
+            .segments(vec![encode_ccitt(&rows[..4], kind)], false)
+            .build();
+        let img = tiff_decode(&short, &CAP).expect("decodes");
+        let held = 4 * width as usize;
+        assert_eq!(img.data[..held], expected[..held], "{case}");
+        assert!(img.data[held..].iter().all(|v| *v == 255), "{case}");
+        assert_eq!(img.data.len(), expected.len(), "{case}");
+        assert!(!img.complete, "{case}");
+        assert!(img.warnings.contains(&Warning::TruncatedInput), "{case}");
     }
 }
 

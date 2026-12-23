@@ -1122,6 +1122,11 @@ encoder that forgot p.23's scaling; it is read as one, with
 that is uniformly almost black and reads as a decoder bug rather than as the
 file's.
 
+A strip that holds fewer rows than the directory says leaves the rows it lacks
+blank and `TiffImage::complete` false, a fax's too, which the decoder fills with
+white runs: the picture is as high as the directory says it is, and says that it
+is not whole.
+
 **BMP** is the third container decoder, and the first with no coding a
 `/Filter` shares: Microsoft's `BITMAPFILEHEADER` and its five info-header
 layouts (`BITMAPCOREHEADER`, `BITMAPINFOHEADER`, the V2 and V3 extensions

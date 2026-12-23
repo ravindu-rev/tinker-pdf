@@ -1050,11 +1050,10 @@ impl TiffScan<'_> {
                 Some((data, samples)) => (data, true, samples),
                 None => return false,
             },
-            _ => (
-                self.byte_segment(coded, place, expected, &segment_limits, w),
-                true,
-                self.segment_samples(),
-            ),
+            _ => {
+                let (data, whole) = self.byte_segment(coded, place, expected, &segment_limits, w);
+                (data, whole, self.segment_samples())
+            }
         };
         if packed.len() < expected {
             ok = false;
@@ -1116,7 +1115,10 @@ impl TiffScan<'_> {
         ok
     }
 
-    /// Everything but `Compression` 7, which does not produce packed samples.
+    /// Everything but `Compression` 7, which does not produce packed samples:
+    /// the segment's, and whether each of them is one that it holds. A fax that
+    /// stops before its last row comes back with the rows it lacks in white, so
+    /// its length does not say that it is short.
     fn byte_segment(
         &self,
         coded: &[u8],
@@ -1124,8 +1126,8 @@ impl TiffScan<'_> {
         expected: usize,
         limits: &Limits,
         w: &mut Warnings,
-    ) -> Vec<u8> {
-        match self.compression {
+    ) -> (Vec<u8>, bool) {
+        let data = match self.compression {
             TiffCompression::None => {
                 let n = coded.len().min(expected);
                 coded.get(..n).unwrap_or(coded).to_vec()
@@ -1173,14 +1175,16 @@ impl TiffScan<'_> {
                     end_of_block: false,
                 };
                 let (data, warnings) = ccitt::decode(coded, &params, limits.max_output);
+                let whole = !warnings.contains(&Warning::TruncatedInput);
                 for warning in warnings {
                     w.push(warning);
                 }
-                data
+                return (data, whole);
             }
             // Returned above.
             TiffCompression::Jpeg | TiffCompression::Jpeg2000 => Vec::new(),
-        }
+        };
+        (data, true)
     }
 
     /// `Compression` 7: the strip is an abbreviated JPEG datastream and
