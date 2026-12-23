@@ -60,6 +60,14 @@ pub(super) struct SetGlyph {
     joined: bool,
 }
 
+impl SetGlyph {
+    /// Whether it is white space of a column that no font at hand shows, which only
+    /// parts what stands above and under it.
+    fn is_gap(&self) -> bool {
+        self.code.bytes.is_empty()
+    }
+}
+
 /// Where a glyph stands along a line, or down a column, in ems.
 #[derive(Clone, Copy, Debug)]
 struct Stands {
@@ -84,7 +92,7 @@ pub(super) struct Set {
 impl Set {
     /// Where the pen is after it, shown from `pen` in the state `text`.
     pub(super) fn after(&self, text: &TextState, pen: Matrix, vertical: bool) -> Matrix {
-        self.glyphs.iter().fold(pen, |pen, glyph| {
+        self.shown().fold(pen, |pen, glyph| {
             let pen = match glyph.before == 0.0 {
                 true => pen,
                 false => text.adjusted(&pen, glyph.before, vertical),
@@ -96,15 +104,26 @@ impl Set {
     /// How long it is in ems: as far as it moves the pen, less the spacing after
     /// the last glyph.
     pub(super) fn length(&self, text: &TextState, vertical: bool) -> f64 {
+        let Some(last) = self.shown().last() else {
+            return self.off;
+        };
         let after = self.after(text, Matrix::IDENTITY, vertical);
         let moved = match vertical {
             true => -after.f,
             false => after.e / text.horizontal_scale,
         };
-        let spaced = self.glyphs.last().is_some_and(|last| last.moves.spaced);
-        let word = if spaced { text.word_spacing } else { 0.0 };
+        let word = if last.moves.spaced {
+            text.word_spacing
+        } else {
+            0.0
+        };
         let spacing = (text.char_spacing + word) * if vertical { -1.0 } else { 1.0 };
         (moved - spacing) / text.size + self.off
+    }
+
+    /// Its glyphs but for the gaps, which nothing shows.
+    fn shown(&self) -> impl Iterator<Item = &SetGlyph> {
+        self.glyphs.iter().filter(|glyph| !glyph.is_gap())
     }
 
     /// The fonts it is shown in besides the run's own.
@@ -687,6 +706,20 @@ impl<'s> Setter<'s> {
                 at = until;
                 continue;
             }
+            // White space is shown in no other face, but where one goes on over it.
+            let blank = |(_, c): &(usize, char)| default_ignorable(*c) || is_blank(*c);
+            if cluster.iter().all(blank) {
+                let has = |face: &Rc<Face>| cluster.iter().all(|(_, c)| face.has(*c));
+                match &mut open {
+                    Some((face, places)) if has(face) => places.end = end,
+                    _ => {
+                        self.close(said, characters, open.take(), &mut out)?;
+                        out.push(self.blank(cluster));
+                    }
+                }
+                at = end;
+                continue;
+            }
             let (mut length, by) = self.elsewhere(&plain, at, cluster, turns);
             let share = |length: usize| {
                 let (last, c) = cluster[length - 1];
@@ -730,6 +763,64 @@ impl<'s> Setter<'s> {
         }
         self.close(said, characters, open, &mut out)?;
         Ok(out)
+    }
+
+    /// White space the run's own font has no code for, with what goes with it: its
+    /// space, or a standard font's where it has none, as far on as the character is
+    /// wide. No such font goes down a column, where nothing shows it and what comes next
+    /// stands that far on.
+    fn blank(&mut self, cluster: &[(usize, char)]) -> SetGlyph {
+        let mut seen = cluster.iter().filter(|(_, c)| !default_ignorable(*c));
+        let c = seen.next().map_or(' ', |(_, c)| *c);
+        let begin = cluster.first().map_or(0, |(at, _)| *at);
+        let own = |of: &mut Self, c: char| of.next(&[(begin, c)], false).ok();
+        let em = match self.text.size == 0.0 {
+            true => 0.0,
+            false => 1.0 / self.text.size * if self.vertical { -1.0 } else { 1.0 },
+        };
+        let wide = blank_width(c).map(|wide| match wide {
+            Wide::Ems(ems) => ems * self.em,
+            Wide::As(other, ems) => {
+                let as_wide = own(self, other).map(|(glyph, _)| glyph.moves.advance * em);
+                as_wide.unwrap_or(ems * self.em)
+            }
+        });
+        let text: String = cluster.iter().map(|(_, c)| *c).collect();
+        let stands = |advance| Stands {
+            offset: 0.0,
+            advance,
+        };
+        let space = match own(self, ' ') {
+            Some((space, _)) => space,
+            None if !self.vertical => self.named(&[(begin, ' ')], false).0,
+            None => SetGlyph {
+                code: Spelled {
+                    code: 0,
+                    bytes: Vec::new(),
+                    reads: text.clone(),
+                },
+                text: text.clone(),
+                cluster: begin,
+                font: None,
+                moves: Moves {
+                    advance: 0.0,
+                    spaced: false,
+                    procedure: false,
+                },
+                before: 0.0,
+                inserted: false,
+                apart: false,
+                rise: 0.0,
+                gained: false,
+                stands: Some(stands(SPACE_EMS * self.em)),
+                joined: false,
+            },
+        };
+        SetGlyph {
+            text,
+            stands: wide.map(stands).or(space.stands),
+            ..space
+        }
     }
 
     /// As many of `characters` from the one at `from` on as the run's own font
@@ -1037,7 +1128,7 @@ impl<'s> Setter<'s> {
     /// several lengths may.
     fn part(&self, glyphs: &mut [SetGlyph]) {
         let own = glyphs.iter().enumerate();
-        let own = own.filter(|(_, glyph)| glyph.font.is_none());
+        let own = own.filter(|(_, glyph)| glyph.font.is_none() && !glyph.is_gap());
         let own: Vec<usize> = own.map(|(at, _)| at).collect();
         let mut begin = 0;
         while begin < own.len() {
@@ -1052,6 +1143,39 @@ impl<'s> Setter<'s> {
             }
         }
     }
+}
+
+/// How wide a space is down a column, in a font that has none, in ems.
+const SPACE_EMS: f64 = 0.25;
+
+/// How wide white space is that is not as wide as a font's space.
+enum Wide {
+    Ems(f64),
+    /// As a character is, or as many ems where a font has none for that.
+    As(char, f64),
+}
+
+/// How wide `c`, which is white space, is where its name says so (The Unicode Standard,
+/// 6.2, "Space Characters"); `None` of one that is as wide as a font's space.
+fn blank_width(c: char) -> Option<Wide> {
+    Some(match c {
+        '\u{2000}' | '\u{2002}' => Wide::Ems(0.5),
+        '\u{2001}' | '\u{2003}' | '\u{3000}' => Wide::Ems(1.0),
+        '\u{2004}' => Wide::Ems(1.0 / 3.0),
+        '\u{2005}' => Wide::Ems(0.25),
+        '\u{2006}' => Wide::Ems(1.0 / 6.0),
+        '\u{2007}' => Wide::As('0', 0.5),
+        '\u{2008}' => Wide::As('.', 0.25),
+        '\u{2009}' | '\u{202F}' => Wide::Ems(0.2),
+        '\u{200A}' => Wide::Ems(0.1),
+        '\u{205F}' => Wide::Ems(4.0 / 18.0),
+        _ => return None,
+    })
+}
+
+/// Whether `c` is white space with nothing to see: the ogham space mark is a line.
+fn is_blank(c: char) -> bool {
+    c.is_whitespace() && c != '\u{1680}'
 }
 
 /// Characters of a text that glyphs of a run's own program show all or none of.
@@ -1123,17 +1247,32 @@ fn bytes_of(said: &Said<'_>, characters: &[(usize, char)], places: &Range<usize>
 /// 9.3.3), and moves the pen by the widths a font states, to a thousandth. What a
 /// face adds goes on from there, and so does what the run's own program does by its
 /// glyphs: nothing parts the glyphs of one character, nor letters that join, and word
-/// spacing goes with a space where it does in the run's own font, which `spaces` says.
+/// spacing goes with a space where it does in the run's own font, which `spaces` says,
+/// and with no white space that has a width of its own.
 fn place(glyphs: &mut [SetGlyph], text: &TextState, vertical: bool, spaces: bool) -> f64 {
     let ems = |along: f64| match text.size == 0.0 {
         true => 0.0,
         false => along / text.size * if vertical { -1.0 } else { 1.0 },
     };
     let (letter, word) = (ems(text.char_spacing), ems(text.word_spacing));
+    let parts = |text: &str| matches!(text, " " | "\u{A0}");
     let mut off = 0.0;
+    // How far a reader spaces what comes after the last glyph.
+    let mut after = 0.0;
     for at in 0..glyphs.len() {
         let next = glyphs.get(at + 1).map(|next| next.font);
         let glyph = &mut glyphs[at];
+        if let Some(gap) = glyph.stands.filter(|_| glyph.is_gap()) {
+            let word = if spaces && parts(&glyph.text) {
+                word
+            } else {
+                0.0
+            };
+            let spacing = next.map_or(after, |_| letter + word);
+            off += gap.advance + spacing;
+            continue;
+        }
+        after = letter + if glyph.moves.spaced { word } else { 0.0 };
         glyph.before = along(
             off + glyph.stands.map_or(0.0, |stands| stands.offset),
             vertical,
@@ -1144,18 +1283,18 @@ fn place(glyphs: &mut [SetGlyph], text: &TextState, vertical: bool, spaces: bool
             continue;
         }
         let natural = ems(glyph.moves.advance);
-        let read = letter + if glyph.moves.spaced { word } else { 0.0 };
+        let is_wide = |c: char| blank_width(c).is_some();
         let is_space = match own && glyph.stands.is_some() {
-            true => glyph.moves.spaced,
-            false => glyph.text == " " && spaces,
+            true => glyph.moves.spaced && !glyph.text.starts_with(is_wide),
+            false => parts(&glyph.text) && spaces,
         };
         let spacing = match next {
-            None => read,
+            None => after,
             Some(_) if glyph.joined => 0.0,
             Some(_) => letter + if is_space { word } else { 0.0 },
         };
         let advance = glyph.stands.map_or(natural, |stands| stands.advance);
-        off += advance + spacing - natural - read;
+        off += advance + spacing - natural - after;
     }
     off
 }
@@ -1247,14 +1386,16 @@ impl Showing {
         let mut wears = (None, 0.0);
         for (at, glyph) in glyphs.iter().enumerate() {
             let states = span.as_ref().filter(|(places, _)| places.start == at);
-            let another = (glyph.font, glyph.rise) != wears;
+            let another = !glyph.is_gap() && (glyph.font, glyph.rise) != wears;
             if states.is_some() || another || glyph.apart || glyph.before != 0.0 {
                 self.string(&std::mem::take(&mut shown));
             }
             if let Some((_, states)) = states {
                 self.begin_stating(states);
             }
-            self.wear(&mut wears, (glyph.font, glyph.rise), dress, text);
+            if another {
+                self.wear(&mut wears, (glyph.font, glyph.rise), dress, text);
+            }
             if glyph.before != 0.0 {
                 self.number(glyph.before);
             }

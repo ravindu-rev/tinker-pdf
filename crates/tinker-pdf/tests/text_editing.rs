@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
 use tinker_pdf::page_objects::{
-    replace_placeholders, ObjectId, ObjectKind, PageObject, PageObjects, Paragraph, Placeholder,
-    Shaped,
+    apply, apply_with_faces, replace_placeholders, Edit, EditError, FaceWarning, ObjectId,
+    ObjectKind, PageObject, PageObjects, Paragraph, Placeholder, Shaped,
 };
 use tinker_pdf::shaping::{cluster_texts, write_run, Run};
 use tinker_pdf::{
@@ -23,8 +23,8 @@ mod render_support;
 mod text_edit_support;
 mod written_support;
 use text_edit_support::{
-    builder, content, down, draws_as, fonts, in_glyphs, open, program, read, saved, text, width,
-    BOLD, SANS, WHOLE,
+    builder, content, down, draws_as, fonts, in_glyphs, open, program, read, saved, shown, text,
+    width, BOLD, SANS, WHOLE,
 };
 use written_support::authored;
 
@@ -1779,5 +1779,191 @@ fn letters_that_join_are_gained_in_the_shapes_they_have() {
         assert_eq!(text(&is, 0).trim(), [begins, value, ends].concat());
         let built = [(first, ends), (right - wide(value), value), (right, begins)];
         draws_as(value, &is, &drawn(&built));
+    }
+}
+
+/// The exit criterion of ED-02.7: **a character that neither its run's font nor a face
+/// handed over has is shown in the fallback face the build carries for it, and by its name
+/// where it carries none**. The text reads back whole in both builds, what the font can gain
+/// is shown in it, and what is shown in another is told.
+#[test]
+fn missing_glyphs_fall_back() {
+    const TEXT: &str = "Ten \u{3B1}\u{3B2} and \u{6F22}\u{5B57} or \u{E001}.";
+    let run = ObjectId::from(0);
+    let not_drawn = |text: &str| FaceWarning::NotDrawn {
+        object: run.clone(),
+        text: text.into(),
+    };
+    let ideographs = match cfg!(feature = "bundled-fonts") {
+        true => FaceWarning::Fallback {
+            object: run.clone(),
+            text: "\u{6F22}\u{5B57}".into(),
+            face: "SourceHanSansCN-Regular".into(),
+        },
+        false => not_drawn("\u{6F22}\u{5B57}"),
+    };
+    let warnings = [ideographs, not_drawn("\u{E001}")];
+    for font in ["F0", "C0"] {
+        let mut builder = DocumentBuilder::new();
+        assert!(builder.add_embedded_font(b"F0", b"LiberationSans", WHOLE));
+        assert!(builder.add_cid_font(b"C0", b"LiberationSans", WHOLE));
+        builder.add_page(400.0, 100.0, |page| {
+            for (text, y) in [("Ten and a few more", 60.0), ("Another line", 30.0)] {
+                let glyphs = glyphs(WHOLE, text);
+                let glyphs = glyphs.iter().map(|(id, text)| Glyph { id: *id, text });
+                match font {
+                    "F0" => page.text(b"F0", 16.0, 20.0, y, text),
+                    _ => {
+                        let glyphs: Vec<Glyph<'_>> = glyphs.collect();
+                        assert!(page.glyphs(b"C0", 16.0, 20.0, y, &glyphs));
+                    }
+                }
+            }
+        });
+        let was = authored(font, builder.finish());
+        let mut editor = was.editor();
+        let page = read(&editor, 0);
+        let edits = [Edit::Text {
+            object: run.clone(),
+            text: TEXT.into(),
+        }];
+        // In the codes the font has and no other there is no way to show it.
+        let refused = apply(&mut editor, &page, &edits).expect_err("it has no such code");
+        assert!(
+            matches!(
+                &refused,
+                EditError::NoCode {
+                    character: '\u{3B1}',
+                    ..
+                }
+            ),
+            "{font}: {refused}"
+        );
+        let edited = apply_with_faces(&mut editor, &page, &edits, &[metrics(WHOLE)]);
+        let edited = edited.expect("whatever a text says is shown");
+        assert_eq!(edited.warnings, warnings, "{font}");
+
+        let is = saved(font, &editor);
+        assert_eq!(text(&is, 0), format!("{TEXT}\nAnother line\n"), "{font}");
+        let (glyphs, before) = (shown(&is, 0), shown(&was, 0));
+        for glyph in &glyphs {
+            let falls = matches!(&*glyph.text, "\u{6F22}" | "\u{5B57}" | "\u{E001}");
+            assert_eq!(glyph.font != font.as_bytes(), falls, "{font}: {glyph:?}");
+        }
+        // It begins where the run did, and the line under it is as it was.
+        let (first, second) = (&glyphs[0], glyphs.len() - "Another line".len());
+        assert_eq!(first.at, before[0].at, "{font}");
+        let under = before.len() - "Another line".len();
+        for (is, was) in glyphs[second..].iter().zip(&before[under..]) {
+            assert_eq!(
+                (&is.text, is.at, is.to),
+                (&was.text, was.at, was.to),
+                "{font}"
+            );
+        }
+    }
+}
+
+/// **A run is given a text as it reads**, whichever way it is drawn: one that reads from
+/// the right ends where the run did, one in a column goes down from where that began, and
+/// a run asked for in another font says there what it said. What it says already is no
+/// change.
+#[test]
+fn a_run_is_given_a_text_as_it_reads() {
+    const PEACE: &str = "\u{5E9}\u{5DC}\u{5D5}\u{5DD}";
+    const WORLD: &str = "\u{5E2}\u{5D5}\u{5DC}\u{5DD} 24 \u{5D8}\u{5D5}\u{5D1}";
+    let backwards = |text: &str| -> String { text.chars().rev().collect() };
+    let page = |shown: &[&str]| {
+        let mut builder = builder();
+        builder.add_page(400.0, 200.0, |page| {
+            for (text, y) in shown.iter().zip([150.0, 110.0, 70.0]) {
+                assert!(page.glyphs(b"C0", 20.0, 200.0, y, &in_glyphs(text)));
+            }
+        });
+        builder.finish()
+    };
+    let turned = page(&[&backwards(PEACE), "Left (and right)"]);
+    authored("a page of two runs", &turned);
+    let of = |text: &str, index: usize| Edit::Text {
+        object: ObjectId::from(index),
+        text: text.into(),
+    };
+    let edited = |bytes: &[u8], edits: &[Edit]| {
+        let mut editor = open(bytes).editor();
+        let page = read(&editor, 0);
+        let edited = apply_with_faces(&mut editor, &page, edits, &[]);
+        let edited = edited.expect("the run is edited");
+        assert_eq!(edited.warnings, []);
+        (
+            edited.applied.written.is_empty(),
+            saved("a run given a text", &editor),
+        )
+    };
+    let ends = |document: &Document, index: usize| -> (f64, f64) {
+        let shown = shown(document, 0);
+        let own = shown
+            .iter()
+            .filter(|glyph| glyph.object == ObjectId::from(index));
+        let places = own.map(|glyph| (glyph.at.0, glyph.to.0));
+        places
+            .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+            .expect("the run shows something")
+    };
+
+    let (_, is) = edited(&turned, &[of(WORLD, 0)]);
+    assert_eq!(text(&is, 0), format!("{WORLD}\nLeft (and right)\n"));
+    let (was, now) = (ends(&open(&turned), 0), ends(&is, 0));
+    assert!(
+        (now.1 - was.1).abs() < 1e-9,
+        "it ends at {} and not {}",
+        now.1,
+        was.1
+    );
+    let long: f64 = WORLD.chars().map(|c| width(&SANS, c)).sum::<f64>() * 20.0;
+    assert!((now.1 - now.0 - long).abs() < 1e-9);
+
+    // What it reads as already, whatever order it is drawn in.
+    let same = [of(PEACE, 0), of("Left (and right)", 1)];
+    assert!(edited(&turned, &same).0);
+    // The same letters read the other way are another text.
+    let (none, is) = edited(&turned, &[of(&backwards(PEACE), 0)]);
+    assert!(!none);
+    assert!(text(&is, 0).starts_with(&backwards(PEACE)));
+
+    // In a font of one byte a code, which has none for a Hebrew letter until then.
+    let font = Edit::Font {
+        object: ObjectId::from(0),
+        font: b"F0".to_vec(),
+        size: None,
+    };
+    let (_, is) = edited(&turned, &[font]);
+    assert_eq!(text(&is, 0), format!("{PEACE}\nLeft (and right)\n"));
+    assert_eq!(ends(&is, 0), was);
+    let fonts = shown(&is, 0).into_iter().map(|glyph| glyph.font);
+    assert_eq!(
+        fonts.take(PEACE.chars().count()).collect::<BTreeSet<_>>(),
+        [b"F0".to_vec()].into()
+    );
+
+    // Moved as well, to be drawn after the line it was drawn before.
+    let moved = Edit::Move {
+        object: ObjectId::from(0),
+        before: ObjectId::from(2),
+    };
+    let (_, is) = edited(&turned, &[of("Right", 0), moved]);
+    assert_eq!(text(&is, 0), "Left (and right)\nRight\n");
+    assert_eq!(shown(&is, 0)[0].text, "L");
+
+    // And none at all takes it off.
+    let (_, is) = edited(&turned, &[of("", 0)]);
+    assert_eq!(text(&is, 0), "Left (and right)\n");
+
+    let column = down(&page(&["Up", "Down"]));
+    let (_, is) = edited(&column, &[of("On", 0)]);
+    let (was, now) = (shown(&open(&column), 0), shown(&is, 0));
+    let says: Vec<&str> = now.iter().map(|glyph| &*glyph.text).collect();
+    assert_eq!(says, ["O", "n", "D", "o", "w", "n"]);
+    for (now, was) in now.iter().zip(&was) {
+        assert_eq!(now.at.1, was.at.1, "{now:?}");
     }
 }

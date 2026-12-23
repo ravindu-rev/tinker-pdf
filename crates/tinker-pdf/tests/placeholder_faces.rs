@@ -704,3 +704,67 @@ fn a_font_of_names_says_what_no_face_draws() {
     assert_eq!(tight(&text(&is, 0)), format!("A{many}b"));
     assert_eq!(made.applied.written.len(), 5, "{:?}", made.applied.written);
 }
+
+/// **White space asks no face for a glyph**: what the run's font has no code for is
+/// its space, as far on as the character is wide, and in a font without a space it is a
+/// standard font's, which draws nothing. Down a column, where no such font goes, it is a
+/// step to what comes next. Between two words of another face it is a space of that.
+#[test]
+fn white_space_asks_no_face_for_a_glyph() {
+    let mut builder = DocumentBuilder::new();
+    builder.add_base_font(b"F1", b"Helvetica");
+    builder.add_page(400.0, 100.0, |page| {
+        page.text(b"F1", 20.0, 20.0, 60.0, "Sum: {the whole of the sum} net");
+    });
+    let bytes = builder.finish();
+    let faces = [metrics(SERIF)];
+    let value = "1\u{2009}000\u{A0}kg\u{3000}\u{3B1}\u{2009}\u{3B2} \u{3B3}";
+    let values = [Placeholder::new("{the whole of the sum}", value)];
+    let (is, made) = replaced("spaces of several widths", &bytes, &values, &faces);
+    let greek = "\u{3B1}\u{2009}\u{3B2} \u{3B3}";
+    assert_eq!(made.warnings, [shown_in(0, greek, "LiberationSerif")]);
+    assert_eq!(text(&is, 0), format!("Sum: {value} net\n"));
+    // Where each glyph of the value begins, in ems from where the one before it does.
+    let glyphs = shown(&is, 0);
+    let begun: Vec<f64> = glyphs[5..].iter().map(|glyph| glyph.at.0).collect();
+    let digit = 0.556;
+    let steps = [digit, 0.2, digit, digit, digit, 0.278, 0.5, digit, 1.0];
+    for (at, ems) in steps.into_iter().enumerate() {
+        let step = (begun[at + 1] - begun[at]) / 20.0;
+        assert!((step - ems).abs() < 1e-9, "{at}: {step} and not {ems}");
+    }
+
+    // A face with no space in it.
+    let unspaced = Face::covering("Unspaced", "Sayher{}", 600).truetype();
+    let mut builder = DocumentBuilder::new();
+    assert!(builder.add_cid_font(b"C0", b"Unspaced", &unspaced));
+    builder.add_page(400.0, 100.0, |page| {
+        let face = Sfnt::parse(&unspaced).expect("the face reads");
+        let line = "Say{}here";
+        let glyphs = line.char_indices().map(|(at, c)| Glyph {
+            id: face.glyph_for_char(c).expect("a glyph for it"),
+            text: &line[at..=at],
+        });
+        let glyphs: Vec<Glyph<'_>> = glyphs.collect();
+        assert!(page.glyphs(b"C0", 20.0, 20.0, 60.0, &glyphs));
+    });
+    let bytes = builder.finish();
+    let values = [Placeholder::new("{}", " a ")];
+    let (is, made) = replaced("no space to show", &bytes, &values, &faces);
+    assert_eq!(made.warnings, []);
+    assert_eq!(text(&is, 0), "Say a here\n");
+    let glyphs = shown(&is, 0);
+    let own = |glyph: &Shown| glyph.font == b"C0" && glyph.text != " ";
+    assert_eq!(glyphs.iter().filter(|glyph| !own(glyph)).count(), 2);
+    // As wide as Helvetica's.
+    let gap = (glyphs[4].at.0 - glyphs[2].to.0) / 20.0;
+    assert!((gap - 0.278).abs() < 1e-9, "{gap}");
+
+    let (is, made) = replaced("no space in a column", &down(&bytes), &values, &faces);
+    assert_eq!(made.warnings, []);
+    let glyphs = shown(&is, 0);
+    let says: String = glyphs.iter().map(|glyph| &*glyph.text).collect();
+    assert_eq!(says, "Sayahere");
+    let gap = (glyphs[2].to.1 - glyphs[3].at.1) / 20.0;
+    assert!((gap - 0.25).abs() < 1e-9, "{gap}");
+}

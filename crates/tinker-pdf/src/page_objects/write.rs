@@ -18,7 +18,7 @@ use super::forms::{rewritten, NewForm, Rewritten};
 use super::gains::Gains;
 use super::plan::{plan, Plans};
 use super::read::Source;
-use super::{Applied, Edit, EditError, ObjectKind, PageObject, PageObjects};
+use super::{Applied, Edit, EditError, Edited, ObjectKind, PageObject, PageObjects};
 use crate::drawers::Drawers;
 use crate::redact::plain_stream_dict;
 use crate::subset::Sites;
@@ -54,8 +54,61 @@ pub fn apply(
     page: &PageObjects,
     edits: &[Edit],
 ) -> Result<Applied, EditError> {
-    let (applied, _, ()) = applied(editor, page, &[], |_| Ok((plan(page, edits)?, ())))?;
+    let planned = |_: &Known| Ok((plan(page, edits, false)?, ()));
+    let (applied, _, ()) = applied(editor, page, &[], planned)?;
     Ok(applied)
+}
+
+/// Applies `edits` as [`apply`] does, with `faces` at hand for the text they give.
+///
+/// The text of an [`Edit::Text`], and that of a run an [`Edit::Font`] shows in another
+/// font, is set as the value of a [`Placeholder`](super::Placeholder) is. It is a text
+/// as it reads, on one line, that begins where the run's began: at its left, or at its
+/// right where the run reads from there. What the font of the run has no code for it is
+/// given one for, where the program it embeds has the glyph or one of `faces` is the
+/// face that program was cut from; and what it cannot be given is shown in the first of
+/// `faces` that draws it, in one the build carries, or by its name. [`Edited::warnings`]
+/// says what is shown in another font than its run's.
+///
+/// ```
+/// use tinker_pdf::page_objects::{self, Edit, ObjectId};
+/// use tinker_pdf::{Document, DocumentBuilder, WriteOptions};
+///
+/// let mut builder = DocumentBuilder::new();
+/// builder.add_base_font(b"F1", b"Helvetica");
+/// builder.add_page(200.0, 100.0, |page| page.text(b"F1", 12.0, 20.0, 60.0, "Price: 10"));
+/// let mut editor = Document::open(builder.finish())?.editor();
+///
+/// let page = page_objects::read(&editor, 0)?;
+/// let edit = Edit::Text {
+///     object: ObjectId::from(0),
+///     text: "Price: 10 \u{20B4}".into(),
+/// };
+/// // Helvetica's encoding has no hryvnia sign.
+/// assert!(page_objects::apply(&mut editor, &page, &[edit.clone()]).is_err());
+/// let edited = page_objects::apply_with_faces(&mut editor, &page, &[edit], &[])?;
+/// assert_eq!(edited.warnings.len(), 1);
+///
+/// let saved = Document::open(editor.save(&WriteOptions::default()))?;
+/// let text = saved.page(0).unwrap().text().plain_text();
+/// assert!(text.contains("Price: 10 \u{20B4}"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// # Errors
+///
+/// [`EditError`], naming what is refused: as [`apply`]'s, but [`EditError::NoCode`] and
+/// [`EditError::NoGlyph`] only for a character of a text in a column that neither the
+/// run's font nor any face at hand shows: a standard font goes down none (9.7.4.3).
+pub fn apply_with_faces(
+    editor: &mut DocumentEditor,
+    page: &PageObjects,
+    edits: &[Edit],
+    faces: &[FontMetrics],
+) -> Result<Edited, EditError> {
+    let planned = |_: &Known| Ok((plan(page, edits, true)?, ()));
+    let (applied, warnings, ()) = applied(editor, page, faces, planned)?;
+    Ok(Edited { applied, warnings })
 }
 
 /// Applies what `planned` asks of the page `page` was read from, as the editor

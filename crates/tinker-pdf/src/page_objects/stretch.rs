@@ -693,6 +693,34 @@ impl Reading {
 }
 
 impl Stretch {
+    /// The glyphs of `object`, a run at `index` of its stream whose names `names` has;
+    /// `None` where they do not all stand along one baseline, or where that is not
+    /// known.
+    pub(super) fn of_run(object: &Object, index: usize, names: &PageResources) -> Option<Stretch> {
+        let mut glyphs = standing(object, index, names, &object.state.matrix)?.into_iter();
+        let mut gathering = Gathering::begin(glyphs.next()?);
+        glyphs
+            .all(|glyph| gathering.take(glyph))
+            .then(|| gathering.end())
+    }
+
+    /// What the glyphs, of the stream `read`, read as by themselves, and which way their
+    /// paragraph goes.
+    pub(super) fn reads_as(&self, read: &StreamObjects) -> (String, BaseDirection) {
+        let reading = self.in_order(self.drawn(read, 0..self.glyphs.len(), None));
+        (reading.text(), reading.direction)
+    }
+
+    /// How far on from where the glyph numbered `glyph` of a run is placed the first of
+    /// all begins, and how far on the last of them ends, in ems of that.
+    pub(super) fn room_from(&self, glyph: usize) -> Option<(f64, f64)> {
+        let first = self.glyphs.iter().find(|stood| stood.glyph == glyph)?;
+        let from = self.glyphs.iter().map(|glyph| glyph.from);
+        let to = self.glyphs.iter().map(|glyph| glyph.to);
+        let ems = |place: f64| (place - first.from) / first.em;
+        Some((ems(from.reduce(f64::min)?), ems(to.reduce(f64::max)?)))
+    }
+
     /// What the stretch reads as, `stating` the sequences of its stream that
     /// state a text.
     pub(super) fn reading(&self, stating: &Stating<'_>) -> Reading {

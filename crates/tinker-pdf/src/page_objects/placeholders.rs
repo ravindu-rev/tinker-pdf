@@ -685,7 +685,7 @@ fn spaced(character: char) -> char {
 }
 
 /// A value on one line: what breaks a line, or stops at a tab, is a space.
-fn one_line(value: &str) -> String {
+pub(super) fn one_line(value: &str) -> String {
     let value = value.replace("\r\n", "\n");
     let characters = value.chars().map(|character| {
         let breaks = matches!(character, '\u{85}' | '\u{2028}' | '\u{2029}');
@@ -701,7 +701,7 @@ fn one_line(value: &str) -> String {
 
 /// The direction of a paragraph of `text`: by its first strong character, or
 /// `around`'s where it has none.
-fn direction_of(text: &str, around: BaseDirection) -> BaseDirection {
+pub(super) fn direction_of(text: &str, around: BaseDirection) -> BaseDirection {
     let strong = text
         .chars()
         .find_map(|character| match bidi_class(character) {

@@ -438,8 +438,9 @@ partly in, states nothing more, and nor does one inside another.
 
 A value may hold what the font of its run has no code for, or no glyph: a name in
 another script than the template's, whose font is a subset of the letters the template
-shows. It is shown in another face, and what became of it is told. `Edit::Text`
-refuses such a character instead.
+shows. It is shown in another face, and what became of it is told. So is a text a run is
+given with faces at hand, by `apply_with_faces`; `apply`, which has none and writes no
+font, refuses such a character instead.
 
 **What is drawn as one is shown in one font.** A letter and its marks, the consonants
 a virama or a joiner joins, the jamos of a syllable, an emoji and its skin tone and the
@@ -466,6 +467,15 @@ shows together, and then what is left of it.
    `/ToUnicode` says them. The text is there to be read, searched and copied, and a
    reader draws what it has for it. 9.7.4.3 gives a simple font no way down a column,
    so there the character is refused.
+
+**White space asks no face**, since there is nothing to draw. Of a kind the run's font
+has no code for it is shown by the font's space, and what comes after it stands as far
+on as its name has it wide (The Unicode Standard, 6.2, "Space Characters"): a thin space
+a fifth of an em, an ideographic one an em, a figure space as wide as a nought. A font
+without a space has it shown by the space of a font of names; and down a column, where
+no such font goes, nothing shows it, and what comes next stands that far on, or a
+quarter of an em where it is a space. Word spacing goes with a space, and with none that
+has a width of its own. Between two characters of one other face it is shown there.
 
 A face draws a character where it has a glyph for it that marks something. One whose
 licence keeps it out of a document (OS/2 `fsType`) is passed over, as is one that is no
@@ -779,9 +789,9 @@ such pair; the nearest is written, and the matrix read back is a unit in the las
 place from the one asked for.
 
 **A character needs a code, and not only an outline.** The `/ToUnicode` the builder
-writes for a composite font maps the glyphs drawn through it, so `Edit::Text` refuses a
-character no page draws in the font as `NoCode`, whatever its program holds. What shows
-a value asks the program as well, and gives the font the code (`gains.rs`).
+writes for a composite font maps the glyphs drawn through it, so `apply` refuses a
+character no page draws in the font as `NoCode`, whatever its program holds. What sets
+a text asks the program as well, and gives the font the code (`gains.rs`).
 
 **The structure tree is not written.** It is read for what it claims of a page's text
 ([text-editing](text-editing.md)). An object that is moved takes

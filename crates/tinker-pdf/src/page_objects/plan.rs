@@ -65,8 +65,13 @@ pub(super) enum Placed<'e> {
 
 /// What `edits` ask, less what each object already is. Of two edits that set
 /// one thing the later wins, and what is asked inside a form the list goes on to
-/// remove is asked of nothing.
-pub(super) fn plan<'e>(page: &PageObjects, edits: &'e [Edit]) -> Result<Plans<'e>, EditError> {
+/// remove is asked of nothing. `is_set` says whether text is set with the faces at hand,
+/// or shown in the codes its font has and no other.
+pub(super) fn plan<'e>(
+    page: &PageObjects,
+    edits: &'e [Edit],
+    is_set: bool,
+) -> Result<Plans<'e>, EditError> {
     let mut plans = Plans::new();
     for (by, edit) in edits.iter().enumerate() {
         let (stream, index) = place_of(page, &plans, edit.object(), edit)?;
@@ -81,6 +86,7 @@ pub(super) fn plan<'e>(page: &PageObjects, edits: &'e [Edit]) -> Result<Plans<'e
             let object = edit.object().clone();
             return Err(EditError::Removed { object });
         }
+        asked.words.is_set = is_set;
         let change = &mut asked.change;
         match edit {
             Edit::Remove { .. } => asked.removed = true,

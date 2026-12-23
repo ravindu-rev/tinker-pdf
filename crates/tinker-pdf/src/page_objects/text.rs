@@ -3,7 +3,7 @@
 //! run and put back after it by the operators that set it, or the run is set
 //! apart, drawn in a text object of its own between a `q` and its `Q`.
 
-use tinker_pdf_content::objects::{DrawnState, Show, TextRun};
+use tinker_pdf_content::objects::{DrawnState, Show, StreamObjects, TextRun};
 use tinker_pdf_content::{
     state_after, write_operation, FontSource, GraphicsState, Matrix, TextRenderMode, Token,
 };
@@ -11,12 +11,14 @@ use tinker_pdf_cos::{decode_text_string, Resolve};
 
 use super::carry::{scope_at, Carry, Drawn};
 use super::codes::Lacks;
-use super::cuts::{cut, Cut};
+use super::cuts::{cut, whole, Cut};
 use super::parameters::{set_here, Parameter, Parameters};
+use super::placeholders::one_line;
 use super::remove::{displacement, spacings, write_displacement};
 use super::rewrite::{write_matrix, Rewrite};
 use super::scope::{ReadScope, Scope};
 use super::state::{carrying, write_blend, write_dash, Change};
+use super::stretch::Stretch;
 use super::{EditError, ObjectId, ObjectKind, PageObject, ShownGlyph};
 use crate::resources::PageResources;
 use crate::{fonts, vector, DocumentEditor};
@@ -39,6 +41,8 @@ pub(super) struct Words {
     pub(super) text: Option<String>,
     /// A font by its resource name, and a size, the run's own where `None`.
     pub(super) font: Option<(Vec<u8>, Option<f64>)>,
+    /// Whether the text is set, with the faces at hand for what the font lacks.
+    pub(super) is_set: bool,
     /// The glyphs something else is shown in place of, in their order, where the
     /// rest stay as they are: asked for by itself.
     pub(super) cuts: Vec<Cut>,
@@ -55,12 +59,30 @@ impl Words {
         size.is_none_or(f64::is_finite)
     }
 
-    /// Leaves out what the run already is, which is then no change.
+    /// Leaves out what the run already is, which is then no change. What a text that is
+    /// set reads as already only the glyphs of the run say, where they stand
+    /// ([`Words::are_said`]).
     pub(super) fn settle(&mut self, run: &super::TextRun) {
-        self.text = self.text.take().filter(|text| *text != run.text);
+        let is_set = self.is_set;
+        self.text = self.text.take().filter(|text| is_set || *text != run.text);
         self.font = self.font.take().filter(|(name, size)| {
             Some(name) != run.font.name.as_ref() || size.is_some_and(|size| size != run.size)
         });
+    }
+
+    /// Whether the text to be set is what `edited` reads as already, a run of the stream
+    /// `read`, in the font it is in.
+    fn are_said(&self, edited: &Run<'_>, read: &StreamObjects) -> bool {
+        let another = self.font.as_ref().is_some_and(|(name, _)| {
+            let drawn = read.objects.get(edited.index);
+            drawn.is_none_or(|drawn| drawn.state.graphics.text.font.as_ref() != Some(name))
+        });
+        let Some(text) = self.text.as_deref().filter(|_| self.is_set && !another) else {
+            return false;
+        };
+        let drawn = read.objects.get(edited.index);
+        let stood = drawn.and_then(|drawn| Stretch::of_run(drawn, edited.index, edited.resources));
+        stood.is_some_and(|stood| stood.reads_as(read).0 == one_line(text))
     }
 }
 
@@ -131,6 +153,9 @@ pub(super) fn change(
     let Some(state) = read.objects.get(index).map(|object| &object.state) else {
         return Err(rewrite.no_such_object(index));
     };
+    if change.is_empty() && words.font.is_none() && words.are_said(edited, read) {
+        return Ok(());
+    }
     let shown = match words.is_empty() {
         true => None,
         false => Some(reworded(rewrite, edited, state, words, editor, scope)?),
@@ -307,13 +332,17 @@ pub(super) fn reworded(
     // In another font a run says what it said, which it has to have said.
     let silent = own.glyphs.iter().any(|glyph| glyph.text.is_empty());
     let text = match &words.text {
-        Some(text) => Some(text),
+        Some(text) if !words.are_said(edited, rewrite.read) => Some(text),
         // What it shows is known only as far as the interpreter read it.
-        None if !run.complete => return Err(EditError::PartlyRead { object: object() }),
-        None if another && silent => return Err(EditError::NoText { object: object() }),
-        None => another.then_some(&own.text),
+        _ if !run.complete => return Err(EditError::PartlyRead { object: object() }),
+        _ if another && silent => return Err(EditError::NoText { object: object() }),
+        _ => another.then_some(&own.text),
     };
     match text {
+        Some(_) if words.is_set => {
+            let text = words.text.as_deref();
+            return whole(rewrite, edited, state, operators, text, editor, scope);
+        }
         Some(text) => {
             let name = state.text.font.as_deref().unwrap_or_default();
             // Its own glyphs say which code it shows a character by.

@@ -63,7 +63,7 @@ pub use shaped::{ParagraphGlyph, Shaped};
 /// How a run's glyphs are painted (9.3.6): re-exported so a caller can name
 /// what it is handed (ruling 11).
 pub use tinker_pdf_content::TextRenderMode;
-pub use write::apply;
+pub use write::{apply, apply_with_faces};
 
 use crate::vector::{ColorFamily, LineState, PathSegment};
 use crate::{BlendMode, Quad};
@@ -487,8 +487,10 @@ pub enum Edit {
     Text {
         /// The run.
         object: ObjectId,
-        /// The text, each character of which the font has a code and a glyph
-        /// for. None at all takes the run off the page.
+        /// The text. None at all takes the run off the page. By [`apply`] its
+        /// characters are shown in the order they are given, and the font has a code
+        /// and a glyph for each; by [`apply_with_faces`] it is a text as it reads, and
+        /// what the font lacks for it is shown all the same.
         text: String,
     },
     /// Shows a run in another font, at another size, or both. What is shown
@@ -569,6 +571,17 @@ pub struct Applied {
     /// itself where it names another stream than it did or its resources something
     /// new. None where the edits changed nothing.
     pub written: Vec<ObjRef>,
+}
+
+/// What an edit list that has faces at hand did ([`apply_with_faces`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Edited {
+    /// What was written.
+    pub applied: Applied,
+    /// What of the text given is not shown in the font of its run, in the order the
+    /// page draws it.
+    pub warnings: Vec<FaceWarning>,
 }
 
 /// Why a list of edits was not applied, none of it.

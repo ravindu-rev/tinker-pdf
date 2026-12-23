@@ -361,12 +361,14 @@ Letters join within a word, and are shaped by the paragraph's text around them.
 ```text
 PageObjects::paragraphs() -> &[Paragraph]
 PageObjects::shaped(paragraph, text, faces) -> Shaped { glyphs, missing }
-edit_paragraphs(editor, page, &[ParagraphEdit], faces) -> Result<ParagraphsEdited, EditError>
+apply_with_faces(editor, page, &[Edit], faces) -> Result<Edited, EditError>
+edit_paragraphs(editor, page, &[ParagraphEdit], faces) -> Result<Edited, EditError>
 ```
 
 A `ParagraphEdit` names the paragraph by its index among the page's, or by a text it
 holds, which one paragraph and no other has to hold. It has the new text, and an area
-where the caller gives one. The faces are those a placeholder's value is shown in. The
+where the caller gives one. The faces are those a placeholder's value is shown in, and
+`apply_with_faces` has them at hand for the text a run is given by itself. The
 answer has what was written and the warnings; an error has nothing written. All of it
 is of values, so it crosses.
 

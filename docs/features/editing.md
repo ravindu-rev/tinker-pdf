@@ -876,6 +876,15 @@ code or no glyph for is refused by name, and the font with it
 (`a_character_the_font_cannot_draw_is_refused_by_name`). The marked content a run
 stands in stays as it was, its `/ActualText` with it.
 
+`page_objects::apply_with_faces(editor, page, edits, faces)` applies the same edits and
+refuses no character along a line. The text a run is given, and what a run says in
+another font, is there a text as it reads: letters join and what reads from the right is
+drawn from there, against the end the run had (`a_run_is_given_a_text_as_it_reads`).
+What the font has no code for is shown as a placeholder's value is, below: the font
+gains it, or one of `faces` shows it, or the fallback face the build carries, or its
+name; and `Edited::warnings` says what is not in the run's own font
+(`missing_glyphs_fall_back`).
+
 `Edit::Insert` draws something new between two objects, and `Edit::Move` draws an
 object of the page earlier or later among the others. The place is named by the
 object after it, or by the one past the last. What is drawn there is one unit,
@@ -1059,6 +1068,10 @@ template does not have is seen to be missing
   the document show they show as they did. A font that can be given no more, or whose
   face's licence allows no subset or keeps it out of a document, stays as it is
   (`a_font_that_gains_nothing_leaves_the_text_to_another`).
+- **White space asks no face for a glyph.** Of a kind the font has no code for it is the
+  font's space, as far on as the character is wide. In a font without a space it is a
+  standard font's, which draws nothing; down a column, where no such font goes, it is a
+  step on to what comes next (`white_space_asks_no_face_for_a_glyph`).
 - **What that font cannot be given is shown in another face**
   ([design](../design/page-objects.md), "A character the run's font lacks"): the
   first of `faces` that draws it, one as heavy and as upright as the font before the
@@ -1104,12 +1117,11 @@ template does not have is seen to be missing
 The whole list applies or none of it does, and what is written is what `apply` would
 write: the streams that changed, with a copy of a form that something else draws too,
 and before them the fonts made for the values and what the document's own gained. A
-character of a value down a column
-that neither the run's font nor a face at hand shows is refused as `Edit::Text` refuses
-one, by name and with the run it was for (`a_value_nothing_shows_changes_nothing`), and
-so is a page that is not what was read (`a_page_is_read_again_to_replace_again`). A
-placeholder that is nowhere on the page is not refused, and where none is found nothing
-is written.
+character of a value down a column that neither the run's font nor a face at hand shows
+is refused as `apply` refuses one, by name and with the run it was for
+(`a_value_nothing_shows_changes_nothing`), and so is a page that is not what was read
+(`a_page_is_read_again_to_replace_again`). A placeholder that is nowhere on the page is
+not refused, and where none is found nothing is written.
 
 **Filtering a page's operators.** Where the objects say what a page draws, a filter
 rewrites how it is written. `content_filter::page(&mut editor, page, &mut filter)`
@@ -2916,10 +2928,10 @@ password that opens it.
 | Reading an XFA form's scripts to decide what to keep | `/XFA` is removed whole under `javascript` (`Removal::XfaForm`) | XFA's packets carry `<script>` elements this engine does not parse | [forms](forms.md); [ROADMAP](../ROADMAP.md) AN-27, AN-30 |
 | Changing how a page's object is drawn where it cannot be: under a matrix that draws nothing, or where the one in force cannot be undone; by a number its operator does not admit; in a colour space or a pattern the page's resources do not name, or with another number of components than the space has; and where 64 graphics states are saved already | `EditError::Singular`, `BadNumber`, `NoSuchResource`, `BadColor` and `TooDeep`, each naming the object, and nothing written (`a_state_edit_that_cannot_be_made_is_refused`) | the object would be drawn otherwise than asked, or not at all: the interpreter opens no `q` past the sixty-fourth | 8.4.2, 8.6.8 |
 | Scaling or turning a **stroked** run that cannot leave its text object: one in marked content opened inside the object, or in an object that clips by its outlines | `EditError::SplitsSequence` and `ClippingText`, and nothing written (`a_run_that_cannot_be_set_apart_is_placed_or_refused`) | a text matrix scales no stroke (9.3.6 has its width in user space), and the CTM cannot be changed inside `BT`; ending the object there would cut the sequence in two, or clip what follows by less. Permanent | 8.2, 9.3.6, 14.6.1 |
-| Giving a run a character its font cannot show: one no code of it stands for, or one its own program has no glyph for, left out of a subset or never in the face | `EditError::NoCode` and `NoGlyph`, each naming the character and the font, and nothing written (`a_character_the_font_cannot_draw_is_refused_by_name`) | the run would draw `.notdef`, or a glyph that says something else. **Not permanent**: [ROADMAP](../ROADMAP.md) ED-02 extends the subset, or shows the character in another face | 9.10.2, 9.6.6.4 |
+| Giving a run, by `apply`, a character its font cannot show: one no code of it stands for, or one its own program has no glyph for, left out of a subset or never in the face | `EditError::NoCode` and `NoGlyph`, each naming the character and the font, and nothing written (`a_character_the_font_cannot_draw_is_refused_by_name`) | the run would draw `.notdef`, or a glyph that says something else, and `apply` writes no font and changes none. `apply_with_faces` shows the character | 9.10.2, 9.6.6.4 |
 | The scene of 3D artwork in another format than U3D | `ArtworkError::Format`, naming it (`an_artwork_that_is_not_read_says_why`); the annotation and its views are read all the same | PRC is read by its standard, ISO 14739-1, and the `/STEP` of ISO/TS 24064 by that one. **Not permanent** for PRC: [ROADMAP](../ROADMAP.md) AN-11a | 13.6.3 |
 | The square of a cross-section as wide as the artwork gets while its motions play | it is as wide as the diagonal of the box round the artwork at rest (`a_square_is_as_wide_as_all_there_is`) | a scene's motions are read, and nothing lays them on its nodes yet. **Not permanent**: [ROADMAP](../ROADMAP.md) AN-11c | 13.6.4.6 |
-| A placeholder's value down a column, with a character neither its run's font nor any face at hand shows | `EditError::NoCode` and `NoGlyph`, and nothing written (`a_value_nothing_shows_changes_nothing`) | along a line it would go in a standard font under its name, and a simple font writes down no column. A face that has it, handed over, shows it | 9.7.4.3 |
+| A text down a column, a run's or a placeholder's value, with a character neither the run's font nor any face at hand shows | `EditError::NoCode` and `NoGlyph`, and nothing written (`a_value_nothing_shows_changes_nothing`) | along a line it would go in a standard font under its name, and a simple font writes down no column. A face that has it, handed over, shows it | 9.7.4.3 |
 | Embedding a face for a value from a program that is no `sfnt`, a bare CFF or a Type 1, or one whose licence keeps it out of a document | the face is passed over for the next at hand, and `FaceWarning` names the one that was used | the shaper reads an `sfnt`'s tables; what the licence of a face forbids is not this engine's to do | 9.9.1 |
 | Finding a placeholder over the end of a line, or one part of which a page draws and a form it draws the rest | it is not found: its `count` is 0 | its value has one line to stand on, and nothing on a page says that the text of one line goes on in another. Permanent | — |
 | Saying again what a structure element says of text that is replaced: its own `/ActualText`, `/Alt` or `/E` | it is left as it is | `page_objects` writes no structure tree. **Not permanent**: [ROADMAP](../ROADMAP.md) ED-02 | 14.9.4 |

@@ -122,6 +122,13 @@ pub(super) struct Face {
 const FONT: &[u8] = b"F";
 
 impl Face {
+    /// Whether it has a glyph for `character`.
+    pub(super) fn has(&self, character: char) -> bool {
+        let sfnt = Sfnt::parse(&self.program);
+        let glyph = sfnt.and_then(|sfnt| sfnt.glyph_for_char(character));
+        glyph.is_some_and(|glyph| glyph != 0)
+    }
+
     /// `None` for a program no text is shaped by, for one a composite font is not
     /// made over, and for one its licence keeps out of a document.
     fn of(program: Arc<Vec<u8>>) -> Option<Face> {
