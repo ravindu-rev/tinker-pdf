@@ -279,6 +279,10 @@ const UNSIGNED: &[(&str, &str)] = &[
         "page_objects",
         "a page's operator text, and past a zero byte the edits to make to it",
     ),
+    (
+        "paragraph_edit",
+        "a page's operator text, and past a zero byte what its paragraphs are to say",
+    ),
     ("pki_cms", "DER: a SEQUENCE tag, which any DER shares"),
     ("pki_der", "DER: a SEQUENCE tag, which any DER shares"),
     (

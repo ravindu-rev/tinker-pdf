@@ -276,9 +276,9 @@ costs, hatching no decoder would draw as symbols, letters over every edge, each
 template, and an adaptive pixel outside its field. The same file replays each
 to what it was written for, and some of its prefixes and single-byte
 inversions. `command_stream`, `cos_document`, `cos_object`,
-`content_tokenizer`, `content_objects`, `page_objects`, `icc_profile` and
-`zip_archive` are covered by the signature check above or have no gate to fail
-at.
+`content_tokenizer`, `content_objects`, `page_objects`, `paragraph_edit`,
+`icc_profile` and `zip_archive` are covered by the signature check above or
+have no gate to fail at.
 
 Two seeds look wrong and are not: `shape/gdef-every-structure` and
 `shape_text/bidi-brackets` carry no readable face, and both targets have a
@@ -401,6 +401,15 @@ edit that did something other than it was asked passes it; `page_objects.rs` hol
 each kind to the page built so. `crates/tinker-pdf/tests/fuzz_seeds.rs` runs the
 same checks on stable over every seed whole, cut and changed, and holds each file a
 seed saves to the strict validator.
+
+**`paragraph_edit` asserts the same of a page's paragraphs.** One given the text
+it has leaves the editor clean, a list refused or changing nothing leaves it as it
+was, the page beside the one edited draws what it did, and the document saved
+opens with its page reading as the editor's did, paragraph for paragraph. A build
+that set every text backwards passes it; `paragraph_edits.rs`,
+`text_directions.rs` and `text_columns.rs` hold edited paragraphs to typeset ones
+and read them back. `fuzz_seeds.rs` runs the same checks on stable over its seeds
+as over those of `page_objects`.
 
 `cff_subset` and `type1_subset` are the strongest targets and still not
 exempt: each fuzzes a *writer*, and its round trip goes through **this

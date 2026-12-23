@@ -22,6 +22,7 @@ pub mod jbig2_encode;
 pub mod jpx;
 pub mod markup;
 pub mod objects;
+pub mod paragraphs;
 pub mod variation;
 
 /// A target's input, read front to back as a sequence of decisions.

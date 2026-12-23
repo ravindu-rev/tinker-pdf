@@ -9,7 +9,7 @@
 //! The target is one call to [`check`], which reads nothing but `std`, the facade
 //! and the tests' face builder, so `crates/tinker-pdf/tests/fuzz_seeds.rs`
 //! includes this file by path and replays the committed seeds on stable through
-//! the run the target makes.
+//! the run the target makes. `paragraphs.rs` reads its inputs as this one does.
 
 use std::collections::hash_map::DefaultHasher;
 use std::fmt::{self, Write as _};
@@ -24,7 +24,7 @@ use tinker_pdf::{
 
 #[allow(dead_code, reason = "a builder of more faces than the one drawn here")]
 #[path = "../../crates/tinker-pdf/tests/epub_support/typeface.rs"]
-mod typeface;
+pub(super) mod typeface;
 
 /// The most of an input that is content: a page of a few hundred operators, past
 /// which a longer one repeats what a shorter one asked.
@@ -86,11 +86,11 @@ fn kind(edit: &Edit) -> &'static str {
     }
 }
 
-/// The edits an input asks for, read front to back.
-struct Choices<'a>(&'a [u8]);
+/// What an input asks for, read front to back.
+pub(super) struct Choices<'a>(pub(super) &'a [u8]);
 
 impl Choices<'_> {
-    fn byte(&mut self) -> u8 {
+    pub(super) fn byte(&mut self) -> u8 {
         let Some((&byte, rest)) = self.0.split_first() else {
             return 0;
         };
@@ -98,16 +98,16 @@ impl Choices<'_> {
         byte
     }
 
-    fn below(&mut self, n: usize) -> usize {
+    pub(super) fn below(&mut self, n: usize) -> usize {
         usize::from(self.byte()) % n.max(1)
     }
 
-    fn pick<T: Copy>(&mut self, of: &[T]) -> T {
+    pub(super) fn pick<T: Copy>(&mut self, of: &[T]) -> T {
         of[self.below(of.len())]
     }
 
     /// From -8 to just under 8, in sixteenths.
-    fn number(&mut self) -> f64 {
+    pub(super) fn number(&mut self) -> f64 {
         f64::from(self.byte() as i8) / 16.0
     }
 
@@ -319,13 +319,19 @@ impl fmt::Write for Digest {
     }
 }
 
+/// `written`, digested.
+pub(super) fn digest(written: fmt::Arguments<'_>) -> u64 {
+    let mut digest = Digest(DefaultHasher::new());
+    let taken = digest.write_fmt(written);
+    taken.expect("a digest takes what it is given");
+    digest.0.finish()
+}
+
 /// What the page at `index` of `editor` draws, as a digest of it spelled out.
 fn drawn(editor: &DocumentEditor, index: u32) -> u64 {
     let page = page_objects::read(editor, index).expect("an edited page reads");
     let (objects, clips, scopes) = (page.objects(), page.clips(), page.scopes());
-    let mut digest = Digest(DefaultHasher::new());
-    write!(digest, "{objects:?} {clips:?} {scopes:?}").expect("a digest takes what it is given");
-    digest.0.finish()
+    digest(format_args!("{objects:?} {clips:?} {scopes:?}"))
 }
 
 /// Reads, edits, saves and reads again what `data` makes, and holds each to what

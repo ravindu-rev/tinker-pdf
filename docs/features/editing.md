@@ -4136,8 +4136,10 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
   picture and one file on every target ([determinism](determinism.md)). The fuzz
   target `page_objects` edits a page of any content as its input says and holds that
   a refused list changes nothing, that the page beside it draws what it did and that
-  the saved file reads back; `crates/tinker-pdf/tests/fuzz_seeds.rs` replays its
-  seeds, whole, cut and changed, and validates what each saves.
+  the saved file reads back; `paragraph_edit` has the paragraphs of such a page say
+  other texts and holds the same of that, and that one given the text it has is left
+  alone. `crates/tinker-pdf/tests/fuzz_seeds.rs` replays the seeds of both, whole, cut
+  and changed, and validates what each saves.
 - `crates/tinker-pdf/tests/placeholders.rs` — pages of the builder with placeholders
   shown whole, cut between two runs and two fonts, kerned, by each operator that shows
   text, in a form and in a composite font's codes read back with every value in the

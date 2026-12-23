@@ -1015,6 +1015,7 @@ const FUZZ_GEN_JBIG2_ENCODE: &str = include_str!("../../../fuzz/src/jbig2_encode
 const FUZZ_GEN_JPX: &str = include_str!("../../../fuzz/src/jpx.rs");
 const FUZZ_GEN_MARKUP: &str = include_str!("../../../fuzz/src/markup.rs");
 const FUZZ_GEN_OBJECTS: &str = include_str!("../../../fuzz/src/objects.rs");
+const FUZZ_GEN_PARAGRAPHS: &str = include_str!("../../../fuzz/src/paragraphs.rs");
 const FONT_OUTLINE: &str = include_str!("../../tinker-pdf-font/src/outline.rs");
 const FONT_CFF_SUBSET: &str = include_str!("../../tinker-pdf-font/src/cff_subset.rs");
 const FONT_HINT_VM: &str = include_str!("../../tinker-pdf-font/src/hint/vm.rs");
@@ -5632,6 +5633,31 @@ fn fuzz_paths() -> Vec<FuzzPath> {
                 (FUZZ_GEN_EDITS, "const MAX_CONTENT: usize = 1 << 11;"),
                 (FUZZ_GEN_EDITS, "const MAX_LISTS: usize = 4;"),
                 (FUZZ_GEN_EDITS, "const MAX_EDITS: usize = 6;"),
+            ],
+        ),
+        written(
+            "paragraph_edit",
+            vec![
+                buffer(
+                    Row("MAX_OBJECT_BYTES"),
+                    1,
+                    4,
+                    "the one reading alive at a time, at the cap the interpreter's objects are \
+                     counted against: those, the facade's of them, the paragraphs they make, \
+                     and what a list that grew holds spare",
+                ),
+                buffer(
+                    Value(1 << 10),
+                    PARSED,
+                    128,
+                    "the content as it is built, as each of three lists of three edits leaves \
+                     it with the texts they put there, and as it is saved and opened again",
+                ),
+            ],
+            vec![
+                (FUZZ_GEN_PARAGRAPHS, "const MAX_CONTENT: usize = 1 << 10;"),
+                (FUZZ_GEN_PARAGRAPHS, "const MAX_LISTS: usize = 3;"),
+                (FUZZ_GEN_PARAGRAPHS, "const MAX_EDITS: usize = 3;"),
             ],
         ),
         path(

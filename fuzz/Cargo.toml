@@ -163,6 +163,12 @@ test = false
 doc = false
 
 [[bin]]
+name = "paragraph_edit"
+path = "fuzz_targets/paragraph_edit.rs"
+test = false
+doc = false
+
+[[bin]]
 name = "render_page"
 path = "fuzz_targets/render_page.rs"
 test = false
