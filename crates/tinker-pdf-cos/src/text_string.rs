@@ -214,8 +214,10 @@ pub struct Date {
 ///
 /// Leniency, all of it seen in real files: the `D:` prefix is optional, any
 /// trailing component may be missing, the apostrophes in the zone offset may
-/// be absent or doubled, and trailing junk is ignored. Returns `None` only
-/// when there is not even a year.
+/// be absent or doubled, and trailing junk is ignored. A component is given
+/// only where all of those before it are, so nothing after one that is not
+/// there is read, but for the zone of a time without minutes or seconds.
+/// Returns `None` only when there is not even a year.
 #[must_use]
 pub fn parse_date(text: &str) -> Option<Date> {
     let s = text.trim();
@@ -231,14 +233,25 @@ pub fn parse_date(text: &str) -> Option<Date> {
     };
 
     let year = num(0, 4)?;
-    let month = num(4, 2).unwrap_or(1).clamp(1, 12) as u8;
-    let day = num(6, 2).unwrap_or(1).clamp(1, 31) as u8;
-    let hour = num(8, 2).unwrap_or(0).clamp(0, 23) as u8;
-    let minute = num(10, 2).unwrap_or(0).clamp(0, 59) as u8;
+    // Where the next component is, which stays where one is not.
+    let mut at = 4;
+    let mut next = |least: i32, most: i32| {
+        let Some(given) = num(at, 2) else {
+            return least as u8;
+        };
+        at += 2;
+        given.clamp(least, most) as u8
+    };
+    let month = next(1, 12);
+    let day = next(1, 31);
+    let hour = next(0, 23);
+    let minute = next(0, 59);
     // 60 occurs: a leap second, or a producer that cannot count.
-    let second = num(12, 2).unwrap_or(0).clamp(0, 60).min(59) as u8;
+    let second = next(0, 59);
 
-    let utc_offset_minutes = digits.get(14).and_then(|&sign| {
+    let has_time = at >= 10;
+    let zone = digits.get(at).filter(|_| has_time);
+    let utc_offset_minutes = zone.and_then(|&sign| {
         let signum = match sign {
             b'+' => 1,
             b'-' => -1,
@@ -246,10 +259,11 @@ pub fn parse_date(text: &str) -> Option<Date> {
             b'Z' => return Some(0),
             _ => return None,
         };
-        let h = num(15, 2).unwrap_or(0).clamp(0, 23);
+        let h = num(at + 1, 2).unwrap_or(0).clamp(0, 23);
         // The apostrophe is required by the specification and routinely
         // omitted, so look for the minutes at either position.
-        let m = num(18, 2).or_else(|| num(17, 2)).unwrap_or(0).clamp(0, 59);
+        let m = num(at + 4, 2).or_else(|| num(at + 3, 2));
+        let m = m.unwrap_or(0).clamp(0, 59);
         Some(signum * (h * 60 + m))
     });
 
@@ -338,6 +352,38 @@ mod tests {
         );
         let d = parse_date("D:202608").expect("year and month");
         assert_eq!((d.year, d.month, d.day), (2026, 8, 1));
+    }
+
+    /// 7.9.4: a component is given only where all of those before it are.
+    #[test]
+    fn nothing_is_read_after_a_component_that_is_not_there() {
+        let year = Date {
+            year: 2026,
+            month: 1,
+            day: 1,
+            ..Date::default()
+        };
+        for text in ["2026-01-31", "D:2026-01-31T12:30:00Z", "D:2026 131"] {
+            assert_eq!(parse_date(text), Some(year), "{text}");
+        }
+        let day = Date {
+            month: 3,
+            day: 31,
+            ..year
+        };
+        for text in ["D:20260331T1230", "D:20260331-05'00'"] {
+            assert_eq!(parse_date(text), Some(day), "{text}");
+        }
+        // The zone of a time is after what is given of it.
+        for (text, minute) in [("D:2026033112+01'30", 0), ("D:202603311245+0130", 45)] {
+            let time = Date {
+                hour: 12,
+                minute,
+                utc_offset_minutes: Some(90),
+                ..day
+            };
+            assert_eq!(parse_date(text), Some(time), "{text}");
+        }
     }
 
     #[test]
