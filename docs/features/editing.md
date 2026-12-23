@@ -3271,6 +3271,11 @@ password that opens it.
   cleaning. `determinism.rs` holds every fixture to its render and its text, and the
   file of one cleaned page to a fingerprint (`a_cleaned_page_is_the_same_bytes_on_every_target`).
   The write benches time a hundred pages cleaned and saved.
+- `crates/tinker-pdf/tests/content_clean_census.rs` — run by hand over the fetched
+  corpora, of whose files it reads one in sixteen, which their paths say: each page is
+  drawn before its document is cleaned and saved and after, and is to come to the same
+  bytes, its `q` and `Q` as many. By itself it does so over the documents of
+  `testdata/`.
 - `crates/tinker-pdf/tests/text_to_outlines.rs` — a page of a TrueType, a CFF and a
   Type 1 font, filled, stroked and both, upright, scaled, raised and turned, is the
   same picture to the byte after its conversion and holds no text and no font, and so

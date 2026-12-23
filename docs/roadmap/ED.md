@@ -51,7 +51,7 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-04.5 | test | The corpus subset re-run: a census, run locally over the fetched corpora, that cleans every page of a pinned subset and compares its render with the original's. | `crates/tinker-pdf/tests/content_clean_census.rs` (new) | The census prints `RAN` and asserts every page of the subset renders byte-identically after cleaning, in a local run over the fetched corpora, recorded here. | ED-04.4, MS-11 |
+| ED-04.5b | measure | The census's local run over the fetched corpora (ruling 15), by the command `content_clean_census.rs` gives: every page of the part it reads, one file in sixteen, cleaned, saved and drawn against the original. *Note:* A page it finds that the writer alone draws otherwise, with nothing cleaned, is named as such and is the writer's to mend. | `crates/tinker-pdf/tests/content_clean_census.rs` | The run prints `RAN` and finds nothing, recorded here. | MS-11 |
 
 ## ED-06a — Recolour a document to gray, RGB or CMYK
 
