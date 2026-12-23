@@ -595,14 +595,16 @@ impl Pass<'_> {
             };
         };
         let reading = Reading::new(work).reporting_no_glyphs();
+        let names = Arc::new(PageResources::new_in(view, &read, faces, reading));
+        let resources = read.resources.map(Arc::unwrap_or_clone);
         let root = Root {
             of: page,
             how: How::Page,
             content: &content.bytes,
             joints: joints(&content),
             identity: 0,
-            names: Arc::new(PageResources::new_in(view, &read, faces, reading)),
-            scope: versions.scope(self.editor, read.resources.unwrap_or_default()),
+            names,
+            scope: versions.scope(self.editor, resources.unwrap_or_default()),
         };
         let (with, scope) = self.run_root(view, &root, filter, versions, applied);
         // Where that is refused the run was.

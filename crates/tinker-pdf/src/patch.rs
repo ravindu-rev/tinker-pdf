@@ -143,7 +143,7 @@ fn content_changed(before: &Page, after: &Page, changed: &BTreeSet<u32>) -> bool
         || old.crop_box != new.crop_box
         || old.rotation != new.rotation
         || old.user_unit != new.user_unit
-        || written(old_doc, old.resources.as_ref()) != written(new_doc, new.resources.as_ref())
+        || written(old_doc, old.resources.as_deref()) != written(new_doc, new.resources.as_deref())
     {
         return true;
     }
@@ -173,7 +173,7 @@ fn content_changed(before: &Page, after: &Page, changed: &BTreeSet<u32>) -> bool
             roots.push(value);
         }
     }
-    let resources = new.resources.clone().map(Object::Dict);
+    let resources = new.resources.as_deref().cloned().map(Object::Dict);
     roots.extend(resources.as_ref());
     roots.extend(new_layers.as_ref());
     reaches(new_doc, &roots, changed, page.num)

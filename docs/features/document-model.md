@@ -62,7 +62,11 @@ walk follows each list of kids once and as many kids again as
 (`nodes_that_list_each_other_are_followed_up_to_a_bound`). Geometry is
 normalised: corners ordered, `/CropBox` clipped to `/MediaBox` and equal to
 it when absent (7.7.3.3), and `/Rotate` reduced to {0, 90, 180, 270} with
-off-quarter values rounding to the nearest turn.
+off-quarter values rounding to the nearest turn. A walk holds each resource
+dictionary it reads once, whether the pages that read it inherit it, name it or
+are one page listed again, so what the pages take grows with the file and not
+with the dictionary by the number of pages
+(`pages_share_the_resources_they_read`).
 What a page draws is the stream its `/Contents` names, or each of an array of
 them in turn, the array written inline or an object of its own.
 `/Count` is a claim like any other: a document that lies about it gets

@@ -96,9 +96,9 @@ pub(crate) fn walk(
         visited: BTreeSet::new(),
     };
     for page in crate::stats::pages_upto(doc, MAX_PAGES, work) {
-        let resources = page.resources.clone();
+        let resources = page.resources.as_deref();
         let content = crate::stats::content(doc, &page, work);
-        walker.stream(&content, page.reference, resources.as_ref(), 0, 0.0, visit);
+        walker.stream(&content, page.reference, resources, 0, 0.0, visit);
 
         // 12.5.5: an annotation's appearance stream is drawn by the reader and
         // is as much a rendering of the file as the page's own content. A
@@ -124,7 +124,7 @@ pub(crate) fn walk(
                 continue;
             };
             for (_, slot) in appearance.entries() {
-                walker.appearance(slot, resources.as_ref(), visit);
+                walker.appearance(slot, resources, visit);
             }
         }
     }

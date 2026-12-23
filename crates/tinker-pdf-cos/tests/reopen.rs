@@ -345,7 +345,7 @@ fn reading(doc: &CosDocument) -> Vec<String> {
             page.rotation,
             page.resources
                 .as_ref()
-                .map(|resources| text(&Object::Dict(resources.clone())))
+                .map(|resources| text(&Object::Dict((**resources).clone())))
                 .unwrap_or_default()
         ));
         out.push(format!(

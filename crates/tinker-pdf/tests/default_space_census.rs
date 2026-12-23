@@ -446,7 +446,8 @@ impl Walk<'_> {
     fn pages(&mut self) {
         for mut page in pages::collect(self.cos) {
             let content = pages::content_bytes(self.cos, &page);
-            let scope = self.scope(Scope::Page, page.reference, page.resources.take());
+            let resources = page.resources.take().map(Arc::unwrap_or_clone);
+            let scope = self.scope(Scope::Page, page.reference, resources);
             let run = Run {
                 scope: &scope,
                 carried: scope.defaults,

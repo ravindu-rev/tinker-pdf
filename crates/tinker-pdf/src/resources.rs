@@ -4042,7 +4042,7 @@ impl PageResources {
         provider: Option<&Arc<Faces>>,
         op: Operation,
     ) -> PageResources {
-        PageResources::over(doc, page.resources.clone().map(Arc::new), provider, op)
+        PageResources::over(doc, page.resources.clone(), provider, op)
     }
 
     /// The dictionary the names are looked up in.

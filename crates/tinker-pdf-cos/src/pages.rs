@@ -3,7 +3,8 @@
 //! One walk builds the index: page references in document order, each with its
 //! inherited attributes already resolved. Doing it once means the geometry of
 //! a thousand-page document costs one traversal, and a page's `/Resources`
-//! never has to be chased up the tree again at render time.
+//! never has to be chased up the tree again at render time. A resource
+//! dictionary is held once for all the pages that read it.
 //!
 //! What a node states, its list of kids too, is read in its dictionary or
 //! behind a reference, as any value may be written (7.3.10).
@@ -217,7 +218,11 @@ pub struct Page {
     /// allows it to be written inline and plenty of producers do — including
     /// this crate's own builder. Holding a reference here silently lost every
     /// direct one, which cost a page all of its fonts.
-    pub resources: Option<Dict>,
+    ///
+    /// Shared: any number of pages may read one dictionary, by inheriting it or
+    /// by naming it, and one page may stand in the tree any number of times, so
+    /// a walk holds what it reads once.
+    pub resources: Option<Arc<Dict>>,
 }
 
 impl Page {
@@ -261,7 +266,7 @@ struct Inherited {
     media_box: Option<Rect>,
     crop_box: Option<Rect>,
     rotation: Option<i64>,
-    resources: Option<Dict>,
+    resources: Option<Arc<Dict>>,
     /// `/BleedBox`, `/TrimBox` and `/ArtBox` **of the last node extended
     /// over, alone**: `extend` replaces them rather than falling back to the
     /// parent's, so what reaches a leaf is the leaf's own (Table 30 does not
@@ -271,18 +276,62 @@ struct Inherited {
     own_unit: Option<f64>,
 }
 
+/// The resource dictionaries that one walk of the tree has read, each held once
+/// by the object it is, or by the node it is written in.
+///
+/// A file states a dictionary once and may have any number of pages read it, so
+/// one copy for each of them would take what the file's size says nothing of.
+#[derive(Debug, Default)]
+struct Shared {
+    /// What each object that a node names as its resources reads as.
+    named: HashMap<ObjRef, Option<Arc<Dict>>>,
+    /// Those written in a node, by the node.
+    written: HashMap<ObjRef, Arc<Dict>>,
+}
+
+impl Shared {
+    /// The `/Resources` of `dict`, which is the node `node`: read through its
+    /// reference when it is one, and as it stands when it is written inline.
+    fn of(&mut self, doc: &CosDocument, node: ObjRef, dict: &Dict) -> Option<Arc<Dict>> {
+        let value = dict.get(Name::RESOURCES)?;
+        if let Object::Dict(own) = value {
+            let written = self.written.entry(node);
+            return Some(Arc::clone(written.or_insert_with(|| Arc::new(own.clone()))));
+        }
+        let mut at = value.as_objref()?;
+        for _ in 0..limits::MAX_RESOLVE_DEPTH {
+            if let Some(known) = self.named.get(&at) {
+                return known.clone();
+            }
+            let object = doc.get(at).ok()?;
+            match object.as_objref() {
+                Some(further) => at = further,
+                None => {
+                    let read = object.as_dict().map(|dict| Arc::new(dict.clone()));
+                    self.named.insert(at, read.clone());
+                    return read;
+                }
+            }
+        }
+        // The document says what it says of any chain without an end.
+        doc.resolve(value);
+        None
+    }
+}
+
 impl Inherited {
-    /// Overlays whatever this node defines onto what it inherited, wherever that is: each
-    /// of these, and each corner of a box, may be an object of its own (7.3.10).
-    fn extend(self, dict: &Dict, doc: &CosDocument) -> Inherited {
+    /// Overlays whatever `dict`, the node `node`, defines onto what it inherited, wherever
+    /// that is: each of these, and each corner of a box, may be an object of its own
+    /// (7.3.10).
+    fn extend(
+        self,
+        node: ObjRef,
+        dict: &Dict,
+        doc: &CosDocument,
+        shared: &mut Shared,
+    ) -> Inherited {
         let rect = |key: Name| Rect::read(doc, dict, key);
-        // Resolved through the reference when there is one, taken as it
-        // stands when the dictionary is written inline.
-        let resources = doc
-            .resolve_key(dict, Name::RESOURCES)
-            .as_dict()
-            .cloned()
-            .or(self.resources);
+        let resources = shared.of(doc, node, dict).or(self.resources);
 
         Inherited {
             media_box: rect(Name::MEDIA_BOX).or(self.media_box),
@@ -708,6 +757,7 @@ fn collect_walked(doc: &CosDocument, limit: usize, work: Option<&Work>) -> Vec<P
         0,
         limit,
         &mut walked,
+        &mut Shared::default(),
         &mut pages,
         work,
     );
@@ -725,6 +775,7 @@ fn walk(
     depth: u32,
     limit: usize,
     walked: &mut Walked,
+    shared: &mut Shared,
     out: &mut Vec<Page>,
     work: Option<&Work>,
 ) {
@@ -754,7 +805,7 @@ fn walk(
             // Followed for each node that lists it, within a bound.
             Some((list, kids)) if !walked.follow(list.unwrap_or(node), kids.len()) => {}
             Some((_, kids)) => {
-                let inherited = inherited.extend(dict, doc);
+                let inherited = inherited.extend(node, dict, doc, shared);
                 for kid in kids.iter().filter_map(Object::as_objref) {
                     walk(
                         doc,
@@ -763,6 +814,7 @@ fn walk(
                         depth + 1,
                         limit,
                         walked,
+                        shared,
                         out,
                         work,
                     );
@@ -771,7 +823,7 @@ fn walk(
             // 7.7.3.3: a node without /Kids is a leaf, whatever its /Type
             // says — and plenty of files say nothing at all.
             None => {
-                let inherited = inherited.extend(dict, doc);
+                let inherited = inherited.extend(node, dict, doc, shared);
                 out.push(leaf(node, out.len() as u32, inherited, doc));
             }
         }
@@ -869,14 +921,15 @@ fn page_alone(
     // object: a run's leading object read a few bytes late is its content
     // stream, and a stream is not a page.
     let dict = object.as_dict()?;
+    let shared = &mut Shared::default();
     let inherited = ancestors_in_the_head(doc, dict, work)
         .iter()
         .rev()
-        .filter_map(|ancestor| ancestor.as_dict())
-        .fold(Inherited::default(), |inherited, ancestor| {
-            inherited.extend(ancestor, doc)
+        .filter_map(|(node, ancestor)| Some((*node, ancestor.as_dict()?)))
+        .fold(Inherited::default(), |inherited, (node, ancestor)| {
+            inherited.extend(node, ancestor, doc, shared)
         })
-        .extend(dict, doc);
+        .extend(reference, dict, doc, shared);
     // One test rather than two, because two were each other's shadow: a page
     // with no `/MediaBox` key resolves to no media box, so whichever ran first
     // declined and removing either alone changed nothing a test could see.
@@ -906,7 +959,7 @@ fn ancestors_in_the_head(
     doc: &CosDocument,
     dict: &Dict,
     work: Option<&Work>,
-) -> Vec<std::sync::Arc<Object>> {
+) -> Vec<(ObjRef, Arc<Object>)> {
     let mut chain = Vec::new();
     let mut seen = HashSet::new();
     let mut parent = dict.get_ref(Name::PARENT);
@@ -922,7 +975,7 @@ fn ancestors_in_the_head(
             break;
         };
         parent = object.as_dict().and_then(|node| node.get_ref(Name::PARENT));
-        chain.push(object);
+        chain.push((reference, object));
     }
     chain
 }
@@ -1066,6 +1119,7 @@ fn descend(doc: &CosDocument, index: u32, work: Option<&Work>) -> Descent {
     let mut node = tree;
     let mut left = u64::from(index);
     let mut inherited = Inherited::default();
+    let mut shared = Shared::default();
     let mut path = HashSet::new();
     let mut depth = 0u32;
     loop {
@@ -1075,7 +1129,7 @@ fn descend(doc: &CosDocument, index: u32, work: Option<&Work>) -> Descent {
         let Some(dict) = object.as_dict() else {
             return Descent::Lied(node);
         };
-        inherited = inherited.extend(dict, doc);
+        inherited = inherited.extend(node, dict, doc, &mut shared);
         let mut held = None;
         let Some((list, kids)) = array_at(doc, dict, Name::KIDS, &mut held) else {
             // A leaf, which is the page when the index has run down to it.
@@ -1794,6 +1848,44 @@ mod tests {
                 (2..12).map(|node| Some(ObjRef::new(node, 0))).collect()
             );
             assert_eq!(told(WarningKind::PageTreeCycle).count(), 10);
+        }
+    }
+
+    /// **A resource dictionary is held once, however many pages read it**: those
+    /// that inherit it, those that name the object it is, through one reference or
+    /// two, and a page the tree lists again. One a page is written with is not what
+    /// a page that names the first as its resources reads.
+    #[test]
+    fn pages_share_the_resources_they_read() {
+        let doc = CosDocument::open(pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Count 7 /MediaBox [0 0 9 9] /Resources << /Of (root) >> \
+             /Kids [3 0 R 4 0 R 5 0 R 6 0 R 7 0 R 7 0 R 8 0 R] >>",
+            "<< /Type /Page >>",
+            "<< /Type /Page >>",
+            "<< /Type /Page /Resources 9 0 R >>",
+            "<< /Type /Page /Resources 10 0 R >>",
+            "<< /Type /Page /Resources << /Of (page) >> >>",
+            "<< /Type /Page /Resources 7 0 R >>",
+            "<< /Of (object) >>",
+            "9 0 R",
+        ]
+        .map(String::from)))
+        .expect("it opens");
+        let pages = collect(&doc);
+        let read: Vec<&Arc<Dict>> = pages
+            .iter()
+            .map(|page| page.resources.as_ref().expect("it reads some"))
+            .collect();
+        for (at, of) in [(0, "root"), (2, "object"), (4, "page")] {
+            assert!(Arc::ptr_eq(read[at], read[at + 1]), "{of}: held once");
+            let named = read[at].get_string(doc.intern(b"Of")).expect(of);
+            assert_eq!(named.bytes, of.as_bytes());
+        }
+        assert_eq!(read[6].get_name(Name::TYPE), Some(doc.intern(b"Page")));
+        for page in &pages {
+            let found = at(&doc, page.index).expect("it is there");
+            assert_eq!(found.resources, page.resources, "page {}", page.index);
         }
     }
 

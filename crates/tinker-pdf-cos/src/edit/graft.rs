@@ -370,7 +370,7 @@ impl DocumentEditor {
                 dict.insert(crop_box, rect_array(from.crop_box));
             }
             let drawn_with = from.resources.unwrap_or_default();
-            dict.insert(resources, Object::Dict(drawn_with));
+            dict.insert(resources, Object::Dict(Arc::unwrap_or_clone(drawn_with)));
             if from.rotation != 0 {
                 dict.insert(rotate, Object::Int(i64::from(from.rotation)));
             }

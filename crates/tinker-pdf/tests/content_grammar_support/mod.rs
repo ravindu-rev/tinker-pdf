@@ -402,7 +402,7 @@ pub fn forms(document: &Document, index: u32) -> Vec<(ObjRef, Vec<u8>)> {
     let doc = document.cos();
     let page = tinker_pdf_cos::pages::at(doc, index).expect("the page");
     let content = tinker_pdf_cos::pages::content_bytes(doc, &page);
-    let resources = page.resources.clone().unwrap_or_default();
+    let resources = page.resources.as_deref().cloned().unwrap_or_default();
     let mut out: Vec<(ObjRef, Vec<u8>)> = Vec::new();
     let mut left = vec![(content, resources)];
     while let Some((content, resources)) = left.pop() {
