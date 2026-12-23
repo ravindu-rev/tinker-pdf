@@ -1218,19 +1218,19 @@ so the caps are properties of inputs, not of machines.
 
 - **`tpdf`** (`tools/tpdf`): the CLI over the facade. Its read commands are
   `info`, `text`, `grep`, `render`, `fields`, `fonts`, `images`, `outline`,
-  `annots list`, `attachments list` and `attachments extract`, `objects`,
-  `revisions`, `compare`, `check` and `probe`, and its write commands `create`,
-  `merge`, `convert`, `split`, `collate`, `rotate`, `encrypt`, `decrypt`, `attach`,
-  `stamp`, `overlay`, `impose`, `sanitise`, `clean`, `outline-text`, `recolour`,
-  `trim`, `header-footer`, `bates`, `watermark`, `annots remove`, `attachments add` and
-  `attachments remove`.
+  `bookmarks get`, `labels get`, `metadata get`, `annots list`, `attachments list`
+  and `attachments extract`, `objects`, `revisions`, `compare`, `check` and `probe`,
+  and its write commands `create`, `merge`, `convert`, `split`, `collate`, `rotate`,
+  `encrypt`, `decrypt`, `attach`, `stamp`, `overlay`, `impose`, `sanitise`, `clean`,
+  `outline-text`, `recolour`, `trim`, `header-footer`, `bates`, `watermark`,
+  `annots remove`, `annots flatten`, `forms flatten`, `bake`, `attachments add`,
+  `attachments remove`, `bookmarks set`, `labels set`, `metadata set` and `barcode`.
   `check --strict` runs the validator and exits by its verdict; `probe` is what the
   corpus runner spawns, and its record carries the strict pass.
-  `render` writes `<stem>-NNNN.png` through `Bitmap::to_png` — PNG always,
-  with no flag for anything else, because a debug tool with two output paths
-  has one that is rarely taken and eventually wrong. The writers are wrappers
-  over editor calls that save through `write::save`, so each takes
-  `--font-policy` and subsets by default (`tools/tpdf/src/writing.rs`);
+  `render` writes `<stem>-NNNN.png` through `Bitmap::to_png`, or the portable
+  bitmap, greymap, pixmap, arbitrary map or inkmap that `--format` names. The
+  writers are wrappers over editor calls that save through `write::save`, so each
+  takes `--font-policy` and subsets by default (`tools/tpdf/src/writing.rs`);
   `create` is one over the builder, whose file it writes to the byte. Their
   tests call each command's function rather than spawning the binary, reopen
   what it wrote through the facade and hold it to the strict validator: pages
@@ -1247,8 +1247,11 @@ so the caps are properties of inputs, not of machines.
   names, and no flag at all refused — `clean` writing the bytes the facade's
   cleaning saves, whole and a flag at a time, `outline-text` those its
   conversion does, in the faces it is given, `recolour` those of the facade's
-  recolouring to each space, with the output intents and without them, and `trim` those
-  of its trimming to a rectangle and to boxes of the page, and of its auto-crop. The
+  recolouring to each space, with the output intents and without them, `trim` those
+  of its trimming to a rectangle and to boxes of the page, and of its auto-crop,
+  `annots flatten`, `forms flatten` and `bake` those of its flattening, each with what
+  stays and why, `barcode` those of each symbology as the facade draws it, and
+  `bookmarks set`, `labels set` and `metadata set` what each one's `get` then prints. The
   image flags are held the same way: no
   flag leaves every stream as stored, `--images flate --bilevel g4` gives back
   exactly the samples written, and so does `--bilevel jbig2-symbols` of a page
