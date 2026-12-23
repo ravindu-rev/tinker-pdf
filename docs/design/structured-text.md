@@ -157,7 +157,9 @@ depth (`observe.rs`'s `begin_form` and `end_form`) — moves into
 and `observe.rs` reads it from there. A form's `/BBox` arrives as a clip path
 (8.10.2), so a form clips its glyphs as it clips its rules. A text object that
 showed a glyph in a clipping mode (4 to 7) makes the clip `Shaped` at its `ET`,
-where 9.3.6 adds the glyphs to the clip, until the `Q` that restores it.
+where 9.3.6 adds the glyphs to the clip, until the `Q` that restores it: glyphs of its
+own, not of a text object in a form or a glyph's procedure that runs while it is open,
+and none of a Type 3 font, which no mode has an effect on.
 
 A character is `CLIPPED` when the clip in force as its glyph is shown is a
 rectangle and the character is not inside it by the rectangle rule

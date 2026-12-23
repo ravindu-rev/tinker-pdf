@@ -39,7 +39,7 @@ use std::sync::Arc;
 use tinker_pdf_content::{
     interpret, replay, BlendMode, Device, Glyph, GraphicsState, Group, ImageRef,
     LineCap as ContentCap, LineJoin as ContentJoin, MarkedProps, MaskGroup, Matrix, PathSegment,
-    TextRenderMode,
+    TextObjects, TextRenderMode,
 };
 use tinker_pdf_cos::pages as cos_pages;
 use tinker_pdf_font::{Outline, Segment};
@@ -704,6 +704,16 @@ struct Held {
     soft: Option<Area>,
 }
 
+/// What the glyphs a text object showed in a clipping mode clip by (9.3.6).
+#[derive(Clone, Copy, Debug, Default)]
+struct TextClip {
+    /// The box of those with an outline.
+    glyphs: Option<Rect>,
+    /// Whether there was any, whether or not it had an outline: the renderer's own
+    /// flag.
+    is_asked: bool,
+}
+
 /// An accepted transparency group: what its `Do` displaced.
 #[derive(Clone, Copy, Debug)]
 struct GroupFrame {
@@ -758,11 +768,8 @@ pub(crate) struct Analyser<'r> {
     saved: Vec<Held>,
     groups: Vec<GroupFrame>,
     masks: Vec<MaskFrame>,
-    /// The boxes of a text object's clipping glyphs so far.
-    text_clip: Option<Rect>,
-    /// Whether a glyph of this text object selected a clipping mode, whether
-    /// or not it had an outline (9.3.6): the renderer's own flag.
-    text_clip_requested: bool,
+    /// What a text object adds to the clip at its `ET` (9.3.6).
+    text_clips: TextObjects<TextClip>,
     scratch: FillScratch,
     marks: Option<Rect>,
     transparency: bool,
@@ -791,8 +798,7 @@ impl<'r> Analyser<'r> {
             saved: Vec::new(),
             groups: Vec::new(),
             masks: Vec::new(),
-            text_clip: None,
-            text_clip_requested: false,
+            text_clips: TextObjects::default(),
             scratch: FillScratch::new(),
             marks: None,
             transparency: false,
@@ -944,17 +950,17 @@ fn pixel_box(page: &Page, options: &RenderOptions, rect: Rect) -> PixelRegion {
 
 impl Device for Analyser<'_> {
     fn show_glyph(&mut self, glyph: &Glyph, state: &GraphicsState) {
-        // The renderer's order exactly: a glyph in a hidden layer neither
-        // paints nor adds to the text clip.
-        if self.admission.hidden() {
-            return;
-        }
         let mode = state.text.render_mode;
         if matches!(mode, TextRenderMode::Invisible) || (!mode.paints() && !mode.clips()) {
             return;
         }
+        // The renderer's order exactly: a glyph in a hidden layer paints
+        // nothing, and clips as it would in one that is shown (8.11.3.2).
+        if self.admission.hidden() && !mode.clips() {
+            return;
+        }
         if mode.clips() {
-            self.text_clip_requested = true;
+            self.text_clips.gathered().is_asked = true;
         }
         let Some(outline) = self.scope.outline(glyph.font_id, glyph.code) else {
             return;
@@ -978,19 +984,24 @@ impl Device for Analyser<'_> {
         }
         if mode.clips() {
             if let Some(rect) = own {
-                self.text_clip = Some(self.text_clip.map_or(rect, |clip| clip.union(rect)));
+                let glyphs = &mut self.text_clips.gathered().glyphs;
+                *glyphs = Some(glyphs.map_or(rect, |clip| clip.union(rect)));
             }
         }
+    }
+
+    fn begin_text(&mut self) {
+        self.text_clips.begin();
     }
 
     fn end_text(&mut self) {
         // 9.3.6: the clipping glyphs of a text object clip together at `ET`,
         // and a text object that asked to clip and drew nothing clips
         // everything away.
-        let requested = std::mem::take(&mut self.text_clip_requested);
-        match self.text_clip.take() {
+        let TextClip { glyphs, is_asked } = self.text_clips.end();
+        match glyphs {
             Some(rect) => self.clip = self.clip.meet(Area::of_clip(Some(rect))),
-            None if requested => self.clip = Area::Nowhere,
+            None if is_asked => self.clip = Area::Nowhere,
             None => {}
         }
     }
@@ -1025,6 +1036,7 @@ impl Device for Analyser<'_> {
     }
 
     fn save_state(&mut self) {
+        self.text_clips.save();
         self.saved.push(Held {
             clip: self.clip,
             soft: self.soft,
@@ -1032,6 +1044,7 @@ impl Device for Analyser<'_> {
     }
 
     fn restore_state(&mut self) {
+        self.text_clips.restore();
         if let Some(held) = self.saved.pop() {
             self.clip = held.clip;
             self.soft = held.soft;
@@ -1117,6 +1130,7 @@ impl Device for Analyser<'_> {
         if self.painting() && self.scope.xobject_has_soft_mask(name) {
             self.transparency = true;
         }
+        self.text_clips.enter();
         self.saved.push(Held {
             clip: self.clip,
             soft: self.soft,
@@ -1129,6 +1143,7 @@ impl Device for Analyser<'_> {
     }
 
     fn end_form(&mut self, _id: u64) {
+        self.text_clips.leave();
         if let Some(Some(outer)) = self.forms.pop() {
             self.scope = outer;
         }
@@ -1197,6 +1212,7 @@ impl Device for Analyser<'_> {
         if !self.admission.begin_soft_mask() {
             return false;
         }
+        self.text_clips.enter();
         // What the mask reads outside `/G`'s box: `/BC`'s luminosity through
         // `/TR` for a luminosity mask, zero for an alpha one — the renderer's
         // `outside`, by the same arithmetic.
@@ -1237,6 +1253,7 @@ impl Device for Analyser<'_> {
             self.scope = outer;
         }
         self.admission.end_soft_mask();
+        self.text_clips.leave();
         self.saved.truncate(frame.saved);
         self.clip = frame.held.clip;
         // The mask the `gs` replaced is gone, not restored (11.6.5.1): the new
@@ -1409,8 +1426,7 @@ impl AppearanceDevice for Analyser<'_> {
         let clip = std::mem::replace(&mut self.clip, Area::Everywhere);
         let soft = self.soft.take();
         self.pushed.push((outer, Held { clip, soft }));
-        self.text_clip = None;
-        self.text_clip_requested = false;
+        self.text_clips = TextObjects::default();
     }
 
     fn pop_scope(&mut self) {
@@ -1418,6 +1434,7 @@ impl AppearanceDevice for Analyser<'_> {
             self.scope = outer;
             self.clip = held.clip;
             self.soft = held.soft;
+            self.text_clips = TextObjects::default();
         }
     }
 

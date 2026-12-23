@@ -1592,7 +1592,15 @@ force, its caps, joins, miter limit and dashes included, as a stroked path does
 (`a_stroked_glyph_is_drawn_with_the_pen_in_force`), and `to_svg` and
 `Page::analysis` take the same one. A text object that selects a
 clipping mode and produces no glyphs clips everything away — spec-correct,
-and reported, because it usually means the glyphs could not be resolved.
+and reported, because it usually means the glyphs could not be resolved. Each
+gathers its own glyphs alone (`TextObjects`): what a Type 3 glyph's procedure or a
+soft mask's group shows while one is open, in text objects of its own, clips what
+that draws, and a text object that a `Q` or its stream's end closes before an `ET`
+clips nothing (`a_text_object_clips_by_its_own_glyphs`). A glyph in a hidden layer is
+gathered like any other and paints nothing, for the graphics state past a layer is
+the same whether the layer is shown or not (8.11.3.2,
+`hidden_text_clips_what_follows_its_layer`). `to_svg`, `Page::analysis` and the text
+layer's clip flags read them so too.
 
 **A filled glyph is drawn from a mask of its own** (`glyph.rs`,
 [design/performance.md](../design/performance.md), P-06). In mode 0, in a

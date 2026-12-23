@@ -17,6 +17,7 @@ use std::sync::Arc;
 use crate::device::{Device, Glyph, GlyphQueries, MarkedProps, OutlineMatch, PathSegment};
 use crate::plain::{PlainText, PlainTextOptions};
 use crate::state::{GraphicsState, Matrix, TextRenderMode};
+use crate::text_objects::TextObjects;
 use crate::words::{reads_right_to_left, word_break, WordBreak};
 
 /// Four corners, in device space (9.4.4).
@@ -988,19 +989,18 @@ const MAX_SAVED_CLIPS: usize = 1 << 10;
 /// a form's entry and exit putting back the clip and the saved stack's depth
 /// as they were, and a text object that showed a glyph in a clipping mode (4
 /// to 7) making the clip [`Clip::Shaped`] at its `ET`, where 9.3.6 adds the
-/// glyphs to it. The text device keeps one, and a device beside it reads
+/// glyphs to it ([`TextObjects`]). The text device keeps one, and a device beside it reads
 /// that one ([`TextDevice::clip`]).
 #[derive(Clone, Debug)]
 pub struct ClipStack {
     clip: Clip,
     saved: Vec<Clip>,
-    /// Each open form's entry: how deep `saved` was, the clip in force and
-    /// whether the text object open showed a clipping glyph.
-    forms: Vec<(usize, Clip, bool)>,
+    /// Each open form's entry: how deep `saved` was and the clip in force.
+    forms: Vec<(usize, Clip)>,
     /// Forms opened past [`MAX_SAVED_CLIPS`], whose ends put back nothing.
     forms_unrecorded: usize,
     /// Whether the text object open showed a glyph in a clipping mode.
-    clipping_text: bool,
+    clipping_text: TextObjects<bool>,
 }
 
 impl Default for ClipStack {
@@ -1010,7 +1010,7 @@ impl Default for ClipStack {
             saved: Vec::new(),
             forms: Vec::new(),
             forms_unrecorded: 0,
-            clipping_text: false,
+            clipping_text: TextObjects::default(),
         }
     }
 }
@@ -1027,10 +1027,12 @@ impl ClipStack {
         if self.saved.len() < MAX_SAVED_CLIPS {
             self.saved.push(self.clip);
         }
+        self.clipping_text.save();
     }
 
     /// `Q`: the clip the matching `q` saved put back.
     pub fn restore(&mut self) {
+        self.clipping_text.restore();
         if let Some(clip) = self.saved.pop() {
             self.clip = clip;
         }
@@ -1047,9 +1049,9 @@ impl ClipStack {
     /// back the form's own last `q` and leave its `/BBox` clipping the rest
     /// of the page.
     pub fn begin_form(&mut self) {
+        self.clipping_text.enter();
         if self.forms.len() < MAX_SAVED_CLIPS {
-            self.forms
-                .push((self.saved.len(), self.clip, self.clipping_text));
+            self.forms.push((self.saved.len(), self.clip));
         } else {
             self.forms_unrecorded = self.forms_unrecorded.saturating_add(1);
         }
@@ -1057,25 +1059,30 @@ impl ClipStack {
 
     /// The form [`ClipStack::begin_form`] began has run.
     pub fn end_form(&mut self) {
+        self.clipping_text.leave();
         if self.forms_unrecorded > 0 {
             self.forms_unrecorded -= 1;
-        } else if let Some((depth, clip, clipping_text)) = self.forms.pop() {
+        } else if let Some((depth, clip)) = self.forms.pop() {
             self.saved.truncate(depth);
             self.clip = clip;
-            self.clipping_text = clipping_text;
         }
+    }
+
+    /// `BT`: a text object that gathers its own clipping glyphs.
+    pub fn begin_text(&mut self) {
+        self.clipping_text.begin();
     }
 
     /// A glyph shown in render mode `mode`, which a clipping mode adds to
     /// the clip at the text object's end (9.3.6).
     pub fn show(&mut self, mode: TextRenderMode) {
-        self.clipping_text |= mode.clips();
+        *self.clipping_text.gathered() |= mode.clips();
     }
 
     /// `ET`: the glyphs a clipping mode showed added to the clip, which a
     /// rectangle does not describe.
     pub fn end_text(&mut self) {
-        if std::mem::take(&mut self.clipping_text) {
+        if self.clipping_text.end() {
             self.clip = Clip::Shaped;
         }
     }
@@ -2590,6 +2597,10 @@ impl Device for TextDevice {
         }
     }
 
+    fn begin_text(&mut self) {
+        self.clips.begin_text();
+    }
+
     fn end_text(&mut self) {
         // **A text object's end is not a line break.** It was, until gap 31's
         // milestone 9 made this build produce the counter-example: a PDF string
@@ -2618,10 +2629,13 @@ impl TextDevice {
     fn show(&mut self, glyph: &Glyph, state: &GraphicsState, type3: bool) {
         // Every glyph handed counts toward the next one's place, the ones
         // dropped among them ([`TextChar::glyph`]); and every glyph shown in
-        // a clipping mode clips at the text object's end, whatever reads it.
+        // a clipping mode clips at the text object's end, whatever reads it,
+        // but one of a Type 3 font, which no mode has an effect on (9.3.6).
         let ordinal = self.shown;
         self.shown = self.shown.saturating_add(1);
-        self.clips.show(state.text.render_mode);
+        if !type3 {
+            self.clips.show(state.text.render_mode);
+        }
         if self.artifacts > 0 && !self.keep_artifacts {
             return;
         }
@@ -3131,7 +3145,8 @@ mod tests {
     /// The clip stack intersects each clip added, puts the saved one back at
     /// `Q`, and puts a form's clip and depth back where it ends, whatever
     /// the form left open; a text object that showed a clipping glyph leaves
-    /// the clip shaped at its `ET`, until the `Q` that restores it.
+    /// the clip shaped at its `ET`, until the `Q` that restores it, and one
+    /// inside another at its own.
     #[test]
     fn the_clip_stack_keeps_the_clip_in_force() {
         let rect = |x0: f64, y0: f64, x1: f64, y1: f64| {
@@ -3172,6 +3187,23 @@ mod tests {
         assert_eq!(clips.clip(), Clip::Shaped);
         clips.restore();
         assert_eq!(clips.clip(), Clip::Rect(0.0, 0.0, 100.0, 100.0));
+        clips.save();
+        clips.begin_text();
+        clips.show(TextRenderMode::Clip);
+        for shows in [TextRenderMode::Fill, TextRenderMode::Clip] {
+            clips.begin_form();
+            clips.begin_text();
+            clips.show(shows);
+            clips.end_text();
+            assert_eq!(clips.clip() == Clip::Shaped, shows.clips());
+            clips.begin_text();
+            clips.show(TextRenderMode::Clip);
+            clips.end_form();
+            assert_eq!(clips.clip(), Clip::Rect(0.0, 0.0, 100.0, 100.0));
+        }
+        clips.end_text();
+        assert_eq!(clips.clip(), Clip::Shaped);
+        clips.restore();
         clips.restore();
         assert_eq!(clips.clip(), Clip::Open);
         let quad = Quad {

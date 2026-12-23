@@ -144,7 +144,7 @@ use std::sync::Arc;
 use tinker_pdf_color::{ColorSpace, Function};
 use tinker_pdf_content::{
     interpret, replay, BlendMode, Device, Glyph, GraphicsState, Group, ImageRef, LineCap, LineJoin,
-    MarkedProps, MaskGroup, Matrix, PathSegment, TextRenderMode,
+    MarkedProps, MaskGroup, Matrix, PathSegment, TextObjects, TextRenderMode,
 };
 use tinker_pdf_cos::pages as cos_pages;
 use tinker_pdf_render::{
@@ -462,6 +462,14 @@ impl core::ops::Deref for Scope<'_> {
     }
 }
 
+/// What the glyphs a text object showed in a clipping mode clip by (9.3.6): their
+/// outlines, and whether there was any, whether or not it had one.
+#[derive(Default)]
+struct TextClip {
+    path: Vec<PathSegment>,
+    is_asked: bool,
+}
+
 /// One clip in force: its `<clipPath>`, and the path again in page space so
 /// a rasterised paint can be clipped as the page clips it.
 #[derive(Clone)]
@@ -505,8 +513,8 @@ struct Writer<'a> {
     next_id: u32,
     clips: Vec<ClipEntry>,
     saved: Vec<Vec<ClipEntry>>,
-    text_clip: Vec<PathSegment>,
-    text_clip_requested: bool,
+    /// What a text object adds to the clip at its `ET` (9.3.6).
+    text_clips: TextObjects<TextClip>,
     marked: Vec<bool>,
     hidden: u32,
     groups: usize,
@@ -558,8 +566,7 @@ impl<'a> Writer<'a> {
             next_id: 0,
             clips: Vec::new(),
             saved: Vec::new(),
-            text_clip: Vec::new(),
-            text_clip_requested: false,
+            text_clips: TextObjects::default(),
             marked: Vec::new(),
             hidden: 0,
             groups: 0,
@@ -679,14 +686,14 @@ impl<'a> Writer<'a> {
     fn push_resources(&mut self, resources: Arc<PageResources>) {
         let outer = std::mem::replace(&mut self.glyphs, Scope::Owned(resources));
         self.pushed.push((outer, std::mem::take(&mut self.clips)));
-        self.text_clip.clear();
-        self.text_clip_requested = false;
+        self.text_clips = TextObjects::default();
     }
 
     fn pop_resources(&mut self) {
         if let Some((outer, clips)) = self.pushed.pop() {
             self.glyphs = outer;
             self.clips = clips;
+            self.text_clips = TextObjects::default();
         }
     }
 
@@ -1311,15 +1318,17 @@ const THINNEST: f64 = 0.8;
 
 impl Device for Writer<'_> {
     fn show_glyph(&mut self, glyph: &Glyph, state: &GraphicsState) {
-        if self.hidden > 0 {
-            return;
-        }
         let mode = state.text.render_mode;
         if matches!(mode, TextRenderMode::Invisible) || (!mode.paints() && !mode.clips()) {
             return;
         }
+        // In a hidden layer it paints nothing, and clips as it would in one that
+        // is shown (8.11.3.2).
+        if self.hidden > 0 && !mode.clips() {
+            return;
+        }
         if mode.clips() {
-            self.text_clip_requested = true;
+            self.text_clips.gathered().is_asked = true;
         }
         let Some(outline) = self.glyphs.outline(glyph.font_id, glyph.code) else {
             // As the renderer counts it: every glyph but one whose text is
@@ -1335,27 +1344,26 @@ impl Device for Writer<'_> {
             return;
         }
         let path = glyph_path(&outline, &glyph.transform);
-        if mode.fills() {
+        if mode.fills() && self.hidden == 0 {
             self.fill(&path, false, state);
         }
-        if mode.strokes() {
+        if mode.strokes() && self.hidden == 0 {
             self.stroke(&path, state);
         }
         if mode.clips() {
-            self.text_clip.extend(path);
+            self.text_clips.gathered().path.extend(path);
         }
     }
 
     fn begin_text(&mut self) {
-        self.text_clip.clear();
-        self.text_clip_requested = false;
+        self.text_clips.begin();
     }
 
     fn end_text(&mut self) {
-        if !std::mem::take(&mut self.text_clip_requested) {
+        let TextClip { path, is_asked } = self.text_clips.end();
+        if !is_asked {
             return;
         }
-        let path = std::mem::take(&mut self.text_clip);
         // 9.3.6: no glyph, so the clip is empty and clips everything away —
         // spec-correct, and named as the renderer names it.
         if path.is_empty() {
@@ -1392,10 +1400,12 @@ impl Device for Writer<'_> {
     }
 
     fn save_state(&mut self) {
+        self.text_clips.save();
         self.saved.push(self.clips.clone());
     }
 
     fn restore_state(&mut self) {
+        self.text_clips.restore();
         if let Some(clips) = self.saved.pop() {
             self.clips = clips;
         }
@@ -1507,6 +1517,7 @@ impl Device for Writer<'_> {
     }
 
     fn begin_form(&mut self, _id: u64, name: &[u8]) -> bool {
+        self.text_clips.enter();
         self.saved.push(self.clips.clone());
         let nested = self.glyphs.form_resources(name);
         self.form_scopes
@@ -1516,6 +1527,7 @@ impl Device for Writer<'_> {
     }
 
     fn end_form(&mut self, _id: u64) {
+        self.text_clips.leave();
         self.form_names.pop();
         if let Some(Some(outer)) = self.form_scopes.pop() {
             self.glyphs = outer;

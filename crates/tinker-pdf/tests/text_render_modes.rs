@@ -6,11 +6,13 @@
 //! was documented and unit-tested, and was called by nothing outside its own
 //! test.
 
+mod render_support;
 mod written_support;
 
 use std::sync::Arc;
 
-use tinker_pdf::{Document, RenderOptions, SimpleFontProvider};
+use render_support::{raw_pdf, raw_stream};
+use tinker_pdf::{CharFlags, Document, RenderOptions, SimpleFontProvider, SvgOptions};
 use tinker_pdf_cos::DocumentBuilder;
 
 /// A face whose every glyph from 32 up is a filled 700-unit box, so "did this
@@ -284,4 +286,127 @@ fn built(label: &str, builder: tinker_pdf::DocumentBuilder) -> Vec<u8> {
     let bytes = builder.finish();
     written_support::authored(label, &bytes);
     bytes
+}
+
+/// A page 60 points a side in the boxy face, `/F0`, whose content is `content`. `/T3`
+/// is a Type 3 font whose one glyph, as wide as nothing, shows text of its own;
+/// `/White` sets a soft mask that lets everything through, whose group shows some
+/// too; `/Off` is a layer that is hidden and `/On` one that is not.
+fn drawn_among(content: &str) -> Document {
+    let own = "/Resources << /Font << /F0 5 0 R >> >>";
+    let layer = |name: &str| format!("<< /Type /OCG /Name ({name}) >>").into_bytes();
+    let objects = [
+        b"<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [9 0 R 10 0 R] \
+          /D << /OFF [9 0 R] >> >> >>"
+            .to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 60 60] /Contents 4 0 R /Resources << \
+          /Font << /F0 5 0 R /T3 6 0 R >> /Properties << /Off 9 0 R /On 10 0 R >> \
+          /ExtGState << /White << /SMask << /S /Luminosity /G 8 0 R >> >> >> >> >>"
+            .to_vec(),
+        raw_stream("", content.as_bytes()),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+        format!(
+            "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 9 9] /FontMatrix [1 0 0 1 0 0] {own} \
+             /CharProcs << /a 7 0 R >> /Encoding << /Differences [97 /a] >> /FirstChar 97 \
+             /LastChar 97 /Widths [0] >>"
+        )
+        .into_bytes(),
+        raw_stream("", b"0 0 d0 BT /F0 5 Tf (A) Tj ET"),
+        raw_stream(
+            &format!(
+                "/Subtype /Form /BBox [0 0 60 60] {own} \
+                 /Group << /S /Transparency /CS /DeviceGray >>"
+            ),
+            b"1 g 0 0 60 60 re f BT /F0 5 Tf (A) Tj ET",
+        ),
+        layer("off"),
+        layer("on"),
+    ];
+    Document::open(raw_pdf(&objects))
+        .expect("it opens")
+        .with_fonts(Arc::new(SimpleFontProvider::new(boxy_font())))
+}
+
+/// What clips the red fill that `document` ends with, as each reading of the page
+/// has it: the picture, the box of what is marked, and the path in an SVG of it.
+fn clipped_by(document: &Document) -> (Vec<u8>, String, Option<String>) {
+    let page = document.page(0).expect("a page");
+    let options = RenderOptions::default();
+    let marks = format!("{:?}", page.analysis(&options).marks);
+    let svg = page.to_svg(&SvgOptions::default()).markup;
+    let attribute = |from: &str, name: &str| {
+        let (_, value) = from.split_once(&format!("{name}=\""))?;
+        value.split_once('"').map(|(value, _)| value.to_string())
+    };
+    let fill = svg.rfind("fill=\"#ff0000\"").expect("the fill");
+    let fill = &svg[svg[..fill].rfind('<').expect("its element")..];
+    let clip = fill.split_once("url(#").and_then(|(before, clip)| {
+        // Of the element itself.
+        (!before.contains('>')).then(|| clip.split_once(')').map(|(id, _)| id.to_string()))?
+    });
+    let path = clip.map(|id| {
+        let (_, made) = svg.split_once(&format!("id=\"{id}\"")).expect("its clip");
+        attribute(made, " d").expect("its path")
+    });
+    (page.render(&options).data, marks, path)
+}
+
+/// A text object clips by the glyphs it showed itself: not by what a glyph's
+/// procedure or a mask's group shows in text objects of their own while it is open,
+/// which clips what they draw, and by all of its own.
+#[test]
+fn a_text_object_clips_by_its_own_glyphs() {
+    let page = |mode: u32, shown: &str| {
+        drawn_among(&format!(
+            "BT /F0 20 Tf {mode} Tr 5 5 Td {shown} ET 1 0 0 rg 0 0 60 60 re f \
+             BT /F0 9 Tf 0 Tr 0 g 5 45 Td (A) Tj ET"
+        ))
+    };
+    let alone = page(7, "(AA) Tj");
+    let (picture, marks, path) = clipped_by(&alone);
+    assert!(path.is_some(), "it clips");
+    let is_red = |p: &&[u8]| p[0] > 240 && p[1] < 16;
+    let red = picture.chunks_exact(3).filter(is_red).count();
+    assert!((300..500).contains(&red), "two boxes of 14 a side: {red}");
+    let last_flags = |document: &Document| {
+        let page = document.page(0).expect("a page");
+        let text = page.text();
+        let chars = text.lines().into_iter().flat_map(|line| &line.chars);
+        chars.last().expect("the last character").flags
+    };
+    // No mode has an effect on a glyph of a Type 3 font (9.3.6).
+    for unclipped in [page(0, "(AA) Tj"), page(7, "/T3 1 Tf (a) Tj")] {
+        assert!(clipped_by(&unclipped).2.is_none());
+        assert!(!last_flags(&unclipped).contains(CharFlags::CLIP_UNKNOWN));
+    }
+    let whole = (picture, marks, path);
+    for between in ["/T3 1 Tf (a) Tj", "/White gs", "/White gs /T3 1 Tf (a) Tj"] {
+        let shown = page(7, &format!("(AA) Tj {between}"));
+        assert!(clipped_by(&shown) == whole, "{between}");
+        assert!(
+            last_flags(&shown).contains(CharFlags::CLIP_UNKNOWN),
+            "{between}"
+        );
+    }
+}
+
+/// 8.11.3.2: past a hidden layer the graphics state is what it would be past the
+/// same one shown, so its text clips what follows it and paints nothing.
+#[test]
+fn hidden_text_clips_what_follows_its_layer() {
+    let page = |layer: &str, mode: u32, text: &str| {
+        drawn_among(&format!(
+            "/OC /{layer} BDC BT /F0 40 Tf {mode} Tr 5 10 Td 0 0 1 rg ({text}) Tj ET EMC \
+             1 0 0 rg 0 0 60 60 re f"
+        ))
+    };
+    let shown = clipped_by(&page("On", 7, "A"));
+    assert!(shown.2.is_some());
+    // The mode that fills too fills nothing where it is hidden.
+    for mode in [4, 5, 6, 7] {
+        assert!(clipped_by(&page("Off", mode, "A")) == shown, "{mode} Tr");
+    }
+    // And one that shows nothing there is to clip by clips everything away.
+    assert_eq!(clipped_by(&page("Off", 7, "\\001")).1, "None");
 }

@@ -39,7 +39,7 @@ use tinker_pdf_color::{ColorSpace, Function};
 use tinker_pdf_content::{
     ColorFamily, ColorantTints, Device, EventKind, Glyph, GraphicsState, Halftone, ImageRef,
     LineCap as ContentCap, LineJoin as ContentJoin, Matrix, PathSegment, RenderingIntent,
-    StoredParameters, Transfer,
+    StoredParameters, TextObjects, Transfer,
 };
 
 use tinker_pdf_font::Outline;
@@ -1564,6 +1564,28 @@ struct Pushed<'g> {
     held: Held,
 }
 
+/// What the glyphs a text object showed in the clipping modes 4 to 7 add to the
+/// clip at its `ET` (9.3.6).
+#[derive(Default)]
+struct TextClip {
+    /// Their outlines.
+    path: Option<Path>,
+    /// Whether any glyph of it *selected* a clipping mode, whether or not its
+    /// outline could be found.
+    ///
+    /// Separate from `path` because the two answer different questions. A text
+    /// object that clips and shows nothing must clip everything away; keying
+    /// that off the accumulated path alone cannot tell "clipped to nothing" from
+    /// "never clipped".
+    is_asked: bool,
+    /// The flatness every glyph in `path` was shown at, while they share one: the
+    /// accumulated outlines are flattened at it at `ET`, as one fill.
+    tolerance: Option<f64>,
+    /// Whether `path` already holds its glyphs flattened, each at its own
+    /// flatness, because two of them were shown at different ones.
+    is_flat: bool,
+}
+
 /// An implicit knockout group that keeps no buffer of its own (11.4.6): a
 /// text object's under `/TK` (9.3.8), or a path's fill and stroke (11.7.4.4).
 /// Its elements composite onto the canvas the group began on, each against
@@ -2321,22 +2343,8 @@ pub struct Renderer<'g> {
     depth_refused: bool,
     /// Glyphs shown and outlines painted, for [`Renderer::finish_counted`].
     counts: RenderCounts,
-    /// Glyph outlines accumulated by text clipping modes 4–7, applied at `ET`.
-    text_clip: Option<Path>,
-    /// Whether any glyph in this text object *selected* a clipping mode,
-    /// whether or not its outline could be found.
-    ///
-    /// Separate from `text_clip` because the two answer different questions.
-    /// A text object that clips and shows nothing must clip everything away;
-    /// keying that off the accumulated path alone cannot tell "clipped to
-    /// nothing" from "never clipped".
-    text_clip_requested: bool,
-    /// The flatness every glyph in `text_clip` was shown at, while they share
-    /// one: the accumulated outlines are flattened at it at `ET`, as one fill.
-    text_clip_tolerance: Option<f64>,
-    /// Whether `text_clip` already holds its glyphs flattened, each at its
-    /// own flatness, because two of them were shown at different ones.
-    text_clip_flat: bool,
+    /// What each text object open adds to the clip at its `ET`.
+    text_clips: TextObjects<TextClip>,
     /// The answers to the interpreter's three questions, and what they
     /// depend on: marked-content visibility, how many groups and masks are
     /// open, and the group-buffer budget.
@@ -3002,10 +3010,7 @@ impl<'g> Renderer<'g> {
             nested_budget_spent: false,
             depth_refused: false,
             counts: RenderCounts::default(),
-            text_clip: None,
-            text_clip_requested: false,
-            text_clip_tolerance: None,
-            text_clip_flat: false,
+            text_clips: TextObjects::default(),
             run: None,
             pushed_scopes: Vec::new(),
             form_scopes: Vec::new(),
@@ -3282,6 +3287,7 @@ impl<'g> Renderer<'g> {
     fn entered_stream(&mut self, entered: bool) {
         if entered {
             self.text_streams.push(self.text_depth);
+            self.text_clips.enter();
         }
     }
 
@@ -3291,6 +3297,7 @@ impl<'g> Renderer<'g> {
         if let Some(at) = self.text_streams.pop() {
             self.text_depth = at;
             self.text_objects_end_at(at);
+            self.text_clips.leave();
         }
     }
 
@@ -4133,10 +4140,7 @@ impl<'g> Renderer<'g> {
     fn end_text_objects(&mut self) {
         self.text_depth = 0;
         self.text_objects_end_at(0);
-        self.text_clip = None;
-        self.text_clip_requested = false;
-        self.text_clip_tolerance = None;
-        self.text_clip_flat = false;
+        self.text_clips = TextObjects::default();
     }
 
     /// Where the page's pixels are, and which of them this render has.
@@ -8661,13 +8665,14 @@ impl Renderer<'_> {
         // Ends the image run: a run only holds while nothing else draws,
         // which is what keeps its clip, soft mask and alpha constant.
         self.flush_run();
-        // Before the clipping mode is recorded, and before the outline is
-        // looked for. A glyph in a hidden layer must not add to the text
-        // clip -- 9.3.6's modes 4 to 7 would otherwise let an invisible
-        // layer clip away the visible ones -- and must not be counted as an
-        // unreadable font, which is a warning about a page that is missing
-        // something rather than about one that is doing as it was told.
-        if self.skips_paint() {
+        // Before the outline is looked for: a glyph in a hidden layer must not
+        // be counted as an unreadable font, which is a warning about a page
+        // that is missing something rather than about one that is doing as it
+        // was told. One in a clipping mode goes on, to add to the text clip
+        // and paint nothing: the clip is graphics state, which is the same
+        // past a layer whether that is shown or not (8.11.3.2).
+        let paints = !self.skips_paint();
+        if !paints && !(self.hidden() && state.text.render_mode.clips()) {
             return;
         }
         let painting = self.painting(state);
@@ -8691,7 +8696,7 @@ impl Renderer<'_> {
         // the page painted at full strength. With no bundled faces, that is
         // the default configuration rather than an edge case.
         if mode.clips() {
-            self.text_clip_requested = true;
+            self.text_clips.gathered().is_asked = true;
         }
 
         let Some(outline) = self.glyphs.outline(glyph.font_id, glyph.code) else {
@@ -8719,8 +8724,9 @@ impl Renderer<'_> {
             return;
         }
         // From here the glyph is painted, by its mask or by its path, unless
-        // its mode only clips.
-        if mode.paints() {
+        // its mode only clips or its layer is hidden.
+        let paints = paints && mode.paints();
+        if paints {
             tally(&mut self.counts.drawn_glyphs);
         }
 
@@ -8950,7 +8956,7 @@ impl Renderer<'_> {
                 glyph::darkening(combined.a, combined.b, combined.c, combined.d);
             path = path.offset(horizontal, vertical);
         }
-        if mode.paints() {
+        if paints {
             self.counts.outlines_filled = self.counts.outlines_filled.saturating_add(1);
         }
 
@@ -8968,7 +8974,7 @@ impl Renderer<'_> {
         // one object (11.7.4.4).
         let style = || stroke_style(state);
         let floor = self.thinnest(true);
-        match (mode.fills(), mode.strokes()) {
+        match (paints && mode.fills(), paints && mode.strokes()) {
             (true, true) => {
                 self.fill_and_stroke(&path, FillRule::NonZero, state, style(), floor);
             }
@@ -8993,22 +8999,21 @@ impl Renderer<'_> {
             // exactly as one fill; once two differ, what is held is
             // flattened at its own and every glyph after at its own.
             let tolerance = self.tolerance;
-            let shared = self
-                .text_clip_tolerance
+            let clip = self.text_clips.gathered();
+            let shared = clip
+                .tolerance
                 .is_none_or(|held| held.to_bits() == tolerance.to_bits());
-            if shared && !self.text_clip_flat {
-                self.text_clip_tolerance = Some(tolerance);
-                self.text_clip.get_or_insert_with(Path::new).extend(&path);
+            if shared && !clip.is_flat {
+                clip.tolerance = Some(tolerance);
+                clip.path.get_or_insert_with(Path::new).extend(&path);
             } else {
-                if !self.text_clip_flat {
-                    if let (Some(held), Some(at)) =
-                        (self.text_clip.take(), self.text_clip_tolerance.take())
-                    {
-                        self.text_clip = Some(polyline(&held, at));
+                if !clip.is_flat {
+                    if let (Some(held), Some(at)) = (clip.path.take(), clip.tolerance.take()) {
+                        clip.path = Some(polyline(&held, at));
                     }
-                    self.text_clip_flat = true;
+                    clip.is_flat = true;
                 }
-                self.text_clip
+                clip.path
                     .get_or_insert_with(Path::new)
                     .extend(&polyline(&path, tolerance));
             }
@@ -9141,12 +9146,14 @@ impl Device for Renderer<'_> {
         self.text_objects_end_at(self.text_depth.saturating_sub(1));
         let began = (self.bracket(), self.clip_stack.len());
         self.text_began.push(began);
+        self.text_clips.begin();
     }
 
     fn end_text(&mut self) {
         self.text_depth = self.text_depth.saturating_sub(1);
         // The object's knockout ends with it (9.3.8).
         self.text_objects_end_at(self.text_depth);
+        let clip = self.text_clips.end();
         // Ends the image run: a run only holds while nothing else draws,
         // which is what keeps its clip, soft mask and alpha constant.
         self.flush_run();
@@ -9165,13 +9172,12 @@ impl Device for Renderer<'_> {
         // at all should clip everything away. It does not here: nothing
         // records the mode unless a glyph reaches the device, so the clip
         // stays absent rather than becoming empty.
-        let requested = std::mem::take(&mut self.text_clip_requested);
-        let path = match self.text_clip.take() {
+        let path = match clip.path {
             Some(path) => path,
             // 9.3.6: a text object that selected a clipping mode and produced
             // no glyphs clips everything away. An empty path is the honest
             // answer; leaving the clip alone would paint the whole page.
-            None if requested => {
+            None if clip.is_asked => {
                 self.warnings.push(RenderWarning::EmptyTextClip);
                 Path::new()
             }
@@ -9179,10 +9185,9 @@ impl Device for Renderer<'_> {
         };
         // Each glyph at the flatness it was shown at: the one they share, or
         // already flattened each at its own.
-        if let Some(tolerance) = self.text_clip_tolerance.take() {
+        if let Some(tolerance) = clip.tolerance {
             self.tolerance = tolerance;
         }
-        self.text_clip_flat = false;
         let stop = self.stop_predicate();
         // The outlines the clip modes added are text, at the text level, as
         // the object they were shown in is.
@@ -9198,6 +9203,7 @@ impl Device for Renderer<'_> {
         let held = self.held();
         self.clip_stack.push(held);
         self.text_saves.push(self.text_depth);
+        self.text_clips.save();
         // The first save inside a knocked-out text object opens a Type 3
         // glyph's procedure (a `q` inside `BT` is no operator of a text
         // object's, 8.2): its paints are gathered into one element, which
@@ -9220,6 +9226,7 @@ impl Device for Renderer<'_> {
         if let Some(at) = self.text_saves.pop() {
             self.text_depth = self.text_depth.min(at);
         }
+        self.text_clips.restore();
         // Ruling 8: the soft mask is pixels and lives here rather than in the
         // graphics state, so `Q` has to put it back -- otherwise an `/SMask`
         // set inside `q ... Q` keeps masking everything drawn after the `Q`,
@@ -11109,7 +11116,7 @@ mod tests {
         };
         let glyphs = |r: &mut Renderer<'_>| {
             r.begin_text();
-            r.text_clip_requested = true;
+            r.text_clips.gathered().is_asked = true;
         };
         type Drive<'d> = &'d dyn Fn(&mut Renderer<'_>);
         let blank = |drive: Drive<'_>| {
@@ -11182,8 +11189,12 @@ mod tests {
             let clip = renderer.mask_pixels;
 
             // A text clip: the glyph outline accumulates and `ET` applies it.
-            renderer.text_clip_requested = true;
-            renderer.text_clip = Some(renderer.to_path(&square(200.0)));
+            let path = Some(renderer.to_path(&square(200.0)));
+            *renderer.text_clips.gathered() = TextClip {
+                path,
+                is_asked: true,
+                ..TextClip::default()
+            };
             renderer.end_text();
             (clip, renderer.mask_pixels - clip)
         };
@@ -14392,7 +14403,7 @@ mod tests {
         r.end_group();
         r.restore_state();
         r.begin_text();
-        r.text_clip_requested = true;
+        r.text_clips.gathered().is_asked = true;
         r.end_text();
         check(&r, "a text clip that clips everything away");
     }

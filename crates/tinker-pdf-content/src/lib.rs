@@ -38,6 +38,7 @@ pub mod serialize;
 pub mod splice;
 pub mod state;
 pub mod text;
+mod text_objects;
 pub mod tokenizer;
 pub mod transliterate;
 pub mod whole;
@@ -83,6 +84,7 @@ pub use text::{
     HeldBoxes, Quad, TextBlock, TextChar, TextDevice, TextLine, TextPage, TextWarning, Unmapped,
     WritingMode, FLUSH_EMS,
 };
+pub use text_objects::TextObjects;
 pub use tokenizer::{Token, Tokenizer};
 pub use word_boxes::{
     LineDirection, WordBlock, WordBox, WordBoxes, WordLine, WordPage, WordParagraph, TSV_HEADER,
