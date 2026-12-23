@@ -9,10 +9,10 @@ use std::rc::Rc;
 use tinker_pdf_content::text::FLUSH_EMS;
 use tinker_pdf_shape::bidi;
 
-use super::edges::middle;
+use super::edges::{middle, KERNED_EMS, TRACKED_EMS};
 use super::lines::{Atom, Breaker};
 use super::paragraph::Found;
-use super::pieces::{stood_beside, Apart, Body, Kept, Kind, Piece, Pieces};
+use super::pieces::{stood_beside, Apart, Body, Filling, Kept, Kind, Piece, Pieces};
 use super::setting::{Set, Share};
 use super::shaped::Styles;
 use super::stretch::Stood;
@@ -23,6 +23,11 @@ use crate::Alignment;
 /// How far something is moved that is not to be seen to be, in ems: what working out
 /// where it stands leaves.
 const STILL_EMS: f64 = 1e-6;
+
+/// How much more of what it adds a space may be stretched by than drawn in, and be as far
+/// from what it is by itself: as one of a third of an em may be stretched by a sixth of one
+/// and drawn in by a ninth.
+const STRETCHED: f64 = 1.5;
 
 /// Where a paragraph's new text has what shows it stand.
 pub(super) struct Laid {
@@ -73,6 +78,34 @@ enum Place {
     At(f64),
 }
 
+/// What is added to each space of a line, and to each place it could end at beside an
+/// ideograph, for it to end where the others do.
+#[derive(Clone, Copy, Debug)]
+struct Added {
+    each: Filling<f64>,
+    /// The place among those of the line of the last piece that stands where it does
+    /// whatever is before it.
+    after: usize,
+}
+
+/// The pieces of a line where they are to begin, in the order they stand.
+struct Stands {
+    pieces: Vec<(usize, Place)>,
+    /// Where the last of them to be seen ends.
+    to: f64,
+    /// What the line could be filled by after the last piece that stands where it does
+    /// whatever is before it, and the place of that among those of the line.
+    gives: Filling<usize>,
+    after: usize,
+}
+
+/// The pieces a line has something to see of up to the last there is, and the white space
+/// after it.
+struct Shown {
+    on: Vec<usize>,
+    after: Vec<usize>,
+}
+
 /// What a line may hold, from a piece on, as the layout crate's line breaking has it.
 struct Atoms {
     /// The next piece, and where what is before it ends.
@@ -83,6 +116,8 @@ struct Atoms {
     between: Vec<usize>,
     /// Each with the piece that is next after it.
     ready: VecDeque<(Atom, usize)>,
+    /// Whether the line is set as tight as any of the paragraph.
+    is_tight: bool,
     is_done: bool,
 }
 
@@ -103,9 +138,13 @@ impl Atoms {
                 Kind::Ink | Kind::Blank => {
                     let mut apart = 0.0;
                     if let Some(last) = self.last {
+                        let gives = pieces.gives(last, &self.between, at);
+                        let less = pieces.fills.filter(|_| self.is_tight).map_or(0.0, |fills| {
+                            fills.sum(gives, |give| give.usual - give.least)
+                        });
                         let gap = match pieces.apart(last, &self.between, at) {
-                            Apart::Still(distance) | Apart::By(distance) => distance,
-                            Apart::Until(until, least) => least.max(until - self.pen),
+                            Apart::Still(distance) | Apart::By(distance) => distance - less,
+                            Apart::Until(until, least) => (least - less).max(until - self.pen),
                         };
                         self.pen += gap;
                         let before = std::iter::once(last).chain(self.between.iter().copied());
@@ -120,7 +159,7 @@ impl Atoms {
                     self.between.clear();
                     let wide = apart + piece.wide;
                     let next = pieces.get(at + 1)?;
-                    let hyphen = next.filter(|next| next.kind == Kind::Hyphen && next.ends);
+                    let hyphen = next.filter(|next| next.is_hyphen());
                     let atom = match hyphen {
                         Some(hyphen) => {
                             ended = hyphen.ended;
@@ -149,8 +188,8 @@ struct Reflow<'s, 't> {
     side: Side,
     /// From where to where its box goes along the lines, as they read.
     room: (f64, f64),
-    /// Where a line begins, where one ends and where the middle of one is, unless it has a
-    /// place of its own.
+    /// Where a line begins, where one ends, that is filled or held to its end, and where the
+    /// middle of one is, unless it has a place of its own.
     start: f64,
     end: f64,
     middle: f64,
@@ -228,7 +267,14 @@ impl<'s, 't> Reflow<'s, 't> {
         let start = middle(goes_on.map(|(_, ink)| *ink).collect())
             .or_else(|| middle(after.iter().map(|(_, ink)| *ink).collect()))
             .or_else(|| lines.first().map(|first| first.from));
-        let end = middle(shown().map(|line| line.to).collect());
+        // Of those that are filled, where any is.
+        let filled = lines
+            .iter()
+            .enumerate()
+            .filter(|(at, line)| pieces.fills.is_some() && at + 1 < lines.len() && !line.is_ended);
+        let filled = filled.filter(|(_, line)| line.shows.is_some());
+        let end = middle(filled.map(|(_, line)| line.to).collect())
+            .or_else(|| middle(shown().map(|line| line.to).collect()));
         let halfway = middle(shown().map(|line| (line.from + line.to) / 2.0).collect());
         let room = match frame.rtl {
             true => (-frame.to, -frame.from),
@@ -289,7 +335,7 @@ impl<'s, 't> Reflow<'s, 't> {
                 break;
             }
             let start = own.take().unwrap_or_else(|| self.begins(at, number));
-            let (end, hyphen) = self.fill(at, start, self.measure(number, start))?;
+            let (end, hyphen) = self.holds(at, number, start, tail)?;
             self.place(number, at..end, hyphen, start)?;
             let ended = end.checked_sub(1).and_then(|last| self.pieces.made(last));
             let ended = ended.and_then(|last| last.ended);
@@ -340,6 +386,12 @@ impl<'s, 't> Reflow<'s, 't> {
         let (from, to) = self.room;
         let own = self.pieces.lines.get(number);
         match self.side {
+            // A line of the paragraph may end a little further on, in a mark or a kern.
+            Side::Start if self.pieces.fills.is_some() => {
+                let most = self.end + FLUSH_EMS * self.em;
+                let own = own.map_or(self.end, |own| own.to.min(most));
+                own.max(self.end) - start
+            }
             Side::Start => to - start,
             Side::End => own.map_or(self.end, |own| own.to.max(self.end)) - from,
             Side::Middle => {
@@ -349,9 +401,91 @@ impl<'s, 't> Reflow<'s, 't> {
         }
     }
 
+    /// Up to which piece the line `number` goes, which begins at `start` with the one at
+    /// `at`, and whether it ends in a hyphen; the words from `tail` on are the ones the
+    /// paragraph ends with.
+    ///
+    /// A line that is filled ends where one of the paragraph did, wherever that leaves what
+    /// follows as it was and fills this one no otherwise than the paragraph's are, or leaves
+    /// this one as it was. Else it holds as much as it does by itself, or what more there is
+    /// where the paragraph has lines set as tight, whichever has its spaces nearer to what
+    /// they are by themselves.
+    fn holds(
+        &mut self,
+        at: usize,
+        number: usize,
+        start: f64,
+        tail: usize,
+    ) -> Result<(usize, bool), EditError> {
+        let measure = self.measure(number, start);
+        let usual = self.fits(at, start, measure, false)?;
+        if self.pieces.fills.is_none() {
+            return Ok(usual);
+        }
+        let tight = self.fits(at, start, measure, true)?;
+        for end in (at + 1..=tight.0).rev() {
+            self.pieces.get(end)?;
+            let next = self.pieces.made(end);
+            let stays = next.is_some_and(|next| self.stays(next, number + 1, tail).is_some());
+            if !stays || !self.pieces.made(end - 1).is_some_and(|last| last.ends) {
+                continue;
+            }
+            let hyphen = self.ends_in_hyphen(end)?;
+            let stands = self.stands(at..end, hyphen, start);
+            if self.is_usual(&stands) {
+                return Ok((end, hyphen));
+            }
+        }
+        for end in usual.0..=tight.0 {
+            let hyphen = self.pieces.made(end - 1).is_some_and(Piece::is_hyphen);
+            let is_old = self.as_it_was(&self.shown(at..end, hyphen).on).is_some();
+            if is_old && self.pieces.made(end - 1).is_some_and(|last| last.ends) {
+                return Ok((end, hyphen));
+            }
+        }
+        // What is the last of the text or of a part of it takes no line of its own.
+        let ends = self.pieces.get(tight.0)?.is_none();
+        let last = tight
+            .0
+            .checked_sub(1)
+            .and_then(|last| self.pieces.made(last));
+        let ends = ends || last.is_some_and(|last| last.kind == Kind::End || last.ended.is_some());
+        if ends || tight.0 <= usual.0 {
+            return Ok(if ends { tight } else { usual });
+        }
+        let added = |(end, hyphen): (usize, bool)| {
+            let stands = self.stands(at..end, hyphen, start);
+            (self.end - stands.to) / stands.gives.all() as f64
+        };
+        let (more, less) = (added(usual), -added(tight));
+        // Nothing fills a line of one word.
+        let nearer = !more.is_finite() || STRETCHED * less <= more;
+        Ok(if nearer { tight } else { usual })
+    }
+
+    /// Whether the piece before the one at `end` is a hyphen a line may end in, which is
+    /// made ready to be shown then.
+    fn ends_in_hyphen(&mut self, end: usize) -> Result<bool, EditError> {
+        let Some(last) = end.checked_sub(1) else {
+            return Ok(false);
+        };
+        if !self.pieces.made(last).is_some_and(Piece::is_hyphen) {
+            return Ok(false);
+        }
+        while !self.pieces.hyphenate(last)? {}
+        Ok(true)
+    }
+
     /// Up to which piece a line goes that begins at `start` with the one at `at` and is
-    /// `measure` wide, and whether it ends in a hyphen.
-    fn fill(&mut self, at: usize, start: f64, measure: f64) -> Result<(usize, bool), EditError> {
+    /// `measure` wide, set as tight as any of the paragraph or as wide as nothing stretches
+    /// it, and whether it ends in a hyphen.
+    fn fits(
+        &mut self,
+        at: usize,
+        start: f64,
+        measure: f64,
+        is_tight: bool,
+    ) -> Result<(usize, bool), EditError> {
         loop {
             let mut atoms = Atoms {
                 at,
@@ -359,6 +493,7 @@ impl<'s, 't> Reflow<'s, 't> {
                 last: None,
                 between: Vec::new(),
                 ready: VecDeque::new(),
+                is_tight,
                 is_done: false,
             };
             let mut ends: Vec<usize> = Vec::new();
@@ -382,6 +517,120 @@ impl<'s, 't> Reflow<'s, 't> {
         }
     }
 
+    /// What the pieces `pieces` show as a line, which ends in the hyphen they end in or
+    /// shows none.
+    fn shown(&self, pieces: Range<usize>, hyphen: bool) -> Shown {
+        let end = pieces.end;
+        let is_kind = |at: usize, kind| {
+            let piece = self.pieces.made(at);
+            piece.is_some_and(|piece| piece.kind == kind)
+        };
+        let is_ink = |at: &usize| {
+            is_kind(*at, Kind::Ink) || hyphen && at + 1 == end && is_kind(*at, Kind::Hyphen)
+        };
+        let last = pieces.clone().rev().find(is_ink);
+        let split = last.map_or(pieces.start, |last| last + 1);
+        let on = (pieces.start..split).filter(|at| is_ink(at) || is_kind(*at, Kind::Blank));
+        let after = (split..end).filter(|at| is_kind(*at, Kind::Blank));
+        Shown {
+            on: on.collect(),
+            after: after.collect(),
+        }
+    }
+
+    /// The pieces `on`, of a line that goes up to the one at `end`, in the order they stand
+    /// on it.
+    fn in_order(&self, on: &[usize], end: usize) -> Vec<usize> {
+        let last = end.checked_sub(1).and_then(|last| self.pieces.made(last));
+        self.pieces.in_order(on, last.map_or(0, |last| last.of.end))
+    }
+
+    /// Where the pieces `pieces` stand on a line of theirs that begins at `start`, which ends
+    /// in the hyphen they end in or shows none, and which nothing fills.
+    fn stands(&self, pieces: Range<usize>, hyphen: bool, start: f64) -> Stands {
+        let end = pieces.end;
+        let order = self.in_order(&self.shown(pieces, hyphen).on, end);
+        self.stand(&order, start, None)
+    }
+
+    /// Whether what fills the line `stands` has, for that to end where the others do, is
+    /// what fills some of the paragraph's.
+    fn is_usual(&self, stands: &Stands) -> bool {
+        let Some(fills) = self.pieces.fills else {
+            return false;
+        };
+        let (left, give) = (self.end - stands.to, FLUSH_EMS * self.em);
+        let least = fills.sum(stands.gives, |give| give.least - give.usual);
+        let most = fills.sum(stands.gives, |give| give.most - give.usual);
+        left >= least - give && left <= most + give
+    }
+
+    /// Whether the line `line` of the paragraph is one that is filled: every one that goes
+    /// on to the next because it had to, and another where it ends with those, stretched.
+    fn was_filled(&self, line: usize) -> bool {
+        let lines = &self.pieces.lines;
+        let (Some(own), Some(fills)) = (lines.get(line), self.pieces.fills) else {
+            return false;
+        };
+        if line + 1 < lines.len() && !own.is_ended {
+            return true;
+        }
+        let is_wide = self.found.frame.lines.get(line).is_some_and(|edges| {
+            let more = |own: Option<f64>, usual: f64| own.map_or(0.0, |own| own - usual);
+            more(edges.space, fills.spaces.usual) > KERNED_EMS * self.em
+                || more(edges.tracking, fills.places.usual) > TRACKED_EMS * self.em
+        });
+        is_wide && (self.end - own.to).abs() <= FLUSH_EMS * self.em
+    }
+
+    /// Whether the line that goes up to the piece at `end` is to be filled: one that ends
+    /// there because it has to, and one that is the last or ends by itself where the
+    /// paragraph's last was, or the one that ended there.
+    fn is_filled(&mut self, end: usize) -> Result<bool, EditError> {
+        let goes_on = self.pieces.get(end)?.is_some();
+        let last = end.checked_sub(1).and_then(|last| self.pieces.made(last));
+        let last = last.filter(|last| goes_on && last.kind != Kind::End);
+        Ok(match last.map(|last| last.ended) {
+            Some(ended) => ended.is_none_or(|line| self.was_filled(line)),
+            None => self.was_filled(self.pieces.lines.len().saturating_sub(1)),
+        })
+    }
+
+    /// What is added to what fills the line `stands` has, for it to end where the others do
+    /// where it is to be filled, and not to go on past that where it is not.
+    fn added(&self, stands: &Stands, is_filled: bool) -> Option<Added> {
+        let fills = self.pieces.fills?;
+        let left = self.end - stands.to;
+        let gives = stands.gives;
+        if gives.all() == 0 || left == 0.0 || !is_filled && left > 0.0 {
+            return None;
+        }
+        let each = if left < 0.0 {
+            let part = -left / fills.sum(gives, |give| give.usual - give.least);
+            let part = if part.is_finite() { part.min(1.0) } else { 0.0 };
+            Filling {
+                spaces: part * (fills.spaces.least - fills.spaces.usual),
+                places: part * (fills.places.least - fills.places.usual),
+            }
+        } else {
+            // By its spaces, as far as the paragraph has them, and what is left by all.
+            let spaces = gives.spaces as f64;
+            let own = match gives.places {
+                0 => left,
+                _ => left.min(spaces * (fills.spaces.most - fills.spaces.usual)),
+            };
+            let rest = (left - own) / gives.all() as f64;
+            Filling {
+                spaces: rest + if gives.spaces > 0 { own / spaces } else { 0.0 },
+                places: rest,
+            }
+        };
+        Some(Added {
+            each,
+            after: stands.after,
+        })
+    }
+
     /// Has the pieces `shown` stand on the line `number`, which begins at `start` where that
     /// is what is known of it and ends in the hyphen they end in or shows none.
     fn place(
@@ -392,33 +641,26 @@ impl<'s, 't> Reflow<'s, 't> {
         start: f64,
     ) -> Result<(), EditError> {
         let end = shown.end;
-        let is_kind = |of: &Self, at: usize, kind| {
-            let piece = of.pieces.made(at);
-            piece.is_some_and(|piece| piece.kind == kind)
-        };
-        let is_ink = |at: &usize| {
-            is_kind(self, *at, Kind::Ink)
-                || hyphen && at + 1 == end && is_kind(self, *at, Kind::Hyphen)
-        };
-        let last = shown.clone().rev().find(is_ink);
-        let split = last.map_or(shown.start, |last| last + 1);
-        let on_line = (shown.start..split)
-            .filter(|at| is_ink(at) || is_kind(self, *at, Kind::Blank))
-            .collect::<Vec<usize>>();
-        let after = (split..end).filter(|at| is_kind(self, *at, Kind::Blank));
-        let after: Vec<usize> = after.collect();
-        for at in &on_line {
+        let Shown { on, after } = self.shown(shown.clone(), hyphen);
+        for at in &on {
             self.pieces.space(*at)?;
         }
+        if hyphen {
+            self.pieces.ends_in(end - 1);
+        }
+        let is_filled = self.is_filled(end)?;
 
         // A line that has all one had, and no more, is that line.
-        if let Some(line) = self.as_it_was(&on_line) {
-            let own = self.pieces.made(shown.start).and_then(Piece::kept);
-            let off = own.map_or(0.0, |own| start - own.from);
-            let still = self.side != Side::Start || off.abs() <= FLUSH_EMS * self.em;
+        let own = self.pieces.made(shown.start).and_then(Piece::kept);
+        let off = own.map_or(0.0, |own| start - own.from);
+        let still = self.side != Side::Start || off.abs() <= FLUSH_EMS * self.em;
+        let as_filled = |line: &usize| {
+            self.pieces.fills.is_none() || still && self.was_filled(*line) == is_filled
+        };
+        if let Some(line) = self.as_it_was(&on).filter(as_filled) {
             let off = if still { 0.0 } else { off };
             self.move_line(line, number, off);
-            let last = on_line.last().map(|at| (*at, Place::On(off)));
+            let last = on.last().map(|at| (*at, Place::On(off)));
             let hangs = self.hang(last, start, &after);
             let is_new = |(at, _): &(usize, Place)| {
                 let kept = self.pieces.made(*at).and_then(Piece::kept);
@@ -428,11 +670,11 @@ impl<'s, 't> Reflow<'s, 't> {
             self.set_down(hangs, number);
             return Ok(());
         }
-        let until = self.pieces.made(end - 1).map_or(0, |last| last.of.end);
-        let order = self.pieces.in_order(&on_line, until);
-        let (stands, to) = self.stand(&order, start);
+        let order = self.in_order(&on, end);
+        let stands = self.stand(&order, start, None);
+        let last = on.last().copied();
         // Inside the box, where that has the room for it.
-        let wide = to - start;
+        let wide = stands.to - start;
         let inside = |begins: f64| begins.min(self.room.1 - wide).max(self.room.0);
         let begins = match self.side {
             Side::Start => start,
@@ -441,10 +683,12 @@ impl<'s, 't> Reflow<'s, 't> {
             Side::Middle if wide > self.room.1 - self.room.0 => self.middle - wide / 2.0,
             Side::Middle => inside(self.middle - wide / 2.0),
         };
-        let mut stands = match self.side {
-            Side::Start => stands,
-            _ => self.stand(&order, begins).0,
+        let stands = match (self.side, self.added(&stands, is_filled)) {
+            (Side::Start, None) => stands,
+            (Side::Start, added) => self.stand(&order, begins, added),
+            _ => self.stand(&order, begins, None),
         };
+        let mut stands = stands.pieces;
         let hangs = self.hang(stands.last().copied(), begins, &after);
         stands.extend(hangs);
         self.set_down(stands, number);
@@ -479,12 +723,13 @@ impl<'s, 't> Reflow<'s, 't> {
     }
 
     /// Where the pieces `order`, as they stand on a line that begins at `start`, are to
-    /// begin, and where the last ends.
-    fn stand(&self, order: &[usize], start: f64) -> (Vec<(usize, Place)>, f64) {
+    /// begin, `added` to what it is filled by.
+    fn stand(&self, order: &[usize], start: f64, added: Option<Added>) -> Stands {
         let mut out: Vec<(usize, Place)> = Vec::with_capacity(order.len());
         let mut last: Option<(usize, Place)> = None;
         let mut between: Vec<usize> = Vec::new();
-        for at in order {
+        let (mut gives, mut after) = (Filling::<usize>::default(), 0);
+        for (rank, at) in order.iter().enumerate() {
             let Some(piece) = self.pieces.made(*at) else {
                 continue;
             };
@@ -499,18 +744,45 @@ impl<'s, 't> Reflow<'s, 't> {
                 continue;
             }
             let (_, end) = self.room_of(before, place);
+            let own = self.pieces.gives(before, &between, *at);
+            let more = added.filter(|added| rank > added.after).map(|added| {
+                own.spaces as f64 * added.each.spaces + own.places as f64 * added.each.places
+            });
+            let mut is_apart = false;
             let place = match (self.pieces.apart(before, &between, *at), place) {
                 (Apart::Still(_), Place::On(by)) => Place::On(by),
-                (Apart::Still(apart) | Apart::By(apart), _) => self.at(piece, end + apart),
-                (Apart::Until(until, least), _) => self.at(piece, until.max(end + least)),
+                (Apart::Still(apart) | Apart::By(apart), _) => {
+                    self.at(piece, end + apart + more.unwrap_or_default())
+                }
+                (Apart::Until(until, least), _) => {
+                    is_apart = more.is_none() && until > end + least;
+                    match is_apart {
+                        true => self.at(piece, until),
+                        false => self.at(piece, end + least + more.unwrap_or_default()),
+                    }
+                }
+            };
+            (gives, after) = match is_apart {
+                true => (Filling::default(), rank),
+                false => (
+                    Filling {
+                        spaces: gives.spaces + own.spaces,
+                        places: gives.places + own.places,
+                    },
+                    after,
+                ),
             };
             out.append(&mut self.hang(last, start, &between));
             between.clear();
             last = Some((*at, place));
             out.push((*at, place));
         }
-        let end = last.map_or(start, |(at, place)| self.room_of(at, place).1);
-        (out, end)
+        Stands {
+            pieces: out,
+            to: last.map_or(start, |(at, place)| self.room_of(at, place).1),
+            gives,
+            after,
+        }
     }
 
     /// Where the white space `blanks` stands after the piece `last`, or at `start` where

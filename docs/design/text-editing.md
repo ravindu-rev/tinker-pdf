@@ -171,15 +171,21 @@ from line to line, so a turned paragraph and a column read as any other.
 - The **leading** is the usual step from one baseline to the next: the middle one of
   the steps. A line alone has none of its own and is given 1.2 of an em.
 - The **word spacing** is the gap between words that no line stretched: in a justified
-  paragraph that of its last line, or the least gap where there is none there or that
-  line is filled as well. The gap of a line is the middle one of its gaps.
+  paragraph that of its last line. Where there is none there, or that line is filled as
+  well, it is what the spaces shown are as wide as in their font, with the spacing on
+  either side of them; and where no glyph shows one, the least gap. The gap of a line is
+  the middle one of its gaps.
 - The **alignment** is read from the edges, which are flush within a quarter of an em,
   as extraction's block alignment has it. The first of these that holds is it:
-  1. **justified**: every line but the last ends at the box's edge, every one but the
-     first begins with the others, and some line's gap is not the word spacing by more
-     than a kern beside a space makes it, or two of the filled lines have no gap at all,
-     as lines of Chinese have none. The first may be indented. Without that evidence the
-     lines happened to fill the box;
+  1. **justified**: every line but the last ends at the box's edge or ended though it had
+     room for more, every one but the first begins with the others, and one of those at
+     the edge was made to end there: its gap is not the word spacing by more than a kern
+     beside a space makes it, or its ideographs stand further apart than they do by
+     themselves, or it ends within a hundredth of an em of where another does and neither
+     has gaps as wide as a space is, or two of the lines have no gap at all, as lines of
+     Chinese have none. The first may be indented. Without that evidence the lines happened
+     to fill the box. A line that stops near the edge says nothing where more lines than
+     such ones are at it, two of them made to be: a line feed ended it;
   2. **left**: all begin at one edge;
   3. **right**: all end at the other;
   4. **centred**: all have one middle;
@@ -314,23 +320,35 @@ is held by its end or its middle stays inside the box as long as it fits it. Tra
 white space is outside of it, as every reader has it.
 
 **What stands beside what.** Two words that stood side by side and still do are as far
-apart as they were. Others are apart by what the white space between them says: a space is
-as wide as the paragraph's are, and one that is a place, wider than that by more than an
-em, has what comes after it stand where it did while there is room. Glyphs that say
-nothing, a bullet's for one, go with what they stood beside, and what comes after one
-that begins the paragraph stays where it was. Where nothing shows the spaces between the
-words, and their font has none, none is shown between the new ones either.
+apart as they were, less what filled the line they were on. Others are apart by what the
+white space between them says: a space is as wide as the paragraph's are, and one that
+is a place, wider than that by more than an em, has what comes after it stand where it
+did while there is room. Glyphs that say nothing, a bullet's for one, go with what they
+stood beside, and what comes after one that begins the paragraph stays where it was.
+Where nothing shows the spaces between the words, and their font has none, none is shown
+between the new ones either.
 
 **A hyphen is shown where a line ends in it.** A soft hyphen of the text takes up no room
 inside a line and shows nothing there. At a line's end it is shown by the font's own or by
 its `-`, in a sequence that states U+00AD (14.9.4), so that the text reads back as it was
 given. One the paragraph had where a line ended is gone with the end of that line.
 
-**A justified line is filled by its word spaces** (ED-02.9): each is the paragraph's word
-spacing and an equal share of what is left of the box. A line with no space in it, as a
-line of Chinese has none, shares it between the characters it could break between. The
-last line, and one that ends at a line feed, is set as the last line of the paragraph
-was: at the start, and stretched only where that was.
+**A justified line is filled by its word spaces**: each is as wide as the paragraph's
+word spacing and an equal share of what is left of the box. Ideographs have no space
+between them, and in a line with any each place it could end at beside one is widened as
+a space is: alone where the line has no space, and where it has some once those are as
+wide as the paragraph's widest. What comes after a place that is kept, as a tab's, is
+filled, and nothing before it is moved. A line with nothing to fill it by stands at the
+start. The last line, and one that ended by itself, is set as the paragraph's own was
+that ended there: at the start with the spaces a line has by itself, and filled only
+where that was.
+
+**It ends where one of the paragraph's did, if it can**: wherever that leaves all after it
+as it was, and has its own spaces between the narrowest and the widest the paragraph's
+lines have. Else it holds the words that fit it with the spaces they have by themselves,
+or as many more as fit it with those of the tightest of the paragraph's lines, whichever
+is nearer to what a space is by itself: one is stretched by half as much again as it is
+drawn in and is as far from that. No line is drawn in where none of the paragraph's is.
 
 **What fits.** The box is the paragraph's own, so a text that needs another line does not
 fit unless its last line has room. A caller that knows of more room gives an area, and

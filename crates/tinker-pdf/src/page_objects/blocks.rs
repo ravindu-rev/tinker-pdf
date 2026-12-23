@@ -10,7 +10,7 @@ use tinker_pdf_content::objects::{ObjectKind as Drawn, StreamObjects};
 use tinker_pdf_content::text::FLUSH_EMS;
 use tinker_pdf_layout::uax14::{opportunities, Tailoring};
 
-use super::edges::{alignment, both, middle, Edges, KERNED_EMS};
+use super::edges::{alignment, both, by_itself, middle, Edges, KERNED_EMS};
 use super::paragraph::{ideographic, Placed, Whose};
 use super::stretch::{boxes, standing, Along, Reading, Stating, Stood, Stretch};
 use super::ObjectKind;
@@ -36,6 +36,10 @@ const SIZE_GIVE: f64 = 0.1;
 /// How much more room a line has to have had than the word took that begins the next,
 /// in ems, for it to have ended before it had to.
 const TO_SPARE: f64 = 0.1;
+
+/// How much more room than the next word takes a line may have where whoever set the
+/// paragraph had its lines end evenly, in ems: with more it ended by itself.
+const EVENED: f64 = 3.0;
 
 /// How far in from the line above it a line begins that is indented, in ems, at
 /// the least.
@@ -385,6 +389,15 @@ pub(super) fn had_room(above: &Edges, room: f64, wide: f64, em: f64) -> bool {
     room > above.space.unwrap_or(WORD_SPACE * em) + wide + TO_SPARE * em
 }
 
+/// Whether a line at `above`, which left `room` of the lines' box, ended though it need not
+/// have: it had room for the first two words of `below`, the line after it, which reads as
+/// `reading`, or for the first of them and more than lines that are to end evenly leave.
+pub(super) fn ended_early(above: &Edges, room: f64, below: &Stretch, reading: &Reading) -> bool {
+    let [one, two] = [1, 2].map(|words| first_words(below, reading, words));
+    let em = below.baseline.tall;
+    had_room(above, room, two.min(one + EVENED * em), em)
+}
+
 /// A part of a line with no space in it as wide as one between two columns.
 struct Inked {
     from: f64,
@@ -553,8 +566,7 @@ fn at_two_places(edges: &[&Edges], read: &[(f64, f64)]) -> bool {
 fn divided(lines: &[Part]) -> Vec<usize> {
     let rtl = 2 * lines.iter().filter(|line| line.rtl).count() > lines.len();
     let edges: Vec<&Edges> = lines.iter().map(|line| &line.edges).collect();
-    let spaces = edges.iter().filter_map(|edges| edges.space);
-    let set = alignment(&edges, rtl, spaces.reduce(f64::min));
+    let set = alignment(&edges, &|_| false, rtl, by_itself(&edges, None));
     let read: Vec<(f64, f64)> = edges.iter().map(|edges| edges.read(rtl)).collect();
     // Whether they stand where they begin, not where they end or in the middle. Lines
     // that all fill the box, those that begin paragraphs indented, end at one place too.

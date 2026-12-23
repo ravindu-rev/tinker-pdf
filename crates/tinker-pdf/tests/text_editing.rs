@@ -487,7 +487,7 @@ fn an_alignment_is_told_by_edges_and_spaces() {
     /// A line of `/F0` at 10 points: where it begins, what it says, and where it is
     /// made to end, if it is.
     type Line<'l> = (f64, &'l str, Option<f64>);
-    fn set(lines: &[Line<'_>]) -> Paragraph {
+    fn set(lines: &[Line<'_>], spaced: bool) -> Paragraph {
         let (_, page) = page("a paragraph set", |page| {
             page.tagged(b"P", |page| {
                 for (line, (x, text, end)) in lines.iter().enumerate() {
@@ -496,7 +496,7 @@ fn an_alignment_is_told_by_edges_and_spaces() {
                     let room = end.map_or(0.0, |end| end - x - wide(text, "F0", 10.0));
                     let each = room / (words.len() - 1).max(1) as f64;
                     // As `Tw`, and by a number for the whole space.
-                    if line % 2 == 0 {
+                    if spaced && line % 2 == 0 {
                         let shown = format!("BT /F0 10 Tf {each} Tw {x} {y} Td ({text}) Tj ET");
                         page.raw(shown.as_bytes());
                     } else {
@@ -515,11 +515,16 @@ fn an_alignment_is_told_by_edges_and_spaces() {
     let one = "A line of the paragraph";
     let two = "which another one goes on after";
     let three = "and ends";
+    // Short of the edge by less than a word.
+    let long = "which one more goes on a longer way after";
     let full = Some(260.0);
+    // Nearly as long as the second, and a place that both end a little short of.
+    let near = "which goes on after another line";
+    let even = Some(203.5);
     let right = |text: &str| 260.0 - wide(text, "F0", 10.0);
     let centred = |text: &str| 160.0 - wide(text, "F0", 10.0) / 2.0;
     use Alignment::{Center, Justify, Left, Right};
-    let cases: [(&str, &[Line<'_>], Alignment); 13] = [
+    let cases: [(&str, &[Line<'_>], Alignment); 18] = [
         ("one line", &[(60.0, one, None)], Left),
         (
             "indented",
@@ -562,6 +567,41 @@ fn an_alignment_is_told_by_edges_and_spaces() {
             Justify,
         ),
         (
+            "two lines, one filled and one of a word",
+            &[(60.0, two, full), (60.0, "ends", None)],
+            Justify,
+        ),
+        (
+            "filled by little",
+            &[(60.0, two, even), (60.0, near, even), (60.0, three, None)],
+            Justify,
+        ),
+        (
+            "filled, and one that ended by itself",
+            &[
+                (60.0, two, full),
+                (60.0, three, None),
+                (60.0, two, full),
+                (60.0, one, None),
+            ],
+            Justify,
+        ),
+        (
+            "filled, and one that ended near the edge",
+            &[
+                (60.0, two, full),
+                (60.0, long, None),
+                (60.0, two, full),
+                (60.0, one, None),
+            ],
+            Justify,
+        ),
+        (
+            "one that fills the box among others",
+            &[(60.0, two, full), (60.0, long, None), (60.0, one, None)],
+            Left,
+        ),
+        (
             "two at the right",
             &[(right(one), one, None), (right(two), two, None)],
             Right,
@@ -586,20 +626,27 @@ fn an_alignment_is_told_by_edges_and_spaces() {
             Left,
         ),
     ];
+    let natural = wide(" ", "F0", 10.0);
     for (what, lines, alignment) in cases {
-        let paragraph = set(lines);
+        let paragraph = set(lines, true);
         assert_eq!(paragraph.alignment, alignment, "{what}");
         assert!((paragraph.leading - 12.0).abs() < 1e-9, "{what}");
-        // A space, and what the line that is stretched the least adds to it.
-        let added = |(x, text, end): &(f64, &str, Option<f64>)| {
-            let room = end.map_or(0.0, |end| end - x - wide(text, "F0", 10.0));
-            room / text.matches(' ').count() as f64
-        };
-        let least = lines.iter().map(added).fold(f64::INFINITY, f64::min);
         let space = paragraph.word_spacing.expect("it has words");
-        let expected = wide(" ", "F0", 10.0) + least;
-        assert!((space - expected).abs() < 1e-6, "{what}: {space}");
+        assert!((space - natural).abs() < 1e-6, "{what}: {space}");
     }
+
+    // Where nothing shows a space, and each line is filled, that is as wide as the line
+    // has it that is stretched the least.
+    let lines = [(60.0, one, full), (60.0, two, full), (60.0, near, full)];
+    let paragraph = set(&lines, false);
+    assert_eq!(paragraph.alignment, Justify);
+    let added = lines.map(|(x, text, _)| {
+        let room = 260.0 - x - wide(text, "F0", 10.0);
+        room / text.matches(' ').count() as f64
+    });
+    let least = natural + added.into_iter().fold(f64::INFINITY, f64::min);
+    let space = paragraph.word_spacing.expect("it has words");
+    assert!((space - least).abs() < 1e-6, "{space}");
 }
 
 /// A paragraph of a script with no spaces between words is filled where two of its
@@ -1885,6 +1932,55 @@ fn missing_glyphs_fall_back() {
     }
 }
 
+/// Asserts page 0 of `document` shows `lines` and nothing else, each in `/F0` at 10 points and
+/// 12 under the one before, from 300 on down: what each says, where it begins and how much
+/// wider than the face has it each of its spaces is. All of it is inside `area`, by where its
+/// glyphs stand and by what is drawn.
+#[track_caller]
+fn assert_set(document: &Document, lines: &[(String, f64, f64)], area: &Quad) {
+    let (x0, y0, x1, y1) = area.bounds();
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-4;
+    let mut glyphs = text_edit_support::seen(document, 0).into_iter();
+    for (at, (line, begins, each)) in lines.iter().enumerate() {
+        let y = 300.0 - 12.0 * at as f64;
+        let mut x = *begins;
+        for c in line.chars() {
+            let wide = width(&SANS, c) * 10.0;
+            if c == ' ' {
+                x += wide + each;
+                continue;
+            }
+            let glyph = glyphs.next().expect("another glyph");
+            assert_eq!(glyph.text, c.to_string(), "{line}");
+            let (from, to) = (glyph.at, glyph.to);
+            assert!(
+                near(from.0, x) && near(to.0, x + wide),
+                "{line}: {glyph:?}, {x}"
+            );
+            assert!(near(from.1, y - 2.0), "{line}: {glyph:?}, {y}");
+            assert!(
+                from.0 >= x0 - 1e-4 && to.0 <= x1 + 1e-4,
+                "{line}: {glyph:?}"
+            );
+            x += wide;
+        }
+    }
+    assert_eq!(glyphs.next(), None);
+
+    // And so does what is drawn: a point is a pixel.
+    let [picture, _] = text_edit_support::pictures(document, 0);
+    let (mut inked, height) = (0, f64::from(picture.height));
+    for (x, y) in (0..picture.height).flat_map(|y| (0..picture.width).map(move |x| (x, y))) {
+        if render_support::pixel(&picture, x, y) != (255, 255, 255) {
+            inked += 1;
+            let (x, y) = (f64::from(x), height - f64::from(y));
+            let inside = x + 1.0 >= x0 && x <= x1 && y >= y0 && y - 1.0 <= y1;
+            assert!(inside, "ink at {x} {y}, outside of {area:?}");
+        }
+    }
+    assert!(inked > 0);
+}
+
 /// The exit criterion of ED-02.8: a longer text and a shorter one in the place of a
 /// paragraph's, on the left of its box, on the right and in the middle of it, break into
 /// lines whose ink lies inside the box, each glyph where the widths of the face have it.
@@ -1922,50 +2018,18 @@ fn a_reflowed_paragraph_stays_in_its_box() {
             panic!("one paragraph and not {}", page.paragraphs().len());
         };
         assert_eq!((&*paragraph.text, paragraph.alignment), (TEXT, alignment));
-        let (x0, y0, x1, y1) = paragraph.area.bounds();
+        let (x0, _, x1, _) = paragraph.area.bounds();
 
         for says in [LONGER, SHORTER] {
             let is = text_edit_support::reworded("a paragraph reworded", &document, &[(0, says)]);
-            let lines = broken(says, |_| x1 - x0);
+            let lines = broken(says, |_| x1 - x0).into_iter();
+            let lines = lines.map(|line| {
+                let begins = begins((x0, x1), &line);
+                (line, begins, 0.0)
+            });
+            let lines: Vec<(String, f64, f64)> = lines.collect();
             assert!(lines.len() <= paragraph.lines.len(), "{lines:?}");
-            let mut glyphs = text_edit_support::seen(&is, 0).into_iter();
-            for (line, y) in lines.iter().zip([300.0, 288.0, 276.0, 264.0, 252.0]) {
-                let mut x = begins((x0, x1), line);
-                for c in line.chars() {
-                    let wide = width(&SANS, c) * 10.0;
-                    if c != ' ' {
-                        let glyph = glyphs.next().expect("another glyph");
-                        let near = |a: f64, b: f64| (a - b).abs() < 1e-4;
-                        assert_eq!(glyph.text, c.to_string(), "{line}");
-                        let (from, to) = (glyph.at, glyph.to);
-                        assert!(
-                            near(from.0, x) && near(to.0, x + wide),
-                            "{line}: {glyph:?}, {x}"
-                        );
-                        assert!(near(from.1, y - 2.0), "{line}: {glyph:?}, {y}");
-                        assert!(
-                            from.0 >= x0 - 1e-4 && to.0 <= x1 + 1e-4,
-                            "{line}: {glyph:?}"
-                        );
-                    }
-                    x += wide;
-                }
-            }
-            assert_eq!(glyphs.next(), None);
-
-            // And so does what is drawn: a point is a pixel.
-            let [picture, _] = text_edit_support::pictures(&is, 0);
-            let (mut inked, height) = (0, f64::from(picture.height));
-            for (x, y) in (0..picture.height).flat_map(|y| (0..picture.width).map(move |x| (x, y)))
-            {
-                if render_support::pixel(&picture, x, y) != (255, 255, 255) {
-                    inked += 1;
-                    let (x, y) = (f64::from(x), height - f64::from(y));
-                    let inside = x + 1.0 >= x0 && x <= x1 && y >= y0 && y - 1.0 <= y1;
-                    assert!(inside, "ink at {x} {y}, outside of {:?}", paragraph.area);
-                }
-            }
-            assert!(inked > 0);
+            assert_set(&is, &lines, &paragraph.area);
 
             let again = read(&is.editor(), 0);
             let [paragraph] = again.paragraphs() else {
@@ -1973,6 +2037,73 @@ fn a_reflowed_paragraph_stays_in_its_box() {
             };
             assert_eq!(paragraph.text, says);
             assert_eq!(paragraph.alignment, alignment, "{says}");
+        }
+    }
+}
+
+/// The exit criterion of ED-02.9: in the place of a justified paragraph's text a longer one,
+/// a shorter one and one of other words stand in lines each of which but the last begins and
+/// ends at the edges of the box, its spaces as much wider as that takes, and the last begins
+/// there with the spaces it has by itself.
+#[test]
+fn justified_lines_fill_the_box() {
+    const TEXT: &str = "A paragraph set by hand goes on over several lines, and each of them \
+        ends where the next word would not fit, but the last, which is short.";
+    const LONGER: &str = "A longer paragraph set by hand goes on over several lines, and each \
+        one of them ends where the next word would not fit, but the last, which is less short.";
+    const SHORTER: &str = "A paragraph goes on over lines, and each ends where the next word \
+        would not fit, but the last, which is short.";
+    const OTHER: &str = "Quite other words in their place say nothing at all of a paragraph or \
+        what is in it: only how wide they are matters here.";
+    // Each line with where it begins and how much wider each space of it is.
+    let filled = |text: &str| -> Vec<(String, f64, f64)> {
+        let lines = broken(text, |_| 150.0);
+        let last = lines.len() - 1;
+        let lines = lines.into_iter().enumerate().map(|(at, line)| {
+            let left = 150.0 - wide(&line, "F0", 10.0);
+            let each = if at < last {
+                left / line.matches(' ').count() as f64
+            } else {
+                0.0
+            };
+            (line, 60.0, each)
+        });
+        lines.collect()
+    };
+    let (document, page) = page("a justified paragraph", |page| {
+        page.tagged(b"P", |page| {
+            for ((line, x, each), y) in filled(TEXT).iter().zip([300, 288, 276, 264, 252]) {
+                let shown = format!("BT /F0 10 Tf {each} Tw {x} {y} Td ({line}) Tj ET");
+                page.raw(shown.as_bytes());
+            }
+        });
+    });
+    let [paragraph] = page.paragraphs() else {
+        panic!("one paragraph and not {}", page.paragraphs().len());
+    };
+    assert_eq!(
+        (&*paragraph.text, paragraph.alignment),
+        (TEXT, Alignment::Justify)
+    );
+    let (x0, _, x1, _) = paragraph.area.bounds();
+    assert!((x0 - 60.0).abs() < 1e-6 && (x1 - 210.0).abs() < 1e-6);
+
+    for says in [LONGER, SHORTER, OTHER] {
+        let is = text_edit_support::reworded("a paragraph reworded", &document, &[(0, says)]);
+        let lines = filled(says);
+        assert!((3..=5).contains(&lines.len()), "{lines:?}");
+        assert_set(&is, &lines, &paragraph.area);
+
+        let again = read(&is.editor(), 0);
+        let [paragraph] = again.paragraphs() else {
+            panic!("one paragraph and not {}", again.paragraphs().len());
+        };
+        assert_eq!(paragraph.text, says);
+        assert_eq!(paragraph.alignment, Alignment::Justify, "{says}");
+        let space = paragraph.word_spacing.expect("it has words");
+        assert!((space - wide(" ", "F0", 10.0)).abs() < 1e-4, "{space}");
+        for (line, (text, ..)) in paragraph.lines.iter().zip(&lines) {
+            assert_eq!(line.text.trim_end(), text);
         }
     }
 }

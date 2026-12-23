@@ -2,9 +2,11 @@
 //! alignment, read from where its lines stand (`docs/design/text-editing.md`,
 //! "Its box, its leading and its alignment").
 
-use tinker_pdf_content::text::FLUSH_EMS;
+use tinker_pdf_content::text::{FLUSH_EMS, INSERTED_SPACE_GAP};
 
-use super::stretch::{Baseline, Reading, Stretch, Unit};
+use super::blocks::ended_early;
+use super::paragraph::ideographic;
+use super::stretch::{Baseline, Reading, Stood, Stretch, Unit};
 use crate::{Alignment, Quad};
 
 /// The step from a line to the next where there is one line alone, in ems.
@@ -13,6 +15,14 @@ const LEADING_EMS: f64 = 1.2;
 /// How far the space between two words may be from that between two others, in
 /// ems, and neither be stretched: a kern beside a space moves it by nearly as much.
 pub(super) const KERNED_EMS: f64 = 0.06;
+
+/// The same of what stands between two ideographs: no kern, and little where a line has
+/// many of them.
+pub(super) const TRACKED_EMS: f64 = 0.002;
+
+/// How near two lines end that end at the very same place, and how far the space of a line
+/// is from what it is by itself that was made to end there, in ems.
+const EVEN_EMS: f64 = 0.01;
 
 /// Where one line stands.
 #[derive(Clone, Copy, Debug)]
@@ -24,6 +34,10 @@ pub(super) struct Edges {
     pub(super) to: f64,
     /// The middle one of the spaces between its words.
     pub(super) space: Option<f64>,
+    /// The middle one of what they are as wide as the font they are shown in has them.
+    shown: Option<f64>,
+    /// The middle one of what stands between two ideographs side by side.
+    pub(super) tracking: Option<f64>,
 }
 
 impl Edges {
@@ -39,10 +53,31 @@ impl Edges {
 
         let mut units: Vec<&Unit> = reading.units.iter().collect();
         crate::sort::by_key(&mut units, |unit| (unit.glyphs.start, unit.glyphs.end));
+        let glyphs = |unit: &Unit| line.glyphs.get(unit.glyphs.clone()).unwrap_or_default();
+        let shown = |before: &Unit, space: &Unit| {
+            let [own] = glyphs(space) else {
+                return None;
+            };
+            // The spacing after a glyph is on both sides of the space.
+            let spacing = glyphs(before).last().map_or(0.0, Stood::spacing);
+            let wide = own.to - own.from + 2.0 * spacing;
+            let is_space = wide > INSERTED_SPACE_GAP * own.em && wide <= own.em;
+            is_space.then_some(wide)
+        };
         let spaces = units.windows(3).filter_map(|units| match units {
             [before, space, after] if !before.is_blank() && !after.is_blank() => {
                 let one = matches!(&*space.text, " " | "\u{A0}");
-                one.then(|| line.room(after).0 - line.room(before).1)
+                let apart = || line.room(after).0 - line.room(before).1;
+                one.then(|| (apart(), shown(before, space)))
+            }
+            _ => None,
+        });
+        let (spaces, shown): (Vec<f64>, Vec<Option<f64>>) = spaces.unzip();
+        let tracks = units.windows(2).filter_map(|units| match units {
+            [before, after] if !before.is_blank() && !after.is_blank() => {
+                let beside = [before.text.chars().next_back(), after.text.chars().next()];
+                let both = beside.iter().all(|c| c.is_some_and(ideographic));
+                both.then(|| line.room(after).0 - line.room(before).1)
             }
             _ => None,
         });
@@ -50,8 +85,20 @@ impl Edges {
             baseline: line.baseline,
             from,
             to,
-            space: middle(spaces.collect()),
+            space: middle(spaces),
+            shown: middle(shown.into_iter().flatten().collect()),
+            tracking: middle(tracks.collect()),
         }
+    }
+
+    /// Whether its words stand more than `give` ems further from each other or nearer than
+    /// the first of `usual` has it, or its ideographs at all than the second does.
+    fn is_stretched(&self, usual: (Option<f64>, Option<f64>), give: f64) -> bool {
+        let off = |own: Option<f64>, usual: Option<f64>, give: f64| {
+            let both = own.zip(usual);
+            both.is_some_and(|(own, usual)| (own - usual).abs() > give * self.baseline.tall)
+        };
+        off(self.space, usual.0, give) || off(self.tracking, usual.1, TRACKED_EMS)
     }
 
     /// Whether it shows anything but white space.
@@ -114,8 +161,9 @@ pub(super) struct Frame {
     pub(super) to: f64,
     /// From one baseline to the next.
     pub(super) leading: f64,
-    /// Between two words of a line nothing stretches.
+    /// Between two words of a line nothing stretches, and between two ideographs of one.
     pub(super) space: Option<f64>,
+    pub(super) tracking: Option<f64>,
     pub(super) alignment: Alignment,
     /// Whether it reads from right to left.
     pub(super) rtl: bool,
@@ -124,15 +172,17 @@ pub(super) struct Frame {
 impl Frame {
     /// That of `lines`, each of which reads as the one of `readings` beside it;
     /// `None` of none.
-    pub(super) fn of(lines: &[Stretch], readings: &[Reading]) -> Option<Frame> {
-        let edges = lines
+    pub(super) fn of(stretches: &[Stretch], readings: &[Reading]) -> Option<Frame> {
+        let edges = stretches
             .iter()
             .zip(readings)
             .map(|(line, reading)| Edges::of(line, reading));
         let lines: Vec<Edges> = edges.collect();
         let turned = readings.iter().filter(|reading| reading.is_right_to_left());
         let rtl = 2 * turned.count() > lines.len();
-        let shown: Vec<&Edges> = lines.iter().filter(|line| line.shows()).collect();
+        let numbered = lines.iter().enumerate();
+        let numbered = numbered.filter(|(_, line)| line.shows());
+        let (numbers, shown): (Vec<usize>, Vec<&Edges>) = numbered.unzip();
         let first = lines.first()?;
         let room = shown.iter().map(|line| (line.from, line.to));
         let (from, to) = room.reduce(both).unwrap_or((first.from, first.to));
@@ -148,25 +198,34 @@ impl Frame {
         let leading = middle(steps.collect()).unwrap_or(LEADING_EMS * first.baseline.tall);
 
         // What no line stretched is in the last of them, where it ends short of the
-        // box, or in the one that is stretched the least; and where none is, in the
-        // usual one.
-        let spaces: Vec<f64> = shown.iter().filter_map(|line| line.space).collect();
-        let short = |line: &&&Edges| {
-            let left = if rtl { line.from - from } else { to - line.to };
-            left > FLUSH_EMS * line.baseline.tall
+        // box; and where no line is stretched, in the usual one.
+        let left = |line: &Edges| if rtl { line.from - from } else { to - line.to };
+        let short = |line: &&Edges| left(line) > FLUSH_EMS * line.baseline.tall;
+        let by_itself = by_itself(&shown, shown.last().copied().filter(short));
+        let usual = |between: fn(&Edges) -> Option<f64>| {
+            middle(shown.iter().filter_map(|line| between(line)).collect())
         };
-        let own = shown.last().filter(short).and_then(|line| line.space);
-        let least = own.or_else(|| spaces.iter().copied().reduce(f64::min));
-        let alignment = alignment(&shown, rtl, least);
-        let space = match alignment {
-            Alignment::Justify => least,
-            _ => middle(spaces),
+        let ended = |at: usize| {
+            let next = numbers.get(at + 1);
+            let next = next.and_then(|next| Some((stretches.get(*next)?, readings.get(*next)?)));
+            shown
+                .get(at)
+                .zip(next)
+                .is_some_and(|(above, (below, reading))| {
+                    ended_early(above, left(above), below, reading)
+                })
+        };
+        let alignment = alignment(&shown, &ended, rtl, by_itself);
+        let (space, tracking) = match alignment {
+            Alignment::Justify => by_itself,
+            _ => (usual(|line| line.space), usual(|line| line.tracking)),
         };
         Some(Frame {
             from,
             to,
             leading,
             space,
+            tracking,
             alignment,
             rtl,
             lines,
@@ -181,9 +240,32 @@ impl Frame {
     }
 }
 
-/// How `lines` are set, which read from right to left or not, `space` what stands
-/// between two words where nothing stretches it.
-pub(super) fn alignment(lines: &[&Edges], rtl: bool, space: Option<f64>) -> Alignment {
+/// How far apart two words of `lines`, and two ideographs, stand where nothing stretches
+/// their line: as on `last`, the last of them where nothing fills that; or as the space
+/// shown between the two has it; or as on the line that is stretched the least.
+pub(super) fn by_itself(lines: &[&Edges], last: Option<&Edges>) -> (Option<f64>, Option<f64>) {
+    let least = |between: fn(&Edges) -> Option<f64>| {
+        let own = lines.iter().filter_map(|line| between(line));
+        own.reduce(f64::min)
+    };
+    let shown = || middle(lines.iter().filter_map(|line| line.shown).collect());
+    let space = last.and_then(|last| last.space).or_else(shown);
+    let tracking = last.and_then(|last| last.tracking);
+    (
+        space.or_else(|| least(|line| line.space)),
+        tracking.or_else(|| least(|line| line.tracking)),
+    )
+}
+
+/// How `lines` are set, which read from right to left or not, `usual` what stands
+/// between two words, and between two ideographs, where nothing stretches it; `ended`
+/// says of one whether it ended though it had room for more.
+pub(super) fn alignment(
+    lines: &[&Edges],
+    ended: &dyn Fn(usize) -> bool,
+    rtl: bool,
+    usual: (Option<f64>, Option<f64>),
+) -> Alignment {
     let (start, end) = match rtl {
         true => (Alignment::Right, Alignment::Left),
         false => (Alignment::Left, Alignment::Right),
@@ -202,17 +284,40 @@ pub(super) fn alignment(lines: &[&Edges], rtl: bool, space: Option<f64>) -> Alig
     let finish = flush(lines, &|(_, to)| to - greatest);
     let centred = flush(lines, &|(from, to)| (from + to - least - greatest) / 2.0);
 
-    // The first line may be indented, and the last may end anywhere.
+    // The first line may be indented, and the last may end anywhere, as one may that had
+    // room for more.
     let (side, _) = after.iter().map(read).reduce(both).unwrap_or_default();
-    let full = flush(body, &|(_, to)| to - greatest) && flush(after, &|(from, _)| from - side);
-    // Lines that fill the box do so by their spaces, or happen to: two of them do
-    // not where they have none.
-    let stretched = |line: &&Edges| {
-        let spaces = line.space.zip(space);
-        spaces.is_some_and(|(own, space)| (own - space).abs() > KERNED_EMS * line.baseline.tall)
-    };
-    let unspaced = body.iter().filter(|line| line.space.is_none()).count();
-    let filled = full && (body.iter().any(stretched) || unspaced >= 2);
+    let is_full = |line: &Edges| flush(&[line], &|(_, to)| to - greatest);
+    let lines = body.iter().copied().enumerate();
+    let (full, others): (Vec<_>, Vec<_>) = lines.partition(|(_, line)| is_full(line));
+    let others = others.iter().filter(|(at, _)| !ended(*at)).count();
+    // Lines that fill the box are made to, or happen to: two of them do not where they
+    // have no spaces.
+    let made = full
+        .iter()
+        .filter(|(_, line)| line.is_stretched(usual, KERNED_EMS));
+    // It may take little to fill the box: two lines end at the very same place then, and
+    // neither has its spaces as wide as the font has them.
+    let even = full.iter().filter(|(_, line)| {
+        let off = greatest - line.read(rtl).1;
+        let own = (line.shown.or(usual.0), usual.1);
+        off <= EVEN_EMS * line.baseline.tall
+            && [usual, own]
+                .iter()
+                .all(|of| line.is_stretched(*of, EVEN_EMS))
+    });
+    let made = made.count().max(match even.count() {
+        1 => 0,
+        even => even,
+    });
+    let unspaced = full.iter().filter(|(_, line)| line.space.is_none()).count();
+    let filled = flush(after, &|(from, _)| from - side)
+        && match others {
+            0 => made > 0 || unspaced >= 2,
+            // One ended where the next word had no room any more looks like one nothing
+            // fills: most of them are filled then.
+            _ => made >= 2 && full.len() > others,
+        };
     // Two lines, the first indented, may stand at the other side or in the middle
     // as well, and then they do.
     let other = body.len() == 1 && !begin && (finish || centred);

@@ -10,10 +10,10 @@ use std::rc::Rc;
 use tinker_pdf_shape::bidi::{self, Level};
 use tinker_pdf_shape::unicode::default_ignorable;
 
-use super::blocks::{first_words, had_room};
+use super::blocks::ended_early;
 use super::codes::Lacks;
-use super::edges::both;
-use super::paragraph::Found;
+use super::edges::{both, Edges, Frame};
+use super::paragraph::{ideographic, Found};
 use super::setting::{Said, Set, Share, SOFT_HYPHEN, SPACE_EMS};
 use super::shaped::{levels, Styles};
 use super::stretch::{Stood, Unit};
@@ -21,10 +21,6 @@ use super::text::lacking;
 use super::words::{compared, is_end, is_space, Was, Word};
 use super::{EditError, ObjectId, Paragraph};
 use crate::{Alignment, WritingMode};
-
-/// How much more room than the next word takes a line may have where whoever set the
-/// paragraph had its lines end evenly, in ems: with more it ended by itself.
-const EVENED: f64 = 3.0;
 
 /// What a line shows whole, or leaves to the next.
 #[derive(Clone, Debug)]
@@ -38,8 +34,10 @@ pub(super) struct Piece {
     pub(super) wide: f64,
     /// The spacing after each of its glyphs.
     pub(super) spacing: f64,
-    /// White space: how far apart two words are that it alone stands between.
+    /// White space: how far apart two words are that it alone stands between, and how many
+    /// of the spaces it is that a line is filled by.
     apart: f64,
+    spaces: usize,
     /// Where what comes next stands, however far on that is.
     until: Option<f64>,
     /// Whether a line may end after it.
@@ -88,6 +86,11 @@ pub(super) struct Kept {
 }
 
 impl Piece {
+    /// Whether it is a hyphen a line may end in.
+    pub(super) fn is_hyphen(&self) -> bool {
+        self.kind == Kind::Hyphen && self.ends
+    }
+
     pub(super) fn kept(&self) -> Option<&Kept> {
         match &self.body {
             Body::Kept(kept) => Some(kept),
@@ -104,6 +107,60 @@ pub(super) enum Apart {
     /// So far on that it begins here, or this far apart at the least.
     Until(f64, f64),
     By(f64),
+}
+
+/// How far apart two things stand on the lines of a justified paragraph.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Give {
+    /// On the one that is set the tightest, and on the one that is stretched the most.
+    pub(super) least: f64,
+    pub(super) most: f64,
+    /// On one that nothing stretches.
+    pub(super) usual: f64,
+}
+
+/// What the lines of a justified paragraph are filled by: how many of the spaces between two
+/// words there are, or how wide each is, and the same of the places a line may end at beside
+/// an ideograph.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct Filling<T> {
+    pub(super) spaces: T,
+    pub(super) places: T,
+}
+
+impl Filling<Give> {
+    /// Those of the paragraph set in `frame`, two words of which stand `space` apart.
+    fn of(frame: &Frame, space: f64, em: f64) -> Filling<Give> {
+        let give = |usual: f64, least: f64, between: fn(&Edges) -> Option<f64>| {
+            let all = frame.lines.iter().filter_map(between);
+            let (low, high) = all.fold((usual, usual), |(low, high), own| {
+                (low.min(own), high.max(own))
+            });
+            Give {
+                least: low.max(least).min(usual),
+                most: high,
+                usual,
+            }
+        };
+        // A line set tighter than any is to be was so for another reason.
+        let tracking = frame.tracking.unwrap_or_default();
+        Filling {
+            spaces: give(space, space / 2.0, |line| line.space),
+            places: give(tracking, tracking - em / 8.0, |line| line.tracking),
+        }
+    }
+
+    /// How long `count` of them are together, each as long as `each` has it.
+    pub(super) fn sum(&self, count: Filling<usize>, each: fn(&Give) -> f64) -> f64 {
+        count.spaces as f64 * each(&self.spaces) + count.places as f64 * each(&self.places)
+    }
+}
+
+impl Filling<usize> {
+    /// How many there are of both.
+    pub(super) fn all(&self) -> usize {
+        self.spaces + self.places
+    }
 }
 
 /// A line of the paragraph as it is, measured as it reads: back from the right, where it
@@ -241,8 +298,9 @@ pub(super) struct Pieces<'s, 't> {
     now: Levels,
     was: Levels,
     silent: Silent,
-    /// How far apart two words stand.
+    /// How far apart two words stand, and what a line of a justified paragraph is filled by.
     space: f64,
+    pub(super) fills: Option<Filling<Give>>,
     /// Whether nothing shows the white space between its words.
     gaps: bool,
     /// The words a line ended after though it had room for more, and which line that was.
@@ -256,8 +314,10 @@ pub(super) struct Pieces<'s, 't> {
     anchors: BTreeMap<usize, (usize, Stood)>,
     /// How wide a hyphen of a run is.
     hyphens: BTreeMap<usize, f64>,
-    /// What other fonts than a run's own show of the text it is given.
+    /// What other fonts than a run's own show of the text it is given, and of a hyphen that
+    /// was made, by its piece, as long as no line ends in it.
     pub(super) shares: BTreeMap<usize, Vec<Share>>,
+    asked: BTreeMap<usize, Vec<Share>>,
 }
 
 /// From where to where `ends` are as a line reads, which goes from right to left or not.
@@ -337,12 +397,9 @@ fn lines(found: &Found, text: &str, was: &Levels) -> Vec<Line> {
             (Alignment::Center, _) => (greatest - to) + (from - least),
             _ => from - least,
         };
-        let next = found.lines.get(line + 1).zip(frame.lines.get(line + 1));
-        let had_room = next.is_some_and(|((stretch, reading), own)| {
-            let [one, two] = [1, 2].map(|words| first_words(stretch, reading, words));
-            let em = own.baseline.tall;
-            had_room(edges, room, two.min(one + EVENED * em), em)
-        });
+        let next = found.lines.get(line + 1);
+        let had_room =
+            next.is_some_and(|(stretch, reading)| ended_early(edges, room, stretch, reading));
         let is_ended = hyphen.is_none() && (had_room || last.is_some_and(|(c, _)| is_end(c)));
         let on = begins.get(&line).map(|begin| {
             let own = characters.iter().skip(*begin);
@@ -482,6 +539,7 @@ impl<'s, 't> Pieces<'s, 't> {
             let ems = wide.map_or(SPACE_EMS, |wide| wide + spacing);
             em * if ems.is_finite() { ems } else { SPACE_EMS }
         });
+        let is_filled = found.frame.alignment == Alignment::Justify;
         let mut out = Pieces {
             paragraph,
             found,
@@ -497,6 +555,7 @@ impl<'s, 't> Pieces<'s, 't> {
             was,
             silent,
             space,
+            fills: is_filled.then(|| Filling::of(&found.frame, space, em)),
             gaps,
             ended: BTreeMap::new(),
             first: 0,
@@ -505,6 +564,7 @@ impl<'s, 't> Pieces<'s, 't> {
             anchors,
             hyphens: BTreeMap::new(),
             shares: BTreeMap::new(),
+            asked: BTreeMap::new(),
         };
         out.ended = out.ends();
         out
@@ -795,6 +855,7 @@ impl<'s, 't> Pieces<'s, 't> {
                 let run = self.found.styled_by(was).map_or(0, |stood| stood.run);
                 out.push(Piece {
                     apart: self.space,
+                    spaces: 1,
                     ..self.piece(of, Kind::Blank, Body::Asked(run))
                 });
                 continue;
@@ -833,6 +894,7 @@ impl<'s, 't> Pieces<'s, 't> {
             wide: 0.0,
             spacing: 0.0,
             apart: 0.0,
+            spaces: 0,
             until: None,
             ends: false,
             ended: None,
@@ -868,10 +930,13 @@ impl<'s, 't> Pieces<'s, 't> {
         let glyphs = stretch.glyphs.get(says.glyphs.clone()).unwrap_or_default();
         let furthest = glyphs.iter().reduce(|a, b| if b.to > a.to { b } else { a });
         let spacing = furthest.map_or(0.0, Stood::spacing);
-        let plain = says.text.chars().filter(|c| is_plain(*c)).count();
-        let apart = match plain == says.text.chars().count() {
-            true => plain as f64 * self.space,
-            false => to - from + 2.0 * spacing,
+        let spaces = match says.is_blank() && says.text.chars().all(is_plain) {
+            true => says.text.chars().count(),
+            false => 0,
+        };
+        let apart = match spaces {
+            0 => to - from + 2.0 * spacing,
+            spaces => spaces as f64 * self.space,
         };
         let own = self.piece(
             of,
@@ -901,6 +966,7 @@ impl<'s, 't> Pieces<'s, 't> {
                     last.of.end = own.of.end.max(last.of.end);
                     last.wide = kept.to - kept.from;
                     last.apart += apart;
+                    last.spaces += spaces;
                     return;
                 }
                 // A line ended inside the word.
@@ -912,6 +978,7 @@ impl<'s, 't> Pieces<'s, 't> {
             wide: to - from,
             spacing,
             apart,
+            spaces,
             ..own
         });
     }
@@ -936,7 +1003,7 @@ impl<'s, 't> Pieces<'s, 't> {
         let after = at(kept.ranks.end)?;
         let edges = self.found.frame.lines.get(kept.line)?;
         // Every space of a line that is filled may be wide.
-        let usual = edges.space.filter(|_| self.is_justified());
+        let usual = edges.space.filter(|_| self.fills.is_some());
         let usual = usual.map_or(piece.apart, |space| space.max(piece.apart));
         (after.0 - before.1 > usual + edges.baseline.tall).then_some(after.0)
     }
@@ -1036,6 +1103,7 @@ impl<'s, 't> Pieces<'s, 't> {
             return Ok(Piece {
                 wide: apart,
                 apart,
+                spaces: count,
                 ..own
             });
         }
@@ -1052,6 +1120,7 @@ impl<'s, 't> Pieces<'s, 't> {
             wide,
             spacing,
             apart,
+            spaces: if plain == count { count } else { 0 },
             ..own
         })
     }
@@ -1127,8 +1196,8 @@ impl<'s, 't> Pieces<'s, 't> {
         wide
     }
 
-    /// Has the hyphen at `at` be shown, a line ending in it; false where it is wider than
-    /// it was taken for, which is known then.
+    /// Has the hyphen at `at` be one that can be shown, a line ending in it; false where it is
+    /// wider than it was taken for, which is known then.
     pub(super) fn hyphenate(&mut self, at: usize) -> Result<bool, EditError> {
         let Some((Body::Asked(run), begin)) = self
             .made
@@ -1142,7 +1211,7 @@ impl<'s, 't> Pieces<'s, 't> {
             return Ok(true);
         };
         let set = setter.hyphen(begin);
-        let (set, wide, mut shares) = self.taken(run, set)?;
+        let (set, wide, shares) = self.taken(run, set)?;
         self.hyphens.insert(run, wide);
         if wide > taken_for {
             for piece in &mut self.made {
@@ -1153,12 +1222,23 @@ impl<'s, 't> Pieces<'s, 't> {
             }
             return Ok(false);
         }
-        self.shares.entry(run).or_default().append(&mut shares);
+        self.asked.insert(at, shares);
         let spacing = self.spacing(run);
         if let Some(piece) = self.made.get_mut(at) {
             (piece.body, piece.wide, piece.spacing) = (Body::Set(run, set), wide, spacing);
         }
         Ok(true)
+    }
+
+    /// Has a line end in the hyphen at `at`.
+    pub(super) fn ends_in(&mut self, at: usize) {
+        let run = self.made.get(at).and_then(|piece| match piece.body {
+            Body::Set(run, _) => Some(run),
+            _ => None,
+        });
+        if let Some((run, mut shares)) = run.zip(self.asked.remove(&at)) {
+            self.shares.entry(run).or_default().append(&mut shares);
+        }
     }
 
     /// Has the space at `at` be shown, which stood for the break between two lines and
@@ -1177,8 +1257,35 @@ impl<'s, 't> Pieces<'s, 't> {
         Ok(())
     }
 
+    /// What a line that is filled is filled by between the pieces at `a` and at `b`, `between`
+    /// alone standing between the two: nothing where none is.
+    pub(super) fn gives(&self, a: usize, between: &[usize], b: usize) -> Filling<usize> {
+        if self.fills.is_none() {
+            return Filling::default();
+        }
+        let blanks = between.iter().filter_map(|at| self.made.get(*at));
+        let blanks = blanks.filter(|piece| piece.kind == Kind::Blank);
+        let blanks: Vec<usize> = blanks.map(|blank| blank.spaces).collect();
+        if !blanks.is_empty() {
+            return Filling {
+                spaces: blanks.iter().sum(),
+                places: 0,
+            };
+        }
+        let text = |piece: &Piece| Some(self.text.get(piece.of.clone())?.chars());
+        let last = self.made.get(a).filter(|last| last.ends);
+        let last = last.and_then(|last| text(last)?.next_back());
+        let first = self.made.get(b).and_then(|first| text(first)?.next());
+        let beside = last.zip(first);
+        let is_place = beside.is_some_and(|(last, first)| ideographic(last) || ideographic(first));
+        Filling {
+            spaces: 0,
+            places: usize::from(is_place),
+        }
+    }
+
     /// How far what the piece at `b` shows stands from what the one at `a` does, `between`
-    /// alone standing between the two.
+    /// alone standing between the two; on a line nothing fills.
     pub(super) fn apart(&self, a: usize, between: &[usize], b: usize) -> Apart {
         let (Some(first), Some(last)) = (self.made.get(a), self.made.get(b)) else {
             return Apart::By(0.0);
@@ -1192,8 +1299,10 @@ impl<'s, 't> Pieces<'s, 't> {
             true => last.spacing,
             false => first.spacing,
         };
+        let gives = self.gives(a, between, b);
+        let tracking = self.found.frame.tracking.filter(|_| gives.places > 0);
         let own = match spaces.is_empty() {
-            true => self.off(last).unwrap_or(spacing),
+            true => self.off(last).or(tracking).unwrap_or(spacing),
             false => spaces.iter().sum(),
         };
         if let Some(until) = blanks.last().map_or(first.until, |blank| blank.until) {
@@ -1208,16 +1317,23 @@ impl<'s, 't> Pieces<'s, 't> {
         // What reads the other way inside the line may come to stand beside other words.
         let base = self.goes.base_level();
         let is_along = |piece: &&Piece| self.vertical || piece.level == base;
-        let keeps = spaces.is_empty() || !self.is_justified() && line.iter().all(is_along);
+        let keeps = spaces.is_empty() || line.iter().all(is_along);
         let is_still = line.windows(2).all(beside) && keeps;
-        match first.kept().zip(last.kept()).filter(|_| is_still) {
-            Some((first, last)) => Apart::Still(last.from - first.to),
-            None => Apart::By(own),
-        }
-    }
-
-    pub(super) fn is_justified(&self) -> bool {
-        self.found.frame.alignment == Alignment::Justify
+        let kept = first.kept().zip(last.kept()).filter(|_| is_still);
+        let Some((first, last)) = kept else {
+            return Apart::By(own);
+        };
+        let apart = last.from - first.to;
+        let fills = self.fills.filter(|_| gives.all() > 0);
+        let Some((fills, line)) = fills.zip(self.found.frame.lines.get(first.line)) else {
+            return Apart::Still(apart);
+        };
+        // Less what filled the line it is on.
+        let added = |own: Option<f64>, give: Give| own.map_or(0.0, |own| own - give.usual);
+        let added = gives.spaces as f64 * added(line.space, fills.spaces)
+            + gives.places as f64 * added(line.tracking, fills.places);
+        let least = fills.sum(gives, |give| give.least);
+        Apart::By((apart - added).max(apart.min(least)))
     }
 
     /// The pieces `shown`, all of one line whose text goes up to the byte `end`, in the

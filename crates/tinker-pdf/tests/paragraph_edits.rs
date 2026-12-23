@@ -2,7 +2,7 @@
 //! changes of the page, and what stays where it was.
 
 use tinker_pdf::page_objects::{edit_paragraphs, EditError, ParagraphEdit};
-use tinker_pdf::{Document, FormXObject, WriteOptions};
+use tinker_pdf::{Alignment, Document, FormXObject, Glyph, WriteOptions};
 
 mod content_grammar_support;
 mod embed_support;
@@ -10,7 +10,7 @@ mod render_support;
 mod text_edit_support;
 mod written_support;
 use embed_support::Face;
-use text_edit_support::{content, read, reworded, saved, seen, text, width, SANS};
+use text_edit_support::{content, read, reworded, saved, seen, text, width, BOLD, SANS};
 use written_support::authored;
 
 /// A line of a paragraph: what it reads as, where it begins and the height of its baseline,
@@ -67,6 +67,41 @@ fn tagged_lines(label: &str, lines: &[(&str, f64)]) -> Document {
     tagged(label, &shown.collect::<String>())
 }
 
+/// The same, the spaces of each of `lines` that has an end as wide as take it there, by `Tw`.
+#[track_caller]
+fn filled(label: &str, lines: &[(&str, f64, Option<f64>)]) -> Document {
+    let shown = lines.iter().zip(0..).map(|((text, x, end), at)| {
+        let y = 300 - 12 * at;
+        let left = end.map_or(0.0, |end| end - x - wide(text));
+        let each = left / text.matches(' ').count().max(1) as f64;
+        format!("BT /F0 10 Tf {each} Tw {x} {y} Td ({text}) Tj ET\n")
+    });
+    tagged(label, &shown.collect::<String>())
+}
+
+/// Each line of the one paragraph of `document` with from where to where it goes, to a
+/// thousandth of a point; and how the paragraph is set.
+#[track_caller]
+fn reach(document: &Document) -> (Vec<Line>, Alignment) {
+    let page = read(&document.editor(), 0);
+    let [paragraph] = page.paragraphs() else {
+        panic!("one paragraph and not {}", page.paragraphs().len());
+    };
+    let rounded = |at: f64| (at * 1e3).round() / 1e3;
+    let lines = paragraph.lines.iter().map(|line| {
+        let (from, _, to, _) = line.area.bounds();
+        let text = line.text.trim_end().to_owned();
+        (text, rounded(from), rounded(to))
+    });
+    (lines.collect(), paragraph.alignment)
+}
+
+/// What each line of page 0 of `document` is drawn by, where each is drawn by itself.
+fn runs(document: &Document) -> Vec<String> {
+    let content = content(document, 0);
+    content.split("BT ").skip(1).map(str::to_owned).collect()
+}
+
 /// **What stays the same is shown by the operators that showed it**: a word with the
 /// numbers between its letters, and a run no word of which changes or moves by its very
 /// bytes.
@@ -111,10 +146,6 @@ fn what_follows_a_change_stands_where_it_can() {
         ],
     );
     let own = lines(&was, 0);
-    let runs = |document: &Document| -> Vec<String> {
-        let content = content(document, 0);
-        content.split("BT ").skip(1).map(str::to_owned).collect()
-    };
 
     // The words of two lines find their places on those two.
     let is = reworded(
@@ -271,6 +302,299 @@ fn a_word_is_parted_where_a_line_ends_in_it() {
         ])
     );
     assert_eq!(hyphens, 1);
+}
+
+/// The lines of a justified paragraph from 60 to 210, the widest space of which is 4.65
+/// points wider than one is by itself, and none of which is narrower.
+const FILLED: [&str; 5] = [
+    "A line that is before a word like",
+    "incomprehensibility is stretched a",
+    "good deal, and the ones that",
+    "come after it less so, up to the",
+    "last.",
+];
+
+/// Where a line that begins at 60 and says `text` ends by itself, to a thousandth of a point.
+fn by_itself(text: &str) -> f64 {
+    ((60.0 + wide(text)) * 1e3).round() / 1e3
+}
+
+/// A paragraph of `lines`, all of them but the last from 60 to `end`; and where each goes, as
+/// [`reach`] has it.
+#[track_caller]
+fn justified(label: &str, end: f64, lines: &[&str]) -> (Document, Vec<Line>) {
+    let last = lines.len() - 1;
+    let ends = |at: usize| (at < last).then_some(end);
+    let drawn = lines.iter().enumerate();
+    let drawn: Vec<_> = drawn.map(|(at, line)| (*line, 60.0, ends(at))).collect();
+    let document = filled(label, &drawn);
+    let own = lines.iter().enumerate().map(|(at, line)| {
+        let to = ends(at).unwrap_or(by_itself(line));
+        ((*line).to_owned(), 60.0, to)
+    });
+    let own: Vec<Line> = own.collect();
+    assert_eq!(reach(&document), (own.clone(), Alignment::Justify));
+    (document, own)
+}
+
+/// **A line that is filled ends where it did as long as that has its spaces no wider than the
+/// paragraph's are**: nothing after it is written then. Where they would be wider it holds
+/// what more there is room for, and so does each after it.
+#[test]
+fn a_filled_line_ends_where_it_did_if_it_can() {
+    let (was, own) = justified("a justified paragraph", 210.0, &FILLED);
+    let text = FILLED.join(" ");
+    let edited = |old: &str, new: &str| {
+        assert!(text.contains(old));
+        reworded(
+            "a justified paragraph",
+            &was,
+            &[(0, &text.replace(old, new))],
+        )
+    };
+
+    // Its spaces are 3.56 points wider now, and `last.` has room on it.
+    let is = edited("the last.", "a last.");
+    let mut set = own.clone();
+    set[3].0 = "come after it less so, up to a".into();
+    assert_eq!(reach(&is), (set, Alignment::Justify));
+    let (before, after) = (runs(&was), runs(&is));
+    for line in [0, 1, 2, 4] {
+        assert_eq!(before[line], after[line], "{line}");
+    }
+
+    // They would be 6.77 wider, so that `last.` goes on it, which is the last then.
+    let is = edited("less so, up to the", "less, the");
+    let mut set = own[..3].to_vec();
+    set.push(("come after it less, the last.".into(), 60.0, 176.16));
+    assert_eq!(reach(&is), (set, Alignment::Justify));
+
+    // What there is no room for goes to the next line, and no further than it has to.
+    let is = edited("good deal", "really good deal");
+    let mut set = own.clone();
+    set[2].0 = "really good deal, and the ones".into();
+    set[3].0 = "that come after it less so, up to".into();
+    set[4] = ("the last.".into(), 60.0, 95.02);
+    assert_eq!(reach(&is), (set, Alignment::Justify));
+    assert_eq!(runs(&is)[0], before[0]);
+}
+
+/// A line is set as tight as the paragraph has one that is, and no tighter, where that lets
+/// what follows be or has its spaces nearer to what they are by themselves.
+#[test]
+fn a_filled_line_is_as_tight_as_others_are() {
+    // The spaces of the second are narrower by 0.57 points, and of the fourth by 0.33.
+    let own = [
+        "Of the lines of this paragraph one",
+        "is set tighter than the rest, and that",
+        "is how much a line of it may be",
+        "drawn in at the most, when a word",
+        "is a little longer.",
+    ];
+    let (was, lines) = justified("a justified paragraph", 210.0, &own);
+    let text = own.join(" ");
+
+    // By 0.41 now.
+    let is = text.replace("a line of", "each line of");
+    let is = reworded("a justified paragraph", &was, &[(0, &is)]);
+    let mut set = lines.clone();
+    set[2].0 = "is how much each line of it may be".into();
+    assert_eq!(reach(&is), (set, Alignment::Justify));
+    for line in [0, 1, 3, 4] {
+        assert_eq!(runs(&is)[line], runs(&was)[line], "{line}");
+    }
+
+    // The third line is tighter by 0.33 and would be wider by 4.15 without its last word;
+    // the fourth is wider by 0.63 and would be tighter by 0.5 with one more, which is
+    // further from what a space is, one being drawn in by less than it is stretched.
+    let other = [
+        "Quite other words stand here",
+        "now, and each line is set with",
+        "spaces as near as can be to those",
+        "the font has, with a word more or",
+        "a word less, as it is.",
+    ];
+    let is = reworded("a justified paragraph", &was, &[(0, &other.join(" "))]);
+    let (set, _) = reach(&is);
+    for (line, text) in set.iter().zip(other) {
+        assert_eq!(line.0, text);
+    }
+    assert!(set[..4]
+        .iter()
+        .all(|line| (line.1, line.2) == (60.0, 210.0)));
+    assert_eq!(set[4].2, by_itself(other[4]));
+}
+
+/// A line that ends by itself in a justified paragraph has the spaces it has by itself, the
+/// others around it filled still; and the last line is filled where the paragraph's was.
+#[test]
+fn a_line_that_ends_by_itself_is_not_filled() {
+    let (was, own) = justified("a justified paragraph", 210.0, &FILLED);
+    let text = FILLED.join(" ");
+    let fed = text.replace("stretched a good", "stretched a\ngood");
+    let is = reworded("a line feed", &was, &[(0, &fed)]);
+    let mut set = own.clone();
+    set[1].2 = by_itself(FILLED[1]);
+    assert_eq!(reach(&is), (set.clone(), Alignment::Justify));
+    // And so it does when another line is changed after it.
+    let again = text.replace("the last.", "a last.");
+    let is = reworded("changed again", &is, &[(0, &again)]);
+    set[3].0 = "come after it less so, up to a".into();
+    assert_eq!(reach(&is), (set, Alignment::Justify));
+
+    // What ends the paragraph now is not filled any more.
+    let is = reworded(
+        "a shorter one",
+        &was,
+        &[(0, &text[..text.find(" good").unwrap()])],
+    );
+    let mut set = own[..2].to_vec();
+    set[1].2 = by_itself(FILLED[1]);
+    assert_eq!(reach(&is).0, set);
+
+    let mut lines = FILLED.map(|line| (line, 60.0, Some(210.0)));
+    lines[4].0 = "last one of them.";
+    let was = filled("all lines filled", &lines);
+    let text = lines.map(|(line, ..)| line).join(" ");
+    let is = text.replace("last one", "very last one");
+    let is = reworded("all lines filled", &was, &[(0, &is)]);
+    let mut set = own.clone();
+    set[4] = ("very last one of them.".into(), 60.0, 210.0);
+    assert_eq!(reach(&is), (set, Alignment::Justify));
+}
+
+/// Text with no spaces between its words is filled by what stands between its ideographs,
+/// and where a word of another script stands among them on either side of it.
+#[test]
+fn ideographs_are_spread_to_fill_a_line() {
+    let own: String = ('\u{4E00}'..).take(40).collect();
+    let face = Face::covering("Ideographs", &format!("{own}PDF"), 1000);
+    let mut builder = text_edit_support::builder();
+    assert!(builder.add_cid_font(b"C1", b"Ideographs", &face.truetype()));
+    // Twelve of 10 points each are 5 short of 125.
+    let chars: Vec<char> = own.chars().collect();
+    let lines: Vec<String> = chars[..28]
+        .chunks(12)
+        .map(|line| line.iter().collect())
+        .collect();
+    let whole = lines.concat();
+    builder.add_page(400.0, 400.0, |page| {
+        page.tagged(b"P", |page| {
+            for (line, y) in lines.iter().zip([300.0, 285.0, 270.0]) {
+                let each = if line.chars().count() == 12 {
+                    5.0 / 11.0
+                } else {
+                    0.0
+                };
+                // Each by itself, since what spaces the letters of a run spaces those it
+                // is given.
+                for (place, (at, c)) in line.char_indices().enumerate() {
+                    let glyph = Glyph {
+                        id: face.glyph_of(c).expect("a glyph for it"),
+                        text: &line[at..at + c.len_utf8()],
+                    };
+                    let x = 60.0 + place as f64 * (10.0 + each);
+                    assert!(page.glyphs(b"C1", 10.0, x, y, &[glyph]));
+                }
+            }
+        });
+    });
+    let was = authored("lines of ideographs", builder.finish());
+    assert_eq!(reach(&was).1, Alignment::Justify);
+
+    let into: String = chars[28..31].iter().collect();
+    let new = format!("{}{into}{}", &whole[..9], &whole[9..]);
+    let latin = format!("{}PDF{}", &whole[..9], &whole[9..]);
+    for (text, places) in [(&new, 11.0), (&latin, 9.0)] {
+        let mut editor = was.editor();
+        let page = read(&editor, 0);
+        let edited = edit_paragraphs(&mut editor, &page, &[ParagraphEdit::new(0, text)], &[]);
+        edited.expect("the font has them, or gains them");
+        let is = saved("lines of ideographs", &editor);
+        assert_eq!(read(&is.editor(), 0).paragraphs()[0].text, *text);
+        let glyphs = seen(&is, 0);
+        let said: String = glyphs.iter().map(|glyph| &*glyph.text).collect();
+        assert_eq!(said, *text);
+        for (line, glyphs) in glyphs.chunks(12).enumerate() {
+            let each = match line {
+                0 => 5.0 / places,
+                1 => 5.0 / 11.0,
+                _ => 0.0,
+            };
+            let mut x = 60.0;
+            let mut before: Option<&str> = None;
+            for glyph in glyphs {
+                let word = |text: &str| text.is_ascii();
+                let apart = before.is_some_and(|before| !(word(before) && word(&glyph.text)));
+                x += if apart { each } else { 0.0 };
+                assert!(
+                    (glyph.at.0 - x).abs() < 1e-3,
+                    "{line}: {glyph:?}, not at {x}"
+                );
+                x += 10.0;
+                before = Some(&glyph.text);
+            }
+        }
+    }
+}
+
+/// What is filled of a line with a place in it that what comes after stands at, wherever what
+/// is before it ends, is what comes after; and a line that ends in a hyphen is filled to that.
+#[test]
+fn a_line_is_filled_from_its_tab_on() {
+    let after = "a value after it";
+    let left = 90.0 - wide(after);
+    let was = tagged(
+        "a justified value",
+        &format!(
+            "BT /F1 10 Tf 60 300 Td (Name:) Tj /F0 10 Tf 60 0 Td {} Tw ({after}) Tj -60 -12 Td \
+             {} Tw (that goes on to the line under) Tj 0 -12 Td 0 Tw (it.) Tj ET",
+            left / 3.0,
+            (150.0 - wide("that goes on to the line under")) / 6.0,
+        ),
+    );
+    let own = format!("Name: {after} that goes on to the line under it.");
+    assert_eq!(read(&was.editor(), 0).paragraphs()[0].text, own);
+    assert_eq!(reach(&was).1, Alignment::Justify);
+    let is = reworded(
+        "a justified value",
+        &was,
+        &[(0, &own.replace("a value", "one value"))],
+    );
+    let (set, alignment) = reach(&is);
+    let ends: Vec<(f64, f64)> = set.iter().map(|line| (line.1, line.2)).collect();
+    let last = by_itself("it.");
+    assert_eq!(ends[..2], [(60.0, 210.0), (60.0, 210.0)]);
+    assert_eq!(
+        (ends.last().unwrap().1, alignment),
+        (last, Alignment::Justify)
+    );
+    let glyphs = seen(&is, 0);
+    let bold = glyphs.iter().filter(|glyph| glyph.font == b"F1");
+    let bold: Vec<f64> = bold.map(|glyph| glyph.at.0).collect();
+    let value = glyphs
+        .iter()
+        .find(|glyph| glyph.font == b"F0")
+        .expect("the value");
+    assert_eq!((bold[0], value.at.0), (60.0, 120.0));
+
+    let (was, _) = justified(
+        "a word in two",
+        195.0,
+        &[
+            "A line that ends in a hyphen-",
+            "ated word, and goes on over",
+            "another line.",
+        ],
+    );
+    let text = "A line that ends in a unex\u{AD}pected word, and goes on over another line.";
+    let is = reworded("a word in two", &was, &[(0, text)]);
+    let (set, _) = reach(&is);
+    assert_eq!(
+        set[0],
+        ("A line that ends in a unex\u{AD}".into(), 60.0, 195.0)
+    );
+    assert_eq!(set[1], ("pected word, and goes on".into(), 60.0, 195.0));
 }
 
 /// What stands before a paragraph and says nothing stays, the text after it where it was;
@@ -533,32 +857,55 @@ impl Chance {
         of[self.below(of.len())]
     }
 
-    /// Operators that show `line`, a line of 10 points, in one of the ways there are.
-    fn shown(&mut self, line: &str) -> String {
+    /// Operators that show `line`, a line of 10 points, in one of the ways there are: no
+    /// wider than `measure`, where one is given, and where it is filled as wide as that, by
+    /// its spaces.
+    fn shown(&mut self, line: &str, measure: Option<f64>, is_filled: bool) -> String {
         let escaped = |text: &str| text.replace('(', "\\(").replace(')', "\\)");
-        match self.below(4) {
-            0 => format!("({}) Tj", escaped(line)),
-            // Word by word, in one face or the other.
+        let spaces = line.matches(' ').count();
+        let filled = measure.filter(|_| is_filled && spaces > 0);
+        let each = |own: f64| filled.map_or(0.0, |measure| (measure - own) / spaces as f64);
+        let (shown, own) = match self.below(4) {
+            0 => (format!("({}) Tj", escaped(line)), wide(line)),
+            // Word by word, in one face or the other, the wider where there is room for it.
             1 => {
+                let mut own = wide(line);
                 let words = line.split_inclusive(' ').map(|word| {
-                    let font = self.one(&["F0", "F1"]);
+                    let of = |face| word.chars().map(|c| width(face, c) * 10.0).sum::<f64>();
+                    let bold = own + of(&BOLD) - of(&SANS);
+                    let fits = measure.is_none_or(|measure| bold <= measure);
+                    let font = match self.below(2) {
+                        1 if fits => "F1",
+                        _ => "F0",
+                    };
+                    if font == "F1" {
+                        own = bold;
+                    }
                     format!("/{font} 10 Tf ({}) Tj ", escaped(word))
                 });
-                words.collect()
+                (words.collect(), own)
             }
             // A letter at a time, each moved a little.
             2 => {
+                let (mut own, mut last) = (wide(line), 0);
                 let letters = line.chars().map(|c| {
-                    let by = self.one(&[0, 20, -15]);
-                    format!("({}) {by} ", escaped(&c.to_string()))
+                    own -= f64::from(last) / 100.0;
+                    last = self.one(&[0, 20, -15]);
+                    format!("({}) {last} ", escaped(&c.to_string()))
                 });
-                format!("[{}] TJ", letters.collect::<String>())
+                (format!("[{}] TJ", letters.collect::<String>()), own)
             }
             // No spaces, but as far apart as they are wide.
             _ => {
                 let words = line.split(' ').map(|word| format!("({})", escaped(word)));
-                format!("[{}] TJ", words.collect::<Vec<_>>().join(" -278 "))
+                let by = -278.0 - 100.0 * each(wide(line));
+                let shown = words.collect::<Vec<_>>().join(&format!(" {by} "));
+                return format!("[{shown}] TJ");
             }
+        };
+        match filled {
+            Some(_) => format!("{} Tw {shown}", each(own)),
+            None => shown,
         }
     }
 }
@@ -611,8 +958,9 @@ fn broken(words: &[&str], measure: f64) -> Vec<String> {
 }
 
 /// **Whatever a paragraph says and however it is shown, what is changed of it reads back**,
-/// and its lines stay in its box: texts of any words, on the left, the right or in the
-/// middle, words of which come, go and change.
+/// and its lines stay in its box, which those of a justified one fill: texts of any words, on
+/// the left, the right, in the middle or from side to side, words of which come, go and
+/// change.
 #[test]
 fn any_change_reads_back() {
     for seed in 0..64 {
@@ -620,13 +968,16 @@ fn any_change_reads_back() {
         let count = 3 + chance.below(40);
         let words: Vec<&str> = (0..count).map(|_| chance.one(&WORDS)).collect();
         let measure = chance.one(&[90.0, 140.0, 200.0]);
-        let align = chance.one(&[0.0, 0.0, 0.5, 1.0]);
+        // Where its lines stand, if they are not to fill the box.
+        let align = chance.one(&[Some(0.0), Some(0.5), Some(1.0), None, None]);
         let mut shown = String::new();
-        for (at, line) in broken(&words, measure).iter().enumerate() {
-            let x = 60.0 + align * (measure - wide(line));
+        let broken = broken(&words, measure);
+        for (at, line) in broken.iter().enumerate() {
+            let x = 60.0 + align.unwrap_or_default() * (measure - wide(line));
             let y = 380.0 - 12.0 * at as f64;
-            let line = chance.shown(line);
-            shown += &format!("BT /F0 10 Tf {x} {y} Td {line} ET\n");
+            let own = align.is_none().then_some(measure);
+            let line = chance.shown(line, own, at + 1 < broken.len());
+            shown += &format!("BT /F0 10 Tf 0 Tw {x} {y} Td {line} ET\n");
         }
         let was = tagged("words by chance", &shown);
         let mut editor = was.editor();
@@ -664,6 +1015,14 @@ fn any_change_reads_back() {
                 inside || is_word,
                 "{seed}: {line:?}, outside of {x0} to {x1}"
             );
+        }
+        // By chance others may look as if they were.
+        let justified = align.is_none() && paragraph.alignment == Alignment::Justify;
+        let filled = edited.lines.iter().rev().skip(1).filter(|_| justified);
+        for line in filled.filter(|line| line.text.trim().contains(' ')) {
+            let (from, _, to, _) = line.area.bounds();
+            let is_full = (from - x0).abs() < 1e-3 && (to - x1).abs() < 1e-3;
+            assert!(is_full, "{seed}: {line:?}, not from {x0} to {x1}");
         }
     }
 }

@@ -1690,11 +1690,12 @@ which on an untagged page is all of it, as its lines show it
   themselves (`a_stated_text_is_read_in_place_of_the_glyphs`);
 - its **setting**: the box its lines stand in, the step from one baseline to the next,
   the space between two words of a line that nothing stretches, and its alignment, left,
-  right, centred or justified (`box_and_alignment_are_read`). An indent is no edge, and
-  a line that fills the box by itself does not make a paragraph a justified one: its
-  spaces tell (`an_alignment_is_told_by_edges_and_spaces`). The sides are those of the
-  text, so a box is turned as its lines are, `Left` is the top of a column, and what
-  reads from the right is measured from there (`a_box_is_where_the_page_shows_it`,
+  right, centred or justified (`box_and_alignment_are_read`). An indent is no edge, a
+  line that fills the box by itself does not make a paragraph a justified one, since its
+  spaces tell, and a line of one that ended by itself does not make it another
+  (`an_alignment_is_told_by_edges_and_spaces`). The sides are those of the text, so a box
+  is turned as its lines are, `Left` is the top of a column, and what reads from the right
+  is measured from there (`a_box_is_where_the_page_shows_it`,
   `an_alignment_is_of_its_script`).
 
 What a form draws is claimed by the sequence the form stands in, or by one of its own:
@@ -1762,6 +1763,16 @@ it is to say. The text is laid out where the old one stood
   paragraph's lines begin, ends where they end or has its middle where theirs is, as the
   paragraph is aligned. The indent of the first line stays, and so does a place of its
   own a later one has;
+- **a line of a justified paragraph fills the box** (`justified_lines_fill_the_box`): by
+  the spaces between its words, each widened alike, and by what stands between its
+  ideographs, which have none (`ideographs_are_spread_to_fill_a_line`). It ends where it
+  did as long as its spaces are then as others of the paragraph's are, so what follows it
+  is not written (`a_filled_line_ends_where_it_did_if_it_can`), and its spaces are drawn in
+  as far as those of a line that is, and no further
+  (`a_filled_line_is_as_tight_as_others_are`). The last line, and one that ends by itself,
+  has the spaces it has by itself where the paragraph's had
+  (`a_line_that_ends_by_itself_is_not_filled`). What stands before a tab stays
+  (`a_line_is_filled_from_its_tab_on`);
 - **a line that ended by itself ends there still**, as the lines of an address do, which
   had room for what comes next; and so does one at each line feed of the new text
   (`a_line_that_ends_by_itself_does_so_still`);
@@ -1773,9 +1784,7 @@ it is to say. The text is laid out where the old one stood
   a value after its label and a wide space (`a_bullet_and_a_tab_stay_where_they_are`),
   and the words of a font that has no space (`words_that_stand_apart_go_on_to`).
 
-The lines of a justified paragraph are broken as the others, and those that are set anew
-begin at its start with the spaces of a line nothing stretches. A text longer than the
-box has room for goes on below it.
+A text longer than the box has room for goes on below it.
 
 A paragraph that is to say nothing is taken off, what it says already is no change, and
 one the page has not is refused as `EditError::NoSuchParagraph`
