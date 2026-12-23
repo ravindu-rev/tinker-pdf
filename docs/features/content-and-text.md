@@ -3695,20 +3695,34 @@ comes after the text it stands in. What the page marks as an artifact is left
 out, and what no element claims on a page the tree describes is left out and
 counted (`ExportWarning::Unclaimed`).
 
-**A document with no tree is read from what its pages draw**, and so is a page a
-tree claims nothing of (`ExportWarning::Untagged`): in the inferred reading order
-([design](../design/reading-order.md)), without the running heads, the running
-feet, the page numbers and what an artifact scope draws, a column's footnotes
-after its text. A ruled table stands where it is drawn, joined across the pages
-as `Document::tables` joins it, with its header once, its cells holding text,
-images and the tables ruled inside them; an image stands in the line or the cell
-it is drawn in, between the paragraphs it is drawn between, or beside them. A
-paragraph is the rows that go on from one another with no gap of more than one
-and a half lines and no step in size between them; an exponent, a note's mark and
-the parts of a fraction are of the row they are level with, though `Page::text`
-has them on lines of their own. A page whose lines are mostly vertical or turned
-has them as its content draws them, and says so
-(`ExportWarning::OrderDeclined`).
+**A document with no tree is read from what its pages draw**, and so is a page
+a tree claims nothing of (`ExportWarning::Untagged`): in the inferred reading
+order ([design](../design/reading-order.md)), without the running heads, the
+running feet, the page numbers and what an artifact scope draws, a column's
+footnotes after its text. A ruled table stands where it is drawn, joined across
+the pages as `Document::tables` joins it, with its header once, its cells
+holding text, images and the tables ruled inside them; an image stands in the
+line or the cell it is drawn in, between the paragraphs it is drawn between, or
+beside them. An exponent, a note's mark and the parts of a fraction are of the
+row they are level with, though `Page::text` has them on lines of their own. A
+page whose lines are mostly vertical or turned has them as its content draws
+them, and says so (`ExportWarning::OrderDeclined`).
+
+Where a **paragraph** starts the document's own rows say: under one that was
+ended with room for more, under more white than most rows have between them, or
+at one set in where the document sets first rows in, unless what the two rows
+say goes on. One goes on over the foot of its column or its page. A **heading**
+is a paragraph of three rows at most set larger than the document's text by the
+step of a typographic scale, or one row in bold, that does not end as a
+sentence does; its level is the place of its size among those of the document's
+headings. A **list** is read from the marks its items open with, whether they
+are drawn with the text or in an artifact scope before it: bullets, whatever
+face of symbols draws them, dashes, and numbers in figures, letters or roman
+numerals, the first by themselves and the others where a second goes on from
+one, so a paragraph that opens with a year or a lone number is a paragraph. An
+item holds what stands under its text, a list set further in among it. The
+[design](../design/markdown-export.md) has each rule, and `inferred` is true on
+every block they made.
 
 **A block's text** has one space wherever white space or a gap sets two words
 apart. A line goes on in the next with a space between, but with none before an
@@ -4337,12 +4351,27 @@ paragraph ends at a gap and at no exponent, turned line or image that stands in
 it, a formula is where it is drawn, a page of vertical or turned lines has them
 as they are drawn and is named, and a page the tree says nothing of is read
 beside the others of its kind
-(`a_page_the_tree_says_nothing_of_is_read_as_one_with_no_tree`). Beside the
-code, `export/classify.rs` holds
-the reading of labels, `export/text.rs` the cutting of a text wherever a
-sentence may end, and `math.rs`'s
-`a_page_is_read_again_where_a_formula_may_start` the formulas an export reads to
-`Page::math`'s.
+(`a_page_the_tree_says_nothing_of_is_read_as_one_with_no_tree`). Converted
+documents read with their trees hidden have the headings, at their levels, and
+the lists, with their order, their starts and their nesting, that the same
+documents have by their trees
+(`an_untagged_document_infers_the_headings_and_lists_its_tagged_twin_states`).
+Pages of typed rows hold where a paragraph starts, for rows with room at their
+ends, more white over one, first rows set in, rows in parts, and a narrow cell's
+(`a_paragraph_starts_where_the_document_says_one_does`), and that one goes on
+beside an image and over a column's foot and a page's; lists hold their marks —
+bullets, by the face that draws them too, dashes and every numbering — with what
+their items hold and where they end
+(`a_list_is_read_from_the_marks_it_is_drawn_with`); a year, a lone number and a
+decimal opening a paragraph are none
+(`a_paragraph_opening_with_a_number_is_not_a_list`); and a heading is held to
+its size and its weight, with what looks like one and is not
+(`a_heading_is_told_by_its_size_or_its_weight`). Beside the code,
+`export/classify.rs` and the modules under it hold the marks and the numbers of
+lists, the sizes of headings, the measure of a document's rows and the nesting
+of items, `export/text.rs` the cutting of a text wherever a sentence may end,
+and `math.rs`'s `a_page_is_read_again_where_a_formula_may_start` the formulas an
+export reads to `Page::math`'s.
 
 The `text` and `optional` determinism render fingerprints in
 `crates/tinker-pdf/tests/determinism.rs` exercise this path directly. The

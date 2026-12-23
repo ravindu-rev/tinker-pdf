@@ -106,6 +106,11 @@ two documents reads them, and none at its ends. One line goes on from another so
 - a line that ends in any other hyphen or a dash goes on with nothing between,
   as a line is broken after one;
 - two characters of scripts that set no spaces between words stand side by side;
+- a letter by itself at least one and a half times as tall as the row beside
+  its top, standing half that row or more below it, is the first letter of that
+  row's word, as a paragraph opens with one dropped into its rows, and nothing
+  is between the two unless white space is drawn there: a letter that is a word
+  by itself reads as one with the next where none is;
 - any other line's end is one space.
 
 So a word a column broke is one word in the export and in its chunks, whatever
@@ -184,8 +189,8 @@ for both.
 
 - **Furniture is left out**: the running heads, the running feet and the page
   numbers the order names, and what an artifact scope draws, which is furniture
-  by its own word. An image or a formula that stands in a line left out goes
-  with it.
+  by its own word, but for the mark of a list's item (below). An image or a
+  formula that stands in a line left out goes with it.
 - **The body** is in the order's flow, `Unplaced` text in the page's margin
   where it stands in it, and a column's footnotes after its text.
 - **A ruled table** is a table block where the order has it, each cell holding
@@ -209,13 +214,46 @@ height of the lower one are one row, read along it, and a formula whose own
 lines hold nothing else stands on the row it is level with, as an image does; by
 itself where it is displayed or on none.
 
-**Its rows are not yet its paragraphs.** One goes on in the next where the order
-has the two in one block, or the page's text has and the order parted them — for
-the size of an exponent, or a turned line drawn in between — and no gap of more
-than one and a half lines nor a size of less than nine tenths is between them,
-which is what parts two blocks of the order (`BLOCK_GAP_LINES`,
-`BLOCK_SIZE_RATIO`). An image between two rows parts them; one beside them comes
-after their paragraph.
+**Its rows are not yet its paragraphs** (`export::classify::paragraphs`). A
+page draws rows, and nothing on it says where a paragraph ends; the rest of the
+document does, so each row is measured before any is read:
+
+- **Room.** A column reaches as far as its rows end: the furthest end that two
+  of them share to within the size of a row, or three times as many as go past
+  it, rows of a size other than the most of them aside. A column with fewer
+  than three such rows reaches as far as the least of the others it lies in,
+  the cell of a table as far as the cell says, and the rows beside an image or
+  a table at their end as far as those beside it do. A row with room left for
+  the first word of the next, half an em before it, was ended there and not
+  filled, and the next starts a paragraph.
+- **White.** What lies under most of the rows that had no room, where the next
+  opens with no capital and no digit, is the white between the rows of a
+  paragraph, by the size they are set at. A row further down than that by a
+  quarter of its size starts a paragraph.
+- **A first row set in**, by an em or more from the ones under it, or set out
+  from them where paragraphs hang. The rows of the paragraph after ones that
+  had room say which; else those of the document do; and else a paragraph that
+  has two rows at one place has every row there but its first. Rows set in at
+  both sides, as a quotation is, are measured to their own end.
+- **What the rows say** is heard with that. One that opens with a small letter
+  after one that ends no sentence goes on with it where one of the three says
+  otherwise, but not where there was room and another does as well, nor where
+  the white is half the size more than it is elsewhere.
+- **Rows in parts**, two of their words two ems or more apart or a leader of
+  dots between them, are each a paragraph: a line of a list of contents, or of
+  a table with no rules.
+
+A gap of more than one and a half lines, a step in size to less than nine
+tenths, a turn, or a displayed formula parts two rows whatever they say
+(`BLOCK_GAP_LINES`, `BLOCK_SIZE_RATIO`). Two the order has in two blocks for
+the size of an exponent, or for a turned line drawn between them, are read
+together where the page's text has them in one. An image between two rows parts
+them, and one beside them comes after their paragraph. The first row of a
+column goes on with the last paragraph of the column or the page before where
+that one's last row was filled, and either the two rows say so or the row
+stands where the paragraph's rows do and is no first row set in; and what is
+read after an image or a table with the paragraph before it, only where the
+rows say so.
 
 **A page the order declines**, one that is mostly vertical or turned, is its
 lines as its content draws them, in paragraphs by the same rule along the way
@@ -228,49 +266,78 @@ how the two readings of one document are compared.
 
 ### Headings and lists inferred
 
-The rules read the characters' sizes and FT-18's flags and the lines' first
-characters; they classify blocks and lines of the body and nothing else. SD-07
-reads the same functions, `export::classify`, so the export and auto-tagging
-never disagree about a block.
+The rules read the characters' sizes, FT-18's flags and the faces they are
+drawn in, and where rows start and end. They classify the rows and paragraphs
+of the text and nothing else. SD-07 reads the same functions,
+`export::classify`, so the export and auto-tagging never disagree about a
+block. Every place is counted along the way a column is read, so in one read
+from the right further in is further left.
 
 - **The body size** `B` is the size, to a tenth of a point, in which the most
-  characters of the document's `Body` blocks are set, the smaller on a tie. It
-  is the document's, not the page's, so a heading keeps its level on a page
-  that is mostly headings.
-- **A heading** is a block of one to three lines, holding a letter, whose last
-  character that is not white space is none of `.` `,` `;` `:` `!` `?` and
-  their full-width forms, and whose characters are either all set at a size
-  `S` of at least `1.15·B` — the smallest step a typographic scale makes above
-  its text size — or all bold (FT-18's `BOLD` or `SYNTHETIC_BOLD`) at a size
-  within a tenth of a point of `B`, in a block of one line.
-- **Its level**: the sizes of the document's headings, rounded to a tenth of a
-  point, are grouped where each is within 5 % of the next, and sorted largest
-  first; a heading's level is its group's place, from 1, and a bold heading at
-  the body size takes the level after the last group's. A level past 6 is 6.
-- **A list marker** is a line's first characters, followed by white space —
-  a drawn space or a gap of more than 0.15 em, FT-17's inserted-space
-  threshold — and then a letter, a digit or punctuation:
-  - a **bullet**: U+2022, U+25E6, U+25AA, U+25B8 and U+25BE, the marks CSS
-    Counter Styles' predefined `disc`, `circle`, `square` and `disclosure`
-    styles draw, and `-`, `*`, `+`, U+2013, U+2014, U+00B7, U+2023, U+2043,
-    U+25CF, U+25CB, U+25A0, U+25A1 and U+25BA, the marks producers set as
-    bullets;
-  - a **number**: one to nine decimal digits, one letter, or a roman numeral
-    of up to seven letters, followed by `.` or `)`, or wrapped in `(` and `)`.
-- **A list** is a run of consecutive lines of one or more consecutive blocks
-  each of which either opens with a marker or continues the item above it,
-  starting at or past the column its text starts at. A bulleted run is a list
-  however short, since a bullet is never prose. A numbered run is a list only
-  where it holds two items or more numbered in sequence — `1` then `2`, `a`
-  then `b`, `i` then `ii` — so a paragraph that opens with `1984.` or a lone
-  `1. Introduction` is not one; its kind (decimal, alphabetic, roman) is its
-  first label's, `i` read as roman where the next label is `ii`.
-- **Nesting**: an item whose marker starts at least an em of its own size
-  further in than the item above it — to the right for a left-to-right line,
-  to the left for a right-to-left one — opens a list nested in that item; one
-  back at an earlier item's indent continues that item's list.
-- **Order and start**: a numbered list is ordered, its start its first
-  label's value; a bulleted one is not.
+  characters of the document's text are set, its notes, the cells of its tables
+  and its furniture aside, the smaller on a tie. It is the document's, not the
+  page's, so a heading keeps its level on a page that is mostly headings.
+- **A heading** is a paragraph of the text, of three rows at most, that holds a
+  letter, does not end in `.` `,` `;` `:` or their full-width forms, and whose
+  letters are all set at `1.15·B` or more, the smallest step a typographic
+  scale makes above its text size. Or its letters are all bold (FT-18's `BOLD`
+  or `SYNTHETIC_BOLD`) in a document most of whose letters are not, at no less
+  than a tenth of a point under `B`: then it is no row in parts, which a
+  table's or a contents list's is, ends in no `!` or `?` either, as an outcry
+  in bold does, and is one row where it is no larger than `B`. Nothing in a
+  table's cell is a heading. Nor is what opens with a bullet, or with a number
+  where the heading before or after it opens with the one before or after that:
+  those are items, set large.
+- **Its level**: the sizes of the document's headings, to a tenth of a point,
+  are grouped where each is within 5 % of the next, and sorted largest first; a
+  heading's level is its group's place, from 1. A level past 6 is 6.
+- **A mark** is a row's first word, with text after it: up to white space, or a
+  gap of more than 0.15 em, FT-17's inserted-space threshold. It is
+  - a **bullet**, which text has nowhere else: U+2022, U+2023 or U+2043; a
+    geometric shape, U+25A0 to U+25FF, a ballot box or a dingbat that is no
+    number and no quotation mark; a code of a face of symbols, U+F020 to
+    U+F0FF; or by its face, where the text after it is in another, one
+    character in Symbol, Wingdings, Webdings or ZapfDingbats, whatever its code
+    reads as, and an `o` in Courier, as word processors draw the marks of lists
+    in lists;
+  - a **dash**, which text has too: `-`, `*`, `+`, U+00B7, U+2013 or U+2014;
+  - a **number**: one to nine decimal digits, one letter, or two alike, or a
+    roman numeral of up to seven letters, followed by `.` or `)`, or wrapped in
+    `(` and `)`;
+  - one of these **drawn aside**: what an artifact scope draws within three ems
+    before a row and level with it, where that is a mark and no more, for a
+    converter draws the marks of its lists so.
+- **An item** opens with a mark: a bullet or one drawn aside wherever it is; a
+  number wherever the next of its list or the one before it stands where it
+  does, in letters of its size and weight; and any other, a dash or a number,
+  only on a row that starts a paragraph, or where an item of its list does. An
+  item whose second row starts under its text ends where a row starts back
+  under its mark.
+- **A list** (`export::classify::lists`) is its items in the order they are
+  read. A paragraph with a mark goes on with the innermost list whose last mark
+  stands where its own does, to within half an em — the same bullet, or the
+  next of the numbers, or a later one where the list has two — over the end of
+  a column or a page too. Otherwise it opens a list: in the last item of the
+  innermost list whose mark it starts at least an em further in than, twelve
+  deep at most, or in no other. One that opens a list of another kind just
+  where an item of an open list does is in that item where the open list goes
+  on after it, as lists in lists are set with no indent, and after the open
+  list where it does not.
+- **What an item holds** beside its first paragraph is every one after it that
+  starts no further out than its text, and an image or a table after it where
+  its list goes on after that. A paragraph further out than the text of any
+  open item ends the list, and so does a heading, and one that starts where the
+  text round the list does, where marks hang in the margin.
+- **What is no list**: a number alone, as in a paragraph that opens with
+  `1984.` or a lone `1. Introduction`; a dash alone, unless the rows under it
+  hang under its text; and a dash that starts where the first rows of the
+  document's paragraphs are set in, as what a speaker says does. Each is a
+  paragraph, its mark a part of its text.
+- **Order and start**: a numbered list is ordered, its start its first label's
+  number, which reads as roman, alphabetic or decimal as the second label
+  follows it, and alone as the letter it is but for `i`. An item whose number
+  is not the one after the item before it says so. A bulleted list is not
+  ordered.
 
 ### Emphasis
 
@@ -396,9 +463,9 @@ at three decimal places as the text writers write numbers.
 ### Determinism and cost
 
 Everything is read from `Page::text`, the structure view, FT-30's order and
-FT-31's tables, each the same on every target, with no hashing; the
-classification makes two passes over the document's blocks, one for the body
-size and the heading sizes and one to classify, each linear. FT-25.10
+FT-31's tables, each the same on every target, with no hashing. The rows of the
+document are measured once, for its body size and how its paragraphs and lists are
+set, and read once by that, each in the time a sort of them takes. FT-25.10
 fingerprints a built book's Markdown and chunks.
 
 ## Milestones

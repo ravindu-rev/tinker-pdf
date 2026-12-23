@@ -11,29 +11,25 @@
 //! The page's lines are not yet its rows. A character off the baseline starts a
 //! line of its own, so an exponent cuts the line it stands on in three, and a
 //! fraction is a line over its bar and one under it. The lines that share a
-//! row are read along it as one ([`Row`]); a formula that draws whole lines
-//! stands where it is on the row beside it, as an image does
-//! ([`Sheets::gather`], [`standing`]), and by itself where it is on none.
+//! row are read along it as one; a formula that draws whole lines stands where it
+//! is on the row beside it, as an image does ([`Sheets::gather`], [`standing`]),
+//! and by itself where it is on none.
 //!
-//! # Paragraphs
-//!
-//! Rows go on in one paragraph where the order has them in one block, or has cut
-//! a block of the page's text between them for the size of a line that is none of
-//! a row's own or for a turned line drawn in between: they are asked again, row
-//! against row, what cuts a block of the order, a gap and a change of size
-//! ([`goes_on`]).
+//! What the rows make, paragraphs and headings and lists, is said by how the rest
+//! of the document is set, and written once all of it is read ([`blocks`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use tinker_pdf_content::{TextChar, TextLine, WritingMode};
 
-use super::text::{Atom, Composer, Drawn, Reader};
-use super::{pictures, Export, ExportBlock, ExportCell, ExportImage, ExportWarning};
+use super::classify::{is_bullet_by_face, MarkKind};
+use super::text::{Atom, Drawn, Reader};
+use super::{pictures, Export, ExportBlock, ExportWarning};
 use crate::math::Formulas;
 use crate::observe::Fill;
 use crate::reading_order::{
-    runs_across, Batch, InferenceOptions, Met, ReadPage, Role, BLOCK_GAP_LINES, BLOCK_SIZE_RATIO,
+    runs_across, Batch, InferenceOptions, Met, ReadPage, Role, BLOCK_GAP_LINES,
 };
 use crate::structure::Place;
 use crate::tables::{
@@ -41,6 +37,12 @@ use crate::tables::{
     TablePage, TableWarning,
 };
 use crate::{Document, Page};
+
+mod blocks;
+
+/// How far from the row of an item, in ems, the mark an artifact scope draws for it
+/// ends.
+const LABEL_REACH: f64 = 3.0;
 
 /// `(x0, y0, x1, y1)`.
 type Bounds = (f64, f64, f64, f64);
@@ -75,7 +77,7 @@ pub(super) fn read(document: &Document, runs: &[Range<u32>]) -> Pages {
         formulas: Formulas::of(None),
         drawn: Drawn::default(),
         lines: Vec::new(),
-        pages: Vec::new(),
+        runs: Vec::new(),
         cells: BTreeMap::new(),
         tables: BTreeMap::new(),
         alts: BTreeMap::new(),
@@ -87,6 +89,7 @@ pub(super) fn read(document: &Document, runs: &[Range<u32>]) -> Pages {
         hide_structure: true,
     };
     for run in runs {
+        sheets.runs.push(Vec::new());
         let mut batch = Batch::beside_tables(document, options, run.end);
         let mut joiner = Joiner::new(run.end);
         for number in run.clone() {
@@ -163,6 +166,8 @@ struct Line {
     rtl: bool,
     /// Whether it is a formula set apart from the text.
     apart: bool,
+    /// The mark of a list's item that an artifact scope draws before it, and where.
+    label: Option<(String, Bounds)>,
 }
 
 impl Line {
@@ -199,8 +204,20 @@ impl Line {
             across: bounds.is_some() && runs_across(line),
             rtl: line.rtl,
             apart: false,
+            label: None,
         }
     }
+}
+
+/// What `chars` are and where, if they are the mark of a list's item and no more.
+fn label_of(chars: &[TextChar]) -> Option<(String, Bounds)> {
+    let drawn = chars.iter().filter(|c| c.quad.is_finite());
+    let drawn = drawn.filter(|c| !c.text.trim().is_empty());
+    let bounds = drawn.clone().map(|c| c.quad.bounds()).reduce(union)?;
+    let text: String = drawn.clone().map(|c| c.text.as_str()).collect();
+    let face = drawn.clone().find_map(|c| c.font.as_deref()).unwrap_or("");
+    let is_mark = MarkKind::of(&text).is_some() || is_bullet_by_face(&text, face, "");
+    is_mark.then_some((text, bounds))
 }
 
 /// Which way `line` runs, as a vector one long: along the page's `x` axis where
@@ -251,12 +268,13 @@ struct Cells {
     ruled: bool,
 }
 
-/// A ruled table, all its parts.
-struct Table {
+/// A ruled table, all its parts, each of its cells with the page it is on and what
+/// it holds.
+struct Table<T> {
     rows: usize,
     columns: usize,
     headed: usize,
-    cells: Vec<(InferredCell, Vec<Unit>)>,
+    cells: Vec<(InferredCell, u32, Vec<T>)>,
 }
 
 /// The pages as they are read.
@@ -265,13 +283,13 @@ struct Sheets {
     drawn: Drawn,
     /// The lines of the pages, those no text of the export has among them.
     lines: Vec<Line>,
-    /// What each page holds.
-    pages: Vec<(u32, Vec<Unit>)>,
+    /// What each page holds, by the runs of pages that are read as one.
+    runs: Vec<Vec<(u32, Vec<Unit>)>>,
     /// The parts of tables on the pages read, those nested in their cells among
     /// them.
     cells: BTreeMap<Frame, Cells>,
     /// The tables that have ended, each by the frame of its first part.
-    tables: BTreeMap<Frame, Table>,
+    tables: BTreeMap<Frame, Table<Unit>>,
     /// The alternate text stated for a drawing of an image (14.9.3), by its
     /// place in [`Drawn::images`].
     alts: BTreeMap<usize, String>,
@@ -326,6 +344,7 @@ impl Sheets {
             sources: Vec::new(),
         };
         let blocks = inferred.order.blocks.iter().zip(&inferred.places);
+        let mut labels: Vec<(String, Bounds)> = Vec::new();
         let mut units: Vec<Option<Unit>> = Vec::with_capacity(inferred.order.blocks.len());
         for (block, place) in blocks {
             // A table's lines are read a cell at a time, below.
@@ -337,6 +356,9 @@ impl Sheets {
                 block.role,
                 Role::RunningHead | Role::RunningFoot | Role::PageNumber | Role::Artifact
             );
+            if block.role == Role::Artifact {
+                labels.extend(block.lines.iter().filter_map(|line| label_of(&line.chars)));
+            }
             let lines = leaf.lines(block.lines.iter(), kept);
             units.push(kept.then(|| {
                 Unit::Text(Text {
@@ -362,6 +384,7 @@ impl Sheets {
         leaf.reader.finish();
 
         let mut objects = self.gather(first, formulas);
+        self.label(first, labels);
         let mut pictures = pictures(number, &page.images_undecoded());
         pictures.retain(|picture| !picture.cell);
         for picture in pictures {
@@ -411,7 +434,9 @@ impl Sheets {
                 }
             }
         }
-        self.pages.push((number, out));
+        if let Some(run) = self.runs.last_mut() {
+            run.push((number, out));
+        }
         joiner.inferred(page, observed, tables);
     }
 
@@ -526,6 +551,28 @@ impl Sheets {
         objects.into_values().collect()
     }
 
+    /// Gives each of `labels` to the line it stands before, of those read from
+    /// `first` on.
+    fn label(&mut self, first: usize, labels: Vec<(String, Bounds)>) {
+        let lines = self.lines.iter().enumerate().skip(first);
+        let lines = lines.filter(|(_, line)| line.prose && line.across);
+        let lines: Vec<(usize, Bounds, (f64, bool))> = lines
+            .map(|(at, line)| (at, line.bounds, (line.size, line.rtl)))
+            .collect();
+        let things: Vec<Bounds> = lines.iter().map(|(_, bounds, _)| *bounds).collect();
+        let asks: Vec<Option<Bounds>> = labels.iter().map(|(_, bounds)| Some(*bounds)).collect();
+        let found = standing(&asks, &things, |_, line, gap, right| {
+            let set = lines.get(line).map(|(_, _, set)| *set);
+            set.is_some_and(|(size, rtl)| gap <= LABEL_REACH * size && right != rtl)
+        });
+        for (label, line) in labels.into_iter().zip(found) {
+            let line = line.and_then(|line| lines.get(line));
+            if let Some(line) = line.and_then(|(at, _, _)| self.lines.get_mut(*at)) {
+                line.label = Some(label);
+            }
+        }
+    }
+
     /// Puts each of `objects` in the line it stands in, of those read from
     /// `first` on, and gives the images that stand in none, with their boxes. A
     /// formula that stands in none is a line by itself; an image that stands in
@@ -537,15 +584,25 @@ impl Sheets {
             .filter(|(_, line)| (line.prose || line.left_out) && line.across)
             .map(|(at, line)| (at, line.bounds, line.size))
             .collect();
-        let asked: Vec<(Option<Bounds>, f64)> = objects
-            .iter()
-            .map(|object| match object.of {
-                Drawing::Image(_) => (object.bounds, BLOCK_GAP_LINES),
-                Drawing::Lines(..) => (object.bounds, f64::INFINITY),
-            })
-            .collect();
+        let asks: Vec<Option<Bounds>> = objects.iter().map(|object| object.bounds).collect();
+        let things: Vec<Bounds> = lines.iter().map(|(_, bounds, _)| *bounds).collect();
+        // Within an em of the line, and an image no taller than a row and a half.
+        let height = |bounds: Bounds| bounds.3 - bounds.1;
+        let found = standing(&asks, &things, |object, line, gap, _| {
+            let object = objects.get(object);
+            let own = object.and_then(|object| object.bounds).map(height);
+            let tall = match object.map(|object| &object.of) {
+                Some(Drawing::Image(_)) => BLOCK_GAP_LINES,
+                _ => f64::INFINITY,
+            };
+            let fits = |(_, bounds, size): &(usize, Bounds, f64)| {
+                gap <= *size && own.is_some_and(|own| own <= tall * height(*bounds))
+            };
+            lines.get(line).is_some_and(fits)
+        });
         let mut left = Vec::new();
-        for (object, found) in objects.into_iter().zip(standing(&asked, &lines)) {
+        for (object, found) in objects.into_iter().zip(found) {
+            let found = found.and_then(|line| lines.get(line)).map(|(at, _, _)| *at);
             let line = found.and_then(|at| self.lines.get_mut(at));
             match (object.of, object.bounds, line) {
                 (Drawing::Image(at), Some(bounds), Some(line)) => {
@@ -700,9 +757,9 @@ impl Sheets {
                 out.headed = out.headed.max(repeated);
                 shaded.extend(cells.shaded.into_iter().skip(repeated));
                 let units = cells.units.into_iter().skip(part.repeated.len());
-                let mut held: Vec<(InferredCell, Vec<Unit>)> = Vec::new();
+                let mut held: Vec<(InferredCell, u32, Vec<Unit>)> = Vec::new();
                 for units in units {
-                    held.extend(left.next().map(|cell| (cell, units)));
+                    held.extend(left.next().map(|cell| (cell, part.page, units)));
                 }
                 self.nested(part.page, &held);
                 out.cells.append(&mut held);
@@ -716,15 +773,16 @@ impl Sheets {
     }
 
     /// Puts the tables nested in `cells`, a table's on `page`, together.
-    fn nested(&mut self, page: u32, cells: &[(InferredCell, Vec<Unit>)]) {
-        for table in cells.iter().flat_map(|(cell, _)| &cell.tables) {
+    fn nested(&mut self, page: u32, cells: &[(InferredCell, u32, Vec<Unit>)]) {
+        for table in cells.iter().flat_map(|(cell, _, _)| &cell.tables) {
             let table = &table.table;
             let own = frame(page, table.bounds.bounds());
             let Some(held) = self.cells.remove(&own) else {
                 continue;
             };
-            let cells: Vec<(InferredCell, Vec<Unit>)> =
-                table.cells.iter().cloned().zip(held.units).collect();
+            let cells = table.cells.iter().zip(held.units);
+            let cells = cells.map(|(cell, units)| (cell.clone(), page, units));
+            let cells: Vec<(InferredCell, u32, Vec<Unit>)> = cells.collect();
             self.warn(page, &table.warnings);
             self.nested(page, &cells);
             let table = Table {
@@ -739,18 +797,8 @@ impl Sheets {
 
     /// The pages as blocks.
     fn write(mut self) -> Pages {
-        let mut writer = Writer {
-            drawn: &self.drawn,
-            lines: &mut self.lines,
-            tables: self.tables,
-            alts: &self.alts,
-            formulas: BTreeSet::new(),
-        };
-        let mut pages = BTreeMap::new();
-        for (page, units) in self.pages {
-            pages.insert(page, writer.blocks(units));
-        }
-        self.warnings.extend(self.drawn.unwritten(&writer.formulas));
+        let (pages, written) = blocks::write(&mut self);
+        self.warnings.extend(self.drawn.unwritten(&written));
         Pages {
             pages,
             warnings: self.warnings,
@@ -778,22 +826,20 @@ fn mostly_in(own: Bounds, cell: Bounds) -> bool {
     across >= 0.0 && up >= 0.0 && across * up >= whole / 2.0
 }
 
-/// For each of `objects`, which of `lines` it stands in, by the line's place in
-/// [`Sheets::lines`]: one that has the middle of it between its foot and its
-/// top, and that it reaches along the row to within an em, the nearest where two
-/// have. An object is its rectangle and how many of the line's heights it may
-/// be tall; a line its rectangle and its size.
+/// For each of `asks`, a rectangle on a page, which of `things` it stands beside, by
+/// its place there: one that has the middle of it between its foot and its top, and
+/// that `fits` it, the nearest where two do. That is asked of the two places, of how
+/// far apart the two are along the row, and whether the thing is to the right.
 ///
-/// The page is read from its top down, a line open from its top to its foot, so
-/// an object is asked against the two open lines round it and no others.
+/// The page is read from its top down, a thing open from its top to its foot, so one
+/// that asks is put to the two open things round it and no others.
 fn standing(
-    objects: &[(Option<Bounds>, f64)],
-    lines: &[(usize, Bounds, f64)],
+    asks: &[Option<Bounds>],
+    things: &[Bounds],
+    fits: impl Fn(usize, usize, f64, bool) -> bool,
 ) -> Vec<Option<usize>> {
-    let mut by_start: Vec<(f64, usize)> = (0..)
-        .zip(lines)
-        .map(|(at, (_, bounds, _))| (bounds.0, at))
-        .collect();
+    let starts = things.iter().zip(0usize..);
+    let mut by_start: Vec<(f64, usize)> = starts.map(|(bounds, at)| (bounds.0, at)).collect();
     crate::sort::by(&mut by_start, |a, b| {
         a.0.total_cmp(&b.0).then(a.1.cmp(&b.1))
     });
@@ -805,18 +851,18 @@ fn standing(
     }
     let mut turns: Vec<(f64, Turn, usize)> = Vec::new();
     for (rank, (_, at)) in by_start.iter().enumerate() {
-        if let Some((_, (_, foot, _, top), _)) = lines.get(*at) {
+        if let Some((_, foot, _, top)) = things.get(*at) {
             turns.push((*top, Turn::Opens, rank));
             turns.push((*foot, Turn::Shuts, rank));
         }
     }
-    let asks = objects.iter().enumerate();
-    turns.extend(asks.filter_map(|(at, (bounds, _))| Some((middle((*bounds)?).1, Turn::Asks, at))));
+    let middles = asks.iter().zip(0usize..);
+    turns.extend(middles.filter_map(|(bounds, at)| Some((middle((*bounds)?).1, Turn::Asks, at))));
     crate::sort::by(&mut turns, |a, b| {
         b.0.total_cmp(&a.0).then((a.1, a.2).cmp(&(b.1, b.2)))
     });
     let mut open: BTreeSet<usize> = BTreeSet::new();
-    let mut out = vec![None; objects.len()];
+    let mut out = vec![None; asks.len()];
     for (_, turn, at) in turns {
         match turn {
             Turn::Opens => {
@@ -826,25 +872,26 @@ fn standing(
                 open.remove(&at);
             }
             Turn::Asks => {
-                let Some((Some(own), tall)) = objects.get(at) else {
+                let Some(Some(own)) = asks.get(at) else {
                     continue;
                 };
                 let after = by_start.partition_point(|(x, _)| *x <= middle(*own).0);
-                let round = [open.range(..after).next_back(), open.range(after..).next()];
+                let left = open.range(..after).next_back().map(|rank| (*rank, false));
+                let right = open.range(after..).next().map(|rank| (*rank, true));
                 let mut nearest: Option<(f64, usize)> = None;
-                for rank in round.into_iter().flatten() {
-                    let line = by_start.get(*rank).and_then(|(_, at)| lines.get(*at));
-                    let Some((line, bounds, size)) = line else {
+                for (rank, is_right) in left.into_iter().chain(right) {
+                    let Some((_, thing)) = by_start.get(rank) else {
                         continue;
                     };
+                    let bounds = things.get(*thing).copied().unwrap_or_default();
                     let gap = (bounds.0 - own.2).max(own.0 - bounds.2).max(0.0);
-                    let fits = gap <= *size && own.3 - own.1 <= tall * (bounds.3 - bounds.1);
-                    if fits && nearest.is_none_or(|(least, _)| gap < least) {
-                        nearest = Some((gap, *line));
+                    let nearer = nearest.is_none_or(|(least, _)| gap < least);
+                    if nearer && fits(at, *thing, gap, is_right) {
+                        nearest = Some((gap, *thing));
                     }
                 }
                 if let Some(slot) = out.get_mut(at) {
-                    *slot = nearest.map(|(_, line)| line);
+                    *slot = nearest.map(|(_, thing)| thing);
                 }
             }
         }
@@ -869,7 +916,12 @@ impl Leaf<'_> {
     fn lines<'l>(&mut self, lines: impl Iterator<Item = &'l TextLine>, kept: bool) -> Range<usize> {
         let from = self.lines.len();
         for line in lines {
-            self.lines.push(Line::read(&mut self.reader, line, kept));
+            let mut read = Line::read(&mut self.reader, line, kept);
+            // In a cell, what an artifact scope draws is on the line.
+            let aside = line.chars.iter().position(|c| !c.artifact).unwrap_or(0);
+            let aside = line.chars.get(..aside).filter(|_| kept);
+            read.label = aside.and_then(label_of);
+            self.lines.push(read);
         }
         from..self.lines.len()
     }
@@ -942,328 +994,13 @@ impl Leaf<'_> {
     }
 }
 
-/// The lines that stand on one row, read along it.
-#[derive(Debug)]
-struct Row {
-    atoms: Vec<Atom>,
-    bounds: Bounds,
-    /// Which way it runs, and from its foot to its top, up from that.
-    along: (f64, f64),
-    rise: (f64, f64),
-    /// How tall the line that says the most of it is, and the size of it.
-    height: f64,
-    size: f64,
-    /// Whether it is a formula set apart from the text.
-    apart: bool,
-    /// The blocks of the order its first and its last line are in, and the
-    /// blocks of the page's text those are.
-    blocks: (usize, usize),
-    from: (usize, usize),
-}
-
-impl Row {
-    /// Whether `below`, read after this in one flow, goes on with its paragraph.
-    fn goes_on(&self, below: &Row) -> bool {
-        // One way, to some six degrees.
-        let turn = self.along.0 * below.along.0 + self.along.1 * below.along.1;
-        let one = self.blocks.1 == below.blocks.0 || self.from.1 == below.from.0;
-        if self.apart || below.apart || !one || turn < 0.995 {
-            return false;
-        }
-        let gap = (self.rise.0 - below.rise.1).max(below.rise.0 - self.rise.1);
-        let height = self.height.max(self.size).max(1.0);
-        let (small, large) = (self.size.min(below.size), self.size.max(below.size));
-        gap <= height * BLOCK_GAP_LINES && small >= large * BLOCK_SIZE_RATIO
-    }
-
-    /// Whether what `bounds` enclose stands between this and `below`: over or
-    /// under one of them, and on neither.
-    fn parted_from(&self, below: &Row, bounds: Bounds) -> bool {
-        let over = |row: &Row| row.bounds.0 < bounds.2 && bounds.0 < row.bounds.2;
-        let on = |row: &Row| share_a_row(row.bounds, bounds);
-        !(on(self) || on(below)) && (over(self) || over(below))
-    }
-}
-
-/// The pages as they are written.
-struct Writer<'a> {
-    drawn: &'a Drawn,
-    lines: &'a mut Vec<Line>,
-    tables: BTreeMap<Frame, Table>,
-    alts: &'a BTreeMap<usize, String>,
-    /// The formulas written, in [`Drawn::formulas`].
-    formulas: BTreeSet<usize>,
-}
-
-/// Blocks of text one flow of a page holds one after another, and what stands
-/// among them.
-#[derive(Default)]
-struct Run {
-    texts: Vec<Text>,
-    /// Blocks no order was found for, and images, each by how many of `texts`
-    /// are before it.
-    among: Vec<(usize, Text)>,
-    images: Vec<(usize, usize)>,
-}
-
-impl Writer<'_> {
-    /// `units`, a page's or a cell's, as blocks.
-    fn blocks(&mut self, units: Vec<Unit>) -> Vec<ExportBlock> {
-        let mut out = Vec::new();
-        let mut run = Run::default();
-        for unit in units {
-            match unit {
-                Unit::Text(text) if text.among => run.among.push((run.texts.len(), text)),
-                Unit::Text(text) => {
-                    if run.texts.last().is_some_and(|last| last.flow != text.flow) {
-                        self.end(&mut run, &mut out);
-                    }
-                    run.texts.push(text);
-                }
-                Unit::Image(at) => run.images.push((run.texts.len(), at)),
-                Unit::Table(frame) => {
-                    self.end(&mut run, &mut out);
-                    // A part of a table that began on a page before is that
-                    // page's.
-                    let table = self.tables.remove(&frame);
-                    out.extend(table.and_then(|table| self.table(table)));
-                }
-            }
-        }
-        self.end(&mut run, &mut out);
-        out
-    }
-
-    fn image(&self, at: usize) -> ExportImage {
-        ExportImage {
-            alt: self.alts.get(&at).cloned(),
-            placements: self
-                .drawn
-                .images
-                .get(at)
-                .map(|image| image.at)
-                .into_iter()
-                .collect(),
-        }
-    }
-
-    /// `table` as a block; none where no cell of it holds anything.
-    fn table(&mut self, table: Table) -> Option<ExportBlock> {
-        let cells = table.cells.into_iter().map(|(cell, units)| ExportCell {
-            row: cell.row,
-            column: cell.column,
-            row_span: cell.row_span,
-            col_span: cell.col_span,
-            header: cell.row < table.headed,
-            blocks: self.blocks(units),
-        });
-        let cells: Vec<ExportCell> = cells.collect();
-        let holds = cells.iter().any(|cell| !cell.blocks.is_empty());
-        holds.then_some(ExportBlock::Table {
-            cells,
-            rows: table.rows,
-            columns: table.columns,
-            inferred: true,
-        })
-    }
-
-    /// Writes the paragraphs of `run`, and what stands among them: a block no
-    /// order was found for, and an image that stands beside the rows of a
-    /// paragraph, after the one they stand in, and an image that stands between
-    /// two rows there.
-    fn end(&mut self, run: &mut Run, out: &mut Vec<ExportBlock>) {
-        let run = std::mem::take(run);
-        let rows = self.rows(&run.texts);
-        let mut images = self.images_among(&run, &rows).into_iter().peekable();
-        let mut among = run.among.into_iter().peekable();
-        let mut open: Vec<Row> = Vec::new();
-        let mut beside: Vec<usize> = Vec::new();
-        for (at, row) in rows.into_iter().enumerate() {
-            let mut here = Vec::new();
-            while let Some((_, image)) = images.next_if(|(before, _)| *before <= at) {
-                here.push(image);
-            }
-            let above = open.last().filter(|above| above.goes_on(&row));
-            let parted = above.is_none_or(|above| {
-                let mut bounds = here
-                    .iter()
-                    .filter_map(|at| self.drawn.bounds(Atom::Image(*at)));
-                bounds.any(|bounds| above.parted_from(&row, bounds))
-            });
-            beside.append(&mut here);
-            if parted {
-                self.paragraph(&mut open, out);
-                out.extend(beside.drain(..).map(|at| self.alone(at)));
-                while let Some((_, text)) = among.next_if(|(before, _)| *before <= row.blocks.0) {
-                    self.unplaced(&text, out);
-                }
-            }
-            open.push(row);
-        }
-        self.paragraph(&mut open, out);
-        let images = beside.into_iter().chain(images.map(|(_, image)| image));
-        out.extend(images.map(|at| self.alone(at)));
-        for (_, text) in among {
-            self.unplaced(&text, out);
-        }
-    }
-
-    /// The images of `run`, each by the row of `rows` it stands before: the
-    /// first of the block after it, or, of the block whose lines stand round it,
-    /// the first whose middle is under its own.
-    fn images_among(&self, run: &Run, rows: &[Row]) -> Vec<(usize, usize)> {
-        let first = |block: usize| rows.partition_point(|row| row.blocks.0 < block);
-        let images = run.images.iter();
-        let mut out: Vec<(usize, usize)> = images
-            .map(|(before, image)| (first(*before), *image))
-            .collect();
-        for (block, text) in run.texts.iter().enumerate() {
-            if text.images.is_empty() {
-                continue;
-            }
-            let from = rows.partition_point(|row| row.blocks.1 < block);
-            let to = rows.partition_point(|row| row.blocks.0 <= block);
-            let own = rows.get(from..to).unwrap_or_default();
-            for image in &text.images {
-                let bounds = self.drawn.bounds(Atom::Image(*image)).unwrap_or_default();
-                let above = |row: &Row| middle(row.bounds).1 > middle(bounds).1;
-                out.push((from + own.partition_point(above), *image));
-            }
-        }
-        crate::sort::by_key(&mut out, |(before, _)| *before);
-        out
-    }
-
-    /// An image that stands in no text, as a block.
-    fn alone(&self, at: usize) -> ExportBlock {
-        ExportBlock::Image {
-            image: self.image(at),
-            provenance: self.drawn.images_drawn(&[at], true),
-        }
-    }
-
-    /// Writes a block no order was found for.
-    fn unplaced(&mut self, text: &Text, out: &mut Vec<ExportBlock>) {
-        let mut rows = self.rows(std::slice::from_ref(text));
-        self.paragraph(&mut rows, out);
-    }
-
-    fn paragraph(&mut self, rows: &mut Vec<Row>, out: &mut Vec<ExportBlock>) {
-        let mut text = Composer::default();
-        for atom in rows.drain(..).flat_map(|row| row.atoms) {
-            match atom {
-                Atom::Piece(at) => text.piece(self.drawn, at),
-                Atom::Image(at) => text.image(self.image(at), &[at]),
-            }
-        }
-        if let Some(text) = text.finish(self.drawn, true) {
-            self.formulas.extend(&text.formulas);
-            out.push(text.block());
-        }
-    }
-
-    /// The lines of `texts`, blocks of one flow, as the rows they stand on: a
-    /// line is on the row of the ones before it where it shares a row with the
-    /// one of them that says the most.
-    fn rows(&mut self, texts: &[Text]) -> Vec<Row> {
-        let mut rows = Vec::new();
-        let mut open: Vec<(usize, Line)> = Vec::new();
-        // Which of the open lines says the most.
-        let mut most = 0usize;
-        for (block, text) in texts.iter().enumerate() {
-            for at in text.lines.clone() {
-                let Some(line) = self.lines.get_mut(at) else {
-                    continue;
-                };
-                if line.atoms.is_empty() && line.beside.is_empty() {
-                    continue;
-                }
-                let line = line.take();
-                match open.get(most).filter(|(_, main)| main.shares_row(&line)) {
-                    Some((_, main)) if line.letters > main.letters => most = open.len(),
-                    Some(_) => {}
-                    None => {
-                        rows.extend(self.row(std::mem::take(&mut open), most, texts));
-                        most = 0;
-                    }
-                }
-                open.push((block, line));
-            }
-        }
-        rows.extend(self.row(open, most, texts));
-        rows
-    }
-
-    /// `lines`, which stand on one row, as it: the one that says the `most` of
-    /// it, with the others where they stand along it.
-    fn row(&self, lines: Vec<(usize, Line)>, most: usize, texts: &[Text]) -> Option<Row> {
-        let blocks = (lines.first()?.0, lines.last()?.0);
-        let from = (
-            texts.get(blocks.0).map_or(0, |text| text.from.0),
-            texts.get(blocks.1).map_or(0, |text| text.from.1),
-        );
-        let (mut bounds, mut rise) = (lines.first()?.1.bounds, lines.first()?.1.rise);
-        let mut apart = false;
-        let mut main: Option<Line> = None;
-        let mut beside: Vec<(f64, Vec<Atom>)> = Vec::new();
-        for (at, (_, line)) in lines.into_iter().enumerate() {
-            bounds = union(bounds, line.bounds);
-            rise = (rise.0.min(line.rise.0), rise.1.max(line.rise.1));
-            apart |= line.apart;
-            if at == most {
-                main = Some(line);
-            } else {
-                beside.push((middle(line.bounds).0, self.along(line).atoms));
-            }
-        }
-        let mut main = main?;
-        main.beside.append(&mut beside);
-        let main = self.along(main);
-        Some(Row {
-            bounds,
-            along: main.along,
-            rise,
-            height: main.rise.1 - main.rise.0,
-            size: main.size,
-            apart,
-            blocks,
-            from,
-            atoms: main.atoms,
-        })
-    }
-
-    /// `line` with what stands on it beside its own atoms among them, each
-    /// before the first of them that is further along the line.
-    fn along(&self, mut line: Line) -> Line {
-        if line.beside.is_empty() {
-            return line;
-        }
-        let along = if line.rtl { -1.0 } else { 1.0 };
-        let mut beside = std::mem::take(&mut line.beside);
-        crate::sort::by(&mut beside, |a, b| (a.0 * along).total_cmp(&(b.0 * along)));
-        let mut beside = beside.into_iter().peekable();
-        let mut out = Vec::with_capacity(line.atoms.len() + beside.len());
-        for atom in std::mem::take(&mut line.atoms) {
-            if let Some(bounds) = self.drawn.bounds(atom) {
-                let here = middle(bounds).0 * along;
-                while let Some((_, atoms)) = beside.next_if(|(x, _)| x * along < here) {
-                    out.extend(atoms);
-                }
-            }
-            out.push(atom);
-        }
-        out.extend(beside.flat_map(|(_, atoms)| atoms));
-        line.atoms = out;
-        line
-    }
-}
-
 impl Line {
     /// What is left of it once it has been read: nothing.
     fn take(&mut self) -> Line {
         Line {
             atoms: std::mem::take(&mut self.atoms),
             beside: std::mem::take(&mut self.beside),
+            label: self.label.take(),
             ..*self
         }
     }

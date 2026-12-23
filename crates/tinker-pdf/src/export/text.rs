@@ -4,7 +4,7 @@
 //!
 //! A page is read once and let go. What the export keeps of it is its lines
 //! cut into **pieces** ([`Piece`]): a run of characters with no white space in
-//! it, on one line, that one part of the document holds. A piece ends too
+//! it, on one line and set alike, that one part of the document holds. A piece ends too
 //! wherever a sentence may (UAX #29), so every sentence of a block, whatever
 //! its pieces make when they are put together, is a whole number of them, and
 //! where a sentence is drawn is known to the character
@@ -16,10 +16,11 @@
 //! them, and two where its characters are set apart, by white space drawn or by
 //! a gap ([`Spaced`]). From one line to the next, an exponent or the mark of a
 //! note, for which the page has a line cut in two, stands against its word
-//! ([`abut`]), a word a hyphen cuts is one word without it ([`hyphen_join`]), one
-//! a line's end cuts at its own hyphen or at a dash keeps it, two characters of a
-//! script that sets no spaces stand side by side, and anything else has a space
-//! between ([`Composer`]).
+//! ([`abut`]), a dropped initial is the first letter of the word beside its top
+//! ([`Joined::is_initial`]), a word a hyphen cuts is one word without it
+//! ([`hyphen_join`]), one a line's end cuts at its own hyphen or at a dash keeps it,
+//! two characters of a script that sets no spaces stand side by side, and anything
+//! else has a space between ([`Composer`]).
 //!
 //! # What stands on what
 //!
@@ -31,11 +32,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
+use std::sync::Arc;
 
 use tinker_pdf_content::text::INSERTED_SPACE_GAP;
 use tinker_pdf_content::words::{ends_sentence, oriented_union};
-use tinker_pdf_content::{hyphen_join, sentence_boundaries, Quad, TextChar, TextLine};
+use tinker_pdf_content::{hyphen_join, sentence_boundaries, CharFlags, Quad, TextChar, TextLine};
 
+use super::classify::{tenths, Letters};
 use super::{
     ExportBlock, ExportBox, ExportFormula, ExportImage, ExportWarning, Inline, Provenance,
 };
@@ -46,6 +49,10 @@ use crate::structure::{Place, StatedElement};
 /// What stands for an image or a formula in a block's plain text (U+FFFC
 /// OBJECT REPLACEMENT CHARACTER).
 pub(super) const OBJECT: char = '\u{FFFC}';
+
+/// How tall a letter is that stands over more rows than one, as a share of the size
+/// of those.
+pub(super) const DROPPED: f64 = 1.5;
 
 /// Where a piece begins or ends on the line it is read on: the line's number,
 /// and how many times that line sets its characters apart before it.
@@ -67,11 +74,22 @@ struct Mark {
     quad: Quad,
 }
 
+/// How characters are set.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Style {
+    /// Their size, in tenths of a point.
+    size: u32,
+    /// Their face, in [`Drawn::faces`].
+    face: Option<u32>,
+    bold: bool,
+}
+
 /// A run of characters a sentence is cut before or after and never inside.
 #[derive(Clone, Debug)]
 pub(super) struct Piece {
     /// Where its text is in [`Drawn::text`].
     text: Range<usize>,
+    style: Style,
     from: Stand,
     to: Stand,
     /// For a piece of a text that is stated: whether the text has white space
@@ -122,6 +140,8 @@ struct Replaced {
     /// Where each of `glyphs` stands and is drawn.
     at: Vec<(Stand, Mark)>,
     block: u32,
+    /// How the first of them is set.
+    style: Style,
 }
 
 /// The pages of a document as far as they were read.
@@ -142,6 +162,23 @@ pub(super) struct Drawn {
     replaced: BTreeMap<u32, Replaced>,
     /// How many blocks of lines were read.
     blocks: u32,
+    /// The names of the faces the text is set in, each as `/BaseFont` has it,
+    /// and the number each is known by.
+    faces: Vec<Arc<str>>,
+    face_numbers: BTreeMap<Arc<str>, u32>,
+}
+
+/// A word of a row of text, or what stands in the row as one: an image or a
+/// formula, whose text is [`OBJECT`].
+pub(super) struct Word<'d> {
+    pub(super) text: String,
+    /// Where it starts and where it ends along the row.
+    pub(super) from: f64,
+    pub(super) to: f64,
+    /// The face its first character is set in, or nothing where none is named.
+    pub(super) face: &'d str,
+    /// How many of the row's atoms it is made of.
+    pub(super) atoms: usize,
 }
 
 /// A page's lines as they are read into a [`Drawn`].
@@ -155,6 +192,8 @@ pub(super) struct Reader<'d> {
     zones: BTreeMap<u32, (usize, bool)>,
     /// How many characters of no formula each line of the page has.
     prose: BTreeMap<u32, usize>,
+    /// The face of the last character read.
+    face: Option<u32>,
     read: Counted,
 }
 
@@ -190,6 +229,7 @@ impl Drawn {
             drawn: self,
             zones: of,
             prose: BTreeMap::new(),
+            face: None,
             read: Counted::default(),
         }
     }
@@ -307,6 +347,7 @@ impl Drawn {
             let text = read.text.get(range).unwrap_or_default().to_string();
             out.push(self.push(&text, &marks, |text, marks| Piece {
                 text,
+                style: held.style,
                 from,
                 to,
                 inner,
@@ -343,11 +384,93 @@ impl Drawn {
         self.images.len() - 1
     }
 
+    fn text_of(&self, piece: &Piece) -> &str {
+        self.text.get(piece.text.clone()).unwrap_or_default()
+    }
+
     /// How many characters the piece `at` has.
     pub(super) fn letters(&self, at: usize) -> usize {
-        let text = self.pieces.get(at).map(|piece| piece.text.clone());
-        let text = text.and_then(|text| self.text.get(text));
-        text.map_or(0, |text| text.chars().count())
+        let piece = self.pieces.get(at);
+        piece.map_or(0, |piece| self.text_of(piece).chars().count())
+    }
+
+    /// How the text of `atoms` is set, but for what is of a formula.
+    pub(super) fn set(&self, atoms: &[Atom]) -> Letters {
+        let mut out = Letters::default();
+        for atom in atoms {
+            let Atom::Piece(at) = atom else { continue };
+            let piece = self.pieces.get(*at).filter(|piece| piece.zone.is_none());
+            if let Some(piece) = piece {
+                out.count(self.text_of(piece), piece.style.size, piece.style.bold);
+            }
+        }
+        out
+    }
+
+    /// The words of `atoms`, a row that runs `along`, in the order it is read: cut
+    /// where its lines set characters apart, and where two of them stand apart.
+    pub(super) fn words(&self, atoms: &[Atom], along: (f64, f64)) -> Vec<Word<'_>> {
+        let mut out: Vec<Word> = Vec::new();
+        // The last piece, and where it is drawn.
+        let mut last: Option<(&Piece, Option<Quad>)> = None;
+        for atom in atoms {
+            let (piece, quad) = match atom {
+                Atom::Image(at) => (None, self.images.get(*at).map(|image| image.quad)),
+                Atom::Piece(at) => {
+                    let piece = self.pieces.get(*at);
+                    let marks = piece.and_then(|piece| self.marks.get(piece.marks.clone()));
+                    (
+                        piece,
+                        marks.and_then(|marks| marks.first()).map(|mark| mark.quad),
+                    )
+                }
+            };
+            let zone = |piece: &Piece| piece.zone.map(|(number, _)| number);
+            let text = match piece.filter(|piece| zone(piece).is_none()) {
+                Some(piece) => self.text_of(piece),
+                None => "\u{FFFC}",
+            };
+            let goes_on = last
+                .take()
+                .zip(piece)
+                .is_some_and(|((last, before), piece)| {
+                    let one_line = last.to.line == piece.from.line;
+                    let abuts = || before.zip(quad).is_some_and(|(a, b)| abut(&a, &b));
+                    match (zone(last), zone(piece)) {
+                        (Some(a), Some(b)) if a == b => true,
+                        _ if one_line => last.to.gap == piece.from.gap && piece.inner != Some(true),
+                        _ => abuts(),
+                    }
+                });
+            last = piece.map(|piece| (piece, quad));
+            let own = quad
+                .filter(Quad::is_finite)
+                .map(|quad| extent(&quad, along));
+            match out.last_mut().filter(|_| goes_on) {
+                Some(word) => {
+                    if !(text == "\u{FFFC}" && word.text.ends_with(OBJECT)) {
+                        word.text.push_str(text);
+                    }
+                    word.atoms += 1;
+                    if let Some((from, to)) = own {
+                        (word.from, word.to) = (word.from.min(from), word.to.max(to));
+                    }
+                }
+                None => {
+                    let face = piece.and_then(|piece| self.faces.get(piece.style.face? as usize));
+                    let here = out.last().map_or(0.0, |word| word.to);
+                    let (from, to) = own.unwrap_or((here, here));
+                    out.push(Word {
+                        text: text.to_string(),
+                        from,
+                        to,
+                        face: face.map_or("", |face| face),
+                        atoms: 1,
+                    });
+                }
+            }
+        }
+        out
     }
 
     /// What names each formula that the text has characters of and that is none
@@ -470,11 +593,6 @@ fn abut(a: &Quad, b: &Quad) -> bool {
         return false;
     }
     let (dx, dy) = (dx / length, dy / length);
-    let extent = |quad: &Quad, (x, y): (f64, f64)| {
-        let along = [quad.ll, quad.lr, quad.ul, quad.ur].map(|at| at.0 * x + at.1 * y);
-        let least = along.into_iter().fold(f64::INFINITY, f64::min);
-        (least, along.into_iter().fold(f64::NEG_INFINITY, f64::max))
-    };
     let (along, up) = ((dx, dy), (-dy, dx));
     let (a_up, b_up) = (extent(a, up), extent(b, up));
     let low = (a_up.1 - a_up.0).min(b_up.1 - b_up.0);
@@ -482,6 +600,13 @@ fn abut(a: &Quad, b: &Quad) -> bool {
     let (a, b) = (extent(a, along), extent(b, along));
     let gap = (b.0 - a.1).max(a.0 - b.1);
     low > 0.0 && shared >= low / 2.0 && gap.abs() <= INSERTED_SPACE_GAP * low
+}
+
+/// Where `quad` starts and where it ends the way `(x, y)`, which is one long.
+fn extent(quad: &Quad, (x, y): (f64, f64)) -> (f64, f64) {
+    let along = [quad.ll, quad.lr, quad.ul, quad.ur].map(|at| at.0 * x + at.1 * y);
+    let least = along.into_iter().fold(f64::INFINITY, f64::min);
+    (least, along.into_iter().fold(f64::NEG_INFINITY, f64::max))
 }
 
 /// Whether `c` is white space that any amount of is one space: a space, a tab
@@ -531,6 +656,7 @@ impl Reader<'_> {
                 (gap, apart, ends) = (gap + 1, true, true);
             }
             let claim = place(c);
+            let style = self.style(c);
             let on = u32::try_from(on.get(at).copied().unwrap_or(0)).unwrap_or(u32::MAX);
             let rank = ranks.get(at).copied().unwrap_or(0);
             let mark = Mark {
@@ -541,7 +667,9 @@ impl Reader<'_> {
             };
             if c.text.is_empty() {
                 if let Some(number) = claim.and_then(|claim| claim.stated) {
-                    self.replace(number, block, c, Stand { line: first, gap }, mark);
+                    let held = self.replaced(number, block, style);
+                    held.glyphs.push((c.clone(), 0));
+                    held.at.push((Stand { line: first, gap }, mark));
                 }
                 continue;
             }
@@ -575,13 +703,15 @@ impl Reader<'_> {
                     *self.prose.entry(first).or_default() += 1;
                     if let Some(number) = replaced {
                         // The glyph, whatever it reads as, is replaced once.
-                        self.replace(number, block, c, stand, mark);
+                        let held = self.replaced(number, block, style);
+                        held.glyphs.push((c.clone(), 0));
+                        held.at.push((stand, mark));
                         self.shut(&mut open, block);
                         break;
                     }
                 }
                 let goes_on = open.as_ref().is_some_and(|open| {
-                    !cut && (open.place, open.zone) == (claim.at, zone)
+                    !cut && (open.place, open.zone, open.style) == (claim.at, zone, style)
                         && open.marks.last().is_some_and(|last| last.line == mark.line)
                 });
                 if !goes_on {
@@ -590,6 +720,7 @@ impl Reader<'_> {
                 let open = open.get_or_insert_with(|| Open {
                     place: claim.at,
                     zone,
+                    style,
                     text: String::new(),
                     from: stand,
                     marks: Vec::new(),
@@ -601,16 +732,39 @@ impl Reader<'_> {
         self.shut(&mut open, block);
     }
 
-    /// Keeps `c`, which `stand` and `mark` place, for the text the element
-    /// `number` states for it.
-    fn replace(&mut self, number: u32, block: u32, c: &TextChar, stand: Stand, mark: Mark) {
+    /// What the text the element `number` states for its glyphs stands on, the
+    /// first of them in the block `block` and set as `style` says.
+    fn replaced(&mut self, number: u32, block: u32, style: Style) -> &mut Replaced {
         let held = self.drawn.replaced.entry(number);
-        let held = held.or_insert_with(|| Replaced {
+        held.or_insert_with(|| Replaced {
             block,
+            style,
             ..Replaced::default()
-        });
-        held.glyphs.push((c.clone(), 0));
-        held.at.push((stand, mark));
+        })
+    }
+
+    /// How `c` is set.
+    fn style(&mut self, c: &TextChar) -> Style {
+        let last = self.face.and_then(|at| self.drawn.faces.get(at as usize));
+        let same = last.zip(c.font.as_ref());
+        if !same.is_some_and(|(last, own)| Arc::ptr_eq(last, own) || last == own) {
+            let Drawn {
+                faces,
+                face_numbers,
+                ..
+            } = &mut *self.drawn;
+            self.face = c.font.as_ref().map(|own| {
+                *face_numbers.entry(own.clone()).or_insert_with(|| {
+                    faces.push(own.clone());
+                    u32::try_from(faces.len() - 1).unwrap_or(u32::MAX)
+                })
+            });
+        }
+        Style {
+            size: tenths(c.size),
+            face: self.face,
+            bold: c.flags.contains(CharFlags::BOLD) || c.flags.contains(CharFlags::SYNTHETIC_BOLD),
+        }
     }
 
     /// Puts the piece being read where it belongs.
@@ -627,6 +781,7 @@ impl Reader<'_> {
         }
         let atom = self.drawn.push(&open.text, &[mark], |text, marks| Piece {
             text,
+            style: open.style,
             from: open.from,
             to: open.from,
             inner: None,
@@ -652,6 +807,7 @@ impl Reader<'_> {
             let text = text.get(range).unwrap_or_default();
             let atom = self.drawn.push(text, &mark, |text, marks| Piece {
                 text,
+                style: Style::default(),
                 from: stand,
                 to: stand,
                 inner: (space || at > 0).then_some(space),
@@ -694,6 +850,7 @@ impl Reader<'_> {
 struct Open {
     place: u32,
     zone: Option<usize>,
+    style: Style,
     text: String,
     from: Stand,
     marks: Vec<Mark>,
@@ -865,7 +1022,7 @@ struct Joined {
 
 impl Joined {
     fn piece(&mut self, drawn: &Drawn, piece: &Piece) {
-        let text = drawn.text.get(piece.text.clone()).unwrap_or_default();
+        let text = drawn.text_of(piece);
         let text = if self.text.is_empty() {
             text.trim_start()
         } else {
@@ -927,6 +1084,26 @@ impl Joined {
             .is_some_and(|(last, next)| abut(&last, &next))
     }
 
+    /// Whether the text ends in a letter by itself that stands over more rows than
+    /// `next` is on, beside the first of them, with less than a space of its own size
+    /// between.
+    fn is_initial(&self, next: Option<Quad>) -> bool {
+        let mut letters = self.text.chars().rev();
+        let alone = letters.next().is_some_and(char::is_alphabetic)
+            && !letters.next().is_some_and(char::is_alphanumeric);
+        let last = self.spans.last().map(|(_, mark)| mark.quad);
+        let Some((last, next)) = last.zip(next).filter(|_| alone) else {
+            return false;
+        };
+        let ((x0, y0, x1, y1), (left, foot, right, top)) = (last.bounds(), next.bounds());
+        let (height, row) = (y1 - y0, top - foot);
+        let gap = (left - x1).max(x0 - right);
+        height >= DROPPED * row
+            && foot >= y0 + row / 2.0
+            && top <= y1 + row / 2.0
+            && gap.abs() <= INSERTED_SPACE_GAP * height
+    }
+
     fn object(&mut self, inline: Inline, marks: &[Mark]) {
         let start = self.text.len();
         self.objects.push((start, inline));
@@ -951,6 +1128,7 @@ impl Joined {
             // The page has a line cut where a character stands off its
             // baseline, as an exponent does and the mark of a note.
             (Some(_), None) if self.abuts(quad) => false,
+            (Some(_), None) if piece.from.gap == 0 && self.is_initial(quad) => false,
             (Some(_), None) if hyphen_join(&self.text, Some(text)).is_some() => {
                 self.text.pop();
                 let end = self.text.len();

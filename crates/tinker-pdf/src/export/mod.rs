@@ -7,8 +7,9 @@
 //! ([`tagged`]), in one walk of the whole tree, so what a page break cuts is
 //! one block. A document with no tree, and a page of a tagged one that the tree
 //! claims nothing of, is read from what its pages draw ([`inferred`]): their
-//! text in the order FT-30 infers, their ruled tables and their images where
-//! they stand, and no running head, running foot or page number.
+//! text in the order FT-30 infers, its paragraphs, headings and lists told by how
+//! the document sets them ([`classify`]), their ruled tables and their images
+//! where they stand, and no running head, running foot or page number.
 //!
 //! Every block's text is put together one way ([`text`]): a line's characters
 //! as the page's text has them, a space wherever they are set apart, one for a
@@ -138,8 +139,8 @@ pub struct ExportItem {
     /// Its label as the page draws it, a bullet or a number, where the page's
     /// text holds one.
     pub label: Option<String>,
-    /// The number it is stated to have, where that is not the one after the
-    /// item before it.
+    /// Its number, where that is not the one after the item before it: the one
+    /// stated for it, or the one its label is.
     pub value: Option<i32>,
     /// What it holds, a list nested in it among them.
     pub blocks: Vec<ExportBlock>,
@@ -243,8 +244,8 @@ pub enum ExportWarning {
         page: u32,
     },
     /// No reading order was inferred for this page, which nothing states one
-    /// of: its text is exported in the order its content draws it, each block of
-    /// it a paragraph, and no table of it is found.
+    /// of: its text is exported in the order its content draws it, all of it as
+    /// paragraphs, and no table of it is found.
     OrderDeclined {
         /// The page, from 0.
         page: u32,
@@ -313,8 +314,11 @@ impl Document {
     /// One with no structure tree is read from what its pages draw: the text in
     /// the order [`Page::inferred_order`](crate::Page::inferred_order) gives
     /// it, without what recurs from page to page in the margins, the ruled
-    /// tables of [`Document::tables`], and the images where they stand. Each
-    /// block says that it was inferred.
+    /// tables of [`Document::tables`], and the images where they stand. A
+    /// heading is told by the size and the weight of its letters beside the
+    /// rest of the document's, a list by the marks its items open with, and
+    /// where a paragraph starts by how the document sets its others. Each block
+    /// says that it was inferred.
     ///
     /// ```no_run
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -397,6 +401,18 @@ fn pictures(page: u32, listed: &[PageImage]) -> Vec<Picture> {
         out.extend((0..entry.placements.len()).filter_map(of));
     }
     out
+}
+
+/// Gives each of `items` its number of `numbers`, where that is not the one after
+/// the item's before it, and gives the first's.
+fn number_items(items: &mut [ExportItem], numbers: &[i32]) -> i32 {
+    let start = numbers.first().copied().unwrap_or(1);
+    let mut next = start;
+    for (item, own) in items.iter_mut().zip(numbers) {
+        item.value = (*own != next).then_some(*own);
+        next = own.saturating_add(1);
+    }
+    start
 }
 
 /// The page a block's first character, image or formula is on.

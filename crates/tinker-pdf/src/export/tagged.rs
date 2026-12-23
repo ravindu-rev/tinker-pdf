@@ -16,8 +16,8 @@ use tinker_pdf_cos::{ListAttributes, ObjRef};
 use super::classify::{numbered, Numbering};
 use super::text::{Atom, Composed, Composer, Drawn};
 use super::{
-    first_page, inferred, pictures, Export, ExportBlock, ExportCell, ExportImage, ExportItem,
-    ExportWarning, Inline,
+    first_page, inferred, number_items, pictures, Export, ExportBlock, ExportCell, ExportImage,
+    ExportItem, ExportWarning, Inline,
 };
 use crate::math::Formulas;
 use crate::structure::{self, heading_level, Places, StructElement, StructKid};
@@ -958,13 +958,7 @@ impl Items {
             next = own.saturating_add(1);
             numbers.extend(holds.then_some(own));
         }
-        let start = numbers.first().copied().unwrap_or(1);
-        let mut next = start;
-        for (item, own) in self.items.iter_mut().zip(numbers) {
-            item.value = (own != next).then_some(own);
-            next = own.saturating_add(1);
-        }
-        (true, start)
+        (true, number_items(&mut self.items, &numbers))
     }
 }
 

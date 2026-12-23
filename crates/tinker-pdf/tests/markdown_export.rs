@@ -197,8 +197,8 @@ fn book(style: &str, body: &str, options: &OpenOptions) -> Document {
 /// The pages are objects 10 on, and `/F0` in them is Helvetica, `/F1` a face
 /// whose letters `a` to `z` read as the ideographs from U+4E00 on and whose `|`
 /// reads as U+2265, `/F2` one that sets the same ideographs down the page, two
-/// bytes each, `/Im0` an image, object 30, and `/Fm0` object 40, where that is a
-/// form.
+/// bytes each, `/F3` one whose letters read as the Hebrew ones from U+05D0 on,
+/// `/Im0` an image, object 30, and `/Fm0` object 40, where that is a form.
 fn tagged(pages: &[&str], tree: &str, objects: &[(u32, String)]) -> Document {
     let mut file: Vec<(u32, String)> = Vec::new();
     let kids = 10..10 + u32::try_from(pages.len()).expect("a few pages");
@@ -224,10 +224,13 @@ fn tagged(pages: &[&str], tree: &str, objects: &[(u32, String)]) -> Document {
     let reads = "1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n\
                  1 beginbfrange\n<0061> <007A> <4E00>\nendbfrange\n";
     file.push((8, stream("", reads)));
+    file.push((9, format!("{face} /ToUnicode 31 0 R >>")));
+    let reads = "1 beginbfrange\n<61> <7A> <05D0>\nendbfrange\n";
+    file.push((31, stream("", reads)));
     for (at, content) in (0u32..).zip(pages) {
         let page = format!(
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 240] /Contents {} 0 R /Resources \
-             << /Font << /F0 3 0 R /F1 4 0 R /F2 7 0 R >> /XObject << /Im0 30 0 R /Fm0 40 0 R >> >> >>",
+             << /Font << /F0 3 0 R /F1 4 0 R /F2 7 0 R /F3 9 0 R >> /XObject << /Im0 30 0 R /Fm0 40 0 R >> >> >>",
             20 + at
         );
         file.push((10 + at, page));
@@ -285,10 +288,14 @@ fn boxes(block: &ExportBlock) -> Vec<(u32, [i64; 4])> {
 }
 
 /// A document with no tags: a page of 612 by 420 for each of `pages`, which are
-/// content streams, `/F1` in them Helvetica and `/Im` an image.
+/// content streams, `/F1` in them Helvetica, `/B1` its bold face, `/C1` Courier,
+/// `/S1` Symbol and `/Im` an image.
 fn untagged(pages: &[String]) -> Document {
     let mut builder = DocumentBuilder::new();
     builder.add_base_font(b"F1", b"Helvetica");
+    builder.add_base_font(b"B1", b"Helvetica-Bold");
+    builder.add_base_font(b"C1", b"Courier");
+    builder.add_base_font(b"S1", b"Symbol");
     let image = ImageData::Gray8 {
         width: 2,
         height: 1,
@@ -312,6 +319,74 @@ fn lines(x: f64, y: f64, lines: &[&str]) -> Vec<String> {
     at.zip(lines)
         .map(|(y, text)| set(10.0, x, y, text))
         .collect()
+}
+
+/// A text set as a typewriter would, its characters six points wide and its lines
+/// twelve apart, down a page or a column of it.
+struct Typed {
+    /// Where its lines start, where the next of them stands, and how many characters
+    /// one has room for.
+    x: f64,
+    y: f64,
+    room: usize,
+    out: String,
+}
+
+impl Typed {
+    fn at(x: f64, y: f64, room: usize) -> Typed {
+        let out = String::new();
+        Typed { x, y, room, out }
+    }
+
+    /// Sets `text`, a line ended where the next word has no room, its first line
+    /// `first` characters in and those after it `rest`.
+    fn text(mut self, first: usize, rest: usize, text: &str) -> Typed {
+        let mut line = String::new();
+        let mut inset = first;
+        for word in text.split(' ') {
+            let there = inset + line.chars().count() + 1 + word.chars().count();
+            if !line.is_empty() && there > self.room {
+                self = self.line(inset, &line);
+                line.clear();
+                inset = rest;
+            }
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(word);
+        }
+        self.line(inset, &line)
+    }
+
+    fn line(mut self, inset: usize, line: &str) -> Typed {
+        let x = self.x + 6.0 * inset as f64;
+        // The bullet and the dash as the face's encoding has them (Annex D.2).
+        let line = line
+            .replace('\u{2022}', "\\225")
+            .replace('\u{2014}', "\\227")
+            .replace('(', "\\(")
+            .replace(')', "\\)");
+        let _ = writeln!(self.out, "BT /C1 10 Tf {x} {} Td ({line}) Tj ET", self.y);
+        self.y -= 12.0;
+        self
+    }
+
+    /// Leaves `points` empty.
+    fn gap(mut self, points: f64) -> Typed {
+        self.y -= points;
+        self
+    }
+
+    /// Sets a line in the face `face` at `size`, that much further down.
+    fn heading(mut self, face: &str, size: f64, text: &str) -> Typed {
+        let _ = writeln!(
+            self.out,
+            "BT /{face} {size} Tf {} {} Td ({text}) Tj ET",
+            self.x, self.y
+        );
+        self.y -= 1.2 * size;
+        self
+    }
 }
 
 /// The image drawn `w` by `h` with its lower left at `x`, `y`.
@@ -1407,21 +1482,6 @@ fn an_untagged_page_exports_its_body_tables_and_images_without_its_furniture() {
     assert_inferred(&export.blocks);
 
     // What a tagged document draws, with its tree hidden.
-    let doc = markdown(NOTES, &OpenOptions::at_page(400.0, 1000.0));
-    let export = exports_with(
-        &doc,
-        &hidden(),
-        "
-        page 0
-        p Release notes
-        p A paragraph of two lines, with emphasis in it.
-        p Changes
-        p third fourth a bullet another and its second paragraph fifth Between the lists. one two inner
-        p The deepest
-        ",
-        &[],
-    );
-    assert_inferred(&export.blocks);
     let style = "table { border-collapse: collapse } th, td { border: 1px solid black; \
                  padding: 2px } th { background: #ccc }";
     let doc = book(style, CHAPTER, &OpenOptions::at_page(300.0, 240.0));
@@ -1662,7 +1722,7 @@ fn a_page_with_no_order_to_infer_has_its_text_as_it_is_drawn() {
         down(220, "efg"),
         down(160, "hijk"),
         down(140, "l"),
-        "BT /F0 10 Tf 20 20 Td (One line across.) Tj ET\n".to_string(),
+        "BT /F0 12 Tf 20 20 Td (One line across.) Tj ET\n".to_string(),
     ];
     let declined = ExportWarning::OrderDeclined {
         page: 0,
@@ -1860,4 +1920,699 @@ fn a_page_the_tree_says_nothing_of_is_read_as_one_with_no_tree() {
     ]
     .map(of);
     assert_eq!(read, [false, true, true, true, false]);
+}
+
+/// The headings and the lists among `blocks`, one a line, and what an item holds
+/// under it, without the labels the page draws the items with.
+fn structure(blocks: &[ExportBlock]) -> String {
+    fn put(blocks: &[ExportBlock], depth: usize, all: bool, out: &mut String) {
+        let pad = "  ".repeat(depth);
+        for block in blocks {
+            let _ = match block {
+                ExportBlock::Heading { level, content, .. } => {
+                    writeln!(out, "{pad}h{level} {}", text(content))
+                }
+                ExportBlock::Paragraph { content, .. } if all => {
+                    writeln!(out, "{pad}p {}", text(content))
+                }
+                ExportBlock::List {
+                    ordered,
+                    start,
+                    items,
+                    ..
+                } => {
+                    let _ = writeln!(out, "{pad}{}", if *ordered { "ol" } else { "ul" });
+                    let mut number = *start;
+                    for item in items {
+                        number = item.value.unwrap_or(number);
+                        let _ = writeln!(out, "{pad}  li {number}");
+                        put(&item.blocks, depth + 2, true, out);
+                        number += 1;
+                    }
+                    Ok(())
+                }
+                _ => Ok(()),
+            };
+        }
+    }
+    let mut out = String::new();
+    put(blocks, 0, false, &mut out);
+    out
+}
+
+/// **What a tagged document states is inferred with its tags hidden** (FT-25.5): the
+/// headings with their levels, from how they are set beside the text, and the lists
+/// with their numbers and their nesting, from the marks they are drawn with and where
+/// those stand, over a page's end too.
+#[test]
+fn an_untagged_document_infers_the_headings_and_lists_its_tagged_twin_states() {
+    let same = |doc: &Document| {
+        let (tagged, hidden) = (doc.export(&ExportOptions::default()), doc.export(&hidden()));
+        assert_inferred(&hidden.blocks);
+        assert_eq!(structure(&hidden.blocks), structure(&tagged.blocks));
+        structure(&hidden.blocks)
+    };
+    // All but the heading of the sixth level, which is set smaller than the text is,
+    // and is a paragraph to whoever is not told.
+    let (all, deepest) = NOTES.split_once("\n######").expect("the last of the notes");
+    let read = same(&markdown(all, &OpenOptions::at_page(400.0, 1000.0)));
+    assert_eq!(read.matches("li ").count(), 8, "{read}");
+    let doc = markdown(NOTES, &OpenOptions::at_page(400.0, 1000.0)).export(&hidden());
+    assert_eq!(
+        outline(&doc.blocks).lines().last(),
+        Some(format!("p{deepest}").trim_end())
+    );
+
+    let doc = book("", CHAPTER, &OpenOptions::at_page(300.0, 240.0));
+    let read = same(&doc);
+    assert_eq!(read.matches("li ").count(), 5, "{read}");
+    assert!(read.contains("h3 A table"), "{read}");
+    // And the paragraph that the page's end cuts is one.
+    let paragraphs = |export: &Export| {
+        let lines = outline(&export.blocks);
+        lines
+            .lines()
+            .find(|line| line.starts_with("p "))
+            .map(str::to_string)
+    };
+    let tagged = doc.export(&ExportOptions::default());
+    assert_eq!(paragraphs(&doc.export(&hidden())), paragraphs(&tagged));
+}
+
+/// What `pages` are, each of texts set down it.
+fn typed(pages: Vec<Vec<Typed>>) -> Document {
+    let pages = pages.into_iter().map(|texts| {
+        let texts = texts.into_iter().map(|text| text.out);
+        texts.collect::<String>()
+    });
+    untagged(&pages.collect::<Vec<_>>())
+}
+
+/// **A paragraph starts where the way the document is set says that one does**: at
+/// a first line set in, at white space, at a line that starts further out than the
+/// ones under it, or after a line that was ended with room left; not at a capital
+/// that a line happens to open with, nor where the lines of a quotation, set in at
+/// both sides, end.
+#[test]
+fn a_paragraph_starts_where_the_document_says_one_does() {
+    let page = |page: Typed, wanted: &str| exports(&typed(vec![vec![page]]), wanted);
+    page(
+        Typed::at(72.0, 380.0, 44)
+            .text(0, 0, "Here the text begins, and it says nothing of what it is to say, for that comes later on.")
+            .text(3, 0, "Then a paragraph with its first line set in, of which the last line is a full one, see now.")
+            .text(3, 0, "So nothing but where it starts tells this. A line of it opens with a capital letter. That starts no other.")
+            .text(3, 0, "\u{2014} You have not, one of them said.")
+            .text(3, 0, "\u{2014} But I have, said the other of them.")
+            .text(3, 0, "\u{2014} When, was what the first asked then?")
+            .text(3, 0, "\u{2014} Now."),
+        "
+        page 0
+        p Here the text begins, and it says nothing of what it is to say, for that comes later on.
+        p Then a paragraph with its first line set in, of which the last line is a full one, see now.
+        p So nothing but where it starts tells this. A line of it opens with a capital letter. That starts no other.
+        p \u{2014} You have not, one of them said.
+        p \u{2014} But I have, said the other of them.
+        p \u{2014} When, was what the first asked then?
+        p \u{2014} Now.
+        ",
+    );
+    page(
+        Typed::at(72.0, 380.0, 44)
+            .text(0, 0, "White space is under this paragraph. Its last line is full, or all but a letter.")
+            .gap(6.0)
+            .text(0, 0, "So it is under this one, though no more than half a line of it, and a table of the space.")
+            .gap(6.0)
+            .text(0, 0, "The third."),
+        "
+        page 0
+        p White space is under this paragraph. Its last line is full, or all but a letter.
+        p So it is under this one, though no more than half a line of it, and a table of the space.
+        p The third.
+        ",
+    );
+    page(
+        Typed::at(72.0, 380.0, 44)
+            .text(0, 0, "Nothing is between these but that the line which ends one of them was ended so.")
+            .text(0, 0, "Then the next opens with a capital, as the lines of a letter typed by hand do.")
+            .text(0, 0, "This one has room in a line that a name is at the end of, for it was Ann, Ben and")
+            .text(0, 0, "then Cas."),
+        "
+        page 0
+        p Nothing is between these but that the line which ends one of them was ended so.
+        p Then the next opens with a capital, as the lines of a letter typed by hand do.
+        p This one has room in a line that a name is at the end of, for it was Ann, Ben and then Cas.
+        ",
+    );
+    page(
+        Typed::at(72.0, 380.0, 44)
+            .text(0, 0, "What follows was said by somebody else, and is set in at both of its sides to say so:")
+            .text(5, 5, "All of this is one and the")
+            .text(5, 5, "same text, as Benedict and")
+            .text(5, 5, "Barnabas say. None of its")
+            .text(5, 5, "Lines has room for a word.")
+            .text(0, 0, "And here the text goes on as it was before that, at its own width and with its own ends."),
+        "
+        page 0
+        p What follows was said by somebody else, and is set in at both of its sides to say so:
+        p All of this is one and the same text, as Benedict and Barnabas say. None of its Lines has room for a word.
+        p And here the text goes on as it was before that, at its own width and with its own ends.
+        ",
+    );
+    page(
+        Typed::at(72.0, 380.0, 44)
+            .text(0, 4, "Abel, A. The first book of a list of those, with the rest of what is said of it set in under that.")
+            .text(0, 4, "Baker, B. The second of them, which is no longer than the first is, but is by another hand.")
+            .text(0, 4, "Cole, C. The last."),
+        "
+        page 0
+        p Abel, A. The first book of a list of those, with the rest of what is said of it set in under that.
+        p Baker, B. The second of them, which is no longer than the first is, but is by another hand.
+        p Cole, C. The last.
+        ",
+    );
+}
+
+/// **The cell of a table says how far its rows may go**, which its few rows do not:
+/// two short ones are two paragraphs, and two that fill it are one.
+#[test]
+fn a_cell_says_how_long_its_rows_may_be() {
+    let mut page = Typed::at(72.0, 380.0, 44)
+        .text(0, 0, "A table is under this, whose cells hold little.")
+        .gap(24.0);
+    let top = page.y + 12.0;
+    page.out += &grid(&[72.0, 202.0, 332.0], &[top, top - 36.0, top - 54.0]);
+    let cell = |x: f64, row: f64| Typed::at(x + 4.0, top - 12.0 - row, 20);
+    let cells = vec![
+        cell(72.0, 0.0)
+            .line(0, "Two rows that fill")
+            .line(0, "It and so are one"),
+        cell(202.0, 0.0).line(0, "One").line(0, "Two"),
+        cell(72.0, 36.0).line(0, "Left"),
+        cell(202.0, 36.0).line(0, "Right"),
+    ];
+    exports(
+        &typed(vec![std::iter::once(page).chain(cells).collect()]),
+        "
+        page 0
+        p A table is under this, whose cells hold little.
+        table 2x2
+          td 0,0
+            p Two rows that fill It and so are one
+          td 0,1
+            p One
+            p Two
+          td 1,0
+            p Left
+          td 1,1
+            p Right
+        ",
+    );
+}
+
+/// **What stands beside a paragraph ends none of its lines and sets none of them
+/// in**: a picture at either side of them, or the large letter it opens with, which
+/// is of its first word.
+#[test]
+fn a_paragraph_goes_on_beside_what_stands_in_its_column() {
+    let mut page = Typed::at(72.0, 380.0, 44)
+        .line(3, "A picture is at the end of some lines of")
+        .line(0, "this one, below these two, that are full.");
+    page.out += &picture(250.0, page.y - 26.0, 86.0, 34.0);
+    page = page
+        .line(0, "They are as full, though")
+        .line(0, "No more than half as long")
+        .line(0, "As the ones before those")
+        .line(0, "Are, and these after them, where it goes on")
+        .line(0, "under the picture to its end.")
+        .line(3, "Then there is one with nothing beside it")
+        .line(0, "but the page's edge.");
+    page.out += &picture(72.0, page.y - 38.0, 78.0, 46.0);
+    page = page
+        .line(15, "This has one at the start of")
+        .line(15, "its lines, of which one, and")
+        .line(15, "No more, opens with what may")
+        .line(15, "begin another paragraph, and")
+        .line(0, "None of them does, for it goes on under it.")
+        .line(3, "The end.");
+    exports(
+        &typed(vec![vec![page]]),
+        r#"
+        page 0
+        p A picture is at the end of some lines of this one, below these two, that are full. They are as full, though No more than half as long As the ones before those Are, and these after them, where it goes on under the picture to its end.
+        img "-" 0/0/0
+        p Then there is one with nothing beside it but the page's edge.
+        p This has one at the start of its lines, of which one, and No more, opens with what may begin another paragraph, and None of them does, for it goes on under it.
+        img "-" 0/0/1
+        p The end.
+        "#,
+    );
+
+    let mut page = Typed::at(72.0, 380.0, 44);
+    page.out += "BT /F1 34 Tf 72 356 Td (T) Tj ET\n";
+    page = page
+        .text(4, 4, "he first of these letters is a large one, as Those are that a chapter opens with. Three Lines are beside that, and one is not.")
+        .text(3, 0, "The others are set in.")
+        .text(3, 0, "Each of the paragraphs has one line of it so, and the rest of them not.")
+        .text(3, 0, "The end.");
+    exports(
+        &typed(vec![vec![page]]),
+        "
+        page 0
+        p The first of these letters is a large one, as Those are that a chapter opens with. Three Lines are beside that, and one is not.
+        p The others are set in.
+        p Each of the paragraphs has one line of it so, and the rest of them not.
+        p The end.
+        ",
+    );
+}
+
+/// **A paragraph that a column's foot or a page's cuts is one**, and is on the page
+/// it starts on: where the next column goes on with a small letter, or at the place
+/// of its lines where a paragraph's first would be set in; over a picture too where
+/// what it says goes on. One that ends there is one.
+#[test]
+fn a_paragraph_goes_on_over_a_column_s_foot_and_a_page_s() {
+    let left = Typed::at(60.0, 380.0, 38)
+        .line(0, "The text is in two columns, and each")
+        .line(0, "of its paragraphs has its first line")
+        .line(0, "set in by three.")
+        .line(3, "This is one that the foot of this")
+        .line(0, "column cuts, where its line is full.");
+    let right = Typed::at(330.0, 380.0, 38)
+        .line(0, "No first line is set so, and it goes")
+        .line(0, "on in this one, though that before it")
+        .line(0, "was the end of a sentence.")
+        .line(3, "The last of the page is as full as")
+        .line(0, "the rest, and ends a sentence there.");
+    let mut next = Typed::at(60.0, 380.0, 38)
+        .line(3, "This is set in, so it is another,")
+        .line(0, "of two lines.")
+        .line(3, "A picture is under this line, which");
+    next.out += &picture(60.0, next.y - 30.0, 60.0, 36.0);
+    let next = next
+        .gap(42.0)
+        .line(0, "goes on after that, and is full again")
+        .line(0, "in this and all the rows of the page")
+        .line(0, "but the second, and ends as A name of");
+    let last = Typed::at(60.0, 380.0, 38)
+        .line(0, "A Person does.")
+        .line(0, "This is one, for all that the page is");
+    let export = exports(
+        &typed(vec![vec![left, right], vec![next], vec![last]]),
+        r#"
+        page 0
+        p The text is in two columns, and each of its paragraphs has its first line set in by three.
+        p This is one that the foot of this column cuts, where its line is full. No first line is set so, and it goes on in this one, though that before it was the end of a sentence.
+        p The last of the page is as full as the rest, and ends a sentence there.
+        page 1
+        p This is set in, so it is another, of two lines.
+        p A picture is under this line, which goes on after that, and is full again in this and all the rows of the page but the second, and ends as A name of A Person does.
+        img "-" 1/0/0
+        page 2
+        p This is one, for all that the page is
+        "#,
+    );
+    assert_eq!(export.warnings, []);
+
+    // Where no first line is set in, what ends a sentence at the foot of a page is
+    // the end of a paragraph, and what does not is none.
+    let page = |lines: [&str; 4]| {
+        let page = Typed::at(60.0, 380.0, 38);
+        vec![lines.iter().fold(page, |page, line| page.line(0, line))]
+    };
+    exports(
+        &typed(vec![
+            page([
+                "There is nothing between these pages,",
+                "nor between their paragraphs, but the",
+                "end of a line.",
+                "A sentence is over where this is full.",
+            ]),
+            page([
+                "So this is another paragraph, and its",
+                "last line is on the page after it, as",
+                "is no more than right for a line which",
+                "is as full as this one is, and says of",
+            ]),
+            page([
+                "No sentence that it is over. The rest",
+                "of them, for there are three of these",
+                "that are full, are here to say how far",
+                "a line goes.",
+            ]),
+        ]),
+        "
+        page 0
+        p There is nothing between these pages, nor between their paragraphs, but the end of a line.
+        p A sentence is over where this is full.
+        page 1
+        p So this is another paragraph, and its last line is on the page after it, as is no more than right for a line which is as full as this one is, and says of No sentence that it is over. The rest of them, for there are three of these that are full, are here to say how far a line goes.
+        page 2
+        ",
+    );
+}
+
+/// `words`, each of the letters `a` to `z` for the Hebrew ones, or of digits and
+/// marks, set in 12 points from `x` to the left, as a line read from the right is
+/// drawn: the first of each word is the furthest right.
+fn from_the_right(mut x: f64, y: f64, words: &[&str]) -> String {
+    let mut out = String::new();
+    for word in words {
+        let hebrew = word.bytes().all(|b| b.is_ascii_lowercase());
+        for c in word.chars() {
+            // Helvetica's own widths: `/F3` has no others.
+            x -= if matches!(c, '.' | 'i' | 'l' | 'j' | 'f' | 't') {
+                3.4
+            } else {
+                6.7
+            };
+            let face = if hebrew { "F3" } else { "F0" };
+            let _ = writeln!(out, "BT /{face} 12 Tf {x:.1} {y} Td ({c}) Tj ET");
+        }
+        x -= 4.0;
+    }
+    out
+}
+
+/// **A list is read from the marks its items are drawn with**: each item has what
+/// hangs under its text, a list set in under it, a paragraph of its own and a
+/// picture before the next, and goes on over a column's foot and a page's.
+#[test]
+fn a_list_is_read_from_the_marks_it_is_drawn_with() {
+    // Its lines hang under the text, and one list is in another.
+    let page = Typed::at(72.0, 380.0, 44)
+        .text(0, 0, "The text comes first, and is as wide as it may be, for the lines under it to say how wide:")
+        .text(0, 2, "\u{2022} an item, which has more than one line of it, and the second hangs under its text")
+        .text(0, 2, "\u{2022} Another.")
+        .text(2, 5, "1. One in that. It goes on, in a second line, as Those above it do.")
+        .text(2, 5, "2. Two.")
+        .text(0, 2, "\u{2022} A third, after the ones in the second.")
+        .text(0, 0, "Then the text goes on, and is no item of it at all, for it starts where the marks do.")
+        .text(0, 3, "a) First")
+        .text(0, 3, "b) Second")
+        .text(3, 3, "And more of the second.")
+        .text(0, 3, "c) Third")
+        .text(0, 0, "The end of it is this one.");
+    exports(
+        &typed(vec![vec![page]]),
+        "
+        page 0
+        p The text comes first, and is as wide as it may be, for the lines under it to say how wide:
+        ul
+          li \u{2022}
+            p an item, which has more than one line of it, and the second hangs under its text
+          li \u{2022}
+            p Another.
+            ol 1
+              li 1.
+                p One in that. It goes on, in a second line, as Those above it do.
+              li 2.
+                p Two.
+          li \u{2022}
+            p A third, after the ones in the second.
+        p Then the text goes on, and is no item of it at all, for it starts where the marks do.
+        ol 1
+          li a)
+            p First
+          li b)
+            p Second
+            p And more of the second.
+          li c)
+            p Third
+        p The end of it is this one.
+        ",
+    );
+    // They start where the marks do.
+    let page = Typed::at(72.0, 380.0, 44)
+        .text(
+            0,
+            0,
+            "What the parties agree to is this, and it is no more than what it says it is:",
+        )
+        .text(
+            0,
+            0,
+            "4. The first of them pays the second a sum that is known to both, on the day that is.",
+        )
+        .text(0, 0, "5. The second pays none.")
+        .text(
+            0,
+            0,
+            "6. Neither of them says a word about it to a third, who would tell.",
+        )
+        .text(0, 0, "Signed by both.");
+    exports(
+        &typed(vec![vec![page]]),
+        "
+        page 0
+        p What the parties agree to is this, and it is no more than what it says it is:
+        ol 4
+          li 4.
+            p The first of them pays the second a sum that is known to both, on the day that is.
+          li 5.
+            p The second pays none.
+          li 6.
+            p Neither of them says a word about it to a third, who would tell.
+        p Signed by both.
+        ",
+    );
+    // The marks hang in the margin, and the text of an item is set as the rest is.
+    let page = Typed::at(72.0, 380.0, 44)
+        .text(3, 3, "The marks of these hang in the margin, and the text of an item is set as all the rest is.")
+        .text(0, 3, "1. The first of them, which has more than a line, so that it hangs.")
+        .text(0, 3, "2. The second.")
+        .text(3, 3, "This is none of the second's.");
+    exports(
+        &typed(vec![vec![page]]),
+        "
+        page 0
+        p The marks of these hang in the margin, and the text of an item is set as all the rest is.
+        ol 1
+          li 1.
+            p The first of them, which has more than a line, so that it hangs.
+          li 2.
+            p The second.
+        p This is none of the second's.
+        ",
+    );
+
+    let left = Typed::at(60.0, 380.0, 38)
+        .heading("F1", 14.0, "Over columns")
+        .text(0, 0, "Columns are as wide as this one, so that the lines of a list in it are no wider than these are.")
+        .text(0, 3, "1. An item in the first column, with more than a line of it.")
+        .text(0, 3, "2. The second is cut by the column's foot, for it has as much to say as");
+    let right = Typed::at(330.0, 380.0, 38)
+        .text(
+            3,
+            3,
+            "that and then the rest of it, which is up here at the head of the next.",
+        )
+        .text(
+            0,
+            3,
+            "3. The third is all here, and has more than one line too, as they have.",
+        )
+        .text(0, 0, "Then two that are on two pages:")
+        .text(0, 2, "\u{2022} A bullet")
+        .text(0, 2, "\u{2022} Another, over");
+    let next = Typed::at(60.0, 380.0, 38).text(0, 2, "\u{2022} The third is on the last page.");
+    exports(
+        &typed(vec![vec![left, right], vec![next]]),
+        "
+        page 0
+        h1 Over columns
+        p Columns are as wide as this one, so that the lines of a list in it are no wider than these are.
+        ol 1
+          li 1.
+            p An item in the first column, with more than a line of it.
+          li 2.
+            p The second is cut by the column's foot, for it has as much to say as that and then the rest of it, which is up here at the head of the next.
+          li 3.
+            p The third is all here, and has more than one line too, as they have.
+        p Then two that are on two pages:
+        ul
+          li \u{2022}
+            p A bullet
+          li \u{2022}
+            p Another, over
+          li \u{2022}
+            page 1
+            p The third is on the last page.
+        ",
+    );
+
+    // A mark by its face, or by what is beside it: two dashes, and a picture between.
+    let mut page = Typed::at(72.0, 380.0, 44).text(
+        0,
+        0,
+        "The marks are of another face here, but the text is as it was, and is as wide as before.",
+    );
+    for text in ["one of a face of symbols", "another, of the same"] {
+        page.out += &format!("BT /S1 10 Tf 80 {} Td (\\267) Tj ET\n", page.y);
+        page = page.text(5, 5, text);
+    }
+    page = page
+        .text(0, 0, "Dashes are marks too where there are two of them:")
+        .text(2, 4, "\u{2014} one of them")
+        .text(2, 4, "\u{2014} the other");
+    page.out += &picture(108.0, page.y - 30.0, 60.0, 36.0);
+    page = page
+        .gap(38.0)
+        .text(2, 4, "\u{2014} and one after a picture")
+        .text(0, 0, "The end.");
+    exports(
+        &typed(vec![vec![page]]),
+        r#"
+        page 0
+        p The marks are of another face here, but the text is as it was, and is as wide as before.
+        ul
+          li •
+            p one of a face of symbols
+          li •
+            p another, of the same
+        p Dashes are marks too where there are two of them:
+        ul
+          li —
+            p one of them
+          li —
+            p the other
+            img "-" 0/0/0
+          li —
+            p and one after a picture
+        p The end.
+        "#,
+    );
+
+    // Read from the right, where all of it is the other way about.
+    let page = [
+        from_the_right(260.0, 200.0, &["abcde", "aebdc", "dea", "bcdea", "ebd"]),
+        from_the_right(260.0, 186.0, &["bdeac", "eb", "aebdc", "dea"]),
+        from_the_right(
+            260.0,
+            172.0,
+            &["1.", "abc", "deabc", "eabd", "ceabd", "aed"],
+        ),
+        from_the_right(242.0, 158.0, &["debca", "eab"]),
+        from_the_right(260.0, 144.0, &["2.", "deb"]),
+        from_the_right(244.0, 130.0, &["1.", "aeb"]),
+        from_the_right(244.0, 116.0, &["2.", "ced"]),
+        from_the_right(260.0, 102.0, &["abcde", "aebdc"]),
+    ];
+    exports_with(
+        &tagged(&[&page.concat()], "[]", &[]),
+        &hidden(),
+        "
+        page 0
+        p \u{5d0}\u{5d1}\u{5d2}\u{5d3}\u{5d4} \u{5d0}\u{5d4}\u{5d1}\u{5d3}\u{5d2} \u{5d3}\u{5d4}\u{5d0} \u{5d1}\u{5d2}\u{5d3}\u{5d4}\u{5d0} \u{5d4}\u{5d1}\u{5d3} \u{5d1}\u{5d3}\u{5d4}\u{5d0}\u{5d2} \u{5d4}\u{5d1} \u{5d0}\u{5d4}\u{5d1}\u{5d3}\u{5d2} \u{5d3}\u{5d4}\u{5d0}
+        ol 1
+          li 1.
+            p \u{5d0}\u{5d1}\u{5d2} \u{5d3}\u{5d4}\u{5d0}\u{5d1}\u{5d2} \u{5d4}\u{5d0}\u{5d1}\u{5d3} \u{5d2}\u{5d4}\u{5d0}\u{5d1}\u{5d3} \u{5d0}\u{5d4}\u{5d3} \u{5d3}\u{5d4}\u{5d1}\u{5d2}\u{5d0} \u{5d4}\u{5d0}\u{5d1}
+          li 2.
+            p \u{5d3}\u{5d4}\u{5d1}
+            ol 1
+              li 1.
+                p \u{5d0}\u{5d4}\u{5d1}
+              li 2.
+                p \u{5d2}\u{5d4}\u{5d3}
+        p \u{5d0}\u{5d1}\u{5d2}\u{5d3}\u{5d4} \u{5d0}\u{5d4}\u{5d1}\u{5d3}\u{5d2}
+        ",
+        &[],
+    );
+}
+
+/// **A paragraph that opens as an item does is a paragraph where nothing says that
+/// it is one**: a year, a number with a point in it, an initial, the number of a
+/// heading or of a clause with none after it, or what somebody says after a dash.
+#[test]
+fn a_paragraph_opening_with_a_number_is_not_a_list() {
+    let page = Typed::at(72.0, 380.0, 44)
+        .text(0, 0, "1. Introduction")
+        .text(0, 0, "1984. The year is a number, and it has a stop after it, but no list is numbered so and stops at one.")
+        .text(0, 0, "3.5 million of them were made, which is a number with a point in it and none at its end.")
+        .text(0, 0, "A. Smith wrote that. It was a letter, and he had no more of them than the one he had of that.")
+        .text(0, 0, "2) This is after no first one.")
+        .text(0, 0, "\u{2014} Said by one, and by no other at all.")
+        .text(0, 0, "(c) The owner of the letter, all rights in it reserved.");
+    exports(
+        &typed(vec![vec![page]]),
+        "
+        page 0
+        p 1. Introduction
+        p 1984. The year is a number, and it has a stop after it, but no list is numbered so and stops at one.
+        p 3.5 million of them were made, which is a number with a point in it and none at its end.
+        p A. Smith wrote that. It was a letter, and he had no more of them than the one he had of that.
+        p 2) This is after no first one.
+        p \u{2014} Said by one, and by no other at all.
+        p (c) The owner of the letter, all rights in it reserved.
+        ",
+    );
+}
+
+/// **A heading is told by the size of its letters or by their weight**, and its level
+/// by its size among the sizes the document's have; what ends as a sentence does is
+/// none, nor is a line of what the headings are listed in, nor an item of a list.
+#[test]
+fn a_heading_is_told_by_its_size_or_its_weight() {
+    let page = Typed::at(72.0, 390.0, 44)
+        .heading("F1", 20.0, "A long title for one so short, that is")
+        .heading("F1", 20.0, "in two lines")
+        .text(0, 0, "The text is set in a face of its own, and It says how large the text of the document is.")
+        .heading("F1", 14.0, "What is under it?")
+        .text(0, 0, "Something that is no heading, for it is of the size of the text, and is as light as that.")
+        .heading("F1", 13.6, "3. A size that is as good as the other")
+        .text(0, 0, "And text.")
+        .heading("B1", 10.0, "1. Bold")
+        .text(0, 0, "It has a number, and so has the one below, but there is text between the two of them.")
+        .heading("B1", 10.0, "2. Bold too")
+        .text(0, 0, "So neither is an item of a list, as these are:")
+        .heading("B1", 10.0, "1. A bold item")
+        .heading("B1", 10.0, "2. The next")
+        .heading("B1", 10.0, "Is a bold question of this size one?")
+        .heading("B1", 10.0, "Or what introduces something:")
+        .heading("F1", 8.0, "Small print is none.")
+        .text(0, 0, "And here is the end of it, at last, in a paragraph of two lines, as most of them have.");
+    exports(
+        &typed(vec![vec![page]]),
+        "
+        page 0
+        h1 A long title for one so short, that is in two lines
+        p The text is set in a face of its own, and It says how large the text of the document is.
+        h2 What is under it?
+        p Something that is no heading, for it is of the size of the text, and is as light as that.
+        h2 3. A size that is as good as the other
+        p And text.
+        h3 1. Bold
+        p It has a number, and so has the one below, but there is text between the two of them.
+        h3 2. Bold too
+        p So neither is an item of a list, as these are:
+        ol 1
+          li 1.
+            p A bold item
+          li 2.
+            p The next
+        p Is a bold question of this size one?
+        p Or what introduces something:
+        p Small print is none.
+        p And here is the end of it, at last, in a paragraph of two lines, as most of them have.
+        ",
+    );
+    let page = Typed::at(72.0, 390.0, 44)
+        .heading("F1", 20.0, "Contents")
+        .heading("B1", 10.0, "The first . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 1")
+        .heading("B1", 10.0, "And another . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 2")
+        .text(0, 0, "Of the third .......................... 3")
+        .text(0, 0, "Of the Fourth and of Every one after that Of Which there are some ............... 4")
+        .text(0, 0, "And here is the end of it, at last, in a paragraph of two lines, as most of them have.");
+    exports(
+        &typed(vec![vec![page]]),
+        "
+        page 0
+        h1 Contents
+        p The first . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 1
+        p And another . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 2
+        p Of the third .......................... 3
+        p Of the Fourth and of Every one after that Of Which there are some ............... 4
+        p And here is the end of it, at last, in a paragraph of two lines, as most of them have.
+        ",
+    );
 }
