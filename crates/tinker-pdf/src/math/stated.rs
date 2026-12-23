@@ -5,9 +5,9 @@ use std::collections::BTreeSet;
 
 use tinker_pdf_content::{TextPage, TextPosition};
 
-use super::char_at;
 use super::element::{is_token, MathElement, Nested};
 use super::units::mathematical;
+use super::{char_at, is_beside};
 use crate::structure::{Claims, StructElement, StructKid};
 use crate::MATHML_NAMESPACE;
 
@@ -44,7 +44,7 @@ pub(super) fn read(
             StructKid::Element(element) if std::ptr::eq(&**element, math) => {
                 found = reader.element(element);
             }
-            other => reader.characters(std::slice::from_ref(other), &mut String::new()),
+            other => reader.beside(other),
         }
     }
     let empty = || MathElement::holding("math", Vec::new());
@@ -119,6 +119,16 @@ impl Reader<'_> {
         } else {
             Nested::round(whole, inside, &mut self.deep)
         })
+    }
+
+    /// Claims what `kid`, which stands beside the formula's `math` element,
+    /// draws of the formula: all but a text of its own.
+    fn beside(&mut self, kid: &StructKid) {
+        match kid {
+            StructKid::Element(element) if is_beside(element) => {}
+            StructKid::Element(element) => element.kids.iter().for_each(|kid| self.beside(kid)),
+            kid => self.characters(std::slice::from_ref(kid), &mut String::new()),
+        }
     }
 
     /// What `kids` say, added to `out`: the characters they draw on the page,

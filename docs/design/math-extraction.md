@@ -64,10 +64,12 @@ A tagged page that states a formula's MathML (a `Formula` element carrying it by
 namespace inclusion, as CD-04.8 writes it) is answered from the tree, the zone
 labelled `MathSource::Stated`; elsewhere, and everywhere under
 `MathOptions::hide_structure`, from geometry, `MathSource::Inferred`. The
-characters a stated formula is drawn with are read for no other. So a guess is
-never preferred to a statement, as the inferred reading order is never preferred
-to a stated one, and the tests read CD-04's tagged formulas with the structure
-hidden, so it is the geometry they test.
+characters a stated formula is drawn with are read for no other, and what stands
+beside its `math` as a text of its own, an equation's number, a caption or a
+note, is none of them. So a guess is never preferred to a statement, as the
+inferred reading order is never preferred to a stated one, and the tests read
+CD-04's tagged formulas with the structure hidden, so it is the geometry they
+test.
 
 ### Units (FT-34.2)
 

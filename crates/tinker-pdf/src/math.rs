@@ -101,7 +101,8 @@ pub struct MathOptions {
 #[non_exhaustive]
 pub enum MathSource {
     /// The page's structure tree states it: a `Formula` element holding its
-    /// MathML by namespace (ISO 32000-2 14.8.6.3).
+    /// MathML by namespace (ISO 32000-2 14.8.6.3). A label, a caption or a note
+    /// beside that in the element, as an equation's number is, is none of it.
     Stated,
     /// This engine inferred it from the page's geometry.
     Inferred,
@@ -200,8 +201,8 @@ impl Page {
 pub(crate) struct Formulas<'t> {
     tree: Option<&'t StructureTree>,
     /// Each `Formula` element of the tree that holds a `math` element of the
-    /// MathML namespace and is in no other, with that element, by the pages
-    /// its content is on, in the tree's order.
+    /// MathML namespace and is no part of another, with that element, by the
+    /// pages its content is on, in the tree's order.
     stated: BTreeMap<u32, Vec<(&'t StructElement, &'t StructElement)>>,
     /// Whether each font program read carries a `MATH` table.
     programs: BTreeMap<ObjRef, bool>,
@@ -219,14 +220,15 @@ impl<'t> Formulas<'t> {
                 continue;
             };
             match math_of(element) {
-                Some(math) if element.standard_type == "Formula" => {
+                Some(math) => {
                     let mut pages = BTreeSet::new();
                     pages_of(element, unpaged, &mut pages);
                     for page in pages {
                         stated.entry(page).or_default().push((&**element, math));
                     }
+                    texts_beside(&element.kids, &mut left);
                 }
-                _ => left.extend(element.kids.iter().rev()),
+                None => left.extend(element.kids.iter().rev()),
             }
         }
         Formulas {
@@ -361,17 +363,41 @@ fn pages_of(element: &StructElement, unpaged: Option<u32>, out: &mut BTreeSet<u3
     }
 }
 
-/// The `math` element of the MathML namespace a `Formula` holds.
-fn math_of(formula: &StructElement) -> Option<&StructElement> {
-    formula.kids.iter().find_map(|kid| match kid {
-        StructKid::Element(element)
-            if element.raw_type == "math"
-                && element.namespace.as_deref() == Some(crate::MATHML_NAMESPACE) =>
-        {
-            Some(&**element)
-        }
+/// The `math` element that `element` holds, where it is a `Formula` that states
+/// its MathML (ISO 32000-2 14.8.6.3).
+pub(crate) fn math_of(element: &StructElement) -> Option<&StructElement> {
+    if element.standard_type != "Formula" {
+        return None;
+    }
+    element.kids.iter().find_map(|kid| match kid {
+        StructKid::Element(kid) if is_math(kid) => Some(&**kid),
         _ => None,
     })
+}
+
+/// Whether `element` is a `math` element of the MathML namespace.
+pub(crate) fn is_math(element: &StructElement) -> bool {
+    element.raw_type == "math" && element.namespace.as_deref() == Some(crate::MATHML_NAMESPACE)
+}
+
+/// Whether `element`, which stands in a `Formula` beside its `math` element, is
+/// a text of its own and no part of the formula: its number, which is a label,
+/// its caption, or a note on it.
+pub(crate) fn is_beside(element: &StructElement) -> bool {
+    let kind = element.standard_type.as_str();
+    matches!(kind, "Lbl" | "Caption" | "Note" | "FENote")
+}
+
+/// Adds the texts that stand beside the `math` element of the `Formula` whose
+/// kids are `kids` to `out`, the last of them first.
+fn texts_beside<'t>(kids: &'t [StructKid], out: &mut Vec<&'t StructKid>) {
+    for kid in kids.iter().rev() {
+        match kid {
+            StructKid::Element(element) if is_beside(element) => out.push(kid),
+            StructKid::Element(element) if !is_math(element) => texts_beside(&element.kids, out),
+            _ => {}
+        }
+    }
 }
 
 /// The character of `text` at `at`.

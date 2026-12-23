@@ -1821,6 +1821,64 @@ fn a_formula_over_two_pages_is_read_on_each() {
     );
 }
 
+/// What stands beside the mathematics in a formula's element as a text of its
+/// own, the number of an equation or its caption, is none of its characters, and
+/// a formula in that text is one by itself. Whatever else stands there draws it.
+#[test]
+fn a_formulas_number_and_caption_are_none_of_its_characters() {
+    let content = "BT /R 12 Tf 72 700 Td /mi << /MCID 0 >> BDC (x) Tj EMC \
+                   /mo << /MCID 1 >> BDC (=) Tj EMC /Span << /MCID 2 >> BDC (1) Tj EMC \
+                   100 0 Td /Lbl << /MCID 3 >> BDC (\\(7\\)) Tj EMC \
+                   -100 -20 Td /Caption << /MCID 4 >> BDC (the value of ) Tj EMC \
+                   /mi << /MCID 5 >> BDC (y) Tj EMC ET";
+    let element = |kind: &str, kids: &str, entries: &str| {
+        format!("<< /Type /StructElem /S /{kind} /Pg 3 0 R /K [{kids}] {entries} >>")
+    };
+    let mathml = |kind: &str, kids: &str, entries: &str| {
+        element(kind, kids, &format!("/NS 7 0 R {entries}"))
+    };
+    let tokens = [
+        mathml("mi", "0", ""),
+        mathml("mo", "1", ""),
+        mathml("mn", "", "/ActualText (1)"),
+    ];
+    let number = element("Lbl", "3", "");
+    let inner = mathml("math", &mathml("mi", "5", ""), "");
+    let inner = element("Formula", &inner, "");
+    let kids = [
+        mathml("math", &tokens.concat(), ""),
+        element("Span", &format!("2 {number}"), ""),
+        element("Caption", &format!("4 {inner}"), ""),
+    ];
+    let tree = element("Formula", &kids.concat(), "");
+    let document = file(&[
+        b"<< /Type /Catalog /Pages 2 0 R /MarkInfo << /Marked true >> /StructTreeRoot 6 0 R >>"
+            .to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R \
+          /Resources << /Font << /R 5 0 R >> >> >>"
+            .to_vec(),
+        stream("", content.as_bytes()),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding >>"
+            .to_vec(),
+        format!("<< /Type /StructTreeRoot /K {tree} /Namespaces [7 0 R] >>").into_bytes(),
+        b"<< /Type /Namespace /NS (http://www.w3.org/1998/Math/MathML) >>".to_vec(),
+    ]);
+    assert_eq!(
+        stated_trees(&document, 0),
+        [
+            "<math><mi>x</mi><mo>=</mo><mn>1</mn></math>",
+            "<math><mi>y</mi></math>"
+        ]
+    );
+    let page = document.page(0).expect("a page");
+    let (zones, text) = (page.math(&MathOptions::default()), page.text());
+    let drawn: Vec<String> = zones.iter().map(|zone| read(&text, &zone.chars)).collect();
+    assert_eq!(drawn, ["x=1", "y"]);
+    let (_, _, right, _) = zones[0].quad.bounds();
+    assert!(right < 172.0, "its number is drawn at 172, not {right}");
+}
+
 /// Glyphs heaped on one another are not compared for ever: the page's
 /// mathematics is one zone that is not read. And a page of more rules than
 /// are read says that a formula on it may want a bar.

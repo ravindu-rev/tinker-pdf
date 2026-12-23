@@ -3152,8 +3152,9 @@ draws; its `chars`, by their places in `Page::text()`'s page, where each has its
 box, its size and its baseline; its `source`; and its `warnings`. A formula the
 page's structure tree states, a `Formula` element holding a `math` element of the
 MathML namespace, is `MathSource::Stated` and holds the characters that element
-claims; every other is `MathSource::Inferred`, read from what the page draws, and
-`MathOptions::hide_structure` reads them all so.
+claims, but for a label, a caption or a note beside the `math`: an equation's
+number is a text of its own. Every other is `MathSource::Inferred`, read from what
+the page draws, and `MathOptions::hide_structure` reads them all so.
 
 Its `tree` is the formula as Presentation MathML, a `MathElement` of a name,
 attributes and either text or children from its `math` down, and
@@ -3221,7 +3222,8 @@ that of what is read to that of what is stated. Beside them, scripts, stacks and
 grids at TeX's sizes and heights, a formula turned a quarter, delimiters stacked
 of a symbol face's parts, an arrow drawn in parts of two faces, formulas in the
 cells of a ruled table, a face with a `MATH` table that draws plain letters, a
-tagged page answered from its tree and a formula two pages draw.
+tagged page answered from its tree, a formula two pages draw and one with its
+number and a caption.
 `tools/tpdf/src/main.rs`'s `text_math_writes_each_formula_in_the_form_asked_for`
 holds the command to the lines of a page of stated and inferred formulas in both
 forms and of a zone too large to be read, and `determinism.rs`'s
