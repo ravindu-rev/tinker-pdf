@@ -4757,6 +4757,7 @@ impl Page {
         .on(options.parallelism)
         .proofing(self.proofed(options).proof.as_ref())
         .uncached(options.no_cache)
+        .sharp(options.no_interpolation)
     }
 
     /// [`Page::render_operation`], counting into `work`: a tally the parts of

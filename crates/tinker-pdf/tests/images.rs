@@ -1359,3 +1359,209 @@ trailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF\n"
         );
     }
 }
+
+/// A document of one 8 by 8 page that draws the image `/Im0` over all of it, so that eight
+/// samples a side are the page's pixels: `images` are the entries and the samples of it and
+/// of what its entries name, the objects from 5.
+fn masked_page(images: &[(&str, &[u8])]) -> Vec<u8> {
+    let content = "q 8 0 0 8 0 0 cm /Im0 Do Q";
+    let mut file = format!(
+        "%PDF-1.7\n\
+1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n\
+3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 8 8]\n\
+   /Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R >>\nendobj\n\
+4 0 obj\n<< /Length {} >>\nstream\n{content}\nendstream\nendobj\n",
+        content.len()
+    )
+    .into_bytes();
+    for (number, (keys, data)) in (5..).zip(images) {
+        let head = format!(
+            "{number} 0 obj\n<< /Type /XObject /Subtype /Image {keys} /Length {} >>\nstream\n",
+            data.len()
+        );
+        file.extend_from_slice(head.as_bytes());
+        file.extend_from_slice(data);
+        file.extend_from_slice(b"\nendstream\nendobj\n");
+    }
+    file.extend_from_slice(b"trailer\n<< /Size 9 /Root 1 0 R >>\n%%EOF\n");
+    file
+}
+
+/// Holds every pixel of [`masked_page`] of `images` to `wanted` of its column and row.
+fn shows(what: &str, images: &[(&str, &[u8])], wanted: &dyn Fn(u32, u32) -> (u8, u8, u8)) {
+    let bitmap = render(masked_page(images));
+    assert!(bitmap.warnings.is_empty(), "{what}: {:?}", bitmap.warnings);
+    for y in 0..8 {
+        for x in 0..8 {
+            assert_eq!(pixel(&bitmap, x, y), wanted(x, y), "{what}: at {x}, {y}");
+        }
+    }
+}
+
+/// Four colours in two rows, and eight rows of eight samples of a stencil.
+const QUARTERS: [(u8, u8, u8); 4] = [(255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 0)];
+const LETTER: [u8; 8] = [0x00, 0x7E, 0x40, 0x7C, 0x40, 0x40, 0x7F, 0x01];
+
+/// Whether [`LETTER`]'s sample at `x`, `y` is 1.
+fn lettered(x: u32, y: u32) -> bool {
+    LETTER[y as usize] & (0x80 >> x) != 0
+}
+
+/// 8.9.6.3: a `/Mask` that is a stencil has the image painted where its samples are 0, and
+/// what is under it left where they are 1, or the other way round under a `/Decode` that
+/// says so. It is as fine as it is whatever the image is: over four samples, or one, each of
+/// its own shows; and a coarser one is as large as the image all the same.
+#[test]
+fn an_explicit_mask_paints_where_its_stencil_does() {
+    let white = (255, 255, 255);
+    let four: Vec<u8> = QUARTERS.iter().flat_map(|c| [c.0, c.1, c.2]).collect();
+    let quarter = |x: u32, y: u32| QUARTERS[(y / 4 * 2 + x / 4) as usize];
+    let rgb = "/ColorSpace /DeviceRGB /BitsPerComponent 8 /Mask 6 0 R";
+    let stencil = "/Width 8 /Height 8 /ImageMask true";
+    for (decode, paints) in [
+        ("", false),
+        ("/Decode [0 1]", false),
+        ("/Decode [1 0]", true),
+    ] {
+        let mask = format!("{stencil} {decode}");
+        let images: [(&str, &[u8]); 2] = [
+            (&format!("/Width 2 /Height 2 {rgb}"), &four),
+            (&mask, &LETTER),
+        ];
+        shows(&format!("four samples, {decode:?}"), &images, &|x, y| {
+            if lettered(x, y) == paints {
+                quarter(x, y)
+            } else {
+                white
+            }
+        });
+    }
+
+    let one = format!("/Width 1 /Height 1 {rgb}");
+    let images: [(&str, &[u8]); 2] = [(&one, &[9, 8, 7]), (stencil, &LETTER)];
+    shows("one sample", &images, &|x, y| {
+        if lettered(x, y) {
+            white
+        } else {
+            (9, 8, 7)
+        }
+    });
+
+    let fine: Vec<u8> = (0..64).flat_map(|at| [at, 2 * at, 3 * at]).collect();
+    let images: [(&str, &[u8]); 2] = [
+        (&format!("/Width 8 /Height 8 {rgb}"), &fine),
+        ("/Width 2 /Height 2 /ImageMask true", &[0x40, 0x80]),
+    ];
+    shows("a coarser mask", &images, &|x, y| {
+        let at = (y * 8 + x) as u8;
+        if (x < 4) == (y < 4) {
+            (at, 2 * at, 3 * at)
+        } else {
+            white
+        }
+    });
+}
+
+/// A soft mask that is finer than its image is as fine as it is too (11.6.5.2: its size is
+/// its own), in each form an image's samples are held in: at eight bits, at sixteen for a
+/// canvas that has them, and as the tints of a plate. An image that is smoothed where it is
+/// magnified is smooth under it.
+#[test]
+fn an_image_is_drawn_as_finely_as_its_mask() {
+    use tinker_pdf::PixelFormat;
+
+    let opacity: Vec<u8> = (0..64)
+        .map(|at| if lettered(at % 8, at / 8) { 255 } else { 0 })
+        .collect();
+    let soft = "/Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 8";
+    let white = (255, 255, 255);
+
+    let grey = "/Width 2 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 /SMask 6 0 R";
+    shows(
+        "two samples",
+        &[(grey, &[10, 90]), (soft, &opacity)],
+        &|x, y| match lettered(x, y) {
+            true if x < 4 => (10, 10, 10),
+            true => (90, 90, 90),
+            false => white,
+        },
+    );
+
+    // The middles of the two samples are at 2 and 6, and those of the pixels a half in.
+    let smooth = format!("{grey} /Interpolate true");
+    let file = masked_page(&[(&smooth, &[0, 160]), (soft, &[255; 64])]);
+    let document = Document::open(file).expect("it opens");
+    let page = document.page(0).expect("a page");
+    let hinted = RenderOptions {
+        no_interpolation: true,
+        ..RenderOptions::default()
+    };
+    for (options, wanted) in [
+        (RenderOptions::default(), [0, 0, 20, 60, 100, 140, 160, 160]),
+        (hinted, [0, 0, 0, 0, 160, 160, 160, 160]),
+    ] {
+        let bitmap = page.render(&options);
+        for (x, wanted) in (0..8).zip(wanted) {
+            for y in 0..8 {
+                let shown = pixel(&bitmap, x, y);
+                assert_eq!(shown, (wanted, wanted, wanted), "smooth at {x}, {y}");
+            }
+        }
+        assert!(page.display_list().render(&options).data == bitmap.data);
+    }
+
+    let deep = "/Width 2 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 16 /SMask 6 0 R";
+    let file = masked_page(&[(deep, &[0x12, 0x34, 0xAB, 0xCD]), (soft, &opacity)]);
+    let document = Document::open(file).expect("it opens");
+    let options = RenderOptions {
+        format: PixelFormat::Rgb16,
+        ..RenderOptions::default()
+    };
+    let bitmap = document.page(0).expect("a page").render(&options);
+    let word = |bytes: &[u8]| u16::from_be_bytes([bytes[0], bytes[1]]);
+    let mut words = bitmap.data.chunks_exact(2).map(word);
+    for (y, x) in (0..8).flat_map(|y| (0..8).map(move |x| (y, x))) {
+        let wanted = match lettered(x, y) {
+            true if x < 4 => 0x1234,
+            true => 0xABCD,
+            false => 0xFFFF,
+        };
+        for _ in 0..3 {
+            assert_eq!(words.next(), Some(wanted), "sixteen bits, at {x}, {y}");
+        }
+    }
+
+    let spot = format!("/Width 2 /Height 1 /ColorSpace {SPOT} /BitsPerComponent 8 /SMask 6 0 R");
+    let file = masked_page(&[(&spot, &[51, 204]), (soft, &opacity)]);
+    let document = Document::open(file).expect("it opens");
+    let options = tinker_pdf::SeparationOptions::default();
+    let separations = document.page(0).expect("a page").separations(&options);
+    let mut plates = separations.plates.iter();
+    let plate = plates
+        .find(|plate| plate.name == b"Spot")
+        .expect("its plate");
+    for (y, x) in (0..8u32).flat_map(|y| (0..8u32).map(move |x| (y, x))) {
+        let wanted = match lettered(x, y) {
+            true if x < 4 => 51,
+            true => 204,
+            false => 0,
+        };
+        let tint = plate.tints[(y * 8 + x) as usize];
+        assert_eq!(tint, wanted, "a plate, at {x}, {y}");
+    }
+}
+
+/// Table 89: an image's `/SMask` overrides its `/Mask`, of either form.
+#[test]
+fn a_soft_mask_overrides_a_mask() {
+    let grey = "/Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 8 /SMask 6 0 R";
+    let soft = "/Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8";
+    let stencil = "/Width 8 /Height 8 /ImageMask true";
+    for mask in ["/Mask 7 0 R", "/Mask [77 77]"] {
+        let image = format!("{grey} {mask}");
+        let images: [(&str, &[u8]); 3] =
+            [(&image, &[77; 64]), (soft, &[255]), (stencil, &[255; 8])];
+        shows(mask, &images, &|_, _| (77, 77, 77));
+    }
+}

@@ -880,7 +880,8 @@ impl DisplayList {
                     &options.layers,
                     options.magnification,
                 )
-                .uncached(options.no_cache);
+                .uncached(options.no_cache)
+                .sharp(options.no_interpolation);
             if let Some(states) = shared {
                 op = op.sharing(Arc::clone(states));
             }

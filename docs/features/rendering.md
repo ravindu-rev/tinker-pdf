@@ -660,9 +660,17 @@ outline, so both slots share one warning path and cannot diverge: the
 outline the pen writes into the fill's edges is the shape a pattern fills,
 its bounds deciding the lattice as a path's do.
 
-**Images.** `/SMask` (Table 89, 11.6.5.3), `/Decode` (8.9.5.2), stencil
-masks that take the current fill colour (8.9.6.2) and inline images (8.9.7)
-all draw. `/Interpolate` (Table 89) selects bilinear sampling on
+**Images.** `/SMask` (Table 89, 11.6.5.3), a `/Mask` of either form, a
+stencil (8.9.6.3) or a colour key (8.9.6.4), which an `/SMask` overrides,
+`/Decode` (8.9.5.2), stencil masks that take the current fill colour
+(8.9.6.2) and inline images (8.9.7) all draw
+(`an_explicit_mask_paints_where_its_stencil_does`,
+`a_soft_mask_overrides_a_mask`). An image is as fine as its mask: where that
+has more samples either way, the image's are brought to them as it is
+decoded, unless that came to more than the two have between them, each the
+one it lies in or, under `/Interpolate`, between those around it
+(`an_image_is_drawn_as_finely_as_its_mask`). `/Interpolate` (Table 89)
+selects bilinear sampling on
 magnification; minification averages every sample a pixel covers, through a
 box pyramid that bounds the footprint ([rasterizer](rasterizer.md)). A codec this build
 does not decode draws a placeholder and is named — the neutral grey `0xBF` over
@@ -1887,7 +1895,9 @@ images class of `RenderOptions::cull` drops the placeholder too.
 default, reach a tiling cell's renderer through `TileRequest::layout_only` and
 `TileRequest::no_interpolation`, which the cell's key in the document's cache
 holds, and are read by a display list's replay and a command stream's render
-as by the page's (the render crate's `a_layout_only_render_asks_for_no_decode`,
+as by the page's, but that a command stream holds an image that a finer mask
+brought to its samples as it is without the second (the render crate's
+`a_layout_only_render_asks_for_no_decode`,
 `images.rs`'s
 `with_the_no_interpolation_hint_an_interpolated_image_draws_as_one_without_it`,
 `render_options.rs`'s `layout_only_output_is_pinned`).

@@ -591,9 +591,9 @@ fn a_colour_key_and_a_soft_mask_are_one_picture() {
 /// the file wanted hidden, which whoever is looking can see; honouring a
 /// malformed one hides pixels that were in the file, and the result is
 /// indistinguishable from an image that was always that shape. So an array of
-/// the wrong length, an integer past `2^BitsPerComponent - 1`, an empty range,
-/// and `/Mask`'s other form — a reference to a stencil-mask image, which this
-/// build does not read — all leave the picture alone.
+/// the wrong length, an integer past `2^BitsPerComponent - 1` and an empty range
+/// all leave the picture alone, as `/Mask`'s other form does — a reference to a
+/// stencil (8.9.6.3) — where every sample of that is 0, which paints.
 ///
 /// The out-of-range case is the one nothing else could reach: `add_image`
 /// refuses to *write* such an array, so it has to be hand-built. Without the
@@ -647,7 +647,7 @@ trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n"
     );
     assert!(
         painted(&with_mask("/Mask 6 0 R")),
-        "and /Mask's stencil form is a feature this build does not have"
+        "and a stencil whose samples are 0 has all of the image painted"
     );
 
     // The readable one still masks, or the four above prove nothing: a build
