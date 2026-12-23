@@ -1646,6 +1646,12 @@ otherwise than was asked. Nothing is changed or written by that:
   large `Piece::save` writes it with the same options, so each is written to be
   measured, about twice where the pages are much alike. A page that is larger by
   itself is a piece by itself (`SplitWarning::PageOverLimit`).
+- **At blank pages**, `by_blank_pages`, such as are laid between the papers of a
+  stack that is scanned: a piece is the pages between two of them, and they are in
+  none. Blank is a page on which nothing is drawn (`Page::analysis`,
+  [rendering](rendering.md)), on a layer that is not shown either, that has no
+  text to read, seen or not, and no annotation. A page painted white is not
+  blank, and nor is a picture of blank paper.
 
 **A piece has what belongs to its pages and names no other.** What the document
 says of pages the piece does not have is taken out of it, each kind so that what
@@ -3296,7 +3302,8 @@ let handout = impose(&document, &sheets)?;
 ```
 
 `split::{by_count, by_outline, by_size}` answer with a `Split` of `Piece`s
-(`editor`, `save`) and `SplitWarning`s, or a `SplitError`:
+(`editor`, `save`) and `SplitWarning`s, or a `SplitError`, and
+`split::by_blank_pages` with the `Split` alone:
 
 ```rust
 use tinker_pdf::split::by_outline;
@@ -3877,10 +3884,11 @@ password that opens it.
   told apart, and a piece is made of any pages. By size no piece is written larger
   than the limit, but for a page that is over it by itself, which is a piece by
   itself and is said to be, and none would hold one page more
-  (`size_splits_stay_under_the_limit`). `crates/tinker-pdf/src/split.rs`'s
-  tests hold the names, and `crates/tinker-pdf-cos/src/edit/removed.rs`'s what is
-  taken out of a document with a page, kind by kind, with nothing left that leads
-  to one.
+  (`size_splits_stay_under_the_limit`). Blank pages part a document and are in no
+  piece, and a page with anything on it parts none (`blank_separators_split`).
+  `crates/tinker-pdf/src/split.rs`'s tests hold the names, and
+  `crates/tinker-pdf-cos/src/edit/removed.rs`'s what is taken out of a document
+  with a page, kind by kind, with nothing left that leads to one.
 - `crates/tinker-pdf/tests/page_maps.rs` — maps of every kind over documents of
   several lengths put the page expected on each page and on no other, over what
   it draws and under it, by the forms it has and by the picture

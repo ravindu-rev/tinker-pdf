@@ -5,7 +5,7 @@ mod render_support;
 mod written_support;
 
 use render_support::{raw_pdf, raw_stream};
-use tinker_pdf::split::{by_count, by_outline, by_size, Piece, Split};
+use tinker_pdf::split::{by_blank_pages, by_count, by_outline, by_size, Piece, Split};
 use tinker_pdf::split::{SplitError, SplitWarning};
 use tinker_pdf::write::{FontPolicy, SaveOptions};
 use tinker_pdf::{
@@ -353,21 +353,25 @@ fn a_piece_is_the_pages_it_names() {
 }
 
 /// A document of a page for each of `pages`: what is said of it, its content
-/// and what else stands in its dictionary.
+/// and what else stands in its dictionary. It has a layer, `L`, that is not
+/// shown.
 fn of_pages(pages: &[(&str, &str, &str)]) -> Vec<u8> {
-    let first = 4;
+    let first = 5;
     let numbers = (first..).step_by(2).take(pages.len());
     let kids: Vec<String> = numbers.map(|page| format!("{page} 0 R")).collect();
     let mut objects = vec![
-        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Catalog /Pages 2 0 R \
+          /OCProperties << /OCGs [4 0 R] /D << /OFF [4 0 R] >> >> >>"
+            .to_vec(),
         format!(
             "<< /Type /Pages /Count {} /Kids [{}] /MediaBox [0 0 200 100] \
-             /Resources << /Font << /F 3 0 R >> >> >>",
+             /Resources << /Font << /F 3 0 R >> /Properties << /L 4 0 R >> >> >>",
             pages.len(),
             kids.join(" ")
         )
         .into_bytes(),
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+        b"<< /Type /OCG /Name (Answers) >>".to_vec(),
     ];
     for (at, (_, content, entries)) in (first..).step_by(2).zip(pages) {
         let page = format!(
@@ -378,6 +382,67 @@ fn of_pages(pages: &[(&str, &str, &str)]) -> Vec<u8> {
         objects.push(raw_stream("", content.as_bytes()));
     }
     raw_pdf(&objects)
+}
+
+/// ED-12.3: a document is split at its blank pages, which are in no piece, and
+/// at none that has something on it.
+#[test]
+fn blank_separators_split() {
+    let drawn = ("drawn on", "10 10 20 20 re f", "");
+    let blank = ("nothing", "", "");
+    let source = of_pages(&[
+        blank, drawn, drawn, blank, drawn, blank, blank, drawn, drawn, drawn, blank,
+    ]);
+    let split = by_blank_pages(&open(&source));
+    assert_eq!(
+        told(&split),
+        [
+            ("0002-0003", vec![2, 3]),
+            ("0005", vec![5]),
+            ("0008-0010", vec![8, 9, 10]),
+        ]
+    );
+    assert_eq!(split.warnings, []);
+    for piece in &split.pieces {
+        let document = made(&source, piece);
+        assert_eq!(document.page_count() as usize, piece.pages.len());
+    }
+    // None is a separator, and all are.
+    assert_eq!(
+        told(&by_blank_pages(&open(&of_pages(&[drawn, drawn])))),
+        [("0001-0002", vec![1, 2])]
+    );
+    assert_eq!(told(&by_blank_pages(&open(&of_pages(&[blank, blank])))), []);
+
+    for (is_blank, page) in [
+        (true, ("only a state", "q 1 0 0 1 5 5 cm Q", "")),
+        (true, ("outside what is shown", "300 300 20 20 re f", "")),
+        (true, ("a space", "BT /F 12 Tf 20 20 Td ( ) Tj ET", "")),
+        (false, ("words", "BT /F 12 Tf 20 20 Td (words) Tj ET", "")),
+        (false, ("words that are not shown", "BT 3 Tr /F 12 Tf 20 20 Td (words) Tj ET", "")),
+        (false, ("painted white", "1 g 0 0 200 100 re f", "")),
+        (
+            false,
+            (
+                "on a layer that is not shown",
+                "/OC /L BDC 10 10 20 20 re f EMC",
+                "",
+            ),
+        ),
+        (true, ("such a layer with nothing on it", "/OC /L BDC EMC", "")),
+        (
+            false,
+            (
+                "a note",
+                "",
+                "/Annots [<< /Type /Annot /Subtype /Text /Rect [10 10 30 30] /Contents (a note) >>]",
+            ),
+        ),
+    ] {
+        let split = by_blank_pages(&open(&of_pages(&[drawn, page, drawn])));
+        let pieces = if is_blank { 2 } else { 1 };
+        assert_eq!(split.pieces.len(), pieces, "{}", page.0);
+    }
 }
 
 /// ED-12.2: no piece is written larger than the limit, each has as many pages

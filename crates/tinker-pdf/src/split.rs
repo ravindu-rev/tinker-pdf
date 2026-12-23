@@ -2,10 +2,10 @@
 //!
 //! Feature documentation: `docs/features/editing.md`, *Splitting a document*.
 //!
-//! Each way of splitting ([`by_count`], [`by_outline`], [`by_size`]) says where
-//! the pieces of a document are and changes nothing: a [`Piece`] is a list of its
-//! pages and a name for its file. [`Piece::editor`] is the document it makes, and
-//! [`Piece::save`] writes it.
+//! Each way of splitting ([`by_count`], [`by_outline`], [`by_size`],
+//! [`by_blank_pages`]) says where the pieces of a document are and changes
+//! nothing: a [`Piece`] is a list of its pages and a name for its file.
+//! [`Piece::editor`] is the document it makes, and [`Piece::save`] writes it.
 //!
 //! # What a piece carries
 //!
@@ -27,7 +27,7 @@ use tinker_pdf_layout::{grapheme, unicode};
 use tinker_pdf_shape::unicode::{default_ignorable, hangul_decomposition};
 
 use crate::write::{self, SaveOptions, Saved};
-use crate::{sort, Document};
+use crate::{page_objects, sort, Document, RenderOptions};
 
 /// How long a title is as the name of a file, in bytes. File systems take
 /// names of 255 bytes, or of as many characters: this leaves room beside it
@@ -331,6 +331,49 @@ pub fn by_size(
         from = to;
     }
     Ok(split)
+}
+
+/// Splits `document` at its blank pages, as the sheets are laid between the
+/// papers of a stack that is scanned: each piece is the pages between two of
+/// them, named as [`by_count`] names them, and the blank pages are in none.
+///
+/// Blank is a page on which nothing is drawn ([`crate::Page::analysis`]), on a
+/// layer that is not shown either, nothing can be read and no annotation is. A
+/// picture of blank paper is not, nor is a page painted white.
+#[must_use]
+pub fn by_blank_pages(document: &Document) -> Split {
+    let mut split = Split::default();
+    let mut from = 0;
+    for at in 0..document.page_count() {
+        if is_blank(document, at) {
+            if from < at {
+                split.pieces.push(Piece::between(from, at));
+            }
+            from = at.saturating_add(1);
+        }
+    }
+    if from < document.page_count() {
+        split
+            .pieces
+            .push(Piece::between(from, document.page_count()));
+    }
+    split
+}
+
+/// Whether there is nothing on the page at `at`, seen or not.
+fn is_blank(document: &Document, at: u32) -> bool {
+    let Some(page) = document.page(at) else {
+        return false;
+    };
+    let drawn = page.analysis(&RenderOptions::default()).marks.is_some();
+    if drawn || !page.annotations().is_empty() || !page.text().plain_text().trim().is_empty() {
+        return false;
+    }
+    // What stands on a layer that is not shown is no mark of the page.
+    page_objects::read(&document.editor(), at).is_ok_and(|page| {
+        let objects = page.walk();
+        objects.iter().all(|(_, object)| object.hidden_by.is_none())
+    })
 }
 
 impl Piece {
