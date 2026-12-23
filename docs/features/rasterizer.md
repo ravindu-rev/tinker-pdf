@@ -898,8 +898,13 @@ area for the triangle (`a_span_divides_once`), and each input as
 exactly. A pixel whose stepped weights are not clear of zero by four times
 their error bound takes the inside test itself, so the pixels painted do not
 change, and a stepped colour is within one level of 255 of the test's
-weights' (ruling 22). A triangle that holds no pixel centre puts the mean of
-its corners' inputs in the pixel its centroid falls in, and only where nothing
+weights' (ruling 22). The test takes the sign of each weight from that
+weight's own edge function, which two triangles that share the edge reckon
+from the same two products, so a pixel whose centre is on it is painted by one
+of them and not left to its neighbours' colour
+(`a_centre_on_a_shared_edge_is_one_of_its_triangles`). A triangle that holds
+no pixel centre puts the mean of its corners' inputs in the pixel its centroid
+falls in, and only where nothing
 has painted that pixel yet, so a triangle that holds the pixel's centre paints
 it with the inputs interpolated there whichever comes first
 (`a_speck_never_paints_over_a_pixel_a_triangle_holds_the_centre_of`): a patch

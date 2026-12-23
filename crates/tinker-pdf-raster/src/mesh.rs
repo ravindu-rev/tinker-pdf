@@ -846,12 +846,14 @@ impl Plane {
             ((b.0 - x).abs() + span) * (c.1 - y).abs() + ((c.0 - x).abs() + span) * (b.1 - y).abs();
         let t1 =
             ((c.0 - x).abs() + span) * (a.1 - y).abs() + ((a.0 - x).abs() + span) * (c.1 - y).abs();
+        let t2 =
+            ((a.0 - x).abs() + span) * (b.1 - y).abs() + ((b.0 - x).abs() + span) * (a.1 - y).abs();
         let reciprocal = self.inverse_area.abs();
         let e0 = STEP_ERROR * (t0 * reciprocal + w0.abs() + span * self.dw0.abs());
         let e1 = STEP_ERROR * (t1 * reciprocal + w1.abs() + span * self.dw1.abs());
-        let e2 = e0
-            + e1
-            + STEP_ERROR * (1.0 + w0.abs() + w1.abs() + span * (self.dw0.abs() + self.dw1.abs()));
+        // The third is stepped as what the others leave, and tested by its own.
+        let left = 1.0 + w0.abs() + w1.abs() + span * (self.dw0.abs() + self.dw1.abs());
+        let e2 = e0 + e1 + STEP_ERROR * (t2 * reciprocal + left);
         Stepped {
             column: restart,
             w0,
@@ -1126,17 +1128,25 @@ fn paint_into<P: Pixels>(draw: &MeshDraw<'_>, region: &Region, width: u32, pixel
 /// weights, each an edge function over the same denominator, so their signs
 /// agree whichever way the triangle is wound and the test is one comparison
 /// each; `None` outside.
+///
+/// The third weight is what the others leave, and the test of it is its own
+/// edge function all the same. Two triangles that share an edge take that
+/// function from the same two products, so what one has below zero the other
+/// has above it to the bit: a centre on the edge is in one of them at least,
+/// where what is left of two rounded weights may be below zero in both.
 fn inside(corners: &[(f64, f64); 3], area: f64, x: f64, y: f64) -> Option<(f64, f64, f64)> {
     let [a, b, c] = *corners;
+    let edge =
+        |from: (f64, f64), to: (f64, f64)| (from.0 - x) * (to.1 - y) - (to.0 - x) * (from.1 - y);
     count::divided();
     count::divided();
-    let w0 = ((b.0 - x) * (c.1 - y) - (c.0 - x) * (b.1 - y)) / area;
-    let w1 = ((c.0 - x) * (a.1 - y) - (a.0 - x) * (c.1 - y)) / area;
-    let w2 = 1.0 - w0 - w1;
-    if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
+    let w0 = edge(b, c) / area;
+    let w1 = edge(c, a) / area;
+    let third = edge(a, b);
+    if w0 < 0.0 || w1 < 0.0 || (third < 0.0 && area > 0.0) || (third > 0.0 && area < 0.0) {
         return None;
     }
-    Some((w0, w1, w2))
+    Some((w0, w1, 1.0 - w0 - w1))
 }
 
 /// Work the colour pass does, counted for its tests: compiled only under
@@ -1484,6 +1494,44 @@ mod tests {
         }
     }
 
+    /// **A pixel whose centre is on an edge that two triangles share is one
+    /// of theirs**, however the edge functions are rounded there, and has the
+    /// colour that both have at it: not that of a pixel beside it, which is
+    /// what a pixel of neither is spread.
+    #[test]
+    fn a_centre_on_a_shared_edge_is_one_of_its_triangles() {
+        const SIZE: u32 = 48;
+        // A ramp that is steep enough for the pixel beside to be another
+        // colour, as light at the corners of all as the levels are there.
+        let light = |(x, y): (f64, f64)| (x + 2.0 * y) / (3.0 * f64::from(SIZE));
+        for step in 1..200u32 {
+            // Along the diagonal, where the pixels' centres are, in steps
+            // that are no round number of them.
+            let side = f64::from(SIZE) * (1.0 + f64::from(step)) / 4095.0;
+            let mut positions = Vec::new();
+            let mut triangles = Vec::new();
+            let mut from = 0.0;
+            while from < f64::from(SIZE) {
+                let to = from + side;
+                let first = positions.len() as u32;
+                positions.extend([(from, from), (to, from), (to, to), (from, to)]);
+                triangles.extend([[first, first + 2, first + 1], [first + 2, first, first + 3]]);
+                from = to;
+            }
+            let values: Vec<f64> = positions.iter().copied().map(light).collect();
+            let buffer = draw(&positions, &values, &triangles, SIZE);
+            for at in 0..SIZE as i32 {
+                let pixel = buffer.at(at, at).expect("a colour").r;
+                let centre = f64::from(at) + 0.5;
+                let wanted = grey(&[light((centre, centre))]).r;
+                assert!(
+                    pixel.abs_diff(wanted) <= 1,
+                    "steps of {side}, at {at}: {pixel} is not {wanted}"
+                );
+            }
+        }
+    }
+
     /// Triangles wound the other way still add rather than cancel.
     ///
     /// The shape of this test was decided by injection, and its first version
@@ -1730,7 +1778,7 @@ mod tests {
         assert!(buffer.color.iter().all(|p| p[3] == 0));
     }
 
-    /// The colour pass as it was before a row walked its span: every column of
+    /// The colour pass where no row walks its span: every column of
     /// the clamped box, through the same inside test and weights, and the same
     /// centroid for a triangle that holds no pixel centre, written only into a
     /// pixel nothing painted. Kept as the reference
@@ -1779,10 +1827,11 @@ mod tests {
                     // triangle is wound and the test is one comparison each.
                     let w0 = ((b.0 - x) * (c.1 - y) - (c.0 - x) * (b.1 - y)) / area;
                     let w1 = ((c.0 - x) * (a.1 - y) - (a.0 - x) * (c.1 - y)) / area;
-                    let w2 = 1.0 - w0 - w1;
-                    if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
+                    let third = ((a.0 - x) * (b.1 - y) - (b.0 - x) * (a.1 - y)) / area;
+                    if w0 < 0.0 || w1 < 0.0 || third < 0.0 {
                         continue;
                     }
+                    let w2 = 1.0 - w0 - w1;
                     for (component, slot) in mixed.iter_mut().enumerate() {
                         let at = |v: &[f64]| v.get(component).copied().unwrap_or(0.0);
                         *slot = w0 * at(inputs[0]) + w1 * at(inputs[1]) + w2 * at(inputs[2]);
