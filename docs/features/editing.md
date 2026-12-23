@@ -1863,7 +1863,9 @@ operator short of its operands, which sets none, goes (`what_states_no_colour_le
   `inline_images_are_converted_where_they_are`); and so are those that nothing draws, and
   the thumbnail of a page unless the document goes to ink, which that cannot be of (12.3.4,
   `what_is_drawn_nowhere_is_converted`). A cell or a font that brings no
-  resources has those of what names it, where nothing new can be named for it
+  resources is converted in those of what names it, once for each meaning that its names
+  have in them (`what_brings_no_resources_is_converted_for_each_meaning_of_its_names`), and
+  is given what it names of them where it is to name something new
   (`what_brings_no_resources_is_converted_in_those_around_it`).
 - **Default spaces** (8.6.5.6): what is converted is of the device space itself, so what
   the resources have that space be goes from them, and what was painted in that names it
@@ -1883,8 +1885,7 @@ operator short of its operands, which sets none, goes (`what_states_no_colour_le
 - **What is left is said**, by its object and why, in `RecolourReport::left`: a part of a
   page, a stream or an image that does not decode (`Unread`,
   `what_is_not_read_is_said_to_stay`), one that would come out longer than it may be or
-  holds more than 2²⁸ samples (`TooLarge`), one that brings no resources and would have to
-  name something new (`Borrowed`), and an image with a mask that no other could have
+  holds more than 2²⁸ samples (`TooLarge`), and an image with a mask that no other could have
   (`Masked`, `an_image_that_stays_is_said_to`): a colour key over the samples of a JPEG or
   a JPEG 2000 codestream, or beside an `/SMask` an opacity that such a codestream says is
   its own.

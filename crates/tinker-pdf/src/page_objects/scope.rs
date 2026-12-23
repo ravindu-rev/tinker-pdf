@@ -153,6 +153,10 @@ impl Resources {
         }
     }
 
+    pub(crate) fn dict(&self) -> &Dict {
+        &self.dict
+    }
+
     fn table(&self, editor: &DocumentEditor, category: Name) -> Rc<Table> {
         let mut tables = self.tables.borrow_mut();
         let of = tables.entry(category).or_insert_with(|| {
@@ -222,6 +226,11 @@ impl Scope {
             states: HashMap::new(),
             reserved: HashMap::new(),
         }
+    }
+
+    /// The resources themselves.
+    pub(crate) fn resources(&self) -> &Rc<Resources> {
+        &self.resources
     }
 
     /// The resources as the edits have them, where those change them.
@@ -295,7 +304,8 @@ impl Scope {
         let is_still = |name: &Name| self.get(editor, category, *name).as_ref() == Some(object);
         let name = table.name_of(object).filter(is_still).or_else(|| {
             let added = self.table(category);
-            added.and_then(|added| added.name_of(object))
+            let name = added.and_then(|added| added.name_of(object));
+            name.filter(is_still)
         });
         bytes_of(editor, name?)
     }

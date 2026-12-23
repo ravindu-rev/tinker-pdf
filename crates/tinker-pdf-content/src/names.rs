@@ -122,8 +122,11 @@ impl<F: FontSource> Device for Named<'_, F> {
     }
 }
 
-/// The resource `operation` names, an inline image's colour space among them.
-pub(crate) fn named_by(operation: &Operation<'_>) -> Option<(&'static [u8], Vec<u8>)> {
+/// The resource `operation` names, by the sub-dictionary it is in: that of
+/// [`named_resource`], or the colour space of an inline image
+/// ([`inline_color_space`]).
+#[must_use]
+pub fn named_by(operation: &Operation<'_>) -> Option<(&'static [u8], Vec<u8>)> {
     if operation.operator == b"BI" {
         let (_, space) = inline_color_space(operation.written)?;
         return Some((b"ColorSpace", space));

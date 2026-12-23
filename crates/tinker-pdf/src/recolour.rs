@@ -98,9 +98,6 @@ pub struct ColourLeft {
 pub enum WhyLeft {
     /// It is not read: a stream of the page does not decode.
     Unread,
-    /// What states them brings no resources, and would have to name something new in
-    /// those of what draws it.
-    Borrowed,
     /// The page or the stream, with what it draws, would come out larger than it
     /// may: [`tinker_pdf_content::splice::MAX_REPLACED_BYTES`] more in one stream, or
     /// [`crate::content_filter::MAX_DRAWN_BYTES`] in all.
@@ -127,7 +124,6 @@ impl fmt::Display for WhyLeft {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             WhyLeft::Unread => "it is not read whole",
-            WhyLeft::Borrowed => "it brings no resources to name others in",
             WhyLeft::TooLarge => "it would come out larger than it may",
             WhyLeft::Masked => "it is masked in a way that another image cannot be",
         })
@@ -144,7 +140,10 @@ impl fmt::Display for WhyLeft {
 ///
 /// # Errors
 ///
-/// [`FilterError::Unreadable`] where the editor's document does not read back.
+/// [`FilterError::Unreadable`] where the editor's document does not read back, and
+/// [`FilterError::TooLarge`] where tiling patterns and Type 3 fonts that bring no resources
+/// are named with so many meanings that a copy for each would be more than may be written
+/// ([`crate::content_filter::MAX_DRAWN_BYTES`]). Nothing is changed then.
 pub fn apply(
     editor: &mut DocumentEditor,
     options: &RecolourOptions,
@@ -799,7 +798,6 @@ impl Recolours {
             why,
         }));
         let Some(given) = given else {
-            at.held.left.insert(WhyLeft::Borrowed);
             return false;
         };
         if given.is_made {
@@ -882,19 +880,13 @@ impl Recolours {
             // The space asked for by its own name, which is that of what it was read as.
             (Space::Stays(_), Some(default)) if name == self.to.name() => {
                 let entry = (&b"ColorSpace"[..], &b"CS0"[..]);
-                let name = objects.bind(at, entry, default);
-                name.map_or(Space::Light, Space::Stays)
+                Space::Stays(objects.bind(at, entry, default))
             }
             (Space::Under(_, under), _) => {
                 let names = [&b"Pattern"[..], self.to.name()];
                 let space = names.map(|name| Object::Name(objects.intern(name)));
-                match objects.bind(at, (b"ColorSpace", name), Object::Array(space.to_vec())) {
-                    Some(name) => Space::Under(name, under),
-                    None => {
-                        at.held.left.insert(WhyLeft::Borrowed);
-                        Space::Stays(name.to_vec())
-                    }
-                }
+                let space = Object::Array(space.to_vec());
+                Space::Under(objects.bind(at, (b"ColorSpace", name), space), under)
             }
             (space, _) => space,
         };

@@ -129,43 +129,39 @@ impl Objects<'_> {
     }
 
     /// The name of `object` in the resources of the stream at hand: that of `entry`, where
-    /// nothing else has it. `None` where they can name nothing new.
+    /// nothing else has it.
     pub(crate) fn bind<H>(
         &self,
         at: &mut Running<H>,
         (category, name): Entry<'_>,
         object: Object,
-    ) -> Option<Vec<u8>> {
+    ) -> Vec<u8> {
         let mut scope = at.scope.borrow_mut();
-        (!at.is_fixed).then(|| scope.bind(self.editor, category, name, object))
+        scope.bind(self.editor, category, name, object)
     }
 
     /// Has each thing that the resources of the stream at hand name in `category` be what
-    /// `other` says of it, by its name. Where they can be no other they stay what they are.
+    /// `other` says of it, by its name.
     pub(crate) fn replace_each<H>(
         &self,
         at: &mut Running<H>,
         category: &[u8],
         other: impl Fn(Name, &Object) -> Option<Object>,
     ) {
-        if !at.is_fixed {
-            let mut scope = at.scope.borrow_mut();
-            scope.replace_each(self.editor, category, other);
-        }
+        let mut scope = at.scope.borrow_mut();
+        scope.replace_each(self.editor, category, other);
     }
 
     /// Has the resources of the stream at hand name nothing by the name of `entry`, and
-    /// hands back what they had. Where they can be no other they go on naming it.
+    /// hands back what they had.
     pub(crate) fn drop_name<H>(
         &self,
         at: &mut Running<H>,
         (category, name): Entry<'_>,
     ) -> Option<Object> {
         let object = self.own(at, (category, name))?;
-        if !at.is_fixed {
-            let mut scope = at.scope.borrow_mut();
-            scope.remove(self.editor, category, name);
-        }
+        let mut scope = at.scope.borrow_mut();
+        scope.remove(self.editor, category, name);
         Some(object)
     }
 
@@ -173,7 +169,7 @@ impl Objects<'_> {
     /// that as it was where it makes nothing. `turns_on` is what that turns on beside the
     /// object: where it is the same the same comes of it, made once. The object itself is the
     /// first thing it comes to where it `is_own`, and nothing else goes by it. `None` where
-    /// there is no such object, or its name cannot be another's.
+    /// there is no such object.
     pub(crate) fn another<H>(
         &mut self,
         at: &mut Running<H>,
@@ -188,7 +184,7 @@ impl Objects<'_> {
         let (object, is_made) = self.version(of, turns_on, is_own, make);
         let name = match object == of {
             true => name.to_vec(),
-            false => self.bind(at, (category, name), Object::Ref(object))?,
+            false => self.bind(at, (category, name), Object::Ref(object)),
         };
         at.draws.push(object);
         Some(Given {

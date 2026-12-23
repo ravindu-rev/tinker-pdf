@@ -614,9 +614,11 @@ a form or a group that is named and that nothing drew.
   (`DrawnFilter::declines`).
 - *Names.* A filter may have a name of the stream at hand stand for something else in its
   resources, or for nothing (`Objects`). What is changed is the scope of the names: that
-  of the stream, or of what draws it where it brings none. A cell or a procedure may
-  bring none either. It reads those of what names it, then, and as they are not its own
-  its names stay what they are, and the filter is told so.
+  of the stream, or of what draws it where it brings none. A cell or a font may bring
+  none either, and its names stand in the resources of what names it, so that it is
+  another for each meaning that they have in those. For a filter that is to reach
+  everything it is run once for each (`Borrowers`), with what it takes of them for its
+  own, and what names it there is made to name what comes of that.
 - *Type 3 procedures* are not rewritten, nor is what they draw: a procedure is what its
   font has it be for every text that shows the glyph. A filter that is to reach
   everything (`DrawnFilter::reaches_all`) has them run by themselves, before anything
@@ -652,7 +654,8 @@ a form or a group that is named and that nothing drew.
 - **`MAX_DRAWN_BYTES`** (1 GiB): what a filter over what is drawn may write in all.
   One stream is held to the cap above, and a file may have as many pages draw one
   content stream as it likes, each under resources that make another thing of it. A
-  page past it stays as it was, and is said to.
+  page past it stays as it was, and is said to. The copies of what brings no resources are
+  counted before anything is written, and where they alone are past it nothing is.
 - **The interpreter's own**: a `q` past 64 deep is ignored by it, and a form past
   16 deep passed over, so an edit that would need one is refused as `TooDeep`.
 

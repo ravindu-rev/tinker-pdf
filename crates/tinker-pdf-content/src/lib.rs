@@ -61,7 +61,7 @@ pub use interpret::{
 pub use layout_text::{
     Grid, GridOptions, GridRow, GridSegment, MAX_LAYOUT_COLUMNS, MAX_LAYOUT_ROWS,
 };
-pub use names::{inline_color_space, is_device_space, named_resource, resources_named};
+pub use names::{inline_color_space, is_device_space, named_by, named_resource, resources_named};
 pub use plain::{hyphen_join, HyphenCounts, HyphenJoin, PlainText, PlainTextOptions};
 pub use record::{Answers, Capture, Event, EventKind, MarkedScope, RecordingDevice};
 pub use regex::{

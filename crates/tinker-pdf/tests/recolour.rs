@@ -572,40 +572,127 @@ fn the_procedures_of_fonts_are_converted_for_each() {
     assert_eq!(streams(&after), 3);
 }
 
-/// **What brings no resources has those of what names it**, in which it can name nothing
-/// new: the cell of a pattern that names one of the page's has its colours converted, but
-/// those of an uncoloured pattern there, whose space would be another.
+/// What the object `num` of `document` has under `key`, as it is written.
+fn stated_under(document: &Document, num: u32, key: &str) -> String {
+    let mut out = Vec::new();
+    let stated = entry(document, num, key);
+    write_object(&mut out, &stated, document.cos().names_table());
+    words(&out)
+}
+
+/// **What brings no resources has those of what names it**, and what it names of them for
+/// its own where it is to name something new: the cell of a pattern that names a space of
+/// the page's, and one that paints an uncoloured pattern whose space is another then.
 #[test]
 fn what_brings_no_resources_is_converted_in_those_around_it() {
     let resources = "/ColorSpace << /Own /DeviceRGB /On [/Pattern /DeviceRGB] >> \
         /Pattern << /Cell 5 0 R /Shape 6 0 R /Mixed 7 0 R >>";
-    let page = |pattern: &str| {
-        let page = format!("/Pattern cs /{pattern} scn 0 0 180 180 re f");
-        let more = [
-            cell(1, "", "/Own cs .9 .2 .1 scn 0 0 5 10 re f"),
-            cell(2, "", "0 0 5 5 re f"),
-            cell(1, "", "/On cs .9 .2 .1 /Shape scn 0 0 5 10 re f"),
-        ];
-        document(resources, &page, &more)
-    };
+    let page = "/Pattern cs /Cell scn 0 0 180 90 re f /Mixed scn 0 100 180 90 re f";
+    let more = [
+        cell(1, "", "/Own cs .9 .2 .1 scn 0 0 5 10 re f"),
+        cell(2, "", "0 0 5 5 re f"),
+        cell(1, "", "/On cs .9 .2 .1 /Shape scn 0 0 5 10 re f"),
+    ];
+    let input = document(resources, page, &more);
     for to in TARGETS {
-        let (_, report) = converts("a cell", &page("Cell"), to);
-        let is_other = to != DeviceSpace::Rgb;
-        let borrowed = ColourLeft {
-            within: at(7),
-            why: WhyLeft::Borrowed,
+        let (after, report) = converts("cells", &input, to);
+        assert_eq!(report.left, [], "{to:?}");
+        assert_eq!(stated_under(&after, 5, "Resources"), "null");
+        let own = stated_under(&after, 7, "Resources");
+        let under = match to {
+            DeviceSpace::Gray => "[/Pattern /DeviceGray]",
+            DeviceSpace::Cmyk => "[/Pattern /DeviceCMYK]",
+            DeviceSpace::Rgb => {
+                assert_eq!(own, "null");
+                continue;
+            }
         };
-        let left: &[ColourLeft] = if is_other { &[borrowed] } else { &[] };
-        assert_eq!(report.left, left, "{to:?}");
-    }
-    assert_eq!(
-        ColourLeft {
-            within: at(7),
-            why: WhyLeft::Borrowed
+        for (name, is_named) in [
+            (under, true),
+            ("/Shape 6 0 R", true),
+            ("/Cell", false),
+            ("/Own", false),
+        ] {
+            assert_eq!(own.contains(name), is_named, "{name} of {own}");
         }
-        .to_string(),
-        "7 0 R keeps its colours: it brings no resources to name others in"
+    }
+}
+
+/// **And it is converted for each meaning of its names**: a cell, a font, one written into
+/// what names it and one that a graphics state sets, each named by two forms, one of whose
+/// spaces is another in each. What names nothing and states no colour is one in both.
+#[test]
+fn what_brings_no_resources_is_converted_for_each_meaning_of_its_names() {
+    let direct = String::from_utf8(type_3(10, 2, "")).expect("text");
+    let own = |space: &str| {
+        format!(
+            "/Resources << /ColorSpace << /Own /{space} >> /Pattern << /Cell 7 0 R >> \
+             /Font << /Fa 8 0 R /Fb {direct} /Fd 12 0 R >> \
+             /ExtGState << /Fc << /Font [9 0 R 2] >> >> >>"
+        )
+    };
+    let drawn = "/Pattern cs /Cell scn 0 0 200 20 re f BT /Fa 2 Tf 4 30 Td (abab) Tj /Fb 2 Tf \
+        100 0 Td (abab) Tj /Fc gs -100 30 Td (abab) Tj /Fd 2 Tf .1 .9 .2 rg 100 0 Td (aa) Tj ET";
+    let paints = "/Own cs .5 .25 .75 .125 scn 0 0 5 10 re f .1 .2 .9 rg 5 0 5 5 re f";
+    let more = [
+        form(&own("DeviceRGB"), drawn),
+        form(&own("DeviceCMYK"), drawn),
+        cell(1, "", paints),
+        type_3(10, 2, ""),
+        type_3(10, 1, ""),
+        raw_stream("", format!("10 0 d0 {paints}").as_bytes()),
+        raw_stream("", b"10 0 0 0 10 10 d1 1 0 0 rg 0 0 5 10 re f"),
+        type_3(13, 1, ""),
+        raw_stream("", b"10 0 0 0 10 10 d1 0 0 5 10 re f"),
+    ];
+    let page = "/Fm0 Do 1 0 0 1 0 100 cm /Fm1 Do";
+    let input = document("/XObject << /Fm0 5 0 R /Fm1 6 0 R >>", page, &more);
+    for to in TARGETS {
+        let (after, report) = converts("what two forms name", &input, to);
+        assert_eq!(report.left, [], "{to:?}");
+        for form in [5, 6] {
+            let own = stated_under(&after, form, "Resources");
+            assert!(own.contains("/Fd 12 0 R"), "{own}");
+        }
+    }
+}
+
+/// **What it draws is what that is there**: a form that comes to two things in the cells of
+/// two patterns, and an image that does in two spaces that one name stands for.
+#[test]
+fn what_brings_no_resources_draws_what_that_is_there() {
+    let resources = "/XObject << /Fm 5 0 R >> /Pattern << /A 6 0 R /B 7 0 R >>";
+    let page = "/Pattern cs /A scn 0 0 180 90 re f /B scn 0 100 180 90 re f";
+    let more = [
+        form("", ".3 g 0 0 5 10 re f 1 0 0 rg 5 0 5 5 re f"),
+        cell(1, "", ".3 g /Fm Do"),
+        cell(1, "", "1 0 0 rg /Fm Do"),
+    ];
+    let input = document(resources, page, &more);
+    for to in TARGETS {
+        let (_, report) = converts("a form in cells", &input, to);
+        assert_eq!(report.left, [], "{to:?}");
+    }
+
+    let light = CALIBRATED.replace("/Light", "/DefaultRGB");
+    let resources = format!(
+        "/ColorSpace << {light} >> /XObject << /Im 5 0 R >> /Pattern << /A 6 0 R /B 7 0 R >>"
     );
+    let drawn = "q 16 0 0 8 0 0 cm /Im Do Q";
+    let more = [
+        image(
+            "/ColorSpace /DeviceRGB /BitsPerComponent 8",
+            &scattered(384),
+        ),
+        cell(1, "/Resources << /XObject << /Im 5 0 R >> >>", drawn),
+        cell(1, "", drawn),
+    ];
+    let page = "/Pattern cs /A scn 0 0 160 80 re f /B scn 0 100 160 80 re f";
+    let input = document(&resources, page, &more);
+    for (to, images) in [(DeviceSpace::Gray, 2), (DeviceSpace::Cmyk, 2)] {
+        let (_, report) = converts("an image in cells", &input, to);
+        assert_eq!((report.images, report.left), (images, Vec::new()), "{to:?}");
+    }
 }
 
 /// One operator of a stream, with its operands: what states a colour in any of the ways

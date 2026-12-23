@@ -63,7 +63,6 @@ pub(crate) struct ShownFont {
     /// `None` where it is written into the resources that name it.
     pub(crate) object: Option<ObjRef>,
     pub(crate) dict: Dict,
-    pub(crate) around: Option<Arc<Object>>,
 }
 
 /// Which streams the pages of a document reach, one page after another.
@@ -75,6 +74,8 @@ pub(crate) struct Nested {
     given: HashSet<u32>,
     /// The Type 3 fonts among it, in the order they were met.
     fonts: Vec<ShownFont>,
+    /// The resources among it.
+    resources: Vec<Arc<Object>>,
 }
 
 impl Nested {
@@ -136,11 +137,13 @@ impl Nested {
                 self.fonts.push(ShownFont {
                     object: reference,
                     dict: dict.clone(),
-                    around: around.clone(),
                 });
             }
             let around = match role {
-                Role::Resources => Some(Arc::clone(&object)),
+                Role::Resources => {
+                    self.resources.push(Arc::clone(&object));
+                    Some(Arc::clone(&object))
+                }
                 _ => around,
             };
             named(editor, role, reference, dict, around.as_ref(), &mut todo);
@@ -149,9 +152,9 @@ impl Nested {
     }
 
     /// The Type 3 fonts that the pages asked about reach, one that is an object of its
-    /// own once, and one after what names it.
-    pub(crate) fn fonts(self) -> Vec<ShownFont> {
-        self.fonts
+    /// own once, and one after what names it; and the resources that they reach, each once.
+    pub(crate) fn fonts_and_resources(self) -> (Vec<ShownFont>, Vec<Arc<Object>>) {
+        (self.fonts, self.resources)
     }
 
     /// The `/Resources` of `page` as they are stated, and the node of the page

@@ -75,6 +75,7 @@ use crate::resources::{Operation as Reading, PageResources};
 use crate::vector::{self, LineState, Paint};
 use crate::{BlendMode, DocumentEditor};
 
+mod borrowers;
 mod bounds;
 mod drawn;
 mod glyphs;
@@ -340,7 +341,8 @@ pub enum FilterError {
     /// filter that asks for the graphics state needs.
     Unreadable(OpenError),
     /// The filter writes more than 64 MiB beyond what it takes the place of
-    /// ([`tinker_pdf_content::splice::MAX_REPLACED_BYTES`]).
+    /// ([`tinker_pdf_content::splice::MAX_REPLACED_BYTES`]), or a rewriting of the whole
+    /// document would have more than [`MAX_DRAWN_BYTES`] to copy before it begins.
     TooLarge {
         /// How many bytes it writes beyond that.
         bytes: usize,
