@@ -98,6 +98,7 @@ mod kids;
 mod objstm;
 mod on_page;
 mod operators;
+mod page_content;
 mod repair;
 mod revisions;
 mod sort;

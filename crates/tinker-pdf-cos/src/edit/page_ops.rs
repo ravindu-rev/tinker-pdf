@@ -13,7 +13,7 @@ use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::pages::{self, Rect, Stated};
 use crate::resolve::{array_at, integer, Resolve};
-use crate::write::StreamData;
+use crate::write::{StreamData, Written};
 
 impl CopyInto for DocumentEditor {
     fn next_number(&mut self) -> ObjRef {
@@ -31,6 +31,13 @@ impl CopyInto for DocumentEditor {
 
     fn write_stream(&mut self, at: ObjRef, stream: StreamData) {
         self.put_stream_stated(at, stream);
+    }
+
+    fn written(&self, at: ObjRef) -> Option<&Dict> {
+        match self.overlay.get(&at.num) {
+            Some(Written::Object(Object::Dict(dict))) => Some(dict),
+            _ => None,
+        }
     }
 
     fn copying(&mut self, source: &CosDocument, from: ObjRef, to: ObjRef) {

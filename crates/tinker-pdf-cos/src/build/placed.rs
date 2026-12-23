@@ -9,7 +9,6 @@ use std::sync::Arc;
 use super::{
     ArchivalPart, ArchivalProfile, ArchivalRefusal, BlendMode, DeviceSpace, DocumentBuilder,
 };
-use crate::appearance::{painted_by, unsaid, PaintedBy};
 use crate::copy::{Copies, CopyInto};
 use crate::doc::CosDocument;
 use crate::lexer::{Lexer, TokenKind};
@@ -17,20 +16,11 @@ use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::on_page;
-use crate::operators::{contained, Next, Operators};
+use crate::operators::{Next, Operators};
+use crate::page_content::{upright, PageContent};
 use crate::pages::{self, Page};
 use crate::warn::WarningSink;
 use crate::write::{StreamData, Written};
-
-/// The graphics state a page's content starts in (8.4.1 Table 52), said: a
-/// form starts in the state it is drawn in (8.10.1), whose colour and text
-/// parameters are the page's it is drawn on. The flatness is 0, which is the
-/// output device's own (Table 56) and what a page that asks for none is drawn
-/// at. The parameters that are transparency's, and the clip, are left as they
-/// are: a placed page is drawn as faint, and cut as short, as an image is
-/// there.
-const INITIAL: &[u8] = b"0 g 0 G 1 w 0 J 0 j 10 M [] 0 d /RelativeColorimetric ri 0 i \
-0 Tc 0 Tw 100 Tz 0 TL 0 Tr 0 Ts\n";
 
 /// A document pages are placed from, and what of it is here already.
 pub(super) struct Placed {
@@ -55,6 +45,13 @@ impl CopyInto for DocumentBuilder {
 
     fn write_stream(&mut self, at: ObjRef, stream: StreamData) {
         self.objects.insert_copied(at.num, Written::Stream(stream));
+    }
+
+    fn written(&self, at: ObjRef) -> Option<&Dict> {
+        match self.objects.get(at.num) {
+            Some(Written::Object(Object::Dict(dict))) => Some(dict),
+            _ => None,
+        }
     }
 }
 
@@ -156,74 +153,11 @@ impl DocumentBuilder {
     /// Writes the form `page` of `source` becomes: its corner shown at the
     /// lower left at the origin.
     fn place(&mut self, copies: &mut Copies, source: &CosDocument, page: &Page) -> Option<ObjRef> {
-        let mut data = INITIAL.to_vec();
-        let content = pages::content_bytes(source, page);
-        data.extend_from_slice(&contained(&content).unwrap_or(content));
-
-        let resources = page.resources.clone().unwrap_or_default();
-        let mut resources = copies.dict(self, source, &resources, 0)?;
-        let own = source.get(page.reference).ok();
-        let own = own.as_deref().and_then(Object::as_dict);
-        let annotations = own.map(|own| source.resolve_key(own, source.intern(b"Annots")));
-        // The forms copied to say what theirs do not, and the names of the graphics states
-        // that select the modes they are painted in.
-        let mut painted: BTreeMap<PaintedBy, Object> = BTreeMap::new();
-        let mut states: Vec<(BlendMode, Vec<u8>)> = Vec::new();
-        for entry in annotations.iter().filter_map(|a| a.as_array()).flatten() {
-            let entry = source.resolve(entry);
-            let shown = entry
-                .as_dict()
-                .and_then(|annotation| on_page::appearance(source, annotation, page.rotation));
-            let Some(shown) = shown else {
-                continue;
-            };
-            let (form, placed) = (shown.form, shown.matrix);
-            let blends = shown.mode != BlendMode::Normal;
-            let Some(unsaid) = unsaid(source, form, placed, page.crop_box, blends) else {
-                continue;
-            };
-            let by = painted_by(source, form, placed, blends);
-            let form = match painted.get(&by) {
-                _ if unsaid.is_empty() => copies.value(self, source, &Object::Ref(form), 0)?,
-                Some(copy) => copy.clone(),
-                None => {
-                    let copy = copies.saying(self, source, form, unsaid)?;
-                    painted.insert(by, copy.clone());
-                    copy
-                }
-            };
-            let name = self.name_among(&mut resources, b"XObject", b"Annotation", form);
-            let known = states.iter().position(|(mode, _)| *mode == shown.mode);
-            if blends && known.is_none() {
-                let state = on_page::blend_state(shown.mode, |name| self.names.intern(name));
-                let state = self.name_among(&mut resources, b"ExtGState", b"Blend", state);
-                states.push((shown.mode, state));
-            }
-            let state = states.iter().find(|(mode, _)| *mode == shown.mode);
-            let state = state.map(|(_, name)| name.as_slice());
-            let layer = match &shown.layer {
-                Some(layer) => {
-                    let layer = copies.value(self, source, layer, 0)?;
-                    Some(self.name_among(&mut resources, b"Properties", b"Layer", layer))
-                }
-                None => None,
-            };
-            data.push(b'\n');
-            on_page::draw(&mut data, &shown.matrix, &name, state, layer.as_deref());
-        }
-
+        let content = PageContent::shown(self, copies, source, page)?;
         let real =
             |values: &[f64]| Object::Array(values.iter().map(|v| Object::Real(*v)).collect());
         let crop = page.crop_box;
-        // `/Rotate` turns the page clockwise (7.7.3.3), and a unit of its space
-        // is `/UserUnit` points.
-        let matrix = match page.rotation {
-            90 => [0.0, -1.0, 1.0, 0.0, -crop.y0, crop.x1],
-            180 => [-1.0, 0.0, 0.0, -1.0, crop.x1, crop.y1],
-            270 => [0.0, 1.0, -1.0, 0.0, crop.y1, -crop.x0],
-            _ => [1.0, 0.0, 0.0, 1.0, -crop.x0, -crop.y0],
-        };
-        let matrix = matrix.map(|number| number * page.user_unit);
+        let matrix = upright(page);
         let mut dict = Dict::new();
         dict.insert(Name::TYPE, Object::Name(self.names.intern(b"XObject")));
         dict.insert(
@@ -237,47 +171,34 @@ impl DocumentBuilder {
         if matrix != [1.0, 0.0, 0.0, 1.0, 0.0, 0.0] {
             dict.insert(self.names.intern(b"Matrix"), real(&matrix));
         }
-        // 11.4.7: a page's group, where it states one, is a group like any
-        // other when the page is drawn on another.
-        if let Some(group) = own.and_then(|own| copies.group_of(self, source, own)) {
+        if let Some(group) = content.group {
             dict.insert(self.names.intern(b"Group"), group);
         }
-        dict.insert(Name::RESOURCES, Object::Dict(resources));
+        dict.insert(Name::RESOURCES, Object::Dict(content.resources));
         // Its matrix is made of the crop box's numbers and the page's unit, so
         // all of them are the source's.
         let form = self.allocate();
+        let data = content.data;
         self.write_stream(form, StreamData { dict, data });
         self.layers.extend(copies.layers());
         Some(form)
     }
+}
 
-    /// Puts `value` into a category of `resources` under a name nothing in it
-    /// has: `prefix` and the smallest number that makes it new.
-    fn name_among(
-        &self,
-        resources: &mut Dict,
-        category: &[u8],
-        prefix: &[u8],
-        value: Object,
-    ) -> Vec<u8> {
-        let key = self.names.intern(category);
-        // One the page names by reference was copied to a number of its own.
-        let table = match resources.get(key) {
-            Some(Object::Ref(at)) => match self.objects.get(at.num) {
-                Some(Written::Object(Object::Dict(table))) => Some(table.clone()),
-                _ => None,
-            },
-            Some(Object::Dict(table)) => Some(table.clone()),
-            _ => None,
+impl ArchivalProfile {
+    /// What a document under this profile may not have of what page `page` of
+    /// `source` shows, each reason once: what
+    /// [`DocumentBuilder::add_placed_page`] refuses, for a page that is brought
+    /// into a document that is there already. Nothing for a page `source` does
+    /// not have.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn refusals_of_page(&self, source: &CosDocument, page: u32) -> Vec<ArchivalRefusal> {
+        let Some(from) = pages::at(source, page) else {
+            return Vec::new();
         };
-        let mut table = table.unwrap_or_default();
-        let numbered = |n: usize| [prefix, n.to_string().as_bytes()].concat();
-        let taken = |name: &[u8]| table.get(self.names.intern(name)).is_some();
-        let free = (0..=table.len()).map(numbered).find(|name| !taken(name));
-        let name = free.unwrap_or_default();
-        table.insert(self.names.intern(&name), value);
-        resources.insert(key, Object::Dict(table));
-        name
+        let named = format!("of page {}", u64::from(page) + 1);
+        Judge::refusals(source, &from, self, named.as_bytes())
     }
 }
 
@@ -922,18 +843,5 @@ mod tests {
         ] {
             assert!(written.contains(kept), "{kept} of {written}");
         }
-    }
-
-    /// A name a page already draws by is not taken for something else.
-    #[test]
-    fn what_is_added_takes_a_name_of_its_own() {
-        let builder = DocumentBuilder::new();
-        let mut resources = Dict::new();
-        let mut taken = Dict::new();
-        taken.insert(builder.names.intern(b"Layer0"), Object::Null);
-        resources.insert(builder.names.intern(b"Properties"), Object::Dict(taken));
-        let mut add = || builder.name_among(&mut resources, b"Properties", b"Layer", Object::Null);
-        assert_eq!(add(), b"Layer1");
-        assert_eq!(add(), b"Layer2");
     }
 }

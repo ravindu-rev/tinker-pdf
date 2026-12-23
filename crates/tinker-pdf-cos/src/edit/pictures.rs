@@ -366,6 +366,10 @@ impl CopyInto for Taking<'_, '_> {
         CopyInto::write_stream(self.editor, at, stream);
     }
 
+    fn written(&self, at: ObjRef) -> Option<&Dict> {
+        self.editor.written(at)
+    }
+
     fn copying(&mut self, source: &CosDocument, from: ObjRef, to: ObjRef) {
         CopyInto::copying(self.editor, source, from, to);
     }

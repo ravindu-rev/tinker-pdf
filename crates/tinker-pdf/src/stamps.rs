@@ -28,13 +28,19 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use tinker_pdf_cos::pages::{self, Page};
+use tinker_pdf_cos::write::StreamData;
 use tinker_pdf_cos::{
     ArchivalLevel, ArchivalPart, ArchivalProfile, CosDocument, DeviceSpace, Dict, DocumentBuilder,
-    DocumentEditor, ObjRef, OpenError, PageBuilder, PageForm, Rect, StampPlacement,
+    DocumentEditor, ObjRef, Object, OpenError, PageBuilder, PageForm, Rect, StampPlacement,
 };
 
+use crate::marks::Entries;
 use crate::output_intents::intents_in;
 use crate::pdfa::{claimed_part, Part};
+
+/// The name of the one form a form made here draws, in its resources
+/// ([`form_around`]).
+pub(crate) const SHOWN: &[u8] = b"Shown";
 
 /// What is to be drawn on the pages of an opened document, made with a
 /// builder of its own.
@@ -103,14 +109,7 @@ impl Stamps {
         let _ = pages::count(&view);
         let pages = editor.page_refs();
         let builder = builder_for(&view);
-        let marked = view.catalog().is_some_and(|catalog| {
-            let info = view.resolve_key(&catalog, view.intern(b"MarkInfo"));
-            let marked = info.as_dict().map(|info| {
-                let marked = view.resolve_key(info, view.intern(b"Marked"));
-                marked.as_bool() == Some(true)
-            });
-            marked == Some(true) || catalog.get(view.intern(b"StructTreeRoot")).is_some()
-        });
+        let marked = is_marked(&view);
         Ok(Stamps {
             view,
             pages,
@@ -267,6 +266,46 @@ pub(crate) fn stamp_over(
     }
     editor.stamp_marked(index, form, placement, marked)?;
     Some(gone)
+}
+
+/// A form of `editor`'s with the box `bounds` that draws the form `shown` as
+/// `state` leaves it, and has `more` in its dictionary and in its resources.
+pub(crate) fn form_around(
+    editor: &mut DocumentEditor,
+    shown: ObjRef,
+    bounds: [f64; 4],
+    state: Vec<u8>,
+    more: impl FnOnce(&mut Entries<'_>),
+    resources: impl FnOnce(&mut Entries<'_>),
+) -> ObjRef {
+    let mut form = Entries::new(editor);
+    form.name(b"Type", b"XObject");
+    form.name(b"Subtype", b"Form");
+    form.numbers(b"BBox", &bounds);
+    more(&mut form);
+    form.within(b"Resources", |entries| {
+        entries.within(b"XObject", |names| names.put(SHOWN, Object::Ref(shown)));
+        resources(entries);
+    });
+    let dict = form.dict;
+    let data = [&state, &b"/"[..], SHOWN, b" Do"].concat();
+    let form = editor.allocate();
+    editor.put_stream(form, StreamData { dict, data });
+    form
+}
+
+/// Whether `document` says that its content is marked (14.7.1), or has a
+/// structure: what is drawn on its pages is an artifact then, as everything
+/// outside the structure is (14.8.2.2).
+pub(crate) fn is_marked(document: &CosDocument) -> bool {
+    document.catalog().is_some_and(|catalog| {
+        let info = document.resolve_key(&catalog, document.intern(b"MarkInfo"));
+        let marked = info.as_dict().map(|info| {
+            let marked = document.resolve_key(info, document.intern(b"Marked"));
+            marked.as_bool() == Some(true)
+        });
+        marked == Some(true) || catalog.get(document.intern(b"StructTreeRoot")).is_some()
+    })
 }
 
 /// A builder of what is to be drawn on `document`'s pages: under what the

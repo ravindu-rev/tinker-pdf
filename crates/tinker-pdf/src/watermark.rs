@@ -25,7 +25,6 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use tinker_pdf_cos::pages::{self, Page};
-use tinker_pdf_cos::write::StreamData;
 use tinker_pdf_cos::{
     jpeg_shape, ArchivalPart, ArchivalRefusal, CosDocument, Date, Dict, DocumentBuilder,
     DocumentEditor, ImageData, LayerUsage, ObjRef, Object, OpenError, PageElement, PageForm,
@@ -36,7 +35,9 @@ use crate::marks::{self, DrawnBy, Entries, Mark, RecordedStyle, Said, Set};
 use crate::pagination::PageSet;
 use crate::pdfua::{self, UaPart};
 use crate::placing::{are_parts, Placing};
-use crate::stamps::{builder_for, part_pages, profile_of, shown_in, stamp_over, turned};
+use crate::stamps::{
+    builder_for, form_around, part_pages, profile_of, shown_in, stamp_over, turned, SHOWN,
+};
 use crate::typeset::TextStyle;
 use crate::{Alignment, Artwork, Document, RenderOptions};
 
@@ -554,9 +555,6 @@ impl RecordedSource {
 /// What a set of watermarks is by its record.
 const KIND: &[u8] = b"Watermark";
 
-/// The name of the one form a form here draws, in its resources.
-const SHOWN: &[u8] = b"Shown";
-
 /// How much paper is left around a text it is not known yet how much of its
 /// letters cover, in ems: more than any letter leans out of its line, or marks
 /// stand on one another.
@@ -923,32 +921,6 @@ fn turn(degrees: f64) -> (f64, f64) {
         },
         |(_, turn)| turn,
     )
-}
-
-/// A form of `editor`'s with the box `bounds` that draws the form `shown` as
-/// `state` leaves it, and has `more` in its dictionary and in its resources.
-fn form_around(
-    editor: &mut DocumentEditor,
-    shown: ObjRef,
-    bounds: [f64; 4],
-    state: Vec<u8>,
-    more: impl FnOnce(&mut Entries<'_>),
-    resources: impl FnOnce(&mut Entries<'_>),
-) -> ObjRef {
-    let mut form = Entries::new(editor);
-    form.name(b"Type", b"XObject");
-    form.name(b"Subtype", b"Form");
-    form.numbers(b"BBox", &bounds);
-    more(&mut form);
-    form.within(b"Resources", |entries| {
-        entries.within(b"XObject", |names| names.put(SHOWN, Object::Ref(shown)));
-        resources(entries);
-    });
-    let dict = form.dict;
-    let data = [&state, &b"/"[..], SHOWN, b" Do"].concat();
-    let form = editor.allocate();
-    editor.put_stream(form, StreamData { dict, data });
-    form
 }
 
 /// A set of watermarks being laid.

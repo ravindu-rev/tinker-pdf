@@ -1526,6 +1526,44 @@ scanned one does, hides what is under it.
 A setting that is no number to draw with and a source that shows nothing are
 each a `WatermarkError` too, and nothing is changed.
 
+**Pages on pages.** `overlay::Overlay` lays pages of one document over all that
+the pages of another draw, or under it: the paper a letter is printed on, a
+stamp that came as a page, a grid to read a drawing against.
+`lay(&mut editor, &source)` answers with the pages that have something laid on
+them.
+
+- **Which goes on which** is a `PageMap` of three lists of pages (*Naming
+  pages*): the pages `from` one document go on the pages `to` which they are
+  laid in the other, one on each, as the two lists have them, until either
+  ends. With `repeat`, its pages are laid on what is left of `to`, one after
+  another and from the first of them again. `PageMap::every(page)` has one page
+  on all of them and `PageMap::cycling(pages)` a list again and again;
+  `pairs(from, to)` says what a map comes to for documents of so many pages.
+- **Where it stands** is said as it is of a watermark: a `Scale`, `at` which
+  part of the page's width and height, and how far from there in points, all of
+  the pages as they are shown, whatever their `/Rotate`, crop box and
+  `/UserUnit`. `Overlay::over(map)` and `Overlay::under(map)` have it as large
+  as fits, in the middle of the page.
+- **It is written once** on however many pages it is laid, and pages that are
+  shown alike share the form that puts it in its place too. In a document that
+  marks its content it is an artifact, which is no part of what the document
+  says.
+- **A document that claims to be PDF/A** refuses what one may not have
+  (`OverlayError::Refused`, with each reason): a page with a font that is not
+  embedded, say. A list that names a page its document does not have and a setting
+  that is no number to lay a page with are errors too, and nothing is changed.
+
+**A page laid as a form is a picture of itself.** `Overlay`, and
+`DocumentBuilder::add_placed_page`, draw a page of another document as it is
+shown: cut at its crop box, turned by its `/Rotate`, as large as its
+`/UserUnit` makes it, and with its annotations over it as they look, each in the
+blend mode its `/BM` names and in the layer it is in. A link in it goes nowhere and a field in it takes no value,
+since an annotation is an object of the page it stands on, and what was the
+page's structure, labels, outline and destinations stays behind.
+`import_page_as_form` and `import_pages_as_forms` draw what the page's content
+draws alone, in the page's own space, for a caller that places it itself
+(`DocumentEditor::import_shown_pages` is what the others are made with).
+
 **Cleaning.** `clean::apply(&mut editor, &CleanOptions::default())` cleans the content
 of a document, and `clean::page` that of one page. Nothing is drawn or read otherwise
 after it: every determinism fixture renders the same bytes and gives the same text
@@ -3056,6 +3094,24 @@ for set in Watermark::recorded(&editor) {
 }
 ```
 
+`overlay::Overlay` (`over`, `under`, `lay`) with its public fields, `PageMap`
+(`every`, `cycling`, `pairs`), `Scale` and `OverlayError` lay pages on pages, and
+`DocumentEditor::import_shown_pages(&source, &pages)` brings pages in as forms
+that draw what is shown of them, each upright from the origin in points:
+
+```rust
+use tinker_pdf::overlay::{Overlay, PageMap};
+use tinker_pdf::page_ranges::PageRanges;
+
+// A first sheet with the address on it, and plain ones for all the others.
+let map = PageMap {
+    from: PageRanges::parse("1")?,
+    to: PageRanges::default(),
+    repeat: Some(PageRanges::parse("2")?),
+};
+let laid = Overlay::under(map).lay(&mut editor, &paper)?;
+```
+
 `Merge` is on the facade — `new(&mut editor, MergeOptions)`,
 `append(&document, name)`, `insert(&document, name, index)`, `editor()`, for
 asking `check_save` of what has been put in so far, and `finish()` — with
@@ -3598,6 +3654,13 @@ password that opens it.
   `crates/tinker-pdf-cos/src/edit/layers.rs`'s the layers that are added and
   taken out. The determinism suite holds the bytes and the pixels of a page with
   three of them ([determinism](determinism.md)).
+- `crates/tinker-pdf/tests/page_maps.rs` — maps of every kind over documents of
+  several lengths put the page expected on each page and on no other, over what
+  it draws and under it, by the forms it has and by the picture
+  (`maps_place_the_expected_pages`). A page that is turned, cropped, of another
+  unit or has an annotation is laid as it is shown on pages that are; where it
+  is put is recomputed; it is written once for all the pages that have it; on a
+  tagged page it is an artifact; and what cannot be laid changes nothing.
 - `crates/tinker-pdf-cos/tests/page_operations.rs` — every way of changing
   the page order over a page tree with a node that hands its pages resources,
   a size, a crop and a turn, each page read afterwards as it was; delete,

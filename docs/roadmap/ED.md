@@ -127,8 +127,7 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-10.1 | build | Page maps: from, to and repeat maps (every page, odd, even, last, cycling) applying another document's pages as forms over or under a document's pages, underlay drawn before the existing content. | `crates/tinker-pdf/src/overlay.rs` (new), `crates/tinker-pdf-cos/src/edit/stamp.rs`, `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/page_maps.rs` (new), `docs/features/editing.md` | `page_maps.rs` (new) `maps_place_the_expected_pages`: maps over generated documents put the expected form on each target page, checked by structure and by render. | — |
-| ED-10.2 | build | Overlays optionally in a layer: the placed forms wrapped in an optional content group. | `crates/tinker-pdf/src/overlay.rs` (new), `crates/tinker-pdf/tests/page_maps.rs` (new) | `overlays_in_a_layer_toggle`: with the layer off the page renders as before the overlay; on, as with it. | ED-10.1 |
+| ED-10.2 | build | Overlays optionally in a layer: the placed forms wrapped in an optional content group. | `crates/tinker-pdf/src/overlay.rs`, `crates/tinker-pdf/tests/page_maps.rs` | `overlays_in_a_layer_toggle`: with the layer off the page renders as before the overlay; on, as with it. | ED-10.1 |
 | ED-10.3 | build | `tpdf overlay` with maps and layers, and a fingerprint of one mapped document. | `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/determinism.rs` | `tpdf overlay` runs over `testdata/` fixtures to the facade's output; the fingerprint holds on every K-07 target. | ED-10.2, K-07 |
 
 ## ED-12 — Split strategies

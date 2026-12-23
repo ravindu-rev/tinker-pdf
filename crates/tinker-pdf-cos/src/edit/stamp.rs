@@ -23,10 +23,14 @@ use crate::doc::CosDocument;
 use crate::limits;
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object};
-use crate::operators::{contained, Next, Opened, Operators};
-use crate::pages::{self, named_contents, ContentsEntry};
+use crate::operators::{Next, Opened, Operators};
+use crate::page_content::{upright, PageContent};
+use crate::pages::{self, named_contents, ContentsEntry, Page};
 use crate::resolve::Resolve;
 use crate::write::{round_reals, written_matrix, StreamData, Written};
+
+/// The matrix that leaves everything where it is.
+const IDENTITY: [f64; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
 /// Where [`DocumentEditor::stamp`] draws a form relative to the page's own
 /// content.
@@ -582,31 +586,21 @@ impl DocumentEditor {
         source: &CosDocument,
         pages: &[PageForm],
     ) -> Option<Vec<ObjRef>> {
-        // Counting builds the source's page index, which each of many pages
-        // is then looked up in rather than walked to.
-        if pages.len() > 1 {
-            let _ = pages::count_counted(source, self.work.as_deref());
-        }
-        let mut read = Vec::with_capacity(pages.len());
-        for wanted in pages {
-            let page = pages::at_counted(source, wanted.page, self.work.as_deref())?;
-            let crop = page.crop_box;
-            let bbox = [crop.x0, crop.y0, crop.x1, crop.y1];
-            if !is_box(&bbox) || wanted.matrix.is_some_and(|m| !all_finite(&m)) {
-                return None;
-            }
-            read.push((page, bbox));
+        let places = pages.iter().map(|page| page.page);
+        let read = self.pages_to_draw(source, &places.collect::<Vec<u32>>())?;
+        let mut matrices = pages.iter().filter_map(|page| page.matrix);
+        if !matrices.all(|matrix| all_finite(&matrix)) {
+            return None;
         }
         self.hold_encrypted(source);
         let mut copies = Copies::default();
-        // The forms made of these pages, by the hash of their content.
-        let mut made: HashMap<u64, Vec<ObjRef>> = HashMap::new();
+        let mut made = HashMap::new();
         let mut forms = Vec::with_capacity(pages.len());
         for (wanted, (page, bbox)) in pages.iter().zip(read) {
             // What is copied keeps the numbers its document states, and what is
             // asked for is taken as an edit's numbers are.
             let unit = page.user_unit;
-            let stays = (unit != 1.0).then_some([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+            let stays = (unit != 1.0).then_some(IDENTITY);
             let matrix = wanted.matrix.or(stays).map(|matrix| {
                 let [a, b, c, d, e, f] = matrix;
                 let [a, b, c, d] = [a, b, c, d].map(|ratio| ratio * unit);
@@ -619,24 +613,83 @@ impl DocumentEditor {
                 round_reals(&mut value, &[]);
                 dict.insert(*key, value);
             }
-            let alike = made.entry(xxh64(&data)).or_default();
-            let same = alike.iter().find(|form| {
-                let form = self.overlay.get(&form.num);
-                matches!(form, Some(Written::Stream(form)) if form.dict == dict && form.data == data)
-            });
-            let form = match same {
-                Some(form) => *form,
-                None => {
-                    let form = self.allocate();
-                    self.put_stream_stated(form, StreamData { dict, data });
-                    alike.push(form);
-                    form
-                }
-            };
-            forms.push(form);
+            forms.push(self.form_once(&mut made, StreamData { dict, data }));
         }
         self.list_layers(&copies.layers());
         Some(forms)
+    }
+
+    /// Turns pages of another document into form XObjects that show what the
+    /// pages show, and returns them in the order asked for: each within its
+    /// crop box, turned as it is and as large in points as it is on paper, the
+    /// corner shown at the lower left at the origin, with what it shows of its
+    /// annotations over it.
+    ///
+    /// They are what [`crate::DocumentBuilder::add_placed_page`] makes of a page
+    /// in a document that is built. What one is drawn on has no part in how it
+    /// looks: it starts in the state a page starts in, whatever is in force
+    /// there. Links and other annotations do nothing in it. What is copied, and
+    /// what is left behind, is as [`DocumentEditor::import_pages_as_forms`] says.
+    ///
+    /// Returns `None` for a page the source does not have and for one whose crop
+    /// box has no area.
+    pub fn import_shown_pages(
+        &mut self,
+        source: &CosDocument,
+        pages: &[u32],
+    ) -> Option<Vec<ObjRef>> {
+        let read = self.pages_to_draw(source, pages)?;
+        self.hold_encrypted(source);
+        let mut copies = Copies::default();
+        let mut made = HashMap::new();
+        let mut forms = Vec::with_capacity(pages.len());
+        for (page, bbox) in read {
+            let content = PageContent::shown(self, &mut copies, source, &page)?;
+            // Made of the crop box's numbers and the page's unit: the source's.
+            let matrix = Some(upright(&page)).filter(|matrix| *matrix != IDENTITY);
+            let mut dict = form_dict(self, &bbox, matrix, content.resources);
+            if let Some(group) = content.group {
+                dict.insert(self.intern(b"Group"), group);
+            }
+            let data = content.data;
+            forms.push(self.form_once(&mut made, StreamData { dict, data }));
+        }
+        self.list_layers(&copies.layers());
+        Some(forms)
+    }
+
+    /// The pages of `source` at `places`, each with its crop box, where every
+    /// one of them is there and has an area to draw.
+    fn pages_to_draw(&self, source: &CosDocument, places: &[u32]) -> Option<Vec<(Page, [f64; 4])>> {
+        // Counting builds the source's page index, which each of many pages
+        // is then looked up in rather than walked to.
+        if places.len() > 1 {
+            let _ = pages::count_counted(source, self.work.as_deref());
+        }
+        let read = places.iter().map(|place| {
+            let page = pages::at_counted(source, *place, self.work.as_deref())?;
+            let crop = page.crop_box;
+            let bbox = [crop.x0, crop.y0, crop.x1, crop.y1];
+            is_box(&bbox).then_some((page, bbox))
+        });
+        read.collect()
+    }
+
+    /// Writes `form`, or finds the one among those `made`, by the hashes of
+    /// their contents, that is the same.
+    fn form_once(&mut self, made: &mut HashMap<u64, Vec<ObjRef>>, form: StreamData) -> ObjRef {
+        let alike = made.entry(xxh64(&form.data)).or_default();
+        let same = alike.iter().find(|had| {
+            let had = self.overlay.get(&had.num);
+            matches!(had, Some(Written::Stream(had)) if had.dict == form.dict && had.data == form.data)
+        });
+        if let Some(same) = same {
+            return *same;
+        }
+        let reference = self.allocate();
+        self.put_stream_stated(reference, form);
+        alike.push(reference);
+        reference
     }
 
     /// The `/Resources` a page draws with: its own, or the nearest
@@ -742,16 +795,12 @@ pub(super) fn page_form<T: CopyInto>(
     bbox: &[f64; 4],
     matrix: Option<[f64; 6]>,
 ) -> Option<StreamData> {
-    let data = pages::content_bytes(source, page);
-    let data = contained(&data).unwrap_or(data);
-    let resources = page.resources.clone().unwrap_or_default();
-    let resources = copies.dict(into, source, &resources, 0)?;
-    let mut dict = form_dict(into, bbox, matrix, resources);
-    let own = source.get(page.reference).ok();
-    let own = own.as_deref().and_then(Object::as_dict);
-    if let Some(group) = own.and_then(|own| copies.group_of(into, source, own)) {
+    let content = PageContent::drawn(into, copies, source, page)?;
+    let mut dict = form_dict(into, bbox, matrix, content.resources);
+    if let Some(group) = content.group {
         dict.insert(into.symbol(b"Group"), group);
     }
+    let data = content.data;
     Some(StreamData { dict, data })
 }
 

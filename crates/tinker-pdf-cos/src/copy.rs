@@ -40,6 +40,9 @@ pub(crate) trait CopyInto {
     /// Writes a stream at `at`.
     fn write_stream(&mut self, at: ObjRef, stream: StreamData);
 
+    /// The dictionary written at `at`, where it is one.
+    fn written(&self, at: ObjRef) -> Option<&Dict>;
+
     /// Hears that `to` is about to be written as a copy of `from`, an object
     /// of `source`.
     fn copying(&mut self, _source: &CosDocument, _from: ObjRef, _to: ObjRef) {}
