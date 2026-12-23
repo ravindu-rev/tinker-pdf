@@ -52,6 +52,7 @@ use crate::{LayerOptions, SoftProof, Usage};
 use tinker_pdf_shape::unicode::LetterCase;
 
 mod glyph_text;
+mod image_mask;
 pub(crate) use glyph_text::{drawn_otherwise, read_font};
 
 /// Extracted glyph outlines, keyed by font identity and character code.
@@ -72,6 +73,10 @@ pub(crate) type Refusal = (String, String);
 /// so an honest one never reaches it; past it each draw of a new name decodes
 /// it again, as before the cache.
 const MAX_CACHED_IMAGES: usize = 256;
+
+/// What a render says of an image drawn without the mask its dictionary
+/// names ([`tinker_pdf_render::RenderWarning::DamagedImage`]).
+const MASK_NOT_APPLIED: &str = "mask-not-applied";
 
 /// The most glyph outlines [`Caches::outlines`] keeps: a hostile document
 /// could ask for millions of codes.
@@ -496,7 +501,10 @@ struct DecodeAsk<'a> {
     /// The colour that the image is blended with already, which its samples
     /// are drawn without; `None` for every image but one whose soft mask
     /// states a `/Matte`.
-    matte: Option<&'a Matte>,
+    matte: Option<&'a Matte<'a>>,
+    /// Whether a soft mask stands over the image, which overrides the colour
+    /// key it may state (11.6.4.3).
+    under_soft_mask: bool,
 }
 
 /// An image's samples, all of them, as a stream has them (8.9.3), the space they are
@@ -512,12 +520,12 @@ struct Whole {
 /// The colour that an image's samples were blended with by its soft mask before
 /// they were stored (11.6.5.3), a component of the image's space each, and that
 /// mask.
-struct Matte {
+struct Matte<'a> {
     colour: Vec<f64>,
-    mask: DecodedImage,
+    mask: &'a DecodedImage,
 }
 
-impl Matte {
+impl Matte<'_> {
     /// `data`, the samples that `layout` is of, each as it was before its blend,
     /// `c = m + (c' - m) / a`, in eight bits a component or, from more, in
     /// sixteen, which it says beside them; `None` where the matte is of another
@@ -532,7 +540,7 @@ impl Matte {
             decode,
             ..
         } = *layout;
-        let mask = &self.mask;
+        let mask = self.mask;
         let is_index = matches!(space, ColorSpace::Indexed { .. });
         if self.colour.len() != n || is_index || mask.width == 0 || mask.height == 0 {
             return None;
@@ -2494,8 +2502,9 @@ enum SampleForm {
     /// As its two colours and one byte a sample, where the image allows it
     /// ([`two_colour_pixels`]).
     TwoColour,
-    /// As RGB whatever the image: an image a soft mask applies to, and the
-    /// soft mask itself, which [`apply_mask`] reads and writes as RGB.
+    /// As RGB whatever the image: an image its own mask is laid over
+    /// ([`image_mask::lay`]), whose alpha is a value a sample, and a soft
+    /// mask, whose grey is read from any of its channels.
     Rgb,
 }
 
@@ -9996,22 +10005,29 @@ impl PageResources {
         let colour = self.image_colour(&dict, name);
         let conversion = colour.conversion(intent);
         let label = String::from_utf8_lossy(name).into_owned();
-        // An image a soft mask or an explicit one applies to is held as RGB,
-        // because the mask is composed into its alpha a sample at a time; any
-        // other one-bit image of one component is held as its two colours.
-        // Table 89: a soft mask overrides a `/Mask`.
-        let soft = dict.get_ref(self.name(b"SMask")).is_some();
-        let explicit = self.explicit_mask(&dict).filter(|_| !soft);
-        // And so is one decoded for plates, whose tints sit beside its light
-        // a sample at a time.
-        let form = if soft || explicit.is_some() || plates.is_some() {
+        // 11.6.5.3: /SMask is a greyscale image whose samples are this one's
+        // opacity. Without it every soft-masked image — a drop shadow, a
+        // feathered edge, anything composited in a design tool — paints as an
+        // opaque rectangle over the page. It is read before its image, since
+        // what the image is blended with is taken out of it by what the mask
+        // is, and since a mask that is read overrides the `/Mask` of either
+        // kind (11.6.4.3).
+        let soft = self.soft_mask(&dict, name);
+        let matte = soft.as_ref().and_then(|mask| self.matte(&dict, mask));
+        let explicit = match soft {
+            Some(_) => None,
+            None => self.explicit_mask(&dict),
+        };
+        // An image a mask is laid over is held as RGB, because the mask is
+        // composed into its alpha a sample at a time; any other one-bit image
+        // of one component is held as its two colours. And so is one decoded
+        // for plates, whose tints sit beside its light a sample at a time.
+        let form = if soft.is_some() || explicit.is_some() || plates.is_some() {
             SampleForm::Rgb
         } else {
             SampleForm::TwoColour
         };
         let reducible = self.reducible(&dict);
-        // What an image is blended with is taken out of it by what its mask is.
-        let matte = self.matte(&dict);
         let ask = if reducible {
             DecodeAsk {
                 sixteen: request.sixteen,
@@ -10021,6 +10037,7 @@ impl PageResources {
                 plates,
                 proof: self.op.proof().map(SoftProof::proof),
                 matte: matte.as_ref(),
+                under_soft_mask: soft.is_some(),
             }
         } else {
             DecodeAsk {
@@ -10031,28 +10048,24 @@ impl PageResources {
                 plates,
                 proof: self.op.proof().map(SoftProof::proof),
                 matte: matte.as_ref(),
+                under_soft_mask: soft.is_some(),
             }
         };
         let decoded = self
             .decode_image_at(&dict, reference, &label, form, ask)
             .map(|(mut image, frame)| {
-                // 11.6.5.3: /SMask is a greyscale image whose samples are this
-                // one's opacity. Without it every soft-masked image — a drop
-                // shadow, a feathered edge, anything composited in a design
-                // tool — paints as an opaque rectangle over the page.
-                let mask = match &matte {
-                    Some(matte) => Some(Cow::Borrowed(&matte.mask)),
-                    None => self.soft_mask(&dict).map(Cow::Owned),
-                };
-                if let Some(mask) = mask {
-                    apply_mask(&mut image, &mask, self.op.smooths());
+                // The image's opacity, or else, 8.9.6.3, where on the page it
+                // is painted, which is its shape. The opacity a codestream
+                // brings is a soft mask too (Table 89, `/SMaskInData`), and
+                // overrides a `/Mask` as one does.
+                let smooth = self.op.smooths() && image.interpolate;
+                if let Some(mask) = &soft {
+                    image_mask::lay(&mut image, mask, smooth);
                     image.soft_masked = true;
-                }
-                // 8.9.6.3: a `/Mask` that is a stencil is where on the page the
-                // image is painted, which is its shape and no opacity.
-                let explicit = explicit.and_then(|(mask, at)| self.mask_image(&mask, at, "Mask"));
-                if let Some(mask) = explicit {
-                    apply_mask(&mut image, &mask, self.op.smooths());
+                } else if let Some(at) = explicit.filter(|_| !image.soft_masked) {
+                    if let Some(mask) = self.mask_samples(at, "Mask", name) {
+                        image_mask::lay(&mut image, &mask, smooth);
+                    }
                 }
                 // A decode for a 16-bit canvas says so whatever its codec,
                 // since what it was asked for keys it ([`Asked`]).
@@ -10080,10 +10093,16 @@ impl PageResources {
 
     /// Records that an image decoded with something tolerated (ruling 10).
     fn report_damaged_image(&self, name: &[u8], warning: FilterWarning) {
+        self.report_image(name, warning.as_str());
+    }
+
+    /// Records under the image `name` names `reason`, the stable identifier
+    /// of something its decode did without (ruling 10).
+    fn report_image(&self, name: &[u8], reason: &'static str) {
         if let Ok(mut damaged) = self.damaged_images.lock() {
             let entry = (
                 String::from_utf8_lossy(name).into_owned(),
-                warning.as_str().to_string(),
+                reason.to_string(),
             );
             if damaged.len() < 64 && !damaged.contains(&entry) {
                 damaged.push(entry);
@@ -10091,9 +10110,9 @@ impl PageResources {
         }
         if let Ok(mut capture) = self.image_capture.lock() {
             if let Some(caught) = capture.as_mut() {
-                // Bounded without a cap: the warning set is closed, and each
-                // is kept once.
-                let reason = warning.as_str().to_string();
+                // Bounded without a cap: the identifiers are a closed set, and
+                // each is kept once.
+                let reason = reason.to_string();
                 if !caught.contains(&reason) {
                     caught.push(reason);
                 }
@@ -10379,6 +10398,7 @@ impl PageResources {
             proof,
             sixteen,
             matte: _,
+            under_soft_mask: _,
         } = ask;
         let indexed = matches!(named, Some(ColorSpace::Indexed { .. }));
         let (request, room) = if indexed {
@@ -10660,6 +10680,7 @@ impl PageResources {
             proof,
             sixteen,
             matte: _,
+            under_soft_mask: _,
         } = ask;
         let smask_in_data = dict.get_int(self.name(b"SMaskInData")).unwrap_or(0);
         let image_mask = dict.get_bool(self.name(b"ImageMask")).unwrap_or(false);
@@ -11159,10 +11180,9 @@ impl PageResources {
 
         // 8.9.6.4: colour-key masking. Read before the loop because it is a
         // property of the image and not of a pixel, and applied inside it
-        // because it is a test on the *raw* samples. A soft mask overrides it
-        // (Table 89).
-        let soft = dict.get_ref(self.name(b"SMask")).is_some();
-        let color_key = self.color_key(&dict, n, bpc).filter(|_| !soft);
+        // because it is a test on the *raw* samples.
+        let color_key = self.color_key(&dict, n, bpc);
+        let color_key = color_key.filter(|_| !ask.under_soft_mask);
 
         let layout = SampleLayout {
             width,
@@ -11216,10 +11236,10 @@ impl PageResources {
     /// 8.9.6.4's colour-key mask: one inclusive range of **raw** sample values
     /// per colour component, before `/Decode`.
     ///
-    /// `/Mask` has a second form — a reference to a stencil-mask image — which
-    /// is a different feature and is not read here. This returns `None` for it,
-    /// and for any array that is not exactly `2 x n` integers inside the depth's
-    /// range, because a mask that cannot be read has to leave the image opaque:
+    /// `/Mask` has a second form, a stencil-mask image, which
+    /// [`Self::explicit_mask`] reads. This returns `None` for it, and for any
+    /// array that is not exactly `2 x n` integers inside the depth's range,
+    /// because a mask that cannot be read has to leave the image opaque:
     /// masking *more* than the file asked for erases pixels that were in it,
     /// and there is no way to tell from the result that anything went wrong.
     ///
@@ -11484,6 +11504,7 @@ impl PageResources {
                         plates,
                         proof,
                         matte: None,
+                        under_soft_mask: false,
                     },
                 );
             }
@@ -11511,6 +11532,7 @@ impl PageResources {
                         plates,
                         proof,
                         matte: None,
+                        under_soft_mask: false,
                     },
                 );
             }
@@ -11595,17 +11617,16 @@ impl PageResources {
         self.read_space(&space, 0, INLINE_NAME.as_bytes(), inline)
     }
 
-    /// The `/SMask` of an image, decoded (11.6.5.3).
-    fn soft_mask(&self, dict: &Dict) -> Option<DecodedImage> {
+    /// The `/SMask` of the image `name` names, decoded (11.6.5.3).
+    fn soft_mask(&self, dict: &Dict, name: &[u8]) -> Option<DecodedImage> {
         let reference = dict.get_ref(self.name(b"SMask"))?;
-        let object = self.doc.get(reference).ok()?;
-        self.mask_image(object.as_dict()?, reference, "SMask")
+        self.mask_samples(reference, "SMask", name)
     }
 
-    /// The matte that the `/SMask` of an image states, where it states numbers.
-    fn matte(&self, dict: &Dict) -> Option<Matte> {
-        let (colour, mask, reference) = self.stated_matte(dict)?;
-        let mask = self.mask_image(&mask, reference, "SMask")?;
+    /// The matte that the `/SMask` of an image states, where it states numbers,
+    /// and `mask`, which that is.
+    fn matte<'a>(&self, dict: &Dict, mask: &'a DecodedImage) -> Option<Matte<'a>> {
+        let (colour, ..) = self.stated_matte(dict)?;
         Some(Matte { colour, mask })
     }
 
@@ -11622,7 +11643,8 @@ impl PageResources {
     }
 
     /// Whether the no-interpolation hint reaches the decode of image `name`:
-    /// one that asks to be smoothed, and is to its mask's samples ([`refine`]).
+    /// one that asks to be smoothed, and is to its mask's samples
+    /// ([`image_mask::lay`]).
     fn is_sharpened(&self, name: &[u8]) -> bool {
         let reaches = |(dict, _): (Dict, ObjRef)| {
             let smooth = self.doc.resolve_key(&dict, self.name(b"Interpolate"));
@@ -11633,44 +11655,55 @@ impl PageResources {
         !self.op.smooths() && self.xobject(name).is_some_and(reaches)
     }
 
-    /// The stencil that an image's `/Mask` names (8.9.6.3), and its object. `None` where
-    /// that names none: the entry's other form is a colour key (8.9.6.4), which
+    /// The object that an image's `/Mask` names where that is an image over it
+    /// (8.9.6.3). `None` where that is none: the entry's other form is a colour
+    /// key (8.9.6.4), which may be an object of its own too and which
     /// [`Self::color_key`] reads, and a stencil has neither (Table 89).
-    fn explicit_mask(&self, dict: &Dict) -> Option<(Dict, ObjRef)> {
+    fn explicit_mask(&self, dict: &Dict) -> Option<ObjRef> {
         if self.is_stencil(dict) {
             return None;
         }
         let reference = dict.get_ref(self.name(b"Mask"))?;
-        let object = self.doc.get(reference).ok()?;
-        let mask = object.as_dict().filter(|mask| self.is_stencil(mask))?;
-        Some((mask.clone(), reference))
+        self.doc.get(reference).ok()?.as_dict()?;
+        Some(reference)
     }
 
-    /// The mask `mask` of an image, the object `reference`, decoded.
-    fn mask_image(&self, mask: &Dict, reference: ObjRef, label: &str) -> Option<DecodedImage> {
-        // A mask that is itself masked is not a thing the spec allows, and
-        // decoding it through the top-level entry point would recurse. Held
-        // as RGB, which `apply_mask` reads its grey from, and a stencil's paint
-        // as its alpha. Its samples are opacity in DeviceGray (11.6.5.3) or a
-        // shape, not a colour any intent converts, so it decodes in the initial
-        // conversion whatever its image's.
-        self.decode_image_at(
-            mask,
-            reference,
-            label,
-            SampleForm::Rgb,
-            DecodeAsk {
-                sixteen: false,
-                request: &ImageRequest::FULL,
-                conversion: icc::Conversion::default(),
-                room: None,
-                plates: None,
-                proof: None,
-                matte: None,
-            },
-        )
-        .ok()
-        .map(|(image, _)| image)
+    /// The mask image `reference` that the entry `key` of the image `name`
+    /// names, decoded whole; `None` where there is no such object, and where
+    /// the image has to be drawn without it, which is named (ruling 10): a
+    /// mask that will not decode, and a `/Mask` that is no image mask.
+    ///
+    /// A mask that is itself masked is not a thing the spec allows, and
+    /// decoding it through the top-level entry point would recurse. Its
+    /// samples are opacity in DeviceGray (11.6.5.3) or a shape, not a colour
+    /// any intent converts, so it decodes in the initial conversion whatever
+    /// its image's.
+    fn mask_samples(&self, reference: ObjRef, key: &str, name: &[u8]) -> Option<DecodedImage> {
+        let object = self.doc.get(reference).ok()?;
+        let mask = object.as_dict()?;
+        let is_soft = key == "SMask";
+        let form = if is_soft {
+            SampleForm::Rgb
+        } else {
+            SampleForm::TwoColour
+        };
+        let ask = DecodeAsk {
+            sixteen: false,
+            request: &ImageRequest::FULL,
+            conversion: icc::Conversion::default(),
+            room: None,
+            plates: None,
+            proof: None,
+            matte: None,
+            under_soft_mask: false,
+        };
+        let decoded = self.decode_image_at(mask, reference, key, form, ask);
+        let read = decoded.ok().map(|(image, _)| image);
+        let read = read.filter(|image| is_soft || image.stencil);
+        if read.is_none() {
+            self.report_image(name, MASK_NOT_APPLIED);
+        }
+        read
     }
 }
 
@@ -11949,7 +11982,8 @@ impl PageResources {
             work: self.op.work.as_deref(),
             proof: None,
         };
-        let matte = stored.blended.and_then(|_| self.matte(dict));
+        let mask = stored.blended.and_then(|_| self.soft_mask(dict, b""));
+        let matte = mask.as_ref().and_then(|mask| self.matte(dict, mask));
         let own = matte.and_then(|matte| matte.out_of(&data, &layout));
         let (data, bits) = own.unwrap_or((data, bits));
         let layout = SampleLayout {
@@ -13423,153 +13457,6 @@ fn own_device_space(
         (Colour::Unstated, _) => Err(crate::SampleRefusal::ColorSpace),
         _ => Err(crate::SampleRefusal::CodestreamColour),
     }
-}
-
-/// Applies to an image, a sample at a time, how much its mask has of it: a soft
-/// mask's luminance, which is its opacity (11.6.5.3), or where a stencil paints,
-/// which is its shape (8.9.6.3).
-///
-/// The mask has its own dimensions and need not match the image's, so it is
-/// sampled by position rather than by index — a 2x2 mask over a 512x512 image
-/// is legal and common, because a mask only has to carry as much detail as its
-/// gradient needs. One that is finer than its image is as common, a page's
-/// letters over the one colour they are in, so the image is brought to the
-/// finer of the two either way first ([`refine`]), where that is no more
-/// samples than the two have between them; `smooth` where one that asks to be
-/// smoothed is ([`Operation::smooths`]). Both are held as RGB: an image with a
-/// mask, and the mask, are decoded as [`SampleForm::Rgb`].
-fn apply_mask(image: &mut DecodedImage, mask: &DecodedImage, smooth: bool) {
-    if image.width == 0 || image.height == 0 || mask.width == 0 || mask.height == 0 {
-        return;
-    }
-    let count = |(width, height): (u32, u32)| u64::from(width) * u64::from(height);
-    let (own, masks) = ((image.width, image.height), (mask.width, mask.height));
-    let finest = (own.0.max(masks.0), own.1.max(masks.1));
-    if count(finest) <= count(own) + count(masks) {
-        let smooth = smooth && image.interpolate;
-        refine(image, finest, smooth);
-    }
-
-    let samples = (image.width as usize).saturating_mul(image.height as usize);
-    let mut alpha = Vec::with_capacity(samples);
-
-    for y in 0..image.height as usize {
-        // Nearest-neighbour: a mask is a smooth ramp far more often than not,
-        // and interpolating it would cost more than it buys.
-        let my = y * mask.height as usize / image.height as usize;
-        for x in 0..image.width as usize {
-            let mx = x * mask.width as usize / image.width as usize;
-            let at = my * mask.width as usize + mx;
-            // A stencil's paint is its alpha. A soft mask is greyscale, so any
-            // channel is its value.
-            let value = match mask.stencil {
-                true => mask.alpha.get(at),
-                false => mask.rgb.get(at * 3),
-            };
-            let value = value.copied().unwrap_or(255);
-
-            // An image that already had alpha keeps the more opaque
-            // constraint of the two rather than losing one of them.
-            let existing = image
-                .alpha
-                .get(y * image.width as usize + x)
-                .copied()
-                .unwrap_or(255);
-            alpha.push(((u16::from(existing) * u16::from(value)) / 255) as u8);
-        }
-    }
-
-    image.alpha = alpha;
-}
-
-/// Has `image`, whose every sample is held, be `width` by `height` samples, which
-/// is no fewer than it has either way. Each is the one of the image's that its
-/// middle is in or, where it is to be `smooth`, as an image is where it is
-/// magnified (Table 89, `/Interpolate`), what is between the middles of those
-/// around it.
-fn refine(image: &mut DecodedImage, (width, height): (u32, u32), smooth: bool) {
-    let own = (image.width, image.height);
-    if own == (width, height) {
-        return;
-    }
-    let places = |coarse, fine| finer_places(coarse, fine, smooth);
-    let grid = (places(own.0, width), places(own.1, height));
-    image.rgb = refined(&image.rgb, 3, own.0, &grid);
-    image.alpha = refined(&image.alpha, 1, own.0, &grid);
-    if let Some(wide) = &mut image.wide {
-        wide.rgb = refined(&wide.rgb, 3, own.0, &grid);
-        for (value, byte) in wide.rgb.iter_mut().zip(&image.rgb) {
-            *value = held_wide(*value, *byte);
-        }
-    }
-    if let Some(ImagePlates::Tints {
-        tints, channels, ..
-    }) = &mut image.plates
-    {
-        *tints = refined(tints, *channels, own.0, &grid);
-    }
-    (image.width, image.height) = (width, height);
-}
-
-/// What one of the samples of a finer side is made of: two of the coarser one's,
-/// and how many 256ths of it the second is.
-type Finer = (usize, usize, u32);
-
-/// The samples of a side of `fine` over one of `coarse`, `smooth` where each is
-/// between two.
-fn finer_places(coarse: u32, fine: u32, smooth: bool) -> Vec<Finer> {
-    let (coarse, fine) = (i64::from(coarse), i64::from(fine));
-    let held = |at: i64| usize::try_from(at.clamp(0, coarse - 1)).unwrap_or(0);
-    let place = |at: i64| {
-        // The middle of the sample, in parts of which `2 * fine` are one of the
-        // coarser side's.
-        let middle = (2 * at + 1) * coarse;
-        if !smooth {
-            let of = held(middle / (2 * fine));
-            return (of, of, 0);
-        }
-        let from = middle - fine;
-        let first = from.div_euclid(2 * fine);
-        let part = from.rem_euclid(2 * fine) * 256 / (2 * fine);
-        let part = u32::try_from(part).unwrap_or(0);
-        (held(first), held(first + 1), part)
-    };
-    (0..fine).map(place).collect()
-}
-
-/// `samples`, rows of `width` of `per` values each, on the finer `grid`, across
-/// and down; nothing where there are none.
-fn refined<T>(samples: &[T], per: usize, width: u32, grid: &(Vec<Finer>, Vec<Finer>)) -> Vec<T>
-where
-    T: Copy + Default + Into<u32> + TryFrom<u32>,
-{
-    let (across, down) = grid;
-    if samples.is_empty() {
-        return Vec::new();
-    }
-    let row = (width as usize).saturating_mul(per);
-    let at = |at: usize| samples.get(at).copied().unwrap_or_default();
-    let between = |one: T, other: T, part: u32| {
-        if part == 0 {
-            return one;
-        }
-        let mixed = one.into() * (256 - part) + other.into() * part;
-        T::try_from((mixed + 128) / 256).unwrap_or(one)
-    };
-    let count = across.len().saturating_mul(down.len());
-    let mut out = Vec::with_capacity(count.saturating_mul(per));
-    for &(above, below, lower) in down {
-        for &(left, right, further) in across {
-            for value in 0..per {
-                let on = |line: usize| {
-                    let [one, other] = [left, right].map(|x| at(line * row + x * per + value));
-                    between(one, other, further)
-                };
-                out.push(between(on(above), on(below), lower));
-            }
-        }
-    }
-    out
 }
 
 #[cfg(test)]

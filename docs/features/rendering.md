@@ -670,13 +670,24 @@ stencil (8.9.6.3) or a colour key (8.9.6.4), which an `/SMask` overrides,
 `/Decode` (8.9.5.2), stencil masks that take the current fill colour
 (8.9.6.2) and inline images (8.9.7) all draw
 (`an_explicit_mask_paints_where_its_stencil_does`,
-`a_soft_mask_overrides_a_mask`). An image is as fine as its mask: where that
-has more samples either way, the image's are brought to them as it is
-decoded, unless that came to more than the two have between them, each the
-one it lies in or, under `/Interpolate`, between those around it
-(`an_image_is_drawn_as_finely_as_its_mask`). The colour that a `/Matte` says
-an image is blended with already is taken out of it, in the components of its
-space and by how much the mask has of each sample (11.6.5.3,
+`a_soft_mask_overrides_a_mask`); so does the opacity a JPEG 2000 codestream
+carries under `/SMaskInData` (11.6.4.3,
+`a_codestream_s_own_opacity_overrides_the_mask`). An image and its mask need
+not have one size: the image is carried to the finer of the two along each
+side as it is decoded, each sample over its own part of it or, under
+`/Interpolate`, between those around it, so that a scan's stencil keeps every
+edge it has over a coarse layer of colour
+(`an_image_is_drawn_as_finely_as_its_mask`). The grid they meet on holds no
+more than four times the samples the two hold and no more than a page's pixels
+(`MAX_PAGE_PIXELS`): past either the mask's side is halved until it does, and
+the mask is averaged over what each sample covers. An image whose mask will
+not decode, or whose `/Mask` is an image but no image mask, is drawn without
+it, through its `/Mask` where it is the soft mask that will not, and named:
+`RenderWarning::DamagedImage`, whose `reason` is `mask-not-applied`. The rest
+is held by `image_masks.rs`, and by `separations.rs`'s
+`an_image_under_a_mask_lands_on_its_plates_where_it_shows`. The colour that a
+`/Matte` says an image is blended with already is taken out of it, in the
+components of its space and by how much the mask has of each sample (11.6.5.3,
 `a_matte_is_taken_out_of_its_image`). `/Interpolate` (Table 89)
 selects bilinear sampling on
 magnification; minification averages every sample a pixel covers, through a

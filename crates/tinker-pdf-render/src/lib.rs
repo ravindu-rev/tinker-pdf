@@ -201,7 +201,10 @@ pub enum RenderWarning {
     DamagedImage {
         /// The resource name the image was drawn under.
         name: String,
-        /// The decoder's own stable identifier for what it tolerated.
+        /// The decoder's own stable identifier for what it tolerated, or
+        /// `mask-not-applied` where the image is drawn without the mask its
+        /// dictionary names: one that will not decode, or a `/Mask` that is
+        /// no image mask (8.9.6.3).
         reason: String,
     },
     /// An image whose decode at the size it is drawn would not fit the

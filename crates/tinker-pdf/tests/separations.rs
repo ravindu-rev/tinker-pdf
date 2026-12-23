@@ -1150,12 +1150,13 @@ fn packed(samples: &[Vec<u8>], width: usize, bpc: u32) -> Vec<u8> {
 /// A page of 12 by 8 points over a process backdrop that draws `draw`, an
 /// image of `width` by `height` samples in `case`'s space — stored as
 /// `/Im`, its space's array in its dictionary, or inline, naming its space's
-/// key — over the 4 by 2 points from `(2, 3)`.
-fn image_page(case: &ImageCase, width: usize, height: usize, inline: bool) -> Document {
+/// key — over the 4 by 2 points from `(2, 3)`, its dictionary's other keys
+/// `more`, which may name object 8, [`MASK`] as an image mask of that size.
+fn image_page(case: &ImageCase, width: usize, height: usize, inline: bool, more: &str) -> Document {
     let samples: Vec<Vec<u8>> = (0..width * height).map(case.sample).collect();
     let data = packed(&samples, width, case.bpc);
     let dict = format!(
-        "/Width {width} /Height {height} /BitsPerComponent {} /ColorSpace {} {}",
+        "/Width {width} /Height {height} /BitsPerComponent {} /ColorSpace {} {} {more}",
         case.bpc,
         stored_space(case.space),
         case.decode
@@ -1192,9 +1193,17 @@ fn image_page(case: &ImageCase, width: usize, height: usize, inline: bool) -> Do
             "/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1 0 1]",
             b"{ 0 0 }",
         ),
+        render_support::raw_stream(
+            "/Type /XObject /Subtype /Image /Width 4 /Height 2 /ImageMask true \
+             /BitsPerComponent 1",
+            &MASK,
+        ),
     ];
     Document::open(render_support::raw_pdf(&objects)).expect("it opens")
 }
+
+/// The rows of an image mask of 4 by 2, a one hiding its sample.
+const MASK: [u8; 2] = [0b0100_0000, 0b1011_0000];
 
 /// **An image in each ink space lands on its plates** (RC-04.12; the
 /// design's "Images on plates").
@@ -1213,7 +1222,7 @@ fn an_image_in_each_ink_space_lands_on_its_plates() {
     for case in image_cases() {
         for inline in [false, true] {
             for (factor, width, height) in [(1usize, 4usize, 2usize), (2, 8, 4)] {
-                let doc = image_page(&case, width, height, inline);
+                let doc = image_page(&case, width, height, inline, "");
                 let page = doc.page(0).expect("a page");
                 let plates = separations(&page, &RenderOptions::default(), case.plates);
                 let what = format!(
@@ -1260,6 +1269,49 @@ fn an_image_in_each_ink_space_lands_on_its_plates() {
                     byte(0.4),
                     "{what}: the backdrop"
                 );
+            }
+        }
+    }
+}
+
+/// **An image under a finer mask lands on its plates where the mask shows
+/// it** (8.9.6.3): two samples in each ink space, a pixel of the mask to two
+/// of each, put their tints on the pixels it paints and leave the backdrop's
+/// on the others.
+#[test]
+fn an_image_under_a_mask_lands_on_its_plates_where_it_shows() {
+    let backdrop = |name: &str| {
+        let ink = PROCESS.iter().position(|process| *process == name);
+        ink.map_or(0, |at| byte([0.1, 0.2, 0.3, 0.4][at]))
+    };
+    for case in image_cases() {
+        let doc = image_page(&case, 2, 1, false, "/Mask 8 0 R");
+        let page = doc.page(0).expect("a page");
+        let plates = separations(&page, &RenderOptions::default(), case.plates);
+        assert!(
+            plates.warnings.is_empty(),
+            "{}: {:?}",
+            case.what,
+            plates.warnings
+        );
+        for (y, row) in MASK.iter().enumerate() {
+            for x in 0..4usize {
+                let hidden = row >> (7 - x) & 1 == 1;
+                let tints = (case.tints)(&(case.sample)(x / 2));
+                for name in plate_names(&plates) {
+                    let own = tints.iter().find(|(plate, _)| *plate == name);
+                    let want = if hidden {
+                        backdrop(&name)
+                    } else {
+                        own.map_or(0, |(_, tint)| *tint)
+                    };
+                    assert_eq!(
+                        tint_at(&plates, &name, 2 + x as u32, 3 + y as u32),
+                        want,
+                        "{}: {name} at pixel ({x}, {y}) of the image",
+                        case.what
+                    );
+                }
             }
         }
     }
