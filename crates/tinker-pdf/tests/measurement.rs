@@ -1,13 +1,13 @@
 //! Viewports and rectilinear measures (ISO 32000-1 12.9), read and written.
 
 use tinker_pdf::measure::{
-    add_viewport, remove_viewport, set_measured, set_viewport, Fault, FractionStyle, Measure,
-    MeasureError, Measured, NumberFormat, RectilinearMeasure, UnitPlace, Viewport,
-    MAX_MEASURE_BYTES,
+    add_viewport, remove_viewport, set_measured, set_viewport, Axes, Fault, FractionStyle, Measure,
+    MeasureError, Measured, Measurement, NumberFormat, RectilinearMeasure, Scale, UnitPlace,
+    Unmeasured, Viewport, MAX_MEASURE_BYTES,
 };
 use tinker_pdf::{
-    Dict, Document, DocumentBuilder, DocumentEditor, FormXObject, ObjRef, Object, WriteMode,
-    WriteOptions,
+    annotate, Annotation, AnnotationPayload, Dict, Document, DocumentBuilder, DocumentEditor,
+    FormXObject, ObjRef, Object, PathSegment, WriteMode, WriteOptions,
 };
 
 mod written_support;
@@ -648,4 +648,389 @@ fn a_viewport_listing_spends_one_budget_and_says_what_it_cut() {
     assert!(cut
         .iter()
         .all(|viewport| viewport.bbox == [0.0, 0.0, 9.0, 9.0]));
+}
+
+/// A drawing at one inch to nine feet, eight units to the foot: lengths in feet and
+/// inches, areas in square feet, angles in degrees and minutes, slopes in per cent.
+fn nine_feet_to_the_inch() -> RectilinearMeasure {
+    let inches = NumberFormat::new("in", 12.0).with_fraction(FractionStyle::Fraction, 8);
+    let mut measure = RectilinearMeasure::new(
+        "1 in = 9 ft",
+        vec![NumberFormat::new("ft", 0.125).with_fraction(FractionStyle::Decimal, 1000)],
+        vec![NumberFormat::new("ft", 1.0), inches],
+        vec![NumberFormat::new("sq ft", 1.0)],
+    );
+    let mut percent = NumberFormat::new("%", 100.0).with_fraction(FractionStyle::Decimal, 10);
+    percent.before_unit = Some(String::new());
+    measure.slope = vec![percent];
+    let tight = |unit: &str, factor: f64| {
+        let mut format = NumberFormat::new(unit, factor).with_fraction(FractionStyle::Round, 1);
+        format.before_unit = Some(String::new());
+        format
+    };
+    measure.angle = vec![tight("°", 1.0), tight("′", 60.0)];
+    measure
+}
+
+/// What `annotations` measure on a page of `width` by `height` whose viewports are
+/// `viewports`, saved and read again: each with what its length and its area are written
+/// as, or why they are not.
+fn measured_on(
+    viewports: &[Viewport],
+    annotations: &[Annotation],
+) -> Vec<[Result<String, Unmeasured>; 2]> {
+    let mut builder = DocumentBuilder::new();
+    builder.add_page(600.0, 400.0, |_| {});
+    let doc = authored("an empty page", builder.finish());
+    let mut editor = doc.editor();
+    for viewport in viewports {
+        add_viewport(&mut editor, 0, viewport).expect("a viewport");
+    }
+    for annotation in annotations {
+        annotate::add(&mut editor, 0, annotation).expect("an annotation");
+    }
+    let read = saved(&editor, WriteMode::Rewrite);
+    let page = read.page(0).expect("a page");
+    let listed = page.annotations();
+    assert_eq!(listed.len(), annotations.len());
+    let written = |measured: Result<Measurement, Unmeasured>| measured.map(|it| it.text);
+    let each = listed
+        .iter()
+        .enumerate()
+        .map(|(index, annotation)| match page.scale_of(index) {
+            Ok(scale) => [
+                written(scale.length_of(annotation)),
+                written(scale.area_of(annotation)),
+            ],
+            Err(why) => [Err(why.clone()), Err(why)],
+        });
+    each.collect()
+}
+
+/// The exit of AN-09.2: each shape is drawn so that what it measures at eight units to
+/// the foot is worked out by hand.
+#[test]
+fn a_known_scale_gives_known_lengths_and_areas() {
+    let whole = Viewport::new([0.0, 0.0, 600.0, 400.0]).with_measure(nine_feet_to_the_inch());
+    let mut inset = Annotation::square((36.0, 38.0, 212.0, 150.0));
+    let mut round = Annotation::circle((300.0, 40.0, 380.0, 120.0));
+    for (shape, by) in [(&mut inset, [4.0, 10.0, 12.0, 2.0]), (&mut round, [0.0; 4])] {
+        match &mut shape.payload {
+            AnnotationPayload::Shape {
+                rect_differences, ..
+            } => *rect_differences = Some(by),
+            other => panic!("{other:?}"),
+        }
+    }
+    // Under a parabola: a cubic whose control points are two thirds of the way from its
+    // ends to the point (460, 320) its tangents meet at.
+    let arch = [
+        PathSegment::MoveTo { x: 400.0, y: 200.0 },
+        PathSegment::CurveTo {
+            x1: 440.0,
+            y1: 280.0,
+            x2: 480.0,
+            y2: 280.0,
+            x3: 520.0,
+            y3: 200.0,
+        },
+    ];
+    let along = |mut annotation: Annotation| {
+        *annotation.path_mut().expect("a path") = arch.to_vec();
+        annotation
+    };
+    let points = [(400.0, 200.0), (520.0, 200.0)];
+    let bow_tie = [(20.0, 200.0), (180.0, 320.0), (180.0, 200.0), (20.0, 320.0)];
+
+    let cases: [(&str, Annotation, &str, Option<&str>); 10] = [
+        // Three, four and five hundred units.
+        (
+            "a line",
+            Annotation::line((40.0, 30.0), (340.0, 30.0)),
+            "37 ft 6 in",
+            None,
+        ),
+        (
+            "a slanted one",
+            Annotation::line((340.0, 380.0), (100.0, 60.0)),
+            "50 ft",
+            None,
+        ),
+        // A hundred units and a third of them, 16 ft 8 in.
+        (
+            "a line of a fraction",
+            Annotation::line((10.0, 10.0), (10.0, 10.0 + 400.0 / 3.0 + 0.25)),
+            "16 ft 8 3/8 in",
+            None,
+        ),
+        // A hundred, fifty and twenty-five.
+        (
+            "a polyline",
+            Annotation::polyline(&[
+                (100.0, 100.0),
+                (200.0, 100.0),
+                (200.0, 150.0),
+                (185.0, 170.0),
+            ]),
+            "21 ft 10 1/2 in",
+            None,
+        ),
+        // Its legs are thirty and forty feet, and its long side is fifty.
+        (
+            "a polygon",
+            Annotation::polygon(&[(20.0, 20.0), (260.0, 20.0), (20.0, 340.0)]),
+            "120 ft",
+            Some("600 sq ft"),
+        ),
+        // What it goes round one way is what it goes round the other.
+        (
+            "a bow tie",
+            Annotation::polygon(&bow_tie),
+            "80 ft",
+            Some("0 sq ft"),
+        ),
+        // A hundred and sixty by a hundred, inside what `/RD` says.
+        ("a square", inset, "65 ft", Some("250 sq ft")),
+        // Ten feet across.
+        ("a circle", round, "31 ft 5 in", Some("78.54 sq ft")),
+        // Two thirds of the box of a hundred and twenty by sixty that it fills; and as long
+        // as half the root of 72 000 and thirty times the logarithm of 2 and the root of 5.
+        (
+            "an arch",
+            along(Annotation::polygon(&points)),
+            "37 ft 2 1/4 in",
+            Some("75 sq ft"),
+        ),
+        (
+            "a curve",
+            along(Annotation::polyline(&points)),
+            "22 ft 2 1/4 in",
+            None,
+        ),
+    ];
+    let shapes: Vec<Annotation> = cases.iter().map(|(_, shape, ..)| shape.clone()).collect();
+    let measured = measured_on(&[whole], &shapes);
+    for ((what, _, length, area), measured) in cases.iter().zip(measured) {
+        let area = area.map(str::to_owned).ok_or(Unmeasured::NothingThere);
+        assert_eq!(measured, [Ok((*length).to_owned()), area], "{what}");
+    }
+}
+
+/// A drawing whose lengths are `unit`s, of `factor` to a unit of the page, and nothing
+/// more.
+fn drawing_in(unit: &str, factor: f64) -> RectilinearMeasure {
+    let one = |factor| vec![NumberFormat::new(unit, factor)];
+    RectilinearMeasure::new("to scale", one(factor), one(1.0), one(1.0))
+}
+
+/// 12.9: a measurement goes by the viewport its first point is in, the last in the array
+/// of those that hold it, and an annotation's own measure comes before any.
+#[test]
+fn the_first_point_says_by_which_scale() {
+    let viewports = [
+        Viewport::new([0.0, 0.0, 300.0, 200.0]).with_measure(drawing_in("ft", 0.5)),
+        Viewport::new([100.0, 50.0, 200.0, 150.0]).with_measure(drawing_in("m", 0.1)),
+        Viewport::new([180.0, 130.0, 220.0, 170.0]),
+    ];
+    let (outer, inner, bare) = ((10.0, 100.0), (110.0, 100.0), (190.0, 140.0));
+    let lines = [
+        Annotation::line(outer, inner),
+        Annotation::line(inner, outer),
+        Annotation::line(bare, outer),
+        Annotation::line((400.0, 100.0), inner),
+        Annotation::square((110.0, 60.0, 190.0, 100.0)),
+        Annotation::text((110.0, 60.0, 130.0, 80.0), "no shape"),
+    ];
+    let measured = measured_on(&viewports, &lines);
+    let lengths: Vec<_> = measured.into_iter().map(|[length, _]| length).collect();
+    let text = |text: &str| Ok(text.to_owned());
+    assert_eq!(
+        lengths,
+        [
+            text("50 ft"),
+            text("10 m"),
+            // The one over both says nothing, and none is asked in its place.
+            Err(Unmeasured::NoMeasure),
+            Err(Unmeasured::NoMeasure),
+            text("24 m"),
+            Err(Unmeasured::NothingThere),
+        ]
+    );
+
+    // The same lines with a measure of their own.
+    let doc = plain();
+    let mut editor = doc.editor();
+    let turned = Viewport::new([200.0, 0.0, 0.0, 100.0]).with_measure(drawing_in("ft", 0.5));
+    add_viewport(&mut editor, 0, &turned).expect("a viewport");
+    for (at, from) in [(20.0, 30.0), (10.0, 90.0)].into_iter().enumerate() {
+        let line = Annotation::line(from, (110.0, 30.0));
+        let added = annotate::add(&mut editor, 0, &line).expect("a line");
+        if at == 0 {
+            let mut own = Measured::default();
+            own.measure = Some(drawing_in("km", 2.0).into());
+            set_measured(&mut editor, added, &own).expect("its own");
+        }
+    }
+    let read = saved(&editor, WriteMode::Incremental);
+    let page = read.page(0).expect("a page");
+    let scale = |index| page.scale_of(index).expect("a scale");
+    assert_eq!(scale(0).measure, drawing_in("km", 2.0));
+    assert_eq!(scale(1).measure, drawing_in("ft", 0.5));
+    // The way the axes run is the region's, whoever says the scale: `x` runs up.
+    for index in [0, 1] {
+        assert_eq!(scale(index).axes, Axes::Quarter);
+    }
+    assert_eq!(page.scale_of(2), Err(Unmeasured::NothingThere));
+    assert_eq!(page.scale_at(20.0, 30.0), Ok(scale(1)));
+    assert_eq!(page.scale_at(20.0, 300.0), Err(Unmeasured::NoMeasure));
+}
+
+/// Along axes that are turned, and that differ: `x` is metres, of which a unit of the
+/// page is a half, and `y` seconds, of which it is two.
+#[test]
+fn axes_are_measured_along_as_the_viewport_turns_them() {
+    let mut measure = drawing_in("m", 0.5);
+    measure.y = vec![NumberFormat::new("s", 2.0)];
+    measure.slope = vec![NumberFormat::new("s/m", 1.0)];
+    measure.angle = vec![NumberFormat::new("deg", 1.0)];
+    let (from, to) = ((50.0, 50.0), (62.0, 58.0));
+    let read = |measured: Result<Measurement, Unmeasured>| {
+        let measured = measured.unwrap_or_else(|why| panic!("{why}"));
+        (measured.value, measured.text)
+    };
+    let say = |value: f64, text: &str| (value, text.to_owned());
+    for (bbox, axes, x, y, slope) in [
+        // To the right 12, up 8.
+        (
+            [0.0, 0.0, 200.0, 100.0],
+            Axes::Upright,
+            say(6.0, "6 m"),
+            say(16.0, "16 s"),
+            16.0 / 6.0,
+        ),
+        // `x` up, `y` to the left.
+        (
+            [200.0, 0.0, 0.0, 100.0],
+            Axes::Quarter,
+            say(4.0, "4 m"),
+            say(-24.0, "-24 s"),
+            -6.0,
+        ),
+        (
+            [200.0, 100.0, 0.0, 0.0],
+            Axes::Half,
+            say(-6.0, "-6 m"),
+            say(-16.0, "-16 s"),
+            16.0 / 6.0,
+        ),
+        // `x` down, `y` to the right.
+        (
+            [0.0, 100.0, 200.0, 0.0],
+            Axes::ThreeQuarters,
+            say(-4.0, "-4 m"),
+            say(24.0, "24 s"),
+            -6.0,
+        ),
+    ] {
+        let viewport = Viewport::new(bbox).with_measure(measure.clone());
+        let doc = plain();
+        let mut editor = doc.editor();
+        add_viewport(&mut editor, 0, &viewport).expect("a viewport");
+        let doc = saved(&editor, WriteMode::Rewrite);
+        let scale = doc.page(0).expect("a page").scale_at(from.0, from.1);
+        let mut scale = scale.expect("a scale");
+        assert_eq!((viewport.axes(), scale.axes), (axes, axes));
+        assert_eq!(read(scale.change_in_x(from, to)), x, "{axes:?}");
+        assert_eq!(read(scale.change_in_y(from, to)), y, "{axes:?}");
+        assert_eq!(read(scale.slope(from, to)).0, slope, "{axes:?}");
+
+        // A second has no length, so nothing else is measured without what makes metres
+        // of it.
+        let across = (from.0 + 10.0, from.1);
+        for refused in [
+            scale.distance(&[from, to]),
+            scale.area(&[from, to, across]),
+            scale.angle(to, from, across),
+        ] {
+            assert_eq!(refused, Err(Unmeasured::AxesDiffer), "{axes:?}");
+        }
+        scale.measure.y_to_x = Some(0.25);
+        // Upright now both ways, a unit of the page being half a metre: 6 by 4.
+        let (length, _) = read(scale.distance(&[from, to]));
+        assert!((length - 52.0_f64.sqrt()).abs() < 1e-12, "{length}");
+        assert_eq!(read(scale.area(&[from, to, across])), say(10.0, "10 m"));
+        let corner = [(50.0, 58.0), from, across];
+        assert_eq!(
+            read(scale.angle(corner[0], corner[1], corner[2])).1,
+            "90 deg"
+        );
+        let (slant, _) = read(scale.angle(to, from, across));
+        assert!((slant - (8.0_f64 / 12.0).atan().to_degrees()).abs() < 1e-9);
+    }
+
+    let scale = Scale::new(measure, Axes::Upright);
+    assert_eq!(scale.slope(from, (50.0, 90.0)), Err(Unmeasured::NoNumber));
+    assert_eq!(scale.slope(from, from), Err(Unmeasured::NoNumber));
+    let mut alike = Scale::new(drawing_in("m", 0.5), Axes::Upright);
+    let corner = (50.0, 90.0);
+    assert_eq!(
+        alike.angle(corner, from, to),
+        Err(Unmeasured::NoFormats("T"))
+    );
+    alike.measure.angle = vec![NumberFormat::new("deg", 1.0)];
+    assert_eq!(alike.angle(from, from, to), Err(Unmeasured::NothingThere));
+    assert_eq!(alike.slope(from, to), Err(Unmeasured::NoFormats("S")));
+    assert_eq!(alike.distance(&[from]), Err(Unmeasured::NothingThere));
+    assert_eq!(alike.area(&[]), Err(Unmeasured::NothingThere));
+}
+
+/// What a file does not say as Table 262 has it is no scale, and the reason says what.
+#[test]
+fn a_scale_that_is_not_said_is_refused() {
+    let one = "[ << /U (m) /C 1 >> ]";
+    let long = format!("/R (1:1) /X {one} /D {one} /A {one}");
+    let with = |entries: &str| format!("<< /Subtype /RL {long} {entries} >>");
+    let no_formats = |key| Err(Unmeasured::NoFormats(key));
+    for (measure, distance) in [
+        (with(""), Ok(5.0)),
+        (with("/Y null"), Ok(5.0)),
+        (with("/Y [ << /U (s) /C 1 >> ] /CYX 1"), Ok(5.0)),
+        (
+            with("/Y [ << /U (s) /C 1 >> ]"),
+            Err(Unmeasured::AxesDiffer),
+        ),
+        (
+            with("/Y [ << /U (s) /C 1 >> ] /CYX /One"),
+            Err(Unmeasured::AxesDiffer),
+        ),
+        // One that is no list of formats does not say that the axes are alike.
+        (with("/Y [ << /U (s) >> ] /CYX 1"), no_formats("Y")),
+        (with("/Y []"), no_formats("Y")),
+        (with("").replace("/X [", "/XX ["), no_formats("X")),
+        (with("").replace("/D [", "/DD ["), no_formats("D")),
+        // Nothing is made of nothing, or of less.
+        (
+            with("").replace("/X [ << /U (m) /C 1", "/X [ << /U (m) /C 0"),
+            no_formats("X"),
+        ),
+        (
+            with("").replace("/D [ << /U (m) /C 1", "/D [ << /U (m) /C -1"),
+            no_formats("D"),
+        ),
+        (
+            "<< /Subtype /GEO /GPTS [0 0 1 1] >>".to_owned(),
+            Err(Unmeasured::NotAScaleDrawing("GEO".to_owned())),
+        ),
+        ("7".to_owned(), Err(Unmeasured::NoMeasure)),
+    ] {
+        let page = format!("[ << /BBox [0 0 100 100] /Measure {measure} >> ]");
+        let doc = Document::open(file(&page, &[])).expect("opens");
+        let scale = doc.page(0).expect("a page").scale_at(10.0, 10.0);
+        let measured = scale.and_then(|scale| scale.distance(&[(10.0, 10.0), (13.0, 14.0)]));
+        assert_eq!(measured.map(|it| it.value), distance, "{measure}");
+    }
+    let beyond = Document::open(file("[ << /BBox [0 0 1 1] >> 6 ]", &[])).expect("opens");
+    let page = beyond.page(0).expect("a page");
+    assert_eq!(page.scale_at(0.5, 0.5), Err(Unmeasured::NoMeasure));
+    assert_eq!(page.scale_at(2.0, 2.0), Err(Unmeasured::NoMeasure));
 }

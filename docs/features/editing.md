@@ -2117,6 +2117,41 @@ box of no area, a decimal's precision that is no multiple of ten. So is a value
 that was itself read incompletely, since writing it would take away what the
 reader left out.
 
+**What a drawing measures** (12.9). A `measure::Scale` is a scale drawing's
+measure and the way its axes run: `distance` is how long the way through some
+points is, `area` what they enclose, `angle` the one between two ways, `slope`
+how steep one is, and `change_in_x` and `change_in_y` how far it goes along
+each axis. What is measured is turned into the unit of `/X`'s first format
+before anything is worked out, each axis by its own factor, so a drawing whose
+axes differ is measured as what it shows. `Page::scale_at(x, y)` is the scale
+of what begins there, by the viewport that `Page::viewport_at` finds;
+`Page::scale_of(index)` that of an annotation, by its own `/Measure` or else by
+the viewport its first point is in, which for a square and a circle is the
+lower left corner. The axes run as the viewport's box says by the corner it
+gives first (Table 260, `Viewport::axes()`), whatever the page's `/Rotate` is,
+and as the page's own where there is no viewport.
+
+`Scale::length_of(&annotation)` is how long a line or a polyline is, and how
+long a polygon, a square or a circle is all round; `area_of` is what one of the
+last three encloses, a part that a polygon goes round the other way counting
+against the rest. The curves of a `/Path` are measured as curves, and a square
+and a circle are `/Rect` less its `/RD`, whatever the width of the border
+(`a_known_scale_gives_known_lengths_and_areas`).
+
+A `Measurement` is a value, in the unit of the first number format, and the text
+that 12.9's algorithm makes of all of them: the whole units of each from the
+largest down for as long as something is left, and in the last the fraction as
+its `/F`, `/D` and `/FD` say — `1 mi 2,378 ft 7 5/8 in`
+(`a_value_is_shared_out_among_its_units`). Where the algorithm leaves a choice,
+units that are rounded up to one of the unit before are carried to that,
+`2 mi 0 ft 0 in` and not `1 mi 5,280 ft`; a value that is whole but for the
+last digits a number holds is whole; and a text has no space at either end. What
+is not measured says why as `Unmeasured`: there is no measure, or one that is no
+scale drawing's, by its subtype; an entry of it has no number formats, or a
+factor that is not more than nothing; its axes have units that no `/CYX` turns
+into one another, which a slope and a change along an axis do without; it was
+read incompletely; or there is nothing of the kind to measure.
+
 **Maps** (ISO 32000-2 12.10). A measure of the subtype `/GEO` is a
 `geo::GeoMeasure`: the `CoordinateSystem` its places are in, stated by
 well-known text, by a code of the EPSG registry or by both; the `Registration`,
@@ -3371,8 +3406,9 @@ that nothing has once one does not attach them any more.
 
 `measure::{Viewport, Measure, RectilinearMeasure, NumberFormat, FractionStyle,
 UnitPlace, Measured, MeasureError, Fault, add_viewport, set_viewport,
-remove_viewport, set_measured, MAX_MEASURE_BYTES}` are on the facade, with
-`Page::viewports()`, `Page::viewport_at()` and `Document::measured()`; and
+remove_viewport, set_measured, MAX_MEASURE_BYTES, Scale, Axes, Measurement,
+Unmeasured}` are on the facade, with `Page::viewports()`, `Page::viewport_at()`,
+`Page::scale_at()`, `Page::scale_of()` and `Document::measured()`; and
 `geo::{GeoMeasure, Registration, CoordinateSystem, SystemKind, DisplayUnits,
 LinearUnit, AreaUnit, AngularUnit, PointData, PointAxis, Georeference,
 GeoError}`, with `Viewport::georeference()`.
@@ -3599,7 +3635,6 @@ password that opens it.
 | A free text annotation's rich text (`/RC`), a line caption's, a default style (`/DS`), and the operators of `/DA` other than its `Tf` and its `g`, `rg` or `k` | `/Contents` is drawn as plain text in the `/DA` font, size and colour; the rest is not read | `/RC` is XHTML and `/DS` CSS (12.7.3.4), which this module does not lay out — **not permanent**: [ROADMAP](../ROADMAP.md) AN-16; `/DA`'s other operators are the producer's text, and copying them into the appearance could unbalance its `q`/`Q` or `BT`/`ET` | 12.5.6.6 |
 | An appearance for a `Widget` or a `TrapNet` annotation that has none | `add_annotation` inserts the dictionary and synthesises no `/AP`, so the annotation renders only if it carries its own (`the_subtypes_no_dictionary_determines_are_declined`; `every_subtype_of_12_5_6_is_drawn_or_declined` fails if a subtype is neither drawn nor named in `appearance::UNDETERMINED_SUBTYPES`) | a widget's look is its field's, which the form filler builds from the value (`fill.rs`, 12.7) and the annotation alone does not say; a trap network's appearance is its traps (14.11.6.2), worked out from the colours that meet on the page and the inks they print in and printed over everything, so a picture put in their place is ink on the sheet. Permanent, for both; making the traps is [ROADMAP](../ROADMAP.md) FO-24 | 12.5.6.19, 12.5.6.21 |
 | An appearance for a `Stamp` that has none, where its `/IT` is `StampImage` or `StampSnapshot`, or its `/Name` holds a character that is not printable ASCII or more than 127 bytes | `add_annotation` inserts the dictionary and synthesises no `/AP` (`a_stamp_says_its_name_or_is_not_drawn`); an image stamp's image goes to `add_image_stamp` | the dictionary of a stamp that is a picture does not say which picture, and a name past ASCII has no letterform in the design. Permanent | 12.5.6.12, Annex C |
-| A distance, an area, an angle or a slope worked out through a measure, and the text its number formats make of one | none: the measure is handed back as the file states it, and the arithmetic is the caller's | **Not ruled permanent**: [ROADMAP](../ROADMAP.md) AN-09 | 12.9 |
 | A place on a map whose coordinate system is stated by its EPSG code alone, by a definition with a projection the [design](../design/geospatial.md) does not list, or on a datum whose way to WGS 84 is a grid of differences | `GeoError::Code`, `Definition` or `NoTransformation` from the calls that need it; the system is handed back as the file states it, and what the file's own numbers answer is answered (`a_system_that_is_not_understood_says_so_and_answers_the_rest`) | the registry and the grids are data beside the document, under terms ruling 18 does not admit. Permanent | ISO 32000-2 12.10 |
 | Writing a measure of a subtype other than `/RL` and `/GEO` | `MeasureError::Invalid` with `Subtype`, nothing written; one the file has stays as it stands | a dictionary this engine cannot say the meaning of is one it cannot write | 12.9 |
 | An annotation without `/AP` whose dictionary has an entry that is present and not what its table says — coordinates or colours that are not finite numbers within Annex C's real limit or not the count Table 175, 177, 178, 180 or 182 asks for, an `/RD` Table 177 forbids, a dash 8.4.3.6 refuses, a `/BS /S` Table 166 does not name, an `/LE` name Table 176 does not list, a negative `/LLE` or `/LLO`, a `/CA`, `/ca` or `/LL` that is not a number, a `/Q` other than 0, 1 or 2, a negative `/DA` size, a movie's `/Rotate` or a screen's `/R` that is no quarter turn, a `/Poster` that refers to no image, an `/I` that is no form XObject with a size, an `/IF` name Table 247 does not list, a `/3DV` that names no view of its artwork, a `/BE` whose `/S` Table 167 does not name or whose `/I` is not a number, a `/Cap` that is no boolean and under a true one a `/CP` Table 175 does not name or a `/CO` that is not two numbers, a `/Sy` Table 180 does not name | no appearance is synthesised (`a_malformed_entry_declines_the_appearance`) | what would be drawn from what is left is a shape the producer did not write: one bad element of `/L` re-paired moves every later coordinate, and a forbidden `/RD` read past puts the shape somewhere else. Declining repairs nothing, so no warning is emitted; the annotation is left as it came | 12.5.6 |
@@ -4057,6 +4092,17 @@ password that opens it.
   line and past its end, and one there is no room for; and
   `the_carets_paragraph_symbol_is_drawn` does the same for a caret and the ¶ in a
   quarter of its box.
+- `crates/tinker-pdf/tests/measurement.rs` — viewports and measures read, written
+  and changed; and what a drawing measures:
+  `a_known_scale_gives_known_lengths_and_areas` draws a line, a polyline, a polygon,
+  a square, a circle and a `/Path`'s curves at eight units to the foot and holds
+  their lengths and areas to what is worked out by hand;
+  `the_first_point_says_by_which_scale` has overlapping viewports and annotations
+  with measures of their own; `axes_are_measured_along_as_the_viewport_turns_them`
+  measures time against distance along axes turned each way; and
+  `a_scale_that_is_not_said_is_refused` names what is missing. The unit tests of
+  `crates/tinker-pdf/src/measure/scale.rs` hold the texts: 12.9's own example, each
+  entry of Table 263, and numbers too large or too odd to write.
 - `crates/tinker-pdf/tests/free_text.rs` — free text in every font its `/DA` can
   ask for: `free_text_in_every_font_case_draws` has every pixel of the page be
   where the fonts' stated advances put the glyphs' boxes, and the annotation read

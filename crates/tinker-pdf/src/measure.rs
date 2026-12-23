@@ -8,7 +8,7 @@
 //! the [`NumberFormat`]s its lengths, areas, angles and slopes are written
 //! in. [`GeoMeasure`] is a map's, whose places are the earth's. An image, a
 //! form XObject and some annotations carry a measure without a viewport:
-//! [`Measured`].
+//! [`Measured`]. What a drawing measures is worked out by a [`Scale`].
 //!
 //! Read as the file states it: an entry it leaves out, or states as something
 //! its table does not allow, is `None` or empty, and nothing is defaulted.
@@ -31,6 +31,10 @@ use tinker_pdf_cos::{
 use crate::copies::{followed, value, Copies};
 use crate::geo::{self, GeoMeasure, PointData};
 use crate::{Document, Page};
+
+mod scale;
+
+pub use scale::{Axes, Measurement, Scale, Unmeasured};
 
 /// How many bytes one [`Page::viewports`] listing, or one
 /// [`Document::measured`], may copy out of the document.
@@ -65,8 +69,8 @@ pub struct Viewport {
     /// `/BBox`, as stated: two opposite corners in default user space, the
     /// first the lower left of the **measuring** axes and the second their
     /// upper right. Their order therefore says how those axes are turned from
-    /// the page's: `[0 100 200 0]` is a viewport whose `x` runs down the page
-    /// and whose `y` runs to its right.
+    /// the page's ([`Viewport::axes`]): `[0 100 200 0]` is a viewport whose `x`
+    /// runs down the page and whose `y` runs to its right.
     pub bbox: [f64; 4],
     /// `/Name`: a title for a person to choose the viewport by.
     pub name: Option<String>,

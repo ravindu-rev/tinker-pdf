@@ -731,9 +731,13 @@ pub(crate) fn of_page(
 /// The annotation `reference` names, read with a budget of its own, or `None` where
 /// it names no dictionary.
 pub(crate) fn of_reference(doc: &dyn Resolve, reference: ObjRef) -> Option<Annotation> {
-    let mut read = Read::new(doc, MAX_ANNOTATION_BYTES);
-    let annotation = read_one(&mut read, &Object::Ref(reference));
+    let annotation = of_entry(doc, &Object::Ref(reference));
     (annotation.kind != AnnotationKind::Unreadable).then_some(annotation)
+}
+
+/// The annotation that `entry` of a page's `/Annots` is, read with a budget of its own.
+pub(crate) fn of_entry(doc: &dyn Resolve, entry: &Object) -> Annotation {
+    read_one(&mut Read::new(doc, MAX_ANNOTATION_BYTES), entry)
 }
 
 fn read_one(read: &mut Read<'_>, entry: &Object) -> Annotation {
