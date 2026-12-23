@@ -1,15 +1,22 @@
-//! `collate` and `overlay`: a document put together of pages that were apart.
+//! `collate`, `overlay` and `impose`: a document put together of pages that were
+//! apart, or of the pages of another on sheets of paper.
 //!
 //! The facade says how: the order the sides of a stack of sheets have once they
-//! are together is [`DuplexScan`]'s, and which page is laid on which, where and
-//! how large, is [`Overlay`]'s. What this adds is opening the files the pages are
-//! in and saving the one they come to.
+//! are together is [`DuplexScan`]'s, which page is laid on which, where and how
+//! large, is [`Overlay`]'s, and what stands where on a sheet is said by the layouts
+//! of [`tinker_pdf::impose`]. What this adds is opening the files the pages are in
+//! and saving the one they come to.
 
+use tinker_pdf::geometry::{Insets, PaperSize};
+use tinker_pdf::impose::{self, Booklet, Grid, Order, Poster, PosterSize, Sheet, Tiles};
 use tinker_pdf::overlay::{Overlay, PageMap};
 use tinker_pdf::page_ranges::{BackOrder, DuplexScan, PageRanges};
-use tinker_pdf::WriteOptions;
+use tinker_pdf::{Document, WriteOptions};
 
-use super::{check, needs_out, only_input, open_input, pages, plural, rewrite, save_to, takes};
+use super::furniture::{finite, pair, parsed, read, Furniture};
+use super::{
+    check, needs_out, only_input, open_input, pages, plural, rewrite, save_to, takes, within,
+};
 use crate::{page_list, Options};
 
 /// The flags of this module's commands, as they were given.
@@ -21,6 +28,84 @@ pub(crate) struct Assembly {
     laid: Option<PageRanges>,
     /// `--repeat LIST`: the ones that are laid again and again after those.
     repeat: Option<PageRanges>,
+    /// `--n-up N`, `--grid CxR`, `--booklet`, `--tiles CxR` or `--poster SIZE`.
+    layout: Option<Layout>,
+    /// `--paper SIZE`: how large a sheet is.
+    paper: Option<PaperSize>,
+    /// `--turn auto|never`: whether the paper may be turned.
+    turns: Option<bool>,
+    /// `--columns-first`.
+    columns_first: bool,
+    /// `--right-to-left`.
+    right_to_left: bool,
+    /// `--gap G`, both ways, or `--gap X,Y`, in points.
+    gap: Option<[f64; 2]>,
+    /// `--border W`, in points.
+    border: Option<f64>,
+    /// `--overlap W`, in points.
+    overlap: Option<f64>,
+    /// `--no-marks`.
+    no_marks: bool,
+}
+
+/// How pages are put on sheets, and what says how many of them.
+#[derive(Clone, Copy, Debug)]
+enum Layout {
+    NUp(u32),
+    Grid([u32; 2]),
+    Booklet,
+    Tiles([u32; 2]),
+    Poster(PosterSize),
+}
+
+/// The flags a [`Grid`] has.
+const GRID: [&str; 11] = [
+    "--paper",
+    "--turn",
+    "--margins",
+    "--gap",
+    "--columns-first",
+    "--right-to-left",
+    "--border",
+    "--scale",
+    "--fit",
+    "--cover",
+    "--at",
+];
+
+impl Layout {
+    /// The flag that asks for it, and those that say more of it.
+    fn flags(&self) -> (&'static str, &'static [&'static str]) {
+        match self {
+            Layout::NUp(_) => ("--n-up", &GRID),
+            Layout::Grid(_) => ("--grid", &GRID),
+            Layout::Booklet => (
+                "--booklet",
+                &[
+                    "--paper",
+                    "--margins",
+                    "--gap",
+                    "--right-to-left",
+                    "--border",
+                    "--scale",
+                    "--fit",
+                    "--cover",
+                ],
+            ),
+            Layout::Tiles(_) => ("--tiles", &["--columns-first", "--right-to-left"]),
+            Layout::Poster(_) => (
+                "--poster",
+                &[
+                    "--paper",
+                    "--turn",
+                    "--margins",
+                    "--overlap",
+                    "--at",
+                    "--no-marks",
+                ],
+            ),
+        }
+    }
 }
 
 impl Assembly {
@@ -48,10 +133,176 @@ impl Assembly {
             }
             "--stamp-pages" => self.laid = Some(page_list(flag, &value()?)?),
             "--repeat" => self.repeat = Some(page_list(flag, &value()?)?),
+            "--n-up" | "--grid" | "--booklet" | "--tiles" | "--poster" => {
+                let several = "a number `CxR` of columns and rows";
+                let layout = match flag {
+                    "--n-up" => Layout::NUp(read(flag, &value()?, "a number of pages", parsed)?),
+                    "--grid" => Layout::Grid(read(flag, &value()?, several, columns_and_rows)?),
+                    "--tiles" => Layout::Tiles(read(flag, &value()?, several, columns_and_rows)?),
+                    "--poster" => {
+                        let what = "how many times as large, a size of paper, or a number `CxR` \
+                                    of sheets";
+                        Layout::Poster(read(flag, &value()?, what, poster_size)?)
+                    }
+                    _ => Layout::Booklet,
+                };
+                let kind = std::mem::discriminant(&layout);
+                let had = self.layout.as_ref().map(std::mem::discriminant);
+                if had.is_some_and(|had| had != kind) {
+                    return Err(
+                        "choose one of --n-up, --grid, --booklet, --tiles and --poster".to_string(),
+                    );
+                }
+                self.layout = Some(layout);
+            }
+            "--paper" => {
+                let what = "the name of a size of paper, or `WIDTHxHEIGHT` in `mm`, `in` or `pt`";
+                self.paper = Some(read(flag, &value()?, what, paper_size)?);
+            }
+            "--turn" => {
+                let turns = |raw: &str| match raw {
+                    "auto" => Some(true),
+                    "never" => Some(false),
+                    _ => None,
+                };
+                self.turns = Some(read(flag, &value()?, "`auto` or `never`", turns)?);
+            }
+            "--columns-first" => self.columns_first = true,
+            "--right-to-left" => self.right_to_left = true,
+            "--gap" => {
+                let gap = |raw: &str| match raw.contains(',') {
+                    true => pair(raw, finite),
+                    false => finite(raw).map(|gap| [gap; 2]),
+                };
+                let what = "a length in points, or two `X,Y`";
+                self.gap = Some(read(flag, &value()?, what, gap)?);
+            }
+            "--border" => self.border = Some(read(flag, &value()?, "a width in points", finite)?),
+            "--overlap" => self.overlap = Some(read(flag, &value()?, "a width in points", finite)?),
+            "--no-marks" => self.no_marks = true,
             _ => return Ok(false),
         }
         Ok(true)
     }
+
+    /// The sheets with `pages` of `document` on them as `layout` has them, but
+    /// for what else was given, here and among what says how something is laid.
+    fn sheets(
+        &self,
+        layout: Layout,
+        laid: &Furniture,
+        document: &Document,
+        pages: &[u32],
+    ) -> Result<Vec<Sheet>, String> {
+        let paper = || {
+            let (flag, _) = layout.flags();
+            let paper = self.paper;
+            paper.ok_or_else(|| format!("impose {flag} needs --paper SIZE, the paper it is for"))
+        };
+        let margins = laid.margins.map(|[left, bottom, right, top]| Insets {
+            left,
+            bottom,
+            right,
+            top,
+        });
+        let order = match self.columns_first {
+            true => Order::Columns,
+            false => Order::Rows,
+        };
+        let grid = |usual: Grid| {
+            let grid = Grid {
+                paper: self.paper,
+                turns: self.turns.unwrap_or(usual.turns),
+                order,
+                right_to_left: self.right_to_left,
+                margins: margins.unwrap_or(usual.margins),
+                gaps: self.gap.unwrap_or(usual.gaps),
+                scale: laid.scale.unwrap_or(usual.scale),
+                at: laid.at.unwrap_or(usual.at),
+                border: self.border,
+                ..usual
+            };
+            grid.sheets(document, pages)
+        };
+        let sheets = match layout {
+            Layout::NUp(count) => grid(Grid::n_up(count, paper()?)),
+            Layout::Grid([columns, rows]) => grid(Grid::of(columns, rows)),
+            Layout::Booklet => {
+                let usual = Booklet::on(PaperSize::A4);
+                let gap = match self.gap {
+                    Some([across, up]) if across != up => {
+                        return Err(
+                            "impose --booklet has one --gap, that between the two pages \
+                                    of a side"
+                                .to_string(),
+                        );
+                    }
+                    Some([across, _]) => across,
+                    None => usual.gap,
+                };
+                let booklet = Booklet {
+                    paper: self.paper,
+                    right_to_left: self.right_to_left,
+                    margins: margins.unwrap_or(usual.margins),
+                    gap,
+                    scale: laid.scale.unwrap_or(usual.scale),
+                    border: self.border,
+                };
+                booklet.sheets(document, pages)
+            }
+            Layout::Tiles([columns, rows]) => {
+                let usual = Tiles::of(columns, rows);
+                let tiles = Tiles {
+                    order,
+                    right_to_left: self.right_to_left,
+                    ..usual
+                };
+                tiles.sheets(document, pages)
+            }
+            Layout::Poster(size) => {
+                let usual = Poster::of(size, paper()?);
+                let poster = Poster {
+                    turns: self.turns.unwrap_or(usual.turns),
+                    margins: margins.unwrap_or(usual.margins),
+                    overlap: self.overlap.unwrap_or(usual.overlap),
+                    at: laid.at.unwrap_or(usual.at),
+                    marks: !self.no_marks,
+                    ..usual
+                };
+                poster.sheets(document, pages)
+            }
+        };
+        sheets.map_err(|error| error.to_string())
+    }
+}
+
+/// `CxR`: how many side by side, and how many one above the other.
+fn columns_and_rows(raw: &str) -> Option<[u32; 2]> {
+    let (columns, rows) = raw.split_once('x')?;
+    Some([parsed(columns)?, parsed(rows)?])
+}
+
+/// A size of paper by its name, or by its sides and the unit they are in.
+fn paper_size(raw: &str) -> Option<PaperSize> {
+    let sides = |unit: &str| {
+        let (width, height) = raw.strip_suffix(unit)?.split_once('x')?;
+        Some((finite(width)?, finite(height)?))
+    };
+    let metric = sides("mm").map(|(width, height)| PaperSize::millimetres(width, height));
+    let inches = || sides("in").map(|(width, height)| PaperSize::inches(width, height));
+    let points = || sides("pt").map(|(width, height)| PaperSize { width, height });
+    let measured = metric.or_else(inches).or_else(points);
+    measured.or_else(|| PaperSize::named(raw))
+}
+
+/// How large a poster is: so many times as large as the page, as large as paper,
+/// or as large as so many sheets.
+fn poster_size(raw: &str) -> Option<PosterSize> {
+    if let Some(times) = finite(raw) {
+        return Some(PosterSize::Times(times));
+    }
+    let sheets = columns_and_rows(raw).map(|[columns, rows]| PosterSize::Sheets { columns, rows });
+    sheets.or_else(|| paper_size(raw).map(PosterSize::Within))
 }
 
 /// `tpdf collate <scan.pdf> [--backs ORDER] --out FILE`, or `tpdf collate
@@ -187,6 +438,41 @@ pub(crate) fn overlay(options: &Options) -> Result<Vec<String>, String> {
     Ok(lines)
 }
 
+/// `tpdf impose <file.pdf> --out FILE [--pages LIST]` with one of `--n-up N`,
+/// `--grid CxR`, `--booklet`, `--tiles CxR` and `--poster SIZE`, and what else is
+/// said of it: the pages on sheets of paper as that layout has them
+/// ([`impose::impose`]), each side of a sheet a page of the new document.
+pub(crate) fn impose(options: &Options) -> Result<Vec<String>, String> {
+    let asked = &options.assembly;
+    let layout = asked.layout.ok_or(
+        "impose needs one of --n-up N, --grid CxR, --booklet, --tiles CxR and --poster SIZE",
+    )?;
+    let (flag, more) = layout.flags();
+    let own = [&["--page", "--pages", flag], more].concat();
+    takes(options, &format!("impose {flag}"), &own)?;
+    let out = needs_out(options, "impose", "FILE")?;
+    let path = only_input(options, "impose")?;
+    let doc = open_input(path, options)?;
+    let inputs = [(path, doc.is_encrypted())];
+    check(&doc.editor(), &rewrite(), &inputs, "imposing it")?;
+    // A page that is named twice stands on the sheets twice.
+    let listed = options.listed.clone().unwrap_or_default();
+    within(&listed, doc.page_count(), path)?;
+    let listed = listed.pages(doc.page_count());
+    let failed = |error: String| format!("{path}: {error}");
+    let sheets = asked.sheets(layout, &options.furniture, &doc, &listed);
+    let sheets = sheets.map_err(failed)?;
+    let editor = impose::impose(&doc, &sheets);
+    let mut editor = editor.map_err(|error| failed(error.to_string()))?;
+    let mut lines = vec![format!(
+        "  {path}: {} on {}",
+        pages(listed.len()),
+        plural(sheets.len(), "side", "sides")
+    )];
+    lines.extend(save_to(options, &mut editor, out, rewrite())?);
+    Ok(lines)
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::tests::{
@@ -196,7 +482,7 @@ mod tests {
     use super::super::{encrypt, rotate};
     use super::*;
     use crate::written_support::authored;
-    use tinker_pdf::overlay::Scale;
+    use tinker_pdf::impose::Scale;
     use tinker_pdf::{DocumentBuilder, ImageData};
 
     /// What a scanner reads of a side of a sheet.
@@ -480,5 +766,323 @@ mod tests {
         let args = ["a.pdf", "--repeat", "3-1x"].map(str::to_string);
         let wrong = Options::parse(&args).err().expect("no list");
         assert!(wrong.starts_with("`--repeat 3-1x`: "), "{wrong}");
+    }
+
+    /// What the command puts on sheets of the committed files is what the same
+    /// layout gives through the facade, to the byte, for every layout by itself
+    /// and with all that can be said of it.
+    #[test]
+    fn impose_does_what_the_facade_does() {
+        let dir = scratch("impose");
+        type Sheets = Box<dyn Fn(&Document, &[u32]) -> Vec<Sheet>>;
+        let margins = Insets {
+            left: 20.0,
+            bottom: 10.0,
+            right: 5.5,
+            top: 0.0,
+        };
+        let laid: Vec<(&[&str], Sheets)> = vec![
+            (
+                &["--n-up", "4", "--paper", "A4"],
+                Box::new(|doc, pages| {
+                    let grid = Grid::n_up(4, PaperSize::A4);
+                    grid.sheets(doc, pages).expect("sheets")
+                }),
+            ),
+            (
+                &[
+                    "--n-up",
+                    "2",
+                    "--paper",
+                    "8.5x14in",
+                    "--turn",
+                    "never",
+                    "--margins",
+                    "20,10,5.5,0",
+                    "--gap",
+                    "6,4.5",
+                    "--columns-first",
+                    "--right-to-left",
+                    "--border",
+                    "0.5",
+                    "--fit",
+                    "0.75",
+                    "--at",
+                    "0,1",
+                    "--pages",
+                    "last,1",
+                ],
+                Box::new(move |doc, pages| {
+                    let grid = Grid {
+                        turns: false,
+                        margins,
+                        gaps: [6.0, 4.5],
+                        order: Order::Columns,
+                        right_to_left: true,
+                        border: Some(0.5),
+                        scale: Scale::Within(0.75),
+                        at: [0.0, 1.0],
+                        ..Grid::n_up(2, PaperSize::inches(8.5, 14.0))
+                    };
+                    let pages = [pages[pages.len() - 1], pages[0]];
+                    grid.sheets(doc, &pages).expect("sheets")
+                }),
+            ),
+            (
+                &["--grid", "2x3"],
+                Box::new(|doc, pages| Grid::of(2, 3).sheets(doc, pages).expect("sheets")),
+            ),
+            (
+                &[
+                    "--grid", "3x1", "--paper", "a3", "--turn", "auto", "--gap", "7", "--cover",
+                ],
+                Box::new(|doc, pages| {
+                    let grid = Grid {
+                        paper: PaperSize::named("A3"),
+                        turns: true,
+                        gaps: [7.0; 2],
+                        scale: Scale::Cover,
+                        ..Grid::of(3, 1)
+                    };
+                    grid.sheets(doc, pages).expect("sheets")
+                }),
+            ),
+            (
+                &["--booklet"],
+                Box::new(|doc, pages| {
+                    let booklet = Booklet {
+                        paper: None,
+                        ..Booklet::on(PaperSize::A4)
+                    };
+                    booklet.sheets(doc, pages).expect("sheets")
+                }),
+            ),
+            (
+                &[
+                    "--booklet",
+                    "--paper",
+                    "210x297mm",
+                    "--margins",
+                    "20,10,5.5,0",
+                    "--gap",
+                    "14",
+                    "--right-to-left",
+                    "--border",
+                    "1",
+                    "--scale",
+                    "0.5",
+                ],
+                Box::new(move |doc, pages| {
+                    let booklet = Booklet {
+                        margins,
+                        gap: 14.0,
+                        right_to_left: true,
+                        border: Some(1.0),
+                        scale: Scale::Times(0.5),
+                        ..Booklet::on(PaperSize::A4)
+                    };
+                    booklet.sheets(doc, pages).expect("sheets")
+                }),
+            ),
+            (
+                &["--tiles", "2x2", "--columns-first", "--right-to-left"],
+                Box::new(|doc, pages| {
+                    let tiles = Tiles {
+                        order: Order::Columns,
+                        right_to_left: true,
+                        ..Tiles::of(2, 2)
+                    };
+                    tiles.sheets(doc, pages).expect("sheets")
+                }),
+            ),
+            (
+                &["--poster", "1.5", "--paper", "letter"],
+                Box::new(|doc, pages| {
+                    let poster = Poster::of(PosterSize::Times(1.5), PaperSize::LETTER);
+                    poster.sheets(doc, pages).expect("sheets")
+                }),
+            ),
+            (
+                &[
+                    "--poster",
+                    "2x1",
+                    "--paper",
+                    "300x400pt",
+                    "--turn",
+                    "never",
+                    "--margins",
+                    "20,10,5.5,0",
+                    "--overlap",
+                    "12",
+                    "--at",
+                    "0,0",
+                    "--no-marks",
+                ],
+                Box::new(move |doc, pages| {
+                    let size = PosterSize::Sheets {
+                        columns: 2,
+                        rows: 1,
+                    };
+                    let poster = Poster {
+                        turns: false,
+                        margins,
+                        overlap: 12.0,
+                        at: [0.0; 2],
+                        marks: false,
+                        ..Poster::of(
+                            size,
+                            PaperSize {
+                                width: 300.0,
+                                height: 400.0,
+                            },
+                        )
+                    };
+                    poster.sheets(doc, pages).expect("sheets")
+                }),
+            ),
+            (
+                &["--poster", "A2", "--paper", "A4"],
+                Box::new(|doc, pages| {
+                    let size = PosterSize::Within(PaperSize::named("a2").expect("paper"));
+                    let poster = Poster::of(size, PaperSize::A4);
+                    poster.sheets(doc, pages).expect("sheets")
+                }),
+            ),
+        ];
+        for name in FURNISHED {
+            let source = fixture(name);
+            let original = reopen(&source, None);
+            let every: Vec<u32> = (0..original.page_count()).collect();
+            for (at, (args, sheets)) in laid.iter().enumerate() {
+                let out = format!("{dir}/{at}-{name}");
+                let asked = [&[&source, "--out", &out], *args].concat();
+                let lines = super::impose(&parse(&asked)).expect("it is imposed");
+                let sheets = sheets(&original, &every);
+                let on = match args.contains(&"--pages") {
+                    true => 2,
+                    false => every.len(),
+                };
+                let sides = plural(sheets.len(), "side", "sides");
+                assert_eq!(lines[0], format!("  {source}: {} on {sides}", pages(on)));
+
+                let editor = tinker_pdf::impose::impose(&original, &sheets);
+                let bytes = std::fs::read(&out).expect("it is written");
+                let facade = facade(&mut editor.expect("they are drawn"));
+                assert!(bytes == facade, "{name}, {args:?}");
+                authored("sheets", bytes);
+                assert_eq!(reopen(&out, None).page_count() as usize, sheets.len());
+            }
+        }
+    }
+
+    /// Nothing is written where no layout is asked for, or two are, where one
+    /// needs paper or has no use for a flag, and where no page fits.
+    #[test]
+    fn impose_refuses_what_it_cannot_lay_out() {
+        let dir = scratch("impose-refused");
+        let out = format!("{dir}/out.pdf");
+        let source = fixture("outline-3level.pdf");
+        let refused = |args: &[&str]| {
+            let args = [&[source.as_str(), "--out", &out], args].concat();
+            super::impose(&parse(&args)).expect_err("it is refused")
+        };
+        for (args, says) in [
+            (&["--pages", "1"][..], "impose needs one of --n-up N, "),
+            (&["--n-up", "4"], "impose --n-up needs --paper SIZE"),
+            (&["--poster", "2"], "impose --poster needs --paper SIZE"),
+            (
+                &["--tiles", "2x2", "--paper", "A4"],
+                "impose --tiles takes no --paper",
+            ),
+            (
+                &["--booklet", "--columns-first"],
+                "impose --booklet takes no --columns-first",
+            ),
+            (
+                &["--booklet", "--gap", "3,4"],
+                "impose --booklet has one --gap, ",
+            ),
+            (
+                &["--grid", "2x2", "--no-marks"],
+                "impose --grid takes no --no-marks",
+            ),
+        ] {
+            let error = refused(args);
+            assert!(error.contains(says), "{error}");
+        }
+        for args in [
+            &["--grid", "0x2"][..],
+            &["--n-up", "2", "--paper", "A6", "--margins", "200"],
+            &["--grid", "2x2", "--gap", "-1"],
+            &["--tiles", "1x1", "--pages", "99"],
+        ] {
+            let error = refused(args);
+            assert!(error.starts_with(&source), "{error}");
+        }
+        let locked = fixture("encrypted-aes256.pdf");
+        let args = [
+            &locked,
+            "--password",
+            "open-sesame",
+            "--booklet",
+            "--out",
+            &out,
+        ];
+        let error = super::impose(&parse(&args)).expect_err("it would be written open");
+        assert!(error.contains(&locked), "{error}");
+        assert!(!std::path::Path::new(&out).exists());
+
+        for (args, says) in [
+            (
+                &["--n-up", "2", "--booklet"][..],
+                "choose one of --n-up, --grid, --booklet, --tiles and --poster",
+            ),
+            (&["--n-up", "two"], "`--n-up two` is not a number of pages"),
+            (
+                &["--tiles", "2"],
+                "`--tiles 2` is not a number `CxR` of columns and rows",
+            ),
+            (
+                &["--paper", "210x297"],
+                "`--paper 210x297` is not the name of a size of paper",
+            ),
+            (&["--turn", "yes"], "`--turn yes` is not `auto` or `never`"),
+            (
+                &["--gap", "1,2,3"],
+                "`--gap 1,2,3` is not a length in points",
+            ),
+        ] {
+            let args = args.iter().map(|arg| (*arg).to_string());
+            let error = Options::parse(&args.collect::<Vec<_>>())
+                .err()
+                .expect("no such");
+            assert!(error.starts_with(says), "{error}");
+        }
+    }
+
+    /// A size of paper is a name or two sides in a unit, and a poster's size one
+    /// of those, a number of times or a number of sheets.
+    #[test]
+    fn sizes_are_read_as_they_are_meant() {
+        assert_eq!(paper_size("A4"), Some(PaperSize::A4));
+        assert_eq!(paper_size("210x297mm"), Some(PaperSize::A4));
+        assert_eq!(paper_size("8.5x11in"), Some(PaperSize::LETTER));
+        let [width, height] = [595.0, 842.0];
+        assert_eq!(paper_size("595x842pt"), Some(PaperSize { width, height }));
+        for raw in ["", "x", "210x297", "210mm", "mm", "ax4mm", "infx1in", "A11"] {
+            assert_eq!(paper_size(raw), None, "{raw}");
+        }
+        assert_eq!(poster_size("2.5"), Some(PosterSize::Times(2.5)));
+        let (columns, rows) = (3, 2);
+        assert_eq!(
+            poster_size("3x2"),
+            Some(PosterSize::Sheets { columns, rows })
+        );
+        assert_eq!(poster_size("a4"), Some(PosterSize::Within(PaperSize::A4)));
+        assert_eq!(
+            poster_size("3x2mm").map(|size| matches!(size, PosterSize::Within(_))),
+            Some(true)
+        );
+        assert_eq!(poster_size("large"), None);
     }
 }

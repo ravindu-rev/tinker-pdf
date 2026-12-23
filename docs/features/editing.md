@@ -3377,7 +3377,9 @@ order given, `convert` is a save of what `Document::open_with` opened, with
 `attach` is `attach_file`, `stamp` is `import_pages_as_forms` of one page, as
 large on paper as it is by itself, and then `stamp` per page, `overlay` is one
 `Overlay` of the pages of `--stamp`'s file by the map that `--stamp-pages`,
-`--repeat` and `--pages` name, `sanitise` is
+`--repeat` and `--pages` name, `impose` is the sheets of the layout that `--n-up`,
+`--grid`, `--booklet`, `--tiles` or `--poster` names, drawn by `impose::impose`,
+`sanitise` is
 `sanitise` with each flag one `Sanitise` field and `--all` `Sanitise::ALL` (no
 flag at all is refused, since the facade's `Sanitise::default()` is nothing),
 `clean` is `clean::apply` with each flag one
@@ -3803,7 +3805,9 @@ password that opens it.
   (`booklets_order_and_place`). A tile is the picture of its region of the page,
   byte for byte (`tiles_render_as_their_regions`). The sheets of a poster have the
   strip asked for in common, and their marks stand where the test works them out
-  (`posters_overlap_and_mark`).
+  (`posters_overlap_and_mark`). `tpdf impose` writes the file the facade does for
+  every layout (`impose_does_what_the_facade_does`), and the determinism suite
+  holds the bytes and the pixels of a sheet ([determinism](determinism.md)).
 - `crates/tinker-pdf/tests/page_maps.rs` — maps of every kind over documents of
   several lengths put the page expected on each page and on no other, over what
   it draws and under it, by the forms it has and by the picture

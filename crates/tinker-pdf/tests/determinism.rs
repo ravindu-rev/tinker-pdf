@@ -13914,3 +13914,95 @@ fn an_overlaid_document_is_the_same_on_every_target() {
          const OVERLAID_DOCUMENT: &str = \"{hash}\";\n"
     );
 }
+
+// ---- pages on a sheet of paper (ED-08) ---------------------------------------------
+
+/// What `an_imposed_sheet_is_the_same_on_every_target` hashes: the saved document
+/// of one sheet and its pixels, recorded from the first target it runs on, which
+/// prints the line to paste, and held on every other.
+const IMPOSED_SHEET: &str = "dedd67c2aacc7d9ae6ef80f94bf34b19c48302da5a800b969748db5c00ff1bce";
+
+/// **Pages put on a sheet are the same bytes and the same pixels on every
+/// target** (ED-08.6): four pages of three sizes, one of them turned and one
+/// cropped, on one side of A4 paper with margins and gaps, a line around each,
+/// and with crop marks and registration marks as a poster's sheets have them. The
+/// document is saved and the sheet rendered. What it holds is where each page is
+/// put, which is worked out of the sizes of the paper and of the pages, how its
+/// marks are drawn, and what of each page is brought along. Before it hashes, it
+/// holds the sheet to have four pages and every kind of mark.
+#[test]
+fn an_imposed_sheet_is_the_same_on_every_target() {
+    use tinker_pdf::geometry::{Insets, PaperSize};
+    use tinker_pdf::impose::{impose, Grid, Mark, Poster, PosterSize};
+
+    let mut builder = DocumentBuilder::new();
+    for (number, [width, height]) in [[200.0, 150.0], [120.0, 180.0], [200.0, 150.0], [90.0, 90.0]]
+        .into_iter()
+        .enumerate()
+    {
+        let mut page = builder.begin_page(width, height);
+        page.fill_rect(8.0, 8.0, width / 2.0, height / 3.0, 0.2 * number as f64);
+        page.raw(
+            b"0.8 0.3 0.1 rg 60 40 m 90 88 30 80 20 60 c h f 0 0.4 0.7 RG 3 w 10 80 m 80 12 l S",
+        );
+        if number == 1 {
+            page.set_rotation(90);
+        }
+        if number == 2 {
+            page.set_crop_box(12.0, 9.0, 180.0, 140.0);
+        }
+        builder.push_page(page);
+    }
+    let input = built("the imposition fingerprint's document", builder);
+    let document = Document::open(input).expect("it opens");
+    let every = [0, 1, 2, 3];
+
+    let grid = Grid {
+        margins: Insets::all(30.0),
+        gaps: [11.0, 7.5],
+        border: Some(0.75),
+        ..Grid::n_up(4, PaperSize::A4)
+    };
+    let mut sheets = grid.sheets(&document, &every).expect("a sheet");
+    assert_eq!(sheets.len(), 1);
+    let poster = Poster {
+        margins: Insets::all(30.0),
+        ..Poster::of(
+            PosterSize::Sheets {
+                columns: 2,
+                rows: 2,
+            },
+            sheets[0].paper,
+        )
+    };
+    let cut = poster.sheets(&document, &every[..1]).expect("sheets");
+    sheets[0].marks.extend(cut[0].marks.iter().copied());
+    sheets[0].trim = cut[0].trim;
+    assert_eq!(sheets[0].pages.len(), 4);
+    let many = |kind: fn(&Mark) -> bool| sheets[0].marks.iter().filter(|mark| kind(mark)).count();
+    assert_eq!(many(|mark| matches!(mark, Mark::Border { .. })), 4);
+    assert_eq!(many(|mark| matches!(mark, Mark::Crop { .. })), 8);
+    assert_eq!(many(|mark| matches!(mark, Mark::Registration { .. })), 4);
+
+    let editor = impose(&document, &sheets).expect("it is drawn");
+    let saved = editor.save(&tinker_pdf::WriteOptions::default());
+    let made = written_support::authored("the imposition fingerprint's file", saved.clone());
+    let options = RenderOptions {
+        scale: 1.5,
+        ..RenderOptions::default()
+    };
+    let bitmap = made.page(0).expect("the sheet").render(&options);
+    let mut hashed = saved;
+    hashed.extend_from_slice(&bitmap.width.to_be_bytes());
+    hashed.extend_from_slice(&bitmap.height.to_be_bytes());
+    hashed.extend_from_slice(&bitmap.data);
+
+    let hash = sha(&hashed);
+    assert_eq!(
+        hash, IMPOSED_SHEET,
+        "the sheet is not what it was. If two targets disagree, this is a \
+         determinism bug; if how pages are placed, written or drawn changed on \
+         purpose, read the sheet first, then paste:\n\n\
+         const IMPOSED_SHEET: &str = \"{hash}\";\n"
+    );
+}

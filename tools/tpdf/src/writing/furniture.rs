@@ -40,7 +40,7 @@ pub(crate) struct Furniture {
     /// `--color RRGGBB`.
     color: Option<[f64; 3]>,
     /// `--margins N` or `--margins LEFT,BOTTOM,RIGHT,TOP`, in points.
-    margins: Option<[f64; 4]>,
+    pub(super) margins: Option<[f64; 4]>,
     /// `--date YYYY-MM-DD`, or with a time after a `T`.
     date: Option<Date>,
     /// `--odd` or `--even`.
@@ -771,7 +771,7 @@ fn file_name(path: &str) -> String {
 }
 
 /// `raw`, which `flag` was given, as `reads` reads it.
-fn read<T>(
+pub(super) fn read<T>(
     flag: &str,
     raw: &str,
     what: &str,
@@ -780,11 +780,11 @@ fn read<T>(
     reads(raw).ok_or_else(|| format!("`{flag} {raw}` is not {what}"))
 }
 
-fn parsed<T: FromStr>(raw: &str) -> Option<T> {
+pub(super) fn parsed<T: FromStr>(raw: &str) -> Option<T> {
     raw.parse().ok()
 }
 
-fn finite(raw: &str) -> Option<f64> {
+pub(super) fn finite(raw: &str) -> Option<f64> {
     parsed(raw.trim()).filter(|number: &f64| number.is_finite())
 }
 
@@ -808,7 +808,7 @@ fn part(raw: &str) -> Option<f64> {
 }
 
 /// Two of what `reads` reads, with a comma between.
-fn pair(raw: &str, reads: impl Fn(&str) -> Option<f64>) -> Option<[f64; 2]> {
+pub(super) fn pair(raw: &str, reads: impl Fn(&str) -> Option<f64>) -> Option<[f64; 2]> {
     let (first, second) = raw.split_once(',')?;
     Some([reads(first)?, reads(second)?])
 }

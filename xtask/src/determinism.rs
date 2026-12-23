@@ -763,6 +763,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "an_overlaid_document_is_the_same_on_every_target",
     },
+    // ED-08.6: a sheet with four pages on it, a line around each and marks to cut
+    // and register it by, the saved file and its pixels.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "an_imposed_sheet_is_the_same_on_every_target",
+    },
     // The pixels of a page whose 3D annotations show their artwork, by views
     // that state everything a view can (AN-11b.6).
     Fingerprint {

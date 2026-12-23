@@ -110,7 +110,7 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-08.6 | build | `tpdf impose`, a speed row for imposing 100 generated pages 4-up and a fingerprint of one sheet. | `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/benches/write.rs`, `crates/tinker-pdf/tests/determinism.rs` | `tpdf impose` runs each layout over `testdata/` fixtures to the facade's output; the speed row is in the benchmark set; the fingerprint holds on every K-07 target. | ED-08.3, ED-08.5, MS-04.8, K-07 |
+| ED-08.6b | measure | The wall-clock figure of `write/impose 100 pages 4-up`, taken in the timing phase on the named machine with nothing else running (ruling 15) by MS-04.10's fifteen runs, and committed as ruling 16 says. *Note:* Split from ED-08.6 by the owner's timing choice; the operation is in the set, unmeasured, its calls an iteration sized by the instructions a call takes beside `write/rewrite 100 pages`'s and never by a run. It is not in tier P's table and sits at a floor of 1 against the planning baseline's stamps of the same pages; one outside MS-04's window on a run is sized again before its figure is committed. | `crates/tinker-pdf/benches/baseline.json` | The figure is committed and `cargo xtask baseline` holds it. | MS-04.10 |
 
 ## ED-12 — Split strategies
 

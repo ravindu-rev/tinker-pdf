@@ -1,9 +1,10 @@
 //! The write half: `merge`, `convert`, `split`, `collate`, `rotate`,
-//! `encrypt`, `decrypt`, `attach`, `stamp`, `overlay`, `sanitise`, `clean`,
-//! `outline-text`, `header-footer`, `bates` and `watermark` — the commands that
-//! write a document out again — and `create`, which writes one that was not
-//! there. `header-footer`, `bates` and `watermark` are in a module of their own,
-//! [`furniture`], and `collate` and `overlay` are in [`assembly`].
+//! `encrypt`, `decrypt`, `attach`, `stamp`, `overlay`, `impose`, `sanitise`,
+//! `clean`, `outline-text`, `header-footer`, `bates` and `watermark` — the
+//! commands that write a document out again — and `create`, which writes one that
+//! was not there. `header-footer`, `bates` and `watermark` are in a module of
+//! their own, [`furniture`], and `collate`, `overlay` and `impose` are in
+//! [`assembly`].
 //!
 //! Each is a wrapper over the facade (ruling 11): what a command decides,
 //! the facade decides, the two refusals about an encrypted input included
@@ -109,7 +110,7 @@ use crate::{open, prepared, read_file, Options, Reads};
 
 mod assembly;
 mod furniture;
-pub(crate) use assembly::{collate, overlay, Assembly};
+pub(crate) use assembly::{collate, impose, overlay, Assembly};
 pub(crate) use furniture::{bates, header_footer, watermark, Furniture};
 
 /// Where `encrypt` reads its 48 bytes of randomness when `--entropy` names

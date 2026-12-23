@@ -22,6 +22,10 @@ use support::{colour, inputs, Group, Per};
 #[cfg(not(tinker_planning_baseline))]
 use tinker_pdf::clean::{self, CleanOptions};
 #[cfg(not(tinker_planning_baseline))]
+use tinker_pdf::geometry::PaperSize;
+#[cfg(not(tinker_planning_baseline))]
+use tinker_pdf::impose::{impose, Grid};
+#[cfg(not(tinker_planning_baseline))]
 use tinker_pdf::page_objects::{self, Edit, ObjectColor, Reader};
 #[cfg(tinker_planning_baseline)]
 use tinker_pdf::redact::{self, Redaction};
@@ -287,6 +291,59 @@ fn is_cleaned(letters: &Document, saved: Vec<u8>) {
         }
         let after = after.text().plain_text();
         assert_eq!(after.trim_end(), text.trim_end());
+    }
+}
+
+/// `doc` with four of its pages on each side of A4 paper, a line around each, as
+/// the pages of a new document, saved by a rewrite (`tinker_pdf::impose`).
+#[cfg(not(tinker_planning_baseline))]
+fn imposed(doc: &Document) -> Vec<u8> {
+    let grid = Grid {
+        border: Some(0.5),
+        ..Grid::n_up(4, PaperSize::A4)
+    };
+    let pages: Vec<u32> = (0..doc.page_count()).collect();
+    let sheets = grid.sheets(doc, &pages).expect("the pages are laid out");
+    let editor = impose(doc, &sheets).expect("the sheets are drawn");
+    editor.save(&rewrite())
+}
+
+/// The planning baseline lays no page out: its arm stamps the pages, each a form
+/// of its own, in the four places of blank sheets that are there already, half as
+/// large and without a line, and saves the same way.
+#[cfg(tinker_planning_baseline)]
+fn imposed(doc: &Document) -> Vec<u8> {
+    let mut blank = tinker_pdf::DocumentBuilder::new();
+    for _ in 0..doc.page_count().div_ceil(4) {
+        blank.add_page(595.0, 842.0, |_| {});
+    }
+    let sheets = Document::open(blank.finish()).expect("the blank sheets open");
+    let mut editor = sheets.editor();
+    for page in 0..doc.page_count() {
+        let place = page % 4;
+        let across = 297.5 * f64::from(place % 2);
+        let up = 421.0 * f64::from(1 - place / 2);
+        let form = editor
+            .import_page_as_form(doc.cos(), page, Some([0.5, 0.0, 0.0, 0.5, across, up]))
+            .expect("the page imports");
+        editor
+            .stamp(page / 4, form, tinker_pdf::StampPlacement::Over)
+            .expect("the sheet is there");
+    }
+    editor.save(&rewrite())
+}
+
+/// What [`imposed`] saved, checked untimed: a quarter as many sheets as `doc` has
+/// pages, each with the text of the four that stand on it, in their order.
+fn is_imposed(saved: Vec<u8>, doc: &Document) {
+    let sheets = Document::open(saved).expect("the sheets reopen");
+    assert_eq!(sheets.page_count(), doc.page_count().div_ceil(4));
+    for (at, sheet) in sheets.pages().iter().enumerate() {
+        let text = sheet.text().plain_text();
+        for page in 4 * at..4 * at + 4 {
+            let line = format!("Page {page}, line 0: ");
+            assert!(text.contains(&line), "sheet {at} has page {page}: {text}");
+        }
     }
 }
 
@@ -638,6 +695,21 @@ fn write(c: &mut Criterion) {
         op.iter(move || {
             for _ in 0..10 {
                 black_box(cleaned(letters));
+            }
+        });
+    });
+
+    // A hundred pages (ED-08.6) four to a side of A4 paper, a line around each,
+    // laid out, drawn as the pages of a new document and saved, 40 times an
+    // iteration. The planning baseline, which lays no page out, stamps them on
+    // blank sheets in its place.
+    group.operation("impose 100 pages 4-up", |op| {
+        let small_100: &Document = &small_100;
+        is_imposed(imposed(small_100), small_100);
+        op.per(Per::Pages(40 * 100));
+        op.iter(move || {
+            for _ in 0..40 {
+                black_box(imposed(small_100));
             }
         });
     });

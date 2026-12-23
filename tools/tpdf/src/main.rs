@@ -124,6 +124,19 @@ takes the image flags too):
                            [--repeat LIST] [--page N | --pages LIST]
                            [--over | --under] [--scale X | --fit X | --cover]
                            [--at X,Y] [--offset X,Y] [--layer NAME]
+  tpdf impose   <file.pdf> --out FILE [--page N | --pages LIST]
+                           with one of these, and the flags that are its own:
+    --n-up N               --paper SIZE [--turn auto|never] [--margins M]
+                           [--gap X,Y] [--columns-first] [--right-to-left]
+                           [--border W] [--scale X | --fit X | --cover]
+                           [--at X,Y]
+    --grid CxR             [--paper SIZE] [the other flags of --n-up]
+    --booklet              [--paper SIZE] [--margins M] [--gap G]
+                           [--right-to-left] [--border W]
+                           [--scale X | --fit X | --cover]
+    --tiles CxR            [--columns-first] [--right-to-left]
+    --poster SIZE          --paper SIZE [--turn auto|never] [--margins M]
+                           [--overlap W] [--at X,Y] [--no-marks]
   tpdf sanitise <file.pdf> --out FILE [--javascript] [--actions]
                            [--embedded-files] [--metadata] [--all]
   tpdf header-footer <file.pdf> --out FILE --font FILE --size N
@@ -485,6 +498,49 @@ writing options:
                `q` given its `Q`; the colours nothing is painted in taken out;
                and what a page's content leaves set or open closed at its end
 
+impose options:
+  --n-up N     that many pages on each side of the paper, as large as fits: as
+               many side by side as one above the other, or as nearly as many as
+               N divides into
+  --grid CxR   C columns of R pages each, as large as they are, on paper as large
+               as they make it unless --paper says another
+  --booklet    two pages on each side, in the order they are read in once the
+               sheets are printed on both sides, laid one on the other and folded
+               down the middle. Without --paper a sheet is as large as two pages
+  --tiles CxR  each page cut into C columns of R pieces, a page for each
+  --poster SIZE
+               each page on several sheets, SIZE as large when they are put
+               together: a number, so many times as large; a size of paper, as
+               large as fits on that; or CxR, as large as fits on that many sheets
+  --paper SIZE the paper: a name, `A4` or `letter`, or `WIDTHxHEIGHT` with its unit,
+               `210x297mm`, `8.5x11in` or `595x842pt`
+  --turn auto|never
+               whether the paper is turned, and with --n-up and --grid the columns
+               made the rows, where that leaves the pages more room or takes fewer
+               sheets (default auto, with --grid never)
+  --margins M  how much of a sheet stays blank at its sides, in points: one number,
+               or four, LEFT,BOTTOM,RIGHT,TOP (default none, with --poster ten
+               millimetres)
+  --gap X,Y    how much stays blank between two columns and between two rows, in
+               points; one number is both, and with --booklet that between the two
+               pages of a side
+  --columns-first
+               the places come one after another down a column and then down the one
+               beside it, and not along a row and then along the one under it
+  --right-to-left
+               the first column is the one at the right; with --booklet, one that
+               opens the other way
+  --border W   a line around each page, so wide, in points (default none)
+  --scale X, --fit X, --cover
+               how large a page is in its place, as with watermark: with --grid as
+               large as it is (the default there), and else as large as fits. What
+               is beyond its place is cut off
+  --at X,Y     where in its place a page stands, or a poster on its sheets, as with
+               watermark
+  --overlap W  how wide a strip of a poster two neighbouring sheets both show, in
+               points (default ten millimetres)
+  --no-marks   no crop marks and no registration marks in a poster's margins
+
 barcode options:
   --scale S    what the bars' own dimensions are multiplied by (default 1, the
                size their post prints); the clear space keeps its length
@@ -732,6 +788,12 @@ fronts in one file and the backs in another. There may be one back fewer than
 there are fronts, the last sheet's; any other difference is refused, since a
 page was fed twice or not at all.
 
+`impose` puts the pages of a file on sheets of paper, and what it writes is a new
+file, with the title and the colours of the old one and without its outline, its
+form and its links: a page on a sheet is a picture of itself. `--pages` has them in
+its order, and one that it names twice is there twice. A booklet is printed on both
+sides, turned at the short edge.
+
 `overlay` lays pages on pages: the first page of the `--stamp` file on the first
 of the file, the second on the second and so on until either ends, or as
 `--stamp-pages`, `--repeat` and `--pages` have it. `--repeat 1` puts a letter on
@@ -821,6 +883,7 @@ fn main() -> ExitCode {
         "attach" => writing::print(&options, writing::attach(&options)),
         "stamp" => writing::print(&options, writing::stamp(&options)),
         "overlay" => writing::print(&options, writing::overlay(&options)),
+        "impose" => writing::print(&options, writing::impose(&options)),
         "sanitise" => writing::print(&options, writing::sanitise(&options)),
         "header-footer" => writing::print(&options, writing::header_footer(&options)),
         "bates" => writing::print(&options, writing::bates(&options)),

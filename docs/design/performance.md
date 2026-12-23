@@ -1486,6 +1486,7 @@ set.
 | `write/no-op incremental save of 100 pages` | pages · 2 000 × 100 | `small(100)`, its editor saved unchanged under `WriteMode::Incremental`, the original bytes its prefix | 0.015 → 0.02; held | ×2 000 | built |
 | `write/edit two objects on each of 100 pages and save` | pages · 5 × 100 | `letters(100)`: every page read into its objects through one `page_objects::Reader`, its band recoloured and its stamp removed by `page_objects::apply`, and the editor saved under `WriteMode::Incremental`; held before it is timed to reopen to every page's text without the stamp and to every band in its new colour; the planning baseline, which edits no object, redacts the stamp in its place | not in tier P's table; floor 1, against the planning baseline's redaction of the same pages; a target is the owner's (H-77) | untimed | built |
 | `write/clean 100 pages and save` | pages · 10 × 100 | `letters(100)`: every page's content cleaned by `clean::apply` with its default options, and the editor saved under `WriteMode::Incremental`; held before it is timed to write every page, and to reopen to the text each had; the planning baseline, which cleans nothing, redacts the stamp in its place | not in tier P's table; floor 1, against the planning baseline's redaction of the same pages; a target is the owner's (H-77) | untimed | built |
+| `write/impose 100 pages 4-up` | pages · 40 × 100 | `small(100)`: its pages laid four to a side of A4 paper with a line around each by `impose::Grid::n_up`, drawn as the pages of a new document by `impose::impose`, and that saved under `WriteMode::Rewrite`; held before it is timed to reopen to a quarter as many sheets, each with the text of its four pages; the planning baseline, which lays no page out, stamps the pages as forms on blank sheets in its place | not in tier P's table; floor 1, against the planning baseline's stamps of the same pages; a target is the owner's (H-77) | untimed | built |
 | `write/write a page of colour glyphs` | pages · 10 | the render group's page of colour glyphs, written by `support/colour.rs`'s `colour_page`, each glyph's procedure once a document; held before it is timed to reopen to its lines' text; the planning baseline writes the same lines in the face's outlines in its place | not in tier P's table; floor 1, against the planning baseline's same lines in outlines; a target is the owner's (H-77, H-141) | untimed | built |
 | `write/rewrite 100 pages, CLI` | pages · 26 × 100 | `tpdf merge`, one input | 14.8 → 8; 1.85× | ×26 | built |
 | `write/rewrite 1000 pages, CLI` | pages · 6 × 1 000 | `tpdf merge`, one input | 668 → 60; 11.1× | ×6 | built |
@@ -1517,6 +1518,13 @@ planning baseline changes no object, so its arm does the nearest thing it has:
 it redacts the stamp, which walks every page and writes its content again, and
 recolours nothing. The named machine's entry names the operation unmeasured and
 its window is *untimed*: ED-01.19b takes its figure in the timing phase.
+
+The imposed sheets (ED-08.6, [editing](../features/editing.md), *Imposition*) are
+sized by instructions as the edited letters are. The planning baseline lays no
+page out, so its arm does the nearest thing it has: it imports each page as a form
+and stamps that in its place on a blank sheet. The named machine's entry names the
+operation unmeasured and its window is *untimed*: ED-08.6b takes its figure in the
+timing phase.
 
 **sign**
 

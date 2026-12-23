@@ -635,6 +635,16 @@ a committed value (`OVERLAID_DOCUMENT`): where each is laid and how large, and
 what of a page is brought along. Before it hashes, it holds the map to be the
 pairs of pages it stands for and every page to look otherwise than it did.
 
+**A sheet with pages on it is pinned as a document and as pixels.**
+`an_imposed_sheet_is_the_same_on_every_target` puts four pages of several sizes,
+one of them turned and one cropped, on one side of A4 paper, a line around each,
+with the crop marks and the registration marks of a poster's sheet
+([editing](editing.md), *Imposition*). It saves the document, renders the sheet,
+and holds the SHA-256 of the file and the pixels to a committed value
+(`IMPOSED_SHEET`): where each page is put, which is worked out of the sizes of the
+paper and of the pages, and how the marks are drawn. Before it hashes, it holds
+the sheet to have its four pages and every kind of mark.
+
 **Merged documents are pinned as files and as pictures.**
 `merged_documents_are_the_same_bytes_on_every_target` puts two documents into a
 third through `Merge`, one after its pages and one between them, and saves it
@@ -1078,6 +1088,7 @@ document and its pages' pixels,
 a paginated document and one page's pixels, two numbered documents and a
 page's pixels of each, a watermarked page's document and its pixels for paper
 and for a screen, a document with pages laid on its pages and their pixels,
+a sheet with pages and marks on it and its pixels,
 a page whose 3D annotations show their artwork,
 every annotation's text, the
 inferred reading order with its regions, a document's tables in their four
