@@ -109,6 +109,7 @@ mod objstm;
 mod on_page;
 mod operators;
 mod page_content;
+mod pieces;
 mod repair;
 mod replies;
 mod revisions;

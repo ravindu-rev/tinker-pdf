@@ -1158,7 +1158,9 @@ outside any `/AF` sequence, and the call answers `false`
   go on from page to page, an archival one, placed pages and a page tree of several levels
   (`streamed_documents_match`). `crates/tinker-pdf-cos/src/build/stream.rs`'s own tests
   count the objects the builder holds as each of some thousands of pages ends
-  (`a_page_leaves_the_builder_as_it_is_added`).
+  (`a_page_leaves_the_builder_as_it_is_added`), and
+  `crates/tinker-pdf/tests/streaming_write_memory.rs` the bytes that are live while five
+  thousand are written against a thousand (`a_page_that_is_written_leaves_a_few_bytes`).
 - `crates/tinker-pdf-cos/src/build.rs` carries its unit tests beside the
   code; `crates/tinker-pdf/tests/writer_graphics.rs` and
   `writer_navigation.rs` exercise ExtGStates, patterns, shadings, forms,

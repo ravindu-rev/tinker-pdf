@@ -21,6 +21,7 @@ use super::{
 };
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object};
+use crate::pieces::Pieces;
 
 /// Why a document cannot be written as it is built by the options asked for. Each of them
 /// is of a whole document, which there is not yet, or of one that was there before; a file
@@ -446,7 +447,7 @@ struct Offsets {
     runs: BTreeMap<u32, Run>,
     /// How far each object of a run is from the one before it, run after run, in groups of
     /// seven bits with the lowest first.
-    steps: Vec<u8>,
+    steps: Pieces<u8>,
     /// The first number of the run that is written to, and the last object.
     now: Option<(u32, u32, u64)>,
 }
@@ -512,7 +513,7 @@ impl Offsets {
     /// Every number, ascending, with where its object begins.
     fn iter(&self) -> impl Iterator<Item = (u32, u64)> + '_ {
         self.runs.iter().flat_map(|(first, run)| {
-            let mut steps = self.steps.get(run.steps..).unwrap_or_default().iter();
+            let mut steps = self.steps.from(run.steps);
             let mut at = run.at;
             (0..run.count).map(move |nth| {
                 if nth > 0 {
@@ -543,11 +544,7 @@ impl Offsets {
 }
 
 /// Writes `step` in groups of seven bits, the lowest first.
-fn step(steps: &mut Vec<u8>, mut step: u64) {
-    if steps.len() + 10 > steps.capacity() {
-        // Not as much again: this is what is kept of a file, however long it is.
-        steps.reserve_exact((steps.len() / 8).max(4 << 10));
-    }
+fn step(steps: &mut Pieces<u8>, mut step: u64) {
     while step >= 0x80 {
         steps.push(0x80 | (step & 0x7f) as u8);
         step >>= 7;
@@ -556,12 +553,12 @@ fn step(steps: &mut Vec<u8>, mut step: u64) {
 }
 
 /// The next of the steps that [`step`] wrote.
-fn stepped(steps: &mut std::slice::Iter<'_, u8>) -> u64 {
+fn stepped(steps: &mut impl Iterator<Item = u8>) -> u64 {
     let (mut step, mut shift) = (0u64, 0u32);
     for byte in steps {
         step |= u64::from(byte & 0x7f).checked_shl(shift).unwrap_or(0);
         shift += 7;
-        if *byte < 0x80 {
+        if byte < 0x80 {
             break;
         }
     }

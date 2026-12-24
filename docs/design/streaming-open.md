@@ -1155,8 +1155,11 @@ reserved and has no object at the end is a free one.
 
 Where each object begins is kept as the length of the one before it where the
 numbers follow each other, which they do but for what was reserved ahead, so it is
-a few bytes an object; and the table is written to the sink a piece at a time,
-without being held as text.
+a few bytes an object. That list and the one of the pages' numbers, which are all that
+grow with the document, are kept in pieces that stay where they are as more are
+added (`pieces.rs`): a vector moves all it has each time it grows, and leaves a hole
+of its old size that nothing of the next fits in. The table is written to the sink a
+piece at a time, without being held as text.
 
 #### What is written when
 
@@ -1241,7 +1244,9 @@ pass, so it is that of the whole writer for the same objects in the same order.
    their whole builds do. `a_page_leaves_the_builder_as_it_is_added`
    (`crates/tinker-pdf-cos/src/build/stream.rs`) counts the objects the builder
    holds as each page ends: those the pages share and those that wait, and none of
-   any page before.
+   any page before. `a_page_that_is_written_leaves_a_few_bytes`
+   (`crates/tinker-pdf/tests/streaming_write_memory.rs`) counts the most bytes that are
+   live at once, which are a few more for each page there is more.
 3. **ED-38.4**, the peak. MS-05 has a streamed document of a thousand pages and one
    of ten thousand, and `over_a_page_count` (`crates/tinker-pdf/tests/peak_memory.rs`)
    holds the second to the first's peak, read in the same run, within the tolerance
@@ -1252,7 +1257,7 @@ pass, so it is that of the whole writer for the same objects in the same order.
 | Risk | Mitigation |
 |---|---|
 | An object is written before something changes it | What is registered is never written to again: the builder keeps what it still adds to, a font or an element, out of its objects until the end. A number that is written twice is an error of the writer's, not a second object |
-| Something is kept for every page, and nobody notices | The count of `a_page_leaves_the_builder_as_it_is_added` is of objects, and the peak of ten thousand pages against a thousand is of everything |
+| Something is kept for every page, and nobody notices | The count of `a_page_leaves_the_builder_as_it_is_added` is of objects, that of `a_page_that_is_written_leaves_a_few_bytes` of every byte the allocator gives, and the peak of ten thousand pages against a thousand is of the process |
 | The two builds part, since each has its own order | They write a page, a font and the document's own objects through the same functions; what is the mode's alone is when, and `streamed_documents_match` holds what comes of it |
 | A placed page needs what was copied for one before it, which is written and gone | It is copied again from the page's own document, whose objects all have their copies' numbers, so nothing is written twice |
 

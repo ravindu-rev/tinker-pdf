@@ -16,6 +16,7 @@ use super::{
 };
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
+use crate::pieces::Pieces;
 use crate::store::MutexExt;
 use crate::write::{ObjectSet, SinkRefusal, SinkWriter, WriteOptions, Written};
 
@@ -60,7 +61,7 @@ impl PageFonts {
 pub(super) struct Pages {
     /// The object of each page there is, by its index: before any is written in a document
     /// that is written whole.
-    pub(super) numbers: Vec<u32>,
+    pub(super) numbers: Pieces<u32>,
     /// How many of them are written.
     pub(super) written: usize,
     /// Whether they are all there will be, so that what is not there now never is.
@@ -146,7 +147,7 @@ impl Pages {
     /// The object of page `index`, where the page is there.
     pub(super) fn page(&self, index: usize) -> Option<ObjRef> {
         let num = self.numbers.get(index)?;
-        Some(ObjRef::new(*num, 0))
+        Some(ObjRef::new(num, 0))
     }
 
     /// What names page `index` in another object.
@@ -648,13 +649,7 @@ impl DocumentBuilder {
     /// Gives a number to each of the `count` pages after those that are written.
     pub(super) fn number_pages(&mut self, count: usize, to: &mut Pages) {
         let there = to.numbers.len() - to.written;
-        // Not as many again as there are: this is what is kept of every page.
-        let short = count.saturating_sub(there);
-        if to.numbers.capacity() - to.numbers.len() < short {
-            to.numbers
-                .reserve_exact(short.max(to.numbers.len() / 8).max(64));
-        }
-        for _ in 0..short {
+        for _ in there..count {
             let index = u32::try_from(to.numbers.len()).unwrap_or(u32::MAX);
             to.numbers.push(self.allocate().num);
             to.arrives(Awaited::Page(index));
