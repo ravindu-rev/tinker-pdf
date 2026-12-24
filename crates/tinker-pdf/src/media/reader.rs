@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use tinker_pdf_cos::embedded::{embedded_stream, FILE_KEYS};
 use tinker_pdf_cos::filespec::named_file;
-use tinker_pdf_cos::{limits, CosDocument, Dict, Name, ObjRef, Object, Resolve, Resolver};
+use tinker_pdf_cos::{limits, Action, CosDocument, Dict, Name, ObjRef, Object, Resolve, Resolver};
 
 use super::rendition::{
     ClipData, ClipSection, Criteria, Fit, FloatingWindow, MediaClip, MediaOffset, MediaRendition,
@@ -25,11 +25,13 @@ use crate::measure::name_of;
 /// What a followed value is held by while it is read.
 pub(super) type Held = Option<Arc<Object>>;
 
-const EVENTS: [(AnnotationEvent, &[u8]); 8] = [
+const EVENTS: [(AnnotationEvent, &[u8]); 10] = [
     (AnnotationEvent::CursorEntered, b"E"),
     (AnnotationEvent::CursorLeft, b"X"),
     (AnnotationEvent::ButtonPressed, b"D"),
     (AnnotationEvent::ButtonReleased, b"U"),
+    (AnnotationEvent::FocusGained, b"Fo"),
+    (AnnotationEvent::FocusLost, b"Bl"),
     (AnnotationEvent::PageOpened, b"PO"),
     (AnnotationEvent::PageClosed, b"PC"),
     (AnnotationEvent::PageSeen, b"PV"),
@@ -139,33 +141,42 @@ impl<'r> Reader<'r> {
         self.copies.text(self.doc, dict, key)
     }
 
-    /// The annotation `dict` is, where media play on it: with nothing read of what it has,
-    /// where that cannot be paid for.
+    /// The annotation `dict` is, where media play on it or it has any played: with nothing
+    /// read of what it has, where that cannot be paid for.
     pub(super) fn annotation(
         &mut self,
         annotation: Option<ObjRef>,
         dict: &Dict,
     ) -> Option<MediaAnnotation> {
         let lost = self.lost();
-        let read: fn(&mut Self, &Dict) -> MediaContent =
-            match &*name_of(self.doc, dict, b"Subtype")? {
-                b"Screen" => |reader, dict| MediaContent::Screen(reader.screen(dict)),
-                b"Sound" => |reader, dict| {
-                    let sound = dict.get(reader.doc.intern(b"Sound"));
-                    MediaContent::Sound(sound.and_then(|sound| reader.sound(sound)))
-                },
-                b"Movie" => {
-                    |reader, dict| MediaContent::Movie(Box::new(reader.movie_annotation(dict)))
+        let content = match &*name_of(self.doc, dict, b"Subtype")? {
+            b"Screen" => self.paid(dict, |reader, dict| {
+                MediaContent::Screen(Screen {
+                    title: reader.text(dict, b"T"),
+                    actions: reader.events(dict, false),
+                })
+            }),
+            b"Sound" => self.paid(dict, |reader, dict| {
+                let sound = dict.get(reader.doc.intern(b"Sound"));
+                MediaContent::Sound(sound.and_then(|sound| reader.sound(sound)))
+            }),
+            b"Movie" => self.paid(dict, |reader, dict| {
+                MediaContent::Movie(Box::new(reader.movie_annotation(dict)))
+            }),
+            b"RichMedia" => self.paid(dict, |reader, dict| {
+                MediaContent::RichMedia(Box::new(reader.rich_media(dict)))
+            }),
+            kind => {
+                let events = self.events(dict, kind == b"Widget");
+                let mut actions = events.iter().flat_map(|event| &event.actions);
+                if !actions.any(is_of_media) {
+                    return None;
                 }
-                b"RichMedia" => {
-                    |reader, dict| MediaContent::RichMedia(Box::new(reader.rich_media(dict)))
-                }
-                _ => return None,
-            };
-        self.is_spent = !self.pays(dict, size_of::<MediaAnnotation>());
-        let nothing = Dict::default();
-        let content = read(self, if self.is_spent { &nothing } else { dict });
+                self.paid(dict, |_, _| MediaContent::Trigger(events))
+            }
+        };
         Some(MediaAnnotation {
+            place: None,
             annotation,
             rect: rect_of(self.doc, dict),
             content,
@@ -173,11 +184,27 @@ impl<'r> Reader<'r> {
         })
     }
 
-    fn screen(&mut self, dict: &Dict) -> Screen {
+    /// What `read` makes of the annotation `dict`, or of nothing where that cannot be paid for.
+    fn paid(
+        &mut self,
+        dict: &Dict,
+        read: impl FnOnce(&mut Self, &Dict) -> MediaContent,
+    ) -> MediaContent {
+        self.is_spent = !self.pays(dict, size_of::<MediaAnnotation>());
+        let nothing = Dict::default();
+        read(self, if self.is_spent { &nothing } else { dict })
+    }
+
+    /// What the events of an annotation set off, those that a widget alone has among them where
+    /// it `is_widget`.
+    fn events(&mut self, dict: &Dict, is_widget: bool) -> Vec<EventActions> {
         let doc = self.doc;
-        let title = self.text(dict, b"T");
-        let resolver = self.actions.get_or_insert_with(|| Resolver::new(doc));
         let mut actions = Vec::new();
+        let (activation, additional) = (dict.get(doc.intern(b"A")), dict.get(doc.intern(b"AA")));
+        if activation.is_none() && additional.is_none() {
+            return actions;
+        }
+        let resolver = self.actions.get_or_insert_with(|| Resolver::new(doc));
         let mut take = |event, entry: Option<&Object>| {
             let mut held = None;
             // An array there is a destination to a chain, which `/OpenAction` alone may have.
@@ -188,19 +215,24 @@ impl<'r> Reader<'r> {
             actions.extend(set_off.map(|actions| EventActions { event, actions }));
             is_any
         };
-        let is_activated = take(AnnotationEvent::Activated, dict.get(doc.intern(b"A")));
+        let is_activated = take(AnnotationEvent::Activated, activation);
         let mut held = None;
-        let additional = value(doc, dict, b"AA", &mut held).and_then(Object::as_dict);
+        let additional = additional.and_then(|events| followed(doc, events, &mut held).as_dict());
         for (event, key) in EVENTS {
-            // `/A` stands before `/U` (Table 194).
-            if !(is_activated && event == AnnotationEvent::ButtonReleased) {
+            let is_there = match event {
+                // `/A` stands before `/U` (Table 194).
+                AnnotationEvent::ButtonReleased => !is_activated,
+                AnnotationEvent::FocusGained | AnnotationEvent::FocusLost => is_widget,
+                _ => true,
+            };
+            if is_there {
                 take(
                     event,
                     additional.and_then(|events| events.get(doc.intern(key))),
                 );
             }
         }
-        Screen { title, actions }
+        actions
     }
 
     /// The file that `entry` specifies, where that says which one it is.
@@ -268,6 +300,17 @@ impl<'r> Reader<'r> {
         }
         LanguageTexts { texts }
     }
+}
+
+/// Whether `action` has something played, or tells something that is played what to do.
+fn is_of_media(action: &Action) -> bool {
+    matches!(
+        action,
+        Action::Sound { .. }
+            | Action::Movie(_)
+            | Action::Rendition(_)
+            | Action::RichMediaExecute { .. }
+    )
 }
 
 /// The two dictionaries of what an object asks for: its `/MH` and its `/BE`.

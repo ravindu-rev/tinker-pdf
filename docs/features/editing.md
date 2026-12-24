@@ -2883,10 +2883,12 @@ the nodes then have.
 what a document has for its host to play, and how it asks for that to be played.
 `Page::media()` has the annotations of a page that media play on, and
 `Document::media(reference)` one of them, each a `media::MediaAnnotation` with its
-rectangle and what it has. A screen annotation (12.5.6.18) has a title and the actions
-that each thing that happens at it sets off, those of its `/A` and then those of its
-`/AA` in the order of Table 194 (`a_screen_says_what_its_events_set_off`). A rendition
-action names the rendition it plays, which `Document::rendition` reads, and
+place, its rectangle and what it has. A screen annotation (12.5.6.18) has a title and
+the actions that each thing that happens at it sets off, those of its `/A` and then
+those of its `/AA` in the order of Table 194 (`a_screen_says_what_its_events_set_off`),
+and a button, a link or any other annotation is among them, with the same, where it
+has something played (`a_button_that_plays_something_is_among_a_pages_media`). A
+rendition action names the rendition it plays, which `Document::rendition` reads, and
 `Document::renditions()` has those that the document has by name for its scripts.
 
 A `Rendition` is a medium or a choice of several, with its name and the `Criteria` that
@@ -2954,6 +2956,17 @@ as they were embedded (`movies_and_rich_media_extract`), and those of a U3D file
 `three_d::scene::Scene::parse` reads. What the tables of a movie or of rich media
 have a default for is that where nothing they have is stated
 (`what_movies_and_rich_media_do_not_state_is_their_tables_default`).
+
+`tpdf media list` prints a line for each file and each sound that the annotations of a
+document's pages have or have played, by the first of those, and for each that is only
+in a rendition with a name, by that. A file is as `attachments list` has one, with the
+type that is stated of it where it is played, and a sound with its length, its
+channels, its rate and how its samples are written (`tools/tpdf/src/media.rs`,
+`list_prints_what_the_document_has_to_be_played`). `tpdf media extract --out DIR`
+writes the files as they are in the document and the sounds as WAVE files, under names
+that `attachments extract` would give them, says of each that is not written why, and
+writes over nothing (`extract_writes_each_medium_byte_for_byte`). `--page`, `--pages`
+and `--number` narrow either to the annotations they name.
 
 **A font's text** (9.10.3). `add_to_unicode(font, texts)` has a font state the
 text of codes it states none of. The font is given a `/ToUnicode` CMap of its
@@ -5807,14 +5820,16 @@ no file is written (`what_cannot_be_told_is_refused`).
   the defaults; every value and entry of an `/MH` that is not known, and the same in a
   `/BE`; the order in which a choice asks its host; players by lists, versions, systems
   and names; languages and permissions; renditions and clips that are in themselves,
-  lie too deep, or copy one text too often; and sounds: every character signal of the
+  lie too deep, or copy one text too often; a button and links that have something
+  played, and those that have nothing; and sounds: every character signal of the
   two laws of G.711 against the decision values of its tables, which are written out
   there, numbers of every size from 1 to 32 bits in up to nine channels, the WAVE file
   read by its header, sounds in files of a host's and of the document's own, and what
   has no samples. A movie with every entry of its tables, and rich media whose files
   are played in three configurations, each file byte for byte; their defaults, stated
   by nothing and by what no table has; and a configuration, a view and a Flash movie's
-  parameters that PDF 2.0 would not have as they are.
+  parameters that PDF 2.0 would not have as they are. And `tools/tpdf/src/media.rs`
+  lists a medium of each kind, and writes them out byte for byte.
 - `crates/tinker-pdf/tests/portfolio.rs` — a portfolio with a field of every kind,
   folders in folders and files in them reads back as it was handed over by both save
   modes, every file byte for byte, and one handed back as it reads is the same; files

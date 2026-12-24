@@ -84,6 +84,13 @@ fn screen(annotation: &MediaAnnotation) -> &Screen {
     screen
 }
 
+/// What a page lists, as it is read by itself: without a place in the page's list.
+fn alone(annotation: &MediaAnnotation) -> MediaAnnotation {
+    let mut alone = annotation.clone();
+    alone.place = None;
+    alone
+}
+
 /// What has to be honoured, and what is as well as can be.
 fn must<T>(value: T) -> Asked<T> {
     Asked { value, must: true }
@@ -158,7 +165,8 @@ fn renditions_and_clips_parse() {
     let [annotation] = &listed[..] else {
         panic!("{listed:?}");
     };
-    assert_eq!(doc.media(named(5)).as_ref(), Some(annotation));
+    assert_eq!(annotation.place, Some(0));
+    assert_eq!(doc.media(named(5)), Some(alone(annotation)));
     assert_eq!(doc.media(named(7)), None);
     assert_eq!(annotation.annotation, Some(named(5)));
     assert_eq!(annotation.rect, (20.0, 30.0, 180.0, 140.0));
@@ -760,6 +768,72 @@ fn a_screen_says_what_its_events_set_off() {
             [AnnotationEvent::ButtonReleased, AnnotationEvent::PageOpened],
         ]
     );
+}
+
+/// A button and a link that have something played are among what a page has to be played, by their
+/// places on it: with all that is set off at them, what only a widget can be told of too. One that has
+/// nothing played is not.
+#[test]
+fn a_button_that_plays_something_is_among_a_pages_media() {
+    let sound = "<< /S /Sound /Sound 5 0 R >>";
+    let next = "<< /S /Named /N /NextPage >>";
+    let play = "<< /S /Rendition /OP 0 /AN 6 0 R >>";
+    let button = format!(
+        "<< /Subtype /Widget /Rect [10 10 40 30] /FT /Btn /A << /S /URI /URI (http://a.example) >> \
+         /AA << /Bl {next} /Fo {sound} /U {sound} /E {play} /K {next} >> >>"
+    );
+    let link = |action: &str| format!("<< /Subtype /Link /Rect [0 0 9 9] /A {action} >>");
+    let turning = "<< /S /Named /N /NextPage /Next << /S /Movie /T (Tide) /Operation /Stop >> >>";
+    let focused = "<< /Subtype /Link /Rect [0 0 9 9] /AA << /Fo << /S /Sound >> >> >>";
+    let told = "<< /S /RichMediaExecute /CMD << /C (play) >> >>";
+    let annots = [
+        &link(next),
+        "6 0 R",
+        &link(turning),
+        focused,
+        &link(told),
+        "7",
+    ]
+    .join(" ");
+    let doc = opened(
+        "",
+        &format!("[{annots}]"),
+        &[stream("/R 8000", &[128]), object(&button)],
+    );
+    let media = doc.page(0).expect("a page").media();
+    let read = media.iter().map(|annotation| {
+        let MediaContent::Trigger(events) = &annotation.content else {
+            panic!("{:?}", annotation.content);
+        };
+        assert!(!annotation.incomplete);
+        let events = events.iter().map(|set_off| {
+            let kinds = set_off.actions.iter().map(|action| action.subtype());
+            (set_off.event, kinds.map(<[u8]>::to_vec).collect::<Vec<_>>())
+        });
+        (annotation.place, events.collect::<Vec<_>>())
+    });
+    let one = |event, kind: &[u8]| (event, vec![kind.to_vec()]);
+    let clicked = AnnotationEvent::Activated;
+    assert_eq!(
+        read.collect::<Vec<_>>(),
+        [
+            (
+                Some(1),
+                vec![
+                    one(clicked, b"URI"),
+                    one(AnnotationEvent::CursorEntered, b"Rendition"),
+                    one(AnnotationEvent::FocusGained, b"Sound"),
+                    one(AnnotationEvent::FocusLost, b"Named"),
+                ]
+            ),
+            (
+                Some(2),
+                vec![(clicked, vec![b"Named".to_vec(), b"Movie".to_vec()])]
+            ),
+            (Some(4), vec![one(clicked, b"RichMediaExecute")]),
+        ]
+    );
+    assert_eq!(doc.media(named(6)), Some(alone(&media[0])));
 }
 
 /// A choice that is in itself has not itself among its renditions, and a clip that is a section of
@@ -1380,9 +1454,10 @@ fn movies_and_rich_media_extract() {
     let [movie, rich] = &listed[..] else {
         panic!("{listed:?}");
     };
-    for (annotation, number) in [(movie, 5), (rich, 6)] {
+    for (annotation, place, number) in [(movie, 0, 5), (rich, 2, 6)] {
+        assert_eq!(annotation.place, Some(place));
         assert_eq!(annotation.annotation, Some(named(number)));
-        assert_eq!(doc.media(named(number)).as_ref(), Some(annotation));
+        assert_eq!(doc.media(named(number)), Some(alone(annotation)));
         assert!(!annotation.incomplete);
     }
 

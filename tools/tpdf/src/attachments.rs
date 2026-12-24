@@ -156,26 +156,38 @@ fn counted(files: usize) -> String {
 
 /// A line of `attachments list`: what has the file, and what is said of it.
 fn described(doc: &Document, file: &Held) -> String {
-    let mut line = format!("  {}:", file.by);
-    match &file.filename {
-        Some(name) => line.push_str(&format!(" {name:?}")),
-        None => line.push_str(" a file of no name"),
-    }
-    match file.stream.and_then(|r| doc.embedded_file_info(r)) {
-        None => line.push_str(", which the document does not carry"),
+    let (name, description) = (file.filename.as_deref(), file.description.as_deref());
+    let said = said_of(doc, name, None, file.stream, description);
+    format!("  {}: {said}", file.by)
+}
+
+/// What a line says of a file: the name that the document has for it, its type, which is
+/// `mime` where something other than the file states one, its size and its dates, and its
+/// description.
+pub(crate) fn said_of(
+    doc: &Document,
+    name: Option<&str>,
+    mime: Option<&str>,
+    stream: Option<ObjRef>,
+    description: Option<&str>,
+) -> String {
+    let named = name.map(|name| format!("{name:?}"));
+    let mut said = named.unwrap_or_else(|| "a file of no name".to_string());
+    let info = stream.and_then(|r| doc.embedded_file_info(r));
+    let own = info.as_ref().and_then(|info| info.mime_type.as_deref());
+    let mime = mime.or(own);
+    said.extend(mime.map(|mime| format!(", {}", mime.escape_debug())));
+    match info {
+        None => said.push_str(", which the document does not carry"),
         Some(info) => {
-            let mime = info.mime_type.as_ref();
-            line.extend(mime.map(|mime| format!(", {}", mime.escape_debug())));
-            line.extend(info.size.map(|size| format!(", {size} bytes")));
-            line.extend(info.created.map(|date| format!(", made {}", dated(&date))));
+            said.extend(info.size.map(|size| format!(", {size} bytes")));
+            said.extend(info.created.map(|date| format!(", made {}", dated(&date))));
             let modified = info.modified;
-            line.extend(modified.map(|date| format!(", changed {}", dated(&date))));
+            said.extend(modified.map(|date| format!(", changed {}", dated(&date))));
         }
     }
-    if let Some(description) = &file.description {
-        line.push_str(&format!(": {description:?}"));
-    }
-    line
+    said.extend(description.map(|description| format!(": {description:?}")));
+    said
 }
 
 /// A date as ISO 8601 writes one, with its zone where it has one.
@@ -302,16 +314,8 @@ pub(crate) fn extract(options: &Options) -> Result<Vec<String>, String> {
             .collect()
     };
     // What is made in the directory: a file, or the folder that everything of a path is in.
-    let mut firsts = named.iter().map(|path| {
-        let first = path.split('/').next().unwrap_or(path);
-        format!("{out}/{first}")
-    });
-    if let Some(there) = firsts.find(|first| std::fs::symlink_metadata(first).is_ok()) {
-        return Err(format!(
-            "{there} is there already, and nothing is written over: give another --out DIR"
-        ));
-    }
-    std::fs::create_dir_all(out).map_err(|e| format!("creating {out}: {e}"))?;
+    let firsts = named.iter().map(|path| path.split('/').next());
+    room_for(out, firsts.flatten())?;
     let mut lines = Vec::new();
     let mut written = 0;
     for (file, place) in files.iter().zip(&named) {
@@ -336,27 +340,44 @@ pub(crate) fn extract(options: &Options) -> Result<Vec<String>, String> {
             let folders = format!("{out}/{folders}");
             std::fs::create_dir_all(&folders).map_err(|e| format!("creating {folders}: {e}"))?;
         }
-        let mut open = std::fs::OpenOptions::new();
-        open.write(true)
-            .create_new(true)
-            .open(&to)
-            .and_then(|mut to| to.write_all(&read.data))
-            .map_err(|e| format!("writing {to}: {e}"))?;
+        let wrote = write_new(&to, &read.data, read.checksum)?;
         written += 1;
-        let sound = match read.checksum {
-            FileChecksum::Differs => ", which are not those its checksum is of",
-            _ => "",
-        };
-        let bytes = read.data.len();
-        lines.push(format!("  {}: wrote {to} ({bytes} bytes){sound}", file.by));
+        lines.push(format!("  {}: {wrote}", file.by));
     }
     lines.insert(0, format!("{path}: {} written to {out}", counted(written)));
     Ok(lines)
 }
 
+/// Makes the directory `out`, where nothing of `names` is in it yet.
+pub(crate) fn room_for<'a>(out: &str, names: impl Iterator<Item = &'a str>) -> Result<(), String> {
+    let mut paths = names.map(|name| format!("{out}/{name}"));
+    if let Some(there) = paths.find(|path| std::fs::symlink_metadata(path).is_ok()) {
+        return Err(format!(
+            "{there} is there already, and nothing is written over: give another --out DIR"
+        ));
+    }
+    std::fs::create_dir_all(out).map_err(|e| format!("creating {out}: {e}"))
+}
+
+/// Writes `data` to `to`, which nothing is at yet, and gives what a line says of that:
+/// whether the bytes are those its checksum is of, too.
+pub(crate) fn write_new(to: &str, data: &[u8], checksum: FileChecksum) -> Result<String, String> {
+    let mut open = std::fs::OpenOptions::new();
+    open.write(true)
+        .create_new(true)
+        .open(to)
+        .and_then(|mut to| to.write_all(data))
+        .map_err(|e| format!("writing {to}: {e}"))?;
+    let sound = match checksum {
+        FileChecksum::Differs => ", which are not those its checksum is of",
+        _ => "",
+    };
+    Ok(format!("wrote {to} ({} bytes){sound}", data.len()))
+}
+
 /// The names a directory's new files have, each of one file.
 #[derive(Default)]
-struct Names {
+pub(crate) struct Names {
     /// The names there are, as a file system that does not tell case apart compares them.
     taken: BTreeSet<String>,
     /// The number the last file of a name was given.
@@ -366,7 +387,7 @@ struct Names {
 impl Names {
     /// A name for a file that a document calls `name`: [`safe`], and with a number before
     /// its extension where another file has that.
-    fn of(&mut self, name: Option<&str>) -> String {
+    pub(crate) fn of(&mut self, name: Option<&str>) -> String {
         let name = safe(name.unwrap_or_default());
         if self.taken.insert(name.to_lowercase()) {
             return name;

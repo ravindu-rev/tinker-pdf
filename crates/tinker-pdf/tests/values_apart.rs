@@ -770,7 +770,9 @@ fn of_everything() -> Vec<u8> {
             "<< /Type /Annot /Subtype /Widget /FT /Btn /Ff 65536 /T (send) /F 4 /P 3 0 R \
              /Rect [150 60 250 90] /DA (/F1 8 Tf 0 0 1 rg) /BS << /W 1 /S /B >> \
              /MK << /R 180 /BC [0 0.5 0] /BG [0.9] /CA (Send) /I 90 0 R /TP 5 \
-             /IF << /SW /B /S /A /A [0 1] /FB true >> >> >>",
+             /IF << /SW /B /S /A /A [0 1] /FB true >> >> \
+             /AA << /Fo << /S /Sound /Sound 41 0 R /Repeat true >> \
+             /Bl << /S /Named /N /NextPage >> >> >>",
         ),
         (
             53,

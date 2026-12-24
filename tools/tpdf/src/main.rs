@@ -12,7 +12,8 @@
 //! wrapper over the facade (ruling 11), with the two refusals of its own that
 //! `writing`'s documentation names and the facade does not make yet — `annots`
 //! is how they see what a document is marked up with and take it out,
-//! `attachments` how they do so with the files it carries, `flatten` how they
+//! `attachments` how they do so with the files it carries, `media` how they get
+//! at what it has to be played, `flatten` how they
 //! make what it is marked up or filled in with a part of its pages, `redact` how
 //! they take what nobody is to read out of it, and `barcode` is how one makes a
 //! symbol.
@@ -32,6 +33,7 @@ mod forms;
 mod grep;
 mod images;
 mod layers;
+mod media;
 mod redact;
 mod revisions;
 #[cfg(test)]
@@ -110,6 +112,10 @@ usage:
   tpdf forms detect <flat.pdf>... [--page N | --pages LIST] [--password P]
   tpdf forms export <copy.pdf>... [--json] [--password P]
   tpdf layers list <file.pdf>... [--configuration N] [--password P]
+  tpdf media list <file.pdf>... [--page N | --pages LIST]
+                          [--number LIST] [--password P]
+  tpdf media extract <file.pdf> --out DIR [--page N | --pages LIST]
+                          [--number LIST] [--password P]
   tpdf objects <file.pdf> [--object N [--stream [--raw]]] [--password P]
   tpdf revisions <file.pdf>... [--diff M,N] [--password P]
   tpdf revisions <file.pdf> --extract N | --roll-back N --out FILE
@@ -569,9 +575,9 @@ writing options:
                with annots, only the annotations of those numbers on their
                page, as `annots list` counts them, `1-3,5`; and only those of
                those subtypes, spelled as it prints them, `Highlight,Text`;
-               with attachments, --number is whose files they are of; with
-               layers add, the annotations that are put in the layer, which
-               are none where no flag names any
+               with attachments and media, --number is whose files they
+               are of; with layers add, the annotations that are put in the
+               layer, which are none where no flag names any
   --usage all|print|screen
                with annots flatten, forms flatten and bake, the annotations
                that are seen on a screen or in a print (the default), only
@@ -1144,6 +1150,11 @@ is, where it is, and the text beside it that says what it is for. With `--out` i
 writes the form with a field made of each. No file says that a rectangle is there to
 be written in, so that is told from what is drawn: see what it prints first.
 
+`media list` prints a line for each file and each sound that a document has to be
+played, by the annotation or the name it is played by, and `media extract` writes those
+that the document carries into a directory: the files as they were put into it, and the
+sounds as WAVE files. Nothing is played, and nothing is fetched that is elsewhere.
+
 `forms fill` writes a form with its fields filled in and drawn so. Of a table each
 row is a file, `<stem>-NNNN.pdf` by its number, in the directory that `--out` is, or
 with `--join` a copy among the others in one document. Where a row has nothing for a
@@ -1307,6 +1318,8 @@ fn main() -> ExitCode {
         "forms list" => forms::list(&options),
         "forms detect" => forms::detect(&options),
         "forms export" => forms::export(&options),
+        "media list" => run(&options, media::list),
+        "media extract" => writing::print(&options, media::extract(&options)),
         "bookmarks get" => settings::bookmarks(&options),
         "labels get" => run(&options, settings::labels),
         "layers list" => run(&options, layers::list),
@@ -1366,7 +1379,7 @@ fn main() -> ExitCode {
 }
 
 /// The commands whose second word says what is done, each with those words.
-const FAMILIES: [(&str, &[&str]); 7] = [
+const FAMILIES: [(&str, &[&str]); 8] = [
     ("annots", &["list", "remove", "flatten"]),
     ("attachments", &["list", "add", "remove", "extract"]),
     ("bookmarks", &["get", "set"]),
@@ -1376,6 +1389,7 @@ const FAMILIES: [(&str, &[&str]); 7] = [
     ),
     ("labels", &["get", "set"]),
     ("layers", &["list", "add", "set", "choose"]),
+    ("media", &["list", "extract"]),
     ("metadata", &["get", "set"]),
 ];
 
@@ -1528,8 +1542,8 @@ struct Options {
     permissions: Option<i32>,
     /// `--entropy FILE`, for `encrypt`: where the 48 random bytes come from.
     entropy: Option<String>,
-    /// `--number LIST`, for `annots` and `attachments`: the places in a
-    /// page's list, as inclusive 0-based ranges.
+    /// `--number LIST`, for `annots`, `attachments` and `media`: the places in
+    /// a page's list, as inclusive 0-based ranges.
     annotations_asked: Option<Vec<(u32, u32)>>,
     /// `--subtype LIST`, for `annots`: the subtypes, as a file spells them.
     subtypes: Option<Vec<String>>,
@@ -6192,7 +6206,7 @@ mod tests {
     }
 
     /// A stream object of `data`, its dictionary's other entries `entries`.
-    fn stream_of(entries: &str, data: &[u8]) -> Vec<u8> {
+    pub(crate) fn stream_of(entries: &str, data: &[u8]) -> Vec<u8> {
         let mut out = format!("<< /Length {} {entries} >>\nstream\n", data.len()).into_bytes();
         out.extend_from_slice(data);
         out.extend_from_slice(b"\nendstream");

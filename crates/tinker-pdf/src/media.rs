@@ -127,10 +127,14 @@ pub use rich::{
 };
 pub use sound::{Samples, Sound, SoundEncoding, SoundError};
 
-/// An annotation that media play on, and what it has for its host to play.
+/// An annotation that media play on, or that has any played, and what it has for its host to
+/// play.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MediaAnnotation {
+    /// Its place in `/Annots`, counted from zero as [`Page::annotations_from`] does, or
+    /// `None` where it is read by itself ([`Document::media`]).
+    pub place: Option<usize>,
     /// The annotation, or `None` for one written into `/Annots` itself.
     pub annotation: Option<ObjRef>,
     /// `/Rect` as `(x0, y0, x1, y1)`: where on the page a medium plays that is given no
@@ -157,6 +161,9 @@ pub enum MediaContent {
     /// `/RichMedia` (ISO 32000-2 13.7.2), whose tables Adobe's supplement to PDF 1.7 of
     /// extension level 3 had before.
     RichMedia(Box<RichMedia>),
+    /// Any other annotation, a button or a link for one, that has something played: all that
+    /// is set off at it, as [`Screen::actions`] has that.
+    Trigger(Vec<EventActions>),
 }
 
 /// A screen annotation (12.5.6.18 Table 187): a part of a page that media play on.
@@ -181,7 +188,7 @@ pub struct EventActions {
     pub actions: Vec<Action>,
 }
 
-/// What happens at an annotation that is no widget (12.6.3 Table 194).
+/// What happens at an annotation (12.6.3 Table 194).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum AnnotationEvent {
@@ -196,6 +203,10 @@ pub enum AnnotationEvent {
     ButtonPressed,
     /// `/U`: the button of the mouse is let go in it.
     ButtonReleased,
+    /// `/Fo`: it gains the input focus, which a widget alone does.
+    FocusGained,
+    /// `/Bl`: it loses that.
+    FocusLost,
     /// `/PO`: its page is opened.
     PageOpened,
     /// `/PC`: its page is closed.
@@ -312,7 +323,8 @@ impl LanguageTexts {
 }
 
 impl Page {
-    /// What each annotation of the page that media play on has, in the order of `/Annots`.
+    /// What each annotation of the page that media play on has, and each that has any played,
+    /// in the order of `/Annots`.
     ///
     /// Where they have more than a listing may copy, the first of which nothing can be paid
     /// for is the last there is: nothing is said of what it has, and it is `incomplete`.
@@ -330,10 +342,14 @@ impl Page {
         let annotations = annotations.into_iter().flatten();
         let mut reader = Reader::new(doc);
         let mut media = Vec::new();
-        for entry in annotations.take(limits::MAX_ARRAY_LEN) {
+        for (place, entry) in annotations.take(limits::MAX_ARRAY_LEN).enumerate() {
             let mut held = None;
             let dict = followed(doc, entry, &mut held).as_dict();
-            media.extend(dict.and_then(|dict| reader.annotation(entry.as_objref(), dict)));
+            let read = dict.and_then(|dict| reader.annotation(entry.as_objref(), dict));
+            media.extend(read.map(|annotation| MediaAnnotation {
+                place: Some(place),
+                ..annotation
+            }));
             if reader.is_spent {
                 break;
             }
@@ -344,7 +360,7 @@ impl Page {
 
 impl Document {
     /// What an annotation has for its host to play, or `None` where the reference names no
-    /// annotation that media play on.
+    /// annotation that media play on or that has any played.
     #[must_use]
     pub fn media(&self, annotation: ObjRef) -> Option<MediaAnnotation> {
         let doc = &*self.inner;

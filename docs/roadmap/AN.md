@@ -63,18 +63,6 @@ rows. Form JavaScript has its own tier, next.
 | AN-11c.3 | build | Events and the render loop: mouse, key and per-frame events driving AN-11b's renderer, with the motions of the artwork laid on its nodes as time passes; and the square of a cross-section as wide as the artwork gets through all key frames of its motions (13.6.4.6). | `crates/tinker-pdf/src/three_d_script.rs` (new), `crates/tinker-pdf/tests/three_d.rs` | `events_drive_the_render`: scripted events change the drawn view as the expectations state. | AN-11c.2 |
 | AN-11c.4 | test | A coverage list of the object model's members: each implemented and held to an expectation, or throwing a typed refusal naming itself. | `crates/tinker-pdf/tests/three_d.rs` | The coverage test counts every listed member, and none is `undefined`. | AN-11c.3 |
 
-## AN-12 — The multimedia model
-
-**The multimedia model**: Screen annotations, rendition actions, media clips with permissions, Sound annotations decoded (raw, signed, µ-law, A-law) to PCM, Movie, 2.0 RichMedia assets and configurations — extracted and exposed for a host to play
-
-**Exit criterion.** a sound's samples decoded by the codec formulas in the test; assets extracted byte-equal
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| AN-12.4 | build | `tpdf media list` and `extract`. | `tools/tpdf/src/main.rs` | CLI tests list and extract every media fixture's assets byte-equal. | AN-12.2, AN-12.3 |
-
 ## AN-15 — An interactive form-filling session
 
 **An interactive form-filling session**: focus and tab order (`/Tabs`), key and character input routed through keystroke events, caret and selection, input-method-safe replacement, per-field undo and redo, editable combo boxes, multi-select lists, button toggling (radios in unison, no toggle to off), password masking, file selection, comb and multi-line scrolling, highlight colour, hit testing, invalidated rectangles, text direction per field

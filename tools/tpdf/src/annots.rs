@@ -110,13 +110,18 @@ pub(crate) fn each(
 /// Whether `--number` and `--subtype` ask for the annotation at the place `at`
 /// of its page's list: every one of them, where neither is given.
 pub(crate) fn is_asked(options: &Options, at: usize, annotation: &Annotation) -> bool {
-    let numbered = options.annotations_asked.as_ref().is_none_or(|ranges| {
-        let has = |(first, last): &(u32, u32)| (*first as usize..=*last as usize).contains(&at);
-        ranges.iter().any(has)
-    });
     let kind = annotation.kind.as_name();
     let subtypes = options.subtypes.as_ref();
-    numbered && subtypes.is_none_or(|names| names.iter().any(|name| name == kind))
+    is_numbered(options, at) && subtypes.is_none_or(|names| names.iter().any(|name| name == kind))
+}
+
+/// Whether `--number` asks for the place `at` of a page's list, as it does for every one
+/// where it is not given.
+pub(crate) fn is_numbered(options: &Options, at: usize) -> bool {
+    options.annotations_asked.as_ref().is_none_or(|ranges| {
+        let has = |(first, last): &(u32, u32)| (*first as usize..=*last as usize).contains(&at);
+        ranges.iter().any(has)
+    })
 }
 
 /// `annotation 3 on page 1`, where a line says one is.
