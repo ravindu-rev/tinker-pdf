@@ -16,6 +16,7 @@ use crate::limits;
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object, StreamObj};
 use crate::repair::Searches;
+use crate::resolve::Looked;
 use crate::source::Missed;
 use crate::store::{LockExt, ResolveCtx};
 use crate::warn::{WarningKind, WarningSink};
@@ -199,6 +200,12 @@ impl ChainNames {
         }
     }
 
+    /// What `dict`, a stream's, has for its filters' parameters: `/DecodeParms`, or Table
+    /// 6's abbreviation of it, which producers write here too.
+    fn parameters<'a>(&self, dict: &'a Dict) -> Option<&'a Object> {
+        dict.get(Name::DECODE_PARMS).or_else(|| dict.get(self.dp))
+    }
+
     /// The filter a `/Filter` name selects, `table` being where the names are
     /// from.
     ///
@@ -238,6 +245,35 @@ impl ChainNames {
     }
 }
 
+/// What `/Filter` or `/DecodeParms` states for each filter in turn, where a reference to it
+/// has been followed: the items of an array, or itself for the only one (7.3.8.2, Table 5).
+pub(crate) fn one_each(object: &Object) -> &[Object] {
+    match object {
+        Object::Array(items) => items,
+        one => std::slice::from_ref(one),
+    }
+}
+
+/// What `stated`, a stream's `/DecodeParms`, has for one of its filters, `followed` being
+/// the same with a reference followed: of an array the item in the filter's own `place`,
+/// whatever stands in the places before it. A dictionary that is in no array is the first
+/// filter's, and a `/Crypt` filter's wherever that stands, since no other reads what it is
+/// given.
+pub(crate) fn parameters_of<'a>(
+    stated: &'a Object,
+    followed: &'a Object,
+    place: usize,
+    is_crypt: bool,
+) -> Option<&'a Object> {
+    match followed {
+        Object::Array(items) => items.get(place),
+        _ => (place == 0 || is_crypt).then_some(stated),
+    }
+}
+
+/// How an object is followed to what it refers to, for a filter chain that is read.
+pub(crate) type Look<'l> = dyn for<'o> FnMut(&'o Object) -> Looked<'o> + 'l;
+
 /// Turns `/Filter` and `/DecodeParms` into the filter crate's specs.
 ///
 /// The translation happens here on purpose: `tinker-pdf-filters` never sees a
@@ -246,67 +282,58 @@ impl ChainNames {
 pub(crate) fn build_chain(
     dict: &Dict,
     dn: &DocNames,
-    resolve: &mut dyn FnMut(&Object) -> Object,
+    look: &mut Look<'_>,
     at: u64,
     sink: &mut WarningSink,
 ) -> Vec<filters::FilterSpec> {
-    let filter = match dict.get(Name::FILTER) {
-        Some(object) => resolve(object),
-        None => Object::Null,
+    let Some(filter) = dict.get(Name::FILTER) else {
+        return Vec::new();
     };
-    let parms = match dict
-        .get(Name::DECODE_PARMS)
-        .or_else(|| dict.get(dn.chain.dp))
-    {
-        Some(object) => resolve(object),
-        None => Object::Null,
-    };
-
-    let named: Vec<Name> = match &filter {
-        Object::Name(n) => vec![*n],
-        Object::Array(items) => items.iter().filter_map(|o| resolve(o).as_name()).collect(),
-        _ => Vec::new(),
-    };
-    let params: Vec<Option<Dict>> = match &parms {
-        Object::Dict(d) => vec![Some(d.clone())],
-        Object::Array(items) => items
-            .iter()
-            .map(|o| resolve(o).as_dict().cloned())
-            .collect(),
-        _ => Vec::new(),
-    };
+    let filter = look(filter);
+    let named = one_each(&filter);
+    if named.len() > limits::MAX_FILTERS {
+        sink.warn(at, WarningKind::FilterUnknown);
+        return Vec::new();
+    }
+    let stated = dn.chain.parameters(dict);
+    let followed = stated.map(&mut *look);
 
     let mut chain = Vec::with_capacity(named.len());
-    for (i, name) in named.iter().enumerate() {
+    for (place, item) in named.iter().enumerate() {
+        let Some(name) = look(item).as_name() else {
+            continue;
+        };
         // 7.4.10: a /Crypt filter is handled by the decryptor, and the only
         // one this crate can meet is /Identity. Either way it is not a byte
         // transform, so it never becomes a chain stage.
-        if *name == dn.chain.crypt {
+        if name == dn.chain.crypt {
             continue;
         }
-        let Some(filter) = dn.chain.filter(&dn.table, *name) else {
+        let Some(filter) = dn.chain.filter(&dn.table, name) else {
             sink.warn(at, WarningKind::FilterUnknown);
             break;
         };
-        let parms = params.get(i).and_then(Option::as_ref);
-        chain.push(spec(filter, parms, &dn.chain, resolve));
+        let given = stated.zip(followed.as_deref());
+        let given = given.and_then(|(stated, list)| parameters_of(stated, list, place, false));
+        let given = given.map(&mut *look);
+        let given = given.as_deref().and_then(Object::as_dict);
+        let mut int = |value: &Object| look(value).as_int();
+        chain.push(spec(filter, given, &dn.chain, &mut int));
     }
     chain
 }
 
-/// What `filter` is run with, given `parms`: Table 8's and Table 10's
-/// defaults for what those do not say.
+/// What `filter` is run with, given `parms`, whose integers `int` reads: Table
+/// 8's and Table 10's defaults for what those do not say.
 pub(crate) fn spec(
     filter: filters::Filter,
     parms: Option<&Dict>,
     names: &ChainNames,
-    resolve: &mut dyn FnMut(&Object) -> Object,
+    int: &mut dyn FnMut(&Object) -> Option<i64>,
 ) -> filters::FilterSpec {
     let mut spec = filters::FilterSpec::new(filter);
     let Some(parms) = parms else { return spec };
-    let int = |key: Name, resolve: &mut dyn FnMut(&Object) -> Object| -> Option<i64> {
-        parms.get(key).and_then(|o| resolve(o).as_int())
-    };
+    let mut int = |key: Name| parms.get(key).and_then(&mut *int);
 
     if matches!(
         filter,
@@ -315,16 +342,16 @@ pub(crate) fn spec(
         // Table 10 defaults, which the extension that defines /BrotliDecode
         // takes for it as they stand.
         let predictor = filters::PredictorParams {
-            predictor: int(names.predictor, resolve)
+            predictor: int(names.predictor)
                 .and_then(|v| i32::try_from(v).ok())
                 .unwrap_or(1),
-            colors: int(names.colors, resolve)
+            colors: int(names.colors)
                 .and_then(|v| u32::try_from(v).ok())
                 .unwrap_or(1),
-            bits_per_component: int(names.bits_per_component, resolve)
+            bits_per_component: int(names.bits_per_component)
                 .and_then(|v| u32::try_from(v).ok())
                 .unwrap_or(8),
-            columns: int(names.columns, resolve)
+            columns: int(names.columns)
                 .and_then(|v| u32::try_from(v).ok())
                 .unwrap_or(1),
         };
@@ -334,7 +361,7 @@ pub(crate) fn spec(
     }
     if filter == filters::Filter::Lzw {
         // 7.4.4.3: /EarlyChange defaults to 1.
-        spec = spec.with_early_change(int(names.early_change, resolve) != Some(0));
+        spec = spec.with_early_change(int(names.early_change) != Some(0));
     }
     spec
 }
@@ -361,12 +388,41 @@ impl CosDocument {
         // The resolver and the chain builder both want a sink; giving the
         // resolver its own and merging afterwards keeps one `&mut` each.
         let mut resolved = WarningSink::new();
-        let chain = {
-            let mut resolve = |o: &Object| self.resolve_in(o, &mut ctx, &mut resolved);
-            build_chain(dict, &self.names, &mut resolve, 0, sink)
-        };
+        let chain = build_chain(
+            dict,
+            &self.names,
+            &mut |object| self.resolve_in(object, &mut ctx, &mut resolved),
+            0,
+            sink,
+        );
         sink.append(resolved);
         chain
+    }
+
+    /// What `/DecodeParms` has for the last filter `dict` names but for a
+    /// `/Crypt`, which an image's codec is (7.4.7, 7.4.8, 7.4.6): the entry in
+    /// its place. An array too short to have one leaves out the filters before
+    /// it that are given nothing, as producers write it, and is read from its
+    /// end.
+    #[doc(hidden)]
+    pub fn codec_parameters(&self, dict: &Dict) -> Option<Dict> {
+        let names = &self.names.chain;
+        let filter = self.resolve(dict.get(Name::FILTER)?);
+        let listed = one_each(&filter);
+        if listed.len() > limits::MAX_FILTERS {
+            return None;
+        }
+        let named = |item: &Object| self.resolve(item).as_name();
+        let is_codec = |item: &Object| named(item).is_some_and(|name| name != names.crypt);
+        let place = listed.iter().rposition(is_codec)?;
+        let stated = names.parameters(dict)?;
+        let followed = self.resolve(stated);
+        let given = match &*followed {
+            Object::Array(items) if items.len() <= place => items.last(),
+            one @ Object::Dict(_) => Some(one),
+            _ => parameters_of(stated, &followed, place, false),
+        };
+        self.resolve(given?).as_dict().cloned()
     }
 
     /// The exact bytes the file holds for this stream: encrypted if the file
@@ -644,10 +700,13 @@ impl CosDocument {
         // The resolver and the chain builder both want the sink; giving the
         // resolver its own and merging afterwards keeps one `&mut` each.
         let mut resolved = WarningSink::new();
-        let chain = {
-            let mut resolve = |o: &Object| self.resolve_in(o, ctx, &mut resolved);
-            build_chain(dict, &self.names, &mut resolve, 0, sink)
-        };
+        let chain = build_chain(
+            dict,
+            &self.names,
+            &mut |object| self.resolve_in(object, ctx, &mut resolved),
+            0,
+            sink,
+        );
         sink.append(resolved);
         if ctx.missed() {
             return Ok(Vec::new());
@@ -761,48 +820,41 @@ impl CosDocument {
 
     /// Whether a stream's `/Crypt` filter names `/Identity` (7.4.10).
     ///
-    /// The filter's name lives in `/DecodeParms /Name`, positionally matched
-    /// to the `/Crypt` entry in the filter array, and defaults to `/Identity`
-    /// when absent — which is the case that matters, since that is how a
-    /// producer marks a stream as already-plaintext.
+    /// The filter's name is in what `/DecodeParms` has for it, and is
+    /// `/Identity` where there is none — which is the case that matters, since
+    /// that is how a producer marks a stream as already-plaintext.
     fn crypt_filter_is_identity(
         &self,
         dict: &Dict,
         ctx: &mut ResolveCtx,
         sink: &mut WarningSink,
     ) -> bool {
-        let mut read = |value: Option<&Object>| match value {
-            Some(value) => self.resolve_in(value, ctx, sink),
-            None => Object::Null,
-        };
-        let index = match read(dict.get(Name::FILTER)) {
-            Object::Name(name) => (name == self.names.chain.crypt).then_some(0usize),
-            Object::Array(items) => items
-                .iter()
-                .position(|item| read(Some(item)).as_name() == Some(self.names.chain.crypt)),
-            _ => None,
-        };
-        let Some(index) = index else {
+        let Some(filter) = dict.get(Name::FILTER) else {
             return false;
         };
-
-        let entry = match read(dict.get(Name::DECODE_PARMS)) {
-            Object::Array(items) => items.get(index).map(|item| read(Some(item))),
-            parms @ Object::Dict(_) => Some(parms),
+        let names = &self.names.chain;
+        let filter = self.resolve_in(filter, ctx, sink);
+        let listed = one_each(&filter);
+        let is_crypt =
+            |item: &Object| self.resolve_in(item, ctx, sink).as_name() == Some(names.crypt);
+        let place = match listed.len() {
+            0..=limits::MAX_FILTERS => listed.iter().position(is_crypt),
             _ => None,
         };
-
-        // 7.4.10 Table 14: /Name defaults to /Identity.
-        let Some(entry) = entry else {
+        let Some(place) = place else {
+            return false;
+        };
+        let Some(stated) = names.parameters(dict) else {
             return true;
         };
-        let Some(dict) = entry.as_dict() else {
-            return true;
-        };
-        match dict.get_name(self.names.chain.name_key) {
-            Some(name) => name == self.names.chain.identity,
-            None => true,
-        }
+        let followed = self.resolve_in(stated, ctx, sink);
+        let given = parameters_of(stated, &followed, place, true);
+        let given = given.map(|given| self.resolve_in(given, ctx, sink));
+        // Table 14: /Name defaults to /Identity.
+        let named = given.as_deref().and_then(Object::as_dict);
+        let named = named.and_then(|given| given.get(names.name_key));
+        let named = named.and_then(|named| self.resolve_in(named, ctx, sink).as_name());
+        named.is_none_or(|named| named == names.identity)
     }
 
     /// The stream's data extent, out of a window that grows until the extent
@@ -997,6 +1049,124 @@ mod tests {
         let buf = b"HELLO";
         let (range, _) = extent(buf, 999, Some(3));
         assert_eq!(range, 5..5);
+    }
+
+    /// A document of no page, and what `spelled` is as an object of it.
+    fn spelling(spelled: &str) -> (CosDocument, Dict) {
+        let doc = CosDocument::open(tolerated_streams()).expect("it opens");
+        let mut sink = WarningSink::new();
+        let table = &doc.names.table;
+        let parsed = crate::parse::parse_object_at(spelled.as_bytes(), 0, table, &mut sink);
+        let dict = parsed.object.as_dict().cloned().expect("a dictionary");
+        (doc, dict)
+    }
+
+    /// Each filter is given what stands in its own place, whatever stands in the places
+    /// before it, and an image's codec is the last there is; one dictionary for several
+    /// filters is the first's, and the codec's of an image.
+    #[test]
+    fn a_filter_is_given_what_stands_in_its_place() {
+        let up = "<< /Predictor 12 /Columns 4 >>";
+        for (stated, given) in [
+            (
+                format!("/Filter /FlateDecode /DecodeParms {up}"),
+                vec![Some(4)],
+            ),
+            (
+                format!("/Filter /FlateDecode /DecodeParms [{up}]"),
+                vec![Some(4)],
+            ),
+            (format!("/Filter [/Fl] /DP [{up}]"), vec![Some(4)]),
+            (
+                format!("/Filter [/AHx /FlateDecode] /DecodeParms [null {up}]"),
+                vec![None, Some(4)],
+            ),
+            (
+                format!("/Filter [null /FlateDecode] /DecodeParms [null {up}]"),
+                vec![Some(4)],
+            ),
+            (
+                format!("/Filter [null /FlateDecode] /DecodeParms [{up} null]"),
+                vec![None],
+            ),
+            (
+                format!("/Filter [/Crypt /FlateDecode] /DecodeParms [null {up}]"),
+                vec![Some(4)],
+            ),
+            (
+                format!("/Filter [/FlateDecode /LZWDecode] /DecodeParms {up}"),
+                vec![Some(4), None],
+            ),
+        ] {
+            let (doc, dict) = spelling(&format!("<< {stated} >>"));
+            let mut sink = WarningSink::new();
+            let chain = doc.filter_chain(&dict, &mut sink);
+            let columns = chain
+                .iter()
+                .map(|spec| spec.predictor.map(|predictor| predictor.columns));
+            assert_eq!(columns.collect::<Vec<_>>(), given, "{stated}");
+            assert!(sink.is_empty(), "{stated}");
+        }
+
+        let own = "<< /Columns 7 >>";
+        for (stated, given) in [
+            (
+                format!("/Filter /CCITTFaxDecode /DecodeParms {own}"),
+                Some(7),
+            ),
+            (format!("/Filter /CCF /DP [{own}]"), Some(7)),
+            (
+                format!("/Filter [/Fl /CCITTFaxDecode] /DecodeParms [{up} {own}]"),
+                Some(7),
+            ),
+            (
+                format!("/Filter [/Fl /CCITTFaxDecode] /DecodeParms [{up} null]"),
+                None,
+            ),
+            (
+                format!("/Filter [/Fl /CCITTFaxDecode] /DecodeParms [{own}]"),
+                Some(7),
+            ),
+            (
+                format!("/Filter [/Fl /CCITTFaxDecode] /DecodeParms {own}"),
+                Some(7),
+            ),
+            (
+                format!("/Filter [/CCF /Crypt] /DecodeParms [{own} << /Name /Identity >>]"),
+                Some(7),
+            ),
+            (format!("/Filter [] /DecodeParms {own}"), None),
+            ("/Filter /CCITTFaxDecode".to_string(), None),
+        ] {
+            let (doc, dict) = spelling(&format!("<< {stated} >>"));
+            let read = doc.codec_parameters(&dict);
+            let columns = read.and_then(|read| read.get_int(doc.intern(b"Columns")));
+            assert_eq!(columns, given, "{stated}");
+        }
+    }
+
+    /// A list of more filters than any stream has is not read, and its stream comes back
+    /// as it is stored.
+    #[test]
+    fn more_filters_than_a_stream_has_are_not_read() {
+        let bytes = |filters: usize| {
+            let listed = "/Crypt ".repeat(filters - 1);
+            format!(
+                "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+                 2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n\
+                 3 0 obj\n[{listed}/ASCIIHexDecode]\nendobj\n\
+                 4 0 obj\n<< /Length 5 /Filter 3 0 R >>\nstream\n4142>\nendstream\nendobj\n\
+                 trailer\n<< /Size 5 /Root 1 0 R >>\n%%EOF\n"
+            )
+            .into_bytes()
+        };
+        let read = |filters: usize| {
+            let doc = CosDocument::open(bytes(filters)).expect("it opens");
+            let read = doc.stream_decoded(ObjRef::new(4, 0)).expect("it is read");
+            (read, kinds(&doc).contains(&WarningKind::FilterUnknown))
+        };
+        assert_eq!(read(limits::MAX_FILTERS), (b"AB".to_vec(), false));
+        assert_eq!(read(limits::MAX_FILTERS + 1), (b"4142>".to_vec(), true));
     }
 
     /// A document whose object 3 is a stream declaring a `/Length` past its

@@ -153,6 +153,12 @@ pub const MAX_LOAD_DEPTH: usize = 64;
 /// 4 432 406 248 440 bytes, thirty-three thousand times this cap.
 pub const MAX_DECODED_STREAM: usize = 128 << 20;
 
+/// The most filters of one stream, counted as `/Filter` lists them: far past what any has
+/// (7.3.8.2). The list may be an object of its own that every stream names, and each of them
+/// pays for what is read of it, so a longer one is not read: its stream comes back as it is
+/// stored, with [`WarningKind::FilterUnknown`](crate::WarningKind::FilterUnknown).
+pub const MAX_FILTERS: usize = 32;
+
 /// The most bytes of one page's content that are read: what the streams its `/Contents`
 /// names hold, one after another, each as often as it is named (7.7.3.3).
 ///

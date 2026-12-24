@@ -24,6 +24,7 @@ use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::parse::{parse_indirect_at, parse_object_at};
 use crate::repair::{find_from, rfind_from};
+use crate::resolve::Looked;
 use crate::source::{Bytes, Window};
 use crate::streams::{build_chain, resolve_extent, slice_range};
 use crate::warn::{WarningKind, WarningSink};
@@ -901,11 +902,16 @@ impl Walker<'_> {
         let raw = slice_range(data.bytes(), &local_range);
         // An indirect value inside a cross-reference stream's own dictionary
         // cannot be resolved: the table that would find it is this one.
-        let mut resolve = |o: &Object| match o {
-            Object::Ref(_) => Object::Null,
-            other => other.clone(),
-        };
-        let chain = build_chain(&stream.dict, self.names, &mut resolve, at, sink);
+        let chain = build_chain(
+            &stream.dict,
+            self.names,
+            &mut |object| match object {
+                Object::Ref(_) => Looked::NULL,
+                direct => Looked::Held(direct),
+            },
+            at,
+            sink,
+        );
         let decoded = match filters::apply_chain(
             raw,
             &chain,

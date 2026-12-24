@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Write};
 use std::sync::Arc;
 
-use super::chain::{Looked, Lookup};
+use super::chain::Lookup;
 use super::ready::{write_entries, Making, Passes, Serialising};
 use super::sealing::{build_sealing, Sealing, StreamCipher};
 use super::xref::{
@@ -25,6 +25,7 @@ use super::{
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object};
 use crate::pieces::Pieces;
+use crate::resolve::Looked;
 use crate::xref::unused_from;
 
 /// Why a document cannot be written as it is built by the options asked for. Each of them
@@ -418,8 +419,10 @@ struct Gone;
 
 impl Lookup for Gone {
     fn look<'a>(&'a self, object: &'a Object) -> Looked<'a> {
-        const NULL: &Object = &Object::Null;
-        Looked::Held(if self.finds(object) { object } else { NULL })
+        match self.finds(object) {
+            true => Looked::Held(object),
+            false => Looked::NULL,
+        }
     }
 
     fn finds(&self, object: &Object) -> bool {

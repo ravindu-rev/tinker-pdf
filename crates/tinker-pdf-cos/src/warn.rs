@@ -252,7 +252,8 @@ pub enum WarningKind {
 
     // ---- filters (7.4) ---------------------------------------------------
     /// `/Filter` named something this crate has no decoder for; the chain
-    /// stops there and the bytes decoded so far come back.
+    /// stops there and the bytes decoded so far come back. Or it named more
+    /// filters than are read, [`crate::limits::MAX_FILTERS`], and none is undone.
     FilterUnknown,
     /// `/DecodeParms` could not describe any stream; the chain stops there.
     FilterParamsBad,

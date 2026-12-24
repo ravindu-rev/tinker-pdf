@@ -4,6 +4,7 @@
 //! Feature documentation: `docs/features/editing.md`.
 
 use std::borrow::Cow;
+use std::ops::Deref;
 use std::sync::Arc;
 
 use crate::appearance::{RichTexts, StandIns};
@@ -247,6 +248,30 @@ pub fn first_numbers<const N: usize, R: Resolve + ?Sized>(
     match value {
         Object::Ref(_) => first(&doc.resolve(value)),
         own => first(own),
+    }
+}
+
+/// An object as it was found, which is no copy of it.
+pub(crate) enum Looked<'a> {
+    /// The one that was asked about, or one of a set.
+    Held(&'a Object),
+    /// One of a document.
+    Shared(Arc<Object>),
+}
+
+impl Looked<'_> {
+    /// What is found where there is nothing (7.3.10).
+    pub(crate) const NULL: Looked<'static> = Looked::Held(&Object::Null);
+}
+
+impl Deref for Looked<'_> {
+    type Target = Object;
+
+    fn deref(&self) -> &Object {
+        match self {
+            Looked::Held(object) => object,
+            Looked::Shared(object) => object,
+        }
     }
 }
 

@@ -41,6 +41,7 @@ use crate::name::{Name, NameTable};
 use crate::objstm::{self, ObjStm, ObjStmCache};
 use crate::parse::{parse_indirect_at, parse_object_at, ParsedIndirect};
 use crate::repair::{find_from, next_object_header, rfind_from, ScanIndex};
+use crate::resolve::Looked;
 use crate::security::{AuthError, AuthLevel};
 use crate::source::{Backing, ByteSource, Bytes, Missed, Misses, SourceMiss};
 use crate::store::{LockExt, MutexExt, ResolveCtx, SlotStore};
@@ -2363,15 +2364,16 @@ impl CosDocument {
         Arc::new(Object::Null)
     }
 
-    pub(crate) fn resolve_in(
+    /// `object`, or what it refers to, as the load that `ctx` is of finds it.
+    pub(crate) fn resolve_in<'a>(
         &self,
-        object: &Object,
+        object: &'a Object,
         ctx: &mut ResolveCtx,
         sink: &mut WarningSink,
-    ) -> Object {
+    ) -> Looked<'a> {
         match object.as_objref() {
-            Some(r) => (*self.resolve_ref(r, ctx, sink)).clone(),
-            None => object.clone(),
+            Some(r) => Looked::Shared(self.resolve_ref(r, ctx, sink)),
+            None => Looked::Held(object),
         }
     }
 

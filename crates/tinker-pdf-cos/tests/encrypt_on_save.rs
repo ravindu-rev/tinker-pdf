@@ -16,9 +16,9 @@ use std::sync::Arc;
 
 use tinker_pdf_cos::write::write_object;
 use tinker_pdf_cos::{
-    pages, AuthLevel, CosDocument, Dict, DocumentBuilder, DocumentEditor, Encryption, LadderLevel,
-    Name, ObjRef, Object, Parallelism, PdfString, StreamData, WarningKind, Work, WriteMode,
-    WriteOptions,
+    limits, pages, AuthLevel, CosDocument, DefectKind, Dict, DocumentBuilder, DocumentEditor,
+    Encryption, LadderLevel, Name, ObjRef, Object, Parallelism, PdfString, StreamData, WarningKind,
+    Work, WriteMode, WriteOptions,
 };
 
 /// Forty-eight deterministic bytes. Real callers pass real randomness; a test
@@ -543,7 +543,7 @@ struct Said {
     keeps_crypt: bool,
 }
 
-const SAID: [Said; 4] = [
+const SAID: [Said; 5] = [
     Said {
         data: b"IN THE CLEAR UNDER A FILTER THAT NAMES NOTHING",
         note: b"A NOTE ON THE FIRST",
@@ -568,13 +568,20 @@ const SAID: [Said; 4] = [
         is_clear: (false, false),
         keeps_crypt: false,
     },
+    Said {
+        data: b"SEALED UNDER A FILTER THE ONE DICTIONARY NAMES",
+        note: b"A NOTE ON THE FIFTH",
+        is_clear: (false, false),
+        keeps_crypt: false,
+    },
 ];
 
 /// `editor` with a stream for each of [`SAID`], which its catalog names: one
 /// whose `/Crypt` filter has no parameters; one of a chain whose filters, and
 /// whose `/Crypt`'s `/Identity`, are objects of their own; a cross-reference
-/// stream, as a file that had one leaves it; and one whose `/Crypt` names a
-/// crypt filter this file's `/CF` has none of.
+/// stream, as a file that had one leaves it; one whose `/Crypt` names a crypt
+/// filter this file's `/CF` has none of; and one that names it in the only
+/// dictionary there is for its two filters.
 fn with_streams_that_say_how_they_are_sealed(editor: &mut DocumentEditor) {
     let hex = |data: &[u8]| -> Vec<u8> {
         let digits: String = data.iter().map(|byte| format!("{byte:02x}")).collect();
@@ -594,15 +601,21 @@ fn with_streams_that_say_how_they_are_sealed(editor: &mut DocumentEditor) {
     editor.put(chain, Object::Array(vec![crypt.clone(), ascii.clone()]));
     let identity = parms(editor, b"Identity");
     let another = parms(editor, b"TheirCryptFilter");
+    let mut only = Dict::new();
+    let theirs = name(editor, b"TheirCryptFilter");
+    only.insert(editor.intern(b"Name"), theirs);
 
-    let mut dicts = vec![Dict::new(), Dict::new(), Dict::new(), Dict::new()];
+    let mut dicts = vec![Dict::new(); SAID.len()];
     dicts[0].insert(Name::FILTER, crypt.clone());
     dicts[1].insert(Name::FILTER, Object::Ref(chain));
     dicts[1].insert(Name::DECODE_PARMS, identity);
     dicts[2].insert(Name::TYPE, name(editor, b"XRef"));
     dicts[2].insert(Name::FILTER, ascii.clone());
-    dicts[3].insert(Name::FILTER, Object::Array(vec![crypt, ascii]));
+    let both = |first: &Object, last: &Object| Object::Array(vec![first.clone(), last.clone()]);
+    dicts[3].insert(Name::FILTER, both(&crypt, &ascii));
     dicts[3].insert(Name::DECODE_PARMS, another);
+    dicts[4].insert(Name::FILTER, both(&ascii, &crypt));
+    dicts[4].insert(Name::DECODE_PARMS, Object::Dict(only));
 
     let mut listed = Vec::new();
     for (at, (mut dict, said)) in dicts.into_iter().zip(SAID).enumerate() {
@@ -699,6 +712,57 @@ fn a_stream_a_reader_takes_as_it_stands_is_written_so() {
     };
     let saved = held_save_opened(how, &editor, &update, "open-sesame");
     hold(how, saved, Some("open-sesame"));
+}
+
+/// **A stream of more filters than are read is sealed as any other**, though every one
+/// of them is a `/Crypt` that names nothing: neither the writer nor a reader takes it
+/// for a stream in the clear, and both have its bytes as they stand.
+#[test]
+fn a_stream_of_more_filters_than_are_read_is_sealed() {
+    let data = b"SEALED UNDER MORE FILTERS THAN ARE READ";
+    let mut editor = DocumentEditor::new(source());
+    let crypt = Object::Name(editor.intern(b"Crypt"));
+    let mut dict = Dict::new();
+    let filters = vec![crypt; limits::MAX_FILTERS + 1];
+    dict.insert(Name::FILTER, Object::Array(filters.clone()));
+    let at = editor.allocate();
+    editor.put_stream(
+        at,
+        StreamData {
+            dict,
+            data: data.to_vec(),
+        },
+    );
+    let said = editor.intern(b"Said");
+    assert!(editor.update_catalog(|catalog| {
+        catalog.insert(said, Object::Ref(at));
+    }));
+    let input = editor.save(&WriteOptions::default());
+    written_support::expecting(
+        "its input",
+        input.clone(),
+        &[written_support::Expected::Defect(
+            DefectKind::RepairedWhileReading(WarningKind::FilterUnknown),
+        )],
+    );
+    let input = Arc::new(CosDocument::open(input).expect("it opens"));
+
+    for (how, options) in sealed_rewrites() {
+        let editor = DocumentEditor::new(Arc::clone(&input));
+        let bytes = held_save(how, &editor, &options);
+        assert!(!in_the_clear(&bytes, data), "{how}: it is sealed");
+        let doc = CosDocument::open(bytes).expect("it opens");
+        assert_eq!(doc.authenticate("open-me"), Ok(AuthLevel::User), "{how}");
+        let catalog = doc.catalog().expect("a catalog");
+        let at = catalog.get_ref(doc.intern(b"Said")).expect("the stream");
+        let read = doc.stream_decoded(at).expect("it is read");
+        assert!(read == data, "{how}: read as it stands");
+        let stream = doc.get(at).expect("the stream");
+        let stated = stream
+            .as_dict()
+            .and_then(|dict| dict.get_array(Name::FILTER));
+        assert_eq!(stated.map(<[Object]>::len), Some(filters.len()), "{how}");
+    }
 }
 
 /// **An update leaves metadata in the clear where its file does** (7.6.4,

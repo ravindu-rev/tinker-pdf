@@ -9,7 +9,7 @@ use tinker_pdf_filters::{
     Warning,
 };
 
-use super::chain::{Lookup, Stage};
+use super::chain::Stage;
 use super::ready::Making;
 use crate::limits;
 use crate::name::Name;
@@ -129,8 +129,8 @@ impl Undoing {
                 continue;
             }
             let parms = how.lookup.look(&stage.parms);
-            let mut scalar = |object: &Object| scalar(object, how.lookup);
-            let spec = spec(filter, parms.as_dict(), chain, &mut scalar);
+            let mut int = |value: &Object| how.lookup.look(value).as_int();
+            let spec = spec(filter, parms.as_dict(), chain, &mut int);
             rows = spec.predictor.map(|predictor| match filter {
                 // LZW is given more than how it predicts, which is no other's.
                 Filter::Lzw => Object::Dict(of_rows(&predictor, chain)),
@@ -244,14 +244,4 @@ fn loses_nothing(warning: &Warning) -> bool {
 fn is_external(dict: &Dict, how: &Making<'_>) -> bool {
     let named = how.names.lookup(b"F").and_then(|key| dict.get(key));
     named.is_some_and(|file| !how.lookup.look(file).is_null())
-}
-
-/// `object`, or the one it refers to, where it is a number, which is all that a filter that
-/// is undone here is given (7.4 Tables 8 and 10): nothing larger is copied.
-fn scalar(object: &Object, lookup: &dyn Lookup) -> Object {
-    match &*lookup.look(object) {
-        Object::Int(number) => Object::Int(*number),
-        Object::Real(number) => Object::Real(*number),
-        _ => Object::Null,
-    }
 }

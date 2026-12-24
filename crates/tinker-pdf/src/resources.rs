@@ -8196,8 +8196,6 @@ impl PageResources {
         self.group_of(dict, b"", Contents::OwnScope)
     }
 
-    /// The `/DecodeParms` of a stream, which may be one dictionary or an
-    /// array with one entry per filter (7.4.1).
     /// A form XObject read from its own dictionary.
     ///
     /// Split out of [`FontSource::form`] because an ExtGState `/SMask`
@@ -8244,17 +8242,9 @@ impl PageResources {
         })
     }
 
+    /// What an image's `/DecodeParms` gives its codec, the last of its filters.
     pub(crate) fn decode_parms(&self, dict: &Dict) -> Option<Dict> {
-        let value = self.doc.resolve_key(dict, Name::DECODE_PARMS);
-        if let Some(d) = value.as_dict() {
-            return Some(d.clone());
-        }
-        // The last filter's parameters are the ones an image codec wants.
-        let items = value.as_array()?;
-        items
-            .iter()
-            .rev()
-            .find_map(|o| self.doc.resolve(o).as_dict().cloned())
+        self.doc.codec_parameters(dict)
     }
 
     /// Reads a `/Function` entry, which is one function or an array of them,

@@ -83,6 +83,16 @@ terminates the chain, handing back its still-encoded payload tagged with
 ceiling (`Limits`), because a 1 KB flate stream can legally expand to
 gigabytes (ruling 1).
 
+**What a stream's dictionary says of its filters** is read in `tinker-pdf-cos`
+(`streams.rs`), by the same rule where a stream is read, where it is unsealed
+and where a save writes it again. A filter is given what stands in its own place
+of `/DecodeParms`, whatever is in the places before it. One dictionary beside
+several filters, which 7.3.8.2 does not have, is the first's, or a `/Crypt`'s
+wherever that stands, since what it says is a name no other filter reads. An
+image's codec is the last filter there is, and where the list is too short to
+reach it, it has the last entry (`a_filter_is_given_what_stands_in_its_place`,
+`a_stream_a_reader_takes_as_it_stands_is_written_so`).
+
 **Brotli.** `/BrotliDecode` is a filter ISO 32000-2:2020 does not define: the
 PDF Association's extension to PDF 2.0 adds it, as one RFC 7932 stream with no
 header or trailer of its own, under Table 10's predictors, and it reads here

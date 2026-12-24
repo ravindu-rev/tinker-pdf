@@ -1,36 +1,16 @@
 //! A stream's filters as a write reads them (7.3.8.2), and what one of them says of
 //! how the stream is sealed rather than how it is coded.
 
-use std::ops::Deref;
-use std::sync::Arc;
-
 use super::ready::Making;
 use super::undo::{KeptFilters, Undoing};
 use super::{ObjectSet, StreamData, Written};
 use crate::edit::DocumentEditor;
+use crate::limits::{MAX_FILTERS, MAX_RESOLVE_DEPTH};
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object};
-use crate::resolve::Resolve;
+use crate::resolve::{Looked, Resolve};
+use crate::streams::{one_each, parameters_of};
 use crate::CosDocument;
-
-/// An object as a [`Lookup`] finds it.
-pub(crate) enum Looked<'a> {
-    /// The one that was asked about, or one of a set.
-    Held(&'a Object),
-    /// One of a document.
-    Shared(Arc<Object>),
-}
-
-impl Deref for Looked<'_> {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        match self {
-            Looked::Held(object) => object,
-            Looked::Shared(object) => object,
-        }
-    }
-}
 
 /// Where a write finds what its objects refer to: the entries of a stream's dictionary,
 /// and the generation of whatever is referred to. Nothing it finds is a copy, since a list
@@ -54,18 +34,17 @@ pub(crate) trait Lookup: Sync {
 /// and every number is at generation zero, as in a file that has replaced none (7.5.4).
 impl Lookup for ObjectSet {
     fn look<'a>(&'a self, object: &'a Object) -> Looked<'a> {
-        const NULL: &Object = &Object::Null;
         let mut at = object;
-        for _ in 0..crate::limits::MAX_RESOLVE_DEPTH {
+        for _ in 0..MAX_RESOLVE_DEPTH {
             match at {
                 Object::Ref(r) => match self.get(r.num) {
                     Some(Written::Object(next)) => at = next,
-                    _ => return Looked::Held(NULL),
+                    _ => return Looked::NULL,
                 },
                 direct => return Looked::Held(direct),
             }
         }
-        Looked::Held(NULL)
+        Looked::NULL
     }
 
     fn generation(&self, _: ObjRef) -> u16 {
@@ -108,10 +87,6 @@ impl Lookup for CosDocument {
     }
 }
 
-/// The most filters of one stream that a write reads: far past what any has. A longer list
-/// is left as it is.
-const MOST_FILTERS: usize = 32;
-
 /// The most that a write restates of one filter's parameters, in entries and in bytes of
 /// strings: far past what any filter has, since what a file states once for all its streams
 /// is restated for each of them.
@@ -138,8 +113,9 @@ impl Stage {
 }
 
 /// The filters `dict` names: none where it names none, or names them in a way no reader
-/// takes for a name. `None` for more of them, or of their parameters, than a write reads,
-/// and for any that is not to be found where the write looks ([`Lookup::finds`]).
+/// takes for a name. `None` for more of them than a reader takes ([`MAX_FILTERS`]), or of
+/// their parameters than a write does, and for any that is not to be found where the write
+/// looks ([`Lookup::finds`]).
 pub(super) fn stages(dict: &Dict, names: &NameTable, lookup: &dyn Lookup) -> Option<Vec<Stage>> {
     let Some(filter) = dict.get(Name::FILTER) else {
         return Some(Vec::new());
@@ -147,35 +123,30 @@ pub(super) fn stages(dict: &Dict, names: &NameTable, lookup: &dyn Lookup) -> Opt
     fn found<'a>(lookup: &'a dyn Lookup, object: &'a Object) -> Option<Looked<'a>> {
         lookup.finds(object).then(|| lookup.look(object))
     }
-    let named: Vec<Name> = match &*found(lookup, filter)? {
-        Object::Name(name) => vec![*name],
-        Object::Array(items) if items.len() > MOST_FILTERS => return None,
-        Object::Array(items) => {
-            let mut named = Vec::with_capacity(items.len());
-            for item in items {
-                named.extend(found(lookup, item)?.as_name());
-            }
-            named
-        }
-        _ => Vec::new(),
-    };
+    let filter = found(lookup, filter)?;
+    let named = one_each(&filter);
+    if named.len() > MAX_FILTERS {
+        return None;
+    }
     // Table 6's abbreviation too, which the reader takes in a stream's dictionary as
     // producers write it.
     let stated = dict
         .get(Name::DECODE_PARMS)
         .or_else(|| dict.get(names.lookup(b"DP")?));
-    let listed = match stated {
+    let followed = match stated {
         Some(stated) => Some(found(lookup, stated)?),
         None => None,
     };
-    let given: &[Object] = match (stated, listed.as_deref()) {
-        (_, Some(Object::Array(items))) => items,
-        (Some(one), _) => std::slice::from_ref(one),
-        _ => &[],
-    };
+    let crypt = names.lookup(b"Crypt");
     let mut stages = Vec::with_capacity(named.len());
-    for (at, name) in named.into_iter().enumerate() {
-        let parms = match given.get(at) {
+    for (place, item) in named.iter().enumerate() {
+        let Some(name) = found(lookup, item)?.as_name() else {
+            continue;
+        };
+        let given = stated.zip(followed.as_deref());
+        let given = given
+            .and_then(|(stated, list)| parameters_of(stated, list, place, Some(name) == crypt));
+        let parms = match given {
             Some(parms) if found(lookup, parms)?.as_dict().is_some() => {
                 let mut left = MOST_PARAMETERS;
                 fits(parms, &mut left).then(|| parms.clone())?
@@ -495,8 +466,8 @@ mod tests {
             let given = dict(&names, "<</Filter 1 0 R/DecodeParms 2 0 R>>");
             stages(&given, &names, objects).map(|stages| stages.len())
         };
-        assert_eq!(read(MOST_FILTERS, 8, &mut objects), Some(MOST_FILTERS));
-        assert_eq!(read(MOST_FILTERS + 1, 8, &mut objects), None);
+        assert_eq!(read(MAX_FILTERS, 8, &mut objects), Some(MAX_FILTERS));
+        assert_eq!(read(MAX_FILTERS + 1, 8, &mut objects), None);
         assert_eq!(read(1, MOST_PARAMETERS - 1, &mut objects), Some(1));
         assert_eq!(read(1, MOST_PARAMETERS, &mut objects), None);
         assert_eq!(read(0, MOST_PARAMETERS, &mut objects), Some(0));
