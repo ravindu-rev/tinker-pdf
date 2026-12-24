@@ -110,6 +110,7 @@
 //! which no page draws and which has no position to compare with a rectangle.
 
 mod cells;
+mod overlay;
 mod settle;
 mod shares;
 mod walk;
@@ -124,6 +125,7 @@ use tinker_pdf_content::{
     write_number, write_operation, write_token, GraphicsState, Operation, Token, Tokenizer,
 };
 use tinker_pdf_cos::appearance::{form_space, streams_of};
+use tinker_pdf_cos::edit::drawn_over;
 use tinker_pdf_cos::{
     first_numbers_at, font as cos_font, Dict, DocumentEditor, Font, Name, ObjRef, Object, Rect,
     Resolve, StreamData,
@@ -133,6 +135,7 @@ use crate::annotations::AnnotationFlags;
 use crate::annots::Placement;
 use crate::drawers::{Drawers, Way};
 use cells::resolve_tiling_cell;
+use overlay::marks;
 use settle::{renames_of, with_names, Settling, Target};
 use shares::Shares;
 #[cfg(test)]
@@ -143,6 +146,7 @@ use walk::{Depth, Frame, Walk, Within, PAGE};
 #[derive(Clone, Copy, Debug)]
 pub struct Redaction {
     /// The area to clear, in unrotated page space, by any two of its opposite corners.
+    /// A side that is not finite, or no number at all, has no end.
     pub area: Rect,
     /// Whether to paint the area black after clearing it.
     ///
@@ -150,6 +154,23 @@ pub struct Redaction {
     /// is telling a reader that something was removed, rather than leaving a
     /// gap that reads as though nothing was ever there.
     pub mark: bool,
+}
+
+impl Redaction {
+    /// The area by its lower left corner and its upper right one, all numbers there is
+    /// arithmetic on: infinity times nothing is none.
+    fn rect(&self) -> Rect {
+        let Rect { x0, y0, x1, y1 } = self.area;
+        let span = |a: f64, b: f64| {
+            if a.is_nan() || b.is_nan() {
+                return (f64::MIN, f64::MAX);
+            }
+            let finite = |at: f64| at.clamp(f64::MIN, f64::MAX);
+            (finite(a.min(b)), finite(a.max(b)))
+        };
+        let ((x0, x1), (y0, y1)) = (span(x0, x1), span(y0, y1));
+        Rect { x0, y0, x1, y1 }
+    }
 }
 
 /// Something a redaction could not do exactly, named rather than left silent
@@ -691,20 +712,11 @@ fn apply_reading(
         (data, Some(scope))
     };
 
-    if areas.iter().any(|r| r.mark) {
-        // Painted last, so it covers whatever remains beneath it.
-        data.extend_from_slice(b"q 0 g\n");
-        for area in areas.iter().filter(|r| r.mark).map(|r| r.area) {
-            let line = format!(
-                "{} {} {} {} re f\n",
-                area.x0,
-                area.y0,
-                area.x1 - area.x0,
-                area.y1 - area.y0
-            );
-            data.extend_from_slice(line.as_bytes());
-        }
-        data.extend_from_slice(b"Q\n");
+    // Painted last, so they cover whatever remains beneath them, and in the state the
+    // page began in: its content may end in a space of its own, or in a clip.
+    let marks = editor.page_box(page).and_then(|media| marks(areas, media));
+    if let Some(marks) = marks {
+        data = drawn_over(&data, &marks);
     }
 
     let content_ref = content_to_write(editor, &mut shares, &existing, &mut report);

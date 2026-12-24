@@ -342,7 +342,7 @@ fn closers(content: &[u8]) -> Option<Vec<&'static [u8]>> {
     lines
         .split(|byte| *byte == b'\n')
         .map(|line| {
-            let closers: [&[u8]; 3] = [b"Q", b"ET", b"EMC"];
+            let closers: [&[u8]; 4] = [b"Q", b"ET", b"EMC", b"n"];
             closers.into_iter().find(|closer| *closer == line)
         })
         .collect()

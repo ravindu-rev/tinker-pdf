@@ -39,17 +39,9 @@ pub(super) struct Frame {
 impl Frame {
     /// The rectangles `areas` for what stands on the page as it is.
     pub(super) fn page(areas: &[Redaction]) -> Frame {
-        // A rectangle may have no end, and infinity times nothing is no number.
-        let finite = |at: f64| at.clamp(f64::MIN, f64::MAX);
-        let areas = areas.iter().map(|&Redaction { area, .. }| Rect {
-            x0: finite(area.x0),
-            y0: finite(area.y0),
-            x1: finite(area.x1),
-            y1: finite(area.y1),
-        });
         Frame {
             views: vec![Matrix::IDENTITY],
-            areas: areas.collect(),
+            areas: areas.iter().map(Redaction::rect).collect(),
         }
     }
 
@@ -82,14 +74,8 @@ impl Frame {
             let x1 = placed.e.max(placed.e + placed.a);
             let y0 = placed.f.min(placed.f + placed.d);
             let y1 = placed.f.max(placed.f + placed.d);
-            // Whichever of its corners the rectangle is given from, as
-            // [`quad_meets_rect`] has it.
-            self.areas.iter().any(|a| {
-                x1 > a.x0.min(a.x1)
-                    && x0 < a.x0.max(a.x1)
-                    && y1 > a.y0.min(a.y1)
-                    && y0 < a.y0.max(a.y1)
-            })
+            let under = |a: &Rect| x1 > a.x0 && x0 < a.x1 && y1 > a.y0 && y0 < a.y1;
+            self.areas.iter().any(under)
         })
     }
 }

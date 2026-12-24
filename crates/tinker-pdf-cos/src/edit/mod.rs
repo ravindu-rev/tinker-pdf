@@ -86,6 +86,8 @@ pub use pictures::PageDrawing;
 pub use sanitise::{DeletedObject, Removal, RemovedEntry, Sanitise, SanitiseReport};
 pub use save::SaveRefusal;
 pub use space::PageLayout;
+#[doc(hidden)]
+pub use stamp::drawn_over;
 pub use stamp::{PageForm, StampPlacement, NEUTRAL as NEUTRAL_OPERATORS};
 pub use templates::{SpawnError, SpawnedPage};
 pub use to_unicode::{ToUnicodeAdded, ToUnicodeError};

@@ -991,17 +991,19 @@ carries the page dictionary and the new streams and nothing else. An `Over`
 stamp runs in whatever graphics state the page's content left behind, and
 inside whatever it left open, so the content is tokenized first (an inline
 image's data skipped to its `EI` by the interpreter's rule). If every `q` has
-its `Q`, every `BT` its `ET`, every `BMC`/`BDC` its `EMC`, and nothing outside
-a `q` changes the state, the stamp is simply appended. Otherwise the stamp's
-stream first closes what the content left open, innermost first — so an
-`/OC … BDC` a producer forgot to close does not hide the stamp with its layer
-— and when the content changed the state outside any `q` of its own, a `q`
-stream goes before the page's streams and one more `Q` after them, so a `cm`
-before an unclosed `q` is undone too. "Changes the state" includes `TD` and
-`"`, which look like positioning and set the leading and the spacings (Table
-108). Content that cannot be followed — a stream that will not decode, a `Q`
-with nothing to restore — gets one `q` before and one `Q` after, which
-isolates the stamp only when that content's own operators balance. An `Under`
+its `Q`, every `BT` its `ET`, every `BMC`/`BDC` its `EMC`, every path the
+operator that paints or ends it, and nothing outside a `q` changes the state,
+the stamp is simply appended. Otherwise the stamp's stream first ends a path
+that nothing painted, which the stamp would paint with its own, and closes what
+the content left open, innermost first — so an `/OC … BDC` a producer forgot to
+close does not hide the stamp with its layer — and when the content changed the
+state outside any `q` of its own, a `q` stream goes before the page's streams and
+one more `Q` after them, so a `cm` before an unclosed `q` is undone too. "Changes
+the state" includes `TD` and `"`, which look like positioning and set the leading
+and the spacings (Table 108). Content that cannot be followed — a stream that
+will not decode, a `Q` with nothing to restore — gets one `q` before and one `Q`
+after, which isolates the stamp only when that content's own operators balance.
+An `Under`
 stamp needs no bracket: it runs in the initial state and `Do` restores
 whatever the form changes (8.10.1). A form stands where its `/Matrix` puts it in
 the page's default user space, a unit of which is as many points as the page's
@@ -3329,7 +3331,11 @@ any two of its opposite corners
 (`a_rectangle_covers_an_image_from_whichever_corner_it_is_given`). `mark` paints
 the area black afterwards — cosmetic, because the content is already gone; it
 tells a reader something was removed rather than leaving a gap that reads as if
-nothing was there.
+nothing was there. It is painted in the graphics state the page begins in and
+outside everything its content opens, so that it stands over the area whatever the
+content leaves behind it, a space of its own, a clip or a layer that is off
+(`marks_are_drawn_whatever_the_content_leaves_behind`), as an artifact (14.8.2.2)
+and as far as the page's media box goes.
 
 *Which glyphs a rectangle covers* needs the whole `Tm` and
 `cm` matrices, not a translation — a scaled or rotated run measured as a

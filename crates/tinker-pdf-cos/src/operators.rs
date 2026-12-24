@@ -366,6 +366,17 @@ fn closed(value: &[Token]) -> bool {
     open.is_empty() && !value.is_empty()
 }
 
+/// Whether a path is under construction after `operator`: one that begins it, goes on
+/// with it (8.5.2) or marks it as a clip (8.5.4), or one that paints it or ends it (8.5.3).
+/// `None` for what is no operator of a path.
+pub(crate) fn path_goes_on(operator: &[u8]) -> Option<bool> {
+    match operator {
+        b"m" | b"l" | b"c" | b"v" | b"y" | b"h" | b"re" | b"W" | b"W*" => Some(true),
+        b"S" | b"s" | b"f" | b"F" | b"f*" | b"B" | b"B*" | b"b" | b"b*" | b"n" => Some(false),
+        _ => None,
+    }
+}
+
 /// Something content opens and may leave open when it ends (7.8.2: a page's
 /// content streams are one stream, so nothing closes at a stream boundary).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

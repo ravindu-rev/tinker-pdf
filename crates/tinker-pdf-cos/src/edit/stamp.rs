@@ -11,6 +11,7 @@
 //! stamp drawn after it would inherit the one and be drawn inside the other.
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 use tinker_pdf_filters::xxh64;
 
@@ -23,7 +24,7 @@ use crate::doc::CosDocument;
 use crate::limits;
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object};
-use crate::operators::{Next, Opened, Operators};
+use crate::operators::{path_goes_on, Next, Opened, Operator, Operators};
 use crate::page_content::{upright, PageContent};
 use crate::pages::{self, named_contents, ContentsEntry, Page};
 use crate::resolve::Resolve;
@@ -92,10 +93,10 @@ pub(super) struct Bracket {
     /// outside any `q` of its own, so only a save taken before it can put
     /// the initial state back.
     pub(super) open: bool,
-    /// Operators after the page's content and before the stamp: a closer for
-    /// everything the content left open, innermost first — `EMC` for a
-    /// marked-content sequence, `ET` for a text object, `Q` for a save — and
-    /// then the `Q` that matches [`Self::open`].
+    /// Operators after the page's content and before the stamp: `n` for a path
+    /// nothing painted (8.5.3), a closer for everything the content left open,
+    /// innermost first — `EMC` for a marked-content sequence, `ET` for a text
+    /// object, `Q` for a save — and then the `Q` that matches [`Self::open`].
     pub(super) close: Vec<&'static [u8]>,
 }
 
@@ -121,41 +122,48 @@ impl Bracket {
             // 7.8.2: the parts divide at token boundaries only if separated.
             content.push(b'\n');
         }
+        Bracket::around(&content, None)
+    }
 
-        let mut operators = Operators::new(&content);
+    /// [`Bracket::of`] for `content` in one piece. With `stray`, a `Q` that has nothing
+    /// to restore is put there, and the bracket is of the content without it.
+    fn around(content: &[u8], mut stray: Option<&mut Vec<Range<usize>>>) -> Bracket {
+        let mut operators = Operators::new(content);
         // What is open, outermost first, and how many of it are saves.
         let mut open: Vec<Opened> = Vec::new();
         let mut saves = 0usize;
-        let mut in_text = false;
+        let (mut in_text, mut in_path) = (false, false);
         // Whether an operator outside every `q` changed the state.
         let mut changed = false;
         loop {
-            let operator = match operators.next() {
-                Next::Operator(operator) => operator.name,
+            let Operator { name, span } = match operators.next() {
+                Next::Operator(operator) => operator,
                 Next::Lost => return Bracket::blind(),
                 Next::End => {
-                    let mut bracket = Bracket {
+                    let ends = in_path.then_some(&b"n"[..]);
+                    let closers = open.iter().rev().map(|opened| opened.closer());
+                    let own = changed.then_some(&b"Q"[..]);
+                    return Bracket {
                         open: changed,
-                        close: open.iter().rev().map(|opened| opened.closer()).collect(),
+                        close: ends.into_iter().chain(closers).chain(own).collect(),
                     };
-                    if changed {
-                        bracket.close.push(b"Q");
-                    }
-                    return bracket;
                 }
             };
-            match operator {
+            in_path = path_goes_on(name).unwrap_or(in_path);
+            match name {
                 b"q" => {
                     open.push(Opened::Save);
                     saves += 1;
                 }
+                // A `Q` with nothing to restore is an error some readers
+                // ignore and others do not, which makes it content whose
+                // state this cannot follow.
+                b"Q" if saves == 0 => match &mut stray {
+                    Some(stray) => stray.push(span),
+                    None => return Bracket::blind(),
+                },
                 b"Q" => {
-                    // A `Q` with nothing to restore is an error some readers
-                    // ignore and others do not, which makes it content whose
-                    // state this cannot follow.
-                    if !close_last(&mut open, Opened::Save) {
-                        return Bracket::blind();
-                    }
+                    close_last(&mut open, Opened::Save);
                     saves -= 1;
                 }
                 // 9.4.1: text objects do not nest; a second `BT` is the same
@@ -187,6 +195,41 @@ impl Bracket {
             }
         }
     }
+}
+
+/// `content`, the whole of what a page draws, with `operators` after it: run in the
+/// page's initial graphics state and outside everything the content opens, as
+/// [`DocumentEditor::stamp`] runs a stamp over a page, but in the one stream.
+///
+/// For a pass that writes a page's content anew and draws something over it. A `Q` with
+/// nothing to restore, which some readers ignore and others do not, is taken out of the
+/// content, so that what is around it holds for either.
+///
+/// Plumbing, hidden as [`DocumentEditor::record_copy`] is and for its reason.
+#[doc(hidden)]
+#[must_use]
+pub fn drawn_over(content: &[u8], operators: &[u8]) -> Vec<u8> {
+    let mut stray = Vec::new();
+    let bracket = Bracket::around(content, Some(&mut stray));
+    let mut out = Vec::with_capacity(content.len().saturating_add(operators.len()));
+    if bracket.open {
+        out.extend_from_slice(SAVE);
+    }
+    let mut from = 0;
+    for cut in stray {
+        out.extend_from_slice(content.get(from..cut.start).unwrap_or_default());
+        // The tokens either side of it stay two.
+        out.push(b' ');
+        from = cut.end;
+    }
+    out.extend_from_slice(content.get(from..).unwrap_or_default());
+    for closer in &bracket.close {
+        out.push(b'\n');
+        out.extend_from_slice(closer);
+    }
+    out.push(b'\n');
+    out.extend_from_slice(operators);
+    out
 }
 
 impl DocumentEditor {
@@ -1027,7 +1070,7 @@ trailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF\n";
     /// in which case one more `Q` follows the closers.
     #[test]
     fn what_is_left_open_is_closed_innermost_first() {
-        let cases: [(&str, bool, &[&[u8]]); 8] = [
+        let cases: [(&str, bool, &[&[u8]]); 11] = [
             ("q 0 0 1 1 re f", false, &[b"Q"]),
             ("/OC /L BDC 0 0 1 1 re f", false, &[b"EMC"]),
             ("q /P BMC BT (x) Tj", false, &[b"ET", b"EMC", b"Q"]),
@@ -1039,6 +1082,11 @@ trailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF\n";
             ("/OC /L BDC 0 0 1 rg 5 5 10 10 re f", true, &[b"EMC", b"Q"]),
             ("BT 0 -20 TD ET", true, &[b"Q"]),
             ("1 w q /P BMC", true, &[b"EMC", b"Q", b"Q"]),
+            // A path nothing paints: a stamp that paints one of its own would
+            // paint it too, and set the clip it was to be.
+            ("0 0 m 1 1 l", false, &[b"n"]),
+            ("0 0 m 1 1 l S q 0 0 1 1 re", false, &[b"n", b"Q"]),
+            ("0 0 1 1 re W", true, &[b"n", b"Q"]),
         ];
         for (content, open, close) in cases {
             assert_eq!(
@@ -1069,6 +1117,20 @@ trailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF\n";
             limits::MAX_NEST_DEPTH as usize,
             "and as deep as that is followed"
         );
+    }
+
+    /// Content with something drawn over it in the one stream is bracketed as the page
+    /// would be, and loses a `Q` that has nothing to restore.
+    #[test]
+    fn something_is_drawn_over_content_in_the_one_stream() {
+        let over = |content: &str| {
+            let out = drawn_over(content.as_bytes(), b"0 0 1 1 re f\n");
+            String::from_utf8(out).expect("text")
+        };
+        assert_eq!(over("q Q\n"), "q Q\n\n0 0 1 1 re f\n");
+        assert_eq!(over("1 w q"), "q\n1 w q\nQ\nQ\n0 0 1 1 re f\n");
+        assert_eq!(over("q Q Q 1 w Q"), "q\nq Q   1 w  \nQ\n0 0 1 1 re f\n");
+        assert_eq!(over("Q ID"), "q\n  ID\nQ\n0 0 1 1 re f\n");
     }
 
     #[test]
