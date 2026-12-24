@@ -11,13 +11,14 @@
 //! make things worse.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use tinker_pdf_font::{Cff, Sfnt};
 use tinker_pdf_shape::bidi::{reorder, BaseDirection, Paragraph};
 use tinker_pdf_shape::shape::{itemize, Run, ShapedRun, Shaper, VRT2};
 use tinker_pdf_shape::{ColumnMetrics, Orientation, Plans, ShapedGlyph, Tag};
 
-use crate::appearance::{FieldBox, CAPITAL, LEADING, RISE};
+use crate::appearance::{paragraphs, wrap, FieldBox, Measure, CAPITAL, LEADING, RISE};
 use crate::build::{close_array, number};
 use crate::doc::CosDocument;
 use crate::font::{self, Font, FontKind, ProgramKey};
@@ -1117,6 +1118,46 @@ impl<'a> FieldText<'a> {
         lines
     }
 
+    /// The lines of `value` in a field that wraps (12.7.4.3 Table 228): its own, each broken
+    /// where it is longer than `along`. A size that is open is the largest at which there is
+    /// room for all of them `across`, by halves from the one at which there is for its own,
+    /// down to one.
+    fn wrapped<'t>(&mut self, value: &'t str, along: f64, across: f64) -> Vec<&'t str> {
+        if self.size <= 0.0 {
+            let own = paragraphs(value).count() as f64;
+            self.size = fitted(across / own / LEADING, along, 0.0);
+            while self.size > 1.0 && self.broken(value, along, across).is_none() {
+                self.size = (self.size - 0.5).max(1.0);
+            }
+        }
+        let all = self.broken(value, along, f64::INFINITY);
+        all.unwrap_or_default()
+    }
+
+    /// The lines of `value` at the size it has, or `None` where there is no room `across` for
+    /// all of them.
+    fn broken<'t>(&self, value: &'t str, along: f64, across: f64) -> Option<Vec<&'t str>> {
+        let most = across / (self.size * LEADING) * (1.0 + 1e-9);
+        let mut lines = Vec::new();
+        let mut advances = HashMap::new();
+        for paragraph in paragraphs(value) {
+            let mut measure = Broken {
+                text: self,
+                paragraph,
+                advances: &mut advances,
+            };
+            let along = along / self.size * 1000.0;
+            let have_room = wrap(paragraph, &mut measure, along, &mut |line| {
+                lines.push(paragraph.get(line).unwrap_or(""));
+                lines.len() as f64 <= most
+            });
+            if !have_room {
+                return None;
+            }
+        }
+        Some(lines)
+    }
+
     /// How long `line` is.
     pub(crate) fn length(&self, line: &FieldLine<'_>) -> f64 {
         line.advance / 1000.0 * self.size
@@ -1164,6 +1205,31 @@ impl<'a> FieldText<'a> {
         let refused = self.refused.as_slice();
         report(doc.document(), self.field, refused, &self.unwritable);
         finish_appearance(doc, place, content, self.resources)
+    }
+}
+
+/// A paragraph of a field's text as it is broken into lines, in thousandths of its size.
+struct Broken<'b, 'a> {
+    text: &'b FieldText<'a>,
+    paragraph: &'b str,
+    /// How far each character goes by itself, which is measured once.
+    advances: &'b mut HashMap<char, f64>,
+}
+
+impl Measure for Broken<'_, '_> {
+    fn advance(&mut self, _at: usize, c: char) -> f64 {
+        let text = self.text;
+        let measured = || {
+            text.line(c.encode_utf8(&mut [0; 4]), Some(text.size))
+                .advance
+        };
+        *self.advances.entry(c).or_insert_with(measured)
+    }
+
+    fn length(&mut self, line: Range<usize>) -> Option<f64> {
+        self.text.shapeable.as_ref()?;
+        let line = self.paragraph.get(line)?;
+        Some(self.text.line(line, Some(self.text.size)).advance)
     }
 }
 
@@ -1253,8 +1319,15 @@ pub(crate) fn text_appearance_in<R: Resolve + ?Sized>(
     let room = place.room();
     let (wide, high) = (room.x1 - room.x0, room.y1 - room.y0);
 
+    // A column's length is its advance and its breadth is an em, so the two swap axes: the
+    // longest column must fit the height, and the columns side by side the width.
+    let (along, across) = if is_vertical {
+        (high, wide)
+    } else {
+        (wide, high)
+    };
     // A single-line field shows one line whatever the value contains.
-    let first = value.lines().next().unwrap_or(value);
+    let first = paragraphs(value).next().unwrap_or(value);
     let texts: Vec<&str> = if let Some(cells) = comb {
         // Each cell's character is set on its own, and that is the right answer rather than
         // a shortcut: a comb field draws one character per printed box, so a joining
@@ -1264,7 +1337,7 @@ pub(crate) fn text_appearance_in<R: Resolve + ?Sized>(
         let characters = characters.map(|(at, c)| &first[at..at + c.len_utf8()]);
         characters.collect()
     } else if multiline {
-        value.split('\n').collect()
+        text.wrapped(value, along, across)
     } else {
         vec![first]
     };
@@ -1276,15 +1349,8 @@ pub(crate) fn text_appearance_in<R: Resolve + ?Sized>(
         if comb.is_some() {
             return fitted(high * CAPITAL, cell, longest);
         }
-        // A column's length is its advance and its breadth is an em, so the two swap axes:
-        // the longest column must fit the height, and the columns side by side the width.
-        let (along, across) = if is_vertical {
-            (high, wide)
-        } else {
-            (wide, high)
-        };
-        let most = if multiline || is_vertical {
-            across / (texts.len() as f64).max(1.0) / LEADING
+        let most = if is_vertical {
+            across / LEADING
         } else {
             across * CAPITAL
         };
@@ -2041,6 +2107,84 @@ trailer\n<< /Size 21 /Root 1 0 R >>\n%%EOF\n";
         assert!(content.contains("(one)") && content.contains("(three)"));
     }
 
+    /// A form's `/DR` with Helvetica in it, and the document it is of.
+    fn with_helvetica() -> (CosDocument, Dict) {
+        let file = b"%PDF-1.7\n\
+             1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [] /DR << /Font \
+             << /Helv << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >> >>\nendobj\n\
+             2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n\
+             trailer\n<< /Size 3 /Root 1 0 R >>\n%%EOF\n";
+        let doc = CosDocument::open(&file[..]).expect("it opens");
+        let resources = form::default_resources(&doc).expect("a /DR");
+        (doc, resources)
+    }
+
+    /// 12.7.4.3 Table 228: the value of a multiline field is wrapped to its box, at the spaces
+    /// between its words and at its own breaks, whichever of them it has, all of it where the
+    /// box is not as high; and a size that is open is the largest at which all of it has room.
+    #[test]
+    fn a_multiline_value_wraps_to_its_box() {
+        let (doc, resources) = with_helvetica();
+        let set = |value: &str, da: &'static [u8], high: f64| {
+            let place = Rect { y1: high, ..rect() };
+            let layout = TextLayout {
+                da,
+                quadding: 0,
+                multiline: true,
+                comb: None,
+                resources: Some(&resources),
+                field: None,
+            };
+            let content = text_of(&text_appearance(&doc, place, value, &layout));
+            let size = content.lines().find_map(|line| {
+                let size = line.strip_prefix("/Helv ")?.strip_suffix(" Tf")?;
+                size.parse::<f64>().ok()
+            });
+            let lines = content.lines().filter_map(|line| {
+                let line = line.strip_prefix('(')?.strip_suffix(") Tj")?;
+                Some(line.to_owned())
+            });
+            (size.expect("a size"), lines.collect::<Vec<_>>())
+        };
+
+        let value = "How far is it to the next harbour?\r\nTwo days,\rin fair weather.\n";
+        let (_, lines) = set(value, b"/Helv 10 Tf 0 g", 100.0);
+        assert_eq!(
+            lines,
+            [
+                "How far is it to the",
+                "next harbour?",
+                "Two days,",
+                "in fair weather.",
+                ""
+            ]
+        );
+        // The room is as wide as ten of `W`, and a word that is longer is broken where it ends.
+        let (_, lines) = set(&"W".repeat(24), b"/Helv 10 Tf 0 g", 100.0);
+        assert_eq!(lines, ["W".repeat(10), "W".repeat(10), "W".repeat(4)]);
+        // The box cuts off what is below it, and a reader of the text has all of it.
+        let (_, lines) = set("a\nb\nc\nd\ne", b"/Helv 10 Tf 0 g", 30.0);
+        assert_eq!(lines, ["a", "b", "c", "d", "e"]);
+
+        let open = b"/Helv 0 Tf 0 g";
+        assert_eq!(
+            set("Two days", open, 60.0),
+            (12.0, vec!["Two days".to_owned()])
+        );
+        let long = value.repeat(3);
+        let (size, lines) = set(&long, open, 60.0);
+        let held = |size: f64, lines: usize| size * LEADING * lines as f64 <= 56.01;
+        assert!(held(size, lines.len()), "{size}: {lines:?}");
+        let said: String = lines.concat().split_whitespace().collect();
+        assert_eq!(said, long.split_whitespace().collect::<String>());
+        let more = format!("/Helv {} Tf 0 g", size + 0.5).into_bytes();
+        let (_, lines) = set(&long, more.leak(), 200.0);
+        assert!(
+            !held(size + 0.5, lines.len()),
+            "{size} and half a unit more"
+        );
+    }
+
     #[test]
     fn a_single_line_field_shows_one_line_of_a_multiline_value() {
         let doc = doc();
@@ -2194,13 +2338,7 @@ trailer\n<< /Size 21 /Root 1 0 R >>\n%%EOF\n";
     /// is shorter is in, and an open size has the widest character fit its cell.
     #[test]
     fn a_combs_cells_are_those_of_its_box() {
-        let file = b"%PDF-1.7\n\
-             1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [] /DR << /Font \
-             << /Helv << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >> >>\nendobj\n\
-             2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n\
-             trailer\n<< /Size 3 /Root 1 0 R >>\n%%EOF\n";
-        let doc = CosDocument::open(&file[..]).expect("it opens");
-        let resources = form::default_resources(&doc);
+        let (doc, resources) = with_helvetica();
         let wide = Rect {
             x0: 0.0,
             y0: 0.0,
@@ -2213,7 +2351,7 @@ trailer\n<< /Size 21 /Root 1 0 R >>\n%%EOF\n";
                 quadding,
                 multiline: false,
                 comb: Some(cells),
-                resources: resources.as_ref(),
+                resources: Some(&resources),
                 field: None,
             };
             text_of(&text_appearance(&doc, wide, value, &layout))

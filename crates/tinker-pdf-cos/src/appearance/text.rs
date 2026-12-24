@@ -370,7 +370,7 @@ pub(super) fn block_of(text: &str) -> Vec<&str> {
 }
 
 /// How far the characters of a paragraph take the line they are on.
-pub(super) trait Measure {
+pub(crate) trait Measure {
     /// How far `c`, at byte `at` of the paragraph, does.
     fn advance(&mut self, at: usize, c: char) -> f64;
 
@@ -417,7 +417,7 @@ const SOONER: usize = 8;
 /// as long a start of its paragraph as the line reaches ([`Opportunities`]),
 /// and its units are walked from its own start, so the text read is about the
 /// text the lines took.
-pub(super) fn wrap(
+pub(crate) fn wrap(
     paragraph: &str,
     measure: &mut dyn Measure,
     width: f64,

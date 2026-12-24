@@ -564,6 +564,16 @@ and along it where `/Q` has it.
   across at, from one to twelve units, so a list is as large wherever it is scrolled to.
 - In a font that writes columns, the rows are columns, from the right.
 
+**A value of several lines**, a Multiline field's (12.7.4.3 Table 228), is broken as an
+annotation's [text](#text) is, at its own breaks and where a line is longer than the room
+text has. The lines are in rows as those of a list are, from the head of that room; all of
+them are written, and the box cuts off what is past its foot. A field of one line shows its
+value up to the first break.
+
+- A `/DA` that leaves the size open has it be one, from one to twelve units, at which there
+  is room for all of the value: the largest at which there is for its own lines, and half a
+  unit less until there is for those they are broken into.
+
 **A comb** (12.7.4.3 Table 228) has its cells over all of the width of the box, as wide as
 one another and as many as `/MaxLen` says, so they are where a form has printed them. A
 character stands in the middle of its cell, as high as a value of one line does, and is

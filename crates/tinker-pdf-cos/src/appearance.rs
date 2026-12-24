@@ -149,7 +149,7 @@ pub(crate) use placed::{
     stands_in, then, unsaid, Matrix, PaintedBy, IDENTITY,
 };
 pub(crate) use redrawn::{asked, is_described, is_own, look_of, Asked};
-pub(crate) use text::{paragraphs, CAPITAL, LEADING, RISE};
+pub(crate) use text::{paragraphs, wrap, Measure, CAPITAL, LEADING, RISE};
 
 use entries::{drawable, opacity_of, quads_of};
 use extent::Extent;

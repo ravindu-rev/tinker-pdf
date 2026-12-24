@@ -133,8 +133,9 @@ is what 12.5.5's mapping expects, with the ground and the border the widget's
 `/MK` has and turned as its `/R` does — and clears `/NeedAppearances` (12.7.2)
 rather than setting it. Layout honours the `/DA` font, size and colour
 (replayed verbatim, so an operator this build does not interpret still
-comes out right), `/Q` quadding, multiline wrap, auto-size for `Tf 0`, and
-comb fields (12.7.4.3): `/MaxLen` equal cells across the whole box, one
+comes out right), `/Q` quadding, auto-size for `Tf 0`, the lines of a multiline
+field, broken to its box ([looks](../design/annotation-looks.md#a-fields-widget)),
+and comb fields (12.7.4.3): `/MaxLen` equal cells across the whole box, one
 character centred in each, a short value in the cells `/Q` has it in, overflow
 dropped rather than drawn outside the last box. Of the form's
 `/DR` the appearance has what its content names and nothing else (12.7.3.3),
@@ -697,9 +698,10 @@ Unit tests sit beside the code: in `form.rs` (tree walk, inheritance,
 what stands behind a reference, merged widgets, qualified names, on-state
 discovery, cyclic trees, script surfacing including the stream form and the
 oversize refusal), in `fill.rs` (the `/DA` split and its names' escapes,
-quadding and where it is inherited from, multiline, auto-size shrink, comb
-cells, where they are and their overflow, escaping, UTF-16BE values, what an appearance has
-of the `/DR`, the box a value is set in, `/MaxLen` and ReadOnly refusals), in
+quadding and where it is inherited from, the lines a value is broken into and the size at
+which they have room, auto-size shrink, comb cells, where they are and their overflow,
+escaping, UTF-16BE values, what an appearance has of the `/DR`, the box a value is set in,
+`/MaxLen` and ReadOnly refusals), in
 `appearance/field.rs`, `face.rs` and `list_box.rs` (each style of border, each turn, the
 room of a caption and an icon under each `/TP`, what a malformed entry reads as, the rows of
 a list), and in `script.rs`
