@@ -4840,6 +4840,14 @@ impl Page {
         (r.x0, r.y0, r.x1, r.y1)
     }
 
+    /// Has the crop box, as large as it is, `x` and `y` further on in the
+    /// space it is in.
+    pub(crate) fn move_crop_box(&mut self, x: f64, y: f64) {
+        let crop = &mut self.inner.crop_box;
+        (crop.x0, crop.x1) = (crop.x0 + x, crop.x1 + x);
+        (crop.y0, crop.y1) = (crop.y0 + y, crop.y1 + y);
+    }
+
     /// `/BleedBox` (14.11.2): the page's own, clipped to the media box, and
     /// the crop box when the page states none.
     ///

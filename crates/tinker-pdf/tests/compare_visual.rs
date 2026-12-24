@@ -5,7 +5,7 @@
 mod written_support;
 
 use tinker_pdf::{
-    Bitmap, Document, DocumentBuilder, IgnoredRegion, OverlayColours, Page, PixelFormat,
+    Bitmap, Document, DocumentBuilder, IgnoredRegion, ImageData, OverlayColours, Page, PixelFormat,
     PixelRegion, RenderOptions, VisualOptions, VisualRegion, VisualSide, WriteOptions,
 };
 
@@ -574,5 +574,220 @@ fn a_change_in_an_ignored_region_is_none() {
         assert!(found.is_same(), "{area:?}: {found:?}");
         let short = (x, y, x + width - 2.0, y + height);
         assert_eq!(ignore(short).regions.len(), 1, "{area:?}");
+    }
+}
+
+/// `by` to the right and down as a page that is turned so is shown, in the page's own space.
+fn in_its_space(turned: i64, by: (f64, f64)) -> (f64, f64) {
+    match turned {
+        0 => (by.0, -by.1),
+        90 => (by.1, by.0),
+        180 => (-by.0, by.1),
+        _ => (-by.1, -by.0),
+    }
+}
+
+/// A page of `width` by `height` points with text, lines, a curve and an area of colour on it, and
+/// `areas`: all of it `by` further to the right and down than where the test has it.
+fn moved_page((width, height): (f64, f64), turned: i64, by: (f64, f64), areas: &[Area]) -> Page {
+    let mut builder = with_face();
+    builder.add_page(width, height, |page| {
+        page.set_rotation(turned);
+        let (x, y) = in_its_space(turned, by);
+        page.raw(format!("1 0 0 1 {x} {y} cm\n").as_bytes());
+        for line in 0..14 {
+            let y = 250.0 - 14.0 * f64::from(line);
+            page.text(
+                b"F1",
+                10.0,
+                50.0,
+                y,
+                "A line of what both of the pages have on them",
+            );
+        }
+        page.raw(b"0.2 0.4 0.7 rg 60 268 80 9 re f 0 G 0.7 w 50 40 m 230 40 l S\n");
+        page.raw(b"0.3 0.7 0.5 RG 3 w 40 60 m 90 200 180 20 240 240 c S\n");
+        for ((x0, y0, x1, y1), colour) in areas {
+            let [r, g, b] = colour.map(|c| f64::from(c) / 255.0);
+            let (width, height) = (x1 - x0, y1 - y0);
+            page.raw(format!("{r} {g} {b} rg {x0} {y0} {width} {height} re f\n").as_bytes());
+        }
+    });
+    let document = written_support::authored("a page further on", builder.finish());
+    document.page(0).expect("the page")
+}
+
+/// How to compare pages at `scale` that may be `align` points further on.
+fn aligned(scale: f64, align: f64) -> VisualOptions {
+    let mut options = VisualOptions {
+        align,
+        ..VisualOptions::default()
+    };
+    options.render.scale = scale;
+    options
+}
+
+/// Whether `found` is `by` to a thirty-second of a pixel, half as far as a glyph is moved at least
+/// where it is moved at all.
+fn is_near(scale: f64, found: (f64, f64), by: (f64, f64)) -> bool {
+    let near = |found: f64, by: f64| (found - by).abs() * scale < 1.0 / 32.0;
+    near(found.0, by.0) && near(found.1, by.1)
+}
+
+/// **A page that is only further on differs in nothing, and one that is further on and has a change
+/// differs in that alone.** By whole points and by parts of a pixel, to every side, on pages that
+/// lie every way.
+#[test]
+fn shifted_pages_align() {
+    let size = (280.0, 300.0);
+    let changed: Area = ((150.0, 20.0, 180.0, 32.0), RED);
+    for (turned, by, scale) in [
+        (0, (3.0, 2.0), 1.0),
+        (0, (-12.0, 7.5), 2.0),
+        (0, (0.21, -0.4), 2.0),
+        (0, (3.7, -2.3), 1.0),
+        (0, (-10.334, -20.777), 1.5),
+        (0, (0.0, 14.0), 1.0),
+        (90, (4.4, 9.1), 1.5),
+        (180, (-6.25, 3.3), 1.0),
+        (270, (17.9, -0.55), 1.0),
+    ] {
+        let context = format!("{by:?} at {scale}, turned by {turned}");
+        let old = moved_page(size, turned, (0.0, 0.0), &[]);
+        let new = moved_page(size, turned, by, &[]);
+        let options = aligned(scale, 30.0);
+        assert!(!old.compare_visually(&new, &aligned(scale, 0.0)).is_same());
+        let found = old.compare_visually(&new, &options);
+        assert!(found.is_same(), "{context}: {found:?}");
+        assert!(
+            is_near(scale, found.shift, by),
+            "{context}: {:?}",
+            found.shift
+        );
+
+        // A change that is of whole pixels where the old page has it. What the shift is found
+        // off by, where it is none of whole pixels, shows as another row of them at most on each
+        // side.
+        let new = moved_page(size, turned, by, &[changed]);
+        let (found, overlay) = old.compare_overlaid(&new, &options);
+        let [region] = &found.regions[..] else {
+            panic!("{context}: {:?}", found.regions);
+        };
+        assert!(
+            is_near(scale, found.shift, by),
+            "{context}: {:?}",
+            found.shift
+        );
+        let lies = Lies {
+            crop: (0.0, 0.0, size.0, size.1),
+            turned,
+        };
+        let expected = pixels(lies, scale, changed.0);
+        let is_whole = [by.0, by.1].iter().all(|by| (by * scale).fract() == 0.0);
+        let more = if is_whole { 0 } else { 2 };
+        let count =
+            |more: u32| u64::from(expected.width + more) * u64::from(expected.height + more);
+        let differing = region.differing;
+        assert!(
+            (count(0)..=count(more)).contains(&differing),
+            "{context}: {region:?}"
+        );
+        let off = (f64::from(more) / 2.0 + 1.0 / 32.0) / scale;
+        let is_round = |sides: Sides, by: (f64, f64)| {
+            let near = |found: f64, side: f64| (found - side).abs() < off;
+            let ((x0, y0, x1, y1), (x, y)) = (changed.0, by);
+            near(sides.0, x0 + x)
+                && near(sides.1, y0 + y)
+                && near(sides.2, x1 + x)
+                && near(sides.3, y1 + y)
+        };
+        assert!(is_round(region.old, (0.0, 0.0)), "{context}: {region:?}");
+        assert!(
+            is_round(region.new, in_its_space(turned, by)),
+            "{context}: {region:?}"
+        );
+
+        // The picture is of the two as they were laid on each other, and has the change where the
+        // region is.
+        let whole = |by: f64| (by * scale).floor().abs() as u32;
+        let picture = old.render(&options.render);
+        let together = (picture.width + whole(by.0), picture.height + whole(by.1));
+        assert_eq!((overlay.width, overlay.height), together, "{context}");
+        let PixelRegion { x, y, .. } = region.pixels;
+        let at = y as usize * overlay.stride + 3 * x as usize;
+        assert_eq!(overlay.data[at..at + 3], options.colours.new, "{context}");
+    }
+}
+
+/// Pages of two sizes whose content is further on, a page that is one picture, and one that is not
+/// further on at all but has a change.
+#[test]
+fn a_shift_is_found_on_pages_of_every_kind() {
+    // What is in the middle of both sheets, the one of which has 40 points more over it.
+    let old = moved_page((280.0, 300.0), 0, (0.0, 0.0), &[]);
+    let new = moved_page((300.0, 340.0), 0, (10.3, 21.9 - 40.0), &[]);
+    let found = old.compare_visually(&new, &aligned(1.0, 30.0));
+    assert!(found.regions.is_empty() && !found.is_same(), "{found:?}");
+    assert!(is_near(1.0, found.shift, (10.3, 21.9)), "{:?}", found.shift);
+
+    // A scan: a picture of 160 by 120 samples of every grey, each as large as a pixel.
+    let scan = |x: f64, y: f64, spot: bool| {
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        let sample = |at: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            let is_spot = (40..50).contains(&(at % 160)) && (70..80).contains(&(at / 160));
+            match spot && is_spot {
+                true => 255,
+                false => (seed % 200) as u8,
+            }
+        };
+        let samples: Vec<u8> = (0..160 * 120).map(sample).collect();
+        let mut builder = DocumentBuilder::new();
+        let image = ImageData::Gray8 {
+            width: 160,
+            height: 120,
+            data: &samples,
+        };
+        assert!(builder.add_image(b"Scan", &image));
+        builder.add_page(120.0, 100.0, |page| page.image(b"Scan", x, y, 80.0, 60.0));
+        let document = written_support::authored("a scan", builder.finish());
+        document.page(0).expect("the page")
+    };
+    let old = scan(20.0, 20.0, false);
+    for (x, y) in [(23.0, 14.5), (17.3, 22.2)] {
+        let by = (x - 20.0, 20.0 - y);
+        let found = old.compare_visually(&scan(x, y, false), &aligned(2.0, 12.0));
+        assert!(found.is_same(), "{by:?}: {found:?}");
+        assert!(is_near(2.0, found.shift, by), "{by:?}: {:?}", found.shift);
+        let found = old.compare_visually(&scan(x, y, true), &aligned(2.0, 12.0));
+        let [region] = &found.regions[..] else {
+            panic!("{by:?}: {:?}", found.regions);
+        };
+        // The spot is from the 40th sample and the 70th row on, of half a point each.
+        let spot = (40.0, 40.0, 45.0, 45.0);
+        assert!(alike(region.old, spot), "{by:?}: {region:?}");
+    }
+
+    // Not further on, whatever changed: laid corner to corner, and what changed is all there is.
+    let changed: Area = ((150.0, 20.0, 180.0, 32.0), BLUE);
+    let old = moved_page((280.0, 300.0), 0, (0.0, 0.0), &[]);
+    let new = moved_page((280.0, 300.0), 0, (0.0, 0.0), &[changed]);
+    let found = old.compare_visually(&new, &aligned(2.0, 30.0));
+    assert_eq!((found.shift, found.regions.len()), ((0.0, 0.0), 1));
+    assert_eq!(
+        found.regions,
+        old.compare_visually(&new, &aligned(2.0, 0.0)).regions
+    );
+
+    // Further on than was asked for: the pages are laid no further off than that.
+    let new = moved_page((280.0, 300.0), 0, (20.0, 0.0), &[]);
+    for align in [4.0, -30.0, f64::NAN] {
+        let found = old.compare_visually(&new, &aligned(1.0, align));
+        assert!(
+            !found.is_same() && found.shift.0.abs() <= 4.0,
+            "{align}: {found:?}"
+        );
     }
 }

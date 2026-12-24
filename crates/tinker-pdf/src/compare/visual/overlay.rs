@@ -7,7 +7,7 @@
 
 use tinker_pdf_raster::canvas::Color;
 
-use super::{on_paper, place, row, Compared, PAPER};
+use super::{place, Compared, PAPER};
 use crate::{Bitmap, BitmapSpace, PixelFormat};
 
 /// The colours in which the picture of a comparison ([`crate::Page::compare_overlaid`]) has what
@@ -44,15 +44,15 @@ fn faded(pixel: [u8; 3]) -> u8 {
 impl Compared<'_> {
     /// The picture of the comparison.
     pub(super) fn overlay(&self) -> Bitmap {
-        let (width, height) = self.size();
-        let [old, new] = &self.pictures;
+        let laid = self.laid();
+        let (width, height) = laid.size();
         let stride = place(width).saturating_mul(PAPER.len());
         let mut data = Vec::with_capacity(stride.saturating_mul(place(height)));
         let mut differing = Vec::new();
         for y in 0..height {
-            self.differing(y, &mut differing);
+            self.differing(&laid, y, &mut differing);
             let by = differing.iter().copied().chain(std::iter::repeat(0));
-            let pixels = on_paper(row(old, y)).zip(on_paper(row(new, y))).zip(by);
+            let pixels = laid.old.row(y).zip(laid.new.row(y)).zip(by);
             let start = data.len();
             for ((old, new), by) in pixels.take(place(width)) {
                 data.extend(if by > 0 {
@@ -61,7 +61,7 @@ impl Compared<'_> {
                     [faded(new); 3]
                 });
             }
-            for left_out in self.left_out(y) {
+            for left_out in self.left_out(&laid, y) {
                 let byte = |x: usize| start + x * PAPER.len();
                 let left_out = byte(left_out.start)..byte(left_out.end);
                 let left_out = data.get_mut(left_out).unwrap_or_default();

@@ -2,12 +2,15 @@
 //! their pictures"): [`Page::compare_visually`].
 //!
 //! Both pages are drawn at one scale, each as [`Page::render`] draws it, and laid on each other
-//! with their upper left corners together ([`Compared`]). [`regions`] groups the pixels that
-//! differ, and [`overlay`] makes a picture of them ([`Page::compare_overlaid`]). Everything that
-//! is worked out from pixels is worked out in integers (ruling 4).
+//! ([`Laid`]): with their upper left corners together, or the new one as much further to the left
+//! and up as [`shift`] finds what is on it to be to the right and down
+//! ([`VisualOptions::align`]). [`regions`] groups the pixels that differ, and [`overlay`] makes a
+//! picture of them ([`Page::compare_overlaid`]). Everything that is worked out from pixels is
+//! worked out in integers (ruling 4).
 
 mod overlay;
 mod regions;
+mod shift;
 
 pub use overlay::OverlayColours;
 
@@ -34,6 +37,14 @@ pub struct VisualOptions {
     /// region: 4 by default, which has the letters of a word in one and mostly the words of a
     /// line. At 0, or what is no number, they are where they touch, by a side or a corner.
     pub gap: f64,
+    /// How far, in points across and down, what is on the new page may be from where it is on the
+    /// old one, all of it alike, without being different for it: 0 by default.
+    ///
+    /// Above 0 the two pages are laid on each other where they look most alike, no further off
+    /// than this, and [`VisualPage::shift`] is by how much. A pixel then differs by more than
+    /// having it all a sixteenth of a pixel further on makes of it, since a page is not drawn the
+    /// same to the last bit where it lies a part of a pixel further on.
+    pub align: f64,
     /// What is left out of the comparison: nothing by default.
     pub ignored: Vec<IgnoredRegion>,
     /// The colours of the picture that [`Page::compare_overlaid`] makes.
@@ -61,6 +72,7 @@ impl Default for VisualOptions {
             },
             threshold: 8,
             gap: 4.0,
+            align: 0.0,
             ignored: Vec::new(),
             colours: OverlayColours::default(),
         }
@@ -81,6 +93,11 @@ pub struct VisualPage {
     /// How far apart two pixels of a region are at most, in points: what was asked for, or more
     /// where there would be more than 4096 regions.
     pub gap: f64,
+    /// By how much what is on the new page is further to the right, and further down, than it is
+    /// on the old one, in points of the pages as they are shown: how the two were laid on each
+    /// other. Nothing where [`VisualOptions::align`] did not ask, and where the pages look no more
+    /// alike for it.
+    pub shift: (f64, f64),
     /// Where the pages differ, from the top down and then from the left.
     pub regions: Vec<VisualRegion>,
 }
@@ -103,7 +120,8 @@ pub struct VisualSide {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct VisualRegion {
-    /// Where it is, in pixels of the two pictures laid on each other.
+    /// Where it is, in pixels of the two pictures laid on each other: from the left side of the
+    /// one that is further to the left and the top of the one that is further up.
     pub pixels: PixelRegion,
     /// Where it is on the old page: the left side, the bottom, the right side and the top, in
     /// the page's default user space, `/Rotate` not applied. Past the sides of the page where
@@ -120,6 +138,7 @@ pub struct VisualRegion {
 
 impl VisualPage {
     /// Whether the two pages look the same: they are as large as each other and differ nowhere.
+    /// What is only further on, as [`VisualOptions::align`] lets it be, is the same.
     #[must_use]
     pub fn is_same(&self) -> bool {
         let size = |side: &VisualSide| (side.width, side.height);
@@ -131,11 +150,12 @@ impl Page {
     /// Where this page and `new`, a page of this document or of another, look different.
     ///
     /// Both are drawn at one scale and laid on each other with their upper left corners
-    /// together. A pixel differs where its red, its green or its blue is further from that in
-    /// the other picture than [`VisualOptions::threshold`]; past the sides of a page there is
-    /// white paper. Pixels that differ and are no further apart than [`VisualOptions::gap`] are
-    /// one region, and so is whatever hangs together by such pixels. What
-    /// [`VisualOptions::ignored`] has in it differs nowhere.
+    /// together, or where [`VisualOptions::align`] has them look most alike. A pixel differs
+    /// where its red, its green or its blue is further from that in the other picture than
+    /// [`VisualOptions::threshold`]; past the sides of a page there is white paper. Pixels that
+    /// differ and are no further apart than [`VisualOptions::gap`] are one region, and so is
+    /// whatever hangs together by such pixels. What [`VisualOptions::ignored`] has in it differs
+    /// nowhere.
     ///
     /// ```no_run
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -178,13 +198,145 @@ const PAPER: [u8; 3] = [u8::MAX; 3];
 /// square root of what they have too many pixels by, or what is left of it by rounding.
 const MOST_SCALED: usize = 64;
 
-/// Two pages drawn at one scale, the old one first, their upper left corners together.
+/// The most that lying a sixteenth of a pixel further on, across and down, makes of a channel: a
+/// sixteenth of it for each of the two. A glyph is drawn at the nearest of sixteen places in a
+/// pixel each way, which in two pictures may be the one before and the one after.
+const SLACK: u8 = 32;
+
+/// By how many parts of a pixel ([`shift::PARTS`]) what is on the new page is further to the
+/// right, and further down, than it is on the old one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+struct Shift([i64; 2]);
+
+/// Two pictures laid on each other.
+#[derive(Clone, Copy)]
+struct Laid<'p> {
+    old: Placed<'p>,
+    new: Placed<'p>,
+}
+
+/// A picture, with the column and the row that its upper left pixel is in.
+#[derive(Clone, Copy)]
+struct Placed<'p> {
+    picture: &'p Bitmap,
+    left: u32,
+    top: u32,
+}
+
+impl<'p> Laid<'p> {
+    /// `old` and `new` laid so that what `shift` has further on in the new one falls on what is
+    /// the same in the old one, but for the part of a pixel that it has over whole ones.
+    fn of([old, new]: [&'p Bitmap; 2], Shift(shift): Shift) -> Laid<'p> {
+        let further = |by: i64| u32::try_from(by.max(0)).unwrap_or(u32::MAX);
+        let [across, down] = shift.map(|by| by.div_euclid(shift::PARTS));
+        Laid {
+            old: Placed {
+                picture: old,
+                left: further(across),
+                top: further(down),
+            },
+            new: Placed {
+                picture: new,
+                left: further(-across),
+                top: further(-down),
+            },
+        }
+    }
+
+    /// How wide and how high the two pictures are together.
+    fn size(&self) -> (u32, u32) {
+        let (old, new) = (self.old.end(), self.new.end());
+        (old.0.max(new.0), old.1.max(new.1))
+    }
+
+    /// How far a row goes that has pixels of either picture.
+    fn width(&self, y: u32) -> usize {
+        let width = |of: &Placed| if of.has(y) { of.end().0 } else { 0 };
+        place(width(&self.old).max(width(&self.new)))
+    }
+
+    /// Whether the row `y` is the same in both, looked at as bytes.
+    fn is_same(&self, y: u32) -> bool {
+        self.old.left == self.new.left && self.old.bytes(y) == self.new.bytes(y)
+    }
+}
+
+impl<'p> Placed<'p> {
+    /// The column to the right of it, and the row below it.
+    fn end(&self) -> (u32, u32) {
+        let Bitmap { width, height, .. } = self.picture;
+        (
+            self.left.saturating_add(*width),
+            self.top.saturating_add(*height),
+        )
+    }
+
+    /// Whether it has pixels in the row `y`.
+    fn has(&self, y: u32) -> bool {
+        (self.top..self.end().1).contains(&y)
+    }
+
+    /// The bytes of its pixels in the row `y`, three of each; none where it has none.
+    fn bytes(&self, y: u32) -> &'p [u8] {
+        if !self.has(y) {
+            return &[];
+        }
+        let start = place(y - self.top).saturating_mul(self.picture.stride);
+        let length = place(self.picture.width).saturating_mul(PAPER.len());
+        let row = start..start.saturating_add(length);
+        self.picture.data.get(row).unwrap_or_default()
+    }
+
+    /// The row `y` from the first column on, without an end: its pixels, and paper on either
+    /// side of them.
+    fn row(&self, y: u32) -> impl Iterator<Item = [u8; 3]> + 'p {
+        let pixels = self.bytes(y).chunks_exact(PAPER.len()).map(rgb);
+        let before = std::iter::repeat_n(PAPER, place(self.left));
+        before.chain(pixels).chain(std::iter::repeat(PAPER))
+    }
+
+    /// The pixel in the column `x` and the row `y`, which is paper where there is none of it.
+    fn pixel(&self, x: i64, y: i64) -> [u8; 3] {
+        let row = u32::try_from(y).map(|y| self.bytes(y)).unwrap_or_default();
+        let start =
+            usize::try_from(x - i64::from(self.left)).map(|x| x.saturating_mul(PAPER.len()));
+        let pixel = start
+            .ok()
+            .and_then(|start| row.get(start..)?.get(..PAPER.len()));
+        pixel.map_or(PAPER, rgb)
+    }
+
+    /// By how much the pixels round the one in the column `x` and the row `y`, and that one,
+    /// differ among themselves in each channel.
+    fn range(&self, x: i64, y: i64) -> [u8; 3] {
+        let (mut least, mut most) = ([u8::MAX; 3], [0; 3]);
+        for (x, y) in (y - 1..=y + 1).flat_map(|y| (x - 1..=x + 1).map(move |x| (x, y))) {
+            let pixel = self.pixel(x, y);
+            for ((channel, least), most) in pixel.iter().zip(&mut least).zip(&mut most) {
+                (*least, *most) = ((*least).min(*channel), (*most).max(*channel));
+            }
+        }
+        let [r, g, b] = most;
+        let [r0, g0, b0] = least;
+        [r - r0, g - g0, b - b0]
+    }
+}
+
+/// Two pages drawn at one scale, the old one first.
 struct Compared<'a> {
     pages: [&'a Page; 2],
     pictures: [Bitmap; 2],
+    /// What is said of each of them.
+    sides: [VisualSide; 2],
     options: &'a VisualOptions,
     /// How many pixels a point is.
     scale: f64,
+    /// How the pictures are laid on each other. Of the new one, what this has over whole pixels
+    /// is taken off already.
+    shift: Shift,
+    /// How much of a channel a pixel may have to be another by, beside the threshold, for lying a
+    /// sixteenth of a pixel further on, across and down: nothing where no shift is looked for.
+    slack: u8,
     /// What is left out, in pixels of the old picture: the first column and row of each
     /// rectangle, and the first after it, which may be past the picture's sides.
     ignored: Vec<[i64; 4]>,
@@ -216,59 +368,95 @@ impl<'a> Compared<'a> {
                 break;
             }
         }
-        let pages = [old, new];
+        let drawn = [old, new].map(|page| {
+            let mut picture = page.render(&render);
+            let side = VisualSide {
+                page: page.index(),
+                width: picture.width,
+                height: picture.height,
+                warnings: std::mem::take(&mut picture.warnings),
+            };
+            (picture, side)
+        });
+        let [(old_picture, old_side), (new_picture, new_side)] = drawn;
         let on_it = |region: &&IgnoredRegion| region.page.is_none_or(|page| page == old.index());
         let ignored = options.ignored.iter().filter(on_it);
-        Compared {
-            pages,
-            pictures: pages.map(|page| page.render(&render)),
+        let mut compared = Compared {
+            pages: [old, new],
+            pictures: [old_picture, new_picture],
+            sides: [old_side, new_side],
             options,
             scale: render.scale,
+            shift: Shift::default(),
+            slack: 0,
             ignored: ignored
                 .map(|region| touched(old, render.scale, region))
                 .collect(),
+        };
+        if options.align > 0.0 {
+            compared.slack = SLACK;
+            // The cast holds what is further than any page is wide.
+            compared.align((options.align * render.scale).floor() as u32, &render);
         }
+        compared
     }
 
-    /// How wide and how high the two pictures are together.
-    fn size(&self) -> (u32, u32) {
+    /// The two pictures as they lie.
+    fn laid(&self) -> Laid<'_> {
         let [old, new] = &self.pictures;
-        (old.width.max(new.width), old.height.max(new.height))
+        Laid::of([old, new], self.shift)
     }
 
     /// Fills in how much each pixel of the row `y` differs, as far as one that does may be, and
     /// nothing for one that does not. Answers whether one does.
-    fn differing(&self, y: u32, out: &mut Vec<u8>) -> bool {
+    fn differing(&self, laid: &Laid, y: u32, out: &mut Vec<u8>) -> bool {
         out.clear();
-        let [old, new] = self.pictures.each_ref().map(|picture| row(picture, y));
-        if old == new {
+        if laid.is_same(y) {
             return false;
         }
-        let width = old.len().max(new.len()) / PAPER.len();
-        let pixels = on_paper(old).zip(on_paper(new)).take(width);
-        out.extend(pixels.map(|(old, new)| {
+        let threshold = self.options.threshold;
+        let pixels = laid.old.row(y).zip(laid.new.row(y)).take(laid.width(y));
+        out.extend((0i64..).zip(pixels).map(|(x, (old, new))| {
             let channels = old.into_iter().zip(new);
             let by = channels.fold(0, |by, (a, b)| by.max(a.abs_diff(b)));
-            if by > self.options.threshold {
+            if by > threshold && !(self.slack > 0 && self.is_placed(laid, x, i64::from(y))) {
                 by
             } else {
                 0
             }
         }));
-        for left_out in self.left_out(y) {
+        for left_out in self.left_out(laid, y) {
             let end = left_out.end.min(out.len());
             out.get_mut(left_out.start..end).unwrap_or_default().fill(0);
         }
         out.iter().any(|by| *by > 0)
     }
 
+    /// Whether a pixel is another by no more than the threshold and what lying a sixteenth of a
+    /// pixel further on may have made of it. That is no more than [`SLACK`], and no more than
+    /// the pixels round it differ among themselves in either picture, since what it is then is
+    /// some of each of them.
+    fn is_placed(&self, laid: &Laid, x: i64, y: i64) -> bool {
+        let (old, new) = (laid.old.pixel(x, y), laid.new.pixel(x, y));
+        let ranges = laid.old.range(x, y).into_iter().zip(laid.new.range(x, y));
+        let mut channels = old.into_iter().zip(new).zip(ranges);
+        channels.all(|((old, new), (in_old, in_new))| {
+            let slack = self.slack.min(in_old).min(in_new);
+            old.abs_diff(new) <= self.options.threshold.saturating_add(slack)
+        })
+    }
+
     /// Which pixels of the row `y` are left out, in order and apart from each other.
-    fn left_out(&self, y: u32) -> Vec<Range<usize>> {
-        let (width, y) = (i64::from(self.size().0), i64::from(y));
+    fn left_out(&self, laid: &Laid, y: u32) -> Vec<Range<usize>> {
+        let width = i64::from(laid.size().0);
+        let y = i64::from(y) - i64::from(laid.old.top);
         let on_it = |rectangle: &&[i64; 4]| (rectangle[1]..rectangle[3]).contains(&y);
         let rectangles = self.ignored.iter().filter(on_it);
         let stretches = rectangles.map(|[left, _, right, _]| {
-            let on_row = |x: i64| usize::try_from(x.clamp(0, width)).unwrap_or(0);
+            let on_row = |x: i64| {
+                let x = x.saturating_add(i64::from(laid.old.left));
+                usize::try_from(x.clamp(0, width)).unwrap_or(0)
+            };
             (on_row(*left), on_row(*right))
         });
         let mut stretches: Vec<(usize, usize)> = stretches.collect();
@@ -292,36 +480,40 @@ impl<'a> Compared<'a> {
         };
         // Two pixels with none between them are one apart. The cast holds what is too large.
         let asked = ((gap * self.scale).floor() as u32).saturating_add(1);
-        let differing = |y: u32, out: &mut Vec<u8>| self.differing(y, out);
-        let (regions, reach) = regions::grouped(self.size(), asked, differing);
-        let regions = regions.iter().map(|region| self.region(region)).collect();
-        let [old, new] = self.pages.map(Page::index);
-        let [old_picture, new_picture] = self.pictures;
-        let side = |page: u32, picture: Bitmap| VisualSide {
-            page,
-            width: picture.width,
-            height: picture.height,
-            warnings: picture.warnings,
-        };
+        let laid = self.laid();
+        let differing = |y: u32, out: &mut Vec<u8>| self.differing(&laid, y, out);
+        let (regions, reach) = regions::grouped(laid.size(), asked, differing);
+        let region = |region: &regions::Region| self.region(&laid, region);
+        let regions = regions.iter().map(region).collect();
+        let points = |parts: i64| parts as f64 / shift::PARTS as f64 / self.scale;
+        let [across, down] = self.shift.0.map(points);
+        let [old, new] = self.sides;
         VisualPage {
-            old: side(old, old_picture),
-            new: side(new, new_picture),
+            old,
+            new,
             scale: self.scale,
             gap: if reach == asked {
                 gap
             } else {
                 f64::from(reach - 1) / self.scale
             },
+            shift: (across, down),
             regions,
         }
     }
 
     /// What is said of a region of pixels.
-    fn region(&self, region: &regions::Region) -> VisualRegion {
+    fn region(&self, laid: &Laid, region: &regions::Region) -> VisualRegion {
         let corners = [(region.left, region.top), (region.right, region.bottom)];
-        let [old, new] = self.pages.map(|page| {
-            let corner =
-                |(x, y): (u32, u32)| page.placed_from(self.scale, (f64::from(x), f64::from(y)));
+        // Where on `page` that is whose picture lies so and is drawn `over` parts of a pixel
+        // further to the left and up.
+        let on = |page: &Page, placed: &Placed, over: [i64; 2]| {
+            let [over_x, over_y] = over.map(|over| over as f64 / shift::PARTS as f64);
+            let corner = |(x, y): (u32, u32)| {
+                let x = f64::from(x) - f64::from(placed.left) + over_x;
+                let y = f64::from(y) - f64::from(placed.top) + over_y;
+                page.placed_from(self.scale, (x, y))
+            };
             let [one, other] = corners.map(corner);
             (
                 one.0.min(other.0),
@@ -329,7 +521,8 @@ impl<'a> Compared<'a> {
                 one.0.max(other.0),
                 one.1.max(other.1),
             )
-        });
+        };
+        let [old, new] = self.pages;
         VisualRegion {
             pixels: PixelRegion::new(
                 region.left,
@@ -337,8 +530,8 @@ impl<'a> Compared<'a> {
                 region.right - region.left,
                 region.bottom - region.top,
             ),
-            old,
-            new,
+            old: on(old, &laid.old, [0, 0]),
+            new: on(new, &laid.new, self.shift.over()),
             differing: region.count,
             greatest: region.greatest,
         }
@@ -371,22 +564,10 @@ fn place(at: u32) -> usize {
     usize::try_from(at).unwrap_or(usize::MAX)
 }
 
-/// The bytes of a picture's row, three of each pixel; none past its last row.
-fn row(picture: &Bitmap, y: u32) -> &[u8] {
-    if y >= picture.height {
-        return &[];
-    }
-    let start = place(y).saturating_mul(picture.stride);
-    let length = place(picture.width).saturating_mul(PAPER.len());
-    let row = start..start.saturating_add(length);
-    picture.data.get(row).unwrap_or_default()
-}
-
-/// The pixels of a row, and then paper without an end.
-fn on_paper(row: &[u8]) -> impl Iterator<Item = [u8; 3]> + '_ {
-    let pixels = row.chunks_exact(PAPER.len()).map(|pixel| match pixel {
+/// The three channels of a pixel, which are all of `pixel`.
+fn rgb(pixel: &[u8]) -> [u8; 3] {
+    match pixel {
         [r, g, b] => [*r, *g, *b],
         _ => PAPER,
-    });
-    pixels.chain(std::iter::repeat(PAPER))
+    }
 }

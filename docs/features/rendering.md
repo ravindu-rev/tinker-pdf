@@ -3019,7 +3019,7 @@ differs in their words is `Document::compare_text`'s to say
 ([content and text](content-and-text.md), "Comparing two documents"). Both are
 drawn by `Page::render` under `VisualOptions::render`, whole, opaque and in
 `Rgb8` whatever the options ask of a bitmap, at one scale, and laid on each other
-with their upper left corners together. The scale is the one asked for, two
+with their upper left corners together, or by the shift that `align` finds. The scale is the one asked for, two
 pixels a point by default, or less where a sheet as wide as the wider page and as
 high as the higher one would pass the pixel cap; `VisualPage::scale` is the one
 used. Past the sides of a page there is white paper: pages of two sizes are
@@ -3041,6 +3041,32 @@ more the reach of a link is doubled until there are not, and `VisualPage::gap` i
 the one used. Everything worked out from pixels is worked out in integers
 (ruling 4), and two renders of one content are the same to the last bit, so they
 differ nowhere at a threshold of 0.
+
+`VisualOptions::align` is for pages on which everything is a little further on, as
+in a second scan or under another margin: how far, in points across and down. The
+new page is then laid on the old one where the two look most alike, and
+`VisualPage::shift` is by how much what is on it is further to the right and down.
+What is looked for is one shift for the whole page: nothing is turned or scaled.
+It is read from the two pictures (`compare/visual/shift.rs`). The ink of their rows,
+and that of their columns, is compared at every shift to the pixel; the three on
+each axis at which the most ink is in common, and none, are taken, and of their
+pairs the one that has the channels of all pixels least apart. Then what part of a
+pixel is left is read from the edges that both pictures have: the least squares fit
+of how much their pixels differ to how steep the edges are. The new page is drawn
+again as much further back, three times at most, and the picture least apart is
+kept. A shift is taken only where the pages are less apart for it by an eighth.
+The search takes 2^28 steps for an axis at most, which is every shift of pictures
+of 8192 pixels a side; it is made in integers, and the shift is a number of 256ths
+of a pixel.
+
+A page drawn a part of a pixel further on and back is not the same to the last bit,
+because a glyph is drawn at the nearest sixteenth of a pixel. So where a shift is
+asked for, a pixel differs only by more than what a sixteenth of a pixel across and
+down may make of it beside the threshold: 32 of 255 at most, and no more than the
+three by three pixels round it differ among themselves in either picture. What
+only one page has where the other is of one colour is found as without it, its
+region a pixel larger on each side at most. Two pages that are only a shift apart
+are the same to `VisualPage::is_same`.
 
 `VisualOptions::ignored` leaves rectangles out: nothing differs in the pixels that
 an `IgnoredRegion` touches, which is where whatever is inside it is drawn. It is
@@ -3105,10 +3131,10 @@ destination's device values). Rendering never fails; it degrades and reports.
 
 `Page::compare_visually` compares two pages by their pictures as `VisualOptions`
 says — `render`, the `RenderOptions` both are drawn with; `threshold`; `gap`;
-`ignored`; and `colours`, the picture's — and returns a `VisualPage`: `old` and
-`new`, each a `VisualSide` of a page, its picture's size and its
-`RenderWarning`s, the `scale` and `gap` used, and the `regions`, each a
-`VisualRegion`. `Page::compare_overlaid` returns the picture beside it.
+`align`; `ignored`; and `colours`, the picture's — and returns a `VisualPage`:
+`old` and `new`, each a `VisualSide` of a page, its picture's size and its
+`RenderWarning`s, the `scale` and `gap` used, the `shift` found, and the `regions`,
+each a `VisualRegion`. `Page::compare_overlaid` returns the picture beside it.
 
 **Counted work.** With `RenderOptions::stats` on, a render counts the steps it
 takes and hands them back as `Bitmap::stats`, an `Option<Stats>` that is
@@ -4051,7 +4077,12 @@ walk as it stops a replay, and a host may stop stepping and drop the render
   holds every pixel of the picture to the one the test makes from the two renders
   by the rule above, and the regions to what is not left out, and
   `a_change_in_an_ignored_region_is_none` leaves changes out by the rectangle
-  round them wherever its sides fall among the pixels.
+  round them wherever its sides fall among the pixels. `shifted_pages_align` has
+  pages further on by whole points and by parts of a pixel, to every side and lying
+  every way, differ in nothing, their shift found to a thirty-second of a pixel, and
+  in the one change alone that is made to them; `a_shift_is_found_on_pages_of_every_kind`
+  has the same of sheets of two sizes and of a scan, and a page that is not further
+  on compared as without the search.
 - Page walks: `crates/tinker-pdf/tests/guards.rs`'s
   `a9_page_walks_are_the_serial_walk_at_2_3_4_and_7_threads` holds every page
   of a text, an image and an annotated document walked on 2, 3, 4 and 7
