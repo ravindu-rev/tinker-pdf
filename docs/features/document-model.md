@@ -282,6 +282,27 @@ for what no system's file names can hold, and a number where two are the same. N
 leads out of the directory (`no_name_leads_out_of_the_directory`), and nothing that is in
 it is written over.
 
+**Portfolios.** A document whose catalog has a `/Collection` is shown as a list of the
+files attached to it (12.3.5). `Document::portfolio()` reads that as a `Portfolio`:
+
+- `fields`: what is listed of each file, in the order that the `/O` of each gives, each a
+  `PortfolioField` with its key, what it is called to a person, its kind, and whether it
+  is shown and may be changed. A kind is a detail that every file has of its own, a text,
+  a date or a number, or what is known of the file itself, such as its name or its size.
+- `sort`, the fields that the files are sorted by; `view`, how they are shown at first;
+  and `initial`, the one that is opened first.
+- `folders`: the folder that everything is in, with the folders in it.
+
+`Document::portfolio_files()` has the attached files as the portfolio has them. In which
+folder a file is its name says: one that is filed as `<3>report.csv` is `report.csv` in the
+folder of the number 3, and the names that lead to that are its `path`. `details` is what
+its item (7.11.6) lists of it, a value under a field each and what is shown before that
+(`a_portfolio_reads_its_schema_and_folders`). An entry that is not what the standard has
+there is one the document has not. A field of a kind that Table 155 does not have is left
+out, a folder whose number another has, or that has none, has no file in it, and folders
+that come round on themselves are read as far as they go, all with
+`WarningKind::PortfolioBroken` (`a_portfolio_that_is_damaged_reads_as_far_as_it_goes`).
+
 **XMP.** The catalog's `/Metadata` stream
 (14.3.2) comes back as decoded raw bytes: XMP is RDF/XML, and a caller that
 wants it parsed already has a reader.
@@ -406,8 +427,8 @@ pages before the document's first (`the_ranges_are_the_ones_the_labels_are_of`).
 Everything is on the facade `Document` and `Page`: `metadata()`,
 `pdf_version()`, `outline()`, `article_threads()`, `page_labels()`,
 `page_label_ranges()`, `attachments()`, `embedded_file_info()`, `embedded_file_data()`,
-`xmp_metadata()`, `viewer_preferences()`, `language()`, `page_mode()`,
-`page_layout()`, `mark_info()`, `output_intents()`,
+`portfolio()`, `portfolio_files()`, `xmp_metadata()`, `viewer_preferences()`,
+`language()`, `page_mode()`, `page_layout()`, `mark_info()`, `output_intents()`,
 `associated_files()`, `extensions()`, `page_count()`, `pages()`, `page(index)`, `layers()`,
 `fonts()`, and `Page::media_box()`, `crop_box()`, `bleed_box()`,
 `trim_box()`, `art_box()`, `boundary(PageBoundary)`, `rotation()`, `size()`,
@@ -661,6 +682,7 @@ a question about targets rather than about annotations (ruling 6).
 | The rest of an article whose beads do not lead round to its first, and a bead with no place on a page | `WarningKind::ArticleBroken`, `BeadUnplaced` | a chain that leads back into its middle never ends on its own, and a bead is nothing but its place | 12.4.3 |
 | What articles say of themselves past 64 MiB of text in all | `WarningKind::ArticleBroken`, the articles whole but for that | one title may be that of every article, and each has a copy | 12.4.3 |
 | What a page's transition says that Table 162 does not have, or a `/Dur` that is no number of seconds | none — the table's default, and no duration (`a_transition_is_read_as_the_table_has_it`) | the table states what each entry is where it is not there; a read that warned would make `Document::warnings` depend on who asked first | 12.4.4 |
+| The navigator of a portfolio, the colours it is shown in and how its window is split | not read; an editor leaves them where they are | a navigator is a program for one processor to run, and the rest is how the window of one looks | 12.3.5 |
 | The label of a page past `MAX_LABEL_BYTES` of the labels before it | an empty one, `WarningKind::PageLabelsTruncated` | one prefix of any length is copied for any number of pages | [ruling 1](../rulings.md) |
 | A name/number tree cycle, cap breach, or odd-length leaf | `WarningKind::TreeCycle`, `TreeTruncated`, `TreeOddEntries` | the last key of an odd `/Names` array has no value | [ruling 10](../rulings.md) |
 | An embedded file whose bytes are not those its `/CheckSum` is of, or not as many as its `/Size` | `FileChecksum::Differs` and `WarningKind::EmbeddedFileChecksum`; `WarningKind::EmbeddedFileSize` | the bytes there are are handed over; a file damaged or changed since it was embedded is on the record | [ruling 10](../rulings.md); 7.11.4 |
@@ -724,6 +746,10 @@ a question about targets rather than about annotations (ruling 6).
   Beads that lead nowhere, into a circle or to another article's are read as far as they
   go, with the warnings. Each style of a page's transition is read as it was written, and
   a dictionary that says less, or something else, than Table 162 as that table has it.
+- `crates/tinker-pdf/tests/portfolio.rs` — a portfolio with a field of every kind and
+  folders in folders reads as it is stated, with what is listed of each file and the
+  folder it is in; one that is damaged reads as far as it goes, with the warning, and a
+  document that is none has its files in no folder.
 - `crates/tinker-pdf/tests/hostile_input.rs` — mutation rounds that call
   `metadata()`, `pdf_version()`, `outline()`, `article_threads()`, `page_labels()`,
   `viewer_preferences()` and every page boundary on every damaged document

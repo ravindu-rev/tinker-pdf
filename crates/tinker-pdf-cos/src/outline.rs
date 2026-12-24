@@ -726,6 +726,12 @@ pub struct Attachment {
 /// plainly contains.
 #[must_use]
 pub fn attachments(doc: &CosDocument) -> Vec<Attachment> {
+    let files = attachments_specified(doc).into_iter();
+    files.map(|(file, _)| file).collect()
+}
+
+/// Every file attached to the document, each with its file specification (7.11.3).
+pub(crate) fn attachments_specified<R: Resolve + ?Sized>(doc: &R) -> Vec<(Attachment, Dict)> {
     let Some(catalog) = doc.catalog() else {
         return Vec::new();
     };
@@ -761,13 +767,14 @@ pub fn attachments(doc: &CosDocument) -> Vec<Attachment> {
                 .as_int()
         });
 
-        out.push(Attachment {
+        let file = Attachment {
             name: crate::text_string::decode_text_string(&name),
             filename,
             description,
             stream,
             size,
-        });
+        };
+        out.push((file, spec.clone()));
     }
     out
 }

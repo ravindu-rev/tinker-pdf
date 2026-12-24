@@ -48,6 +48,7 @@ pub mod articles;
 pub mod bmp_embed;
 pub mod build;
 pub mod calc;
+pub mod collection;
 pub mod decrypt;
 pub(crate) mod dedup;
 pub mod dest;

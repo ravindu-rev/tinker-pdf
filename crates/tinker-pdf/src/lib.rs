@@ -114,6 +114,7 @@ pub mod pdfua;
 pub mod pdfx;
 mod placing;
 mod png_read;
+pub mod portfolio;
 pub mod reading_order;
 mod recode;
 pub mod recolour;
@@ -3974,6 +3975,22 @@ impl Document {
     #[must_use]
     pub fn attachments(&self) -> Vec<Attachment> {
         tinker_pdf_cos::attachments(&self.inner)
+    }
+
+    /// How the document is shown as a portfolio (12.3.5): what is listed of each of its
+    /// files and by what they are sorted, which is opened first, and the folders they
+    /// are in. `None` where it is no portfolio.
+    #[must_use]
+    pub fn portfolio(&self) -> Option<portfolio::Portfolio> {
+        tinker_pdf_cos::collection::portfolio(self.inner.as_ref())
+    }
+
+    /// The files of the document as its portfolio has them, in the order of the names they
+    /// are filed under: each of [`Document::attachments`], with the folder it is in and
+    /// what is listed of it. Of a document that is no portfolio each is in no folder.
+    #[must_use]
+    pub fn portfolio_files(&self) -> Vec<portfolio::PortfolioFile> {
+        tinker_pdf_cos::collection::portfolio_files(self.inner.as_ref())
     }
 
     /// What `stream`, an embedded file stream (7.11.4), says of its file: its media

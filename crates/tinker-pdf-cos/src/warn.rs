@@ -71,6 +71,10 @@ pub enum WarningKind {
     /// 12.4.3: a bead is on no page of the document or gives no rectangle; its
     /// article is read without it.
     BeadUnplaced,
+    /// 12.3.5: the document's portfolio has a field of a kind that is not known, or
+    /// folders that have no number of their own, are more than are read or come round
+    /// on themselves; it is read without what is wrong.
+    PortfolioBroken,
     /// 12.7.3.1: the field tree exceeded its depth or field cap, its fields say
     /// more than [`limits::MAX_FIELD_BYTES`], or they list each other in more
     /// ways than a walk follows ([`limits::MAX_KIDS_FOLLOWED_AGAIN`]).
@@ -548,6 +552,7 @@ impl WarningKind {
             | WarningKind::PageLabelsTruncated
             | WarningKind::ArticleBroken
             | WarningKind::BeadUnplaced
+            | WarningKind::PortfolioBroken
             | WarningKind::FieldTreeTruncated
             | WarningKind::FilterUnknown
             | WarningKind::FilterParamsBad
@@ -586,6 +591,7 @@ impl WarningKind {
             WarningKind::PageLabelsTruncated => "page-labels-truncated",
             WarningKind::ArticleBroken => "article-broken",
             WarningKind::BeadUnplaced => "bead-unplaced",
+            WarningKind::PortfolioBroken => "portfolio-broken",
             WarningKind::FieldTreeTruncated => "field-tree-truncated",
             WarningKind::UnterminatedString => "unterminated-string",
             WarningKind::UnterminatedHexString => "unterminated-hex-string",
