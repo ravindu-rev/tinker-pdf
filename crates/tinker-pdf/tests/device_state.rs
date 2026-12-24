@@ -2779,6 +2779,19 @@ fn text_knockout_composites_a_text_object_as_one_element() {
         );
     }
 
+    // Text objects do not nest (9.4.1): a second `BT` goes on with the one open, until
+    // the first `ET`.
+    let nested = |second: &str| {
+        let content = format!(
+            "/S gs BT /F0 30 Tf 1 0 0 rg 4 8 Td <0003> Tj {second} 0 0 1 rg <0003> Tj ET {}",
+            "ET".repeat(second.matches("BT").count())
+        );
+        render(doc("/S << /ca 0.5 >>", &content), &rgb).data
+    };
+    let one = nested("8 0 Td");
+    assert_eq!(nested("BT 12 8 Td"), one, "one text object");
+    assert_ne!(nested("ET BT 12 8 Td"), one, "two of them");
+
     // Opaque `Normal` text: the same bytes with the flag on and off.
     let on = render(doc("", &object("/On gs", "")), &rgb);
     let off = render(doc("", &object("/Off gs", "")), &rgb);

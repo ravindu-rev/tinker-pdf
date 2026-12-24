@@ -1625,11 +1625,30 @@ struct Implicit {
     backdrop: Backdrop,
     /// The bracket its elements paint in ([`Renderer::bracket`]).
     bracket: (usize, usize),
-    /// The text object's depth, for a text object's; none for a path's.
+    /// The text object's depth ([`TextBegan::depth`]), for a text object's;
+    /// none for a path's.
     text: Option<u32>,
     /// A Type 3 glyph's procedure gathered as one element, and the number of
     /// saves its restore ends it at.
     procedure: Option<(ElementScope, usize)>,
+}
+
+/// Where a text object began.
+///
+/// Text objects do not nest (9.4.1), and a second `BT` goes on with the one open,
+/// as it does for what a text object clips by
+/// ([`tinker_pdf_content::TextObjects`]). One that another stream begins
+/// meanwhile, a mask's group or a glyph's procedure, is an object of its own.
+#[derive(Clone, Copy, Debug)]
+struct TextBegan {
+    /// How many `BT` were open with its own.
+    depth: u32,
+    /// The bracket it began in ([`Renderer::bracket`]).
+    bracket: (usize, usize),
+    /// The saves open there.
+    saves: usize,
+    /// The streams entered there.
+    streams: usize,
 }
 
 /// A paint's, a clip's or a soft mask's coverage: its bytes, and on a 16-bit
@@ -2544,9 +2563,8 @@ pub struct Renderer<'g> {
     /// leaves open ends with its stream, and a restore ends every one opened
     /// since its save, as `tinker_pdf_content::cull` counts them.
     text_depth: u32,
-    /// Where each text object open began: the bracket and the saves open at
-    /// its `BT`, outermost first.
-    text_began: Vec<((usize, usize), usize)>,
+    /// Where each text object open began, outermost first.
+    text_began: Vec<TextBegan>,
     /// The implicit knockout groups open (11.4.6), innermost last.
     implicit: Vec<Implicit>,
 }
@@ -3350,6 +3368,18 @@ impl<'g> Renderer<'g> {
     /// Ends every text object deeper than `depth`, with its knockout: what a
     /// stream or a restore that closes them leaves.
     fn text_objects_end_at(&mut self, depth: u32) {
+        self.text_knockouts_end_at(depth);
+        while self
+            .text_began
+            .last()
+            .is_some_and(|began| began.depth > depth)
+        {
+            self.text_began.pop();
+        }
+    }
+
+    /// Ends the knockout of every text object deeper than `depth`.
+    fn text_knockouts_end_at(&mut self, depth: u32) {
         while self
             .implicit
             .last()
@@ -3359,7 +3389,6 @@ impl<'g> Renderer<'g> {
                 self.end_implicit(implicit);
             }
         }
-        self.text_began.truncate(depth as usize);
     }
 
     /// The bracket paints are made in now: the groups and the soft masks'
@@ -3401,7 +3430,15 @@ impl<'g> Renderer<'g> {
     /// begun inside a Type 3 glyph's procedure, the procedure is its first
     /// element.
     fn begin_text_knockout(&mut self) {
-        let depth = self.text_depth;
+        let Some(&TextBegan {
+            depth,
+            bracket,
+            saves,
+            ..
+        }) = self.text_began.last()
+        else {
+            return;
+        };
         if self
             .implicit
             .iter()
@@ -3409,9 +3446,6 @@ impl<'g> Renderer<'g> {
         {
             return;
         }
-        let Some(&(bracket, saves)) = self.text_began.last() else {
-            return;
-        };
         if bracket != self.bracket() {
             return;
         }
@@ -9238,14 +9272,28 @@ impl Device for Renderer<'_> {
     fn begin_text(&mut self) {
         self.text_depth = self.text_depth.saturating_add(1);
         self.text_objects_end_at(self.text_depth.saturating_sub(1));
-        let began = (self.bracket(), self.clip_stack.len());
-        self.text_began.push(began);
+        let began = TextBegan {
+            depth: self.text_depth,
+            bracket: self.bracket(),
+            saves: self.clip_stack.len(),
+            streams: self.text_streams.len(),
+        };
+        let is_open = self.text_began.last().is_some_and(|open| {
+            (open.bracket, open.saves, open.streams) == (began.bracket, began.saves, began.streams)
+        });
+        if !is_open {
+            self.text_began.push(began);
+        }
         self.text_clips.begin();
     }
 
     fn end_text(&mut self) {
         self.text_depth = self.text_depth.saturating_sub(1);
-        // The object's knockout ends with it (9.3.8).
+        // The object's knockout ends with it (9.3.8), whether one `BT` began it
+        // or several.
+        let began = self.text_began.last().map_or(0, |began| began.depth);
+        let around = began.saturating_sub(1);
+        self.text_knockouts_end_at(around.min(self.text_depth));
         self.text_objects_end_at(self.text_depth);
         let clip = self.text_clips.end();
         // Ends the image run: a run only holds while nothing else draws,
@@ -9303,14 +9351,14 @@ impl Device for Renderer<'_> {
         // object's, 8.2): its paints are gathered into one element, which
         // the matching restore ends (9.3.8).
         let saves = self.clip_stack.len();
-        let depth = self.text_depth;
-        let began = self.text_began.last().map(|&(_, at)| at);
+        let began = self.text_began.last().copied();
         let bracket = self.bracket();
         if let Some(implicit) = self.implicit.last_mut().filter(|implicit| {
-            implicit.text == Some(depth)
-                && implicit.bracket == bracket
+            implicit.bracket == bracket
                 && implicit.procedure.is_none()
-                && began.is_some_and(|at| saves == at + 1)
+                && began.is_some_and(|began| {
+                    implicit.text == Some(began.depth) && saves == began.saves + 1
+                })
         }) {
             implicit.procedure = Some((ElementScope::new(), saves));
         }
@@ -10708,6 +10756,39 @@ mod tests {
             Some(255),
             "the top rows are not"
         );
+    }
+
+    /// A text object is one however many `BT` a stream has before an `ET`
+    /// (9.4.1), and keeps one knockout: a file is not to have the render hold
+    /// something for each.
+    #[test]
+    fn a_second_bt_goes_on_with_the_text_object_that_is_open() {
+        let canvas = Canvas::new(20, 20, PixelFormat::Rgb8, Color::WHITE);
+        let mut renderer = Renderer::new(canvas, page_transform(20.0, 1.0), &NoGlyphs);
+        let kept = |renderer: &Renderer<'_>| (renderer.text_began.len(), renderer.implicit.len());
+        for _ in 0..1000 {
+            renderer.begin_text();
+            renderer.begin_text_knockout();
+        }
+        assert_eq!(kept(&renderer), (1, 1));
+        // A glyph's procedure shows text of its own, in the state saved round it.
+        renderer.save_state();
+        for _ in 0..1000 {
+            renderer.begin_text();
+            renderer.begin_text_knockout();
+        }
+        assert_eq!(kept(&renderer), (2, 2));
+        renderer.restore_state();
+        assert_eq!(kept(&renderer), (1, 1));
+        // The first `ET` ends the object, and what is shown after it is of another.
+        renderer.end_text();
+        assert_eq!(kept(&renderer), (1, 0));
+        renderer.begin_text_knockout();
+        assert_eq!(kept(&renderer), (1, 1));
+        for _ in 1..1000 {
+            renderer.end_text();
+        }
+        assert_eq!(kept(&renderer), (0, 0));
     }
 
     #[test]
