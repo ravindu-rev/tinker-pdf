@@ -167,11 +167,10 @@ rows. Form JavaScript has its own tier, next.
 
 **Exit criterion.** generated flat forms with known fields detected with recall and precision ≥ the floor the design states
 
-**Doc:** `design/form-detection.md` (owed) · **Depends on:** FT-30
+**Doc:** [design/form-detection.md](../design/form-detection.md) · **Depends on:** FT-30
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-25.1 | design | Create `docs/design/form-detection.md`: candidates from a flat page's vectors (boxes, underlines, comb cells, checkboxes), labels found by FT-30's reading order, naming, field kinds, and the recall and precision floor with how generated flat forms measure it. | `docs/design/form-detection.md` (new) | The doc exists in the design-doc order, states the floor, names AN-25.2 to AN-25.5's exit tests. | FT-30 |
 | AN-25.2 | build | Candidates found: boxes and underlines from the page's paths, comb runs of equal cells, and checkbox squares. | `crates/tinker-pdf/src/form_detect.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/form_detection.rs` (new) | `form_detection.rs` (new) `candidates_are_found`: generated flat forms' candidates are found with recall and precision at or above the design's floor. | AN-25.1, FT-26.2 |
 | AN-25.3 | build | Labels associated by reading order and proximity, and names made from them, safe and unique. | `crates/tinker-pdf/src/form_detect.rs` (new), `crates/tinker-pdf/tests/form_detection.rs` (new) | `labels_name_their_fields`: names match the generated labels at the design's floor. | AN-25.2 |
 | AN-25.4 | build | Detections turned into fields (text, comb text with its length, check box) through `DocumentEditor::add_field`. | `crates/tinker-pdf/src/form_detect.rs` (new), `crates/tinker-pdf/tests/form_detection.rs` (new) | `detected_fields_meet_the_floor`: generated flat forms with known fields are detected with recall and precision at or above the floor, and every created field fills. | AN-25.3, AN-14 |
