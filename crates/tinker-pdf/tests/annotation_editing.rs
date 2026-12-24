@@ -1746,6 +1746,43 @@ fn geometry_and_looks_edit() {
     assert!(is_bare(&changed.document), "{what}");
 }
 
+/// **An annotation is in a layer that its document lists, or in none** (8.11.4.2): a
+/// group left off that list is refused by an annotation that is added and by one that
+/// is changed, and one that names such a group already keeps it through a change that
+/// says nothing of it.
+#[test]
+fn an_annotation_is_in_no_layer_that_is_not_listed() {
+    let document = Document::open(page("<< /Type /OCG /Name (Unlisted) >>")).expect("it opens");
+    let mut editor = document.editor();
+    let in_layer = |layer: ObjRef| {
+        let mut square = Annotation::square((10.0, 10.0, 50.0, 40.0));
+        square.optional_content = Some(Linked::Object(layer));
+        square
+    };
+    let refused = AnnotateError::Invalid {
+        key: "OC",
+        fault: Fault::NotAllowed,
+    };
+    let added = annotate::add(&mut editor, 0, &in_layer(STATED));
+    assert_eq!(added, Err(refused.clone()));
+    assert!(!editor.is_dirty(), "nothing was written");
+
+    let at = add(&mut editor, "in a layer", &in_layer(GROUP));
+    let mut square = annotate::read(&editor, at).expect("a square");
+    square.optional_content = Some(Linked::Object(STATED));
+    assert_eq!(annotate::update(&mut editor, at, &square), Err(refused));
+
+    let mut dict = dictionary_of(&editor, at);
+    dict.insert(editor.intern(b"OC"), Object::Ref(STATED));
+    editor.put_stated(at, Object::Dict(dict));
+    let mut square = annotate::read(&editor, at).expect("a square");
+    square.title = Some("An editor".into());
+    annotate::update(&mut editor, at, &square).expect("its title alone is new");
+    let after = annotate::read(&editor, at).expect("a square");
+    assert_eq!(after.optional_content, Some(Linked::Object(STATED)));
+    assert_eq!(after.title, square.title);
+}
+
 /// **What a table does not allow is refused by its entry's key**, with what is wrong
 /// with it, and the document is then as it was: a number out of its range or a count of
 /// them, a name no table lists, an entry another needs, a reference to nothing or to

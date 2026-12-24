@@ -25,6 +25,7 @@ use tinker_pdf::{
     HtmlError, HtmlNode, HtmlReport, HtmlTree, HtmlTreeError, LaidHtml, LayerOptions, LayerUsage,
     ObjRef, PageBox, RenderOptions, StampPlacement, WriteMode,
 };
+use tinker_pdf_cos::{Dict, DocumentEditor, Object, PdfString};
 use written_support::authored;
 
 /// A box's rectangle on a page of [`SIZE`].
@@ -838,20 +839,34 @@ fn a_box_that_cannot_be_used_is_refused() {
     let laid_out = laid(&HtmlBox::new(PLACE), "<p>text</p>", "");
     let refused = laid_out.place(&mut editor, &[0, 1]);
     assert!(matches!(refused, Err(HtmlBoxError::Page)), "{refused:?}");
-    for layer in [ObjRef::new(1, 0), ObjRef::new(9_999, 0)] {
+    let in_layer = |editor: &mut DocumentEditor, layer: ObjRef| {
         let how = HtmlBox {
             layer: Some(layer),
             ..HtmlBox::new(PLACE)
         };
-        let refused = laid(&how, "<p>text</p>", "").place(&mut editor, &[0]);
-        let which = match refused {
-            Err(HtmlBoxError::Setting(which)) => which,
+        match laid(&how, "<p>text</p>", "").place(editor, &[0]) {
+            Err(HtmlBoxError::Setting(which)) => assert_eq!(which, "layer"),
             other => panic!("{other:?}"),
-        };
-        assert_eq!(which, "layer");
+        }
+    };
+    for layer in [ObjRef::new(1, 0), ObjRef::new(9_999, 0)] {
+        in_layer(&mut editor, layer);
     }
     laid_out.place(&mut editor, &[]).expect("nothing to do");
     assert!(!editor.is_dirty());
+
+    // A group that the document does not list is no layer of it (8.11.4.2), whether it
+    // has others or none.
+    let [kind, group, name] = [&b"Type"[..], b"OCG", b"Name"].map(|name| editor.intern(name));
+    let called = PdfString::literal(b"Unlisted".to_vec());
+    let group: Dict = [(kind, Object::Name(group)), (name, Object::String(called))]
+        .into_iter()
+        .collect();
+    let unlisted = editor.allocate();
+    editor.put(unlisted, Object::Dict(group));
+    in_layer(&mut editor, unlisted);
+    editor.add_layer("A note", true, &LayerUsage::default());
+    in_layer(&mut editor, unlisted);
 }
 
 /// **A box is read as its markup on pages is**: the marker of a list item and the shadow

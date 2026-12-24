@@ -173,12 +173,14 @@ is said is refused, as a builder refuses it; what changes nothing is written now
 `set_layer_of(object, Some(layer))` puts an annotation, an image or a form in a layer by
 an `/OC` of its own (8.11.3.3), and `None` takes it out: an image or a form is in it
 wherever it is drawn. `is_layer(object)` says whether an object may be named so, which a
-group is that `/OCGs` lists and a membership dictionary; anything else is refused, and so
-is an object that has no layer of its own. A path, some text and one drawing of an image
-or a form are put in a layer in the content that draws them, by `Edit::Layer`
-(**Page objects**, below). `layers_on_annotations_images_and_content` puts things of every
-kind in layers and in memberships, and has the page draw under each configuration, and
-whichever layers are on, as a page that never had what is hidden.
+group is that `/OCGs` lists and a membership dictionary; anything else is refused, here, as
+an `Annotation::optional_content` and as an `HtmlBox::layer`
+(`an_annotation_is_in_no_layer_that_is_not_listed`), and so is an object that has no layer
+of its own. A path, some text and one drawing of an image or a form are put in a layer in
+the content that draws them, by `Edit::Layer` (**Page objects**, below).
+`layers_on_annotations_images_and_content` puts things of every kind in layers and in
+memberships, and has the page draw under each configuration, and whichever layers are on,
+as a page that never had what is hidden.
 
 **Trailer entries.** `set_trailer_entry(key, value)` lays an entry over the
 document's trailer (7.5.5), and every save writes the merged trailer —

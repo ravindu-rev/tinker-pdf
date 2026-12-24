@@ -264,7 +264,7 @@ enum Names {
 
 /// Spells the entries of one document.
 struct Writer<'d> {
-    doc: &'d dyn Resolve,
+    doc: &'d DocumentEditor,
     /// What text strings are encoded for (7.9.2.2).
     version: (u8, u8),
 }
@@ -330,7 +330,7 @@ impl Writer<'_> {
 
     /// A reference to something the document has.
     fn reference(&self, to: ObjRef, names: Names) -> Stated {
-        let object = self.doc.get(to);
+        let object = Resolve::get(self.doc, to);
         let there = object.as_ref().is_ok_and(|object| !object.is_null());
         let fits = match names {
             Names::Stream => self.doc.is_stream(to),
@@ -353,18 +353,11 @@ impl Writer<'_> {
         }
     }
 
-    /// `/OC` (8.11.2.1): an optional content group, or a membership dictionary.
+    /// `/OC` (8.11.3.3): one of the document's layers, or a membership dictionary.
     fn optional_content(&self, to: Option<Linked>) -> Stated {
         let stated = self.linked(to, Names::Dictionary);
-        let Some(Linked::Object(to)) = to else {
-            return stated;
-        };
-        let kind = self.doc.get(to).ok().and_then(|object| {
-            let kind = self.doc.resolve_key(object.as_dict()?, Name::TYPE);
-            self.doc.name_bytes(kind.as_name()?)
-        });
-        let content = matches!(kind.as_deref(), Some(b"OCG" | b"OCMD"));
-        stated.refused_if(!content, Fault::NotAllowed)
+        let is_none = matches!(to, Some(Linked::Object(to)) if !self.doc.is_layer(to));
+        stated.refused_if(is_none, Fault::NotAllowed)
     }
 
     /// `/AF` (ISO 32000-2 14.13): file specifications, each an object of its own.
@@ -794,8 +787,12 @@ fn has_border_style(kind: &AnnotationKind) -> bool {
 }
 
 /// Every entry of `annotation` but its `/Rect`, which whoever writes it places, for
-/// a document that is `doc` and whose text strings are of `version`.
-pub(crate) fn entries(doc: &dyn Resolve, version: (u8, u8), annotation: &Annotation) -> Vec<Entry> {
+/// the document of `doc`, whose text strings are of `version`.
+pub(crate) fn entries(
+    doc: &DocumentEditor,
+    version: (u8, u8),
+    annotation: &Annotation,
+) -> Vec<Entry> {
     // Every field by its name: one that is added is said here or says why not.
     let Annotation {
         reference: _,

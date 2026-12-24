@@ -17,8 +17,8 @@ use tinker_pdf_cos::build::Target;
 use tinker_pdf_cos::dest::{self, Action, DestKind};
 use tinker_pdf_cos::pages::{self, Page};
 use tinker_pdf_cos::{
-    ArchivalPart, ArchivalRefusal, CosDocument, Dict, DocumentEditor, Name, ObjRef, Object,
-    OpenError, PageForm, Resolve, StampPlacement, StreamData,
+    ArchivalPart, ArchivalRefusal, CosDocument, Dict, DocumentEditor, ObjRef, Object, OpenError,
+    PageForm, StampPlacement, StreamData,
 };
 
 use crate::annotate;
@@ -523,7 +523,7 @@ impl LaidHtml {
         let box_page = pages::at(&self.made, 0).ok_or(HtmlBoxError::Page)?;
         let links = self.links(&box_page);
         self.allowed(&view, links.is_empty())?;
-        if self.how.layer.is_some_and(|layer| !is_layer(editor, layer)) {
+        if self.how.layer.is_some_and(|layer| !editor.is_layer(layer)) {
             return Err(HtmlBoxError::Setting("layer"));
         }
         if placed.is_empty() {
@@ -758,17 +758,6 @@ impl<'a> LaidElement<'a> {
 /// A point through a matrix.
 fn through([a, b, c, d, e, f]: [f64; 6], (x, y): (f64, f64)) -> (f64, f64) {
     (a * x + c * y + e, b * x + d * y + f)
-}
-
-/// Whether `layer` is what an `/OC` names (8.11.2.1): an optional content group of
-/// `editor`'s document, or a membership dictionary.
-fn is_layer(editor: &DocumentEditor, layer: ObjRef) -> bool {
-    let layer = Resolve::resolve(editor, &Object::Ref(layer));
-    let kind = layer.as_dict().and_then(|layer| {
-        let kind = editor.resolve_key(layer, Name::TYPE);
-        editor.name_bytes(kind.as_name()?)
-    });
-    matches!(kind.as_deref(), Some(b"OCG" | b"OCMD"))
 }
 
 /// Why HTML was not laid out in a box, or not put on a document's pages, and
