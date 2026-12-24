@@ -230,9 +230,21 @@ fn height(rows: &Option<Again>) -> Option<f64> {
     rows.as_ref().map(|rows| rows.height)
 }
 
-/// What a fragment of a [`Page::repeated`] costs the layout budget, whose unit is
-/// about a table's slot; a run's text costs its length beside it.
+/// What a fragment that a page has again costs the layout budget, whose unit is about a
+/// table's slot; a run's text costs its length beside it.
 const FRAGMENT: usize = 64;
+
+/// What the fragments of `page` cost where they are drawn again, which no more input
+/// is behind.
+fn cost(page: &Page) -> usize {
+    let fragments = page.runs.len()
+        + page.boxes.len()
+        + page.replaced.len()
+        + page.clips.len()
+        + page.atomics.len();
+    let text: usize = page.runs.iter().map(|run| run.text.len()).sum();
+    FRAGMENT.saturating_mul(fragments).saturating_add(text)
+}
 
 /// Draws a table's header or footer on a page that has it again, each item `offset`
 /// from its place in the column: as a page of its own, since nothing on it is the
@@ -255,13 +267,7 @@ fn again(
         &mut copy,
     );
     order(&mut copy);
-    let fragments = copy.runs.len()
-        + copy.boxes.len()
-        + copy.replaced.len()
-        + copy.clips.len()
-        + copy.atomics.len();
-    let text: usize = copy.runs.iter().map(|run| run.text.len()).sum();
-    budget.spend_layout(FRAGMENT.saturating_mul(fragments).saturating_add(text))?;
+    budget.spend_layout(cost(&copy))?;
     out.repeated.push(copy);
     Ok(())
 }
@@ -594,7 +600,8 @@ pub(crate) fn room_after(flow: &Flow, y: f64, height: f64, reached: Reached) -> 
 
 /// Cuts a flow into pages.
 ///
-/// `budget` is charged for what a page has again of a table ([`again`]).
+/// `budget` is charged for what a page has again of a table ([`again`]), and for the
+/// `fixed` boxes on each page after the first.
 pub(crate) fn paginate(
     flow: Flow,
     options: &Options,
@@ -627,6 +634,11 @@ pub(crate) fn paginate(
         pages.push(blank(options));
         return Ok(Layout { pages, warnings });
     }
+
+    // What is on every page, for its cost on each after the first.
+    let mut everywhere = Page::default();
+    fixed(&flow, &mut everywhere);
+    let everywhere = cost(&everywhere);
 
     // The page's first item, and how much of it is on an earlier page.
     let mut start = (0usize, 0.0f64);
@@ -673,6 +685,9 @@ pub(crate) fn paginate(
         if onto.is_some_and(|table| alone || table.refused) {
             warn(&mut warnings, Warning::TableHeaderNotRepeated);
         }
+        if !pages.is_empty() {
+            budget.spend_layout(everywhere)?;
+        }
         outside(
             &flow,
             &mut floats,
@@ -705,6 +720,9 @@ pub(crate) fn paginate(
     let mut top = after;
     while unfinished(&floats, &flow.floats) || unfinished(&placed, &flow.positioned) {
         let mut built = blank(options);
+        if !pages.is_empty() {
+            budget.spend_layout(everywhere)?;
+        }
         outside(
             &flow,
             &mut floats,
@@ -769,10 +787,14 @@ fn outside(
 ) {
     beside(&flow.floats, floats, out, top, height, column, warnings);
     beside(&flow.positioned, placed, out, top, height, column, warnings);
-    // **§9.6.1's paged answer, in one loop.** *"In the case of paged media,
-    // fixed boxes are repeated on every page, and are fixed with respect to the
-    // page box."* Their own cursors are not kept, because a box that is drawn
-    // whole on every page has nothing to carry forward.
+    fixed(flow, out);
+}
+
+/// **§9.6.1's paged answer, in one loop.** *"In the case of paged media, fixed
+/// boxes are repeated on every page, and are fixed with respect to the page box."*
+/// Their own cursors are not kept, because a box that is drawn whole on every page
+/// has nothing to carry forward.
+fn fixed(flow: &Flow, out: &mut Page) {
     for record in &flow.fixed {
         emit(
             &record.items,

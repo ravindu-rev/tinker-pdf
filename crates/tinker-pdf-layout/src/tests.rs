@@ -5689,6 +5689,31 @@ fn a_fixed_box_is_drawn_on_every_page() {
     }
 }
 
+/// So are they charged to the budget, but for the first: a line on each of many pages
+/// is as little to write as the pages are.
+#[test]
+fn a_fixed_box_on_every_page_is_charged_to_the_budget() {
+    let limits = Limits {
+        max_layout_work: 4_000,
+        ..Limits::DEFAULT
+    };
+    let laid = |position: Position, lines: usize| {
+        let watermark = placed_at(position, Some(0.0), Some(0.0), None);
+        let mut children = vec![BoxNode::element(watermark, vec![text("F")])];
+        children.extend((0..lines).map(|_| para("a")));
+        let tree = BoxNode::element(block(), children);
+        let options = Options::new(100.0, 24.0);
+        layout(&tree, &METRICS, &options, &limits).map(|laid| laid.pages.len())
+    };
+    assert_eq!(laid(Position::Fixed, 20), Ok(10));
+    assert_eq!(laid(Position::Absolute, 200), Ok(100));
+    let refused = laid(Position::Fixed, 200);
+    assert!(
+        matches!(refused, Err(Refusal::TooMuchLayoutWork { .. })),
+        "{refused:?}"
+    );
+}
+
 /// §9.9.1: `z-index` decides which of two positioned boxes is painted over the
 /// other, and nothing else does.
 #[test]
