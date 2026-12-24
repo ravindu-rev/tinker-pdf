@@ -661,20 +661,20 @@ pub(crate) fn apply(
     work: Option<&Arc<crate::stats::Work>>,
     parallelism: Parallelism,
 ) -> ImageReport {
-    let reading = Reading::of(editor, work, parallelism);
+    let source = Source::of(editor, work, parallelism);
     let max_ppi = recoding.max_ppi.filter(|ppi| ppi.is_finite() && *ppi > 0.0);
     let placements = if max_ppi.is_some() {
-        walk(&reading.view, recoding.measured_at, work)
+        walk(&source.view, recoding.measured_at, work)
     } else {
         BTreeMap::new()
     };
 
-    let images = sweep(editor, &reading.view);
+    let images = sweep(editor, &source.view);
     let masks = mask_targets(editor, &images);
     let pass = Pass {
         recoding,
         max_ppi,
-        reading,
+        source,
     };
     let mut report = ImageReport::default();
     for image in &images {
@@ -695,7 +695,7 @@ pub(crate) fn apply(
             placed,
             ..Job::of(image, &masks)
         };
-        let outcome = if pass.reading.has(editor, image.reference) {
+        let outcome = if pass.source.has(editor, image.reference) {
             recode_one(editor, &pass, &job)
         } else {
             Err(UntouchedImageReason::Undecodable)
@@ -704,7 +704,7 @@ pub(crate) fn apply(
             Ok(recoded) => report.recoded.push(recoded),
             Err(reason) => report.untouched.push(UntouchedImage {
                 image: image.reference,
-                bytes: stored_len(&pass.reading.view, image.reference),
+                bytes: stored_len(&pass.source.view, image.reference),
                 reason,
             }),
         }
@@ -729,16 +729,16 @@ pub(crate) fn undo(
     work: Option<&Arc<crate::stats::Work>>,
     parallelism: Parallelism,
 ) -> usize {
-    let reading = Reading::of(editor, work, parallelism);
-    let images = sweep(editor, &reading.view);
+    let source = Source::of(editor, work, parallelism);
+    let images = sweep(editor, &source.view);
     let masks = mask_targets(editor, &images);
     let is_rewrite = options.mode == WriteMode::Rewrite;
     let mut added = 0;
     for image in &images {
         let is_written = is_rewrite || editor.has_changed(image.reference);
-        if is_written && reading.has(editor, image.reference) {
+        if is_written && source.has(editor, image.reference) {
             let job = Job::of(image, &masks);
-            added += undo_one(editor, &reading, &job, room - added).unwrap_or(0);
+            added += undo_one(editor, &source, &job, room - added).unwrap_or(0);
         }
     }
     added
@@ -752,6 +752,16 @@ pub(crate) fn undo(
 pub(crate) struct Found {
     pub(crate) reference: ObjRef,
     pub(crate) dict: Dict,
+}
+
+impl Found {
+    /// Whether it is under a colour-key `/Mask` (8.9.6.4), which names the colours that
+    /// are not to be seen of it.
+    fn is_colour_keyed(&self, editor: &DocumentEditor) -> bool {
+        let mask = self.dict.get(editor.intern(b"Mask"));
+        let mask = resolve(editor, mask.unwrap_or(&Object::Null));
+        matches!(mask, Object::Array(_))
+    }
 }
 
 /// Every object in the view's cross-reference table, as far as a sweep goes.
@@ -1546,15 +1556,14 @@ struct Pass<'a> {
     recoding: &'a ImageRecoding,
     /// The resolution asked for, where one that can be given was.
     max_ppi: Option<f64>,
-    reading: Reading,
+    source: Source,
 }
 
-/// What a pass reads its images out of.
-struct Reading {
-    /// The document as the editor has it.
+/// Where images are read to be written again.
+pub(crate) struct Source {
     view: Arc<CosDocument>,
-    /// Whether it is: a view that will not open is the file as it was opened.
-    is_whole: bool,
+    /// Whether it is the document as an editor has it, and not as it was opened.
+    is_edited: bool,
     /// The reader of every image, one operation's, so that a profile or a
     /// globals stream two images share is decoded once.
     reader: PageResources,
@@ -1564,35 +1573,60 @@ struct Reading {
     defaults: OnceCell<[bool; 3]>,
 }
 
-impl Reading {
+impl Source {
     /// The document `editor` edits, counting into `work`, a JPEG 2000 image of
     /// it decoded on the threads `parallelism` names.
     fn of(
         editor: &DocumentEditor,
         work: Option<&Arc<crate::stats::Work>>,
         parallelism: Parallelism,
-    ) -> Reading {
+    ) -> Source {
         // The editor's own objects resolve in the view, so an image or a page
         // it added is swept and walked like one the file had. A view that will
         // not open is a defect in the writer or the reader rather than in the
         // input; the file as opened is the fallback, and its images are still
         // swept, all but those the editor changed, whose samples that file
         // does not have.
-        let view = editor.view();
-        let is_whole = view.is_ok();
-        let view = view.unwrap_or_else(|_| editor.shared_document());
-        let operation = Operation::new(work.cloned()).on(parallelism);
-        Reading {
+        let operation = || Operation::new(work.cloned()).on(parallelism);
+        Source::edited(editor, operation()).unwrap_or_else(|| Source::opened(editor, operation()))
+    }
+
+    /// The document as `editor` was opened with, read by `operation`.
+    pub(crate) fn opened(editor: &DocumentEditor, operation: Operation) -> Source {
+        Source::over(editor.shared_document(), false, operation)
+    }
+
+    /// The document as `editor` has it now, read by `operation`; `None` where that does
+    /// not open.
+    pub(crate) fn edited(editor: &DocumentEditor, operation: Operation) -> Option<Source> {
+        Some(Source::over(editor.view().ok()?, true, operation))
+    }
+
+    fn over(view: Arc<CosDocument>, is_edited: bool, operation: Operation) -> Source {
+        Source {
             reader: PageResources::unscoped(&view, operation),
             view,
-            is_whole,
+            is_edited,
             defaults: OnceCell::new(),
         }
     }
 
+    /// The inline image (8.9.7) of the entries `dict` and the samples `data`, both as they
+    /// are written, whose colour space is named in `resources`.
+    pub(crate) fn inline(
+        &self,
+        resources: &Dict,
+        dict: &[u8],
+        data: &[u8],
+    ) -> Option<crate::PageImage> {
+        let resources = Some(Arc::new(resources.clone()));
+        let scope = PageResources::over(&self.view, resources, None, Operation::new(None));
+        scope.extract_inline(dict, data)
+    }
+
     /// Whether what it reads of `image` is what the editor has of it.
     fn has(&self, editor: &DocumentEditor, image: ObjRef) -> bool {
-        self.is_whole || !editor.has_changed(image)
+        self.is_edited || !editor.has_changed(image)
     }
 
     /// Whether the document defines a default colour space for the device
@@ -1623,13 +1657,6 @@ impl<'a> Job<'a> {
             is_mask: masks.parents.contains_key(&image.reference.num),
             matte: masks.matte.contains(&image.reference.num),
         }
-    }
-
-    /// Whether it is under a colour-key `/Mask` (8.9.6.4).
-    fn is_colour_keyed(&self, editor: &DocumentEditor) -> bool {
-        let mask = self.image.dict.get(editor.intern(b"Mask"));
-        let mask = resolve(editor, mask.unwrap_or(&Object::Null));
-        matches!(mask, Object::Array(_))
     }
 }
 
@@ -1816,7 +1843,7 @@ fn plan(pass: &Pass<'_>, job: &Job<'_>, layout: &Layout) -> Result<Plan, Untouch
 /// the codec's own that no stream of samples says, or reads another way of a
 /// stream than of the codec.
 fn held_by_its_codec(
-    reading: &Reading,
+    source: &Source,
     image: &ImageSamples,
     layout: &Layout,
 ) -> Result<(), UntouchedImageReason> {
@@ -1843,7 +1870,7 @@ fn held_by_its_codec(
         }
         _ => {}
     }
-    if !image.space_stated && !image.stencil && reading.remaps(layout.components) {
+    if !image.space_stated && !image.stencil && source.remaps(layout.components) {
         return Err(UntouchedImageReason::UnstatedSpace);
     }
     Ok(())
@@ -1888,14 +1915,14 @@ fn own_opacity<'a>(
 /// sample. `None` where it names none that reads, which masks nothing.
 fn shown_through(
     editor: &DocumentEditor,
-    reading: &Reading,
+    source: &Source,
     job: &Job<'_>,
     layout: &Layout,
 ) -> Option<Vec<u8>> {
     let named = |key: &[u8]| editor.stream_named(job.image.dict.get(editor.intern(key))?);
     let soft = named(b"SMask");
     let mask = soft.or_else(|| named(b"Mask"))?;
-    let read = reading.reader.image_samples_if(mask, |frame| {
+    let read = source.reader.image_samples_if(mask, |frame| {
         let indexed = matches!(frame.color_space, Some(ImageSpace::Indexed { .. }));
         let is_mask = frame.components == 1 && !indexed && frame.stencil == soft.is_none();
         is_mask.then_some(()).ok_or(SampleRefusal::NotAnImage)
@@ -1969,14 +1996,14 @@ fn recode_one(
     job: &Job<'_>,
 ) -> Result<Recoded, UntouchedImageReason> {
     let reference = job.image.reference;
-    let reading = &pass.reading;
-    let colour_key = job.is_colour_keyed(editor);
+    let source = &pass.source;
+    let colour_key = job.image.is_colour_keyed(editor);
     // What the dictionary and a codec's own header say of an image is enough
     // to tell one there is nothing to do with, and none is decoded to tell it.
-    let image = reading.reader.image_samples_if(reference, |frame| {
+    let image = source.reader.image_samples_if(reference, |frame| {
         let layout = Layout::of(frame, colour_key);
         plan(pass, job, &layout)?;
-        held_by_its_codec(reading, frame, &layout)
+        held_by_its_codec(source, frame, &layout)
     })?;
     let layout = Layout::of(&image, colour_key);
     let Plan {
@@ -1984,14 +2011,14 @@ fn recode_one(
         resize,
         resolution_kept,
     } = plan(pass, job, &layout)?;
-    held_by_its_codec(reading, &image, &layout)?;
+    held_by_its_codec(source, &image, &layout)?;
     undamaged(&image)?;
     let opacity = own_opacity(editor, job, &image)?;
 
     let shows = match (resize, opacity) {
         (None, _) => None,
         (Some(_), Some(own)) => Some(Cow::Borrowed(own.samples.as_slice())),
-        (Some(_), None) => shown_through(editor, reading, job, &layout).map(Cow::Owned),
+        (Some(_), None) => shown_through(editor, source, job, &layout).map(Cow::Owned),
     };
     let (resized, samples) = reduced(&layout, &image.samples, shows.as_deref(), resize);
     let (coding, coded) = encode(editor, &resized, &samples, target)?;
@@ -2000,7 +2027,7 @@ fn recode_one(
         let (_, samples) = reduced(&layout.of_opacity(), &opacity.samples, None, resize);
         Coded::flate(&samples)
     });
-    let before = stored_len(&reading.view, reference);
+    let before = stored_len(&source.view, reference);
     let after = coded.stored() + mask.as_ref().map_or(0, Coded::stored);
     let object = if coded.globals.is_empty() {
         0
@@ -2035,31 +2062,75 @@ fn undamaged(image: &ImageSamples) -> Result<(), UntouchedImageReason> {
     })
 }
 
+/// The samples of `image`, for a caller that changes some and has [`write_exactly`] write
+/// all of them: every other is drawn as before. `is_mask` where another image is masked by
+/// it. Its own opacity is among them where the page draws it with that, and no other.
+///
+/// # Errors
+///
+/// [`UntouchedImageReason`] for one that no stream of samples draws as its codec does, or
+/// whose samples cannot be read.
+pub(crate) fn read_exactly(
+    editor: &DocumentEditor,
+    source: &Source,
+    image: &Found,
+    is_mask: bool,
+) -> Result<ImageSamples, UntouchedImageReason> {
+    let colour_key = image.is_colour_keyed(editor);
+    let is_told = |frame: &ImageSamples| {
+        let layout = Layout::of(frame, colour_key);
+        held_by_its_codec(source, frame, &layout)
+    };
+    let mut samples = source.reader.image_samples_if(image.reference, is_told)?;
+    is_told(&samples)?;
+    undamaged(&samples)?;
+    let job = Job {
+        image,
+        placed: None,
+        is_mask,
+        matte: false,
+    };
+    if own_opacity(editor, &job, &samples)?.is_none() {
+        samples.opacity = None;
+    }
+    Ok(samples)
+}
+
+/// Writes `samples`, which [`read_exactly`] read, as the image `found` says: as its object
+/// and with its dictionary, but for what that says of how they were coded.
+pub(crate) fn write_exactly(editor: &mut DocumentEditor, found: &Found, samples: &ImageSamples) {
+    let layout = Layout::of(samples, false);
+    let opacity = samples.opacity.as_ref();
+    let mask = opacity.map(|opacity| Coded::flate(&opacity.samples));
+    let coded = Coded::flate(&samples.samples);
+    write(editor, found, samples, &layout, coded, mask);
+}
+
 /// Writes the samples of `job`'s image in place of what its codec coded them
 /// as. Answers how many bytes that added to the file: no more than `room`, or
 /// none, where it stays as it was.
 fn undo_one(
     editor: &mut DocumentEditor,
-    reading: &Reading,
+    source: &Source,
     job: &Job<'_>,
     room: usize,
 ) -> Option<usize> {
     let reference = job.image.reference;
-    let colour_key = job.is_colour_keyed(editor);
-    let before = stored_len(&reading.view, reference);
+    let colour_key = job.image.is_colour_keyed(editor);
+    let before = stored_len(&source.view, reference);
     // Its frame says how much of the file its samples take, before any is
     // decoded.
-    let image = reading.reader.image_samples_if(reference, |frame| {
+    let image = source.reader.image_samples_if(reference, |frame| {
         let layout = Layout::of(frame, colour_key);
         let samples = layout.stride().saturating_mul(layout.height as usize);
         if frame.codec == SampleCodec::Stream || samples.saturating_sub(before) > room {
             return Err(UntouchedImageReason::NotAsked);
         }
-        held_by_its_codec(reading, frame, &layout)
+        held_by_its_codec(source, frame, &layout)
     });
     let mut image = image.ok()?;
     let layout = Layout::of(&image, colour_key);
-    held_by_its_codec(reading, &image, &layout).ok()?;
+    held_by_its_codec(source, &image, &layout).ok()?;
     undamaged(&image).ok()?;
     let is_masked = own_opacity(editor, job, &image).ok()?.is_some();
     let opacity = image.opacity.take().filter(|_| is_masked);
@@ -2437,7 +2508,8 @@ fn put(
     if !parms.is_empty() {
         dict.insert(Name::DECODE_PARMS, Object::Dict(parms));
     }
-    editor.put_stream(
+    // Every number of it is the image's.
+    editor.put_stream_stated(
         reference,
         StreamData {
             dict,

@@ -30,7 +30,8 @@
 //! stays.
 //!
 //! An image goes whole as soon as a rectangle touches it, at every place that
-//! draws it ([`scrub_image`]).
+//! draws it ([`scrub_image`]), or a caller has it lose the samples that are under one, and
+//! no more ([`ImageMode`], [`images`]).
 //!
 //! Text goes unless a caller has it stay ([`TextMode`]), which is a page that is marked.
 //!
@@ -74,6 +75,8 @@
 //! named would be left in the file with what the rectangle covered and nothing drawing
 //! it. Redacting one page redacts no other; words two pages draw are gone from the file
 //! once both are redacted.
+//!
+//! An image that is blanked in part is a stream here as well, which draws nothing.
 //!
 //! A form that draws itself, one drawn at more places than are measured
 //! ([`MAX_PLACEMENTS`]) and one whose copies would take more memory than is given to
@@ -128,6 +131,7 @@
 //! which no page draws and which has no position to compare with a rectangle.
 
 mod cells;
+mod images;
 mod line_art;
 mod overlay;
 mod settle;
@@ -159,6 +163,7 @@ use crate::content_filter::{bounds_of, corners, meet, Bounds, EVERYWHERE};
 use crate::drawers::{Drawers, Way};
 use crate::patch::references_in;
 use cells::resolve_tiling_cell;
+use images::{inline_blanked, Covered};
 use line_art::{nib_of_state, shading_box, Drawing, Nib, Paths};
 use overlay::marks;
 use settle::{renames_of, with_names, Settling, Target};
@@ -238,6 +243,26 @@ pub enum TextMode {
     Remove,
 }
 
+/// What becomes of an image under the rectangles of a redaction (8.9), one that is an
+/// object as much as one that is written in the content.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ImageMode {
+    /// What is under the rectangles is blanked, to the sample: every sample that any of a
+    /// rectangle covers is white, or of no ink, and lets nothing be seen in the masks of the
+    /// image, and every other is as it was. It is written without loss, whatever it was
+    /// coded in before, so it can take more room.
+    ///
+    /// Each place that draws it differently covered draws an image of its own, and what
+    /// another page draws stays as it was there. One that cannot be read goes whole, and is
+    /// named ([`RedactionWarning::WholeImage`]).
+    Blank,
+    /// An image goes whole where a rectangle touches it, wherever else it is drawn, on
+    /// another page as well. One that is turned or skewed goes where it is on the page that
+    /// is redacted, however far from every rectangle.
+    #[default]
+    Remove,
+}
+
 /// What a redaction does with what stands under its rectangles, for [`apply_with`].
 ///
 /// By default it removes: a mode that leaves something there is asked for by its name.
@@ -245,6 +270,8 @@ pub enum TextMode {
 pub struct RedactionOptions {
     /// What becomes of the text.
     pub text: TextMode,
+    /// What becomes of the images.
+    pub images: ImageMode,
     /// What becomes of the paths.
     pub line_art: LineArtMode,
 }
@@ -259,10 +286,11 @@ pub struct RedactionOptions {
 /// `bytes` rather than glyphs: a run whose font is unknown cannot be decoded into glyphs
 /// at all.
 ///
-/// Three are of more **removed** than the rectangles cover:
+/// Four are of more **removed** than the rectangles cover:
 /// [`RedactionWarning::RepeatedForm`], a stream cut at several places at once,
 /// [`RedactionWarning::UnboundedProcedure`], a glyph whose procedure took too much
-/// measuring, and [`RedactionWarning::UnmeasuredPaths`], paths that are nowhere.
+/// measuring, [`RedactionWarning::UnmeasuredPaths`], paths that are nowhere, and
+/// [`RedactionWarning::WholeImage`], an image that could not be blanked in part.
 /// [`RedactionWarning::PatternOrMask`] is of a cell that was cut without its
 /// tiles being told, and of what a glyph's procedure paints with, which is not cut.
 ///
@@ -314,18 +342,23 @@ pub enum RedactionWarning {
     ///
     /// A **tiling pattern's cell** (8.7.3.1) that was cut is named too, under the
     /// pattern's resource name with the tiles measured as `placements`: every tile,
-    /// wherever the pattern paints, runs the cell's one stream. A cell measured at no more
-    /// than some of its tiles is named [`RedactionWarning::PatternOrMask`] as well.
+    /// wherever the pattern paints, runs the cell's one stream, and so is what it draws. A
+    /// cell measured at no more than some of its tiles is named
+    /// [`RedactionWarning::PatternOrMask`] as well.
+    ///
+    /// An **image** is named where it was blanked at several places at once
+    /// ([`ImageMode::Blank`]), as a form that takes too much is.
     ///
     /// And a stream cut for the one place that draws it on the redacted page is named
     /// where whether another page draws it could not be told, a document asking for more
     /// reading than is done to know: a form, and as `Contents` a page's own content that
     /// says it is one.
     RepeatedForm {
-        /// The resource name the `Do` gave the form, or the pattern's.
+        /// The resource name the `Do` gave the form or the image, or the pattern's.
         form: Vec<u8>,
         /// How many distinct placements of it were measured: for a form,
-        /// saturating at [`MAX_PLACEMENTS`]; for a cell, the tiles cut.
+        /// saturating at [`MAX_PLACEMENTS`]; for a cell and what is in it, the tiles cut;
+        /// for an image, those at which something else goes of it.
         placements: usize,
     },
     /// One content stream invoked more XObjects than this module follows in
@@ -381,6 +414,16 @@ pub enum RedactionWarning {
         /// How many, summed over every pass.
         paths: usize,
     },
+    /// An image that was to lose what is under the rectangles and no more
+    /// ([`ImageMode::Blank`]) went **whole**: its samples or those of a mask of it could not
+    /// be read, or are in a coding that says more than a stream of samples can.
+    WholeImage {
+        /// The resource name that draws it, and none for one that is written in the
+        /// content.
+        image: Vec<u8>,
+        /// How many.
+        images: usize,
+    },
 }
 
 impl RedactionWarning {
@@ -400,13 +443,15 @@ impl RedactionWarning {
             RedactionWarning::RepeatedForm { .. }
             | RedactionWarning::TooManyXObjects { .. }
             | RedactionWarning::PatternOrMask { .. }
-            | RedactionWarning::UnmeasuredPaths { .. } => &[],
+            | RedactionWarning::UnmeasuredPaths { .. }
+            | RedactionWarning::WholeImage { .. } => &[],
         }
     }
 
     /// The resource name this warning is about — a font for the two run
     /// variants, a form XObject for [`RedactionWarning::RepeatedForm`], a
     /// pattern or a graphics state for [`RedactionWarning::PatternOrMask`],
+    /// an image for [`RedactionWarning::WholeImage`], where it has one,
     /// and nothing for [`RedactionWarning::TooManyXObjects`], whose `Do`s past
     /// the cap were never resolved to a resource at all, and for
     /// [`RedactionWarning::UnmeasuredPaths`], which have no name.
@@ -418,6 +463,7 @@ impl RedactionWarning {
         match self {
             RedactionWarning::RepeatedForm { form, .. } => form,
             RedactionWarning::PatternOrMask { resource } => resource,
+            RedactionWarning::WholeImage { image, .. } => image,
             other => other.font(),
         }
     }
@@ -437,7 +483,8 @@ impl RedactionWarning {
             | RedactionWarning::TooManyXObjects { .. }
             | RedactionWarning::PatternOrMask { .. }
             | RedactionWarning::UnboundedProcedure { .. }
-            | RedactionWarning::UnmeasuredPaths { .. } => 0,
+            | RedactionWarning::UnmeasuredPaths { .. }
+            | RedactionWarning::WholeImage { .. } => 0,
         }
     }
 
@@ -489,6 +536,11 @@ impl RedactionWarning {
                     *paths = paths.saturating_add(*more);
                 }
             }
+            RedactionWarning::WholeImage { images, .. } => {
+                if let RedactionWarning::WholeImage { images: more, .. } = other {
+                    *images = images.saturating_add(*more);
+                }
+            }
             // A name, and nothing to count: one entry says the resource was
             // not read, however many times it was painted with.
             RedactionWarning::PatternOrMask { .. } => {}
@@ -533,8 +585,8 @@ impl fmt::Display for RedactionWarning {
                 ),
                 0 | 1 => write!(
                     f,
-                    "/{name} was cut wherever it is drawn: whether another page draws it could \
-                     not be told"
+                    "/{name} was cut wherever it is drawn: what is under a rectangle at one \
+                     place is gone at any other"
                 ),
                 placements => write!(
                     f,
@@ -568,6 +620,18 @@ impl fmt::Display for RedactionWarning {
                 write!(
                     f,
                     "{paths} {them} went without being measured: nothing says where they are"
+                )
+            }
+            RedactionWarning::WholeImage { image, images } => {
+                match image.is_empty() {
+                    true => {
+                        let them = one(*images, "image", "images");
+                        write!(f, "{images} {them} written in the content")?;
+                    }
+                    false => write!(f, "the image /{name}")?,
+                }
+                f.write_str(
+                    " went whole: the samples cannot be read, or not written as they are coded",
                 )
             }
         }
@@ -632,6 +696,9 @@ pub const MAX_PLACEMENTS: usize = 64;
 /// two placements or more. Nothing a rectangle covers survives either way;
 /// what the bound costs is exactness, and it is said.
 ///
+/// An image that is blanked in part ([`ImageMode::Blank`]) is written anew for every
+/// distinct outcome as well, and each counts a byte for each of its pixels.
+///
 /// | | Bytes |
 /// | --- | --- |
 /// | The most any fixture in this repository spends: the one built to spend it | 32 MiB |
@@ -666,12 +733,8 @@ pub struct RedactionReport {
     pub operations: usize,
     /// How many glyphs were removed in total.
     pub glyphs: usize,
-    /// How many images were scrubbed.
-    ///
-    /// An image goes whole when a redaction touches it at all: cutting a hole
-    /// would mean decoding, editing and re-encoding its samples through a
-    /// codec this build may have no encoder for, and leaving the rest is not a
-    /// redaction.
+    /// How many images lost anything, whole or in part ([`ImageMode`]). One that several
+    /// places draw is one, and one more for each copy that loses something else.
     pub images: usize,
     /// How many paths were removed, and shadings that `sh` paints; a path that is a clip as
     /// well, and stays one, among them ([`LineArtMode`]).
@@ -680,11 +743,12 @@ pub struct RedactionReport {
     /// drawn at, because they are seen beside the rectangles as well
     /// ([`LineArtMode::Covered`]). In the mode that keeps every path none is looked at.
     pub paths_left: usize,
-    /// Runs this redaction could not measure and therefore left whole.
+    /// What this redaction could not do exactly: what it left because it could not be
+    /// measured, and what it took that no rectangle covers.
     ///
-    /// Empty is the answer a caller wants. A non-empty list means some text on
-    /// the page was never tested against the rectangles at all, so whether the
-    /// redaction is complete is not something this report can say.
+    /// Empty is the answer a caller wants. Where the list says that something was left,
+    /// that was never tested against the rectangles at all, so whether the redaction is
+    /// complete is not something this report can say.
     pub warnings: Vec<RedactionWarning>,
 }
 
@@ -890,6 +954,7 @@ fn apply_reading(
         frame: PAGE,
         depth: Depth::default(),
         named_in: OF_THE_PAGE,
+        cell: None,
     };
     let children = walk.uses(editor, &resources, &uses, &within, &mut report);
 
@@ -914,9 +979,13 @@ fn apply_reading(
         page: reference,
         report: &mut report,
         written: Vec::new(),
+        picture: None,
+        beside: Vec::new(),
     };
     let targets = settling.settle();
-    let written = settling.written;
+    let Settling {
+        written, beside, ..
+    } = settling;
     let copies = appearances
         .into_iter()
         .zip(shown)
@@ -970,6 +1039,7 @@ fn apply_reading(
     editor.put_stated(reference, Object::Dict(dict));
 
     // A save writes every object there is, named or not.
+    walk.beside.extend(beside);
     editor.delete_unreached(&walk.beside);
 
     shares.update(editor, reference, &existing, &written);
@@ -1309,8 +1379,15 @@ struct ScopeAnswers<'a> {
     state_nib: &'a dyn Fn(&[u8]) -> [Option<f64>; 4],
     /// The box that a shading is painted in, where it has one.
     shading_box: &'a dyn Fn(&[u8]) -> Option<Rect>,
+    /// The inline image of these entries and samples with this of it blanked, where it can
+    /// be read.
+    inline_image: &'a WritesImage<'a>,
     text_font: &'a dyn Fn(&[u8]) -> Option<Arc<RunFont>>,
 }
+
+/// What writes an inline image of the entries and the samples it is given without what is
+/// covered of it.
+type WritesImage<'a> = dyn Fn((&[u8], &[u8]), &Covered) -> Option<Vec<u8>> + 'a;
 
 /// A text font's name and size, as `Tf` takes them.
 type TextFont = (Vec<u8>, f64);
@@ -1646,6 +1723,9 @@ fn cut_stream(
         state_font: &state_font,
         state_nib: &|name| nib_of_state(editor, scope, name),
         shading_box: &|name| shading_box(editor, scope, name),
+        inline_image: &|image, covered| {
+            inline_blanked(editor, frame.readers(), scope, image, covered)
+        },
         text_font: &text_font,
     };
     let mut procedures = Procedures::default();
@@ -1915,6 +1995,8 @@ fn draws_under(
         // No path of it is looked at.
         state_nib: &|_| [None; 4],
         shading_box: &|_| None,
+        // The use goes, and none of it is written.
+        inline_image: &|_, _| Some(Vec::new()),
         text_font: &text_font,
     };
     let mut procedures = Procedures::default();
@@ -1967,7 +2049,7 @@ fn draws_under(
         let found = match subtype.as_deref() {
             // An image paints with nothing, so after the answer it has
             // nothing left to say.
-            Some(b"Image") => !decided && measure.frame.covers_unit_square(pen.ctm),
+            Some(b"Image") => !decided && !measure.frame.goes_of_image(pen).is_nothing(),
             Some(b"Form") => {
                 // With no stream left the form is measured against nothing,
                 // as `draws_under` would say, without decoding it or loading
@@ -2379,16 +2461,11 @@ fn resolve_xobject(
     Some((reference, object.as_dict()?.clone()))
 }
 
-/// Replaces an image with a single blank sample.
+/// Writes at `reference` a single blank sample, as the image `dict` was of.
 ///
 /// The samples are what has to go, so the stream is rewritten rather than
 /// covered: a rectangle painted over a photograph removes nothing, and the
 /// original bytes stay in the file for anyone who decompresses it.
-///
-/// The whole image goes even when the rectangle covers only part of it.
-/// Cutting a hole would mean decoding the samples, editing them and
-/// re-encoding through a codec this build may have no encoder for, and leaving
-/// the rest is not a redaction.
 fn scrub_image(editor: &mut DocumentEditor, reference: ObjRef, dict: &Dict) {
     // 8.9.6.2, and 8.9.6.3, 8.9.6.4, 11.6.5.3 and 11.6.5.2: a stencil, and an image that is
     // masked, by another or by its own.
@@ -2453,43 +2530,6 @@ fn named_beside(editor: &DocumentEditor, dict: &Dict) -> Vec<ObjRef> {
         references_in(value, &mut named);
     }
     named
-}
-
-/// The inline image that replaces one a redaction covered: a single blank
-/// sample, as [`scrub_image`] writes for an XObject, and a stencil mask kept a
-/// stencil mask whose one sample paints nothing (8.9.6.2).
-///
-/// `span` is the original's, from after `BI` through `EI`; only its
-/// dictionary is read, for `/IM` (or `/ImageMask`), and none of it is kept.
-fn blank_inline_image(span: &[u8]) -> &'static [u8] {
-    let dictionary = span
-        .windows(2)
-        .position(|w| w == b"ID")
-        .and_then(|end| span.get(..end))
-        .unwrap_or(span);
-    let mut tokens = Tokenizer::new(dictionary);
-    let mut previous: Option<Token> = None;
-    let mut mask = false;
-    while let Some(token) = tokens.next_token() {
-        if let (Some(Token::Name(key)), Token::Bool(true)) = (&previous, &token) {
-            if key.as_slice() == b"IM" || key.as_slice() == b"ImageMask" {
-                mask = true;
-            }
-        }
-        previous = Some(token);
-    }
-    if mask {
-        b"BI /IM true /W 1 /H 1 /BPC 1 ID \x80 EI"
-    } else {
-        b"BI /W 1 /H 1 /CS /G /BPC 8 ID \xFF EI"
-    }
-}
-
-/// Whether `span` — what follows a `BI`, through its `EI` — is already the
-/// blank image [`blank_inline_image`] writes in its place.
-fn is_blank_inline_image(blank: &[u8], span: &[u8]) -> bool {
-    let blank = blank.strip_prefix(b"BI".as_slice()).unwrap_or(blank);
-    blank.trim_ascii_start() == span.trim_ascii_start()
 }
 
 /// A name a rewritten stream draws something by, and everywhere it says it.
@@ -3221,37 +3261,7 @@ impl Filter for Cutter<'_> {
         match operator {
             // The stream's end: what is left over is of no operator.
             b"" => return edits.remove(),
-            b"BI" => {
-                // 8.9.7: an inline image's samples are not tokens, so the
-                // span through `EI` is taken whole — where the interpreter
-                // says it ends — and written back byte for byte.
-                let span = operation.inline_image().unwrap_or_default();
-
-                // 8.9.7: it occupies the unit square of the transform in
-                // force, as an XObject image does, and goes whole or not at
-                // all for the same reason ([`scrub_image`]).
-                if self.frame.covers_unit_square(self.pen.ctm) {
-                    let blank = blank_inline_image(span);
-                    // One already blank — a scrub an earlier pass wrote —
-                    // is not scrubbed again: nothing is removed, so nothing
-                    // is counted, and placements cut one after another in one
-                    // stream do not count the one image twice.
-                    if !is_blank_inline_image(blank, span) {
-                        self.report.images += 1;
-                    }
-                    edits.write_with(|out| {
-                        out.extend_from_slice(blank);
-                        out.push(b'\n');
-                    });
-                } else {
-                    edits.write_with(|out| {
-                        out.extend_from_slice(b"BI");
-                        out.extend_from_slice(span);
-                        out.push(b'\n');
-                    });
-                }
-                return;
-            }
+            b"BI" => return self.cuts_image(operation, edits),
             b"Do" => {
                 // 8.8: the operand names an XObject. Which kind it is, and
                 // what to do about it, is the caller's business — this crate
@@ -5864,6 +5874,7 @@ trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n";
                 state_font: &|_| None,
                 state_nib: &|_| [None; 4],
                 shading_box: &|_| None,
+                inline_image: &|_, _| None,
                 text_font: &|_| None,
             },
         );

@@ -3521,13 +3521,12 @@ since one name is another form in each
 What it may read over again that way is bounded, `MAX_READ_AGAIN`; past it a
 form no drawer was found of is cut in place, for whatever draws it, and named
 `RepeatedForm`
-(`a_form_whose_drawers_were_not_all_read_is_cut_in_place_and_named`). An image is
-the exception: it is scrubbed for everything that draws it.
+(`a_form_whose_drawers_were_not_all_read_is_cut_in_place_and_named`). An image that goes
+whole is the exception: it is scrubbed for everything that draws it.
 
-*An image a
-redaction touches is scrubbed whole* to a blank sample: cutting a hole would mean decoding,
-editing and re-encoding through a codec this build may have no encoder for,
-and leaving the rest is not a redaction — an inline image (8.9.7) as much as
+*An image goes whole, or loses what is under the rectangles*, as
+`RedactionOptions::images` says. With `ImageMode::Remove`, which `redact::apply` does, one
+that a rectangle touches is scrubbed to a blank sample, an inline image (8.9.7) as much as
 an XObject, and a stencil mask to a stencil sample that paints nothing. An
 inline image the rectangles do not touch is written back byte for byte
 (`an_inline_image_is_carried_through_a_rewrite_byte_for_byte`,
@@ -3539,6 +3538,29 @@ with them where nothing else names it: the mask, which has its outline, its othe
 the shapes that its coder keeps apart, and what another writer has said of it
 (`what_a_scrubbed_image_was_drawn_with_goes_too`). One that was masked hides nothing of
 what is behind it once it is scrubbed (`a_scrubbed_image_that_was_masked_hides_nothing`).
+
+`ImageMode::Blank` blanks every sample that any of a rectangle is over, wherever the image
+stands, turned or skewed, and leaves every other as it was
+(`blanked_samples_are_the_fill_and_the_rest_unchanged`). A blank sample is white in the
+image's own space, or of no ink, whatever its `/Decode` makes of the numbers, a palette's
+is its lightest entry, and a stencil's paints nothing. What masks the image, an `/SMask` or
+a stencil, is blanked with it in a size of its own, so that nothing is seen through it
+there; one that lets the same be seen everywhere says nothing, and stays
+(`what_masks_an_image_is_blanked_with_it`). The image is written without loss, whatever
+codec it came in: another pass through a lossy one would change what no rectangle covers.
+So it can take more room than it did.
+
+Each place that draws an image loses what is under the rectangles there: places that lose
+something else draw copies, and what another page draws stays as it was
+(`an_image_is_blanked_at_each_place_alone`). One that more is asked of than is held, more
+outcomes than `MAX_PLACEMENTS` or copies past `MAX_FORM_COPY_BYTES` at a byte a pixel, is
+blanked for all its places at once, and so is one in the cell of a pattern, for every tile
+runs that; `RepeatedForm` names both (`an_image_in_a_cell_is_blanked_for_every_tile`). An
+image goes whole, and `WholeImage` names it, where its samples or those of its mask cannot
+be read, or where no stream of samples says what its codec does, as of colours that are
+multiplied by an opacity already (`an_image_that_cannot_be_read_goes_whole_and_is_named`).
+An inline image is blanked where it is written
+(`an_inline_image_is_blanked_where_it_is_covered`).
 
 *A caller can ask for less.* `redact::apply_with` takes `RedactionOptions`, whose every
 mode removes unless something is asked to stay by its name. With `TextMode::Keep` all of
@@ -3591,7 +3613,7 @@ measured as each binds it (`a_procedure_is_measured_in_the_fonts_own_resources_t
 `RedactionReport::warnings`, because a redaction that silently fails to redact is
 worse than one that
 refuses: the caller believes the content is gone and distributes the file. Two of
-that type's seven classes are a run that is left whole, one a stream of more XObjects
+that type's eight classes are a run that is left whole, one a stream of more XObjects
 than one stream's walk follows; the others are of a cut wider than the rectangles
 ask for and of what a glyph procedure paints with, all of them in the refusal table
 below.
@@ -3753,8 +3775,8 @@ let report = tinker_pdf::redact::apply(
     &[tinker_pdf::redact::Redaction { area: rect, mark: true }],
 )
 .expect("page 0 exists"); // None only when the page does not
-// report.operations cut, report.glyphs and report.paths removed, report.images
-// scrubbed, report.warnings: runs left whole because they could not be measured
+// report.operations cut, report.glyphs and report.paths removed, report.images that
+// lost anything, report.warnings: runs left whole because they could not be measured
 
 let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 ```
@@ -4027,15 +4049,15 @@ for piece in by_outline(&document)?.pieces {
 asking `check_save` of what has been put in so far, and `finish()` — with
 `MergeOptions`, `Renaming`, `OutlineMode`, `MergeError`, `Merged`, `Renamed`,
 `NameKind`, `MergeWarning` and `MergeWarningKind`.
-`redact::{Redaction, RedactionOptions, TextMode, LineArtMode, RedactionReport,
+`redact::{Redaction, RedactionOptions, TextMode, ImageMode, LineArtMode, RedactionReport,
 RedactionWarning, apply, apply_with}`
 and the two caps `redact::{MAX_PLACEMENTS, MAX_FORM_COPY_BYTES}` live in the facade
 (`apply` is `apply_with` with the default `RedactionOptions`, which remove, and both
 return `Option<RedactionReport>`, `None` for a page that does not
 exist; the report counts `operations`, `glyphs`, `images`, `paths` and `paths_left`, and carries
 `warnings: Vec<RedactionWarning>` — empty is the answer a caller wants,
-since a non-empty list means some text was never tested against the
-rectangles at all)
+since the list says what was left because it could not be tested against the
+rectangles at all, and what went that none of them covers)
 because glyph coverage needs both the content tokenizer and font metrics
 (ruling 8, [rulings.md](../rulings.md)).
 
@@ -4332,7 +4354,6 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
 | Repairing an encrypted document that no password has opened, or one whose source cannot supply all of it | `RepairError::Locked`, `SourceUnavailable` | what its object streams have is found by reading them, and a repair that left them out would lose it | [opening](opening.md) |
 | Redacting a run whose `Tf` named a font the resources in scope do not have | left whole, `UnknownFont` (`a_run_whose_font_is_not_in_scope_is_left_uncut_and_reported`) | no metrics at all, so no glyph can be placed. Permanent | — |
 | Redacting a run whose text rendering matrix is not finite | left whole, `UnmeasurableFrame` (`a_non_finite_text_matrix_is_left_uncut_and_reported`) | a position that is not a number cannot be compared with a rectangle. Permanent. The whole showing operand is left, never half of it | — |
-| Partial image redaction | the whole image is scrubbed (`RedactionReport::images`) | a hole needs a re-encode through a codec this build may not write | [filters](filters.md); [ROADMAP](../ROADMAP.md) ED-36a |
 | Cutting a **path** where the edge of a rectangle crosses it | it goes whole or stays whole, as the mode asks, and `RedactionReport::paths_left` counts those that stay (`what_goes_and_what_stays_is_counted`) | what is left beside the rectangle would be another path, whose new edge is drawn and whose curves are other curves; a caller who wants nothing of it under the rectangle asks for `LineArtMode::Touched` | 8.5 |
 | Measuring a path that begins with a line rather than with a point, or that goes too far off for a place there to be told from another | it is removed, wherever a renderer draws it, and `RedactionWarning::UnmeasuredPaths` counts those; not in the mode that keeps every path (`a_path_that_cannot_be_measured_goes_and_is_named`) | nothing says whether a rectangle covers it, and what cannot be measured is removed rather than kept | 8.5.2.1 |
 | Cutting exactly, a copy per placement, a form that **draws itself** (directly or through another form), one **placed past `MAX_PLACEMENTS`**, or one whose distinct cuts would take a redaction past **`MAX_FORM_COPY_BYTES`** (32 MiB of held cuts, `a_walk_past_its_copy_budget_cuts_the_form_in_place`) — and every form any of them draws | the cut is the union over every placement, in one stream, a copy where another page draws the form (`a_form_cut_together_that_another_page_draws_is_cut_in_a_copy`), and `RedactionWarning::RepeatedForm` names the form and its placement count when that was wider than a placement asked for or a placement went unmeasured (`a_self_referential_form_under_a_moving_transform_terminates`, `a_form_drawn_by_one_placed_past_the_cap_is_cut_with_it`) | a copy per placement of a form that draws itself would be a copy per round of a recursion, and a placement past the cap was never measured, so no copy could say what it should hold; what such a form draws goes the same way because its one stream names its children by their own objects. Over-removal is the direction this module errs in everywhere; the alternative here is the leak | 8.10 |
@@ -5116,6 +5137,12 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
   each asked for in the streams of the saved file and every pixel beside the rectangle
   compared. `redact/line_art.rs` holds where a path stands to the coverage the rasteriser
   gives the same path, over generated ones.
+- What becomes of images is in `crates/tinker-pdf/tests/redact_images.rs`: one of every
+  space, depth and codec blanked under a rectangle where it stands upright, turned, skewed
+  and flipped, each sample held to whether it is under it by the test's own geometry; at
+  several places, in forms, on two pages and in a cell; with its masks; inline; one that
+  cannot be read; and what a scrubbed one leaves of what it named. `redact/images.rs` holds
+  what is covered to points of generated images, and the blank pixel of each space.
 - Beside them, in Helvetica: `patterns_and_masks` (a tiling pattern or a
   soft mask that shows text named, one of paths not, in the scope of the
   stream that painted, and what a glyph procedure paints with), `xobject_cap`

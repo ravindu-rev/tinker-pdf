@@ -7,11 +7,12 @@ use std::ops::Range;
 use tinker_pdf_cos::{Dict, DocumentEditor, Name, ObjRef, Object, Resolve, StreamData};
 
 use super::cells::resolve_tiling_cell;
+use super::images::{Covered, Picture};
 use super::shares::Shares;
-use super::walk::{Drawn, Kind, Placement, StreamCut, Walk, PAGE};
+use super::walk::{Drawn, Placement, StreamCut, Walk, PAGE};
 use super::{
-    cut_stream, fonts_in, note, plain_stream_dict, resolve_mask_group, resolve_xobject, Named,
-    RedactionReport, RedactionWarning, StreamPass, XObjectUse,
+    cut_stream, fonts_in, named_beside, note, plain_stream_dict, resolve_mask_group,
+    resolve_xobject, scrub_image, Named, RedactionReport, RedactionWarning, StreamPass, XObjectUse,
 };
 use crate::drawers::Way;
 
@@ -38,6 +39,11 @@ pub(super) struct Settling<'a> {
     pub(super) report: &'a mut RedactionReport,
     /// Every stream written.
     pub(super) written: Vec<ObjRef>,
+    /// The image that is being written, as it was before any of it was; `None` where it is
+    /// not read or cannot be.
+    pub(super) picture: Option<(ObjRef, Option<Picture>)>,
+    /// What the images that were written where they were named beside their samples.
+    pub(super) beside: Vec<ObjRef>,
 }
 
 impl Settling<'_> {
@@ -191,16 +197,22 @@ impl Settling<'_> {
             let renames: Vec<Rename<'_>> = copied
                 .filter_map(|(drawn, copy)| Some((cut.uses.get(*drawn)?, *copy)))
                 .collect();
-            self.write(at, entry, &cut.data, &walk.nodes[n].resources, &renames);
+            self.write(at, entry, cut, &walk.nodes[n].resources, &renames);
             self.report.count(&cut.taken);
         }
-        let cut_cell = |&node: &usize| {
-            let node = &walk.nodes[node];
-            node.kind == Kind::Cell && entry.cuts.get(node.cut).is_some_and(StreamCut::removed)
-        };
-        if entry.nodes.iter().any(cut_cell) {
-            self.name_repeated(entry, entry.tiles.len());
+        if let Some(tiles) = self.tiles_cut(entry) {
+            self.name_repeated(entry, tiles);
         }
+    }
+
+    /// At how many tiles of a pattern at once something went of `entry`, its cell or what is
+    /// drawn in it.
+    fn tiles_cut(&self, entry: &Drawn) -> Option<usize> {
+        let nodes = entry.nodes.iter().map(|&node| &self.walk.nodes[node]);
+        // One that takes too much holds no cuts, and its caller knows.
+        let is_cut = |node: &&Placement| entry.cuts.get(node.cut).is_none_or(StreamCut::removed);
+        let cells = nodes.filter(is_cut).filter_map(|node| node.cell);
+        cells.map(|cell| self.walk.streams[cell].tiles.len()).max()
     }
 
     /// Cuts every stream `together` marks for all its placements at once, in the order
@@ -255,15 +267,21 @@ impl Settling<'_> {
     /// other.
     fn cut_together(&mut self, stream: usize) -> Joined {
         let entry = &self.walk.streams[stream];
+        let mut covered = Covered::nothing();
+        for cut in &entry.cuts {
+            covered.join(cut.covered.clone());
+        }
         let mut joined = Joined {
             target: Target::Original,
             reaches_further: false,
             cut: StreamCut {
                 data: entry.content.clone(),
-                uses: Vec::new(),
-                taken: RedactionReport::default(),
+                ..StreamCut::of_image(covered)
             },
         };
+        if entry.is_image {
+            return joined;
+        }
         for &node in &entry.nodes {
             let Placement {
                 begins,
@@ -341,7 +359,7 @@ impl Settling<'_> {
                     Target::Original => entry.reference,
                     Target::Copy(copy) => copy,
                 };
-                self.write(at, entry, &cut.data, resources, &renames);
+                self.write(at, entry, &cut, resources, &renames);
                 self.report.count(&cut.taken);
             }
             let placements = entry.nodes.len();
@@ -349,39 +367,76 @@ impl Settling<'_> {
             // and nothing was widened.
             let unmeasured = entry.refused && !walk.frames[PAGE].is_empty();
             let widened = cut.removed() && placements >= 2;
-            let is_cell = |&node: &usize| walk.nodes[node].kind == Kind::Cell;
-            if cut.removed() && entry.nodes.iter().any(is_cell) {
-                self.name_repeated(entry, entry.tiles.len());
-            } else if widened || reaches_further || unmeasured {
-                self.name_repeated(entry, placements);
+            match self.tiles_cut(entry).filter(|_| cut.removed()) {
+                Some(tiles) => self.name_repeated(entry, tiles),
+                None if widened || reaches_further || unmeasured => {
+                    self.name_repeated(entry, placements);
+                }
+                None => {}
             }
         }
     }
 
-    /// Writes `data`, what is left of `entry`, at `at`, each name in `renames` naming a
-    /// copy in it.
+    /// Writes at `at` what `cut` leaves of `entry`, each name in `renames` naming a copy in
+    /// it.
     fn write(
         &mut self,
         at: ObjRef,
         entry: &Drawn,
-        data: &[u8],
+        cut: &StreamCut,
         resources: &Dict,
         renames: &[Rename<'_>],
     ) {
+        self.written.push(at);
+        if entry.is_image {
+            return self.write_image(at, entry, &cut.covered);
+        }
         // The operators are plain, so the dictionary must stop saying
         // otherwise ([`plain_stream_dict`]).
         let mut dict = plain_stream_dict(self.editor, &entry.dict);
         let data = if renames.is_empty() {
-            data.to_vec()
+            cut.data.clone()
         } else {
-            let (data, scope) = with_names(self.editor, data, resources, renames);
+            let (data, scope) = with_names(self.editor, &cut.data, resources, renames);
             dict.insert(Name::RESOURCES, Object::Dict(scope));
             data
         };
         // Every number of it, and of the resources written into it, is one the
         // file states.
         self.editor.put_stream_stated(at, StreamData { dict, data });
-        self.written.push(at);
+    }
+
+    /// Writes at `at` the image `entry` with what is `covered` of it blanked; whole, and
+    /// named, where that cannot be done.
+    ///
+    /// It is read once, and before anything of it is written: the first may be where it was.
+    fn write_image(&mut self, at: ObjRef, entry: &Drawn, covered: &Covered) {
+        let is_in_part = |covered: &Covered| matches!(covered, Covered::Parts(_));
+        if !matches!(&self.picture, Some((image, _)) if *image == entry.reference) {
+            let mut cuts = entry.cuts.iter().filter(|cut| cut.removed());
+            let is_asked = is_in_part(covered) || cuts.any(|cut| is_in_part(&cut.covered));
+            let readers = self.walk.frames[PAGE].readers();
+            let read = || Picture::read(self.editor, readers, (entry.reference, &entry.dict));
+            self.picture = Some((entry.reference, is_asked.then(read).flatten()));
+        }
+        if at == entry.reference {
+            self.beside.extend(named_beside(self.editor, &entry.dict));
+        }
+        let picture = self
+            .picture
+            .as_ref()
+            .and_then(|(_, picture)| picture.as_ref());
+        let picture = picture.filter(|_| is_in_part(covered));
+        if let Some(picture) = picture {
+            picture.write(self.editor, at, covered);
+            return;
+        }
+        scrub_image(self.editor, at, &entry.dict);
+        if is_in_part(covered) {
+            let image = entry.name.clone();
+            let whole = RedactionWarning::WholeImage { image, images: 1 };
+            note(&mut self.report.warnings, whole);
+        }
     }
 
     /// Whether something else draws `entry` ([`Shares::draws`]).

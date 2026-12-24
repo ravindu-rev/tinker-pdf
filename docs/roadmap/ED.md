@@ -195,7 +195,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-36a.1 | build | Image redaction by blanking: the samples under a rectangle set to the fill and the image recoded losslessly by the codec H-20 decides. | `crates/tinker-pdf/src/redact.rs`, `crates/tinker-pdf/src/recode.rs`, `crates/tinker-pdf/tests/redact_images.rs` (new), `docs/features/editing.md` | `redact_images.rs` (new) `blanked_samples_are_the_fill_and_the_rest_unchanged`: under the rectangle every sample is the fill and every other sample equals the original's. | H-20, ED-25.1 |
 | ED-36a.2 | build | The other image modes: none, whole image removed, and removed unless invisible by a clip-aware estimate of whether the covered part is drawn. | `crates/tinker-pdf/src/redact.rs`, `crates/tinker-pdf/tests/redact_images.rs` (new) | `each_image_mode_keeps_its_survivors`: fixtures with known clips keep exactly the images each mode should. | ED-36a.1 |
 | ED-36a.3 | build | `tpdf redact --images <mode>`. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | `tpdf redact --images` runs each mode over `testdata/` fixtures to the facade's output. | ED-36a.2, ED-36b |
 

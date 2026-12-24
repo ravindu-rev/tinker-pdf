@@ -19,12 +19,12 @@ pub(super) struct Shares {
     named: HashMap<u32, usize>,
     /// The page objects that stand at more places than one.
     repeated: HashSet<u32>,
-    /// What draws each form, read the first time that is asked.
+    /// What draws each form and each image, read the first time that is asked.
     drawers: Option<Drawers>,
 }
 
 impl Shares {
-    /// What the pages share as `editor` has them, what draws a form to be read by `read`.
+    /// What the pages share as `editor` has them, what draws the rest to be read by `read`.
     pub(super) fn of(editor: &DocumentEditor, read: fn(&DocumentEditor) -> Drawers) -> Shares {
         let mut met = HashSet::new();
         let pages = editor.page_refs().into_iter().map(|page| page.num);

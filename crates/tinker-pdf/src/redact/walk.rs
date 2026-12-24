@@ -15,12 +15,13 @@ use tinker_pdf_cos::{Dict, DocumentEditor, Name, ObjRef, Rect, Resolve};
 use tinker_pdf_render::MAX_PATTERN_DEPTH;
 
 use super::cells::{resolve_tiling_cell, Lattice};
+use super::images::{under, Covered, Readers};
 use super::{
     carries, cut_stream, fonts_in, form_box, form_matrix, named_beside, note, placement_key,
     quad_meets_rect, resolve_mask_group, resolve_xobject, scrub_image, state_key, AppearanceAt,
-    GoneBy, LineArtMode, Matrix, Named, Parts, Pen, PlacementKey, Redaction, RedactionOptions,
-    RedactionReport, RedactionWarning, StateKey, StreamPass, XObjectUse, MAX_FORM_COPY_BYTES,
-    MAX_FORM_DEPTH, MAX_PLACEMENTS,
+    GoneBy, ImageMode, LineArtMode, Matrix, Named, Parts, Pen, PlacementKey, Redaction,
+    RedactionOptions, RedactionReport, RedactionWarning, StateKey, StreamPass, XObjectUse,
+    MAX_FORM_COPY_BYTES, MAX_FORM_DEPTH, MAX_PLACEMENTS,
 };
 use crate::content_filter::{bounds_of, corners, inverse, Bounds, EVERYWHERE};
 use crate::drawers::Way;
@@ -49,6 +50,8 @@ pub(super) struct Frame {
     pub(super) options: RedactionOptions,
     /// What was found of the streams that are measured, for every frame.
     gone_by: Rc<GoneBy>,
+    /// What the images are read in, for every frame.
+    readers: Rc<Readers>,
 }
 
 impl Frame {
@@ -63,6 +66,7 @@ impl Frame {
             line_art: OnceCell::new(),
             options: *options,
             gone_by: Rc::default(),
+            readers: Rc::default(),
         }
     }
 
@@ -108,6 +112,10 @@ impl Frame {
         &self.gone_by
     }
 
+    pub(super) fn readers(&self) -> &Readers {
+        &self.readers
+    }
+
     /// Whether nothing is measured in it: there is no rectangle, or it is seen under none.
     pub(super) fn is_empty(&self) -> bool {
         self.areas.is_empty() || self.views.is_empty()
@@ -130,12 +138,35 @@ impl Frame {
         })
     }
 
+    /// What goes of an image that is drawn in the state `pen`, by the mode that is asked
+    /// for.
+    pub(super) fn goes_of_image(&self, pen: &Pen) -> Covered {
+        match self.options.images {
+            ImageMode::Blank => self.covered(pen.ctm),
+            ImageMode::Remove if self.covers_unit_square(pen.ctm) => Covered::Whole,
+            ImageMode::Remove => Covered::nothing(),
+        }
+    }
+
+    /// What of an image that is drawn into the unit square under `ctm` (8.9.5.1) is under
+    /// a rectangle, anywhere it is seen.
+    fn covered(&self, ctm: Matrix) -> Covered {
+        let mut covered = Covered::nothing();
+        for view in &self.views {
+            let placed = ctm.then(*view);
+            for area in self.areas.iter() {
+                covered.join(under(&placed, *area, self.about));
+            }
+        }
+        covered
+    }
+
     /// Whether a rectangle covers the unit square an image was drawn into under `ctm`
     /// (8.9.5.2), anywhere it is seen.
     ///
     /// One that is turned or skewed counts as covered wherever it stands: over-removing
     /// it is the safe direction.
-    pub(super) fn covers_unit_square(&self, ctm: Matrix) -> bool {
+    fn covers_unit_square(&self, ctm: Matrix) -> bool {
         self.views.iter().any(|view| {
             let placed = ctm.then(*view);
             if placed.is_turned() {
@@ -173,9 +204,12 @@ fn meets_at_some_size(quad: &[(f64, f64); 4], area: Rect, point: (f64, f64)) -> 
 }
 
 /// A stream the page draws, as it was before anything was written: a form, a soft mask's
-/// group or a tiling pattern's cell.
+/// group, a tiling pattern's cell or an image that is blanked in part.
 pub(super) struct Drawn {
     pub(super) reference: ObjRef,
+    /// Whether it is an image, whose content is not read and whose cuts are what is
+    /// [`StreamCut::covered`] of it.
+    pub(super) is_image: bool,
     /// The resource name that first drew it.
     ///
     /// The *first*, because one object can be reached by different names from
@@ -218,9 +252,24 @@ pub(super) struct StreamCut {
     /// What it took out: glyphs, paths and inline images (8.9.7), each of which is a change
     /// that has to be written, or what it was of stays in the file.
     pub(super) taken: RedactionReport,
+    /// What goes of an image, and nothing of any other stream.
+    pub(super) covered: Covered,
 }
 
 impl StreamCut {
+    /// The image that `covered` goes of.
+    pub(super) fn of_image(covered: Covered) -> StreamCut {
+        StreamCut {
+            data: Vec::new(),
+            uses: Vec::new(),
+            taken: RedactionReport {
+                images: usize::from(!covered.is_nothing()),
+                ..RedactionReport::default()
+            },
+            covered,
+        }
+    }
+
     /// Whether the cut removed anything.
     pub(super) fn removed(&self) -> bool {
         self.taken.took()
@@ -230,7 +279,7 @@ impl StreamCut {
     fn held(&self) -> usize {
         let places = |used: &Named| used.at.len() * size_of::<Range<usize>>();
         let uses = self.uses.iter().map(|used| used.name.len() + places(used));
-        self.data.len() + uses.sum::<usize>()
+        self.data.len() + uses.sum::<usize>() + self.covered.held()
     }
 }
 
@@ -250,19 +299,9 @@ pub(super) struct Placement {
     pub(super) cut: usize,
     /// The placement each thing it draws made, when the walk entered one.
     pub(super) children: Vec<Option<usize>>,
-    pub(super) kind: Kind,
-}
-
-/// What a stream was entered as.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Kind {
-    /// A form, a soft mask's group or an appearance.
-    Form,
-    /// The cell of a tiling pattern, at every tile under a rectangle.
-    Cell,
-    /// A cell whose tiles under the rectangles could not be told, or were too many, cut
-    /// as if it were under one whole.
-    WholeCell,
+    /// Which stream is the tiling pattern's cell it is, or is drawn in, at every tile of
+    /// that which is under the rectangles.
+    pub(super) cell: Option<usize>,
 }
 
 /// How deep in what the page draws a stream is.
@@ -283,6 +322,8 @@ pub(super) struct Within {
     /// Whose resources its names stand in: the number of the stream that brings them, or
     /// [`OF_THE_PAGE`].
     pub(super) named_in: u32,
+    /// As [`Placement::cell`].
+    pub(super) cell: Option<usize>,
 }
 
 /// A stream about to be entered.
@@ -294,7 +335,6 @@ struct Placing<'a> {
     /// The resources of what draws it.
     scope: &'a Dict,
     at: Within,
-    kind: Kind,
 }
 
 /// What a [`Frame`] is seen at, bit for bit, as a placement is told from another: its
@@ -323,8 +363,8 @@ const EVERYTHING: usize = 1;
 pub(super) struct Walk {
     /// Every stream met, in the order first met.
     pub(super) streams: Vec<Drawn>,
-    /// Object number to index into `streams`.
-    by_number: HashMap<u32, usize>,
+    /// Object number, and whether it is an image that is meant, to index into `streams`.
+    by_number: HashMap<(u32, bool), usize>,
     /// Every placement, in the order entered.
     pub(super) nodes: Vec<Placement>,
     /// The placement guard.
@@ -383,10 +423,11 @@ impl Walk {
             page,
             options,
             gone_by,
+            readers,
             ..
         } = &self.frames[PAGE];
         let (areas, gone_by) = (Rc::clone(areas), Rc::clone(gone_by));
-        let (page, options) = (*page, *options);
+        let (page, options, readers) = (*page, *options, Rc::clone(readers));
         *self.by_views.entry(key).or_insert_with(|| {
             self.frames.push(Frame {
                 views,
@@ -396,6 +437,7 @@ impl Walk {
                 line_art: OnceCell::new(),
                 options,
                 gone_by,
+                readers,
             });
             self.frames.len() - 1
         })
@@ -407,8 +449,7 @@ impl Walk {
     /// A form is cut the way the page was, with the state in force at the
     /// `Do` as its starting one — the rectangles stay in page space, so the
     /// form's own coordinates are brought into it rather than the other way
-    /// round. An image the redaction covers is scrubbed here and now: it is
-    /// replaced whole or not at all, so its placements need no copies.
+    /// round. An image that goes whole for whatever draws it is scrubbed here and now.
     pub(super) fn uses(
         &mut self,
         editor: &mut DocumentEditor,
@@ -442,11 +483,15 @@ impl Walk {
                 let subtype = Resolve::resolve_key(editor, &dict, Name::SUBTYPE).as_name();
                 if subtype == Some(editor.intern(b"Image")) {
                     // Tested at **every** placement, and scrubbed once.
-                    let covered = self.frames[within.frame].covers_unit_square(used.pen.ctm);
-                    if covered && self.scrubbed.insert(reference.num) {
-                        self.beside.extend(named_beside(editor, &dict));
-                        scrub_image(editor, reference, &dict);
-                        report.images += 1;
+                    let frame = &self.frames[within.frame];
+                    let covered = frame.goes_of_image(&used.pen);
+                    let is_content = self.by_number.contains_key(&(reference.num, false));
+                    if frame.options.images == ImageMode::Blank && !is_content {
+                        let image = (reference, dict);
+                        return self.image(editor, image, &used.named.name, covered, within.cell);
+                    }
+                    if !covered.is_nothing() {
+                        self.scrub(editor, (reference, &dict), report);
                     }
                     return None;
                 }
@@ -471,7 +516,6 @@ impl Walk {
             way: used.named.way,
             scope: resources,
             at,
-            kind: Kind::Form,
         };
         self.enter(editor, placing, report)
     }
@@ -497,7 +541,8 @@ impl Walk {
             return None;
         }
         let (reference, dict) = resolve_tiling_cell(editor, resources, &used.named.name)?;
-        let index = self.stream_at(editor, reference, &dict, (&used.named.name, Way::Cell))?;
+        let drawn = (&used.named.name[..], Way::Cell);
+        let index = self.stream_at(editor, (reference, &dict), drawn, report)?;
         let lattice = Lattice::read(editor, &dict);
         let painter = &self.frames[within.frame];
         let mut bases = Vec::new();
@@ -537,10 +582,8 @@ impl Walk {
                     cells: within.depth.cells + 1,
                 },
                 named_in: reference.num,
-            },
-            kind: match is_measured {
-                true => Kind::Cell,
-                false => Kind::WholeCell,
+                // One that is not measured is cut as if it were under a rectangle whole.
+                cell: is_measured.then_some(index),
             },
         };
         self.enter(editor, placing, report)
@@ -580,30 +623,117 @@ impl Walk {
                 frame,
                 depth: Depth::default(),
                 named_in: OF_THE_PAGE,
+                cell: None,
             },
-            kind: Kind::Form,
         };
         self.enter(editor, placing, report)
     }
 
-    /// The place of the stream `reference` among those met, before or now.
-    fn stream_at(
+    /// Enters the image `reference`, whose dictionary is `dict` and which is drawn as `name`
+    /// where `covered` of it goes.
+    ///
+    /// One that more is asked of than is written for is blanked at once wherever any of its
+    /// places has it, as a form is cut whose copies take too much.
+    fn image(
         &mut self,
         editor: &DocumentEditor,
-        reference: ObjRef,
-        dict: &Dict,
-        (name, way): (&[u8], Way),
+        (reference, dict): (ObjRef, Dict),
+        name: &[u8],
+        covered: Covered,
+        cell: Option<usize>,
     ) -> Option<usize> {
-        if let Some(index) = self.by_number.get(&reference.num) {
+        let index = match self.by_number.get(&(reference.num, true)) {
+            Some(index) => *index,
+            None => self.meet(reference, &dict, (name, Way::Invoked), None),
+        };
+        let entry = self.streams.get_mut(index)?;
+        let cuts = entry.cuts.iter();
+        let known = cuts
+            .zip(&entry.nodes)
+            .find(|(cut, _)| cut.covered == covered);
+        if let Some((_, node)) = known {
+            let placement = self.nodes.get_mut(*node)?;
+            placement.cell = placement.cell.or(cell);
+            return Some(*node);
+        }
+        let side = |key: &[u8]| {
+            let side = Resolve::resolve_key(editor, &dict, editor.intern(key));
+            usize::try_from(side.as_int().unwrap_or(0)).unwrap_or(0)
+        };
+        let made = StreamCut::of_image(covered);
+        // Of those that something goes of, the first is written in any case.
+        let pixels = side(b"Width").saturating_mul(side(b"Height"));
+        let is_first = !entry.cuts.iter().any(StreamCut::removed);
+        let costs = match made.removed() && !is_first {
+            true => made.held().saturating_add(pixels),
+            false => made.held(),
+        };
+        let is_many = entry.cuts.len() + 1 >= MAX_PLACEMENTS;
+        if is_many || self.held.saturating_add(costs) > MAX_FORM_COPY_BYTES {
+            entry.over_budget = true;
+            if let (Some(last), Some(node)) = (entry.cuts.last_mut(), entry.nodes.last()) {
+                let mut covered = last.covered.clone();
+                covered.join(made.covered);
+                *last = StreamCut::of_image(covered);
+                return Some(*node);
+            }
+        }
+        self.held = self.held.saturating_add(costs);
+        entry.cuts.push(made);
+        let (cut, node) = (entry.cuts.len() - 1, self.nodes.len());
+        entry.nodes.push(node);
+        self.nodes.push(Placement {
+            stream: index,
+            begins: Pen::default(),
+            frame: PAGE,
+            resources: Dict::new(),
+            cut,
+            children: Vec::new(),
+            cell,
+        });
+        Some(node)
+    }
+
+    /// The place of the stream `reference` among those met, before or now.
+    ///
+    /// One that is an image as well goes whole where anything of that does.
+    fn stream_at(
+        &mut self,
+        editor: &mut DocumentEditor,
+        (reference, dict): (ObjRef, &Dict),
+        (name, way): (&[u8], Way),
+        report: &mut RedactionReport,
+    ) -> Option<usize> {
+        if let Some(index) = self.by_number.get(&(reference.num, false)) {
             return Some(*index);
+        }
+        let image = self.by_number.get(&(reference.num, true));
+        let image = image.and_then(|image| self.streams.get(*image));
+        if image.is_some_and(|image| image.cuts.iter().any(StreamCut::removed)) {
+            self.scrub(editor, (reference, dict), report);
         }
         // The bytes this editor has **now**, not the file's: an
         // earlier redaction of this page, or of another page that
         // draws the same form, is an edit this one must keep.
         let content = editor.stream_bytes(reference)?;
+        Some(self.meet(reference, dict, (name, way), Some(content)))
+    }
+
+    /// Has the stream `reference`, whose `content` this is, or an image, which is none,
+    /// among those met, and says at which place.
+    fn meet(
+        &mut self,
+        reference: ObjRef,
+        dict: &Dict,
+        (name, way): (&[u8], Way),
+        content: Option<Vec<u8>>,
+    ) -> usize {
+        let is_image = content.is_none();
+        let content = content.unwrap_or_default();
         let index = self.streams.len();
         self.streams.push(Drawn {
             reference,
+            is_image,
             name: name.to_vec(),
             way,
             dict: dict.clone(),
@@ -615,8 +745,31 @@ impl Walk {
             tiles: HashSet::new(),
             goes_by: Parts::NONE,
         });
-        self.by_number.insert(reference.num, index);
-        Some(index)
+        self.by_number.insert((reference.num, is_image), index);
+        index
+    }
+
+    /// Has the image `reference` go whole, wherever it is drawn.
+    fn scrub(
+        &mut self,
+        editor: &mut DocumentEditor,
+        (reference, dict): (ObjRef, &Dict),
+        report: &mut RedactionReport,
+    ) {
+        if !self.scrubbed.insert(reference.num) {
+            return;
+        }
+        self.beside.extend(named_beside(editor, dict));
+        scrub_image(editor, reference, dict);
+        report.images += 1;
+        // Its samples are the content of something as well where they are drawn as that,
+        // and nothing is written of them again.
+        for entry in &mut self.streams {
+            if entry.reference.num == reference.num {
+                entry.content = Vec::new();
+                entry.cuts = Vec::new();
+            }
+        }
     }
 
     fn enter(
@@ -632,9 +785,8 @@ impl Walk {
             way,
             scope,
             at,
-            kind,
         } = placing;
-        let index = self.stream_at(editor, reference, &dict, (name, way))?;
+        let index = self.stream_at(editor, (reference, &dict), (name, way), report)?;
 
         // 8.10.1: a form's own `/Resources` is what its content names things
         // in. A form that omits the dictionary inherits the scope that
@@ -699,6 +851,7 @@ impl Walk {
                 warnings: Vec::new(),
                 ..pass
             },
+            covered: Covered::nothing(),
         };
         // A stream over budget holds no cuts: its placements are cut together, from
         // its content, once every one is known, and none of them reads a cut.
@@ -729,7 +882,7 @@ impl Walk {
             resources: resources.clone(),
             cut,
             children: Vec::new(),
-            kind,
+            cell: at.cell,
         });
         let forms = at.depth.forms + 1;
         let within = Within {

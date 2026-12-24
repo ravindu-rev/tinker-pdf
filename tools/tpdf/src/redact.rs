@@ -302,6 +302,7 @@ mod tests {
                     let options = RedactionOptions {
                         text: text_mode,
                         line_art,
+                        ..RedactionOptions::default()
                     };
                     let what = format!("{source}, --text {text} --line-art {art}");
                     let mut args = vec![source.as_str(), "--out", &out, "--area"];

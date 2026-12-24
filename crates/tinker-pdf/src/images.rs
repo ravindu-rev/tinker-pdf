@@ -1505,6 +1505,32 @@ pub(crate) fn sample_at(row: &[u8], index: usize, bits: u8) -> u16 {
     }
 }
 
+/// Has the sample that [`sample_at`] reads be `value`, as many bits of it as one has.
+pub(crate) fn set_sample(row: &mut [u8], index: usize, bits: u8, value: u16) {
+    let mut put = |at: usize, value: u8, mask: u8| {
+        if let Some(byte) = row.get_mut(at) {
+            *byte = (*byte & !mask) | (value & mask);
+        }
+    };
+    let [high, low] = value.to_be_bytes();
+    match bits {
+        8 => put(index, low, 0xff),
+        16 => {
+            put(index * 2, high, 0xff);
+            put(index * 2 + 1, low, 0xff);
+        }
+        _ => {
+            let bits = usize::from(bits.clamp(1, 16));
+            for bit in 0..bits {
+                let (at, shift) = (index * bits + bit, bits - 1 - bit);
+                let is_set = (value >> shift) & 1 == 1;
+                let mask = 0x80 >> (at % 8);
+                put(at / 8, if is_set { mask } else { 0 }, mask);
+            }
+        }
+    }
+}
+
 impl Listing<'_> {
     /// An image no codec coded, as a PNG of its samples at their own depth
     /// ([`Page::image_file`]).

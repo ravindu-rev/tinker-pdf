@@ -71,6 +71,8 @@ enum Node {
     /// The content of a page.
     Page(ObjRef),
     Stream(ObjRef, Scope),
+    /// An image (8.9), which draws the images it is masked by and nothing else.
+    Image(ObjRef),
 }
 
 /// The resources a stream is run with, by where they are written.
@@ -175,6 +177,9 @@ impl Drawers {
     /// `own` says of a way whether that reading goes it. The answer is `None`
     /// where there was more to read than is read ([`MAX_READ_AGAIN`]) and nothing
     /// that was read draws the form.
+    ///
+    /// The same is said of an image, and one that masks another is drawn by that, which no
+    /// reading of a page goes.
     pub(crate) fn elsewhere(
         &mut self,
         form: ObjRef,
@@ -228,12 +233,13 @@ impl Drawers {
                     continue;
                 }
                 next += 1;
-                let left = left || !own(way);
-                match &self.met[by].node {
+                let drawer = &self.met[by].node;
+                let left = left || matches!(drawer, Node::Image(_)) || !own(way);
+                match drawer {
                     Node::Page(page) if left || !reads(*page) => return Some(true),
                     Node::Page(_) => {}
-                    Node::Stream(..) if seen.insert((by, left)) => waiting.push((by, left)),
-                    Node::Stream(..) => {}
+                    _ if seen.insert((by, left)) => waiting.push((by, left)),
+                    _ => {}
                 }
             }
         }
@@ -304,7 +310,10 @@ impl Drawers {
     /// Has [`Drawers::streams`] hold the node at `place`, which something draws.
     fn list(&mut self, place: Place) {
         let met = &mut self.met[place];
-        if let (false, Node::Stream(stream, _)) = (met.is_listed, &met.node) {
+        let (Node::Stream(stream, _) | Node::Image(stream)) = &met.node else {
+            return;
+        };
+        if !met.is_listed {
             met.is_listed = true;
             self.streams.entry(stream.num).or_default().push(place);
         }
@@ -350,6 +359,7 @@ impl Reading<'_> {
     fn drawn(&mut self, node: &Node, kept: &mut Kept) -> Vec<(Node, Way)> {
         let mut drawn = Vec::new();
         let mut waiting = vec![match node {
+            Node::Image(image) => return self.masks(*image),
             Node::Page(page) => {
                 let scope = self.page_scope(*page);
                 for appearance in appearances_on(self.editor, *page) {
@@ -398,10 +408,14 @@ impl Reading<'_> {
                 let mut selected = None;
                 match *category {
                     b"XObject" => {
-                        let form = self.stream(&entry, &wanted.scope, |dict| {
-                            self.says(dict, Name::SUBTYPE, b"Form")
-                        });
-                        drawn.extend(form.map(|form| (form, by(Way::Invoked))));
+                        let shown = |subtype| {
+                            let is_one = |dict: &Dict| self.says(dict, Name::SUBTYPE, subtype);
+                            self.stream(&entry, &wanted.scope, is_one)
+                        };
+                        // An image names nothing, and is the same one in every scope.
+                        let image = entry.as_objref().filter(|_| shown(b"Image").is_some());
+                        let shown = shown(b"Form").or(image.map(Node::Image));
+                        drawn.extend(shown.map(|shown| (shown, by(Way::Invoked))));
                     }
                     b"Pattern" => {
                         // 8.7.4: a shading pattern has no content.
@@ -440,6 +454,22 @@ impl Reading<'_> {
             }
         }
         drawn
+    }
+
+    /// The images that mask `image`: its soft mask (11.6.5.3) and its stencil (8.9.6.3).
+    fn masks(&self, image: ObjRef) -> Vec<(Node, Way)> {
+        let image = Resolve::get(self.editor, image).ok();
+        let dict = image.as_ref().and_then(|image| image.as_dict());
+        let mask = |key: &[u8]| {
+            let mask = self
+                .editor
+                .stream_named(dict?.get(self.editor.intern(key))?)?;
+            Some((Node::Image(mask), Way::Masks))
+        };
+        [b"SMask".as_slice(), b"Mask"]
+            .into_iter()
+            .filter_map(mask)
+            .collect()
     }
 
     /// Has the names of the procedures of `font` looked up for the stream that
@@ -722,7 +752,7 @@ mod tests {
     /// and a form its resources name and nothing draws is drawn by nothing.
     #[test]
     fn each_way_a_page_draws_a_form_is_said() {
-        let resources = "/XObject << /A 20 0 R /B 21 0 R /I 40 0 R /N 39 0 R >> \
+        let resources = "/XObject << /A 20 0 R /B 21 0 R /I 40 0 R /N 39 0 R /J 46 0 R >> \
              /ExtGState << /M << /SMask << /S /Alpha /G 22 0 R >> >> /T << /Font [31 0 R 9] >> >> \
              /Font << /F 30 0 R /G << /Subtype /Type3 /CharProcs << /a 43 0 R >> \
              /Resources << /XObject << /C 28 0 R >> >> >> >> \
@@ -767,7 +797,7 @@ mod tests {
             ),
             (31, format!("<< {FACE} /CharProcs << /a 44 0 R >> >>")),
             (40, stream("/Subtype /Image /Width 1 /Height 1", "0")),
-            (41, stream("", "9 0 d0 /B Do")),
+            (41, stream("", "9 0 d0 /B Do /J Do")),
             (42, stream("", "9 0 d0")),
             (43, stream("", "9 0 d0 /C Do")),
             (44, stream("", "9 0 d0 /F 9 Tf")),
@@ -778,6 +808,12 @@ mod tests {
                     "/C Do",
                 ),
             ),
+            (
+                46,
+                stream("/Subtype /Image /SMask 47 0 R /Mask 48 0 R", "/A Do"),
+            ),
+            (47, stream("/Subtype /Image", "0")),
+            (48, stream("/Subtype /Image /Mask [0 1]", "0")),
         ];
         let editor = document("", &[&page, "/Contents 10 0 R"], &objects);
         let mut drawers = Drawers::read(&editor);
@@ -798,10 +834,16 @@ mod tests {
             (29, vec![Way::Invoked, Way::Cell]),
             // Named, and spelled by an image's samples.
             (39, vec![]),
+            (40, vec![Way::Invoked]),
+            (46, vec![Way::Glyph]),
         ] {
             assert_eq!(ways(&mut drawers, form, 3), by, "{form}");
         }
         assert_eq!(others(&mut drawers, 45, 4), Some(true));
+        // An image's masks are drawn by the image, which no reading of a page goes.
+        for mask in [47, 48] {
+            assert_eq!(others(&mut drawers, mask, 3), Some(true), "{mask}");
+        }
     }
 
     /// Page three's form brings no resources, so what it draws is what each page
