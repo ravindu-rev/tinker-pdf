@@ -40,6 +40,11 @@ pub(crate) trait Lookup: Sync {
     /// `object`, followed where it is a reference: null for one there is nothing of.
     fn look<'a>(&'a self, object: &'a Object) -> Looked<'a>;
 
+    /// Whether what `object` refers to can be looked at here at all, there or not.
+    fn finds(&self, _object: &Object) -> bool {
+        true
+    }
+
     /// The generation that the object `r` names is at in the file that is written, which a
     /// reference to it has to state (7.3.10).
     fn generation(&self, r: ObjRef) -> u16;
@@ -116,18 +121,25 @@ impl Stage {
 }
 
 /// The filters `dict` names: none where it names none, or names them in a way no reader
-/// takes for a name. `None` for more of them, or of their parameters, than a write reads.
+/// takes for a name. `None` for more of them, or of their parameters, than a write reads,
+/// and for any that is not to be found where the write looks ([`Lookup::finds`]).
 pub(super) fn stages(dict: &Dict, names: &NameTable, lookup: &dyn Lookup) -> Option<Vec<Stage>> {
     let Some(filter) = dict.get(Name::FILTER) else {
         return Some(Vec::new());
     };
-    let named: Vec<Name> = match &*lookup.look(filter) {
+    fn found<'a>(lookup: &'a dyn Lookup, object: &'a Object) -> Option<Looked<'a>> {
+        lookup.finds(object).then(|| lookup.look(object))
+    }
+    let named: Vec<Name> = match &*found(lookup, filter)? {
         Object::Name(name) => vec![*name],
         Object::Array(items) if items.len() > MOST_FILTERS => return None,
-        Object::Array(items) => items
-            .iter()
-            .filter_map(|item| lookup.look(item).as_name())
-            .collect(),
+        Object::Array(items) => {
+            let mut named = Vec::with_capacity(items.len());
+            for item in items {
+                named.extend(found(lookup, item)?.as_name());
+            }
+            named
+        }
         _ => Vec::new(),
     };
     // Table 6's abbreviation too, which the reader takes in a stream's dictionary as
@@ -135,7 +147,10 @@ pub(super) fn stages(dict: &Dict, names: &NameTable, lookup: &dyn Lookup) -> Opt
     let stated = dict
         .get(Name::DECODE_PARMS)
         .or_else(|| dict.get(names.lookup(b"DP")?));
-    let listed = stated.map(|stated| lookup.look(stated));
+    let listed = match stated {
+        Some(stated) => Some(found(lookup, stated)?),
+        None => None,
+    };
     let given: &[Object] = match (stated, listed.as_deref()) {
         (_, Some(Object::Array(items))) => items,
         (Some(one), _) => std::slice::from_ref(one),
@@ -144,7 +159,7 @@ pub(super) fn stages(dict: &Dict, names: &NameTable, lookup: &dyn Lookup) -> Opt
     let mut stages = Vec::with_capacity(named.len());
     for (at, name) in named.into_iter().enumerate() {
         let parms = match given.get(at) {
-            Some(parms) if lookup.look(parms).as_dict().is_some() => {
+            Some(parms) if found(lookup, parms)?.as_dict().is_some() => {
                 let mut left = MOST_PARAMETERS;
                 fits(parms, &mut left).then(|| parms.clone())?
             }

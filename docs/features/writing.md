@@ -473,6 +473,25 @@ is a tail read before a streaming reader can decrypt anything at all. The
 parameter dictionary stays clear, sound because it contains no strings,
 which a test asserts rather than assumes.
 
+**A file written as it is made.** `write::SinkWriter`, in `tinker-pdf-cos`, writes a
+document to a `std::io::Write` an object at a time: each goes out as it is handed over,
+under the number it is given and in whatever order they come, and `finish(&trailer)` ends
+the file with the table of where they are. What is kept of an object is where it begins,
+a byte or two of most, so what is held in memory does not grow with what is written. An
+object is spelled, coded and sealed by the functions a rewrite writes it with: for objects
+that come in the order of their numbers the bytes are the rewrite's
+(`the_sink_writer_matches_the_whole_writer`), and in another order the file has the same
+objects and another identifier, which is a digest of them as they pass
+(`objects_may_come_in_any_order`). Nothing is looked up, since what an object refers to may
+be written already or not be there yet: a stream whose `/Filter` or `/DecodeParms` is an
+object of its own is written with it as it is, put in no digits and sealed as one with no
+filter of encryption, whoever hands it over having stated that filter in the stream's own
+dictionary where it has one (7.4.10). A number is written once, and a second object under it
+is an error that leaves the file as it was. A sink that fails is given nothing more, and each
+call after that answers with an error of its kind
+(`a_sink_that_failed_is_given_nothing_more`). A file longer than the ten digits of a classic
+table reach has a cross-reference stream.
+
 **From the command line** `tpdf linearize` writes a file laid out so, and it and
 `tpdf clean` have a flag for each of the fields above that say how the streams and
 the objects of a file are written (`tools/tpdf/src/writing/saving.rs`):
@@ -1171,6 +1190,7 @@ of the page before the edit, by the rectangle the edit changed
 | Embedding a missing font whose cut still advances a drawn code otherwise than its width, or a TrueType font with a drawn code that reads as no text | `LeftReason::WidthsDisagree { code }`, `LeftReason::NoText { code }` | embedded, the font would fail ISO 19005's metrics clause, or state no text for a code where only its `/ToUnicode` can (`a_face_that_cannot_meet_a_clause_is_left_and_named`) | ISO 19005-1 6.3.6, 6.3.8 |
 | Embedding a missing composite font whose face is not a CID-keyed CFF of the font's own character collection, or whose collection is `Identity` | `LeftReason::NotOfItsCollection` | any other face is drawn under the font through a character, and embedding it would make that approximation of each CID the font's own in every reader (`a_composite_font_whose_face_is_not_of_its_collection_is_left_and_named`) | 9.7.4.2 |
 | Taking in a stream whose file its host has not, whose file is past a bound, whose `/F` comes to no name a host can be asked for, or whose file is under one of the document's crypt filters | `ExternalRefusal::Missing { name }`, `Refused { name, refusal }`, `Unnamed`, `Encrypted`, in `ExternalReport::left` (`a_missing_resource_is_a_typed_refusal`, `a_host_is_asked_for_each_file_by_one_name`); the stream stays in its file and the rest are taken in | what a stream holds is that file's, and a file written with something else in its place would say that it was whole | 7.3.8.2, 7.4.10, 7.11 |
+| Writing a file as it is made with an option that takes a document that is all there | `SinkRefusal::{ObjectStreams, Linearized, GarbageCollection, Deduplication, Roles, Brotli, UndoneFilters, VerbatimMetadata, Update}`, before a byte is written (`what_takes_a_whole_document_is_refused`) | each needs an object that is written already, or one that is not there yet; the file opened again is saved with any of them | [design/streaming-open.md](../design/streaming-open.md), *What cannot be streamed* |
 
 ## Verified
 
@@ -1245,6 +1265,14 @@ a cache of the reopened document's own, an update to an update, an
 untouched editor, an editor of another document refused, every `FullOpen`
 reason the facade can meet, and a source that cannot supply the file refused
 with the range it missed.
+
+`crates/tinker-pdf-cos/tests/streaming_write.rs` writes one document an object at a time,
+in calls of one and of several, and holds the bytes to the rewrite's under every option that
+is not refused, alone and together, encrypted among them; in another order, to the same
+objects, read back from the file; and what each object is written as to what it was handed
+over as. `write/sink.rs`'s own tests hold where objects begin to a plain list of it, a file
+that runs past ten digits to the stream that places its objects, and what is refused of an
+object to leaving the file as it was.
 
 The encrypted incremental update has two tests of its own in
 `crates/tinker-pdf-cos/tests/strict_validator.rs`, and they are a pair on

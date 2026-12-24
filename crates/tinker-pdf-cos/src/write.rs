@@ -18,8 +18,8 @@
 //! made ready and serialised (`ready`), the streams that hold objects together
 //! (`container`), the encryption an object is sealed with (`sealing`) and the
 //! cross-reference information that places it (`xref`). The update is in
-//! `update`; what a write is asked for, the set it writes and the rewrite are
-//! here.
+//! `update`, and the document written as its objects come in `sink`; what a
+//! write is asked for, the set it writes and the rewrite are here.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -36,6 +36,7 @@ mod metadata;
 mod ready;
 mod roles;
 pub(crate) mod sealing;
+mod sink;
 mod syntax;
 mod undo;
 mod update;
@@ -54,6 +55,7 @@ pub(crate) use roles::Roles;
 pub use roles::StreamRoles;
 pub(crate) use sealing::{build_sealing, Sealing, StreamCipher};
 pub use sealing::{InheritedCipher, ObjectCipher};
+pub use sink::{SinkRefusal, SinkWriter};
 pub(crate) use syntax::{
     long_reals, round_reals, write_own_real, write_real, written_matrix, written_real, Speller,
     Spelling,
@@ -561,9 +563,11 @@ pub(crate) fn catalog<'d>(objects: &'d ObjectSet, trailer: &'d Dict) -> Option<&
 /// The array may be an object of its own in the source, and so may its strings,
 /// which `lookup` finds; Table 15 has them direct in a file that is encrypted,
 /// and they are in every one that is written.
+///
+/// `identity` is the digest of what is written, asked for where a string is made of it.
 fn with_identifier(
     trailer: &Dict,
-    objects: &ObjectSet,
+    identity: impl FnOnce() -> Identity,
     names: &NameTable,
     entropy: Option<&[u8; 48]>,
     lookup: &dyn Lookup,
@@ -582,7 +586,7 @@ fn with_identifier(
         FileIdentifier::Regenerated => [None, None],
     };
     let is_made = kept.iter().any(Option::is_none);
-    let made = is_made.then(|| derived(trailer, objects, names, entropy));
+    let made = is_made.then(|| identity().string(trailer, names, entropy));
     let strings = kept
         .into_iter()
         .flat_map(|kept| kept.or_else(|| made.clone()));
@@ -595,31 +599,63 @@ fn with_identifier(
     out
 }
 
-/// The string that identifies what is written ([`with_identifier`]).
-fn derived(
-    trailer: &Dict,
-    objects: &ObjectSet,
-    names: &NameTable,
-    entropy: Option<&[u8; 48]>,
-) -> PdfString {
-    let mut hasher = tinker_pdf_crypto::sha2::Sha256::new();
-    let mut scratch = Vec::new();
-    let speller = Speller::plain(names);
-    for (num, entry) in objects.iter() {
+/// The digest that identifies what is written ([`with_identifier`]), taken of
+/// each object as it goes by.
+#[derive(Default)]
+struct Identity(tinker_pdf_crypto::sha2::Sha256);
+
+impl Identity {
+    /// That of every object of `objects`.
+    fn of(objects: &ObjectSet, names: &NameTable) -> Identity {
+        let mut identity = Identity::default();
+        let mut scratch = Vec::new();
+        for (num, entry) in objects.iter() {
+            identity.take(*num, entry, names, &mut scratch);
+        }
+        identity
+    }
+
+    /// Takes `entry`, object `num`, as [`write_entry`] spells it where nothing
+    /// has it spelled otherwise: into `scratch`, but for a stream's data, which
+    /// may be all there is of a document and is read where it is.
+    fn take(&mut self, num: u32, entry: &Written, names: &NameTable, scratch: &mut Vec<u8>) {
         scratch.clear();
-        write_entry(&mut scratch, *num, entry, speller, None);
-        hasher.update(&scratch);
+        let speller = Speller::plain(names);
+        match entry {
+            Written::Object(_) => {
+                write_entry(scratch, num, entry, speller, None);
+                self.0.update(scratch);
+            }
+            Written::Stream(StreamData { dict, data }) => {
+                let mut dict = dict.clone();
+                dict.insert(Name::LENGTH, Object::Int(data.len() as i64));
+                scratch.extend_from_slice(format!("{num} 0 obj\n").as_bytes());
+                speller.dict(scratch, &dict);
+                scratch.extend_from_slice(b"\nstream\n");
+                self.0.update(scratch);
+                self.0.update(data);
+                self.0.update(b"\nendstream\nendobj\n");
+            }
+        }
     }
-    // The trailer as well: two documents with the same objects and different
-    // /Root are different documents.
-    scratch.clear();
-    speller.dict(&mut scratch, trailer);
-    hasher.update(&scratch);
-    if let Some(entropy) = entropy {
-        hasher.update(entropy);
+
+    /// The string made of it, and of `trailer`: two documents with the same
+    /// objects and different `/Root` are different documents.
+    fn string(
+        mut self,
+        trailer: &Dict,
+        names: &NameTable,
+        entropy: Option<&[u8; 48]>,
+    ) -> PdfString {
+        let mut scratch = Vec::new();
+        Speller::plain(names).dict(&mut scratch, trailer);
+        self.0.update(&scratch);
+        if let Some(entropy) = entropy {
+            self.0.update(entropy);
+        }
+        let digest = self.0.finish();
+        PdfString::hex(digest.get(..16).unwrap_or_default().to_vec())
     }
-    let digest = hasher.finish();
-    PdfString::hex(digest.get(..16).unwrap_or_default().to_vec())
 }
 
 /// Writes a whole document afresh.
@@ -654,7 +690,7 @@ pub(crate) fn rewrite_sealed(
     // trailer the ordinary one would.
     let identified = with_identifier(
         trailer,
-        objects,
+        || Identity::of(objects, names),
         names,
         sealing.map(Sealing::identifier_entropy),
         objects,
@@ -749,13 +785,6 @@ pub(crate) fn rewrite_sealed(
         Packed::default()
     };
 
-    // F.3.3: the linearization parameter dictionary describes *this file's*
-    // layout, and an ordinary rewrite is not that layout. It arrives here from
-    // any source that was linearized, nothing references it, and carrying it
-    // through makes the new file claim a fast-web-view layout whose hint
-    // stream and first-page section are gone. Emptied rather than dropped, so
-    // the numbering the rest of the file uses does not move.
-    let linearized = names.intern(b"Linearized");
     let hollow = Written::Object(Object::Dict(Dict::new()));
 
     let mut entries: Vec<(u32, &Written)> = Vec::with_capacity(objects.entries.len() + 1);
@@ -763,11 +792,8 @@ pub(crate) fn rewrite_sealed(
         if packed.places.contains_key(num) || Some(*num) == last {
             continue;
         }
-        let stale = matches!(
-            object,
-            Written::Object(Object::Dict(dict)) if dict.contains_key(linearized)
-        );
-        entries.push((*num, if stale { &hollow } else { object }));
+        let is_stale = is_stale(object, names);
+        entries.push((*num, if is_stale { &hollow } else { object }));
     }
 
     // The numbers the write itself takes, above every object's: the first
@@ -860,7 +886,9 @@ pub(crate) fn rewrite_sealed(
         write_classic_xref(&mut out, &offsets);
     } else {
         let packed = (&packed.places, containers.as_slice());
-        write_xref_stream(&mut out, &offsets, packed, trailer, objects, speller);
+        write_xref_stream(
+            &mut out, xref_at, &offsets, packed, trailer, objects, speller,
+        );
     }
 
     // A rewrite has no earlier revision, so /Prev is simply not written; the
@@ -886,6 +914,21 @@ pub(crate) fn rewrite_sealed(
     out.extend_from_slice(format!("\nstartxref\n{xref_at}\n%%EOF\n").as_bytes());
 
     out
+}
+
+/// Whether `entry` is what a file says of its own layout, and is written with
+/// nothing in it.
+///
+/// F.3.3: the linearization parameter dictionary describes *this file's*
+/// layout, and an ordinary rewrite is not that layout. It arrives here from any
+/// source that was linearized, nothing references it, and carrying it through
+/// makes the new file claim a fast-web-view layout whose hint stream and
+/// first-page section are gone. Emptied rather than dropped, so the numbering
+/// the rest of the file uses does not move.
+fn is_stale(entry: &Written, names: &NameTable) -> bool {
+    let linearized = names.lookup(b"Linearized");
+    matches!(entry, Written::Object(Object::Dict(dict))
+        if linearized.is_some_and(|key| dict.contains_key(key)))
 }
 
 /// A file's first two lines, `version` in the first.
@@ -929,6 +972,30 @@ mod tests {
 
     fn names() -> NameTable {
         NameTable::new()
+    }
+
+    /// What identifies a file is the digest of its objects as they are spelled
+    /// one after another, the data of its streams with them, and of its trailer.
+    #[test]
+    fn a_file_is_identified_by_its_objects_as_they_are_spelled() {
+        let table = names();
+        let of = |value: i64| -> Dict { [(Name::COUNT, Object::Int(value))].into_iter().collect() };
+        let mut objects = ObjectSet::new();
+        objects.insert(1, Object::Dict(of(1)));
+        let data = b"0 0 10 10 re f".repeat(20);
+        objects.insert_stream(4, StreamData { dict: of(2), data });
+        objects.insert(7, Object::Dict(of(3)));
+
+        let speller = Speller::plain(&table);
+        let mut spelled = Vec::new();
+        for (num, entry) in objects.iter() {
+            write_entry(&mut spelled, *num, entry, speller, None);
+        }
+        speller.dict(&mut spelled, &of(4));
+        spelled.extend_from_slice(&[7; 48]);
+        let digest = tinker_pdf_crypto::sha2::sha256(&spelled);
+        let identity = Identity::of(&objects, &table).string(&of(4), &table, Some(&[7; 48]));
+        assert_eq!(identity.bytes, digest[..16]);
     }
 
     /// The file's permanent identifier stays the document's where the document

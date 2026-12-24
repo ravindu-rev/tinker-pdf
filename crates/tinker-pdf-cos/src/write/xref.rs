@@ -68,10 +68,11 @@ const OF_ITS_DATA: [&[u8]; 8] = [
 /// table has only "free" and "at this offset", and no way to say "object N is
 /// the k-th in stream M".
 ///
-/// `places` are the packed objects, and `containers` the number of each
-/// container they name.
+/// `at` is where it begins in the file, `places` are the packed objects, and
+/// `containers` the number of each container they name.
 pub(super) fn write_xref_stream(
     out: &mut Vec<u8>,
+    at: u64,
     offsets: &[(u32, u64)],
     (places, containers): (&BTreeMap<u32, Place>, &[u32]),
     trailer: &Dict,
@@ -129,7 +130,7 @@ pub(super) fn write_xref_stream(
             rows.entry(*num).or_insert(row);
         }
     }
-    rows.insert(stream_number, Row::AtOffset(out.len() as u64));
+    rows.insert(stream_number, Row::AtOffset(at));
 
     let mut index_pairs: Vec<(u32, u32)> = Vec::new();
     for num in rows.keys() {
@@ -228,6 +229,28 @@ pub(super) struct ClassicRow {
     pub(super) gen: u16,
 }
 
+/// The head of the free list, object zero, in a section of its own.
+pub(super) const CLASSIC_FREE_HEAD: &[u8] = b"0 1\n0000000000 65535 f \n";
+
+/// Begins a section of a classic table: `count` rows, from the one of object
+/// `first`.
+pub(super) fn classic_section(out: &mut Vec<u8>, first: u32, count: u32) {
+    // Object zero heads the free list, so a run starting at 1 must include it
+    // or readers reject the table.
+    if first == 1 {
+        out.extend_from_slice(format!("0 {}\n", count.saturating_add(1)).as_bytes());
+        out.extend_from_slice(b"0000000000 65535 f \n");
+    } else {
+        out.extend_from_slice(format!("{first} {count}\n").as_bytes());
+    }
+}
+
+/// A row of a classic table: 7.5.4 has exactly twenty bytes of it, including
+/// the trailing two-character end-of-line.
+pub(super) fn classic_row(out: &mut Vec<u8>, offset: u64, gen: u16) {
+    out.extend_from_slice(format!("{offset:010} {gen:05} n \n").as_bytes());
+}
+
 /// [`write_classic_xref`] over rows in ascending number order, each stating
 /// the generation its object's header gives, whether the update writes that
 /// ([`Speller::at`]) or leaves it where it lies ([`Standing`]).
@@ -237,7 +260,7 @@ pub(super) fn write_classic_rows(out: &mut Vec<u8>, offsets: &[ClassicRow]) {
     if offsets.is_empty() {
         // A table with only the free head; the specification requires object
         // zero to exist and be free.
-        out.extend_from_slice(b"0 1\n0000000000 65535 f \n");
+        out.extend_from_slice(CLASSIC_FREE_HEAD);
         return;
     }
 
@@ -249,11 +272,7 @@ pub(super) fn write_classic_rows(out: &mut Vec<u8>, offsets: &[ClassicRow]) {
     // this engine's own reader never looked: the strict validator is what
     // found it.
     if offsets.first().is_some_and(|row| row.num > 1) {
-        out.extend_from_slice(
-            b"0 1
-0000000000 65535 f 
-",
-        );
+        out.extend_from_slice(CLASSIC_FREE_HEAD);
     }
 
     let mut index = 0usize;
@@ -273,21 +292,10 @@ pub(super) fn write_classic_rows(out: &mut Vec<u8>, offsets: &[ClassicRow]) {
             }
         }
 
-        let count = end - index + 1;
-        // Object zero heads the free list, so a run starting at 1 must
-        // include it or readers reject the table.
-        if start == 1 {
-            out.extend_from_slice(format!("0 {}\n", count + 1).as_bytes());
-            out.extend_from_slice(b"0000000000 65535 f \n");
-        } else {
-            out.extend_from_slice(format!("{start} {count}\n").as_bytes());
-        }
-
-        for row in offsets.get(index..=end).unwrap_or_default() {
-            // 7.5.4: exactly twenty bytes per entry, including the trailing
-            // two-character end-of-line.
-            let (offset, gen) = (row.offset, row.gen);
-            out.extend_from_slice(format!("{offset:010} {gen:05} n \n").as_bytes());
+        let rows = offsets.get(index..=end).unwrap_or_default();
+        classic_section(out, start, u32::try_from(rows.len()).unwrap_or(u32::MAX));
+        for row in rows {
+            classic_row(out, row.offset, row.gen);
         }
 
         index = end + 1;

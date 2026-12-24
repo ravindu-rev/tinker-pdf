@@ -8,7 +8,7 @@ use super::ready::{write_entries, Making, Passes, Serialising};
 use super::syntax::ObjectSyntax;
 use super::xref::{write_classic_rows, ClassicRow};
 use super::{
-    with_identifier, Codings, FileIdentifier, Metadata, ObjectCipher, ObjectSet, Roles,
+    with_identifier, Codings, FileIdentifier, Identity, Metadata, ObjectCipher, ObjectSet, Roles,
     WriteOptions, Written,
 };
 use crate::name::{Name, NameTable};
@@ -368,7 +368,14 @@ pub(crate) fn update_section_reserving(
         FileIdentifier::Kept => FileIdentifier::Kept,
         FileIdentifier::Revised | FileIdentifier::Regenerated => FileIdentifier::Revised,
     };
-    let mut trailer = with_identifier(trailer, changed, names, None, plan.lookup, choice);
+    let mut trailer = with_identifier(
+        trailer,
+        || Identity::of(changed, names),
+        names,
+        None,
+        plan.lookup,
+        choice,
+    );
     // The *changed* set's highest number is not the file's. Writing it
     // unqualified clobbered the correct value the caller passes in, and a
     // conforming reader must then ignore every object above it — including
