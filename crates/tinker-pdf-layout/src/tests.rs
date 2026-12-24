@@ -3392,6 +3392,51 @@ fn a_tree_of_blocks_past_the_depth_cap_is_refused_by_name() {
     assert!(matches!(refusal, Refusal::TooDeep { .. }));
 }
 
+/// Of every kind of box, one in the next to past the cap: each is refused by
+/// name on a thread that has the stack of one nobody asked more for, which an
+/// unoptimised build is given twice of, its frames being that much larger. Each
+/// kind goes down through functions of its own.
+#[test]
+fn a_nest_of_any_kind_of_box_reaches_the_depth_cap_in_a_threads_stack() {
+    type Kind = (&'static str, fn(&mut ComputedStyle));
+    const KINDS: [Kind; 8] = [
+        ("block", |_| {}),
+        ("float", |style| style.float = Float::Left),
+        ("inline-block", |style| style.display = Display::InlineBlock),
+        ("absolute", |style| style.position = Position::Absolute),
+        ("fixed", |style| style.position = Position::Fixed),
+        ("flex", |style| style.display = Display::Flex),
+        ("columns", |style| {
+            style.column_count = ColumnCount::Count(2)
+        }),
+        ("table-cell", |style| style.display = Display::TableCell),
+    ];
+    let stack = if cfg!(debug_assertions) { 4 } else { 2 } << 20;
+    for (kind, set) in KINDS {
+        // Shrunk to fit, which lays a box out to measure it first, and as wide
+        // as it says.
+        for width in [Size::Auto, Size::Length(LengthPercentage::Px(50.0))] {
+            let work = move || {
+                let mut style = block();
+                style.width = width;
+                set(&mut style);
+                let mut node = para("a");
+                for _ in 0..(Limits::DEFAULT.max_depth + 2) {
+                    node = BoxNode::element(style.clone(), vec![node]);
+                }
+                let options = Options::new(200.0, 400.0);
+                layout(&node, &METRICS, &options, &Limits::DEFAULT).err()
+            };
+            let thread = std::thread::Builder::new().stack_size(stack).spawn(work);
+            let refusal = thread.expect("a thread").join().expect("no panic");
+            assert!(
+                matches!(refusal, Some(Refusal::TooDeep { .. })),
+                "{kind}: {refusal:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_tree_of_inlines_past_the_depth_cap_is_refused_by_name() {
     // One block and then nothing but inlines, so the block walk never recurses

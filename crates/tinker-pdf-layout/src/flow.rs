@@ -1016,6 +1016,41 @@ struct Sublayout {
     height: f64,
 }
 
+/// What a flow of its own takes the place of while it is laid out
+/// ([`Builder::subflow`]), of which each is the [`Builder`]'s or its
+/// [`Flow`]'s field of the name.
+///
+/// On the heap: a nest of floats, of inline blocks or of positioned boxes has
+/// one for each of its levels, which the depth cap is measured in stack against
+/// ([`crate::limits::MAX_BOX_DEPTH`]).
+struct Aside {
+    items: Vec<Item>,
+    blocks: Vec<BlockRecord>,
+    floats: Vec<FloatRecord>,
+    /// A table in a flow of its own is no table of the page's, and is cut with
+    /// the band, the float or the box that this flow is of: it has nothing on a
+    /// page again.
+    repeats: Vec<Repeats>,
+    /// The floats beside the lines, [`Builder::floats`].
+    context: FloatContext,
+    y: f64,
+    pending: Pending,
+    opened: Option<Opened>,
+    open: Vec<usize>,
+    open_avoid: Vec<usize>,
+    ceiling_box: f64,
+    ceiling_line: f64,
+    content_top: f64,
+    inside_marker: Option<Piece>,
+    /// A sub-flow is a formatting context of its own and its paragraphs are
+    /// their own: an inline-block, a float or a positioned box inside an
+    /// isolating span opens no level for the runs inside it, which UAX #9 reads
+    /// as one neutral of the line outside.
+    embeddings: EmbeddingStack,
+    measured: Option<Measured>,
+    reached: Option<Reached>,
+}
+
 /// What the table driver imposes on one cell box. See [`Builder::cell`].
 #[derive(Clone, Debug)]
 struct CellPass {
@@ -1592,26 +1627,9 @@ impl<M: Metrics> Builder<'_, M> {
         if depth > self.limits.max_depth {
             return Err(Refusal::TooDeep { depth });
         }
-        let mut style = consume(&node.style);
-        match self.holder.take() {
-            Some(Holder::Wide(containing)) => style.percentages_of(containing),
-            Some(Holder::Unknown) if self.measured.is_none() => style.percentages_unknown(),
-            _ => {}
-        }
-        self.as_measured(node, &mut style);
-        if style.is_none() {
+        let Some(style) = self.style_of_block(node, containing) else {
             return Ok(());
-        }
-        // Exactly one box, and the one the table driver just decided about.
-        // See [`Builder::cell`].
-        if let Some(pass) = self.cell.take() {
-            pass.apply(&mut style);
-        }
-        style.take_content_heights(containing);
-        if let Some(pass) = self.flex_pass.take() {
-            pass.apply(&mut style);
-        }
-        let style = style;
+        };
         // §9.6: `absolute` and `fixed` are **out of flow**, so the box model
         // below is not this box's -- it never becomes part of the column at
         // all. The branch is here rather than lower for a float's own reason,
@@ -1648,33 +1666,7 @@ impl<M: Metrics> Builder<'_, M> {
         let clip = Clip::of(&style, replaced.is_some());
         let contained = clip.any() && style.is_scroll_container();
 
-        let painted = style.background_color.a != 0
-            || border.top > 0.0
-            || border.right > 0.0
-            || border.bottom > 0.0
-            || border.left > 0.0
-            || draws_beyond_its_border(&style);
-        let record = BlockRecord {
-            x: left,
-            width: border_box_width,
-            first: None,
-            last: 0,
-            tail: 0,
-            background: style.background_color,
-            border_width: border,
-            border_style: style.border_style,
-            border_color: style.border_color,
-            painted: painted && style.visible,
-            // Filled in below, once `content_x` and the used height exist.
-            replaced: None,
-            dy: 0.0,
-            anchor: node.anchor,
-            order: Some(self.order()),
-            paint: style.paint.clone(),
-            clip: Clip::NONE,
-        };
-        let block = self.flow.blocks.len();
-        self.flow.blocks.push(record);
+        let block = self.record_block(node, &style, left, border_box_width);
 
         // §9.5.2's clearance, which goes **between** the margins already
         // adjoining here and this box's own top margin — so it is introduced
@@ -1855,6 +1847,73 @@ impl<M: Metrics> Builder<'_, M> {
             self.marker(node, &style, block, (content_x, content_width), ordinal);
         }
         Ok(())
+    }
+
+    /// The style a block box is laid out by, or nothing for one of `display:
+    /// none`: what its percentages are of, what measures it, and what the table
+    /// or the flex container round it has decided for it, each of which is for
+    /// this one box alone.
+    ///
+    /// **On the heap, and made in a frame of its own.** [`Builder::block`] holds
+    /// it while the box's content is laid out, once for every level of the
+    /// document, and its bytes are most of a frame that the depth cap is
+    /// measured in stack against ([`crate::limits::MAX_BOX_DEPTH`]).
+    #[inline(never)]
+    fn style_of_block(&mut self, node: &BoxNode, containing: f64) -> Option<Box<Consumed>> {
+        let mut style = Box::new(consume(&node.style));
+        match self.holder.take() {
+            Some(Holder::Wide(containing)) => style.percentages_of(containing),
+            Some(Holder::Unknown) if self.measured.is_none() => style.percentages_unknown(),
+            _ => {}
+        }
+        self.as_measured(node, &mut style);
+        if style.is_none() {
+            return None;
+        }
+        // Exactly one box, and the one the table driver just decided about.
+        // See [`Builder::cell`].
+        if let Some(pass) = self.cell.take() {
+            pass.apply(&mut style);
+        }
+        style.take_content_heights(containing);
+        if let Some(pass) = self.flex_pass.take() {
+            pass.apply(&mut style);
+        }
+        Some(style)
+    }
+
+    /// Writes a block box's record, `x` and `width` its border box, and says
+    /// which it is. What it has in it is filled in as it is laid out.
+    #[inline(never)]
+    fn record_block(&mut self, node: &BoxNode, style: &Consumed, x: f64, width: f64) -> usize {
+        let border = style.border_width;
+        let painted = style.background_color.a != 0
+            || border.top > 0.0
+            || border.right > 0.0
+            || border.bottom > 0.0
+            || border.left > 0.0
+            || draws_beyond_its_border(style);
+        let record = BlockRecord {
+            x,
+            width,
+            first: None,
+            last: 0,
+            tail: 0,
+            background: style.background_color,
+            border_width: border,
+            border_style: style.border_style,
+            border_color: style.border_color,
+            painted: painted && style.visible,
+            replaced: None,
+            dy: 0.0,
+            anchor: node.anchor,
+            order: Some(self.order()),
+            paint: style.paint.clone(),
+            clip: Clip::NONE,
+        };
+        let block = self.flow.blocks.len();
+        self.flow.blocks.push(record);
+        block
     }
 
     /// Has the break values of a table's first row, or with `after` of its last,
@@ -2559,21 +2618,14 @@ impl<M: Metrics> Builder<'_, M> {
                 let styles: Vec<Consumed> = children.iter().map(|c| self.consumed(c)).collect();
                 let any_block = styles.iter().any(|s| !s.is_none() && s.is_block_level());
                 if !any_block {
-                    // CSS 2.2 §9.4.2: an inline formatting context.
-                    let mut pieces = Vec::new();
-                    self.lead_with_marker(&mut pieces);
-                    let mut collapser = Collapser::new();
-                    for child in children.iter().copied() {
-                        self.gather(
-                            child,
-                            &mut pieces,
-                            &mut collapser,
-                            depth + 1,
-                            content_x,
-                            content_width,
-                        )?;
-                    }
-                    return self.lines(&pieces, style, block, content_x, content_width);
+                    return self.inline_content(
+                        children,
+                        style,
+                        block,
+                        content_x,
+                        content_width,
+                        depth,
+                    );
                 }
                 // §9.2.1.1: block-level and inline-level siblings, so the runs
                 // of inline content are wrapped in anonymous block boxes. The
@@ -2810,6 +2862,20 @@ impl<M: Metrics> Builder<'_, M> {
         depth: usize,
     ) -> Result<(), Refusal> {
         self.budget.spend_box()?;
+        self.inline_content(run, style, block, content_x, content_width, depth)
+    }
+
+    /// CSS 2.2 §9.4.2's inline formatting context: a run of inline-level
+    /// siblings, set on the lines of the box round them.
+    fn inline_content(
+        &mut self,
+        run: &[&BoxNode],
+        style: &Consumed,
+        block: usize,
+        content_x: f64,
+        content_width: f64,
+        depth: usize,
+    ) -> Result<(), Refusal> {
         let mut pieces = Vec::new();
         self.lead_with_marker(&mut pieces);
         let mut collapser = Collapser::new();
@@ -2841,7 +2907,7 @@ impl<M: Metrics> Builder<'_, M> {
         if depth > self.limits.max_depth {
             return Err(Refusal::TooDeep { depth });
         }
-        let style = self.consumed(node);
+        let style = self.consumed_apart(node);
         if style.is_none() {
             return Ok(());
         }
@@ -2896,21 +2962,7 @@ impl<M: Metrics> Builder<'_, M> {
             // its `display` is `inline`, `inline-block` or anything else the
             // block dispatch did not claim first, and every formula.
             Content::Replaced(_) | Content::Math(_) => {}
-            Content::Text(source) => {
-                let text =
-                    collapser.push_transformed(source, style.white_space, style.text_transform);
-                if !text.is_empty() {
-                    out.push(Piece {
-                        text,
-                        style,
-                        anchor: node.anchor,
-                        order: self.order(),
-                        atomic: None,
-                        generated: false,
-                        embeddings: self.embeddings.shared(),
-                    });
-                }
-            }
+            Content::Text(source) => self.gather_text(node, source, style, out, collapser),
             Content::Children(children) => {
                 // `css-writing-modes-3` §2.2: an inline box whose
                 // `unicode-bidi` is not `normal` opens a level round its
@@ -2942,6 +2994,32 @@ impl<M: Metrics> Builder<'_, M> {
             }
         }
         Ok(())
+    }
+
+    /// One text node of an inline formatting context. In a frame of its own,
+    /// for [`Builder::text_block`]'s reason.
+    #[inline(never)]
+    fn gather_text(
+        &mut self,
+        node: &BoxNode,
+        source: &str,
+        style: Box<Consumed>,
+        out: &mut Vec<Piece>,
+        collapser: &mut Collapser,
+    ) {
+        let text = collapser.push_transformed(source, style.white_space, style.text_transform);
+        if text.is_empty() {
+            return;
+        }
+        out.push(Piece {
+            text,
+            style: *style,
+            anchor: node.anchor,
+            order: self.order(),
+            atomic: None,
+            generated: false,
+            embeddings: self.embeddings.shared(),
+        });
     }
 
     /// The next document-order stamp. See [`Builder::sequence`].
@@ -3028,12 +3106,29 @@ impl<M: Metrics> Builder<'_, M> {
         }
         let outer_width = self.float_width(node, style, containing, depth, avoid, false)?;
         self.holder = self.holds(containing);
+        let sub = self.sublayout(node, outer_width, depth, avoid)?;
+        self.place_float(style, sub, outer_width, (cb_left, containing))
+    }
+
+    /// §9.5.1's placement of a float that is laid out, `outer_width` wide with
+    /// its margins, in the containing block at `cb_left` and `containing` wide.
+    ///
+    /// Never inlined: what it takes to place a float is in no frame that a float
+    /// inside the float stands on.
+    #[inline(never)]
+    fn place_float(
+        &mut self,
+        style: &Consumed,
+        sub: Sublayout,
+        outer_width: f64,
+        (cb_left, containing): (f64, f64),
+    ) -> Result<(), Refusal> {
         let Sublayout {
             mut items,
             mut blocks,
             floats: nested,
             height,
-        } = self.sublayout(node, outer_width, depth, avoid)?;
+        } = sub;
         // A clip's hidden tail in the float's own flow is the float's own
         // content, and is broken over pages with it. See [`fold_tails`].
         let mut nested = fold_tails(&mut items, &mut blocks, nested);
@@ -3168,12 +3263,29 @@ impl<M: Metrics> Builder<'_, M> {
 
         self.placed = true;
         self.holder = Some(Holder::Wide(against.width));
+        let sub = self.sublayout(node, outer_width, depth, avoid)?;
+        self.place_positioned(style, sub, outer_width, &against, x);
+        Ok(())
+    }
+
+    /// Where an out-of-flow box that is laid out goes, `outer_width` wide with
+    /// its margins, `against` its containing block and `x` its static position.
+    /// Never inlined, for [`Builder::place_float`]'s reason.
+    #[inline(never)]
+    fn place_positioned(
+        &mut self,
+        style: &Consumed,
+        sub: Sublayout,
+        outer_width: f64,
+        against: &crate::position::Containing,
+        x: f64,
+    ) {
         let Sublayout {
             mut items,
             mut blocks,
             floats: nested,
             height,
-        } = self.sublayout(node, outer_width, depth, avoid)?;
+        } = sub;
         // A positioned box is broken over pages as a float taller than a page
         // is, so its hidden tails are folded for the float's reason.
         let nested = fold_tails(&mut items, &mut blocks, nested);
@@ -3182,8 +3294,8 @@ impl<M: Metrics> Builder<'_, M> {
         // stated the box stays at its **static position** — where it would have
         // been had it been `static`. That is the case nearly every real
         // stylesheet takes and the one an implementation leaves out.
-        let left = crate::position::used_left(&style.inset, &against, x, outer_width);
-        let top = crate::position::used_top(&style.inset, &against, self.cursor(), height);
+        let left = crate::position::used_left(&style.inset, against, x, outer_width);
+        let top = crate::position::used_top(&style.inset, against, self.cursor(), height);
         translate(&mut items, &mut blocks, left, top);
         let mut nested = nested;
         for record in &mut nested {
@@ -3221,7 +3333,6 @@ impl<M: Metrics> Builder<'_, M> {
                 self.flow.positioned.push(inner);
             }
         }
-        Ok(())
     }
 
     /// One `display: inline-block` box, CSS 2.2 §9.2.2.
@@ -3250,6 +3361,20 @@ impl<M: Metrics> Builder<'_, M> {
         let width = self.float_width(node, style, containing, depth, false, false)?;
         self.holder = self.holds(containing);
         let atomic = self.set_apart(node, style, width, depth)?;
+        self.gather_atomic(node, style, atomic, out);
+        Ok(())
+    }
+
+    /// The piece that a box on the line is, once it is laid out. In a frame of
+    /// its own, for [`Builder::text_block`]'s reason.
+    #[inline(never)]
+    fn gather_atomic(
+        &mut self,
+        node: &BoxNode,
+        style: &Consumed,
+        atomic: Atomic,
+        out: &mut Vec<Piece>,
+    ) {
         out.push(Piece {
             text: "\u{FFFC}".to_string(),
             style: style.clone(),
@@ -3259,7 +3384,6 @@ impl<M: Metrics> Builder<'_, M> {
             embeddings: self.embeddings.shared(),
             atomic: Some(atomic),
         });
-        Ok(())
     }
 
     /// A box laid out `width` wide in a formatting context of its own, to be
@@ -3272,41 +3396,7 @@ impl<M: Metrics> Builder<'_, M> {
         depth: usize,
     ) -> Result<Atomic, Refusal> {
         let sub = self.sublayout(node, width, depth, false)?;
-        // §10.8.1: *"the baseline of the last line box in the normal flow"*,
-        // and the bottom margin edge where there is none. The **last** and not
-        // the first, which is the difference between a two-line inline-block
-        // sitting on the line and hanging from it. An `inline-flex` is the
-        // other way round: `css-flexbox-1` §8.5 gives a flex container its
-        // items' **first** baseline set.
-        let baseline = if style.is_flex() {
-            first_baseline(&sub)
-        } else {
-            last_baseline(&sub)
-        }
-        .unwrap_or(sub.height);
-        // A float inside an inline-block belongs to the inline-block's own
-        // formatting context — §9.4.2 makes it one — so it is folded into the
-        // box rather than escaping to the paragraph's.
-        let mut items = sub.items;
-        let mut blocks = sub.blocks;
-        for float in sub.floats {
-            let base = items.len();
-            for mut record in float.blocks {
-                if let Some(first) = record.first {
-                    record.first = Some(first + base);
-                    record.last += base;
-                }
-                blocks.push(record);
-            }
-            items.extend(float.items);
-        }
-        Ok(Atomic {
-            items,
-            blocks,
-            width,
-            height: sub.height,
-            baseline,
-        })
+        Ok(one_thing(sub, style.is_flex(), width))
     }
 
     /// The formula at `node`, laid out: once, however many times the box round
@@ -3526,6 +3616,13 @@ impl<M: Metrics> Builder<'_, M> {
         style
     }
 
+    /// The same on the heap, for what is laid out further with it held, for
+    /// [`Builder::style_of_block`]'s reason.
+    #[inline(never)]
+    fn consumed_apart(&self, node: &BoxNode) -> Box<Consumed> {
+        Box::new(self.consumed(node))
+    }
+
     fn as_measured(&self, node: &BoxNode, style: &mut Consumed) {
         if let Some(measured) = &self.measured {
             let replaced = matches!(node.content, Content::Replaced(_));
@@ -3592,30 +3689,7 @@ impl<M: Metrics> Builder<'_, M> {
         depth: usize,
         avoid: bool,
     ) -> Result<Sublayout, Refusal> {
-        let items = std::mem::take(&mut self.flow.items);
-        let blocks = std::mem::take(&mut self.flow.blocks);
-        let floats = std::mem::take(&mut self.flow.floats);
-        // A table in here is no table of the page's, and is cut with the band, the
-        // float or the box that this flow is of: it has nothing on a page again.
-        let repeats = std::mem::take(&mut self.flow.repeats);
-        let context = std::mem::take(&mut self.floats);
-        let y = std::mem::replace(&mut self.y, 0.0);
-        let pending = std::mem::take(&mut self.pending);
-        let opened = self.opened.take();
-        let open = std::mem::take(&mut self.open);
-        let open_avoid = std::mem::take(&mut self.open_avoid);
-        let ceiling_box = std::mem::replace(&mut self.ceiling_box, f64::NEG_INFINITY);
-        let ceiling_line = std::mem::replace(&mut self.ceiling_line, f64::NEG_INFINITY);
-        let content_top = std::mem::replace(&mut self.content_top, 0.0);
-        let inside_marker = self.inside_marker.take();
-        // A sub-flow is a formatting context of its own and its paragraphs
-        // are their own: an inline-block, a float or a positioned box inside
-        // an isolating span opens no level for the runs inside it, which UAX
-        // #9 reads as one neutral of the line outside.
-        let embeddings = std::mem::take(&mut self.embeddings);
-        let measured = std::mem::replace(&mut self.measured, self.measure.take());
-        let reached = self.reached.take();
-
+        let aside = self.put_aside();
         let result = match inside {
             None => self.block(node, measure, 0.0, depth, avoid, 0),
             Some(style) => {
@@ -3638,30 +3712,59 @@ impl<M: Metrics> Builder<'_, M> {
             self.commit_margin();
         }
 
-        let inner = std::mem::replace(&mut self.flow.items, items);
-        let inner_blocks = std::mem::replace(&mut self.flow.blocks, blocks);
-        let inner_floats = std::mem::replace(&mut self.flow.floats, floats);
-        self.flow.repeats = repeats;
-        let height = std::mem::replace(&mut self.y, y);
-        self.floats = context;
-        self.pending = pending;
-        self.opened = opened;
-        self.open = open;
-        self.open_avoid = open_avoid;
-        self.ceiling_box = ceiling_box;
-        self.ceiling_line = ceiling_line;
-        self.content_top = content_top;
-        self.inside_marker = inside_marker;
-        self.embeddings = embeddings;
-        self.measure = std::mem::replace(&mut self.measured, measured);
-        self.reached = reached;
+        let laid = self.take_up(aside);
         result?;
-        Ok(Sublayout {
-            items: inner,
-            blocks: inner_blocks,
-            floats: inner_floats,
-            height,
+        Ok(laid)
+    }
+
+    /// Puts what is laid out aside for a flow of its own ([`Aside`]).
+    #[inline(never)]
+    fn put_aside(&mut self) -> Box<Aside> {
+        Box::new(Aside {
+            items: std::mem::take(&mut self.flow.items),
+            blocks: std::mem::take(&mut self.flow.blocks),
+            floats: std::mem::take(&mut self.flow.floats),
+            repeats: std::mem::take(&mut self.flow.repeats),
+            context: std::mem::take(&mut self.floats),
+            y: std::mem::replace(&mut self.y, 0.0),
+            pending: std::mem::take(&mut self.pending),
+            opened: self.opened.take(),
+            open: std::mem::take(&mut self.open),
+            open_avoid: std::mem::take(&mut self.open_avoid),
+            ceiling_box: std::mem::replace(&mut self.ceiling_box, f64::NEG_INFINITY),
+            ceiling_line: std::mem::replace(&mut self.ceiling_line, f64::NEG_INFINITY),
+            content_top: std::mem::replace(&mut self.content_top, 0.0),
+            inside_marker: self.inside_marker.take(),
+            embeddings: std::mem::take(&mut self.embeddings),
+            measured: std::mem::replace(&mut self.measured, self.measure.take()),
+            reached: self.reached.take(),
         })
+    }
+
+    /// Goes on with what was put aside, and hands out the flow that took its
+    /// place.
+    #[inline(never)]
+    fn take_up(&mut self, aside: Box<Aside>) -> Sublayout {
+        let aside = *aside;
+        self.flow.repeats = aside.repeats;
+        self.floats = aside.context;
+        self.pending = aside.pending;
+        self.opened = aside.opened;
+        self.open = aside.open;
+        self.open_avoid = aside.open_avoid;
+        self.ceiling_box = aside.ceiling_box;
+        self.ceiling_line = aside.ceiling_line;
+        self.content_top = aside.content_top;
+        self.inside_marker = aside.inside_marker;
+        self.embeddings = aside.embeddings;
+        self.measure = std::mem::replace(&mut self.measured, aside.measured);
+        self.reached = aside.reached;
+        Sublayout {
+            items: std::mem::replace(&mut self.flow.items, aside.items),
+            blocks: std::mem::replace(&mut self.flow.blocks, aside.blocks),
+            floats: std::mem::replace(&mut self.flow.floats, aside.floats),
+            height: std::mem::replace(&mut self.y, aside.y),
+        }
     }
 
     /// A `display: table` box's content, CSS 2.2 §17.
@@ -3770,7 +3873,7 @@ impl<M: Metrics> Builder<'_, M> {
             let Some(described) = column.node.or(column.group) else {
                 continue;
             };
-            let consumed = self.consumed(described);
+            let consumed = self.consumed_apart(described);
             if let Size::Length(length) = consumed.width {
                 *width = Some(resolve_length(length, content_width).max(0.0));
             }
@@ -3812,7 +3915,7 @@ impl<M: Metrics> Builder<'_, M> {
             let slot = grid.slots[at];
             let cell = &tree.groups[slot.group].rows[slot.row].cells[slot.cell];
             let inner = cell.content.node();
-            let consumed = self.consumed(inner);
+            let consumed = self.consumed_apart(inner);
             specified[at] = match consumed.width {
                 Size::Auto => None,
                 Size::Length(length) => Some(resolve_length(length, content_width).max(0.0)),
@@ -4749,7 +4852,7 @@ impl<M: Metrics> Builder<'_, M> {
         let mut counted: Vec<f64> = Vec::with_capacity(boxes.len());
         for item in &boxes {
             let inner = item.node();
-            let consumed = self.consumed(inner);
+            let consumed = self.consumed_apart(inner);
             // CSS 2.2 §8.3: a percentage margin or padding is a percentage of
             // the containing block's **width**, on all four sides. §9 changes
             // nothing about that, so a `margin-top: 10%` on an item in a column
@@ -6894,36 +6997,14 @@ impl<M: Metrics> math::Host for Builder<'_, M> {
     }
 
     fn boxed(&mut self, node: &BoxNode, depth: usize) -> Result<math::Boxed, Refusal> {
-        let mut style = consume(&node.style);
+        let mut style = Box::new(consume(&node.style));
         style.measured(true, matches!(node.content, Content::Replaced(_)));
         let width = self.float_width(node, &style, MAX_MEASURE, depth, false, false)?;
         // What is inside a formula that is kept is kept with it.
         let trial = std::mem::replace(&mut self.trial, false);
         let atomic = self.set_apart(node, &style, width, depth);
         self.trial = trial;
-        let Atomic {
-            items,
-            blocks,
-            width,
-            height,
-            baseline,
-        } = atomic?;
-        Ok(math::Boxed {
-            width,
-            ascent: baseline,
-            descent: height - baseline,
-            inline: InlineBox {
-                items,
-                blocks,
-                dy: -baseline,
-                height,
-                unit: TextRun {
-                    painted: false,
-                    generated: true,
-                    ..run_of(&style, String::new(), width)
-                },
-            },
-        })
+        Ok(in_a_formula(&style, atomic?))
     }
 
     fn warn(&mut self, warning: Warning) {
@@ -7987,6 +8068,77 @@ fn anonymous_flex_item(parent: &ComputedStyle, run: Vec<BoxNode>) -> BoxNode {
         anchor: None,
         span: crate::CellSpan::ONE,
         marker: None,
+    }
+}
+
+/// A box that is laid out as a formula has it, its baseline on the formula's.
+/// Never inlined, for [`Builder::place_float`]'s reason.
+#[inline(never)]
+fn in_a_formula(style: &Consumed, atomic: Atomic) -> math::Boxed {
+    let Atomic {
+        items,
+        blocks,
+        width,
+        height,
+        baseline,
+    } = atomic;
+    math::Boxed {
+        width,
+        ascent: baseline,
+        descent: height - baseline,
+        inline: InlineBox {
+            items,
+            blocks,
+            dy: -baseline,
+            height,
+            unit: TextRun {
+                painted: false,
+                generated: true,
+                ..run_of(style, String::new(), width)
+            },
+        },
+    }
+}
+
+/// A sub-flow as the one thing that a line or a formula has in it, `width` wide
+/// with its margins ([`Builder::set_apart`]). Never inlined, for
+/// [`Builder::place_float`]'s reason.
+#[inline(never)]
+fn one_thing(sub: Sublayout, is_flex: bool, width: f64) -> Atomic {
+    // §10.8.1: *"the baseline of the last line box in the normal flow"*, and
+    // the bottom margin edge where there is none. The **last** and not the
+    // first, which is the difference between a two-line inline-block sitting
+    // on the line and hanging from it. An `inline-flex` is the other way
+    // round: `css-flexbox-1` §8.5 gives a flex container its items' **first**
+    // baseline set.
+    let baseline = if is_flex {
+        first_baseline(&sub)
+    } else {
+        last_baseline(&sub)
+    }
+    .unwrap_or(sub.height);
+    // A float inside an inline-block belongs to the inline-block's own
+    // formatting context — §9.4.2 makes it one — so it is folded into the box
+    // rather than escaping to the paragraph's.
+    let mut items = sub.items;
+    let mut blocks = sub.blocks;
+    for float in sub.floats {
+        let base = items.len();
+        for mut record in float.blocks {
+            if let Some(first) = record.first {
+                record.first = Some(first + base);
+                record.last += base;
+            }
+            blocks.push(record);
+        }
+        items.extend(float.items);
+    }
+    Atomic {
+        items,
+        blocks,
+        width,
+        height: sub.height,
+        baseline,
     }
 }
 

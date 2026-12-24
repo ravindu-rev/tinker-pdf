@@ -175,9 +175,10 @@ fn a_nest_of_tables_costs_what_is_in_it() {
         );
         shown.map(|_| budget.boxes())
     };
-    // The deepest a tree may be is deeper than an unoptimised build's frames
-    // leave room for on a test's own thread.
-    let deep = std::thread::Builder::new().stack_size(16 << 20);
+    // The stack that a thread has where nobody asks for more, and twice of it for
+    // an unoptimised build's larger frames.
+    let stack = if cfg!(debug_assertions) { 4 } else { 2 } << 20;
+    let deep = std::thread::Builder::new().stack_size(stack);
     std::thread::scope(|scope| {
         let work = move || {
             let boxes = [5, 10, 20].map(|levels| nested(levels).expect("a nest lays out"));

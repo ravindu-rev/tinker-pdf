@@ -80,6 +80,13 @@
 ///
 /// The ceiling in front of it is unbounded, and that is the whole argument for
 /// its existence — see the module header.
+///
+/// A nest of any kind of box reaches it in the two megabytes of stack that a
+/// thread has where nobody asks for more, with room left for what called the
+/// layout. A computed style is hundreds of bytes and a float, an inline block or
+/// a table is laid out through several functions, so what a level holds while the
+/// next one is laid out is on the heap, and what is done with a level's outcome
+/// is done in a frame that no deeper one stands on.
 pub const MAX_BOX_DEPTH: usize = 256;
 
 /// Boxes generated across a whole book.

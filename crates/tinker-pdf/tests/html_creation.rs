@@ -328,6 +328,27 @@ fn tag_soup_makes_the_document_its_tree_is() {
     assert!(a.data == b.data, "the soup's page is not its tree's");
 }
 
+/// Boxes that are each laid out in a flow of their own, one in the next nearly
+/// as deep as a box tree may be, make a page on the stack a thread has where
+/// nobody asks for more. An unoptimised build, whose frames are larger, is given
+/// twice of it.
+#[test]
+fn a_page_of_deeply_nested_boxes_is_made_on_a_threads_stack() {
+    const LEVELS: usize = 240;
+    let stack = if cfg!(debug_assertions) { 4 } else { 2 } << 20;
+    for rule in ["display: inline-block", "float: left", "position: absolute"] {
+        let work = move || {
+            let (open, close) = ("<div>".repeat(LEVELS), "</div>".repeat(LEVELS));
+            let style = format!("div {{ {rule}; width: 200px }}");
+            lay(&style, &format!("{open}deep{close}"))
+        };
+        let thread = std::thread::Builder::new().stack_size(stack).spawn(work);
+        let lines = thread.expect("a thread").join().expect("a page");
+        assert_eq!(lines.len(), 1, "{rule}: {lines:?}");
+        assert_eq!(lines[0].0.trim(), "deep", "{rule}");
+    }
+}
+
 /// **A document the cascade refuses is an error, not a placeholder page**: a
 /// creation call has no page count to keep. `MAX_DOM_NODES` is the cap.
 #[test]
