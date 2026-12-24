@@ -5902,6 +5902,124 @@ fn column_fill_auto_puts_everything_in_the_first_column() {
     assert_eq!(baselines(&laid, 0), vec![9.0, 21.0, 33.0, 45.0]);
 }
 
+/// A container of `columns` columns a hundred points apart that are filled one after
+/// another, with a line for each letter of `lines`, and a line reading `z` under it.
+fn filled_in_turn(columns: u16, lines: &str, state: impl Fn(&mut ComputedStyle)) -> BoxNode {
+    let mut style = multicol(Some(columns), None, Some(20.0));
+    style.width = basis(f64::from(columns) * 100.0 - 20.0);
+    style.column_fill = ColumnFill::Auto;
+    state(&mut style);
+    let lines = lines.chars().map(|c| para(&c.to_string())).collect();
+    BoxNode::element(block(), vec![BoxNode::element(style, lines), para("z")])
+}
+
+/// §7: where the box states its height, or the most that it may have, `auto` fills
+/// each column to that before there is anything in the next. Two lines of twelve
+/// points are in the thirty here, and the box is as high as it is stated to be, the
+/// last column short of it.
+#[test]
+fn columns_are_filled_one_after_another_to_the_height_of_their_box() {
+    let places = |state: &dyn Fn(&mut ComputedStyle)| {
+        let tree = filled_in_turn(3, "abcde", state);
+        let laid = run(&tree, 400.0, 400.0);
+        assert!(laid.warnings.is_empty(), "{:?}", laid.warnings);
+        assert_eq!(laid.text(), "abcdez");
+        ["a", "b", "c", "d", "e", "z"].map(|line| placed(&laid, line))
+    };
+    let columns = [
+        (0.0, 0.0),
+        (0.0, 12.0),
+        (100.0, 0.0),
+        (100.0, 12.0),
+        (200.0, 0.0),
+    ];
+    let stated = places(&|style| style.height = basis(30.0));
+    assert_eq!(stated[..5], columns);
+    assert_eq!(stated[5], (0.0, 30.0));
+    let raised = places(&|style| {
+        style.height = basis(10.0);
+        style.min_height = min_px(30.0);
+    });
+    assert_eq!(raised, stated);
+    let lowered = places(&|style| {
+        style.height = basis(90.0);
+        style.max_height = max_px(30.0);
+    });
+    assert_eq!(lowered, stated);
+    // The most is not the least: the box is as high as its columns.
+    let most = places(&|style| style.max_height = max_px(30.0));
+    assert_eq!(most[..5], columns);
+    assert_eq!(most[5], (0.0, 24.0));
+    // And a least is no height to fill a column to.
+    let least = places(&|style| style.min_height = min_px(30.0));
+    assert_eq!(least[4], (0.0, 48.0));
+}
+
+/// What a container's columns do not hold at the height that it states goes on in as
+/// many under them, as it does where a page ends: beside the box no page shows it.
+#[test]
+fn what_does_not_fit_the_columns_goes_on_in_more_under_them() {
+    let tree = filled_in_turn(2, "abcdefg", |style| style.height = basis(24.0));
+    let laid = run(&tree, 400.0, 400.0);
+    assert!(laid.warnings.is_empty(), "{:?}", laid.warnings);
+    assert_eq!(laid.text(), "abcdefgz");
+    for (line, place) in [
+        ("a", (0.0, 0.0)),
+        ("d", (100.0, 12.0)),
+        ("e", (0.0, 24.0)),
+        ("f", (0.0, 36.0)),
+        ("g", (100.0, 24.0)),
+        ("z", (0.0, 48.0)),
+    ] {
+        assert_eq!(placed(&laid, line), place, "{line}");
+    }
+}
+
+/// §6.1: what is before a box over all of the columns is balanced across them,
+/// whatever `column-fill` says. What is after it is filled to what is left of the
+/// height, here thirty-six points of sixty.
+#[test]
+fn columns_are_balanced_above_a_box_over_all_of_them_and_filled_below_it() {
+    let mut tree = filled_in_turn(2, "abscdef", |style| style.height = basis(60.0));
+    let Content::Children(boxes) = &mut tree.content else {
+        unreachable!("it holds the container and a line");
+    };
+    let Content::Children(lines) = &mut boxes[0].content else {
+        unreachable!("it holds its lines");
+    };
+    lines[2].style.column_span = ColumnSpan::All;
+    let laid = run(&tree, 400.0, 400.0);
+    assert!(laid.warnings.is_empty(), "{:?}", laid.warnings);
+    assert_eq!(laid.text(), "abscdefz");
+    for (line, place) in [
+        ("a", (0.0, 0.0)),
+        ("b", (100.0, 0.0)),
+        ("s", (0.0, 12.0)),
+        ("c", (0.0, 24.0)),
+        ("d", (0.0, 36.0)),
+        ("e", (0.0, 48.0)),
+        ("f", (100.0, 24.0)),
+        ("z", (0.0, 60.0)),
+    ] {
+        assert_eq!(placed(&laid, line), place, "{line}");
+    }
+}
+
+/// A container that is stated to be higher than a page has columns as high as the
+/// page on the first, and on the next as high as is left: fifteen points of
+/// forty-five, for one line. What is past its height is in columns of a page again.
+#[test]
+fn a_container_higher_than_a_page_fills_the_columns_of_each() {
+    let tree = filled_in_turn(2, "abcdefghij", |style| style.height = basis(45.0));
+    let laid = run(&tree, 400.0, 30.0);
+    let pages: Vec<String> = (0..laid.pages.len())
+        .map(|page| page_text(&laid, page))
+        .collect();
+    assert_eq!(pages, ["abcd", "ef", "ghij", "z"]);
+    assert_eq!(placed(&laid, "e"), (0.0, 0.0));
+    assert_eq!(placed(&laid, "f"), (100.0, 0.0));
+}
+
 /// §4's balance is a **search and not a division**: five lines into two columns
 /// is three and two, because thirty is the shortest height that fits.
 ///

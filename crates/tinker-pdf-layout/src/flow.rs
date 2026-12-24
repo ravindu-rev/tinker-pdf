@@ -4129,7 +4129,9 @@ impl<M: Metrics> Builder<'_, M> {
     /// 2. the content is laid out **once**, at one column's width, in a flow of
     ///    its own;
     /// 3. §4's `column-fill: balance` finds the shortest height that still fits
-    ///    the content in that many columns — [`balance`] over [`fill_columns`];
+    ///    the content in that many columns — [`balance`] over [`fill_columns`] —
+    ///    and `auto` fills them one after another to the height that the box
+    ///    states ([`Filling`]);
     /// 4. the flow is sliced at that height and the slices are placed side by
     ///    side;
     /// 5. §5's rule is drawn down the middle of each gap.
@@ -4155,6 +4157,11 @@ impl<M: Metrics> Builder<'_, M> {
         }
         let gap = style.gap_px(style.column_gap, content_width);
         let (count, width) = column_geometry(style, content_width, gap);
+        let geometry = (count, width, gap);
+        // The container is the innermost box that is open, and what it holds is
+        // counted from here where an edge of its own is above it.
+        let block = self.open.last().copied().unwrap_or_default();
+        let opened = (self.y, self.flow.blocks[block].first.is_some());
         // §6's `column-span: all`: a spanning box *"interrupts"* the columns,
         // is laid out across the container's whole width, and the columns
         // resume beneath it — so a container with spanning children is
@@ -4163,28 +4170,22 @@ impl<M: Metrics> Builder<'_, M> {
         // A spanner is an in-flow block-level **child** here; one deeper in
         // the tree is laid out in its column and counted.
         let Content::Children(children) = &node.content else {
+            let filling = Filling::of(style, 0.0);
             return self.column_set(
-                node,
-                None,
-                style,
-                content_x,
-                depth,
-                avoid,
-                (count, width, gap),
+                node, None, style, content_x, depth, avoid, geometry, filling,
             );
         };
         self.note_deep_spanners(children, depth)?;
         if !children.iter().any(spans_columns) {
+            let filling = Filling::of(style, 0.0);
             return self.column_set(
-                node,
-                None,
-                style,
-                content_x,
-                depth,
-                avoid,
-                (count, width, gap),
+                node, None, style, content_x, depth, avoid, geometry, filling,
             );
         }
+        // *"Content in the normal flow that appears before the element is
+        // automatically balanced across all columns before the element
+        // appears"*, whatever `column-fill` says. What is after the last one is
+        // filled to what the container has left.
         let mut from = 0;
         for (at, child) in children.iter().enumerate() {
             if !spans_columns(child) {
@@ -4197,13 +4198,15 @@ impl<M: Metrics> Builder<'_, M> {
                 content_x,
                 depth,
                 avoid,
-                (count, width, gap),
+                geometry,
+                Filling::Balanced,
             )?;
             self.commit_margin();
             self.block(child, content_width, content_x, depth + 1, avoid, 0)?;
             self.commit_margin();
             from = at + 1;
         }
+        let held = self.y - self.content_start(block, opened.0, opened.1);
         self.column_run(
             node,
             &children[from..],
@@ -4211,7 +4214,8 @@ impl<M: Metrics> Builder<'_, M> {
             content_x,
             depth,
             avoid,
-            (count, width, gap),
+            geometry,
+            Filling::of(style, held),
         )
     }
 
@@ -4236,11 +4240,21 @@ impl<M: Metrics> Builder<'_, M> {
         depth: usize,
         avoid: bool,
         geometry: (usize, f64, f64),
+        filling: Filling,
     ) -> Result<(), Refusal> {
         if run.iter().all(|child| child.style.display == Display::None) {
             return Ok(());
         }
-        self.column_set(node, Some(run), style, content_x, depth, avoid, geometry)
+        self.column_set(
+            node,
+            Some(run),
+            style,
+            content_x,
+            depth,
+            avoid,
+            geometry,
+            filling,
+        )
     }
 
     /// `column-span: all` below a multi-column container's own children,
@@ -4274,8 +4288,8 @@ impl<M: Metrics> Builder<'_, M> {
     }
 
     /// One column set: `node`'s children — or `run`, a run of them — laid out
-    /// once at one column's width, balanced, sliced and placed side by side.
-    /// See [`Builder::columns`].
+    /// once at one column's width, sliced as `filling` has it and placed side
+    /// by side. See [`Builder::columns`].
     #[allow(clippy::too_many_arguments)]
     fn column_set(
         &mut self,
@@ -4286,6 +4300,7 @@ impl<M: Metrics> Builder<'_, M> {
         depth: usize,
         avoid: bool,
         (count, width, gap): (usize, f64, f64),
+        filling: Filling,
     ) -> Result<(), Refusal> {
         let sub = self.subflow(node, Some(style), run, width, depth, avoid)?;
         if sub.items.is_empty() {
@@ -4295,14 +4310,13 @@ impl<M: Metrics> Builder<'_, M> {
             items: inner,
             blocks: records,
             floats: inner_floats,
-            height: inner_height,
+            ..
         } = sub;
 
         // §4: `balance` is the shortest height that still fits; `auto` fills
         // each column in turn, and a container with no stated height has no
         // bottom for the first column to reach — so all of it is the first
-        // column, which is exactly what asking for the content's own height
-        // produces rather than a special case.
+        // column.
         //
         // **And both are capped at the page.** [`crate::fragment`]'s slicer
         // cuts a band at one height across every column of it, which is right
@@ -4321,12 +4335,19 @@ impl<M: Metrics> Builder<'_, M> {
         // §5 makes of a multi-column container across a fragmentainer
         // boundary, so the cure and the specification are one sentence.
         let ceiling = self.page.1.max(EPSILON);
-        let target = match style.column_fill {
-            ColumnFill::Balance => balance(&inner, count),
-            ColumnFill::Auto => inner_height,
-        }
-        .min(ceiling);
-        let starts = fill_columns(&inner, target);
+        let starts = match filling {
+            Filling::Balanced => {
+                let height = balance(&inner, count).min(ceiling);
+                fill_columns(&inner, |_| height)
+            }
+            Filling::InTurn { limit, left } => fill_columns(&inner, |column| {
+                let left = match column / count {
+                    0 => left,
+                    set => left - set as f64 * ceiling,
+                };
+                if left > EPSILON { left } else { limit }.min(ceiling)
+            }),
+        };
 
         // Every column's half-open range of items and its own top, in document
         // order — which is the order the sets are emitted in and therefore the
@@ -7550,8 +7571,46 @@ fn column_geometry(style: &Consumed, available: f64, gap: f64) -> (usize, f64) {
     (count, width)
 }
 
-/// Fills columns of a stated height, greedily, and returns the first item index
-/// of each.
+/// How high the columns of a container are, `css-multicol-1` §7.
+#[derive(Clone, Copy, Debug)]
+enum Filling {
+    /// No higher than what is in them needs: `column-fill: balance`.
+    Balanced,
+    /// Each to `left`, before there is anything in the next: `column-fill: auto`.
+    ///
+    /// What the first set of columns does not hold goes on in another under it, as it
+    /// does where a page ends, and not in columns beside the container, which no page
+    /// would show (§8.2's overflow columns). It is as high as is left of the height
+    /// where that is more than a page, and else as `limit`.
+    InTurn {
+        /// The height that the container's box states, or the most that it may have.
+        limit: f64,
+        /// What of that is under what the container holds already.
+        left: f64,
+    },
+}
+
+impl Filling {
+    /// What `style` says of the columns that are under `held` points of the container.
+    fn of(style: &Consumed, held: f64) -> Filling {
+        if style.column_fill == ColumnFill::Balance {
+            return Filling::Balanced;
+        }
+        let least = crate::style::min_length(style.min_height, None);
+        let most = crate::style::max_length(style.max_height, None);
+        let limit = match definite_height(style).or(most) {
+            Some(height) => crate::style::clamp_size(height, least, most),
+            None => f64::INFINITY,
+        };
+        Filling::InTurn {
+            limit,
+            left: limit - held,
+        }
+    }
+}
+
+/// Fills columns, each to the height that `height` says one of its number has,
+/// greedily, and returns the first item index of each.
 ///
 /// A column ends **before** the first item that would take it past the height,
 /// which is `css-break-3`'s class-2 break — between line boxes — with a box's
@@ -7562,16 +7621,16 @@ fn column_geometry(style: &Consumed, available: f64, gap: f64) -> (usize, f64) {
 /// clause a box taller than the target starts a new column for ever, which is
 /// §9.3's own `"if the very first uncollected item wouldn't fit, collect just
 /// it"` met in a different specification.
-fn fill_columns(items: &[Item], height: f64) -> Vec<usize> {
+fn fill_columns(items: &[Item], height: impl Fn(usize) -> f64) -> Vec<usize> {
     let mut starts = vec![0usize];
     let Some(first) = items.first() else {
         return starts;
     };
-    let mut top = first.y;
+    let mut bottom = first.y + height(0);
     for (at, item) in items.iter().enumerate().skip(1) {
-        if item.y + item.height > top + height + EPSILON && at > *starts.last().unwrap_or(&0) {
+        if item.y + item.height > bottom + EPSILON && at > *starts.last().unwrap_or(&0) {
+            bottom = item.y + height(starts.len());
             starts.push(at);
-            top = item.y;
         }
     }
     starts
@@ -7605,7 +7664,7 @@ fn balance(items: &[Item], count: usize) -> f64 {
     let mut hi = total;
     for _ in 0..64 {
         let mid = lo + (hi - lo) / 2.0;
-        if fill_columns(items, mid).len() <= count {
+        if fill_columns(items, |_| mid).len() <= count {
             hi = mid;
         } else {
             lo = mid;
@@ -7624,7 +7683,7 @@ fn balance(items: &[Item], count: usize) -> f64 {
     // and the loop is bounded rather than trusted.
     let mut height = hi;
     for _ in 0..4 {
-        let actual = tallest(items, &fill_columns(items, height));
+        let actual = tallest(items, &fill_columns(items, |_| height));
         if actual <= height + EPSILON {
             break;
         }
