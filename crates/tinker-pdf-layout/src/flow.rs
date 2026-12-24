@@ -60,6 +60,8 @@
 //! ordinary book right and every negative margin wrong, and a negative margin
 //! is what a book uses to pull a drop cap up.
 
+mod placing;
+
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::rc::Rc;
@@ -71,7 +73,7 @@ use tinker_pdf_css::property::{
     ColumnSpan, ColumnWidth, Direction, Display, Float, Hyphens, Inset, LengthPercentage,
     ListStylePosition, ListStyleType, MarginValue, OverflowWrap, PageBreak, PageBreakInside,
     Position, Side, Sides, Size, TableLayout, TextAlign, TextDecoration, TextJustify, UnicodeBidi,
-    VerticalAlign, ZIndex,
+    VerticalAlign,
 };
 
 use crate::flex;
@@ -93,6 +95,7 @@ use crate::{
     BoxFragment, BoxNode, Budget, Content, Decoration, Embedding, EmbeddingKind, Intrinsic,
     Justified, Limits, Options, Refusal, TextRun, Warning,
 };
+use placing::{Anchor, Placing};
 
 /// Slack for the comparisons a float's geometry and a line's fit need, in
 /// points.
@@ -453,10 +456,6 @@ pub(crate) struct FloatRecord {
     /// two at pagination: pushing it is moving it, and where it is is the whole
     /// of what `position: absolute` said.
     pub pushable: bool,
-    /// `z-index`, CSS 2.2 §9.9.1's painting order, with `auto` read as zero —
-    /// §9.9.1 puts an `auto` positioned box in the same layer as a `z-index: 0`
-    /// one, so the two are one number here rather than two.
-    pub z: i32,
     /// **A clipping box's hidden tail, and not a box**: how many of its own
     /// flow's items come before it — the box's kept content ends with the
     /// last of them ([`Builder::clip_tail`]). `None` for a float or a
@@ -484,12 +483,11 @@ pub(crate) struct Flow {
     /// The floats, in the order they were met — which is document order, and
     /// therefore the order their text has to be read back in.
     pub floats: Vec<FloatRecord>,
-    /// The absolutely positioned boxes, §9.6, sorted by `z-index` and then by
-    /// the order they were met — §9.9.1's painting order, and a **stable** sort
-    /// for the reason `Page::runs` is stably sorted: two boxes in one layer are
-    /// painted in document order.
+    /// The absolutely positioned boxes, §9.6, in the order they are painted in
+    /// ([`placing::drawn`]).
     pub positioned: Vec<FloatRecord>,
-    /// The `fixed` boxes, §9.6.1, which are drawn on **every** page.
+    /// The `fixed` boxes and what is positioned in them, in the same order: they are
+    /// drawn on **every** page (§9.6.1).
     pub fixed: Vec<FloatRecord>,
     /// The tables of the column whose header or footer is asked to be on each
     /// page that they are on, in the order they are in it.
@@ -804,7 +802,21 @@ struct Builder<'a, M: Metrics> {
     /// A stack rather than one slot, because *nearest* is the whole of §9.6's
     /// rule: an absolutely positioned figure inside a relatively positioned
     /// chapter inside a relatively positioned book belongs to the chapter.
-    positioned: Vec<crate::position::Containing>,
+    positioned: Vec<Anchor>,
+    /// What is out of the flow in the one that is being laid out, and in what is set in
+    /// that: each waits for its containing block to end, or is placed and waits to be drawn.
+    placings: Vec<Placing>,
+    /// How high the containing block is of the very next box [`Builder::block`] lays out,
+    /// where that is out of the flow and it is known: what the box's height is a percentage
+    /// of, and what its `top` and its `bottom` leave some of.
+    tall: Option<f64>,
+    /// Whether what is laid out is thrown away and laid out once more, being in a box that is
+    /// measured by a height which is not known yet. What is out of the flow in it is not laid
+    /// out twice then.
+    provisional: bool,
+    /// How many flows were put aside for a formula that is laid out in a trial, whose layout
+    /// is kept ([`Builder::formulas`]): what is round the formula is of a trial's width.
+    tried: Option<usize>,
     /// What the table driver has decided about the very next box
     /// [`Builder::block`] lays out, CSS 2.2 §17.5.3 and §17.6.2.
     ///
@@ -909,8 +921,10 @@ struct Builder<'a, M: Metrics> {
     /// [`Builder::fill_height`]'s reason: a `FloatContext` in `block`'s frame
     /// is twenty-four bytes at every level of the depth cap.
     outer_floats: Vec<FloatContext>,
-    /// How many boxes that clip are open, **across** sub-flows — a float's, a
-    /// cell's, an `inline-block`'s — which [`Builder::subflow`] does not swap.
+    /// The boxes that clip and are open, **across** sub-flows — a float's, a
+    /// cell's, an `inline-block`'s — which [`Builder::subflow`] does not swap: of each,
+    /// how many boxes were waiting in its flow when it was opened
+    /// ([`Builder::placings`]).
     ///
     /// [`Builder::note_overflow`] reads a box's whole subtree to decide whether
     /// it overflowed, so a clipping box inside a clipping box reads its subtree
@@ -920,7 +934,7 @@ struct Builder<'a, M: Metrics> {
     /// clipping box's read is linear in what it contains, the same order as
     /// laying the content out at all, and charging it would be counting the
     /// book's text a second time.
-    clipping: usize,
+    clipped: Vec<usize>,
     /// A refusal [`Builder::note_overflow`] met, kept until the next box asks
     /// for its budget or the walk ends.
     ///
@@ -1037,6 +1051,8 @@ struct Sublayout {
     blocks: Vec<BlockRecord>,
     /// Any floats it placed in its own formatting context.
     floats: Vec<FloatRecord>,
+    /// What is out of the flow in it.
+    placings: Vec<Placing>,
     /// How tall the whole of it came to, margins included.
     height: f64,
 }
@@ -1052,6 +1068,7 @@ struct Aside {
     items: Vec<Item>,
     blocks: Vec<BlockRecord>,
     floats: Vec<FloatRecord>,
+    placings: Vec<Placing>,
     /// A table in a flow of its own is no table of the page's, and is cut with
     /// the band, the float or the box that this flow is of: it has nothing on a
     /// page again.
@@ -1539,6 +1556,8 @@ pub(crate) struct Atomic {
     pub items: Vec<Item>,
     /// Its own block records, indexing those items.
     pub blocks: Vec<BlockRecord>,
+    /// What is out of the flow in it.
+    pub placings: Vec<Placing>,
     /// The **margin-box** width, which is what it takes on the line.
     pub width: f64,
     /// The margin-box height.
@@ -1558,6 +1577,9 @@ pub(crate) struct InlineBox {
     pub items: Vec<Item>,
     /// Its records, likewise.
     pub blocks: Vec<BlockRecord>,
+    /// What is out of the flow in it, until the line has a place in the one that it is in,
+    /// which has them then ([`Builder::adopt`]).
+    pub placings: Vec<Placing>,
     /// From the line's baseline to the box's **top**.
     pub dy: f64,
     /// The margin-box height.
@@ -1600,16 +1622,11 @@ pub(crate) fn build<M: Metrics>(
         placed: false,
         outermost: false,
         aside: 0,
-        // §10.1's initial containing block is the page box. Everything with no
-        // positioned ancestor is placed against this, which is what makes a
-        // `position: absolute` box in a book with no `position: relative`
-        // anywhere in it land where the stylesheet meant.
-        positioned: vec![crate::position::Containing {
-            left: 0.0,
-            top: 0.0,
-            width: options.width,
-            height: Some(options.height),
-        }],
+        positioned: vec![Anchor::page((options.width, options.height))],
+        placings: Vec::new(),
+        tall: None,
+        provisional: false,
+        tried: None,
         cell: None,
         flex_pass: None,
         holder: None,
@@ -1625,7 +1642,7 @@ pub(crate) fn build<M: Metrics>(
         reached: options.paginate.then(Reached::default),
         formulas: HashMap::new(),
         outer_floats: Vec::new(),
-        clipping: 0,
+        clipped: Vec::new(),
         deferred: None,
         overhang: 0.0,
     };
@@ -1637,6 +1654,11 @@ pub(crate) fn build<M: Metrics>(
     // which matters for a book whose last block has a bottom margin: without
     // it the final page is short by that margin and the page count can differ.
     builder.commit_margin();
+    builder.end_loose();
+    builder.settle_page(options.paginate);
+    if let Some(refusal) = builder.deferred.take() {
+        return Err(refusal);
+    }
     let mut warnings: Vec<(Warning, usize)> = builder.warnings.into_iter().collect();
     // Deterministic order, ruling 4: a `HashMap`'s iteration order is not, and
     // a warning list that changed between runs would change a report.
@@ -1645,12 +1667,7 @@ pub(crate) fn build<M: Metrics>(
     });
     let mut flow = builder.flow;
     flow.paragraphs = builder.paragraphs;
-    // §9.9.1's painting order, and a **stable** sort: two positioned boxes in
-    // one layer are painted in the order the document generated them, which is
-    // the order this vector already holds. `z-index` decides the layer and
-    // nothing else decides anything.
-    crate::sort::by_key(&mut flow.positioned, |record| record.z);
-    crate::sort::by_key(&mut flow.fixed, |record| record.z);
+    [flow.positioned, flow.fixed] = placing::drawn(builder.placings);
     flow.warnings = warnings;
     Ok(flow)
 }
@@ -1833,6 +1850,7 @@ impl<M: Metrics> Builder<'_, M> {
             return Err(Refusal::TooDeep { depth });
         }
         let outermost = std::mem::take(&mut self.outermost);
+        let is_cell = self.cell.is_some();
         let Some(style) = self.style_of_block(node, containing) else {
             return Ok(());
         };
@@ -1844,7 +1862,7 @@ impl<M: Metrics> Builder<'_, M> {
         if matches!(style.position, Position::Absolute | Position::Fixed)
             && !std::mem::take(&mut self.placed)
         {
-            return self.positioned_box(node, &style, x, depth, avoid);
+            return self.positioned_box(node, x, depth, avoid);
         }
         self.spend_box()?;
         let avoid = avoid || style.page_break_inside == PageBreakInside::Avoid;
@@ -1912,19 +1930,11 @@ impl<M: Metrics> Builder<'_, M> {
             self.open_avoid.push(block);
         }
         // §9.6: a box with a `position` other than `static` is a containing
-        // block for its absolutely positioned descendants. Its **padding box**
-        // and not its content box, which §10.1 says in as many words and which
-        // a build reading `content_x` here would get wrong by the padding. So
-        // is a transformed box (`css-transforms-1` §2), whose descendants turn
-        // with it.
+        // block for its absolutely positioned descendants. So is a transformed
+        // box (`css-transforms-1` §2), whose descendants turn with it.
         let anchors = style.position != Position::Static || style.transformed();
         if anchors {
-            self.positioned.push(crate::position::Containing {
-                left: left + border.left,
-                top: self.cursor() + border.top,
-                width: (border_box_width - border.left - border.right).max(0.0),
-                height: None,
-            });
+            self.open_anchor(&style, (left, border_box_width), containing, is_cell);
         }
         let floats_before = self.flow.floats.len();
         let top_edge = border.top + padding.top;
@@ -2031,7 +2041,7 @@ impl<M: Metrics> Builder<'_, M> {
             measured.close();
         }
         if anchors {
-            self.positioned.pop();
+            self.settle_block(block);
         }
         if style.page_break_inside == PageBreakInside::Avoid {
             self.open_avoid.pop();
@@ -2039,6 +2049,9 @@ impl<M: Metrics> Builder<'_, M> {
         self.offset_relative(&style, block, floats_before, content_x, before, containing);
         if clip.any() {
             self.note_overflow(block, clip, floats_before, &border);
+        }
+        if anchors {
+            self.positioned.pop();
         }
 
         // The bottom margin joins the next adjoining position. When the box had
@@ -2090,6 +2103,10 @@ impl<M: Metrics> Builder<'_, M> {
         // See [`Builder::cell`].
         if let Some(pass) = self.cell.take() {
             pass.apply(&mut style);
+        }
+        if let Some(height) = self.tall.take() {
+            let stretches = !placing::has_its_own_height(node, &style);
+            crate::position::heights_in(&mut style, height, containing, stretches);
         }
         style.take_content_heights(containing);
         if let Some(pass) = self.flex_pass.take() {
@@ -2385,8 +2402,8 @@ impl<M: Metrics> Builder<'_, M> {
     }
 
     /// A box that clips, opened: a scroll container's fresh float context
-    /// (see [`Builder::outer_floats`]) and the count of open clipping boxes
-    /// (see [`Builder::clipping`]).
+    /// (see [`Builder::outer_floats`]) and its place among the open clipping boxes
+    /// (see [`Builder::clipped`]).
     ///
     /// Never inlined, for [`Builder::disarm_marker`]'s reason: the context it
     /// moves is a value in its own frame rather than in `block`'s.
@@ -2397,7 +2414,7 @@ impl<M: Metrics> Builder<'_, M> {
             self.outer_floats.push(outer);
         }
         if clip.any() {
-            self.clipping += 1;
+            self.clipped.push(self.placings.len());
         }
     }
 
@@ -2500,7 +2517,7 @@ impl<M: Metrics> Builder<'_, M> {
             let least = self.measure_content(node, 0.0, depth, false)? - margins;
             return Ok((left, right.max(left + least)));
         }
-        let width = self.float_width(node, style, containing, depth, false, false)? - margins;
+        let width = self.float_width(node, style, containing, depth, false, None)? - margins;
         let left = left + (right - left - width).max(0.0) * leading_share(style);
         Ok((left, left + width))
     }
@@ -2581,7 +2598,6 @@ impl<M: Metrics> Builder<'_, M> {
                     top: line,
                     bottom: line,
                     pushable: false,
-                    z: 0,
                     follows: Some(keep),
                 },
             );
@@ -2638,8 +2654,11 @@ impl<M: Metrics> Builder<'_, M> {
     /// every float its content placed, against the padding box's two sides —
     /// a word longer than the measure, a table wider than its container, a
     /// list marker hung outside it. Vertically: the floats, which §10.6.7
-    /// contains only under an `auto` height; the in-flow content past a
-    /// stated one is [`Builder::clip_tail`]'s, which marks the box itself.
+    /// contains only under an `auto` height, and what a relative offset has
+    /// moved; the in-flow content past a stated one is
+    /// [`Builder::clip_tail`]'s, which marks the box itself. And on all four
+    /// sides what is out of the flow and has its containing block in the box or
+    /// is the box's own: the clip is none of any other's (§11.1.1).
     ///
     /// **Extents, not ink**, which is `css-overflow-3` §2.2's scrollable
     /// overflow rather than §2.1's ink overflow: an italic's overhang past
@@ -2658,15 +2677,16 @@ impl<M: Metrics> Builder<'_, M> {
         floats_before: usize,
         border: &Sides<f64>,
     ) {
-        self.clipping = self.clipping.saturating_sub(1);
+        let placings_before = self.clipped.pop().unwrap_or(self.placings.len());
         let record = &self.flow.blocks[block];
         let first = record.first.unwrap_or(self.flow.items.len());
         let last = record.last.min(self.flow.items.len());
-        if self.clipping > 0 {
+        if !self.clipped.is_empty() {
             let spent = self.budget.spend_layout(
                 last.saturating_sub(first)
                     + (self.flow.blocks.len() - block)
-                    + (self.flow.floats.len() - floats_before),
+                    + (self.flow.floats.len() - floats_before)
+                    + self.placings.len().saturating_sub(placings_before),
             );
             if let Err(refusal) = spent {
                 self.deferred.get_or_insert(refusal);
@@ -2679,25 +2699,41 @@ impl<M: Metrics> Builder<'_, M> {
         }
         let left = record.x + border.left - EPSILON;
         let right = record.x + record.width - border.right + EPSILON;
-        let tail = &self.flow.items[last - 1];
-        let bottom = tail.y + tail.height - border.bottom + EPSILON;
+        // Where the items are, which is not where a relative offset has them drawn.
+        let edges = |first: usize, last: usize| {
+            let tail = &self.flow.items[last - 1];
+            (self.flow.items[first].y, tail.y + tail.height)
+        };
+        let (top, bottom) = edges(first, last);
+        let (top, bottom) = (top + border.top - EPSILON, bottom - border.bottom + EPSILON);
         let mut reach = Reach::default();
+        let mut down = false;
         reach.items(&self.flow.items[first..last]);
         for descendant in &self.flow.blocks[block + 1..] {
-            if descendant.first.is_some() {
-                reach.span(descendant.x, descendant.x + descendant.width);
+            let Some(from) = descendant.first else {
+                continue;
+            };
+            reach.span(descendant.x, descendant.x + descendant.width);
+            let moved = descendant.dy - record.dy;
+            if moved != 0.0 && from < descendant.last {
+                let (over, under) = edges(from, descendant.last);
+                down |= over + moved < top || under + moved > bottom;
             }
         }
-        let mut below = false;
         for float in &self.flow.floats[floats_before..] {
             reach.items(&float.items);
             for record in &float.blocks {
                 reach.span(record.x, record.x + record.width);
             }
-            below |= float.bottom > bottom;
+            down |= float.bottom > bottom;
+        }
+        let placings = self.placings.iter().skip(placings_before);
+        for extent in placings.filter_map(Placing::reaches) {
+            reach.span(extent.left, extent.right);
+            down |= extent.top - record.dy < top || extent.bottom - record.dy > bottom;
         }
         let across = reach.lo < left || reach.hi > right;
-        if (clip.x && across) || (clip.y && below) {
+        if (clip.x && across) || (clip.y && down) {
             self.flow.blocks[block].clip = clip;
         }
     }
@@ -2820,6 +2856,7 @@ impl<M: Metrics> Builder<'_, M> {
                         record.dy += dy;
                     }
                 }
+                self.move_placed(dx, dy);
             }
         }
     }
@@ -3425,7 +3462,7 @@ impl<M: Metrics> Builder<'_, M> {
             if (auto(Side::Top) && auto(Side::Bottom)) || (auto(Side::Left) && auto(Side::Right)) {
                 self.warn(Warning::PositionedInLine);
             }
-            return self.positioned_box(node, &style, content_x, depth, false);
+            return self.positioned_box(node, content_x, depth, false);
         }
         self.budget.spend_box()?;
         // §9.2.2's own list: *"inline-level boxes that are not inline boxes
@@ -3617,7 +3654,7 @@ impl<M: Metrics> Builder<'_, M> {
         if depth > self.limits.max_depth {
             return Err(Refusal::TooDeep { depth });
         }
-        let outer_width = self.float_width(node, style, containing, depth, avoid, false)?;
+        let outer_width = self.float_width(node, style, containing, depth, avoid, None)?;
         self.holder = self.holds(containing);
         let sub = self.apart(node, outer_width, depth, avoid)?;
         self.place_float(style, sub, outer_width, (cb_left, containing))
@@ -3640,6 +3677,7 @@ impl<M: Metrics> Builder<'_, M> {
             mut items,
             mut blocks,
             floats: nested,
+            placings,
             height,
         } = sub;
         // A clip's hidden tail in the float's own flow is the float's own
@@ -3677,6 +3715,7 @@ impl<M: Metrics> Builder<'_, M> {
             record.top += top;
             record.bottom += top;
         }
+        self.adopt(placings, left, top);
         if let Some(measured) = &mut self.measured {
             measured.reach(left + outer_width);
             if !measured.widest {
@@ -3703,149 +3742,10 @@ impl<M: Metrics> Builder<'_, M> {
             // `css-break-3`'s rule: a float that would fit a page of its own
             // belongs whole on the next one.
             pushable: true,
-            z: 0,
             follows: None,
         });
         self.flow.floats.append(&mut nested);
         Ok(())
-    }
-
-    /// One absolutely positioned or fixed box, CSS 2.2 §9.6.
-    ///
-    /// Out of flow, which this crate already has a shape for: a
-    /// [`FloatRecord`] is items that are **not** in the column, carried with
-    /// the `y` they were placed at. An out-of-flow positioned box is the same
-    /// thing with a different placement rule and one difference at pagination,
-    /// which is why the record grew a flag rather than a twin.
-    ///
-    /// **`fixed` is not a degradation here.** §9.6.1: *"in the case of paged
-    /// media, fixed boxes are repeated on every page, and are fixed with
-    /// respect to the page box"*. That is the specification's own paged answer,
-    /// it is what a stylesheet asking for a running header meant, and it is
-    /// what this does.
-    fn positioned_box(
-        &mut self,
-        node: &BoxNode,
-        style: &Consumed,
-        x: f64,
-        depth: usize,
-        avoid: bool,
-    ) -> Result<(), Refusal> {
-        if depth > self.limits.max_depth {
-            return Err(Refusal::TooDeep { depth });
-        }
-        if self.measured.is_some() {
-            // What is out of flow has no part in how wide the flow is.
-            return Ok(());
-        }
-        self.budget.spend_box()?;
-        // §9.6.1 again: `fixed`'s containing block is the page box and
-        // `absolute`'s is the nearest positioned ancestor, which is what the
-        // stack's last entry is. The initial containing block sits at the
-        // bottom of that stack, so `absolute` with no positioned ancestor
-        // anywhere falls out of the same expression rather than a special case.
-        let against = if style.position == Position::Fixed {
-            crate::position::Containing {
-                left: 0.0,
-                top: 0.0,
-                width: self.page.0,
-                height: Some(self.page.1),
-            }
-        } else {
-            *self
-                .positioned
-                .last()
-                .expect("the initial containing block is never popped")
-        };
-
-        // §10.3.7: with **both** `left` and `right` stated and `width: auto`
-        // the box fills between them; otherwise the width is shrink-to-fit,
-        // which is a float's own rule and therefore a float's own function.
-        let left_inset =
-            crate::position::inset_px(style.inset.get(Side::Left), Some(against.width));
-        let right_inset =
-            crate::position::inset_px(style.inset.get(Side::Right), Some(against.width));
-        let outer_width = match (style.width, left_inset, right_inset) {
-            (Size::Auto, Some(left), Some(right)) => (against.width - left - right).max(0.0),
-            // Its two trial layouts go through `block` as well, so the
-            // one-shot has to be re-armed for each of them: that is what the
-            // last argument is, and it is a parameter rather than a field the
-            // trials read because a float's trials must **not** be armed.
-            _ => self.float_width(node, style, against.width, depth, avoid, true)?,
-        };
-
-        self.placed = true;
-        self.holder = Some(Holder::Wide(against.width));
-        let sub = self.apart(node, outer_width, depth, avoid)?;
-        self.place_positioned(style, sub, outer_width, &against, x);
-        Ok(())
-    }
-
-    /// Where an out-of-flow box that is laid out goes, `outer_width` wide with
-    /// its margins, `against` its containing block and `x` its static position.
-    /// Never inlined, for [`Builder::place_float`]'s reason.
-    #[inline(never)]
-    fn place_positioned(
-        &mut self,
-        style: &Consumed,
-        sub: Sublayout,
-        outer_width: f64,
-        against: &crate::position::Containing,
-        x: f64,
-    ) {
-        let Sublayout {
-            mut items,
-            mut blocks,
-            floats: nested,
-            height,
-        } = sub;
-        // A positioned box is broken over pages as a float taller than a page
-        // is, so its hidden tails are folded for the float's reason.
-        let nested = fold_tails(&mut items, &mut blocks, nested);
-
-        // §10.3.7's third case and §10.6.4's: with neither inset of a pair
-        // stated the box stays at its **static position** — where it would have
-        // been had it been `static`. That is the case nearly every real
-        // stylesheet takes and the one an implementation leaves out.
-        let left = crate::position::used_left(&style.inset, against, x, outer_width);
-        let top = crate::position::used_top(&style.inset, against, self.cursor(), height);
-        translate(&mut items, &mut blocks, left, top);
-        let mut nested = nested;
-        for record in &mut nested {
-            translate(&mut record.items, &mut record.blocks, left, top);
-            record.top += top;
-            record.bottom += top;
-        }
-        let z = match style.z_index {
-            ZIndex::Auto => 0,
-            ZIndex::Layer(layer) => layer,
-        };
-        let record = FloatRecord {
-            items,
-            blocks,
-            top,
-            bottom: top + height,
-            pushable: false,
-            z,
-            follows: None,
-        };
-        if style.position == Position::Fixed {
-            self.flow.fixed.push(record);
-        } else {
-            self.flow.positioned.push(record);
-        }
-        // A float **inside** an out-of-flow box belongs to that box's own
-        // formatting context and is drawn with it, so it joins the same list
-        // rather than the column's.
-        for mut inner in nested {
-            inner.pushable = false;
-            inner.z = z;
-            if style.position == Position::Fixed {
-                self.flow.fixed.push(inner);
-            } else {
-                self.flow.positioned.push(inner);
-            }
-        }
     }
 
     /// One `display: inline-block` box, CSS 2.2 §9.2.2.
@@ -3872,7 +3772,7 @@ impl<M: Metrics> Builder<'_, M> {
         depth: usize,
         containing: f64,
     ) -> Result<(), Refusal> {
-        let width = self.float_width(node, style, containing, depth, false, false)?;
+        let width = self.float_width(node, style, containing, depth, false, None)?;
         self.holder = self.holds(containing);
         let atomic = self.set_apart(node, style, width, depth)?;
         self.gather_atomic(node, style, around, atomic, out);
@@ -3930,7 +3830,12 @@ impl<M: Metrics> Builder<'_, M> {
             return Ok(formula);
         }
         let outer = std::mem::take(&mut self.warnings);
+        let tried = self.tried;
+        if self.trial {
+            self.tried = Some(self.aside);
+        }
         let laid = math::lay_out(node, self, depth);
+        self.tried = tried;
         let warnings = std::mem::replace(&mut self.warnings, outer);
         let formula = Rc::new(laid?);
         self.formulas.insert(
@@ -4024,10 +3929,11 @@ impl<M: Metrics> Builder<'_, M> {
         }
         for placed in &mut boxes {
             translate(&mut placed.items, &mut placed.blocks, x, 0.0);
-            each_order(&mut placed.items, &mut |order| *order += before);
+            placed.each_order(&mut |order| *order += before);
             placed.unit.x += x;
             placed.unit.order += before;
         }
+        let waiting = waiting_in(&mut boxes);
         self.sequence += stamps;
         for decoration in &mut decorations {
             decoration.x += x;
@@ -4053,6 +3959,9 @@ impl<M: Metrics> Builder<'_, M> {
         };
         self.commit_margin();
         self.ceiling_line = self.ceiling_line.max(self.y);
+        for (placings, (x, dy)) in waiting {
+            self.adopt(placings, x, self.y + ascent + dy);
+        }
         self.emit(ascent + descent, ItemKind::Line(Box::new(line)), true);
         Ok(())
     }
@@ -4069,6 +3978,11 @@ impl<M: Metrics> Builder<'_, M> {
     ///
     /// It costs two extra layouts of the float's subtree, charged to the same
     /// budget as everything else. A float with a stated `width` pays neither.
+    ///
+    /// The width of a box that is `out_of_flow` is found in the same way (§10.3.7), and
+    /// that is what there is available of it. Its trial layouts go through
+    /// [`Builder::block`] too, which has to be told in each that the box has been taken out
+    /// already ([`Builder::placed`]), and must not be told so of a float.
     fn float_width(
         &mut self,
         node: &BoxNode,
@@ -4076,7 +3990,7 @@ impl<M: Metrics> Builder<'_, M> {
         containing: f64,
         depth: usize,
         avoid: bool,
-        out_of_flow: bool,
+        out_of_flow: Option<f64>,
     ) -> Result<f64, Refusal> {
         let margins =
             style.margin_px(Side::Left, containing) + style.margin_px(Side::Right, containing);
@@ -4113,13 +4027,14 @@ impl<M: Metrics> Builder<'_, M> {
             );
             return Ok(content + extra + margins);
         }
-        self.placed = out_of_flow;
+        self.placed = out_of_flow.is_some();
         self.holder = self.holds(containing);
         let preferred = self.measure_content(node, MAX_MEASURE, depth, avoid)?;
-        self.placed = out_of_flow;
+        self.placed = out_of_flow.is_some();
         self.holder = self.holds(containing);
         let minimum = self.measure_content(node, 0.0, depth, avoid)?;
-        Ok(containing.max(minimum).min(preferred).max(minimum))
+        let available = out_of_flow.unwrap_or(containing);
+        Ok(available.max(minimum).min(preferred).max(minimum))
     }
 
     /// What a box that is laid out next has round it, `containing` wide: in a flow
@@ -4252,6 +4167,7 @@ impl<M: Metrics> Builder<'_, M> {
             // margin is not part of its height, and a float whose height is
             // short by a margin lets the line beside it start too high.
             self.commit_margin();
+            self.end_loose();
         }
 
         let laid = self.take_up(aside);
@@ -4267,6 +4183,7 @@ impl<M: Metrics> Builder<'_, M> {
             items: std::mem::take(&mut self.flow.items),
             blocks: std::mem::take(&mut self.flow.blocks),
             floats: std::mem::take(&mut self.flow.floats),
+            placings: std::mem::take(&mut self.placings),
             repeats: std::mem::take(&mut self.flow.repeats),
             context: std::mem::take(&mut self.floats),
             y: std::mem::replace(&mut self.y, 0.0),
@@ -4307,6 +4224,7 @@ impl<M: Metrics> Builder<'_, M> {
             items: std::mem::replace(&mut self.flow.items, aside.items),
             blocks: std::mem::replace(&mut self.flow.blocks, aside.blocks),
             floats: std::mem::replace(&mut self.flow.floats, aside.floats),
+            placings: std::mem::replace(&mut self.placings, aside.placings),
             height: std::mem::replace(&mut self.y, aside.y),
         }
     }
@@ -4550,9 +4468,9 @@ impl<M: Metrics> Builder<'_, M> {
         self.flow.blocks[block].x += shift;
         let content_x = content_x + shift;
         if style.position != Position::Static || style.transformed() {
-            if let Some(padding_box) = self.positioned.last_mut() {
-                padding_box.left += shift;
-                padding_box.width -= spare;
+            if let Some(Anchor { rect, .. }) = self.positioned.last_mut() {
+                rect.left += shift;
+                rect.width -= spare;
             }
         }
         if table_width > content_width + EPSILON {
@@ -5119,12 +5037,14 @@ impl<M: Metrics> Builder<'_, M> {
     ) -> Result<(), Refusal> {
         let sub = self.subflow(node, Some(style), run, width, depth, avoid)?;
         if sub.items.is_empty() {
+            self.adopt_alone(sub.placings, content_x);
             return Ok(());
         }
         let Sublayout {
             items: inner,
             blocks: records,
             floats: inner_floats,
+            placings,
             ..
         } = sub;
 
@@ -5200,6 +5120,16 @@ impl<M: Metrics> Builder<'_, M> {
             .unwrap_or(0);
             if let Some(slot) = per_column.get_mut(column) {
                 slot.push(float);
+            }
+        }
+
+        // What is out of the flow is in the column that its place is in, and may reach out
+        // of it: it is nobody's content.
+        let mut waiting: Vec<Vec<Placing>> = (0..ranges.len()).map(|_| Vec::new()).collect();
+        for placing in placings {
+            let column = ranges.partition_point(|(_, _, top)| *top <= placing.top() + EPSILON);
+            if let Some(slot) = waiting.get_mut(column.saturating_sub(1)) {
+                slot.push(placing);
             }
         }
 
@@ -5293,6 +5223,7 @@ impl<M: Metrics> Builder<'_, M> {
                 band.blocks.append(&mut copies);
 
                 let column = set * count + at;
+                self.adopt(std::mem::take(&mut waiting[column]), dx, self.y - top);
                 for mut float in std::mem::take(&mut per_column[column]) {
                     translate(&mut float.items, &mut float.blocks, dx, -top);
                     let float_base = band.items.len();
@@ -5344,8 +5275,8 @@ impl<M: Metrics> Builder<'_, M> {
     ) -> Result<(), Refusal> {
         let row = style.flex_direction.is_row();
         let wrap = style.flex_wrap;
-        let boxes = flex_boxes(node);
-        if boxes.is_empty() {
+        let (boxes, apart) = flex_boxes(node);
+        if boxes.is_empty() && apart.is_empty() {
             return Ok(());
         }
         // The layout total, charged before the loop on what the items have
@@ -5372,6 +5303,25 @@ impl<M: Metrics> Builder<'_, M> {
         } else {
             (stated_height, Some(content_width))
         };
+        // What is out of the flow is laid out where the document has it among the items,
+        // for its text to be read there, and is placed once it is known how large the
+        // container is.
+        let mut apart = apart.into_iter().peekable();
+        let mut met: Vec<(usize, AlignItems)> = Vec::new();
+        if boxes.is_empty() {
+            self.flex_apart(
+                &mut apart,
+                0,
+                style,
+                content_x,
+                (depth + 1, avoid),
+                &mut met,
+            )?;
+            let own = |definite: Option<f64>| definite.unwrap_or(clamp_size(0.0, least, most));
+            let (main, cross) = (own(container_main_definite), own(container_cross_definite));
+            self.stand_as_items(&met, style, main, cross);
+            return Ok(());
+        }
 
         // `css-align-3` §8.1's two gaps, sorted onto the two axes — and the
         // mapping is the **axis** and not the direction: `column-gap` is always
@@ -5672,6 +5622,14 @@ impl<M: Metrics> Builder<'_, M> {
         // layout of a stretched item numbers its text where the first did.
         let mut stamp_from = vec![0usize; items.len()];
         for at in 0..items.len() {
+            self.flex_apart(
+                &mut apart,
+                at,
+                style,
+                content_x,
+                (depth + 1, avoid),
+                &mut met,
+            )?;
             let main = used_main[slot[at]];
             let item = &items[at];
             let pass = if row {
@@ -5696,6 +5654,15 @@ impl<M: Metrics> Builder<'_, M> {
             baseline[at] = first_baseline(&sub).unwrap_or(outer_cross[at]);
             laid[at] = Some(sub);
         }
+        let after = items.len();
+        self.flex_apart(
+            &mut apart,
+            after,
+            style,
+            content_x,
+            (depth + 1, avoid),
+            &mut met,
+        )?;
 
         // ---- step 7: the lines' cross sizes, and §9.4 step 11's stretch -----
         let single = ranges.len() == 1;
@@ -5860,6 +5827,7 @@ impl<M: Metrics> Builder<'_, M> {
             line_top[line] = flex::cross_position(wrap, logical, line_cross[line], container_cross);
             logical += line_cross[line] + gap + cross_gap;
         }
+        self.stand_as_items(&met, style, available_main, container_cross);
 
         if row {
             self.emit_flex_rows(
@@ -5918,8 +5886,10 @@ impl<M: Metrics> Builder<'_, M> {
         // reason: a paragraph set at a measure of nothing reports a line that
         // overflowed on every word.
         let warnings = std::mem::take(&mut self.warnings);
+        let outer = std::mem::replace(&mut self.trial, true);
         self.flex_pass = Some(FlexPass::Measure);
         let trial = self.sublayout(node, measure, depth, avoid);
+        self.trial = outer;
         self.warnings = warnings;
         Ok(trial?.height)
     }
@@ -5965,6 +5935,7 @@ impl<M: Metrics> Builder<'_, M> {
                 blocks: Vec::new(),
             };
             for &at in &placement[from..to] {
+                self.adopt_from(&mut laid[at], (content_x + main_at[at], cross_at[at]));
                 place_flex_item(
                     &mut band,
                     laid[at].take(),
@@ -6000,9 +5971,11 @@ impl<M: Metrics> Builder<'_, M> {
             blocks: Vec::new(),
         };
         let mut height = 0.0f64;
+        self.commit_margin();
         for (position, &at) in placement.iter().enumerate() {
             let outer_main = used_main[position] + sizes[position].extra;
             height = height.max(main_at[at] + outer_main);
+            self.adopt_from(&mut laid[at], (content_x + cross_at[at], main_at[at]));
             place_flex_item(
                 &mut band,
                 laid[at].take(),
@@ -6012,7 +5985,6 @@ impl<M: Metrics> Builder<'_, M> {
                 (outer_main - items[at].main_margins).max(0.0),
             );
         }
-        self.commit_margin();
         self.emit(height, ItemKind::FlexLine(Box::new(band)), true);
     }
 
@@ -6156,12 +6128,25 @@ impl<M: Metrics> Builder<'_, M> {
                     items: mut inner,
                     blocks: mut records,
                     floats,
+                    placings,
                     height: _,
                 } = sub;
                 // §17.5.3: the content moves inside the cell and the cell's
                 // own box does not. The spacer below is the box, which is why
                 // it is pushed at `cell_top` and this at `cell_top + lead`.
                 translate(&mut inner, &mut records, cell_x, cell_top + lead[at]);
+                if let (Some(record), false) = (records.first_mut(), placings.is_empty()) {
+                    // The band begins where the flow has come to.
+                    let from = self.placings.len();
+                    let top = self.y + cell_top;
+                    self.adopt(placings, cell_x, top + lead[at]);
+                    self.settle_cell(
+                        from,
+                        &record.border_width,
+                        (cell_x, top),
+                        (cell_width, cell_height),
+                    );
+                }
                 // §17.5.3: a cell's box is its row's height, whatever its
                 // content came to. The spacer is what says so; without it a
                 // one-line cell in a five-line row is painted one line tall,
@@ -7302,6 +7287,7 @@ impl<M: Metrics> Builder<'_, M> {
                     InlineBox {
                         items: atomic.items.clone(),
                         blocks: atomic.blocks.clone(),
+                        placings: atomic.placings.clone(),
                         dy: -atomic.baseline,
                         height: atomic.height,
                         unit: unit.clone(),
@@ -7483,6 +7469,7 @@ impl<M: Metrics> Builder<'_, M> {
             })
             .collect();
         boxes.shrink_to_fit();
+        let waiting = waiting_in(&mut boxes);
         runs.retain(|run| !(run.generated && run.text.is_empty()));
 
         let height = above + below;
@@ -7512,6 +7499,9 @@ impl<M: Metrics> Builder<'_, M> {
         // §9.5.1's rule 6, and the only place it is recorded: a float may not
         // rise above a line box that already holds earlier content.
         self.ceiling_line = self.ceiling_line.max(self.y);
+        for (placings, (x, dy)) in waiting {
+            self.adopt(placings, x, self.y + above + dy);
+        }
         self.emit(height, ItemKind::Line(Box::new(line)), true);
         drawn
     }
@@ -7538,7 +7528,7 @@ impl<M: Metrics> math::Host for Builder<'_, M> {
     fn boxed(&mut self, node: &BoxNode, depth: usize) -> Result<math::Boxed, Refusal> {
         let mut style = Box::new(consume(&node.style));
         style.measured(true, matches!(node.content, Content::Replaced(_)));
-        let width = self.float_width(node, &style, MAX_MEASURE, depth, false, false)?;
+        let width = self.float_width(node, &style, MAX_MEASURE, depth, false, None)?;
         // What is inside a formula that is kept is kept with it.
         let trial = std::mem::replace(&mut self.trial, false);
         let atomic = self.set_apart(node, &style, width, depth);
@@ -8281,8 +8271,8 @@ fn collapsed_borders(
     out
 }
 
-/// §17.2.1 rule 9's anonymous table, around a run of misparented boxes.
-/// `css-flexbox-1` §4: a flex container's items.
+/// `css-flexbox-1` §4: a flex container's items, and its children that are none, each with
+/// how many items the document has before it.
 ///
 /// Every in-flow child is one, and **each contiguous run of child text is
 /// wrapped in an anonymous block container** — except a run that is all white
@@ -8290,8 +8280,12 @@ fn collapsed_borders(
 /// would drop a container's bare text out of the flow entirely, and a build
 /// that skipped the exception would make a flex item out of the newline between
 /// two `<div>`s, which every producer writes.
-fn flex_boxes(container: &BoxNode) -> Vec<ItemBox<'_>> {
+///
+/// §4.1: an absolutely positioned child *"does not participate in flex layout"*, and it
+/// ends a run of text as any other box does.
+fn flex_boxes(container: &BoxNode) -> (Vec<ItemBox<'_>>, Vec<(usize, &BoxNode)>) {
     let mut out: Vec<ItemBox<'_>> = Vec::new();
+    let mut apart: Vec<(usize, &BoxNode)> = Vec::new();
     match &container.content {
         // Unreachable: `css-display-3` §2.2 makes a replaced element's inner
         // display type ignored, so [`Builder::block`] never dispatches one to
@@ -8326,7 +8320,10 @@ fn flex_boxes(container: &BoxNode) -> Vec<ItemBox<'_>> {
                 }
                 run.clear();
                 any = false;
-                out.push(ItemBox::Element(child));
+                match child.style.position {
+                    Position::Absolute | Position::Fixed => apart.push((out.len(), child)),
+                    _ => out.push(ItemBox::Element(child)),
+                }
             }
             if any {
                 out.push(ItemBox::Anonymous(Box::new(anonymous_flex_item(
@@ -8336,7 +8333,7 @@ fn flex_boxes(container: &BoxNode) -> Vec<ItemBox<'_>> {
             }
         }
     }
-    out
+    (out, apart)
 }
 
 /// `css-multicol-1` §3.4's pseudo-algorithm: the used column count and width.
@@ -8617,6 +8614,7 @@ fn in_a_formula(style: &Consumed, atomic: Atomic) -> math::Boxed {
     let Atomic {
         items,
         blocks,
+        placings,
         width,
         height,
         baseline,
@@ -8628,6 +8626,7 @@ fn in_a_formula(style: &Consumed, atomic: Atomic) -> math::Boxed {
         inline: InlineBox {
             items,
             blocks,
+            placings,
             dy: -baseline,
             height,
             unit: TextRun {
@@ -8675,6 +8674,7 @@ fn one_thing(sub: Sublayout, is_flex: bool, width: f64) -> Atomic {
     Atomic {
         items,
         blocks,
+        placings: sub.placings,
         width,
         height: sub.height,
         baseline,
@@ -8754,6 +8754,7 @@ fn place_flex_item(
         items: mut inner,
         blocks: mut records,
         floats,
+        placings: _,
         height: _,
     }) = sub
     else {
@@ -8802,6 +8803,7 @@ fn items_of(floats: &[FloatRecord]) -> usize {
     floats.iter().map(|float| float.items.len()).sum()
 }
 
+/// §17.2.1 rule 9's anonymous table, around a run of misparented boxes.
 fn anonymous_table(parent: &ComputedStyle, run: &[&BoxNode]) -> BoxNode {
     let mut style = ComputedStyle::inherit_from(parent);
     style.display = Display::Table;
@@ -8911,18 +8913,42 @@ fn each_order(items: &mut [Item], visit: &mut dyn FnMut(&mut usize)) {
     }
 }
 
-/// Moves the stamps of some items that were laid out together to the ones
-/// that follow `after`, and returns how many that is.
-pub(crate) fn restamp(items: &mut [Item], after: usize) -> usize {
+impl InlineBox {
+    /// Every reading-order stamp in it, which its own is not one of.
+    fn each_order(&mut self, visit: &mut dyn FnMut(&mut usize)) {
+        each_order(&mut self.items, visit);
+        for placing in &mut self.placings {
+            placing.each_order(visit);
+        }
+    }
+}
+
+/// Takes what is out of the flow in the boxes of a line out of them, for the flow that the
+/// line is in ([`InlineBox::placings`]): with where each box is, its left edge and its top
+/// below the line's baseline.
+fn waiting_in(boxes: &mut [InlineBox]) -> Vec<(Vec<Placing>, (f64, f64))> {
+    let held = boxes
+        .iter_mut()
+        .filter(|placed| !placed.placings.is_empty());
+    held.map(|placed| {
+        let placings = std::mem::take(&mut placed.placings);
+        (placings, (placed.unit.x, placed.dy))
+    })
+    .collect()
+}
+
+/// Moves the stamps of what a box that is laid out by itself holds to the ones that follow
+/// `after`, and returns how many that is.
+pub(crate) fn restamp(placed: &mut InlineBox, after: usize) -> usize {
     let (mut first, mut last) = (usize::MAX, 0);
-    each_order(items, &mut |order| {
+    placed.each_order(&mut |order| {
         first = first.min(*order);
         last = last.max(*order);
     });
     if first > last {
         return 0;
     }
-    each_order(items, &mut |order| *order = *order - first + after + 1);
+    placed.each_order(&mut |order| *order = *order - first + after + 1);
     last - first + 1
 }
 

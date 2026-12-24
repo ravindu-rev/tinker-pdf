@@ -1695,6 +1695,44 @@ fn large_operators_take_the_display_size() {
     assert!(reaching > 0 && reaching < 5, "some have one that tall");
 }
 
+/// A formula is laid out once, while it is found how wide what it is in is to be. What is
+/// positioned in a box in it goes by its containing block as that is in the end, in the
+/// formula or round it (CSS 2.2 §10.3.7, §10.6.4).
+#[test]
+fn what_is_positioned_in_a_formulas_box_goes_by_its_containing_block() {
+    let face = MathFace::committed();
+    let shown = |inside: &str, round: &str| {
+        let formula = format!(
+            "<mi>x</mi><mtext><span id=\"in\" style=\"display: inline-block; {inside}\">ab\
+             <span id=\"away\" style=\"position: absolute; right: 0; bottom: 0; width: 50%; \
+             height: 50%\"></span></span></mtext>"
+        );
+        document(
+            &face,
+            &format!(
+                "<div id=\"round\" style=\"float: left; padding: 7px 0 0 90px; \
+                 background-color: silver; {round}\">{}</div>",
+                math("", &formula)
+            ),
+        )
+    };
+    let relative = "position: relative";
+    for (shown, of) in [
+        (shown(relative, relative), "in"),
+        (shown("", relative), "round"),
+    ] {
+        let (away, block) = (shown.at("away"), shown.at(of));
+        let half = (block.ascent + block.descent) / 2.0;
+        let expected = Box {
+            x: block.x + block.width / 2.0,
+            width: block.width / 2.0,
+            ascent: half - block.descent,
+            descent: block.descent,
+        };
+        assert_box(away, expected, of);
+    }
+}
+
 /// UAX #9's L4: a formula read from the right is drawn with mirror images. A
 /// fence's is the other fence, and a radical's, which is no character, the
 /// glyph the face puts in its place; each grows as itself, and the bar runs to

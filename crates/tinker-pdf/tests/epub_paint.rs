@@ -637,6 +637,12 @@ fn a_positioned_box_is_clipped_only_through_its_containing_block() {
         body,
     );
     assert_eq!(ink_at(&held, x, y), 255, "its containing block clips it");
+    // And where nothing but the positioned box reaches out of the one that clips.
+    let alone = open(
+        &format!("{CLIPPING} {positioned} .c {{ position: relative }}"),
+        r#"<div class="c"><div class="abs"></div></div>"#,
+    );
+    assert_eq!(ink_at(&alone, x, y), 255, "it alone has the box clip");
 }
 
 // ---- shadows ----------------------------------------------------------------------

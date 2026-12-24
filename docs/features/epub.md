@@ -218,6 +218,22 @@ the `auto` margins' of the items, in equal parts, before `justify-content` or
 the edge of its column and a positioned box at `left: 50%` back by half of its
 own width. In the page's own flow no box goes past the page's left edge.
 
+**A positioned box goes by its containing block as that has come to be**
+(§9.6, §10.3.7 and §10.6.4). A `bottom` is measured from where the block ends;
+a percentage of its height, and what a `top` and a `bottom` leave a box
+between them, are of the height that its content has it at where it states
+none; and two `auto` margins between two insets centre the box. With neither
+inset of a pair a box is where the flow has it, and is no wider than what is
+left of the block after that. It goes where its containing block does: with
+the margins over that, a cell in its row, a column, a flex item, a float or a
+box on a line, and with what is moved by a relative offset. A child of a flex
+container that is out of the flow is none of its items (`css-flexbox-1` §4.1).
+
+**Positioned boxes are painted by their stacking contexts** (CSS 2.2 Appendix
+E), over all that is in the flow: one with a `z-index` holds every box that is
+positioned in it, and those in one without are painted by their own layers in
+the context round it.
+
 **A flex container is held to its `min-height` and `max-height`** (§9.2 and §9.4). A
 row's one line is no lower than the first, and its items are aligned in that; a
 column's items share what the first leaves over, or stand in it as `justify-content`
@@ -989,8 +1005,9 @@ initial colour whether written or omitted.
 **`overflow`** (`css-overflow-3` §3.1: `overflow-x`, `overflow-y` and the
 shorthand, `overlay` read as §3.1's alias of `auto`) clips a box's content to
 its padding box — on §5.3's padding-edge curve where the box has rounded
-corners — and a box whose content fits writes no clip at all, so a book's
-`pre { overflow: auto }` round code that fits costs its page nothing.
+corners — with what is positioned in it, and a box whose content fits writes no
+clip at all, so a book's `pre { overflow: auto }` round code that fits costs its
+page nothing.
 `visible` beside a scrolling axis computes to `auto` and `clip` to `hidden`,
 so a table's `overflow-x: auto` clips both ways. `hidden`, `scroll` and `auto`
 make the box a scroll container and so a block formatting context of its own
@@ -1499,7 +1516,7 @@ inside its `Link` element, with no `/Contents` and no `/Alt`, on a page with no
 | `object-fit`, `object-position` | `ArchiveWarning::UnimplementedProperty` | a replaced box's content fills its content box exactly, which is what CSS says happens when the property that would say otherwise is absent. An author who states a `width` and a `height` that disagree with the picture's proportions gets a stretched picture, asserted rather than assumed | [ROADMAP.md](../ROADMAP.md) |
 | `min-content`, `max-content`, `fit-content` and `stretch` as a `width`, a `height`, or a minimum or a maximum of either | `ArchiveWarning::UnimplementedProperty { property: "width", .. }`, and so for the others | `css-sizing-3`'s and `css-sizing-4`'s sizes that a box takes from what is in it or round it. The declaration is passed over, so the box is as the one before it has it, or as wide as there is room for and as high as its content. A size less than nothing is no size at all, and is dropped as the author's mistake | `crates/tinker-pdf-css/src/tests/parser.rs` |
 | An SVG content document that produced no picture at all | `SpineDefect::SvgUnreadable(tinker_pdf_svg::Refusal)` | six named causes — not XML, not an `<svg>` root, a `<use>` that reaches its own ancestor, or one of four ceilings — and the refusal travels, so a caller can tell a bomb from a truncated file | [design/svg.md](../design/svg.md) |
-| `position: fixed` — **not a refusal, a stated answer** | — | CSS 2.2 §9.6.1: *"in the case of paged media, fixed boxes are repeated on every page, and are fixed with respect to the page box"*. So a fixed box is positioned against the page box and drawn on every page of the document. That is the specification's own paged answer, not a degradation of the screen behaviour, and it is what a stylesheet asking for a running header meant. What is on each page after the first is charged to the layout's work budget, as a table's repeated header is | — |
+| `position: fixed` — **not a refusal, a stated answer** | — | CSS 2.2 §9.6.1: *"in the case of paged media, fixed boxes are repeated on every page, and are fixed with respect to the page box"*. So a fixed box is positioned against the page box and drawn on every page of the document, with what is positioned in it; one that states neither `top` nor `bottom` is on each where the flow has it on the page that it is met on. That is the specification's own paged answer, not a degradation of the screen behaviour, and it is what a stylesheet asking for a running header meant. What is on each page after the first is charged to the layout's work budget, as a table's repeated header is | — |
 | `position: sticky` — **also a stated answer** | — | `css-position-3` §3.4: a sticky box is offset by how far its nearest scrollport has scrolled, clamped to its containing block. A paginated document has no scrollport, so that distance is zero on every page and §3.4's own words are that it is then *"the same as `relative`"*. The value of a parameter this medium does not have, rather than a gap | — |
 | An absolutely positioned or fixed box written inside a line, with `top` and `bottom` both `auto` or `left` and `right` both `auto` | `tinker_pdf_layout::Warning::PositionedInLine` | the box is out of flow (CSS 2.2 §9.6) and is laid out against its containing block, taken out of the line the way a float is. An inset pair left `auto` places it at its **static position**, where it would have been in flow: on the line it was written in, or below that line for a block-level box. The lines do not exist yet when it is taken out, so its static position is the inline formatting context's top left, a float's own limit, and each such box is named. With an inset stated in each pair it is exact (`epub_reftest.rs`'s `a_positioned_box_inside_a_line_is_taken_out_of_it`) | [ROADMAP.md](../ROADMAP.md) |
 | `column-span: all` below a multi-column container's own children | `tinker_pdf_layout::Warning::ColumnSpanAsNone` | `css-multicol-1` §6: a spanning box interrupts the columns and resumes them below itself. **On a child of the container it does**: the children either side are column sets of their own, each balanced, and the spanner is a block across the container between them. A spanner inside one of the children would split that child round itself, which this build does not; it is laid out in the column it fell in, counted per box | [ROADMAP.md](../ROADMAP.md) |

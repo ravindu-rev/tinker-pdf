@@ -632,7 +632,7 @@ impl Engine<'_> {
                     let Boxed { mut inline, .. } = boxed;
                     // Its own stamps follow what came before it, and the box's
                     // follows them, as an atomic inline's do on its line.
-                    out.stamps += crate::flow::restamp(&mut inline.items, out.stamps) + 1;
+                    out.stamps += crate::flow::restamp(&mut inline, out.stamps) + 1;
                     crate::flow::translate(&mut inline.items, &mut inline.blocks, x, 0.0);
                     inline.dy = y - size.ascent;
                     inline.unit.x = x;

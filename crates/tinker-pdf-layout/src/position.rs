@@ -42,16 +42,21 @@
 //! float that does not fit the page it started on may be **pushed** whole to
 //! the next one, and an absolutely positioned box may not — pushing it is
 //! moving it, and where it is is the whole of what the declaration said.
+//! Where such a box stands and how large it is are said of a containing block that
+//! is laid out: this module has the arithmetic, and [`crate::flow`]'s `placing` when
+//! it is done.
 
-use tinker_pdf_css::property::{Inset, LengthPercentage, Side, Sides};
+use tinker_pdf_css::property::{Inset, LengthPercentage, MaxSize, MinSize, Side, Sides, Size};
+
+use crate::style::Consumed;
 
 /// The rectangle an offset is resolved against.
 ///
 /// §9.3.2's percentages are of the containing block's **width** for `left` and
 /// `right` and of its **height** for `top` and `bottom`, so the two measures
-/// are separate fields and the height is optional: a block container's height
-/// is `auto` until its content is laid out, and §10.5's answer for a percentage
-/// against an indefinite size is that it behaves as `auto`.
+/// are separate fields and the height is optional: that of a block which states
+/// none is not known before its content is laid out, and a percentage of a height
+/// that is never known behaves as `auto` (§10.5).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Containing {
     /// Its left content edge, in flow coordinates.
@@ -131,10 +136,8 @@ pub(crate) fn used_left(
 
 /// The same for the top edge, against the containing block's height.
 ///
-/// The height is `None` for a containing block whose own is `auto`, and then a
-/// `bottom` has nothing to measure from: the box stays at its static position
-/// rather than being placed against a number this build invented. §10.6.4 makes
-/// that the honest answer — the used height it would need does not exist yet.
+/// The height is `None` for one that is not known to be of any, and then a `bottom` has
+/// nothing to measure from: the box stays at its static position.
 #[must_use]
 pub(crate) fn used_top(
     inset: &Sides<Inset>,
@@ -151,6 +154,102 @@ pub(crate) fn used_top(
         (None, Some(bottom), Some(height)) => containing.top + height - bottom - outer_height,
         (None, _, _) => static_top,
     }
+}
+
+/// Has the heights of a box that is out of the flow be those that it has in a containing
+/// block which is `height` high, and `containing` wide: a percentage is of that height
+/// (§10.5), and where both its `top` and its `bottom` are stated and its height is not, it
+/// is as high as they leave, if it `stretches` (§10.6.4). A height of the box's own is less
+/// its edges after this, as [`Consumed::take_content_heights`] has it.
+pub(crate) fn heights_in(style: &mut Consumed, height: f64, containing: f64, stretches: bool) {
+    let of = |length: &mut LengthPercentage| {
+        if let LengthPercentage::Percent(percent) = *length {
+            *length = LengthPercentage::Px(height * percent / 100.0);
+        }
+    };
+    if let Size::Length(length) = &mut style.height {
+        of(length);
+    }
+    if let MinSize::Length(length) = &mut style.min_height {
+        of(length);
+    }
+    if let MaxSize::Length(length) = &mut style.max_height {
+        of(length);
+    }
+    style.take_content_heights(containing);
+    let inset = |side| inset_px(style.inset.get(side), Some(height));
+    let between = inset(Side::Top).zip(inset(Side::Bottom));
+    let (Size::Auto, true, Some((top, bottom))) = (style.height, stretches, between) else {
+        return;
+    };
+    let edges = |side| {
+        style.margin_px(side, containing)
+            + style.padding_px(side, containing)
+            + style.border_width.get(side)
+    };
+    let left = height - top - bottom - edges(Side::Top) - edges(Side::Bottom);
+    style.height = Size::Length(LengthPercentage::Px(left.max(0.0)));
+}
+
+/// How far a box that is out of the flow is moved from where its inset has it by its `auto`
+/// margins on one axis, `across` or down (§10.3.7, §10.6.4): with both insets stated they
+/// share what the box, `outer` long without them, leaves between the two.
+///
+/// Two margins have half each, and one has all of it, which may be less than nothing. Two
+/// of them across a box that is too wide have it begin at its `left`, and two over and under
+/// one that is too high have it stand out as far on both sides, which is how §10.3.7 and
+/// §10.6.4 differ. With no `auto` margin the second inset is the one that gives way.
+fn auto_margin(
+    insets: [Option<f64>; 2],
+    measure: Option<f64>,
+    outer: f64,
+    autos: [bool; 2],
+    across: bool,
+) -> f64 {
+    let ([Some(start), Some(end)], Some(measure)) = (insets, measure) else {
+        return 0.0;
+    };
+    let free = measure - start - end - outer;
+    match autos {
+        [true, true] if across => free.max(0.0) / 2.0,
+        [true, true] => free / 2.0,
+        [true, false] => free,
+        [false, _] => 0.0,
+    }
+}
+
+/// Where the corner of a box is that is out of the flow: of its margin box, which is
+/// `width` by `height` with nothing for its `auto` margins, and would be at `place` were the
+/// box in the flow. `autos` says which margins those are.
+#[must_use]
+pub(crate) fn corner(
+    inset: &Sides<Inset>,
+    autos: &Sides<bool>,
+    containing: &Containing,
+    place: (f64, f64),
+    (width, height): (f64, f64),
+) -> (f64, f64) {
+    let (wide, high) = (Some(containing.width), containing.height);
+    let across = [Side::Left, Side::Right];
+    let down = [Side::Top, Side::Bottom];
+    let left = auto_margin(
+        across.map(|side| inset_px(inset.get(side), wide)),
+        wide,
+        width,
+        across.map(|side| autos.get(side)),
+        true,
+    );
+    let top = auto_margin(
+        down.map(|side| inset_px(inset.get(side), high)),
+        high,
+        height,
+        down.map(|side| autos.get(side)),
+        false,
+    );
+    (
+        used_left(inset, containing, place.0, width) + left,
+        used_top(inset, containing, place.1, height) + top,
+    )
 }
 
 #[cfg(test)]
@@ -233,6 +332,48 @@ mod tests {
         assert_eq!(
             used_top(&insets(None, None, Some(5.0), None), &auto, 42.0, 30.0),
             42.0
+        );
+    }
+
+    /// §10.3.7 and §10.6.4 over their cases: what two insets leave is the `auto` margins', of
+    /// which two across are never less than nothing, and without one the second inset gives
+    /// way.
+    #[test]
+    fn auto_margins_share_what_the_insets_leave() {
+        let all = insets(Some(20.0), Some(10.0), Some(40.0), Some(30.0));
+        let at = |autos: [bool; 4], size| {
+            let [top, right, bottom, left] = autos;
+            let autos = Sides {
+                top,
+                right,
+                bottom,
+                left,
+            };
+            corner(&all, &autos, &BOX, (0.0, 0.0), size)
+        };
+        // 100 wide less 30 and 10, and 200 high less 20 and 40.
+        assert_eq!(at([false; 4], (20.0, 60.0)), (40.0, 40.0));
+        assert_eq!(at([true; 4], (20.0, 60.0)), (60.0, 80.0));
+        assert_eq!(at([true, false, false, true], (20.0, 60.0)), (80.0, 120.0));
+        assert_eq!(at([false, true, true, false], (20.0, 60.0)), (40.0, 40.0));
+        // 40 too wide and 60 too high.
+        assert_eq!(at([true; 4], (100.0, 200.0)), (40.0, 10.0));
+        assert_eq!(at([true, false, false, true], (100.0, 200.0)), (0.0, -20.0));
+    }
+
+    /// An `auto` margin is nothing where one of the two insets is not stated.
+    #[test]
+    fn an_auto_margin_is_nothing_beside_an_auto_inset() {
+        let autos = Sides::all(true);
+        let one = insets(None, Some(10.0), None, None);
+        assert_eq!(
+            corner(&one, &autos, &BOX, (3.0, 4.0), (20.0, 60.0)),
+            (80.0, 4.0)
+        );
+        let none = insets(None, None, None, None);
+        assert_eq!(
+            corner(&none, &autos, &BOX, (3.0, 4.0), (20.0, 60.0)),
+            (3.0, 4.0)
         );
     }
 }

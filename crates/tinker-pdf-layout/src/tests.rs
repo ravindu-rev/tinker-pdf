@@ -6327,6 +6327,546 @@ fn an_absolute_box_is_broken_rather_than_pushed() {
     );
 }
 
+/// [`placed_at`] with a `bottom` too, in points: its insets from the top on.
+fn inset_by(position: Position, insets: [Option<f64>; 4]) -> ComputedStyle {
+    let [top, right, bottom, left] = insets;
+    let mut style = placed_at(position, top, left, right);
+    if let Some(bottom) = bottom {
+        style.inset.bottom = Inset::Length(LengthPercentage::Px(bottom));
+    }
+    style
+}
+
+/// An absolutely positioned box that reads `body`.
+fn away(insets: [Option<f64>; 4], body: &str) -> BoxNode {
+    let style = tinted(inset_by(Position::Absolute, insets));
+    BoxNode::element(style, vec![text(body)])
+}
+
+/// A box that is the containing block of what is positioned in it, where the flow has it.
+fn relative(change: impl FnOnce(&mut ComputedStyle), children: Vec<BoxNode>) -> BoxNode {
+    let mut style = placed_at(Position::Relative, None, None, None);
+    change(&mut style);
+    BoxNode::element(style, children)
+}
+
+/// What a page of 200 by 400 is of that `children` are on.
+fn laid_on_a_page(children: Vec<BoxNode>) -> Layout {
+    let tree = BoxNode::element(block(), children);
+    let laid = run(&tree, 200.0, 400.0);
+    conserved(&tree, &laid);
+    laid
+}
+
+/// The grounds of a page in the order they are painted in: the corner and the size of each.
+fn painted_grounds(laid: &Layout, page: usize) -> Vec<(f64, f64, f64, f64)> {
+    let boxes = laid.pages[page].boxes.iter();
+    boxes
+        .filter(|part| part.background.a > 0)
+        .map(|part| (part.x, part.y, part.width, part.height))
+        .collect()
+}
+
+/// §10.6.4: a `bottom` is measured from where the containing block **ends**, which is where
+/// its content does, or its `min-height`, or the height it states; and of its padding box.
+#[test]
+fn a_bottom_is_measured_from_where_the_containing_block_ends() {
+    let top = |change: &dyn Fn(&mut ComputedStyle)| {
+        let children = vec![
+            away([None, None, Some(4.0), Some(0.0)], "x"),
+            para("a"),
+            para("b"),
+        ];
+        let laid = laid_on_a_page(vec![para("over"), relative(change, children)]);
+        placed(&laid, "x").1
+    };
+    // A line over it, and 24 high less a line and the 4.
+    assert_eq!(top(&|_| {}), 12.0 + 24.0 - 12.0 - 4.0);
+    assert_eq!(top(&|style| style.height = basis(100.0)), 12.0 + 84.0);
+    assert_eq!(top(&|style| style.min_height = min_px(60.0)), 12.0 + 44.0);
+    let padded = |style: &mut ComputedStyle| {
+        style.padding.bottom = LengthPercentage::Px(30.0);
+        style.border_width.bottom = 5.0;
+        style.border_style.bottom = BorderStyle::Solid;
+    };
+    assert_eq!(top(&padded), 12.0 + 24.0 + 30.0 - 12.0 - 4.0);
+}
+
+/// The top edge of a containing block is where its margins end, those of what is in it that
+/// collapse with them included (§8.3.1), though what is placed in it is met before that is
+/// known.
+#[test]
+fn what_is_placed_in_a_box_is_under_the_margins_over_it() {
+    let mut low = block();
+    low.margin.top = px(30.0);
+    let low = BoxNode::element(low, vec![text("b")]);
+    for insets in [[Some(0.0), None, None, Some(0.0)], [None; 4]] {
+        let children = vec![away(insets, "x"), low.clone()];
+        let round = relative(|style| style.margin.top = px(10.0), children);
+        let laid = laid_on_a_page(vec![para("a"), round]);
+        assert_eq!(placed(&laid, "b"), (0.0, 42.0));
+        assert_eq!(placed(&laid, "x"), (0.0, 42.0), "{insets:?}");
+    }
+}
+
+/// §9.4.3: a box that is positioned relatively takes what is placed in it along, however
+/// deep that is, and not what is placed against a page.
+#[test]
+fn a_relative_offset_moves_what_is_placed_in_the_box() {
+    let moved = |style: &mut ComputedStyle| {
+        style.inset.top = Inset::Length(LengthPercentage::Px(40.0));
+        style.inset.left = Inset::Length(LengthPercentage::Px(30.0));
+    };
+    let inner = away([Some(1.0), None, None, Some(2.0)], "y");
+    let mut outer = away([Some(0.0), None, None, Some(0.0)], "x");
+    if let Content::Children(children) = &mut outer.content {
+        children.push(inner);
+    }
+    let fixed =
+        |insets, body| BoxNode::element(inset_by(Position::Fixed, insets), vec![text(body)]);
+    let children = vec![
+        outer,
+        fixed([Some(5.0), None, None, Some(6.0)], "page"),
+        fixed([Some(5.0), None, None, None], "column"),
+        para("a"),
+    ];
+    let laid = laid_on_a_page(vec![relative(moved, children)]);
+    assert_eq!(placed(&laid, "a"), (30.0, 40.0));
+    assert_eq!(placed(&laid, "x"), (30.0, 40.0));
+    assert_eq!(placed(&laid, "y"), (32.0, 41.0));
+    assert_eq!(placed(&laid, "page"), (6.0, 5.0));
+    // Its place across is the one it has in the flow, which moves.
+    assert_eq!(placed(&laid, "column"), (30.0, 5.0));
+}
+
+/// A table's cell is where its row is, and as high as that: which is known when the row is.
+#[test]
+fn what_is_placed_in_a_cell_goes_by_the_cell() {
+    let corner = |insets: [Option<f64>; 4], align: VerticalAlign| {
+        let mut cell = placed_at(Position::Relative, None, None, None);
+        cell.display = Display::TableCell;
+        cell.vertical_align = align;
+        let cell = BoxNode::element(cell, vec![away(insets, "x"), text("two")]);
+        let mut tall = styled(Display::TableCell);
+        tall.height = basis(60.0);
+        let row = row_of(vec![BoxNode::element(tall, vec![text("one")]), cell]);
+        let laid = laid_on_a_page(vec![para("a"), table_of(vec![row])]);
+        let is_between = insets[0].is_some() && insets[2].is_some();
+        let height = if is_between { 60.0 } else { 12.0 };
+        assert_eq!(painted_grounds(&laid, 0)[0].3, height, "{insets:?}");
+        placed(&laid, "x")
+    };
+    let top = [Some(0.0), None, None, Some(0.0)];
+    assert_eq!(corner(top, VerticalAlign::Top), (30.0, 12.0));
+    assert_eq!(corner(top, VerticalAlign::Middle), (30.0, 12.0));
+    let bottom = [None, Some(0.0), Some(0.0), None];
+    assert_eq!(corner(bottom, VerticalAlign::Top), (50.0, 60.0));
+    // As high as the row, and as wide as its content.
+    let both = [Some(0.0), None, Some(0.0), Some(0.0)];
+    assert_eq!(corner(both, VerticalAlign::Middle), (30.0, 12.0));
+    // Where the flow has it is where the content is.
+    assert_eq!(corner([None; 4], VerticalAlign::Top), (30.0, 12.0));
+    assert_eq!(corner([None; 4], VerticalAlign::Middle), (30.0, 36.0));
+}
+
+/// What is placed in a float, a box on a line, a column or a flex item goes with that to
+/// where it is set, wherever its containing block is.
+#[test]
+fn what_is_out_of_the_flow_goes_with_the_flow_that_it_is_in() {
+    let static_box = || away([None; 4], "x");
+    let right = || {
+        let children = vec![static_box(), text("ab")];
+        BoxNode::element(floated(Float::Right, 40.0), children)
+    };
+    assert_eq!(
+        placed(&laid_on_a_page(vec![para("a"), right()]), "x"),
+        (160.0, 12.0)
+    );
+    let around = relative(|_| {}, vec![para("a"), right()]);
+    assert_eq!(placed(&laid_on_a_page(vec![around]), "x"), (160.0, 12.0));
+
+    let mut unit = base();
+    unit.display = Display::InlineBlock;
+    let unit = BoxNode::element(unit, vec![static_box(), para("b"), para("c")]);
+    let line = BoxNode::element(block(), vec![text("abc"), unit]);
+    let laid = laid_on_a_page(vec![line]);
+    assert_eq!(placed(&laid, "b"), (30.0, 0.0));
+    assert_eq!(placed(&laid, "x"), (30.0, 0.0));
+
+    let columns = multicol(Some(2), None, Some(10.0));
+    let children = vec![para("one"), static_box(), para("two")];
+    let laid = laid_on_a_page(vec![para("a"), BoxNode::element(columns, children)]);
+    assert_eq!(placed(&laid, "two"), (105.0, 12.0));
+    assert_eq!(placed(&laid, "x"), (105.0, 12.0));
+
+    for direction in [FlexDirection::Row, FlexDirection::Column] {
+        let container = flex_container(direction, FlexWrap::NoWrap);
+        let mut item = block();
+        item.margin.left = px(7.0);
+        let item = BoxNode::element(item, vec![static_box(), text("item")]);
+        let away = away([Some(100.0), None, None, Some(100.0)], "far");
+        let last = BoxNode::element(block(), vec![away, text("last")]);
+        let children = vec![flex_item("a", 0.0, 0.0, Size::Auto), item, last];
+        let laid = laid_on_a_page(vec![BoxNode::element(container, children)]);
+        assert_eq!(placed(&laid, "x"), placed(&laid, "item"), "{direction:?}");
+        assert_eq!(placed(&laid, "far"), (100.0, 100.0), "{direction:?}");
+    }
+}
+
+/// §10.3.7 and §10.6.4: a box between a `left` and a `right`, or a `top` and a `bottom`, is
+/// as large as they leave it where it states no size of its own, and §10.5 has a percentage
+/// be of the containing block's height: **which is what that comes to**, stated or not.
+#[test]
+fn a_box_is_sized_by_how_high_its_containing_block_comes_to_be() {
+    let sized = |change: &dyn Fn(&mut ComputedStyle), stated: Option<f64>| {
+        let mut style = tinted(inset_by(
+            Position::Absolute,
+            [Some(10.0), None, None, Some(0.0)],
+        ));
+        change(&mut style);
+        let children = vec![BoxNode::element(style, vec![text("x")]), para("a")];
+        let set = |style: &mut ComputedStyle| {
+            style.padding.top = LengthPercentage::Px(88.0);
+            style.height = stated.map_or(Size::Auto, basis);
+        };
+        let laid = laid_on_a_page(vec![relative(set, children)]);
+        painted_grounds(&laid, 0)[0]
+    };
+    let percent = |of: f64| LengthPercentage::Percent(of);
+    // 88 and a line, or 88 and 112.
+    for (stated, height) in [(None, 100.0), (Some(112.0), 200.0)] {
+        let bottom = |style: &mut ComputedStyle| {
+            style.inset.bottom = Inset::Length(LengthPercentage::Px(10.0));
+        };
+        assert_eq!(sized(&bottom, stated), (0.0, 10.0, 10.0, height - 20.0));
+        let half = |style: &mut ComputedStyle| style.height = Size::Length(percent(50.0));
+        assert_eq!(sized(&half, stated), (0.0, 10.0, 10.0, height / 2.0));
+        let least = |style: &mut ComputedStyle| {
+            style.min_height = MinSize::Length(percent(30.0));
+        };
+        assert_eq!(sized(&least, stated), (0.0, 10.0, 10.0, height * 0.3));
+        let most = |style: &mut ComputedStyle| {
+            bottom(style);
+            style.max_height = MaxSize::Length(percent(25.0));
+        };
+        assert_eq!(sized(&most, stated), (0.0, 10.0, 10.0, height / 4.0));
+    }
+    // Its own edges are part of what it is given.
+    let edged = |style: &mut ComputedStyle| {
+        style.inset.bottom = Inset::Length(LengthPercentage::Px(10.0));
+        style.padding.top = LengthPercentage::Px(5.0);
+        style.margin.bottom = px(15.0);
+    };
+    assert_eq!(sized(&edged, None), (0.0, 10.0, 10.0, 65.0));
+}
+
+/// What is laid out a second time is read where it was the first, and what there is to say of
+/// it is said once.
+#[test]
+fn a_box_that_is_laid_out_again_reads_and_warns_as_one_that_is_not() {
+    let mut low = block();
+    low.max_height = max_px(6.0);
+    let children = vec![BoxNode::element(low, vec![text("x")]), para("y")];
+    let laid = |insets: [Option<f64>; 4]| {
+        let style = inset_by(Position::Absolute, insets);
+        let away = BoxNode::element(style, children.clone());
+        let round = relative(|_| {}, vec![para("a"), away, para("b")]);
+        laid_on_a_page(vec![round, para("c")])
+    };
+    let (twice, once) = (
+        laid([Some(0.0); 4]),
+        laid([Some(0.0), Some(0.0), None, Some(0.0)]),
+    );
+    for laid in [twice, once] {
+        assert_eq!(laid.text(), "axybc");
+        assert_eq!(laid.warnings, [(Warning::MaxHeightAsAuto, 1)]);
+    }
+}
+
+/// A picture between two insets has its own size and its `auto` margins what is left of it
+/// (§10.3.8, §10.6.5), as a box has that states one.
+#[test]
+fn auto_margins_centre_a_box_that_is_out_of_the_flow() {
+    let mut style = tinted(inset_by(Position::Absolute, [Some(0.0); 4]));
+    style.margin = Sides::all(MarginValue::Auto);
+    let ground = |node: BoxNode, height: Size| {
+        let round = relative(|style| style.height = height, vec![node, para("a")]);
+        painted_grounds(&laid_on_a_page(vec![round]), 0)[0]
+    };
+    let picture = BoxNode::replaced(style.clone(), WIDE);
+    // 400 by 100, wider than what it is in: at the left, and as far over it as under it.
+    assert_eq!(ground(picture, basis(60.0)), (0.0, -20.0, 400.0, 100.0));
+    style.width = basis(100.0);
+    style.height = basis(50.0);
+    let stated = BoxNode::element(style.clone(), vec![text("x")]);
+    assert_eq!(ground(stated, basis(350.0)), (50.0, 150.0, 100.0, 50.0));
+    // In one that is as high as its content the same is found once that has ended.
+    style.height = basis(4.0);
+    let stated = BoxNode::element(style, Vec::new());
+    assert_eq!(ground(stated, Size::Auto), (50.0, 4.0, 100.0, 4.0));
+}
+
+/// §10.3.7: a box with neither inset is as wide as its content where that fits into what is
+/// left **after where it stands**, though in a flow of its own that is not known at first.
+#[test]
+fn a_box_where_the_flow_has_it_fits_into_what_is_left_after_that() {
+    let words = "aaaa bbbb cccc dddd";
+    let mut lead = block();
+    lead.margin.left = px(120.0);
+    let in_a_float =
+        |node: BoxNode| BoxNode::element(floated(Float::Right, 80.0), vec![node, text("ab")]);
+    let static_box = || away([None; 4], words);
+    let cases = [
+        BoxNode::element(lead, vec![static_box(), text("ab")]),
+        in_a_float(static_box()),
+        relative(|_| {}, vec![in_a_float(static_box()), para("a")]),
+    ];
+    for case in cases {
+        let laid = laid_on_a_page(vec![case]);
+        // Of a line and nineteen letters, in 80 points.
+        assert_eq!(painted_grounds(&laid, 0), [(120.0, 0.0, 80.0, 48.0)]);
+    }
+}
+
+/// Appendix E: what is painted over what among boxes that are in one another. One with a
+/// `z-index` holds all that is in it, and of one without the boxes in it are painted by their
+/// own layers in the context round it; and each is under what is in it.
+#[test]
+fn a_box_with_a_z_index_holds_what_is_positioned_in_it() {
+    // Each is told by its left edge.
+    let boxed = |left: f64, z: ZIndex, children: Vec<BoxNode>| {
+        let mut style = tinted(inset_by(
+            Position::Absolute,
+            [Some(0.0), None, None, Some(left)],
+        ));
+        style.z_index = z;
+        BoxNode::element(style, children)
+    };
+    let order = |children: Vec<BoxNode>| -> Vec<f64> {
+        let laid = laid_on_a_page(children);
+        let grounds = painted_grounds(&laid, 0);
+        grounds.iter().map(|(x, ..)| *x).collect()
+    };
+    let leaf = |left: f64, z: ZIndex| boxed(left, z, vec![text("x")]);
+    let (auto, layer) = (ZIndex::Auto, ZIndex::Layer);
+    // The first holds a box of a high layer, under the second as it is itself.
+    let held = vec![
+        boxed(10.0, layer(1), vec![leaf(20.0, layer(9))]),
+        leaf(50.0, layer(2)),
+    ];
+    assert_eq!(order(held), [10.0, 30.0, 50.0]);
+    // Held by nothing, that box is over the second.
+    let loose = vec![
+        boxed(10.0, auto, vec![leaf(20.0, layer(9))]),
+        leaf(50.0, layer(2)),
+    ];
+    assert_eq!(order(loose), [10.0, 50.0, 30.0]);
+    // A box under all is painted before the one that it is in only where that holds none.
+    let under = |z| vec![boxed(10.0, z, vec![leaf(20.0, layer(-1))])];
+    assert_eq!(order(under(auto)), [30.0, 10.0]);
+    assert_eq!(order(under(layer(0))), [10.0, 30.0]);
+    // Of one layer, and with no text: as the document has them.
+    let empty = |left: f64, children: Vec<BoxNode>| {
+        let mut node = boxed(left, ZIndex::Auto, children);
+        node.style.height = basis(5.0);
+        node.style.width = basis(5.0);
+        node
+    };
+    let nests = vec![
+        empty(10.0, vec![empty(1.0, Vec::new())]),
+        empty(20.0, vec![empty(1.0, Vec::new())]),
+    ];
+    assert_eq!(order(nests), [10.0, 11.0, 20.0, 21.0]);
+}
+
+/// §9.6.1: what is positioned in a `fixed` box is on every page with it, and what is `fixed`
+/// in a box that is not is on every page without that.
+#[test]
+fn what_is_in_a_fixed_box_is_on_every_page_as_that_is() {
+    let mut header = BoxNode::element(
+        inset_by(Position::Fixed, [Some(2.0), None, None, Some(50.0)]),
+        vec![text("F")],
+    );
+    if let Content::Children(children) = &mut header.content {
+        children.push(away([Some(1.0), None, None, Some(10.0)], "x"));
+    }
+    let children = vec![header, para("a"), para("b"), para("c"), para("d")];
+    let laid = run(&BoxNode::element(block(), children), 200.0, 24.0);
+    assert_eq!(laid.pages.len(), 2);
+    for page in &laid.pages {
+        let at = |body: &str| {
+            let run = page.runs.iter().find(|run| run.text == body);
+            run.map(|run| (run.x, run.y - BASELINE))
+        };
+        assert_eq!(at("F"), Some((50.0, 2.0)));
+        assert_eq!(at("x"), Some((60.0, 3.0)));
+    }
+}
+
+/// A page with nothing on it but what is on every page has that.
+#[test]
+fn a_page_with_only_a_fixed_box_on_it_has_the_box() {
+    let only = inset_by(Position::Fixed, [Some(2.0), None, None, Some(50.0)]);
+    let only = BoxNode::element(only, vec![text("F")]);
+    let laid = laid_on_a_page(vec![only]);
+    assert_eq!(laid.pages.len(), 1);
+    assert_eq!(placed(&laid, "F"), (50.0, 2.0));
+}
+
+/// A `fixed` box with no `top` and no `bottom` is on every page where it is on the one that
+/// the flow has it on, and not as far down the page as the flow has come.
+#[test]
+fn a_fixed_box_that_states_no_place_is_where_the_flow_has_it_on_its_page() {
+    let fixed = |body: &str| {
+        let style = placed_at(Position::Fixed, None, None, Some(0.0));
+        BoxNode::element(style, vec![text(body)])
+    };
+    // Two lines to a page: on the second, under its first line, and at the top of the third.
+    let children = vec![
+        para("a"),
+        para("b"),
+        para("c"),
+        fixed("F"),
+        para("d"),
+        fixed("G"),
+        para("e"),
+    ];
+    let laid = run(&BoxNode::element(block(), children), 200.0, 30.0);
+    assert_eq!(laid.pages.len(), 3);
+    for page in &laid.pages {
+        let at = |body: &str| {
+            let run = page.runs.iter().find(|run| run.text == body);
+            run.map(|run| (run.x, run.y - BASELINE))
+        };
+        assert_eq!(at("F"), Some((190.0, 12.0)));
+        assert_eq!(at("G"), Some((190.0, 0.0)));
+    }
+}
+
+/// `css-flexbox-1` §4.1: a child that is out of the flow is no item, so there is no gap
+/// beside it and nothing goes round it, and where the flow would have it is where it would be
+/// as the only one.
+#[test]
+fn a_flex_containers_child_out_of_the_flow_is_no_item() {
+    let laid = |change: &dyn Fn(&mut ComputedStyle), others: bool| {
+        let mut container = flex_container(FlexDirection::Row, FlexWrap::NoWrap);
+        container.height = basis(100.0);
+        container.column_gap = tinker_pdf_css::property::Gap::Length(LengthPercentage::Px(10.0));
+        change(&mut container);
+        let mut children = vec![away([None; 4], "xx")];
+        if others {
+            children.insert(0, flex_item("a", 0.0, 0.0, Size::Auto));
+            children.push(flex_item("b", 0.0, 0.0, Size::Auto));
+        }
+        laid_on_a_page(vec![BoxNode::element(container, children)])
+    };
+    let between = |style: &mut ComputedStyle| {
+        style.justify_content = JustifyContent::SpaceBetween;
+        style.align_items = AlignItems::FlexEnd;
+    };
+    let two = laid(&between, true);
+    assert_eq!(placed(&two, "a"), (0.0, 88.0));
+    assert_eq!(placed(&two, "b"), (190.0, 88.0));
+    assert_eq!(placed(&two, "xx"), (0.0, 88.0));
+    assert_eq!(
+        laid(&between, true).text(),
+        "axxb",
+        "it reads where it was written"
+    );
+    let centred = |style: &mut ComputedStyle| {
+        style.justify_content = JustifyContent::Center;
+        style.align_items = AlignItems::Center;
+    };
+    for others in [true, false] {
+        assert_eq!(placed(&laid(&centred, others), "xx"), (90.0, 44.0));
+        let column = |style: &mut ComputedStyle| {
+            centred(style);
+            style.flex_direction = FlexDirection::Column;
+        };
+        assert_eq!(placed(&laid(&column, others), "xx"), (90.0, 44.0));
+        let end = |style: &mut ComputedStyle| {
+            style.justify_content = JustifyContent::FlexEnd;
+        };
+        assert_eq!(placed(&laid(&end, others), "xx"), (180.0, 0.0));
+        let reversed = |style: &mut ComputedStyle| {
+            style.flex_direction = FlexDirection::RowReverse;
+        };
+        assert_eq!(placed(&laid(&reversed, others), "xx"), (180.0, 0.0));
+    }
+}
+
+/// §11.1.1: a box that clips cuts what is placed in it, on every side, and not what is
+/// placed against a box round it.
+#[test]
+fn a_clip_cuts_what_is_placed_in_the_box() {
+    use tinker_pdf_css::property::Overflow;
+    let is_cut = |position: Position, insets: [Option<f64>; 4]| {
+        let mut style = overflowing(Overflow::Hidden);
+        style.position = position;
+        style.width = basis(50.0);
+        style.height = basis(40.0);
+        style.margin.top = px(20.0);
+        style.margin.left = px(20.0);
+        let children = vec![away(insets, "xx")];
+        let round = BoxNode::element(style, children).with_anchor(7);
+        let laid = laid_on_a_page(vec![round]);
+        !laid.pages[0].clips.is_empty()
+    };
+    let relative = Position::Relative;
+    assert!(!is_cut(relative, [Some(0.0); 4]));
+    assert!(!is_cut(relative, [None, Some(0.0), Some(0.0), None]));
+    for insets in [
+        [Some(-1.0), None, None, Some(0.0)],
+        [None, None, Some(-1.0), Some(0.0)],
+        [Some(0.0), None, None, Some(-1.0)],
+        [Some(0.0), Some(-1.0), None, None],
+    ] {
+        assert!(is_cut(relative, insets), "{insets:?}");
+        assert!(!is_cut(Position::Static, insets), "{insets:?}");
+    }
+    // And what a relative offset moves out of it, down as well as across.
+    for (top, left) in [(-3.0, 0.0), (30.0, 0.0), (0.0, -3.0)] {
+        let children = vec![BoxNode::element(
+            placed_at(relative, Some(top), Some(left), None),
+            vec![text("a")],
+        )];
+        let mut style = overflowing(Overflow::Hidden);
+        style.height = basis(40.0);
+        let round = BoxNode::element(style, children).with_anchor(7);
+        let laid = laid_on_a_page(vec![round]);
+        assert_eq!(laid.pages[0].clips.len(), 1, "{top} {left}");
+    }
+}
+
+/// A box that is measured by a height which is not known when it is met is laid out a second
+/// time, from a copy of what it holds. A nest of them to the depth cap is laid out on a thread
+/// that has the stack of one nobody asked more for, and what is in it is laid out once for
+/// each such box round it and not twice as often for each.
+#[test]
+fn a_nest_of_boxes_that_are_laid_out_again_reaches_the_depth_cap() {
+    let stack = if cfg!(debug_assertions) { 4 } else { 2 } << 20;
+    let work = || {
+        let between = inset_by(Position::Absolute, [Some(0.0), None, Some(0.0), Some(0.0)]);
+        let round = placed_at(Position::Relative, None, None, None);
+        let mut node = para("z");
+        for _ in 0..(Limits::DEFAULT.max_depth / 2 - 2) {
+            node = BoxNode::element(between.clone(), vec![node]);
+            node = BoxNode::element(round.clone(), vec![node, para("a")]);
+        }
+        let options = Options::new(200.0, 400.0);
+        let limits = Limits {
+            max_boxes: 200_000,
+            ..Limits::DEFAULT
+        };
+        let laid = layout(&node, &METRICS, &options, &limits);
+        laid.map(|laid| (placed(&laid, "z"), laid.text().len()))
+    };
+    let thread = std::thread::Builder::new().stack_size(stack).spawn(work);
+    let laid = thread.expect("a thread").join().expect("no panic");
+    let read = Limits::DEFAULT.max_depth / 2 - 1;
+    assert_eq!(laid, Ok(((0.0, 0.0), read)));
+}
+
 // ---- `css-multicol-1`, the multi-column container --------------------------
 //
 // Two hundred points of container, ten-point text, twelve-point lines

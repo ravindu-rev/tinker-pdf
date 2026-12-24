@@ -604,6 +604,24 @@ pub(crate) fn room_after(flow: &Flow, y: f64, height: f64, reached: Reached) -> 
     top + height - y
 }
 
+/// Where each page begins that [`paginate`] cuts the column into, for pages that are
+/// `height` high.
+pub(crate) fn tops(flow: &Flow, height: f64) -> Vec<f64> {
+    // `paginate` says what there is to say of the pages.
+    let mut unsaid = Vec::new();
+    let mut tops = Vec::new();
+    let mut start = (0usize, 0.0f64);
+    while start.0 < flow.items.len() {
+        let page = span(flow, start, start.0, height, true, &mut unsaid);
+        tops.push(page.origin);
+        if page.ending.next <= start {
+            break;
+        }
+        start = page.ending.next;
+    }
+    tops
+}
+
 /// Cuts a flow into pages.
 ///
 /// `budget` is charged for what a page has again of a table ([`again`]), and for the
@@ -634,10 +652,13 @@ pub(crate) fn paginate(
     // order, and they are never pushed.
     let mut placed: Vec<FloatCursor> = vec![FloatCursor::default(); flow.positioned.len()];
     if flow.items.is_empty() && flow.floats.is_empty() && flow.positioned.is_empty() {
-        // A book with nothing in it is one empty page rather than none: a
-        // caller that got zero pages would have to invent one, and inventing
-        // one is where a page of the wrong size comes from.
-        pages.push(blank(options));
+        // A book with nothing in it is one page rather than none, with what is on
+        // every page: a caller that got zero pages would have to invent one, and
+        // inventing one is where a page of the wrong size comes from.
+        let mut only = blank(options);
+        fixed(&flow, (&Copies::default(), 0), &mut only);
+        order(&mut only);
+        pages.push(only);
         return Ok(Layout { pages, warnings });
     }
 
