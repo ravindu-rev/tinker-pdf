@@ -94,7 +94,9 @@ drawn with is refused by the one that is wrong; and what the document's own clai
 not allow on its pages is refused by name and leaves them as they were: under PDF/A what
 `ArchivalProfile` refuses of a page placed in a new document, and blending and a layer
 under part 1; and under PDF/UA-1 a link, which has no place in the document's
-structure.
+structure. A colour of the markup that is seen through is no reason to refuse it: where
+the page may hold no transparency the box is put as white paper shows it, each such
+colour mixed with white by its alpha.
 
 **HTML as a tree.** `HtmlTree::read(markup)` reads markup by the readers `from_html`
 has, `HtmlTree::new()` is an empty document, and either can be changed before it is laid

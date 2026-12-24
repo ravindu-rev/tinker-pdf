@@ -118,7 +118,7 @@ use tinker_pdf_css::cascade::{Language, StyleTree};
 use tinker_pdf_css::property::{
     BackgroundSize, BorderStyle, Color, ColorStop, ComputedOffset, FeatureSetting, FontFamily,
     FontKerning, FontStyle, Gradient, GradientOffset, GradientShape, Image, ImageOrientation,
-    ImageRef, LengthPercentage, LinearDirection, Position, RadialSize, RepeatStyle, Side,
+    ImageRef, LengthPercentage, LinearDirection, Position, RadialSize, RepeatStyle, Side, Sides,
     TextDecoration, Transform, TransformOrigin,
 };
 use tinker_pdf_font::base14::Standard14;
@@ -152,6 +152,7 @@ use super::tagging::{
 };
 use super::typeface::{EmbeddedFace, FaceSet, Wanted};
 use super::xhtml::Dom;
+use crate::colour_glyphs::forbids_transparency;
 // `Placed` and not `tinker_pdf_layout::metrics::PlacedGlyph`, which is
 // imported above under that name and is a different thing: layout's is a
 // measurement and this one is a position on a page.
@@ -3691,6 +3692,15 @@ pub struct Effects {
     /// replaces the one in force rather than multiplying it — with the
     /// property and the element each is for, so a refusal can be counted.
     shadow_alphas: Vec<(u16, &'static str, u32)>,
+    /// The same for the other colours that the chapter's pages are painted in
+    /// and that are seen through, each once; `u32::MAX` for a fragment nobody
+    /// anchored.
+    tints: std::collections::BTreeSet<(u16, &'static str, u32)>,
+    /// Whether those colours are to be painted as white paper has them, each
+    /// mixed with it, for a page that nothing may be seen through on (ISO
+    /// 19005-1 6.4). A document whose builder is held to that is written so
+    /// whatever this says.
+    pub on_paper: bool,
     /// Per element, the nearest element **at or above** it whose `transform`
     /// is not `none`; following [`Effects::transformed_above`] from there
     /// gives every transform its fragments are drawn under.
@@ -3713,14 +3723,14 @@ pub struct Effects {
 
 /// What [`Effects::register`] could not register, by the property it was for,
 /// counted by element.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Refused {
     /// Elements drawn opaque that asked for `opacity`.
     pub opacity: usize,
-    /// Elements whose translucent `box-shadow` is drawn opaque.
-    pub box_shadow: usize,
-    /// Elements whose translucent `text-shadow` is drawn opaque.
-    pub text_shadow: usize,
+    /// Elements that something of is drawn opaque whose colour is not, by the
+    /// property that has the colour: a `box-shadow`, a `background-color`, the
+    /// `color` of text.
+    pub colours: BTreeMap<&'static str, usize>,
     /// Links inside a transformed element, whose active area is the run's
     /// rectangle before the transform.
     pub transform: usize,
@@ -4530,7 +4540,7 @@ impl Effects {
             ] {
                 for shadow in list {
                     let colour = shadow.color.unwrap_or(style.color);
-                    if colour.a < u8::MAX {
+                    if is_translucent(colour) {
                         shadow_alphas.push((translucent(*steps, colour), property, element));
                     }
                 }
@@ -4540,9 +4550,11 @@ impl Effects {
                     .text_shadow
                     .iter()
                     .map(|shadow| (shadow.color.unwrap_or(style.color), shadow.x, shadow.y))
+                    .filter(|(colour, _, _)| colour.a != 0)
                     .collect(),
             );
         }
+        let tints = tints_of(pages, dom, styles, &alpha);
         // Parents first, as above.
         let mut transformed_by: Vec<Option<u32>> = Vec::with_capacity(dom.nodes.len());
         let mut transformed_above: Vec<Option<u32>> = Vec::with_capacity(dom.nodes.len());
@@ -4576,6 +4588,8 @@ impl Effects {
             backgrounds: Vec::new(),
             text_shadows,
             shadow_alphas,
+            tints,
+            on_paper: false,
             transformed_by,
             transformed_above,
             transforms,
@@ -4826,12 +4840,19 @@ impl Effects {
     /// alpha — an archival profile that forbids transparency refuses every
     /// one — so the caller can say so, by element, as it says every other
     /// property it did not honour.
-    pub fn register(&self, builder: &mut DocumentBuilder) -> Refused {
+    ///
+    /// Under such a profile a colour is not asked for: it can be painted as
+    /// paper has it ([`Effects::on_paper`]), and what the writer refuses, the
+    /// document is refused for.
+    pub fn register(&mut self, builder: &mut DocumentBuilder) -> Refused {
+        self.on_paper |= forbids_transparency(builder);
+        let tints = || self.tints.iter().filter(|_| !self.on_paper);
         let mut wanted: Vec<u16> = self
             .alpha
             .iter()
             .copied()
             .chain(self.shadow_alphas.iter().map(|(steps, _, _)| *steps))
+            .chain(tints().map(|(steps, _, _)| *steps))
             .filter(|steps| f64::from(*steps) < ALPHA_STEPS)
             .collect();
         crate::sort::ascending(&mut wanted);
@@ -4840,8 +4861,11 @@ impl Effects {
         // A set and not a list: a refused alpha is every element of an
         // archival book whose inherited shadow is translucent, and a `contains`
         // per element would be quadratic in the elements.
-        let mut shadowed: std::collections::BTreeSet<(&'static str, u32)> =
+        let mut coloured: std::collections::BTreeSet<(&'static str, u32)> =
             std::collections::BTreeSet::new();
+        for (_, property, element) in self.tints.iter().filter(|_| self.on_paper) {
+            coloured.insert((property, *element));
+        }
         for steps in wanted {
             let alpha = f64::from(steps) / ALPHA_STEPS;
             let state = ExtGState {
@@ -4854,16 +4878,18 @@ impl Effects {
                 for (_, property, element) in self
                     .shadow_alphas
                     .iter()
+                    .chain(tints())
                     .filter(|(wanted, _, _)| *wanted == steps)
                 {
-                    shadowed.insert((property, *element));
+                    coloured.insert((property, *element));
                 }
             }
         }
         refused.transform = self.turned_links;
         refused.background_image = self.refused_gradients.len();
-        refused.box_shadow = shadowed.iter().filter(|(p, _)| *p == "box-shadow").count();
-        refused.text_shadow = shadowed.iter().filter(|(p, _)| *p == "text-shadow").count();
+        for (property, _) in coloured {
+            *refused.colours.entry(property).or_default() += 1;
+        }
         refused
     }
 
@@ -4899,9 +4925,66 @@ impl OnPage<'_> {
     /// [`Effects::register`].
     fn shadow_alpha(&self, page: &mut PageBuilder, anchor: Option<u32>, colour: Color) {
         if colour.a < u8::MAX {
-            let steps = translucent(self.effects.steps(anchor), colour);
-            page.set_ext_gstate(&alpha_name(steps));
+            self.set_alpha(page, anchor, colour);
         }
+    }
+
+    /// Whether what is drawn here is seen through, and by the colours alone
+    /// that it is drawn in.
+    pub(crate) fn is_tinted(&self) -> bool {
+        let effects = self.effects;
+        let is_whole = |steps: &u16| f64::from(*steps) >= ALPHA_STEPS;
+        !effects.tints.is_empty()
+            && effects.shadow_alphas.is_empty()
+            && effects.alpha.iter().all(is_whole)
+    }
+
+    /// Sets a colour's alpha over the composed opacity of the element that is
+    /// painted in it, and whether that could be done.
+    fn set_alpha(&self, page: &mut PageBuilder, anchor: Option<u32>, colour: Color) -> bool {
+        let steps = translucent(self.effects.steps(anchor), colour);
+        page.set_ext_gstate(&alpha_name(steps))
+    }
+
+    /// Fills in `colour` what `draw` writes, for a fragment anchored here, in
+    /// what [`OnPage::open`] opened for it: with nothing where the colour is
+    /// clear, as `transparent` is, and under the colour's alpha where it is
+    /// seen through.
+    fn tinted(
+        &self,
+        page: &mut PageBuilder,
+        anchor: Option<u32>,
+        colour: Color,
+        draw: impl FnOnce(&mut PageBuilder),
+    ) {
+        if colour.a != 0 {
+            let opened = self.tint(page, anchor, colour);
+            draw(page);
+            Effects::close(page, opened);
+        }
+    }
+
+    /// Sets what is filled next to `colour`, returning whether a `q` was
+    /// opened for its alpha, which has to be closed with [`Effects::close`].
+    ///
+    /// Of a clear colour it writes text rendering mode 3 (9.3.6), which has
+    /// letters and paints none of them: the text of an element whose `color`
+    /// is `transparent` is out of sight and still there to be read, searched
+    /// and copied.
+    fn tint(&self, page: &mut PageBuilder, anchor: Option<u32>, colour: Color) -> bool {
+        if colour.a == u8::MAX {
+            set_fill(page, colour);
+            return false;
+        }
+        page.raw(b"q");
+        if colour.a == 0 {
+            page.raw(b"3 Tr");
+        } else if !self.effects.on_paper && self.set_alpha(page, anchor, colour) {
+            set_fill(page, colour);
+        } else {
+            set_fill(page, on_paper(colour));
+        }
+        true
     }
 
     /// The `text-shadow` of the element a run's characters came from.
@@ -5285,6 +5368,105 @@ fn tangent(degrees: f64) -> f64 {
     turn[1] / turn[0]
 }
 
+/// The colours that a chapter's pages are painted in and that are seen
+/// through, for [`Effects::tints`].
+///
+/// Taken from what is drawn and not from the styles, which do not say what is:
+/// a first letter and a generated box have colours of their own, and a table's
+/// borders are another's where they collapse.
+fn tints_of(
+    pages: &[LayoutPage],
+    dom: &Dom,
+    styles: &StyleTree,
+    alpha: &[u16],
+) -> std::collections::BTreeSet<(u16, &'static str, u32)> {
+    let mut tints = std::collections::BTreeSet::new();
+    // A colour of the element `of`, in which something of `anchor`'s is painted.
+    let mut note_of = |of: Option<u32>, colour: Color, property, anchor: Option<u32>| {
+        if is_translucent(colour) {
+            let steps = anchor.and_then(|at| alpha.get(at as usize).copied());
+            let steps = translucent(steps.unwrap_or(ALPHA_STEPS as u16), colour);
+            tints.insert((steps, property, of.unwrap_or(u32::MAX)));
+        }
+    };
+    let sheets = pages
+        .iter()
+        .flat_map(|page| std::iter::once(page).chain(&page.repeated));
+    for sheet in sheets {
+        for fragment in &sheet.boxes {
+            let anchor = fragment.anchor;
+            // The rule between two columns is a box with the container's
+            // anchor, and its ground is the rule's colour.
+            let style = anchor.and_then(|at| styles.styles.get(at as usize));
+            let is_rule = style.is_some_and(|style| {
+                fragment.background == style.column_rule_color
+                    && fragment.background != style.background_color
+            });
+            let ground = if is_rule {
+                "column-rule-color"
+            } else {
+                "background-color"
+            };
+            note_of(anchor, fragment.background, ground, anchor);
+            for side in SIDES {
+                if is_ruled(fragment, side) {
+                    let colour = fragment.border_color.get(side);
+                    note_of(anchor, colour, "border-color", anchor);
+                }
+            }
+            if let Some(outline) = fragment.outline.filter(|outline| drawable(outline.style)) {
+                note_of(anchor, outline.color, "outline-color", anchor);
+            }
+        }
+        for run in sheet.runs.iter().filter(|run| run.painted) {
+            note_of(run.anchor, run.color, "color", run.anchor);
+            let lines = run.decorations.iter();
+            for line in lines.filter(|line| is_translucent(line.color)) {
+                let asks = asker(line, run.anchor, dom, styles);
+                note_of(asks, line.color, "color", run.anchor);
+            }
+        }
+    }
+    tints
+}
+
+/// The element whose `color` a line drawn with the text of `anchor` is in: the
+/// one that asks for it, which is the nearest, of that and those it is in,
+/// with such a line in that colour (CSS 2.2 §16.3.1).
+fn asker(line: &Decoration, anchor: Option<u32>, dom: &Dom, styles: &StyleTree) -> Option<u32> {
+    let above = |at: &usize| dom.nodes.get(*at)?.parent;
+    let mut round = std::iter::successors(anchor.map(|at| at as usize), above);
+    let asks = round.find(|at| {
+        let style = styles.styles.get(*at);
+        style.is_some_and(|style| style.text_decoration == line.line && style.color == line.color)
+    });
+    asks.and_then(|at| u32::try_from(at).ok()).or(anchor)
+}
+
+/// Whether what is painted in a colour is seen through, and there to be seen.
+fn is_translucent(colour: Color) -> bool {
+    colour.a != 0 && colour.a != u8::MAX
+}
+
+/// A translucent colour as white paper has it, opaque: what is painted where
+/// the document may not be seen through (ISO 19005-1 6.4). Over anything but
+/// paper it is not what the colour asks for, and [`Effects::register`] counts
+/// it.
+fn on_paper(colour: Color) -> Color {
+    let white = u32::from(u8::MAX);
+    let alpha = u32::from(colour.a);
+    let mixed = |part: u8| {
+        let sum = u32::from(part) * alpha + white * (white - alpha);
+        u8::try_from((sum + white / 2) / white).unwrap_or(u8::MAX)
+    };
+    Color {
+        r: mixed(colour.r),
+        g: mixed(colour.g),
+        b: mixed(colour.b),
+        a: u8::MAX,
+    }
+}
+
 /// A translucent colour's alpha over an element's composed opacity, in steps.
 fn translucent(steps: u16, colour: Color) -> u16 {
     (f64::from(steps) * f64::from(colour.a) / f64::from(u8::MAX)).round() as u16
@@ -5540,6 +5722,7 @@ fn draw_sheet(
                 None,
                 frame,
                 fonts,
+                effects,
                 fonts.context_of(run),
                 fonts.drawing_of(run),
             );
@@ -5632,7 +5815,7 @@ fn draw_outlines(
     as_decoration(page, is_tagged, |page| {
         for fragment in outlined() {
             let opened = effects.open(page, fragment.anchor, false);
-            draw_outline(page, fragment, frame);
+            draw_outline(page, fragment, frame, effects);
             Effects::close(page, opened);
         }
     });
@@ -5670,7 +5853,7 @@ pub(crate) fn artifact_or_run(
     // The run's characters are its element's content, so its own clip cuts
     // them — a marker hung outside an `overflow: hidden` list item included.
     let opened = effects.open(page, run.anchor, true);
-    let refused = draw_run(builder, page, run, place, frame, fonts);
+    let refused = draw_run(builder, page, run, place, frame, fonts, effects);
     Effects::close(page, opened);
     if run.generated {
         page.raw(b"EMC");
@@ -5738,10 +5921,9 @@ fn draw_box(
     }
     let rect = (x, top - height, width, height);
     draw_shadows(page, fragment, rect, [(0.0, 0.0); 4], false, effects);
-    if fragment.background.a != 0 {
-        set_fill(page, fragment.background);
+    effects.tinted(page, fragment.anchor, fragment.background, |page| {
         fill(page, x, top - height, width, height);
-    }
+    });
     if let Some(plan) = image {
         let area = format!("{x} {} {width} {height} re", top - height);
         draw_background_image(page, plan, &area);
@@ -5751,14 +5933,24 @@ fn draw_box(
     // path, because CSS's border box is defined by its **edges** and a stroke
     // is centred on a path: a one-pixel stroke round the border box would put
     // half a pixel outside it on all four sides.
+    //
+    // The rectangles of two sides are both over the corner between them, where
+    // a colour that is seen through would be painted twice.
     let widths = &fragment.border_width;
-    let styles = &fragment.border_style;
     let colours = &fragment.border_color;
-    for side in [Side::Top, Side::Right, Side::Bottom, Side::Left] {
-        let thickness = widths.get(side) * PX_TO_PT;
-        if thickness <= 0.0 || !drawable(styles.get(side)) {
+    if is_seen_through(fragment) {
+        for (colour, region) in border_regions(fragment, rect) {
+            effects.tinted(page, fragment.anchor, colour, |page| {
+                page.raw(format!("{region}f").as_bytes());
+            });
+        }
+        return;
+    }
+    for side in SIDES {
+        if !is_ruled(fragment, side) {
             continue;
         }
+        let thickness = widths.get(side) * PX_TO_PT;
         set_fill(page, colours.get(side));
         let (bx, by, bw, bh) = match side {
             Side::Top => (x, top - thickness, width, thickness),
@@ -5767,6 +5959,83 @@ fn draw_box(
             Side::Right => (x + width - thickness, top - height, thickness, height),
         };
         fill(page, bx, by, bw, bh);
+    }
+}
+
+/// The four sides of a box, in the order its borders are drawn in.
+const SIDES: [Side; 4] = [Side::Top, Side::Right, Side::Bottom, Side::Left];
+
+/// Whether a box has a border on one side that puts ink on the page.
+fn is_ruled(fragment: &BoxFragment, side: Side) -> bool {
+    fragment.border_width.get(side) > 0.0 && drawable(fragment.border_style.get(side))
+}
+
+/// Whether a side of a box's border is in a colour that is not opaque.
+fn is_seen_through(fragment: &BoxFragment) -> bool {
+    let mut ruled = SIDES.iter().filter(|side| is_ruled(fragment, **side));
+    ruled.any(|side| fragment.border_color.get(*side).a < u8::MAX)
+}
+
+/// A border's sides, each as its colour and the path of its own region
+/// ([`side_region`]), so that no point of it is in two of them. Of one that is
+/// seen through ([`is_seen_through`]) the sides of a colour are one path, and
+/// nothing shows where they meet.
+fn border_regions(fragment: &BoxFragment, rect: (f64, f64, f64, f64)) -> Vec<(Color, String)> {
+    let inner = padding_box(&fragment.border_width, rect);
+    let is_joined = is_seen_through(fragment);
+    let mut regions: Vec<(Color, String)> = Vec::new();
+    for side in SIDES {
+        let region = side_region(side, rect, inner);
+        if !is_ruled(fragment, side) || !region.iter().all(|at| finite(&[at.0, at.1])) {
+            continue;
+        }
+        let [a, b, c, d] = region;
+        let path = format!(
+            "{} {} m {} {} l {} {} l {} {} l h ",
+            a.0, a.1, b.0, b.1, c.0, c.1, d.0, d.1
+        );
+        let colour = fragment.border_color.get(side);
+        let mut told = regions.iter_mut();
+        match told.find(|(of, _)| is_joined && *of == colour) {
+            Some((_, whole)) => whole.push_str(&path),
+            None => regions.push((colour, path)),
+        }
+    }
+    regions
+}
+
+/// The padding box of the border box `(left, bottom, width, height)`, in page
+/// points, as such a rectangle.
+fn padding_box(
+    widths: &Sides<f64>,
+    (left, bottom, width, height): (f64, f64, f64, f64),
+) -> (f64, f64, f64, f64) {
+    let [top, right, below, before] =
+        [widths.top, widths.right, widths.bottom, widths.left].map(|width| width * PX_TO_PT);
+    (
+        left + before,
+        bottom + below,
+        (width - before - right).max(0.0),
+        (height - top - below).max(0.0),
+    )
+}
+
+/// One side of a border: its outer edge, and the two diagonals from the box's
+/// corners to the padding box's, `inner`, which is where `css-backgrounds-3`
+/// §5.4 puts the transition between two sides. All four go round the same way.
+fn side_region(
+    side: Side,
+    (left, bottom, width, height): (f64, f64, f64, f64),
+    inner: (f64, f64, f64, f64),
+) -> [(f64, f64); 4] {
+    let (right, top) = (left + width, bottom + height);
+    let (il, ib) = (inner.0, inner.1);
+    let (ir, it) = (il + inner.2, ib + inner.3);
+    match side {
+        Side::Top => [(left, top), (right, top), (ir, it), (il, it)],
+        Side::Right => [(right, top), (right, bottom), (ir, ib), (ir, it)],
+        Side::Bottom => [(right, bottom), (left, bottom), (il, ib), (ir, ib)],
+        Side::Left => [(left, bottom), (left, top), (il, it), (il, ib)],
     }
 }
 
@@ -5833,7 +6102,7 @@ fn draw_shadows(
         .rev()
         .filter(|shadow| shadow.inset == inset)
     {
-        let Some(colour) = shadow.color else {
+        let Some(colour) = shadow.color.filter(|colour| colour.a != 0) else {
             continue;
         };
         let (dx, dy, spread) = (
@@ -6004,16 +6273,13 @@ fn draw_rounded_box(
     image: Option<&Plan>,
     effects: &OnPage<'_>,
 ) {
-    let (left, bottom, width, height) = rect;
-    let (right, top) = (left + width, bottom + height);
     let outer: [(f64, f64); 4] = fragment
         .radius
         .map(|(horizontal, vertical)| (horizontal * PX_TO_PT, vertical * PX_TO_PT));
     draw_shadows(page, fragment, rect, outer, false, effects);
-    if fragment.background.a != 0 {
-        set_fill(page, fragment.background);
+    effects.tinted(page, fragment.anchor, fragment.background, |page| {
         page.raw(format!("{} f", rounded_path(rect, outer)).as_bytes());
-    }
+    });
     // §5.3: the background is clipped to the curve, the image with it.
     if let Some(plan) = image {
         draw_background_image(page, plan, &rounded_path(rect, outer));
@@ -6026,12 +6292,7 @@ fn draw_rounded_box(
         widths.bottom * PX_TO_PT,
         widths.left * PX_TO_PT,
     );
-    let inner_rect = (
-        left + bl,
-        bottom + bb,
-        (width - bl - br).max(0.0),
-        (height - bt - bb).max(0.0),
-    );
+    let inner_rect = padding_box(widths, rect);
     // §5.3: the padding edge's radius is the border edge's less the border's
     // width, per axis.
     let inner = [
@@ -6045,29 +6306,10 @@ fn draw_rounded_box(
         rounded_path(rect, outer),
         rounded_path(inner_rect, inner)
     );
-    let (il, ib, iw, ih) = inner_rect;
-    let (ir, it) = (il + iw, ib + ih);
-    for side in [Side::Top, Side::Right, Side::Bottom, Side::Left] {
-        if widths.get(side) <= 0.0 || !drawable(fragment.border_style.get(side)) {
-            continue;
-        }
-        // The side's own region: its outer edge, and the two diagonals from
-        // the box's corners to the padding box's.
-        let polygon = match side {
-            Side::Top => [(left, top), (right, top), (ir, it), (il, it)],
-            Side::Right => [(right, top), (right, bottom), (ir, ib), (ir, it)],
-            Side::Bottom => [(right, bottom), (left, bottom), (il, ib), (ir, ib)],
-            Side::Left => [(left, bottom), (left, top), (il, it), (il, ib)],
-        };
-        let [a, b, c, d] = polygon;
-        set_fill(page, fragment.border_color.get(side));
-        page.raw(
-            format!(
-                "q {} {} m {} {} l {} {} l {} {} l h W n {ring} Q",
-                a.0, a.1, b.0, b.1, c.0, c.1, d.0, d.1
-            )
-            .as_bytes(),
-        );
+    for (colour, region) in border_regions(fragment, rect) {
+        effects.tinted(page, fragment.anchor, colour, |page| {
+            page.raw(format!("q {region}W n {ring} Q").as_bytes());
+        });
     }
 }
 
@@ -6077,7 +6319,12 @@ fn draw_rounded_box(
 /// **Rectangular around a rounded box.** §5 leaves it to the user agent
 /// whether an outline follows `border-radius`, and this one draws the
 /// rectangle, which is what CSS 2.1's outline was.
-fn draw_outline(page: &mut PageBuilder, fragment: &BoxFragment, frame: &Frame) {
+fn draw_outline(
+    page: &mut PageBuilder,
+    fragment: &BoxFragment,
+    frame: &Frame,
+    effects: &OnPage<'_>,
+) {
     let Some(outline) = fragment.outline else {
         return;
     };
@@ -6093,24 +6340,33 @@ fn draw_outline(page: &mut PageBuilder, fragment: &BoxFragment, frame: &Frame) {
     if !finite(&[left, top, width, height, thickness]) {
         return;
     }
-    if width <= 2.0 * thickness || height <= 2.0 * thickness {
-        // An offset negative enough to turn the outline inside out draws the
-        // whole rectangle.
-        set_fill(page, outline.color);
-        fill(page, left, top - height, width.max(0.0), height.max(0.0));
-        return;
-    }
-    set_fill(page, outline.color);
-    fill(page, left, top - thickness, width, thickness);
-    fill(page, left, top - height, width, thickness);
-    fill(page, left, top - height, thickness, height);
-    fill(
-        page,
-        left + width - thickness,
-        top - height,
-        thickness,
-        height,
-    );
+    effects.tinted(page, fragment.anchor, outline.color, |page| {
+        if width <= 2.0 * thickness || height <= 2.0 * thickness {
+            // An offset negative enough to turn the outline inside out draws
+            // the whole rectangle.
+            fill(page, left, top - height, width.max(0.0), height.max(0.0));
+            return;
+        }
+        if outline.color.a < u8::MAX {
+            // Two of the four bands are over each corner, which would show it
+            // painted twice: one ring instead.
+            let (within, above) = (left + thickness, top - height + thickness);
+            let (across, up) = (width - 2.0 * thickness, height - 2.0 * thickness);
+            let outer = format!("{left} {} {width} {height} re", top - height);
+            page.raw(format!("{outer} {within} {above} {across} {up} re f*").as_bytes());
+            return;
+        }
+        fill(page, left, top - thickness, width, thickness);
+        fill(page, left, top - height, width, thickness);
+        fill(page, left, top - height, thickness, height);
+        fill(
+            page,
+            left + width - thickness,
+            top - height,
+            thickness,
+            height,
+        );
+    });
 }
 
 /// Draws one replaced element's picture into its content box.
@@ -7074,6 +7330,7 @@ fn draw_run(
     place: Option<usize>,
     frame: &Frame,
     fonts: &Fonts<'_>,
+    effects: &OnPage<'_>,
 ) -> usize {
     draw_run_against(
         builder,
@@ -7082,6 +7339,7 @@ fn draw_run(
         place,
         frame,
         fonts,
+        effects,
         fonts.context_of(run),
         fonts.drawing_of(run),
     )
@@ -7107,6 +7365,7 @@ fn draw_run_against(
     place: Option<usize>,
     frame: &Frame,
     fonts: &Fonts<'_>,
+    effects: &OnPage<'_>,
     (before, after): (String, String),
     drawing: Drawing,
 ) -> usize {
@@ -7115,20 +7374,28 @@ fn draw_run_against(
     let mut x = run.x;
     let mut refused = 0usize;
 
-    set_fill(page, run.color);
     if let Some(height) = rule_height(run) {
         let (width, height) = (run.width * PX_TO_PT, height * PX_TO_PT);
-        fill(page, frame.x(run.x), frame.y(run.y), width, height);
+        effects.tinted(page, run.anchor, run.color, |page| {
+            fill(page, frame.x(run.x), frame.y(run.y), width, height);
+        });
         return refused;
     }
+    // Closed behind the letters: a line drawn with them has a colour of its
+    // own, which need not be seen through as theirs is.
+    let opened = effects.tint(page, run.anchor, run.color);
     match grown(run, fonts.faces()) {
         Some(Grown::Glyphs(index, glyphs)) => {
-            return draw_grown(builder, page, run, index, &glyphs, frame, fonts);
+            refused += draw_grown(builder, page, run, index, &glyphs, frame, fonts);
+            Effects::close(page, opened);
+            return refused;
         }
         Some(Grown::Characters(pieces)) => {
+            // Runs, each of which sets the colour for itself.
+            Effects::close(page, opened);
             page.begin_stated(&run.text);
             for piece in &pieces {
-                refused += draw_run(builder, page, piece, None, frame, fonts);
+                refused += draw_run(builder, page, piece, None, frame, fonts, effects);
             }
             page.end_stated();
             return refused;
@@ -7137,7 +7404,8 @@ fn draw_run_against(
     }
     if super::math_face::is_symbol(run) {
         draw_symbol(page, run, frame, fonts, size);
-        decorate(page, run, frame, run.x + run.width);
+        Effects::close(page, opened);
+        decorate(page, run, frame, run.x + run.width, effects);
         return refused;
     }
     // A run whose line [`Fonts::set_readings`] read back is written as it
@@ -7148,7 +7416,8 @@ fn draw_run_against(
             for object in objects {
                 flush(page, object, size, run, frame);
             }
-            decorate(page, run, frame, *end);
+            Effects::close(page, opened);
+            decorate(page, run, frame, *end, effects);
             return refused;
         }
     }
@@ -7181,7 +7450,8 @@ fn draw_run_against(
         }
     }
 
-    decorate(page, run, frame, x);
+    Effects::close(page, opened);
+    decorate(page, run, frame, x, effects);
     refused
 }
 
@@ -10724,7 +10994,13 @@ fn flush_object(
 /// The lines that are drawn with a run, `text-decoration`'s, each as a filled
 /// rectangle at the position CSS 2.2 §16.3.1 leaves to the user agent: from the
 /// baseline, in the colour and by the letters of the element that asks for it.
-fn decorate(page: &mut PageBuilder, run: &TextRun, frame: &Frame, end_px: f64) {
+fn decorate(
+    page: &mut PageBuilder,
+    run: &TextRun,
+    frame: &Frame,
+    end_px: f64,
+    effects: &OnPage<'_>,
+) {
     let width = (end_px - run.x).max(0.0) * PX_TO_PT;
     if width <= 0.0 {
         return;
@@ -10742,8 +11018,9 @@ fn decorate(page: &mut PageBuilder, run: &TextRun, frame: &Frame, end_px: f64) {
             TextDecoration::LineThrough => baseline + size * 0.25,
             TextDecoration::None => continue,
         };
-        set_fill(page, decoration.color);
-        fill(page, frame.x(run.x), y, width, thickness);
+        effects.tinted(page, run.anchor, decoration.color, |page| {
+            fill(page, frame.x(run.x), y, width, thickness);
+        });
     }
 }
 

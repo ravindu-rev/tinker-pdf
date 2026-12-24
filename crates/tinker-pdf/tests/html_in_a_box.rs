@@ -895,26 +895,28 @@ fn a_box_is_read_as_its_markup_on_pages_is() {
     assert_eq!(marks, 3, "two markers and a shadow");
 }
 
+/// A page of a document that claims to keep to a part of ISO 19005, and does.
+fn archival(part: ArchivalPart) -> Document {
+    let mut builder = DocumentBuilder::archival(ArchivalProfile {
+        part,
+        level: (part != ArchivalPart::Four).then_some(ArchivalLevel::B),
+        destination_profile: pdfa_support::srgb_like(),
+        destination_space: DeviceSpace::Rgb,
+        output_condition: "Custom".to_owned(),
+        language: None,
+    });
+    builder.add_page(SIZE.0, SIZE.1, |page| {
+        page.fill_rect(9.0, 9.0, 9.0, 9.0, 0.5)
+    });
+    let made = builder.finish_archival().expect("nothing is refused");
+    authored("an archival page", made)
+}
+
 /// **What the document claims of itself stays true**: what its part of ISO 19005, or
 /// ISO 14289-1, does not allow on its pages is refused, and with anything else in a
 /// box it breaks no rule that it kept.
 #[test]
 fn a_box_keeps_what_the_document_claims() {
-    let archival = |part: ArchivalPart| {
-        let mut builder = DocumentBuilder::archival(ArchivalProfile {
-            part,
-            level: (part != ArchivalPart::Four).then_some(ArchivalLevel::B),
-            destination_profile: pdfa_support::srgb_like(),
-            destination_space: DeviceSpace::Rgb,
-            output_condition: "Custom".to_owned(),
-            language: None,
-        });
-        builder.add_page(SIZE.0, SIZE.1, |page| {
-            page.fill_rect(9.0, 9.0, 9.0, 9.0, 0.5)
-        });
-        let made = builder.finish_archival().expect("nothing is refused");
-        authored("an archival page", made)
-    };
     let put = |document: &Document, how: &HtmlBox, markup: &str, layered: bool| {
         let mut editor = document.editor();
         let mut how = how.clone();
@@ -995,6 +997,49 @@ fn a_box_keeps_what_the_document_claims() {
     );
     assert!(kinds(&made).is_empty(), "{:?}", kinds(&made));
     assert!(content(&made, 0).contains("/Artifact"));
+}
+
+/// **A colour that is seen through is put on every page**: on one that nothing may be
+/// seen through on, it is the opaque colour that white paper shows there (ISO 19005-1
+/// 6.4), and the document is still what it claims to be.
+#[test]
+fn a_translucent_colour_is_as_paper_has_it_where_nothing_is_seen_through() {
+    let markup = r#"<div style="height: 80px; background-color: rgba(255, 0, 0, 0.5);
+border: 8px solid rgba(0, 0, 255, 0.25); color: transparent"></div>"#;
+    let made = laid(&HtmlBox::new(PLACE), markup, "body { margin: 0 }");
+    let mut seen = Vec::new();
+    for part in [ArchivalPart::One, ArchivalPart::Two] {
+        let document = placed("a tint on an archival page", &archival(part), &made, 0);
+        let verdict = document.validate_pdfa();
+        assert!(verdict.findings.is_empty(), "{:?}", verdict.findings);
+        let cos = document.cos();
+        let objects = (1..=cos.max_object_number()).filter_map(|number| {
+            let object = cos.get(ObjRef::new(number, 0)).ok()?;
+            Some(object.as_dict()?.contains_key(cos.intern(b"ca")))
+        });
+        let is_blended = objects.into_iter().any(|states_an_alpha| states_an_alpha);
+        assert_eq!(is_blended, part != ArchivalPart::One, "{part:?}");
+        let picture = drawn(&document, 0);
+        // The box's corner is 40 across and 310 up a page that is 400 high.
+        seen.push([(80, 120), (120, 92)].map(|(x, y)| pixel(&picture, x, y)));
+    }
+    let [[ground, side], [blended_ground, blended_side]] = seen[..] else {
+        unreachable!()
+    };
+    let near = |a: (u8, u8, u8), b: (u8, u8, u8)| {
+        let parts = [(a.0, b.0), (a.1, b.1), (a.2, b.2)];
+        parts.iter().all(|(a, b)| a.abs_diff(*b) <= 1)
+    };
+    assert!(
+        near(ground, (255, 127, 127)) && near(ground, blended_ground),
+        "{seen:?}"
+    );
+    // A border is over the ground of its own box, which it is seen through to: over
+    // paper alone where it is mixed with that.
+    assert!(
+        near(side, (191, 191, 255)) && !near(side, blended_side),
+        "{seen:?}"
+    );
 }
 
 /// A page that keeps to PDF/UA-1, and claims to.

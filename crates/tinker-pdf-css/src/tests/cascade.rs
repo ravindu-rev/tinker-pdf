@@ -861,6 +861,75 @@ fn the_unsupported_census_counts_elements_reached() {
     assert_eq!(tree_styles.report.unsupported, vec![("box-shadow", 3)]);
 }
 
+/// **An element is one element, however many of its declarations name a
+/// property**: a prefixed spelling beside the plain one, a second rule, a
+/// `::before` that says it twice of itself.
+#[test]
+fn the_unsupported_census_counts_an_element_once() {
+    let nodes = tree(&[("p", None), ("h1", Some(0))]);
+    let parsed = sheet(
+        "p, h1 { -webkit-background-clip: text; background-clip: text } \
+         h1 { background-clip: padding-box; filter: none } \
+         h1::before { content: 'x'; filter: none; filter: blur(2px) }",
+    );
+    let limits = Limits::DEFAULT;
+    let mut budget = Budget::new(&limits);
+    let styled = cascade(&[(Origin::Author, &parsed)], &nodes, &limits, &mut budget)
+        .expect("under every cap");
+    assert_eq!(
+        styled.report.unsupported,
+        vec![("background-clip", 2), ("filter", 2)],
+        "two elements, and an element and its generated box"
+    );
+}
+
+/// **A clear colour beside a background that is clipped to the text is
+/// refused with the clip** (`css-backgrounds-4`, `background-clip: text`):
+/// the two ask for one thing, the background through the letters, and text
+/// that had the colour alone would be text nobody sees. It has the colour it
+/// has without them. Any other colour, and a clear one with no such clip, is
+/// what it says.
+#[test]
+fn clear_text_over_a_background_clipped_to_it_is_refused_with_the_clip() {
+    let nodes = tree(&[("div", None), ("p", Some(0))]);
+    let clear = Color {
+        r: 0,
+        g: 0,
+        b: 0,
+        a: 0,
+    };
+    let colour = |rule: &str| {
+        let found = styles(&format!("div {{ color: red }} {rule}"), &nodes);
+        found[1].color
+    };
+    for (rule, expected) in [
+        ("p { background-clip: text; color: transparent }", red()),
+        ("p { -webkit-background-clip: text; color: #0000 }", red()),
+        (
+            "p { background: linear-gradient(red, blue) text; color: transparent }",
+            red(),
+        ),
+        (
+            "p { color: blue } p { background-clip: border-box, TEXT; color: transparent }",
+            blue(),
+        ),
+        ("p { background-clip: text; color: blue }", blue()),
+        ("p { background-clip: text }", red()),
+        ("p { color: transparent }", clear),
+        (
+            "p { background-clip: content-box; color: transparent }",
+            clear,
+        ),
+        // The strongest of them says how it is clipped.
+        (
+            "p { background-clip: text; background-clip: border-box; color: transparent }",
+            clear,
+        ),
+    ] {
+        assert_eq!(colour(rule), expected, "{rule}");
+    }
+}
+
 /// **`direction` inherits and `unicode-bidi` does not, and a right-to-left
 /// element this layout sets left to right is counted against `direction`**
 /// (`css-writing-modes-3` §2.1, §2.2).

@@ -1107,6 +1107,7 @@ pub fn synthesise(
         limits,
         &mut warnings,
         language,
+        false,
     );
 
     let entries = outline(book, package, &chapters, limits, total_pages);
@@ -1656,31 +1657,26 @@ impl Composed {
         Some(of(reading, page, &effects.on(page, &chapter.frame, 0)))
     }
 
+    /// Whether what is drawn of its first page is seen through, and by the
+    /// colours alone that it is drawn in.
+    pub(crate) fn is_tinted(&self) -> bool {
+        self.page(|_, _, on| on.is_tinted()).unwrap_or(false)
+    }
+
     /// Writes it into `builder`: pass 4 of [`synthesise`], and the pages.
     pub(crate) fn write<R: read::Resources + ?Sized>(
-        mut self,
+        &mut self,
         resources: &mut R,
         builder: &mut DocumentBuilder,
         limits: &Limits,
     ) -> Laid {
-        let (pages, total_pages) = write_chapters(
-            resources,
-            builder,
-            &mut self.chapters,
-            &self.faces,
-            &self.census,
-            &self.passed,
-            self.page,
-            limits,
-            &mut self.warnings,
-            // A loose document has no package to state a document language: its
-            // own `<html lang>` reaches the elements at its top instead.
-            None,
-        );
+        let mut warnings = std::mem::take(&mut self.warnings);
+        let written = self.written(resources, builder, limits, false, &mut warnings);
+        let (pages, total_pages) = written;
         let (shaping_plans, shaping_indexes) = shaping_built(&self.faces);
         Laid {
             defect: self.defect(),
-            warnings: self.warnings,
+            warnings,
             pages,
             cost: BookCost {
                 pages: total_pages,
@@ -1689,6 +1685,44 @@ impl Composed {
                 ..self.cost
             },
         }
+    }
+
+    /// Writes it into `builder` as it is on pages that nothing may be seen
+    /// through on: a colour that is, as white paper has it
+    /// ([`paint::Effects::on_paper`]). What was tolerated in it is what
+    /// [`Composed::write`] has.
+    pub(crate) fn write_on_paper<R: read::Resources + ?Sized>(
+        &mut self,
+        resources: &mut R,
+        builder: &mut DocumentBuilder,
+        limits: &Limits,
+    ) {
+        self.written(resources, builder, limits, true, &mut Vec::new());
+    }
+
+    fn written<R: read::Resources + ?Sized>(
+        &mut self,
+        resources: &mut R,
+        builder: &mut DocumentBuilder,
+        limits: &Limits,
+        on_paper: bool,
+        warnings: &mut Vec<ArchiveWarning>,
+    ) -> (Vec<PageOrigin>, usize) {
+        write_chapters(
+            resources,
+            builder,
+            &mut self.chapters,
+            &self.faces,
+            &self.census,
+            &self.passed,
+            self.page,
+            limits,
+            warnings,
+            // A loose document has no package to state a document language: its
+            // own `<html lang>` reaches the elements at its top instead.
+            None,
+            on_paper,
+        )
     }
 }
 
@@ -2090,7 +2124,9 @@ fn lay_chapters(
 /// `builder` arrives with whatever document information the caller has already
 /// set, and leaves holding every page; `page` is the box a placeholder page is
 /// drawn at. Returns where each page came from and how many there are.
-/// `language` is what the catalog's `/Lang` says, when the caller set one.
+/// `language` is what the catalog's `/Lang` says, when the caller set one, and
+/// `on_paper` whether the pages are for where nothing may be seen through
+/// ([`paint::Effects::on_paper`]).
 #[allow(clippy::too_many_arguments)]
 fn write_chapters<R: read::Resources + ?Sized>(
     resources: &mut R,
@@ -2103,6 +2139,7 @@ fn write_chapters<R: read::Resources + ?Sized>(
     limits: &Limits,
     warnings: &mut Vec<ArchiveWarning>,
     language: Option<&str>,
+    on_paper: bool,
 ) -> (Vec<PageOrigin>, usize) {
     let metrics = BookMetrics::with(faces);
     let mut at = 0usize;
@@ -2357,10 +2394,12 @@ fn write_chapters<R: read::Resources + ?Sized>(
             },
             &mut patterns,
         );
+        effects.on_paper = on_paper;
         let refused = effects.register(builder);
         refused_effects.opacity += refused.opacity;
-        refused_effects.box_shadow += refused.box_shadow;
-        refused_effects.text_shadow += refused.text_shadow;
+        for (property, elements) in refused.colours {
+            *refused_effects.colours.entry(property).or_default() += elements;
+        }
         refused_effects.transform += refused.transform;
         refused_effects.background_image += refused.background_image;
         // The elements a structure is written of: none of a box that is put on
@@ -2487,19 +2526,19 @@ fn write_chapters<R: read::Resources + ?Sized>(
             runs: unwritable_runs,
         });
     }
-    // An alpha the writer refused — a profile that forbids transparency — is an
-    // `opacity`, or a translucent shadow colour, this document does not
+    // An alpha that cannot be written — a profile that forbids transparency —
+    // is an `opacity`, or the colour of some property, this document does not
     // honour, counted by element as the cascade counts every other one; a
     // link under a transform keeps its untransformed active area; and a
     // gradient whose numbers are not finite, or whose shading the writer
     // refused, is not drawn.
-    for (property, elements) in [
-        ("opacity", refused_effects.opacity),
-        ("box-shadow", refused_effects.box_shadow),
-        ("text-shadow", refused_effects.text_shadow),
-        ("transform", refused_effects.transform),
-        ("background-image", refused_effects.background_image),
-    ] {
+    for (property, elements) in std::iter::once(("opacity", refused_effects.opacity))
+        .chain(refused_effects.colours)
+        .chain([
+            ("transform", refused_effects.transform),
+            ("background-image", refused_effects.background_image),
+        ])
+    {
         if elements > 0 {
             warnings.push(ArchiveWarning::UnimplementedProperty { property, elements });
         }

@@ -75,34 +75,76 @@ fn tokens(doc: &Document) -> Vec<String> {
         .collect()
 }
 
-/// Every `gs` on the first page, as the `(/ca, /CA)` its resource states, in
-/// the order the stream applies them.
-fn alphas(doc: &Document) -> Vec<(f64, f64)> {
+/// The `(/ca, /CA)` of the graphics state that the first page's `/name` is.
+fn alpha_of(doc: &Document, name: &str) -> (f64, f64) {
     let cos = doc.cos();
     let pages = tinker_pdf_cos::pages::collect(cos);
     let page = pages.first().expect("a page");
     let resources = page.resources.as_ref().expect("the page has resources");
     let states = cos.resolve_key(resources, cos.intern(b"ExtGState"));
+    let states = states.as_dict().expect("an /ExtGState dictionary");
+    let name = name.trim_start_matches('/');
+    let state = cos.resolve_key(states, cos.intern(name.as_bytes()));
+    let state = state
+        .as_dict()
+        .expect("the `gs` names a resource the page holds");
+    let read = |key: &[u8]| {
+        state
+            .get(cos.intern(key))
+            .and_then(|value| value.as_number())
+            .expect("an alpha")
+    };
+    (read(b"ca"), read(b"CA"))
+}
+
+/// Every `gs` on the first page, as the `(/ca, /CA)` its resource states, in
+/// the order the stream applies them.
+fn alphas(doc: &Document) -> Vec<(f64, f64)> {
     let words = tokens(doc);
+    let named = words.windows(2).filter(|pair| pair[1] == "gs");
+    named.map(|pair| alpha_of(doc, &pair[0])).collect()
+}
+
+/// Something that the first page's stream paints: the operator, and what of
+/// the graphics state it is painted by.
+#[derive(Clone, Debug, PartialEq)]
+struct Ink {
+    operator: String,
+    colour: [f64; 3],
+    /// The `/ca` in force.
+    alpha: f64,
+    /// False of text in rendering mode 3, which paints nothing (9.3.6).
+    is_seen: bool,
+}
+
+/// Everything the first page's stream paints, in order. Its `q`s and its `Q`s
+/// are pairs.
+fn inks(doc: &Document) -> Vec<Ink> {
+    let words = tokens(doc);
+    let number = |at: usize| words[at].parse::<f64>().expect("a number");
+    let mut state = Ink {
+        operator: String::new(),
+        colour: [0.0; 3],
+        alpha: 1.0,
+        is_seen: true,
+    };
+    let mut saved = Vec::new();
     let mut out = Vec::new();
     for (at, word) in words.iter().enumerate() {
-        if word != "gs" || at == 0 {
-            continue;
+        match word.as_str() {
+            "q" => saved.push(state.clone()),
+            "Q" => state = saved.pop().expect("a `q` before it"),
+            "rg" => state.colour = [at - 3, at - 2, at - 1].map(number),
+            "gs" => state.alpha = alpha_of(doc, &words[at - 1]).0,
+            "Tr" => state.is_seen = words[at - 1] != "3",
+            "f" | "f*" | "Tj" | "TJ" => out.push(Ink {
+                operator: word.clone(),
+                ..state.clone()
+            }),
+            _ => {}
         }
-        let name = words[at - 1].trim_start_matches('/');
-        let states = states.as_dict().expect("an /ExtGState dictionary");
-        let state = cos.resolve_key(states, cos.intern(name.as_bytes()));
-        let state = state
-            .as_dict()
-            .expect("the `gs` names a resource the page holds");
-        let read = |key: &[u8]| {
-            state
-                .get(cos.intern(key))
-                .and_then(|value| value.as_number())
-                .expect("an alpha")
-        };
-        out.push((read(b"ca"), read(b"CA")));
     }
+    assert!(saved.is_empty(), "every `q` has its `Q`: {words:?}");
     out
 }
 
@@ -944,6 +986,260 @@ fn a_translucent_shadow_is_its_alpha_times_the_elements_opacity() {
         (found[1].0 - expected).abs() <= 0.5e-4 && found[1].0 == found[1].1,
         "{found:?} against {expected}"
     );
+}
+
+// ---- colours that are seen through ----------------------------------------------
+
+/// The colour that these tests look for, as an `rg` states it.
+const PAINTED: [f64; 3] = [1.0, 0.0, 0.0];
+
+/// Whether an alpha is `0.5`'s over an opacity: the byte 128, as `css-color-4`
+/// rounds it, in the ten-thousandths that an alpha is written in.
+fn is_half(alpha: f64, opacity: f64) -> bool {
+    (alpha - opacity * 128.0 / 255.0).abs() <= 0.5e-4
+}
+
+/// **What is painted in a translucent colour is painted at its alpha**,
+/// whichever property has the colour and whatever is painted in it: a ground,
+/// a border, an outline, a rule between columns, letters and the lines drawn
+/// with them. Nothing is counted, and an opaque colour asks for no alpha.
+#[test]
+fn a_translucent_colour_is_painted_at_its_alpha() {
+    let empty = "<div></div>";
+    let cells = "<table><tr><td>a</td><td>b</td></tr></table>";
+    let columns = "<div><p>one</p><p>two</p></div>";
+    for (style, body) in [
+        ("div { height: 40px; background-color: INK }", empty),
+        (
+            "div { height: 40px; border-radius: 9px; background: INK }",
+            empty,
+        ),
+        ("div { height: 40px; border: 4px solid INK }", empty),
+        ("div { height: 40px; border-bottom: 4px solid INK }", empty),
+        (
+            "div { height: 40px; border-radius: 9px; border: 4px solid INK }",
+            empty,
+        ),
+        ("div { height: 40px; outline: 4px solid INK }", empty),
+        (
+            "div { height: 9px; outline: 4px solid INK; outline-offset: -8px }",
+            empty,
+        ),
+        (
+            "table { border-collapse: collapse } td { border: 2px solid INK }",
+            cells,
+        ),
+        (
+            "div { height: 20px; columns: 2; column-rule: 2px solid INK }",
+            columns,
+        ),
+        ("p { color: INK }", "<p>Faded</p>"),
+        ("p::first-letter { color: INK }", "<p>Faded</p>"),
+        (
+            "p::before { content: 'New '; color: INK }",
+            "<p>and faded</p>",
+        ),
+        ("li { color: INK }", "<ul><li>Faded</li></ul>"),
+        ("u { color: INK }", "<p>not <u>this</u></p>"),
+        (
+            "a { color: INK }",
+            r#"<p><a href="http://example.org/">there</a></p>"#,
+        ),
+    ] {
+        let faded = open(&style.replace("INK", "rgba(255, 0, 0, 0.5)"), body);
+        let (red, others): (Vec<Ink>, Vec<Ink>) = inks(&faded)
+            .into_iter()
+            .partition(|ink| ink.colour == PAINTED);
+        assert!(!red.is_empty(), "{style}");
+        assert!(
+            red.iter().all(|ink| is_half(ink.alpha, 1.0)),
+            "{style}: {red:?}"
+        );
+        assert!(
+            others.iter().all(|ink| ink.alpha == 1.0),
+            "{style}: {others:?}"
+        );
+        assert!(
+            warnings(&faded).is_empty(),
+            "{style}: {:?}",
+            warnings(&faded)
+        );
+
+        let solid = open(&style.replace("INK", "#ff0000"), body);
+        assert!(alphas(&solid).is_empty(), "{style}");
+        assert!(
+            inks(&solid).iter().any(|ink| ink.colour == PAINTED),
+            "{style}"
+        );
+    }
+
+    // Over paper, half of red is as light as half of white makes it.
+    let doc = open(
+        "div { height: 40px; background-color: rgba(255, 0, 0, 0.5) }",
+        empty,
+    );
+    let [r, g, b] = rgb_at(&doc, 50.0, 20.0);
+    assert!(
+        r == 255 && (126..=128).contains(&g) && g == b,
+        "{r} {g} {b}"
+    );
+}
+
+/// **A colour's alpha is over its element's opacity**, as a shadow's is: what
+/// is set for the element is replaced for what is painted in the colour, and
+/// is there again after it.
+#[test]
+fn a_translucent_colour_in_a_faded_element_is_seen_through_by_both() {
+    let style = "p { opacity: 0.5; color: rgba(255, 0, 0, 0.5) } b { color: #0000ff }";
+    let doc = open(style, "<p>both<b>one</b>both</p>");
+    let found: Vec<(bool, f64)> = inks(&doc)
+        .iter()
+        .map(|ink| (ink.colour == PAINTED, ink.alpha))
+        .collect();
+    let [first, between, last] = found[..] else {
+        panic!("{found:?}");
+    };
+    assert!(first.0 && is_half(first.1, 0.5), "{found:?}");
+    assert_eq!(between, (false, 0.5));
+    assert_eq!(last, first);
+}
+
+/// **A translucent border is painted once at each point of it**, and so is an
+/// outline: where two sides meet, each ends at the diagonal between the two
+/// (`css-backgrounds-3` §5.4), and nothing shows there.
+#[test]
+fn a_translucent_border_is_painted_once_at_its_corners() {
+    for style in [
+        "border: 10px solid rgba(255, 0, 0, 0.5)",
+        "border: 10px solid rgba(255, 0, 0, 0.5); border-radius: 4px",
+        "margin: 10px; outline: 10px solid rgba(255, 0, 0, 0.5)",
+    ] {
+        let doc = open(
+            &format!("div {{ width: 100px; height: 40px; {style} }}"),
+            "<div></div>",
+        );
+        let side = rgb_at(&doc, 60.0, 5.0);
+        assert!((126..=128).contains(&side[1]), "{style}: {side:?}");
+        for (x, y) in [
+            (5.0, 5.0),
+            (3.0, 7.0),
+            (7.0, 3.0),
+            (115.0, 5.0),
+            (5.0, 30.0),
+            (115.0, 30.0),
+            (5.0, 55.0),
+            (60.0, 55.0),
+            (115.0, 55.0),
+        ] {
+            assert_eq!(rgb_at(&doc, x, y), side, "{style} at {x}, {y}");
+        }
+        assert_eq!(rgb_at(&doc, 60.0, 30.0), [255; 3], "{style}: inside it");
+    }
+}
+
+/// **A side in a clear colour paints nothing, and the side beside it ends
+/// where the two meet**: a box of no size whose one side is seen is a
+/// triangle, which is how a sheet draws one.
+#[test]
+fn a_side_beside_a_clear_one_is_a_triangle() {
+    let doc = open(
+        "div { width: 0; height: 0; border: 20px solid transparent; border-bottom-color: #ff0000 }",
+        "<div></div>",
+    );
+    assert_eq!(rgb_at(&doc, 20.0, 35.0), [255, 0, 0]);
+    for (x, y) in [(20.0, 10.0), (4.0, 30.0), (36.0, 30.0)] {
+        assert_eq!(rgb_at(&doc, x, y), [255; 3], "at {x}, {y}");
+    }
+    assert!(alphas(&doc).is_empty());
+}
+
+/// **What is in a clear colour is not seen, and text in one is still text**:
+/// it is on the page in the rendering mode that paints nothing (9.3.6), where
+/// a reader finds it, and every other thing is not on the page.
+#[test]
+fn clear_text_is_read_and_not_seen() {
+    let doc = open("p { color: transparent }", "<p>Clear</p><div>Seen</div>");
+    let seen: Vec<bool> = inks(&doc).iter().map(|ink| ink.is_seen).collect();
+    assert_eq!(seen, [false, true]);
+    assert!(alphas(&doc).is_empty(), "no alpha is asked for");
+    let read = doc.page(0).expect("a page").text().plain_text();
+    assert_eq!(read, "Clear\nSeen\n");
+
+    let clear = open(
+        "div { height: 40px; background-color: #ff000000; border: 1px solid transparent; \
+         outline: 1px solid transparent; box-shadow: 4px 4px transparent, inset 1px 1px #0000 } \
+         p { text-shadow: 1px 1px transparent } u { color: transparent }",
+        "<div></div><p>Text<u> </u></p>",
+    );
+    let found = inks(&clear);
+    assert!(
+        found
+            .iter()
+            .all(|ink| ink.operator != "f" && ink.operator != "f*"),
+        "{found:?}"
+    );
+    assert!(alphas(&clear).is_empty() && warnings(&clear).is_empty());
+}
+
+/// **A line is as clear as the element that asks for it, and not as the
+/// letters are** (CSS 2.2 §16.3.1).
+#[test]
+fn a_line_is_seen_as_its_own_colour_is() {
+    let style = "u { color: #ff0000 } b { color: rgba(0, 0, 255, 0.5) } i { color: transparent }";
+    let doc = open(style, "<p><u><b>half</b><i>none</i></u></p>");
+    let found = inks(&doc);
+    let [half, under_half, none, under_none] = &found[..] else {
+        panic!("{found:?}");
+    };
+    assert!(
+        half.colour == [0.0, 0.0, 1.0] && is_half(half.alpha, 1.0),
+        "{half:?}"
+    );
+    assert!(!none.is_seen, "{none:?}");
+    for line in [under_half, under_none] {
+        assert_eq!(
+            (line.operator.as_str(), line.colour, line.alpha),
+            ("f", PAINTED, 1.0)
+        );
+    }
+}
+
+/// **Letters that a background is to be seen through are seen themselves**:
+/// `background-clip: text` is not done, and is counted, and the clear colour
+/// that goes with it is refused with it.
+#[test]
+fn text_that_its_background_was_to_be_seen_through_is_seen() {
+    let style = "h1 { background-image: linear-gradient(to right, #ff0000, #0000ff); \
+                 -webkit-background-clip: text; background-clip: text; color: transparent }";
+    let doc = open(style, "<h1>Title</h1>");
+    let title = inks(&doc).pop().expect("the title");
+    assert!(title.is_seen && title.colour == [0.0; 3], "{title:?}");
+    assert_eq!(counted(&doc, "background-clip"), Some(1));
+}
+
+/// **A formula is seen through as text is**, its letters, its operators and
+/// its rules: a rule is a filled box, and an operator that has grown is one
+/// piece on another.
+#[test]
+fn a_translucent_formula_is_painted_at_its_alpha() {
+    let formula = concat!(
+        r#"<p><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mo>(</mo>"#,
+        "<mfrac><mi>a</mi><mfrac><mi>b</mi><mi>c</mi></mfrac></mfrac><mo>)</mo>",
+        "<msqrt><mi>α</mi></msqrt></math></p>"
+    );
+    let doc = open("math { color: rgba(255, 0, 0, 0.5) }", formula);
+    let found = inks(&doc);
+    let painted = |operators: &[&str]| {
+        let of = |ink: &&Ink| operators.contains(&ink.operator.as_str());
+        found.iter().filter(of).count()
+    };
+    assert!(
+        painted(&["f"]) >= 3 && painted(&["Tj", "TJ"]) >= 6,
+        "{found:?}"
+    );
+    for ink in &found {
+        assert!(ink.colour == PAINTED && is_half(ink.alpha, 1.0), "{ink:?}");
+    }
 }
 
 /// **A blurred shadow is counted and not drawn**: a hard shadow in its place

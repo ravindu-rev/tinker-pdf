@@ -2927,7 +2927,7 @@ fn mapped(matrix: [f64; 6], rect: [f64; 4]) -> [f64; 4] {
 
 /// Whether `builder` writes under a profile that admits no transparency:
 /// ISO 19005-1's, part 1.
-fn forbids_transparency(builder: &DocumentBuilder) -> bool {
+pub(crate) fn forbids_transparency(builder: &DocumentBuilder) -> bool {
     builder
         .profile()
         .is_some_and(|profile| profile.part == ArchivalPart::One)

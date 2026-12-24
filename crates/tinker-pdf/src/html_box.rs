@@ -17,8 +17,8 @@ use tinker_pdf_cos::build::Target;
 use tinker_pdf_cos::dest::{self, Action, DestKind};
 use tinker_pdf_cos::pages::{self, Page};
 use tinker_pdf_cos::{
-    ArchivalPart, ArchivalRefusal, CosDocument, Dict, DocumentEditor, ObjRef, Object, OpenError,
-    PageForm, StampPlacement, StreamData,
+    ArchivalPart, ArchivalProfile, ArchivalRefusal, CosDocument, Dict, DocumentBuilder,
+    DocumentEditor, ObjRef, Object, OpenError, PageForm, StampPlacement, StreamData,
 };
 
 use crate::annotate;
@@ -222,18 +222,30 @@ impl HtmlBox {
             resources: DataUrls(Once::new(resources)),
             limits,
         };
-        let (scale, composed) = reading.fitted().map_err(HtmlBoxError::Html)?;
+        let (scale, mut composed) = reading.fitted().map_err(HtmlBoxError::Html)?;
         let (overflow, places) = (composed.overflow(), composed.places());
+        let opened = |builder: DocumentBuilder| {
+            let made = CosDocument::open(builder.finish()).map_err(HtmlBoxError::Unreadable)?;
+            Ok(Arc::new(made))
+        };
         let mut builder = epub::builder_for([&reading.dom]);
         let laid = composed.write(&mut reading.resources, &mut builder, &limits);
+        let made = opened(builder)?;
+        let on_paper = if composed.is_tinted() {
+            let mut builder = epub::builder_for([&reading.dom]);
+            composed.write_on_paper(&mut reading.resources, &mut builder, &limits);
+            Some(opened(builder)?)
+        } else {
+            None
+        };
         let report = HtmlReport::of(laid, &reading.sheet(scale));
-        let made = CosDocument::open(builder.finish()).map_err(HtmlBoxError::Unreadable)?;
         Ok(LaidHtml {
             how: self.clone(),
             scale,
             overflow: overflow.map(|side| side * scale),
             report,
-            made: Arc::new(made),
+            made,
+            on_paper,
             elements: Arc::new((reading.dom, places)),
         })
     }
@@ -404,6 +416,9 @@ pub struct LaidHtml {
     report: HtmlReport,
     /// A document of one page: the box as it is before it is scaled and turned.
     made: Arc<CosDocument>,
+    /// Another, where it is seen through by the colours alone that it is drawn
+    /// in: as it is on a page that nothing may be seen through on.
+    on_paper: Option<Arc<CosDocument>>,
     /// The markup, and where on that page each element of it is.
     elements: Arc<(Dom, Places)>,
 }
@@ -509,6 +524,11 @@ impl LaidHtml {
     /// (14.7.1) the box is an artifact, since nothing in the document's structure
     /// says what it is.
     ///
+    /// Nothing on a page of a document that claims PDF/A-1 may be seen through (ISO
+    /// 19005-1 6.4). A colour in the box that is seen through is one that white paper
+    /// shows there; a shadow that is, or an element or a box of less than whole
+    /// opacity, is refused.
+    ///
     /// # Errors
     ///
     /// [`HtmlBoxError`], and then nothing was changed.
@@ -520,9 +540,13 @@ impl LaidHtml {
             Ok((*index, page))
         });
         let placed = placed.collect::<Result<Vec<(u32, Page)>, HtmlBoxError>>()?;
-        let box_page = pages::at(&self.made, 0).ok_or(HtmlBoxError::Page)?;
-        let links = self.links(&box_page);
-        self.allowed(&view, links.is_empty())?;
+        let profile = profile_of(&view);
+        let is_opaque = profile.as_ref().is_some_and(admits_no_transparency);
+        let on_paper = self.on_paper.as_ref().filter(|_| is_opaque);
+        let made = on_paper.unwrap_or(&self.made);
+        let box_page = pages::at(made, 0).ok_or(HtmlBoxError::Page)?;
+        let links = links(made, &box_page);
+        self.allowed(&view, profile.as_ref(), made, links.is_empty())?;
         if self.how.layer.is_some_and(|layer| !editor.is_layer(layer)) {
             return Err(HtmlBoxError::Setting("layer"));
         }
@@ -539,7 +563,8 @@ impl LaidHtml {
             crate::sort::ascending(&mut places);
             places.dedup();
             part_pages(editor, &places);
-            let shown = self.shown(editor, &box_page).ok_or(HtmlBoxError::Page)?;
+            let shown = self.shown(editor, made, &box_page);
+            let shown = shown.ok_or(HtmlBoxError::Page)?;
             let mut forms: HashMap<[u64; 6], ObjRef> = HashMap::new();
             for (place, page) in &placed {
                 let form = match forms.entry(alike(page)) {
@@ -569,7 +594,7 @@ impl LaidHtml {
         })
     }
 
-    /// The form in `editor` of `page`, the one that it was laid out on.
+    /// The form in `editor` of `page`, the one of `made` that it was laid out on.
     ///
     /// It has the content of that page with its artifacts marked. What is drawn of
     /// another document's page leaves those marks behind, since it may be drawn as an
@@ -577,14 +602,19 @@ impl LaidHtml {
     /// artifact, or on a page that marks nothing, and nothing in it is marked as an
     /// element's. Without them the markers of its lists would be read, and each text that
     /// has a shadow once more.
-    fn shown(&self, editor: &mut DocumentEditor, page: &Page) -> Option<ObjRef> {
+    fn shown(
+        &self,
+        editor: &mut DocumentEditor,
+        made: &Arc<CosDocument>,
+        page: &Page,
+    ) -> Option<ObjRef> {
         let form = self.form(editor);
-        let forms = editor.import_pages_as_forms(&self.made, &[form])?;
+        let forms = editor.import_pages_as_forms(made, &[form])?;
         let form = *forms.first()?;
         let Some(Object::Dict(dict)) = editor.get(form) else {
             return None;
         };
-        let data = pages::content_bytes(&self.made, page);
+        let data = pages::content_bytes(made, page);
         editor.put_stream_stated(form, StreamData { dict, data });
         Some(form)
     }
@@ -633,21 +663,24 @@ impl LaidHtml {
         }
     }
 
-    /// Whether what `document` claims of itself allows it to be put on its pages.
-    fn allowed(&self, document: &Arc<CosDocument>, unlinked: bool) -> Result<(), HtmlBoxError> {
-        if let Some(profile) = profile_of(document) {
-            let first = profile.part == ArchivalPart::One;
+    /// Whether what `document` claims of itself, `profile` among it, allows it to be
+    /// put on its pages as it is in `made`.
+    fn allowed(
+        &self,
+        document: &Arc<CosDocument>,
+        profile: Option<&ArchivalProfile>,
+        made: &CosDocument,
+        unlinked: bool,
+    ) -> Result<(), HtmlBoxError> {
+        if let Some(profile) = profile {
             let mut refusals = Vec::new();
-            // Without an output intent nothing says what colours a page of these
-            // parts is blended in (ISO 19005-2, 6.2.10), and part 1 has no blending
-            // at all.
-            if self.how.opacity < 1.0 && (first || profile.destination_profile.is_empty()) {
+            if self.how.opacity < 1.0 && admits_no_transparency(profile) {
                 refusals.push(ArchivalRefusal::Transparency { feature: "ca" });
             }
-            if self.how.layer.is_some() && first {
+            if self.how.layer.is_some() && profile.part == ArchivalPart::One {
                 refusals.push(ArchivalRefusal::OptionalContent);
             }
-            for refusal in profile.refusals_of_page(&self.made, 0) {
+            for refusal in profile.refusals_of_page(made, 0) {
                 if !refusals.contains(&refusal) {
                     refusals.push(refusal);
                 }
@@ -665,25 +698,6 @@ impl LaidHtml {
             });
         }
         Ok(())
-    }
-
-    /// The links in the box: what each is over, and the address it goes to, or none
-    /// for a place in the box.
-    fn links(&self, page: &Page) -> Vec<(Corners, Option<String>)> {
-        let edges = page.crop_box;
-        let links = dest::links(&self.made, page.reference).into_iter();
-        let links = links.filter_map(|link| {
-            let address = match link.target? {
-                Action::Uri(address) => Some(String::from_utf8(address).ok()?),
-                Action::GoTo(_) => None,
-                _ => return None,
-            };
-            let (left, right) = (link.rect.x0.max(edges.x0), link.rect.x1.min(edges.x1));
-            let (bottom, top) = (link.rect.y0.max(edges.y0), link.rect.y1.min(edges.y1));
-            let corners = [(left, bottom), (right, bottom), (right, top), (left, top)];
-            (left < right && bottom < top).then_some((corners, address))
-        });
-        links.collect()
     }
 
     /// A link over `corners`, which are on `page` as it is shown.
@@ -753,6 +767,33 @@ impl<'a> LaidElement<'a> {
     pub fn rects(&self) -> &'a [[f64; 4]] {
         self.rects
     }
+}
+
+/// Whether nothing on the pages of a document that claims `profile` may be seen
+/// through: part 1 has no transparency (ISO 19005-1 6.4), and in one of a later part
+/// that has no output intent nothing says what colours a page is blended in (ISO
+/// 19005-2 6.2.10).
+fn admits_no_transparency(profile: &ArchivalProfile) -> bool {
+    profile.part == ArchivalPart::One || profile.destination_profile.is_empty()
+}
+
+/// The links in the box, which is page `page` of `made`: what each is over, and the
+/// address it goes to, or none for a place in the box.
+fn links(made: &CosDocument, page: &Page) -> Vec<(Corners, Option<String>)> {
+    let edges = page.crop_box;
+    let links = dest::links(made, page.reference).into_iter();
+    let links = links.filter_map(|link| {
+        let address = match link.target? {
+            Action::Uri(address) => Some(String::from_utf8(address).ok()?),
+            Action::GoTo(_) => None,
+            _ => return None,
+        };
+        let (left, right) = (link.rect.x0.max(edges.x0), link.rect.x1.min(edges.x1));
+        let (bottom, top) = (link.rect.y0.max(edges.y0), link.rect.y1.min(edges.y1));
+        let corners = [(left, bottom), (right, bottom), (right, top), (left, top)];
+        (left < right && bottom < top).then_some((corners, address))
+    });
+    links.collect()
 }
 
 /// A point through a matrix.

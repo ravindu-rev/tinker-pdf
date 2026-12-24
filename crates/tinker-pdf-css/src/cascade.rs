@@ -2137,10 +2137,14 @@ impl<'a> Matcher<'a> {
         // the commonest such rule is one whose `content` this build refused,
         // which is exactly the rule that generates no box: counting after the
         // return reported none of them. This file's own test caught it.
+        let mut gaps: Vec<&str> = Vec::new();
         for (_, _, declared) in &matched {
             match &declared.declaration {
                 crate::property::Declaration::Unsupported { property, .. } => {
-                    note(&mut report.unsupported, property);
+                    if !gaps.contains(property) {
+                        gaps.push(property);
+                        note(&mut report.unsupported, property);
+                    }
                 }
                 crate::property::Declaration::Unknown { property } => {
                     note_owned(&mut report.unknown, property);
@@ -2172,11 +2176,14 @@ impl<'a> Matcher<'a> {
             }
         };
 
+        let shown_through = is_clipped_to_text(&matched);
         let mut winners: Vec<(Longhand, usize)> = Vec::new();
         for (index, (_, _, declared)) in matched.iter().enumerate() {
             match &declared.declaration {
                 crate::property::Declaration::Known(property) => {
-                    note_winner(&mut winners, property.longhand(), index);
+                    if !(shown_through && is_clear_text(property)) {
+                        note_winner(&mut winners, property.longhand(), index);
+                    }
                 }
                 crate::property::Declaration::Defaulted { longhand, .. } => {
                     note_winner(&mut winners, *longhand, index);
@@ -2346,11 +2353,15 @@ impl<'a> Matcher<'a> {
         // property inside one rule is the order the author wrote them.
         crate::sort::by_key(&mut matched, |(key, _, _)| *key);
 
+        let shown_through = is_clipped_to_text(&matched);
+        let mut gaps: Vec<&str> = Vec::new();
         let mut winners: Vec<(Longhand, usize)> = Vec::new();
         for (index, (_, _, declared)) in matched.iter().enumerate() {
             match &declared.declaration {
                 crate::property::Declaration::Known(property) => {
-                    note_winner(&mut winners, property.longhand(), index);
+                    if !(shown_through && is_clear_text(property)) {
+                        note_winner(&mut winners, property.longhand(), index);
+                    }
                 }
                 crate::property::Declaration::Defaulted { longhand, .. } => {
                     note_winner(&mut winners, *longhand, index);
@@ -2363,8 +2374,12 @@ impl<'a> Matcher<'a> {
                 // Counted **here**, where it is known to have reached an
                 // element, rather than only at parse time. A `float: left` in
                 // a rule that matches nothing is not a gap this book noticed.
+                // Once for the element, however many of its rules say it.
                 crate::property::Declaration::Unsupported { property, .. } => {
-                    note(&mut report.unsupported, property);
+                    if !gaps.contains(property) {
+                        gaps.push(property);
+                        note(&mut report.unsupported, property);
+                    }
                 }
                 crate::property::Declaration::Unknown { property } => {
                     note_owned(&mut report.unknown, property);
@@ -2434,6 +2449,37 @@ fn parse_attached(
     parsed.unknown.clear();
     report.absorb(parsed);
     Ok(declared)
+}
+
+/// Whether what matched an element, sorted, asks for its background to be
+/// clipped to its text: `css-backgrounds-4`'s `background-clip: text`, by
+/// itself or in the shorthand, which this build reads and does not do.
+///
+/// The background is seen through letters whose colour is clear, so that
+/// `color: transparent` beside it is the other half of one request. Of a build
+/// that honoured the colour alone the text would be gone; both are refused
+/// together ([`is_clear_text`]), and the text has the colour it has without
+/// them.
+fn is_clipped_to_text(matched: &[(CascadeKey, Origin, &Declared)]) -> bool {
+    let mut declared = matched.iter().rev().map(|(_, _, d)| &d.declaration);
+    let clip = declared.find_map(|declaration| match declaration {
+        Declaration::Unsupported {
+            property: "background" | "background-clip",
+            value,
+        } => Some(value),
+        _ => None,
+    });
+    clip.is_some_and(|value| {
+        value
+            .split(|c: char| c == ',' || c.is_whitespace())
+            .any(|word| word.eq_ignore_ascii_case("text"))
+    })
+}
+
+/// Whether a declaration makes text clear: a `color` with no alpha, as
+/// `transparent` has none.
+fn is_clear_text(property: &Property) -> bool {
+    matches!(property, Property::Color(color) if color.a == 0)
 }
 
 /// Records that `index` is the strongest declaration seen so far for

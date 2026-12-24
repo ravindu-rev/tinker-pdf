@@ -2652,6 +2652,7 @@ pub enum Parsed {
 pub const UNSUPPORTED_PROPERTIES: &[&str] = &[
     "animation",
     "background-attachment",
+    "background-clip",
     "border-image",
     "caption-side",
     "clip",
@@ -2693,6 +2694,12 @@ pub const UNSUPPORTED_PROPERTIES: &[&str] = &[
 
 /// Turns one declaration into decision 5's three-way split.
 pub fn parse_declaration(name: &str, values: &[ComponentValue]) -> Parsed {
+    // The one prefixed name that is a property's: the Compatibility Standard
+    // makes it an alias, and for `text` it is what most sheets say.
+    let name = match name {
+        "-webkit-background-clip" => "background-clip",
+        name => name,
+    };
     let significant: Vec<&ComponentValue> = values.iter().filter(|v| !v.is_whitespace()).collect();
     if significant.is_empty() {
         return Parsed::Invalid;

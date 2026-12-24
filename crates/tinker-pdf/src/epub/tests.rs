@@ -4070,3 +4070,64 @@ fn an_instance_or_a_design_space_refused_is_drawn_at_the_default_and_named() {
         "{defects:?}"
     );
 }
+
+/// **A colour that a document may not have seen through is painted as paper has it, and is
+/// counted** by the property that has it and by the element (ISO 19005-1 6.4). Nothing is
+/// refused for it, as a shadow's is; and in part 2, which has transparency, nothing is counted.
+#[test]
+fn a_colour_that_may_not_be_seen_through_is_counted() {
+    use crate::cbz::ArchiveWarning;
+    use tinker_pdf_cos::{
+        ArchivalLevel, ArchivalPart, ArchivalProfile, ArchivalRefusal, DeviceSpace, DocumentBuilder,
+    };
+    const COLOURS: &str = "div { height: 40px; background-color: rgba(255, 0, 0, 0.5); \
+        border: 1px solid rgba(0, 0, 0, 0.25); outline: 1px solid rgba(0, 0, 0, 0.75) } \
+        p { color: rgba(0, 0, 0, 0.5); text-decoration: underline } b { color: transparent }";
+    // What was counted, and how much transparency was refused.
+    let written = |part: ArchivalPart, more: &str| {
+        let markup = "<html><body><div></div><p>one<b>two</b></p><div></div></body></html>";
+        let sheet = super::Sheet {
+            author: &format!("{COLOURS} {more}"),
+            layout: BookLayout::default(),
+            margin: 36.0,
+            paginated: true,
+        };
+        let mut builder = DocumentBuilder::archival(ArchivalProfile {
+            part,
+            level: Some(ArchivalLevel::B),
+            destination_profile: vec![0; 128],
+            destination_space: DeviceSpace::Rgb,
+            output_condition: "Custom".to_owned(),
+            language: None,
+        });
+        let laid = super::lay_out_one(
+            &mut super::read::NoResources,
+            &mut builder,
+            "a.html",
+            super::Loose::Markup(dom(markup)),
+            &sheet,
+            &limits(),
+        );
+        let counted = laid.warnings.iter().filter_map(|warning| match warning {
+            ArchiveWarning::UnimplementedProperty { property, elements } => {
+                Some((*property, *elements))
+            }
+            _ => None,
+        });
+        let is_transparency =
+            |refusal: &&ArchivalRefusal| matches!(refusal, ArchivalRefusal::Transparency { .. });
+        let refused = builder.refusals().iter().filter(is_transparency).count();
+        (counted.collect::<Vec<_>>(), refused)
+    };
+    let mut counted = vec![
+        ("background-color", 2),
+        ("border-color", 2),
+        ("color", 1),
+        ("outline-color", 2),
+    ];
+    assert_eq!(written(ArchivalPart::One, ""), (counted.clone(), 0));
+    let shadow = "p + div { box-shadow: 1px 1px rgba(0, 0, 0, 0.5) }";
+    counted.insert(2, ("box-shadow", 1));
+    assert_eq!(written(ArchivalPart::One, shadow), (counted, 1));
+    assert_eq!(written(ArchivalPart::Two, shadow), (Vec::new(), 0));
+}
