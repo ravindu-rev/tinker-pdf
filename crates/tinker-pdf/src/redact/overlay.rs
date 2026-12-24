@@ -1,9 +1,12 @@
 //! What a redaction draws where it has taken something out.
 
+use std::collections::HashSet;
+
 use tinker_pdf_content::write_number;
-use tinker_pdf_cos::Rect;
+use tinker_pdf_cos::{Dict, DocumentEditor, Name, ObjRef, Object, Rect, Resolve};
 
 use super::Redaction;
+use crate::stamps::is_marked;
 
 /// The operators that paint the rectangles of `areas` that are marked black, as far as
 /// the page's `media` box goes; `None` where none is there to be seen.
@@ -28,6 +31,37 @@ pub(super) fn blacked(areas: &[Redaction], media: Rect) -> Option<Vec<u8>> {
     out.append(&mut rectangles);
     out.extend_from_slice(b"Q\nEMC\n");
     Some(out)
+}
+
+/// The operators that draw `forms` over a page, by the names that `resources` has for them
+/// from then on: `Rd` and the number of its object, longer where that is taken.
+///
+/// What they say the page says, and in a document that marks its content each is an artifact,
+/// as everything there is that is in no element of its structure (14.8.2.2).
+pub(super) fn drawn_by_name(
+    editor: &DocumentEditor,
+    resources: &mut Dict,
+    forms: &[ObjRef],
+) -> Vec<u8> {
+    let key = editor.intern(b"XObject");
+    let table = Resolve::resolve_key(editor, resources, key);
+    let mut table = table.as_dict().cloned().unwrap_or_default();
+    let taken: HashSet<Name> = table.iter().map(|(name, _)| *name).collect();
+    let (opening, closing) = match is_marked(editor) {
+        true => ("/Artifact BMC\n", "EMC\n"),
+        false => ("", ""),
+    };
+    let mut out = Vec::new();
+    for form in forms {
+        let mut name = format!("Rd{}", form.num);
+        while taken.contains(&editor.intern(name.as_bytes())) {
+            name.push('x');
+        }
+        table.insert(editor.intern(name.as_bytes()), Object::Ref(*form));
+        out.extend_from_slice(format!("{opening}/{name} Do\n{closing}").as_bytes());
+    }
+    resources.insert(key, Object::Dict(table));
+    out
 }
 
 #[cfg(test)]

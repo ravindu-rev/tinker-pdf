@@ -31,7 +31,8 @@ use tinker_pdf_cos::pages::{self, Page};
 use tinker_pdf_cos::write::StreamData;
 use tinker_pdf_cos::{
     ArchivalLevel, ArchivalPart, ArchivalProfile, CosDocument, DeviceSpace, Dict, DocumentBuilder,
-    DocumentEditor, ObjRef, Object, OpenError, PageBuilder, PageForm, Rect, StampPlacement,
+    DocumentEditor, ObjRef, Object, OpenError, PageBuilder, PageForm, Rect, Resolve,
+    StampPlacement,
 };
 
 use crate::marks::Entries;
@@ -109,7 +110,7 @@ impl Stamps {
         let _ = pages::count(&view);
         let pages = editor.page_refs();
         let builder = builder_for(&view);
-        let marked = is_marked(&view);
+        let marked = is_marked(&*view);
         Ok(Stamps {
             view,
             pages,
@@ -362,7 +363,7 @@ pub(crate) fn alike(page: &Page) -> [u64; 6] {
 /// Whether `document` says that its content is marked (14.7.1), or has a
 /// structure: what is drawn on its pages is an artifact then, as everything
 /// outside the structure is (14.8.2.2).
-pub(crate) fn is_marked(document: &CosDocument) -> bool {
+pub(crate) fn is_marked(document: &dyn Resolve) -> bool {
     document.catalog().is_some_and(|catalog| {
         let info = document.resolve_key(&catalog, document.intern(b"MarkInfo"));
         let marked = info.as_dict().map(|info| {

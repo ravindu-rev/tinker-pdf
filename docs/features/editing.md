@@ -4047,12 +4047,31 @@ between, and `Annotation::redaction_codes` reads them again, whatever program wr
 United States that most of them are of. `redact::marks(&editor, page)` lists the marks of a page
 (`marks_round_trip`, `codes_are_the_words_of_a_mark`; `redact/marks.rs`).
 
+`redact::apply_marks(&mut editor, page, &options)` applies them. What each covers — its
+quadrilaterals, or its rectangle where it has none — is redacted as `redact::apply_with` does it,
+in every way this says. Then what the mark says is to stand there is drawn over it by
+`appearance::redaction_overlay`, each a form of its own; one that says nothing of it leaves the
+page bare there; and the mark goes, with its window and what answers it
+(`applying_marks_equals_direct_redaction_plus_the_overlay`,
+`a_mark_goes_with_all_that_is_its_own`). What the overlays say the page says from then on, and it
+is no residue (`an_overlay_says_what_it_is_given`); but in a document that marks its content,
+where they are artifacts (`what_stands_on_a_tagged_page_is_an_artifact`).
+
+A quadrilateral that is turned is redacted as up to 32 rectangles, a step each, that together
+cover all of it and reach no more than a quarter of a unit beyond it where so many are enough. So
+of a page that was scanned askew the lines above and below a marked one stay
+(`a_mark_that_is_turned_covers_what_it_is_over`), and so they do where a program redacts the quads
+of a search by `Redaction::over`. A page's marks come to 4 096 rectangles at most: turned ones are
+made of fewer where there are many, and regions that follow one another are taken together where
+there are more than that, which the report names (`redact/regions.rs`).
+
 *What cannot be measured is named* in
 `RedactionReport::warnings`, because a redaction that silently fails to redact is
 worse than one that
 refuses: the caller believes the content is gone and distributes the file. Two of
-that type's ten classes are a run that is left whole, one a stream of more XObjects
-than one stream's walk follows; the others are of more that went than the rectangles
+that type's thirteen classes are a run that is left whole, one a stream of more XObjects
+than one stream's walk follows and one a mark that is at no place; one is of what a mark was
+to say, that is black for it; the others are of more that went than the rectangles
 ask for, all of them in the refusal table below.
 A warning says that something was not measured, not that it was covered, so
 warnings are raised only when there is at least one rectangle to fall under.
@@ -4497,12 +4516,13 @@ asking `check_save` of what has been put in so far, and `finish()` — with
 `MergeOptions`, `Renaming`, `OutlineMode`, `MergeError`, `Merged`, `Renamed`,
 `NameKind`, `MergeWarning` and `MergeWarningKind`.
 `redact::{Redaction, RedactionOptions, TextMode, ImageMode, LineArtMode, Residue,
-RedactionReport, Scrubbed, RedactionWarning, apply, apply_with, marks, FOIA_CODES,
+RedactionReport, Scrubbed, RedactionWarning, apply, apply_with, marks, apply_marks, FOIA_CODES,
 PRIVACY_ACT_CODES}`
 and the two caps `redact::{MAX_PLACEMENTS, MAX_FORM_COPY_BYTES}` live in the facade
 (`apply` is `apply_with` with the default `RedactionOptions`, which remove, and both
 return `Option<RedactionReport>`, `None` for a page that does not
-exist; the report counts `operations`, `glyphs`, `images`, `paths` and `paths_left`, and carries
+exist; the report counts `operations`, `glyphs`, `images`, `paths` and `paths_left`, with what
+was `scrubbed` elsewhere and the marks that were `applied`, and carries
 `warnings: Vec<RedactionWarning>` — empty is the answer a caller wants,
 since the list says what was left because it could not be tested against the
 rectangles at all, and what went that none of them covers)
@@ -4839,6 +4859,9 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
 | Measuring more than `MAX_PLACEMENTS` distinct placements of one form | the count in `RepeatedForm` saturates at the cap, which is how a caller tells "too much went" from "something may have survived" (`a_form_placed_more_times_than_the_cap_saturates_its_count`) | a form that invokes itself under a matrix that moves each round makes a fresh placement every time; a count bounds it, where a tolerance on matrices would have to be loose enough to call two real placements one | ruling 1 |
 | Telling whether an attached file says what went, where that is encrypted or damaged, is packed in a way that this engine does not undo, or is past the bounds of what is read (256 MiB of all the files of a document, unpacked, and four files each in another) | the file goes, and `RedactionWarning::UnreadFile` names it (`a_file_is_read_for_the_words`); one that a caller has left by `Residue::attachments` stays | what cannot be read may say it, and what cannot be measured is removed rather than kept | 7.11.4 |
 | Following more than 4 096 `Do`s of one content stream | the ones past the bound are written back as they were and never resolved — an image they draw is tested against no rectangle, a form not entered — and `RedactionWarning::TooManyXObjects` counts them (`a_stream_of_more_xobjects_than_the_walk_follows_is_reported`) | the walk holds a use per `Do`, and a content stream may be 128 MiB of six-byte `/a Do`s; a page of more than four thousand XObject placements — a map, a tiled scan — has to be told it was not measured whole | ruling 1 |
+| Applying a mark that states neither a rectangle nor quadrilaterals | it stays on its page, and `RedactionWarning::UnplacedMark` counts it (`a_mark_that_cannot_be_done_as_it_asks_is_named`) | nothing says what it was to cover, and a page that has it yet is one that is not done. Permanent | 12.5.6.23 |
+| Drawing over what a mark covered what it says is to stand there, where an entry of it cannot be read, no face at hand has the letters of its words, or the overlays of one page come to more than 16 MiB | the region is black, and `RedactionWarning::UndrawnOverlay` counts it (`a_mark_that_cannot_be_done_as_it_asks_is_named`, `a_page_is_given_no_more_than_so_much_to_draw`) | a reader is to see that something was there, and other words than those the mark has are not this engine's to put there | 12.5.6.23, ruling 1 |
+| Telling apart more than 4 096 regions that the marks of one page cover | those that follow one another are taken together, what stands between them goes too, and `RedactionWarning::JoinedRegions` counts them (`as_many_as_there_are_come_to_no_more_than_are_looked_at`) | every glyph is held against every region, and a file that has as many of either as it has room for asks for their product | ruling 1 |
 | The text of a free text annotation, a pop-up's window, a watermark, a redaction's overlay or a caption that holds something no font at hand draws: a letter neither the document's font nor a standard one has — Cyrillic, an `Ā` — or letters that join, stack or are drawn out of their order, as Arabic's and the Indic scripts' are, where none of the document's fonts embeds a program that draws them; each in a build that carries no face for them and an editor that was given none | no appearance is synthesised, or for a caption what it is of is drawn without it, and the annotation renders only if it carries its own (`what_nothing_draws_has_no_appearance`, `letters_nothing_can_shape_are_not_drawn`) | the only fonts a file can leave to its reader are the standard fourteen and the registered collections', and a box of wrong letters or question marks is a wrong appearance: this module draws none rather than one. Permanent for a build without a face; `DocumentEditor::set_stand_ins` gives an editor one | 9.6.2.2, 9.7.3, 12.5.6.6 |
 | An appearance whose text's `/DA` does not lex cleanly, or names no font | none, and for a caption what it is of is drawn without it (`a_default_appearance_is_lexed_as_a_content_stream`, `a_free_text_without_its_font_is_in_a_standard_one`) | what such a string names is a guess, and a free text annotation's `/DA` is required. Permanent | 12.5.6.6, 12.7.3.3 |
 | A free text annotation's rich text (`/RC`), a caption's, a default style (`/DS`), and the operators of `/DA` other than its `Tf` and its `g`, `rg` or `k` | `/Contents` is drawn as plain text in the `/DA` font, size and colour; the rest is not read | `/RC` is XHTML and `/DS` CSS (12.7.3.4), which this module does not lay out — **not permanent**: [ROADMAP](../ROADMAP.md) AN-16; `/DA`'s other operators are the producer's text, and copying them into the appearance could unbalance its `q`/`Q` or `BT`/`ET` | 12.5.6.6 |
@@ -5669,6 +5692,17 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
   several places, in forms, on two pages and in a cell; with its masks; inline; one that
   cannot be read; and what a scrubbed one leaves of what it named. `redact/images.rs` holds
   what is covered to points of generated images, and the blank pixel of each space.
+- That nothing says elsewhere what went is in `crates/tinker-pdf/tests/redact_residue.rs`:
+  words under a rectangle that each place of a document says as well, sought in every decoded
+  stream, in every string by each encoding that one can have, in every name, and in what a
+  viewer shows and extracts; each place left by its own switch; words that another page shows
+  yet; a tagged page held to the rules it passed; and a rewrite and an incremental save held to
+  what each has of the file that was.
+- What marks say and do is in `crates/tinker-pdf/tests/redact_marks.rs`: each entry of one
+  written and read again, over the editor and from the file; an applied one held to its
+  rectangles redacted and its overlay drawn by hand, in the operators of the page and in every
+  pixel; what goes with one; one that is turned; and one that cannot be done as it asks.
+  `redact/regions.rs` holds the steps of a turned region to the points of it.
 - Beside them, in Helvetica: `patterns_and_masks` (a tiling pattern or a
   soft mask that shows text named, one of paths not, in the scope of the
   stream that painted, and what a glyph procedure paints with going with it), `xobject_cap`

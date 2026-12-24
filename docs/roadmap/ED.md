@@ -175,7 +175,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-36d.2 | build | Applying marks: each `/Redact` applied as the direct redaction of its areas, then its overlay drawn (fill and overlay text, repeated where `/Repeat` asks), and the mark removed. | `crates/tinker-pdf/src/redact.rs`, `crates/tinker-pdf/tests/redact_marks.rs` (new) | `applying_marks_equals_direct_redaction_plus_the_overlay`: the applied page's content and render equal direct redaction with the same rectangles plus the overlay the test draws. | ED-36d.1 |
 | ED-36d.3 | build | `tpdf redact` by area and by search, marking (writing `/Redact` annotations) and applying. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | CLI tests mark by area and by search, then apply, over `testdata/` fixtures to the facade's output. | ED-36d.2, ED-36b |
 
 ## ED-38 — Streaming write

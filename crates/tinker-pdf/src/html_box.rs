@@ -533,7 +533,7 @@ impl LaidHtml {
         let (width, height) = box_page.size();
         let turn = turn(self.how.rotation);
         let matrix = about(self.how.middle(), self.scale, turn, [width, height]);
-        let marked = is_marked(&view).then(Dict::new);
+        let marked = is_marked(&*view).then(Dict::new);
         editor.transaction(|editor| {
             let mut places: Vec<u32> = placed.iter().map(|(place, _)| *place).collect();
             crate::sort::ascending(&mut places);

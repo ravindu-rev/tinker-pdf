@@ -15,9 +15,10 @@ use tinker_pdf_cos::{
 
 use super::elsewhere::GONE;
 use super::line_art::SLIVER;
+use super::regions::{in_steps, most_steps, quads_of};
 use super::residue::shed;
 use super::{put_annotations, AnnotationAt, AppearanceAt, Redaction, Residue, Scrubbed};
-use crate::content_filter::{bounds_of, Bounds};
+use crate::content_filter::Bounds;
 
 /// How deep a field is looked for above a widget.
 const MOST_FIELDS: usize = 64;
@@ -41,7 +42,7 @@ pub(super) struct Under {
 }
 
 /// The annotations that `page` lists, each with where it is.
-fn listed(editor: &DocumentEditor, page: ObjRef) -> Vec<(AnnotationAt, Dict)> {
+pub(super) fn listed(editor: &DocumentEditor, page: ObjRef) -> Vec<(AnnotationAt, Dict)> {
     let page = editor.get(page);
     let Some(page) = page.as_ref().and_then(Object::as_dict) else {
         return Vec::new();
@@ -164,21 +165,13 @@ fn fields_of(editor: &DocumentEditor, annotation: &Dict) -> Vec<(ObjRef, Dict)> 
 /// The boxes of a link that a click follows it in (12.5.6.5): the regions it states, or all of
 /// `place`, where it states none.
 fn regions(editor: &DocumentEditor, link: &Dict, place: Bounds) -> Vec<Bounds> {
-    let points = Resolve::resolve_key(editor, link, editor.intern(b"QuadPoints"));
-    let points = points.as_array().unwrap_or_default().iter();
-    let points: Vec<f64> = points
-        .map_while(|point| Resolve::resolve(editor, point).as_number())
-        .collect();
-    let quads = points.chunks_exact(8).map(|quad| {
-        let corners = quad.chunks_exact(2).map(|point| (point[0], point[1]));
-        bounds_of(corners).unwrap_or(place)
-    });
-    let quads: Vec<Bounds> = quads.collect();
+    let (quads, _) = quads_of(editor, link);
     if quads.is_empty() {
-        vec![place]
-    } else {
-        quads
+        return vec![place];
     }
+    let steps = most_steps(quads.len());
+    let regions = quads.into_iter().flat_map(|quad| in_steps(quad, steps));
+    regions.collect()
 }
 
 /// Whether all of `place` is in `areas` together.

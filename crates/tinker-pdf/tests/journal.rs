@@ -249,6 +249,18 @@ fn passes() -> Vec<Row> {
             let options = redact::RedactionOptions::default();
             assert!(redact::apply_with(editor, 0, &[area], &options).is_some());
         }),
+        after(
+            "redact::apply_marks",
+            |editor| {
+                let Rect { x0, y0, x1, y1 } = RECT;
+                let mark = Annotation::redact_rect((x0, y0, x1, y1));
+                annotate::add(editor, 0, &mark).expect("a mark");
+            },
+            |_, editor| {
+                let done = redact::apply_marks(editor, 0, &redact::RedactionOptions::default());
+                assert_eq!(done.expect("the page").applied, 1);
+            },
+        ),
         row("trim::apply", |_, editor| {
             trim::apply(editor, &trim::TrimOptions::without(RECT)).expect("a trim");
         }),

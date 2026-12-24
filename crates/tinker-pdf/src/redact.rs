@@ -156,6 +156,7 @@ mod markup;
 mod overlay;
 mod places;
 mod procedures;
+mod regions;
 mod residue;
 mod settle;
 mod shares;
@@ -188,14 +189,14 @@ use crate::annotations::AnnotationFlags;
 use crate::annots::{flags_of, Placement};
 use crate::content_filter::{bounds_of, corners, meet, Bounds, EVERYWHERE};
 use crate::drawers::{Drawers, Way};
-use annotated::{silence, under, Under};
+use annotated::{listed, silence, under, Under};
 use cells::resolve_tiling_cell;
 use elsewhere::Elsewhere;
 use images::{inline_blanked, Covered};
 use line_art::{nib_of_state, shading_box, Drawing, Nib, Paths};
 use marked::{opening, quieted, telling, Fate, Part, Sequences};
-pub use marks::{marks, FOIA_CODES, PRIVACY_ACT_CODES};
-use overlay::blacked;
+pub use marks::{apply_marks, marks, FOIA_CODES, PRIVACY_ACT_CODES};
+use overlay::{blacked, drawn_by_name};
 use procedures::{cell_says, DrawnBy, GoneGlyphs};
 use residue::{shed_document, shed_page};
 pub use residue::{Residue, Scrubbed};
@@ -352,22 +353,24 @@ pub struct RedactionOptions {
 /// Something a redaction could not do exactly, named rather than left silent
 /// (ruling 10).
 ///
-/// Three are of something **left**, because it could not be measured: a run in a font
+/// Four are of something **left**, because it could not be measured: a run in a font
 /// nothing is known of ([`RedactionWarning::UnknownFont`]), one at a position that is no
-/// number ([`RedactionWarning::UnmeasurableFrame`]), and the `Do`s past what one stream's
-/// walk follows ([`RedactionWarning::TooManyXObjects`]). What a run costs is said in
+/// number ([`RedactionWarning::UnmeasurableFrame`]), the `Do`s past what one stream's
+/// walk follows ([`RedactionWarning::TooManyXObjects`]), and a mark that is at no place
+/// ([`RedactionWarning::UnplacedMark`]). What a run costs is said in
 /// `bytes` rather than glyphs: a run whose font is unknown cannot be decoded into glyphs
 /// at all.
 ///
-/// Four are of more **removed** than the rectangles cover:
+/// Five are of more **removed** than the rectangles cover:
 /// [`RedactionWarning::RepeatedForm`], a stream cut at several places at once,
 /// [`RedactionWarning::UnboundedProcedure`], a glyph whose procedure took too much
-/// measuring, [`RedactionWarning::UnmeasuredPaths`], paths that are nowhere, and
-/// [`RedactionWarning::WholeImage`], an image that could not be blanked in part.
+/// measuring, [`RedactionWarning::UnmeasuredPaths`], paths that are nowhere,
+/// [`RedactionWarning::WholeImage`], an image that could not be blanked in part, and
+/// [`RedactionWarning::JoinedRegions`], marks that cover too many places to tell apart.
 /// [`RedactionWarning::PatternOrMask`] is of a cell that was cut without its
 /// tiles being told, and of a mask of a glyph's procedure that was not measured whole.
 /// [`RedactionWarning::LostGlyph`] is of glyphs that lost what they say beside the
-/// rectangles too.
+/// rectangles too. And [`RedactionWarning::UndrawnOverlay`] is of what stands there now.
 ///
 /// Warnings with the same cause and the same resource are merged, so a page of text in a
 /// font that is not in scope yields one entry per font rather than one per operator.
@@ -515,6 +518,28 @@ pub enum RedactionWarning {
         /// What it is called.
         name: String,
     },
+    /// Marks of a redaction that are nowhere ([`apply_marks`]): they state neither a
+    /// rectangle nor quadrilaterals, or no numbers for one. What they were to cover is not
+    /// known, and they are **left** on the page.
+    UnplacedMark {
+        /// How many.
+        marks: usize,
+    },
+    /// Marks that say what is to stand where they were, for which that could not be drawn
+    /// ([`apply_marks`]): an entry of theirs cannot be read, no face there is has the letters
+    /// of their words, or a page is asked for more than is drawn for one. What they covered
+    /// is **black**.
+    UndrawnOverlay {
+        /// How many.
+        marks: usize,
+    },
+    /// The marks of a page cover more regions than are gone through for each thing that is
+    /// drawn there (4 096, a private bound; [`apply_marks`]). Those that follow one another
+    /// were taken together, and what stands between them **went** with what they cover.
+    JoinedRegions {
+        /// How many there are.
+        regions: usize,
+    },
 }
 
 impl RedactionWarning {
@@ -537,7 +562,10 @@ impl RedactionWarning {
             | RedactionWarning::PatternOrMask { .. }
             | RedactionWarning::UnmeasuredPaths { .. }
             | RedactionWarning::WholeImage { .. }
-            | RedactionWarning::UnreadFile { .. } => &[],
+            | RedactionWarning::UnreadFile { .. }
+            | RedactionWarning::UnplacedMark { .. }
+            | RedactionWarning::UndrawnOverlay { .. }
+            | RedactionWarning::JoinedRegions { .. } => &[],
         }
     }
 
@@ -548,7 +576,8 @@ impl RedactionWarning {
     /// the name of a file for [`RedactionWarning::UnreadFile`],
     /// and nothing for [`RedactionWarning::TooManyXObjects`], whose `Do`s past
     /// the cap were never resolved to a resource at all, and for
-    /// [`RedactionWarning::UnmeasuredPaths`], which have no name.
+    /// [`RedactionWarning::UnmeasuredPaths`] and those that are about the marks of a page,
+    /// which have no name.
     ///
     /// This is what distinguishes two warnings of the same kind, so it is
     /// never empty except where there is no name to quote.
@@ -581,7 +610,10 @@ impl RedactionWarning {
             | RedactionWarning::LostGlyph { .. }
             | RedactionWarning::UnmeasuredPaths { .. }
             | RedactionWarning::WholeImage { .. }
-            | RedactionWarning::UnreadFile { .. } => 0,
+            | RedactionWarning::UnreadFile { .. }
+            | RedactionWarning::UnplacedMark { .. }
+            | RedactionWarning::UndrawnOverlay { .. }
+            | RedactionWarning::JoinedRegions { .. } => 0,
         }
     }
 
@@ -636,6 +668,21 @@ impl RedactionWarning {
             RedactionWarning::WholeImage { images, .. } => {
                 if let RedactionWarning::WholeImage { images: more, .. } = other {
                     *images = images.saturating_add(*more);
+                }
+            }
+            RedactionWarning::UnplacedMark { marks } => {
+                if let RedactionWarning::UnplacedMark { marks: more } = other {
+                    *marks = marks.saturating_add(*more);
+                }
+            }
+            RedactionWarning::UndrawnOverlay { marks } => {
+                if let RedactionWarning::UndrawnOverlay { marks: more } = other {
+                    *marks = marks.saturating_add(*more);
+                }
+            }
+            RedactionWarning::JoinedRegions { regions } => {
+                if let RedactionWarning::JoinedRegions { regions: more } = other {
+                    *regions = regions.saturating_add(*more);
                 }
             }
             // A name, and nothing to count: one entry says it of the resource, however
@@ -742,6 +789,26 @@ impl fmt::Display for RedactionWarning {
                 f,
                 "the attached file {name:?} went: it could not be read, so whether it says \
                  what was redacted is not known"
+            ),
+            RedactionWarning::UnplacedMark { marks } => {
+                let them = one(*marks, "mark is", "marks are");
+                write!(
+                    f,
+                    "{marks} {them} left: no place is stated that could be redacted for it"
+                )
+            }
+            RedactionWarning::UndrawnOverlay { marks } => {
+                let them = one(*marks, "mark asks", "marks ask");
+                write!(
+                    f,
+                    "what {marks} {them} to stand on the page could not be drawn, and it is \
+                     black there"
+                )
+            }
+            RedactionWarning::JoinedRegions { regions } => write!(
+                f,
+                "{regions} regions of the marks were taken for fewer, so what stands between \
+                 some of them went as well"
             ),
         }
     }
@@ -854,6 +921,8 @@ pub struct RedactionReport {
     pub paths_left: usize,
     /// What was taken out beside the rectangles, because it says what was under them.
     pub scrubbed: Scrubbed,
+    /// How many marks were applied, and are on the page no more ([`apply_marks`]).
+    pub applied: usize,
     /// What this redaction could not do exactly: what it left because it could not be
     /// measured, and what it took that no rectangle covers.
     ///
@@ -1002,17 +1071,38 @@ pub fn apply_with(
     options: &RedactionOptions,
 ) -> Option<RedactionReport> {
     let _entry = editor.enter("redact::apply_with");
-    apply_reading(editor, page, areas, options, Drawers::read)
+    let asked = Asked {
+        areas,
+        ..Asked::default()
+    };
+    apply_reading(editor, page, &asked, options, Drawers::read)
 }
 
-/// [`apply_with`], with what draws each form of the document read by `read`.
+/// What a page is redacted for.
+#[derive(Clone, Copy, Default)]
+struct Asked<'a> {
+    areas: &'a [Redaction],
+    /// The marks that ask for those, which go: by their places among the annotations of the
+    /// page, in turn.
+    marks: &'a [usize],
+    /// The forms that are drawn over the page then.
+    overlays: &'a [ObjRef],
+}
+
+/// [`apply_with`] for what is `asked`, with what draws each form of the document read by
+/// `read`.
 fn apply_reading(
     editor: &mut DocumentEditor,
     page: u32,
-    areas: &[Redaction],
+    asked: &Asked<'_>,
     options: &RedactionOptions,
     read: fn(&DocumentEditor) -> Drawers,
 ) -> Option<RedactionReport> {
+    let Asked {
+        areas,
+        marks,
+        overlays,
+    } = *asked;
     let mut reference = editor.page_ref(page)?;
     let shares = editor.take_note::<Shares>();
     let mut shares = shares.unwrap_or_else(|| Shares::of(editor, read));
@@ -1083,7 +1173,14 @@ fn apply_reading(
     // annotations share is cut exactly at each, the covered one drawing a
     // copy. Hidden ones too: a flag is one bit a viewer or a caller can
     // clear, and printing ignores `NoView`.
-    let appearances = appearances_on(editor, reference);
+    let mut appearances = appearances_on(editor, reference);
+    if !marks.is_empty() {
+        // What a mark looks like is nothing of the page's, and is not there any more.
+        let theirs = listed(editor, reference).into_iter().enumerate();
+        let theirs = theirs.filter(|(place, _)| marks.binary_search(place).is_ok());
+        let theirs: HashSet<AnnotationAt> = theirs.map(|(_, (at, _))| at).collect();
+        appearances.retain(|look| !theirs.contains(&look.annotation));
+    }
     let rotation = editor.page_rotation(page).unwrap_or(0);
     let shown: Vec<Option<usize>> = appearances
         .iter()
@@ -1092,16 +1189,21 @@ fn apply_reading(
 
     // What an annotation says and is beside what it looks like goes with the words.
     let removes_words = options.text == TextMode::Remove;
-    let asked = (areas, &appearances[..]);
+    let beneath = (areas, &appearances[..]);
     let Under {
-        gone: under,
+        gone: mut under,
         mut silent,
         mut spoken,
         said: drawn_by_viewers,
     } = match removes_words {
-        true => under(editor, reference, asked, &options.leave),
+        true => under(editor, reference, beneath, &options.leave),
         false => Under::default(),
     };
+    under.retain(|place| marks.binary_search(place).is_err());
+    let is_one_under = !under.is_empty();
+    // The marks go whatever becomes of the annotations.
+    under.extend_from_slice(marks);
+    crate::sort::ascending(&mut under);
 
     let mut settling = Settling {
         editor,
@@ -1179,8 +1281,14 @@ fn apply_reading(
     // Painted last, so they cover whatever remains beneath them, and in the state the
     // page began in: its content may end in a space of its own, or in a clip.
     let black = media.and_then(|media| blacked(areas, media));
-    if let Some(black) = black {
-        data = drawn_over(&data, &black);
+    let mut over = black.unwrap_or_default();
+    let mut scope = scope;
+    if !overlays.is_empty() {
+        let names = scope.get_or_insert_with(|| resources.clone());
+        over.extend(drawn_by_name(editor, names, overlays));
+    }
+    if !over.is_empty() {
+        data = drawn_over(&data, &over);
     }
 
     let content_ref = content_to_write(editor, &mut shares, &existing, &mut report);
@@ -1203,7 +1311,7 @@ fn apply_reading(
     if let Some(scope) = scope {
         dict.insert(Name::RESOURCES, Object::Dict(scope));
     }
-    let is_any_gone = report.took() || !under.is_empty() || !silent.is_empty();
+    let is_any_gone = report.took() || is_one_under || !silent.is_empty();
     let is_private_seen_to = is_any_gone && !options.leave.private_data;
     if is_private_seen_to {
         report.scrubbed.private_data += shed_page(editor, &mut dict);
@@ -1222,7 +1330,8 @@ fn apply_reading(
         said.extend(left.texts);
     }
     if !under.is_empty() {
-        report.scrubbed.annotations += editor.take_annotations(reference, &under);
+        let gone = editor.take_annotations(reference, &under);
+        report.scrubbed.annotations += gone.saturating_sub(marks.len());
     }
     shares.update(editor, reference, &existing, &written);
     words.join(&fates.words);
@@ -1231,6 +1340,12 @@ fn apply_reading(
     }
     for said in &said {
         words.unsays(said);
+    }
+    // What stands over the page is shown by it from now on.
+    if words.is_any_missing() {
+        for overlay in overlays {
+            words.shown.extend(words_alone(editor, *overlay));
+        }
     }
     let mut elsewhere = shares.elsewhere.take();
     if let Some(elsewhere) = &mut elsewhere {
@@ -1253,7 +1368,7 @@ fn apply_reading(
     }
     // What went was named by something, and earlier states of the document may have left it
     // behind before that; and a save writes every object there is, named or not.
-    if is_any_gone {
+    if is_any_gone || !marks.is_empty() {
         editor.shed_loose();
     }
 
@@ -10759,7 +10874,11 @@ mod forms_elsewhere {
         let mut editor = DocumentEditor::new(open(bytes));
         let nothing_twice = |editor: &DocumentEditor| Drawers::read_at_most(editor, 0);
         let options = RedactionOptions::default();
-        let report = apply_reading(&mut editor, 0, &bands(), &options, nothing_twice);
+        let asked = Asked {
+            areas: &bands(),
+            ..Asked::default()
+        };
+        let report = apply_reading(&mut editor, 0, &asked, &options, nothing_twice);
         let report = report.expect("page one");
         assert_eq!(
             report.warnings,

@@ -214,7 +214,7 @@ impl Overlay {
         let sizes = sizes.collect::<Result<Vec<(f64, f64)>, _>>()?;
         self.allowed(&view, source, &laid)?;
 
-        let marked = is_marked(&view).then(Dict::new);
+        let marked = is_marked(&*view).then(Dict::new);
         editor.transaction(|editor| {
             let mut places: Vec<u32> = placed.iter().map(|(_, place, _)| *place).collect();
             crate::sort::ascending(&mut places);
