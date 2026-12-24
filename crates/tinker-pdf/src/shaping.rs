@@ -364,20 +364,16 @@ pub fn at_size(shaper: Shaper<'_>, points: f64) -> Shaper<'_> {
 /// line in visual order** — or, for a run in a colour face, as one text
 /// object of the face's Type 3 glyphs ([`Run::colour`]).
 ///
-/// The whole of milestone 7 in one call, for a caller that has a face, a
-/// string and a content stream. The run is shaped at its size
-/// ([`at_size`]), so a face shaped through its AAT tables is tracked where
-/// it is drawn.
+/// One call for a caller that has a face, a string and a content stream. The
+/// run is shaped at its size ([`at_size`]), so a face shaped through its AAT
+/// tables is tracked where it is drawn.
 ///
 /// The text is one line, so UAX #9's rule L2 is applied here: the bidi runs
 /// are drawn in the order L2 gives their levels and a right-to-left run's
 /// glyphs from its last cluster to its first, which is what
-/// `epub/paint.rs`'s `shaped_glyphs` does for a line of a book. Until ruling
-/// 14 this wrote every run in logical order from left to right — a
-/// right-to-left word drawn backwards on the page — and the milestone's round
-/// trip passed *because* extraction read content-stream order; with
-/// extraction in logical order (`docs/rulings.md`), a round trip only holds
-/// for a page that is drawn right.
+/// `epub/paint.rs`'s `shaped_glyphs` does for a line of a book. Extraction
+/// reads a line in logical order wherever its glyphs stand (ruling 14), so
+/// the text comes back only from a line that is drawn right.
 ///
 /// Returns false, having written nothing, for the reasons
 /// [`DocumentBuilder::glyph_run`] returns false — and for a colour run,

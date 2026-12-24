@@ -1950,9 +1950,8 @@ fn rejoin_split_lines(lines: &mut Vec<TextLine>, stated: &[bool]) -> (usize, Vec
 
 /// A chain of pieces [`rejoin_split_lines`] found where they lie: its first piece's
 /// index, whether any piece holds a right-to-left character, and where each
-/// of its groups starts — the pieces the pairwise rule joined, as at
-/// 9297d2d: a piece joined the group before it where either holds a
-/// right-to-left character.
+/// of its groups starts — the pieces the pairwise rule joins: a piece joins
+/// the group before it where either holds a right-to-left character.
 struct Chain {
     start: usize,
     holds: bool,
