@@ -1344,6 +1344,9 @@ struct Piece {
     embeddings: Arc<[Embedding]>,
     /// Where it stands on its line.
     level: Level,
+    /// The inline boxes that it is in, which are on its line with it. `None` where it is
+    /// the block container's own.
+    enclosing: Option<Arc<Enclosing>>,
     /// The lines that go with it.
     decorations: Arc<[Decorating]>,
 }
@@ -1404,16 +1407,21 @@ struct OnLine {
 }
 
 impl OnLine {
-    /// Something of `subtree` reaches `over` and `under` the baseline of its root.
-    fn reach(&mut self, subtree: Subtree, over: f64, under: f64) {
+    /// Something of `subtree` reaches `over` and `under` the baseline of its root. Whether
+    /// it is the first of it on the line.
+    fn reach(&mut self, subtree: Subtree, over: f64, under: f64) -> bool {
         let next = self.met.len();
         let place = *self.places.entry(subtree.id).or_insert(next);
         match self.met.get_mut(place) {
             Some((_, above, below)) => {
                 *above = above.max(over);
                 *below = below.max(under);
+                false
             }
-            None => self.met.push((subtree, over, under)),
+            None => {
+                self.met.push((subtree, over, under));
+                true
+            }
         }
     }
 
@@ -1429,17 +1437,35 @@ impl OnLine {
     }
 }
 
+/// How far the inline boxes that something on a line is in reach, of those that stand where
+/// the line's baseline or the root of one subtree puts them.
+///
+/// §10.8.1 gives a line the height of every inline box that is on it, by the box's own
+/// `line-height`, whether or not a letter there is the box's own.
+struct Enclosing {
+    /// Over the baseline that they are put by, and under it.
+    over: f64,
+    under: f64,
+    subtree: Option<Subtree>,
+    /// The boxes that the root of the subtree is in.
+    round: Option<Arc<Enclosing>>,
+}
+
 /// The box that an inline-level box is in: an inline box, or the block container that the
 /// lines are of.
 #[derive(Clone, Copy)]
 struct Around<'a> {
     style: &'a Consumed,
     level: Level,
+    /// It and the inline boxes that it is in. Of the block container that is the strut.
+    enclosing: &'a Arc<Enclosing>,
 }
 
 /// An inline box whose content is being gathered ([`Builder::open_inline`]).
 struct OpenInline {
     level: Level,
+    /// It and the inline boxes that it is in.
+    enclosing: Arc<Enclosing>,
     /// Whether it opened a bidi level.
     embedded: bool,
     /// The lines that go with the text round it, where it has one of its own.
@@ -3048,6 +3074,7 @@ impl<M: Metrics> Builder<'_, M> {
             generated: false,
             embeddings: Arc::default(),
             level: Level::default(),
+            enclosing: None,
             decorations: Arc::clone(&self.decorations),
         });
         self.decorations = round;
@@ -3188,6 +3215,18 @@ impl<M: Metrics> Builder<'_, M> {
         self.lead_with_marker(&mut pieces);
         let mut collapser = Collapser::new();
         let mut opened: Vec<(usize, Box<Consumed>, OpenInline)> = Vec::new();
+        let (over, under) = self.extents(style);
+        let strut = Arc::new(Enclosing {
+            over,
+            under,
+            subtree: None,
+            round: None,
+        });
+        let container = Around {
+            style,
+            level: Level::default(),
+            enclosing: &strut,
+        };
         for at in run {
             let within = children.within(at);
             if within != opened.last().map(|(broken, ..)| *broken) {
@@ -3203,7 +3242,7 @@ impl<M: Metrics> Builder<'_, M> {
                         continue;
                     };
                     let own = self.consumed_apart(node);
-                    let open = self.open_inline(&own, node.anchor, around(&opened, style))?;
+                    let open = self.open_inline(&own, node.anchor, around(&opened, container))?;
                     opened.push((broken, own, open));
                 }
             }
@@ -3212,7 +3251,7 @@ impl<M: Metrics> Builder<'_, M> {
             };
             self.gather(
                 child,
-                around(&opened, style),
+                around(&opened, container),
                 &mut pieces,
                 &mut collapser,
                 depth + 1,
@@ -3340,13 +3379,17 @@ impl<M: Metrics> Builder<'_, M> {
         if let Some(embedding) = embedding {
             self.embeddings.push(embedding);
         }
-        let level = match style.display {
-            Display::Inline => self.level_of(style, None, around),
-            _ => around.level,
+        let (level, enclosing) = match style.display {
+            Display::Inline => {
+                let level = self.level_of(style, None, around);
+                (level, self.enclosing_with(style, level, around))
+            }
+            _ => (around.level, Arc::clone(around.enclosing)),
         };
         let now = self.decorated(style, level)?;
         Ok(OpenInline {
             level,
+            enclosing,
             embedded: embedding.is_some(),
             round: now.map(|now| std::mem::replace(&mut self.decorations, now)),
         })
@@ -3358,6 +3401,40 @@ impl<M: Metrics> Builder<'_, M> {
             self.embeddings.pop();
         }
         self.undecorate(open.round);
+    }
+
+    /// How far an inline box of `style` reaches over its baseline and under it: as its font
+    /// has it, and by half of what its line height is more than that on either side
+    /// (§10.8.1).
+    fn extents(&self, style: &Consumed) -> (f64, f64) {
+        let vertical = self.metrics.vertical(&style.font());
+        let leading = (style.line_height - vertical.height()) / 2.0;
+        (vertical.ascent + leading, vertical.descent + leading)
+    }
+
+    /// The boxes that what is in an inline box of `style` is in, which stands at `level` in
+    /// the one `around` it.
+    fn enclosing_with(&self, style: &Consumed, level: Level, around: Around<'_>) -> Arc<Enclosing> {
+        let (over, under) = self.extents(style);
+        let (over, under) = (over - level.shift, under + level.shift);
+        let outer = around.enclosing;
+        if level.subtree != outer.subtree {
+            return Arc::new(Enclosing {
+                over,
+                under,
+                subtree: level.subtree,
+                round: Some(Arc::clone(outer)),
+            });
+        }
+        if over <= outer.over && under <= outer.under {
+            return Arc::clone(outer);
+        }
+        Arc::new(Enclosing {
+            over: over.max(outer.over),
+            under: under.max(outer.under),
+            subtree: outer.subtree,
+            round: outer.round.clone(),
+        })
     }
 
     /// Where an inline-level box of `style` stands on its line, from where the box `around`
@@ -3499,6 +3576,7 @@ impl<M: Metrics> Builder<'_, M> {
                 let inside = Around {
                     style: &style,
                     level: open.level,
+                    enclosing: &open.enclosing,
                 };
                 let mut gathered = Ok(());
                 // An in-flow block among the children was split out before
@@ -3553,6 +3631,7 @@ impl<M: Metrics> Builder<'_, M> {
             generated: false,
             embeddings: self.embeddings.shared(),
             level,
+            enclosing: Some(Arc::clone(around.enclosing)),
             decorations,
         });
         Ok(())
@@ -3798,6 +3877,7 @@ impl<M: Metrics> Builder<'_, M> {
             generated: false,
             embeddings: self.embeddings.shared(),
             level: self.level_of(style, Some(&atomic), around),
+            enclosing: Some(Arc::clone(around.enclosing)),
             // What is in it has the lines of the boxes that are in it, and no others.
             decorations: Arc::default(),
             atomic: Some(atomic),
@@ -6286,6 +6366,7 @@ impl<M: Metrics> Builder<'_, M> {
             generated: true,
             embeddings: Arc::default(),
             level: Level::default(),
+            enclosing: None,
             decorations: Arc::default(),
         });
     }
@@ -6546,7 +6627,7 @@ impl<M: Metrics> Builder<'_, M> {
             let hyphenated = !hard
                 && end < content.len()
                 && ends_in_hyphen(&content, &spans, pieces, &automatic, end);
-            let drawn = self.line(
+            let beyond = self.line(
                 &content,
                 &spans,
                 pieces,
@@ -6558,7 +6639,7 @@ impl<M: Metrics> Builder<'_, M> {
                 (justify, (paragraph, paragraph_number), hyphenated),
                 lines_here,
             );
-            self.budget.spend_layout(drawn)?;
+            self.budget.spend_layout(beyond)?;
             lines_here += 1;
             first_line = false;
             paragraph_starts = hard
@@ -7181,8 +7262,9 @@ impl<M: Metrics> Builder<'_, M> {
         (start + offset, start + length)
     }
 
-    /// Emits one line box. How many lines are drawn with its text beyond the one that each
-    /// run has as a rule is handed back.
+    /// Emits one line box. What it took beyond a step for each of its runs is handed back:
+    /// the lines that are drawn with its text past the one that a run has as a rule, and the
+    /// boxes aligned with an edge of it whose own boxes were looked at.
     #[allow(clippy::too_many_arguments)]
     fn line(
         &mut self,
@@ -7201,10 +7283,8 @@ impl<M: Metrics> Builder<'_, M> {
         // container's own font and `line-height`, whether or not any text on it
         // uses them. Without it an empty line has no height and a line of small
         // text in a large paragraph is too short.
-        let strut = self.metrics.vertical(&container.font());
-        let strut_leading = (container.line_height - strut.height()) / 2.0;
-        let mut above = strut.ascent + strut_leading;
-        let mut below = strut.descent + strut_leading;
+        let (mut above, mut below) = self.extents(container);
+        let mut beyond = 0;
 
         let mut runs: Vec<TextRun> = Vec::new();
         // §10.8.1's alignment, kept beside each run rather than applied as it
@@ -7247,15 +7327,29 @@ impl<M: Metrics> Builder<'_, M> {
             // are read from it and every one of §10.8.1's eight values then
             // works on it unchanged.
             let atomic = pieces[*index].atomic.as_ref();
-            let vertical = self.metrics.vertical(&font);
-            let leading = (style.line_height - vertical.height()) / 2.0;
             // The inline box's own extent either side of **its** baseline,
             // which is the content area plus §10.8.1's half-leading and is
             // what every one of the eight values is stated against.
             let (over, under) = match atomic {
                 Some(atomic) => (atomic.baseline, atomic.height - atomic.baseline),
-                None => (vertical.ascent + leading, vertical.descent + leading),
+                None => self.extents(style),
             };
+            // The boxes that it is in are on the line with it. Those that a
+            // subtree's root is in are the same for all that is in the
+            // subtree, and are looked at with the first of it.
+            let mut next = pieces[*index].enclosing.as_deref();
+            while let Some(around) = next {
+                let is_first = match around.subtree {
+                    None => {
+                        above = above.max(around.over);
+                        below = below.max(around.under);
+                        false
+                    }
+                    Some(subtree) => subtrees.reach(subtree, around.over, around.under),
+                };
+                beyond += usize::from(is_first);
+                next = around.round.as_deref().filter(|_| is_first);
+            }
             let level = pieces[*index].level;
             let shift = level.shift;
             match level.subtree {
@@ -7263,7 +7357,9 @@ impl<M: Metrics> Builder<'_, M> {
                     above = above.max(over - shift);
                     below = below.max(under + shift);
                 }
-                Some(subtree) => subtrees.reach(subtree, over - shift, under + shift),
+                Some(subtree) => {
+                    subtrees.reach(subtree, over - shift, under + shift);
+                }
             }
             placed.push(&pieces[*index]);
             // An atomic box is placed, not set: no run, no glyph, and a width
@@ -7354,13 +7450,12 @@ impl<M: Metrics> Builder<'_, M> {
             Some(subtree) => subtrees.baseline(subtree, above, below) + level.shift,
             None => level.shift,
         };
-        let mut drawn = 0;
         for (run, piece) in runs.iter_mut().zip(&placed) {
             run.y = baseline(piece.level);
             if piece.decorations.is_empty() {
                 continue;
             }
-            drawn += piece.decorations.len() - 1;
+            beyond += piece.decorations.len() - 1;
             run.decorations = piece
                 .decorations
                 .iter()
@@ -7504,7 +7599,7 @@ impl<M: Metrics> Builder<'_, M> {
             self.adopt(placings, x, self.y + above + dy);
         }
         self.emit(height, ItemKind::Line(Box::new(line)), true);
-        drawn
+        beyond
     }
 }
 
@@ -9149,17 +9244,18 @@ fn word_character(c: char) -> bool {
 }
 
 /// The box that what is gathered next is in: the innermost of the open ones, or the block
-/// container of `style`.
-fn around<'a>(opened: &'a [(usize, Box<Consumed>, OpenInline)], style: &'a Consumed) -> Around<'a> {
+/// `container`.
+fn around<'a>(
+    opened: &'a [(usize, Box<Consumed>, OpenInline)],
+    container: Around<'a>,
+) -> Around<'a> {
     match opened.last() {
         Some((_, style, open)) => Around {
             style,
             level: open.level,
+            enclosing: &open.enclosing,
         },
-        None => Around {
-            style,
-            level: Level::default(),
-        },
+        None => container,
     }
 }
 

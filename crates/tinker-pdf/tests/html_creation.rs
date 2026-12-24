@@ -697,6 +697,21 @@ fn a_collapsed_pair_of_margins_is_one_margin_of_the_larger_size() {
     );
 }
 
+/// CSS 2.2 §10.8.1: an element inside a line has its own `line-height` there, also where all
+/// of its text is in an element inside it.
+#[test]
+fn a_line_is_as_high_as_an_element_that_has_no_text_of_its_own() {
+    let style = "p { font-size: 20px; line-height: 30px } \
+                 .a { line-height: 60px } .b { line-height: 10px }";
+    let page = |first: &str| lay(style, &format!("<p>{first}</p><p>two</p>"));
+    same(
+        "a line height round another",
+        page(r#"<span class="a"><span class="b">one</span></span>"#),
+        page(r#"<span class="a">one</span>"#),
+        page(r#"<span class="b">one</span>"#),
+    );
+}
+
 #[test]
 fn padding_and_border_reach_the_content_edge_the_same_way() {
     let body = "<p>one</p>";

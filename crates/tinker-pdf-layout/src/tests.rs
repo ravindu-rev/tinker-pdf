@@ -7795,6 +7795,130 @@ fn what_is_in_a_box_aligned_with_an_edge_goes_there_as_one() {
     assert!(close(both[0], -4.5) && close(both[1], 1.5), "{both:?}");
 }
 
+/// §10.8.1: an inline box takes the height of its own `line-height` on each line that it is
+/// on, though all of the letters there are of smaller boxes in it, wherever it stands and
+/// whatever stands in it.
+///
+/// A box of twenty points is eighteen over its baseline and six under, and the ten-point
+/// letters in it nine and three, as the line is of itself.
+#[test]
+fn an_inline_box_is_as_high_as_it_is_without_letters_of_its_own() {
+    use VerticalAlign::{Baseline, Bottom, Top};
+    let raised = VerticalAlign::Length(LengthPercentage::Px(4.0));
+    let small = || inline_at("b", 10.0, Baseline);
+    let line = |inside: Vec<BoxNode>| {
+        let tree = BoxNode::element(tinted(block()), inside);
+        let laid = run(&BoxNode::element(block(), vec![tree]), 400.0, 400.0);
+        let baseline = baselines(&laid, 0).first().copied();
+        (laid.pages[0].boxes[0].height, baseline.expect("a line"))
+    };
+    for (what, inside, height, baseline) in [
+        (
+            "in line",
+            span_at(20.0, Baseline, vec![small()]),
+            24.0,
+            18.0,
+        ),
+        // Twenty-two over the line's baseline and two under it, where the strut has three.
+        ("raised", span_at(20.0, raised, vec![small()]), 25.0, 18.0),
+        (
+            "round a box round the letters",
+            span_at(20.0, Baseline, vec![span_at(5.0, Baseline, vec![small()])]),
+            24.0,
+            18.0,
+        ),
+        (
+            "in a box that adds nothing",
+            span_at(5.0, Baseline, vec![span_at(20.0, Baseline, vec![small()])]),
+            24.0,
+            18.0,
+        ),
+        // The box goes to the top of the line with what is in it.
+        ("at an edge", span_at(20.0, Top, vec![small()]), 24.0, 18.0),
+        // The letters go to the edge, and the box round them stays.
+        (
+            "round what is at an edge",
+            span_at(20.0, Baseline, vec![span_at(10.0, Top, vec![small()])]),
+            24.0,
+            9.0,
+        ),
+        (
+            "round what is at the other edge",
+            span_at(20.0, Baseline, vec![span_at(10.0, Bottom, vec![small()])]),
+            24.0,
+            21.0,
+        ),
+        // The second box at an edge is in one that the first letters are not in.
+        (
+            "beside letters at an edge",
+            span_at(
+                10.0,
+                Top,
+                vec![
+                    small(),
+                    span_at(20.0, Baseline, vec![span_at(10.0, Bottom, vec![small()])]),
+                ],
+            ),
+            24.0,
+            18.0,
+        ),
+    ] {
+        let (high, at) = line(vec![inside]);
+        assert!(
+            close(high, height) && close(at, baseline),
+            "{what}: {high} {at}"
+        );
+    }
+
+    // A line that the box is not on is as high as without it, and two that it is on both are.
+    let words = |of: &str| inline_at(of, 10.0, Baseline);
+    let tree = BoxNode::element(
+        block(),
+        vec![
+            span_at(20.0, Baseline, vec![words("aaaa bbbb")]),
+            text(" cccc"),
+        ],
+    );
+    let laid = run(&tree, 40.0, 400.0);
+    let ys = baselines(&laid, 0);
+    assert!(
+        close(ys[0], 18.0) && close(ys[1], 42.0) && close(ys[2], 57.0),
+        "{ys:?}"
+    );
+}
+
+/// What the boxes at the edges of a line are in is looked at on every line that they are on,
+/// once for all that is in them: it is charged to the budget.
+#[test]
+fn boxes_at_the_edges_of_many_lines_are_charged_to_the_budget() {
+    let laid = |align: VerticalAlign, width: f64| {
+        let letters = (0..200).map(|_| inline_at("a ", 10.0, VerticalAlign::Baseline));
+        let mut inside: Vec<BoxNode> = letters.collect();
+        for _ in 0..100 {
+            inside = vec![span_at(10.0, align, inside)];
+        }
+        let limits = Limits {
+            max_layout_work: 10_000,
+            ..Limits::DEFAULT
+        };
+        let options = Options::new(width, 1.0e6);
+        layout(
+            &BoxNode::element(block(), inside),
+            &METRICS,
+            &options,
+            &limits,
+        )
+    };
+    // All of the letters on one line, and a line for each where the boxes are at no edge.
+    assert!(laid(VerticalAlign::Top, 1.0e5).is_ok());
+    assert!(laid(VerticalAlign::Baseline, 10.0).is_ok());
+    let refused = laid(VerticalAlign::Top, 10.0);
+    assert!(
+        matches!(refused, Err(Refusal::TooMuchLayoutWork { .. })),
+        "{refused:?}"
+    );
+}
+
 /// §10.8.1 of a box that is no inline one (§9.2.2): it goes to the edge of the line that it
 /// is aligned with, and is raised with the box it is in.
 ///
