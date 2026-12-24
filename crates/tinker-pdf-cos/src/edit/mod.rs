@@ -69,8 +69,8 @@ mod unstamp;
 mod view;
 
 pub use forms::{
-    AddFieldError, ChoiceOption, FillError, FillRejection, NewField, NewFieldKind, RadioButton,
-    SkippedWidget, WidgetDefect,
+    AddFieldError, AddFieldRejection, ChoiceOption, FillError, FillRejection, NewField,
+    NewFieldKind, RadioButton, SkippedWidget, WidgetDefect,
 };
 
 pub use actions::{Applied, Performed};

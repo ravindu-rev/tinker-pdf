@@ -381,8 +381,9 @@ impl DocumentEditor {
         }
         *prefix = parts.join(".") + ".";
         let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
-        self.field_ancestors(&parts)
-            .map_err(|field| SpawnError::NameTaken { field })
+        let above = self.field_ancestors(&parts);
+        let above = above.map_err(|field| SpawnError::NameTaken { field })?;
+        Ok(above.last().copied())
     }
 
     /// `field` as the page is to have it, with what it names by the numbers of the template:

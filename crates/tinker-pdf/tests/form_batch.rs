@@ -1,13 +1,18 @@
 //! Forms by the batch (`tinker_pdf::form_batch`): a template filled from the rows of a table,
-//! saved, read again and held to the rows it was filled from.
+//! and a form made of the description of its fields, saved, read again and held to the rows and
+//! to the description.
 
 use std::fmt::Write as _;
 
-use tinker_pdf::form_batch::{fill, fill_each, join, FormTable, ImportDefect, JoinError};
+use tinker_pdf::form_batch::{
+    fields_from_json, fill, fill_each, join, FormTable, ImportDefect, JoinError,
+};
 use tinker_pdf::form_data::{FieldData, FormData};
 use tinker_pdf::{
-    field_flags, ChoiceOption, Document, DocumentBuilder, DocumentEditor, FieldValue, FillError,
-    MergeOptions, NewField, NewFieldKind, OutlineMode, RadioButton, Rect, Renaming, WriteOptions,
+    field_flags, AddFieldError, ButtonFace, ChoiceOption, Document, DocumentBuilder,
+    DocumentEditor, FieldBorder, FieldBorderStyle, FieldKind, FieldLook, FieldValue, FillError,
+    MergeOptions, NewField, NewFieldKind, ObjRef, OutlineMode, RadioButton, Rect, Renaming,
+    WriteOptions,
 };
 
 mod written_support;
@@ -460,4 +465,277 @@ fn rows_are_added_with_the_columns_they_need() {
         (twice.line, twice.defect),
         (2, ImportDefect::Twice("a".to_owned()))
     );
+}
+
+/// What a document has of a field, all that a description can say of one.
+#[derive(Debug, PartialEq)]
+struct Has {
+    name: &'static str,
+    kind: FieldKind,
+    flags: i64,
+    value: FieldValue,
+    /// The text of each option, and what it is exported as where that is another.
+    options: Vec<(&'static str, &'static str)>,
+    top: usize,
+    max_len: Option<i64>,
+    /// Each widget's page, box and on state.
+    widgets: Vec<(u32, [f64; 4], Option<&'static str>)>,
+    look: FieldLook,
+    /// Its default appearance, where it has one of its own.
+    da: Option<&'static str>,
+    caption: Option<&'static str>,
+}
+
+/// A form of a field of every type, as it is described, and as a document is to have it.
+fn described() -> Vec<(&'static str, Has)> {
+    let plain = |name, kind| Has {
+        name,
+        kind,
+        flags: 0,
+        value: FieldValue::None,
+        options: Vec::new(),
+        top: 0,
+        max_len: None,
+        widgets: Vec::new(),
+        look: FieldLook::default(),
+        da: None,
+        caption: None,
+    };
+    let text = |text: &str| FieldValue::Text(text.to_owned());
+    let border = |colour, width, style| {
+        Some(FieldBorder {
+            colour,
+            width,
+            style,
+        })
+    };
+    vec![
+        (
+            r#"{"name": "person.name", "type": "text", "page": 0, "rect": [20, 170, 180, 190],
+                "value": "Ada \u00dc \"L\"", "maxLength": 40, "flags": ["Required"],
+                "fontSize": 11.5, "color": [0.25, 0.5, 1], "background": [0.875],
+                "border": {"color": [0, 1, 1, 0.5], "width": 2, "style": "dashed",
+                           "dash": [4, 1.5]}}"#,
+            Has {
+                flags: field_flags::REQUIRED,
+                value: text("Ada \u{dc} \"L\""),
+                max_len: Some(40),
+                widgets: vec![(0, [20.0, 170.0, 180.0, 190.0], None)],
+                look: FieldLook {
+                    background: Some(vec![0.875]),
+                    border: border(
+                        vec![0.0, 1.0, 1.0, 0.5],
+                        2.0,
+                        FieldBorderStyle::Dashed(vec![4.0, 1.5]),
+                    ),
+                    text: vec![0.25, 0.5, 1.0],
+                },
+                da: Some("/Helv 11.5 Tf 0.25 0.5 1 rg"),
+                ..plain("person.name", FieldKind::Text)
+            },
+        ),
+        (
+            // The corners the other way round, and a flag by its place.
+            r#"{"name": "person.code", "type": "text", "page": 0, "rect": [180, 160, 20, 140],
+                "value": 1234567890123456789, "maxLength": 20, "flags": ["Comb", 3, "NoExport"],
+                "border": {"color": [0], "style": "underline"}}"#,
+            Has {
+                flags: field_flags::COMB | field_flags::NO_EXPORT,
+                value: text("1234567890123456789"),
+                max_len: Some(20),
+                widgets: vec![(0, [20.0, 140.0, 180.0, 160.0], None)],
+                look: FieldLook {
+                    border: border(vec![0.0], 1.0, FieldBorderStyle::Underline),
+                    ..FieldLook::default()
+                },
+                da: Some("/Helv 0 Tf 0 g"),
+                ..plain("person.code", FieldKind::Text)
+            },
+        ),
+        (
+            r#"{"name": "agree", "type": "checkbox", "page": 1, "rect": [20, 170, 40, 190],
+                "value": true, "export": "agreed", "color": [1, 0, 0],
+                "flags": ["ReadOnly"], "border": {"color": [0], "style": "inset"}}"#,
+            Has {
+                flags: field_flags::READ_ONLY,
+                value: FieldValue::State("agreed".to_owned()),
+                widgets: vec![(1, [20.0, 170.0, 40.0, 190.0], Some("agreed"))],
+                look: FieldLook {
+                    border: border(vec![0.0], 1.0, FieldBorderStyle::Inset),
+                    text: vec![1.0, 0.0, 0.0],
+                    background: None,
+                },
+                da: Some("/Helv 0 Tf 1 0 0 rg"),
+                ..plain("agree", FieldKind::Checkbox)
+            },
+        ),
+        (
+            r#"{"name": "size", "type": "radio", "value": "M", "flags": ["NoToggleToOff"],
+                "buttons": [{"export": "S", "page": 0, "rect": [20, 110, 40, 130]},
+                            {"export": "M", "page": 1, "rect": [60, 110, 80, 130]}]}"#,
+            Has {
+                flags: field_flags::RADIO | field_flags::NO_TOGGLE_TO_OFF,
+                value: FieldValue::State("M".to_owned()),
+                widgets: vec![
+                    (0, [20.0, 110.0, 40.0, 130.0], Some("S")),
+                    (1, [60.0, 110.0, 80.0, 130.0], Some("M")),
+                ],
+                ..plain("size", FieldKind::Radio)
+            },
+        ),
+        (
+            r#"{"name": "send", "type": "pushbutton", "page": 1, "rect": [100, 170, 180, 190],
+                "caption": "Send", "fontSize": 9, "background": [0.75],
+                "border": {"color": [0], "style": "beveled"}}"#,
+            Has {
+                flags: field_flags::PUSH_BUTTON,
+                widgets: vec![(1, [100.0, 170.0, 180.0, 190.0], None)],
+                look: FieldLook {
+                    background: Some(vec![0.75]),
+                    border: border(vec![0.0], 1.0, FieldBorderStyle::Beveled),
+                    ..FieldLook::default()
+                },
+                da: Some("/Helv 9 Tf 0 g"),
+                caption: Some("Send"),
+                ..plain("send", FieldKind::PushButton)
+            },
+        ),
+        (
+            r#"{"name": "town", "type": "combobox", "page": 1, "rect": [20, 80, 180, 100],
+                "options": ["London", {"text": "Paris", "export": "PAR"}], "value": "PAR",
+                "flags": ["Edit", "Sort"]}"#,
+            Has {
+                flags: field_flags::COMBO | field_flags::EDIT | field_flags::SORT,
+                value: text("Paris"),
+                options: vec![("London", "London"), ("Paris", "PAR")],
+                widgets: vec![(1, [20.0, 80.0, 180.0, 100.0], None)],
+                da: Some("/Helv 0 Tf 0 g"),
+                ..plain("town", FieldKind::ComboBox)
+            },
+        ),
+        (
+            r#"{"name": "days", "type": "listbox", "page": 1, "rect": [20, 20, 180, 40],
+                "options": [{"text": "Monday", "export": "mon"}, "Tuesday", "Friday"],
+                "value": ["Friday", "mon"], "flags": ["MultiSelect"], "topIndex": 1,
+                "fontSize": 12}"#,
+            Has {
+                flags: field_flags::MULTI_SELECT,
+                value: FieldValue::Many(vec!["Monday".to_owned(), "Friday".to_owned()]),
+                options: vec![
+                    ("Monday", "mon"),
+                    ("Tuesday", "Tuesday"),
+                    ("Friday", "Friday"),
+                ],
+                top: 1,
+                widgets: vec![(1, [20.0, 20.0, 180.0, 40.0], None)],
+                da: Some("/Helv 12 Tf 0 g"),
+                ..plain("days", FieldKind::ListBox)
+            },
+        ),
+        (
+            r#"{"name": "signed", "type": "signature", "page": 0, "rect": [20, 20, 180, 60],
+                "background": [1, 1, 0.5], "border": {"color": [0], "style": "solid"}}"#,
+            Has {
+                widgets: vec![(0, [20.0, 20.0, 180.0, 60.0], None)],
+                look: FieldLook {
+                    background: Some(vec![1.0, 1.0, 0.5]),
+                    border: border(vec![0.0], 1.0, FieldBorderStyle::Solid),
+                    ..FieldLook::default()
+                },
+                ..plain("signed", FieldKind::Signature)
+            },
+        ),
+    ]
+}
+
+/// AN-21.2: a form of a field of every type, made of its description in JSON, has in the saved
+/// file what the description says of each, and nothing the strict validator finds.
+#[test]
+fn a_form_from_json_re_reads_to_its_description() {
+    let described = described();
+    let fields: Vec<&str> = described.iter().map(|(text, _)| *text).collect();
+    let text = format!(
+        "{{\"format\": \"tinker-pdf/form\", \"version\": 1, \"fields\": [{}]}}",
+        fields.join(",\n")
+    );
+    let fields = fields_from_json(&text).expect("a description");
+    let mut builder = DocumentBuilder::new();
+    builder.add_page(200.0, 200.0, |_| {});
+    builder.add_page(200.0, 200.0, |_| {});
+    let blank = authored("two empty pages", builder.finish());
+    let mut editor = blank.editor();
+    let added = editor.add_fields(&fields).expect("every field is made");
+    let form = saved("a form from JSON", &editor);
+    let there = form.form_fields();
+    assert_eq!(there.len(), described.len());
+
+    let place = |widget: ObjRef| -> (u32, [f64; 4]) {
+        let mut pages = (0..form.page_count()).flat_map(|at| {
+            let page = form.page(at).expect("a page").annotations().into_iter();
+            page.map(move |annotation| (at, annotation))
+        });
+        let (page, annotation) = pages
+            .find(|(_, annotation)| annotation.reference == Some(widget))
+            .expect("a widget on a page");
+        let (x0, y0, x1, y1) = annotation.rect;
+        (page, [x0, y0, x1, y1])
+    };
+    for ((field, reference), (text, expected)) in there.iter().zip(added).zip(described) {
+        assert_eq!(field.reference, reference);
+        assert_eq!(field.name, expected.name);
+        assert_eq!(field.kind, expected.kind, "{text}");
+        assert_eq!(field.flags, expected.flags, "{text}");
+        assert_eq!(field.value, expected.value, "{text}");
+        assert_eq!(field.default, expected.value, "{text}");
+        let options = field.options.iter().enumerate();
+        let options = options.map(|(at, option)| (option.as_str(), field.export_of(at)));
+        let of = expected
+            .options
+            .iter()
+            .map(|(text, export)| (*text, Some(*export)));
+        assert_eq!(
+            options.collect::<Vec<_>>(),
+            of.collect::<Vec<_>>(),
+            "{text}"
+        );
+        assert_eq!(field.top_index, expected.top, "{text}");
+        assert_eq!(field.max_len, expected.max_len, "{text}");
+        assert_eq!(field.widgets.len(), expected.widgets.len(), "{text}");
+        for (widget, (page, rect, state)) in field.widgets.iter().zip(expected.widgets) {
+            assert_eq!(place(*widget), (page, rect), "{text}");
+            assert_eq!(
+                form.field_look(*widget),
+                Some(expected.look.clone()),
+                "{text}"
+            );
+            if let Some(state) = state {
+                let mut turned = form.editor();
+                let filled = turned.fill_field(expected.name, state);
+                let is_refused = field.flags & field_flags::READ_ONLY != 0;
+                assert_eq!(filled.is_err(), is_refused, "{text}: {state}");
+            }
+        }
+        let da = field.default_appearance.as_deref();
+        assert_eq!(da, expected.da.map(str::as_bytes), "{text}");
+        let face = form.button_face(field.widgets[0]);
+        let caption = expected
+            .caption
+            .map(|text| ButtonFace::Caption(text.to_owned()));
+        assert_eq!(face, caption, "{text}");
+    }
+
+    // And a form that a field of it cannot be in is not begun.
+    let mut again = form.editor();
+    let refused = again
+        .add_fields(&fields[7..])
+        .expect_err("there is one of its name");
+    let taken = AddFieldError::NameTaken("signed".to_owned());
+    assert_eq!((refused.field.as_str(), refused.reason), ("signed", taken));
+    let mut fields = fields;
+    fields[7].name = "signed.too".to_owned();
+    fields[0].name = "someone".to_owned();
+    let refused = again.add_fields(&[fields[0].clone(), fields[7].clone()]);
+    let beneath = AddFieldError::AncestorIsTerminal("signed".to_owned());
+    assert_eq!(refused.expect_err("it is a field").reason, beneath);
+    assert!(!again.is_dirty());
 }

@@ -1,6 +1,7 @@
 //! Creating, filling, resetting and recalculating interactive form fields
 //! (12.7).
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use super::{without, Applied, DocumentEditor};
@@ -1537,6 +1538,57 @@ impl core::fmt::Display for AddFieldError {
 
 impl std::error::Error for AddFieldError {}
 
+/// Which of several fields was refused, and why ([`DocumentEditor::add_fields`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AddFieldRejection {
+    /// The name it was to have.
+    pub field: String,
+    /// Why it was refused.
+    pub reason: AddFieldError,
+}
+
+impl core::fmt::Display for AddFieldRejection {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "{}: {}", self.field, self.reason)
+    }
+}
+
+impl std::error::Error for AddFieldRejection {}
+
+/// The partial names in use beneath each group of fields that one was put in, by the name of
+/// the group with the full stop after it: a form is read for them once, and not for each of a
+/// thousand fields.
+#[derive(Default)]
+struct NamesInUse<'s>(HashMap<&'s str, HashSet<String>>);
+
+impl<'s> NamesInUse<'s> {
+    /// Those beneath the group that `name` is in, which `read` reads.
+    fn beside(
+        &mut self,
+        name: &'s str,
+        read: impl FnOnce() -> Result<HashSet<String>, AddFieldError>,
+    ) -> Result<&HashSet<String>, AddFieldError> {
+        let group = name.rfind('.').map_or(0, |at| at + 1);
+        let group = name.get(..group).unwrap_or_default();
+        Ok(match self.0.entry(group) {
+            Entry::Occupied(known) => known.into_mut(),
+            Entry::Vacant(unknown) => unknown.insert(read()?),
+        })
+    }
+
+    /// Has `name` be in use, with the groups that it is in.
+    fn takes(&mut self, name: &str) {
+        let mut from = 0;
+        for part in name.split('.') {
+            let group = name.get(..from).unwrap_or_default();
+            if let Some(names) = self.0.get_mut(group) {
+                names.insert(part.to_owned());
+            }
+            from += part.len() + 1;
+        }
+    }
+}
+
 /// The partial names of a fully qualified one, each non-empty (12.7.3.2).
 fn partial_names(name: &str) -> Result<Vec<&str>, AddFieldError> {
     let parts: Vec<&str> = name.split('.').collect();
@@ -1789,7 +1841,27 @@ impl DocumentEditor {
     ///
     /// [`AddFieldError`], and then nothing was written.
     pub fn add_field(&mut self, spec: &NewField) -> Result<ObjRef, AddFieldError> {
-        self.transaction(|tx| tx.create_field(spec))
+        self.transaction(|tx| tx.create_field(spec, &mut NamesInUse::default()))
+    }
+
+    /// Creates several fields, each as [`DocumentEditor::add_field`] does after the one
+    /// before it, or none of them.
+    ///
+    /// # Errors
+    ///
+    /// [`AddFieldRejection`] for the first that is refused, and then nothing was written.
+    pub fn add_fields(&mut self, specs: &[NewField]) -> Result<Vec<ObjRef>, AddFieldRejection> {
+        self.transaction(|tx| {
+            let mut names = NamesInUse::default();
+            let created = specs.iter().map(|spec| {
+                let refused = |reason| AddFieldRejection {
+                    field: spec.name.clone(),
+                    reason,
+                };
+                tx.create_field(spec, &mut names).map_err(refused)
+            });
+            created.collect()
+        })
     }
 
     /// A name that no field has yet: `prefix` and the smallest number, from 1, with which it
@@ -1855,7 +1927,11 @@ impl DocumentEditor {
         Ok(names)
     }
 
-    fn create_field(&mut self, spec: &NewField) -> Result<ObjRef, AddFieldError> {
+    fn create_field<'s>(
+        &mut self,
+        spec: &'s NewField,
+        names: &mut NamesInUse<'s>,
+    ) -> Result<ObjRef, AddFieldError> {
         let partials = partial_names(&spec.name)?;
         let Some((last, ancestors)) = partials.split_last() else {
             return Err(AddFieldError::NameMalformed);
@@ -1870,7 +1946,8 @@ impl DocumentEditor {
         let placements = self.placements(&spec.kind)?;
         let choice = NewChoice::of(spec)?;
 
-        if self.names_beneath(ancestors)?.contains(*last) {
+        let in_use = names.beside(&spec.name, || self.names_beneath(ancestors))?;
+        if in_use.contains(*last) {
             return Err(AddFieldError::NameTaken(spec.name.clone()));
         }
         if self.catalog().is_none() {
@@ -1880,8 +1957,9 @@ impl DocumentEditor {
         // Everything that can refuse has been checked; from here on the
         // field is built.
         self.ensure_default_font();
-        let parent = self.field_ancestors(ancestors);
-        let parent = parent.map_err(AddFieldError::AncestorIsTerminal)?;
+        let above = self.field_ancestors(ancestors);
+        let above = above.map_err(AddFieldError::AncestorIsTerminal)?;
+        let parent = above.last().copied();
         let field_ref = self.allocate();
         let da = spec.default_appearance();
         // A mark is black without one, and its size its box's.
@@ -2013,8 +2091,7 @@ impl DocumentEditor {
             // Drawn by the fill layer's own path, from the field as the tree
             // walk reads it back: what `fields()` says about the field is what
             // the appearance was laid out from.
-            let mut fields = self.fields().into_iter();
-            if let Some(field) = fields.find(|field| field.reference == field_ref) {
+            if let Some(field) = form::field_beneath(self, &above, field_ref) {
                 match shown {
                     Shown::Value(value) => self.regenerate_value(&field, &value),
                     Shown::List => self.regenerate_list(&field, field.top_index),
@@ -2023,6 +2100,7 @@ impl DocumentEditor {
                 };
             }
         }
+        names.takes(&spec.name);
         Ok(field_ref)
     }
 
@@ -2285,15 +2363,16 @@ impl DocumentEditor {
         .unwrap_or_default()
     }
 
-    /// Joins or creates the non-terminal fields `ancestors` names, from the
-    /// root down, and returns the deepest.
+    /// Joins or creates the non-terminal fields `ancestors` names, and returns
+    /// them from the root down.
     /// The error is the name of the first of them that is a terminal field.
-    pub(super) fn field_ancestors(&mut self, ancestors: &[&str]) -> Result<Option<ObjRef>, String> {
+    pub(super) fn field_ancestors(&mut self, ancestors: &[&str]) -> Result<Vec<ObjRef>, String> {
         let t = self.intern(b"T");
         let widget = self.intern(b"Widget");
         let subtype = self.intern(b"Subtype");
-        let mut parent: Option<ObjRef> = None;
+        let mut above: Vec<ObjRef> = Vec::with_capacity(ancestors.len());
         for (depth, partial) in ancestors.iter().enumerate() {
+            let parent = above.last().copied();
             let found = self.field_kids(parent).into_iter().find_map(|kid| {
                 let dict = self.get(kid)?.as_dict()?.clone();
                 let name = Resolve::resolve_key(self, &dict, t);
@@ -2327,9 +2406,9 @@ impl DocumentEditor {
                     node
                 }
             };
-            parent = Some(node);
+            above.push(node);
         }
-        Ok(parent)
+        Ok(above)
     }
 
     /// Appends `child` to `parent`'s `/Kids`, or to the form's `/Fields`

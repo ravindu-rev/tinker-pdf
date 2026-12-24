@@ -656,10 +656,12 @@ pub use tinker_pdf_cos::{
     StreamCoding, SubsetRefusal, TableAttributes, TableScope, Tag, Target, WidgetDefect, WriteMode,
     WriteOptions, MATHML_NAMESPACE, PDF_1_7_NAMESPACE, PDF_2_0_NAMESPACE,
 };
-/// Creating form fields (12.7.3), behind [`DocumentEditor::add_field`].
+/// Creating form fields (12.7.3), behind [`DocumentEditor::add_field`] and
+/// [`DocumentEditor::add_fields`].
 ///
-/// Here for the reason `ExtGState` is: [`NewField`] is the method's argument
-/// and [`AddFieldError`] its refusal, and a method whose argument cannot be
+/// Here for the reason `ExtGState` is: [`NewField`] is the methods' argument
+/// and [`AddFieldError`] their refusal, with [`AddFieldRejection`] to say which
+/// of several it is of, and a method whose argument cannot be
 /// named is callable by nobody outside this workspace (ruling 11). [`Rect`]
 /// comes with them because every widget a field places is one; it is the
 /// object model's own rectangle rather than a second spelling of four
@@ -670,8 +672,8 @@ pub use tinker_pdf_cos::{
 /// are here for the same reason: a variant whose payload cannot be named is a
 /// variant nobody outside this workspace can build.
 pub use tinker_pdf_cos::{
-    AddFieldError, ChoiceOption, NewField, NewFieldKind, RadioButton, Rect, SignatureAppearance,
-    SignatureImage,
+    AddFieldError, AddFieldRejection, ChoiceOption, NewField, NewFieldKind, RadioButton, Rect,
+    SignatureAppearance, SignatureImage,
 };
 /// The articles of a document (12.4.3): what [`Document::article_threads`] reads
 /// and [`DocumentEditor::set_article_threads`] takes, and why it may refuse them.

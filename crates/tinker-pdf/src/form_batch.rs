@@ -1,5 +1,5 @@
 //! Forms by the batch: a template filled once for each row of a table, into a document each or
-//! all into one.
+//! all into one, and the fields that a form is made with, all of them from one text.
 //!
 //! Feature documentation: `docs/features/forms.md`.
 //!
@@ -32,6 +32,7 @@
 //! ```
 
 mod csv;
+mod description;
 mod table;
 
 use std::borrow::Cow;
@@ -48,9 +49,11 @@ use crate::json;
 use crate::merge::{NameKind, OutlineMode};
 use crate::{field_flags, Document, Merge, MergeError, MergeOptions, Merged, OpenError};
 
+pub use description::{fields_from_json, FORM_FORMAT_VERSION};
 pub use table::FormTable;
 
-/// Why a text could not be read ([`FormTable::from_csv`], [`FormTable::from_json`]).
+/// Why a text could not be read ([`FormTable::from_csv`], [`FormTable::from_json`],
+/// [`fields_from_json`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportError {
     /// The line it is wrong on, counted from 1.
@@ -73,12 +76,21 @@ pub enum ImportDefect {
         /// How many columns there are.
         columns: usize,
     },
-    /// A field is there twice, among the columns or in a row.
+    /// A field is there twice, among the columns or in a row, or a key of a description.
     Twice(String),
     /// A field has no name.
     Unnamed,
-    /// What is there for the field of this name is no value: a list in a list.
+    /// What is there for the field of this name is no value: a list in a list. In a
+    /// description, what is under this key is not what is to be there.
     Value(String),
+    /// The object is not of `format` `tinker-pdf/form`.
+    NotAForm,
+    /// The object is of another version than [`FORM_FORMAT_VERSION`].
+    Version,
+    /// There is no such key here, or none in the description of a field of that type.
+    Unknown(String),
+    /// There is nothing under this key, which is to have something.
+    Missing(String),
     /// The table has more than 2^26 values, a row having one for each column, or more of the
     /// fields' names than [`form_data::MAX_FORM_DATA_BYTES`].
     TooLarge,
@@ -98,6 +110,12 @@ impl fmt::Display for ImportError {
             ImportDefect::Twice(name) => write!(f, "`{name}` is there twice"),
             ImportDefect::Unnamed => f.write_str("a field has no name"),
             ImportDefect::Value(name) => write!(f, "`{name}` cannot be that"),
+            ImportDefect::NotAForm => f.write_str("it is no object of the format tinker-pdf/form"),
+            ImportDefect::Version => {
+                write!(f, "it is no version {FORM_FORMAT_VERSION} of a form")
+            }
+            ImportDefect::Unknown(key) => write!(f, "there is no `{key}` here"),
+            ImportDefect::Missing(key) => write!(f, "`{key}` is to be here"),
             ImportDefect::TooLarge => f.write_str("the table is larger than one is read to be"),
         }
     }

@@ -6,6 +6,8 @@
 //! [`COMBO`] and [`EDIT`]. A field is created as what they say by its
 //! [`NewFieldKind`](crate::edit::NewFieldKind).
 
+use super::FieldKind;
+
 /// A user does not change the value.
 pub const READ_ONLY: i64 = 1;
 /// There is a value by the time the form is submitted.
@@ -48,3 +50,41 @@ pub const RICH_TEXT: i64 = 1 << 25;
 pub const RADIOS_IN_UNISON: i64 = 1 << 25;
 /// Of a choice field: a value is taken as soon as it is chosen, not when the field is left.
 pub const COMMIT_ON_SELECTION: i64 = 1 << 26;
+
+/// The flags that Table 221 and the table of a field like `kind` have, each with the name it
+/// has there. Those that make it one of `kind` are not among them: Radio, Pushbutton and
+/// Combo.
+pub fn named(kind: FieldKind) -> impl Iterator<Item = (&'static str, i64)> {
+    const OF_ANY: &[(&str, i64)] = &[
+        ("ReadOnly", READ_ONLY),
+        ("Required", REQUIRED),
+        ("NoExport", NO_EXPORT),
+    ];
+    const OF_A_BUTTON: &[(&str, i64)] = &[
+        ("NoToggleToOff", NO_TOGGLE_TO_OFF),
+        ("RadiosInUnison", RADIOS_IN_UNISON),
+    ];
+    const OF_A_TEXT: &[(&str, i64)] = &[
+        ("Multiline", MULTILINE),
+        ("Password", PASSWORD),
+        ("FileSelect", FILE_SELECT),
+        ("DoNotSpellCheck", DO_NOT_SPELL_CHECK),
+        ("DoNotScroll", DO_NOT_SCROLL),
+        ("Comb", COMB),
+        ("RichText", RICH_TEXT),
+    ];
+    const OF_A_CHOICE: &[(&str, i64)] = &[
+        ("Edit", EDIT),
+        ("Sort", SORT),
+        ("MultiSelect", MULTI_SELECT),
+        ("DoNotSpellCheck", DO_NOT_SPELL_CHECK),
+        ("CommitOnSelChange", COMMIT_ON_SELECTION),
+    ];
+    let own = match kind {
+        FieldKind::Text => OF_A_TEXT,
+        FieldKind::Checkbox | FieldKind::Radio | FieldKind::PushButton => OF_A_BUTTON,
+        FieldKind::ComboBox | FieldKind::ListBox => OF_A_CHOICE,
+        FieldKind::Signature | FieldKind::Unknown => &[],
+    };
+    OF_ANY.iter().chain(own).copied()
+}

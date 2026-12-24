@@ -436,20 +436,8 @@ fn read_fields<R: Resolve + ?Sized>(doc: &R, budget: &mut ScriptBudget, room: Ro
         return Vec::new();
     };
 
-    // The inherited attributes a field may take from its ancestors, seeded
-    // from the form itself: /DA and /Q are documented as form-level defaults.
-    let inherited = Inherited {
-        appearance: form.get(doc.intern(b"DA")),
-        ..Inherited::default()
-    };
-
-    let mut reading = Reading {
-        walked: Walked::default(),
-        room,
-        streams: TextStreams::default(),
-        scripts: Scripts::new(budget),
-        fields: Vec::new(),
-    };
+    let inherited = Inherited::of(doc, &form);
+    let mut reading = Reading::new(budget, room);
     for entry in roots {
         if let Some(reference) = entry.as_objref() {
             walk(doc, reference, "", inherited, 0, &mut reading);
@@ -460,6 +448,30 @@ fn read_fields<R: Resolve + ?Sized>(doc: &R, budget: &mut ScriptBudget, room: Ro
             .warn_once(None, WarningKind::FieldTreeTruncated);
     }
     reading.fields
+}
+
+/// The field at `field`, to which the nodes `above` lead from the form's `/Fields`, as
+/// [`fields_in`] has it: one of a form of thousands, read without the others. `None` where
+/// nothing there is a terminal field.
+pub(crate) fn field_beneath<R: Resolve + ?Sized>(
+    doc: &R,
+    above: &[ObjRef],
+    field: ObjRef,
+) -> Option<Field> {
+    let form = acro_form_in(doc)?;
+    let above = above.iter().map(|node| doc.get(*node).ok());
+    let above: Vec<_> = above.collect::<Option<_>>()?;
+    let mut inherited = Inherited::of(doc, &form);
+    let mut name = String::new();
+    for node in &above {
+        let dict = node.as_dict()?;
+        inherited = inherited.beneath(doc, dict);
+        name = name_beneath(doc, &name, dict);
+    }
+    let mut budget = ScriptBudget::new();
+    let mut reading = Reading::new(&mut budget, Room::default());
+    read_field(doc, field, &name, inherited, 0, &mut reading);
+    reading.fields.pop()
 }
 
 /// Attributes a field takes from its ancestors when it does not say (12.7.3.1), each as
@@ -474,6 +486,51 @@ struct Inherited<'n> {
     appearance: Option<&'n Object>,
 }
 
+impl<'n> Inherited<'n> {
+    /// What the form itself has for all of its fields: `/DA` is documented as a default of
+    /// the whole form (12.7.2 Table 218).
+    fn of<R: Resolve + ?Sized>(doc: &R, form: &'n Dict) -> Inherited<'n> {
+        Inherited {
+            appearance: form.get(doc.intern(b"DA")),
+            ..Inherited::default()
+        }
+    }
+
+    /// What a node of the tree has, `dict`, and those beneath it take: its own of each, and
+    /// this where it says nothing.
+    fn beneath<R: Resolve + ?Sized>(self, doc: &R, dict: &'n Dict) -> Inherited<'n> {
+        let entry = |key: &[u8]| dict.get(doc.intern(key));
+        let integer = |key: &[u8]| behind(doc, entry(key)?, Object::as_int);
+        let kind = entry(b"FT").and_then(|kind| behind(doc, kind, Object::as_name));
+        let is_text = |value: &&Object| behind(doc, value, |value| value.as_string().is_some());
+        Inherited {
+            kind: kind.or(self.kind),
+            flags: integer(b"Ff").unwrap_or(self.flags),
+            max_len: integer(b"MaxLen").or(self.max_len),
+            value: entry(b"V").or(self.value),
+            default: entry(b"DV").or(self.default),
+            appearance: entry(b"DA").filter(is_text).or(self.appearance),
+        }
+    }
+}
+
+/// The fully qualified name of a node, `dict`, that is beneath those of `prefix`: the `/T` of
+/// every one of them that has one, joined (12.7.3.2). A node without one adds nothing, and no
+/// full stop.
+fn name_beneath<R: Resolve + ?Sized>(doc: &R, prefix: &str, dict: &Dict) -> String {
+    let own = dict.get(doc.intern(b"T"));
+    let own = own.and_then(|own| {
+        behind(doc, own, |own| {
+            own.as_string().map(|own| decode_text_string(&own.bytes))
+        })
+    });
+    match own {
+        Some(own) if prefix.is_empty() => own,
+        Some(own) => format!("{prefix}.{own}"),
+        None => prefix.to_string(),
+    }
+}
+
 /// A walk of the field tree, and what it has read.
 struct Reading<'b> {
     walked: Walked,
@@ -481,6 +538,18 @@ struct Reading<'b> {
     streams: TextStreams,
     scripts: Scripts<'b>,
     fields: Vec<Field>,
+}
+
+impl<'b> Reading<'b> {
+    fn new(budget: &'b mut ScriptBudget, room: Room) -> Reading<'b> {
+        Reading {
+            walked: Walked::default(),
+            room,
+            streams: TextStreams::default(),
+            scripts: Scripts::new(budget),
+            fields: Vec::new(),
+        }
+    }
 }
 
 /// What is left of the bytes that a form's fields may come to
@@ -589,30 +658,8 @@ fn read_field<R: Resolve + ?Sized>(
         return;
     };
 
-    let entry = |key: &[u8]| dict.get(doc.intern(key));
-    let integer = |key: &[u8]| behind(doc, entry(key)?, Object::as_int);
-    let mut inherited = inherited;
-    let kind = entry(b"FT").and_then(|kind| behind(doc, kind, Object::as_name));
-    inherited.kind = kind.or(inherited.kind);
-    inherited.flags = integer(b"Ff").unwrap_or(inherited.flags);
-    inherited.max_len = integer(b"MaxLen").or(inherited.max_len);
-    inherited.value = entry(b"V").or(inherited.value);
-    inherited.default = entry(b"DV").or(inherited.default);
-    let is_text = |value: &&Object| behind(doc, value, |value| value.as_string().is_some());
-    inherited.appearance = entry(b"DA").filter(is_text).or(inherited.appearance);
-
-    // 12.7.3.2: the qualified name joins the /T of every ancestor that has
-    // one. A node without /T contributes nothing and does not add a dot.
-    let own = entry(b"T").and_then(|own| {
-        behind(doc, own, |own| {
-            own.as_string().map(|own| decode_text_string(&own.bytes))
-        })
-    });
-    let name = match own {
-        Some(own) if prefix.is_empty() => own,
-        Some(own) => format!("{prefix}.{own}"),
-        None => prefix.to_string(),
-    };
+    let inherited = inherited.beneath(doc, dict);
+    let name = name_beneath(doc, prefix, dict);
     if !reading.room.takes(name.len()) {
         reading.walked.cut();
         return;

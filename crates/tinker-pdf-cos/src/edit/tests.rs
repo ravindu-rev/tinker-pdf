@@ -1652,6 +1652,71 @@ trailer
     }
 }
 
+/// Several at once are to the byte what they are one after another, and where one is refused
+/// there is none of them.
+#[test]
+fn fields_are_added_together_as_they_are_one_by_one() {
+    let doc = form_document();
+    let rect = |y0: f64| Rect {
+        x0: 10.0,
+        y0,
+        x1: 60.0,
+        y1: y0 + 20.0,
+    };
+    let text = |name: &str| {
+        let kind = NewFieldKind::Text {
+            page: 0,
+            rect: rect(10.0),
+            value: Some(name.to_owned()),
+            max_len: None,
+        };
+        NewField::new(name, kind)
+    };
+    let buttons = ["left", "right"].map(|export| RadioButton {
+        export: export.to_owned(),
+        page: 0,
+        rect: rect(40.0),
+    });
+    let side = NewFieldKind::Radio {
+        buttons: buttons.to_vec(),
+        selected: Some("right".to_owned()),
+    };
+    let specs = [
+        text("a.b.c"),
+        text("other"),
+        NewField::new("a.b.side", side),
+        text("a.d"),
+        text("e.b.c"),
+    ];
+    let mut one_by_one = DocumentEditor::new(Arc::clone(&doc));
+    let added = specs.iter().map(|spec| one_by_one.add_field(spec));
+    let added: Vec<ObjRef> = added.collect::<Result<_, _>>().expect("each is added");
+    let mut together = DocumentEditor::new(Arc::clone(&doc));
+    assert_eq!(together.add_fields(&specs), Ok(added));
+    let options = WriteOptions::default();
+    assert!(together.save(&options) == one_by_one.save(&options));
+
+    let taken = |name: &str| AddFieldError::NameTaken(name.to_owned());
+    for (name, reason) in [
+        ("name", taken("name")),
+        ("other", taken("other")),
+        ("a", taken("a")),
+        ("a.b", taken("a.b")),
+        ("a.b.side", taken("a.b.side")),
+        ("a.d.f", AddFieldError::AncestorIsTerminal("a.d".to_owned())),
+        ("a..f", AddFieldError::NameMalformed),
+    ] {
+        let mut specs = specs.to_vec();
+        specs.push(text(name));
+        specs.push(text("last"));
+        let mut editor = DocumentEditor::new(Arc::clone(&doc));
+        let field = name.to_owned();
+        let refused = AddFieldRejection { field, reason };
+        assert_eq!(editor.add_fields(&specs), Err(refused));
+        assert!(!editor.is_dirty(), "{name} leaves none of them");
+    }
+}
+
 /// The half that usually gets skipped: the value must come with an
 /// appearance, or the field shows filled in some viewers and blank in the
 /// rest.

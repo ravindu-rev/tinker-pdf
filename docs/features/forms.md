@@ -400,6 +400,33 @@ a field by its name goes on asking for the first copy's, which `Merged::warnings
 tells of; what a form works out is therefore worked out in each copy, with
 `recalculate`, before they are joined.
 
+**A form from its description.** `fields_from_json` reads the fields a form is to
+have from JSON, and `DocumentEditor::add_fields` creates them, all or none, as
+`add_field` does each. The text is an object of `format`, `tinker-pdf/form`, its
+`version`, and `fields`; a field has its `name`, its `type`, where it is, what it
+has and goes back to on a reset, its flags by the names ISO 32000 gives them, its
+options with what each is exported as, and how it looks. What a choice field has is
+said as form data says it, by what an option is exported as, or by its text where
+none is exported as that:
+
+```json
+{"format": "tinker-pdf/form", "version": 1, "fields": [
+  {"name": "person.town", "type": "combobox", "page": 0, "rect": [20, 60, 180, 80],
+   "options": ["London", {"text": "Paris", "export": "PAR"}], "value": "PAR",
+   "flags": ["Required"], "border": {"color": [0], "style": "inset"}},
+  {"name": "size", "type": "radio", "value": "M", "buttons": [
+    {"export": "S", "page": 0, "rect": [20, 20, 40, 40]},
+    {"export": "M", "page": 0, "rect": [60, 20, 80, 40]}]}
+]}
+```
+
+The function's own documentation lists every key. A key that there is none of, or
+none of for a field of that type, is refused with its line, as is one that is
+missing or there twice, so that nothing of a description is passed over. An icon
+of a push button is an object of the document's, which a text has no name for: it is
+given to the `NewField` that is read. `field_flags::named` lists the flags that a
+field of a type may have, by those names.
+
 **Transactions.** `DocumentEditor::transaction` snapshots the editor's
 whole mutable state — overlay, deletions, page order, trailer entries and the
 object-number counter — runs a closure, and restores everything on `Err`. A closure
@@ -615,8 +642,8 @@ more than one surface under one total. `page_templates()` lists the document's
 `PageTemplate`s, and a `DocumentEditor`'s its own.
 
 Mutation goes through `Document::editor()`, a `DocumentEditor`:
-`add_field`, `unique_field_name`, `spawn_page`, which answers a `SpawnedPage`
-or a `SpawnError`, `fill_field`, `set_field_values`, `set_field_value`,
+`add_field`, `add_fields`, `unique_field_name`, `spawn_page`, which answers a
+`SpawnedPage` or a `SpawnError`, `fill_field`, `set_field_values`, `set_field_value`,
 `set_checkbox`, `select_radio`, `reset_form`, `reset_fields`, `transaction`, `recalculate`,
 and `set_calculated_values` for a host that computes values itself.
 `add_field` takes a `NewField` — a fully qualified name, a `NewFieldKind`
@@ -624,7 +651,9 @@ and `set_calculated_values` for a host that computes values itself.
 `ComboBox` with their `ChoiceOption`s, `PushButton` with its `ButtonFace`, `Signature`)
 carrying the page, the `Rect` and the initial value, the caller's `/Ff` bits, a `/DA`
 font size and a `FieldLook` — and answers the terminal field's `ObjRef` or an
-`AddFieldError`; the facade re-exports them all, and `Rect` with them.
+`AddFieldError`; `add_fields` takes any number of them and answers with as many, or with
+an `AddFieldRejection` that names the first refused. The facade re-exports them all, and
+`Rect` with them.
 
 Form data lives in the facade module `tinker_pdf::form_data`:
 `read_fdf(bytes)`, `read_xfdf(bytes)`, `FormData::{from_fields, to_fdf,
@@ -649,8 +678,9 @@ form_data::apply(&mut editor, &form_data::read_xfdf(xfdf.as_bytes())?)?;
 Filling by the batch lives in `tinker_pdf::form_batch`: `FormTable::{from_csv,
 from_json, push, columns, len, is_empty, row}`, `fill(&template, &data)`,
 `fill_each(&template, &table)`, `join(copies, options)` with the merge's own
-`MergeOptions`, the types `Filled`, `Joined` and `JoinedCopy`, and the errors
-`ImportError`, with its line and its `ImportDefect`, and `JoinError`.
+`MergeOptions`, `fields_from_json(&text)`, the types `Filled`, `Joined` and
+`JoinedCopy`, and the errors `ImportError`, with its line and its `ImportDefect`, and
+`JoinError`.
 
 ```rust
 let table = FormTable::from_csv(&text)?;
@@ -737,6 +767,7 @@ let bytes = editor.save(&WriteOptions::default());
 | A value XML 1.0 cannot carry, written as XFDF | `FormDataError::NotRepresentable`, naming the field | written any other way it would come back different; FDF carries it | — |
 | A table to fill a form from with a row of more values than there are columns, or fewer, a field that has no name or is there twice, or a list in a list | `form_batch::ImportError`, with the line and an `ImportDefect` | there is no telling which field a value is for, and a copy filled with another's is worse than none | — |
 | A table of more than 2^26 values, a row having one for each column, or of more than 64 MiB of its fields' names | `ImportDefect::TooLarge`; `FormTable::push` answers `false` and adds nothing | a row may be two characters and a group's name is in that of each of its fields, so a small text can ask for terabytes | [ruling 1](../rulings.md) |
+| A description of a form with a key there is none of for a field of its type, or without one that is needed, or a value that is not of its key | `form_batch::ImportError`, with the line and an `ImportDefect` | what is passed over would be a form other than the one described | — |
 | A row with a value that its field refuses, or for a field the form has not | `FillRejection`, naming the field, for that row alone | a copy with part of its row is another's, and the other rows are not the worse for it | — |
 | A widget missing 12.5.2 Table 164's `/Rect` | `SkippedWidget` with `WidgetDefect::RectMissing` | the value is written and drawable widgets drawn; the damage is named, never silent (rulings 2, 10) | [rulings](../rulings.md) |
 | Shaping a value against a symbolic or non-TrueType simple `/DA` font, a vertical CMap over a CFF, a CFF with no `/ToUnicode`, or in a vertical comb field | `WarningKind::FieldCharacterUnrepresentable { character }` per character; the single-byte path draws `?` | a symbolic font's codes name glyphs rather than characters; the wrapper reads codes from `/ToUnicode` and a column from an sfnt; 12.7.4.3 lays comb cells across the box | [design/shaping.md](../design/shaping.md) |
@@ -837,8 +868,11 @@ the test by the rules of the two: as many documents as there are rows, and one o
 them, each saved, held clean by the strict validator, read again and held to the rows, and
 in the one each copy's fields under the names it is said to have and on its own pages. A
 row that is refused leaves the others; what a text says of a field of every type, and how
-the copies are named, are asserted besides. The units beside the code read RFC 4180 rule by
-rule, hold each defect to its line, and fill a table to its bounds and past them.
+the copies are named, are asserted besides. A form of a field of every type is made of its
+description there, with every key one may have, saved, held clean and read back to what the
+description says of each: its value, its flags, its options, its widgets' pages, boxes and
+looks. The units beside the code read RFC 4180 rule by rule, hold each defect of a table and of
+a description to its line, and fill a table to its bounds and past them.
 
 `crates/tinker-pdf/tests/page_templates.rs` lists the templates of a document from both
 trees, the hidden ones marked by the page tree, and of one whose pages an editor has moved.

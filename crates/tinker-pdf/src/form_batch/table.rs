@@ -342,7 +342,7 @@ impl FormTable {
 }
 
 /// What a value of JSON is as the text of a field, where it is one.
-fn text_of(value: Value) -> Option<String> {
+pub(super) fn text_of(value: Value) -> Option<String> {
     match value {
         Value::Text(text) => Some(text),
         Value::Number(number) => Some(number.written),

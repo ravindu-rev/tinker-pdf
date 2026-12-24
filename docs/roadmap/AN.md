@@ -163,7 +163,6 @@ rows. Form JavaScript has its own tier, next.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-21.2 | build | A form created from a JSON description of its fields. | `crates/tinker-pdf/src/form_batch.rs` (new), `crates/tinker-pdf/tests/form_batch.rs` (new) | `a_form_from_json_re_reads_to_its_description`: the created form's fields re-read to the description and validate strictly. | — |
 | AN-21.3 | build | `tpdf forms fill` and `reset`. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | Both commands run over `testdata/` fixtures to the facade's output. | — |
 
 ## AN-22 — Form data export and aggregation
