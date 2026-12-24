@@ -3457,10 +3457,12 @@ glyphs shuffle into — so `/FirstChar`, `/LastChar`, `/Widths`, `/W`, `/DW`,
 `/Encoding`, `/Differences`, `/CIDToGIDMap` and `/ToUnicode` are all still
 correct **because they are unchanged**, and this pass changes none of them
 (`font_dictionaries_are_untouched_except_for_the_subset_tag`). Three names do
-move, and all three are the same name: `/BaseFont` on the font dictionary gains
-9.6.4's six-letter tag from the same `subset_tag` the *builder* names its
-subsets with, `/BaseFont` on a composite font's descendant (9.7.6.2) and
-`/FontName` in the descriptor (9.8.1) follow it. A tag already there is
+move, all under one tag, 9.6.4's six letters from the same `subset_tag` the
+*builder* names its subsets with: `/BaseFont` on the font dictionary,
+`/BaseFont` on a composite font's descendant and `/FontName` in the
+descriptor. Each stays the name it was but for the tag: a composite font over
+a CFF is named after its CMap as well (9.7.6.2), its descendant and the
+descriptor after the face alone (9.8.1). A tag already there is
 replaced, never stacked. One thing moves on the stream: `/Length1`, which
 Table 126 defines as the decoded length of a `/FontFile2`; a `/FontFile3` has
 none and a stale one is dropped rather than carried.

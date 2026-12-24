@@ -109,9 +109,11 @@
 //!   rewritten here cannot disagree about what a subset of one face is called.
 //!   A tag already there is **replaced**, not stacked: the old one named a
 //!   different set of glyphs.
-//! - `/BaseFont` on a composite font's descendant, which 9.7.6.2 requires to
-//!   be the same name.
-//! - `/FontName` in the descriptor, which 9.8.1 requires to be the same name.
+//! - `/BaseFont` on a composite font's descendant, which is the face's own name
+//!   where the composite font's has that of its CMap after it, as it has over a
+//!   CFF (9.7.6.2): `Face` under `Face-Identity-H`.
+//! - `/FontName` in the descriptor, which 9.8.1 requires to be the name of the
+//!   dictionary that has it: the descendant's, for a composite font.
 //!
 //! And one thing about the stream: `/Length1` is the *decoded* length of a
 //! `/FontFile2` program (Table 126), so it is rewritten to the subset's
@@ -1647,6 +1649,9 @@ struct Site {
     descriptor: ObjRef,
     /// `/BaseFont`, as written.
     base_font: Vec<u8>,
+    /// The `/BaseFont` of the dictionary that has the descriptor: the
+    /// descendant's, for a composite font, and the font's own where it has none.
+    face: Vec<u8>,
     /// Which `/FontFile*` key named the program.
     key: cos_font::ProgramKey,
 }
@@ -2067,6 +2072,8 @@ fn sweep(
         let Some(descriptor) = holder.get_ref(doc.intern(b"FontDescriptor")) else {
             continue;
         };
+        let face = named_at(editor, &holder, b"BaseFont");
+        let face = face.map_or_else(|| base_font.clone(), |name| name.to_vec());
         let Some(descriptor_dict) = editor.get(descriptor).and_then(|o| o.as_dict().cloned())
         else {
             continue;
@@ -2080,6 +2087,7 @@ fn sweep(
             descendant,
             descriptor,
             base_font,
+            face,
             key,
         });
     }
@@ -2527,22 +2535,22 @@ impl Job {
 }
 
 /// Puts 9.6.4's subset tag on every name that has to carry it, and returns the
-/// name it wrote.
+/// name it wrote the last font under.
 fn rename(editor: &mut DocumentEditor, doc: &CosDocument, job: &Job, tag: &[u8]) -> String {
     let mut written = String::new();
     for site in &job.sites {
-        let mut tagged = tag.to_vec();
-        tagged.extend_from_slice(strip_tag(&site.base_font));
-        written = String::from_utf8_lossy(&tagged).into_owned();
-        let name = editor.intern(&tagged);
-
-        set_name(editor, doc, site.font, b"BaseFont", name);
-        // 9.7.6.2: the descendant names the same face.
+        let tagged = |name: &[u8]| [tag, strip_tag(name)].concat();
+        let own = tagged(&site.base_font);
+        written = String::from_utf8_lossy(&own).into_owned();
+        let own = editor.intern(&own);
+        set_name(editor, doc, site.font, b"BaseFont", own);
+        // The descendant and the descriptor, whose `/FontName` shall be the name
+        // of the dictionary that has it (9.8.1), go by the face's own.
+        let face = editor.intern(&tagged(&site.face));
         if let Some(descendant) = site.descendant {
-            set_name(editor, doc, descendant, b"BaseFont", name);
+            set_name(editor, doc, descendant, b"BaseFont", face);
         }
-        // 9.8.1: `/FontName` shall be the same as `/BaseFont`.
-        set_name(editor, doc, site.descriptor, b"FontName", name);
+        set_name(editor, doc, site.descriptor, b"FontName", face);
     }
     written
 }
@@ -4062,6 +4070,7 @@ mod what_counts_as_used {
 #[cfg(test)]
 mod composite_glyphs {
     use super::tests_support::*;
+    use super::*;
 
     use tinker_pdf_cos::Glyph;
 
@@ -4127,6 +4136,55 @@ mod composite_glyphs {
             "the composite renders differently after the cut"
         );
         assert!(original.data.iter().any(|b| *b < 200), "there is ink");
+    }
+
+    /// **A composite font has a name of its own**: over a CFF, that of its CMap
+    /// after its face's (9.7.6.2), which its descendant and the descriptor do not
+    /// get with the tag.
+    #[test]
+    fn each_dictionary_keeps_its_own_name_under_the_tag() {
+        let face = face();
+        let glyph = Glyph {
+            id: glyph_of(&face, 'A'),
+            text: "A",
+        };
+        let mut builder = DocumentBuilder::new();
+        builder.set_subset_fonts(false);
+        assert!(builder.add_cid_font(b"F0", b"LiberationSerif", &face));
+        builder.add_page(200.0, 100.0, |page| {
+            assert!(page.glyphs(b"F0", 48.0, 20.0, 30.0, &[glyph]));
+        });
+        let bytes = builder.finish();
+        written_support::authored("a composite font", &bytes);
+        let doc = open(bytes);
+        let mut fonts = font_dicts(&doc).into_iter();
+        let is_composite = |dict: &Dict| dict.contains_key(doc.intern(b"DescendantFonts"));
+        let font = fonts.find(|(_, dict)| is_composite(dict));
+        let (font, _) = font.expect("a composite font");
+        let mut editor = DocumentEditor::new(Arc::clone(&doc));
+        let name = editor.intern(b"ABCDEF+LiberationSerif-Identity-H");
+        set_name(&mut editor, &doc, font, b"BaseFont", name);
+
+        let report = apply(&mut editor);
+        let after = open(saved(&editor));
+        let names = |key: &[u8]| -> BTreeSet<String> {
+            let of = |number: u32| {
+                let object = after.get(ObjRef::new(number, 0)).ok()?;
+                let name = object.as_dict()?.get_name(after.intern(key))?;
+                let name = after.name_bytes(name)?;
+                Some(String::from_utf8_lossy(&name).into_owned())
+            };
+            after
+                .xref()
+                .iter()
+                .filter_map(|(number, _)| of(number))
+                .collect()
+        };
+        let written = report.subsetted[0].base_font.clone();
+        let face = format!("{}LiberationSerif", &written[..7]);
+        assert_eq!(written, format!("{face}-Identity-H"));
+        assert_eq!(names(b"BaseFont"), BTreeSet::from([written, face.clone()]));
+        assert_eq!(names(b"FontName"), BTreeSet::from([face]));
     }
 }
 

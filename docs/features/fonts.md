@@ -1066,7 +1066,7 @@ pages, form XObjects at any depth, Type 3 glyph procedures and every state of
 every annotation `/AP` — and leaves whole, by name, any program it cannot
 bound. The encoding needs no repair because glyph identifiers are never
 renumbered; only `/BaseFont`, the descendant's `/BaseFont` and the
-descriptor's `/FontName` move, all three to the same 9.6.4 name, from the same
+descriptor's `/FontName` move, each gaining the same 9.6.4 tag, from the same
 `subset_tag` this page's builder uses. A Type 1 program, whose glyphs are
 named rather than numbered, is cut by `subset_type1` over the glyphs the
 Type 1 selection above reaches, its stream stating the subset's three
