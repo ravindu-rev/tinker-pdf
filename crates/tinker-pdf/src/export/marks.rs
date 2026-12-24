@@ -232,19 +232,18 @@ impl Writer<'_> {
             let linked = link.map_or(0, |link| far(&|marks| marks.link == Some(link)));
             let is_text = first.what == What::Text;
             let strong = if own.strong && is_text {
-                far(&|marks| marks.strong)
+                uncut(runs, far(&|marks| marks.strong), open)
             } else {
                 0
             };
             let emphasis = if own.emphasis && is_text {
-                far(&|marks| marks.emphasis)
+                uncut(runs, far(&|marks| marks.emphasis), open)
             } else {
                 0
             };
-            let target = link.and_then(|link| self.targets.get(link as usize));
-            let (part, rest) = if let Some(target) =
-                target.filter(|_| linked >= strong.max(emphasis))
-            {
+            let around = link.filter(|_| linked >= strong.max(emphasis));
+            let target = around.and_then(|link| self.targets.get(link as usize));
+            let (part, rest) = if let Some(target) = target {
                 let (within, rest) = runs.split_at(linked);
                 let inside = Marks {
                     link,
@@ -259,7 +258,6 @@ impl Writer<'_> {
                     rest,
                 )
             } else if strong.max(emphasis) > 0 {
-                let (strong, emphasis) = (uncut(runs, strong, open), uncut(runs, emphasis, open));
                 let (within, rest) = runs.split_at(strong.max(emphasis));
                 let inside = Marks {
                     strong: strong == within.len(),
@@ -292,7 +290,7 @@ impl Writer<'_> {
 
 /// How many of the first `far` of `runs`, which stand in the marks `open`, a mark
 /// can be round: all, but where that would end in the middle of a link, up to where
-/// the link starts, and no white space before it.
+/// the link starts, and no white space before it; none, where all are of that link.
 fn uncut(runs: &[Run], far: usize, open: Marks) -> usize {
     let link = |run: &Run| run.marks.past(open).link;
     let next = runs.get(far).and_then(link);
@@ -300,7 +298,7 @@ fn uncut(runs: &[Run], far: usize, open: Marks) -> usize {
     let mut within = within
         .skip_while(|run| next.is_some() && link(run) == next)
         .peekable();
-    while within.next_if(|run| run.what != What::Text).is_some() {}
+    while within.next_if(|run| run.what == What::Space).is_some() {}
     within.count()
 }
 
@@ -483,6 +481,14 @@ mod tests {
             "***one 1:***two 1:**three four",
             "***one* [*two* three](1)** four",
         );
+        // What is then round just what a link is round is inside that.
+        as_read("1:*one 2:*two 2:three", "[*one*](1) [*two* three](2)");
+        // An image that ends one is in the emphasis that goes on after it.
+        as_read(
+            "*one 1:*two 1:! 2:*three 2:!",
+            "*one [two !](1)* [*three* !](2)",
+        );
+        as_read("1:*one 1:! 2:*two 2:three", "[*one !*](1) [*two* three](2)");
         // An image is a link's by itself, whatever is beside it.
         as_read("1:! one", "[!](1) one");
         as_read("1:one ! 1:two", "[one](1) ! [two](1)");
