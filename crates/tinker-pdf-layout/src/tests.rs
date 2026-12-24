@@ -10555,6 +10555,67 @@ fn a_scroll_container_beside_a_float_is_cleared_below_it() {
     );
 }
 
+/// §9.5: neither may the border box of a table, of a block-level picture, of a flex
+/// container or of a multi-column one overlap a float beside it: each is under the float,
+/// where an ordinary block's lines would stand beside it.
+#[test]
+fn a_box_that_floats_may_not_stand_in_is_cleared_below_them() {
+    let flex = BoxNode::element(styled(Display::Flex), vec![para("x")]);
+    let mut columns = block();
+    columns.column_count = ColumnCount::Count(2);
+    let columns = BoxNode::element(columns, vec![para("x")]);
+    let table = table_of(vec![row_of(vec![cell_of("x")])]);
+    for (kind, body) in [("table", table), ("flex", flex), ("columns", columns)] {
+        let float = float_box(Float::Left, 40.0, "aaaa bbbb cccc");
+        let laid = run(&BoxNode::element(block(), vec![float, body]), 100.0, 400.0);
+        assert_eq!(placed(&laid, "x"), (0.0, 36.0), "{kind}");
+    }
+    let mut picture = picture(WIDE);
+    picture.style.width = basis(40.0);
+    for (side, y) in [(Float::Left, 36.0), (Float::Right, 0.0)] {
+        let float = float_box(side, 40.0, "aaaa bbbb cccc");
+        let tree = BoxNode::element(block(), vec![float, picture.clone()]);
+        let laid = run(&tree, 100.0, 400.0);
+        assert_eq!(
+            (only_replaced(&laid, 0).x, only_replaced(&laid, 0).y),
+            (0.0, y)
+        );
+    }
+}
+
+/// A table is as wide as its columns (§17.5.2.2), wherever its margins have it stand, and
+/// goes under the floats only where that is over one of them.
+#[test]
+fn a_table_that_is_clear_of_the_floats_stays_beside_them() {
+    let beside = |body: &str, state: &dyn Fn(&mut ComputedStyle)| {
+        let mut table = table_of(vec![row_of(vec![cell_of(body)])]);
+        state(&mut table.style);
+        let floats = [Float::Left, Float::Right].map(|side| float_box(side, 40.0, "ii jj kk"));
+        let tree = BoxNode::element(block(), floats.into_iter().chain([table]).collect());
+        placed(&run(&tree, 200.0, 400.0), body.split(' ').next().unwrap())
+    };
+    let auto = MarginValue::Auto;
+    let centred = |style: &mut ComputedStyle| {
+        (style.margin.left, style.margin.right) = (auto, auto);
+    };
+    // Each of the floats is a line of five letters high, "ii jj" being too wide.
+    assert_eq!(beside("x", &|_| {}), (0.0, 36.0));
+    assert_eq!(beside("x", &centred), (95.0, 0.0));
+    assert_eq!(beside("0123456789ab", &centred), (40.0, 0.0));
+    assert_eq!(beside("0123456789abc", &centred), (35.0, 36.0));
+    // A stated width is the least that a table has.
+    let stated = |width: f64| {
+        move |style: &mut ComputedStyle| {
+            style.margin.left = px(40.0);
+            style.width = basis(width);
+        }
+    };
+    assert_eq!(beside("x", &stated(120.0)), (40.0, 0.0));
+    assert_eq!(beside("x", &stated(121.0)), (40.0, 36.0));
+    assert_eq!(beside("0123456789ab", &stated(10.0)), (40.0, 0.0));
+    assert_eq!(beside("0123456789abc", &stated(10.0)), (40.0, 36.0));
+}
+
 /// **A block-axis clip drops what is past the used height, and the next box
 /// follows the height** — `height` and `max-height` alike, which is what makes
 /// `max-height` implementable on a clipping box and lets

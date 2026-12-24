@@ -1875,7 +1875,14 @@ impl<M: Metrics> Builder<'_, M> {
         // adjoining here and this box's own top margin — so it is introduced
         // before the top margin joins them, and introducing it is what stops
         // the two from collapsing through each other.
-        self.clear(&style, margin_top, contained, left, border_box_width)?;
+        // A box that floats may not stand in goes under those it would overlap.
+        let apart = contained
+            || replaced.is_some()
+            || style.is_table()
+            || style.is_flex()
+            || style.is_multicol();
+        let edges = apart.then_some((left, left + border_box_width));
+        self.clear(node, &style, margin_top, edges, containing, depth)?;
 
         // The top margin joins whatever is adjoining, and the box's
         // `page-break-before` joins the break position that margin is. The
@@ -2413,12 +2420,13 @@ impl<M: Metrics> Builder<'_, M> {
         }
     }
 
-    /// CSS 2.2 §9.5: *"The border box of ... an element in the normal flow that
-    /// establishes a new block formatting context (such as an element with
-    /// `overflow` other than `visible`) must not overlap the margin box of any
-    /// floats in the same block formatting context"*, and *"if necessary,
+    /// CSS 2.2 §9.5: *"The border box of a table, a block-level replaced element, or an
+    /// element in the normal flow that establishes a new block formatting context (such
+    /// as an element with `overflow` other than `visible`) must not overlap the margin box
+    /// of any floats in the same block formatting context"*, and *"if necessary,
     /// implementations should clear the said element by placing it below any
-    /// preceding floats"*.
+    /// preceding floats"*. A flex container (`css-flexbox-1` §3) and a multi-column one
+    /// (`css-multicol-1` §2) are such elements.
     ///
     /// **The *should*, and not the *may* that follows it.** §9.5 also permits
     /// placing the box beside the floats, narrowed, *"if there is sufficient
@@ -2428,24 +2436,61 @@ impl<M: Metrics> Builder<'_, M> {
     /// would have overlapped. A float that only begins below the box's top
     /// edge is not looked for, since this box's height is not known yet.
     ///
-    /// Returns where the floats end that the box is to be under.
+    /// Returns where the floats end that the box is to be under, whose border box is
+    /// between `edges` and has its top at `top`.
     #[inline(never)]
     fn beside_floats(
         &mut self,
-        left: f64,
-        width: f64,
-        margin_top: f64,
+        node: &BoxNode,
+        style: &Consumed,
+        edges: (f64, f64),
+        top: f64,
+        containing: f64,
+        depth: usize,
     ) -> Result<Option<f64>, Refusal> {
-        if self.floats.is_empty() {
-            return Ok(None);
-        }
         self.budget.spend_layout(self.floats.len())?;
-        let top = self.cursor() + margin_top;
-        let (lo, hi) = self.floats.band(top, top + 1.0, left, left + width);
-        if lo <= left + EPSILON && hi >= left + width - EPSILON {
+        let (mut left, mut right) = edges;
+        let (lo, hi) = self
+            .floats
+            .band(top, top + 1.0, f64::NEG_INFINITY, f64::INFINITY);
+        if lo == f64::NEG_INFINITY && hi == f64::INFINITY {
             return Ok(None);
         }
-        Ok(self.floats.clearance_bottom(Clear::Both))
+        // Where a float stands over the edge that a table starts at, it does not matter how
+        // wide the table is.
+        let starts_in_one = lo > left + EPSILON && leading_share(style) == 0.0;
+        let is_table = style.is_table() && !matches!(node.content, Content::Replaced(_));
+        if is_table && !starts_in_one {
+            (left, right) = self.table_edges(node, style, edges, containing, depth)?;
+        }
+        Ok(match lo > left + EPSILON || hi < right - EPSILON {
+            true => self.floats.clearance_bottom(Clear::Both),
+            false => None,
+        })
+    }
+
+    /// Where the left and the right edge of a table's border box are, which would be
+    /// between `edges` if it were an ordinary block: §17.5.2.2 has it as wide as its
+    /// columns, and that is known once its cells have been measured ([`Builder::table`]).
+    fn table_edges(
+        &mut self,
+        node: &BoxNode,
+        style: &Consumed,
+        (left, right): (f64, f64),
+        containing: f64,
+        depth: usize,
+    ) -> Result<(f64, f64), Refusal> {
+        let margins =
+            style.margin_px(Side::Left, containing) + style.margin_px(Side::Right, containing);
+        if let Size::Length(_) = style.width {
+            // The width it states is the least it has.
+            self.holder = self.holds(containing);
+            let least = self.measure_content(node, 0.0, depth, false)? - margins;
+            return Ok((left, right.max(left + least)));
+        }
+        let width = self.float_width(node, style, containing, depth, false, false)? - margins;
+        let left = left + (right - left - width).max(0.0) * leading_share(style);
+        Ok((left, left + width))
     }
 
     /// **The content past a clipping box's used height, taken back out of the
@@ -3493,20 +3538,22 @@ impl<M: Metrics> Builder<'_, M> {
     /// the distance to the margin instead would let the next box's margin
     /// collapse it away again.
     ///
-    /// A scroll container is under the floats its border box would overlap too:
-    /// see [`Builder::beside_floats`]. The two are one call from
-    /// [`Builder::block`] for that function's frame.
+    /// A box that floats may not stand in is under those that its border box, between
+    /// `edges`, would overlap too: see [`Builder::beside_floats`]. The two are one call
+    /// from [`Builder::block`] for that function's frame.
     fn clear(
         &mut self,
+        node: &BoxNode,
         style: &Consumed,
         margin_top: f64,
-        contained: bool,
-        left: f64,
-        width: f64,
+        edges: Option<(f64, f64)>,
+        containing: f64,
+        depth: usize,
     ) -> Result<(), Refusal> {
         let mut bottom = None;
-        if contained {
-            bottom = self.beside_floats(left, width, margin_top)?;
+        if let (Some(edges), false) = (edges, self.floats.is_empty()) {
+            let top = self.cursor() + margin_top;
+            bottom = self.beside_floats(node, style, edges, top, containing, depth)?;
         }
         if style.clear != Clear::None {
             self.budget.spend_layout(self.floats.len())?;
