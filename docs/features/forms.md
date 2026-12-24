@@ -562,7 +562,8 @@ is the value of a text field and that of an editable combo box where it is none 
 options, and not a password, the path of a file, or the value of a field with the
 DoNotSpellCheck flag (12.7.4.3 Table 228, 12.7.4.4 Table 230). Each value that has such words
 is a `Misspelled`: the field's name with its widgets, the value, and the words by their bytes
-in it, in its order (`fields_flag_exactly_the_planted_misspellings`).
+in it, in its order (`fields_flag_exactly_the_planted_misspellings`). After those are the
+words of the document's comments ([editing](editing.md)).
 
 A word is what the default word boundaries of Unicode make one (UAX #29), where it has a
 letter in it. One with a digit is none that a dictionary is asked for, and neither is what is
@@ -909,8 +910,9 @@ say ([document model](document-model.md)): `submission(&editor, &action, &sender
 `FormDataError` of a file that is no FDF file.
 
 Spell checking lives in `tinker_pdf::spelling`: `of(&document, &dictionary)`,
-`over(&editor, &dictionary)`, `misspelled(text, language, &dictionary)`, the trait
-`Dictionary`, and the types `Spelling`, `Misspelled` and `Place`.
+`over(&editor, &dictionary)`, `of_page(&page, &dictionary)` and `over_page(&editor, page,
+&dictionary)` for the comments of a page, `misspelled(text, language, &dictionary)`, the
+trait `Dictionary`, and the types `Spelling`, `Misspelled` and `Place`.
 
 ```rust
 let known: HashSet<String> = my_words();

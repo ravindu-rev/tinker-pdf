@@ -160,18 +160,6 @@ rows. Form JavaScript has its own tier, next.
 | AN-24.1 | build | A barcode field: a widget whose appearance draws a PDF417, QR or Data Matrix symbol (ED-49) of its value. | `crates/tinker-pdf-cos/src/appearance.rs`, `crates/tinker-pdf/tests/barcode_fields.rs` (new), `docs/features/forms.md` | `barcode_fields.rs` (new) `the_drawn_symbol_decodes_to_the_value`: each symbology's drawn symbol decodes through ED-50 to the field's value. | ED-49, ED-50 |
 | AN-24.2 | build | The value computed from other fields by a calculation, and the symbol redrawn after each recalculation. | `crates/tinker-pdf-cos/src/calc.rs`, `crates/tinker-pdf/tests/barcode_fields.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | `the_symbol_follows_every_recalculation`: after each fill of a source field the drawn symbol decodes to the recalculated values; a fingerprint holds on every K-07 target. | AN-24.1, FJ-07, K-07 |
 
-## AN-26 — Spell checking of fields and comments
-
-**Spell checking of fields and comments** with host-supplied dictionaries
-
-**Exit criterion.** a host dictionary flags exactly the misspellings planted in fixtures
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| AN-26.2 | build | Comments checked the same way: annotations' `/Contents` and rich text. | `crates/tinker-pdf/src/spelling.rs` (new), `crates/tinker-pdf/tests/spelling.rs` (new) | `comments_flag_exactly_the_planted_misspellings`: planted misspellings in comments are flagged exactly. | AN-26.1, AN-16.1 |
-
 ## AN-27 — XFA read
 
 **XFA read**: the packets (template, datasets, config, localeSet, connectionSet, form, xfdf, sourceSet, stylesheet, signature) from an array or stream and stand-alone XDP; "pure XFA" detected; datasets exported and imported; XFA removed to fall back to AcroForm

@@ -3451,6 +3451,16 @@ of the `/Subtype`, or by the state of a model that a comment was put in last, wh
 What is alike by the first of them is in order by the next, and what is alike by all stays
 as the threads have it. A comment that names nobody or has no date comes last either way.
 
+**Their spelling** is checked with that of a form's fields, by a dictionary of the host's
+and by the same rules ([forms](forms.md)): `spelling::of(&document, &dictionary)` and
+`spelling::over(&editor, &dictionary)` go through the comments of a document, and
+`spelling::of_page` and `spelling::over_page` through those of a page. A `Place::Comment`
+names the page, which of its annotations the comment is, and which of its texts has the
+words: its `/Contents`, or the characters of its `/RC`, each paragraph of which ends with a
+line feed, and a word that several elements have parts of is one word. Each is asked for in
+the language of its annotation, where that states one
+(`comments_flag_exactly_the_planted_misspellings`).
+
 **A summary of the comments**: `review::Summary::insert(&mut editor, index)` sets the
 comments a document has on pages of its own, and puts those before page `index` or after the
 last (`the_summary_lists_every_comment_once`). Every comment is in it once, thread after
@@ -3535,7 +3545,9 @@ What the comments of one review take is bounded by `MAX_ANNOTATION_BYTES`: their
 kilobyte for each annotation read and 32 bytes for each that is listed. A page the rest
 does not do for is not read, nor any after it, and `Review::unread` names it;
 `review::of_page` reads each by itself
-(`a_page_that_the_budget_does_not_do_for_is_not_read`).
+(`a_page_that_the_budget_does_not_do_for_is_not_read`). To check their spelling is to read
+the rich texts that are streams as well, within the same bound again, and
+`Spelling::unread` names the first page that is not checked.
 
 A link is `Annotation::link(rect)`, which draws no border and is live over its
 quadrilaterals where it is given some (`quads_mut`). `annotate::add_link` adds one that
@@ -5513,6 +5525,11 @@ no file is written (`what_cannot_be_told_is_refused`).
   drawing alone each have the place the test works out. In `review/tests.rs`, tables: the
   states of Table 171, the latest of a user's states over orders of dates, what answers
   what, and the pages a budget does for.
+- `crates/tinker-pdf/tests/spelling.rs` — words that a dictionary does not know, planted in
+  what the comments of two pages say, in `/Contents` and in rich texts that are a string, a
+  stream and no XML, one word of them in two elements: those words are found and no others,
+  and none of a pop-up's, a link's, a state note's or a subordinate's text; of the document,
+  of a page, over an editor that adds a comment, and in what that saves.
 - `crates/tinker-pdf/tests/annotation_editing.rs` — annotations made through
   `annotate`, each said three ways: as the model has it, as the dictionary its
   tables give it, and as colours at points of the page worked out by hand.

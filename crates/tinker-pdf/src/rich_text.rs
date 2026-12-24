@@ -658,6 +658,41 @@ pub(crate) fn plain_text(markup: &str) -> String {
     out
 }
 
+/// The words that a rich text says: its characters, with a line feed where a paragraph or a line
+/// ends, and nothing of what is in a `<style>`. One that is not well-formed is read as HTML, as
+/// [`RichTextTree`] reads it.
+pub(crate) fn words(markup: &str) -> String {
+    const NO_WORDS: [&str; 4] = ["head", "script", "style", "title"];
+    let limits = Limits::DEFAULT;
+    let markup = markup_of(markup).as_bytes();
+    let read = xhtml::read_markup_or_html(markup, &limits.xml).taken_as_xhtml();
+    let mut out = String::new();
+    // Each element that is open, and which of what is in it is next.
+    let mut open: Vec<(usize, usize)> = read.root.map(|root| (root, 0)).into_iter().collect();
+    while let Some((element, next)) = open.pop() {
+        let Some(node) = read.nodes.get(element) else {
+            continue;
+        };
+        match node.children.get(next) {
+            None if BLOCKS.contains(&node.name.as_str()) => out.push('\n'),
+            None => {}
+            Some(child) => {
+                open.push((element, next + 1));
+                match child {
+                    Child::Text(text) => out.push_str(text),
+                    Child::Element(inner) => {
+                        let name = read.nodes.get(*inner).map_or("", |node| node.name.as_str());
+                        if !NO_WORDS.contains(&name) {
+                            open.push((*inner, 0));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 /// The word that CSS has for a kind of family.
 fn keyword_of(family: &FontFamily) -> &'static str {
     match family {
@@ -686,5 +721,33 @@ mod tests {
         assert_eq!(plain_text("<p>fish &amp; chips</p>"), "fish & chips\n");
         assert_eq!(plain_text("not <xml"), "not <xml");
         assert_eq!(plain_text("<p>unclosed"), "<p>unclosed");
+    }
+
+    /// The words of a rich text are what is read of it by a person: in their order, whatever
+    /// elements they are in, one that is a style or the title of a page has none, and one that
+    /// is not well-formed has them all the same.
+    #[test]
+    fn a_rich_text_says_the_words_that_are_shown_of_it() {
+        for (markup, said) in [
+            ("", ""),
+            ("plain", "plain"),
+            (
+                "<body><p>One <b>tw</b>o</p><p>three</p></body>",
+                "One two\nthree\n",
+            ),
+            ("<?xml version=\"1.0\"?><body>a<br/>b</body>", "a\nb"),
+            ("<p>fish &amp; chips</p>", "fish & chips\n"),
+            (
+                "<html><head><title>No</title><style>p { color: red }</style></head>\
+                 <body><style>b {}</style><p>shown</p></body></html>",
+                "shown\n",
+            ),
+            ("<p>unclosed & <b>loose", "unclosed & loose\n"),
+        ] {
+            assert_eq!(words(markup), said, "{markup:?}");
+        }
+        // Elements in elements, as deep as they are read, are gone through and not into.
+        let deep = "<i>".repeat(10_000) + "x" + &"</i>".repeat(10_000);
+        assert!(words(&deep).len() <= deep.len());
     }
 }

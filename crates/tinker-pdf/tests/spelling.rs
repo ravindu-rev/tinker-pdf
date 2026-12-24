@@ -12,7 +12,7 @@ use std::ops::Range;
 
 use look_support::{pdf_file, stream_object};
 use tinker_pdf::spelling::{self, Dictionary, Place, Spelling};
-use tinker_pdf::{Document, ObjRef, WriteMode, WriteOptions};
+use tinker_pdf::{annotate, Annotation, AnnotationText, Document, ObjRef, WriteMode, WriteOptions};
 
 /// The dictionary of a host: some words of German and some of English, of which a few are
 /// spelled in one way in Britain and in another in America.
@@ -235,5 +235,169 @@ fn fields_flag_exactly_the_planted_misspellings() {
     });
     written_support::rewritten("a form that was spell checked", &file, &saved);
     let saved = Document::open(saved).expect("the saved form opens");
+    assert_eq!(spelling::of(&saved, &Words), edited);
+}
+
+/// The comments of a file of two pages, each the page that it is on, which of its annotations it
+/// is, and what its `/Contents` and its rich text say, where it has them.
+type Said = (u32, usize, Option<&'static str>, Option<&'static str>);
+const COMMENTS: &[Said] = &[
+    (0, 0, Some("Please [chekc] the grey goods."), None),
+    // The reply to it is after it, wherever the page lists it.
+    (
+        0,
+        5,
+        Some("They left on Friday"),
+        Some("They left on [Firday]\n"),
+    ),
+    (0, 1, Some("Die [Leiferung] kommt am Freitag"), None),
+    (0, 7, Some("All known to [Tmo]"), None),
+    // One word in two elements, in a text that is a stream; and one that is no XML.
+    (
+        1,
+        0,
+        Some("The [goosd] in the office"),
+        Some("The [goosd]\nin the [offcie]\n"),
+    ),
+    (1, 1, None, Some("Ring at the [offiec] & see Tom")),
+];
+
+/// A file of two pages with [`COMMENTS`], and with words that no comment says.
+fn commented() -> Vec<u8> {
+    let text = |text: &str| string(&planted(text).0);
+    let annotation = |subtype: &str, entries: String| {
+        format!("<< /Type /Annot /Subtype /{subtype} /Rect [10 10 90 30] {entries} >>")
+    };
+    let contents = |which: usize| {
+        let said = COMMENTS[which].2.expect("it has some");
+        format!("/Contents {}", text(said))
+    };
+    let first = 5;
+    let of_the_first_page = [
+        annotation("Text", contents(0)),
+        annotation(
+            "Highlight",
+            contents(2) + " /Lang (de) /QuadPoints [10 30 90 30 10 10 90 10]",
+        ),
+        // A window's text is its comment's, a link's says what it is to those who do not see
+        // it, and what a state is said with is no comment.
+        annotation("Popup", format!("/Parent {first} 0 R /Contents (Gerat)")),
+        annotation("Link", "/Contents (Gerat)".to_owned()),
+        annotation(
+            "Text",
+            format!(
+                "/IRT {first} 0 R /T (Tom) /State (Accepted) /StateModel (Review) \
+                 /Contents (Gerat)"
+            ),
+        ),
+        annotation(
+            "Text",
+            format!(
+                "/IRT {first} 0 R {} /RC (<body><p>They left on <i>Fir</i>day</p></body>)",
+                contents(1)
+            ),
+        ),
+        // One of a group says what the group's first says.
+        annotation(
+            "Square",
+            format!("/IRT {} 0 R /RT /Group /Contents (Gerat)", first + 7),
+        ),
+        // One that is hidden is a comment as any other.
+        annotation("Circle", contents(3) + " /F 2"),
+    ];
+    let second = first + of_the_first_page.len() as u32;
+    let styled = "<?xml version=\"1.0\"?><html><head><style>p { color: red }</style></head><body>\
+                  <p>The <b>goo</b><i>sd</i></p><p>in the offcie</p></body></html>";
+    let of_the_second_page = [
+        annotation(
+            "FreeText",
+            format!("{} /DA (/F1 9 Tf 0 g) /RC {} 0 R", contents(4), second + 2),
+        ),
+        annotation("Stamp", "/RC (<b>Ring at the offiec & see Tom)".to_owned()),
+    ];
+    let page = |from: u32, many: usize| {
+        let annotations: Vec<String> = (from..).take(many).map(reference).collect();
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << >> /Annots [{}] >>",
+            annotations.join(" ")
+        )
+        .into_bytes()
+    };
+    let mut bodies = vec![
+        b"<< /Type /Catalog /Pages 2 0 R /Lang (en-GB) >>".to_vec(),
+        b"<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>".to_vec(),
+        page(first, of_the_first_page.len()),
+        page(second, of_the_second_page.len()),
+    ];
+    let annotations = of_the_first_page.into_iter().chain(of_the_second_page);
+    bodies.extend(annotations.map(String::into_bytes));
+    let stream = [&[0xEF, 0xBB, 0xBF], styled.as_bytes()].concat();
+    bodies.push(stream_object("", &stream));
+    pdf_file(&bodies)
+}
+
+/// What is to be found in the comments of the pages from `from` on.
+fn expected_in_comments(from: u32) -> Vec<Found> {
+    let mut out = Vec::new();
+    for (page, index, contents, rich) in COMMENTS.iter().filter(|said| said.0 >= from) {
+        for (of, said) in [
+            (AnnotationText::Contents, contents),
+            (AnnotationText::RichText, rich),
+        ] {
+            let (text, words) = planted(said.unwrap_or_default());
+            let place = Place::Comment {
+                page: *page,
+                index: *index,
+                text: of,
+            };
+            if !words.is_empty() {
+                out.push((place, text, words));
+            }
+        }
+    }
+    out
+}
+
+/// **What comments say is checked as what fields are filled with is**: the `/Contents` and the
+/// rich text of each, wherever the file has it, and nothing of what is no comment; of a
+/// document, of a page of it, and over an editor.
+#[test]
+fn comments_flag_exactly_the_planted_misspellings() {
+    let file = commented();
+    let document = Document::open(file.clone()).expect("the file opens");
+    let spelling = spelling::of(&document, &Words);
+    assert_eq!(found(&spelling), expected_in_comments(0));
+    assert_eq!(spelling.unread, None);
+    let page = document.page(1).expect("its second page");
+    let of_a_page = spelling::of_page(&page, &Words);
+    assert_eq!(found(&of_a_page), expected_in_comments(1));
+
+    let mut editor = document.editor();
+    assert_eq!(spelling::over(&editor, &Words), spelling);
+    assert_eq!(spelling::over_page(&editor, 1, &Words), Some(of_a_page));
+    assert_eq!(spelling::over_page(&editor, 2, &Words), None);
+    let (text, words) = planted("Tom is [tehre] at 3");
+    let note = Annotation::text((40.0, 40.0, 60.0, 60.0), &text);
+    annotate::add(&mut editor, 1, &note).expect("it is added");
+    let place = Place::Comment {
+        page: 1,
+        index: 2,
+        text: AnnotationText::Contents,
+    };
+    let now = [expected_in_comments(0), vec![(place, text, words)]].concat();
+    let edited = spelling::over(&editor, &Words);
+    assert_eq!(found(&edited), now);
+    assert_eq!(
+        spelling::of(&document, &Words),
+        spelling,
+        "the file is as it was"
+    );
+
+    let saved = editor.save(&WriteOptions {
+        mode: WriteMode::Incremental,
+        ..WriteOptions::default()
+    });
+    written_support::rewritten("comments that were spell checked", &file, &saved);
+    let saved = Document::open(saved).expect("the saved file opens");
     assert_eq!(spelling::of(&saved, &Words), edited);
 }

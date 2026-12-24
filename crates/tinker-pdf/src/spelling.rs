@@ -1,4 +1,5 @@
-//! Spell checking of what people type into a document: the values of the fields of its form.
+//! Spell checking of what people type into a document: the values of the fields of its form,
+//! and its comments.
 //!
 //! Feature documentation: `docs/features/forms.md`, *Spell checking*.
 //!
@@ -50,7 +51,9 @@ use tinker_pdf_shape::unicode::{
     LetterCase,
 };
 
-use crate::Document;
+use crate::document_search::AnnotationText;
+use crate::review::{self, Review};
+use crate::{rich_text, Annotation, Document, Page, RichText, MAX_ANNOTATION_BYTES};
 
 /// Who knows which words there are.
 ///
@@ -83,8 +86,16 @@ impl<W: Borrow<str> + Eq + Hash, S: BuildHasher> Dictionary for HashSet<W, S> {
 #[non_exhaustive]
 pub struct Spelling {
     /// The texts that have such words: the values of fields, in the order that
-    /// [`Document::form_fields`] has those.
+    /// [`Document::form_fields`] has those, and then what comments say, in the order that
+    /// [`review::of`] has them.
     pub texts: Vec<Misspelled>,
+    /// The first page whose comments are not checked, where those of a document say more than
+    /// is read at once: neither its comments nor those of any page after it are here.
+    /// [`of_page`] checks them page by page.
+    ///
+    /// What is read at once is what [`Review::unread`] says, and [`MAX_ANNOTATION_BYTES`] of
+    /// the rich texts that are streams.
+    pub unread: Option<u32>,
 }
 
 /// A text of a document with words in it that the dictionary does not know.
@@ -110,27 +121,135 @@ pub enum Place {
         /// The widget annotations that draw it.
         widgets: Vec<ObjRef>,
     },
+    /// It is what a comment says.
+    Comment {
+        /// The page that the comment is on, counted from zero.
+        page: u32,
+        /// Which of the page's annotations it is, counted as [`review::Comment::index`] is.
+        index: usize,
+        /// Which of its strings: its [`AnnotationText::Contents`], or the characters of its
+        /// [`AnnotationText::RichText`], with a line feed after each paragraph.
+        text: AnnotationText,
+    },
 }
 
 /// Checks what is typed into `document`: the value of each text field, and of each combo box
-/// whose text is typed ([`flags::EDIT`]) and is none of its options.
+/// whose text is typed ([`flags::EDIT`]) and is none of its options; and the `/Contents` and
+/// the rich text of each comment ([`review::of`]).
 ///
 /// What is no text to check is passed over: a password, the path of a file, and the value of a
-/// field that says that it is not to be checked ([`flags::DO_NOT_SPELL_CHECK`]).
+/// field that says that it is not to be checked ([`flags::DO_NOT_SPELL_CHECK`]); and what a
+/// subordinate of a group has for words of its own, whose comment says those of its primary.
 #[must_use]
 pub fn of(document: &Document, dictionary: &dyn Dictionary) -> Spelling {
-    read_from(document.cos(), dictionary)
+    let doc = document.cos();
+    let fields = in_fields(doc, dictionary);
+    in_comments(doc, fields, review::of(document), dictionary)
 }
 
 /// Checks the document that `editor` has, as it has it now ([`of`]).
 #[must_use]
 pub fn over(editor: &DocumentEditor, dictionary: &dyn Dictionary) -> Spelling {
-    read_from(editor, dictionary)
+    let fields = in_fields(editor, dictionary);
+    in_comments(editor, fields, review::over(editor), dictionary)
 }
 
-fn read_from(doc: &dyn Resolve, dictionary: &dyn Dictionary) -> Spelling {
-    let mut spelling = Spelling::default();
-    let own = doc.catalog().and_then(|catalog| language_of(doc, &catalog));
+/// Checks the comments of one page, as [`of`] does all of them.
+#[must_use]
+pub fn of_page(page: &Page, dictionary: &dyn Dictionary) -> Spelling {
+    in_comments(&*page.doc, Vec::new(), review::of_page(page), dictionary)
+}
+
+/// Checks the comments of page `page` as `editor` has it, or is `None` where there is no such
+/// page.
+#[must_use]
+pub fn over_page(
+    editor: &DocumentEditor,
+    page: u32,
+    dictionary: &dyn Dictionary,
+) -> Option<Spelling> {
+    let review = review::over_page(editor, page)?;
+    Some(in_comments(editor, Vec::new(), review, dictionary))
+}
+
+/// The language that the document has for a text that has none itself.
+fn document_language(doc: &dyn Resolve) -> Option<String> {
+    let catalog = doc.catalog()?;
+    language_of(doc, &catalog)
+}
+
+/// Adds to `texts` what of the comments of `review` is misspelled.
+fn in_comments(
+    doc: &dyn Resolve,
+    texts: Vec<Misspelled>,
+    review: Review,
+    dictionary: &dyn Dictionary,
+) -> Spelling {
+    in_comments_within(doc, texts, review, dictionary, MAX_ANNOTATION_BYTES)
+}
+
+/// [`in_comments`], where the rich texts that are streams take no more than `budget` bytes.
+fn in_comments_within(
+    doc: &dyn Resolve,
+    texts: Vec<Misspelled>,
+    review: Review,
+    dictionary: &dyn Dictionary,
+    mut budget: usize,
+) -> Spelling {
+    let own = document_language(doc);
+    let mut spelling = Spelling {
+        texts,
+        unread: review.unread,
+    };
+    // How many of the texts are of the pages before the one that `at` is.
+    let (mut at, mut before) = (None, 0);
+    for comment in review.comments {
+        if at.replace(comment.page) != Some(comment.page) {
+            before = spelling.texts.len();
+        }
+        let Annotation {
+            contents,
+            rich_text: rich,
+            language,
+            ..
+        } = comment.annotation;
+        let markup = match rich {
+            Some(RichText::Text(markup)) => markup,
+            Some(RichText::Stream(stream)) => {
+                let bytes = doc.stream_decoded(stream).unwrap_or_default();
+                let Some(left) = budget.checked_sub(bytes.len()) else {
+                    // A page is checked whole or not at all, as it is read.
+                    spelling.texts.truncate(before);
+                    spelling.unread = Some(comment.page);
+                    break;
+                };
+                budget = left;
+                decode_text_string(&bytes)
+            }
+            None => String::new(),
+        };
+        for (of, text) in [
+            (AnnotationText::Contents, contents.unwrap_or_default()),
+            (AnnotationText::RichText, rich_text::words(&markup)),
+        ] {
+            let words = misspelled(&text, language.as_deref().or(own.as_deref()), dictionary);
+            if !words.is_empty() {
+                let place = Place::Comment {
+                    page: comment.page,
+                    index: comment.index,
+                    text: of,
+                };
+                spelling.texts.push(Misspelled { place, text, words });
+            }
+        }
+    }
+    spelling
+}
+
+/// What of the values of the fields is misspelled.
+fn in_fields(doc: &dyn Resolve, dictionary: &dyn Dictionary) -> Vec<Misspelled> {
+    let mut texts = Vec::new();
+    let own = document_language(doc);
     for field in fields_in(doc, &mut ScriptBudget::new()) {
         let Some(value) = typed(&field) else {
             continue;
@@ -142,7 +261,7 @@ fn read_from(doc: &dyn Resolve, dictionary: &dyn Dictionary) -> Spelling {
         });
         let words = misspelled(value, stated.as_deref().or(own.as_deref()), dictionary);
         if !words.is_empty() {
-            spelling.texts.push(Misspelled {
+            texts.push(Misspelled {
                 text: value.to_owned(),
                 words,
                 place: Place::Field {
@@ -152,7 +271,7 @@ fn read_from(doc: &dyn Resolve, dictionary: &dyn Dictionary) -> Spelling {
             });
         }
     }
-    spelling
+    texts
 }
 
 /// The language that a dictionary states of the text in it, its `/Lang` (14.9.2).
@@ -576,6 +695,47 @@ mod tests {
         let words = misspelled(text, None, &nothing).into_iter();
         let words: Vec<&str> = words.map(|word| &text[word]).collect();
         assert_eq!(words, ["one", "zwei", "drei", "quatro", "cinco", "seis"]);
+    }
+
+    /// The rich texts that are streams take what there is a budget for, each as often as a
+    /// comment has it, and of a page that it does not do for no comment is checked.
+    #[test]
+    fn a_page_that_the_budget_does_not_do_for_is_not_checked() {
+        let markup = "<p>teh</p>";
+        let file = format!(
+            "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+             2 0 obj\n<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>\nendobj\n\
+             3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Annots [5 0 R] >>\nendobj\n\
+             4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Annots [5 0 R] >>\nendobj\n\
+             5 0 obj\n<< /Subtype /Text /Contents (adn) /RC 6 0 R >>\nendobj\n\
+             6 0 obj\n<< /Length {} >>\nstream\n{markup}\nendstream\nendobj\n\
+             trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n",
+            markup.len()
+        );
+        let document = Document::open(file.into_bytes()).expect("it opens");
+        let nothing = |_: &str, _: Option<&str>| false;
+        let one = markup.len();
+        for (budget, unread, checked) in [
+            (0, Some(0), &[][..]),
+            (one - 1, Some(0), &[]),
+            (one, Some(1), &[(0, "adn"), (0, "teh\n")]),
+            (2 * one - 1, Some(1), &[(0, "adn"), (0, "teh\n")]),
+            (
+                2 * one,
+                None,
+                &[(0, "adn"), (0, "teh\n"), (1, "adn"), (1, "teh\n")],
+            ),
+        ] {
+            let review = review::of(&document);
+            let doc = document.cos();
+            let spelling = in_comments_within(doc, Vec::new(), review, &nothing, budget);
+            let said = spelling.texts.iter().map(|text| match text.place {
+                Place::Comment { page, .. } => (page, text.text.as_str()),
+                _ => panic!("{:?}", text.place),
+            });
+            let said: Vec<_> = said.collect();
+            assert_eq!((spelling.unread, &said[..]), (unread, checked), "{budget}");
+        }
     }
 
     /// Text of any length is gone over once: a compound of many words is asked for as one
