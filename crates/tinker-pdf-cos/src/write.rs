@@ -14,9 +14,10 @@
 //! The parts both share are modules of their own: how an object is spelled
 //! (`syntax`), what a stream's filters say (`chain`) and how they are undone
 //! (`undo`), what it is coded with (`coding`), how it is made ready and
-//! serialised (`ready`), the encryption it is sealed with (`sealing`) and the
-//! cross-reference information that places it (`xref`). The update is in `update`; what a write is asked for,
-//! the set it writes and the rewrite are here.
+//! serialised (`ready`), the streams that hold objects together (`container`),
+//! the encryption an object is sealed with (`sealing`) and the cross-reference
+//! information that places it (`xref`). The update is in `update`; what a write
+//! is asked for, the set it writes and the rewrite are here.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -27,6 +28,7 @@ use crate::object::{Dict, Object, PdfString};
 
 mod chain;
 pub(crate) mod coding;
+mod container;
 mod ready;
 pub(crate) mod sealing;
 mod syntax;
@@ -55,6 +57,7 @@ pub(crate) use update::{
     incremental_update_reserving, update_section_reserving, Standing, UpdatePlan,
 };
 
+use container::Packed;
 use ready::{write_entries, Serialising};
 use xref::{write_classic_xref, write_xref_stream};
 
@@ -594,17 +597,23 @@ pub(crate) fn rewrite_sealed(
     // 7.5.7: an object stream holds objects that are not themselves streams.
     // Packing them costs one container and saves each object's own header,
     // and the container compresses them together.
-    let packed: Vec<u32> = if options.object_streams {
-        objects
+    //
+    // Built before anything is written, so that a container's stream is
+    // compressed beside the loose objects' streams; it is written after them
+    // all, where it always stands.
+    let packed = if options.object_streams {
+        let into = objects
             .entries
             .iter()
-            .filter(|(num, entry)| {
-                matches!(entry, Written::Object(o) if packable(o)) && Some(**num) != last
-            })
-            .map(|(num, _)| *num)
-            .collect()
+            .filter_map(|(num, entry)| match entry {
+                Written::Object(object) if packable(object) && Some(*num) != last => {
+                    Some((*num, object))
+                }
+                _ => None,
+            });
+        Packed::of(into, speller)
     } else {
-        Vec::new()
+        Packed::default()
     };
 
     // F.3.3: the linearization parameter dictionary describes *this file's*
@@ -618,7 +627,7 @@ pub(crate) fn rewrite_sealed(
 
     let mut entries: Vec<(u32, &Written)> = Vec::with_capacity(objects.entries.len() + 1);
     for (num, object) in &objects.entries {
-        if packed.contains(num) || Some(*num) == last {
+        if packed.places.contains_key(num) || Some(*num) == last {
             continue;
         }
         let stale = matches!(
@@ -628,37 +637,23 @@ pub(crate) fn rewrite_sealed(
         entries.push((*num, if stale { &hollow } else { object }));
     }
 
-    // The container is built before anything is written, so that its stream
-    // is compressed beside the loose objects' streams; it is written after
-    // them all, where it always stands.
-    let container = objects.max_number().saturating_add(1);
-    let container_stream = (!packed.is_empty()).then(|| {
-        let mut prologue = Vec::new();
-        let mut body = Vec::new();
-        for num in &packed {
-            if let Some(Written::Object(object)) = objects.entries.get(num) {
-                // The prologue pairs each object number with where its value
-                // begins, measured from /First.
-                prologue.extend_from_slice(format!("{num} {} ", body.len()).as_bytes());
-                speller.object(&mut body, object);
-                body.push(b' ');
-            }
-        }
-
-        let first = prologue.len();
-        let mut data = prologue;
-        data.extend_from_slice(&body);
-
-        let mut dict = Dict::new();
-        dict.insert(Name::TYPE, Object::Name(names.intern(b"ObjStm")));
-        dict.insert(Name::N, Object::Int(packed.len() as i64));
-        dict.insert(Name::FIRST, Object::Int(first as i64));
-        Written::Stream(StreamData { dict, data })
-    });
-    if let Some(stream) = &container_stream {
-        entries.push((container, stream));
-    }
-    // The container is compressed whenever compression is on at all: packing
+    // The numbers the write itself takes, above every object's: the first
+    // container's, then the /Encrypt dictionary's, then the further
+    // containers'. A gap is not merely untidy: the cross-reference table is
+    // sized from the numbers actually used, and a number nobody claims is a
+    // free entry a reader will honour.
+    let above = |by: u32| objects.max_number().saturating_add(by);
+    let encrypt_num = above(2);
+    let past_encrypt = u32::from(encryption.is_some());
+    let containers: Vec<u32> = (1..)
+        .take(packed.containers.len())
+        .map(|nth: u32| match nth {
+            1 => above(1),
+            _ => above(nth.saturating_add(past_encrypt)),
+        })
+        .collect();
+    entries.extend(containers.iter().copied().zip(&packed.containers));
+    // A container is compressed whenever compression is on at all: packing
     // many small objects together and then leaving the result uncompressed
     // makes the file *larger* than not packing it, which is the opposite of
     // the reason object streams exist.
@@ -709,11 +704,6 @@ pub(crate) fn rewrite_sealed(
     // 7.6.1: the /Encrypt dictionary is the one object never encrypted, since
     // a reader needs it to decrypt everything else.
     if let Some((dict, _)) = &encryption {
-        // Directly above the object-stream container, which is `max + 1`.
-        // A gap here is not merely untidy: the cross-reference table is sized
-        // from the numbers actually used, and a number nobody claims is a
-        // free entry a reader will honour.
-        let encrypt_num = objects.max_number().saturating_add(2);
         offsets.push((encrypt_num, out.len() as u64));
         write_entry(
             &mut out,
@@ -732,12 +722,11 @@ pub(crate) fn rewrite_sealed(
     let xref_at = out.len() as u64;
     // Objects inside a container need a cross-reference stream to be found:
     // a classic table can say "free" or "at this offset" and nothing else.
-    if packed.is_empty() {
+    if containers.is_empty() {
         write_classic_xref(&mut out, &offsets);
     } else {
-        write_xref_stream(
-            &mut out, &offsets, &packed, container, trailer, objects, speller,
-        );
+        let packed = (&packed.places, containers.as_slice());
+        write_xref_stream(&mut out, &offsets, packed, trailer, objects, speller);
     }
 
     // A rewrite has no earlier revision, so /Prev is simply not written; the
@@ -756,7 +745,7 @@ pub(crate) fn rewrite_sealed(
         Object::Int(i64::from(highest.saturating_add(1))),
     );
 
-    if packed.is_empty() {
+    if containers.is_empty() {
         out.extend_from_slice(b"trailer\n");
         speller.dict(&mut out, &trailer);
     }
@@ -921,6 +910,69 @@ mod objstm_tests {
             doc.stream_decoded(ObjRef::new(2, 0)).ok(),
             Some(b"content".to_vec())
         );
+    }
+
+    /// The two bytes a cross-reference stream states an object's place in its
+    /// container with number the objects of one container; the rest go into
+    /// further ones, sealed or not, and all of them are found.
+    #[test]
+    fn more_objects_than_one_container_numbers_are_all_found() {
+        let table = NameTable::new();
+        let mut objects = ObjectSet::new();
+        let mut catalog = Dict::new();
+        catalog.insert(Name::TYPE, Object::Name(table.intern(b"Catalog")));
+        catalog.insert(Name::PAGES, Object::Ref(ObjRef::new(2, 0)));
+        objects.insert(1, Object::Dict(catalog));
+        let mut pages = Dict::new();
+        pages.insert(Name::TYPE, Object::Name(table.intern(b"Pages")));
+        pages.insert(Name::COUNT, Object::Int(0));
+        pages.insert(Name::KIDS, Object::Array(Vec::new()));
+        objects.insert(2, Object::Dict(pages));
+        let last = 2 * (1 << 16) + 9;
+        for num in 3..=last {
+            objects.insert(num, Object::Int(i64::from(num) * 7));
+        }
+        let mut trailer = Dict::new();
+        trailer.insert(Name::ROOT, Object::Ref(ObjRef::new(1, 0)));
+
+        let sealed = Encryption {
+            user_password: "open".to_string(),
+            owner_password: "owner".to_string(),
+            permissions: -1,
+            entropy: [9; 48],
+        };
+        for encryption in [None, Some(sealed)] {
+            let options = WriteOptions {
+                object_streams: true,
+                encryption: encryption.clone(),
+                ..WriteOptions::default()
+            };
+            let bytes = rewrite(&objects, &trailer, &options, &table);
+            let key = crate::written_support::Key::Password("open");
+            let handed: crate::written_support::Handed<'_> = match encryption {
+                Some(_) => crate::written_support::Locked {
+                    bytes: bytes.clone(),
+                    key,
+                }
+                .into(),
+                None => bytes.clone().into(),
+            };
+            let what = format!("packed, sealed: {}", encryption.is_some());
+            let doc = crate::written_support::authored(&what, handed);
+            for num in 3..=last {
+                let read = doc.get(ObjRef::new(num, 0)).ok();
+                let is = Object::Int(i64::from(num) * 7);
+                assert_eq!(read.as_deref(), Some(&is), "{what}: object {num}");
+            }
+            // Three containers, the dictionary that seals them where there
+            // is one, and the stream that places them all, a number after
+            // another.
+            let own = 3 + i64::from(encryption.is_some()) + 1;
+            let size = doc.trailer().get_int(Name::SIZE);
+            assert_eq!(size, Some(i64::from(last) + own + 1), "{what}");
+            let containers = bytes.windows(7).filter(|at| at == b"/ObjStm");
+            assert_eq!(containers.count(), 3, "{what}");
+        }
     }
 
     #[test]

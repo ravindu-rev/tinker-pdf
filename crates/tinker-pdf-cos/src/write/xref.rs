@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use super::container::Place;
 use super::ready::{write_ready, Ready, ReadyStream};
 use super::syntax::{is_text, Speller};
 use super::{Clear, ObjectSet};
@@ -19,8 +20,33 @@ enum Row {
     Free,
     /// Type 1: at this byte offset in the file.
     AtOffset(u64),
-    /// Type 2: the k-th object of the container.
-    InStream(usize),
+    /// Type 2: the k-th object of the container that has this number.
+    InStream(u32, u16),
+}
+
+/// What `rows` say, a row after another as `/W` (7.5.8.2 Table 17) splits
+/// them, and that `/W`.
+///
+/// A row's second field is four bytes, which place an object anywhere in the
+/// first 4 GiB, and wider where a file runs past them.
+fn fields<'a>(rows: impl Iterator<Item = &'a Row> + Clone) -> (Vec<u8>, [i64; 3]) {
+    let told: Vec<(u8, u64, u16)> = rows
+        .map(|row| match *row {
+            Row::Free => (0, 0, u16::MAX),
+            Row::AtOffset(offset) => (1, offset, 0),
+            Row::InStream(container, index) => (2, u64::from(container), index),
+        })
+        .collect();
+    let furthest = told.iter().map(|(_, second, _)| *second).max();
+    let unused = furthest.unwrap_or(0).leading_zeros() as usize / 8;
+    let unused = unused.min(4);
+    let mut data = Vec::with_capacity(told.len() * (11 - unused));
+    for (kind, second, third) in told {
+        data.push(kind);
+        data.extend_from_slice(second.to_be_bytes().get(unused..).unwrap_or_default());
+        data.extend_from_slice(&third.to_be_bytes());
+    }
+    (data, [1, 8 - unused as i64, 2])
 }
 
 /// Writes a cross-reference stream (7.5.8).
@@ -28,27 +54,24 @@ enum Row {
 /// Needed rather than preferred once objects live in containers: a classic
 /// table has only "free" and "at this offset", and no way to say "object N is
 /// the k-th in stream M".
-#[allow(clippy::too_many_arguments)]
+///
+/// `places` are the packed objects, and `containers` the number of each
+/// container they name.
 pub(super) fn write_xref_stream(
     out: &mut Vec<u8>,
     offsets: &[(u32, u64)],
-    packed: &[u32],
-    container: u32,
+    (places, containers): (&BTreeMap<u32, Place>, &[u32]),
     trailer: &Dict,
     objects: &ObjectSet,
     speller: Speller<'_>,
 ) {
     let names = speller.names;
-    // Every object that has an offset, not just the container. `/Encrypt` is
-    // numbered above it, and sizing from the container alone left that object
-    // with no entry at all: the file reopened as unencrypted with zero pages
-    // while its content was genuinely ciphertext, which is unrecoverable.
-    let highest_written = offsets
-        .iter()
-        .map(|(num, _)| *num)
-        .max()
-        .unwrap_or(container)
-        .max(container);
+    // Every object that has an offset, not just the containers. `/Encrypt` is
+    // numbered above the first, and sizing from the container alone left that
+    // object with no entry at all: the file reopened as unencrypted with zero
+    // pages while its content was genuinely ciphertext, which is
+    // unrecoverable.
+    let highest_written = offsets.iter().map(|(num, _)| *num).max().unwrap_or(0);
     // The stream is an object as well, and it takes the next number after
     // everything already written — not `container + 1`, which is the number
     // `/Encrypt` takes on an encrypted rewrite. Those two collided, so such a
@@ -84,41 +107,25 @@ pub(super) fn write_xref_stream(
     for (num, offset) in offsets {
         rows.insert(*num, Row::AtOffset(*offset));
     }
-    for (index, num) in packed.iter().enumerate() {
+    for (num, place) in places {
         // A packed object is only in a container if it has no offset of its
         // own; an object written twice would be a defect upstream of here, and
         // the offset is the entry a reader can act on.
-        rows.entry(*num).or_insert(Row::InStream(index));
+        if let Some(container) = containers.get(place.container) {
+            let row = Row::InStream(*container, place.index);
+            rows.entry(*num).or_insert(row);
+        }
     }
     rows.insert(stream_number, Row::AtOffset(out.len() as u64));
 
-    // Three bytes of offset covers 16 MB; four covers 4 GB, which is past
-    // what any single PDF should be.
-    let mut data = Vec::with_capacity(rows.len() * 8);
     let mut index_pairs: Vec<(u32, u32)> = Vec::new();
-    for (num, row) in &rows {
+    for num in rows.keys() {
         match index_pairs.last_mut() {
             Some((first, count)) if *first + *count == *num => *count += 1,
             _ => index_pairs.push((*num, 1)),
         }
-        match row {
-            Row::Free => {
-                data.push(0);
-                data.extend_from_slice(&[0, 0, 0, 0]);
-                data.extend_from_slice(&[255, 255]);
-            }
-            Row::AtOffset(offset) => {
-                data.push(1);
-                data.extend_from_slice(&(*offset as u32).to_be_bytes());
-                data.extend_from_slice(&0u16.to_be_bytes());
-            }
-            Row::InStream(index) => {
-                data.push(2);
-                data.extend_from_slice(&container.to_be_bytes());
-                data.extend_from_slice(&(*index as u16).to_be_bytes());
-            }
-        }
     }
+    let (data, widths) = fields(rows.values());
 
     let mut dict = Dict::new();
 
@@ -142,10 +149,7 @@ pub(super) fn write_xref_stream(
     // The three the writer owns, and which no inherited value may override.
     dict.insert(Name::TYPE, Object::Name(names.intern(b"XRef")));
     dict.insert(Name::SIZE, Object::Int(i64::from(size)));
-    dict.insert(
-        Name::W,
-        Object::Array(vec![Object::Int(1), Object::Int(4), Object::Int(2)]),
-    );
+    dict.insert(Name::W, Object::Array(widths.map(Object::Int).to_vec()));
     // 7.5.8.2 Table 17: which object numbers the rows above describe. Its
     // default is `[0 Size]`, which is what this stream used to be — and what
     // made its cost a function of the highest object number rather than of the
@@ -294,6 +298,43 @@ mod tests {
                 assert_eq!(line.len() + 1, 20, "entry {line:?} is not 20 bytes");
             }
         }
+    }
+
+    /// Four bytes place an object in the first 4 GiB of a file, and the last
+    /// of them; one past them has every row's field widened.
+    #[test]
+    fn an_offset_is_stated_in_as_many_bytes_as_it_takes() {
+        let near = [
+            Row::Free,
+            Row::AtOffset(u64::from(u32::MAX)),
+            Row::InStream(0x0102_0304, 0x0506),
+        ];
+        let (data, widths) = fields(near.iter());
+        assert_eq!(widths, [1, 4, 2]);
+        assert_eq!(
+            data,
+            [
+                [0, 0, 0, 0, 0, 255, 255],
+                [1, 255, 255, 255, 255, 0, 0],
+                [2, 1, 2, 3, 4, 5, 6],
+            ]
+            .concat()
+        );
+
+        let far = [Row::Free, Row::AtOffset(1 << 32), Row::InStream(9, 1)];
+        let (data, widths) = fields(far.iter());
+        assert_eq!(widths, [1, 5, 2]);
+        assert_eq!(
+            data,
+            [
+                [0, 0, 0, 0, 0, 0, 255, 255],
+                [1, 1, 0, 0, 0, 0, 0, 0],
+                [2, 0, 0, 0, 0, 9, 0, 1],
+            ]
+            .concat()
+        );
+        let furthest = fields([Row::AtOffset(u64::MAX)].iter());
+        assert_eq!(furthest.1, [1, 8, 2]);
     }
 
     #[test]

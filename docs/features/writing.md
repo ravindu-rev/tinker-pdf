@@ -53,7 +53,13 @@ table (7.5.4) with contiguous subsections and exactly-twenty-byte entries;
 with `object_streams` on, eligible non-stream objects pack into an
 `/ObjStm` container (7.5.7) and the file switches to a cross-reference
 stream (7.5.8), whose dictionary then carries the trailer entries itself —
-such a file has no `trailer` keyword at all (7.5.8.2). The trailer `/Size`
+such a file has no `trailer` keyword at all (7.5.8.2). One container takes
+them all until it holds as many objects as the two bytes number that an entry
+states a place in it with, or half the bytes this engine decodes of one
+stream; the rest go into further ones, and an object past those bytes by
+itself into none
+(`more_objects_than_one_container_numbers_are_all_found`). An entry's offset
+is four bytes, and wider in a file they do not reach across. The trailer `/Size`
 is one more than the highest object number *in the file*, containers and
 the `/Encrypt` dictionary included (7.5.5 Table 15).
 
