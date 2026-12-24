@@ -833,6 +833,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "an_optimised_document_is_the_same_bytes_on_every_target",
     },
+    // AN-14.4: a page with a form field of every type, laid out by the editor and drawn:
+    // the file it writes, and its pixels.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "every_type_of_field_is_the_same_on_every_target",
+    },
 ];
 
 /// `cargo xtask determinism`: the roster against its files.

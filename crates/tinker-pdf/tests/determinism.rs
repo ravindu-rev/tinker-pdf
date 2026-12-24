@@ -15034,3 +15034,206 @@ fn an_optimised_document_is_the_same_bytes_on_every_target() {
          const OPTIMISED_DOCUMENT: &str = \"{hash}\";\n"
     );
 }
+
+/// What [`every_type_of_field_is_the_same_on_every_target`] hashes.
+const FIELD_TYPES: &str = "22291be9185c6338e7646ee6d5639d91c246ac0e462939869f95f4b0ed13fb22";
+
+/// AN-14.4: a page with a field of every type there is (12.7.4), each named from a prefix,
+/// laid out by the editor in Helvetica's widths, whose file is hashed, and drawn with a
+/// synthetic face standing in for it, whose pixels are.
+#[test]
+fn every_type_of_field_is_the_same_on_every_target() {
+    use tinker_pdf::field_flags::{
+        COMB, FILE_SELECT, MULTILINE, MULTI_SELECT, PASSWORD, RICH_TEXT,
+    };
+    use tinker_pdf::{
+        ButtonFace, CaptionPlace, ChoiceOption, Dict, FieldBorder, FieldBorderStyle, FieldLook,
+        FormXObject, NewField, NewFieldKind, PixelFormat, RadioButton, Rect, WriteOptions,
+    };
+
+    let mut builder = DocumentBuilder::new();
+    builder.add_page(300.0, 260.0, |_| {});
+    let blank = written_support::authored("an empty page", builder.finish());
+    let mut editor = blank.editor();
+    let icon = FormXObject {
+        bbox: [0.0, 0.0, 10.0, 10.0],
+        matrix: None,
+        group: None,
+        content: b"1 0 0 rg\n0 0 m 10 0 l 5 10 l f\n",
+    };
+    let icon = editor.add_form(&icon, Dict::new()).expect("a form");
+
+    // Two columns of six places, and the two halves of one.
+    let place = |at: usize| {
+        let (x, y) = (10 + 145 * (at % 2), 212 - 40 * (at / 2));
+        let (x, y) = (x as f64, y as f64);
+        Rect {
+            x0: x,
+            y0: y,
+            x1: x + 135.0,
+            y1: y + 36.0,
+        }
+    };
+    let half = |at: usize, right: bool| {
+        let Rect { x0, x1, .. } = place(at);
+        let middle = (x0 + x1) / 2.0;
+        let (x0, x1) = if right { (middle, x1) } else { (x0, middle) };
+        Rect {
+            x0,
+            x1,
+            ..place(at)
+        }
+    };
+    let text = |at: usize, value: &str, max_len: Option<u32>| NewFieldKind::Text {
+        page: 0,
+        rect: place(at),
+        value: Some(value.to_owned()),
+        max_len,
+    };
+    let options = || {
+        let option = |(text, export): (&str, &str)| ChoiceOption::new(text).exported_as(export);
+        [("Ada", "A"), ("Grace", "G"), ("Katherine", "K")]
+            .map(option)
+            .to_vec()
+    };
+    let button = |export: &str, right: bool| RadioButton {
+        export: export.to_owned(),
+        page: 0,
+        rect: half(7, right),
+    };
+    let several = "A line, and another that is longer than its box is wide\nThe last";
+    let fields = [
+        ("Text", text(0, "Ada Lovelace", None), 0),
+        ("Text", text(1, several, None), MULTILINE),
+        ("Text", text(2, "A9/71", Some(9)), COMB),
+        ("Text", text(3, "secret", None), PASSWORD),
+        ("Text", text(4, "reports/a.pdf", None), FILE_SELECT),
+        ("Text", text(5, "Rich & plain", None), RICH_TEXT),
+        (
+            "Button",
+            NewFieldKind::Checkbox {
+                page: 0,
+                rect: place(6),
+                export: "Yes".to_owned(),
+                checked: true,
+            },
+            0,
+        ),
+        (
+            "Button",
+            NewFieldKind::Radio {
+                buttons: vec![button("left", false), button("right", true)],
+                selected: Some("right".to_owned()),
+            },
+            0,
+        ),
+        (
+            "Button",
+            NewFieldKind::PushButton {
+                page: 0,
+                rect: place(8),
+                face: ButtonFace::Both {
+                    caption: "Send it".to_owned(),
+                    icon,
+                    place: CaptionPlace::Right,
+                },
+            },
+            0,
+        ),
+        (
+            "Choice",
+            NewFieldKind::ListBox {
+                page: 0,
+                rect: place(9),
+                options: options(),
+                selected: vec![0, 2],
+                top: 0,
+            },
+            MULTI_SELECT,
+        ),
+        (
+            "Choice",
+            NewFieldKind::ComboBox {
+                page: 0,
+                rect: place(10),
+                options: options(),
+                editable: false,
+                value: Some("G".to_owned()),
+            },
+            0,
+        ),
+        (
+            "Signature",
+            NewFieldKind::Signature {
+                page: 0,
+                rect: place(11),
+            },
+            0,
+        ),
+    ];
+    let borders = [
+        FieldBorderStyle::Solid,
+        FieldBorderStyle::Dashed(vec![4.0, 2.0]),
+        FieldBorderStyle::Beveled,
+        FieldBorderStyle::Inset,
+        FieldBorderStyle::Underline,
+    ];
+    for (at, (prefix, kind, flags)) in fields.into_iter().enumerate() {
+        let name = editor.unique_field_name(prefix).expect("a name");
+        let mut field = NewField::new(name, kind);
+        field.flags = flags;
+        // Half of them at the size their boxes have room for.
+        field.font_size = if at % 2 == 0 { 0.0 } else { 9.5 };
+        field.look = FieldLook {
+            background: Some(vec![0.95, 0.95, 0.8]),
+            border: Some(FieldBorder {
+                colour: vec![0.2, 0.4, 0.2],
+                width: 1.5,
+                style: borders[at % borders.len()].clone(),
+            }),
+            text: vec![0.1, 0.1, 0.6],
+        };
+        editor.add_field(&field).expect("a field is made");
+    }
+
+    let mut hashed = editor.save(&WriteOptions::default());
+    let document = written_support::authored("a page of fields", &hashed);
+    let mut names: Vec<String> = document
+        .form_fields()
+        .into_iter()
+        .map(|is| is.name)
+        .collect();
+    names.sort();
+    assert_eq!(
+        names.join(" "),
+        "Button1 Button2 Button3 Choice1 Choice2 Signature1 Text1 Text2 Text3 Text4 Text5 Text6"
+    );
+    let document = document.with_fonts(book_face());
+    let bitmap = document.page(0).expect("a page").render(&RenderOptions {
+        scale: 1.5,
+        ..RenderOptions::default()
+    });
+    // Each of them shows something in the colour of its text, but the one that is to be signed.
+    assert_eq!(bitmap.format, PixelFormat::Rgb8);
+    let is_text = |pixel: &[u8]| pixel[2] > 120 && pixel[0] < 90 && pixel[1] < 90;
+    for at in 0..12 {
+        let Rect { x0, y0, x1, y1 } = place(at);
+        let [left, right] = [x0, x1].map(|x| (x * 1.5) as usize * 3);
+        let [top, foot] = [y1, y0].map(|y| ((260.0 - y) * 1.5) as usize);
+        let mut rows = bitmap.data.chunks(bitmap.stride).take(foot).skip(top);
+        let shows = rows.any(|row| row[left..right].chunks(3).any(is_text));
+        assert_eq!(shows, at != 11, "field {at}");
+    }
+    hashed.extend_from_slice(&bitmap.width.to_be_bytes());
+    hashed.extend_from_slice(&bitmap.height.to_be_bytes());
+    hashed.extend_from_slice(&bitmap.data);
+
+    let hash = sha(&hashed);
+    assert_eq!(
+        hash, FIELD_TYPES,
+        "the page of fields is not what it was. If two targets disagree, this is a \
+         determinism bug; if how a field is made, laid out, written or drawn changed on \
+         purpose, look at the page first, then paste:\n\n\
+         const FIELD_TYPES: &str = \"{hash}\";\n"
+    );
+}

@@ -1479,6 +1479,102 @@ fn field_named(doc: &CosDocument, name: &str) -> form::Field {
         .expect("the field is there")
 }
 
+/// A name is in use where anything of the hierarchy has it (12.7.3.2): a field, a group
+/// whether or not a field is in it, one that says no type and so is none of
+/// [`form::fields`], and any of them that names itself in an object of its own. Neither a new
+/// name nor a new field is one of those.
+#[test]
+fn a_name_is_free_where_nothing_beside_it_has_it() {
+    let file = b"%PDF-1.7
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R
+   /AcroForm << /Fields [4 0 R 5 0 R 7 0 R 8 0 R 9 0 R 10 0 R 13 0 R] >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>
+endobj
+4 0 obj
+<< /T (Text1) /FT /Tx >>
+endobj
+5 0 obj
+<< /T (Text2) /Kids [6 0 R 14 0 R 14 0 R] >>
+endobj
+6 0 obj
+<< /T (Text1) /FT /Tx /Parent 5 0 R >>
+endobj
+7 0 obj
+<< /T (Text3) /Kids [] >>
+endobj
+8 0 obj
+<< /T (Text4) /Subtype /Widget /Rect [0 0 9 9] >>
+endobj
+9 0 obj
+<< /T 12 0 R /FT /Tx >>
+endobj
+10 0 obj
+<< /T (Text2) /Kids [11 0 R 10 0 R] >>
+endobj
+11 0 obj
+<< /T (Text2) /Kids [] /Parent 10 0 R >>
+endobj
+12 0 obj
+(Text5)
+endobj
+13 0 obj
+<< /T (Text7) /FT /Tx >>
+endobj
+14 0 obj
+<< /T (inner) /Kids [15 0 R] /Parent 5 0 R >>
+endobj
+15 0 obj
+<< /T (Text1) /Kids [] /Parent 14 0 R >>
+endobj
+trailer
+<< /Root 1 0 R >>
+%%EOF
+";
+    let doc = Arc::new(CosDocument::open(&file[..]).expect("it opens"));
+    let mut editor = DocumentEditor::new(doc);
+    for (prefix, name) in [
+        ("Text", "Text6"),
+        ("Text2.Text", "Text2.Text3"),
+        ("Text2.inner.Text", "Text2.inner.Text2"),
+        ("Text2.other.Text", "Text2.other.Text1"),
+        ("Text3.Text", "Text3.Text1"),
+        ("text", "text1"),
+    ] {
+        assert_eq!(editor.unique_field_name(prefix).as_deref(), Ok(name));
+    }
+    let terminal = AddFieldError::AncestorIsTerminal("Text5".to_owned());
+    assert_eq!(editor.unique_field_name("Text5.a"), Err(terminal));
+
+    let text = |name: &str| {
+        let kind = NewFieldKind::Text {
+            page: 0,
+            rect: Rect {
+                x0: 10.0,
+                y0: 10.0,
+                x1: 60.0,
+                y1: 30.0,
+            },
+            value: None,
+            max_len: None,
+        };
+        NewField::new(name, kind)
+    };
+    for name in ["Text3", "Text4", "Text2.Text2", "Text2.inner", "Text5"] {
+        let taken = AddFieldError::NameTaken(name.to_owned());
+        assert_eq!(editor.add_field(&text(name)), Err(taken));
+    }
+    assert!(!editor.is_dirty(), "a refusal writes nothing");
+    for name in ["Text6", "Text2.Text3", "Text3.Text1"] {
+        assert!(editor.add_field(&text(name)).is_ok(), "{name}");
+    }
+}
+
 /// The half that usually gets skipped: the value must come with an
 /// appearance, or the field shows filled in some viewers and blank in the
 /// rest.

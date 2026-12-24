@@ -73,6 +73,11 @@ back as a radio group. Everything that can refuse is checked before anything
 is written, inside a transaction, and each refusal is an `AddFieldError`
 naming what was wrong.
 
+**A name for a new field** is found by `DocumentEditor::unique_field_name`: a prefix
+with the smallest number, from 1, with which it names no field and no group of fields. A
+dotted prefix is numbered among what its own group has, so `a.b` comes to `a.b1`
+whatever is in use outside `a` (`names_are_unique`).
+
 **A push button** (12.7.4.2.2) shows a `ButtonFace`: a caption, an icon, or both
 with the caption below the icon, above it, to its right, to its left or on it, which
 are the seven values of `/MK`'s `/TP` (12.5.6.19 Table 189). An icon is a form
@@ -576,15 +581,16 @@ more than one surface under one total. `page_templates()` lists the document's
 `PageTemplate`s, and a `DocumentEditor`'s its own.
 
 Mutation goes through `Document::editor()`, a `DocumentEditor`:
-`add_field`, `spawn_page`, which answers a `SpawnedPage` or a `SpawnError`,
-`fill_field`, `set_field_values`, `set_field_value`,
+`add_field`, `unique_field_name`, `spawn_page`, which answers a `SpawnedPage`
+or a `SpawnError`, `fill_field`, `set_field_values`, `set_field_value`,
 `set_checkbox`, `select_radio`, `reset_form`, `transaction`, `recalculate`,
 and `set_calculated_values` for a host that computes values itself.
 `add_field` takes a `NewField` — a fully qualified name, a `NewFieldKind`
-(`Text`, `Checkbox`, `Radio` with its `RadioButton`s, `Choice`) carrying the
-page, the `Rect` and the initial value, the caller's `/Ff` bits and a `/DA`
-font size — and answers the terminal field's `ObjRef` or an
-`AddFieldError`; the facade re-exports all five, and `Rect` with them.
+(`Text`, `Checkbox`, `Radio` with its `RadioButton`s, `Choice`, `ListBox` and
+`ComboBox` with their `ChoiceOption`s, `PushButton` with its `ButtonFace`, `Signature`)
+carrying the page, the `Rect` and the initial value, the caller's `/Ff` bits, a `/DA`
+font size and a `FieldLook` — and answers the terminal field's `ObjRef` or an
+`AddFieldError`; the facade re-exports them all, and `Rect` with them.
 
 Form data lives in the facade module `tinker_pdf::form_data`:
 `read_fdf(bytes)`, `read_xfdf(bytes)`, `FormData::{from_fields, to_fdf,
@@ -664,7 +670,7 @@ let bytes = editor.save(&WriteOptions::default());
 | More than 4 096 calculating fields in one pass | `CalcError::TooManyFields` | refused rather than truncated, for the same reason a failing script refuses the pass | — |
 | A value the field will not take — over `/MaxLen`, not an option, several for a field that takes one, ReadOnly against a user write, a button state no widget offers | `FillError::ValueRefused` (in a multi-field apply, `FillRejection` names the field) | refusing beats truncating, which hides a data error in a file that looks filled | — |
 | The rest of a field tree past `MAX_NEST_DEPTH` levels, `MAX_PAGES` fields or `MAX_FIELD_BYTES` of their names, values, options and default appearances, or whose fields list each other in more ways than `MAX_KIDS_FOLLOWED_AGAIN` lets a walk follow | `WarningKind::FieldTreeTruncated` | bounded truncation beats an unbounded walk over hostile input | [ruling 1](../rulings.md) |
-| Creating a field under a name that is taken, or beneath a terminal field | `AddFieldError::NameTaken` / `AncestorIsTerminal` | two fields answering to one name are one field a filler cannot address; a terminal field's kids are widgets | — |
+| Creating a field under a name that a field or a group of them has, or beneath a terminal field | `AddFieldError::NameTaken` / `AncestorIsTerminal` | two fields answering to one name are one field a filler cannot address; a terminal field's kids are widgets | — |
 | Making a page of a template that the document does not have, or past its end | `SpawnError::NoSuchTemplate`, `PastTheEnd`, nothing written | a template is found by the bytes of its name | 12.7.7 |
 | Making a page whose fields would be under one that is there to fill in, such as one called `P5` | `SpawnError::NameTaken`, naming it, nothing written (`a_page_that_cannot_be_made_is_refused`) | a terminal field's kids are widgets | 12.7.3.2 |
 | A part for a page that is made of a template in the structure tree and in the articles the template is in | it has none: what it draws is claimed by no element, and no bead is on it | an element and a bead are of one page, and the template's are the template's | 14.7, 12.4.3 |
@@ -744,7 +750,10 @@ its ground where the layout has them; and list boxes of one selection, of severa
 none, made, filled, given another's data and reset, each row read off the page by the length
 of its option and the band it is on; and a comb, its letters measured in their cells, a
 password drawn as asterisks are, the name of a file, rich text, and signature fields that
-are seen and that are not, filled, signed and reset.
+are seen and that are not, filled, signed and reset; and names made of a prefix at every
+depth of the hierarchy, each the smallest that is free. `determinism.rs` has a page with a
+field of every type, each named from a prefix, and holds its file and its pixels to one hash
+on every target.
 
 `crates/tinker-pdf/tests/form_data.rs` covers the exchange: export then
 import reproduces every terminal field's value,

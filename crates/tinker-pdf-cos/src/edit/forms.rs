@@ -1,6 +1,8 @@
 //! Creating, filling, resetting and recalculating interactive form fields
 //! (12.7).
 
+use std::collections::HashSet;
+
 use super::{without, DocumentEditor};
 use crate::appearance::{
     self, operator, ButtonFace, ButtonStyle, FieldBorderStyle, FieldBox, FieldLook, Icon, Rows,
@@ -1371,9 +1373,9 @@ pub enum AddFieldError {
     /// The name is empty, or one of its partial names is — a leading,
     /// trailing or doubled period (12.7.3.2).
     NameMalformed,
-    /// A field of that fully qualified name exists already, or one exists
-    /// beneath it; two fields answering to one name are one field a filler
-    /// cannot address.
+    /// A field of that fully qualified name exists already, or a group of
+    /// them; two fields answering to one name are one field a filler cannot
+    /// address.
     NameTaken(String),
     /// A field on the way down the name is a terminal field, which has
     /// widgets rather than kids (12.7.3.1).
@@ -1709,6 +1711,69 @@ impl DocumentEditor {
         self.transaction(|tx| tx.create_field(spec))
     }
 
+    /// A name that no field has yet: `prefix` and the smallest number, from 1, with which it
+    /// is the name of no field and of no group of them.
+    ///
+    /// A dotted prefix is taken as [`DocumentEditor::add_field`] takes a name: `a.b.c` is
+    /// numbered among what the group `a.b` has, whatever is in use outside it. `add_field`
+    /// does not refuse the answer for its name until something else has it.
+    ///
+    /// # Errors
+    ///
+    /// [`AddFieldError::NameMalformed`] for a prefix with an empty part, and
+    /// [`AddFieldError::AncestorIsTerminal`] for one beneath a field.
+    pub fn unique_field_name(&self, prefix: &str) -> Result<String, AddFieldError> {
+        let partials = partial_names(prefix)?;
+        let Some((last, ancestors)) = partials.split_last() else {
+            return Err(AddFieldError::NameMalformed);
+        };
+        let names = self.names_beneath(ancestors)?;
+        // Among one number more than there are names, one is free.
+        let free = (1..=names.len() + 1).find(|n| !names.contains(&format!("{last}{n}")));
+        Ok(format!("{prefix}{}", free.unwrap_or(names.len() + 1)))
+    }
+
+    /// The partial names in use directly beneath the group that `ancestors` name, or at the
+    /// root of the form where they are none: those of fields and of the groups of them, and
+    /// of what [`DocumentEditor::fields`] does not list, a group with no field in it and a
+    /// field that has no type.
+    ///
+    /// # Errors
+    ///
+    /// [`AddFieldError::AncestorIsTerminal`] where a field is one of `ancestors`.
+    fn names_beneath(&self, ancestors: &[&str]) -> Result<HashSet<String>, AddFieldError> {
+        let group: String = ancestors.iter().flat_map(|name| [*name, "."]).collect();
+        let mut names = HashSet::new();
+        for field in self.fields() {
+            if let Some(rest) = field.name.strip_prefix(&group) {
+                names.extend(rest.split('.').next().map(str::to_owned));
+            } else if group
+                .strip_prefix(&field.name)
+                .is_some_and(|rest| rest.starts_with('.'))
+            {
+                return Err(AddFieldError::AncestorIsTerminal(field.name));
+            }
+        }
+        let named = |node: Option<ObjRef>| {
+            let kids = self.field_kids(node).into_iter();
+            kids.filter_map(|kid| {
+                let name = self.resolve_key(self.get(kid)?.as_dict()?, self.intern(b"T"));
+                Some((kid, decode_text_string(&name.as_string()?.bytes)))
+            })
+        };
+        // Two groups may have one name in a file, and a field goes into the first of them.
+        let mut groups = vec![None];
+        for ancestor in ancestors {
+            let mut seen = HashSet::new();
+            let kids = groups.into_iter().flat_map(named);
+            let of_name = kids.filter(|(kid, name)| name == ancestor && seen.insert(*kid));
+            groups = of_name.map(|(kid, _)| Some(kid)).collect();
+        }
+        names.extend(groups.into_iter().flat_map(named).map(|(_, name)| name));
+        names.remove("");
+        Ok(names)
+    }
+
     fn create_field(&mut self, spec: &NewField) -> Result<ObjRef, AddFieldError> {
         let partials = partial_names(&spec.name)?;
         let Some((last, ancestors)) = partials.split_last() else {
@@ -1724,17 +1789,8 @@ impl DocumentEditor {
         let placements = self.placements(&spec.kind)?;
         let choice = NewChoice::of(spec)?;
 
-        let below = format!("{}.", spec.name);
-        for field in self.fields() {
-            if field.name.is_empty() {
-                continue;
-            }
-            if field.name == spec.name || field.name.starts_with(&below) {
-                return Err(AddFieldError::NameTaken(spec.name.clone()));
-            }
-            if spec.name.starts_with(&format!("{}.", field.name)) {
-                return Err(AddFieldError::AncestorIsTerminal(field.name));
-            }
+        if self.names_beneath(ancestors)?.contains(*last) {
+            return Err(AddFieldError::NameTaken(spec.name.clone()));
         }
         if self.catalog().is_none() {
             return Err(AddFieldError::NoCatalog);

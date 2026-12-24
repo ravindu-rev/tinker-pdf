@@ -93,18 +93,6 @@ rows. Form JavaScript has its own tier, next.
 | AN-12.3 | build | Movie annotations and 2.0 RichMedia assets, configurations and instances extracted. | `crates/tinker-pdf/src/media.rs` (new), `crates/tinker-pdf/tests/media.rs` (new) | `movies_and_rich_media_extract`: every asset extracts byte-equal; configurations read as written. | AN-12.1 |
 | AN-12.4 | build | `tpdf media list` and `extract`. | `tools/tpdf/src/main.rs` | CLI tests list and extract every media fixture's assets byte-equal. | AN-12.2, AN-12.3 |
 
-## AN-14 — Every field type created
-
-**Every field type created**: push buttons with captions, icons and layout; list boxes; empty signature fields; file-select, password, rich-text and comb fields; appearance characteristics (`/MK`) colours; unique names generated from a prefix
-
-**Exit criterion.** each type created, filled through the editor and re-read; appearances drawn and validated
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| AN-14.4 | build | Unique names generated from a prefix across the field hierarchy, and a fingerprint of one page of every field type. | `crates/tinker-pdf-cos/src/edit/forms.rs`, `crates/tinker-pdf/tests/field_types.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | `names_are_unique`: generated names never collide with existing ones; the fingerprint holds on every K-07 target. | K-07 |
-
 ## AN-15 — An interactive form-filling session
 
 **An interactive form-filling session**: focus and tab order (`/Tabs`), key and character input routed through keystroke events, caret and selection, input-method-safe replacement, per-field undo and redo, editable combo boxes, multi-select lists, button toggling (radios in unison, no toggle to off), password masking, file selection, comb and multi-line scrolling, highlight colour, hit testing, invalidated rectangles, text direction per field
@@ -185,11 +173,11 @@ rows. Form JavaScript has its own tier, next.
 
 **Exit criterion.** N rows produce N documents whose field values equal the rows; `tpdf forms fill` and `reset` runs it on `testdata/` fixtures
 
-**Doc:** — · **Depends on:** AN-14
+**Doc:** — · **Depends on:** —
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-21.1 | build | A template filled from CSV or JSON rows into one document per row, or into one document of all copies with fields renamed per copy. | `crates/tinker-pdf/src/form_batch.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/form_batch.rs` (new), `docs/features/forms.md` | `form_batch.rs` (new) `n_rows_make_n_filled_documents`: N rows produce N documents (or N copies) whose field values equal the rows. | AN-14 |
+| AN-21.1 | build | A template filled from CSV or JSON rows into one document per row, or into one document of all copies with fields renamed per copy. | `crates/tinker-pdf/src/form_batch.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/form_batch.rs` (new), `docs/features/forms.md` | `form_batch.rs` (new) `n_rows_make_n_filled_documents`: N rows produce N documents (or N copies) whose field values equal the rows. | — |
 | AN-21.2 | build | A form created from a JSON description of its fields. | `crates/tinker-pdf/src/form_batch.rs` (new), `crates/tinker-pdf/tests/form_batch.rs` (new) | `a_form_from_json_re_reads_to_its_description`: the created form's fields re-read to the description and validate strictly. | AN-21.1 |
 | AN-21.3 | build | `tpdf forms fill` and `reset`. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | Both commands run over `testdata/` fixtures to the facade's output. | AN-21.1 |
 
@@ -245,7 +233,7 @@ rows. Form JavaScript has its own tier, next.
 | AN-25.1 | design | Create `docs/design/form-detection.md`: candidates from a flat page's vectors (boxes, underlines, comb cells, checkboxes), labels found by FT-30's reading order, naming, field kinds, and the recall and precision floor with how generated flat forms measure it. | `docs/design/form-detection.md` (new) | The doc exists in the design-doc order, states the floor, names AN-25.2 to AN-25.5's exit tests. | FT-30 |
 | AN-25.2 | build | Candidates found: boxes and underlines from the page's paths, comb runs of equal cells, and checkbox squares. | `crates/tinker-pdf/src/form_detect.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/form_detection.rs` (new) | `form_detection.rs` (new) `candidates_are_found`: generated flat forms' candidates are found with recall and precision at or above the design's floor. | AN-25.1, FT-26.2 |
 | AN-25.3 | build | Labels associated by reading order and proximity, and names made from them, safe and unique. | `crates/tinker-pdf/src/form_detect.rs` (new), `crates/tinker-pdf/tests/form_detection.rs` (new) | `labels_name_their_fields`: names match the generated labels at the design's floor. | AN-25.2 |
-| AN-25.4 | build | Detections turned into fields (text, comb text with its length, check box) through AN-14's creation. | `crates/tinker-pdf/src/form_detect.rs` (new), `crates/tinker-pdf/tests/form_detection.rs` (new) | `detected_fields_meet_the_floor`: generated flat forms with known fields are detected with recall and precision at or above the floor, and every created field fills. | AN-25.3, AN-14 |
+| AN-25.4 | build | Detections turned into fields (text, comb text with its length, check box) through `DocumentEditor::add_field`. | `crates/tinker-pdf/src/form_detect.rs` (new), `crates/tinker-pdf/tests/form_detection.rs` (new) | `detected_fields_meet_the_floor`: generated flat forms with known fields are detected with recall and precision at or above the floor, and every created field fills. | AN-25.3 |
 | AN-25.5 | build | `tpdf forms detect`, the speed row and a fingerprint of one detected form. | `tools/tpdf/src/main.rs`, `crates/tinker-pdf/benches/analysis.rs`, `crates/tinker-pdf/tests/determinism.rs`, `docs/features/forms.md` | The command runs over `testdata/` fixtures to the facade's output; the speed row is in the benchmark set; the fingerprint holds on every K-07 target. | AN-25.4, MS-04.8, K-07 |
 
 ## AN-26 — Spell checking of fields and comments

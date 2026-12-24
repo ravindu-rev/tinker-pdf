@@ -694,3 +694,89 @@ fn special_text_fields_create_fill_and_draw() {
         assert!(document.signatures().is_empty());
     }
 }
+
+/// AN-14.4: a name made of a prefix is one that no field and no group of fields has, however
+/// deep in the hierarchy it is (12.7.3.2): the prefix with the smallest number that is free
+/// there. A field takes it, and it is taken once that is made.
+#[test]
+fn names_are_unique() {
+    let text = |name: &str| {
+        let kind = NewFieldKind::Text {
+            page: 0,
+            rect: rect(10.0, 10.0, 60.0, 30.0),
+            value: None,
+            max_len: None,
+        };
+        NewField::new(name, kind)
+    };
+    let mut editor = blank().editor();
+    let mut names: Vec<String> = [
+        "Text2",
+        "Text3.first",
+        "text1",
+        "Text01",
+        "Text",
+        "group.Text1",
+        "group.Text4.Text1",
+        "group.inner.Text",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    for name in &names {
+        editor.add_field(&text(name)).expect("a field is made");
+    }
+    for (prefix, refused) in [
+        ("", AddFieldError::NameMalformed),
+        ("group.", AddFieldError::NameMalformed),
+        ("a..b", AddFieldError::NameMalformed),
+        (
+            "Text2.more",
+            AddFieldError::AncestorIsTerminal("Text2".to_owned()),
+        ),
+        (
+            "group.Text1.a.b",
+            AddFieldError::AncestorIsTerminal("group.Text1".to_owned()),
+        ),
+    ] {
+        assert_eq!(editor.unique_field_name(prefix), Err(refused), "{prefix}");
+    }
+
+    // A name is in use where a field has it, or where one is beneath it.
+    let is_free = |names: &[String], name: &str| {
+        let beneath = format!("{name}.");
+        let mut in_use = names.iter();
+        !in_use.any(|is| is == name || is.starts_with(&beneath))
+    };
+    let prefixes = [
+        "Text",
+        "group.Text",
+        "group.inner.Text",
+        "Text3.first",
+        "new.group.Text",
+        "text",
+        "Übersicht",
+    ];
+    for round in 0..4 {
+        for prefix in prefixes {
+            let name = editor.unique_field_name(prefix).expect("a name");
+            let smallest = (1..)
+                .map(|n| format!("{prefix}{n}"))
+                .find(|name| is_free(&names, name));
+            assert_eq!(Some(&name), smallest.as_ref(), "{prefix} {round}");
+            editor.add_field(&text(&name)).expect("a field is made");
+            names.push(name);
+        }
+    }
+
+    names.sort();
+    for document in saved("numbered fields", &editor) {
+        let fields = document.form_fields().into_iter();
+        let mut found: Vec<String> = fields.map(|field| field.name).collect();
+        found.sort();
+        assert_eq!(found, names);
+        for prefix in prefixes {
+            let name = document.editor().unique_field_name(prefix);
+            assert!(is_free(&names, &name.expect("a name")), "{prefix}");
+        }
+    }
+}
