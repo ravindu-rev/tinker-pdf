@@ -64,7 +64,7 @@ const REVISION: &[u8] = b"2026";
 impl StreamCoding {
     /// Whether the coding is an extension's, which a document that uses it
     /// declares.
-    fn extends(self) -> bool {
+    pub(super) fn extends(self) -> bool {
         matches!(self, StreamCoding::Brotli(_))
     }
 }
@@ -439,7 +439,7 @@ fn resolved<'a>(object: Option<&'a Object>, objects: &'a ObjectSet) -> Option<&'
 mod tests {
     use super::*;
     use crate::object::ObjRef;
-    use crate::write::{rewrite, StreamData};
+    use crate::write::{rewrite, rewrite_sealed, Passes, StreamData};
     use crate::CosDocument;
 
     /// A dictionary of `entries`, their keys spelled out.
@@ -782,6 +782,34 @@ mod tests {
                 Some(data.clone()),
                 "{label}"
             );
+        }
+    }
+
+    /// **A write that undoes filters declares the extension for a stream that
+    /// keeps its own** because there was no room to undo it, and for none where
+    /// each is undone.
+    #[test]
+    fn a_stream_there_is_no_room_to_undo_is_declared() {
+        let data = b"0 0 m 100 100 l S ".repeat(40);
+        let packed = tinker_pdf_filters::brotli_compress(&data, BrotliLevel::Ratio);
+        let options = WriteOptions {
+            undo_filters: true,
+            ..WriteOptions::default()
+        };
+        for (undone, stays) in [(0, false), (crate::limits::MAX_UNDONE_BYTES, true)] {
+            let names = NameTable::new();
+            let (mut objects, trailer) = document(&names, Catalog::Numbered(1));
+            let dict = dict(&names, &[("Filter", name(&names, "BrotliDecode"))]);
+            let data = packed.clone();
+            objects.insert_stream(2, StreamData { dict, data });
+            let passes = Passes { work: None, undone };
+            let bytes = rewrite_sealed(&objects, &trailer, &options, &names, None, passes);
+            let label = format!("undone where there is room, {undone} bytes of it taken");
+            let doc = crate::written_support::authored(&label, &bytes);
+            assert_eq!(filter(&doc).is_some(), stays, "{label}");
+            let is_declared = doc.names_table().lookup(b"Extensions").is_some();
+            assert_eq!(is_declared, stays, "{label}: it is declared");
+            assert_eq!(bytes.starts_with(b"%PDF-2.0\n"), stays, "{label}");
         }
     }
 

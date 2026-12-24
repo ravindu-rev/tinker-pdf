@@ -69,6 +69,32 @@ impl Source {
     fn saved(&self, how: &str, options: &WriteOptions) -> (Vec<u8>, Document) {
         self.saved_from(&mut self.doc.editor(), how, options)
     }
+
+    /// [`Source::saved`] by `options`, which compress its streams anew: holds
+    /// that each has the data it had, and in no more bytes.
+    #[track_caller]
+    fn compressed_anew(&self, how: &str, options: &WriteOptions) -> (Vec<u8>, Document) {
+        let (bytes, written) = self.saved(how, options);
+        let was = streams(&self.doc);
+        for (num, is) in streams(&written) {
+            let what = format!("{}, {how}: object {num}", self.name);
+            assert!(is.len <= was[&num].len, "{what} is longer");
+            // An image codec's are samples, which the pages show.
+            if !is.filters.iter().any(|name| name == "DCTDecode") {
+                let at = ObjRef::new(num, 0);
+                let data = |doc: &Document| doc.cos().stream_decoded(at).expect("its data");
+                assert!(data(&written) == data(&self.doc), "{what}: its data");
+            }
+        }
+        (bytes, written)
+    }
+
+    /// The document as a save by `options`, which are `how`, writes it.
+    fn first_saved(&self, how: &str, options: &WriteOptions) -> Source {
+        let bytes = save(&mut self.doc.editor(), &by(options.clone())).bytes;
+        let password = options.encryption.is_some().then_some(PASSWORD);
+        self.rewritten(&format!("written {how}"), bytes, password)
+    }
 }
 
 /// The filters undone.
@@ -209,10 +235,6 @@ const SHAPED: [&str; 4] = [
 /// adds have none either. A sealed file is no text and is not made one.
 #[test]
 fn every_layout_is_decompressed_and_armoured() {
-    let compressed = |options: WriteOptions| WriteOptions {
-        compress: true,
-        ..options
-    };
     for name in SHAPED {
         let source = Source::open(name);
         for (layout, options) in layouts() {
@@ -235,25 +257,27 @@ fn every_layout_is_decompressed_and_armoured() {
         }
 
         for (layout, options) in layouts() {
-            let bytes = save(&mut source.doc.editor(), &by(compressed(options))).bytes;
-            let doc = Document::open(bytes.clone()).expect("it opens");
-            if doc.is_encrypted() {
-                doc.authenticate(PASSWORD).expect("its password");
-            }
-            // This engine wrote it, as it wrote what a converted one is.
-            let source = Source {
-                name: format!("{name} written compressed, {layout}"),
-                bytes,
-                converted: true,
-                pages: shown(&doc),
-                doc,
-            };
+            let source = source.first_saved(&format!("compressed, {layout}"), &compressed(options));
             let (_, written) = source.saved("undone", &undone());
             assert_eq!(filtered(&written, &[]), [], "{}, undone", source.name);
             let (bytes, written) = source.saved("as text", &armoured(undone()));
             is_text(&source.name, &bytes, &written);
         }
     }
+}
+
+/// `options`, and the streams that have no filter compressed.
+fn compressed(options: WriteOptions) -> WriteOptions {
+    WriteOptions {
+        compress: true,
+        ..options
+    }
+}
+
+/// Every committed document, and one of the shapes none of them has.
+fn everything() -> impl Iterator<Item = Source> {
+    let committed = committed().into_iter().map(|name| Source::open(&name));
+    committed.chain(std::iter::once_with(coded_in_every_way))
 }
 
 /// The efforts a save may take, the one that looks furthest last.
@@ -338,6 +362,9 @@ fn lzw(data: &[u8]) -> Vec<u8> {
     };
     bits.chunks(8).map(byte).collect()
 }
+
+/// What [`coded_in_every_way`] is called.
+const EVERY_WAY: &str = "a picture coded in every way";
 
 /// A page of one picture, coded in each of the ways that no committed document
 /// has one coded: under the predictors a filter takes, given in the dictionary
@@ -441,7 +468,7 @@ fn coded_in_every_way() -> Source {
         stream("", content.as_bytes()),
     ];
     objects.append(&mut images);
-    Source::of("a picture coded in every way", file_of(&objects))
+    Source::of(EVERY_WAY, file_of(&objects))
 }
 
 /// **A document compressed anew is the document it was, and no stream of it is
@@ -451,29 +478,13 @@ fn coded_in_every_way() -> Source {
 #[test]
 fn recompression_and_effort() {
     let mut totals = [0; EFFORTS.len()];
-    let committed = committed().into_iter().map(|name| Source::open(&name));
-    for source in committed.chain(std::iter::once_with(coded_in_every_way)) {
-        let was = streams(&source.doc);
+    for source in everything() {
         let mut sizes = Vec::new();
         for (effort, total) in EFFORTS.into_iter().zip(&mut totals) {
             let how = format!("compressed anew, {effort:?}");
-            let (bytes, written) = source.saved(&how, &anew(effort));
-            deflated_with(
-                &format!("{}, {how}", source.name),
-                effort,
-                &source.doc,
-                &written,
-            );
-            for (num, is) in streams(&written) {
-                let what = format!("{}, {how}: object {num}", source.name);
-                assert!(is.len <= was[&num].len, "{what} is longer");
-                // An image codec's are samples, which the pages show.
-                if !is.filters.iter().any(|name| name == "DCTDecode") {
-                    let at = ObjRef::new(num, 0);
-                    let data = |doc: &Document| doc.cos().stream_decoded(at).expect("its data");
-                    assert!(data(&written) == data(&source.doc), "{what}: its data");
-                }
-            }
+            let (bytes, written) = source.compressed_anew(&how, &anew(effort));
+            let label = format!("{}, {how}", source.name);
+            deflated_with(&label, effort, &source.doc, &written);
             sizes.push(format!("{effort:?} {}", bytes.len()));
             *total += bytes.len();
         }
@@ -487,6 +498,135 @@ fn recompression_and_effort() {
     let [fast, ratio, dense] = totals;
     println!("all of them: Fast {fast}, Ratio {ratio}, Dense {dense}");
     assert!(dense < ratio && ratio < fast);
+}
+
+/// The streams compressed anew, with Brotli.
+fn anew_in_brotli(level: BrotliLevel) -> WriteOptions {
+    WriteOptions {
+        coding: StreamCoding::Brotli(level),
+        ..anew(DeflateLevel::Ratio)
+    }
+}
+
+/// The streams of `doc` that are coded with Brotli, by number; and holds that
+/// it says it uses the extension (7.12) where there are any, once, and does
+/// not where there are none.
+#[track_caller]
+fn in_brotli(label: &str, bytes: &[u8], doc: &Document) -> Vec<u32> {
+    let is_brotli = |stream: &Stored| stream.filters.iter().any(|name| name == "BrotliDecode");
+    let coded: Vec<u32> = streams(doc)
+        .into_iter()
+        .filter(|(_, stream)| is_brotli(stream))
+        .map(|(num, _)| num)
+        .collect();
+    let declared = doc.extensions().into_iter();
+    let declared: Vec<_> = declared.map(|one| (one.prefix, one.base_version)).collect();
+    let uses = !coded.is_empty();
+    let ours = uses.then(|| ("PDFa".to_string(), Some((2, 0))));
+    assert_eq!(declared, Vec::from_iter(ours), "{label}: its extensions");
+    assert_eq!(bytes.starts_with(b"%PDF-2.0"), uses, "{label}: its version");
+    coded
+}
+
+/// **What Flate coded is coded with Brotli where that is shorter**
+/// ([`StreamCoding::Brotli`]), its rows under the predictor they had, and what
+/// comes of it is the document it was, which says that it uses the extension.
+/// Every committed document as a save deflates it, and one of the shapes none
+/// of them has, whose codec that another filter coded again Brotli does too.
+#[test]
+fn brotli_recompression() {
+    let mut totals = [0; 2];
+    for source in everything() {
+        let is_built = source.name == EVERY_WAY;
+        let source = match is_built {
+            true => source,
+            false => source.first_saved("compressed", &compressed(WriteOptions::default())),
+        };
+        let (bytes, written) =
+            source.compressed_anew("anew in Brotli", &anew_in_brotli(BrotliLevel::Ratio));
+        let label = format!("{}, anew in Brotli", source.name);
+        let coded = in_brotli(&label, &bytes, &written);
+        println!("{label}: {} bytes, {}", source.bytes.len(), bytes.len());
+        totals[0] += source.bytes.len();
+        totals[1] += bytes.len();
+
+        if is_built {
+            let written = streams(&written);
+            let filters = |num: &u32| written[num].filters.join(" ");
+            let mut filters: Vec<String> = coded.iter().map(filters).collect();
+            filters.dedup();
+            assert_eq!(filters, ["BrotliDecode", "BrotliDecode DCTDecode"]);
+        }
+    }
+    let [deflated, coded] = totals;
+    println!("all of them: Flate {deflated}, Brotli {coded}");
+    assert!(coded < deflated);
+}
+
+/// **Whatever the layout, and however hard Brotli looks**: sealed, linearized
+/// and in object streams, which it codes too, and the same bytes on threads.
+/// An update is compressed anew with Flate, which needs nothing said of it;
+/// and with Flate again the document is one for every reader, though some of
+/// it is longer.
+#[test]
+fn brotli_recompression_in_every_layout() {
+    let is_ratio = |level: &BrotliLevel| *level == BrotliLevel::Ratio;
+    let every_level = layouts()
+        .into_iter()
+        .enumerate()
+        .flat_map(|(at, layout)| BrotliLevel::ALL.map(|level| (at == 0, layout.clone(), level)));
+    let ways: Vec<_> = every_level
+        .filter(|(is_plain, _, level)| *is_plain || is_ratio(level))
+        .map(|(_, layout, level)| (layout, level))
+        .collect();
+    let mut coded = vec![0; ways.len()];
+    for name in SHAPED {
+        let source = Source::open(name);
+        let source = source.first_saved("compressed", &compressed(WriteOptions::default()));
+        for (((layout, options), level), coded) in ways.iter().zip(&mut coded) {
+            let options = WriteOptions {
+                undo_filters: true,
+                compress: true,
+                coding: StreamCoding::Brotli(*level),
+                ..options.clone()
+            };
+            let how = format!("{layout}, anew in Brotli, {level:?}");
+            let (bytes, written) = source.saved(&how, &options);
+            let label = format!("{}, {how}", source.name);
+            *coded += in_brotli(&label, &bytes, &written).len();
+            let threads = WriteOptions {
+                parallelism: Parallelism::Threads(4),
+                ..options
+            };
+            let threads = save(&mut source.doc.editor(), &by(threads)).bytes;
+            assert!(threads == bytes, "{label}: on threads");
+        }
+
+        let coded = source.first_saved("anew in Brotli", &anew_in_brotli(BrotliLevel::Dense));
+        let mut editor = coded.doc.editor();
+        for num in streams(&coded.doc).into_keys() {
+            let at = ObjRef::new(num, 0);
+            let dict = editor.get(at).and_then(|object| object.as_dict().cloned());
+            assert!(editor.put_dict_stated(at, dict.expect("its dictionary")));
+        }
+        for (how, options) in [
+            ("anew in Flate", anew(DeflateLevel::Ratio)),
+            (
+                "an update in Flate",
+                WriteOptions {
+                    mode: WriteMode::Incremental,
+                    ..anew_in_brotli(BrotliLevel::Ratio)
+                },
+            ),
+        ] {
+            let (_, written) = coded.saved_from(&mut editor, how, &options);
+            let others = filtered(&written, &["FlateDecode", "DCTDecode"]);
+            assert_eq!(others, [], "{}, {how}: for every reader", coded.name);
+        }
+    }
+    for (((layout, _), level), coded) in ways.iter().zip(coded) {
+        assert!(coded > 0, "{layout}, {level:?}: some of them are coded");
+    }
 }
 
 /// **The effort is what every stream a save deflates is deflated with**: in
@@ -625,10 +765,7 @@ fn content_is_measured_as_the_save_writes_it() {
         "crates/tinker-pdf/tests/xps/gs-gradients.xps",
     ]
     .map(Source::open);
-    let compressed = || WriteOptions {
-        compress: true,
-        ..WriteOptions::default()
-    };
+    let compressed = || compressed(WriteOptions::default());
     let ways = [
         ("as it is", WriteOptions::default()),
         ("as text", armoured(WriteOptions::default())),
@@ -644,13 +781,7 @@ fn content_is_measured_as_the_save_writes_it() {
             "compressed anew, as text",
             armoured(anew(DeflateLevel::Fast)),
         ),
-        (
-            "anew in Brotli",
-            WriteOptions {
-                coding: StreamCoding::Brotli(BrotliLevel::Ratio),
-                ..anew(DeflateLevel::Ratio)
-            },
-        ),
+        ("anew in Brotli", anew_in_brotli(BrotliLevel::Ratio)),
     ];
     for (what, write) in ways {
         let mut found = 0;

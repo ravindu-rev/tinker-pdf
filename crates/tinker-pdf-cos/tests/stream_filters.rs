@@ -394,8 +394,9 @@ fn undone(stored: &[u8], names: &[String]) -> Vec<u8> {
 }
 
 /// **A save that undoes and compresses writes no stream longer than it was**,
-/// and each holds what it held: what an image codec coded too, which another
-/// coded again before. On four threads, the same bytes.
+/// but for one that was Brotli's in a save that codes with Flate, and each holds
+/// what it held: what an image codec coded too, which another coded again
+/// before. On four threads, the same bytes.
 #[test]
 fn a_save_that_compresses_anew_lengthens_nothing() {
     let anew = WriteOptions {
@@ -412,7 +413,12 @@ fn a_save_that_compresses_anew_lengthens_nothing() {
         in_every_layout(&options, |how, _, _, doc| {
             for (is, was) in read(doc).into_iter().zip(held()) {
                 let what = format!("{how}, {:?}: {}", options.coding, was.what);
-                assert!(is.stored.len() <= was.data.len(), "{what}: its length");
+                let is_brotli = |names: &[String]| names.contains(&"BrotliDecode".to_string());
+                let is_for_all = was.filters.contains(&"BrotliDecode") && !is_brotli(&is.filters);
+                let is_no_longer = is.stored.len() <= was.data.len();
+                assert!(is_no_longer || is_for_all, "{what}: its length");
+                let may_be = options.coding != StreamCoding::Flate;
+                assert!(may_be || !is_brotli(&is.filters), "{what}: its filter");
                 let decoded = doc.stream_decoded(is.at);
                 match was.left {
                     [_, []] => assert!(decoded.expect("it decodes") == was.plain, "{what}"),

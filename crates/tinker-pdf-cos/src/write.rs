@@ -197,8 +197,10 @@ pub struct WriteOptions {
     /// `/Filter` and `/DecodeParms` go with the filters. With
     /// [`WriteOptions::compress`] the data is compressed anew, as it is or as
     /// the predictor it came with has it, whichever is shorter
-    /// ([`WriteOptions::effort`]), and a stream keeps what it came with where
-    /// neither is shorter than that.
+    /// ([`WriteOptions::coding`], [`WriteOptions::effort`]), and a stream keeps
+    /// what it came with where neither is shorter than that. One that came in
+    /// Brotli does not in a save that codes with Flate, so that every reader
+    /// has the filters of what it writes.
     ///
     /// An image codec (`/DCTDecode`, `/JPXDecode`, `/JBIG2Decode`,
     /// `/CCITTFaxDecode`) codes samples and not data. It stays here, without

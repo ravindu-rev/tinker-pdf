@@ -186,17 +186,23 @@ decompresses the file, so that what is in it can be read there: a stream is its
 data as it is, with no `/Filter` and no `/DecodeParms`, and the containers and
 the cross-reference stream a save adds have none either.
 
-With `compress` on it compresses the file anew, by the effort asked for, and
-each stream takes the shortest of the forms it has: its data coded; where the
-filter it came with predicts, the rows that the predictor made of the data
-(Table 10), coded under the same predictor; its data as it is; and what it came
-as, which stays where none of the others is shorter. What the dictionary says of
-the filters is counted, and so are the digits a file that is text takes. The
-filter goes where the ones it replaces were: ahead of an image codec, whose
-bytes are coded again where they came so and nowhere else. A `/Metadata` stream
-that came with a filter may be given one, since a tool that reads no PDF could
-not find its packet before; one that came with none gets none
+With `compress` on it compresses the file anew, by the coding and the effort
+asked for, and each stream takes the shortest of the forms it has: its data
+coded; where the filter it came with predicts, the rows that the predictor made
+of the data (Table 10), coded under the same predictor; its data as it is; and
+what it came as, which stays where none of the others is shorter. What the
+dictionary says of the filters is counted, and so are the digits a file that is
+text takes. The filter goes where the ones it replaces were: ahead of an image
+codec, whose bytes are coded again where they came so and nowhere else. A
+`/Metadata` stream that came with a filter may be given one, since a tool that
+reads no PDF could not find its packet before; one that came with none gets none
 (`a_stream_coded_anew_takes_its_shortest_form`, `recompression_and_effort`).
+
+So a file that Flate coded is coded with Brotli wherever that is shorter, under
+the predictors that `/BrotliDecode` takes as `/FlateDecode` does
+(`brotli_recompression`). The other way about no stream keeps Brotli, though
+most are longer for it: a save that codes with Flate is asked for a file that
+every reader has the filters of (`a_stream_coded_anew_is_coded_as_asked`).
 
 A stream is its data where a decode says all of it. One stays as it came, with
 its filters, its parameters and its bytes, where a filter is none this build
@@ -1100,7 +1106,10 @@ an update to what it writes alone (`an_update_is_decompressed_and_armoured_alone
 and the threads to no difference (`a_save_on_threads_is_decompressed_the_same`).
 Compressed anew at each effort, each of the documents, and one of a picture coded
 in the ways that none of them has one, is the document it was with no stream of
-it longer, and the test prints what each comes to (`recompression_and_effort`).
+it longer, and the test prints what each comes to (`recompression_and_effort`);
+and so it is in Brotli, of what a save deflated (`brotli_recompression`), at each
+level and in each layout, and in Flate again
+(`brotli_recompression_in_every_layout`).
 One level down, `crates/tinker-pdf-cos/tests/stream_filters.rs` compares each
 stream's data before and after, over one stream of every kind there is: under
 predictors, chains, a `/Crypt` filter, an image codec, a filter no reader has,

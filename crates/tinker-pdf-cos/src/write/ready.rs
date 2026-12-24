@@ -290,7 +290,8 @@ impl Making<'_> {
     /// it: `undone` as it is, and in a write that compresses the shortest of
     /// that, of the same coded, and of the rows it was predicted from coded
     /// under the predictor it had. What it came as stays where none of them is
-    /// shorter.
+    /// shorter, but for what an extension's filter coded in a write that codes
+    /// with Flate, whose file is one for every reader.
     ///
     /// The filter goes where the ones it replaces were: before a codec, which
     /// is not coded that came with nothing before it. Metadata that had a
@@ -313,7 +314,11 @@ impl Making<'_> {
             under(behind(ours, undoing.left.clone(), self.names), data)
         };
 
-        let mut least = self.size(&came);
+        let is_extended = self.codings.is_extended(came.stages.as_deref(), self.names);
+        let mut least = match is_extended && !coder.coding.extends() {
+            true => usize::MAX,
+            false => self.size(&came),
+        };
         let mut shortest = came;
         let mut offer = |form: Form<'d>| {
             let size = self.size(&form);
@@ -716,6 +721,8 @@ pub(crate) fn write_ready(
 mod tests {
     use super::*;
     use crate::object::ObjRef;
+    use tinker_pdf_filters::DeflateLevel;
+
     use crate::write::{
         incremental_update_reserving, rewrite, ObjectSet, StreamCoding, UpdatePlan, WriteOptions,
     };
@@ -723,7 +730,7 @@ mod tests {
     /// What a write compresses with that is told no more than to.
     const FLATE: Coder = Coder {
         coding: StreamCoding::Flate,
-        effort: tinker_pdf_filters::DeflateLevel::Ratio,
+        effort: DeflateLevel::Ratio,
     };
 
     fn names() -> NameTable {
@@ -869,7 +876,7 @@ mod tests {
         let objects = ObjectSet::new();
         let making = Making {
             names: table,
-            codings: Codings::of_an_update(options, table),
+            codings: Codings::of_a_stream(options, table),
             enclosing: Enclosing::of_a_rewrite(is_sealed),
             lookup: &objects,
             passes: Passes::default(),
@@ -1041,14 +1048,13 @@ mod tests {
         let text = b"0 0 m 100 100 l S ".repeat(400);
         let zlib = tinker_pdf_filters::zlib_compress(&text);
         let digits = tinker_pdf_filters::ascii_hex_encode(&text);
-        let dense = tinker_pdf_filters::BrotliLevel::Dense;
-        let brotli = tinker_pdf_filters::brotli_compress(&text, dense);
-        assert!(brotli.len() < zlib.len());
         let anew = WriteOptions {
             undo_filters: true,
             compress: true,
             ..WriteOptions::default()
         };
+        // Which the ratio level comes to no less of.
+        let dense = tinker_pdf_filters::zlib_compress_at(&text, DeflateLevel::Dense);
         for (given, data, wanted, left) in [
             ("<</K 1>>", &text, "<</K 1/Filter /FlateDecode>>", &zlib),
             (
@@ -1064,10 +1070,10 @@ mod tests {
                 &zlib,
             ),
             (
-                "<</Filter/BrotliDecode>>",
-                &brotli,
-                "<</Filter /BrotliDecode>>",
-                &brotli,
+                "<</Filter/FlateDecode>>",
+                &dense,
+                "<</Filter /FlateDecode>>",
+                &dense,
             ),
         ] {
             let (dict, bytes) = made(&table, stream(&table, given, data), &anew, false);
@@ -1203,6 +1209,37 @@ mod tests {
             let undone = made(&table, stream(&table, given, &data), &undo, is_sealed);
             let again = made(&table, stream(&table, wanted, &left), &undo, is_sealed);
             assert!(undone == again, "{given}: the data it codes");
+        }
+    }
+
+    /// **A stream coded anew is coded with what is asked for**: what Flate
+    /// coded with Brotli where that is shorter, and what Brotli coded with
+    /// Flate though that is longer, since not every reader has Brotli.
+    #[test]
+    fn a_stream_coded_anew_is_coded_as_asked() {
+        let table = names();
+        let text = b"0 0 m 100 100 l S ".repeat(40);
+        let level = tinker_pdf_filters::BrotliLevel::Ratio;
+        let flate = tinker_pdf_filters::zlib_compress(&text);
+        let brotli = tinker_pdf_filters::brotli_compress(&text, level);
+        assert!(brotli.len() < flate.len());
+        let flate = ("<</Filter /FlateDecode>>", flate);
+        let brotli = ("<</Filter /BrotliDecode>>", brotli);
+        for (coding, wanted) in [
+            (StreamCoding::Flate, &flate),
+            (StreamCoding::Brotli(level), &brotli),
+        ] {
+            let anew = WriteOptions {
+                undo_filters: true,
+                compress: true,
+                coding,
+                ..WriteOptions::default()
+            };
+            for (dict, data) in [&flate, &brotli] {
+                let (is, bytes) = made(&table, stream(&table, dict, data), &anew, false);
+                assert_eq!(is, wanted.0, "{dict}, {coding:?}");
+                assert!(bytes == wanted.1, "{dict}, {coding:?}");
+            }
         }
     }
 

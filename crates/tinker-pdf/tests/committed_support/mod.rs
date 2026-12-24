@@ -64,8 +64,10 @@ pub struct Source {
     pub name: String,
     /// The PDF's bytes.
     pub bytes: Vec<u8>,
-    /// Whether this engine wrote it.
+    /// Whether this engine converted it from something else.
     pub converted: bool,
+    /// What opens it, where it is locked.
+    pub password: Option<&'static str>,
     /// It, open and authenticated.
     pub doc: Document,
     /// What each of its pages shows.
@@ -90,13 +92,32 @@ impl Source {
         } else {
             (bytes, read)
         };
-        if let Some(password) = password(name) {
+        let password = password(name);
+        if let Some(password) = password {
             doc.authenticate(password).expect("the password it lists");
         }
         Source {
             name: name.to_string(),
             bytes,
             converted,
+            password,
+            pages: shown(&doc),
+            doc,
+        }
+    }
+
+    /// The document as `bytes` have it, which a save that was `how` wrote of
+    /// it, under `password` where that sealed them.
+    pub fn rewritten(&self, how: &str, bytes: Vec<u8>, password: Option<&'static str>) -> Source {
+        let doc = Document::open(bytes.clone()).expect("it opens");
+        if let Some(password) = password {
+            doc.authenticate(password).expect("its password");
+        }
+        Source {
+            name: format!("{} {how}", self.name),
+            bytes,
+            converted: self.converted,
+            password,
             pages: shown(&doc),
             doc,
         }
@@ -104,7 +125,7 @@ impl Source {
 
     /// The file, with what opens it where it is locked.
     fn locked(&self) -> Handed<'static> {
-        match password(&self.name) {
+        match self.password {
             Some(password) => Locked {
                 bytes: self.bytes.clone(),
                 key: Key::Password(password),
