@@ -186,22 +186,29 @@ impl Drawers {
         page: ObjRef,
         own: impl Fn(Way) -> bool,
     ) -> Option<bool> {
-        self.outside(form, |of| of.num == page.num, own)
+        self.outside(form, |of| of.num == page.num, leaves(own))
     }
 
     /// The same of the reading of every page: whether any draws `form` by a way that
     /// reading does not go.
     pub(crate) fn beyond(&mut self, form: ObjRef, own: impl Fn(Way) -> bool) -> Option<bool> {
-        self.outside(form, |_| true, own)
+        self.outside(form, |_| true, leaves(own))
+    }
+
+    /// Whether a page that is none of `pages` draws `form`, by whatever way; `None` as for
+    /// [`Drawers::elsewhere`].
+    pub(crate) fn outside_of(&mut self, form: ObjRef, pages: &HashSet<u32>) -> Option<bool> {
+        self.outside(form, |of| pages.contains(&of.num), |_, _| false)
     }
 
     /// Whether something draws `form` that is no reading of a page that `reads` says is
-    /// read, by the ways `own` says that goes.
+    /// read. `leaves` says whether that has another draw what is on the way to the form by
+    /// this way, and so is none.
     fn outside(
         &mut self,
         form: ObjRef,
         reads: impl Fn(ObjRef) -> bool,
-        own: impl Fn(Way) -> bool,
+        leaves: impl Fn(&Node, Way) -> bool,
     ) -> Option<bool> {
         // From the form to what draws it, with whether the page's own reading
         // was left on the way.
@@ -234,7 +241,7 @@ impl Drawers {
                 }
                 next += 1;
                 let drawer = &self.met[by].node;
-                let left = left || matches!(drawer, Node::Image(_)) || !own(way);
+                let left = left || leaves(drawer, way);
                 match drawer {
                     Node::Page(page) if left || !reads(*page) => return Some(true),
                     Node::Page(_) => {}
@@ -319,6 +326,12 @@ impl Drawers {
             self.streams.entry(stream.num).or_default().push(place);
         }
     }
+}
+
+/// What a reading of a page leaves out that goes the ways `own` says: any other, and what
+/// masks an image, which no reading of a page goes.
+fn leaves(own: impl Fn(Way) -> bool) -> impl Fn(&Node, Way) -> bool {
+    move |drawer, way| matches!(drawer, Node::Image(_)) || !own(way)
 }
 
 /// The sub-dictionaries of 7.8.3 a stream names what it draws in.

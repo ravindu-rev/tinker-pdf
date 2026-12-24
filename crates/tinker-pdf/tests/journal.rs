@@ -249,6 +249,10 @@ fn passes() -> Vec<Row> {
             let options = redact::RedactionOptions::default();
             assert!(redact::apply_with(editor, 0, &[area], &options).is_some());
         }),
+        row("redact::flatten_to_image", |document, editor| {
+            let flattened = redact::flatten_to_image(document, editor, &[0], 18.0);
+            assert_eq!(flattened.expect("the page").len(), 1);
+        }),
         after(
             "redact::apply_marks",
             |editor| {

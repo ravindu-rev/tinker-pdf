@@ -122,6 +122,11 @@ impl Holders {
         self.of.is_empty()
     }
 
+    /// What the elements have, in no order.
+    pub fn items(&self) -> impl Iterator<Item = DrawnItem> + '_ {
+        self.of.keys().copied()
+    }
+
     /// Whether an element has `item`.
     #[must_use]
     pub fn has(&self, item: DrawnItem) -> bool {

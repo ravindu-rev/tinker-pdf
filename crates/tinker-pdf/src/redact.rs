@@ -124,6 +124,12 @@
 //! that went off a page ([`words`]), and that no page shows any more, go wherever the document
 //! says them ([`elsewhere`]).
 //!
+//! # A page that is left as an image
+//!
+//! What a redaction leaves of a page says what it says in all the ways that a file can. Where
+//! nothing is to be left but what can be seen, the page is made one image of that
+//! ([`flatten_to_image`], [`flattened`]).
+//!
 //! # What cannot be measured is named
 //!
 //! A redaction that silently fails to redact is worse than one that refuses: the
@@ -148,6 +154,7 @@ mod annotated;
 mod cells;
 mod elsewhere;
 mod files;
+mod flattened;
 mod images;
 mod line_art;
 mod marked;
@@ -192,6 +199,7 @@ use crate::drawers::{Drawers, Way};
 use annotated::{listed, silence, under, Under};
 use cells::resolve_tiling_cell;
 use elsewhere::Elsewhere;
+pub use flattened::{flatten_to_image, FlattenError, FlattenedPage};
 use images::{inline_blanked, Covered};
 use line_art::{nib_of_state, shading_box, Drawing, Nib, Paths};
 use marked::{opening, quieted, telling, Fate, Part, Sequences};

@@ -4065,6 +4065,24 @@ of a search by `Redaction::over`. A page's marks come to 4 096 rectangles at mos
 made of fewer where there are many, and regions that follow one another are taken together where
 there are more than that, which the report names (`redact/regions.rs`).
 
+*A page can be left as one image of what it looks like*, where nothing is to be in the file but
+what can be seen of it. `redact::flatten_to_image(&document, &mut editor, &pages, dpi)` draws
+each page as the editor has it, and so after what was redacted and applied there, and has the
+page draw what came of that and nothing else: an image without loss, of a sample for each pixel,
+that stands so that the page rendered at that resolution again is the same to the pixel
+(`a_flattened_page_is_one_image_and_no_text`). A page of more samples than a stream is read with
+(`MAX_DECODED_STREAM`) is drawn at a resolution at which it has no more, and
+`RenderWarning::PageScaledDown` says so
+(`a_page_has_no_more_pixels_than_its_image_can_be_read_with`). Its annotations go, with the
+fields that are on no other page, and so do its elements of the structure tree, its thumbnail,
+its metadata and what other programs kept with it. Its boxes stay, its `/Rotate` and its
+`/UserUnit`, how it comes on in a presentation, and the articles and the document part it is of
+(`nothing_but_the_image_is_left_of_a_page`). In a tagged document the image is an artifact, for
+nobody has said what there is to be seen on it
+(`a_flattened_page_has_no_element_of_the_structure_tree`). What the rest of the document says of
+the page stays, since the page shows it yet: what is to go is redacted first
+(`redact/flattened.rs`).
+
 *What cannot be measured is named* in
 `RedactionReport::warnings`, because a redaction that silently fails to redact is
 worse than one that
@@ -4517,7 +4535,7 @@ asking `check_save` of what has been put in so far, and `finish()` — with
 `NameKind`, `MergeWarning` and `MergeWarningKind`.
 `redact::{Redaction, RedactionOptions, TextMode, ImageMode, LineArtMode, Residue,
 RedactionReport, Scrubbed, RedactionWarning, apply, apply_with, marks, apply_marks, FOIA_CODES,
-PRIVACY_ACT_CODES}`
+PRIVACY_ACT_CODES, flatten_to_image, FlattenedPage, FlattenError}`
 and the two caps `redact::{MAX_PLACEMENTS, MAX_FORM_COPY_BYTES}` live in the facade
 (`apply` is `apply_with` with the default `RedactionOptions`, which remove, and both
 return `Option<RedactionReport>`, `None` for a page that does not
@@ -5710,6 +5728,10 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
   rectangles redacted and its overlay drawn by hand, in the operators of the page and in every
   pixel; what goes with one; one that is turned; and one that cannot be done as it asks.
   `redact/regions.rs` holds the steps of a turned region to the points of it.
+- A page that is left as one image is in `crates/tinker-pdf/tests/redact_flatten.rs`: pages cut,
+  turned and in other units, at several resolutions, each pixel compared with the redacted page;
+  one with all that a page can have, of which nothing is in the file any more; the pages beside
+  it; one of a tagged document; and what is refused.
 - Beside them, in Helvetica: `patterns_and_masks` (a tiling pattern or a
   soft mask that shows text named, one of paths not, in the scope of the
   stream that painted, and what a glyph procedure paints with going with it), `xobject_cap`
