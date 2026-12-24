@@ -200,17 +200,21 @@ Programs that stay apart, and the reason for it, are in the report.
 Every reader has the fonts of 9.6.2.2 or faces of their metrics, and a
 document that embeds one of them carries what the reader would use in any
 case. `SaveOptions::standard_14` drops such a program where the caller asks,
-and no preset does: what a page looks like is then the reader's to say, and
-PDF/A forbids it (ISO 19005). A program goes when all of these hold:
+and no preset does: what a page looks like is then the reader's to say. A
+program goes when all of these hold:
 
-- the font is simple, and its `/BaseFont` without a subset tag is one of the
-  fourteen names;
+- each font that names it is simple, and its `/BaseFont` without a subset tag
+  is one of the fourteen names;
 - every code a page shows names a glyph through the font's encoding, or the
   program's own, and that glyph is one that the standard font has;
+- a text that the font states for one of those codes (`/ToUnicode`) is the
+  character of that glyph: a font that has it read as another says that the
+  name is not what is drawn;
 - for each of those codes the width the font states and the advance the
   program gives are the standard advance, to a thousandth of an em;
-- the document claims no part of PDF/A, and the save embeds no faces
-  (`SaveOptions::embed`), which asks for the opposite.
+- the document claims no part of PDF/A, PDF/UA, PDF/X or PDF/E, each of which
+  has every font embedded (ISO 19005, 14289, 15930 and 24517), and the save
+  embeds no faces (`SaveOptions::embed`), which asks for the opposite.
 
 The font is then what 9.6.2.2 has a writer make: `/Type1` under the standard
 name without a tag, with its `/Widths` and a descriptor without a program,
@@ -293,7 +297,7 @@ holds the table to what a save makes (ruling 16).
    `standard_14_programs_drop`: a document that embeds a face of a standard
    name and its metrics loses the program and draws every glyph where it was;
    one whose metrics differ, one that shows a glyph the standard font lacks and
-   one that claims PDF/A keep theirs.
+   one that claims a standard that has each font embedded keep theirs.
 4. **ED-24.5, content.** `crates/tinker-pdf-content/src/minify.rs`. Exit:
    `optimise.rs`'s `minified_content_renders_within_tolerance`: each committed
    document with its content minified draws the same bytes, and rounded draws

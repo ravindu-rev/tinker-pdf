@@ -171,6 +171,19 @@
 //! name in [`SubsetReport::apart`], with its reason. [`FontPolicy::Keep`] joins
 //! none, as it cuts none.
 //!
+//! # Programs of the standard fonts, dropped when asked
+//!
+//! [`SaveOptions::standard_14`] is a [`Standard14Programs`], **`Keep` by
+//! default** and in every preset. Asked to [`Standard14Programs::Drop`], the save
+//! takes out each program embedded under the name of one of the fourteen
+//! standard fonts (9.6.2.2) where every glyph that a page shows through it is
+//! one the standard font has at the same width, and leaves the font a reference
+//! to that (`docs/design/optimisation.md`, *A standard font's program*). What a
+//! page looks like is then the shapes of whatever face its reader has. It runs
+//! after the embedding pass and before the font pass, whatever
+//! [`SaveOptions::fonts`] says, and [`Saved::standard_14`] names each program
+//! that went and each that stays, with its reason.
+//!
 //! # Presets
 //!
 //! A [`Preset`] is a bundle of these options under the name of what a document
@@ -224,7 +237,7 @@ pub use crate::recode::{
     UntouchedImage, UntouchedImageReason,
 };
 use crate::stats::{self, Stats};
-use crate::subset::{self, SubsetReport};
+use crate::subset::{self, Standard14Report, SubsetReport};
 use crate::Parallelism;
 
 /// What a save does to the document's embedded font programs.
@@ -277,6 +290,24 @@ pub enum Type1Programs {
     Convert,
 }
 
+/// What a save does with the programs embedded under the names of the fourteen
+/// standard fonts (`docs/design/optimisation.md`, *A standard font's program*).
+///
+/// Opt-in, and in no [`Preset`]: what a page looks like is then its reader's to
+/// say.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Standard14Programs {
+    /// They stay, cut as [`SaveOptions::fonts`] says. **The default.**
+    #[default]
+    Keep,
+    /// One goes, and each of its fonts is a reference to the standard font, where
+    /// nothing but the shapes of its glyphs goes with it: every code that a page
+    /// shows through it draws a glyph that has a name, that the standard font
+    /// has, and that is as wide there as the font and the program say; and the
+    /// document claims no conformance that has it embed its fonts.
+    Drop,
+}
+
 /// Options for [`save`].
 ///
 /// [`WriteOptions`] verbatim, plus the two decisions it cannot make (see this
@@ -304,6 +335,10 @@ pub struct SaveOptions {
     /// [`SaveOptions::type1`] says of one that stands alone. Off by default, and
     /// nothing under [`FontPolicy::Keep`].
     pub unify_fonts: bool,
+    /// Whether the programs embedded under the names of the fourteen standard
+    /// fonts go, before the font pass and whatever [`SaveOptions::fonts`] says.
+    /// [`Standard14Programs::Keep`] — the default — keeps them.
+    pub standard_14: Standard14Programs,
     /// What happens to the image XObjects, before the fonts. [`ImagePolicy::Keep`]
     /// — the default — leaves every image stream as the file stored it.
     pub images: ImagePolicy,
@@ -565,6 +600,32 @@ impl SubsetOutcome {
     }
 }
 
+/// What came of [`SaveOptions::standard_14`], reported by [`save`]:
+/// [`SubsetOutcome`]'s three values, for the same reasons.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Standard14Outcome {
+    /// [`Standard14Programs::Keep`]: the pass did not run.
+    Kept,
+    /// The pass ran and this was a [`WriteMode::Rewrite`], so the programs the
+    /// report says went are not in the file.
+    Dropped(Standard14Report),
+    /// The pass ran and the save **appended** (7.5.6), so every program is still
+    /// in the file's prefix, though no font names those that went.
+    DroppedButTheOriginalsRemain(Standard14Report),
+}
+
+impl Standard14Outcome {
+    /// The report, when the pass ran.
+    #[must_use]
+    pub fn report(&self) -> Option<&Standard14Report> {
+        match self {
+            Standard14Outcome::Kept => None,
+            Standard14Outcome::Dropped(report)
+            | Standard14Outcome::DroppedButTheOriginalsRemain(report) => Some(report),
+        }
+    }
+}
+
 /// A saved document, and what happened to its fonts on the way out.
 ///
 /// `#[must_use]`: the bytes are half of it. Dropping this on the floor is
@@ -582,6 +643,9 @@ pub struct Saved {
     pub external: Option<ExternalReport>,
     /// What [`SaveOptions::fonts`] asked for, and what came of it.
     pub fonts: SubsetOutcome,
+    /// What [`SaveOptions::standard_14`] asked for, and what came of it. A
+    /// program that went is in no list of [`Saved::fonts`].
+    pub standard_14: Standard14Outcome,
     /// What [`SaveOptions::images`] asked for, and what came of it.
     pub images: ImageOutcome,
     /// What [`SaveOptions::embed`] asked for, and what came of it: `None`
@@ -676,6 +740,24 @@ pub fn save(editor: &mut DocumentEditor, options: &SaveOptions) -> Saved {
             (Some(report), written)
         }
     };
+    // The standard fonts' programs before the font pass, which would cut what
+    // is not to stay.
+    let standard_14 = match options.standard_14 {
+        Standard14Programs::Keep => Standard14Outcome::Kept,
+        Standard14Programs::Drop => {
+            let is_embedding = matches!(options.embed, FontEmbedding::Embed(_));
+            let report = subset::standard_14::apply(
+                editor,
+                is_embedding,
+                work.as_ref(),
+                options.parallelism,
+            );
+            match options.write.mode {
+                WriteMode::Rewrite => Standard14Outcome::Dropped(report),
+                WriteMode::Incremental => Standard14Outcome::DroppedButTheOriginalsRemain(report),
+            }
+        }
+    };
     let fonts = match options.fonts {
         FontPolicy::Keep => SubsetOutcome::Kept,
         FontPolicy::Subset => {
@@ -713,6 +795,7 @@ pub fn save(editor: &mut DocumentEditor, options: &SaveOptions) -> Saved {
         bytes: editor.save_counted(&write, work.as_deref()),
         external,
         fonts,
+        standard_14,
         images,
         embedded,
         stats: work.filter(|_| options.stats).map(|work| work.stats()),

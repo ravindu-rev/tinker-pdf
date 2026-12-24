@@ -767,6 +767,10 @@ character `WinAnsiEncoding` has in a text face, and for each of Symbol's glyphs
 by the character it is (`BuiltInEncoding::name_for`). A caller that places by
 ink, as a formula does, has it in a build that carries no program for the face.
 
+`Standard14::published_advance` gives a glyph of any of the faces by its name,
+one of Annex D.2's characters or of the face's own encoding, and nothing for a
+name that the face lacks or whose advance these tables only approximate.
+
 **The symbolic fonts' built-in encodings** (Annex D.5, D.6). Symbol and
 ZapfDingbats each have an encoding of their own, and `BuiltInEncoding` holds
 both as Annex D tabulates them: Table D.5's 189 Symbol codes and Table D.6's

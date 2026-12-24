@@ -972,6 +972,11 @@ fn is_uaid(name: &Name<'_>) -> bool {
     name.prefix() == Some(UA_ID_PREFIX) || name.namespace() == Some(UA_ID_NAMESPACE)
 }
 
+/// Whether an XMP packet says that its document conforms to a part of PDF/UA.
+pub(crate) fn is_claimed(packet: &[u8]) -> bool {
+    identification(packet).part.is_some()
+}
+
 /// The identification properties, in either RDF spelling.
 fn identification(packet: &[u8]) -> Identification {
     const PROPERTIES: &[&str] = &["part", "rev", "amd", "corr"];

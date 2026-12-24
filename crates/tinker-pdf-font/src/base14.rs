@@ -18,7 +18,7 @@
 //! name the document or the font's built-in encoding gives it
 //! (`docs/design/symbol-faces.md`).
 
-use crate::encoding::BuiltInEncoding;
+use crate::encoding::{glyph_name_to_char, is_standard_latin, BuiltInEncoding};
 
 mod ink;
 
@@ -824,6 +824,36 @@ impl Standard14 {
         Some(found.map_or((SYMBOLIC_DEFAULT, false), |(_, advance)| (*advance, true)))
     }
 
+    /// The encoding the font has of its own where that is not StandardEncoding:
+    /// Symbol's or ZapfDingbats' (Annex D.5, D.6).
+    #[must_use]
+    pub fn built_in_encoding(self) -> Option<BuiltInEncoding> {
+        match self {
+            Standard14::Symbol => Some(BuiltInEncoding::Symbol),
+            Standard14::ZapfDingbats => Some(BuiltInEncoding::ZapfDingbats),
+            _ => None,
+        }
+    }
+
+    /// The advance of the glyph that the font has under `name`, in 1/1000 em:
+    /// one of Annex D.2's characters, or of the encoding of its own that a
+    /// symbolic one has. `None` for a name it has no glyph of, and for one whose
+    /// published advance these tables do not hold.
+    #[must_use]
+    pub fn published_advance(self, name: &str) -> Option<u16> {
+        let (advance, is_published) = match self.built_in_encoding() {
+            Some(own) => {
+                let has = own.codes().iter().any(|code| code.name == name);
+                has.then(|| self.advance_of_name(name))??
+            }
+            None => {
+                let named = glyph_name_to_char(name).filter(|_| is_standard_latin(name));
+                self.advance(named?)
+            }
+        };
+        is_published.then_some(advance)
+    }
+
     /// A proportional text face's advances for ASCII, and its place in
     /// [`LATIN`]'s rows.
     fn table(self) -> Option<(&'static [u16; 95], usize)> {
@@ -1024,6 +1054,45 @@ mod tests {
             }
         }
         assert_eq!(Standard14::Courier.advance('—'), (600, true));
+    }
+
+    /// A glyph of a standard font is measured by its name: one of Annex D.2's
+    /// characters, or of the encoding that a symbolic font has of its own. A name
+    /// the font has no glyph of has no advance, whatever character it stands for.
+    #[test]
+    fn a_glyph_has_the_advance_published_under_its_name() {
+        for (face, name, advance) in [
+            (Standard14::Helvetica, "A", Some(667)),
+            (Standard14::HelveticaBold, "quotesingle", Some(238)),
+            (Standard14::TimesRoman, "space", Some(250)),
+            (Standard14::TimesItalic, "at", Some(920)),
+            (Standard14::Courier, "Eacute", Some(600)),
+            (Standard14::Courier, "minus", Some(600)),
+            (Standard14::Courier, "alpha", None),
+            (Standard14::Helvetica, "Alpha", None),
+            (Standard14::Helvetica, "uni0041", None),
+            (Standard14::Helvetica, ".notdef", None),
+            (Standard14::Symbol, "alpha", Some(631)),
+            (Standard14::Symbol, "A", None),
+            (Standard14::ZapfDingbats, "a1", Some(974)),
+            (Standard14::ZapfDingbats, "alpha", None),
+        ] {
+            assert_eq!(face.published_advance(name), advance, "{face:?} {name}");
+        }
+        for (face, own) in [
+            (Standard14::Helvetica, None),
+            (Standard14::Symbol, Some(BuiltInEncoding::Symbol)),
+            (
+                Standard14::ZapfDingbats,
+                Some(BuiltInEncoding::ZapfDingbats),
+            ),
+        ] {
+            assert_eq!(face.built_in_encoding(), own, "{face:?}");
+            // Each that a reader takes the font's own code for is measured.
+            let codes = own.map(BuiltInEncoding::codes).unwrap_or_default();
+            let is_measured = |name| face.published_advance(name).is_some();
+            assert!(codes.iter().all(|code| is_measured(code.name)), "{face:?}");
+        }
     }
 
     /// **The symbolic faces' advances are read by name** (FT-03.4): Adobe's

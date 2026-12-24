@@ -3926,7 +3926,11 @@ Playing, Units, Unit, ArtworkRendering, MAX_ARTWORK_BYTES}` are on the facade, w
 `three_d::scene`.
 
 `subset::{SubsetReport, Subsetted, Joined, Apart, ApartReason, Type3Subsetted, Untouched, UntouchedReason, apply}`
-are on the facade too. `apply(&mut editor) -> SubsetReport` takes no page: it is
+are on the facade too, and with them
+`subset::{Standard14Report, DroppedProgram, KeptProgram, KeptReason}`, what a
+save says of the programs of the standard fonts where
+`SaveOptions::standard_14` asks for them to go ([writing](writing.md)).
+`apply(&mut editor) -> SubsetReport` takes no page: it is
 whole-document by construction. `SubsetReport::subsetted` carries each
 program's object, its new `/BaseFont`, the bytes before and after, and how many
 glyphs were asked for; `untouched` carries every program written through whole

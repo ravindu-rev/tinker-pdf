@@ -673,6 +673,22 @@ pub fn base_glyph_name(encoding: BaseEncoding, code: u8) -> Option<&'static str>
         .map(|(_, name)| *name)
 }
 
+/// Whether `name` is a character of the standard Latin character set (Annex
+/// D.2), which every standard font but the two symbolic ones has: one that an
+/// encoding of the annex gives a code, or `minus`, which PDFDocEncoding alone
+/// does.
+#[must_use]
+pub(crate) fn is_standard_latin(name: &str) -> bool {
+    let tables: [&[(u8, &str)]; 4] = [
+        &ASCII_NAMES,
+        &STANDARD_NAMES,
+        &WIN_ANSI_NAMES,
+        &MAC_ROMAN_NAMES,
+    ];
+    let mut names = tables.into_iter().flatten().map(|(_, named)| *named);
+    name == "minus" || names.any(|named| named == name)
+}
+
 /// A built-in encoding Annex D gives one font alone: the two symbolic
 /// standard fonts' (9.6.2.2, D.5 and D.6), whose codes name glyphs no text
 /// encoding knows.

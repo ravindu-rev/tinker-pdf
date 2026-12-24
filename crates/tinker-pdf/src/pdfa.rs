@@ -2537,6 +2537,11 @@ fn from_utf32(packet: &[u8], big_endian: bool) -> Vec<u8> {
     out.into_bytes()
 }
 
+/// Whether an XMP packet says that its document conforms to a part of PDF/A.
+pub(crate) fn is_claimed(packet: &[u8]) -> bool {
+    pdfaid(packet).is_some()
+}
+
 fn pdfaid(packet: &[u8]) -> Option<(String, Option<String>, Option<String>)> {
     let packet = readable(packet);
     let source = Source::new(&packet).ok()?;

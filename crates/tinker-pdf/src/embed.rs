@@ -1022,6 +1022,25 @@ fn cff_encoding(
         return Ok(EncodingPlan::Kept);
     }
 
+    let mut names = BTreeMap::new();
+    for (code, glyph) in otherwise {
+        let name = cff
+            .glyph_name(glyph)
+            .ok_or(LeftReason::DrawsOtherwise { code })?;
+        names.insert(code, editor.intern(name.as_bytes()));
+    }
+    let encoding = encoding_with(editor, dict, names);
+    Ok(EncodingPlan::Differences(encoding))
+}
+
+/// The encoding of the simple font `dict` as a dictionary that names the glyphs
+/// of some codes as `names` does, over the font's base encoding and its own
+/// differences.
+pub(crate) fn encoding_with(
+    editor: &DocumentEditor,
+    dict: &Dict,
+    names: BTreeMap<u32, Name>,
+) -> Object {
     let encoding = editor.resolve_key(dict, Name::ENCODING);
     let (base, mut differences) = match encoding.as_ref() {
         Object::Name(name) => (Some(*name), BTreeMap::new()),
@@ -1031,12 +1050,7 @@ fn cff_encoding(
         ),
         _ => (None, BTreeMap::new()),
     };
-    for (code, glyph) in otherwise {
-        let name = cff
-            .glyph_name(glyph)
-            .ok_or(LeftReason::DrawsOtherwise { code })?;
-        differences.insert(code, editor.intern(name.as_bytes()));
-    }
+    differences.extend(names);
 
     let mut written = Dict::new();
     written.insert(Name::TYPE, Object::Name(editor.intern(b"Encoding")));
@@ -1049,7 +1063,7 @@ fn cff_encoding(
         array.push(Object::Name(name));
     }
     written.insert(Name::DIFFERENCES, Object::Array(array));
-    Ok(EncodingPlan::Differences(Object::Dict(written)))
+    Object::Dict(written)
 }
 
 /// An encoding dictionary's `/Differences` as a code's name each (9.6.6.1):

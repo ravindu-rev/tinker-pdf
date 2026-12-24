@@ -9,15 +9,17 @@
 //! preset's distance of it. Here the first two are asked of every document the
 //! tree commits and of pages built for it, and the third of the samples of
 //! every image and, on the pages built, of the pixels they come to.
-
 //!
 //! The passes a preset is a bundle of are asked by themselves too: programs cut
-//! from one face are made one, whatever form they are embedded in.
+//! from one face are made one, whatever form they are embedded in. So is the one
+//! no preset asks for, which takes out the programs of the standard fonts.
 
 use std::collections::BTreeMap;
 
-use tinker_pdf::subset::ApartReason;
-use tinker_pdf::write::{save, Preset, SaveOptions, Saved, Type1Programs};
+use tinker_pdf::subset::{ApartReason, KeptProgram, KeptReason, UntouchedReason};
+use tinker_pdf::write::{
+    save, Preset, SaveOptions, Saved, Standard14Outcome, Standard14Programs, Type1Programs,
+};
 use tinker_pdf::{
     BilevelCodec, Bitmap, ContinuousCodec, Document, FontEmbedding, FontPolicy, ImageCoding,
     ImageMask, ImageOutcome, ImagePolicy, MeasuredAt, Page, PageImage, RenderOptions, Resampling,
@@ -59,6 +61,7 @@ fn a_preset_is_options_that_lose_nothing_but_resolution() {
         assert!(write.compress && write.garbage_collect && write.deduplicate_streams);
         assert!(!write.linearize && write.encryption.is_none(), "{preset:?}");
         assert!(matches!(options.embed, FontEmbedding::Leave), "{preset:?}");
+        assert_eq!(options.standard_14, Standard14Programs::Keep, "{preset:?}");
         if preset == Preset::Prepress {
             assert_eq!(options.images, ImagePolicy::Keep);
             assert_eq!(options.fonts, FontPolicy::Keep);
@@ -729,6 +732,33 @@ impl Form {
         }
     }
 
+    /// The key of a descriptor and the stream under it that embed `face` so, its
+    /// glyphs under `cids` where they have any.
+    fn program(self, face: &Face, cids: &[u16]) -> (&'static str, Vec<u8>) {
+        let of = |kind: &str, program: &[u8]| stream(&format!("/Subtype /{kind}"), program);
+        match self {
+            Form::Type1 | Form::VerticalType1 => {
+                let program = type1(face, self == Form::VerticalType1);
+                ("FontFile", type1_support::font_file(&program))
+            }
+            Form::Name | Form::Encoding | Form::OwnCffNumber => {
+                ("FontFile3", of("Type1C", &face.cff()))
+            }
+            Form::WrappedName | Form::WrappedNumber => {
+                ("FontFile3", of("OpenType", &face.opentype_cff()))
+            }
+            Form::Cid => {
+                let program = face.cid_cff("Adobe", "Japan1", 6, cids);
+                ("FontFile3", of("CIDFontType0C", &program))
+            }
+            _ => {
+                let program = face.truetype();
+                let length = format!("/Length1 {}", program.len());
+                ("FontFile2", stream(&length, &program))
+            }
+        }
+    }
+
     /// The font that shows `text` in `face` so, added to `objects`: its number,
     /// and the string that shows the text.
     fn font(self, face: &Face, text: &str, objects: &mut Vec<Vec<u8>>) -> (u32, String) {
@@ -744,29 +774,7 @@ impl Form {
             name = format!("{text}{text}+{name}");
         }
         let cids: Vec<u16> = (self.first_cid()..).take(face.glyphs.len()).collect();
-
-        let of = |kind: &str, program: &[u8]| stream(&format!("/Subtype /{kind}"), program);
-        let (key, program) = match self {
-            Form::Type1 | Form::VerticalType1 => {
-                let program = type1(&face, self == Form::VerticalType1);
-                ("FontFile", type1_support::font_file(&program))
-            }
-            Form::Name | Form::Encoding | Form::OwnCffNumber => {
-                ("FontFile3", of("Type1C", &face.cff()))
-            }
-            Form::WrappedName | Form::WrappedNumber => {
-                ("FontFile3", of("OpenType", &face.opentype_cff()))
-            }
-            Form::Cid => {
-                let program = face.cid_cff("Adobe", "Japan1", 6, &cids);
-                ("FontFile3", of("CIDFontType0C", &program))
-            }
-            _ => {
-                let program = face.truetype();
-                let length = format!("/Length1 {}", program.len());
-                ("FontFile2", stream(&length, &program))
-            }
-        };
+        let (key, program) = self.program(&face, &cids);
         let program = add(program);
 
         let has_own_codes = matches!(self, Form::Encoding | Form::Type1 | Form::VerticalType1);
@@ -1136,5 +1144,477 @@ fn a_program_that_is_one_with_no_other_is_named_with_its_reason() {
             "{form:?}: deflated"
         );
         assert_eq!(report.apart.is_empty(), is_long, "{form:?}: deflated");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The programs of the standard fonts.
+// ---------------------------------------------------------------------------
+
+/// A page that shows a line through one program, embedded under a name. Object 5
+/// is the descriptor, 6 the program and 7 the font, and `more` are those from 8
+/// on.
+#[derive(Clone)]
+struct Embedding {
+    /// The font's `/Subtype`.
+    kind: &'static str,
+    name: &'static str,
+    /// What else the font states, its descriptor apart.
+    states: String,
+    flags: u32,
+    key: &'static str,
+    program: Vec<u8>,
+    /// The fonts the page names, and what it is drawn by.
+    fonts: String,
+    content: String,
+    catalog: String,
+    more: Vec<Vec<u8>>,
+}
+
+impl Embedding {
+    /// `ABC` through `face` in one of the forms of a simple font.
+    fn of(form: Form, name: &'static str, face: &Face) -> Embedding {
+        let (key, program) = form.program(face, &[]);
+        let has_own_codes = matches!(form, Form::Encoding | Form::Type1);
+        let (encoding, flags) = match has_own_codes {
+            true => ("", 4),
+            false => ("/Encoding /WinAnsiEncoding", 32),
+        };
+        Embedding {
+            kind: match key {
+                "FontFile2" => "TrueType",
+                _ => "Type1",
+            },
+            name,
+            states: format!("{} {encoding}", widths_of(face, b'A', b'C')),
+            flags,
+            key,
+            program,
+            fonts: "/F0 7 0 R".to_string(),
+            content: "BT /F0 20 Tf 10 10 Td (ABC) Tj ET".to_string(),
+            catalog: String::new(),
+            more: Vec::new(),
+        }
+    }
+
+    fn document(&self) -> Vec<u8> {
+        let mut objects = vec![
+            object(&format!(
+                "<< /Type /Catalog /Pages 2 0 R {} >>",
+                self.catalog
+            )),
+            object("<< /Type /Pages /Count 1 /Kids [3 0 R] >>"),
+            object(&format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 60 34] \
+                 /Resources << /Font << {} >> >> /Contents 4 0 R >>",
+                self.fonts
+            )),
+            stream("", self.content.as_bytes()),
+            object(&format!(
+                "<< /Type /FontDescriptor /FontName /{} /Flags {} /FontBBox [0 0 1000 1000] \
+                 /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 \
+                 /CharSet (/A/B/C) /{} 6 0 R >>",
+                self.name, self.flags, self.key
+            )),
+            self.program.clone(),
+            object(&format!(
+                "<< /Type /Font /Subtype /{} /BaseFont /{} {} /FontDescriptor 5 0 R >>",
+                self.kind, self.name, self.states
+            )),
+        ];
+        objects.extend(self.more.iter().cloned());
+        pdf(&objects)
+    }
+}
+
+/// Helvetica's first letters, each a box of its own, as wide as that font has
+/// them.
+fn helvetica() -> Face {
+    Face::covering("Helvetica", "ABC", 667).with_advance('C', 722)
+}
+
+/// A save that takes out the programs of the standard fonts.
+fn dropping() -> SaveOptions {
+    SaveOptions {
+        standard_14: Standard14Programs::Drop,
+        ..SaveOptions::default()
+    }
+}
+
+/// What a page shows to a reader that has `face`, and each character with where
+/// it begins and ends.
+fn read_with(bytes: &[u8], face: &Face) -> (Vec<u8>, Vec<(String, f64, f64)>) {
+    let doc = Document::open(bytes.to_vec()).expect("it opens");
+    let doc = doc.with_fonts(embed_support::provider(face.truetype()));
+    let page = doc.page(0).expect("a page");
+    let text = page.text();
+    let chars = text.blocks().iter().flat_map(|block| &block.lines);
+    let chars = chars.flat_map(|line| &line.chars);
+    let chars = chars.map(|char| (char.text.clone(), char.origin.0, char.quad.ur.0));
+    let bitmap = page.render(&RenderOptions::at_dpi(144.0));
+    assert!(render_support::ink(&bitmap) > 0, "the page shows something");
+    (bitmap.data, chars.collect())
+}
+
+/// The dictionary that object `number` of a document is.
+fn dict_of(bytes: &[u8], number: u32) -> BTreeMap<String, String> {
+    let doc = CosDocument::open(bytes.to_vec()).expect("it opens");
+    let object = doc.get(ObjRef::new(number, 0)).expect("it is there");
+    let dict = object.as_dict().expect("a dictionary");
+    let entries = dict.iter().map(|(key, value)| {
+        let key = doc.name_bytes(*key).expect("a name");
+        let mut written = Vec::new();
+        tinker_pdf_cos::write::write_object(&mut written, value, doc.names_table());
+        let written = String::from_utf8_lossy(&written).into_owned();
+        (String::from_utf8_lossy(&key).into_owned(), written)
+    });
+    entries.collect()
+}
+
+/// A program embedded under a standard font's name, whose glyphs that font has
+/// at the same widths, goes, and leaves a font that a reader has: each character
+/// stands where it stood and is as wide, and to a reader whose own face is the
+/// one that was embedded the page is the same.
+#[test]
+fn standard_14_programs_drop() {
+    let face = helvetica();
+    let other = Face::covering("Other", "CBA", 500);
+    for form in [
+        Form::Code,
+        Form::Name,
+        Form::Encoding,
+        Form::WrappedName,
+        Form::Type1,
+    ] {
+        let label = format!("{form:?}");
+        let source = Embedding::of(form, "ABCDEF+Helvetica", &face).document();
+        let mut editor = Document::open(source.clone()).expect("it opens").editor();
+        let saved = save(&mut editor, &dropping());
+        written_support::rewritten(&label, &source[..], &saved.bytes);
+        let Standard14Outcome::Dropped(report) = &saved.standard_14 else {
+            panic!("{label}: {:?}", saved.standard_14);
+        };
+        assert_eq!(report.kept, [], "{label}");
+        let gone: Vec<_> = report.dropped.iter().collect();
+        assert_eq!(gone.len(), 1, "{label}");
+        assert_eq!(gone[0].program, ObjRef::new(6, 0), "{label}");
+        assert_eq!(gone[0].base_font, "Helvetica", "{label}");
+        assert_eq!(saved.fonts.report().map(|cut| cut.subsetted.len()), Some(0));
+
+        let doc = CosDocument::open(saved.bytes.clone()).expect("it opens");
+        let program = doc.get(ObjRef::new(6, 0));
+        assert!(program.is_ok_and(|object| object.as_stream().is_none()));
+        let font = dict_of(&saved.bytes, 7);
+        assert_eq!(font["Subtype"], "/Type1", "{label}");
+        assert_eq!(font["BaseFont"], "/Helvetica", "{label}");
+        let descriptor = dict_of(&saved.bytes, 5);
+        assert_eq!(descriptor["FontName"], "/Helvetica", "{label}");
+        assert_eq!(descriptor["Flags"], "32", "{label}: the standard Latin set");
+        let is_of_the_program = |key: &String| key.starts_with("FontFile") || key == "CharSet";
+        assert!(!descriptor.keys().any(is_of_the_program), "{label}");
+
+        let (was, is) = (read_with(&source, &face), read_with(&saved.bytes, &face));
+        assert!(was.0 == is.0, "{label}: the page, drawn with the same face");
+        assert_eq!(was.1, is.1, "{label}: where its characters stand");
+        assert_eq!(was.1.len(), 3, "{label}");
+        let is = read_with(&saved.bytes, &other);
+        assert!(was.0 != is.0, "{label}: the shapes are the reader's");
+        assert_eq!(was.1, is.1, "{label}: and nothing else is");
+    }
+
+    // An appended save has the same page, and the program in what came before.
+    let source = Embedding::of(Form::Name, "Helvetica", &face).document();
+    let mut options = dropping();
+    options.write.mode = WriteMode::Incremental;
+    let mut editor = Document::open(source.clone()).expect("it opens").editor();
+    let saved = save(&mut editor, &options);
+    written_support::rewritten("appended", &source[..], &saved.bytes);
+    assert!(saved.bytes.starts_with(&source));
+    let Standard14Outcome::DroppedButTheOriginalsRemain(report) = &saved.standard_14 else {
+        panic!("{:?}", saved.standard_14);
+    };
+    assert_eq!((report.dropped.len(), report.kept.len()), (1, 0));
+    assert!(read_with(&saved.bytes, &face) == read_with(&source, &face));
+
+    // And one that is not asked to has nothing to say of it.
+    let mut editor = Document::open(source).expect("it opens").editor();
+    let saved = save(&mut editor, &SaveOptions::default());
+    written_support::authored("unasked", &saved.bytes);
+    assert_eq!(saved.standard_14, Standard14Outcome::Kept);
+}
+
+/// A code whose glyph the program alone named has that name in the font when the
+/// program is gone, and a code that the standard font's own encoding has at the
+/// same glyph needs none.
+#[test]
+fn what_only_a_dropped_program_said_is_written_into_its_font() {
+    // A program of glyphs that are each a letter of a face, under a name.
+    let program = |face: &Face, glyphs: &[(&'static str, char)], codes: &[(u8, &str)]| {
+        let drawn = |ch: char| {
+            let glyph = face.glyphs.iter().find(|glyph| glyph.ch == ch);
+            let glyph = glyph.expect("the face has it");
+            let (width, height) = (glyph.width.into(), glyph.height.into());
+            type1_support::rect(glyph.advance.into(), 0, 0, width, height)
+        };
+        let mut all = vec![(".notdef", drawn(glyphs[0].1))];
+        all.extend(glyphs.iter().map(|(name, ch)| (*name, drawn(*ch))));
+        type1_support::font_file(&type1_support::program(&all, &[], codes))
+    };
+    let face = helvetica();
+    let letters = [("A", 'A'), ("B", 'B'), ("C", 'C')];
+    // Symbol has alpha at a and beta at b (Annex D.5).
+    let greek = Face::covering("Greek", "\u{3B1}\u{3B2}", 631).with_advance('\u{3B2}', 549);
+    let signs = [("alpha", '\u{3B1}'), ("beta", '\u{3B2}')];
+    let cases = [
+        (
+            "Helvetica",
+            program(&face, &letters, &[(b'A', "A"), (1, "B"), (2, "C")]),
+            format!(
+                "/FirstChar 1 /LastChar 65 /Widths [667 722 {} 667]",
+                "0 ".repeat(62)
+            ),
+            "<410102>",
+            &face,
+            "[1 /B 2 /C]",
+            "BC",
+            &[667.0, 667.0, 722.0][..],
+        ),
+        (
+            "Symbol",
+            program(&greek, &signs, &[(b'a', "alpha"), (3, "beta")]),
+            format!(
+                "/FirstChar 3 /LastChar 97 /Widths [549 {} 631]",
+                "0 ".repeat(93)
+            ),
+            "<6103>",
+            &greek,
+            "[3 /beta]",
+            "\u{3B2}",
+            &[631.0, 549.0],
+        ),
+    ];
+    for (name, program, widths, shown, face, differences, named, advances) in cases {
+        let mut page = Embedding::of(Form::Type1, name, &helvetica());
+        page.program = program;
+        page.states = widths;
+        page.content = format!("BT /F0 20 Tf 10 10 Td {shown} Tj ET");
+        let source = page.document();
+        let mut editor = Document::open(source.clone()).expect("it opens").editor();
+        let saved = save(&mut editor, &dropping());
+        written_support::rewritten(name, &source[..], &saved.bytes);
+        let report = saved.standard_14.report().expect("the pass ran");
+        assert_eq!((report.kept.as_slice(), report.dropped.len()), (&[][..], 1));
+        let encoding = &dict_of(&saved.bytes, 7)["Encoding"];
+        assert!(encoding.contains(differences), "{name}: {encoding}");
+        let flags = &dict_of(&saved.bytes, 5)["Flags"];
+        assert_eq!(flags, if name == "Symbol" { "4" } else { "32" }, "{name}");
+
+        let (was, is) = (read_with(&source, face), read_with(&saved.bytes, face));
+        assert!(was.0 == is.0, "{name}: the page");
+        // Each character stands as far on as those before it are wide, and those that
+        // read as something before stand where they stood.
+        let mut at = 10.0;
+        assert_eq!(is.1.len(), advances.len(), "{name}");
+        for ((text, from, to), advance) in is.1.iter().zip(advances) {
+            let end = at + advance * 0.02;
+            let off = (from - at).abs().max((to - end).abs());
+            assert!(off < 1e-9, "{name}: {text} from {from} to {to}");
+            at = end;
+        }
+        let same =
+            |(was, is): (&(String, f64, f64), &(String, f64, f64))| (was.1, was.2) == (is.1, is.2);
+        assert!(was.1.iter().zip(&is.1).all(same), "{name}: {:?}", was.1);
+        // The first had its name already and reads as it did; the others, of which
+        // nothing was said but their codes, read as their names do.
+        let read: Vec<_> = is.1.iter().map(|(text, ..)| &**text).collect();
+        assert_eq!(read[0], was.1[0].0, "{name}");
+        assert_eq!(read[1..].concat(), named, "{name}");
+    }
+}
+
+/// A program under a standard font's name that says anything the standard font
+/// does not stays, with the reason, and the file is the one that a save not asked
+/// for it writes.
+#[test]
+fn a_program_that_says_more_than_a_standard_font_stays() {
+    let face = helvetica();
+    let simple = |form| Embedding::of(form, "Helvetica", &face);
+    let with = |change: fn(&mut Embedding), form| {
+        let mut page = simple(form);
+        change(&mut page);
+        page
+    };
+    let claims = |property: &str| {
+        let packet = format!(
+            "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF \
+             xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description \
+             rdf:about=\"\" xmlns:pdfaid=\"http://www.aiim.org/pdfa/ns/id/\" \
+             xmlns:pdfuaid=\"http://www.aiim.org/pdfua/ns/id/\" \
+             xmlns:pdfxid=\"http://www.npes.org/pdfx/ns/id/\" {property}/></rdf:RDF></x:xmpmeta>"
+        );
+        let mut page = simple(Form::Name);
+        page.catalog = "/Metadata 8 0 R".to_string();
+        page.more = vec![stream("/Type /Metadata /Subtype /XML", packet.as_bytes())];
+        page
+    };
+
+    let cases = [
+        (
+            "the font states another width",
+            with(
+                |page| page.states = page.states.replacen("667", "650", 1),
+                Form::Name,
+            ),
+            KeptReason::OtherWidth { code: 65 },
+        ),
+        (
+            "the program has another advance",
+            Embedding {
+                states: simple(Form::Code).states,
+                ..Embedding::of(
+                    Form::Code,
+                    "Helvetica",
+                    &face.clone().with_advance('B', 700),
+                )
+            },
+            KeptReason::OtherWidth { code: 66 },
+        ),
+        (
+            "a glyph that is another font's",
+            Embedding {
+                states: format!(
+                    "{} /Encoding << /Differences [67 /Alpha] >>",
+                    widths_of(&face, b'A', b'C')
+                ),
+                ..Embedding::of(Form::Name, "Helvetica", &face.clone().named('C', "Alpha"))
+            },
+            KeptReason::OtherGlyph { code: 67 },
+        ),
+        (
+            "a glyph without a name",
+            with(
+                |page| {
+                    page.states = page.states.replace("/Encoding /WinAnsiEncoding", "");
+                    page.flags = 4;
+                },
+                Form::Code,
+            ),
+            KeptReason::Unnamed { code: 65 },
+        ),
+        (
+            "a code that reads as another character",
+            with(
+                |page| {
+                    page.states += " /ToUnicode 8 0 R";
+                    page.more = vec![stream(
+                        "",
+                        b"1 begincodespacerange <00> <FF> endcodespacerange \
+                          1 beginbfchar <42> <0058> endbfchar",
+                    )];
+                },
+                Form::Name,
+            ),
+            KeptReason::OtherText { code: 66 },
+        ),
+        (
+            "a font of another name shows it too",
+            with(
+                |page| {
+                    page.fonts += " /F1 8 0 R";
+                    page.content += " BT /F1 5 Tf 10 2 Td (A) Tj ET";
+                    let font = "<< /Type /Font /Subtype /Type1 /BaseFont /Other /FirstChar 65 \
+                                /LastChar 65 /Widths [667] /Encoding /WinAnsiEncoding \
+                                /FontDescriptor 5 0 R >>";
+                    page.more = vec![object(font)];
+                },
+                Form::Name,
+            ),
+            KeptReason::OtherFont,
+        ),
+        (
+            "a composite font shows it too",
+            with(
+                |page| {
+                    page.fonts += " /F1 8 0 R";
+                    page.content += " BT /F1 5 Tf 10 2 Td <0001> Tj ET";
+                    let font = "<< /Type /Font /Subtype /Type0 /BaseFont /Helvetica \
+                                /Encoding /Identity-H /DescendantFonts [9 0 R] >>";
+                    let cid_font = "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Helvetica \
+                                    /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) \
+                                    /Supplement 0 >> /CIDToGIDMap /Identity /DW 667 \
+                                    /FontDescriptor 5 0 R >>";
+                    page.more = vec![object(font), object(cid_font)];
+                },
+                Form::Code,
+            ),
+            KeptReason::OtherFont,
+        ),
+        (
+            "a field may show it",
+            with(
+                |page| {
+                    page.catalog = "/AcroForm << /Fields [] /DA (/F0 9 Tf 0 g) \
+                                    /DR << /Font << /F0 7 0 R >> >> >>"
+                        .to_string();
+                },
+                Form::Name,
+            ),
+            KeptReason::Unbounded(UntouchedReason::FieldResource),
+        ),
+        (
+            "a program that is none",
+            with(
+                |page| page.program = stream("/Subtype /Type1C", b"no font at all"),
+                Form::Name,
+            ),
+            KeptReason::Unreadable,
+        ),
+        (
+            "PDF/A",
+            claims("pdfaid:part=\"2\" pdfaid:conformance=\"B\""),
+            KeptReason::Claimed,
+        ),
+        ("PDF/UA", claims("pdfuaid:part=\"1\""), KeptReason::Claimed),
+        (
+            "PDF/X",
+            claims("pdfxid:GTS_PDFXVersion=\"PDF/X-4\""),
+            KeptReason::Claimed,
+        ),
+        (
+            "PDF/X in the information",
+            simple(Form::Name),
+            KeptReason::Claimed,
+        ),
+        (
+            "faces are asked for",
+            simple(Form::Name),
+            KeptReason::FacesEmbedded,
+        ),
+    ];
+    for (label, page, reason) in cases {
+        let source = page.document();
+        let mut options = dropping();
+        if reason == KeptReason::FacesEmbedded {
+            let provider = embed_support::provider(face.truetype());
+            options.embed = FontEmbedding::Embed(provider);
+        }
+        let written = |options: &SaveOptions| {
+            let mut editor = Document::open(source.clone()).expect("it opens").editor();
+            if label == "PDF/X in the information" {
+                editor.set_info(b"GTS_PDFXVersion", "PDF/X-3:2003");
+            }
+            save(&mut editor, options)
+        };
+        let saved = written(&options);
+        let report = saved.standard_14.report().expect("the pass ran");
+        assert_eq!(report.dropped, [], "{label}");
+        let kept = [KeptProgram {
+            program: ObjRef::new(6, 0),
+            base_font: "Helvetica".to_string(),
+            reason,
+        }];
+        assert_eq!(report.kept, kept, "{label}");
+        options.standard_14 = Standard14Programs::Keep;
+        assert!(saved.bytes == written(&options).bytes, "{label}: the file");
     }
 }

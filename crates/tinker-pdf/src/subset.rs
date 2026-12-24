@@ -290,7 +290,10 @@
 //!   this pass after it, the program itself 393 576 down to 28 332, and the
 //!   six redacted letters' outlines are not among what is left.
 
+pub(crate) mod standard_14;
 mod unify;
+
+pub use standard_14::{DroppedProgram, KeptProgram, KeptReason, Standard14Report};
 
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -1770,17 +1773,17 @@ struct Job {
     reduced: Option<Reduced>,
 }
 
-fn rewrite(
-    editor: &mut DocumentEditor,
+/// The programs that the fonts among the objects `numbers` name, each with what
+/// the walk says is drawn through it; those `written` aside.
+fn jobs_of(
+    editor: &DocumentEditor,
     doc: &Arc<CosDocument>,
+    numbers: &[u32],
     usage: &Usage,
-    op: &Operation,
     written: &BTreeSet<ObjRef>,
-    asked: Asked,
-) -> SubsetReport {
-    let numbers = objects(editor);
+) -> BTreeMap<ObjRef, Job> {
     let mut jobs: BTreeMap<ObjRef, Job> = BTreeMap::new();
-    for site in sweep(editor, doc, &numbers, &usage.seen) {
+    for site in sweep(editor, doc, numbers, &usage.seen) {
         let Some(program) = program_of(editor, doc, &site) else {
             continue;
         };
@@ -1815,6 +1818,19 @@ fn rewrite(
             .or_insert_with(|| Job::named(base_font));
         job.refused.get_or_insert(UntouchedReason::NotAnObject);
     }
+    jobs
+}
+
+fn rewrite(
+    editor: &mut DocumentEditor,
+    doc: &Arc<CosDocument>,
+    usage: &Usage,
+    op: &Operation,
+    written: &BTreeSet<ObjRef>,
+    asked: Asked,
+) -> SubsetReport {
+    let numbers = objects(editor);
+    let mut jobs = jobs_of(editor, doc, &numbers, usage, written);
 
     // Every program some font in the document reaches, before the jobs are
     // consumed below. What is left over is what `orphans` reports.

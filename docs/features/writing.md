@@ -336,9 +336,10 @@ cutting every embedded program down to the glyphs the document still draws
 ([fonts](fonts.md), [editing](editing.md)). `SaveOptions` is `WriteOptions`
 verbatim plus `fonts: FontPolicy`, whose default is `FontPolicy::Subset` —
 `FontPolicy::Keep` is the other value and there is no third — `type1`,
-`unify_fonts`, `images` and `embed`, below, `stats`, which counts the save's
-work, and `parallelism`, the threads the font pass's walk may spend, handed to
-the writer in place of `WriteOptions::parallelism` where it asks for any.
+`unify_fonts`, `standard_14`, `images` and `embed`, below, `stats`, which
+counts the save's work, and `parallelism`, the threads the font pass's walk may
+spend, handed to the writer in place of `WriteOptions::parallelism` where it
+asks for any.
 
 ```rust
 use tinker_pdf::write::{save, SaveOptions};
@@ -507,6 +508,37 @@ each stream still in another file with its `ExternalRefusal`;
 hand, `DocumentEditor::external_streams` lists the streams,
 `external_specification` hands back what one names and `internalise_stream`
 writes one with its bytes.
+
+**A standard font's program dropped, on the same door, off by default and in no
+preset.** Every reader has the fourteen fonts of 9.6.2.2, or faces of their
+metrics, and a program embedded under one of their names says what the reader
+knows, but for the shapes of its glyphs. `SaveOptions::standard_14` set to
+`Standard14Programs::Drop` takes such a program out, before the font pass and
+whatever `fonts` says, where nothing but the shapes goes with it
+([the design](../design/optimisation.md), *A standard font's program*). Every
+font that names it is simple and has one of the names, a subset tag aside; and
+every code that a page shows through it draws a glyph that has a name, that the
+standard font has, that reads as the font says where it says so, and that is as
+wide there, to a thousandth of an em, as the font states and as the program has
+it. The font is then a reference to the standard one: `/Subtype /Type1` under
+the name without a tag, its `/Widths` as they were, a descriptor without a
+program or a `/CharSet`, and an `/Encoding` that gives a code its glyph's name
+where only the program did, so that such a code reads as its character too.
+
+`Saved::standard_14` is a `Standard14Outcome`: `Kept` where nothing was asked,
+`Dropped` with a `subset::Standard14Report`, and on an incremental save, whose
+prefix keeps every program, `DroppedButTheOriginalsRemain`. The report names the
+programs that went and, with a `KeptReason`, each under a standard name that
+stays: the document claims PDF/A, PDF/UA, PDF/X or PDF/E, which have every font
+embedded (`Claimed`); the save embeds faces (`FacesEmbedded`); a composite font
+or one of another name names it too (`OtherFont`); the walk cannot say what is
+drawn through it (`Unbounded`); it is not read (`Unreadable`); or, by the first
+code that keeps it, the glyph has no name (`Unnamed`), is none whose advance in
+the standard font is published ([fonts](fonts.md)) (`OtherGlyph`), reads as
+another character (`OtherText`) or is of another width (`OtherWidth`).
+`optimise.rs`'s `standard_14_programs_drop` draws each page before and after
+with one face, and asks where every character stands under another;
+`a_program_that_says_more_than_a_standard_font_stays` holds each reason.
 
 **Images, on the same door, off by default.** `SaveOptions::images` is an
 `ImagePolicy`, `Keep` by default — the pass is not entered and every image
