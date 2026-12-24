@@ -489,9 +489,10 @@ after it as typed:
    character of it, or, a standard face, the one character canonically
    equivalent to the cluster (§5.4's step 1.2,
    `tinker_pdf_shape::unicode::canonical_composite`, by the Unicode
-   Standard's §3.7). That character is drawn, and the cluster is stated as
-   typed in an `/ActualText` span, so it extracts as typed — in a page's
-   text and in an SVG's alike (`epub/svg.rs`'s `draw_coded`).
+   Standard's §3.7, a syllable of Hangul for its letters among them). That
+   character is drawn, and the cluster is stated as typed in an
+   `/ActualText` span, so it extracts as typed — in a page's text and in an
+   SVG's alike (`epub/svg.rs`'s `draw_coded`).
 2. Else the cluster goes to the first face, in the lookup's order for the
    base, that draws every character of it.
 3. Else the longest stretch from the base that the base's face, or a face

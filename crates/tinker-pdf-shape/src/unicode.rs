@@ -913,13 +913,17 @@ pub(crate) fn canonical_decomposition(c: char) -> Option<&'static [char]> {
 /// the character whose full canonical decomposition is the sequence's NFD,
 /// each character decomposed and the marks put in canonical order
 /// ([`canonical_order`]). The lowest such character where two are, as
-/// U+00C5 is before U+212B. `None` for a sequence of fewer than two
+/// U+00C5 is before U+212B. The letters of a Hangul syllable are equivalent to
+/// it, as [`hangul_composition`] has it. `None` for a sequence of fewer than two
 /// characters, and where none is equivalent — `css-fonts-4` §5.4's step 1.2
 /// asks a face for this character.
 #[must_use]
 pub fn canonical_composite(sequence: &[char]) -> Option<char> {
     if sequence.len() < 2 {
         return None;
+    }
+    if let Some(syllable) = hangul_composition(sequence) {
+        return Some(syllable);
     }
     let mut decomposed: Vec<(char, u32)> = Vec::with_capacity(sequence.len() + 2);
     for &c in sequence {
@@ -1577,6 +1581,17 @@ mod tests {
         );
         assert_eq!(canonical_composite(&['q', '\u{301}']), None);
         assert_eq!(canonical_composite(&['e']), None);
+        // A syllable of Hangul, by its letters and by an open one and its last
+        // consonant, and no syllable with a mark on it.
+        for (letters, want) in [
+            (&['\u{1112}', '\u{1161}'][..], Some('\u{D558}')),
+            (&['\u{1112}', '\u{1161}', '\u{11AB}'], Some('\u{D55C}')),
+            (&['\u{D558}', '\u{11AB}'], Some('\u{D55C}')),
+            (&['\u{D558}', '\u{301}'], None),
+            (&['\u{1112}', '\u{1161}', '\u{302E}'], None),
+        ] {
+            assert_eq!(canonical_composite(letters), want, "{letters:?}");
+        }
     }
 
     /// Canonically equivalent texts have one Normalization Form D: a

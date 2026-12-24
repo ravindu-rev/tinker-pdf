@@ -22,9 +22,9 @@ use tinker_pdf_font::{
 use tinker_pdf_shape::bidi::{mirror, BaseDirection, Level, Paragraph};
 use tinker_pdf_shape::shape::{itemize, Run};
 use tinker_pdf_shape::unicode::{
-    bidi_class, canonical_composite, default_ignorable, hangul_composition, indic_positional,
-    indic_syllabic, joining_type, mark_category, BidiClass, IndicPositional, IndicSyllabic,
-    JoiningType, MarkCategory,
+    bidi_class, canonical_composite, default_ignorable, indic_positional, indic_syllabic,
+    joining_type, mark_category, BidiClass, IndicPositional, IndicSyllabic, JoiningType,
+    MarkCategory,
 };
 use tinker_pdf_shape::Plans;
 use tinker_pdf_unicode::grapheme::Units;
@@ -256,8 +256,7 @@ pub(super) fn codes_for(
         line.advance += advance;
         line.advance
     };
-    let whole = canonical_composite(&shown).or_else(|| hangul_composition(&shown));
-    if let Some(code) = whole.and_then(code_of) {
+    if let Some(code) = canonical_composite(&shown).and_then(code_of) {
         place(code, 0.0, code.advance);
         return Some(line);
     }

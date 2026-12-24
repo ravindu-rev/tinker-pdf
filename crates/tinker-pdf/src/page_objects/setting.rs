@@ -1943,9 +1943,9 @@ mod tests {
 
     /// The characters `/F1` of every page here has a code for, from `a` on,
     /// beside the ones of its base encoding.
-    const HAS: [char; 13] = [
+    const HAS: [char; 14] = [
         'a', 'b', '\u{301}', '\u{5D0}', '\u{5D1}', '\u{5B8}', '\u{628}', '\u{915}', '\u{94D}',
-        '\u{93F}', '\u{1100}', '\u{1161}', '\u{E5}',
+        '\u{93F}', '\u{1100}', '\u{1161}', '\u{E5}', '\u{AC01}',
     ];
 
     /// How `text`, of a paragraph that goes `direction`, is set beside a run in that
@@ -2022,15 +2022,25 @@ mod tests {
     }
 
     /// A letter and its mark are shown by the code for the two together, where that
-    /// is all the font has for them, and a span says which characters they are.
+    /// is all the font has for them, and a span says which characters they are. So are
+    /// the letters of a syllable of Hangul by the code of the syllable.
     #[test]
     fn a_letter_and_its_mark_are_shown_by_one_code() {
-        let (set, shows) = set("", "ba\u{30A}b", LeftToRight);
-        let texts: Vec<&str> = set.glyphs.iter().map(|glyph| &*glyph.text).collect();
-        assert_eq!(texts, ["b", "a\u{30A}", "b"]);
-        assert!(set.glyphs.iter().all(|glyph| glyph.font.is_none()));
-        let span = "/Span <</ActualText (\u{FE}\u{FF}\0a\u{3}\n)>> BDC";
-        assert_eq!(shows, format!("(b) Tj\n{span}\n(m) Tj\nEMC\n(b) Tj"));
+        for (whole, code, stated) in [
+            ("a\u{30A}", 'm', "\0a\u{3}\n"),
+            (
+                "\u{1100}\u{1161}\u{11A8}",
+                'n',
+                "\u{11}\0\u{11}a\u{11}\u{A8}",
+            ),
+        ] {
+            let (set, shows) = set("", &format!("b{whole}b"), LeftToRight);
+            let texts: Vec<&str> = set.glyphs.iter().map(|glyph| &*glyph.text).collect();
+            assert_eq!(texts, ["b", whole, "b"]);
+            assert!(set.glyphs.iter().all(|glyph| glyph.font.is_none()));
+            let span = format!("/Span <</ActualText (\u{FE}\u{FF}{stated})>> BDC");
+            assert_eq!(shows, format!("(b) Tj\n{span}\n({code}) Tj\nEMC\n(b) Tj"));
+        }
     }
 
     /// What draws nothing and has no code goes along with the character it stands

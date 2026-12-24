@@ -145,6 +145,9 @@ mod tests {
         assert!(draws("e\u{301}", has("e\u{301}")));
         assert!(draws("e\u{301}", has("\u{e9}")));
         assert!(!draws("e\u{301}", has("e")));
+        // The letters of a syllable of Hangul, by a face of whole syllables.
+        assert!(draws("\u{1112}\u{1161}\u{11AB}", has("\u{D55C}")));
+        assert!(!draws("\u{1112}\u{1161}\u{11AB}", has("\u{D558}")));
         assert!(draws("a\u{200D}b", has("ab")));
         assert!(!draws("ab", has("a")));
     }
