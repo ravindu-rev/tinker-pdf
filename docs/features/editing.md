@@ -2590,7 +2590,8 @@ object is given, the numbers of drawn looks that are free again and the objects 
 what they were, and a save writes the bytes it wrote before the operation, whether it is an
 update or a rewrite; done again, those it wrote after it
 (`every_operation_undoes_to_the_previous_save`, over every operation there is: a test reads
-the sources for one that has no row or begins no entry).
+the sources for one that has no row or begins no entry). So is any sequence of them, back to
+the file that was opened and forward again (`random_sequences_undo_to_the_original`).
 
 *An operation made of others is one entry.* So is a transaction; a pass over many pages,
 `watermark::Watermark::add` by its name; a merge, from its making to its end; and whatever a
@@ -5404,11 +5405,12 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
   document that has something for each: what three kinds of save write before it and after
   it is what they write once it is undone and once it is done again, and once it is called
   anew. A session of many operations goes back through every state it was in and forward
-  again; a journal holds no more than it may, and what is let go for that; its file reads
-  back as the journal it was, beside its own bytes and no others, and one cut short or
-  changed anywhere is refused; and the sources are read for an operation without a row or an
-  entry. `crates/tinker-pdf-cos/tests/journal_seeds.rs` replays the seeds of the fuzz
-  target. `crates/tinker-pdf/tests/journal.rs`
+  again, and sequences of them drawn at random, some undone and done again on the way, to
+  the file and to where they ended; a journal holds no more than it may, and what is let go
+  for that; its file reads back as the journal it was, beside its own bytes and no others,
+  and one cut short or changed anywhere is refused; and the sources are read for an
+  operation without a row or an entry. `crates/tinker-pdf-cos/tests/journal_seeds.rs`
+  replays the seeds of the fuzz target. `crates/tinker-pdf/tests/journal.rs`
   holds passes of the engine's to being one entry each, and all of them to beginning one.
   `edit/shared.rs` holds its maps to a plain map through runs of writes, and what a copy of
   one costs to the nodes and values it does not share.

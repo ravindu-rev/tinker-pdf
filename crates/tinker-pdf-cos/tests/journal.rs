@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 use std::slice::from_ref;
 use std::sync::{Arc, OnceLock};
 
+use proptest::prelude::*;
+
 use tinker_pdf_cos::appearance::{AppearanceKind, Drawn};
 use tinker_pdf_cos::collection::{
     Portfolio, PortfolioDetail, PortfolioField, PortfolioFieldKind, PortfolioFolder, PortfolioValue,
@@ -2311,5 +2313,60 @@ fn whatever_is_not_a_journal_is_refused() {
         let longer = [&file[..], &[0; 16]].concat();
         assert_eq!(read(&longer), Some(JournalError::Damaged));
         assert_eq!(read(document.bytes()), Some(JournalError::NotAJournal));
+    }
+}
+
+// ---- any sequence --------------------------------------------------------------
+
+/// The document the sequences are of, and the state of an editor that has done nothing to it.
+fn original() -> &'static (Arc<CosDocument>, State) {
+    static ORIGINAL: OnceLock<(Arc<CosDocument>, State)> = OnceLock::new();
+    ORIGINAL.get_or_init(|| {
+        let document = opened(furnished);
+        let state = State::of(&DocumentEditor::new(Arc::clone(&document)));
+        (document, state)
+    })
+}
+
+/// An operation of the table by its name, or now and then a step back or forward again.
+fn step() -> impl Strategy<Value = &'static str> {
+    let names: Vec<&str> = operations().iter().map(|row| row.name).collect();
+    prop_oneof![8 => prop::sample::select(names), 1 => Just("undo"), 1 => Just("redo")]
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(256))]
+
+    /// Whatever is done to a document, in whatever order, with whatever undone and done again
+    /// on the way, is undone to the document that was opened: each kind of save writes the
+    /// bytes it writes of one that nothing was done to. And it is done again to where it was
+    /// left. An operation that finds nothing to do, or that is refused, after what was done
+    /// before it is part of that.
+    #[test]
+    fn random_sequences_undo_to_the_original(steps in prop::collection::vec(step(), 0..24)) {
+        let mut rows: BTreeMap<&str, Row> = BTreeMap::new();
+        rows.extend(operations().into_iter().map(|row| (row.name, row)));
+        let (document, original) = original();
+        let mut editor = DocumentEditor::new(Arc::clone(document));
+        editor.keep_journal();
+        for step in steps {
+            match rows.get(step) {
+                Some(row) => {
+                    if let Some(made) = (row.before)(&mut editor) {
+                        let _ = (row.run)(&mut editor, &made);
+                    }
+                }
+                None if step == "undo" => drop(editor.undo()),
+                None => drop(editor.redo()),
+            }
+        }
+        while editor.redo().is_some() {}
+        let end = State::of(&editor);
+        for _ in 0..2 {
+            while editor.undo().is_some() {}
+            State::of(&editor).is(original, "all of it undone");
+            while editor.redo().is_some() {}
+            State::of(&editor).is(&end, "all of it done again");
+        }
     }
 }
