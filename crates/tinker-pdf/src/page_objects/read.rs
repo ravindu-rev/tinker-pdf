@@ -29,6 +29,14 @@ use crate::{reading_order, structure, DocumentEditor, Quad};
 /// A box in the page's default user space, `(x0, y0, x1, y1)`.
 pub(super) type Area = (f64, f64, f64, f64);
 
+/// A box that every page is in, and all that is drawn on it.
+const EVERYWHERE: Area = (
+    f64::NEG_INFINITY,
+    f64::NEG_INFINITY,
+    f64::INFINITY,
+    f64::INFINITY,
+);
+
 /// One view of an editor, which any number of its pages are read from.
 ///
 /// The view is the document with every edit made so far
@@ -219,6 +227,30 @@ impl Reader {
         })
     }
 
+    /// The pages of `document` as it was opened, which is edited nowhere.
+    pub(crate) fn of_document(document: &Arc<CosDocument>) -> Reader {
+        Reader {
+            shared: Arc::new(Shared {
+                document: Arc::clone(document),
+                view: Arc::clone(document),
+                revision: 0,
+                work: None,
+                uses: Uses::default(),
+                claims: OnceLock::new(),
+            }),
+        }
+    }
+
+    /// The objects `page` draws, `resources` saying what the names in its content stand for:
+    /// what shows of each is as much as its clips let through, past the sides of the page too.
+    pub(crate) fn uncropped(
+        &self,
+        page: &cos_pages::Page,
+        resources: &Arc<PageResources>,
+    ) -> PageObjects {
+        self.objects_within(page.clone(), resources, EVERYWHERE)
+    }
+
     /// How many pages there are.
     #[must_use]
     pub fn page_count(&self) -> u32 {
@@ -253,25 +285,35 @@ impl Reader {
     /// The objects `page` draws: its content interpreted over the resources a
     /// render of it resolves names in.
     fn objects(&self, page: cos_pages::Page) -> PageObjects {
+        let resources = scope_of(&self.shared, &page, self.shared.work.as_ref());
+        let crop = page.crop_box;
+        self.objects_within(page, &resources, (crop.x0, crop.y0, crop.x1, crop.y1))
+    }
+
+    /// The same over `resources`, of a page that shows what is in `crop`.
+    fn objects_within(
+        &self,
+        page: cos_pages::Page,
+        resources: &Arc<PageResources>,
+        crop: Area,
+    ) -> PageObjects {
         let Shared { view, work, .. } = &*self.shared;
         let content = cos_pages::joined_contents(view, &page, work.as_deref());
-        let resources = scope_of(&self.shared, &page, work.as_ref());
         let mut device = ObjectDevice::new();
         match work {
             Some(work) => interpret_counted(
                 &content.bytes,
                 Matrix::IDENTITY,
                 &mut device,
-                &*resources,
+                &**resources,
                 work,
             ),
-            None => interpret(&content.bytes, Matrix::IDENTITY, &mut device, &*resources),
+            None => interpret(&content.bytes, Matrix::IDENTITY, &mut device, &**resources),
         }
         let read = device.finish();
 
-        let crop = page.crop_box;
         let mut tables = Tables {
-            crop: (crop.x0, crop.y0, crop.x1, crop.y1),
+            crop,
             clips: Vec::new(),
             scopes: Vec::new(),
             hiding: Vec::new(),
@@ -284,7 +326,7 @@ impl Reader {
             fill: &initial,
             stroke: &initial,
         };
-        let objects = tables.stream(&read.page, &resources, &around);
+        let objects = tables.stream(&read.page, resources, &around);
         PageObjects {
             index: page.index,
             objects,

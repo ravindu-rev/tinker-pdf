@@ -486,7 +486,8 @@ pub use command_stream::{
 pub use compare::{
     ChangeClass, ChangeFormat, ChangeMark, ChangeRegion, ChangeSide, CompareError, CompareWarning,
     ComparedDocument, Comparison, ComparisonChange, ComparisonFormat, IgnoredRegion,
-    OverlayColours, VisualOptions, VisualPage, VisualRegion, VisualSide, COMPARISON_FORMAT_VERSION,
+    OverlayColours, VisualObject, VisualObjectChange, VisualObjectKind, VisualObjectPlace,
+    VisualObjects, VisualOptions, VisualPage, VisualRegion, VisualSide, COMPARISON_FORMAT_VERSION,
     MAX_COMPARED_WORDS, MAX_EDITS_SEARCHED,
 };
 /// A page rendered in bands into a sink ([`Page::render_into`]), and the

@@ -35,6 +35,7 @@ mod forms;
 mod gains;
 mod hosts;
 mod insert;
+mod leaves;
 mod lines;
 mod outlines;
 mod own;
@@ -71,6 +72,7 @@ pub(crate) use codes::marks_nothing;
 pub use edits::{edit_paragraphs, ParagraphEdit, WhichParagraph};
 pub use faces::FaceWarning;
 pub use insert::ObjectCopy;
+pub(crate) use leaves::{Leaf, Leaves};
 pub use paragraph::{Paragraph, ParagraphElement, ParagraphLine, ParagraphRun};
 pub use placeholders::{
     replace_placeholders, Placeholder, PlaceholderAlign, PlaceholderPlace, Replaced,

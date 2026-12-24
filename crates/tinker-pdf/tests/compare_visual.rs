@@ -5,8 +5,11 @@
 mod written_support;
 
 use tinker_pdf::{
-    Bitmap, Document, DocumentBuilder, IgnoredRegion, ImageData, OverlayColours, Page, PixelFormat,
-    PixelRegion, RenderOptions, VisualOptions, VisualRegion, VisualSide, WriteOptions,
+    page_objects, Bitmap, CompressedImage, DeviceSpace, Document, DocumentBuilder, ExtGState,
+    FormXObject, Function, IgnoredRegion, ImageColorSpace, ImageData, OverlayColours, Page,
+    PixelFormat, PixelRegion, RenderOptions, Shading, ShadingPattern, SoftMask, TilingPattern,
+    TilingType, TransparencyGroup, VisualObject, VisualObjectChange, VisualObjectKind,
+    VisualObjectPlace, VisualOptions, VisualRegion, VisualSide, WriteOptions,
 };
 
 /// Four sides: the left one, the bottom, the right one and the top.
@@ -790,4 +793,886 @@ fn a_shift_is_found_on_pages_of_every_kind() {
             "{align}: {found:?}"
         );
     }
+}
+
+/// Something a test has a page draw.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Thing {
+    /// A filled rectangle, so wide and so high.
+    Area(f64, f64),
+    /// A line of two points' width, so far to the right and up.
+    Line(f64, f64),
+    /// A bow with a triangle in it, 40 points wide and 30 high.
+    Bow,
+    /// A picture made from this number, 30 points wide and 20 high.
+    Image(u8),
+    /// Text, ten points high and six wide a letter.
+    Text(&'static str),
+}
+
+/// A thing, the lower left corner of the box of what there is to see of it, and its colour.
+type Drawn = (Thing, (f64, f64), [u8; 3]);
+
+const BLACK: [u8; 3] = [0, 0, 0];
+
+/// The box of what there is to see of a thing.
+fn box_of((thing, (x, y), _): &Drawn) -> Sides {
+    let (width, height) = match thing {
+        Thing::Area(width, height) => (*width, *height),
+        Thing::Line(across, up) => (across + 2.0, up + 2.0),
+        Thing::Bow => (40.0, 30.0),
+        Thing::Image(_) => (30.0, 20.0),
+        Thing::Text(text) => (6.0 * text.chars().count() as f64, 10.0),
+    };
+    (*x, *y, x + width, y + height)
+}
+
+/// The operators that draw a thing, its text in the font `F1`.
+fn operators((thing, (x, y), colour): &Drawn) -> String {
+    let [r, g, b] = colour.map(|c| f64::from(c) / 255.0);
+    let colour = format!("{r} {g} {b} rg {r} {g} {b} RG");
+    match thing {
+        Thing::Area(width, height) => format!("{colour} {x} {y} {width} {height} re f\n"),
+        Thing::Line(across, up) => {
+            let (x, y) = (x + 1.0, y + 1.0);
+            format!("{colour} 2 w {x} {y} m {} {} l S\n", x + across, y + up)
+        }
+        Thing::Bow => format!(
+            "{colour} q 1 0 0 1 {x} {y} cm 0 0 m 0 30 40 30 40 0 c h 12 4 m 28 4 l 20 16 l h f* Q\n"
+        ),
+        Thing::Image(seed) => format!("q 30 0 0 20 {x} {y} cm /Im{seed} Do Q\n"),
+        Thing::Text(text) => format!("{colour} BT /F1 10 Tf {x} {} Td ({text}) Tj ET\n", y + 2.0),
+    }
+}
+
+/// A picture of eight by eight samples.
+fn samples(seed: u8) -> Vec<u8> {
+    (0..64u8)
+        .map(|at| at.wrapping_mul(seed).wrapping_mul(29))
+        .collect()
+}
+
+/// A document of one page that lies so and draws what `content` says, with the images of the
+/// numbers up to 5 and a font of letters of one width.
+fn drawn_as(lies: Lies, content: &str) -> Document {
+    let mut builder = DocumentBuilder::new();
+    builder.add_base_font(b"F1", b"Courier");
+    for seed in 1..=5 {
+        let name = format!("Im{seed}");
+        let image = ImageData::Gray8 {
+            width: 8,
+            height: 8,
+            data: &samples(seed),
+        };
+        assert!(builder.add_image(name.as_bytes(), &image));
+    }
+    let (x0, y0, x1, y1) = lies.crop;
+    builder.add_page(x1 + 20.0, y1 + 20.0, |page| {
+        page.set_media_box(x0 - 10.0, y0 - 10.0, x1 + 10.0, y1 + 10.0);
+        page.set_crop_box(x0, y0, x1, y1);
+        page.set_rotation(lies.turned);
+        page.raw(content.as_bytes());
+    });
+    written_support::authored("a page of things", builder.finish())
+}
+
+/// The first page of a document.
+fn first(document: &Document) -> Page {
+    document.page(0).expect("the page")
+}
+
+/// What became of a thing, and where the old page and the new one have it.
+type Became = (
+    VisualObjectKind,
+    VisualObjectChange,
+    Option<Sides>,
+    Option<Sides>,
+);
+
+fn kind_of((thing, ..): &Drawn) -> VisualObjectKind {
+    match thing {
+        Thing::Text(text) => VisualObjectKind::Text((*text).to_string()),
+        Thing::Image(_) => VisualObjectKind::Image,
+        _ => VisualObjectKind::Path,
+    }
+}
+
+/// What two pages draw that is not the same on both.
+fn changes(old: &Document, new: &Document, options: &VisualOptions) -> Vec<VisualObject> {
+    let (old, new) = (&first(old), &first(new));
+    let options = VisualOptions {
+        objects: true,
+        ..options.clone()
+    };
+    let found = old.compare_visually(new, &options);
+    let is_same = found.regions.is_empty() && old.size() == new.size();
+    let objects = found.objects.clone().expect("the objects were asked for");
+    assert_eq!(found.is_same(), is_same && objects.changes.is_empty());
+    assert_eq!(objects.unread, 0);
+    // Beside them the pictures are compared as they are without.
+    let without = VisualOptions {
+        objects: false,
+        ..options
+    };
+    let without = old.compare_visually(new, &without);
+    assert_eq!((without.regions, without.objects), (found.regions, None));
+    objects.changes
+}
+
+/// Holds `found` to be `expected`, in whichever order.
+fn hold(found: &[VisualObject], expected: &[Became], context: &str) {
+    let is = |found: &VisualObject, (kind, change, old, new): &Became| {
+        let at =
+            |found: &Option<VisualObjectPlace>, expected: &Option<Sides>| match (found, expected) {
+                (Some(found), Some(expected)) => alike(found.rect, *expected),
+                (found, expected) => found.is_none() && expected.is_none(),
+            };
+        found.kind == *kind && found.change == *change && at(&found.old, old) && at(&found.new, new)
+    };
+    for one in expected {
+        let count = found.iter().filter(|found| is(found, one)).count();
+        assert_eq!(count, 1, "{context}: {one:?} in {found:#?}");
+    }
+    assert_eq!(found.len(), expected.len(), "{context}: {found:#?}");
+}
+
+/// **The things that one page draws and the other does not are what is reported, and where they
+/// are.** Paths, images and runs of text are put on a page, taken off it and moved, on pages that
+/// lie every way; what stays where it was is not reported, and neither is anything of two pages
+/// that draw the same.
+#[test]
+fn vector_changes_are_found() {
+    use VisualObjectChange::{Added, Moved, Removed};
+    let stays: Vec<Drawn> = vec![
+        (
+            Thing::Text("What is on both of the pages"),
+            (40.0, 340.0),
+            BLACK,
+        ),
+        (Thing::Area(60.0, 4.0), (40.0, 330.0), RED),
+        (Thing::Bow, (200.0, 330.0), GREY),
+        (Thing::Image(1), (40.0, 300.0), BLACK),
+        (Thing::Line(120.0, 0.0), (90.0, 310.0), BLUE),
+        (Thing::Text("and stays there"), (40.0, 280.0), BLUE),
+    ];
+    let gone: Vec<Drawn> = vec![
+        (Thing::Area(20.0, 12.0), (230.0, 290.0), RED),
+        (Thing::Bow, (40.0, 240.0), BLUE),
+        (Thing::Image(2), (100.0, 250.0), BLACK),
+        (
+            Thing::Text("only the old page says so"),
+            (40.0, 220.0),
+            BLACK,
+        ),
+        (Thing::Line(0.0, 50.0), (250.0, 220.0), GREY),
+    ];
+    let come: Vec<Drawn> = vec![
+        (Thing::Area(20.0, 13.0), (150.0, 250.0), RED),
+        (Thing::Line(30.0, 30.0), (200.0, 230.0), BLUE),
+        (Thing::Image(3), (40.0, 190.0), BLACK),
+        (
+            Thing::Text("and only the new one this"),
+            (80.0, 195.0),
+            BLACK,
+        ),
+    ];
+    // Each by another way.
+    let moved: Vec<(Drawn, (f64, f64))> = vec![
+        ((Thing::Area(33.0, 9.0), (40.0, 170.0), GREY), (43.0, 170.0)),
+        ((Thing::Bow, (90.0, 150.0), RED), (150.0, 60.0)),
+        ((Thing::Image(4), (150.0, 160.0), BLACK), (30.0, 30.0)),
+        (
+            (Thing::Text("the same text elsewhere"), (40.0, 130.0), RED),
+            (81.0, 101.5),
+        ),
+        (
+            (Thing::Line(25.0, 14.0), (220.0, 120.0), BLACK),
+            (220.0, 140.0),
+        ),
+    ];
+    let lies = |crop: Sides, turned: i64| Lies { crop, turned };
+    for lies in [
+        UPRIGHT,
+        lies((20.0, 10.0, 290.0, 390.0), 90),
+        lies((20.0, 10.0, 290.0, 390.0), 180),
+        lies((-16.0, -20.0, 300.0, 380.0), 270),
+    ] {
+        let from = moved.iter().map(|(drawn, _)| *drawn);
+        let old = stays.iter().copied().chain(gone.clone()).chain(from);
+        let to = moved
+            .iter()
+            .map(|((thing, _, colour), to)| (*thing, *to, *colour));
+        let to: Vec<Drawn> = to.collect();
+        // Drawn in another order.
+        let new = to.iter().copied().chain(come.clone()).chain(stays.clone());
+        let content = |things: &[Drawn]| things.iter().map(operators).collect::<String>();
+        let old = drawn_as(lies, &content(&old.collect::<Vec<_>>()));
+        let new = drawn_as(lies, &content(&new.collect::<Vec<_>>()));
+
+        let mut expected: Vec<Became> = Vec::new();
+        for drawn in &gone {
+            expected.push((kind_of(drawn), Removed, Some(box_of(drawn)), None));
+        }
+        for drawn in &come {
+            expected.push((kind_of(drawn), Added, None, Some(box_of(drawn))));
+        }
+        for ((from, _), to) in moved.iter().zip(&to) {
+            expected.push((kind_of(from), Moved, Some(box_of(from)), Some(box_of(to))));
+        }
+        let found = changes(&old, &new, &VisualOptions::default());
+        hold(&found, &expected, &format!("{lies:?}"));
+        // Each names the object that draws it.
+        for (document, is_new) in [(&old, false), (&new, true)] {
+            let read = page_objects::read(&document.editor(), 0).expect("the page reads");
+            for found in &found {
+                let place = if is_new { &found.new } else { &found.old };
+                let Some(place) = place else {
+                    continue;
+                };
+                let object = read.object(&place.object).expect("the object is there");
+                assert!(alike(object.visible.expect("it shows"), place.rect));
+            }
+            assert_eq!(changes(document, document, &VisualOptions::default()), []);
+        }
+    }
+}
+
+/// A form that draws `content` and brings no resources.
+fn form(content: &[u8], group: Option<TransparencyGroup>) -> FormXObject<'_> {
+    FormXObject {
+        bbox: [0.0, 0.0, 300.0, 400.0],
+        matrix: None,
+        group,
+        content,
+    }
+}
+
+/// **How a page is written is nothing to see.** A line shown in one string and in three, paths
+/// drawn one by one and in one, what is drawn by a form and what is not, other names, an image
+/// stored in another way and numbers rounded in another way: nothing of it is a change.
+#[test]
+fn what_is_only_written_otherwise_is_no_change() {
+    let page = |builder: &mut DocumentBuilder, content: &[u8]| {
+        builder.add_page(300.0, 400.0, |page| page.raw(content));
+    };
+    let gradient = |from: f64| Shading::Axial {
+        color_space: DeviceSpace::Rgb,
+        coords: [100.0, 0.0, 200.0, 0.0],
+        function: Function::Exponential {
+            domain: [0.0, 1.0],
+            c0: vec![from, 0.0, 0.0],
+            c1: vec![0.0, 0.0, 1.0],
+            n: 1.0,
+        },
+        extend: (true, true),
+    };
+    let image = |width: u32| ImageData::Gray8 {
+        width,
+        height: 64 / width,
+        data: &[17; 64],
+    };
+
+    let mut builder = DocumentBuilder::new();
+    builder.add_base_font(b"F1", b"Courier");
+    assert!(builder.add_image(b"Im1", &image(8)));
+    assert!(builder.add_shading(b"Sh1", &gradient(1.0)));
+    page(
+        &mut builder,
+        b"BT /F1 10 Tf 40 300 Td (Three words here) Tj ET\n\
+          BT /F1 10 Tf 40 280 Td (A second line) Tj ET\n\
+          40 200 20 10 re f 80 200 20 10 re f 1 w 120 200 m 150 220 l S\n\
+          q 30 0 0 30 40.004 120.996 cm /Im1 Do Q\n\
+          q 100 60 100 40 re W n /Sh1 sh Q\n",
+    );
+    let old = written_support::authored("one way", builder.finish());
+
+    let mut builder = DocumentBuilder::new();
+    // Names that stand for something else on the other page.
+    builder.add_base_font(b"F1", b"Helvetica");
+    builder.add_base_font(b"G7", b"Courier");
+    assert!(builder.add_image(b"Im1", &image(4)));
+    assert!(builder.add_image(b"Picture", &image(8)));
+    assert!(builder.add_shading(b"Sh1", &gradient(0.0)));
+    assert!(builder.add_shading(b"Bow", &gradient(1.0)));
+    let inside =
+        b"120 200 m 150 220 l S BT /G7 10 Tf 1 0 0 1 40 280 Tm (A second) Tj ( line) Tj ET";
+    assert!(builder.add_form(b"Fm1", &form(inside, None)));
+    page(
+        &mut builder,
+        b"q 30 0 0 30 40 121 cm /Picture Do Q /Fm1 Do\n\
+          BT /G7 10 Tf 0 Tc 40 300 Td [(Thr) (ee w)] TJ 1 0 0 1 82 300 Tm (ords here) Tj ET\n\
+          0 0 0 1 k 40 200 20 10 re 80 200 20 10 re f\n\
+          q 100 60 100 40 re W n /Bow sh Q\n",
+    );
+    let new = written_support::authored("another way", builder.finish());
+    let exact = VisualOptions {
+        threshold: 0,
+        ..VisualOptions::default()
+    };
+    assert_eq!(changes(&old, &new, &exact), []);
+
+    // The same file written again, its image stored in another way.
+    let options = WriteOptions {
+        compress: true,
+        ..WriteOptions::default()
+    };
+    let saved = new.editor().save(&options);
+    let again = Document::open(saved).expect("the saved file opens");
+    assert_eq!(changes(&old, &again, &exact), []);
+}
+
+/// What is where it was and painted another way is altered: in another colour, with another
+/// line, in another font, another picture, another gradient or tile, seen through, and with more
+/// of it cut off. What differs by no more than the threshold is not.
+#[test]
+fn what_is_painted_another_way_is_altered() {
+    let document = |content: &str, builder: &mut dyn FnMut(&mut DocumentBuilder)| {
+        let mut made = DocumentBuilder::new();
+        made.add_base_font(b"F1", b"Courier");
+        builder(&mut made);
+        made.add_page(300.0, 400.0, |page| page.raw(content.as_bytes()));
+        written_support::authored("painted", made.finish())
+    };
+    let plain = |content: &str| document(content, &mut |_| {});
+    let path = VisualObjectKind::Path;
+    let text = |text: &str| VisualObjectKind::Text(text.to_string());
+    let area = (40.0, 200.0, 70.0, 220.0);
+    let line = (39.0, 199.0, 101.0, 201.0);
+    let words = (40.0, 98.0, 70.0, 108.0);
+    for (old, new, kind, sides) in [
+        (
+            "1 0 0 rg 40 200 30 20 re f",
+            "0 0 1 rg 40 200 30 20 re f",
+            path.clone(),
+            area,
+        ),
+        (
+            "1 0 0 rg 40 200 30 20 re f",
+            "0 0.9 1 0 k 40 200 30 20 re f",
+            path.clone(),
+            area,
+        ),
+        (
+            "40 200 30 20 re f",
+            "40 200 30 20 re f*",
+            path.clone(),
+            area,
+        ),
+        (
+            "2 w 40 200 m 100 200 l S",
+            "2 w [6 3] 0 d 40 200 m 100 200 l S",
+            path.clone(),
+            line,
+        ),
+        (
+            "2 w 40 200 m 100 200 l S",
+            "2 w 1 J 40 200 m 100 200 l S",
+            path.clone(),
+            line,
+        ),
+        (
+            "BT /F1 10 Tf 40 100 Td (Words) Tj ET",
+            "0 0.5 0 rg BT /F1 10 Tf 40 100 Td (Words) Tj ET",
+            text("Words"),
+            words,
+        ),
+        // The middle of three areas, which one path draws on the one page.
+        (
+            "20 20 9 9 re 40 200 30 20 re 90 20 9 9 re f",
+            "20 20 9 9 re 90 20 9 9 re f 0.5 g 40 200 30 20 re f",
+            path.clone(),
+            area,
+        ),
+    ] {
+        let found = changes(&plain(old), &plain(new), &VisualOptions::default());
+        let altered = (kind, VisualObjectChange::Altered, Some(sides), Some(sides));
+        // The red of the one is nearly that of the other.
+        if new.contains(" k ") {
+            let options = VisualOptions {
+                threshold: 40,
+                ..VisualOptions::default()
+            };
+            assert_eq!(changes(&plain(old), &plain(new), &options), []);
+        }
+        hold(&found, &[altered], &format!("{old} and {new}"));
+    }
+
+    let altered = |kind: &VisualObjectKind, sides: Sides| {
+        let sides = Some(sides);
+        (kind.clone(), VisualObjectChange::Altered, sides, sides)
+    };
+    let expect = |content: &str,
+                  old: &mut dyn FnMut(&mut DocumentBuilder),
+                  new: &mut dyn FnMut(&mut DocumentBuilder),
+                  expected: Became| {
+        let (old_document, new_document) = (document(content, old), document(content, new));
+        let found = changes(&old_document, &new_document, &VisualOptions::default());
+        hold(&found, &[expected], content);
+        assert_eq!(
+            changes(
+                &old_document,
+                &document(content, old),
+                &VisualOptions::default()
+            ),
+            []
+        );
+    };
+    // One font of the same widths for another.
+    let fonts = |base: &'static [u8]| {
+        move |builder: &mut DocumentBuilder| {
+            builder.add_base_font(b"F2", base);
+        }
+    };
+    expect(
+        "BT /F2 10 Tf 40 100 Td (Words) Tj ET",
+        &mut fonts(b"Courier"),
+        &mut fonts(b"Courier-Bold"),
+        altered(&text("Words"), words),
+    );
+    // One picture for another, one that has a mask and one that has another.
+    let picture = |seed: u8, mask: Option<u8>| {
+        move |builder: &mut DocumentBuilder| {
+            let data = samples(seed);
+            let mask = mask.map(samples);
+            let soft_mask = mask.as_ref().map(|data| SoftMask {
+                width: 8,
+                height: 8,
+                bits_per_component: 8,
+                filter: None,
+                data,
+            });
+            let image = ImageData::Compressed(CompressedImage {
+                width: 8,
+                height: 8,
+                bits_per_component: 8,
+                color_space: ImageColorSpace::DeviceGray,
+                filter: None,
+                data: &data,
+                color_key_mask: None,
+                soft_mask,
+            });
+            assert!(builder.add_image(b"Im", &image));
+        }
+    };
+    for (one, other) in [
+        ((3, None), (5, None)),
+        ((3, None), (3, Some(5))),
+        ((3, Some(7)), (3, Some(5))),
+    ] {
+        expect(
+            "q 30 0 0 20 40 200 cm /Im Do Q",
+            &mut picture(one.0, one.1),
+            &mut picture(other.0, other.1),
+            altered(&VisualObjectKind::Image, area),
+        );
+    }
+    // A gradient of other colours, painted by itself and as the paint of a path; and a tile of
+    // another drawing.
+    let gradient = |to: f64| Shading::Axial {
+        color_space: DeviceSpace::Gray,
+        coords: [40.0, 0.0, 70.0, 0.0],
+        function: Function::Exponential {
+            domain: [0.0, 1.0],
+            c0: vec![0.0],
+            c1: vec![to],
+            n: 1.0,
+        },
+        extend: (true, true),
+    };
+    let shaded = |to: f64| {
+        move |builder: &mut DocumentBuilder| {
+            assert!(builder.add_shading(b"Sh", &gradient(to)));
+        }
+    };
+    expect(
+        "q 40 200 30 20 re W n /Sh sh Q",
+        &mut shaded(1.0),
+        &mut shaded(0.5),
+        altered(&VisualObjectKind::Shading, area),
+    );
+    let patterned = |to: f64| {
+        move |builder: &mut DocumentBuilder| {
+            let pattern = ShadingPattern {
+                shading: gradient(to),
+                matrix: None,
+            };
+            assert!(builder.add_shading_pattern(b"P1", &pattern));
+        }
+    };
+    let content = "/Pattern cs /P1 scn 40 200 30 20 re f";
+    expect(
+        content,
+        &mut patterned(1.0),
+        &mut patterned(0.5),
+        altered(&path, area),
+    );
+    let tiled = |cell: &'static [u8]| {
+        move |builder: &mut DocumentBuilder| {
+            let pattern = TilingPattern {
+                bbox: [0.0, 0.0, 6.0, 6.0],
+                x_step: 6.0,
+                y_step: 6.0,
+                matrix: None,
+                tiling_type: TilingType::ConstantSpacing,
+                content: cell,
+            };
+            assert!(builder.add_tiling_pattern(b"P1", &pattern));
+        }
+    };
+    expect(
+        content,
+        &mut tiled(b"0 0 3 3 re f"),
+        &mut tiled(b"0 0 3 4 re f"),
+        altered(&path, area),
+    );
+    // Seen through: by its own opacity, and by that of the group it is in.
+    let opaque = |alpha: f64| {
+        move |builder: &mut DocumentBuilder| {
+            let state = ExtGState {
+                fill_alpha: Some(alpha),
+                ..ExtGState::default()
+            };
+            assert!(builder.add_ext_gstate(b"Gs", &state));
+            let group = TransparencyGroup {
+                color_space: DeviceSpace::Rgb,
+                isolated: true,
+                knockout: false,
+            };
+            let inside = b"40 200 30 20 re f";
+            assert!(builder.add_form(b"Group", &form(inside, Some(group))));
+        }
+    };
+    for content in ["/Gs gs 40 200 30 20 re f", "/Gs gs /Group Do"] {
+        expect(
+            content,
+            &mut opaque(1.0),
+            &mut opaque(0.5),
+            altered(&path, area),
+        );
+    }
+
+    // Cut off by a clip, which leaves its left half: what each page shows of it.
+    let old = plain("40 200 30 20 re f 40 100 30 20 re f");
+    let new =
+        plain("q 40 200 15 20 re W n 40 200 30 20 re f Q q 0 0 200 200 re W n 40 100 30 20 re f");
+    let found = changes(&old, &new, &VisualOptions::default());
+    let half = (40.0, 200.0, 55.0, 220.0);
+    hold(
+        &found,
+        &[(
+            path.clone(),
+            VisualObjectChange::Altered,
+            Some(area),
+            Some(half),
+        )],
+        "a clip",
+    );
+    // And cut off whole it is there no more.
+    let new = plain("q 0 0 9 9 re W n 40 200 30 20 re f Q 40 100 30 20 re f");
+    let found = changes(&old, &new, &VisualOptions::default());
+    hold(
+        &found,
+        &[(path, VisualObjectChange::Removed, Some(area), None)],
+        "all of it cut off",
+    );
+}
+
+/// Of an object that is where it was, what is not the same is told alone: the word of a line that
+/// is another, the shape among a hundred that one path draws. What is in it twice is told for as
+/// often as it is there.
+#[test]
+fn what_differs_in_an_object_is_told_alone() {
+    use VisualObjectChange::{Added, Moved, Removed};
+    let text = |text: &str| VisualObjectKind::Text(text.to_string());
+    let on_line = |from: usize, to: usize| {
+        let x = |letter: usize| 40.0 + 6.0 * letter as f64;
+        // What is past the side of the page is not seen.
+        Some((x(from), 98.0, x(to).min(300.0), 108.0))
+    };
+    let line = |words: &str| {
+        let content = format!("BT /F1 10 Tf 40 100 Td ({words}) Tj ET");
+        drawn_as(UPRIGHT, &content)
+    };
+    let old = line("the rent is 1200 pounds a month");
+    for (new, gap, expected) in [
+        (
+            "the rent is 1350 pounds a month",
+            1.0,
+            vec![
+                (text("20"), Removed, on_line(13, 15), None),
+                (text("35"), Added, None, on_line(13, 15)),
+            ],
+        ),
+        // A letter lies between two words, which is what they are told as one by or are not.
+        (
+            "the rent is 1200 pounds a month, paid in May",
+            7.0,
+            vec![(text(", paid in May"), Added, None, on_line(31, 44))],
+        ),
+        (
+            "the rent is 1200 pounds a month, paid in May",
+            5.0,
+            vec![
+                (text(","), Added, None, on_line(31, 32)),
+                (text("paid"), Added, None, on_line(33, 37)),
+                (text("in"), Added, None, on_line(38, 40)),
+                (text("May"), Added, None, on_line(41, 44)),
+            ],
+        ),
+        // The last letter of the first word is the same.
+        (
+            "one rent is 1200 pounds a year.",
+            7.0,
+            vec![
+                (text("th"), Removed, on_line(0, 2), None),
+                (text("on"), Added, None, on_line(0, 2)),
+                (text("month"), Removed, on_line(26, 31), None),
+                (text("year."), Added, None, on_line(26, 31)),
+            ],
+        ),
+        // Drawn again over itself, from a letter before where the line begins.
+        (
+            "the rent is 1200 pounds a month) Tj -6 0 Td (the",
+            7.0,
+            vec![(text("the"), Added, None, Some((34.0, 98.0, 52.0, 108.0)))],
+        ),
+    ] {
+        let options = VisualOptions {
+            gap,
+            ..VisualOptions::default()
+        };
+        let found = changes(&old, &line(new), &options);
+        hold(&found, &expected, new);
+    }
+
+    // A hundred squares that one path draws: one is another, one is taken off, one is moved.
+    let squares = |of: &dyn Fn(usize) -> Option<(f64, f64, f64)>| {
+        let square = |at: usize| {
+            let (x, y, side) = of(at)?;
+            Some(format!("{x} {y} {side} {side} re\n"))
+        };
+        let squares: String = (0..100).filter_map(square).collect();
+        drawn_as(UPRIGHT, &format!("{squares}f"))
+    };
+    let place = |at: usize| {
+        (
+            20.0 + 25.0 * (at % 10) as f64,
+            20.0 + 30.0 * (at / 10) as f64,
+        )
+    };
+    let side = |at: usize| 5.0 + (at % 7) as f64;
+    let old = squares(&|at| Some((place(at).0, place(at).1, side(at))));
+    let new = squares(&|at| {
+        let (x, y) = place(at);
+        match at {
+            12 => Some((x, y, side(at) + 6.0)),
+            45 => None,
+            77 => Some((x + 11.5, y + 13.0, side(at))),
+            _ => Some((x, y, side(at))),
+        }
+    });
+    let sides = |at: usize, (by_x, by_y): (f64, f64), longer: f64| {
+        let ((x, y), side) = (place(at), side(at) + longer);
+        let (x, y) = (x + by_x, y + by_y);
+        Some((x, y, x + side, y + side))
+    };
+    let path = VisualObjectKind::Path;
+    let found = changes(&old, &new, &VisualOptions::default());
+    let expected = [
+        (path.clone(), Removed, sides(12, (0.0, 0.0), 0.0), None),
+        (path.clone(), Added, None, sides(12, (0.0, 0.0), 6.0)),
+        (path.clone(), Removed, sides(45, (0.0, 0.0), 0.0), None),
+        (
+            path,
+            Moved,
+            sides(77, (0.0, 0.0), 0.0),
+            sides(77, (11.5, 13.0), 0.0),
+        ),
+    ];
+    hold(&found, &expected, "the squares of a path");
+}
+
+/// Of several things of one shape each is the one that was moved as what is round it was: a
+/// figure that is put elsewhere is told as that, though one of its marks is taken off and there
+/// are others like it.
+#[test]
+fn what_is_moved_together_is_told_so() {
+    use VisualObjectChange::{Moved, Removed};
+    let mark = |x: f64, y: f64| (Thing::Area(5.0, 5.0), (x, y), RED);
+    let figure = [
+        mark(40.0, 300.0),
+        mark(60.0, 300.0),
+        (Thing::Bow, (40.0, 310.0), BLUE),
+        mark(40.0, 345.0),
+        mark(60.0, 345.0),
+        (Thing::Text("A figure"), (90.0, 300.0), BLACK),
+    ];
+    let content = |things: &[Drawn]| things.iter().map(operators).collect::<String>();
+    let old = drawn_as(UPRIGHT, &content(&figure));
+    // The second mark is gone, and what is left is drawn from the last to the first.
+    let by = |(thing, (x, y), colour): &Drawn| (*thing, (x + 100.0, y - 200.0), *colour);
+    let mut left: Vec<Drawn> = figure.iter().map(by).collect();
+    left.remove(1);
+    left.reverse();
+    let new = drawn_as(UPRIGHT, &content(&left));
+    let mut expected: Vec<Became> = Vec::new();
+    for (at, drawn) in figure.iter().enumerate() {
+        let to = (at != 1).then(|| box_of(&by(drawn)));
+        let change = if to.is_some() { Moved } else { Removed };
+        expected.push((kind_of(drawn), change, Some(box_of(drawn)), to));
+    }
+    let found = changes(&old, &new, &VisualOptions::default());
+    hold(&found, &expected, "a figure");
+}
+
+/// What is drawn is compared where the pages are laid on each other: a page that is all further
+/// on has nothing moved but what was moved on it. What is left out of the pictures, by its place,
+/// its layer or its class, is left out here too, and what is found has a frame in the picture.
+#[test]
+fn things_are_compared_as_the_pages_are_laid() {
+    use VisualObjectChange::{Added, Moved, Removed};
+    let things = |by: (f64, f64), and: &[Drawn]| {
+        let lines = [
+            "Every line of this page is further on",
+            "than it was before, and so are its paths",
+            "and what else there is to be seen",
+        ];
+        let lines = lines.iter().zip([300.0, 280.0, 260.0]);
+        let mut things: Vec<Drawn> = lines
+            .map(|(line, y)| (Thing::Text(line), (40.0, y), BLACK))
+            .collect();
+        things.push((Thing::Bow, (60.0, 200.0), RED));
+        things.push((Thing::Area(90.0, 3.0), (130.0, 215.0), BLUE));
+        things.push((Thing::Image(2), (200.0, 180.0), BLACK));
+        things.extend(and);
+        let moved = things.iter().map(|(thing, (x, y), colour)| {
+            let to = (x + by.0, y - by.1);
+            operators(&(*thing, to, *colour))
+        });
+        moved.collect::<String>()
+    };
+    let by = (7.3, 11.6);
+    let moved = |x: f64| (Thing::Area(12.0, 8.0), (x, 120.0), GREY);
+    let sides = |x: f64, by: (f64, f64)| {
+        let (x, y) = (x + by.0, 120.0 - by.1);
+        Some((x, y, x + 12.0, y + 8.0))
+    };
+    let old = drawn_as(UPRIGHT, &things((0.0, 0.0), &[moved(50.0)]));
+    let new = drawn_as(UPRIGHT, &things(by, &[moved(90.0)]));
+    let path = VisualObjectKind::Path;
+    let options = aligned(2.0, 20.0);
+    let expected = (
+        path.clone(),
+        Moved,
+        sides(50.0, (0.0, 0.0)),
+        sides(90.0, by),
+    );
+    hold(
+        &changes(&old, &new, &options),
+        &[expected],
+        "laid on each other",
+    );
+    let corner_to_corner = changes(&old, &new, &VisualOptions::default());
+    assert_eq!(corner_to_corner.len(), 7);
+    assert!(corner_to_corner.iter().all(|found| found.change == Moved));
+
+    // The rectangle is round where it was, in the old page's user space.
+    let mut ignoring = options.clone();
+    ignoring.ignored = vec![IgnoredRegion {
+        page: Some(0),
+        rect: (48.0, 118.0, 64.0, 130.0),
+    }];
+    let expected = (path.clone(), Added, None, sides(90.0, by));
+    hold(
+        &changes(&old, &new, &ignoring),
+        &[expected],
+        "left out where it was",
+    );
+    ignoring.ignored = vec![IgnoredRegion {
+        page: None,
+        rect: (45.0, 110.0, 110.0, 135.0),
+    }];
+    assert_eq!(changes(&old, &new, &ignoring), []);
+    let mut no_paths = options.clone();
+    no_paths.render.cull.paths = true;
+    assert_eq!(changes(&old, &new, &no_paths), []);
+    let mut no_content = options.clone();
+    no_content.render.content = false;
+    assert_eq!(changes(&old, &new, &no_content), []);
+
+    // What is in a layer that is off is not on the page, and is where the layer is turned on.
+    let layered = |is_there: bool| {
+        let mut builder = DocumentBuilder::new();
+        let layer = builder.add_layer("Notes", false).expect("a layer");
+        builder.add_page(200.0, 200.0, |page| {
+            page.raw(b"20 20 50 50 re f\n");
+            if is_there {
+                page.optional(layer, |page| page.raw(b"100 100 30 30 re f\n"));
+            }
+        });
+        written_support::authored("a layer", builder.finish())
+    };
+    let (old, new) = (layered(true), layered(false));
+    assert_eq!(changes(&old, &new, &VisualOptions::default()), []);
+    let layers = old.layers();
+    let mut shown = VisualOptions::default();
+    shown.render.layers.overrides = vec![(layers[0].reference, true)];
+    let gone = (path, Removed, Some((100.0, 100.0, 130.0, 130.0)), None);
+    hold(&changes(&old, &new, &shown), &[gone], "a layer turned on");
+}
+
+/// The picture of a comparison has a frame round each thing that is not the same, a pixel wide
+/// and in the colour of the page that has it there; nothing else of it is another.
+#[test]
+fn the_overlay_frames_what_is_not_the_same() {
+    let colours = OverlayColours {
+        old: [200, 0, 10],
+        new: [0, 200, 20],
+        both: [0, 30, 200],
+    };
+    let there = (Thing::Text("There on both"), (40.0, 340.0), BLACK);
+    let content = |things: &[Drawn]| things.iter().map(operators).collect::<String>();
+    let old = [
+        there,
+        (Thing::Area(20.0, 12.0), (0.0, 290.0), RED),
+        (Thing::Area(31.0, 7.0), (40.0, 100.0), RED),
+        (Thing::Area(17.0, 27.0), (200.0, 200.0), RED),
+    ];
+    let new = [
+        there,
+        (Thing::Area(31.0, 7.0), (60.0, 120.0), RED),
+        (Thing::Area(17.0, 27.0), (200.0, 200.0), BLUE),
+    ];
+    let old = first(&drawn_as(UPRIGHT, &content(&old)));
+    let new = first(&drawn_as(UPRIGHT, &content(&new)));
+    let mut options = VisualOptions {
+        colours,
+        ..VisualOptions::default()
+    };
+    let (_, mut expected) = old.compare_overlaid(&new, &options);
+    // Each a pixel to the outside: from the left, the top, the right and the bottom.
+    for ((left, top, right, bottom), colour) in [
+        // Which begins at the left side of the page, where there is no room for a line.
+        ((-1i64, 195i64, 40i64, 220i64), colours.old),
+        ((79, 585, 142, 600), colours.old),
+        ((119, 545, 182, 560), colours.new),
+        ((399, 345, 434, 400), colours.both),
+    ] {
+        for y in top..=bottom {
+            for x in left.max(0)..=right {
+                if x == left || x == right || y == top || y == bottom {
+                    let at = y as usize * expected.stride + 3 * x as usize;
+                    expected.data[at..at + 3].copy_from_slice(&colour);
+                }
+            }
+        }
+    }
+    options.objects = true;
+    let (found, overlay) = old.compare_overlaid(&new, &options);
+    assert_eq!(found, old.compare_visually(&new, &options));
+    assert_eq!(found.objects.expect("asked for").changes.len(), 3);
+    assert!(
+        overlay.data == expected.data,
+        "the pictures are not the same"
+    );
 }

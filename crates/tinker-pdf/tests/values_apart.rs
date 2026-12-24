@@ -35,7 +35,7 @@ use tinker_pdf::{
     HtmlBox, ImagePolicy, ImageRecoding, InferenceOptions, MarkInfo, MathOptions, Merge,
     MergeOptions, Name, NewField, NewFieldKind, ObjRef, Object, OpenOptions, PageArrangement,
     PageMode, PageTransition, Rect, RenderOptions, Sanitise, SaveOptions, SvgOptions, TableOptions,
-    TableSource, TransitionStyle, WriteMode, WriteOptions,
+    TableSource, TransitionStyle, VisualOptions, WriteMode, WriteOptions,
 };
 use tinker_pdf_cos::form::needs_appearances;
 use written_support::Handed;
@@ -455,6 +455,28 @@ fn drawn() -> Vec<(String, Vec<u8>)> {
         .collect()
 }
 
+/// What one of `document`'s pages draws that `twin`'s does not or draws in another way, thing by
+/// thing.
+fn drawn_otherwise(document: &Document, twin: &Document) -> Vec<String> {
+    let options = VisualOptions {
+        render: RenderOptions {
+            scale: 0.5,
+            ..RenderOptions::default()
+        },
+        objects: true,
+        ..VisualOptions::default()
+    };
+    let mut out = Vec::new();
+    for (page, other) in document.pages().iter().zip(&twin.pages()) {
+        let compared = page.compare_visually(other, &options);
+        if !compared.is_same() {
+            let differ = told(&(&compared.regions, &compared.objects));
+            out.push(format!("page {}: {differ}", page.index()));
+        }
+    }
+    out
+}
+
 /// Holds the readings of each of `documents` to those of its twin.
 fn read_the_same(documents: Vec<(String, Vec<u8>)>) {
     let mut out = Vec::new();
@@ -463,7 +485,9 @@ fn read_the_same(documents: Vec<(String, Vec<u8>)>) {
         // Both are written by one writer, so that neither says more of its file.
         let plain = rewrite(&opened(&bytes).editor());
         written_support::rewritten(&name, &bytes, &plain);
-        let differ = differences(&readings(&opened(&plain)), &readings(&twin));
+        let plain = opened(&plain);
+        let mut differ = differences(&readings(&plain), &readings(&twin));
+        differ.extend(drawn_otherwise(&plain, &twin));
         out.extend(differ.into_iter().map(|line| format!("{name}: {line}")));
     }
     assert!(out.is_empty(), "{} differ:\n{}", out.len(), out.join("\n"));

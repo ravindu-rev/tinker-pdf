@@ -101,7 +101,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-23.4 | build | A vector overlay diff: the two pages' objects (ED-01) matched by kind and geometry, and added, removed and moved objects reported as regions. | `crates/tinker-pdf/src/compare.rs`, `crates/tinker-pdf/tests/compare_visual.rs` (new) | `vector_changes_are_found`: generated pairs with known added, removed and moved paths, images and text runs report exactly those objects' regions. | — |
 | ED-23.5 | build | `tpdf compare --visual` and a fingerprint of one overlay. | `tools/tpdf/src/compare.rs`, `crates/tinker-pdf/tests/determinism.rs`, `docs/features/rendering.md` | `tpdf compare --visual` runs over `testdata/` fixture pairs to the facade's report; the fingerprint holds on every K-07 target. | ED-23.2, ED-23.3, ED-23.4, K-07 |
 
 ## ED-25 — Image recompression remainder

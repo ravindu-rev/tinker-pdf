@@ -4,10 +4,13 @@
 //! three things. One that differs has the colour of what is there: the old page's where that
 //! alone has something, the new one's where that alone does, and a third where both do. One that
 //! does not differ is the new page's, faded. One that was left out is faded too, and bluer.
+//!
+//! Over them are the frames of what the two pages do not both draw, a pixel wide and round what
+//! they are the frames of ([`crate::VisualOptions::objects`]).
 
 use tinker_pdf_raster::canvas::Color;
 
-use super::{place, Compared, PAPER};
+use super::{place, Compared, VisualObjectChange, PAPER};
 use crate::{Bitmap, BitmapSpace, PixelFormat};
 
 /// The colours in which the picture of a comparison ([`crate::Page::compare_overlaid`]) has what
@@ -72,7 +75,7 @@ impl Compared<'_> {
                 }
             }
         }
-        Bitmap {
+        let mut overlay = Bitmap {
             width,
             height,
             format: PixelFormat::Rgb8,
@@ -82,6 +85,42 @@ impl Compared<'_> {
             premultiplied: false,
             stats: None,
             space: BitmapSpace::Srgb,
+        };
+        self.frame_objects(&mut overlay, (laid.old.left, laid.old.top));
+        overlay
+    }
+
+    /// Draws the frames of what the two pages do not both draw into `overlay`, in which the old
+    /// page's picture is from the column and the row `from` on.
+    fn frame_objects(&self, overlay: &mut Bitmap, from: (u32, u32)) {
+        let colours = &self.options.colours;
+        let Some(found) = &self.objects else {
+            return;
+        };
+        for (object, [old, new]) in found.objects.changes.iter().zip(&found.places) {
+            let (old_colour, new_colour) = match object.change {
+                VisualObjectChange::Altered => (colours.both, colours.both),
+                _ => (colours.old, colours.new),
+            };
+            for (sides, colour) in [(old, old_colour), (new, new_colour)] {
+                let Some((left, top, right, bottom)) = *sides else {
+                    continue;
+                };
+                // The casts hold what is past the sides of every page.
+                let before = |at: f64, from: u32| {
+                    ((at * self.scale).floor() as i64).saturating_add(i64::from(from) - 1)
+                };
+                let after = |at: f64, from: u32| {
+                    ((at * self.scale).ceil() as i64).saturating_add(i64::from(from))
+                };
+                let sides = [
+                    before(left, from.0),
+                    before(top, from.1),
+                    after(right, from.0),
+                    after(bottom, from.1),
+                ];
+                frame(overlay, sides, colour);
+            }
         }
     }
 
@@ -96,6 +135,32 @@ impl Compared<'_> {
             (true, false) => colours.old,
             (false, true) => colours.new,
             _ => colours.both,
+        }
+    }
+}
+
+/// Draws a line of a pixel along the first and the last column and the first and the last row of
+/// `sides`, as far as they are in `picture`.
+fn frame(picture: &mut Bitmap, [left, top, right, bottom]: [i64; 4], colour: [u8; 3]) {
+    let within = |at: i64, size: u32| u32::try_from(at.clamp(0, i64::from(size))).unwrap_or(0);
+    let columns = within(left, picture.width)..within(right.saturating_add(1), picture.width);
+    let rows = within(top, picture.height)..within(bottom.saturating_add(1), picture.height);
+    for y in rows {
+        let is_across = [top, bottom].contains(&i64::from(y));
+        let row = place(y).saturating_mul(picture.stride);
+        let mut draw = |x: u32| {
+            let start = row.saturating_add(place(x).saturating_mul(PAPER.len()));
+            let pixel = start..start.saturating_add(PAPER.len());
+            if let Some(pixel) = picture.data.get_mut(pixel) {
+                pixel.copy_from_slice(&colour);
+            }
+        };
+        if is_across {
+            columns.clone().for_each(draw);
+        } else {
+            let sides = [left, right].map(|x| u32::try_from(x).ok());
+            let sides = sides.into_iter().flatten();
+            sides.filter(|x| columns.contains(x)).for_each(&mut draw);
         }
     }
 }

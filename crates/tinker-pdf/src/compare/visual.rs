@@ -6,12 +6,17 @@
 //! and up as [`shift`] finds what is on it to be to the right and down
 //! ([`VisualOptions::align`]). [`regions`] groups the pixels that differ, and [`overlay`] makes a
 //! picture of them ([`Page::compare_overlaid`]). Everything that is worked out from pixels is
-//! worked out in integers (ruling 4).
+//! worked out in integers (ruling 4). [`objects`] compares what the pages draw, laid on each
+//! other in the same way ([`VisualOptions::objects`]).
 
+mod objects;
 mod overlay;
 mod regions;
 mod shift;
 
+pub use objects::{
+    VisualObject, VisualObjectChange, VisualObjectKind, VisualObjectPlace, VisualObjects,
+};
 pub use overlay::OverlayColours;
 
 use std::ops::Range;
@@ -47,6 +52,13 @@ pub struct VisualOptions {
     pub align: f64,
     /// What is left out of the comparison: nothing by default.
     pub ignored: Vec<IgnoredRegion>,
+    /// Whether what the two pages draw is compared too, path by path, image by image and glyph
+    /// by glyph ([`VisualPage::objects`]): no by default.
+    ///
+    /// It is what the content of the pages draws, without their annotations, where a render of
+    /// [`VisualOptions::render`] shows its layer and its class of content
+    /// ([`RenderOptions::layers`], [`RenderOptions::cull`]).
+    pub objects: bool,
     /// The colours of the picture that [`Page::compare_overlaid`] makes.
     pub colours: OverlayColours,
 }
@@ -74,6 +86,7 @@ impl Default for VisualOptions {
             gap: 4.0,
             align: 0.0,
             ignored: Vec::new(),
+            objects: false,
             colours: OverlayColours::default(),
         }
     }
@@ -100,6 +113,9 @@ pub struct VisualPage {
     pub shift: (f64, f64),
     /// Where the pages differ, from the top down and then from the left.
     pub regions: Vec<VisualRegion>,
+    /// What the two pages draw that is not the same on both, where [`VisualOptions::objects`]
+    /// asked for it.
+    pub objects: Option<VisualObjects>,
 }
 
 /// One of the two pages compared by their pictures.
@@ -137,12 +153,16 @@ pub struct VisualRegion {
 }
 
 impl VisualPage {
-    /// Whether the two pages look the same: they are as large as each other and differ nowhere.
-    /// What is only further on, as [`VisualOptions::align`] lets it be, is the same.
+    /// Whether the two pages look the same: they are as large as each other and differ nowhere,
+    /// and where [`VisualOptions::objects`] asked, neither draws what the other does not. What is
+    /// only further on, as [`VisualOptions::align`] lets it be, is the same.
     #[must_use]
     pub fn is_same(&self) -> bool {
         let size = |side: &VisualSide| (side.width, side.height);
-        size(&self.old) == size(&self.new) && self.regions.is_empty()
+        let objects = self.objects.as_ref();
+        size(&self.old) == size(&self.new)
+            && self.regions.is_empty()
+            && objects.is_none_or(|objects| objects.changes.is_empty())
     }
 }
 
@@ -183,6 +203,10 @@ impl Page {
     /// page has something there, further from white than the threshold, only the new one, or
     /// both. Every other is the new page's, grey and faded, and what was left out bluer than
     /// that.
+    ///
+    /// Each of [`VisualPage::objects`] has a frame round it, a pixel wide: where the old page has
+    /// it in the colour of what that alone has, where the new one has it in the colour of what
+    /// that has, and in the third where it was altered.
     #[must_use]
     pub fn compare_overlaid(&self, new: &Page, options: &VisualOptions) -> (VisualPage, Bitmap) {
         let compared = Compared::of(self, new, options);
@@ -340,6 +364,8 @@ struct Compared<'a> {
     /// What is left out, in pixels of the old picture: the first column and row of each
     /// rectangle, and the first after it, which may be past the picture's sides.
     ignored: Vec<[i64; 4]>,
+    /// What the two pages draw that is not the same on both, where that was asked for.
+    objects: Option<objects::Found>,
 }
 
 impl<'a> Compared<'a> {
@@ -392,13 +418,26 @@ impl<'a> Compared<'a> {
             ignored: ignored
                 .map(|region| touched(old, render.scale, region))
                 .collect(),
+            objects: None,
         };
         if options.align > 0.0 {
             compared.slack = SLACK;
             // The cast holds what is further than any page is wide.
             compared.align((options.align * render.scale).floor() as u32, &render);
         }
+        if options.objects {
+            compared.objects = Some(compared.objects());
+        }
         compared
+    }
+
+    /// [`VisualOptions::gap`], where it is a distance.
+    fn gap(&self) -> f64 {
+        if self.options.gap.is_finite() {
+            self.options.gap.max(0.0)
+        } else {
+            0.0
+        }
     }
 
     /// The two pictures as they lie.
@@ -473,11 +512,7 @@ impl<'a> Compared<'a> {
 
     /// Where the two pages differ.
     fn answer(self) -> VisualPage {
-        let gap = if self.options.gap.is_finite() {
-            self.options.gap.max(0.0)
-        } else {
-            0.0
-        };
+        let gap = self.gap();
         // Two pixels with none between them are one apart. The cast holds what is too large.
         let asked = ((gap * self.scale).floor() as u32).saturating_add(1);
         let laid = self.laid();
@@ -499,6 +534,7 @@ impl<'a> Compared<'a> {
             },
             shift: (across, down),
             regions,
+            objects: self.objects.map(|found| found.objects),
         }
     }
 

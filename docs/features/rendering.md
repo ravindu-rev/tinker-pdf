@@ -3086,6 +3086,46 @@ pixel is the new page's faded to grey: with the lightness Y that
 channels, rounded down. In a pixel that is left out the red and the green are an
 eighth lower than that, so what was not compared is seen on the picture.
 
+`VisualOptions::objects` compares what the two pages draw as well, thing by thing
+(`compare/visual/objects.rs`), laid on each other as their pictures are:
+`VisualPage::objects` lists what is not the same on both. It is the objects of the
+pages' own content ([editing](editing.md), "Page objects"), their annotations not
+among them, in the layers and of the classes that `render` shows, whatever
+`threshold` makes of their pixels. Each object is taken apart into the glyphs of its
+text that have something to see, the subpaths of its path, or its image or its
+shading as one, and a part of the one page is looked for on the other: the same
+glyph or the same operators, with every point within a twentieth of a point of
+where it was, or an eighth of a pixel further where the pages are laid by a shift.
+Which objects the parts are of is no matter, so a line that is written in other
+strings, a drawing divided into other paths or what is put into a form is not a
+change, and neither are a resource's name, the filter of a stream and the order in
+which things are drawn. An object of whose parts at least half are found is where
+it was, and what is not of it is told alone, each of the parts that follow each
+other within `gap` as one `VisualObject`; any other object is told as one.
+
+What was not found so is `Moved` where the other page has the same shape elsewhere,
+painted alike. Of several of one shape each is the one that was moved as other
+things were, by the ways that the shapes of which there is one alone were moved,
+and what is left is taken in the order drawn. All else is `Removed` or `Added`.
+What is where it was and not painted alike is `Altered`: its colour or its opacity
+further off than `threshold`, that of the groups it is in among them, its line,
+dash, blend mode or rule, the name of its font, a pattern, a shading or a picture
+that is another by what the file says of it, or more or less of it cut off by its
+clips. A soft mask is compared by whether there is one. A `VisualObject` has the
+box of what there is to see of it on each page that has it, and the `ObjectId` that
+`page_objects::read` gives the object there. A thing that lies in an ignored
+rectangle whole is on neither page.
+
+Everything is looked up by what it is and by where it is or how large, so the cost
+is that of what the pages draw; what is looked up in one place is compared point by
+point, 2^26 points at most in each of the rounds, each part looked at counting as
+sixteen beside its own, and no more than 4096 pictures, patterns and shadings are
+read to compare them, past which what was not found the same is told as not. A page
+that draws more than is read of one has the rest counted in
+`VisualObjects::unread`. In the picture of the comparison each thing has
+a frame of a pixel round it: in `old`'s colour where the old page has it, in `new`'s
+where the new one does, and in `both`'s where it was altered.
+
 ## API
 
 The facade is the whole public surface (ruling 11): `Page::render` takes a
@@ -3131,10 +3171,11 @@ destination's device values). Rendering never fails; it degrades and reports.
 
 `Page::compare_visually` compares two pages by their pictures as `VisualOptions`
 says — `render`, the `RenderOptions` both are drawn with; `threshold`; `gap`;
-`align`; `ignored`; and `colours`, the picture's — and returns a `VisualPage`:
-`old` and `new`, each a `VisualSide` of a page, its picture's size and its
-`RenderWarning`s, the `scale` and `gap` used, the `shift` found, and the `regions`,
-each a `VisualRegion`. `Page::compare_overlaid` returns the picture beside it.
+`align`; `ignored`; `objects`; and `colours`, the picture's — and returns a
+`VisualPage`: `old` and `new`, each a `VisualSide` of a page, its picture's size and
+its `RenderWarning`s, the `scale` and `gap` used, the `shift` found, the `regions`,
+each a `VisualRegion`, and where they were asked for the `objects`, a
+`VisualObjects`. `Page::compare_overlaid` returns the picture beside it.
 
 **Counted work.** With `RenderOptions::stats` on, a render counts the steps it
 takes and hands them back as `Bitmap::stats`, an `Option<Stats>` that is
@@ -4082,7 +4123,14 @@ walk as it stops a replay, and a host may stop stepping and drop the render
   every way, differ in nothing, their shift found to a thirty-second of a pixel, and
   in the one change alone that is made to them; `a_shift_is_found_on_pages_of_every_kind`
   has the same of sheets of two sizes and of a scan, and a page that is not further
-  on compared as without the search.
+  on compared as without the search. `vector_changes_are_found` puts paths, images
+  and runs of text on a page, takes others off and moves others, on pages that lie
+  every way, and holds what is told to those and to their boxes, measured by the
+  test; `what_is_only_written_otherwise_is_no_change`,
+  `what_is_painted_another_way_is_altered`, `what_differs_in_an_object_is_told_alone`,
+  `what_is_moved_together_is_told_so` and `things_are_compared_as_the_pages_are_laid`
+  hold the rest of the rule above, and `the_overlay_frames_what_is_not_the_same` the
+  frames, pixel by pixel.
 - Page walks: `crates/tinker-pdf/tests/guards.rs`'s
   `a9_page_walks_are_the_serial_walk_at_2_3_4_and_7_threads` holds every page
   of a text, an image and an annotated document walked on 2, 3, 4 and 7
