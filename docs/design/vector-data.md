@@ -204,10 +204,15 @@ Items are clustered into **drawings**: the paths a reader sees as one figure.
   drawing's items are in item order, its box the union of their `visible`
   boxes, and drawings are listed by their first item.
 - **The pairing** is a sweep over the padded boxes sorted by their left edge,
-  ties by index, keeping the boxes whose right edge the sweep has not passed in
-  an interval tree on their vertical extent, so each box is compared with the
-  kept boxes it meets: `O(n log n)` and the pairs that meet, never every pair,
-  which on MS-04's 5 000-path page would be twelve and a half million.
+  ties by index, holding the boxes it has come to in a segment tree on their
+  vertical extent. It names no pairs: on a page whose items all lie on one
+  another every pair meets, which on MS-04's 5 000-path page would be twelve
+  and a half million, and on the longest page the cap lets through more than a
+  host has memory for. The boxes that one node of the tree holds lie on one
+  another wherever the sweep stands, so the one that goes on farthest speaks for
+  them, and a node knows when all that is held under it is one figure already
+  and is asked for one of them alone: `O(n log n)` whatever meets, in the room
+  of a few numbers a box.
 
 `VectorPage::drawings` holds them, `Drawing { items: Vec<usize>, bbox }`.
 
@@ -254,5 +259,5 @@ page's items and drawings on every target.
 | A fill and a stroke drawn apart merged, or a `B` split | One item only where the stroke follows the fill at once with the same segments, which is the `B` picture whichever operators drew it |
 | A page not retained hands out without bound | `MAX_VECTOR_BYTES` cuts the items, in painted order, and says so |
 | Clustering joins a whole page through a frame or a background | A page frame is a drawing of its own; FT-26.3 holds one |
-| Clustering is quadratic | A sweep with an interval tree compares only the boxes that meet; MS-04's analysis group times a page of 5 000 paths (FT-26.4) |
+| Clustering is quadratic | The sweep joins what meets without naming the pairs, and a test holds it to fifty thousand boxes on one another; MS-04's analysis group times a page of 5 000 paths (FT-26.4) |
 | A width read in the wrong space | The recorded user-space values travel with their CTM; `page_width` is a convenience that states its approximation |

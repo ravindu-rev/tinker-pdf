@@ -88,19 +88,19 @@
 //! The answer is a union-find over item indices, each union keeping the
 //! lower index as the root, so no hashing and no order of pairing decides
 //! it: a drawing's items are in item order, its box is the union of their
-//! `visible` boxes, and drawings are listed by their first item. The pairs
-//! are found by a sweep over the padded boxes sorted by their left edge, ties
-//! by index, that keeps the boxes whose right edge it has not passed in an
-//! interval tree on their vertical extent — a segment tree over the edges'
-//! ranks beside an ordered set of the boxes' lower edges — so each box is
-//! compared with the kept boxes it meets and no others: `O(n log n)` and the
-//! pairs that meet, never every pair. Every comparison is of the boxes' own numbers, as ranks in their
-//! sorted order, and every number is a recorded one, a minimum, a maximum,
-//! or one sum with the padding, so the drawings are the same on every
-//! target.
+//! `visible` boxes, and drawings are listed by their first item. What meets
+//! is found by a sweep over the padded boxes sorted by their left edge, ties
+//! by index, that holds the boxes it has come to in a segment tree on their
+//! vertical extent. A box is not joined with every box it meets, which on a
+//! page whose items all lie on one another would be every pair of them: the
+//! boxes one node of the tree holds lie on one another, so the one that goes
+//! on farthest speaks for them, and a node knows when everything held under
+//! it is one figure already. The sweep's work is `O(n log n)` whatever meets,
+//! and what it holds is a few numbers a box. Every comparison is of the boxes'
+//! own numbers, as ranks in their sorted order, and every number is a recorded
+//! one, a minimum, a maximum, or one sum with the padding, so the drawings are
+//! the same on every target.
 
-use std::cmp::Reverse;
-use std::collections::{BTreeSet, BinaryHeap};
 use std::sync::Arc;
 
 pub use tinker_pdf_content::{ColorFamily, GroupSpace, LineCap, LineJoin, PathSegment};
@@ -1036,9 +1036,7 @@ pub(crate) fn drawings(page: &VectorPage, crop: Extent) -> Vec<Drawing> {
     }
 
     let mut parent: Vec<usize> = (0..count).collect();
-    for (a, b) in meeting_pairs(&parts) {
-        join(&mut parent, a, b);
-    }
+    join_what_meets(&parts, &mut parent);
 
     let mut drawing_of: Vec<Option<usize>> = vec![None; count];
     let mut out: Vec<Drawing> = Vec::new();
@@ -1100,14 +1098,13 @@ fn join(parent: &mut [usize], a: usize, b: usize) {
     }
 }
 
-/// Every pair of `boxes` — each an item's index and its padded box — whose
-/// boxes meet, edges included, as their items' indices: the sweep the module
-/// documentation's *Drawings* describes. Each meeting pair is named once, by
-/// the box the sweep meets second, and no pair that does not meet is.
-fn meeting_pairs(boxes: &[Padded]) -> Vec<(usize, usize)> {
+/// Joins in `parent` the sets of every two of `boxes`, each an item's index
+/// and its padded box, that meet, edges included: the sweep the module
+/// documentation's *Drawings* describes.
+fn join_what_meets(boxes: &[Padded], parent: &mut [usize]) {
     // Every edge as its rank among the edges of its axis: comparisons of
-    // ranks are comparisons of the numbers, and the ranks are what the
-    // ordered structures keep.
+    // ranks are comparisons of the numbers, and the ranks are what the tree
+    // is over.
     let ranks = |edges: &mut Vec<f64>| {
         edges.sort_by(f64::total_cmp);
         edges.dedup();
@@ -1121,134 +1118,158 @@ fn meeting_pairs(boxes: &[Padded]) -> Vec<(usize, usize)> {
             .binary_search_by(|edge| edge.total_cmp(&value))
             .unwrap_or_else(|at| at)
     };
-    let ranked: Vec<(usize, usize, usize, usize)> = boxes
+    let mut arrivals: Vec<Arrival> = boxes
         .iter()
-        .map(|(_, b)| {
-            (
-                rank(&xs, b.0),
-                rank(&ys, b.1),
-                rank(&xs, b.2),
-                rank(&ys, b.3),
-            )
+        .map(|(item, b)| Arrival {
+            left: rank(&xs, b.0),
+            item: *item,
+            right: rank(&xs, b.2),
+            bottom: rank(&ys, b.1),
+            top: rank(&ys, b.3),
         })
         .collect();
+    crate::sort::by_key(&mut arrivals, |new| (new.left, new.item));
 
-    let mut order: Vec<usize> = (0..boxes.len()).collect();
-    order.sort_by_key(|at| (ranked[*at].0, boxes[*at].0));
-
-    let mut pairs = Vec::new();
-    let mut stabbing = Stabbing::new(ys.len());
-    let mut lower_edges: BTreeSet<(usize, usize)> = BTreeSet::new();
-    let mut leaving: BinaryHeap<Reverse<(usize, usize)>> = BinaryHeap::new();
-    let mut met = Vec::new();
-    for at in order {
-        let (left, bottom, _, top) = ranked[at];
-        // Boxes whose right edge lies before this one's left are passed.
-        while let Some(Reverse((right, gone))) = leaving.peek().copied() {
-            if right >= left {
-                break;
-            }
-            leaving.pop();
-            let (_, low, _, high) = ranked[gone];
-            stabbing.remove(low, high, gone);
-            lower_edges.remove(&(low, gone));
-        }
-        // A kept box meets this one's vertical extent where it holds its
-        // bottom edge, or where its own bottom edge lies above that and at
-        // or below the top: two cases that never both hold.
-        met.clear();
-        stabbing.stab(bottom, &mut met);
-        met.extend(
-            lower_edges
-                .range((bottom + 1, 0)..)
-                .take_while(|(low, _)| *low <= top)
-                .map(|(_, kept)| *kept),
-        );
-        pairs.extend(met.iter().map(|kept| (boxes[*kept].0, boxes[at].0)));
-        stabbing.insert(bottom, top, at);
-        lower_edges.insert((bottom, at));
-        leaving.push(Reverse((ranked[at].2, at)));
+    let mut swept = Swept::new(ys.len());
+    for new in &arrivals {
+        swept.add(new, parent);
     }
-    pairs
 }
 
-/// The kept boxes' vertical extents, as a segment tree over the ranks of the
-/// edges (`docs/design/vector-data.md`'s interval tree): each extent is held
-/// at the nodes that cover it exactly, at most two a level, so the extents
-/// holding a rank are those on the one path from the root to its leaf, each
-/// there once.
-struct Stabbing {
+/// A box as the sweep comes to it: its item, and its edges as their ranks.
+struct Arrival {
+    left: usize,
+    item: usize,
+    right: usize,
+    bottom: usize,
+    top: usize,
+}
+
+/// A box the sweep has come to: how far it goes on, as the rank of its right
+/// edge, and its item. The greater of two goes on farther.
+type Reach = Option<(usize, usize)>;
+
+/// The boxes the sweep has come to, as a segment tree over the ranks of their
+/// horizontal edges (`docs/design/vector-data.md`): a box is held at the nodes
+/// whose ranks its extent covers and whose parent's it does not, at most two a
+/// level.
+///
+/// Two boxes that hold one rank, and whose right edges the sweep has not
+/// passed, meet, for both are where the sweep stands. So all that a node holds
+/// is of one set, as each was joined with what the node held when it came, and
+/// the box that goes on farthest speaks for the others: when the sweep passes
+/// it, it has passed them all.
+struct Swept {
     /// How many ranks there are.
     size: usize,
-    /// Each node's extents, by their boxes' positions, the root first and a
-    /// node's children at twice and twice and one more its position.
-    nodes: Vec<BTreeSet<usize>>,
+    /// The nodes, the root first and a node's children at twice and twice and
+    /// one more its position.
+    nodes: Vec<Node>,
 }
 
-impl Stabbing {
+/// What [`Swept`] knows of the boxes held at one node and at those under it.
+#[derive(Clone, Copy, Default)]
+struct Node {
+    /// The box that goes on farthest of those held at the node itself.
+    here: Reach,
+    /// The same of those held here or under it.
+    within: Reach,
+    /// Whether those of them that the sweep has not passed are known to be of
+    /// one set. It stays so until another box comes to be held under the node.
+    joined: bool,
+}
+
+impl Swept {
     /// A tree over `size` ranks holding nothing.
-    fn new(size: usize) -> Stabbing {
-        Stabbing {
+    fn new(size: usize) -> Swept {
+        Swept {
             size,
-            nodes: vec![BTreeSet::new(); 4 * size.max(1)],
+            nodes: vec![Node::default(); 4 * size.max(1)],
         }
     }
 
-    /// Holds `id`'s extent, ranks `low` to `high`.
-    fn insert(&mut self, low: usize, high: usize, id: usize) {
-        self.cover(1, 0, self.size.saturating_sub(1), low, high, id, true);
+    /// Joins `new` with every box it meets, and holds it.
+    fn add(&mut self, new: &Arrival, parent: &mut [usize]) {
+        self.place(new, 1, 0, self.size.saturating_sub(1), parent);
     }
 
-    /// Lets go of `id`'s extent, ranks `low` to `high`.
-    fn remove(&mut self, low: usize, high: usize, id: usize) {
-        self.cover(1, 0, self.size.saturating_sub(1), low, high, id, false);
-    }
-
-    /// Adds or takes `id` at every node whose ranks, `from` to `to`, lie
-    /// inside `low` to `high` and whose parent's do not.
-    #[allow(clippy::too_many_arguments, reason = "one recursion's state")]
-    fn cover(
-        &mut self,
-        node: usize,
-        from: usize,
-        to: usize,
-        low: usize,
-        high: usize,
-        id: usize,
-        add: bool,
-    ) {
-        if high < from || to < low || node >= self.nodes.len() {
+    /// Joins `new` with what it meets of the boxes held at `node`, whose ranks
+    /// are `from` to `to`, and under it, and holds it at those of these nodes
+    /// that it covers.
+    fn place(&mut self, new: &Arrival, node: usize, from: usize, to: usize, parent: &mut [usize]) {
+        if new.top < from || to < new.bottom || node >= self.nodes.len() {
             return;
         }
-        if low <= from && to <= high {
-            if add {
-                self.nodes[node].insert(id);
-            } else {
-                self.nodes[node].remove(&id);
-            }
+        if new.bottom <= from && to <= new.top {
+            self.gather(new, node, parent);
+            let reach = Some((new.right, new.item));
+            let held = &mut self.nodes[node];
+            held.here = held.here.max(reach);
+            held.within = held.within.max(reach);
+            held.joined = true;
             return;
+        }
+        if let Some(item) = ahead(self.nodes[node].here, new.left) {
+            join(parent, new.item, item);
         }
         let middle = from + (to - from) / 2;
-        self.cover(2 * node, from, middle, low, high, id, add);
-        self.cover(2 * node + 1, middle + 1, to, low, high, id, add);
+        self.place(new, 2 * node, from, middle, parent);
+        self.place(new, 2 * node + 1, middle + 1, to, parent);
+        self.sum_up(node, new.left, parent);
     }
 
-    /// Appends every held extent that holds `rank` to `out`.
-    fn stab(&self, rank: usize, out: &mut Vec<usize>) {
-        let (mut node, mut from, mut to) = (1, 0, self.size.saturating_sub(1));
-        while node < self.nodes.len() && from <= rank && rank <= to {
-            out.extend(self.nodes[node].iter().copied());
-            if from == to {
-                break;
-            }
-            let middle = from + (to - from) / 2;
-            if rank <= middle {
-                (node, to) = (2 * node, middle);
-            } else {
-                (node, from) = (2 * node + 1, middle + 1);
-            }
+    /// Joins `new` with every box held at `node` and under it that the sweep
+    /// has not passed: a node whose boxes are one set already is asked for one
+    /// of them, and any other is one from here on.
+    fn gather(&mut self, new: &Arrival, node: usize, parent: &mut [usize]) {
+        let Some(held) = self.nodes.get(node).copied() else {
+            return;
+        };
+        let Some(farthest) = ahead(held.within, new.left) else {
+            return;
+        };
+        join(parent, new.item, farthest);
+        if held.joined {
+            return;
         }
+        if let Some(item) = ahead(held.here, new.left) {
+            join(parent, new.item, item);
+        }
+        self.gather(new, 2 * node, parent);
+        self.gather(new, 2 * node + 1, parent);
+        self.nodes[node].joined = true;
     }
+
+    /// Reads again what `node` knows of the nodes under it, with the sweep at
+    /// the rank `left`.
+    fn sum_up(&mut self, node: usize, left: usize, parent: &mut [usize]) {
+        let under = |at: usize| self.nodes.get(at).copied().unwrap_or_default();
+        let (here, low, high) = (self.nodes[node].here, under(2 * node), under(2 * node + 1));
+        let mut set = None;
+        let mut joined = true;
+        for (reach, one) in [
+            (here, true),
+            (low.within, low.joined),
+            (high.within, high.joined),
+        ] {
+            let Some(item) = ahead(reach, left) else {
+                continue;
+            };
+            let root = root_of(parent, item);
+            joined &= one && *set.get_or_insert(root) == root;
+        }
+        let held = &mut self.nodes[node];
+        held.within = here.max(low.within).max(high.within);
+        held.joined = joined;
+    }
+}
+
+/// The item of `reach`, unless its right edge lies before the rank `left`,
+/// where the sweep stands.
+fn ahead(reach: Reach, left: usize) -> Option<usize> {
+    reach
+        .filter(|(right, _)| *right >= left)
+        .map(|(_, item)| item)
 }
 
 /// An appearance is read through the device as the page's content is: the
@@ -1627,19 +1648,75 @@ mod tests {
         assert_eq!(device.budget, MAX_VECTOR_BYTES);
     }
 
-    /// **The sweep finds exactly the pairs that meet** (FT-26.3): over boxes
-    /// on a coarse lattice, so that many share an edge, a corner or a whole
-    /// side, and some are lines or points, the sweep's pairs are every pair
-    /// whose boxes meet, edges included, each once, and no other — the pairs
-    /// comparing every box with every other finds.
+    /// The set each of `boxes` is in once those that meet are joined, as its
+    /// lowest item, in the order of the boxes: by the sweep, and by comparing
+    /// every box with every other.
+    fn sets_of(boxes: &[Padded]) -> (Vec<usize>, Vec<usize>) {
+        let items = boxes.iter().map(|(item, _)| item + 1).max().unwrap_or(0);
+        let read = |mut parent: Vec<usize>| -> Vec<usize> {
+            let sets = boxes.iter().map(|(item, _)| root_of(&mut parent, *item));
+            sets.collect()
+        };
+        let mut swept: Vec<usize> = (0..items).collect();
+        join_what_meets(boxes, &mut swept);
+        let mut every: Vec<usize> = (0..items).collect();
+        for (i, (a, x)) in boxes.iter().enumerate() {
+            for (b, y) in &boxes[i + 1..] {
+                if x.0 <= y.2 && y.0 <= x.2 && x.1 <= y.3 && y.1 <= x.3 {
+                    join(&mut every, *a, *b);
+                }
+            }
+        }
+        (read(swept), read(every))
+    }
+
+    /// **The sweep joins exactly what meets** (FT-26.3): over boxes on a coarse
+    /// lattice, so that many share an edge, a corner or a whole side, and some
+    /// are lines or points, the sets are those of comparing every box with
+    /// every other. Two boxes at every place that they can have to each other
+    /// are one set where they meet, edges included, and two where they do not;
+    /// thousands of small crowds hold what joins only through others, and what
+    /// is between two of them or was there before them; and the greater ones
+    /// a tree of many levels.
     #[test]
-    fn the_sweep_finds_exactly_the_pairs_that_meet() {
+    fn the_sweep_joins_exactly_what_meets() {
+        let spans: Vec<(f64, f64)> = (0..5_u8)
+            .flat_map(|from| (from..5).map(move |to| (f64::from(from), f64::from(to))))
+            .collect();
+        let mut met = 0;
+        for x in &spans {
+            for y in &spans {
+                for across in &spans {
+                    for up in &spans {
+                        let boxes = [
+                            (0, (x.0, y.0, x.1, y.1)),
+                            (1, (across.0, up.0, across.1, up.1)),
+                        ];
+                        let (swept, every) = sets_of(&boxes);
+                        assert_eq!(swept, every, "{boxes:?}");
+                        met += usize::from(swept == [0, 0]);
+                    }
+                }
+            }
+        }
+        // Of the spans of five places, two meet in 155 of their 225 orders.
+        assert_eq!(met, 155 * 155);
+
         let mut state = 0x2603_u32;
         let mut next = |below: u32| {
             state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
             f64::from((state >> 16) % below)
         };
-        for (count, side) in [(0usize, 1u32), (1, 4), (40, 6), (300, 40), (300, 4)] {
+        let small = (0..6_000).map(|n| (3 + n % 10, [2, 3, 6, 9][n % 4]));
+        let great = [
+            (0usize, 1u32),
+            (1, 4),
+            (40, 6),
+            (300, 40),
+            (300, 4),
+            (900, 9),
+        ];
+        for (count, side) in small.chain(great) {
             let boxes: Vec<Padded> = (0..count)
                 .map(|index| {
                     let (x, y) = (next(side * 4), next(side * 4));
@@ -1649,21 +1726,47 @@ mod tests {
                     (index * 3 + 1, (x, y, x + w, y + h))
                 })
                 .collect();
-            let mut swept: Vec<(usize, usize)> = meeting_pairs(&boxes)
-                .into_iter()
-                .map(|(a, b)| (a.min(b), a.max(b)))
-                .collect();
-            swept.sort_unstable();
-            let mut every = Vec::new();
-            for (i, (a, x)) in boxes.iter().enumerate() {
-                for (b, y) in &boxes[i + 1..] {
-                    if x.0 <= y.2 && y.0 <= x.2 && x.1 <= y.3 && y.1 <= x.3 {
-                        every.push((*a.min(b), *a.max(b)));
-                    }
+            let (swept, every) = sets_of(&boxes);
+            assert_eq!(swept, every, "{boxes:?}");
+        }
+    }
+
+    /// **What meets is joined in the time and the room of the boxes, not of
+    /// the pairs of them**: fifty thousand boxes on one another, as many that
+    /// lie across one another as a net does, as many of which each tall one
+    /// passes all the long ones, and as many that touch only the next, are one
+    /// set each. In the first of them more than a thousand million pairs meet.
+    #[test]
+    fn a_crowd_of_boxes_is_joined_without_its_pairs() {
+        /// The box of an item by its number and how many there are.
+        type Shape = fn(f64, f64) -> Extent;
+
+        const MANY: usize = 50_000;
+        let at = |n: usize| n as f64;
+        let shapes: [(&str, Shape); 4] = [
+            ("on one another", |n, all| (n, n, all + n, all + n)),
+            ("a net", |n, all| {
+                if n % 2.0 == 0.0 {
+                    (0.0, n, all, n)
+                } else {
+                    (n, 0.0, n, all)
                 }
-            }
-            every.sort_unstable();
-            assert_eq!(swept, every, "{count} boxes on a lattice of {side}");
+            }),
+            ("passed by tall ones", |n, all| {
+                if n < all / 2.0 {
+                    (0.0, 3.0 * n, 9.0 * all, 3.0 * n + 1.0)
+                } else {
+                    (3.0 * n, 0.0, 3.0 * n + 1.0, 3.0 * all)
+                }
+            }),
+            ("a chain", |n, _| (n, n, n + 1.0, n + 1.0)),
+        ];
+        for (name, shape) in shapes {
+            let boxes: Vec<Padded> = (0..MANY).map(|n| (n, shape(at(n), at(MANY)))).collect();
+            let mut parent: Vec<usize> = (0..MANY).collect();
+            join_what_meets(&boxes, &mut parent);
+            let apart = (0..MANY).filter(|n| root_of(&mut parent, *n) != 0).count();
+            assert_eq!(apart, 0, "{name}");
         }
     }
 

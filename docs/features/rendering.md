@@ -2809,16 +2809,17 @@ round the page does not make the page one figure. The answer is a union-find
 over item indices keeping the lower index as each set's root, so no hashing
 and no order of pairing decides it; a `Drawing` holds its items in item order
 and the union of their `visible` boxes, and drawings are listed by their first
-item. The pairs are found by a sweep over the padded boxes sorted by their
-left edge, ties by index, that keeps the boxes whose right edge it has not
-passed in an interval tree on their vertical extent — a segment tree over the
-ranks of the edges for the boxes holding a box's lower edge, beside an
-ordered set of the boxes' lower edges for those starting inside its extent —
-so each box is compared with the kept boxes it meets and no others,
-`O(n log n)` and the pairs that meet, never every pair. Every comparison is of
-the boxes' own numbers as ranks in their sorted order, each a recorded number,
-a minimum, a maximum or one sum with the padding, so the drawings are the same
-on every target.
+item. What meets is found by a sweep over the padded boxes sorted by their
+left edge, ties by index, that holds the boxes it has come to in a segment tree
+on their vertical extent, over the ranks of the edges. It names no pairs, which
+on a page whose items all lie on one another would be every pair of them: the
+boxes one node of the tree holds lie on one another wherever the sweep stands,
+so the one that goes on farthest speaks for them, and a node knows when
+everything held under it is one figure already and is asked for one box alone.
+The work is `O(n log n)` whatever meets, and what is held a few numbers a box.
+Every comparison is of the boxes' own numbers as ranks in their sorted order,
+each a recorded number, a minimum, a maximum or one sum with the padding, so the
+drawings are the same on every target.
 
 **Anti-aliasing off.** `RenderOptions::antialias` is on by default; off, every
 pixel of every shape is wholly covered or not covered at all. It is one
@@ -4567,9 +4568,12 @@ walk as it stops a replay, and a host may stop stepping and drop the render
   diagram's edge and one far from it, a background and a page-wide frame each
   a drawing of its own beside the diagrams inside them, a frame too small to
   be one, and a clip, a hidden fill and a fill clipped away taking no part;
-  `src/vector.rs`'s `the_sweep_finds_exactly_the_pairs_that_meet` holds the
-  sweep's pairs to every pair compared with every other, over boxes on coarse
-  lattices that share edges, corners and sides, and
+  `src/vector.rs`'s `the_sweep_joins_exactly_what_meets` holds the sweep's
+  sets to those of comparing every box with every other, over two boxes at
+  every place they can have to each other and over crowds of them on coarse
+  lattices that share edges, corners and sides,
+  `a_crowd_of_boxes_is_joined_without_its_pairs` its room to the boxes' own
+  where tens of thousands lie on or across one another, and
   `drawings_are_listed_by_their_first_item` the order and the boxes; and
   `determinism.rs`'s `vector_data_is_stable_across_targets` pins a page's
   items and drawings on every target.
