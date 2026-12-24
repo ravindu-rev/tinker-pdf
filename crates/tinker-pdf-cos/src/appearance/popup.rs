@@ -13,6 +13,7 @@ use crate::text_string::parse_date;
 use super::entries::{color_or, name_of, text_in};
 use super::icons::NOTE;
 use super::paint::{boxed, contrast, inset, op};
+use super::rich::RichText;
 use super::text::{paragraphs, style_of, Quadding, Setting, CAPITAL, RISE};
 use super::typeface::Text;
 use super::Look;
@@ -28,7 +29,9 @@ const TEXT: f64 = 9.0;
 const MARGIN: f64 = 4.0;
 
 /// The window: the title bar in `/C` with `/T` at its left and `/M` at its
-/// right, and `/Contents` under it, each the parent's (Table 183).
+/// right, and `/Contents` under it, each the parent's (Table 183). `/RC`, which
+/// "shall be displayed in the pop-up window" (Table 170), is there in its place,
+/// where it is one that can be set.
 ///
 /// `None` for an entry that is malformed, and for text the face has no
 /// character for.
@@ -41,7 +44,7 @@ pub(super) fn window(doc: &dyn Resolve, popup: &Dict, rect: Rect, look: &mut Loo
     let ground = color_or(doc, note, NOTE).ok()?.unwrap_or([1.0; 3]);
     let face = style_of(doc, popup)?.face;
     let one = |text: &str| face.text(paragraphs(text).next().unwrap_or(""));
-    let (title, date, note) = (one(&title)?, one(&date)?, face.text(&contents)?);
+    let (title, date) = (one(&title)?, one(&date)?);
 
     let bar = BAR.min((rect.y1 - rect.y0) / 3.0);
     let foot = rect.y1 - bar;
@@ -110,13 +113,23 @@ pub(super) fn window(doc: &dyn Resolve, popup: &Dict, rect: Rect, look: &mut Loo
         x1: rect.x1 - MARGIN,
         y1: foot - MARGIN,
     };
-    if !contents.is_empty() && frame.x1 > frame.x0 && frame.y1 > frame.y0 {
-        let setting = Setting {
-            face: &face,
-            size: TEXT,
-            color: [0.0; 3],
-            quadding: Quadding::Left,
-        };
+    let has_room = frame.x1 > frame.x0 && frame.y1 > frame.y0;
+    let setting = Setting {
+        face: &face,
+        size: TEXT,
+        color: [0.0; 3],
+        quadding: Quadding::Left,
+    };
+    let rich = RichText::of(doc, note, b"RC").filter(|rich| !rich.is_plain(&contents, ""));
+    let rich = rich.filter(|_| has_room);
+    let set = rich.and_then(|rich| rich.in_a_box(&contents, &setting, frame, &mut look.objects));
+    if let Some(set) = set {
+        set.write_apart(doc, frame, look);
+        return face.finish(look);
+    }
+    let note = face.text(&contents)?;
+    if !contents.is_empty() && has_room {
+        let out = &mut look.out;
         out.extend_from_slice(b"q\n");
         boxed(out, sheet);
         out.extend_from_slice(b"W n\n");

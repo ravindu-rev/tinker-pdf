@@ -289,7 +289,7 @@ pub(super) fn line(doc: &dyn Resolve, annotation: &Dict, look: &mut Look) -> Opt
     ending(out, first, p1, (-along.0, -along.1), along, &paint);
     ending(out, last, p2, along, along, &paint);
     if let Some(caption) = caption {
-        caption.write(look)?;
+        caption.write(doc, look)?;
     }
     Some(())
 }
@@ -423,7 +423,7 @@ pub(super) fn polygon(
         } else {
             caption.over(&track.longest_side(), paint.width)
         };
-        placed.write(look)?;
+        placed.write(doc, look)?;
     }
     Some(())
 }

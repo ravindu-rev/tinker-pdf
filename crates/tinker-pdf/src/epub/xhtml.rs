@@ -65,7 +65,7 @@ pub use tinker_pdf_cos::MATHML_NAMESPACE;
 /// the sibling links are filled in as the tree is built. Selector matching asks
 /// for them once per candidate rule per element, which for a real book is the
 /// hot loop of the whole reader.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Node {
     /// The local name, without a prefix.
     pub name: String,

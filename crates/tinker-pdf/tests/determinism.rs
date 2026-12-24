@@ -15388,7 +15388,7 @@ fn every_type_of_field_is_the_same_on_every_target() {
 }
 
 /// What [`a_rich_text_is_drawn_the_same_on_every_target`] hashes.
-const RICH_TEXT: &str = "189b46708de86966ca39623183a91682d5bc9f3f5c804445cc61e89f19600d8e";
+const RICH_TEXT: &str = "6f78a8a8fe1ae9742345e372625e984804346dc741424b637367c6911f89381f";
 
 /// A page whose document has a form with one font, `/Se`, Liberation Serif whole.
 fn page_of_a_form_with_a_font() -> Vec<u8> {
@@ -15423,10 +15423,11 @@ fn page_of_a_form_with_a_font() -> Vec<u8> {
 
 /// **A rich text is drawn the same on every target** (AN-16.2b): a text box whose text is as
 /// large as all of it fits, in the font that its form has, justified and at the right, a run
-/// of it raised, one underlined in another colour and a paragraph seen through. What it
-/// holds is the size that the lines' lengths choose, the lines themselves, and how the page
+/// of it raised, one underlined in another colour and a paragraph seen through; and a line
+/// whose caption is in lines of its own (AN-16.2c), at a slope. What it holds is the size that
+/// the lines' lengths choose, the lines themselves, where a caption's are, and how the page
 /// they are set on becomes the look; the file is hashed, and its pixels. Before it hashes, it
-/// holds that the size is one that was chosen, and that the look is read as the text is.
+/// holds that the size is one that was chosen, and that each look is read as its text is.
 #[test]
 fn a_rich_text_is_drawn_the_same_on_every_target() {
     use tinker_pdf::{annotate, Annotation, AnnotationPayload, RichText, WarningKind};
@@ -15449,6 +15450,18 @@ fn a_rich_text_is_drawn_the_same_on_every_target() {
         *default_style = Some("line-height:1.1".to_owned());
     }
     annotate::add(&mut editor, 0, &text_box).expect("it is added");
+    let mut line = Annotation::line((20.0, 105.0), (220.0, 115.0));
+    line.contents = Some("From To to We".to_owned());
+    line.rich_text = Some(RichText::Text(
+        "<body xmlns=\"http://www.w3.org/1999/xhtml\" style=\"font:7pt 'Liberation Serif'\">\
+         <p>From <span style=\"color:#A02020;font-size:9pt\">To</span> to We</p>\
+         <p>12 AVAST</p></body>"
+            .to_owned(),
+    ));
+    if let AnnotationPayload::Line { caption, .. } = &mut line.payload {
+        *caption = true;
+    }
+    annotate::add(&mut editor, 0, &line).expect("it is added");
     let warnings = document.warnings();
     let faults = warnings.iter();
     let mut faults = faults.filter(|warning| matches!(warning.kind, WarningKind::RichText(_)));
@@ -15470,6 +15483,8 @@ fn a_rich_text_is_drawn_the_same_on_every_target() {
         sizes.iter().copied().fold(0.0, f64::max),
     );
     assert!(4.0 < least && most < 18.0, "{least} to {most}");
+    let caption = page.annotation_text(1).expect("it is drawn");
+    assert_eq!(caption.plain_text().trim_end(), "From To to We\n12 AVAST");
 
     let bitmap = page.render(&RenderOptions {
         scale: 2.0,

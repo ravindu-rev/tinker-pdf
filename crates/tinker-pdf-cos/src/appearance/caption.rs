@@ -7,6 +7,7 @@ use crate::resolve::Resolve;
 
 use super::entries::{flag_in, name_of, numbers_of, text_in, Entry, Malformed};
 use super::paint::{op, unit, Point};
+use super::rich::{Laid, RichText};
 use super::text::{block_of, style_of, Quadding, Setting, CAPITAL, FALL, LEADING, RISE};
 use super::typeface::{Text, Typeface};
 use super::Look;
@@ -23,15 +24,26 @@ const UPRIGHT: f64 = 1e-3;
 
 /// A caption, read.
 pub(super) struct Caption<'d> {
-    face: Typeface<'d>,
+    words: Words<'d>,
+    /// How large its letters are: the largest on its first line, and those on its last.
     size: f64,
-    color: [f64; 3],
-    /// Its lines, each centred over the one below.
-    lines: Vec<Text>,
+    size_of_last: f64,
     /// `/CP /Top`.
     on_top: bool,
     /// `/CO`: how far it is moved, to the right and up as it reads.
     moved: Point,
+}
+
+/// What a caption says, its lines each centred over the one below.
+enum Words<'d> {
+    /// Lines of one style.
+    Plain {
+        face: Box<Typeface<'d>>,
+        color: [f64; 3],
+        lines: Vec<Text>,
+    },
+    /// A rich text in lines of its own.
+    Rich(Box<Laid>),
 }
 
 /// A caption where its line has it.
@@ -96,29 +108,50 @@ impl<'d> Caption<'d> {
         }
     }
 
-    /// The words of `/Contents`, to stand on top of a line, in the colour that `/DA`
-    /// says or in `ink`.
+    /// The words of `/RC` over what `/DA` says, or in `ink` where neither has a colour, or
+    /// where there are none, or none that can be set, those of `/Contents` in the style of the
+    /// `/DA`; to stand on top of a line.
     ///
-    /// `None` where there are none, where there is no colour to write them in, and
-    /// where its face has no character for one of them.
+    /// `None` where there are none in either, where there is no colour to write them in, and
+    /// where the face of `/Contents` has no character for one of them.
     fn said(doc: &'d dyn Resolve, annotation: &Dict, ink: Option<[f64; 3]>) -> Entry<Self> {
         let text = text_in(doc, annotation, b"Contents")?.unwrap_or_default();
+        let rich = RichText::of(doc, annotation, b"RC").filter(|rich| !rich.is_plain(&text, ""));
         let lines = block_of(&text);
-        let Some(style) = style_of(doc, annotation).filter(|_| !lines.is_empty()) else {
+        let has_words = !lines.is_empty() || rich.is_some();
+        let Some(style) = style_of(doc, annotation).filter(|_| has_words) else {
             return Ok(None);
         };
-        let lines: Option<Vec<Text>> = lines
-            .into_iter()
-            .map(|line| style.face.text(line))
-            .collect();
-        let Some(lines) = lines else {
+        let Some(color) = style.color.or(ink) else {
             return Ok(None);
         };
-        Ok(style.color.or(ink).map(|color| Self {
-            face: style.face,
-            size: if style.size > 0.0 { style.size } else { SIZE },
+        let size = if style.size > 0.0 { style.size } else { SIZE };
+        let setting = Setting {
+            face: &style.face,
+            size,
             color,
-            lines,
+            quadding: Quadding::Centred,
+        };
+        let rich = rich.and_then(|rich| rich.in_its_own_lines(&text, &setting));
+        let (words, size, size_of_last) = match rich {
+            Some(laid) => {
+                let sizes = (laid.first.size, laid.last.size);
+                (Words::Rich(Box::new(laid)), sizes.0, sizes.1)
+            }
+            None => {
+                let lines = lines.into_iter().map(|line| style.face.text(line));
+                let lines: Option<Vec<Text>> = lines.collect();
+                let Some(lines) = lines.filter(|lines| !lines.is_empty()) else {
+                    return Ok(None);
+                };
+                let face = Box::new(style.face);
+                (Words::Plain { face, color, lines }, size, size)
+            }
+        };
+        Ok(Some(Self {
+            words,
+            size,
+            size_of_last,
             on_top: true,
             moved: (0.0, 0.0),
         }))
@@ -126,26 +159,43 @@ impl<'d> Caption<'d> {
 
     /// How wide its widest line is.
     fn width(&self) -> f64 {
-        let lines = self.lines.iter();
-        lines
-            .filter_map(|line| self.face.line(line, self.size))
-            .map(|line| line.length)
-            .fold(0.0, f64::max)
+        match &self.words {
+            Words::Plain { face, lines, .. } => {
+                let lines = lines.iter().filter_map(|line| face.line(line, self.size));
+                lines.map(|line| line.length).fold(0.0, f64::max)
+            }
+            Words::Rich(laid) => laid.size().0,
+        }
     }
 
     /// How far its last baseline is under its first.
     fn under(&self) -> f64 {
-        self.lines.len().saturating_sub(1) as f64 * LEADING * self.size
+        match &self.words {
+            Words::Plain { lines, .. } => {
+                lines.len().saturating_sub(1) as f64 * LEADING * self.size
+            }
+            Words::Rich(laid) => laid.first.baseline - laid.last.baseline,
+        }
     }
 
     /// The box `wide` that its lines are written in, about a point that the first of
     /// their baselines is `first` over.
     fn frame(&self, wide: f64, first: f64) -> Rect {
+        let (y0, y1) = match &self.words {
+            Words::Plain { .. } => (
+                first - self.under() - FALL * self.size,
+                first + RISE * self.size,
+            ),
+            Words::Rich(laid) => {
+                let foot = first - laid.first.baseline;
+                (foot, foot + laid.size().1)
+            }
+        };
         Rect {
             x0: -wide / 2.0,
-            y0: first - self.under() - FALL * self.size,
+            y0,
             x1: wide / 2.0,
-            y1: first + RISE * self.size,
+            y1,
         }
     }
 
@@ -186,7 +236,7 @@ impl<'d> Caption<'d> {
 
     /// How far over a line `width` wide the first baseline of a caption on top of it is.
     fn over_a_line(&self, width: f64) -> f64 {
-        width / 2.0 + CLEAR * self.size + self.under()
+        width / 2.0 + CLEAR * self.size_of_last + self.under()
     }
 
     /// How far over a line the first baseline of a caption about it is: the capitals of
@@ -298,10 +348,21 @@ impl Placed<'_, '_> {
     /// Writes the caption, turned with its line.
     ///
     /// `None` where some of it is joined into a glyph that no font of its text's draws.
-    pub(super) fn write(&self, look: &mut Look) -> Option<()> {
+    pub(super) fn write(&self, doc: &dyn Resolve, look: &mut Look) -> Option<()> {
         let caption = self.caption;
         let (cos, sin) = self.reading;
-        look.lettered.extend(self.corners());
+        let corners = self.corners();
+        look.lettered.extend(corners);
+        let (face, color, lines) = match &caption.words {
+            Words::Plain { face, color, lines } => (face, *color, lines),
+            Words::Rich(laid) => {
+                let [(x, y), ..] = corners;
+                let matrix = [cos, sin, -sin, cos, x, y];
+                let set = laid.drawn(doc, None, matrix, None, &mut look.objects);
+                set.ok()?.write_over(look);
+                return Some(());
+            }
+        };
         let out = &mut look.out;
         out.extend_from_slice(b"q\n");
         op(
@@ -310,21 +371,21 @@ impl Placed<'_, '_> {
             b"cm",
         );
         let setting = Setting {
-            face: &caption.face,
+            face,
             size: caption.size,
-            color: caption.color,
+            color,
             quadding: Quadding::Centred,
         };
         setting.write(out, self.frame, |each| {
-            let lines = caption.lines.iter();
-            for line in lines.filter_map(|line| caption.face.line(line, caption.size)) {
+            let lines = lines.iter();
+            for line in lines.filter_map(|line| face.line(line, caption.size)) {
                 if !each(&line) {
                     break;
                 }
             }
         });
         out.extend_from_slice(b"Q\n");
-        caption.face.finish(look)
+        face.finish(look)
     }
 }
 

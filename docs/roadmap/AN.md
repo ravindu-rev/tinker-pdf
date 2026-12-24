@@ -82,18 +82,6 @@ rows. Form JavaScript has its own tier, next.
 | AN-15.7 | build | Invalidated rectangles reported after each change. | `crates/tinker-pdf/src/form_session.rs` (new), `crates/tinker-pdf/tests/form_session.rs` (new) | `invalidated_rectangles_cover_exactly_the_changed_pixels`: for each change, the reported rectangles cover the pixels a render before and after differ in, and no other. | AN-15.6 |
 | AN-15.8 | test | A scripted session over every committed form fixture, a fuzz target of random sessions, and a fingerprint of one session's result. | `crates/tinker-pdf/tests/form_session.rs` (new), `fuzz/fuzz_targets/form_session.rs` (new), `fuzz/Cargo.toml`, `crates/tinker-pdf/tests/determinism.rs` | `a_scripted_session_equals_a_direct_fill`: every committed form ends with the values and appearances a direct fill produces; the fuzz target runs clean; the fingerprint holds on every K-07 target. | AN-15.5, AN-15.7, K-07 |
 
-## AN-16 — Rich text in free text and fields
-
-**Rich text in free text and fields**: `/RC`, `/RV` and `/DS` laid out by the CSS and layout engine
-
-**Exit criterion.** a free text annotation with `/RC` and `/DS` given an `/AP` whose text renders where its layout puts it; each rich-text fixture renders as the same XHTML laid out by the EPUB path at that box
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| AN-16.2c | build | The other looks that show an annotation's words from its `/RC`: a line's caption, which Table 175 has be the text of `/Contents` or of `/RC`, a dimension's (12.5.6.9), and the note in a pop-up's window, which Table 170 has show `/RC`; each with the styles that its text says. | `crates/tinker-pdf-cos/src/appearance/caption.rs`, `crates/tinker-pdf-cos/src/appearance/popup.rs`, `crates/tinker-pdf/src/rich_text/set.rs`, `crates/tinker-pdf/tests/rich_text.rs`, `docs/design/annotation-looks.md`, `docs/features/editing.md` | `rich_captions_and_windows_render_as_their_xhtml`: each fixture renders as the same XHTML laid out by the EPUB path at the place of its caption or in its window, and extracts as written, in both builds. | AN-16.2b |
-
 ## AN-17 — Signature fields through the form layer
 
 **Signature fields through the form layer**: create one empty, sign it (through SG rows), clear it

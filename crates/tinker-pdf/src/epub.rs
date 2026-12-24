@@ -114,7 +114,7 @@ use tinker_pdf_css::property::ImageOrientation as Orienting;
 use tinker_pdf_css::{Budget as CssBudget, Limits as CssLimits, NoImports};
 use tinker_pdf_filters::ImageOrientation;
 use tinker_pdf_layout::{
-    layout_with, Budget as LayoutBudget, FrameKind, Limits as LayoutLimits,
+    layout_with, Budget as LayoutBudget, FrameFragment, FrameKind, Limits as LayoutLimits,
     Options as LayoutOptions, Page as LayoutPage, TextRun, Warning as LayoutWarning,
 };
 use tinker_pdf_svg::Limits as SvgLimits;
@@ -1607,9 +1607,10 @@ impl Composed {
         out
     }
 
-    /// Where the first line in such a box that has letters is: how far above the foot of the
-    /// box the first of the largest letters on it stand, and how large those are, in points.
-    pub(crate) fn first_line(&self) -> Option<(f64, f64)> {
+    /// Where the first line in such a box that has letters is, and the last: how far above the
+    /// foot of the box the first of the largest letters on it stand, and how large those are, in
+    /// points.
+    pub(crate) fn outer_lines(&self) -> Option<[(f64, f64); 2]> {
         let chapter = self.chapters.first()?;
         let page = chapter.pages.first()?;
         let lettered = || {
@@ -1617,21 +1618,23 @@ impl Composed {
             runs.filter(|run| run.text.contains(|c: char| !c.is_whitespace()))
         };
         let highest = lettered().min_by(|a, b| a.y.total_cmp(&b.y))?;
-        // What is highest may be raised over the rest of its line.
-        let mut lines = page.frames.iter().flatten();
-        let line = lines.find(|frame| {
-            let ends = frame.y..=frame.y + frame.height;
-            frame.kind == FrameKind::Line && ends.contains(&highest.y)
-        });
-        let mut largest: Option<&TextRun> = None;
-        for run in lettered() {
-            let is_on_it = line.is_some_and(|line| run.y <= line.y + line.height);
-            if is_on_it && largest.is_none_or(|largest| run.font_size > largest.font_size) {
-                largest = Some(run);
+        let lowest = lettered().max_by(|a, b| a.y.total_cmp(&b.y))?;
+        Some([highest, lowest].map(|outermost| {
+            // What is highest or lowest may be raised or lowered from the rest of its line.
+            let is_on = |frame: &&FrameFragment, run: &TextRun| {
+                (frame.y..=frame.y + frame.height).contains(&run.y)
+            };
+            let mut lines = page.frames.iter().flatten();
+            let line = lines.find(|frame| frame.kind == FrameKind::Line && is_on(frame, outermost));
+            let mut largest: Option<&TextRun> = None;
+            for run in lettered().filter(|run| line.is_some_and(|line| is_on(&line, run))) {
+                if largest.is_none_or(|largest| run.font_size > largest.font_size) {
+                    largest = Some(run);
+                }
             }
-        }
-        let run = largest.unwrap_or(highest);
-        Some((chapter.frame.y(run.y), run.font_size * read::PX_TO_PT))
+            let run = largest.unwrap_or(outermost);
+            (chapter.frame.y(run.y), run.font_size * read::PX_TO_PT)
+        }))
     }
 
     /// Where each element is in such a box.

@@ -41,6 +41,9 @@ pub(crate) struct Setter;
 const BY_FIRST_LETTER: &str = "address, blockquote, body, center, dd, div, dt, h1, h2, h3, h4, \
      h5, h6, li, p, pre, td, th { unicode-bidi: plaintext }";
 
+/// A page that no text fits, which is the least that there is.
+const TO_MEASURE_ON: (f64, f64) = (1.0, 1.0);
+
 /// How far past an edge of its box what fits may go, in points.
 const NEAR: f64 = 1e-6;
 
@@ -59,16 +62,21 @@ impl RichTexts for Setter {
                 return Err(RichTextFault::Undrawn(first_of(run, at)));
             }
         }
-        if let Some(shrunk) = text.shrunk(&composed, smaller, &limits)? {
+        if asked.lines == RichTextLines::Own {
+            text.fit_the_page_to(&composed)?;
+            composed = text.composed(*size, &limits)?;
+        } else if let Some(shrunk) = text.shrunk(&composed, smaller, &limits)? {
             composed = shrunk;
         }
         // What it says may all be in what is not shown.
-        let (baseline, size) = composed.first_line().ok_or(RichTextFault::Empty)?;
+        let ends = composed.outer_lines().ok_or(RichTextFault::Empty)?;
+        let [first, last] = ends.map(|(baseline, size)| RichTextLine { baseline, size });
         let mut builder = DocumentBuilder::new();
         let laid = composed.write(&mut DataUrls(&text.faces), &mut builder, &limits);
         Ok(RichTextSet {
             faults: faults_of(&text.warnings, text.unstretched(), &laid.warnings),
-            first: RichTextLine { baseline, size },
+            first,
+            last,
             page: builder.finish(),
         })
     }
@@ -79,7 +87,8 @@ struct Text<'d> {
     dom: Dom,
     /// What each element of it asks for its letters.
     asks: Vec<Ask>,
-    /// The white space that each element is given, where the text is set on one line.
+    lines: RichTextLines,
+    /// The white space that each element is given, where the lines are broken nowhere.
     white_space: Vec<&'static str>,
     faces: Faces<'d>,
     /// The style sheet, but for the faces and the size.
@@ -122,16 +131,29 @@ impl<'d> Text<'d> {
         if !dom.nodes.iter().any(states_direction) {
             sheet.push_str(BY_FIRST_LETTER);
         }
-        let page = (asked.width, asked.height);
+        let page = match asked.lines {
+            RichTextLines::Own => TO_MEASURE_ON,
+            RichTextLines::Broken | RichTextLines::One => (asked.width, asked.height),
+        };
         let styled = epub::styled(&mut NoResources, NAME, dom, &on(page, &sheet), limits);
         let mut reading = styled.map_err(|_| RichTextFault::Unset)?;
         warn_of_sheets(&reading, &counted, &mut warnings);
-        let mut white_space = Vec::new();
-        if asked.lines == RichTextLines::One {
-            let styles = &reading.styles.styles;
-            if !cut_to_a_line(&mut reading.dom, styles) {
-                return Err(RichTextFault::Empty);
+        let styles = &reading.styles.styles;
+        match asked.lines {
+            RichTextLines::Broken => {}
+            RichTextLines::One => {
+                if !cut_to_a_line(&mut reading.dom, styles) {
+                    return Err(RichTextFault::Empty);
+                }
             }
+            RichTextLines::Own => {
+                if !break_at_line_feeds(&mut reading.dom, styles, limits.layout.max_boxes) {
+                    return Err(RichTextFault::Unset);
+                }
+            }
+        }
+        let mut white_space = Vec::new();
+        if asked.lines != RichTextLines::Broken {
             white_space.extend(styles.iter().map(|style| match style.white_space {
                 WhiteSpace::Pre | WhiteSpace::PreWrap => "pre",
                 WhiteSpace::Normal | WhiteSpace::NoWrap | WhiteSpace::PreLine => "nowrap",
@@ -150,6 +172,7 @@ impl<'d> Text<'d> {
         Ok(Text {
             dom: reading.dom,
             asks,
+            lines: asked.lines,
             white_space,
             faces,
             sheet,
@@ -188,18 +211,24 @@ impl<'d> Text<'d> {
         }
     }
 
-    /// Whether it is set as one line.
-    fn is_one_line(&self) -> bool {
-        !self.white_space.is_empty()
+    /// Makes its page as large as `composed`, it laid out in lines that are broken nowhere.
+    fn fit_the_page_to(&mut self, composed: &Composed) -> Result<(), RichTextFault> {
+        let [left, foot, right, top] = composed.overflow();
+        self.page.0 += left + right;
+        self.page.1 += foot + top;
+        match self.page.0.max(self.page.1) > MAX_PAGE_SIDE {
+            true => Err(RichTextFault::Unset),
+            false => Ok(()),
+        }
     }
 
     /// How far `composed`, it laid out, goes past the left, the right, the foot and the head of
     /// its box. How high one line is alters nothing of where it is.
     fn past(&self, composed: &Composed) -> [f64; 4] {
         let [left, foot, right, top] = composed.overflow();
-        let (foot, top) = match self.is_one_line() {
-            true => (0.0, 0.0),
-            false => (foot, top),
+        let (foot, top) = match self.lines {
+            RichTextLines::One => (0.0, 0.0),
+            RichTextLines::Broken | RichTextLines::Own => (foot, top),
         };
         [left, right, foot, top].map(|past| past.max(NEAR))
     }
@@ -413,6 +442,49 @@ fn cut_to_a_line(dom: &mut Dom, styles: &[ComputedStyle]) -> bool {
         }
     }
     has_text
+}
+
+/// Has a `<br>` be where each line feed is in an element of `dom` that keeps those without its
+/// spaces, as its style in `styles` has it: no line that is broken nowhere else would. Says
+/// whether `dom` has no more than `most` elements then.
+fn break_at_line_feeds(dom: &mut Dom, styles: &[ComputedStyle], most: usize) -> bool {
+    for (element, style) in styles.iter().enumerate() {
+        let mut next = dom.nodes.len();
+        let Some(node) = dom.nodes.get_mut(element) else {
+            break;
+        };
+        if style.white_space != WhiteSpace::PreLine {
+            continue;
+        }
+        let feeds = node.children.iter().map(|child| match child {
+            Child::Text(text) => text.matches('\n').count(),
+            Child::Element(_) => 0,
+        });
+        let feeds: usize = feeds.sum();
+        if next.saturating_add(feeds) > most {
+            return false;
+        }
+        for child in std::mem::take(&mut node.children) {
+            let Child::Text(text) = child else {
+                node.children.push(child);
+                continue;
+            };
+            for (at, line) in text.split('\n').enumerate() {
+                if at > 0 {
+                    node.children.push(Child::Element(next));
+                    next += 1;
+                }
+                node.children.push(Child::Text(line.to_owned()));
+            }
+        }
+        let line_break = Node {
+            name: "br".to_owned(),
+            parent: Some(element),
+            ..Node::default()
+        };
+        dom.nodes.extend(std::iter::repeat_n(line_break, feeds));
+    }
+    true
 }
 
 fn asks_of(reading: &Reading, stretches: &[FontStretch]) -> Vec<Ask> {

@@ -48,13 +48,14 @@
 //!   `All` colorant or in process colours.
 //! - `Projection` (ISO 32000-2 12.5.6.24), a stated look: its icon.
 //! - `Line` (12.5.6.7): `/L`, Table 176's endings, Figure 60's leader lines, and
-//!   the caption `/Cap` asks for, a stated look: `/Contents` in the line or on
-//!   top of it.
+//!   the caption `/Cap` asks for, a stated look: `/RC` or `/Contents` in the line
+//!   or on top of it.
 //! - `Square` and `Circle` (12.5.6.8) read `/RD` too.
 //! - `Polygon` and `PolyLine` (12.5.6.9): `/Vertices`, or ISO 32000-2's `/Path`
 //!   in their place, closed and filled for a polygon, open with a line's endings
-//!   for a polyline. One that is a dimension shows its `/Contents`, a stated look:
-//!   in the middle of a polygon, on top of the longest side of a polyline.
+//!   for a polyline. One that is a dimension shows its `/RC` or its `/Contents`, a
+//!   stated look: in the middle of a polygon, on top of the longest side of a
+//!   polyline.
 //! - `Squiggly` (12.5.6.10), the fourth text markup: a zigzag in each quad's
 //!   own frame, at a cost per quad that does not grow with its length.
 //! - `Caret` (12.5.6.11): the typographic caret, filled, inside `/RD`, and a
@@ -63,8 +64,11 @@
 //! - `Ink` (12.5.6.13): each of `/InkList`'s paths, or ISO 32000-2's `/Path` in
 //!   their place, stroked with round caps and joins.
 //! - `FreeText` (12.5.6.6): the box, its border, its text laid out in it, and
-//!   the callout. The text is `/RC` with its styles, set by whoever sets rich
-//!   text for the editor (`rich`), and otherwise `/Contents`.
+//!   the callout.
+//!
+//! Text that `/RC` has is shown with its styles, set by whoever sets rich text for
+//! the editor (`rich`), and where there is none, or none that can be set, it is
+//! `/Contents`: in a text box, a caption and a pop-up's window.
 //!
 //! Text that is not rich is in the font its `/DA` names, and what that does not
 //! draw in the next that does (`typeface`); where nothing draws some of it the
@@ -203,6 +207,9 @@ struct Look {
     /// The corners of the boxes a look placed by its own points sets text in, for
     /// [`extent`], which measures the rest from the content.
     lettered: Vec<Point>,
+    /// What is drawn over that content in coordinates of its own, and so is no part of what is
+    /// measured: a caption's rich text.
+    over: Vec<u8>,
 }
 
 /// A form XObject this module drew, and the indirect objects it brings with it: the
@@ -224,6 +231,47 @@ impl From<StreamData> for Drawn {
     fn from(form: StreamData) -> Drawn {
         let objects = Vec::new();
         Drawn { form, objects }
+    }
+}
+
+/// A form XObject (8.10) of `content` over `rect`, its `/BBox`, whose `/Matrix` is the identity
+/// and whose resources are `named`.
+fn form_of(
+    doc: &dyn Resolve,
+    rect: Rect,
+    content: Vec<u8>,
+    named: Vec<(&'static [u8], Vec<u8>, Object)>,
+) -> StreamData {
+    let mut dict = Dict::new();
+    dict.insert(Name::TYPE, Object::Name(doc.intern(b"XObject")));
+    dict.insert(doc.intern(b"Subtype"), Object::Name(doc.intern(b"Form")));
+    dict.insert(
+        doc.intern(b"BBox"),
+        Object::Array(vec![
+            Object::Real(rect.x0),
+            Object::Real(rect.y0),
+            Object::Real(rect.x1),
+            Object::Real(rect.y1),
+        ]),
+    );
+    // Stated rather than left to default, because a viewer that reads
+    // /Matrix from a previous object's leftovers is a bug that only shows
+    // up in files that omit it.
+    dict.insert(
+        doc.intern(b"Matrix"),
+        Object::Array(vec![
+            Object::Int(1),
+            Object::Int(0),
+            Object::Int(0),
+            Object::Int(1),
+            Object::Int(0),
+            Object::Int(0),
+        ]),
+    );
+    dict.insert(Name::RESOURCES, Object::Dict(resources_of(doc, named)));
+    StreamData {
+        dict,
+        data: content,
     }
 }
 
@@ -250,6 +298,7 @@ impl Look {
     /// and whose `/Matrix` is the identity. `opacity` is 12.5.6.2's, for what
     /// is stroked and for what is filled.
     fn form(mut self, doc: &dyn Resolve, rect: Rect, opacity: Option<(f64, f64)>) -> Drawn {
+        self.out.append(&mut self.over);
         // The opacity is the one graphics state this appearance selects. A
         // highlight already selects it for its blend mode, so the opacity
         // joins that state rather than adding a second.
@@ -281,40 +330,8 @@ impl Look {
                 .insert(0, (b"ExtGState", b"GS0".to_vec(), Object::Dict(state)));
         }
 
-        let mut dict = Dict::new();
-        dict.insert(Name::TYPE, Object::Name(doc.intern(b"XObject")));
-        dict.insert(doc.intern(b"Subtype"), Object::Name(doc.intern(b"Form")));
-        dict.insert(
-            doc.intern(b"BBox"),
-            Object::Array(vec![
-                Object::Real(rect.x0),
-                Object::Real(rect.y0),
-                Object::Real(rect.x1),
-                Object::Real(rect.y1),
-            ]),
-        );
-        // Stated rather than left to default, because a viewer that reads
-        // /Matrix from a previous object's leftovers is a bug that only shows
-        // up in files that omit it.
-        dict.insert(
-            doc.intern(b"Matrix"),
-            Object::Array(vec![
-                Object::Int(1),
-                Object::Int(0),
-                Object::Int(0),
-                Object::Int(1),
-                Object::Int(0),
-                Object::Int(0),
-            ]),
-        );
-        let resources = resources_of(doc, self.resources);
-        dict.insert(Name::RESOURCES, Object::Dict(resources));
-
         Drawn {
-            form: StreamData {
-                dict,
-                data: self.out,
-            },
+            form: form_of(doc, rect, self.out, self.resources),
             objects: self.objects.made,
         }
     }

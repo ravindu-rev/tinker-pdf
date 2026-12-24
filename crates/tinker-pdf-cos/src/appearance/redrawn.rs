@@ -123,7 +123,7 @@ const OF_A_STREAM: [&[u8]; 7] = [
 
 /// What a line's caption is set from (12.5.6.7), and that of a dimension, which one
 /// without a caption does not show.
-const CAPTION: [&[u8]; 3] = [b"Contents", b"DA", b"Lang"];
+const CAPTION: [&[u8]; 5] = [b"Contents", b"RC", b"DS", b"DA", b"Lang"];
 
 /// Whether an annotation has an appearance its dictionary says how to draw, so that one
 /// it has can be out of date: not a widget, whose field's value it shows, nor what no
@@ -504,7 +504,7 @@ mod tests {
 
     /// Annotations of every described subtype, in which between them each entry of its
     /// table shows, or would.
-    const SHOWING: [(&str, &str); 29] = [
+    const SHOWING: [(&str, &str); 32] = [
         ("Text", "/Name /Help"),
         ("FileAttachment", "/Name /Tag"),
         ("Sound", "/Name /Speaker"),
@@ -520,6 +520,10 @@ mod tests {
             "/L [30 30 90 60] /LE [/Circle /None] /LL 9 /LLE 4 /LLO 2",
         ),
         ("Line", "/L [30 30 150 60] /Cap true /Contents (Four)"),
+        (
+            "Line",
+            "/L [30 30 150 60] /Cap true /Contents (Four) /RC (Rich) /DS (color:red)",
+        ),
         ("Polygon", "/Vertices [30 30 90 30 90 90]"),
         (
             "PolyLine",
@@ -532,6 +536,14 @@ mod tests {
         (
             "PolyLine",
             "/Vertices [30 30 90 30 90 90] /IT /PolyLineDimension /Contents (Four)",
+        ),
+        (
+            "Polygon",
+            "/Vertices [30 30 90 30 90 90] /IT /PolygonDimension /RC (Rich) /DS (color:red)",
+        ),
+        (
+            "PolyLine",
+            "/Vertices [30 30 90 30 90 90] /IT /PolyLineDimension /RC (Rich) /DS (color:red)",
         ),
         ("Ink", "/InkList [[30 30 90 90] [40 40]]"),
         ("Caret", "/RD [2 2 2 2]"),

@@ -15,9 +15,9 @@ use tinker_pdf::rich_text::{
     FontStretch, RichTextError, RichTextNode, RichTextStyle, RichTextTree, RichTextWarning,
 };
 use tinker_pdf::{
-    field_flags, Bitmap, Color, Document, DocumentEditor, FillError, HtmlBox, LaidHtml,
-    RenderOptions, RichTextFault, SkippedWidget, TextChar, TextPage, WarningKind, WriteMode,
-    WriteOptions,
+    field_flags, Bitmap, Color, Document, DocumentEditor, FillError, HtmlBox, LaidHtml, ObjRef,
+    RenderOptions, RichTextFault, SkippedWidget, StampPlacement, TextChar, TextPage, WarningKind,
+    WriteMode, WriteOptions,
 };
 use written_support::rewritten;
 
@@ -333,10 +333,16 @@ fn string(text: &str) -> String {
 /// adds it and has it drawn, and what the document says then of its rich text. `objects` are
 /// those from [`FIRST_OBJECT`] on, and the annotation comes after them.
 fn free_text(what: &str, entries: &str, objects: &[Vec<u8>]) -> (Document, Vec<RichTextFault>) {
+    let dict = format!("<< /Type /Annot /Subtype /FreeText {BOX} {entries} >>");
+    annotated(what, &dict, objects)
+}
+
+/// The page with the annotation of `dict` on it, drawn by an editor, over `objects`; and what the
+/// document says then of its rich text.
+fn annotated(what: &str, dict: &str, objects: &[Vec<u8>]) -> (Document, Vec<RichTextFault>) {
     let mut objects = objects.to_vec();
     let annotation = FIRST_OBJECT + objects.len() as u32;
-    let dict = format!("<< /Type /Annot /Subtype /FreeText {BOX} {entries} >>");
-    objects.push(dict.into_bytes());
+    objects.push(dict.as_bytes().to_vec());
     let before = Document::open(page_file(SHEET, "", &objects)).expect("the fixture opens");
     let mut editor = before.editor();
     let dict = unlooked(&editor, annotation);
@@ -448,20 +454,29 @@ const DRAWS_THE_STANDARD_FONTS: bool =
 fn set_as(what: &str, shown: &Document, twin: &Document) {
     let page = shown.page(0).expect("the page");
     let shown = page.annotation_text(0).expect("it is drawn");
-    let twin = twin.page(0).expect("the page").text();
-    let letters = |text: &TextPage| -> Vec<TextChar> {
-        let lines = text.lines().into_iter();
-        lines.flat_map(|line| line.chars.clone()).collect()
-    };
-    let (shown, twin) = (letters(&shown), letters(&twin));
-    assert_eq!(shown.len(), twin.len(), "{what}");
-    for (shown, twin) in shown.iter().zip(&twin) {
-        let of = |letter: &TextChar| {
+    same_letters(what, &shown, &twin.page(0).expect("the page").text());
+}
+
+/// Holds the letters of `shown` to be those of `twin`, in the same fonts, as large, and where
+/// those are.
+fn same_letters(what: &str, shown: &TextPage, twin: &TextPage) {
+    same_places(what, shown, twin);
+    for (shown, twin) in letters(shown).iter().zip(&letters(twin)) {
+        let font_of = |letter: &TextChar| {
             let font = letter.font.as_deref().unwrap_or_default();
             let font = font.split_once('+').map_or(font, |(_, font)| font);
-            (letter.text.clone(), font.to_owned())
+            font.to_owned()
         };
-        assert_eq!(of(shown), of(twin), "{what}");
+        assert_eq!(font_of(shown), font_of(twin), "{what}: {:?}", shown.text);
+    }
+}
+
+/// Holds the letters of `shown` to be those of `twin`, as large, and where those are.
+fn same_places(what: &str, shown: &TextPage, twin: &TextPage) {
+    let (shown, twin) = (letters(shown), letters(twin));
+    assert_eq!(shown.len(), twin.len(), "{what}");
+    for (shown, twin) in shown.iter().zip(&twin) {
+        assert_eq!(shown.text, twin.text, "{what}");
         let far = [
             shown.origin.0 - twin.origin.0,
             shown.origin.1 - twin.origin.1,
@@ -470,6 +485,11 @@ fn set_as(what: &str, shown: &Document, twin: &Document) {
         let is_there = far.iter().all(|by| by.abs() < 1e-3);
         assert!(is_there, "{what}: {:?} is {far:?} off", shown.text);
     }
+}
+
+fn letters(text: &TextPage) -> Vec<TextChar> {
+    let lines = text.lines().into_iter();
+    lines.flat_map(|line| line.chars.clone()).collect()
 }
 
 /// What the page's one annotation reads as, its words with a space between them.
@@ -1137,4 +1157,239 @@ fn a_rich_field_that_cannot_be_set_says_its_value() {
     assert_eq!(faults, []);
     let plainly = unstyled.shown_plainly();
     assert_eq!(Look::of(&filled).content, Look::of(&plainly).content);
+}
+
+/// Where a line of a page is: how far up the first of its largest letters are, and how large
+/// those are.
+type LineAt = (f64, f64);
+
+/// How far over a line the first baseline of what stands by it is, by where the first of its
+/// lines is in a box, and the last.
+type Up = fn([LineAt; 2]) -> f64;
+
+/// The middle of a line that is drawn, and how many degrees it is turned by.
+type Middle = ([f64; 2], f64);
+
+/// The first and the last of the lines on the page of `document`.
+fn outer_lines(document: &Document) -> [LineAt; 2] {
+    let text = document.page(0).expect("the page").text();
+    let mut lines = text.lines().into_iter().map(|line| {
+        let mut largest = (0.0, 0.0);
+        for c in line.chars.iter().filter(|c| !c.text.trim().is_empty()) {
+            if c.size > largest.1 {
+                largest = (c.origin.1, c.size);
+            }
+        }
+        largest
+    });
+    let first = lines.next().expect("a line");
+    [first, lines.next_back().unwrap_or(first)]
+}
+
+/// `rich` over `style` in lines of its own, each centred over the one below: in a box that has
+/// room for them, turned by `turn` degrees with the line that it is on, whose middle it is over
+/// or about at `at`, with its first baseline `up` over the line.
+fn on_a_line(what: &str, (rich, style): (&str, &str), (at, turn): Middle, up: Up) -> Document {
+    let sheet = sheet(&format!("{style}; white-space: nowrap; text-align: center"));
+    let laid = |place: &HtmlBox| {
+        let laid = place.lay_out_with(rich, &sheet, &mut Faces);
+        laid.expect("it is laid out")
+    };
+    let measured = laid(&HtmlBox::new([0.0, 0.0, 1.0, 1.0]));
+    let [left, foot, right, top] = measured.overflow();
+    // A point more on every side than they take: a letter at the edge of a box is cut there.
+    let (width, height) = (3.0 + left + right, 3.0 + foot + top);
+    let alone = laid(&HtmlBox::new([0.0, 0.0, width, height]));
+    let ends = outer_lines(&twin(what, &alone));
+    // How far the middle of the box is over the line.
+    let over = up(ends) - ends[0].0 + height / 2.0;
+    let (sin, cos) = turn.to_radians().sin_cos();
+    let middle = [at[0] - over * sin, at[1] + over * cos];
+    let mut place = HtmlBox::new([
+        middle[0] - width / 2.0,
+        middle[1] - height / 2.0,
+        middle[0] + width / 2.0,
+        middle[1] + height / 2.0,
+    ]);
+    place.rotation = turn;
+    twin(what, &laid(&place))
+}
+
+/// How far over a line the first baseline of what is about it is: as much of the capitals of
+/// the first line, or of what is from there to the last baseline, is over it as under it.
+fn about([first, last]: [LineAt; 2]) -> f64 {
+    ((first.0 - last.0) - 0.72 * first.1) / 2.0
+}
+
+/// How far over a line the first baseline of what stands on top of it is: the last is a quarter
+/// of its size over it.
+fn on_top([first, last]: [LineAt; 2]) -> f64 {
+    0.25 * last.1 + first.0 - last.0
+}
+
+/// AN-16.2c's exit: what a line, a dimension and a pop-up's window say is their rich text, as
+/// the same XHTML is laid out by itself, and reads as that says.
+#[test]
+fn rich_captions_and_windows_render_as_their_xhtml() {
+    let rich = body("")
+        + "<p>AA <b style=\"font-size:15pt;color:#00f\">A</b></p>\
+           <p>A<span style=\"text-decoration:underline\">AAA</span>\
+           <span style=\"font-size:7pt\">A</span></p></body>";
+    let da = "/DA (/Cv 10 Tf 0 0.4 0.8 rg)";
+    let style = "font-size: 10pt; font-family: Curvy, Helvetica; color: rgb(0, 102, 204)";
+    let slanted = 100f64.atan2(200.0).to_degrees();
+    let line = |l: &str| format!("/Subtype /Line /L [{l}] /Cap true");
+    let cases: [(&str, String, Middle, Up); 5] = [
+        (
+            "in a line",
+            line("20 80 220 80"),
+            ([120.0, 80.0], 0.0),
+            about,
+        ),
+        (
+            "on top of a line that is drawn upward",
+            line("120 20 120 140") + " /CP /Top",
+            ([120.0, 80.0], 90.0),
+            on_top,
+        ),
+        // It reads up the line, whichever way that was drawn; and is moved as it reads.
+        (
+            "on a slope",
+            line("220 130 20 30") + " /CO [0 6]",
+            ([120.0, 80.0], slanted),
+            |ends| about(ends) + 6.0,
+        ),
+        (
+            "over a dimension's longest side",
+            "/Subtype /PolyLine /IT /PolyLineDimension /Vertices [20 20 20 60 220 60]".to_owned(),
+            ([120.0, 60.0], 0.0),
+            on_top,
+        ),
+        (
+            "in a dimension's middle",
+            "/Subtype /Polygon /IT /PolygonDimension /Vertices [20 20 220 20 220 100 20 100]"
+                .to_owned(),
+            ([120.0, 60.0], 0.0),
+            about,
+        ),
+    ];
+    for (what, shape, place, up) in cases {
+        // The line itself is not drawn: it has no width.
+        let dict = format!(
+            "<< /Type /Annot {shape} /Rect [0 0 240 160] /BS << /W 0 >> {da} \
+             /Contents (Something else) /RC {} >>",
+            string(&rich)
+        );
+        let (shown, faults) = annotated(what, &dict, &[]);
+        assert_eq!(faults, [], "{what}");
+        let twin = on_a_line(what, (&rich, style), place, up);
+        holds_near(what, &shown, &twin, 1);
+        set_as(what, &shown, &twin);
+        assert_eq!(words(&read(&shown)), "AA A AAAAA", "{what}");
+    }
+    holds_a_window();
+}
+
+/// The page with the window of a pop-up in `rect` on it, over a note that has `note`, and what
+/// the document says then of its rich text.
+fn window(what: &str, rect: [f64; 4], note: &str) -> (Document, Vec<RichTextFault>) {
+    let [x0, y0, x1, y1] = rect;
+    let note = format!("<< /Type /Annot /Subtype /Text /Rect [0 0 20 20] /T (AAA) {note} >>");
+    let popup = format!(
+        "<< /Type /Annot /Subtype /Popup /Rect [{x0} {y0} {x1} {y1}] /Parent {FIRST_OBJECT} 0 R >>"
+    );
+    let objects = [note.into_bytes(), popup.into_bytes()];
+    let file = page_file(SHEET, "/DA (/Cv 20 Tf 1 0 0 rg)", &objects);
+    let before = Document::open(file).expect("the fixture opens");
+    let mut editor = before.editor();
+    let popup = ObjRef {
+        num: FIRST_OBJECT + 1,
+        gen: 0,
+    };
+    let window = editor.add_popup_window(popup).expect("it has a window");
+    editor
+        .stamp(0, window, StampPlacement::Over)
+        .expect("the window is on the page");
+    (saved(what, &before, &editor), faults(&before))
+}
+
+/// Holds the window of a pop-up to having the rich text of its note where it would have its
+/// `/Contents`.
+fn holds_a_window() {
+    let rich = body("")
+        + "<p>AA <b style=\"font-size:15pt;color:#00f\">A</b> \
+           <span style=\"font-family:'Times New Roman'\">of the note</span></p><ul><li>AAAA</li></ul>\
+           <p style=\"text-align:right\">A</p></body>";
+    let rect = [20.0, 20.0, 220.0, 140.0];
+    // Four units in from its sides and from the bar at its head, which is sixteen high, and one
+    // from its foot.
+    let room = [24.0, 21.0, 216.0, 120.0];
+    let note = format!("/Contents (Something else) /RC {}", string(&rich));
+    let (shown, said) = window("a window", rect, &note);
+    assert_eq!(said, []);
+    let style = "font-size: 9pt; font-family: Curvy, Helvetica";
+    let (rest, _) = window("a window with nothing in it", rect, "");
+    let mut editor = rest.editor();
+    let laid = laid(&rich, style, room);
+    laid.place(&mut editor, &[0]).expect("it is on the page");
+    let twin = saved("a window with a box on it", &rest, &editor);
+    holds_near("a window", &shown, &twin, 1);
+    let text = |document: &Document| document.page(0).expect("the page").text();
+    same_letters("a window", &text(&shown), &text(&twin));
+    assert_eq!(
+        words(&text(&shown).plain_text()),
+        "AAA AA A of the note AAAA A"
+    );
+}
+
+/// The same words in the same font are where they would be if they were not rich; and one that
+/// cannot be set leaves the `/Contents`, in a window too.
+#[test]
+fn a_rich_caption_is_where_a_plain_one_is() {
+    let line = |rich: &str| {
+        let dict = format!(
+            "<< /Type /Annot /Subtype /Line /L [30 40 210 130] /Rect [0 0 240 160] /Cap true \
+             /DA (/Cv 12 Tf 1 0 0 rg) /Contents (AAAA\\nAA) {rich} >>"
+        );
+        annotated("a caption", &dict, &[])
+    };
+    let text = |document: &Document| {
+        let page = document.page(0).expect("the page");
+        page.annotation_text(0).expect("it is drawn")
+    };
+    let (plain, _) = line("");
+    let content = |document: &Document| Look::of(document).content;
+    // A line ends where its paragraph does, or at a line feed where those are kept.
+    for lines in [
+        "<p><span>AAAA</span></p><p>AA</p>",
+        "<p>AAAA<br/>AA</p>",
+        "<p style=\"white-space:pre\">AAAA\nAA</p>",
+        "<p style=\"white-space:pre-line\">AA<i>AA \t\n</i>  A<b>A</b></p>",
+    ] {
+        let rich = string(&(body("") + lines + "</body>"));
+        // The lines of plain text are 1.15 of its size apart.
+        let (shown, faults) = line(&format!("/DS (line-height:1.15) /RC {rich}"));
+        assert_eq!(faults, [], "{lines}");
+        // Its font is the same program, which a rich text has a part of under a name of its own.
+        same_places(lines, &text(&shown), &text(&plain));
+        // The line has the same gap in it.
+        let gap = |document: &Document| content(document).split("S\n").next().map(str::to_owned);
+        assert_eq!(gap(&shown), gap(&plain), "{lines}");
+    }
+
+    let private = body("") + "<p>A\u{E000}</p></body>";
+    let nothing = body("") + "<p> </p></body>";
+    for (rich, fault) in [
+        (&private, RichTextFault::Undrawn('\u{E000}')),
+        (&nothing, RichTextFault::Empty),
+    ] {
+        let (shown, faults) = line(&format!("/RC {}", string(rich)));
+        assert_eq!(content(&shown), content(&plain));
+        assert_eq!(faults, [fault]);
+        let note = format!("/Contents (AAAA) /RC {}", string(rich));
+        let rect = [20.0, 20.0, 220.0, 140.0];
+        let (shown, _) = window("a window", rect, &note);
+        let (plain, _) = window("a window", rect, "/Contents (AAAA)");
+        assert_eq!(Look::stamped(&shown).content, Look::stamped(&plain).content);
+    }
 }

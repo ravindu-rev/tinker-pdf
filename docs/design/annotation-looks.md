@@ -192,13 +192,15 @@ the line (14.9.4).
 Text whose elements say how they look (12.7.3.4) is shown as they do, over a default
 style, `/DS`, and over what the `/DA` and the `/Q` beside it have for what neither says:
 the font, the size, the colour and the edge. It is in the box that plain text would be in
-and is cut at that box's edges; what is cut is still in the text that the look reads as.
+and is cut at that box's edges; what is cut is still in the text that the look reads as. A
+[caption](#a-lines-caption), which has no box, is in lines of its own.
 
 **Who lays it out.** The core crate reads no markup. An editor is given somebody who does
 (`RichTexts`), as it is given faces: it hands over the text and what is beside it, and is
-handed a page as large as the box, which it draws as its look's own content, the page's
-fonts and pictures with it. The facade's editors have the one that lays out markup in a
-box (`crates/tinker-pdf/src/rich_text/set.rs`): the reader, the cascade, the layout and
+handed a page as large as the box, or as the lines where they are to be their own, which
+it draws as its look's own content, the page's fonts and pictures with it. The facade's
+editors have the one that lays out markup in a box
+(`crates/tinker-pdf/src/rich_text/set.rs`): the reader, the cascade, the layout and
 the painter that an EPUB's chapter goes through and no others, so what those have beyond
 12.7.3.4 — a list, a table, a rule of a `<style>` — a look has too. Nothing that the text
 names is fetched, and a link in it is its words.
@@ -357,6 +359,12 @@ units in from the sides and from the bar, and cut where the window ends. A line
 one unit thick frames the window and another is the lowest unit of the bar, both
 in the bar's colour at half its brightness.
 
+A parent that has an `/RC` has the window show that (Table 170), as
+[rich text](#rich-text) over black letters nine units high, in the room that is
+four units in from the sides and from the bar and ends at the line that frames the
+window. It is a form XObject of its own in the window's look, so that the fonts of
+the page it is laid out on do not stand in the way of the title's.
+
 ## A redaction
 
 A redaction has two looks, because 12.5.6.23 gives it two lives. A region is
@@ -510,8 +518,9 @@ band, and inside the box whose corners are on a rounded one's arcs.
 
 ## A line's caption
 
-`/Cap true` shows `/Contents` along the line proper, at the size and in the
-colour the annotation's `/DA` says, or nine units high and in the line's colour
+`/Cap true` shows `/Contents` along the line proper, or its [rich
+text](#rich-text) where the annotation has an `/RC` (Table 175), at the size and in
+the colour the annotation's `/DA` says, or nine units high and in the line's colour
 where it has none. It reads from left to right whichever way the line was drawn,
 and up an upright one. Its lines are the text's own, each centred over the next,
 less the blank ones before the first and after the last.
@@ -526,15 +535,23 @@ the caption, to the right and up as it reads. The line is broken where the
 caption is then: an end of the line that the caption covers is not drawn, and a
 caption that is off the line leaves it whole.
 
+A rich caption is as wide as its widest line and as high as all of them, with each
+line centred where it says nothing else, and is broken only where it breaks itself.
+It stands where a plain one does by the largest letters of its first line and of its
+last: about the line, the capitals of the first are as far over it as the baseline of
+the last is under; on top of it, that baseline is a quarter of the last's size above
+the edge; and the line is clear for a quarter of the first's size to each side. One
+that says what `/Contents` does in the style of the `/DA` is where that is.
+
 ## A dimension's caption
 
 A polyline whose `/IT` is `/PolyLineDimension` and a polygon whose `/IT` is
 `/PolygonDimension` are on a drawing to show what they measure, and show their
-`/Contents`; Table 178 has no entry that turns it off. The words are set as a
-line's caption is, at the size and in the colour of the annotation's `/DA`, or
-nine units high where it has none: in the outline's colour, and over a polygon's
-interior in black or in white, as the contrast rule has it. The outline is whole
-behind them.
+`/Contents` or their `/RC`; Table 178 has no entry that turns it off. The words
+are set as a line's caption is, at the size and in the colour of the annotation's
+`/DA`, or nine units high where it has none: in the outline's colour, and over a
+polygon's interior in black or in white, as the contrast rule has it. The outline
+is whole behind them.
 
 A polyline's stand on top of its longest side, the one whose ends are the
 farthest apart, and of several as long the first: the last baseline a quarter of

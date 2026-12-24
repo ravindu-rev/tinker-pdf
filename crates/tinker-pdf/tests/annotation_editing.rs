@@ -208,9 +208,12 @@ fn dressed(mut annotation: Annotation) -> Annotation {
     annotation.language = Some("en-GB".into());
     annotation.struct_parent = Some(3);
     annotation.subject = Some("Figures".into());
-    // A text box shows its rich text, so that says what its contents do.
+    // A text box shows its rich text, and a line as its caption, so that says what their
+    // contents do.
     let words = match (&annotation.payload, &annotation.contents) {
-        (AnnotationPayload::FreeText { .. }, Some(contents)) => contents,
+        (AnnotationPayload::FreeText { .. } | AnnotationPayload::Line { .. }, Some(contents)) => {
+            contents
+        }
         _ => "Checked",
     };
     let rich = RichText::Text(format!("<body><p>{words}</p></body>"));

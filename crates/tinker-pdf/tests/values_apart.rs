@@ -41,13 +41,13 @@ use tinker_pdf::typeset::{TextFont, TextStyle};
 use tinker_pdf::write::{ContentPolicy, Standard14Programs};
 use tinker_pdf::{
     annotate, clean, field_flags, impose, outline_text, redact, structure, trim, write,
-    BilevelCodec, Bitmap, CacheLimits, ContinuousCodec, Date, Dict, Document, DocumentEditor,
-    ExportOptions, Field, FieldKind, FlattenPolicy, HtmlBox, ImagePolicy, ImageRecoding,
-    InferenceOptions, LayerBase, LayerEntry, LayerMembership, LayerPolicy, MarkInfo, MathOptions,
-    Merge, MergeOptions, Name, NewField, NewFieldKind, NewLayerConfiguration, ObjRef, Object,
-    OpenOptions, PageArrangement, PageMode, PageTransition, Rect, RenderOptions, Sanitise,
-    SaveOptions, SvgOptions, TableOptions, TableSource, TransitionStyle, VisualOptions, WriteMode,
-    WriteOptions,
+    AnnotationKind, BilevelCodec, Bitmap, CacheLimits, ContinuousCodec, Date, Dict, Document,
+    DocumentEditor, ExportOptions, Field, FieldKind, FlattenPolicy, HtmlBox, ImagePolicy,
+    ImageRecoding, InferenceOptions, LayerBase, LayerEntry, LayerMembership, LayerPolicy, MarkInfo,
+    MathOptions, Merge, MergeOptions, Name, NewField, NewFieldKind, NewLayerConfiguration, ObjRef,
+    Object, OpenOptions, PageArrangement, PageMode, PageTransition, Rect, RenderOptions, Sanitise,
+    SaveOptions, StampPlacement, SvgOptions, TableOptions, TableSource, TransitionStyle,
+    VisualOptions, WriteMode, WriteOptions,
 };
 use tinker_pdf_cos::form::needs_appearances;
 use tinker_pdf_cos::WarningKind;
@@ -948,7 +948,9 @@ fn of_everything() -> Vec<u8> {
             83,
             "<< /Type /Annot /Subtype /Line /Rect [20 190 130 215] /L [25 200 125 200] \
              /LE [/OpenArrow /Diamond] /IC [0 1 0] /C [0 0 1] /LL 6 /LLE 2 /Cap true /CP /Top \
-             /CO [1 2] /IT /LineDimension /Contents (5 ft) /BS << /W 1.5 /S /S >> /F 4 >>",
+             /CO [1 2] /IT /LineDimension /Contents (5 ft) /BS << /W 1.5 /S /S >> /F 4 \
+             /DA (/F1 9 Tf 0 0 1 rg) /DS (font-weight:bold) \
+             /RC (<body xmlns=\"http://www.w3.org/1999/xhtml\"><p>5 <i>ft</i></p></body>) >>",
         ),
         (
             84,
@@ -971,7 +973,8 @@ fn of_everything() -> Vec<u8> {
             87,
             "<< /Type /Annot /Subtype /Text /Rect [240 240 260 260] /F 28 /Name /Comment \
              /Open true /C [1 0.8 0] /Contents (why) /T (Ada) /Popup 88 0 R /State (Accepted) \
-             /StateModel (Review) /IRT 82 0 R /RT /R >>",
+             /StateModel (Review) /IRT 82 0 R /RT /R /DS (color:red) \
+             /RC (<body xmlns=\"http://www.w3.org/1999/xhtml\"><p>why <b>AC</b></p></body>) >>",
         ),
         (
             88,
@@ -1363,6 +1366,16 @@ const EDITS: &[Edit] = &[
         let pages = 0..document.page_count();
         let redrawn = pages.map(|page| editor.refresh_annotations(page).map(|drawn| drawn.len()));
         told(&redrawn.collect::<Vec<_>>())
+    }),
+    ("put a note's window on its page", |document, editor| {
+        let annotations = document.page(0).map(|page| page.annotations());
+        let mut annotations = annotations.into_iter().flatten();
+        let popup = annotations.find(|annotation| annotation.kind == AnnotationKind::Popup);
+        let Some(popup) = popup.and_then(|popup| popup.reference) else {
+            return "there is no note".to_owned();
+        };
+        let window = editor.add_popup_window(popup).expect("it has a window");
+        told(&editor.stamp(0, window, StampPlacement::Over).is_some())
     }),
     ("review its comments", |document, editor| {
         let date = Date {

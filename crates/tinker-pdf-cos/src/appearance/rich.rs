@@ -21,10 +21,10 @@ use crate::write::{StreamData, Written};
 use super::entries::rgb_of;
 use super::field::FieldBox;
 use super::own::Objects;
-use super::paint::{boxed, op};
+use super::paint::{boxed, op, Point};
 use super::text::{has_words, paragraphs, Quadding, Setting, CAPITAL, SIZES};
 use super::typeface::Typeface;
-use super::{resources_of, Drawn, Look};
+use super::{form_of, resources_of, Drawn, Look};
 
 /// The least side of a box that a text is set in, in points.
 const LEAST_SIDE: f64 = 1.0;
@@ -86,6 +86,9 @@ pub enum RichTextLines {
     /// There is one, as of the text of a field that has no more (12.7.4.3): what is after the
     /// first is left out, and that is broken nowhere.
     One,
+    /// They are its own and are broken nowhere, and the box is as large as they are, whatever
+    /// is asked for, as a line's caption is (12.5.6.7).
+    Own,
 }
 
 /// Where a line of a rich text is on the page that it is set on.
@@ -105,6 +108,8 @@ pub struct RichTextSet {
     pub page: Vec<u8>,
     /// Where the first line of it that has letters is on that page.
     pub first: RichTextLine,
+    /// Where the last one is.
+    pub last: RichTextLine,
     /// What of the text is not as it says.
     pub faults: Vec<RichTextFault>,
 }
@@ -255,6 +260,33 @@ impl RichText {
         objects: &mut Objects,
     ) -> Option<SetText> {
         let asked = RichTextAsked {
+            width: frame.x1 - frame.x0,
+            height: frame.y1 - frame.y0,
+            ..self.over(setting)
+        };
+        let set = laid(setting.face, &asked).and_then(|laid| {
+            let foot = (frame.x0, frame.y0);
+            laid.drawn(asked.doc, Some(frame), moved_to(foot), None, objects)
+        });
+        set.map_err(|fault| self.tell(asked.doc, None, fault, plain))
+            .ok()
+    }
+
+    /// It set in lines of its own that are broken nowhere, over what `setting` says. `None`
+    /// where it cannot be, as [`RichText::in_a_box`] has it.
+    pub(super) fn in_its_own_lines(&self, plain: &str, setting: &Setting<'_, '_>) -> Option<Laid> {
+        let asked = RichTextAsked {
+            lines: RichTextLines::Own,
+            ..self.over(setting)
+        };
+        laid(setting.face, &asked)
+            .map_err(|fault| self.tell(asked.doc, None, fault, plain))
+            .ok()
+    }
+
+    /// What it is asked to be set as, over what `setting` says, in no box yet.
+    fn over<'a>(&'a self, setting: &'a Setting<'_, '_>) -> RichTextAsked<'a> {
+        RichTextAsked {
             text: &self.text,
             default_style: &self.default_style,
             sizes: match setting.size {
@@ -267,14 +299,8 @@ impl RichText {
                 Quadding::Centred => 1,
                 Quadding::Right => 2,
             },
-            width: frame.x1 - frame.x0,
-            height: frame.y1 - frame.y0,
             ..setting.face.rich()
-        };
-        let set = laid(setting.face, &asked)
-            .and_then(|laid| laid.drawn(asked.doc, frame, frame.y0, None, objects));
-        set.map_err(|fault| self.tell(asked.doc, None, fault, plain))
-            .ok()
+        }
     }
 
     /// The look of `widget`, one of those of a field that this is the `/RV` of, in its box:
@@ -336,9 +362,10 @@ impl RichText {
                     RichTextLines::One => {
                         middle_baseline(room, laid.first.size) - laid.first.baseline
                     }
-                    RichTextLines::Broken => room.y0,
+                    RichTextLines::Broken | RichTextLines::Own => room.y0,
                 };
-                laid.drawn(doc, room, foot, layout.field, &mut objects)
+                let matrix = moved_to((room.x0, foot));
+                laid.drawn(doc, Some(room), matrix, layout.field, &mut objects)
             })
         };
         let set = match set {
@@ -427,18 +454,44 @@ impl SetText {
     /// Adds it to `look`.
     pub(super) fn write(self, look: &mut Look) {
         look.out.extend_from_slice(&self.content);
+        self.name_in(look);
+    }
+
+    /// Has `look` draw it over all else that it does.
+    pub(super) fn write_over(self, look: &mut Look) {
+        look.over.extend_from_slice(&self.content);
+        self.name_in(look);
+    }
+
+    fn name_in(self, look: &mut Look) {
         for (category, name, object) in self.resources {
             look.resource(category, &name, object);
         }
     }
+
+    /// Adds it to `look`, in `frame`, as a form XObject of its own (8.10): for one that has
+    /// fonts of another text's too, whose names may be the same.
+    pub(super) fn write_apart(self, doc: &dyn Resolve, frame: Rect, look: &mut Look) {
+        let form = form_of(doc, frame, self.content, self.resources);
+        let form = look.objects.add(doc, Written::Stream(form));
+        look.resource(b"XObject", b"Rich", Object::Ref(form));
+        look.out.extend_from_slice(b"/Rich Do\n");
+    }
 }
 
 /// A rich text that has been set, and is drawn nowhere yet.
-struct Laid {
+pub(super) struct Laid {
     source: CosDocument,
     page: pages::Page,
-    first: RichTextLine,
+    /// Where the first line of it that has letters is on its page, and the last.
+    pub(super) first: RichTextLine,
+    pub(super) last: RichTextLine,
     faults: Vec<RichTextFault>,
+}
+
+/// The matrix that moves what is where the axes meet to `(x, y)`.
+fn moved_to((x, y): Point) -> [f64; 6] {
+    [1.0, 0.0, 0.0, 1.0, x, y]
 }
 
 /// `asked`, over what is said in `face`, as whoever sets rich text for its document sets it.
@@ -446,14 +499,15 @@ struct Laid {
 /// # Errors
 /// Why it cannot be set.
 fn laid(face: &Typeface<'_>, asked: &RichTextAsked<'_>) -> Result<Laid, RichTextFault> {
-    let sides = [asked.width, asked.height];
-    if face.columns() || !sides.iter().all(|side| *side >= LEAST_SIDE) {
+    let is_a_box = asked.width >= LEAST_SIDE && asked.height >= LEAST_SIDE;
+    if face.columns() || !(is_a_box || asked.lines == RichTextLines::Own) {
         return Err(RichTextFault::Unset);
     }
     let setter = asked.doc.rich_texts().ok_or(RichTextFault::Unset)?;
     let RichTextSet {
         page,
         first,
+        last,
         faults,
     } = setter.set(asked)?;
     let source = CosDocument::open(page).map_err(|_| RichTextFault::Unset)?;
@@ -462,22 +516,30 @@ fn laid(face: &Typeface<'_>, asked: &RichTextAsked<'_>) -> Result<Laid, RichText
         source,
         page,
         first,
+        last,
         faults,
     })
 }
 
 impl Laid {
-    /// It drawn in `frame`, with the foot of its page at `foot`, and cut at the edges. What it
-    /// is drawn with is added to `objects`, and what of it is not as it says is told of `of`,
-    /// the object that has it.
+    /// How wide its page is, and how high.
+    pub(super) fn size(&self) -> (f64, f64) {
+        let Rect { x0, y0, x1, y1 } = self.page.media_box;
+        (x1 - x0, y1 - y0)
+    }
+
+    /// It drawn with the foot of its page at the left where `matrix` takes the point where the
+    /// axes meet, and turned as that turns them, and cut at the edges of `frame` where there is
+    /// one. What it is drawn with is added to `objects`, and what of it is not as it says is
+    /// told of `of`, the object that has it.
     ///
     /// # Errors
     /// [`RichTextFault::Unset`] where it cannot be. Nothing is added then.
-    fn drawn(
-        self,
+    pub(super) fn drawn(
+        &self,
         doc: &dyn Resolve,
-        frame: Rect,
-        foot: f64,
+        frame: Option<Rect>,
+        matrix: [f64; 6],
         of: Option<ObjRef>,
         objects: &mut Objects,
     ) -> Result<SetText, RichTextFault> {
@@ -491,9 +553,11 @@ impl Laid {
             return Err(RichTextFault::Unset);
         };
         let mut content = b"q\n".to_vec();
-        boxed(&mut content, frame);
-        content.extend_from_slice(b"W n\n");
-        op(&mut content, &[1.0, 0.0, 0.0, 1.0, frame.x0, foot], b"cm");
+        if let Some(frame) = frame {
+            boxed(&mut content, frame);
+            content.extend_from_slice(b"W n\n");
+        }
+        op(&mut content, &matrix, b"cm");
         // The look has colours and a pen of its own, and the page begins without.
         content.extend_from_slice(INITIAL);
         content.extend_from_slice(&drawn.data);
@@ -519,8 +583,8 @@ impl Laid {
                 resources.push((category, name.to_vec(), object));
             }
         }
-        for fault in self.faults {
-            doc.document().warn_once(of, WarningKind::RichText(fault));
+        for fault in &self.faults {
+            doc.document().warn_once(of, WarningKind::RichText(*fault));
         }
         Ok(SetText { content, resources })
     }
@@ -621,6 +685,12 @@ pub(super) mod tests {
                 "{text}|{default_style}|{language:?}|{font} {base_font} {bold} {italic}|{sizes:?} \
                  {color:?} {quadding} {lines:?}|{width} {height}"
             );
+            // What has lines of its own is as large as they are.
+            let (width, height, [first, last]) = match lines {
+                RichTextLines::Own => (40.0, 12.0, [(7.0, 4.0), (2.0, 2.0)]),
+                _ => (width, height, [(1.0, 2.0); 2]),
+            };
+            let line_at = |(baseline, size)| RichTextLine { baseline, size };
             let mut builder = DocumentBuilder::new();
             assert!(builder.add_base_font(b"F0", b"Helvetica"));
             let seen_through = ExtGState {
@@ -636,10 +706,8 @@ pub(super) mod tests {
             crate::written_support::authored("a line of rich text", &page);
             Ok(RichTextSet {
                 page: if text == "broken" { Vec::new() } else { page },
-                first: RichTextLine {
-                    baseline: 1.0,
-                    size: 2.0,
-                },
+                first: line_at(first),
+                last: line_at(last),
                 faults: vec![RichTextFault::Styles(1)],
             })
         }
@@ -773,6 +841,119 @@ pub(super) mod tests {
         assert!(free_text(&editor, "/RC (none)").is_none());
         assert!(free_text(&editor, "").is_none());
         assert!(free_text(&editor, "/RC (Rich) /DA (9 Tf)").is_none());
+    }
+
+    /// The caption of a line is its rich text in lines of its own: where a plain one's lines
+    /// would be by its first and its last, turned with the line, which stops at its sides.
+    #[test]
+    fn a_caption_stands_by_the_lines_of_its_rich_text() {
+        let editor = editor(true);
+        let line = |entries: &str| {
+            format!(
+                "<< /Subtype /Line /Rect [0 0 120 60] /C [1 0 0] /Cap true /Contents (ONE) \
+                 {entries} >>"
+            )
+        };
+        let shown = |entries: &str| {
+            let line = parsed(editor.document(), &line(entries));
+            content(&synthesize_in(&editor, &line).expect("a look"))
+        };
+        let rich = "/DA (/F1 9 Tf 0 0 1 rg) /RC (Rich)";
+        let level = shown(&format!("/L [10 30 110 30] {rich}"));
+        // Its first baseline is seven units over its foot and five over its last, and capitals
+        // of four are 2.88 high: 1.06 is as far over the line as under it. A quarter of four is
+        // clear to each side of forty.
+        let expected = "1 0 0 RG\n1 w\n10 30 m\n39 30 l\n81 30 m\n110 30 l\nS\n\
+                        q\n1 0 0 1 40 24.06 cm\n0 g 0 G 1 w";
+        assert!(level.starts_with(expected), "{level}");
+        let asked =
+            "(Rich||None|F1 Helvetica-BoldOblique true true|[9.0] [0.0, 0.0, 1.0] 1 Own|0 0)";
+        assert!(level.contains(asked), "{level}");
+        assert!(!level.contains("ONE"));
+        // A quarter of two is under the last baseline where it is on top of the line.
+        let over = shown(&format!("/L [110 30 10 30] /CP /Top {rich}"));
+        assert!(
+            over.contains("110 30 m\n10 30 l\nS\nq\n1 0 0 1 40 29 cm\n"),
+            "{over}"
+        );
+        let upright = shown(&format!("/L [60 5 60 55] {rich}"));
+        assert!(upright.contains("q\n0 1 -1 0 65.94 10 cm\n"), "{upright}");
+        // What is measured is the line and the box of the words.
+        let extent = |entries: &str| {
+            let line = parsed(editor.document(), &line(entries));
+            let around = super::super::extent(&editor, &line).expect("it has one");
+            [around.x0, around.y0, around.x1, around.y1]
+        };
+        let bare = extent("/L [50 30 70 30]");
+        let named = extent(&format!("/L [50 30 70 30] {rich}"));
+        assert_eq!((named[0], named[2]), (bare[0].min(40.0), bare[2].max(80.0)));
+        assert_eq!(named[3], 41.0);
+
+        // One that is not set, or says no more, is what its `/Contents` are.
+        let plain = shown("/L [10 30 110 30] /DA (/F1 9 Tf 0 0 1 rg)");
+        assert!(plain.contains("(ONE) Tj"));
+        let same = format!("({})", rich_text_of("ONE", (1, 5)));
+        for rich in ["(broken)", "(none)", "7", same.as_str()] {
+            let shown = shown(&format!(
+                "/L [10 30 110 30] /DA (/F1 9 Tf 0 0 1 rg) /RC {rich}"
+            ));
+            assert_eq!(shown, plain, "{rich}");
+        }
+        // It is asked for all the same, needs a colour, and nothing beside it.
+        let without = shown("/L [10 30 110 30]").replace("(ONE) Tj", "");
+        assert!(!without.contains("Rich"));
+        let alone = |entries: &str| {
+            let line =
+                format!("<< /Subtype /Line /L [10 30 110 30] /Rect [0 0 120 60] {entries} >>");
+            synthesize_in(&editor, &parsed(editor.document(), &line)).map(|look| content(&look))
+        };
+        let words = |entries: &str| alone(entries).is_some_and(|look| look.contains("(Rich|"));
+        assert!(words("/Cap true /RC (Rich)"));
+        assert!(!words("/RC (Rich)"));
+        assert_eq!(alone("/Cap true /RC (Rich) /C []"), None);
+    }
+
+    /// The window of a pop-up has its note's in a form of its own, whose fonts are not its
+    /// title's; one that is not set, or says no more, is what the note's `/Contents` are.
+    #[test]
+    fn a_window_has_its_notes_rich_text() {
+        let editor = editor(true);
+        let window = |note: &str| {
+            let popup = format!(
+                "<< /Subtype /Popup /Rect [0 0 200 90] /DA (/F1 9 Tf) /T (Ada) \
+                 /Contents (Plain) {note} >>"
+            );
+            synthesize_in(&editor, &parsed(editor.document(), &popup)).expect("a window")
+        };
+        let rich = window("/RC (Rich) /DS (color:red)");
+        let text = content(&rich);
+        assert!(
+            text.contains("(Ada) Tj") && text.ends_with("/Rich Do\n"),
+            "{text}"
+        );
+        let form = rich.objects.iter().find_map(|(_, object)| match object {
+            Written::Stream(form) if form.dict.contains_key(editor.intern(b"BBox")) => Some(form),
+            _ => None,
+        });
+        let form = form.expect("a form of its own");
+        let said = String::from_utf8_lossy(&form.data).into_owned();
+        // The room is four units in from the sides and from the bar, and one from the foot.
+        assert!(
+            said.starts_with("q\n4 1 192 69 re\nW n\n1 0 0 1 4 1 cm\n"),
+            "{said}"
+        );
+        let asked = "(Rich|color:red|None|F1 Helvetica-BoldOblique true true|[9.0] \
+                     [0.0, 0.0, 0.0] 0 Broken|192 69)";
+        assert!(said.contains(asked), "{said}");
+        let plain = content(&window(""));
+        assert!(plain.contains("(Plain) Tj"));
+        let same = format!("({})", rich_text_of("Plain", (1, 7)));
+        for rich in ["(broken)", "(none)", "7", same.as_str()] {
+            assert_eq!(content(&window(&format!("/RC {rich}"))), plain, "{rich}");
+        }
+        // What has a character that the title's font has not is shown where it is rich.
+        let popup = "<< /Subtype /Popup /Rect [0 0 200 90] /Contents <FEFF0100> /RC (Rich) >>";
+        assert!(synthesize_in(&editor, &parsed(editor.document(), popup)).is_some());
     }
 
     /// Plain text is a paragraph a line, and white space that markup has none of is what

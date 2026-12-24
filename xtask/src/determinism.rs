@@ -863,7 +863,8 @@ pub const ROSTER: &[Fingerprint] = &[
         test: "every_type_of_field_is_the_same_on_every_target",
     },
     // AN-16.2b: a page with a text box that is drawn from its rich text, in the font of its
-    // form, at the size that all of it fits at: the file it writes, and its pixels.
+    // form, at the size that all of it fits at, and with a line whose caption is (AN-16.2c):
+    // the file it writes, and its pixels.
     Fingerprint {
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "a_rich_text_is_drawn_the_same_on_every_target",

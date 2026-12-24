@@ -119,7 +119,7 @@ impl DocumentEditor {
     /// `/Matrix` the identity, so drawn on the page as it is it stands where the
     /// annotation does.
     ///
-    /// The window shows the note of the pop-up's parent — `/T`, `/M`,
+    /// The window shows the note of the pop-up's parent — `/T`, `/M`, `/RC` or
     /// `/Contents`, in `/C` — by the design `docs/design/annotation-looks.md`
     /// states. 12.5.6.14 has a pop-up have no appearance stream, so
     /// nothing is added to the annotation, which is not changed: this is for a
