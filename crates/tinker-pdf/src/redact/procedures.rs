@@ -66,8 +66,8 @@ impl GoneGlyphs {
         let of_font = |stream: ObjRef| (stream, font.to_vec());
         let cells = by.cells.iter().copied();
         self.join(GoneGlyphs {
-            procedures: by.procedures.into_iter().map(of_font).collect(),
-            streams: by.streams.into_iter().chain(cells).map(of_font).collect(),
+            procedures: crate::sort::map(by.procedures.into_iter().map(of_font)),
+            streams: crate::sort::map(by.streams.into_iter().chain(cells).map(of_font)),
             cells: by.cells,
         });
     }
@@ -147,8 +147,8 @@ pub(super) fn see_to(
     options: &RedactionOptions,
     report: &mut RedactionReport,
 ) {
-    let wanted = gone.procedures.keys().copied().collect();
-    let streams = gone.streams.keys().copied().collect();
+    let wanted = crate::sort::set(gone.procedures.keys().copied());
+    let streams = crate::sort::set(gone.streams.keys().copied());
     let found = look(editor, &wanted, &streams);
     let mut lost: BTreeSet<&[u8]> = BTreeSet::new();
     match ByThemselves::new(editor, Faces::of(None, false)) {

@@ -448,7 +448,7 @@ pub(super) fn telling(
             told.emptied.extend(places.iter().filter(|_| !fate.stays));
         }
     }
-    told.emptied.sort_unstable();
+    crate::sort::ascending(&mut told.emptied);
     told
 }
 

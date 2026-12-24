@@ -163,7 +163,7 @@ pub(super) fn look(
             found.shown.entry(procedure).or_default().join(shown);
         }
     }
-    found.drawn = streams.intersection(&drawn).copied().collect();
+    found.drawn = crate::sort::set(streams.intersection(&drawn).copied());
     found
 }
 
