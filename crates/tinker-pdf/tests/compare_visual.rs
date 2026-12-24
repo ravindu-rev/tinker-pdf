@@ -5,8 +5,8 @@
 mod written_support;
 
 use tinker_pdf::{
-    Document, DocumentBuilder, Page, PixelFormat, PixelRegion, RenderOptions, VisualOptions,
-    VisualRegion, VisualSide, WriteOptions,
+    Bitmap, Document, DocumentBuilder, IgnoredRegion, OverlayColours, Page, PixelFormat,
+    PixelRegion, RenderOptions, VisualOptions, VisualRegion, VisualSide, WriteOptions,
 };
 
 /// Four sides: the left one, the bottom, the right one and the top.
@@ -385,4 +385,194 @@ fn pages_are_drawn_whole_and_alike() {
         panic!("{} regions", found.regions.len());
     };
     assert_eq!(region.differing, 2 * long * short - 2 * short * short);
+}
+
+/// The picture of a comparison as `docs/features/rendering.md` has it, made here from the two
+/// renders: `ignored` are the pixels that are left out.
+fn overlay_of(
+    [old, new]: [&Bitmap; 2],
+    options: &VisualOptions,
+    ignored: &[PixelRegion],
+) -> Vec<u8> {
+    let pixel = |picture: &Bitmap, x: u32, y: u32| {
+        if x >= picture.width || y >= picture.height {
+            return [255; 3];
+        }
+        let at = y as usize * picture.stride + 3 * x as usize;
+        [0, 1, 2].map(|channel| picture.data[at + channel])
+    };
+    let mut overlay = Vec::new();
+    for y in 0..old.height.max(new.height) {
+        for x in 0..old.width.max(new.width) {
+            let (a, b) = (pixel(old, x, y), pixel(new, x, y));
+            let by = (0..3).map(|channel| a[channel].abs_diff(b[channel]));
+            let differs = by.max().expect("three") > options.threshold;
+            let is_there = |pixel: [u8; 3]| pixel.iter().any(|c| 255 - c > options.threshold);
+            let grey = {
+                let [r, g, b] = b.map(u32::from);
+                ((3 * 255 + (299 * r + 587 * g + 114 * b + 500) / 1000) / 4) as u8
+            };
+            let is_ignored = ignored.iter().any(|region| {
+                let across = region.x..region.x + region.width;
+                let down = region.y..region.y + region.height;
+                across.contains(&x) && down.contains(&y)
+            });
+            overlay.extend(if is_ignored {
+                [grey - grey / 8, grey - grey / 8, grey]
+            } else if !differs {
+                [grey; 3]
+            } else if !is_there(b) {
+                options.colours.old
+            } else if !is_there(a) {
+                options.colours.new
+            } else {
+                options.colours.both
+            });
+        }
+    }
+    overlay
+}
+
+/// **What is ignored is never reported, and the picture shows the rest.** Changes in the areas
+/// that are left out are no regions, a change that is partly in one is the rest of it, and every
+/// pixel of the picture is the one made here from the two renders: over pages that lie every
+/// way, with colours of the default and others.
+#[test]
+fn ignored_regions_and_the_overlay() {
+    let painted: Sides = (140.0, 200.0, 200.0, 206.0);
+    let gone: Area = ((210.0, 80.0, 212.0, 180.0), BLUE);
+    let come: Area = ((236.0, 40.0, 262.0, 60.0), GREY);
+    let own = OverlayColours {
+        old: [1, 2, 3],
+        new: [40, 50, 60],
+        both: [200, 100, 0],
+    };
+    for (turned, scale, colours) in [
+        (0, 1.5, OverlayColours::default()),
+        (90, 1.0, own),
+        (180, 2.0, OverlayColours::default()),
+        (270, 1.5, own),
+    ] {
+        let lies = Lies {
+            crop: (20.0, 10.0, 280.0, 390.0),
+            turned,
+        };
+        let old = page_of(lies, &[(painted, RED), gone]);
+        let new = page_of(lies, &[(painted, BLUE), come]);
+        let mut options = VisualOptions {
+            colours,
+            ..VisualOptions::default()
+        };
+        options.render.scale = scale;
+        let renders = [&old, &new].map(|page| page.render(&options.render));
+        let renders = [&renders[0], &renders[1]];
+
+        let (found, overlay) = old.compare_overlaid(&new, &options);
+        assert_eq!(found, old.compare_visually(&new, &options));
+        assert_eq!(found.regions.len(), 3);
+        assert_eq!(
+            (overlay.width, overlay.height),
+            (renders[0].width, renders[0].height)
+        );
+        assert_eq!(overlay.format, PixelFormat::Rgb8);
+        assert!(
+            overlay.data == overlay_of(renders, &options, &[]),
+            "{lies:?}"
+        );
+        // What each of the three is drawn in: what went, what came, and what is another.
+        for (sides, colour) in [
+            (gone.0, colours.old),
+            (come.0, colours.new),
+            (painted, colours.both),
+        ] {
+            let PixelRegion { x, y, .. } = pixels(lies, scale, sides);
+            let at = y as usize * overlay.stride + 3 * x as usize;
+            assert_eq!(overlay.data[at..at + 3], colour, "{sides:?} of {lies:?}");
+        }
+
+        // One left out on every page, one on this page, and of the third the left half, whose
+        // corners are given the other way round. One on another page is not left out.
+        let half = (140.0, 200.0, 170.0, 206.0);
+        let left_out = |page: Option<u32>, rect: Sides| IgnoredRegion { page, rect };
+        options.ignored = vec![
+            left_out(None, gone.0),
+            left_out(Some(0), come.0),
+            left_out(None, (half.2, half.3, half.0, half.1)),
+            left_out(Some(1), painted),
+        ];
+        let (found, overlay) = old.compare_overlaid(&new, &options);
+        assert_eq!(found, old.compare_visually(&new, &options));
+        let [rest] = &found.regions[..] else {
+            panic!("{found:?}");
+        };
+        assert!(is_of(rest, lies, scale, (170.0, 200.0, 200.0, 206.0), 255));
+        let areas = [gone.0, come.0, half].map(|sides| pixels(lies, scale, sides));
+        assert!(
+            overlay.data == overlay_of(renders, &options, &areas),
+            "{lies:?}"
+        );
+
+        options.ignored.push(left_out(None, painted));
+        assert!(old.compare_visually(&new, &options).is_same());
+    }
+
+    // A page of another size beside it, and what is left out past the sides of the old one.
+    let sheet = |width: f64, height: f64| {
+        let mut builder = DocumentBuilder::new();
+        builder.add_page(width, height, |page| {
+            page.raw(format!("0 0 {width} {height} re f\n").as_bytes());
+        });
+        let document = written_support::authored("a black sheet", builder.finish());
+        document.page(0).expect("the page")
+    };
+    let (old, new) = (sheet(60.0, 40.0), sheet(50.0, 70.0));
+    let options = VisualOptions {
+        ignored: vec![IgnoredRegion {
+            page: None,
+            rect: (f64::NEG_INFINITY, -10.0, 20.0, -1000.0),
+        }],
+        ..VisualOptions::default()
+    };
+    let (found, overlay) = old.compare_overlaid(&new, &options);
+    assert_eq!((overlay.width, overlay.height), (120, 140));
+    let renders = [&old, &new].map(|page| page.render(&options.render));
+    let area = PixelRegion::new(0, 100, 40, 40);
+    let expected = overlay_of([&renders[0], &renders[1]], &options, &[area]);
+    assert!(overlay.data == expected);
+    // To the right of the new sheet the old one alone is black, and below the old one the new
+    // one alone, but for what is left out of it.
+    let [region] = &found.regions[..] else {
+        panic!("{found:?}");
+    };
+    assert_eq!(region.differing, 20 * 80 + 100 * 60 - 40 * 40);
+}
+
+/// A change is left out by the rectangle round it wherever its sides fall among the pixels, and
+/// is there again where the rectangle does not reach round it.
+#[test]
+fn a_change_in_an_ignored_region_is_none() {
+    let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+    let mut next = |below: f64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % 100_000) as f64 / 100_000.0 * below
+    };
+    let old = paper(&[]);
+    for _ in 0..60 {
+        let (x, y) = (5.0 + next(40.0), 5.0 + next(40.0));
+        let (width, height) = (4.0 + next(40.0), 4.0 + next(40.0));
+        let area = (x, y, x + width, y + height);
+        let new = paper(&[(area, RED)]);
+        let mut options = VisualOptions::default();
+        options.render.scale = 1.0 + next(3.0);
+        let mut ignore = |rect: Sides| {
+            options.ignored = vec![IgnoredRegion { page: None, rect }];
+            old.compare_visually(&new, &options)
+        };
+        let found = ignore(area);
+        assert!(found.is_same(), "{area:?}: {found:?}");
+        let short = (x, y, x + width - 2.0, y + height);
+        assert_eq!(ignore(short).regions.len(), 1, "{area:?}");
+    }
 }

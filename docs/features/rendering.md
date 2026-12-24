@@ -3042,6 +3042,24 @@ the one used. Everything worked out from pixels is worked out in integers
 (ruling 4), and two renders of one content are the same to the last bit, so they
 differ nowhere at a threshold of 0.
 
+`VisualOptions::ignored` leaves rectangles out: nothing differs in the pixels that
+an `IgnoredRegion` touches, which is where whatever is inside it is drawn. It is
+given in the default user space of the old page, by any two corners that are
+across from each other, and counts on one page of the old document or on every
+one, as a rectangle round a page number does. A rectangle may reach past the
+sides of the page, where a larger page beside it is.
+
+`Page::compare_overlaid` answers with the `VisualPage` and with a picture of the
+comparison, an `Rgb8` bitmap of the two pages laid on each other. A pixel that
+differs is in one of `VisualOptions::colours`: `old`, a red by default, where the
+old page alone has something, which is where one of its three channels is further
+from white than `threshold`; `new`, a green, where the new page alone has; and
+`both`, an orange, where each has something and it is not the same. Every other
+pixel is the new page's faded to grey: with the lightness Y that
+`Bitmap::converted` gives a grey bitmap it is (765 + Y) / 4 in all three
+channels, rounded down. In a pixel that is left out the red and the green are an
+eighth lower than that, so what was not compared is seen on the picture.
+
 ## API
 
 The facade is the whole public surface (ruling 11): `Page::render` takes a
@@ -3086,10 +3104,11 @@ that carries every named degradation, `premultiplied`, which says whether
 destination's device values). Rendering never fails; it degrades and reports.
 
 `Page::compare_visually` compares two pages by their pictures as `VisualOptions`
-says — `render`, the `RenderOptions` both are drawn with; `threshold`; and `gap` —
-and returns a `VisualPage`: `old` and `new`, each a `VisualSide` of a page, its
-picture's size and its `RenderWarning`s, the `scale` and `gap` used, and the
-`regions`, each a `VisualRegion`.
+says — `render`, the `RenderOptions` both are drawn with; `threshold`; `gap`;
+`ignored`; and `colours`, the picture's — and returns a `VisualPage`: `old` and
+`new`, each a `VisualSide` of a page, its picture's size and its
+`RenderWarning`s, the `scale` and `gap` used, and the `regions`, each a
+`VisualRegion`. `Page::compare_overlaid` returns the picture beside it.
 
 **Counted work.** With `RenderOptions::stats` on, a render counts the steps it
 takes and hands them back as `Bitmap::stats`, an `Option<Stats>` that is
@@ -4028,7 +4047,11 @@ walk as it stops a replay, and a host may stop stepping and drop the render
   the gap, pages of two sizes, the pixel cap and the most regions are held each by
   a test of its own, and `compare/visual/regions.rs`'s
   `regions_are_what_hangs_together` holds the grouping to the rule applied to every
-  two pixels, over pictures of every density.
+  two pixels, over pictures of every density. `ignored_regions_and_the_overlay`
+  holds every pixel of the picture to the one the test makes from the two renders
+  by the rule above, and the regions to what is not left out, and
+  `a_change_in_an_ignored_region_is_none` leaves changes out by the rectangle
+  round them wherever its sides fall among the pixels.
 - Page walks: `crates/tinker-pdf/tests/guards.rs`'s
   `a9_page_walks_are_the_serial_walk_at_2_3_4_and_7_threads` holds every page
   of a text, an image and an annotated document walked on 2, 3, 4 and 7

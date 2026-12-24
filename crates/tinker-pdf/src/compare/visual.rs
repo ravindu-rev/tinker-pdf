@@ -3,9 +3,15 @@
 //!
 //! Both pages are drawn at one scale, each as [`Page::render`] draws it, and laid on each other
 //! with their upper left corners together ([`Compared`]). [`regions`] groups the pixels that
-//! differ. Everything that is worked out from pixels is worked out in integers (ruling 4).
+//! differ, and [`overlay`] makes a picture of them ([`Page::compare_overlaid`]). Everything that
+//! is worked out from pixels is worked out in integers (ruling 4).
 
+mod overlay;
 mod regions;
+
+pub use overlay::OverlayColours;
+
+use std::ops::Range;
 
 use crate::{Bitmap, Clamp, Page, PixelFormat, PixelRegion, RenderOptions, RenderWarning, Sheet};
 
@@ -28,6 +34,22 @@ pub struct VisualOptions {
     /// region: 4 by default, which has the letters of a word in one and mostly the words of a
     /// line. At 0, or what is no number, they are where they touch, by a side or a corner.
     pub gap: f64,
+    /// What is left out of the comparison: nothing by default.
+    pub ignored: Vec<IgnoredRegion>,
+    /// The colours of the picture that [`Page::compare_overlaid`] makes.
+    pub colours: OverlayColours,
+}
+
+/// A rectangle that is left out of a comparison ([`VisualOptions::ignored`]): whatever is in it,
+/// nothing there differs. It is as many pixels as it touches.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct IgnoredRegion {
+    /// The page of the old document it is on, counted from 0: each of them where it is `None`,
+    /// as a rectangle round a page number or a date is.
+    pub page: Option<u32>,
+    /// Two of its corners that are across from each other, first the one and then the other, x
+    /// before y, in the default user space of the old page, `/Rotate` not applied.
+    pub rect: (f64, f64, f64, f64),
 }
 
 impl Default for VisualOptions {
@@ -39,6 +61,8 @@ impl Default for VisualOptions {
             },
             threshold: 8,
             gap: 4.0,
+            ignored: Vec::new(),
+            colours: OverlayColours::default(),
         }
     }
 }
@@ -110,7 +134,8 @@ impl Page {
     /// together. A pixel differs where its red, its green or its blue is further from that in
     /// the other picture than [`VisualOptions::threshold`]; past the sides of a page there is
     /// white paper. Pixels that differ and are no further apart than [`VisualOptions::gap`] are
-    /// one region, and so is whatever hangs together by such pixels.
+    /// one region, and so is whatever hangs together by such pixels. What
+    /// [`VisualOptions::ignored`] has in it differs nowhere.
     ///
     /// ```no_run
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -129,6 +154,21 @@ impl Page {
     pub fn compare_visually(&self, new: &Page, options: &VisualOptions) -> VisualPage {
         Compared::of(self, new, options).answer()
     }
+
+    /// Where this page and `new` look different, as [`Page::compare_visually`] says it, and a
+    /// picture of it: the two pages laid on each other, as wide as the wider of them and as high
+    /// as the higher, in [`PixelFormat::Rgb8`].
+    ///
+    /// Every pixel that differs is in one of [`VisualOptions::colours`]: by whether only the old
+    /// page has something there, further from white than the threshold, only the new one, or
+    /// both. Every other is the new page's, grey and faded, and what was left out bluer than
+    /// that.
+    #[must_use]
+    pub fn compare_overlaid(&self, new: &Page, options: &VisualOptions) -> (VisualPage, Bitmap) {
+        let compared = Compared::of(self, new, options);
+        let overlay = compared.overlay();
+        (compared.answer(), overlay)
+    }
 }
 
 /// White paper, which is what there is past the sides of a page.
@@ -145,6 +185,9 @@ struct Compared<'a> {
     options: &'a VisualOptions,
     /// How many pixels a point is.
     scale: f64,
+    /// What is left out, in pixels of the old picture: the first column and row of each
+    /// rectangle, and the first after it, which may be past the picture's sides.
+    ignored: Vec<[i64; 4]>,
 }
 
 impl<'a> Compared<'a> {
@@ -174,11 +217,16 @@ impl<'a> Compared<'a> {
             }
         }
         let pages = [old, new];
+        let on_it = |region: &&IgnoredRegion| region.page.is_none_or(|page| page == old.index());
+        let ignored = options.ignored.iter().filter(on_it);
         Compared {
             pages,
             pictures: pages.map(|page| page.render(&render)),
             options,
             scale: render.scale,
+            ignored: ignored
+                .map(|region| touched(old, render.scale, region))
+                .collect(),
         }
     }
 
@@ -207,7 +255,32 @@ impl<'a> Compared<'a> {
                 0
             }
         }));
+        for left_out in self.left_out(y) {
+            let end = left_out.end.min(out.len());
+            out.get_mut(left_out.start..end).unwrap_or_default().fill(0);
+        }
         out.iter().any(|by| *by > 0)
+    }
+
+    /// Which pixels of the row `y` are left out, in order and apart from each other.
+    fn left_out(&self, y: u32) -> Vec<Range<usize>> {
+        let (width, y) = (i64::from(self.size().0), i64::from(y));
+        let on_it = |rectangle: &&[i64; 4]| (rectangle[1]..rectangle[3]).contains(&y);
+        let rectangles = self.ignored.iter().filter(on_it);
+        let stretches = rectangles.map(|[left, _, right, _]| {
+            let on_row = |x: i64| usize::try_from(x.clamp(0, width)).unwrap_or(0);
+            (on_row(*left), on_row(*right))
+        });
+        let mut stretches: Vec<(usize, usize)> = stretches.collect();
+        crate::sort::ascending(&mut stretches);
+        let mut apart: Vec<Range<usize>> = Vec::new();
+        for (left, right) in stretches {
+            match apart.last_mut() {
+                Some(last) if left <= last.end => last.end = right.max(last.end),
+                _ => apart.push(left..right),
+            }
+        }
+        apart
     }
 
     /// Where the two pages differ.
@@ -272,12 +345,37 @@ impl<'a> Compared<'a> {
     }
 }
 
+/// The pixels that `region` touches of the picture of `page` at `scale`: the first column and
+/// row, and the first after it.
+fn touched(page: &Page, scale: f64, region: &IgnoredRegion) -> [i64; 4] {
+    /// Past the sides of every page.
+    const FAR: f64 = 1e12;
+    /// As much of a pixel as no render shows at its left, its right or its lower side, which is
+    /// more than rounding is off by. At its upper side one shows whatever there is.
+    const NOTHING: f64 = 1.0 / 1024.0;
+    let view = page.base_at(scale);
+    let (x0, y0, x1, y1) = region.rect;
+    let on_picture = |x: f64, y: f64| view.apply(x.clamp(-FAR, FAR), y.clamp(-FAR, FAR));
+    let (one, other) = (on_picture(x0, y0), on_picture(x1, y1));
+    let first = |a: f64, b: f64| (a.min(b) + NOTHING).floor() as i64;
+    [
+        first(one.0, other.0),
+        first(one.1, other.1),
+        (one.0.max(other.0) - NOTHING).ceil() as i64,
+        one.1.max(other.1).ceil() as i64,
+    ]
+}
+
+/// A count of pixels as a place among them.
+fn place(at: u32) -> usize {
+    usize::try_from(at).unwrap_or(usize::MAX)
+}
+
 /// The bytes of a picture's row, three of each pixel; none past its last row.
 fn row(picture: &Bitmap, y: u32) -> &[u8] {
     if y >= picture.height {
         return &[];
     }
-    let place = |at: u32| usize::try_from(at).unwrap_or(usize::MAX);
     let start = place(y).saturating_mul(picture.stride);
     let length = place(picture.width).saturating_mul(PAPER.len());
     let row = start..start.saturating_add(length);
