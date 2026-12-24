@@ -1,11 +1,16 @@
 //! Image recompression and downsampling on save: [`crate::write::SaveOptions::images`].
 //!
-//! Off by default, and off means **off**: with [`ImagePolicy::Keep`] this
-//! module is never entered and every image stream is written through as the
+//! Off by default, and off means **off**: with [`ImagePolicy::Keep`] the pass
+//! is never entered and every image stream is written through as the
 //! file stored it, byte for byte. A caller who asks names a coding per image
 //! kind and, optionally, a resolution, and gets back a report naming every
 //! image by object reference — what it carries now, or why it was left as it
 //! was (ruling 10).
+//!
+//! A save that undoes the filters of its streams ([`WriteOptions::undo_filters`])
+//! has the image codecs undone here ([`undo`]), whatever the policy, because the
+//! writer reads no image: each image as its samples, wherever a stream of them
+//! says what the codec said.
 //!
 //! # Why the switch is on `SaveOptions` and not `WriteOptions::images`
 //!
@@ -23,11 +28,10 @@
 //!   (`cargo xtask dag`). A `WriteOptions::images` carrying a resolution would
 //!   be a field the crate holding it cannot act on, the silent-flag shape
 //!   `write.rs`'s module header rejects for fonts.
-//! - **`WriteOptions` describes bytes on disk**, and it promises — in
-//!   `crate::ImageData::Compressed`'s contract, on the cos side — that the
-//!   writer never re-encodes image bytes. That is a promise worth keeping on
-//!   the door that has always kept it; this pass runs *before* that writer,
-//!   on the editor, and the writer still re-encodes nothing.
+//! - **`WriteOptions` describes bytes on disk**, and its writer reads no
+//!   image: what it does with filters it does with every stream's alike, and an
+//!   image codec it leaves as it is. This pass runs *before* that writer, on
+//!   the editor.
 //!
 //! # What is recoded, and how
 //!
@@ -156,7 +160,8 @@ use tinker_pdf_content::{
 };
 use tinker_pdf_cos::appearance::streams_of;
 use tinker_pdf_cos::{
-    CosDocument, Dict, DocumentEditor, Name, ObjRef, Object, Rect, Resolve, StreamData, XrefEntry,
+    CosDocument, Dict, DocumentEditor, Name, ObjRef, Object, Rect, Resolve, StreamData, WriteMode,
+    WriteOptions, XrefEntry,
 };
 pub use tinker_pdf_filters::{JpegHuffman, JpegPreset, JpegProcess};
 
@@ -656,29 +661,20 @@ pub(crate) fn apply(
     work: Option<&Arc<crate::stats::Work>>,
     parallelism: Parallelism,
 ) -> ImageReport {
-    // The editor's own objects resolve in the view, so an image or a page it
-    // added is swept and walked like one the file had. A view that will not
-    // open is a defect in the writer or the reader rather than in the input;
-    // the file as opened is the fallback, and its images are still swept, all
-    // but those the editor changed, whose samples that file does not have.
-    let view = editor.view();
-    let whole = view.is_ok();
-    let view = view.unwrap_or_else(|_| editor.shared_document());
+    let reading = Reading::of(editor, work, parallelism);
     let max_ppi = recoding.max_ppi.filter(|ppi| ppi.is_finite() && *ppi > 0.0);
     let placements = if max_ppi.is_some() {
-        walk(&view, recoding.measured_at, work)
+        walk(&reading.view, recoding.measured_at, work)
     } else {
         BTreeMap::new()
     };
 
-    let images = sweep(editor, &view);
+    let images = sweep(editor, &reading.view);
     let masks = mask_targets(editor, &images);
     let pass = Pass {
         recoding,
         max_ppi,
-        reader: PageResources::unscoped(&view, Operation::new(work.cloned()).on(parallelism)),
-        view,
-        defaults: OnceCell::new(),
+        reading,
     };
     let mut report = ImageReport::default();
     for image in &images {
@@ -696,12 +692,10 @@ pub(crate) fn apply(
             }
         }
         let job = Job {
-            image,
             placed,
-            is_mask: masks.parents.contains_key(&image.reference.num),
-            matte: masks.matte.contains(&image.reference.num),
+            ..Job::of(image, &masks)
         };
-        let outcome = if whole || !editor.has_changed(image.reference) {
+        let outcome = if pass.reading.has(editor, image.reference) {
             recode_one(editor, &pass, &job)
         } else {
             Err(UntouchedImageReason::Undecodable)
@@ -710,12 +704,44 @@ pub(crate) fn apply(
             Ok(recoded) => report.recoded.push(recoded),
             Err(reason) => report.untouched.push(UntouchedImage {
                 image: image.reference,
-                bytes: stored_len(&pass.view, image.reference),
+                bytes: stored_len(&pass.reading.view, image.reference),
                 reason,
             }),
         }
     }
     report
+}
+
+/// Writes the samples of every image that an image codec coded in place of
+/// what it coded them as, for a save that undoes the filters of its streams
+/// and compresses nothing ([`WriteOptions::undo_filters`]): the writer undoes
+/// the others, and has no reader of images. An update, which writes what the
+/// editor changed, has only that undone.
+///
+/// Answers how many bytes that adds to the file, which is no more than `room`.
+/// An image stays in its codec where there is no room for its samples, and
+/// where no stream says of them what a page reads in the codec's
+/// ([`held_by_its_codec`], [`own_opacity`]).
+pub(crate) fn undo(
+    editor: &mut DocumentEditor,
+    options: &WriteOptions,
+    room: usize,
+    work: Option<&Arc<crate::stats::Work>>,
+    parallelism: Parallelism,
+) -> usize {
+    let reading = Reading::of(editor, work, parallelism);
+    let images = sweep(editor, &reading.view);
+    let masks = mask_targets(editor, &images);
+    let is_rewrite = options.mode == WriteMode::Rewrite;
+    let mut added = 0;
+    for image in &images {
+        let is_written = is_rewrite || editor.has_changed(image.reference);
+        if is_written && reading.has(editor, image.reference) {
+            let job = Job::of(image, &masks);
+            added += undo_one(editor, &reading, &job, room - added).unwrap_or(0);
+        }
+    }
+    added
 }
 
 // ---------------------------------------------------------------------------
@@ -1520,8 +1546,15 @@ struct Pass<'a> {
     recoding: &'a ImageRecoding,
     /// The resolution asked for, where one that can be given was.
     max_ppi: Option<f64>,
+    reading: Reading,
+}
+
+/// What a pass reads its images out of.
+struct Reading {
     /// The document as the editor has it.
     view: Arc<CosDocument>,
+    /// Whether it is: a view that will not open is the file as it was opened.
+    is_whole: bool,
     /// The reader of every image, one operation's, so that a profile or a
     /// globals stream two images share is decoded once.
     reader: PageResources,
@@ -1531,7 +1564,37 @@ struct Pass<'a> {
     defaults: OnceCell<[bool; 3]>,
 }
 
-impl Pass<'_> {
+impl Reading {
+    /// The document `editor` edits, counting into `work`, a JPEG 2000 image of
+    /// it decoded on the threads `parallelism` names.
+    fn of(
+        editor: &DocumentEditor,
+        work: Option<&Arc<crate::stats::Work>>,
+        parallelism: Parallelism,
+    ) -> Reading {
+        // The editor's own objects resolve in the view, so an image or a page
+        // it added is swept and walked like one the file had. A view that will
+        // not open is a defect in the writer or the reader rather than in the
+        // input; the file as opened is the fallback, and its images are still
+        // swept, all but those the editor changed, whose samples that file
+        // does not have.
+        let view = editor.view();
+        let is_whole = view.is_ok();
+        let view = view.unwrap_or_else(|_| editor.shared_document());
+        let operation = Operation::new(work.cloned()).on(parallelism);
+        Reading {
+            reader: PageResources::unscoped(&view, operation),
+            view,
+            is_whole,
+            defaults: OnceCell::new(),
+        }
+    }
+
+    /// Whether what it reads of `image` is what the editor has of it.
+    fn has(&self, editor: &DocumentEditor, image: ObjRef) -> bool {
+        self.is_whole || !editor.has_changed(image)
+    }
+
     /// Whether the document defines a default colour space for the device
     /// space of `components` components.
     fn remaps(&self, components: u8) -> bool {
@@ -1549,6 +1612,25 @@ struct Job<'a> {
     placed: Option<Axes>,
     is_mask: bool,
     matte: bool,
+}
+
+impl<'a> Job<'a> {
+    /// `image` among those `masks` are of, wherever it is drawn.
+    fn of(image: &'a Found, masks: &Masks) -> Job<'a> {
+        Job {
+            image,
+            placed: None,
+            is_mask: masks.parents.contains_key(&image.reference.num),
+            matte: masks.matte.contains(&image.reference.num),
+        }
+    }
+
+    /// Whether it is under a colour-key `/Mask` (8.9.6.4).
+    fn is_colour_keyed(&self, editor: &DocumentEditor) -> bool {
+        let mask = self.image.dict.get(editor.intern(b"Mask"));
+        let mask = resolve(editor, mask.unwrap_or(&Object::Null));
+        matches!(mask, Object::Array(_))
+    }
 }
 
 /// What an image's samples are, and how its rows lie.
@@ -1734,7 +1816,7 @@ fn plan(pass: &Pass<'_>, job: &Job<'_>, layout: &Layout) -> Result<Plan, Untouch
 /// the codec's own that no stream of samples says, or reads another way of a
 /// stream than of the codec.
 fn held_by_its_codec(
-    pass: &Pass<'_>,
+    reading: &Reading,
     image: &ImageSamples,
     layout: &Layout,
 ) -> Result<(), UntouchedImageReason> {
@@ -1761,7 +1843,7 @@ fn held_by_its_codec(
         }
         _ => {}
     }
-    if !image.space_stated && !image.stencil && pass.remaps(layout.components) {
+    if !image.space_stated && !image.stencil && reading.remaps(layout.components) {
         return Err(UntouchedImageReason::UnstatedSpace);
     }
     Ok(())
@@ -1806,14 +1888,14 @@ fn own_opacity<'a>(
 /// sample. `None` where it names none that reads, which masks nothing.
 fn shown_through(
     editor: &DocumentEditor,
-    pass: &Pass<'_>,
+    reading: &Reading,
     job: &Job<'_>,
     layout: &Layout,
 ) -> Option<Vec<u8>> {
     let named = |key: &[u8]| editor.stream_named(job.image.dict.get(editor.intern(key))?);
     let soft = named(b"SMask");
     let mask = soft.or_else(|| named(b"Mask"))?;
-    let read = pass.reader.image_samples_if(mask, |frame| {
+    let read = reading.reader.image_samples_if(mask, |frame| {
         let indexed = matches!(frame.color_space, Some(ImageSpace::Indexed { .. }));
         let is_mask = frame.components == 1 && !indexed && frame.stencil == soft.is_none();
         is_mask.then_some(()).ok_or(SampleRefusal::NotAnImage)
@@ -1887,22 +1969,14 @@ fn recode_one(
     job: &Job<'_>,
 ) -> Result<Recoded, UntouchedImageReason> {
     let reference = job.image.reference;
-    let colour_key = matches!(
-        resolve(
-            editor,
-            job.image
-                .dict
-                .get(editor.intern(b"Mask"))
-                .unwrap_or(&Object::Null)
-        ),
-        Object::Array(_)
-    );
+    let reading = &pass.reading;
+    let colour_key = job.is_colour_keyed(editor);
     // What the dictionary and a codec's own header say of an image is enough
     // to tell one there is nothing to do with, and none is decoded to tell it.
-    let image = pass.reader.image_samples_if(reference, |frame| {
+    let image = reading.reader.image_samples_if(reference, |frame| {
         let layout = Layout::of(frame, colour_key);
         plan(pass, job, &layout)?;
-        held_by_its_codec(pass, frame, &layout)
+        held_by_its_codec(reading, frame, &layout)
     })?;
     let layout = Layout::of(&image, colour_key);
     let Plan {
@@ -1910,30 +1984,23 @@ fn recode_one(
         resize,
         resolution_kept,
     } = plan(pass, job, &layout)?;
-    held_by_its_codec(pass, &image, &layout)?;
-    if image.codec != SampleCodec::Stream && !image.warnings.is_empty() {
-        return Err(UntouchedImageReason::Damaged {
-            warnings: image.warnings,
-        });
-    }
+    held_by_its_codec(reading, &image, &layout)?;
+    undamaged(&image)?;
     let opacity = own_opacity(editor, job, &image)?;
 
     let shows = match (resize, opacity) {
         (None, _) => None,
         (Some(_), Some(own)) => Some(Cow::Borrowed(own.samples.as_slice())),
-        (Some(_), None) => shown_through(editor, pass, job, &layout).map(Cow::Owned),
+        (Some(_), None) => shown_through(editor, reading, job, &layout).map(Cow::Owned),
     };
     let (resized, samples) = reduced(&layout, &image.samples, shows.as_deref(), resize);
-    let coded = encode(editor, &resized, &samples, target)?;
+    let (coding, coded) = encode(editor, &resized, &samples, target)?;
     // Coverage, coded losslessly beside whatever the picture is coded as.
-    let mask = match opacity {
-        Some(opacity) => {
-            let (layout, samples) = reduced(&layout.of_opacity(), &opacity.samples, None, resize);
-            Some(encode(editor, &layout, &samples, Target::Flate)?)
-        }
-        None => None,
-    };
-    let before = stored_len(&pass.view, reference);
+    let mask = opacity.map(|opacity| {
+        let (_, samples) = reduced(&layout.of_opacity(), &opacity.samples, None, resize);
+        Coded::flate(&samples)
+    });
+    let before = stored_len(&reading.view, reference);
     let after = coded.stored() + mask.as_ref().map_or(0, Coded::stored);
     let object = if coded.globals.is_empty() {
         0
@@ -1943,7 +2010,6 @@ fn recode_one(
     if after + object >= before {
         return Err(UntouchedImageReason::NotSmaller);
     }
-    let coding = coded.coding;
     let Beside { soft_mask, globals } = write(editor, job.image, &image, &resized, coded, mask);
     Ok(Recoded {
         image: reference,
@@ -1956,6 +2022,56 @@ fn recode_one(
         soft_mask,
         globals,
     })
+}
+
+/// Whether an image codec gave every sample of `image` and had nothing to
+/// tolerate to do it.
+fn undamaged(image: &ImageSamples) -> Result<(), UntouchedImageReason> {
+    if image.codec == SampleCodec::Stream || image.warnings.is_empty() {
+        return Ok(());
+    }
+    Err(UntouchedImageReason::Damaged {
+        warnings: image.warnings.clone(),
+    })
+}
+
+/// Writes the samples of `job`'s image in place of what its codec coded them
+/// as. Answers how many bytes that added to the file: no more than `room`, or
+/// none, where it stays as it was.
+fn undo_one(
+    editor: &mut DocumentEditor,
+    reading: &Reading,
+    job: &Job<'_>,
+    room: usize,
+) -> Option<usize> {
+    let reference = job.image.reference;
+    let colour_key = job.is_colour_keyed(editor);
+    let before = stored_len(&reading.view, reference);
+    // Its frame says how much of the file its samples take, before any is
+    // decoded.
+    let image = reading.reader.image_samples_if(reference, |frame| {
+        let layout = Layout::of(frame, colour_key);
+        let samples = layout.stride().saturating_mul(layout.height as usize);
+        if frame.codec == SampleCodec::Stream || samples.saturating_sub(before) > room {
+            return Err(UntouchedImageReason::NotAsked);
+        }
+        held_by_its_codec(reading, frame, &layout)
+    });
+    let mut image = image.ok()?;
+    let layout = Layout::of(&image, colour_key);
+    held_by_its_codec(reading, &image, &layout).ok()?;
+    undamaged(&image).ok()?;
+    let is_masked = own_opacity(editor, job, &image).ok()?.is_some();
+    let opacity = image.opacity.take().filter(|_| is_masked);
+    let mask = opacity.map(|opacity| Coded::plain(opacity.samples));
+    let coded = Coded::plain(core::mem::take(&mut image.samples));
+    let after = coded.stored() + mask.as_ref().map_or(0, Coded::stored);
+    let added = after.saturating_sub(before);
+    if added > room {
+        return None;
+    }
+    write(editor, job.image, &image, &layout, coded, mask);
+    Some(added)
 }
 
 #[derive(Clone, Copy)]
@@ -2043,10 +2159,11 @@ fn reduction(layout: &Layout, placed: Axes, max_ppi: f64) -> (u32, u32) {
     (factor(x, layout.width), factor(y, layout.height))
 }
 
-/// An image's new stream: what it is coded as, the bytes, and what its
-/// `/DecodeParms` says of them.
+/// An image's new stream: what its `/Filter` and its `/DecodeParms` say of
+/// it, and its bytes.
 struct Coded {
-    coding: ImageCoding,
+    /// The filter that reads it, where its bytes are not the samples.
+    filter: Option<&'static [u8]>,
     data: Vec<u8>,
     parms: Dict,
     /// The segments its `/DecodeParms` names in a stream of their own
@@ -2055,14 +2172,30 @@ struct Coded {
 }
 
 impl Coded {
-    /// `data`, which a reader needs no parameters for.
-    fn plain(coding: ImageCoding, data: Vec<u8>) -> Coded {
+    /// The samples as they are.
+    fn plain(samples: Vec<u8>) -> Coded {
         Coded {
-            coding,
-            data,
+            filter: None,
+            data: samples,
             parms: Dict::new(),
             globals: Vec::new(),
         }
+    }
+
+    /// `data`, coded as `coding`, which a reader needs no parameters for.
+    fn of(coding: ImageCoding, data: Vec<u8>) -> Coded {
+        Coded {
+            filter: Some(coding.filter()),
+            ..Coded::plain(data)
+        }
+    }
+
+    /// The samples deflated.
+    fn flate(samples: &[u8]) -> Coded {
+        Coded::of(
+            ImageCoding::Flate,
+            tinker_pdf_filters::zlib_compress(samples),
+        )
     }
 
     /// The bytes of its streams.
@@ -2083,13 +2216,10 @@ fn encode(
     layout: &Layout,
     samples: &[u8],
     target: Target,
-) -> Result<Coded, UntouchedImageReason> {
+) -> Result<(ImageCoding, Coded), UntouchedImageReason> {
     let encoder = |e: &dyn core::fmt::Display| UntouchedImageReason::Encoder(e.to_string());
     match target {
-        Target::Flate => Ok(Coded::plain(
-            ImageCoding::Flate,
-            tinker_pdf_filters::zlib_compress(samples),
-        )),
+        Target::Flate => Ok((ImageCoding::Flate, Coded::flate(samples))),
         Target::Jpeg {
             tables,
             process,
@@ -2129,7 +2259,8 @@ fn encode(
                 },
             )
             .map_err(|e| encoder(&e))?;
-            Ok(Coded::plain(ImageCoding::Jpeg, coded))
+            let coding = ImageCoding::Jpeg;
+            Ok((coding, Coded::of(coding, coded)))
         }
         Target::CcittG4 => {
             let coded = tinker_pdf_filters::ccitt_g4_encode(&tinker_pdf_filters::CcittSource {
@@ -2154,10 +2285,9 @@ fn encode(
                 editor.intern(b"Rows"),
                 Object::Int(i64::from(layout.height)),
             );
-            Ok(Coded {
-                parms,
-                ..Coded::plain(ImageCoding::CcittG4, coded)
-            })
+            let coding = ImageCoding::CcittG4;
+            let coded = Coded::of(coding, coded);
+            Ok((coding, Coded { parms, ..coded }))
         }
         Target::Jbig2 { symbols } => {
             use tinker_pdf_filters::{jbig2_page, Jbig2PageCoding, Jbig2Raster};
@@ -2183,10 +2313,9 @@ fn encode(
             } else {
                 ImageCoding::Jbig2Symbols
             };
-            Ok(Coded {
-                globals: page.globals,
-                ..Coded::plain(coding, page.stream)
-            })
+            let coded = Coded::of(coding, page.stream);
+            let globals = page.globals;
+            Ok((coding, Coded { globals, ..coded }))
         }
     }
 }
@@ -2272,8 +2401,8 @@ fn write(
     Beside { soft_mask, globals }
 }
 
-/// Writes an image's stream: `dict`, the size `layout` says and the filter
-/// that reads `coded`. Answers the stream its globals were written as.
+/// Writes an image's stream: `dict`, the size `layout` says and what reads
+/// `coded`. Answers the stream its globals were written as.
 fn put(
     editor: &mut DocumentEditor,
     reference: ObjRef,
@@ -2289,10 +2418,9 @@ fn put(
         editor.intern(b"Height"),
         Object::Int(i64::from(layout.height)),
     );
-    dict.insert(
-        Name::FILTER,
-        Object::Name(editor.intern(coded.coding.filter())),
-    );
+    if let Some(filter) = coded.filter {
+        dict.insert(Name::FILTER, Object::Name(editor.intern(filter)));
+    }
     let mut parms = coded.parms;
     let globals = (!coded.globals.is_empty()).then(|| {
         let globals = editor.allocate();
@@ -2656,6 +2784,74 @@ mod tests {
         }
         // Told once for a stream.
         assert!(!idle.can_place(1, b"/Im Do"));
+    }
+
+    /// A page's images are undone in their order for as long as there is room
+    /// for what their samples take over what their codec did, and one there is
+    /// no room for stays in its codec. An update has only those undone that the
+    /// editor changed, since it writes no other.
+    #[test]
+    fn images_are_undone_while_there_is_room_for_their_samples() {
+        let jpeg = |width: u32, height: u32| {
+            let samples: Vec<u8> = (0..width * height).map(|i| (i % 251) as u8).collect();
+            let source = tinker_pdf_filters::JpegSource {
+                width,
+                height,
+                colour: tinker_pdf_filters::JpegSourceColour::Gray,
+                stride: width as usize,
+                data: &samples,
+            };
+            let options = tinker_pdf_filters::JpegOptions::default();
+            let coded = tinker_pdf_filters::jpeg_encode(&source, &options).expect("it is coded");
+            let digits = tinker_pdf_filters::ascii_hex_encode(&coded);
+            let digits = String::from_utf8(digits).expect("digits");
+            let keys = format!(
+                "/Subtype /Image /Width {width} /Height {height} /ColorSpace /DeviceGray \
+                 /BitsPerComponent 8 /Filter [/ASCIIHexDecode /DCTDecode]"
+            );
+            (
+                stream(&keys, &digits),
+                (width * height) as usize - digits.len(),
+            )
+        };
+        let [(large, most), (larger, _), (small, some)] =
+            [(200, 100), (200, 120), (120, 80)].map(|(width, height)| jpeg(width, height));
+        let page = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] >>";
+        let doc = document(&[3], &[page, &large, &larger, &small]);
+        let undone = |editor: &DocumentEditor| -> Vec<u32> {
+            let is_plain = |num: &u32| {
+                let object = editor.get(ObjRef::new(*num, 0)).expect("an image");
+                !object
+                    .as_dict()
+                    .is_some_and(|dict| dict.contains_key(Name::FILTER))
+            };
+            (4..=6).filter(is_plain).collect()
+        };
+
+        let rewrite = WriteOptions::default();
+        for (room, wanted) in [
+            (most + some, vec![4, 6]),
+            (most + some - 1, vec![4]),
+            (most - 1, vec![6]),
+            (0, Vec::new()),
+            (usize::MAX, vec![4, 5, 6]),
+        ] {
+            let mut editor = doc.editor();
+            let added = undo(&mut editor, &rewrite, room, None, Parallelism::Serial);
+            assert_eq!(undone(&editor), wanted, "with {room} bytes of room");
+            assert!(added <= room, "{added} bytes in {room}");
+        }
+
+        let update = WriteOptions {
+            mode: WriteMode::Incremental,
+            ..WriteOptions::default()
+        };
+        let mut editor = doc.editor();
+        let object = editor.get(ObjRef::new(5, 0)).expect("an image");
+        let dict = object.as_dict().cloned().expect("its dictionary");
+        assert!(editor.put_dict_stated(ObjRef::new(5, 0), dict));
+        undo(&mut editor, &update, usize::MAX, None, Parallelism::Serial);
+        assert_eq!(undone(&editor), [5]);
     }
 
     /// 8.6.5.6's keys are found in whatever holds a resource dictionary: an

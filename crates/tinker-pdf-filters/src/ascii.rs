@@ -1,4 +1,4 @@
-//! ASCIIHexDecode (7.4.2) and ASCII85Decode (7.4.3).
+//! ASCIIHexDecode (7.4.2) and ASCII85Decode (7.4.3), and the encoder of the first.
 
 use crate::{is_white, Limits, Tail, Warning, Warnings};
 
@@ -9,6 +9,26 @@ const fn hex_val(b: u8) -> Option<u8> {
         b'A'..=b'F' => Some(b - b'A' + 10),
         _ => None,
     }
+}
+
+/// How many bytes a line of [`hex_encoded`] holds: sixty-four digits.
+const BYTES_PER_LINE: usize = 32;
+
+/// `input` in hexadecimal digits, a line for each [`BYTES_PER_LINE`] of it, and the `>`
+/// that ends it: a length that depends on the input's alone.
+pub(crate) fn hex_encoded(input: &[u8]) -> Vec<u8> {
+    const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
+    let digit = |nibble: u8| DIGITS[usize::from(nibble & 15)];
+    let lines = input.len().div_ceil(BYTES_PER_LINE);
+    let mut out = Vec::with_capacity(input.len().saturating_mul(2).saturating_add(lines + 1));
+    for line in input.chunks(BYTES_PER_LINE) {
+        for byte in line {
+            out.extend_from_slice(&[digit(byte >> 4), digit(*byte)]);
+        }
+        out.push(b'\n');
+    }
+    out.push(b'>');
+    out
 }
 
 pub(crate) fn hex_bytes(input: &[u8], limits: &Limits, w: &mut Warnings) -> (Vec<u8>, bool) {
@@ -207,6 +227,24 @@ mod tests {
         assert_eq!(d, b"Hello");
         assert!(c);
         assert!(w.is_empty());
+    }
+
+    /// What is encoded is what a decode gives back, whole and with nothing to say of it, in
+    /// ASCII alone and in a length its input's length says.
+    #[test]
+    fn hex_encodes_what_it_decodes() {
+        assert_eq!(hex_encoded(b""), b">");
+        assert_eq!(hex_encoded(b"Hello"), b"48656C6C6F\n>");
+        let all: Vec<u8> = (0..=255u8).cycle().take(1000).collect();
+        for len in [1, 31, 32, 33, 64, 65, 999, 1000] {
+            let coded = hex_encoded(&all[..len]);
+            assert_eq!(coded.len(), 2 * len + len.div_ceil(BYTES_PER_LINE) + 1);
+            assert_eq!(coded.capacity(), coded.len(), "room for all of it at once");
+            let is_line = |line: &[u8]| line.len() <= 2 * BYTES_PER_LINE;
+            assert!(coded.split(|b| *b == b'\n').all(is_line));
+            assert!(coded.is_ascii());
+            assert_eq!(hex(&coded), (all[..len].to_vec(), true, Vec::new()));
+        }
     }
 
     #[test]

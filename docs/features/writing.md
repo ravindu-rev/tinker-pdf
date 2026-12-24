@@ -124,15 +124,16 @@ survives the revision, as 14.4 requires.
 **Compression.** `WriteOptions::compress` deflates streams through the
 project's own encoder and records `/FlateDecode`, or codes them with what
 `WriteOptions::coding` names instead. Two hard rules: a stream
-that already declares a `/Filter` is handed through untouched — that is a
+that already declares a `/Filter` is handed through untouched, unless the save
+is asked to undo filters, below — that is a
 contract, not an optimisation, since pass-through image data depends on its
 declared filter still describing its bytes — and a result no smaller than
 the input is discarded, so an already-compressed image never grows. A stream
 compressed here loses any `/DecodeParms` it carried: with no `/Filter` they
 described nothing (7.3.8.2), and would be read as the new filter's. A
-`/Type /Metadata` stream is never compressed at all: a packet scanner reads
-XMP from the raw bytes without decoding PDF filters, and ISO 19005 forbids a
-filter on one, so `compress` does not reach it — the editor's
+`/Type /Metadata` stream that has no filter is given none: a packet scanner
+reads XMP from the raw bytes without decoding PDF filters, and ISO 19005 forbids
+a filter on one, so `compress` does not reach it — the editor's
 `set_xmp_metadata` relies on that ([editing](editing.md)). The
 object-stream container is compressed whenever compression is on at all;
 a cross-reference stream never is, because a reader finds it by offset
@@ -164,6 +165,54 @@ that finds nothing worth coding declares nothing and keeps the version it was
 asked for. What Brotli saves over Flate on the documents this repository
 commits, at each level, is `crates/tinker-pdf/tests/brotli_savings.tsv`,
 beside the test that writes it.
+
+**Filters undone, where it is asked for.** `WriteOptions::undo_filters` takes
+off the filters that the streams come with (7.4), of every stream the save
+writes: all of a rewrite's, and what an update or a signature appends. Alone it
+decompresses the file, so that what is in it can be read there: a stream is its
+data as it is, with no `/Filter` and no `/DecodeParms`, and the containers and
+the cross-reference stream a save adds have none either. With `compress` on it
+compresses the data anew, and a stream keeps what it came with where that is no
+longer.
+
+A stream is its data where a decode says all of it. One stays as it came, with
+its filters, its parameters and its bytes, where a filter is none this build
+has, where what a filter leaves is not all of the data or is a guess at some of
+it, and where the data is in a file of its own (7.3.8.2)
+(`a_save_that_undoes_filters_leaves_the_data`). In a file that is encrypted a
+`/Crypt` filter stays, for it says that its stream is in the clear (7.4.10); in
+one that is not it says nothing and goes.
+
+An image codec codes samples, and to write those takes a reader of images, which
+`tinker-pdf-cos` has not: `DocumentEditor::save` undoes the filters before a
+codec and leaves the codec. `write::save` has the reader, and a save that
+decompresses writes each image that a codec coded as its samples, the dictionary
+saying what the codec said of them, as a recoding does: "Whatever codec stored
+it", below, has what that is, and which draws of it ask a codec for more than its
+samples. An image stays in its codec where a recoding would leave it whole
+because no stream says of its samples what the codec does, and in a save that
+compresses, where the codec is the shorter.
+
+Undoing adds no more to a file than `limits::MAX_UNDONE_BYTES`, for a few
+kilobytes may be a hundred megabytes of data and a file has as many streams of
+that kind as it likes. What there is room for is settled in the order the
+objects are written, whatever the threads: a stream that would add more than is
+left stays as it came, and one after it that adds less is undone
+(`what_undoing_adds_to_a_file_is_bounded`,
+`images_are_undone_while_there_is_room_for_their_samples`).
+
+**A file that is text, where it is asked for.** `WriteOptions::armour` writes
+ASCII alone, for a channel that passes on nothing else: a stream that is not
+text as the hexadecimal digits of its bytes, sixty-four a line, behind
+`/ASCIIHexDecode` (7.4.2) ahead of the filters it has, and a string that is not
+text in digits too (7.3.4.3), the containers and the cross-reference stream
+among them. What is text already stays as it is, and beside `undo_filters` that
+is most of a file. Two things are left: 7.5.2's comment after the header, whose
+four bytes are above 127 to have a file moved as binary data, and a metadata
+stream that has no filter, which is there for tools that read no PDF (14.3.2)
+(`a_save_as_text_is_ascii`, `metadata_in_the_clear_is_not_put_in_digits`). In a
+file that is encrypted nothing is put in digits: the cipher's bytes stand
+outside every filter (7.6.2) and are no text whatever they are made of.
 
 **Compression on the pool, when asked.** `WriteOptions::parallelism` is
 `Parallelism::Serial` by default, and each object is compressed and written in
@@ -308,10 +357,10 @@ Everything goes through the facade (ruling 11, [rulings](../rulings.md)):
 traits in the core, because `wasm32-unknown-unknown` has no files.
 `WriteOptions` carries `mode` (`WriteMode::Rewrite` or
 `WriteMode::Incremental`), `linearize`, `version`, `object_streams`,
-`compress`, `coding` (`StreamCoding::Flate`), `encryption`
-(`Option<Encryption>`), `garbage_collect`, `deduplicate_streams` and
-`parallelism` (`Parallelism::Serial`); the default is a plain uncompressed
-rewrite on the calling thread.
+`compress`, `coding` (`StreamCoding::Flate`), `undo_filters`, `armour`,
+`encryption` (`Option<Encryption>`), `garbage_collect`, `deduplicate_streams`
+and `parallelism` (`Parallelism::Serial`); the default is a plain rewrite on the
+calling thread that compresses nothing and undoes nothing.
 
 ```rust
 let doc = Document::open(bytes.clone())?;
@@ -366,9 +415,9 @@ would be a flag the crate carrying it cannot act on. Every caller who writes
 through `DocumentEditor::save` — the door this page documents — would set it,
 get no subsetting, and be told nothing; and the caller who reaches for that
 flag is by definition the caller redacting something. A silent flag on the
-disclosure path is worse than no flag, so there is none: `WriteOptions` has
-ten fields, nine about bytes on disk and one about the threads the writer
-spends making them, every one acted on where it is carried, and its own
+disclosure path is worse than no flag, so there is none: every field of
+`WriteOptions` is about bytes on disk, but for the one about the threads the
+writer spends making them, each is acted on where it is carried, and its own
 documentation says why there is no font switch among them. Moving the
 subsetting down into `tinker-pdf-cos`
 instead would mean moving the interpreter down or writing a second glyph
@@ -687,10 +736,10 @@ an `UntouchedImageReason`.
 and one of its own. A
 resolution is a property of where an image is *drawn* — one object placed as
 a thumbnail and as a page has two — and only the interpreter's walk can say
-where, which `tinker-pdf-cos` is below. And `WriteOptions` describes bytes on
-disk under a contract its writer keeps, that it never re-encodes image bytes;
-this pass runs on the editor before that writer and the writer still
-re-encodes nothing.
+where, which `tinker-pdf-cos` is below. And the writer behind `WriteOptions`
+reads no image: what it does with filters it does with every stream's alike,
+and an image codec it leaves as it is. This pass runs on the editor, before that
+writer.
 
 **A `/Decode` array never blocks it.** Every operation here preserves one: a
 lossless coding keeps the samples it applies to, and 8.9.5.2's map is affine
@@ -947,17 +996,21 @@ of the page before the edit, by the rectangle the edit changed
 | Linearizing an incremental update | none — `linearize` is quietly dropped, documented on the field | an update appends to whatever layout the original had; claiming `/Linearized` over it would be a lie a reader believes | 7.5.6, Annex F |
 | Linearizing a document with no catalog or no pages | none — `linearize` returns no layout and the ordinary rewrite is emitted | there is no first page to put first, and a file claiming `/Linearized` falsely is worse than an ordinary one | Annex F |
 | `object_streams` under `linearize` | none — ignored when linearization succeeds | packing page one's objects into a container with everything else is the opposite of the layout's point | 7.5.7 |
-| Re-compressing a stream that declares a `/Filter` | none — handed through untouched, asserted in both directions | the dictionary is the only signal the bytes are already encoded; wrapping them again yields a stream no reader can undo | [filters](filters.md) |
+| Re-compressing a stream that declares a `/Filter`, in a save that does not undo filters | none — handed through untouched, asserted in both directions | the dictionary is the only signal the bytes are already encoded; wrapping them again yields a stream no reader can undo | [filters](filters.md) |
+| Undoing the filters of a stream whose data they do not say whole: one of them is none this build has, a decode of it stops short or guesses, or an image codec stands before another | none — written with the filters, the parameters and the bytes it came with (`a_save_that_undoes_filters_leaves_the_data`) | what one reader makes of a damaged stream another may not, and a reading written in its place would leave no other | 7.4 |
+| Undoing the filters of a stream whose data is in another file | none — written as it came; `SaveOptions::external` takes the file in first | `/Filter` is not said of that file's bytes, `/FFilter` is | 7.3.8.2 |
+| Undoing filters past what `limits::MAX_UNDONE_BYTES` lets a save add to its file | none — the streams there is no room for are written as they came (`what_undoing_adds_to_a_file_is_bounded`) | a file has as many streams as it likes that decode to a thousand times their size | — |
+| Putting an encrypted file in digits | none — `armour` is ignored there, documented on the field (`every_layout_is_decompressed_and_armoured`) | the cipher's bytes stand outside every filter, and nothing in the file could say they are digits | 7.6.2 |
 | Coding the streams of an incremental update, or of a signature's, with Brotli | none — they are deflated whatever `coding` names, documented on the field (`an_update_never_codes_with_brotli`), and so is one a page brought from another document has of it, unless the document declares the extension already or the stream does not undo whole (`a_page_brought_into_an_update_is_coded_as_its_document_can_say`) | an update cannot raise the header it follows, and the version an extension extends is no later than the header's | 7.12.3 |
 | Coding with Brotli a document that has no catalog | none — it is deflated, documented on the field (`a_catalog_in_the_trailer_declares_and_a_missing_one_takes_flate`) | there is nowhere to declare the extension | 7.12.1 |
 | Deduplicating on an incremental update | none — `deduplicate_streams` is ignored there, documented on the field (`an_incremental_update_merges_nothing`) | an update appends; merging would rewrite objects an earlier revision, and a signature over it, covers | 7.5.6 |
 | Merging two streams whose digests agree and whose bytes or dictionaries do not | never; the digest only chooses what to compare (`a_colliding_digest_never_merges_different_bytes`, `equal_bytes_under_different_decode_parameters_stay_apart`) | a wrong merge silently swaps one font's program for another's | — |
 | Comparing a stream by decoded content when the decode warned | its stored bytes are compared instead (`two_damaged_streams_that_decode_alike_stay_apart`) | a partial decode of two different streams can be equal | [filters](filters.md) |
 | Merging a cross-reference or object stream, or a stream an `/OBJR` names | held apart (`a_stream_with_identity_is_never_merged`) | the first two describe the file they came from; the third is a structure element's claim on that object, and two claims must stay two | 14.7.5.3 |
-| Compressing a `/Type /Metadata` stream | none — written unfiltered whatever `compress` says (`a_caller_supplied_packet_is_written_verbatim_and_uncompressed`) | an XMP packet is read from the raw bytes by tools that do not decode PDF, and ISO 19005 forbids a filter on one | 14.3.2 |
+| Putting a filter on a `/Type /Metadata` stream that has none | none — written without one whatever `compress` and `armour` say (`a_caller_supplied_packet_is_written_verbatim_and_uncompressed`, `metadata_in_the_clear_is_not_put_in_digits`) | an XMP packet is read from the raw bytes by tools that do not decode PDF, and ISO 19005 forbids a filter on one | 14.3.2 |
 | A font-subsetting switch on `WriteOptions` | none, and deliberately — the field does not exist and `WriteOptions`' own doc comment says why | the pass is driven by the interpreter, which `tinker-pdf-cos` is below; a flag the crate carrying it cannot act on would read as done and do nothing, on the one path where that is a disclosure. The switch is `tinker_pdf::write::SaveOptions::fonts` | [fonts](fonts.md) |
 | Subsetting that *removes* anything on an incremental save | `SubsetOutcome::CutButTheOriginalsRemain`, and `removed()` is false | 7.5.6: the output starts with the original bytes, the original font programs among them. The pass still runs, because the smaller programs are what a reader resolves — but nothing has left the file | 7.5.6 |
-| An image switch on `WriteOptions` | none, and deliberately; the switch is `SaveOptions::images` | a resolution is where an image is drawn, which only the interpreter's walk knows, and `WriteOptions`' writer promises never to re-encode image bytes | [ROADMAP](../ROADMAP.md) |
+| An image switch on `WriteOptions` | none, and deliberately; the switch is `SaveOptions::images` | a resolution is where an image is drawn, which only the interpreter's walk knows, and `WriteOptions`' writer reads no image | [ROADMAP](../ROADMAP.md) |
 | Recoding an image stored through `Crypt`, a filter this build does not know, or an image codec another filter follows; one its codec's decoder refuses; a stencil mask stored as a JPEG or a JPEG 2000 image; one whose samples are still in another file | `UntouchedImageReason::Filter { name }`, `Codec { codec, why }`, `Stencil` (`what_a_stream_cannot_say_of_a_codecs_image_is_left_whole`); `External`, which `SaveOptions::external` is the way past (`an_external_image_recodes`) | there are no samples to code again | 7.3.8.2, 7.4, 8.9.6.2 |
 | Recoding an image codec's image whose decoder named damage | `UntouchedImageReason::Damaged { warnings }` | the decoder fills in every sample it could not read, and a recoding would write that down as the picture and drop the bytes a better reader could use | — |
 | Recoding an image codec's image that names no `/ColorSpace` in a document defining a default for the device space its samples are in, a JPEG 2000 image in a colour of its file's own, or one whose space has another number of components than its samples | `UntouchedImageReason::UnstatedSpace`, `CodestreamColour`, `SpaceMismatch { space, samples }` | a stream has to name its space, and none it could name is the one the page draws the image in | 8.6.5.6, 7.4.9 |
@@ -1010,6 +1063,20 @@ longer. `pubsec_write.rs` holds a sealed one, `pdfa_writer.rs` that a
 conforming PDF/A document stops conforming by the filter's name and nothing
 else, and `write/coding.rs`'s own tests the declaration's merge with what a
 catalog already says and the offsets behind a header that changed length.
+
+`crates/tinker-pdf/tests/write_options.rs` holds what a save does with the
+filters of streams over the same documents: with them undone, as text, and both,
+each validates strictly, draws the same pixels and reads the same text, no
+stream of one that is decompressed has a filter, and one that is text has nothing
+but ASCII in it (`decompress_and_armour`). It holds every layout and a file that
+came in every layout to the same (`every_layout_is_decompressed_and_armoured`),
+an update to what it writes alone (`an_update_is_decompressed_and_armoured_alone`)
+and the threads to no difference (`a_save_on_threads_is_decompressed_the_same`).
+One level down, `crates/tinker-pdf-cos/tests/stream_filters.rs` compares each
+stream's data before and after, over one stream of every kind there is: under
+predictors, chains, a `/Crypt` filter, an image codec, a filter no reader has,
+and cut short. `image_recode.rs`'s `codec_images_recode` holds an image of every
+codec to the samples it is written as.
 
 `crates/tinker-pdf/tests/incremental_reopen.rs` holds `write::append` on the
 public surface: `an_annotation_edit_saved_and_reopened_parses_only_what_changed`

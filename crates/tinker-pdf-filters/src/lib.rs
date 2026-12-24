@@ -951,6 +951,14 @@ pub fn ascii_hex_decode_counted(input: &[u8], limits: &Limits) -> (Decoded, u64)
     decoded_counted(data, complete, w)
 }
 
+/// `input` as ASCIIHexDecode (7.4.2) reads it: two digits a byte, in lines of
+/// sixty-four, and the `>` that ends them, so that how long it is depends on
+/// how long `input` is and on nothing else of it.
+#[must_use]
+pub fn ascii_hex_encode(input: &[u8]) -> Vec<u8> {
+    ascii::hex_encoded(input)
+}
+
 /// What a decode returned, and its steps with a step for each byte of it.
 fn decoded_counted(data: Vec<u8>, complete: bool, mut w: Warnings) -> (Decoded, u64) {
     w.step_len(data.len());

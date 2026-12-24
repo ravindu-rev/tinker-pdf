@@ -231,7 +231,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use tinker_pdf_cos::{DocumentEditor, FullOpen, WriteMode, WriteOptions};
+use tinker_pdf_cos::{limits, DocumentEditor, FullOpen, WriteMode, WriteOptions};
 
 pub use crate::embed::{
     EmbedReport, EmbedWarning, EmbeddedFont, EmbeddedFormat, FontEmbedding, LeftFont, LeftReason,
@@ -818,6 +818,18 @@ pub fn save(editor: &mut DocumentEditor, options: &SaveOptions) -> Saved {
             }
         }
     };
+    // The images' codecs, where the writer is to undo every filter and has no
+    // reader of images: last of what an image is put through.
+    let undone = match options.write.undo_filters && !options.write.compress {
+        true => crate::recode::undo(
+            editor,
+            &options.write,
+            limits::MAX_UNDONE_BYTES,
+            work.as_ref(),
+            options.parallelism,
+        ),
+        false => 0,
+    };
     // Missing fonts next, so the font pass's walk sees what this wrote: the
     // programs it hands back are cut already, and the font pass passes over
     // them whatever `options.fonts` says of the document's own.
@@ -886,7 +898,7 @@ pub fn save(editor: &mut DocumentEditor, options: &SaveOptions) -> Saved {
         write.parallelism = options.parallelism;
     }
     Saved {
-        bytes: editor.save_counted(&write, work.as_deref()),
+        bytes: editor.save_undone(&write, work.as_deref(), undone),
         external,
         content,
         fonts,

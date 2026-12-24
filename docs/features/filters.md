@@ -68,7 +68,9 @@ its first straight into room made for it at the output's end, each output
 byte written once, and codes come out of a 64-bit buffer refilled eight
 bytes at a time. `lzw_to_zlib` makes the zlib stream of the same bytes and holds a
 piece of 64 KiB of them at a time. ASCIIHexDecode (7.4.2), ASCII85Decode (7.4.3) and
-RunLengthDecode (7.4.5) round out the set, and the Table 10 predictors
+RunLengthDecode (7.4.5) round out the set, the first with an encoder beside it,
+`ascii_hex_encode`, whose output is as long as its input's length says
+whatever is in it, and the Table 10 predictors
 (7.4.4.4) implement `/Predictor 2` (TIFF horizontal) and the five PNG row
 filters. `apply_chain` runs a `/Filter` chain in order; an image codec
 terminates the chain, handing back its still-encoded payload tagged with
@@ -1418,7 +1420,8 @@ to agree with the decode it stands in for. The encoder half is `deflate`,
 `zlib_compress`, the streaming `Deflater` and `ZlibDeflater` and their
 whole-input `deflate_at` and `zlib_compress_at`, each at a `DeflateLevel`,
 `brotli_compress` (takes the input and a `BrotliLevel`),
-`png_encode` and `png_encode_counted` (the file and a `PngHeld`)
+`ascii_hex_encode` (takes the input, returns its digits in lines of
+sixty-four), `png_encode` and `png_encode_counted` (the file and a `PngHeld`)
 (takes a `PngSource`, returns the file or a `PngEncodeError`),
 `png_encode_samples` (takes a `PngFormat`, a stride and the rows, returns the
 file or a `PngEncodeError`), `PngWriter` (takes a `PngLayout`, or a

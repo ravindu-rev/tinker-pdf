@@ -49,7 +49,8 @@ pub struct MinifiedStream {
     /// The stream.
     pub stream: ObjRef,
     /// How many bytes the file would have of it as it was: as many as it had where it
-    /// was stored under a filter, and otherwise as many as the save would have written.
+    /// was stored under a filter that the save does not undo, and otherwise as many as
+    /// the save would have written.
     pub before: usize,
     /// How many it has now.
     pub after: usize,
@@ -84,7 +85,10 @@ fn run(mut pass: Pass<'_>, within: Option<f64>, options: &WriteOptions) -> Conte
     let rounding = within.and_then(|within| Some((within, Sizes::of(&mut pass)?)));
     let mut minifying = Minifying {
         pass,
-        coding: options.compress.then_some(coding),
+        filters: Filters {
+            coding: options.compress.then_some(coding),
+            are_undone: options.undo_filters,
+        },
         fonts: HashMap::new(),
         rounding,
         report: ContentReport::default(),
@@ -98,14 +102,22 @@ fn run(mut pass: Pass<'_>, within: Option<f64>, options: &WriteOptions) -> Conte
 /// One run of [`apply`].
 struct Minifying<'e> {
     pass: Pass<'e>,
-    /// What the save compresses a stream with that has no filter.
-    coding: Option<StreamCoding>,
+    filters: Filters,
     /// The fonts met that are objects of their own, by number.
     fonts: HashMap<u32, Option<Font>>,
     /// How far on the page a coordinate may go, and how large each stream is drawn
     /// there; where the caller names a distance.
     rounding: Option<(f64, Sizes)>,
     report: ContentReport,
+}
+
+/// What the save does with the filters of a stream.
+#[derive(Clone, Copy)]
+struct Filters {
+    /// What it compresses a stream with that has none.
+    coding: Option<StreamCoding>,
+    /// Whether it undoes those that a stream has.
+    are_undone: bool,
 }
 
 /// A font as far as its strings are codes: `None` where each byte of one is.
@@ -295,7 +307,7 @@ impl Minifying<'_> {
     fn put(&mut self, stream: ObjRef, made: Made) {
         let made = self.pass.has_read_whole(stream).then_some(made);
         let editor = self.pass.editor();
-        let made = made.and_then(|made| in_fewer_bytes(editor, stream, made, self.coding));
+        let made = made.and_then(|made| in_fewer_bytes(editor, stream, made, self.filters));
         let made = made.filter(|(data, _)| self.pass.takes(data.data.len()).is_ok());
         match made {
             Some((data, minified)) => {
@@ -308,24 +320,27 @@ impl Minifying<'_> {
 }
 
 /// The stream that has what was `made` in the place of what `stream` holds, for a save
-/// that compresses with `coding`, and how many bytes the file has of it. `None` where that
-/// is no fewer than it would have of the stream as it is.
+/// that does with filters what `filters` say, and how many bytes the file has of it.
+/// `None` where that is no fewer than it would have of the stream as it is.
 fn in_fewer_bytes(
     editor: &DocumentEditor,
     stream: ObjRef,
     made: Made,
-    coding: Option<StreamCoding>,
+    filters: Filters,
 ) -> Option<(StreamData, MinifiedStream)> {
     let object = editor.get(stream)?;
     let dict = object.as_dict()?;
-    let was_coded = dict.contains_key(Name::FILTER);
+    let is_coded = dict.contains_key(Name::FILTER);
+    let stays_coded = is_coded && !filters.are_undone;
     // As the writer has it, which leaves plain what a coding makes no smaller.
     let coded = |data: &[u8], coding: StreamCoding| {
         let (coded, _) = coding.code(data);
         (coded.len() < data.len()).then_some(coded)
     };
-    // One that was coded is so again in a save that compresses nothing.
-    let anew = coding.or(was_coded.then_some(StreamCoding::Flate));
+    // One that stays coded is so again in a save that compresses nothing.
+    let anew = filters
+        .coding
+        .or(stays_coded.then_some(StreamCoding::Flate));
     let each = [(made.exact, false), (made.rounded, true)].into_iter();
     let each = each.filter_map(|(data, is_rounded)| {
         let data = data?;
@@ -335,12 +350,20 @@ fn in_fewer_bytes(
     });
     // Of two that are as long the one whose numbers are as they were.
     let (after, is_rounded, data, made) = each.min_by_key(|(after, ..)| *after)?;
-    let before = match coding {
-        Some(coding) if !was_coded => {
+    let stored = editor.stored_len(stream)?;
+    let before = match filters.coding {
+        _ if stays_coded => stored,
+        Some(coding) => {
             let was = editor.stream_bytes(stream)?;
-            coded(&was, coding).unwrap_or(was).len()
+            let again = coded(&was, coding).unwrap_or(was).len();
+            // Which keeps what it came with where that is as short.
+            if is_coded {
+                again.min(stored)
+            } else {
+                again
+            }
         }
-        _ => editor.stored_len(stream)?,
+        None => editor.stream_bytes(stream)?.len(),
     };
     if after >= before {
         return None;

@@ -144,6 +144,16 @@ pub const MAX_LOAD_DEPTH: usize = 64;
 /// 4 432 406 248 440 bytes, thirty-three thousand times this cap.
 pub const MAX_DECODED_STREAM: usize = 128 << 20;
 
+/// The most that undoing the filters of its streams may add to a file a save
+/// writes ([`crate::write::WriteOptions::undo_filters`]), over what they take
+/// up as they are.
+///
+/// [`MAX_DECODED_STREAM`] bounds one stream, and a file has as many as it
+/// likes that decode to a thousand times their size. A stream past this is
+/// written as it came. With as much again of the file it is written from, what
+/// is written stays below the 2 GiB that a buffer holds on a 32-bit target.
+pub const MAX_UNDONE_BYTES: usize = 4 * MAX_DECODED_STREAM;
+
 /// How many reopens deep a document may be read through its bases
 /// (`CosDocument::reopen`, P-17).
 ///

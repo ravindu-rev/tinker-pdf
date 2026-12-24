@@ -982,14 +982,12 @@ typedef struct TpdfEncryption {
 
 // Options for writing, as C sees `WriteOptions`.
 //
-// Field for field but three, with the `bool`s and the version pair
-// widened to integers so the layout has no packing surprises for a
-// hand-written P/Invoke. The three are `WriteOptions::coding`,
-// `WriteOptions::deduplicate_streams` and `WriteOptions::parallelism`, which
-// this struct does not carry yet and which cross at their defaults: Flate,
-// off and serial. Fill it with [`tpdf_write_options_init`] and change what
-// you mean, rather than zeroing it: a zeroed struct is a *rewrite* at version
-// 0.0, which is not the facade's default and not a version any reader knows.
+// The `bool`s and the version pair are widened to integers so the layout has
+// no packing surprises for a hand-written P/Invoke. An option of the
+// facade's that this struct does not carry yet crosses at its default. Fill
+// it with [`tpdf_write_options_init`] and change what you mean, rather than
+// zeroing it: a zeroed struct is a *rewrite* at version 0.0, which is not the
+// facade's default and not a version any reader knows.
 typedef struct TpdfWriteOptions {
   // Rewrite or incremental: a [`TpdfWriteMode`]. Any other number is
   // [`TpdfStatus::BadArgument`].

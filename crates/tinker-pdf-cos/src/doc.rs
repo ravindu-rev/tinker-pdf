@@ -44,6 +44,7 @@ use crate::security::{AuthError, AuthLevel};
 use crate::source::SourceMiss;
 use crate::source::{Backing, ByteSource, Bytes};
 use crate::store::{LockExt, MutexExt, ResolveCtx, SlotStore};
+use crate::streams::ChainNames;
 use crate::validate::hints;
 use crate::warn::{Warning, WarningKind, WarningSink};
 use crate::work::Work;
@@ -136,35 +137,8 @@ pub(crate) struct DocNames {
     pub xref: Name,
     pub obj_stm: Name,
     pub catalog: Name,
-    pub dp: Name,
-    pub predictor: Name,
-    pub colors: Name,
-    pub bits_per_component: Name,
-    pub columns: Name,
-    pub early_change: Name,
-    pub crypt: Name,
-    /// `/Metadata`, whose stream `/EncryptMetadata false` leaves in the clear.
-    pub metadata: Name,
-    /// `/Identity`, the crypt filter that applies no encryption.
-    pub identity: Name,
-    /// `/Name`, the key inside a `/Crypt` filter parameters dictionary.
-    pub name_key: Name,
-    flate_decode: Name,
-    fl: Name,
-    lzw_decode: Name,
-    lzw: Name,
-    ascii_hex_decode: Name,
-    ahx: Name,
-    ascii85_decode: Name,
-    a85: Name,
-    run_length_decode: Name,
-    rl: Name,
-    dct_decode: Name,
-    dct: Name,
-    ccitt_fax_decode: Name,
-    ccf: Name,
-    jbig2_decode: Name,
-    jpx_decode: Name,
+    /// The names of a stream's filters and of what they are given.
+    pub chain: ChainNames,
     pub v: Name,
     pub r: Name,
     pub o: Name,
@@ -195,32 +169,7 @@ impl DocNames {
             xref: n(b"XRef"),
             obj_stm: n(b"ObjStm"),
             catalog: n(b"Catalog"),
-            dp: n(b"DP"),
-            predictor: n(b"Predictor"),
-            colors: n(b"Colors"),
-            bits_per_component: n(b"BitsPerComponent"),
-            columns: n(b"Columns"),
-            early_change: n(b"EarlyChange"),
-            crypt: n(b"Crypt"),
-            metadata: n(b"Metadata"),
-            identity: n(b"Identity"),
-            name_key: n(b"Name"),
-            flate_decode: n(b"FlateDecode"),
-            fl: n(b"Fl"),
-            lzw_decode: n(b"LZWDecode"),
-            lzw: n(b"LZW"),
-            ascii_hex_decode: n(b"ASCIIHexDecode"),
-            ahx: n(b"AHx"),
-            ascii85_decode: n(b"ASCII85Decode"),
-            a85: n(b"A85"),
-            run_length_decode: n(b"RunLengthDecode"),
-            rl: n(b"RL"),
-            dct_decode: n(b"DCTDecode"),
-            dct: n(b"DCT"),
-            ccitt_fax_decode: n(b"CCITTFaxDecode"),
-            ccf: n(b"CCF"),
-            jbig2_decode: n(b"JBIG2Decode"),
-            jpx_decode: n(b"JPXDecode"),
+            chain: ChainNames::of(&table),
             v: n(b"V"),
             r: n(b"R"),
             o: n(b"O"),
@@ -250,43 +199,6 @@ impl DocNames {
             ],
             table: Arc::new(table),
         }
-    }
-
-    /// The filter a `/Filter` name selects.
-    ///
-    /// The abbreviations of Table 6 are officially for inline images only, but
-    /// real producers write them in stream dictionaries too, so both spellings
-    /// are accepted. `/BrotliDecode`, which is the PDF Association's extension
-    /// to PDF 2.0 and not in that table, has no other spelling. It is told by
-    /// its bytes and not interned at the open, where it would take a number in
-    /// every document for the few that name it, and move the numbers of the
-    /// names after it, which a command stream carries as its fonts' ids.
-    pub(crate) fn filter(&self, name: Name) -> Option<tinker_pdf_filters::Filter> {
-        use tinker_pdf_filters::Filter;
-        let filter = if name == self.flate_decode || name == self.fl {
-            Filter::Flate
-        } else if name == self.lzw_decode || name == self.lzw {
-            Filter::Lzw
-        } else if name == self.ascii_hex_decode || name == self.ahx {
-            Filter::AsciiHex
-        } else if name == self.ascii85_decode || name == self.a85 {
-            Filter::Ascii85
-        } else if name == self.run_length_decode || name == self.rl {
-            Filter::RunLength
-        } else if name == self.dct_decode || name == self.dct {
-            Filter::Dct
-        } else if name == self.ccitt_fax_decode || name == self.ccf {
-            Filter::Ccitt
-        } else if name == self.jbig2_decode {
-            Filter::Jbig2
-        } else if name == self.jpx_decode {
-            Filter::Jpx
-        } else if self.table.bytes(name).as_deref() == Some(b"BrotliDecode") {
-            Filter::Brotli
-        } else {
-            return None;
-        };
-        Some(filter)
     }
 
     /// Whether an untyped dictionary looks like a document information

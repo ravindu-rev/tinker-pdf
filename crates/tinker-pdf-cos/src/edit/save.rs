@@ -300,17 +300,36 @@ impl DocumentEditor {
     /// not asked to count carries a tally of its own.
     #[must_use]
     pub fn save_counted(&self, options: &WriteOptions, work: Option<&Work>) -> Vec<u8> {
+        self.save_undone(options, work, 0)
+    }
+
+    /// [`DocumentEditor::save_counted`] of a save whose passes have undone
+    /// filters of the document's streams that the writer leaves
+    /// ([`WriteOptions::undo_filters`]), and so added `undone` bytes to the
+    /// file, out of the [`limits::MAX_UNDONE_BYTES`] one save may add.
+    ///
+    /// Plumbing, for the crate that has the readers those filters take.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn save_undone(
+        &self,
+        options: &WriteOptions,
+        work: Option<&Work>,
+        undone: usize,
+    ) -> Vec<u8> {
         let settled = self.without_removed_pages();
         let editor = settled.as_ref().unwrap_or(self);
-        editor.save_with(options, write::Sealing::from_options(options), work)
+        let passes = write::Passes { work, undone };
+        editor.save_with(options, write::Sealing::from_options(options), passes)
     }
 
     /// The update an incremental save of these edits appends, **alone**: the
     /// bytes [`DocumentEditor::save`] writes after the document's own under
     /// [`WriteMode::Incremental`], whatever `options.mode` says — the same
     /// objects, the same trailer and the same inherited encryption, with
-    /// [`WriteOptions::compress`] and [`WriteOptions::parallelism`] read as
-    /// that save reads them.
+    /// [`WriteOptions::compress`], [`WriteOptions::undo_filters`],
+    /// [`WriteOptions::armour`] and [`WriteOptions::parallelism`] read as that
+    /// save reads them.
     ///
     /// Every offset in it counts from the document's start, so the document's
     /// bytes followed by these are that save, byte for byte; and nothing of
@@ -346,13 +365,13 @@ impl DocumentEditor {
             parts.previous,
             &write::UpdatePlan {
                 names: self.doc.names_table(),
-                compress: options.compress,
+                codings: write::Codings::of_an_update(options, self.doc.names_table()),
                 crypt: cipher.as_ref().map(|c| c as &dyn write::ObjectCipher),
-                clear_metadata: !self.doc.encrypts_metadata(),
+                enclosing: write::Enclosing::of_an_update(&self.doc),
                 lookup: self,
                 reserved: None,
                 parallelism: options.parallelism,
-                work: self.work.as_deref(),
+                passes: write::Passes::counting(self.work.as_deref()),
                 standing: &parts.standing,
             },
         )
@@ -423,7 +442,7 @@ impl DocumentEditor {
         Ok(settled.as_ref().unwrap_or(self).save_with(
             options,
             Some(write::Sealing::PublicKey(sealed)),
-            self.work.as_deref(),
+            write::Passes::counting(self.work.as_deref()),
         ))
     }
 
@@ -434,7 +453,7 @@ impl DocumentEditor {
         &self,
         options: &WriteOptions,
         sealing: Option<write::Sealing<'_>>,
-        work: Option<&Work>,
+        passes: write::Passes<'_>,
     ) -> Vec<u8> {
         // The document's trailer with this editor's entries over it, for both
         // modes: an `/Info` created here is named by it or by nothing.
@@ -463,13 +482,13 @@ impl DocumentEditor {
                     parts.previous,
                     &write::UpdatePlan {
                         names: self.doc.names_table(),
-                        compress: options.compress,
+                        codings: write::Codings::of_an_update(options, self.doc.names_table()),
                         crypt: cipher.as_ref().map(|c| c as &dyn write::ObjectCipher),
-                        clear_metadata: !self.doc.encrypts_metadata(),
+                        enclosing: write::Enclosing::of_an_update(&self.doc),
                         lookup: self,
                         reserved: None,
                         parallelism: options.parallelism,
-                        work,
+                        passes,
                         standing: &parts.standing,
                     },
                 )
@@ -569,8 +588,9 @@ impl DocumentEditor {
                     all = self.reachable(&all, &trailer);
                 }
                 if options.deduplicate_streams {
-                    let content =
-                        |num: u32, stream: &StreamData| self.dedup_content(num, stream, work);
+                    let content = |num: u32, stream: &StreamData| {
+                        self.dedup_content(num, stream, passes.work)
+                    };
                     let (merged, redirected, _) = crate::dedup::deduplicate(
                         &all,
                         &trailer,
@@ -587,7 +607,7 @@ impl DocumentEditor {
                     options,
                     self.doc.names_table(),
                     sealing,
-                    work,
+                    passes,
                 )
             }
         }

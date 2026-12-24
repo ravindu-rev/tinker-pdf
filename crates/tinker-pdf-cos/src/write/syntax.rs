@@ -1,22 +1,71 @@
 //! Objects as a file spells them (7.3): strings, names, numbers, arrays and
 //! dictionaries, and how closely a real is stated.
 
-use crate::name::NameTable;
+use crate::name::{Name, NameTable};
 use crate::object::{Dict, Object, PdfString};
+
+/// How a write spells its objects.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Spelling {
+    /// Whether a string that is not text ([`is_text`]) is spelled in
+    /// hexadecimal digits however it came, so that every byte of an object is
+    /// ASCII's: the rest of what an object is spelled with is ASCII always.
+    pub(crate) ascii: bool,
+}
+
+/// What a write spells objects with: the table their names are from, and how.
+#[derive(Clone, Copy)]
+pub(crate) struct Speller<'a> {
+    pub(crate) names: &'a NameTable,
+    pub(crate) spelling: Spelling,
+}
+
+impl<'a> Speller<'a> {
+    /// The spelling [`write_object`] gives an object.
+    pub(crate) fn plain(names: &'a NameTable) -> Speller<'a> {
+        Speller {
+            names,
+            spelling: Spelling::default(),
+        }
+    }
+
+    /// Writes one object.
+    pub(crate) fn object(self, out: &mut Vec<u8>, object: &Object) {
+        self.object_at(out, object, 0);
+    }
+
+    /// Writes one dictionary.
+    pub(crate) fn dict(self, out: &mut Vec<u8>, dict: &Dict) {
+        self.dict_at(out, dict, 0);
+    }
+}
+
+/// Whether `bytes` are ASCII text: printable characters, spaces, tabs and the
+/// ends of lines, which are all that a channel for text passes on as they are.
+pub(crate) fn is_text(bytes: &[u8]) -> bool {
+    bytes
+        .iter()
+        .all(|byte| matches!(byte, b'\t' | b'\n' | b'\r' | b' '..=b'~'))
+}
 
 /// Writes a string as it was spelled: hex digits between angle brackets for
 /// one that was hex (7.3.4.3), and a literal one ([`write_literal`])
 /// otherwise.
 pub fn write_string(out: &mut Vec<u8>, s: &PdfString) {
     if s.hex {
-        out.push(b'<');
-        for byte in &s.bytes {
-            out.extend_from_slice(format!("{byte:02X}").as_bytes());
-        }
-        out.push(b'>');
+        write_hex(out, &s.bytes);
         return;
     }
     write_literal(out, &s.bytes);
+}
+
+/// Writes `bytes` as a hexadecimal string (7.3.4.3).
+fn write_hex(out: &mut Vec<u8>, bytes: &[u8]) {
+    out.push(b'<');
+    for byte in bytes {
+        out.extend_from_slice(format!("{byte:02X}").as_bytes());
+    }
+    out.push(b'>');
 }
 
 /// Escapes and writes a literal string (7.3.4.2): `bytes` between
@@ -237,63 +286,67 @@ pub(crate) fn round_reals(object: &mut Object, stated: &[u64]) {
 
 /// Writes one object.
 pub fn write_object(out: &mut Vec<u8>, object: &Object, names: &NameTable) {
-    write_object_at(out, object, names, 0);
+    Speller::plain(names).object(out, object);
 }
 
-fn write_object_at(out: &mut Vec<u8>, object: &Object, names: &NameTable, depth: u32) {
-    if depth > crate::limits::MAX_NEST_DEPTH {
-        out.extend_from_slice(b"null");
-        return;
-    }
+impl Speller<'_> {
+    fn object_at(self, out: &mut Vec<u8>, object: &Object, depth: u32) {
+        if depth > crate::limits::MAX_NEST_DEPTH {
+            out.extend_from_slice(b"null");
+            return;
+        }
 
-    match object {
-        Object::Null => out.extend_from_slice(b"null"),
-        Object::Bool(true) => out.extend_from_slice(b"true"),
-        Object::Bool(false) => out.extend_from_slice(b"false"),
-        Object::Int(v) => out.extend_from_slice(v.to_string().as_bytes()),
-        Object::Real(v) => write_real(out, *v),
-        Object::String(s) => write_string(out, s),
-        Object::Name(n) => {
-            let bytes = names.bytes(*n).unwrap_or_default();
-            write_name(out, &bytes);
-        }
-        Object::Ref(r) => {
-            out.extend_from_slice(format!("{} {} R", r.num, r.gen).as_bytes());
-        }
-        Object::Array(items) => {
-            out.push(b'[');
-            for (i, item) in items.iter().enumerate() {
-                if i > 0 {
-                    out.push(b' ');
-                }
-                write_object_at(out, item, names, depth + 1);
+        match object {
+            Object::Null => out.extend_from_slice(b"null"),
+            Object::Bool(true) => out.extend_from_slice(b"true"),
+            Object::Bool(false) => out.extend_from_slice(b"false"),
+            Object::Int(v) => out.extend_from_slice(v.to_string().as_bytes()),
+            Object::Real(v) => write_real(out, *v),
+            Object::String(s) if self.spelling.ascii && !is_text(&s.bytes) => {
+                write_hex(out, &s.bytes);
             }
-            out.push(b']');
+            Object::String(s) => write_string(out, s),
+            Object::Name(n) => self.name(out, *n),
+            Object::Ref(r) => {
+                out.extend_from_slice(format!("{} {} R", r.num, r.gen).as_bytes());
+            }
+            Object::Array(items) => {
+                out.push(b'[');
+                for (i, item) in items.iter().enumerate() {
+                    if i > 0 {
+                        out.push(b' ');
+                    }
+                    self.object_at(out, item, depth + 1);
+                }
+                out.push(b']');
+            }
+            Object::Dict(dict) => self.dict_at(out, dict, depth),
+            // A parsed stream refers to bytes in the document it came from, so
+            // it cannot be written from the object alone. Emitting one needs
+            // its data, which is what `Written::Stream` carries; here only the
+            // dictionary is available and only that is written.
+            Object::Stream(stream) => self.dict_at(out, &stream.dict, depth),
         }
-        Object::Dict(dict) => write_dict(out, dict, names, depth),
-        // A parsed stream refers to bytes in the document it came from, so it
-        // cannot be written from the object alone. Emitting one needs its
-        // data, which is what `Written::Stream` carries; here only the
-        // dictionary is available and only that is written.
-        Object::Stream(stream) => write_dict(out, &stream.dict, names, depth),
     }
-}
 
-pub(super) fn write_dict(out: &mut Vec<u8>, dict: &Dict, names: &NameTable, depth: u32) {
-    out.extend_from_slice(b"<<");
-    for (key, value) in dict.iter() {
-        let bytes = names.bytes(*key).unwrap_or_default();
-        write_name(out, &bytes);
-        out.push(b' ');
-        write_object_at(out, value, names, depth + 1);
+    fn dict_at(self, out: &mut Vec<u8>, dict: &Dict, depth: u32) {
+        out.extend_from_slice(b"<<");
+        for (key, value) in dict.iter() {
+            self.name(out, *key);
+            out.push(b' ');
+            self.object_at(out, value, depth + 1);
+        }
+        out.extend_from_slice(b">>");
     }
-    out.extend_from_slice(b">>");
+
+    fn name(self, out: &mut Vec<u8>, name: Name) {
+        write_name(out, &self.names.bytes(name).unwrap_or_default());
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::name::Name;
     use crate::object::ObjRef;
 
     fn names() -> NameTable {

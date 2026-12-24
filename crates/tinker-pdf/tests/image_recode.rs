@@ -20,7 +20,7 @@ use tinker_pdf::{
     JpegTables, MeasuredAt, RenderOptions, Resampling, SampleCodec, SampleRefusal, SaveOptions,
     UntouchedImageReason,
 };
-use tinker_pdf_cos::{CosDocument, Encryption, Name, ObjRef, WriteMode, WriteOptions};
+use tinker_pdf_cos::{CosDocument, Encryption, Name, ObjRef, Object, WriteMode, WriteOptions};
 
 // Every save here rewrites a document the test assembled by hand, with no
 // cross-reference table, so each is held to the validate-on-save helper as a
@@ -230,6 +230,37 @@ fn saved(bytes: Vec<u8>, options: &SaveOptions) -> (Document, ImageReport) {
         rewritten("a page of images, recoded", &bytes, out.bytes),
         report,
     )
+}
+
+/// `bytes` saved with the filters of its streams undone, held as [`saved`]
+/// holds a save.
+#[track_caller]
+fn undone(bytes: Vec<u8>) -> Document {
+    let options = SaveOptions {
+        write: WriteOptions {
+            undo_filters: true,
+            ..WriteOptions::default()
+        },
+        ..SaveOptions::default()
+    };
+    let document = Document::open(bytes.clone()).expect("it opens");
+    let out = save(&mut document.editor(), &options);
+    rewritten("a page of images, undone", &bytes, out.bytes)
+}
+
+/// The names of the filters object `number` is behind, in their order.
+fn filters_of(doc: &CosDocument, number: u32) -> Vec<String> {
+    let filter = dict_of(doc, number).get(Name::FILTER).cloned();
+    let filters = match filter {
+        None => Vec::new(),
+        Some(Object::Array(filters)) => filters,
+        Some(filter) => vec![filter],
+    };
+    let named = |filter: &Object| doc.name_bytes(filter.as_name()?);
+    let names = filters.iter().filter_map(named);
+    names
+        .map(|name| String::from_utf8_lossy(&name).into_owned())
+        .collect()
 }
 
 fn dict_of(doc: &CosDocument, number: u32) -> tinker_pdf_cos::Dict {
@@ -2586,7 +2617,8 @@ fn with_opacity(colours: &[u8], opacity: &[u8], size: (usize, usize), last: Last
     )
 }
 
-/// **An image stored through an image codec is recoded as any other is.**
+/// **An image stored through an image codec is recoded as any other is**, and
+/// where a save undoes the filters of its streams it is behind none.
 /// Under a lossless coding the samples that come back are the ones its codec
 /// held — what a JPEG's frame decodes to, and what this file coded as a
 /// JPEG 2000 image, a fax or a JBIG2 page — in the space, at the size and under
@@ -2777,19 +2809,21 @@ fn codec_images_recode() {
             ),
         ),
     ];
-    let policies = |bilevel: bool| -> Vec<(SaveOptions, ImageCoding)> {
+    // Each recoding, and what it codes an image as; and none, which is a save
+    // that undoes filters.
+    let policies = |bilevel: bool| -> Vec<Option<(SaveOptions, ImageCoding)>> {
         if !bilevel {
             let flate = recode(ContinuousCodec::Flate, BilevelCodec::Keep);
-            return vec![(flate, ImageCoding::Flate)];
+            return vec![Some((flate, ImageCoding::Flate)), None];
         }
-        [
+        let recoded = [
             (BilevelCodec::Flate, ImageCoding::Flate),
             (BilevelCodec::CcittG4, ImageCoding::CcittG4),
             (BilevelCodec::Jbig2Generic, ImageCoding::Jbig2Generic),
             (BilevelCodec::Jbig2Symbols, ImageCoding::Jbig2Generic),
         ]
-        .map(|(codec, coding)| (recode(ContinuousCodec::Keep, codec), coding))
-        .to_vec()
+        .map(|(codec, coding)| Some((recode(ContinuousCodec::Keep, codec), coding)));
+        recoded.into_iter().chain([None]).collect()
     };
     let five = ObjRef::new(5, 0);
     for (case, bilevel) in continuous
@@ -2801,13 +2835,34 @@ fn codec_images_recode() {
         let before = Document::open(source.clone()).expect("it opens");
         let was = before.image_samples(five).expect("samples");
         let page = render(&before);
-        for (options, coding) in policies(bilevel) {
+        for policy in policies(bilevel) {
+            let coding = policy.as_ref().map(|(_, coding)| *coding);
             let what = format!("{} as {coding:?}", case.what);
-            let (document, report) = saved(source.clone(), &options);
-            assert_eq!(report.recoded.len(), 1, "{what}: {report:?}");
-            let done = &report.recoded[0];
-            assert_eq!(done.coding, coding, "{what}");
-            assert_eq!((done.size, done.resized), (case.size, case.size), "{what}");
+            let (document, soft_mask) = match policy {
+                Some((options, coding)) => {
+                    let (document, report) = saved(source.clone(), &options);
+                    assert_eq!(report.recoded.len(), 1, "{what}: {report:?}");
+                    let done = &report.recoded[0];
+                    assert_eq!(done.coding, coding, "{what}");
+                    assert_eq!((done.size, done.resized), (case.size, case.size), "{what}");
+                    (document, done.soft_mask)
+                }
+                None => {
+                    let document = undone(source.clone());
+                    let cos = document.cos();
+                    let dict = dict_of(cos, 5);
+                    let soft_mask = dict.get_ref(cos.intern(b"SMask"));
+                    for image in [Some(five), soft_mask].into_iter().flatten() {
+                        assert!(filters_of(cos, image.num).is_empty(), "{what}");
+                        let parms = dict_of(cos, image.num).contains_key(Name::DECODE_PARMS);
+                        assert!(!parms, "{what}: what the codec was given");
+                        let is = document.image_samples(image).expect("samples");
+                        let raw = cos.stream_raw(image).expect("bytes");
+                        assert_eq!(raw, is.samples, "{what}: the samples and no more");
+                    }
+                    (document, soft_mask)
+                }
+            };
             let is = document.image_samples(five).expect("samples");
             // A row of one-bit samples ends in bits that are no sample.
             if bilevel {
@@ -2832,10 +2887,10 @@ fn codec_images_recode() {
             assert_eq!(int_of(cos, &dict, b"SMaskInData"), None, "{what}");
             assert_eq!(
                 dict.get_ref(cos.intern(b"SMask")),
-                done.soft_mask,
+                soft_mask,
                 "{what}: the mask the report names"
             );
-            let mask = done.soft_mask.map(|mask| {
+            let mask = soft_mask.map(|mask| {
                 let mask = document.image_samples(mask).expect("the mask's samples");
                 assert_eq!(mask.color_space, Some(ImageSpace::DeviceGray), "{what}");
                 assert_eq!((mask.width, mask.height), case.size, "{what}");
@@ -3224,7 +3279,8 @@ fn what_cannot_be_kept_is_left_whole_by_name() {
 /// **What a codec's image says that a stream of its samples would not is left
 /// whole and named**: an image is never coded into one the page draws
 /// otherwise, and samples that are partly this reader's way past damage are
-/// not written down as the picture.
+/// not written down as the picture. Nor are they where a save undoes the
+/// filters of its streams, which leaves such an image its codec.
 #[test]
 fn what_a_stream_cannot_say_of_a_codecs_image_is_left_whole() {
     let size = "/Width 24 /Height 16";
@@ -3386,13 +3442,21 @@ fn what_a_stream_cannot_say_of_a_codecs_image_is_left_whole() {
     for (what, object, reason) in cases {
         let source = drawn_one_to_one(object, (24, 16), std::slice::from_ref(&mask));
         let stored = Document::open(source.clone()).expect("it opens");
-        let (document, report) = saved(source, &options);
+        let (document, report) = saved(source.clone(), &options);
         assert_eq!(untouched(&report, 5), Some(reason), "{what}: {report:?}");
-        assert_eq!(
-            document.cos().stream_raw(five).expect("bytes"),
-            stored.cos().stream_raw(five).expect("bytes"),
-            "{what}: the file's own bytes"
-        );
+        let raw = |doc: &Document| doc.cos().stream_raw(five).expect("bytes");
+        assert_eq!(raw(&document), raw(&stored), "{what}: the file's own bytes");
+
+        let document = undone(source);
+        // No filter is undone of a stream that has a codec before another.
+        let was = filters_of(stored.cos(), 5);
+        let codec = was
+            .iter()
+            .position(|name| !["ASCIIHexDecode", "Crypt"].contains(&name.as_str()));
+        let is_last = codec == Some(was.len() - 1);
+        let left = if is_last { &was[was.len() - 1..] } else { &was };
+        assert_eq!(filters_of(document.cos(), 5), left, "{what}, undone");
+        assert!(render(&document) == render(&stored), "{what}, undone");
     }
 
     // A codec's own refusal is its reason.
@@ -3445,13 +3509,17 @@ fn what_a_stream_cannot_say_of_a_codecs_image_is_left_whole() {
         ],
     );
     let page = render(&Document::open(bytes.clone()).expect("it opens"));
-    let (document, report) = saved(bytes, &options);
+    let (document, report) = saved(bytes.clone(), &options);
     assert_eq!(
         untouched(&report, 5),
         Some(UntouchedImageReason::UnstatedSpace)
     );
     assert_eq!(untouched(&report, 6), None, "{report:?}");
     assert!(render(&document) == page, "the page draws the same pixels");
+    let document = undone(bytes);
+    assert_eq!(filters_of(document.cos(), 5), ["DCTDecode"]);
+    assert!(filters_of(document.cos(), 6).is_empty());
+    assert!(render(&document) == page, "undone, the page draws the same");
 }
 
 /// **A coding's parameters go with it, under whichever name they are written**:

@@ -4,13 +4,12 @@
 use tinker_pdf_pool::Parallelism;
 
 use super::chain::{Enclosing, Lookup};
-use super::ready::{write_entries, Serialising};
-use super::syntax::write_dict;
+use super::ready::{write_entries, Making, Passes, Serialising};
+use super::syntax::{Speller, Spelling};
 use super::xref::{write_classic_rows, write_classic_xref, ClassicRow};
-use super::{with_identifier, ObjectCipher, ObjectSet, StreamCoding, Written};
+use super::{with_identifier, Codings, ObjectCipher, ObjectSet, WriteOptions, Written};
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, Object};
-use crate::work::Work;
 
 /// What an update written after a document needs to know of it: its length,
 /// and whether its last byte is a newline — never its bytes.
@@ -58,24 +57,8 @@ pub fn incremental_update(
     compress: bool,
     crypt: Option<&dyn ObjectCipher>,
 ) -> Vec<u8> {
-    incremental_update_reserving(
-        original,
-        changed,
-        trailer,
-        previous_startxref,
-        &UpdatePlan {
-            names,
-            compress,
-            crypt,
-            clear_metadata: false,
-            lookup: changed,
-            reserved: None,
-            parallelism: Parallelism::Serial,
-            work: None,
-            standing: &[],
-        },
-    )
-    .0
+    let plan = UpdatePlan::of_a_set(changed, names, compress, crypt);
+    incremental_update_reserving(original, changed, trailer, previous_startxref, &plan).0
 }
 
 /// The incremental update [`incremental_update`] appends to a document,
@@ -97,24 +80,8 @@ pub fn update_section(
     compress: bool,
     crypt: Option<&dyn ObjectCipher>,
 ) -> Vec<u8> {
-    update_section_reserving(
-        prefix,
-        changed,
-        trailer,
-        previous_startxref,
-        &UpdatePlan {
-            names,
-            compress,
-            crypt,
-            clear_metadata: false,
-            lookup: changed,
-            reserved: None,
-            parallelism: Parallelism::Serial,
-            work: None,
-            standing: &[],
-        },
-    )
-    .0
+    let plan = UpdatePlan::of_a_set(changed, names, compress, crypt);
+    update_section_reserving(prefix, changed, trailer, previous_startxref, &plan).0
 }
 
 /// `original` followed by `section`, in one buffer of their sum's length.
@@ -161,13 +128,12 @@ mod count {
 /// seven the lint allows, and the four that vary together are exactly these.
 pub(crate) struct UpdatePlan<'a> {
     pub(crate) names: &'a NameTable,
-    /// Whether the update's streams are compressed, which it does with
-    /// `/FlateDecode` whatever coding a rewrite would take
-    /// ([`WriteOptions::coding`]).
-    pub(crate) compress: bool,
+    /// What the update does to the filters of its streams, and what it codes
+    /// them with ([`Codings::of_an_update`]).
+    pub(crate) codings: Codings,
     pub(crate) crypt: Option<&'a dyn ObjectCipher>,
-    /// Whether the document's `/Encrypt` leaves metadata in the clear.
-    pub(crate) clear_metadata: bool,
+    /// What the document says of the encryption of its streams.
+    pub(crate) enclosing: Enclosing,
     /// What a changed object refers to, whether it changed or not.
     pub(crate) lookup: &'a dyn Lookup,
     /// One object serialised by the caller, appended verbatim.
@@ -175,15 +141,45 @@ pub(crate) struct UpdatePlan<'a> {
     /// The threads the update's compression may spend
     /// ([`WriteOptions::parallelism`]).
     pub(crate) parallelism: Parallelism,
-    /// The tally the update's sealing counts into, where the save counts
-    /// ([`crate::Stats::stream_seal_passes`]).
-    pub(crate) work: Option<&'a Work>,
+    /// What the save has done before the update is written.
+    pub(crate) passes: Passes<'a>,
     /// Objects the update leaves where they lie in the bytes it follows, each
     /// stated in its table beside the objects it writes. Empty for an update
     /// that chains to a section stating them already; a document with no
     /// such section has its update state every object it does not write
     /// ([`Standing`]).
     pub(crate) standing: &'a [Standing],
+}
+
+impl<'a> UpdatePlan<'a> {
+    /// An update of `changed`, all that is known of the document it is
+    /// written after but for the key it is sealed with.
+    pub(crate) fn of_a_set(
+        changed: &'a ObjectSet,
+        names: &'a NameTable,
+        compress: bool,
+        crypt: Option<&'a dyn ObjectCipher>,
+    ) -> UpdatePlan<'a> {
+        let options = WriteOptions {
+            compress,
+            ..WriteOptions::default()
+        };
+        UpdatePlan {
+            names,
+            codings: Codings::of_an_update(&options, names),
+            crypt,
+            enclosing: Enclosing {
+                is_sealed: crypt.is_some(),
+                clear_metadata: false,
+                has_named: crypt.is_none(),
+            },
+            lookup: changed,
+            reserved: None,
+            parallelism: Parallelism::Serial,
+            passes: Passes::default(),
+            standing: &[],
+        }
+    }
 }
 
 /// An object an incremental update states where it already lies: a row of
@@ -244,7 +240,20 @@ pub(crate) fn update_section_reserving(
     previous_startxref: u64,
     plan: &UpdatePlan<'_>,
 ) -> (Vec<u8>, Option<SignaturePlaceholder>) {
-    let (names, compress, crypt, reserved) = (plan.names, plan.compress, plan.crypt, plan.reserved);
+    let (names, crypt, reserved) = (plan.names, plan.crypt, plan.reserved);
+    let making = Making {
+        names,
+        codings: plan.codings,
+        enclosing: plan.enclosing,
+        lookup: plan.lookup,
+        passes: plan.passes,
+    };
+    let speller = Speller {
+        names,
+        spelling: Spelling {
+            ascii: making.armours(),
+        },
+    };
     let mut out = Vec::new();
 
     // 7.5.6: an update begins on a new line so the appended section cannot be
@@ -278,15 +287,10 @@ pub(crate) fn update_section_reserving(
         &mut offsets,
         &entries,
         Serialising {
-            names,
-            // Never an extension's coding: 7.12.3 has the version one extends
-            // no later than the header's, which an update cannot raise.
-            coding: compress.then_some(StreamCoding::Flate),
+            making,
+            speller,
             crypt,
-            enclosing: Enclosing::of_an_update(crypt.is_some(), plan.clear_metadata),
-            lookup: plan.lookup,
             parallelism: plan.parallelism,
-            work: plan.work,
         },
     );
     // `write_entries` places each object in the section; the table states
@@ -381,7 +385,7 @@ pub(crate) fn update_section_reserving(
     }
 
     out.extend_from_slice(b"trailer\n");
-    write_dict(&mut out, &trailer, names, 0);
+    speller.dict(&mut out, &trailer);
     out.extend_from_slice(format!("\nstartxref\n{xref_at}\n%%EOF\n").as_bytes());
 
     (out, placeholder)

@@ -4,11 +4,14 @@
 use std::ops::Deref;
 use std::sync::Arc;
 
-use super::{ObjectSet, Written};
+use super::ready::Making;
+use super::undo::Undoing;
+use super::{ObjectSet, StreamData, Written};
 use crate::edit::DocumentEditor;
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, Object};
 use crate::resolve::Resolve;
+use crate::CosDocument;
 
 /// An object as a [`Lookup`] finds it.
 pub(crate) enum Looked<'a> {
@@ -31,8 +34,8 @@ impl Deref for Looked<'_> {
 
 /// Where a write finds what the dictionary of a stream refers to. Nothing it finds is a
 /// copy, since a list of filters that is an object of its own is read for every stream
-/// that names it.
-pub(crate) trait Lookup {
+/// that names it, on whichever thread codes it.
+pub(crate) trait Lookup: Sync {
     /// `object`, followed where it is a reference: null for one there is nothing of.
     fn look<'a>(&'a self, object: &'a Object) -> Looked<'a>;
 }
@@ -82,6 +85,16 @@ pub(super) struct Stage {
     /// Its entry of `/DecodeParms`: a dictionary, or a reference to one, and null for a
     /// filter that is given nothing.
     pub(super) parms: Object,
+}
+
+impl Stage {
+    /// A filter that is given nothing.
+    pub(super) fn plain(name: Name) -> Stage {
+        Stage {
+            name,
+            parms: Object::Null,
+        }
+    }
 }
 
 /// The filters `dict` names: none where it names none, or names them in a way no reader
@@ -178,6 +191,8 @@ pub(super) fn restated(dict: &Dict, stages: Vec<Stage>, names: &NameTable) -> Di
 /// What the file a write makes says of the encryption of its streams.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Enclosing {
+    /// Whether it seals them at all, but for those that stay as they are ([`Clear`]).
+    pub(crate) is_sealed: bool,
     /// Whether its `/Encrypt` leaves metadata in the clear: `/EncryptMetadata false`.
     pub(crate) clear_metadata: bool,
     /// Whether a crypt filter a stream names is one this file has, and the one it is
@@ -189,19 +204,21 @@ pub(crate) struct Enclosing {
 impl Enclosing {
     /// A file written afresh: its `/Encrypt` is one the write made
     /// ([`super::Sealing`]), which has metadata sealed, or there is none.
-    pub(crate) fn of_a_rewrite() -> Enclosing {
+    pub(crate) fn of_a_rewrite(is_sealed: bool) -> Enclosing {
         Enclosing {
+            is_sealed,
             clear_metadata: false,
             has_named: false,
         }
     }
 
-    /// A file written after another, under the `/Encrypt` that has: `seals` where the
-    /// write has the key to it.
-    pub(crate) fn of_an_update(seals: bool, clear_metadata: bool) -> Enclosing {
+    /// A file written after `doc`, under the `/Encrypt` that has, whose key the write
+    /// has where the document was opened with it.
+    pub(crate) fn of_an_update(doc: &CosDocument) -> Enclosing {
         Enclosing {
-            clear_metadata,
-            has_named: !seals,
+            is_sealed: doc.is_encrypted(),
+            clear_metadata: !doc.encrypts_metadata(),
+            has_named: doc.is_encrypted() && doc.file_key().is_none(),
         }
     }
 }
@@ -219,34 +236,37 @@ pub(crate) enum Clear {
     Everything,
 }
 
-/// What a write settles of a stream before it makes it ready: all that takes reading what
-/// its dictionary refers to.
+/// What a write settles of a stream before it codes it: all that takes reading what its
+/// dictionary refers to.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct Treatment {
+pub(super) struct Treatment {
     /// What of it stays as it is where the write seals.
     pub(super) clear: Clear,
-    /// The filters it is written with, where they are not the ones it has.
+    /// The filters it came with, but for a `/Crypt` that goes. `None` where there was
+    /// nothing to read them for, and for more of them than a write reads.
     pub(super) stages: Option<Vec<Stage>>,
+    /// Whether those are not the ones its dictionary states.
+    pub(super) is_restated: bool,
+    /// How its filters are undone, where the write undoes them and these can be.
+    pub(super) undoing: Option<Undoing>,
 }
 
 impl Treatment {
-    /// What becomes of `entry` in a file that is `enclosing`: nothing where it is no
-    /// stream.
+    /// What becomes of `stream` in a write that is `how`.
     ///
     /// 7.6.2 and 7.5.8.2 leave three kinds of stream unencrypted, and a reader decrypts
     /// none of them: a cross-reference stream, which is read to find `/Encrypt` and whose
     /// strings are in the clear with it; a metadata stream, where the file says so; and one
     /// whose `/Crypt` filter is `/Identity` (7.4.10). A `/Crypt` filter that names another is
     /// of a file's own `/CF`, so it goes with that file.
-    pub(crate) fn of(
-        entry: &Written,
-        enclosing: Enclosing,
-        names: &NameTable,
-        lookup: &dyn Lookup,
-    ) -> Treatment {
-        let Written::Stream(stream) = entry else {
-            return Treatment::default();
-        };
+    pub(super) fn of(stream: &StreamData, how: &Making<'_>) -> Treatment {
+        let Making {
+            names,
+            codings,
+            enclosing,
+            lookup,
+            ..
+        } = *how;
         let kind = stream.dict.get_name(Name::TYPE);
         let is_a = |name: &[u8]| kind.is_some() && kind == names.lookup(name);
         let mut treatment = Treatment::default();
@@ -255,24 +275,34 @@ impl Treatment {
         } else if enclosing.clear_metadata && is_a(b"Metadata") {
             treatment.clear = Clear::Data;
         }
-        let crypt = names
-            .lookup(b"Crypt")
-            .filter(|_| stream.dict.contains_key(Name::FILTER));
-        let Some((crypt, mut stages)) = crypt.zip(stages(&stream.dict, names, lookup)) else {
+
+        // Most writes change no filter a stream has, and need none of them read but for
+        // the one that says how it is sealed.
+        let crypt = names.lookup(b"Crypt");
+        let is_filtered = stream.dict.contains_key(Name::FILTER);
+        if !is_filtered || (crypt.is_none() && !how.changes_filters()) {
             return treatment;
-        };
-        let Some(at) = stages.iter().position(|stage| stage.name == crypt) else {
-            return treatment;
-        };
-        let is_identity = stages
-            .get(at)
-            .is_none_or(|stage| is_identity(stage, names, lookup));
-        if is_identity {
-            treatment.clear = treatment.clear.max(Clear::Data);
-        } else if !enclosing.has_named {
-            stages.remove(at);
-            treatment.stages = Some(stages);
         }
+        let Some(mut stages) = stages(&stream.dict, names, lookup) else {
+            return treatment;
+        };
+        let at = crypt.and_then(|crypt| stages.iter().position(|stage| stage.name == crypt));
+        let mut is_named = false;
+        if let Some((at, stage)) = at.and_then(|at| Some((at, stages.get(at)?))) {
+            if is_identity(stage, names, lookup) {
+                treatment.clear = treatment.clear.max(Clear::Data);
+            } else if enclosing.has_named {
+                is_named = true;
+            } else {
+                stages.remove(at);
+                treatment.is_restated = true;
+            }
+        }
+        // What is sealed with a filter the write has no key to is no data yet.
+        if let Some(chain) = codings.undoing.filter(|_| !is_named) {
+            treatment.undoing = Undoing::of(&stream.dict, &stages, &chain, how);
+        }
+        treatment.stages = Some(stages);
         treatment
     }
 }
@@ -291,7 +321,7 @@ fn is_identity(crypt: &Stage, names: &NameTable, lookup: &dyn Lookup) -> bool {
 mod tests {
     use super::*;
     use crate::object::ObjRef;
-    use crate::write::StreamData;
+    use crate::write::{Codings, Passes};
 
     /// A dictionary as `text` spells it.
     fn dict(names: &NameTable, text: &str) -> Dict {
@@ -395,6 +425,12 @@ mod tests {
     fn a_stream_is_sealed_as_its_file_says() {
         let names = NameTable::new();
         let objects = ObjectSet::new();
+        let options = crate::write::WriteOptions::default();
+        let sealed = Enclosing {
+            is_sealed: true,
+            clear_metadata: true,
+            has_named: false,
+        };
         let kept = |clear| (clear, None);
         let without = |clear, filters: usize| (clear, Some(filters));
         let theirs = "[/Crypt/FlateDecode]/DecodeParms[<</Name/Theirs>>null]";
@@ -448,17 +484,32 @@ mod tests {
                 kept(Clear::Data),
             ),
         ] {
-            let entry = Written::Stream(StreamData {
+            let stream = StreamData {
                 dict: dict(&names, &format!("<<{given}>>")),
                 data: Vec::new(),
-            });
+            };
+            let has_named = true;
             for (enclosing, wanted) in [
-                (Enclosing::of_a_rewrite(), rewritten),
-                (Enclosing::of_an_update(true, true), updated),
-                (Enclosing::of_an_update(false, true), keyless),
+                (Enclosing::of_a_rewrite(true), rewritten),
+                (sealed, updated),
+                (
+                    Enclosing {
+                        has_named,
+                        ..sealed
+                    },
+                    keyless,
+                ),
             ] {
-                let made = Treatment::of(&entry, enclosing, &names, &objects);
-                let made = (made.clear, made.stages.map(|stages| stages.len()));
+                let making = Making {
+                    names: &names,
+                    codings: Codings::of_an_update(&options, &names),
+                    enclosing,
+                    lookup: &objects,
+                    passes: Passes::default(),
+                };
+                let made = Treatment::of(&stream, &making);
+                let left = made.stages.filter(|_| made.is_restated);
+                let made = (made.clear, left.map(|stages| stages.len()));
                 assert_eq!(made, wanted, "{given} in {enclosing:?}");
             }
         }

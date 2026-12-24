@@ -89,7 +89,8 @@ pub enum ImageData<'a> {
     /// down to the per-row tag and the `ceil(colors x bpc / 8)` left-neighbour
     /// offset floored at one.
     ///
-    /// The writer never re-encodes these bytes, and that is a contract rather
+    /// The writer never re-encodes these bytes, unless a save is asked to undo
+    /// filters ([`WriteOptions::undo_filters`]), and that is a contract rather
     /// than an accident: `maybe_compress` declines any stream whose dictionary
     /// already declares a `/Filter`, and
     /// `a_stream_that_already_declares_a_filter_is_handed_through_untouched`

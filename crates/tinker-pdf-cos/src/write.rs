@@ -12,10 +12,10 @@
 //! exactly this.
 //!
 //! The parts both share are modules of their own: how an object is spelled
-//! (`syntax`), what a stream's filters say (`chain`), what it is coded with
-//! (`coding`), how it is made ready and serialised (`ready`), the encryption
-//! it is sealed with (`sealing`) and the cross-reference information that
-//! places it (`xref`). The update is in `update`; what a write is asked for,
+//! (`syntax`), what a stream's filters say (`chain`) and how they are undone
+//! (`undo`), what it is coded with (`coding`), how it is made ready and
+//! serialised (`ready`), the encryption it is sealed with (`sealing`) and the
+//! cross-reference information that places it (`xref`). The update is in `update`; what a write is asked for,
 //! the set it writes and the rewrite are here.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,25 +24,28 @@ use tinker_pdf_pool::Parallelism;
 
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, Object, PdfString};
-use crate::work::Work;
 
 mod chain;
 pub(crate) mod coding;
 mod ready;
 pub(crate) mod sealing;
 mod syntax;
+mod undo;
 mod update;
 mod xref;
 
-pub(crate) use chain::{Clear, Enclosing, Treatment};
+pub(crate) use chain::{Clear, Enclosing};
+pub(crate) use coding::Codings;
 pub use coding::StreamCoding;
 pub(crate) use ready::{
-    coded, pooled, ready, ready_all, seal_window, window_len, Ready, ReadyStream, SEALED_TOGETHER,
+    pooled, ready_all, ready_window, seal_window, window_len, write_entry, write_ready, Making,
+    Passes, Ready, ReadyStream, Room, SEALED_TOGETHER,
 };
 pub(crate) use sealing::{build_sealing, Sealing, StreamCipher};
 pub use sealing::{InheritedCipher, ObjectCipher};
 pub(crate) use syntax::{
-    long_reals, round_reals, write_own_real, write_real, written_matrix, written_real,
+    long_reals, round_reals, write_own_real, write_real, written_matrix, written_real, Speller,
+    Spelling,
 };
 pub use syntax::{write_literal, write_name, write_object, write_string};
 #[cfg(test)]
@@ -52,8 +55,7 @@ pub(crate) use update::{
     incremental_update_reserving, update_section_reserving, Standing, UpdatePlan,
 };
 
-use ready::{write_entries, write_entry, Serialising};
-use syntax::write_dict;
+use ready::{write_entries, Serialising};
 use xref::{write_classic_xref, write_xref_stream};
 
 /// How a document should be written.
@@ -96,10 +98,11 @@ pub struct Encryption {
 
 /// Options for writing.
 ///
-/// Ten fields: nine about **bytes on disk** — layout, declared version,
-/// containers, compression and its coding, encryption, what is dropped on the
-/// way and what is written once instead of twice — and one about the threads
-/// the writer may spend making them, which changes no byte. That is deliberate
+/// Every field is about **bytes on disk** — layout, declared version,
+/// containers, what is done with the filters of streams, compression and its
+/// coding, text alone, encryption, what is dropped on the way and what is
+/// written once instead of twice — but the one about the threads the writer may
+/// spend making them, which changes no byte. That is deliberate
 /// and there is one absence worth naming, because it is the field the next
 /// person will reach for.
 ///
@@ -163,7 +166,8 @@ pub struct WriteOptions {
     /// cross-reference entries shrink. Streams, and anything a reader must
     /// find before decryption, cannot go in one.
     pub object_streams: bool,
-    /// Compress content streams the caller has not already encoded.
+    /// Compress content streams the caller has not already encoded, and those
+    /// [`WriteOptions::undo_filters`] has undone.
     pub compress: bool,
     /// What a rewrite codes the streams it compresses with
     /// ([`WriteOptions::compress`]). [`StreamCoding::Flate`] by default, the
@@ -175,6 +179,39 @@ pub struct WriteOptions {
     /// Flate whatever this says. A document with no catalog has nowhere to
     /// declare an extension, and is coded with Flate too.
     pub coding: StreamCoding,
+    /// Undo the filters the streams come with (7.4), of every stream the save
+    /// writes: all of a rewrite's, and those an update or a signature appends.
+    ///
+    /// Alone it writes the data as it is, so that it can be read in the file:
+    /// `/Filter` and `/DecodeParms` go with the filters. With
+    /// [`WriteOptions::compress`] the data is compressed anew, and a stream
+    /// keeps what it came with where that is no longer.
+    ///
+    /// An image codec (`/DCTDecode`, `/JPXDecode`, `/JBIG2Decode`,
+    /// `/CCITTFaxDecode`) codes samples and not data. It stays here, without
+    /// the filters before it; `tinker_pdf::write::save` writes the samples
+    /// too. A stream stays as it came where a filter of its is none this
+    /// build has, where what a filter leaves is not all of the data or is a
+    /// guess at some of it, and once the rest have added
+    /// [`limits::MAX_UNDONE_BYTES`] to the file. So does one whose data is in
+    /// a file of its own (7.3.8.2). In an encrypted file a `/Crypt` filter
+    /// stays where it has its stream left in the clear.
+    ///
+    /// [`limits::MAX_UNDONE_BYTES`]: crate::limits::MAX_UNDONE_BYTES
+    pub undo_filters: bool,
+    /// Write the file as ASCII text: a stream that is not text as the
+    /// hexadecimal digits of its bytes, behind `/ASCIIHexDecode` (7.4.2) ahead
+    /// of the filters it has, and a string that is not text in digits too.
+    ///
+    /// For a channel that passes on text alone; it takes two bytes and a
+    /// little more for each one it is put to. Two things stay as they are:
+    /// 7.5.2's comment after the header, whose bytes are above 127 to say
+    /// that a file is to be moved as binary data, and a metadata stream that
+    /// has no filter, which is there for tools that read no PDF (14.3.2).
+    ///
+    /// Nothing is put in digits in an encrypted file. The cipher's bytes stand
+    /// outside every filter there, and are not text whatever they are made of.
+    pub armour: bool,
     /// Encrypt on save. Requires an entropy source at the call site.
     pub encryption: Option<Encryption>,
     /// Drop objects nothing reaches from the trailer, on a rewrite.
@@ -234,6 +271,8 @@ impl Default for WriteOptions {
             object_streams: false,
             compress: false,
             coding: StreamCoding::Flate,
+            undo_filters: false,
+            armour: false,
             encryption: None,
             garbage_collect: false,
             deduplicate_streams: false,
@@ -412,15 +451,16 @@ fn with_identifier(
 ) -> Dict {
     let mut hasher = tinker_pdf_crypto::sha2::Sha256::new();
     let mut scratch = Vec::new();
+    let speller = Speller::plain(names);
     for (num, entry) in objects.iter() {
         scratch.clear();
-        write_entry(&mut scratch, *num, entry, names, None);
+        write_entry(&mut scratch, *num, entry, speller, None);
         hasher.update(&scratch);
     }
     // The trailer as well: two documents with the same objects and different
     // /Root are different documents.
     scratch.clear();
-    write_dict(&mut scratch, trailer, names, 0);
+    speller.dict(&mut scratch, trailer);
     hasher.update(&scratch);
     if let Some(entropy) = entropy {
         hasher.update(entropy);
@@ -460,19 +500,19 @@ pub fn rewrite(
         options,
         names,
         Sealing::from_options(options),
-        None,
+        Passes::default(),
     )
 }
 
-/// [`rewrite`], sealed with whichever handler `sealing` names, its sealing
-/// counting into `work` where the save counts.
+/// [`rewrite`], sealed with whichever handler `sealing` names, after the
+/// `passes` of a save.
 pub(crate) fn rewrite_sealed(
     objects: &ObjectSet,
     trailer: &Dict,
     options: &WriteOptions,
     names: &NameTable,
     sealing: Option<Sealing<'_>>,
-    work: Option<&Work>,
+    passes: Passes<'_>,
 ) -> Vec<u8> {
     // Before the layout is chosen, so the linearized writer receives the same
     // trailer the ordinary one would.
@@ -504,7 +544,7 @@ pub(crate) fn rewrite_sealed(
         // caller was told nothing: they asked for both and got an encrypted
         // file with an ordinary layout. `linearize` owns the cipher now.
         if let Some(bytes) =
-            crate::linearize::linearize_sealed(objects, trailer, options, names, sealing, work)
+            crate::linearize::linearize_sealed(objects, trailer, options, names, sealing, passes)
         {
             return bytes;
         }
@@ -528,8 +568,21 @@ pub(crate) fn rewrite_sealed(
     // so and there is an extension to declare, and never inside the
     // container, which is coded itself: a reader without the filter would
     // then find no catalog rather than one that says what the file needs.
-    let codings = coding::Codings::of(options, objects, trailer, names);
-    let catalog = codings
+    let making = Making {
+        names,
+        codings: Codings::of(options, objects, trailer, names),
+        enclosing: Enclosing::of_a_rewrite(crypt.is_some()),
+        lookup: objects,
+        passes,
+    };
+    let speller = Speller {
+        names,
+        spelling: Spelling {
+            ascii: making.armours(),
+        },
+    };
+    let catalog = making
+        .codings
         .may_extend()
         .then(|| coding::Catalog::of(objects, trailer))
         .flatten();
@@ -587,7 +640,7 @@ pub(crate) fn rewrite_sealed(
                 // The prologue pairs each object number with where its value
                 // begins, measured from /First.
                 prologue.extend_from_slice(format!("{num} {} ", body.len()).as_bytes());
-                write_object(&mut body, object, names);
+                speller.object(&mut body, object);
                 body.push(b' ');
             }
         }
@@ -609,24 +662,21 @@ pub(crate) fn rewrite_sealed(
     // many small objects together and then leaving the result uncompressed
     // makes the file *larger* than not packing it, which is the opposite of
     // the reason object streams exist.
-    let coded = write_entries(
+    let extended = write_entries(
         &mut out,
         &mut offsets,
         &entries,
         Serialising {
-            names,
-            coding: codings.coding,
+            making,
+            speller,
             crypt,
-            enclosing: Enclosing::of_a_rewrite(),
-            lookup: objects,
             parallelism: options.parallelism,
-            work,
         },
     );
 
     let mut trailer = trailer.clone();
     if let Some(catalog) = catalog {
-        let extends = codings.extends(coded);
+        let extends = making.codings.extends(extended);
         let given = match catalog {
             coding::Catalog::Numbered(num) => match objects.entries.get(&num) {
                 Some(Written::Object(Object::Dict(dict))) => Some(dict),
@@ -642,7 +692,7 @@ pub(crate) fn rewrite_sealed(
             (Some(stated), Some(num)) => {
                 offsets.push((num, out.len() as u64));
                 let stated = Written::Object(Object::Dict(stated));
-                write_entry(&mut out, num, &stated, names, crypt);
+                write_entry(&mut out, num, &stated, speller, crypt);
                 // A classic table is written in runs of ascending numbers.
                 crate::sort::by_key(&mut offsets, |(num, _)| *num);
             }
@@ -669,7 +719,7 @@ pub(crate) fn rewrite_sealed(
             &mut out,
             encrypt_num,
             &Written::Object(Object::Dict(dict.clone())),
-            names,
+            speller,
             None,
         );
         trailer.insert(
@@ -686,7 +736,7 @@ pub(crate) fn rewrite_sealed(
         write_classic_xref(&mut out, &offsets);
     } else {
         write_xref_stream(
-            &mut out, &offsets, &packed, container, trailer, objects, names,
+            &mut out, &offsets, &packed, container, trailer, objects, speller,
         );
     }
 
@@ -708,7 +758,7 @@ pub(crate) fn rewrite_sealed(
 
     if packed.is_empty() {
         out.extend_from_slice(b"trailer\n");
-        write_dict(&mut out, &trailer, names, 0);
+        speller.dict(&mut out, &trailer);
     }
     out.extend_from_slice(format!("\nstartxref\n{xref_at}\n%%EOF\n").as_bytes());
 

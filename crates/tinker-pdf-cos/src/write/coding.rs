@@ -10,15 +10,18 @@
 //! a stream of Brotli, one it coded or one it carried through, writes the
 //! declaration, the catalog in the clear for a reader to find it in, and a
 //! version of 2.0 at the least; and a rewrite that finds no stream worth
-//! coding writes none of it, and keeps the version it was asked for.
+//! coding writes none of it, and keeps the version it was asked for. One that
+//! undoes filters declares what is left of it once it has.
 
 use std::collections::BTreeSet;
 
 use tinker_pdf_filters::BrotliLevel;
 
+use super::chain::Stage;
 use super::{ObjectSet, StreamData, WriteOptions, Written};
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, Object, PdfString};
+use crate::streams::ChainNames;
 use crate::warn::WarningSink;
 use crate::CosDocument;
 
@@ -79,15 +82,19 @@ impl StreamCoding {
     }
 }
 
-/// How a rewrite codes its streams, and what the document then declares.
+/// How a write codes its streams, and what the document then declares.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Codings {
-    /// What the streams that come with no filter are compressed with, `None`
-    /// where the rewrite compresses nothing.
+    /// What the streams that have no filter are compressed with, `None`
+    /// where the write compresses nothing.
     pub(crate) coding: Option<StreamCoding>,
-    /// Whether a stream comes with the extension's filter on it already,
-    /// which the rewrite carries through as it carries any stream that has
-    /// one.
+    /// The names of the filters it undoes, `None` where it leaves a stream
+    /// those it comes with.
+    pub(super) undoing: Option<ChainNames>,
+    /// Whether it is asked to put a stream that is not text in hexadecimal
+    /// digits.
+    pub(super) armours: bool,
+    /// Whether a stream comes with the extension's filter on it already.
     carried: bool,
 }
 
@@ -102,25 +109,60 @@ impl Codings {
         names: &NameTable,
     ) -> Codings {
         let declares = Catalog::of(objects, trailer).is_some();
+        let coding = match options.coding {
+            coding if coding.extends() && !declares => StreamCoding::Flate,
+            coding => coding,
+        };
         Codings {
-            coding: options.compress.then_some(match options.coding {
-                coding if coding.extends() && !declares => StreamCoding::Flate,
-                coding => coding,
-            }),
+            coding: options.compress.then_some(coding),
             carried: declares && carried(objects, names),
+            ..Codings::of_an_update(options, names)
+        }
+    }
+
+    /// An update, or a signature, under `options`. Never an extension's
+    /// coding: 7.12.3 has the version one extends no later than the header's,
+    /// which an update cannot raise.
+    pub(crate) fn of_an_update(options: &WriteOptions, names: &NameTable) -> Codings {
+        Codings {
+            coding: options.compress.then_some(StreamCoding::Flate),
+            undoing: options.undo_filters.then(|| ChainNames::of(names)),
+            armours: options.armour,
+            carried: false,
+        }
+    }
+
+    /// The same, but for the filters a stream comes with, which it keeps.
+    pub(super) fn leaving_filters(self) -> Codings {
+        Codings {
+            undoing: None,
+            ..self
         }
     }
 
     /// Whether the document may come to use the extension, which only its
     /// streams once coded can settle.
     pub(super) fn may_extend(self) -> bool {
-        self.extends(true)
+        self.carried || self.coding.is_some_and(StreamCoding::extends)
     }
 
-    /// Whether the document uses the extension, `coded` saying whether the
-    /// rewrite gave any stream a filter.
-    pub(crate) fn extends(self, coded: bool) -> bool {
-        self.carried || (coded && self.coding.is_some_and(StreamCoding::extends))
+    /// Whether a stream made ready under `stages`, the filters it has where
+    /// they were read, has the document use the extension beyond what every
+    /// stream carried through does ([`Codings::extends`]).
+    pub(super) fn is_extended(self, stages: Option<&[Stage]>, names: &NameTable) -> bool {
+        match stages {
+            Some(stages) => names
+                .lookup(FILTER)
+                .is_some_and(|ours| stages.iter().any(|stage| stage.name == ours)),
+            None => self.undoing.is_some() && self.carried,
+        }
+    }
+
+    /// Whether the document uses the extension, `made` saying whether any
+    /// stream made ready does. A write that undoes filters may have left none
+    /// of those that came with it, so it counts what it made alone.
+    pub(crate) fn extends(self, made: bool) -> bool {
+        made || (self.carried && self.undoing.is_none())
     }
 }
 

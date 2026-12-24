@@ -149,13 +149,13 @@ impl DocumentEditor {
             parts.previous,
             &write::UpdatePlan {
                 names: self.doc.names_table(),
-                compress: options.compress,
+                codings: write::Codings::of_an_update(options, self.doc.names_table()),
                 crypt: cipher.as_ref().map(|c| c as &dyn write::ObjectCipher),
-                clear_metadata: !self.doc.encrypts_metadata(),
+                enclosing: write::Enclosing::of_an_update(&self.doc),
                 lookup: settled,
                 reserved: Some((signature_ref.num, &reserved)),
                 parallelism: options.parallelism,
-                work: self.work.as_deref(),
+                passes: write::Passes::counting(self.work.as_deref()),
                 standing: &parts.standing,
             },
         );

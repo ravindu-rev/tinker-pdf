@@ -3,9 +3,10 @@
 
 use std::collections::BTreeMap;
 
-use super::ready::write_entry;
-use super::{ObjectSet, StreamData, Written};
-use crate::name::{Name, NameTable};
+use super::ready::{write_ready, Ready, ReadyStream};
+use super::syntax::{is_text, Speller};
+use super::{Clear, ObjectSet};
+use crate::name::Name;
 use crate::object::{Dict, Object};
 
 /// One row of a cross-reference stream, before it is packed into `/W` fields.
@@ -35,8 +36,9 @@ pub(super) fn write_xref_stream(
     container: u32,
     trailer: &Dict,
     objects: &ObjectSet,
-    names: &NameTable,
+    speller: Speller<'_>,
 ) {
+    let names = speller.names;
     // Every object that has an offset, not just the container. `/Encrypt` is
     // numbered above it, and sizing from the container alone left that object
     // with no entry at all: the file reopened as unencrypted with zero pages
@@ -167,16 +169,17 @@ pub(super) fn write_xref_stream(
 
     // Not compressed: a cross-reference stream is what a reader finds *first*,
     // by offset, before it knows anything about filters, and its entries are
-    // already packed into fixed-width fields.
-    write_entry(
-        out,
-        stream_number,
-        &Written::Stream(StreamData { dict, data }),
-        names,
-        // 7.6.2: a cross-reference stream is never encrypted — a reader finds
-        // it before it knows there is an /Encrypt dictionary to look for.
-        None,
-    );
+    // already packed into fixed-width fields. In digits all the same where the
+    // file is to be text, since nothing of it is.
+    let is_armoured = speller.spelling.ascii && !is_text(&data);
+    let made = ReadyStream::own(dict, data, Clear::Everything);
+    let made = match is_armoured {
+        true => made.in_digits(names),
+        false => made,
+    };
+    // 7.6.2: a cross-reference stream is never encrypted — a reader finds it
+    // before it knows there is an /Encrypt dictionary to look for.
+    write_ready(out, stream_number, Ready::Stream(made), speller, None, None);
 }
 
 /// Writes a classic cross-reference table (7.5.4).

@@ -2219,14 +2219,12 @@ pub const TPDF_ENTROPY_LEN: usize = 48;
 
 /// Options for writing, as C sees `WriteOptions`.
 ///
-/// Field for field but three, with the `bool`s and the version pair
-/// widened to integers so the layout has no packing surprises for a
-/// hand-written P/Invoke. The three are `WriteOptions::coding`,
-/// `WriteOptions::deduplicate_streams` and `WriteOptions::parallelism`, which
-/// this struct does not carry yet and which cross at their defaults: Flate,
-/// off and serial. Fill it with [`tpdf_write_options_init`] and change what
-/// you mean, rather than zeroing it: a zeroed struct is a *rewrite* at version
-/// 0.0, which is not the facade's default and not a version any reader knows.
+/// The `bool`s and the version pair are widened to integers so the layout has
+/// no packing surprises for a hand-written P/Invoke. An option of the
+/// facade's that this struct does not carry yet crosses at its default. Fill
+/// it with [`tpdf_write_options_init`] and change what you mean, rather than
+/// zeroing it: a zeroed struct is a *rewrite* at version 0.0, which is not the
+/// facade's default and not a version any reader knows.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct TpdfWriteOptions {
@@ -2365,17 +2363,12 @@ unsafe fn write_options(options: *const TpdfWriteOptions) -> Result<WriteOptions
         compress: options.compress != 0,
         garbage_collect: options.garbage_collect != 0,
         encryption,
-        // Not projected yet: `TpdfWriteOptions` is a C struct whose layout the
-        // header and every binding pin, and a field added here is a layout
-        // change owed to the bindings row rather than made in passing. The
-        // facade's default is what crosses until then.
-        coding: tinker_pdf::StreamCoding::Flate,
-        // The same.
-        deduplicate_streams: false,
-        // Not projected either, for the same reason: projecting `Parallelism`
-        // onto every surface is the bindings row's (SU-12). The facade's
-        // default, serial, crosses.
-        parallelism: tinker_pdf::Parallelism::Serial,
+        // The rest are not projected yet: `TpdfWriteOptions` is a C struct
+        // whose layout the header and every binding pin, and a field added
+        // there is a layout change owed to the bindings row (SU-12) rather
+        // than made in passing. The facade's defaults are what cross until
+        // then.
+        ..WriteOptions::default()
     })
 }
 

@@ -11,7 +11,6 @@
 //! wrote of them. What Brotli saves on them is a table beside this file,
 //! `brotli_savings.tsv`, which `brotli_savings` writes.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use tinker_pdf::{
@@ -24,7 +23,7 @@ mod written_support;
 use written_support::{authored, Key, Locked};
 
 mod committed_support;
-use committed_support::{committed, shown, Source};
+use committed_support::{committed, shown, streams, Source, Stored};
 
 impl Source {
     /// Saves it with `options` and holds what was written: strictly valid,
@@ -51,49 +50,9 @@ impl Source {
     }
 }
 
-/// A stream of a document: its filters, its `/Type`, and its bytes as they
-/// are stored.
-struct Stored {
-    filters: Vec<String>,
-    kind: Option<String>,
-    raw: Vec<u8>,
-}
-
-impl Stored {
-    fn brotli(&self) -> bool {
-        self.filters == ["BrotliDecode"]
-    }
-}
-
-/// Every stream of `doc`, by object number.
-fn streams(doc: &Document) -> BTreeMap<u32, Stored> {
-    let cos = doc.cos();
-    let named = |object: &Object| -> Option<String> {
-        let name = cos.name_bytes(cos.resolve(object).as_name()?)?;
-        Some(String::from_utf8_lossy(&name).into_owned())
-    };
-    let mut out = BTreeMap::new();
-    for (num, _) in cos.xref().iter() {
-        let at = ObjRef::new(num, 0);
-        let Ok(object) = cos.get(at) else { continue };
-        let Some(stream) = object.as_stream() else {
-            continue;
-        };
-        let filter = cos.resolve_key(&stream.dict, cos.intern(b"Filter"));
-        let filters = match filter.as_ref() {
-            Object::Array(chain) => chain.iter().filter_map(named).collect(),
-            one => named(one).into_iter().collect(),
-        };
-        out.insert(
-            num,
-            Stored {
-                filters,
-                kind: named(&cos.resolve_key(&stream.dict, cos.intern(b"Type"))),
-                raw: cos.stream_raw(at).expect("a stream's bytes"),
-            },
-        );
-    }
-    out
+/// Whether `stream` is coded with Brotli and nothing else.
+fn is_brotli(stream: &Stored) -> bool {
+    stream.filters == ["BrotliDecode"]
 }
 
 fn brotli(level: BrotliLevel) -> WriteOptions {
@@ -149,7 +108,7 @@ fn declarations(doc: &Document) -> Vec<(String, i64, Vec<u8>)> {
 /// Answers whether one is.
 #[track_caller]
 fn says_what_it_uses(label: &str, bytes: &[u8], doc: &Document) -> bool {
-    let uses = streams(doc).values().any(Stored::brotli);
+    let uses = streams(doc).values().any(is_brotli);
     let (version, declared) = if uses {
         let extension = ("2.0".to_string(), 1, b"2026".to_vec());
         ("%PDF-2.0", vec![extension])
@@ -185,7 +144,7 @@ fn every_committed_document_is_written_with_brotli_and_reads_the_same() {
             let packed = tinker_pdf_filters::brotli_compress(&was.raw, BrotliLevel::Ratio);
             let metadata = was.kind.as_deref() == Some("Metadata");
             if was.filters.is_empty() && !metadata && packed.len() < was.raw.len() {
-                assert!(is.brotli(), "{name}, object {num}: {:?}", is.filters);
+                assert!(is_brotli(is), "{name}, object {num}: {:?}", is.filters);
                 assert!(is.raw == packed, "{name}, object {num}: its own coding");
                 coded = true;
             } else {
@@ -291,7 +250,10 @@ fn every_layout_declares_the_extension_where_a_reader_looks() {
                     .into_iter()
                     .find(|(_, stream)| stream.kind.as_deref() == Some("ObjStm"))
                     .expect("an object stream");
-                assert!(container.brotli(), "{label}: it is coded as the rest are");
+                assert!(
+                    is_brotli(&container),
+                    "{label}: it is coded as the rest are"
+                );
             }
 
             let four = WriteOptions {

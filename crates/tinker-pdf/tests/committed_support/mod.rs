@@ -8,9 +8,10 @@
 
 #![allow(dead_code)]
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use tinker_pdf::{Document, RenderOptions};
+use tinker_pdf::{Document, ObjRef, Object, RenderOptions};
 
 use crate::written_support::{authored, rewritten, Handed, Key, Locked};
 
@@ -123,12 +124,56 @@ impl Source {
     }
 }
 
-/// What each page shows: its pixels, and its text.
+/// A stream of a document: its filters, its `/Type`, and its bytes as they
+/// are stored.
+pub struct Stored {
+    pub filters: Vec<String>,
+    pub kind: Option<String>,
+    pub raw: Vec<u8>,
+}
+
+/// Every stream of `doc`, by object number.
+pub fn streams(doc: &Document) -> BTreeMap<u32, Stored> {
+    let cos = doc.cos();
+    let named = |object: &Object| -> Option<String> {
+        let name = cos.name_bytes(cos.resolve(object).as_name()?)?;
+        Some(String::from_utf8_lossy(&name).into_owned())
+    };
+    let mut out = BTreeMap::new();
+    for (num, _) in cos.xref().iter() {
+        let at = ObjRef::new(num, 0);
+        let Ok(object) = cos.get(at) else { continue };
+        let Some(stream) = object.as_stream() else {
+            continue;
+        };
+        let filter = cos.resolve_key(&stream.dict, cos.intern(b"Filter"));
+        let filters = match filter.as_ref() {
+            Object::Array(chain) => chain.iter().filter_map(named).collect(),
+            one => named(one).into_iter().collect(),
+        };
+        out.insert(
+            num,
+            Stored {
+                filters,
+                kind: named(&cos.resolve_key(&stream.dict, cos.intern(b"Type"))),
+                raw: cos.stream_raw(at).expect("a stream's bytes"),
+            },
+        );
+    }
+    out
+}
+
+/// What each page shows: its pixels at half its size, and its text.
 pub fn shown(doc: &Document) -> Vec<(Vec<u8>, String)> {
+    shown_at(doc, 36.0)
+}
+
+/// What each page shows at `dpi` pixels an inch: them, and its text.
+pub fn shown_at(doc: &Document, dpi: f64) -> Vec<(Vec<u8>, String)> {
     (0..doc.page_count())
         .map(|page| {
             let page = doc.page(page).expect("a page");
-            let bitmap = page.render(&RenderOptions::at_dpi(36.0));
+            let bitmap = page.render(&RenderOptions::at_dpi(dpi));
             (bitmap.data, page.text().plain_text())
         })
         .collect()
