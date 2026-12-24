@@ -139,6 +139,10 @@ looks by methods that return it, and added to another, and a `Layout` is all of 
   the page and read once; `repeat_header(false)` and `repeat_footer(false)` have them once.
   `Style::keep_together`, `keep_with_next`, `keep_with_previous`, `break_before`,
   `break_after`, `orphans` and `widows` say more, of a row and a row group as of a block.
+- `Style::float` has a box at the left or the right with what comes after it beside it, and
+  `clear` a box under those. `columns` and `column_width` have what is in a box in columns,
+  as high as each other or filled in turn, with a rule between them, and `span_columns` one
+  of its own boxes over all of them.
 - A `Style` is declarations of CSS: a method for each that documents use, with lengths in
   points or as a `Length` of another kind, and `declare(property, value)` for any other. One
   that CSS does not have is `LayoutError::Style`, whichever element has it; one that this
@@ -1054,7 +1058,7 @@ outside any `/AF` sequence, and the call answers `false`
 | A raster coded as anything but deflate | `Rgb8` and `Gray8` are deflated, and so are the samples of a picture file that no filter reads; a fax's rows alone are coded as a fax | the builder is given samples and no word of whether they may lose any, or are black and white and would be smaller as JBIG2: `write::save`'s image policy is where a caller says so, over the document this one makes ([writing](writing.md)) | [filters](filters.md) |
 | A `Target::Uri` with nothing in it, or with a character no IRI has: a control character, a noncharacter, U+FFFD | `link` and `set_outline` return `false` | it stands for no URI (RFC 3987 2.2), and an unwritable target writes nothing rather than a plausible-and-wrong action | [document-model](document-model.md) |
 | Layout on the builder's own methods | none — positions are the caller's | [epub](epub.md)'s layout engine is a *consumer* of this API, and `FromHtml` and `layout_api` are where a caller reaches it: in the facade, because ruling 8 keeps the layout engine out of `tinker-pdf-cos` | — |
-| Floats, columns and justified text made in code | `Style` has no method for one; `Style::declare` takes the properties | they are the steps of a programmatic layout API that are not built | [design/layout-api.md](../design/layout-api.md), [ROADMAP](../ROADMAP.md) ED-44 |
+| Justified and hyphenated text made in code | `Style` has no method for one; `Style::declare` takes the properties | it is a step of a programmatic layout API that is not built | [design/layout-api.md](../design/layout-api.md), [ROADMAP](../ROADMAP.md) ED-44 |
 | A cascade or layout cap spent | `HtmlError::{StyleRefused, LayoutRefused}` | a book keeps the page as a placeholder; a creation call has no page count to keep, so it is refused by which half refused it | [epub](epub.md) |
 | A barcode symbology other than Intelligent Mail, Australia Post's and Japan Post's | there is no encoder of its name, and `tpdf barcode` names the ones there are | each is held to its specification's own worked examples, and waits for that specification | [design/barcodes.md](../design/barcodes.md), [ROADMAP](../ROADMAP.md) ED-49 |
 | Everything an `ArchivalProfile` forbids | the call returns `false` and pushes a typed `ArchivalRefusal` naming its clause; `finish_archival` returns `Err` for what only a finished document can be judged on | a builder that emitted what the validator rejects would make the validator the last line of defence rather than the second | [pdfa](pdfa.md) |
@@ -1205,10 +1209,10 @@ outside any `/AF` sequence, and the call answers `false`
   as its author would write it, with its rules in a sheet: the two finished documents are
   the same bytes, on pages and in a box, with the same report
   (`blocks_equal_their_html`, `lists_and_tables_equal_their_html`,
-  `pagination_equals_its_html`, `what_a_layout_is_set_in_equals_its_html`), and one that
-  says something else is not.
-  Beside them: where each element of a layout is and each cell of a table, worked out by
-  hand in points; a table's header and footer on each of three pages, to the pixel what
+  `pagination_equals_its_html`, `floats_and_columns_equal_their_html`,
+  `what_a_layout_is_set_in_equals_its_html`), and one that says something else is not.
+  Beside them: where each element of a layout is, each cell of a table, and what is beside
+  a box at a side and in columns, worked out by hand in points; a table's header and footer on each of three pages, to the pixel what
   they are on the first and the last, in what they are drawn in, and in the text and the
   structure tree once; each declaration that CSS does not have refused wherever it is, and
   one that this engine does not have counted; one picture on five elements in the document

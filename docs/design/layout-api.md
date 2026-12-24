@@ -193,11 +193,11 @@ thousand pages is refused by the cap that holds every other product of two numbe
 ### Floats and columns
 
 `Style::float` and `clear` are CSS's, on any block. `Style::columns`,
-`column_width`, `column_gap`, `column_rule` and `span_columns` make a division a
-multi-column container: one box to the flow, its columns balanced, or filled one
-after another where its height is stated and `column-fill` is `auto`. What they do not
-hold at that height, or at a page's, goes on in as many columns under them or on the
-next page.
+`column_width`, `column_gap` and `column_rule` make a division a multi-column
+container, and `span_columns` one of its children a box over all of them. It is one
+box to the flow, its columns balanced, or with `fill_columns` filled one after another
+where its height is stated (`column-fill: auto`). What they do not hold at that height,
+or at a page's, goes on in as many columns under them or on the next page.
 
 ### Justification and hyphenation
 

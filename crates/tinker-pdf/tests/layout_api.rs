@@ -20,8 +20,8 @@ use tinker_pdf::epub::xhtml::MarkupDefect;
 use tinker_pdf::epub::Limits;
 use tinker_pdf::layout_api::{
     Align, Block, Break, Cell, Column, Division, Edges, Font, Image, Inline, Item, Layout,
-    LayoutError, Length, Line, List, Marker, Paragraph, Row, RowGroup, Rule, Span, Style, Table,
-    VerticalAlign,
+    LayoutError, Length, Line, List, Marker, Paragraph, Row, RowGroup, Rule, Side, Span, Style,
+    Table, VerticalAlign,
 };
 use tinker_pdf::{
     ArchiveWarning, Color, Document, DocumentBuilder, FromHtml, HtmlBox, LaidHtml, PageBox,
@@ -807,6 +807,217 @@ fn a_tables_header_is_drawn_again_on_each_page_and_read_once() {
         first.is_some_and(|baseline| (baseline - expected).abs() < 1e-6),
         "{first:?}"
     );
+}
+
+/// **Boxes at a side and columns are those of the markup**: pictures and divisions with
+/// text beside them, in a paragraph and out of one, side by side and over pages; and
+/// columns by their number and by their width, balanced and filled, with a rule between
+/// them, a heading over them, and a list, a table and a box at a side in them.
+#[test]
+fn floats_and_columns_equal_their_html() {
+    let seal = || Image::new(picture(16, 8)).alt("a seal");
+    let text = "text that is beside a box, and goes on under it where that ends ".repeat(6);
+    let side = |side: Side| Style::new().float(side);
+    let floats = Layout::new()
+        .language("en")
+        .style(Style::new().font_size(10.0))
+        .add(seal().style(side(Side::Left).width(48.0).margin(Edges {
+            right: Length::Points(6.0),
+            bottom: Length::Points(2.0),
+            ..Edges::all(0.0)
+        })))
+        .add(Paragraph::new(text.clone()))
+        .add(
+            Division::new()
+                .style(
+                    side(Side::Right)
+                        .width(Length::Percent(40.0))
+                        .border(Rule::solid(1.0))
+                        .padding(3.0),
+                )
+                .add(Paragraph::new("an aside").style(Style::new().margin(0.0)))
+                .add("in two parts"),
+        )
+        .add(Paragraph::new(text.clone()))
+        .add(Paragraph::new("under both").style(Style::new().clear()))
+        .add(
+            Paragraph::new("a ")
+                .add(seal().style(side(Side::Right).height(20.0)))
+                .add(text.clone())
+                .add(Span::new("first").style(side(Side::Left))),
+        )
+        .add_all((1..=9).map(|number| {
+            let square = side(Side::Left).width(50.0).height(40.0).background(BLUE);
+            Division::new().add(number.to_string()).style(square)
+        }))
+        .add(
+            Division::new()
+                .style(Style::new().clear())
+                .add("under all of them"),
+        );
+    let squares: String = (1..=9)
+        .map(|number| format!("<div class=\"square\">{number}</div>"))
+        .collect();
+    let html = markup(
+        " lang=\"en\"",
+        "",
+        &format!(
+            "<img class=\"seal\" src=\"seal.png\" alt=\"a seal\"/><p>{text}</p>\
+             <div class=\"aside\"><p>an aside</p>in two parts</div><p>{text}</p>\
+             <p class=\"under\">under both</p>\
+             <p>a <img class=\"in\" src=\"seal.png\" alt=\"a seal\"/>{text}\
+             <span>first</span></p>{squares}<div class=\"under\">under all of them</div>"
+        ),
+    );
+    let css = "body { font-size: 10pt } .seal { float: left; width: 48pt; margin: 0 6pt 2pt 0 }
+        .aside { float: right; width: 40%; border: 1pt solid; padding: 3pt }
+        .aside p { margin: 0 } .under { clear: both } .in { float: right; height: 20pt }
+        span { float: left } .square { float: left; width: 50pt; height: 40pt;
+        background: #2060c0 }";
+    pair("boxes at a side", &floats, &html, css);
+
+    let columns = Layout::new()
+        .style(Style::new().font_size(9.0))
+        .add(
+            Division::new()
+                .style(
+                    Style::new()
+                        .columns(3)
+                        .column_gap(9.0)
+                        .column_rule(Rule::solid(0.5).color(RED)),
+                )
+                .add(Paragraph::new("before it"))
+                .add(Paragraph::heading(2, "Over all of them").style(Style::new().span_columns()))
+                .add(seal().style(side(Side::Left).width(20.0)))
+                .add(Paragraph::new(text.repeat(9)))
+                .add(List::bulleted().items(["one", "two", "three"]))
+                .add(
+                    Table::new()
+                        .header(Row::new(["a", "b"]))
+                        .row(Row::new(["c", "d"])),
+                ),
+        )
+        .add(
+            Division::new()
+                .style(Style::new().column_width(80.0))
+                .add(Paragraph::new(text.clone())),
+        )
+        .add(
+            Division::new()
+                .style(
+                    Style::new()
+                        .columns(2)
+                        .height(60.0)
+                        .fill_columns()
+                        .background(Color::rgb(240, 240, 208)),
+                )
+                .add_all(["a", "b", "c"].map(Paragraph::new)),
+        );
+    let html = markup(
+        "",
+        "",
+        &format!(
+            "<div class=\"three\"><p>before it</p><h2>Over all of them</h2>\
+             <img src=\"seal.png\" alt=\"a seal\"/><p>{}</p>\
+             <ul><li>one</li><li>two</li><li>three</li></ul><table><thead><tr>\
+             <th scope=\"col\">a</th><th scope=\"col\">b</th></tr></thead><tbody><tr><td>c</td>\
+             <td>d</td></tr></tbody></table></div><div class=\"wide\"><p>{text}</p></div>\
+             <div class=\"filled\"><p>a</p><p>b</p><p>c</p></div>",
+            text.repeat(9)
+        ),
+    );
+    let css = "body { font-size: 9pt } h2 { column-span: all } img { float: left; width: 20pt }
+        .three { column-count: 3; column-gap: 9pt; column-rule: 0.5pt solid #a02020 }
+        .wide { column-width: 80pt }
+        .filled { column-count: 2; height: 60pt; column-fill: auto; background: #f0f0d0 }";
+    let made = pair("columns", &columns, &html, css);
+    assert!(made.page_count() > 2, "{} pages", made.page_count());
+}
+
+/// **A box at a side and the columns of a box are where CSS has them**, worked out here by
+/// hand for letters five points wide on lines of fifteen, in a box of 220 points each way.
+#[test]
+fn floats_and_columns_are_where_they_are_worked_out_to_be() {
+    let line = |id: &str| Paragraph::new("x").id(id);
+    // Words of twenty points, five apart: six of them in the 160 points beside a box of 60.
+    let word = |id: &str| Span::new("aaaa").id(id);
+    let words = Paragraph::new(word("beside"))
+        .add(" aaaa".repeat(11))
+        .add(" ")
+        .add(word("under"))
+        .id("text");
+    let laid = Layout::new()
+        .font(Font::new("Plain", plain()))
+        .stylesheet("p { margin: 0 }")
+        .style(
+            Style::new()
+                .font_family("Plain")
+                .font_size(10.0)
+                .line_height(1.5),
+        )
+        .add(
+            Division::new()
+                .id("left")
+                .style(Style::new().float(Side::Left).width(60.0).height(30.0)),
+        )
+        .add(words)
+        .add(
+            Division::new()
+                .id("right")
+                .style(Style::new().float(Side::Right).width(40.0).height(15.0)),
+        )
+        .add(line("below").style(Style::new().clear()))
+        .add(
+            Division::new()
+                .id("columns")
+                .style(Style::new().columns(2).column_gap(20.0))
+                .add_all(["a", "b", "c", "d"].map(line))
+                .add(line("over").style(Style::new().span_columns()))
+                .add_all(["e", "f"].map(line)),
+        )
+        .add(
+            Division::new()
+                .style(
+                    Style::new()
+                        .columns(3)
+                        .column_gap(5.0)
+                        .height(30.0)
+                        .fill_columns(),
+                )
+                .add_all(["g", "h", "i"].map(line)),
+        )
+        .in_box(&HtmlBox::new(PLACE))
+        .expect("it is laid out");
+    assert_eq!(laid.report().warnings(), []);
+    let found = places(&laid);
+    for (id, rect) in [
+        ("left", [0.0, 190.0, 60.0, 220.0]),
+        // The box of a paragraph is as wide as if nothing were beside it: its lines are not.
+        ("text", [0.0, 175.0, 220.0, 220.0]),
+        ("beside", [60.0, 207.0, 80.0, 218.0]),
+        ("under", [0.0, 177.0, 20.0, 188.0]),
+        ("right", [180.0, 160.0, 220.0, 175.0]),
+        ("below", [0.0, 145.0, 220.0, 160.0]),
+        // Two columns of 100 points, two lines high, a line over both, and one line more.
+        ("columns", [0.0, 85.0, 220.0, 145.0]),
+        ("a", [0.0, 130.0, 100.0, 145.0]),
+        ("b", [0.0, 115.0, 100.0, 130.0]),
+        ("c", [120.0, 130.0, 220.0, 145.0]),
+        ("d", [120.0, 115.0, 220.0, 130.0]),
+        ("over", [0.0, 100.0, 220.0, 115.0]),
+        ("e", [0.0, 85.0, 100.0, 100.0]),
+        ("f", [120.0, 85.0, 220.0, 100.0]),
+        // Three of 70, of which the first two are filled, and the third has nothing.
+        ("g", [0.0, 70.0, 70.0, 85.0]),
+        ("h", [0.0, 55.0, 70.0, 70.0]),
+        ("i", [75.0, 70.0, 145.0, 85.0]),
+    ] {
+        let rects = found
+            .iter()
+            .find(|(of, _)| of == id)
+            .map(|(_, rects)| rects);
+        assert_eq!(rects, Some(&vec![rect]), "{id}");
+    }
 }
 
 /// **A face, a language, a direction, a class and a sheet are those of the markup** that

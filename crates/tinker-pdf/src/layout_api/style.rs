@@ -223,6 +223,63 @@ impl Style {
         self.with("padding", edges.into())
     }
 
+    /// The box at one side of what it is in, no wider than it needs where its width is
+    /// not stated, and what comes after it beside it: the lines of a paragraph, and
+    /// another such box where there is room for one. What is to be under it, however far
+    /// down it reaches, is told so by [`Style::clear`].
+    #[must_use]
+    pub fn float(self, side: Side) -> Style {
+        self.with("float", side.keyword())
+    }
+
+    /// The box under those that are at a side before it, by [`Style::float`], and not beside
+    /// them.
+    #[must_use]
+    pub fn clear(self) -> Style {
+        self.with("clear", "both")
+    }
+
+    /// What is in the box in so many columns beside each other, from 1. They are as high as
+    /// each other, or as nearly as their lines have it, and where the box is higher than
+    /// the page they go on in as many on the next.
+    #[must_use]
+    pub fn columns(self, columns: u16) -> Style {
+        self.with("column-count", columns)
+    }
+
+    /// What is in the box in as many columns as there is room for, each as wide as this at
+    /// the least; and with [`Style::columns`] in no more than those.
+    #[must_use]
+    pub fn column_width(self, width: impl Into<Length>) -> Style {
+        self.with("column-width", width.into())
+    }
+
+    /// How far its columns are from each other: one font size, where nothing is said.
+    #[must_use]
+    pub fn column_gap(self, gap: impl Into<Length>) -> Style {
+        self.with("column-gap", gap.into())
+    }
+
+    /// A line between its columns, in the middle of the gap.
+    #[must_use]
+    pub fn column_rule(self, rule: Rule) -> Style {
+        self.with("column-rule", rule)
+    }
+
+    /// Its columns one after another, each to its end before the next is begun, where how
+    /// high the box is is stated: [`Style::height`].
+    #[must_use]
+    pub fn fill_columns(self) -> Style {
+        self.with("column-fill", "auto")
+    }
+
+    /// The box over all the columns of what it is directly in, as a heading of two of them
+    /// is: they end above it and begin again below.
+    #[must_use]
+    pub fn span_columns(self) -> Style {
+        self.with("column-span", "all")
+    }
+
     /// What stands beside the items of a list, or beside this item of one.
     #[must_use]
     pub fn marker(self, marker: Marker) -> Style {
@@ -593,6 +650,24 @@ impl Align {
     }
 }
 
+/// A side of what a box is in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Side {
+    /// The left.
+    Left,
+    /// The right.
+    Right,
+}
+
+impl Side {
+    fn keyword(self) -> &'static str {
+        match self {
+            Side::Left => "left",
+            Side::Right => "right",
+        }
+    }
+}
+
 /// Where something is across its line, or what is in a cell up and down it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
@@ -715,6 +790,23 @@ mod tests {
             ),
             (Style::new().orphans(3).widows(1), "orphans: 3; widows: 1"),
             (
+                Style::new().float(Side::Left).float(Side::Right).clear(),
+                "float: left; float: right; clear: both",
+            ),
+            (
+                Style::new()
+                    .columns(3)
+                    .column_width(80.0)
+                    .column_gap(Length::Em(1.5))
+                    .column_rule(Rule::of(Line::Dotted, 1.0)),
+                "column-count: 3; column-width: 80pt; column-gap: 1.5em; \
+                 column-rule: 1pt dotted",
+            ),
+            (
+                Style::new().fill_columns().span_columns(),
+                "column-fill: auto; column-span: all",
+            ),
+            (
                 Style::new()
                     .border(Rule::solid(0.5))
                     .border_top(Rule::of(Line::Double, 3.0).color(red)),
@@ -771,6 +863,8 @@ mod tests {
                 "-infpt solid",
             ),
             (Style::new().widows(0), "widows", "0"),
+            (Style::new().columns(0), "column-count", "0"),
+            (Style::new().column_gap(-1.0), "column-gap", "-1pt"),
             (Style::new().font_family(""), "font-family", ""),
             (Style::new().declare("colour", "red"), "colour", "red"),
             (Style::new().declare("color", "12pt"), "color", "12pt"),
