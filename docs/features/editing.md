@@ -3313,7 +3313,7 @@ render is not embedded: nothing says a file may carry it.
 **Redaction.** The whole point is that the content is *gone*, not covered —
 a black rectangle over text leaves the text in the stream for any extractor
 to find. `redact::apply(&mut editor, page, &[Redaction { area, mark }])`
-rewrites the content stream itself: every text-showing operator whose
+rewrites the content itself: every text-showing operator whose
 glyphs fall inside a redaction rectangle has those glyphs removed and is
 re-emitted with a displacement in their place, so surviving text keeps its
 position. It is a filter over the stream's operators, on the pipeline above, and
@@ -3326,8 +3326,12 @@ a number all read back as they were
 longer than one operator is handed is written as several, which show the same
 (`an_array_a_cut_makes_too_long_is_written_as_several`). The rectangle is given by
 any two of its opposite corners
-(`a_rectangle_covers_an_image_from_whichever_corner_it_is_given`). Deciding which
-glyphs it covers needs the whole `Tm` and
+(`a_rectangle_covers_an_image_from_whichever_corner_it_is_given`). `mark` paints
+the area black afterwards — cosmetic, because the content is already gone; it
+tells a reader something was removed rather than leaving a gap that reads as if
+nothing was there.
+
+*Which glyphs a rectangle covers* needs the whole `Tm` and
 `cm` matrices, not a translation — a scaled or rotated run measured as a
 translation cuts the wrong glyphs, which is the worst failure a redaction
 can have because it looks like it worked. Both matrices are carried whole,
@@ -3360,8 +3364,10 @@ its procedures draw (`type3_glyph_space`, where the skewed and rotated
 fixtures each name the neighbour an upright box would cut).
 A glyph
 the rectangle covers only *partly* is removed, because a content stream can
-show a glyph or not show it and only one of those two can leak. The page is
-read **as the editor has it** — its place in the editor's page order, its
+show a glyph or not show it and only one of those two can leak.
+
+*The page is
+read as the editor has it* — its place in the editor's page order, its
 content as the editor now holds it, and `/Resources` inherited through the
 page tree when the page has none (7.7.3.4; `redact.rs`'s `editor_reads`
 module: a second redaction of a page, a moved page and inherited resources,
@@ -3371,90 +3377,30 @@ font reaches — dictionary, descriptor, widths, encoding, CMaps, a Type 3
 face's procedures and resources — through `cos::font::from_resources_in`, the
 font loader generic over `Resolve`, so a run in a font only the editor
 holds (a page `import_page` copied in, a font object a caller wrote) is
-measured and cut rather than left whole as `UnknownFont`
+measured and cut
 (`a_run_in_a_font_only_the_editor_holds_is_cut`). A font a `gs` selects by
 reference (8.4.5's `/Font [font size]`) is the pen's font as a `Tf`'s is, and
 the scan reads its Type 3 face's procedures as at a `Tf`, whether the scope's
 `/Font` names the object or not, so text the renderer draws in it is text the
-redaction measures (`text_whose_font_gs_set_is_redacted_as_tf_text`). What
-redaction cannot **measure** it leaves whole and names in
-`RedactionReport::warnings` — two of that type's six classes, in the
-refusal table below; the third is the form placement one further down, the
-fourth a stream of more XObjects than one stream's walk follows, the
-fifth a tiling pattern that shows text or draws an image, and
-the sixth a glyph procedure whose measurement ran out of budget —
-because a redaction that silently fails to redact is worse than one that
-refuses: the caller believes the content is gone and distributes the file.
-A warning says the run was not measured, not that it was covered, so
-warnings are raised only when there is at least one rectangle to fall under.
-Form XObjects are rewritten recursively, each
+redaction measures (`text_whose_font_gs_set_is_redacted_as_tf_text`).
+
+*Everything the page draws is cut, wherever it says it.* **Form XObjects** are
+followed, each
 resolving names against its own `/Resources` (8.10.1), because forms are how
 most producers place repeated content and a redaction driven straight
 through one would leave the secret in the form — to at least the sixteen
 levels of nesting the interpreter draws
 (`text_as_deep_in_forms_as_the_renderer_draws_is_redacted`, and
 `the_renderer_draws_no_deeper_than_the_walk_measures`, which pins the
-two limits together). A rewritten form is written
-back as plain operators with the encoding keys of its dictionary dropped
-(`/Filter`, `/DecodeParms`, `/DL` and the external-file keys;
-`a_compressed_form_is_written_back_as_a_stream_that_decodes`, which holds
-the saved file to the strict validator). A form drawn at several placements
-is **cut exactly at each**: every placement is measured against the form as
-it was, and each distinct outcome gets a stream of its own — a copy of the
-form cut in that placement's frame, which the placement's `Do` is pointed at
-through a fresh resource name (`Rd` and the copy's object number) in a
-resources dictionary of the page's, or of the enclosing copy's, own. Each
-copy is recorded as a copy of the form (`DocumentEditor::record_copy`), so a
-save's reader counts what a damaged form's dictionary carries into its
-copies as the form's (`docs/design/validate-on-save.md`). A form
-drawn inside a copied form is decided first, because a form whose `Do` names
-a copy is itself a different outcome. Placements that cut the same share one
-stream, and a form nothing was cut from is not written at all. The form's
-own object keeps an uncut outcome when there is one, so another page that
-draws it draws it as it was. When every placement cut something, the object
-is left as it was if anything else **draws** the form — another page, a form,
-a pattern or an annotation appearance there, a Type 3 glyph's procedure
-anywhere — and every placement on the redacted page draws a copy; only when
-nothing else draws it does it take the first placement's outcome, so it is
-never left in the file holding covered text with nothing drawing it. Drawn
-rather than named, because one `/Resources` shared by every page names every
-form, and counting that would leave exactly such a stream behind. That read
-(`drawers.rs`) is made once per redaction, and only when such a form arises
-(`redact.rs`'s `forms_elsewhere`, a page two that draws the form directly,
-through a form of its own, as an annotation's appearance, from a glyph
-procedure and from a pattern's cell, and one whose resources only name it). It
-reads the tokens of every stream the pages reach, at any depth, and a stream
-that brings no resources in the scope of everything that runs it (8.10.1),
-since one name is another form in each
-(`a_form_another_page_draws_through_one_without_resources_is_left_whole`).
-What it may read over again that way is bounded, `MAX_READ_AGAIN`; past it a
-form no drawer was found of is cut in place and named `RepeatedForm`
-(`a_form_whose_drawers_were_not_all_read_is_cut_in_place_and_named`).
-A form cut in place (below) is cut for everything that draws
-it, so when something else does, the widened cut is named `RepeatedForm`
-even at one placement here (`a_form_cut_in_place_that_another_page_draws_is_named`). The
-guard that stops a self-referential form recursing is keyed by the transform
-as well as by the object — bitwise and not by tolerance, because two
-transforms an ulp apart are two placements and calling them one is a
-decision not to cut — and what bounds the walk is a cap on placements per
-form (`MAX_PLACEMENTS`) rather than any comparison of floats. A form that
-draws itself, directly or through another, and one placed past the cap are
-cut in place instead, every placement in the one stream they share, with
-everything they draw, and `RedactionWarning::RepeatedForm` names the
-widened cut (`a_form_whose_placements_are_cut_differently_is_cut_exactly_at_each`,
-and the tests beside it in `redact.rs`'s `tests`). The subsetter walks the
-editor's view, where the copies resolve, so a glyph drawn only in a copy
-stays in the program (`subset.rs`'s `redacted_copies`). An image a
-redaction touches is scrubbed whole to a blank sample: cutting a hole would mean decoding,
-editing and re-encoding through a codec this build may have no encoder for,
-and leaving the rest is not a redaction — an inline image (8.9.7) as much as
-an XObject, and a stencil mask to a stencil sample that paints nothing. An
-inline image the rectangles do not touch is written back byte for byte
-(`an_inline_image_is_carried_through_a_rewrite_byte_for_byte`,
-`an_inline_image_under_a_redaction_is_scrubbed`). One a **form** or an
-appearance draws is scrubbed the same way
-(`an_inline_image_a_form_draws_under_a_redaction_is_scrubbed`).
-An image already blank is not counted again. An **annotation's
+two limits together). The group of a **soft mask** (11.6.5.2) is a form drawn at
+the `gs` that sets its state, and is measured there
+(`a_soft_mask_group_is_measured_where_its_gs_places_it`). The **cell of a tiling
+pattern** is measured at every tile of its lattice under a rectangle, the
+lattice anchored where 8.7.2 has it and to the page's own space, where another
+reader may
+(`a_cell_a_form_paints_with_is_measured_in_the_forms_space_too`), and so is what
+it draws: a form, an image, a mask's group and another cell, to the depth the
+renderer draws cells in cells. An **annotation's
 appearance** (12.5.5) is a form the page draws over itself, and is cut as
 one: every appearance an annotation on the page can show — each of `/N`,
 `/R` and `/D`, every state of each whatever `/AS` selects, and a hidden
@@ -3467,14 +3413,84 @@ loses what a rectangle covers there and what one covers where `/Rect` puts it,
 as a viewer that does not read the flag shows it
 (`an_appearance_that_stays_upright_is_cut_where_it_is_seen`); one that keeps
 its size however far a viewer zooms (`/NoZoom`) is measured in the size it has
-at magnification 1. One
-annotation's appearance is cut in place; one that
-annotations share and that is covered under one of them gives that one a
-copy, through an `/AP` of its own, since a shared `/AP` dictionary draws for
-the others too. The annotation is rewritten rather than removed
+at magnification 1. The annotation is rewritten rather than removed
 (`redact.rs`'s `appearance_streams`, every test
-read back flattened, by extraction, and by ink). A **Type 3 glyph whose
-procedure draws text or an image** (9.6.5) is measured through the
+read back flattened, by extraction, and by ink).
+
+*A stream drawn at several places is cut exactly at each.* Every placement is
+measured against the stream as
+it was, and each distinct outcome gets a stream of its own — a copy of the
+form cut in that placement's frame, which the placement's `Do` is pointed at
+through a fresh resource name (`Rd` and the copy's object number) in a
+resources dictionary of the page's, or of the enclosing copy's, own; a mask's
+group through a copy of the graphics state that sets it, and an annotation's
+appearance through an `/AP` of its own, since a shared `/AP` dictionary draws for
+the others too. Each
+copy is recorded as a copy of the form (`DocumentEditor::record_copy`), so a
+save's reader counts what a damaged form's dictionary carries into its
+copies as the form's (`docs/design/validate-on-save.md`). A form
+drawn inside a copied form is decided first, because a form whose `Do` names
+a copy is itself a different outcome. Placements that cut the same share one
+stream, and a form nothing was cut from is not written at all. A rewritten form is
+written
+back as plain operators with the encoding keys of its dictionary dropped
+(`/Filter`, `/DecodeParms`, `/DL` and the external-file keys;
+`a_compressed_form_is_written_back_as_a_stream_that_decodes`, which holds
+the saved file to the strict validator). The
+guard that stops a self-referential form recursing is keyed by the transform
+as well as by the object — bitwise and not by tolerance, because two
+transforms an ulp apart are two placements and calling them one is a
+decision not to cut — and what bounds the walk is a cap on placements per
+form (`MAX_PLACEMENTS`) rather than any comparison of floats. A form that
+draws itself, directly or through another, and one placed past the cap are
+cut for all their placements at once, in one stream, with
+everything they draw, and `RedactionWarning::RepeatedForm` names the
+widened cut (`a_form_whose_placements_are_cut_differently_is_cut_exactly_at_each`,
+and the tests beside it in `redact.rs`'s `tests`). The subsetter walks the
+editor's view, where the copies resolve, so a glyph drawn only in a copy
+stays in the program (`subset.rs`'s `redacted_copies`).
+
+*What another page draws is left to it.* A redaction of one page redacts that page
+and no other. A content stream two pages name, one that is drawn as a form as
+well, a form, a mask's group or a cell that anything else **draws** — another page,
+a form, a pattern or an annotation appearance there, a Type 3 glyph's procedure
+anywhere — keeps its words for that, and the redacted page draws a copy without
+them; a page object that stands at two places in the page tree is parted, and the
+place that was asked for is redacted. So words two pages draw through one stream
+are gone from the file **once both pages are redacted**, and a stream nothing draws
+any more is not left in it (`redact/shares.rs`'s tests). Drawn
+rather than named, because one `/Resources` shared by every page names every
+form, and counting that would leave covered text in a stream with nothing drawing
+it. That read
+(`drawers.rs`) is made once for all the pages of an editor that are redacted one
+after another, and only when such a form arises
+(`redact.rs`'s `forms_elsewhere`, a page two that draws the form directly,
+through a form of its own, as an annotation's appearance, from a glyph
+procedure and from a pattern's cell, and one whose resources only name it). It
+reads the tokens of every stream the pages reach, at any depth, and a stream
+that brings no resources in the scope of everything that runs it (8.10.1),
+since one name is another form in each
+(`a_form_another_page_draws_through_one_without_resources_is_left_whole`).
+What it may read over again that way is bounded, `MAX_READ_AGAIN`; past it a
+form no drawer was found of is cut in place, for whatever draws it, and named
+`RepeatedForm`
+(`a_form_whose_drawers_were_not_all_read_is_cut_in_place_and_named`). An image is
+the exception: it is scrubbed for everything that draws it.
+
+*An image a
+redaction touches is scrubbed whole* to a blank sample: cutting a hole would mean decoding,
+editing and re-encoding through a codec this build may have no encoder for,
+and leaving the rest is not a redaction — an inline image (8.9.7) as much as
+an XObject, and a stencil mask to a stencil sample that paints nothing. An
+inline image the rectangles do not touch is written back byte for byte
+(`an_inline_image_is_carried_through_a_rewrite_byte_for_byte`,
+`an_inline_image_under_a_redaction_is_scrubbed`). One a **form** or an
+appearance draws is scrubbed the same way
+(`an_inline_image_a_form_draws_under_a_redaction_is_scrubbed`).
+An image already blank is not counted again.
+
+*A Type 3 glyph whose
+procedure draws text or an image* (9.6.5) is measured through the
 procedure, under the transform the interpreter runs it with, because the
 procedure can draw far outside the glyph's own box; a use whose procedure
 draws under a rectangle is removed whole, as a partly covered glyph is, and
@@ -3484,10 +3500,20 @@ a form it draws and bounds one that shows its own glyph). A procedure is
 measured in the scope that showed the glyph, where this engine runs it, and
 in the font's own `/Resources`, where 9.6.5 puts what it names — each way
 round, so a name only one has resolves and one they bind differently is
-measured as each binds it (`a_procedure_is_measured_in_the_fonts_own_resources_too`). `mark` paints the area black
-afterwards — cosmetic, because the content is already gone; it tells a
-reader something was removed rather than leaving a gap that reads as if
-nothing was there. The acceptance test is not "does it look right" but two
+measured as each binds it (`a_procedure_is_measured_in_the_fonts_own_resources_too`).
+
+*What cannot be measured is named* in
+`RedactionReport::warnings`, because a redaction that silently fails to redact is
+worse than one that
+refuses: the caller believes the content is gone and distributes the file. Two of
+that type's six classes are a run that is left whole, one a stream of more XObjects
+than one stream's walk follows; the others are of a cut wider than the rectangles
+ask for and of what a glyph procedure paints with, all of them in the refusal table
+below.
+A warning says that something was not measured, not that it was covered, so
+warnings are raised only when there is at least one rectangle to fall under.
+
+The acceptance test is not "does it look right" but two
 assertions at once: decompress every stream in the output and assert the
 needle bytes are absent, **and** render the redacted page and assert there
 is no ink inside the rectangle. A stream check alone would pass a build that
@@ -4208,10 +4234,10 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
 | Redacting a run whose `Tf` named a font the resources in scope do not have | left whole, `UnknownFont` (`a_run_whose_font_is_not_in_scope_is_left_uncut_and_reported`) | no metrics at all, so no glyph can be placed. Permanent | — |
 | Redacting a run whose text rendering matrix is not finite | left whole, `UnmeasurableFrame` (`a_non_finite_text_matrix_is_left_uncut_and_reported`) | a position that is not a number cannot be compared with a rectangle. Permanent. The whole showing operand is left, never half of it | — |
 | Partial image redaction | the whole image is scrubbed (`RedactionReport::images`) | a hole needs a re-encode through a codec this build may not write | [filters](filters.md); [ROADMAP](../ROADMAP.md) ED-36a |
-| Cutting exactly, a copy per placement, a form that **draws itself** (directly or through another form), one **placed past `MAX_PLACEMENTS`**, or one whose distinct cuts would take a redaction past **`MAX_FORM_COPY_BYTES`** (32 MiB of held cuts, `a_walk_past_its_copy_budget_cuts_the_form_in_place`) — and every form any of them draws | the cut is the union over every placement, in the one stream, and `RedactionWarning::RepeatedForm` names the form and its placement count when a cut was made or a placement went unmeasured (`a_self_referential_form_under_a_moving_transform_terminates`, `a_form_drawn_by_one_placed_past_the_cap_is_cut_the_old_way_too`) | a copy per placement of a form that draws itself would be a copy per round of a recursion, and a placement past the cap was never measured, so no copy could say what it should hold; what such a form draws goes the same way because its one stream names its children by their own objects. Over-removal is the direction this module errs in everywhere; the alternative here is the leak | 8.10 |
-| Cutting a **tiling pattern's cell** at the tiles a rectangle covers alone | the cell is measured at every tile of its lattice whose `/BBox` meets a rectangle — the pattern's `/Matrix` anchored both where 8.7.2 puts it and where this engine's renderer does, the page's space (`a_cell_a_form_paints_with_is_measured_in_the_forms_space_too`) — and cut in its one stream, so at every tile wherever the pattern paints; `RedactionWarning::RepeatedForm` names the pattern and the tiles measured (`a_tiling_cell_whose_text_is_under_a_rectangle_is_cut_at_its_tiles`) — a count that, unlike a form's, does not saturate, so it does not say whether the cell was measured whole: `PatternOrMask` does (the row below). A tile the fill does not reach is measured too | every tile runs the cell's one stream, and a copy per tile would be a pattern per tile; this module does not follow paths, so it cannot tell a tile the fill reaches from one it does not, and measuring both removes more, never less | 8.7.3 |
-| Measuring a tiling cell with more than `MAX_PLACEMENTS` tiles under the rectangles — counted over every space its lattice is anchored to, the anchorings within the bound cut and the rest not measured (`a_cell_anchored_past_its_bound_is_cut_where_measured_and_named`) — one whose `/Matrix`, `/BBox` or steps place no lattice, what a cell invokes beyond its text and inline images (an XObject, a graphics state, another pattern), and a cell a Type 3 glyph's procedure paints with | **named**, `RedactionWarning::PatternOrMask` with the resource name that selected it (`a_tiling_pattern_whose_cell_shows_text_is_named`); a cell that only paints paths is not, since nothing in it is anything a redaction removes. A cell's own text is still cut when what it invokes is not followed | the tile count bounds the work a lattice of tiny cells under a page-sized rectangle would ask, and it is the cell's, over all its anchorings, so one cell runs its stream at most `MAX_PLACEMENTS` times (ruling 1); a cell's XObjects would be placements with no node of the walk's to hold them; a procedure is measured rather than cut | ruling 1, 8.7.3 |
-| Cutting a **soft mask's group** through a copy | the group is measured at its `gs`, as a form placement (`a_soft_mask_group_is_measured_where_its_gs_places_it`), and cut in its own stream, in place; `RepeatedForm` names it when that is wider than asked — a second placement, or another page that sets the same state (`a_mask_group_another_page_draws_is_cut_in_place_and_named`). A group a **Type 3 glyph's procedure** sets is measured at each use, and a use whose group draws under a rectangle is removed, but the group is **not cut**: what it showed there stays in the file, and `PatternOrMask` names the state (`a_glyph_whose_procedure_masks_text_under_a_rectangle_is_removed`) — whatever removed the use: the glyph's own box (`a_covered_glyph_whose_procedure_masks_text_under_a_rectangle_names_the_group`), text the procedure shows itself (`a_procedure_whose_own_text_removed_the_use_still_names_its_group`), or the group, in either scope a font with `/Resources` of its own is read in (`a_group_the_fonts_own_resources_bind_is_measured_when_the_first_reading_removed_the_use`). The measurement shares the use's budget of `MAX_PLACEMENTS` streams, and what that budget cuts short is said rather than absorbed: a group whose measurement it cut short, or that it left nothing to measure with, is named `PatternOrMask` too (`a_group_after_a_naming_that_spent_the_budget_is_named`), and a group set inside a form or a glyph's procedure is reached whatever comes before it (`what_a_form_or_a_glyph_drawn_after_the_answer_paints_with_is_named`) | a copy would need a copied graphics state under a fresh name and the `gs` pointed at it, for a state a stream nearly always sets once; over-removal is this module's direction, and it is named. A procedure's group is the procedure's: every use of the glyph draws it, and the procedure is not rewritten (the Type 3 row below) | 11.6.5 |
+| Cutting exactly, a copy per placement, a form that **draws itself** (directly or through another form), one **placed past `MAX_PLACEMENTS`**, or one whose distinct cuts would take a redaction past **`MAX_FORM_COPY_BYTES`** (32 MiB of held cuts, `a_walk_past_its_copy_budget_cuts_the_form_in_place`) — and every form any of them draws | the cut is the union over every placement, in one stream, a copy where another page draws the form (`a_form_cut_together_that_another_page_draws_is_cut_in_a_copy`), and `RedactionWarning::RepeatedForm` names the form and its placement count when that was wider than a placement asked for or a placement went unmeasured (`a_self_referential_form_under_a_moving_transform_terminates`, `a_form_drawn_by_one_placed_past_the_cap_is_cut_with_it`) | a copy per placement of a form that draws itself would be a copy per round of a recursion, and a placement past the cap was never measured, so no copy could say what it should hold; what such a form draws goes the same way because its one stream names its children by their own objects. Over-removal is the direction this module errs in everywhere; the alternative here is the leak | 8.10 |
+| Cutting a **tiling pattern's cell** at the tiles a rectangle covers alone | the cell is measured at every tile of its lattice whose `/BBox` meets a rectangle and cut in one stream, so at every tile wherever the pattern paints on the page; `RedactionWarning::RepeatedForm` names the pattern and the tiles measured (`a_tiling_cell_whose_text_is_under_a_rectangle_is_cut_at_its_tiles`). A tile the fill does not reach is measured too | every tile runs the cell's one stream, and a copy per tile would be a pattern per tile; the walk does not follow paths, so it cannot tell a tile the fill reaches from one it does not, and measuring both removes more, never less | 8.7.3 |
+| Measuring a tiling cell with more than `MAX_PLACEMENTS` tiles under the rectangles, counted over every space its lattice is anchored to, or one whose `/Matrix`, `/BBox` or steps place no lattice | the cell is cut as if a rectangle covered it whole, and `RedactionWarning::PatternOrMask` names it, when it shows text or draws an image (`a_cell_anchored_past_its_bound_is_cut_where_measured_and_named`, `a_tiling_pattern_whose_cell_shows_text_is_named`) | the tile count bounds the work a lattice of tiny cells under a page-sized rectangle would ask (ruling 1), and what cannot be measured is removed rather than kept | ruling 1, 8.7.3 |
+| Cutting what a **Type 3 glyph's procedure** paints with | a use whose soft mask's group draws under a rectangle is removed, but the group is **not cut**, and neither is a cell the procedure paints with: what they show stays in the file, and `PatternOrMask` names the state or the pattern (`a_glyph_whose_procedure_masks_text_under_a_rectangle_is_removed`, `what_a_glyph_procedure_paints_with_is_named`) — a group whatever removed the use: the glyph's own box (`a_covered_glyph_whose_procedure_masks_text_under_a_rectangle_names_the_group`), text the procedure shows itself (`a_procedure_whose_own_text_removed_the_use_still_names_its_group`), or the group, in either scope a font with `/Resources` of its own is read in (`a_group_the_fonts_own_resources_bind_is_measured_when_the_first_reading_removed_the_use`). The measurement shares the use's budget of `MAX_PLACEMENTS` streams, and what that budget cuts short is said rather than absorbed: a group whose measurement it cut short, or that it left nothing to measure with, is named `PatternOrMask` too (`a_group_after_a_naming_that_spent_the_budget_is_named`), and a group set inside a form or a glyph's procedure is reached whatever comes before it (`what_a_form_or_a_glyph_drawn_after_the_answer_paints_with_is_named`) | a procedure's group is the procedure's: every use of the glyph draws it, and the procedure is not rewritten (the Type 3 row below) | 11.6.5 |
 | Measuring more than `MAX_PLACEMENTS` distinct placements of one form | the count in `RepeatedForm` saturates at the cap, which is how a caller tells "too much went" from "something may have survived" (`a_form_placed_more_times_than_the_cap_saturates_its_count`) | a form that invokes itself under a matrix that moves each round makes a fresh placement every time; a count bounds it, where a tolerance on matrices would have to be loose enough to call two real placements one | ruling 1 |
 | Following more than 4 096 `Do`s of one content stream | the ones past the bound are written back as they were and never resolved — an image they draw is tested against no rectangle, a form not entered — and `RedactionWarning::TooManyXObjects` counts them (`a_stream_of_more_xobjects_than_the_walk_follows_is_reported`) | the walk holds a use per `Do`, and a content stream may be 128 MiB of six-byte `/a Do`s; a page of more than four thousand XObject placements — a map, a tiled scan — has to be told it was not measured whole | ruling 1 |
 | The text of a free text annotation, a pop-up's window, a watermark, a redaction's overlay or a caption that holds something no font at hand draws: a letter neither the document's font nor a standard one has — Cyrillic, an `Ā` — or letters that join, stack or are drawn out of their order, as Arabic's and the Indic scripts' are, where none of the document's fonts embeds a program that draws them; each in a build that carries no face for them and an editor that was given none | no appearance is synthesised, or for a caption what it is of is drawn without it, and the annotation renders only if it carries its own (`what_nothing_draws_has_no_appearance`, `letters_nothing_can_shape_are_not_drawn`) | the only fonts a file can leave to its reader are the standard fourteen and the registered collections', and a box of wrong letters or question marks is a wrong appearance: this module draws none rather than one. Permanent for a build without a face; `DocumentEditor::set_stand_ins` gives an editor one | 9.6.2.2, 9.7.3, 12.5.6.6 |
@@ -4222,7 +4248,7 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
 | A place on a map whose coordinate system is stated by its EPSG code alone, by a definition with a projection the [design](../design/geospatial.md) does not list, or on a datum whose way to WGS 84 is a grid of differences | `GeoError::Code`, `Definition` or `NoTransformation` from the calls that need it; the system is handed back as the file states it, and what the file's own numbers answer is answered (`a_system_that_is_not_understood_says_so_and_answers_the_rest`) | the registry and the grids are data beside the document, under terms ruling 18 does not admit. Permanent | ISO 32000-2 12.10 |
 | Writing a measure of a subtype other than `/RL` and `/GEO` | `MeasureError::Invalid` with `Subtype`, nothing written; one the file has stays as it stands | a dictionary this engine cannot say the meaning of is one it cannot write | 12.9 |
 | An annotation without `/AP` whose dictionary has an entry that is present and not what its table says — coordinates or colours that are not finite numbers within Annex C's real limit or not the count Table 175, 177, 178, 180 or 182 asks for, an `/RD` Table 177 forbids, a dash 8.4.3.6 refuses, a `/BS /S` Table 166 does not name, an `/LE` name Table 176 does not list, a negative `/LLE` or `/LLO`, a `/CA`, `/ca` or `/LL` that is not a number, a `/Q` other than 0, 1 or 2, a negative `/DA` size, a movie's `/Rotate` or a screen's `/R` that is no quarter turn, a `/Poster` that refers to no image, an `/I` that is no form XObject with a size, an `/IF` name Table 247 does not list, a `/3DV` that names no view of its artwork, a `/BE` whose `/S` Table 167 does not name or whose `/I` is not a number, a `/Cap` that is no boolean and under a true one a `/CP` Table 175 does not name or a `/CO` that is not two numbers, a `/Sy` Table 180 does not name | no appearance is synthesised (`a_malformed_entry_declines_the_appearance`) | what would be drawn from what is left is a shape the producer did not write: one bad element of `/L` re-paired moves every later coordinate, and a forbidden `/RD` read past puts the shape somewhere else. Declining repairs nothing, so no warning is emitted; the annotation is left as it came | 12.5.6 |
-| Rewriting a Type 3 glyph's procedure when it draws under a rectangle | the **use** is removed whole and the procedure is left byte for byte (`a_glyph_whose_procedure_shows_text_under_a_rectangle_is_removed_at_that_use`), so a procedure that shows the covered words still says them in `/CharProcs` while any use of it is left; once none is, `subset::apply` — the default save — empties it (`a_procedure_whose_last_use_was_redacted_is_emptied_by_the_default_save`). What the procedure draws is left with it: a form it invokes is not cut, nor a soft mask's group it sets, and emptying the procedure removes neither from the file; a group is named `PatternOrMask` when it shows text or an image under a rectangle at a use, whatever removed the use (the soft mask row above), and a form is not named | the procedure is the font's: every use of the glyph on every page runs it, so cutting it would cut every use, and there is no copy to give the uncovered ones short of a new glyph in the font. Rewriting the procedure streams is [ROADMAP](../ROADMAP.md) ED-35 | 9.6.5 |
+| Rewriting a Type 3 glyph's procedure when it draws under a rectangle | the **use** is removed whole and the procedure is left byte for byte (`a_glyph_whose_procedure_shows_text_under_a_rectangle_is_removed_at_that_use`), so a procedure that shows the covered words still says them in `/CharProcs` while any use of it is left; once none is, `subset::apply` — the default save — empties it (`a_procedure_whose_last_use_was_redacted_is_emptied_by_the_default_save`). What the procedure draws is left with it: a form it invokes is not cut, nor a soft mask's group it sets, and emptying the procedure removes neither from the file; a group is named `PatternOrMask` when it shows text or an image under a rectangle at a use, whatever removed the use (the row above), and a form is not named | the procedure is the font's: every use of the glyph on every page runs it, so cutting it would cut every use, and there is no copy to give the uncovered ones short of a new glyph in the font. Rewriting the procedure streams is [ROADMAP](../ROADMAP.md) ED-35 | 9.6.5 |
 | Measuring a glyph procedure that shows glyphs whose procedures show glyphs, past `MAX_PLACEMENTS` streams for one use | the use is removed as though covered, and `RedactionWarning::UnboundedProcedure` names the font and counts the uses (`a_glyph_procedure_that_shows_its_own_glyph_ends_and_errs_toward_removal`). It names the font as well whenever what the procedure draws past where the budget stopped is in no group named for it, whatever removed the use — the glyph's own box included (`a_covered_use_whose_measurement_ran_out_says_so`), since a group set there is not cut and was never read | a procedure can show its own glyph, and a face that branches makes the measurement exponential; the budget is per use (`every_use_of_a_glyph_has_a_budget_of_its_own`), so only such a face reaches it | ruling 1 |
 | Removing an annotation's own text — `/Contents`, a rich-text `/RC`, a field's `/V` — when its appearance is cut | left as it was; only what the annotation draws is cut | what a redaction measures is what a page draws, and these have no position to compare with a rectangle. Deleting an annotation outright is the caller's decision, through the editor | 12.5 |
 | Subsetting a program `tinker_pdf_font::subset` or `subset_type1` will not rebuild — a CFF whose charstrings can be neither renumbered nor flattened without guessing, a Type 1 program refused by one of `Type1Refusal`'s names, bytes that are no sfnt, CFF or Type 1 program | the program is written through exactly as it arrived, `UntouchedReason::ProgramNotRebuildable` | ruling 2: a document that renders is worth more than one that is small | [fonts](fonts.md) |
@@ -4964,8 +4990,11 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
   extracting and rendering exactly as before — and cut in place when page
   two's resources only name it; a form page two meets deep and then shallow
   followed into; one drawn through a form without resources that two pages
-  share looked up on each; and a form cut in place that page two draws named,
-  as is one whose drawers were not all read. `appearance_streams`:
+  share looked up on each; a form cut for all its placements at once in a copy
+  where page two draws it; and one whose drawers were not all read named.
+  `redact/shares.rs`: content streams, forms, groups and cells that two pages draw,
+  each redacted on one page, on the other and on both; a page with a stream of its
+  own beside one it shares; and a page object that stands twice. `appearance_streams`:
   an annotation's appearance cut where 12.5.5 fits it onto `/Rect`, a
   quarter-turned one where its `/Matrix` turns it, one whose `/Matrix` is not
   six numbers where it is drawn by none, both states of `/N` and of

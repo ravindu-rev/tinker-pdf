@@ -374,12 +374,12 @@ object from the id itself wherever the glyph was shown. A scope's own name
 keeps the interned id `Tf`'s glyphs carry.
 
 **Every reader agrees because every reader asks the same two functions.**
-Redaction's `Scan::stream` reads a Type 3 face's procedures at a `gs` that
-sets one, as at a `Tf` (`crates/tinker-pdf/src/redact.rs:2908-2928`), and its
-pen's `gs` arm sets the pen's font and size from `fonts::state_font` as its
-`Tf` arm does from the operands (`redact.rs:4572-4625`), each looking a name
-its scope's map (`fonts_in`, `redact.rs:1489`) lacks up through
-`fonts::text_font`. PDF/A's walk sets its tracked font at a `gs` as at a `Tf`
+The read of what draws a form takes a Type 3 face's procedures at a `gs` that
+sets one, as at a `Tf` (`crates/tinker-pdf/src/drawers.rs`), and redaction's
+`Cutter` sets its pen's font and size at a `gs` from `fonts::font_of_state` as at
+a `Tf` from the operands (`crates/tinker-pdf/src/redact.rs`), each looking a name
+its scope's map (`fonts_in`) lacks up by the reference a reserved name spells
+(`fonts::reserved_reference`). PDF/A's walk sets its tracked font at a `gs` as at a `Tf`
 (`crates/tinker-pdf/src/pdfa/content.rs:250`, `Op::font` at `:65`), and
 `pdfa/fonts.rs`'s `usage` and `widths` resolve it through `text_font` rather
 than `content::lookup(…, b"Font", …)` (`pdfa/fonts.rs:193-197`, `:855-858`).

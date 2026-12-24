@@ -2258,3 +2258,34 @@ fn a_page_given_its_own_resources_keeps_their_numbers() {
         [0.333_333]
     );
 }
+
+/// What a pass leaves for the next is handed out once, to who asks for its type, and
+/// only while the document is what it was left of: a rollback to that is a change too.
+#[test]
+fn a_note_is_of_the_document_as_it_was_left() {
+    let mut editor = DocumentEditor::new(document(1));
+    assert_eq!(editor.take_note::<u32>(), None, "none was left");
+    editor.leave_note(7_u32);
+    assert_eq!(editor.take_note::<u32>(), Some(7));
+    assert_eq!(editor.take_note::<u32>(), None, "it was taken");
+    editor.leave_note(7_u32);
+    assert_eq!(editor.take_note::<u64>(), None, "none of that type");
+
+    editor.leave_note(7_u32);
+    let made = editor.allocate();
+    editor.put(made, Object::Int(1));
+    assert_eq!(editor.take_note::<u32>(), None, "an object was changed");
+
+    editor.leave_note(7_u32);
+    let undone: Result<(), ()> = editor.transaction(|editor| {
+        assert_eq!(
+            editor.take_note::<u32>(),
+            Some(7),
+            "nothing was changed yet"
+        );
+        editor.leave_note(8_u32);
+        Err(())
+    });
+    assert_eq!(undone, Err(()));
+    assert_eq!(editor.take_note::<u32>(), None, "it was rolled back");
+}

@@ -203,6 +203,7 @@ impl DocumentEditor {
             revision: self.revision,
             left_out: self.left_out,
             stand_ins: self.stand_ins.clone(),
+            note: None,
         };
         settled.forget_removed_pages();
         Some(settled)

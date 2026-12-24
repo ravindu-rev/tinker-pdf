@@ -1266,7 +1266,7 @@ is *untimed*.
 | Id | Unit · an iteration | Input | Tier P | Window | Step |
 | --- | --- | --- | --- | --- | --- |
 | `analysis/text of the 5 report pages` | pages · 5 | `report(5)` | the relations' denominator; floor 1 | in | built |
-| `analysis/redact a rectangle on each of 5 pages` | pages · 14 × 5 | `report(5)`, `redact::apply` on every page of one editor a call (`crates/tinker-pdf/src/redact.rs:1106`), unsaved: saving is the write group's | not measured; ≤ 1.5 × text | ×14 | built |
+| `analysis/redact a rectangle on each of 5 pages` | pages · 14 × 5 | `report(5)`, `redact::apply` on every page of one editor a call (`crates/tinker-pdf/src/redact.rs`), unsaved: saving is the write group's | not measured; ≤ 1.5 × text | ×14 | built |
 | `analysis/reading order inferred over 5 pages` | pages · 5 | `report(5)`, `Document::inferred_orders` (`crates/tinker-pdf/src/reading_order.rs`); the document is untagged, so the default options infer (`InferenceOptions`'s `Default`) | not measured; ≤ 1.5 × text | in | built |
 | `analysis/tables inferred over 5 pages` | pages · 5 | `report(5)`, `Page::tables(TableSource::Inferred)` (`crates/tinker-pdf/src/tables.rs:448`) | not measured; ≤ 1.5 × text | in | built |
 | `analysis/mathematics inferred over 5 pages` | pages · 5 | `formulas(5)`, `Page::math` (`crates/tinker-pdf/src/math.rs`), each page's fourteen formulas found, built into trees and nothing of them written; held before it is timed to fourteen a page, each inferred, read and with nothing it had to tolerate; the planning baseline, which reads no mathematics, reads the same pages' text in its place | not in tier P's table; floor 1, against the planning baseline's text of the same pages; a target is the owner's (H-77) | untimed | built |

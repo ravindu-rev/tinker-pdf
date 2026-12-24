@@ -265,7 +265,7 @@ input is this engine's.
 An edit that copies one of the document's objects writes the source's
 dictionary again, and with it whatever the source says wrongly of itself:
 the redactor's copy of a form for a placement whose cut differs from the
-form's other placements (`decide`, `crates/tinker-pdf/src/redact.rs`) carries
+form's other placements (`crates/tinker-pdf/src/redact/settle.rs`) carries
 a damaged form's missing `/BBox` into every copy. Counted as itself, each copy
 would be a defect the input has once and the output several times, though
 nothing new was made. So the save records its copies and the policy counts

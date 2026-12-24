@@ -14,6 +14,7 @@
 //! `impl DocumentEditor` block. A child module sees the private fields, so an
 //! operation added later is a new file rather than a longer one.
 
+use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -198,6 +199,9 @@ pub struct DocumentEditor {
     /// a glyph for it ([`DocumentEditor::set_stand_ins`]). Not an edit, so a rollback
     /// keeps it.
     stand_ins: Option<Arc<dyn StandIns>>,
+    /// What a pass over this editor left for the next one ([`DocumentEditor::leave_note`]),
+    /// and the revision of the state it is of, which is the only one it is handed out in.
+    note: Option<(u64, Box<dyn Any + Send + Sync>)>,
 }
 
 /// The next revision any editor's change makes: one count for them all, so
@@ -207,14 +211,15 @@ static REVISIONS: AtomicU64 = AtomicU64::new(1);
 /// Everything a rollback restores: an editor's state, taken as a value.
 ///
 /// Exhaustive by construction: [`DocumentEditor`] holds these ten fields and
-/// six more -- the `Arc<CosDocument>` it overlays, which is immutable and
+/// others -- the `Arc<CosDocument>` it overlays, which is immutable and
 /// therefore has nothing to restore; how much of the file that document leaves
 /// out, which is as fixed as it is; the tally
 /// [`DocumentEditor::count_work`] starts, which a rollback keeps because the
 /// work it counted was done; the revision, which a rollback advances as any
 /// change does; the faces [`DocumentEditor::set_stand_ins`] gave it, which are no
-/// edit; and where it last found each annotation, which is looked at again before
-/// it is used. A field added to the editor without being added here is a silent
+/// edit; where it last found each annotation, which is looked at again before
+/// it is used; and what a pass noted for the next, which holds for one revision
+/// alone. A field added to the editor without being added here is a silent
 /// hole in every transaction, which is why the two declarations sit next to each
 /// other.
 ///
@@ -292,6 +297,7 @@ impl DocumentEditor {
             revision: 0,
             left_out: None,
             stand_ins: None,
+            note: None,
         }
     }
 
@@ -319,6 +325,34 @@ impl DocumentEditor {
     /// Notes that what this editor holds is about to be other than it was.
     fn changes(&mut self) {
         self.revision = REVISIONS.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Leaves `note`, what a pass over this editor worked out of the document as it
+    /// stands now, for the next pass that asks for one of its type
+    /// ([`DocumentEditor::take_note`]).
+    ///
+    /// For an edit that is made page by page and has to know something of the whole
+    /// document at each, what its pages share, say: worked out once, and brought up
+    /// to date by each page with what it changed, it costs a document of many pages
+    /// what it has pages. One is held, the last, and any change of the document
+    /// between makes it void.
+    ///
+    /// Plumbing, hidden as [`DocumentEditor::record_copy`] is and for its reason.
+    #[doc(hidden)]
+    pub fn leave_note<T: Any + Send + Sync>(&mut self, note: T) {
+        self.note = Some((self.revision, Box::new(note)));
+    }
+
+    /// The note of type `T` a pass left of the document as it stands now, taken out;
+    /// `None` where none was left, or something was changed since.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn take_note<T: Any>(&mut self) -> Option<T> {
+        let (revision, note) = self.note.take()?;
+        if revision != self.revision {
+            return None;
+        }
+        note.downcast::<T>().ok().map(|note| *note)
     }
 
     /// Gives this editor faces for the text of an annotation it draws that no font of

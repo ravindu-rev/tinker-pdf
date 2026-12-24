@@ -1,570 +1,122 @@
-//! Redaction (phase 10).
+//! Redaction: what stands under a rectangle is taken out of the file.
 //!
 //! The whole point is that the content is **gone**, not covered. A black
 //! rectangle drawn over text leaves the text in the content stream, where any
 //! extractor finds it — that is how redaction failures reach the news.
 //!
-//! So this rewrites the content stream itself: every text-showing operator
-//! whose glyphs fall inside a redaction rectangle has those glyphs removed and
-//! is re-emitted with a displacement in their place, so the surviving text on
-//! the line keeps its position.
+//! So this rewrites the content itself: every text-showing operator whose
+//! glyphs stand inside a rectangle has those glyphs removed and is re-emitted
+//! with a displacement in their place, so the surviving text on the line keeps
+//! its position. It lives in the facade because deciding *which* glyphs a
+//! rectangle covers needs both the content tokenizer and the font metrics, and
+//! the leaf crates do not depend on each other (ruling 8).
 //!
-//! It lives in the facade rather than in `cos` because deciding *which* glyphs
-//! a rectangle covers needs both the content tokenizer and the font metrics,
-//! and the leaf crates do not depend on each other (ruling 8).
+//! What holds it is two tests together: decompress every stream of the output
+//! and assert that the words are in none, and render the page and assert that
+//! no ink is inside the rectangle. A stream check alone would pass a build that
+//! left the glyph drawn by something it did not look at, and an ink check alone
+//! would pass the black rectangle.
 //!
-//! The acceptance test is not "does it look right" but "decompress every
-//! stream in the output and assert the needle bytes are absent" — and, since
-//! September 2026, "render the redacted page and assert there is no ink inside
-//! the rectangle". A stream check alone would pass a build that left the
-//! glyph in an untouched duplicate stream; an ink check alone would pass the
-//! black-rectangle non-redaction this module exists to refuse. Neither half
-//! is the property. Both together are.
+//! # What is cut
 //!
-//! # What this module does not remove
+//! Everything the page draws, wherever it says it ([`Walk`]): its own content;
+//! every form a `Do` draws, at every place it is drawn at; the group of every
+//! soft mask a `gs` sets (11.6.5.2), which is a form drawn where the state is
+//! set; the cell of every tiling pattern it paints with (8.7.3.1), at every tile
+//! of its lattice under a rectangle; and every appearance an annotation on the
+//! page can show (12.5.5) — each of `/N`, `/R` and `/D`, every state of each,
+//! those of a hidden annotation too, since a viewer switches states and a flag
+//! with no edit to the file. An annotation loses what is under the rectangle and
+//! stays.
 //!
-//! The **glyphs**. This removes the text; the embedded font program still
-//! carries an outline for every character the producer embedded, and a face
-//! the producer had already subset to the characters its document used names
-//! the redacted ones exactly: a `glyf` with entries for nothing but `J`, `o`,
-//! `h`, `n`, `S`, `m`, `i`, `t` and `h` says what the redaction was for.
-//! Neither acceptance test above sees it — there is no needle in a stream and
-//! no ink on the page.
-//!
-//! [`crate::subset::apply`] is the pass that cuts them out, and
-//! [`crate::write::save`] is the door that runs it **by default**, so the
-//! ordinary way of writing a redacted document out is one that does not carry
-//! them. Saving through [`tinker_pdf_cos::DocumentEditor::save`] instead does
-//! not, and does not claim to; [`crate::SubsetOutcome::removed`] is how a
-//! caller asks whether this file is finished.
-//!
-//! Nor a **Type 3 glyph's procedure**. A use of a glyph whose procedure
-//! draws under a rectangle is removed, and the procedure — which every use
-//! of that glyph runs — is left in `/CharProcs` exactly as it was (the
-//! module's "A Type 3 glyph's procedure"). A procedure that shows the
-//! covered words as text says them in the file as plainly as an outline
-//! does. The same door is the answer: [`crate::subset::apply`] empties every
-//! procedure nothing the document shows still runs (its "Type 3 fonts"), so
-//! once the redaction removed a procedure's last use the default save
-//! leaves it saying nothing, and a Type 3 font it cannot bound is named
-//! (`a_procedure_whose_last_use_was_redacted_is_emptied_by_the_default_save`).
-//! What a procedure draws is left with it: a form it invokes is not cut,
-//! nor a soft mask's group it sets, and emptying the procedure removes
-//! neither from the file. A group the procedure sets is measured at every
-//! use of the glyph, one its own box removed included, and named
-//! ([`RedactionWarning::PatternOrMask`]) when it shows text or an image
-//! under a rectangle there, whatever removed the use.
-//! Nor an annotation's own text — `/Contents`, a
-//! rich-text `/RC`, a field's `/V`: what a redaction cuts is what a page
-//! draws, and those are what a viewer *says*, with no position to compare
-//! with a rectangle.
+//! An image goes whole as soon as a rectangle touches it, at every place that
+//! draws it ([`scrub_image`]).
 //!
 //! # The cut happens in the run's own frame
 //!
-//! A redaction rectangle is given in page space. A glyph is placed in *text*
-//! space, by the text matrix and the transformation matrix in force, and
-//! those two carry rotation and skew as readily as they carry a translation.
-//! Until September 2026 this module modelled both as `(sx, sy, tx, ty)` and
-//! refused any run whose `b` or `c` was non-zero, because a pen that walks
-//! along one axis cannot follow a run that does not.
+//! A rectangle is given in page space and a glyph is placed in *text* space, by
+//! the text matrix and the transformation matrix in force, which carry rotation
+//! and skew as readily as a translation. Both are carried whole ([`Matrix`]), so:
 //!
-//! Both matrices are now carried whole ([`Matrix`]), which makes three things
-//! true at once:
+//! - **Coverage is exact.** A glyph's box is a parallelogram in page space, and
+//!   whether it meets the rectangle is a separating-axis test
+//!   ([`quad_meets_rect`]).
+//! - **The displacement needs no frame of its own.** A `TJ` number displaces the
+//!   pen along the *baseline* — 9.4.3 applies it before the text matrix — so the
+//!   gap a removed glyph leaves turns with the run.
+//! - **Nothing is re-anchored.** The surviving sub-runs keep the run's text
+//!   matrix byte for byte ([`emit_array`] says why not a fresh `Tm` for each).
 //!
-//! - **Coverage is exact.** A glyph's box is a parallelogram in page space,
-//!   and whether it meets the rectangle is a separating-axis test
-//!   ([`quad_meets_rect`]) rather than a comparison of two intervals.
-//! - **The replacement displacement needs no frame of its own.** A `TJ`
-//!   number displaces the pen along the *baseline* — 9.4.3 applies it before
-//!   the text matrix — so the gap a removed glyph leaves rotates with the run
-//!   for free. That is what "cut along its own baseline" turns out to mean in
-//!   a content stream: not new geometry, but the one displacement operator
-//!   that was already defined in the run's own frame.
-//! - **Nothing is re-anchored.** The surviving sub-runs keep the original
-//!   run's text matrix, untouched, byte for byte. See [`emit_array`] for why
-//!   the alternative — a fresh `Tm` per sub-run — is the plausible-looking
-//!   wrong answer.
+//! Vertical writing (9.4.4) walks the pen along text-space y by `/W2`'s `w1`, and
+//! stands the glyph's box on end about its position vector ([`Pen::glyph_box`]).
+//! A Type 3 font measures its widths and draws its glyphs in a glyph space of its
+//! own, which its `/FontMatrix` maps to text space ([`GlyphSpace`]).
 //!
-//! # What still refuses, and why that is not a formality
+//! # One stream, several places
 //!
-//! A redaction that silently fails to redact is worse than one that refuses:
-//! the caller believes the content is gone and distributes the file. So a run
-//! this module cannot *measure* is left whole and named in
-//! [`RedactionReport::warnings`], rather than cut from positions that are
-//! approximately right. Two classes qualify, and neither has an exit — a run
-//! with no metrics, or with positions that are not numbers, has nothing to
-//! measure:
+//! A form is one stream however often it is drawn (8.10), and so is a mask's
+//! group, a cell and an appearance two annotations share. [`Walk`] measures every
+//! placement of one against the stream as it was, and [`Settling`] then gives each
+//! distinct outcome a stream: a copy, cut in that placement's frame, which what
+//! draws it there names by a name of its own ([`with_names`]), an annotation by an
+//! `/AP` of its own ([`repoint_appearances`]).
 //!
-//! | Class | Why it cannot be measured |
-//! | --- | --- |
-//! | [`RedactionWarning::UnknownFont`] | no metrics at all: the `Tf` named a font the resource dictionary in scope does not have |
-//! | [`RedactionWarning::UnmeasurableFrame`] | a non-finite entry in the text or transformation matrix, or a position that has run away to infinity |
+//! **What another page draws is left to it.** A stream that something this page's
+//! walk does not follow draws as well — a content stream another page names, a form,
+//! a group or a cell another page, its annotations or a glyph procedure draw — keeps
+//! what it says, and this page draws a copy ([`Shares`]). *Draws*, not *names*: one
+//! `/Resources` that every page shares names every form of every page, and a form only
+//! named would be left in the file with what the rectangle covered and nothing drawing
+//! it. Redacting one page redacts no other; words two pages draw are gone from the file
+//! once both are redacted.
 //!
-//! A warning says the run was **not measured**, not that it was covered: this
-//! module cannot know whether an unmeasurable run fell under a rectangle,
-//! which is the whole reason it will not cut one. That is why warnings are
-//! raised only when there is at least one rectangle to fall under.
-//!
-//! One more thing is named for the same reason, though it is not a run:
-//! a stream that invokes more XObjects than one stream's walk follows
-//! ([`MAX_XOBJECT_USES`], 4 096). The `Do`s past the bound are written back
-//! as they were and never resolved, so an image they draw is tested against
-//! no rectangle — [`RedactionWarning::TooManyXObjects`] says how many. Until
-//! October 2026 the bound was a bare number in [`rewrite`] and what lay past
-//! it was left with nothing in the report.
-//!
-//! A **tiling pattern's cell** (8.7.3.1) is painted at every tile of
-//! whatever it fills. Until October 2026 it was not read, and a cell that
-//! showed text or drew an image was named instead
-//! ([`RedactionWarning::PatternOrMask`]). It is measured now ([`Cells`],
-//! [`cut_cells`]): every tile of its lattice whose `/BBox` meets a rectangle
-//! is a placement of the cell — its translation, then the pattern's
-//! `/Matrix`, then the space the lattice is anchored to, which is measured
-//! twice where 8.7.2 (the painting stream's default space, which this
-//! engine's renderer follows) and a reader anchoring every lattice to the
-//! page's space disagree — and the cell is cut at all of them, in
-//! its own stream, since every tile runs that one stream, and named
-//! [`RedactionWarning::RepeatedForm`]. A tile the fill does not reach is
-//! measured too, because this module does not follow paths: more removed,
-//! never less. Still named and not measured: a cell with more than
-//! [`MAX_PLACEMENTS`] tiles under the rectangles — counted over every space
-//! its lattice is anchored to, so the bound is the cell's and an anchoring
-//! that would pass it is the part not measured ([`cell_tiles`]) — one whose
-//! geometry places no lattice, and what a cell invokes beyond its own text and inline images
-//! (an XObject, a graphics state, another pattern); a glyph procedure's
-//! patterns are named as before ([`unread`]).
-//!
-//! A **soft mask's group** (11.6.5.2) was named the same way until October
-//! 2026 and is measured now. The interpreter draws it when the `gs` that
-//! sets its graphics state runs, under the transform in force there with the
-//! group's `/Matrix` after it — one placement of a form — so [`rewrite`]
-//! records each `gs` whose state sets one as it records a `Do` (once per name
-//! and transform, under the same bound; a state that sets no mask is not a
-//! use, and spends nothing of it), and [`Walk`] enters the group as a form
-//! placement and cuts it. Never through a copy: pointing one `gs` at a
-//! copied group means a copied graphics state under a fresh name as well,
-//! and a stream sets one state nearly always once, so a group is cut in its
-//! own stream, the old way ([`union`]), and [`RedactionWarning::RepeatedForm`]
-//! names it when that is wider than asked — a second placement, or another
-//! page that sets the same state, which the read of what else draws a form
-//! now follows through `gs` ([`Elsewhere`]). Its text is the mask's shape,
-//! not ink, and it is in the file all the same.
-//!
-//! A glyph procedure that sets one is measured through it ([`draws_under`]),
-//! and a use whose group shows text or draws an image under a rectangle is
-//! removed — but the group is **not cut**: it is the procedure's, every use
-//! of the glyph draws it, and the procedure is not rewritten ("A Type 3
-//! glyph's procedure"). So what it showed under the rectangle stays in the
-//! file, and [`RedactionWarning::PatternOrMask`] names the state; until the
-//! lane's review the use went and nothing said so. The group is measured at
-//! every use, and named for what it shows there whatever removed the use:
-//! the glyph's own box under a rectangle, which until the lane's second
-//! review removed the use with the procedure never measured; text the
-//! procedure shows itself, where the measurement used to stop at the first
-//! thing it found; or the group itself. A font with `/Resources` of its own
-//! has both readings of a name measured ([`procedure_draws_under`]), each of
-//! them now even when the other has already decided the use.
-//!
-//! # Vertical writing
-//!
-//! A fourth class, `VerticalRun`, was refused until September 2026 and is
-//! measured now. 9.4.4's vertical branch is a different formula rather than a
-//! different matrix — the pen walks text-space **y** by `/W2`'s `w1`, which is
-//! signed and carries no horizontal scale, the glyph is drawn with its
-//! horizontal origin at minus the position vector `v`, and a `TJ` number
-//! displaces along y in thousandths of `Tfs` alone — so [`Pen`] carries one
-//! position along the run's own axis and asks the font's writing mode which
-//! axis that is. The box is the horizontal one stood on end, placed by the
-//! position vector whole — `v_x` across and `v_y` along, which until
-//! October 2026 was not read ([`Pen::glyph_box`]) — the replacement gap is emitted in the vertical
-//! thousandth ([`Pen::thousandth`]), and nothing else changes: a vertical run
-//! is cut by the same separating-axis test, under the same rotated, skewed
-//! or scaled matrices, as a horizontal one.
-//!
-//! The class had hidden behind the rotation refusal, whose matrix test a
-//! vertical run passes, and was being cut *horizontally* before it was
-//! refused; the variant is gone because nothing raises it.
-//!
-//! # A Type 3 font's own glyph space
-//!
-//! A third class, `RescaledType3Font`, was refused until September 2026 and
-//! is measured now. 9.6.5 puts a Type 3 font's `/Widths` in *its own* glyph
-//! space, which `/FontMatrix` maps to text space; this module divided by
-//! 1000, which is right for the conventional matrix and wrong by exactly the
-//! matrix for any other. [`GlyphSpace`] reads the matrix whole: the advance
-//! is the horizontal component of the width carried through it, and the
-//! glyph box is a glyph-space rectangle carried through all six numbers, so
-//! a skewed or rotated glyph space is cut where its procedures draw rather
-//! than where an upright em would have been.
-//!
-//! # A form drawn twice
-//!
-//! A form XObject drawn in two places is two placements of **one stream**
-//! (8.10), and until September 2026 only the first was ever measured: a
-//! `visited` set keyed by the object was there to stop a self-referential
-//! form recursing forever, and it stopped the second `Do` as well. A
-//! rectangle over the second placement was tested against nothing, the text
-//! stayed, and the report said `glyphs: 0` with no warning — indistinguishable
-//! from a rectangle that covered nothing.
-//!
-//! The guard was then keyed by the object **and** the transform in force
-//! ([`placement_key`]), so every placement was measured — and cut, in the one
-//! stream they share, so a glyph a rectangle covered at one placement was
-//! gone at all of them. `RedactionWarning::RepeatedForm` named that widened
-//! cut. What bounds a matrix that creeps by an ulp a round is still
-//! [`MAX_PLACEMENTS`] rather than any comparison of floats, because two
-//! transforms an ulp apart are two placements and calling them one would be a
-//! decision not to cut.
-//!
-//! **Now each placement is cut exactly at its own rectangles.** [`Walk`]
-//! measures every placement against the form as it was, without writing
-//! anything; [`settle`] then gives each distinct outcome a stream of its own
-//! — a copy of the form, cut in that placement's frame — and points each
-//! `Do` at its placement's stream through a fresh resource name
-//! ([`with_names`]). A form whose placements cut the same shares one stream,
-//! and a form nothing was cut from is not written at all. The form's own
-//! object keeps an uncut outcome when there is one, so another page that
-//! draws the form draws it as it was. When every placement cut something,
-//! the answer depends on whether anything else **draws** the form — another
-//! page, a form, a pattern or an annotation there, a Type 3 glyph's procedure
-//! anywhere ([`Elsewhere`], read once and only when this case arises): if something
-//! does, the object is left as it was for that drawer and every placement
-//! here draws a copy; if nothing does, it takes the first placement's
-//! outcome, so it is still drawn by this page and is never left in the file
-//! holding what a rectangle covered with nothing drawing it. *Drawn*, not
-//! *named*: one `/Resources` dictionary shared by every page names every form
-//! on every page, and counting that would leave exactly that unreferenced
-//! uncut stream. Until October 2026 the first placement's outcome was taken
-//! whatever else drew the form, and a page that shared it lost what this
-//! page's rectangles covered, unreported. [`crate::subset`] walks the editor's
-//! [`view`](tinker_pdf_cos::DocumentEditor::view), where the copies resolve,
-//! so a glyph drawn only in a copy stays in the program.
-//!
-//! Three kinds of form still go the old way — every placement's cut in the
-//! one stream, named by [`RedactionWarning::RepeatedForm`] when that was
-//! wider than a placement asked for — and everything they draw goes with
-//! them ([`settle`] says why): a form that draws itself, directly or through
-//! another, where a copy per placement would be a copy per round of a
-//! recursion; a form with a placement past [`MAX_PLACEMENTS`], which was
-//! never measured, so no copy could say what it should hold; and a form
-//! whose next distinct cut would take what the walk holds past
-//! [`MAX_FORM_COPY_BYTES`], which bounds the copies (ruling 1) — until
-//! October 2026 every distinct cut of every form was held to the end of the
-//! walk and cloned into the editor, up to [`MAX_PLACEMENTS`] copies of a
-//! stream as long as the decoder allows.
-//!
-//! The same guard covered images, with the same hole: an image drawn twice
-//! and covered only at its second placement was left whole and reported
-//! `images: 0`. An image is replaced whole or not at all, so it needs no copy
-//! and no warning — every placement is tested and the first covered one
-//! scrubs it, at all of them.
-//!
-//! An **inline** image (8.9.7) is scrubbed the same way where it stands in
-//! the stream, and one no rectangle covers is written back byte for byte:
-//! its samples are not tokens, and until September 2026 the rewrite
-//! tokenized them anyway and wrote back whatever tokens they spelled — every
-//! inline image on a redacted page corrupted, none of them ever scrubbed.
-//! One a form draws is a change to the form as much as a glyph removed
-//! ([`FormCut::removed`]): until October 2026 a form's cut was written only
-//! when it removed a glyph, so an inline image in a form drawn once, or
-//! covered at every placement, or in an annotation's appearance, kept its
-//! samples, and the report said `images: 0`.
-//!
-//! # Annotation appearances
-//!
-//! An annotation is drawn by running its appearance stream (12.5.5), a form
-//! XObject placed over the page by 12.5.5's matrix **A**: the form's `/BBox`
-//! carried through its `/Matrix`, and the box that results scaled and moved
-//! onto `/Rect`. Until October 2026 this module cut the page's content and
-//! the forms it drew and nothing else, so the text of a FreeText note, a
-//! stamp or a filled field under a rectangle stayed exactly where it was,
-//! drawn on the page, and the report did not mention it.
-//!
-//! Every appearance an annotation on the page can show is now a placement of
-//! its form, entered by [`Walk`] at the transform the renderer draws it with
-//! ([`appearance_fit`], which is `annots::fit`'s arithmetic): each of `/N`,
-//! `/R` and `/D`, every state of each — not only the one `/AS` selects,
-//! since a viewer switches states with no edit to the file — and the
-//! appearance of an annotation flagged hidden, which is one bit from being
-//! drawn. So an appearance is cut as any form is ("A form drawn twice"): in
-//! place when one annotation draws it, and through a copy when annotations
-//! that share it are covered differently. The covered annotation is pointed
-//! at its copy through an `/AP` of its own ([`repoint_appearances`]),
-//! because the `/AP` dictionary — or the state dictionary under it — may be
-//! an object the others share and none of them draws the copy. An
-//! annotation written into `/Annots` itself is edited where it sits. An
-//! appearance with no `/Resources` names things in the page's, as the
-//! subsetter reads it (8.10.1).
-//!
-//! An annotation flagged `/NoRotate` stays upright on a page that is shown
-//! turned (12.5.3): what **A** put on `/Rect` is turned about the upper left
-//! corner of that, and is seen beside it. Its appearance is measured there,
-//! and where `/Rect` puts it too, which is what a page turned back shows and
-//! a viewer that does not read the flag; it loses what a rectangle covers at
-//! either ([`Frame`]). One flagged `/NoZoom` is measured in the size it has
-//! at magnification 1.
-//!
-//! The annotation is **rewritten, not removed**: what goes is what the
-//! rectangle covers, and the rest of the note stays where it was, which is
-//! what a redaction does to a page's own text. What it does not reach is the
-//! annotation's own text — "What this module does not remove".
+//! A form that draws itself, one drawn at more places than are measured
+//! ([`MAX_PLACEMENTS`]) and one whose copies would take more memory than is given to
+//! them ([`MAX_FORM_COPY_BYTES`]) are cut at all their places at once, with everything
+//! they draw, and so is a cell, whose tiles all run the one stream. That is wider than
+//! the rectangles ask for, and it is named ([`RedactionWarning::RepeatedForm`]).
 //!
 //! # A Type 3 glyph's procedure
 //!
-//! 9.6.5: a Type 3 glyph is drawn by running its procedure, which can show
-//! text in another font or draw an image anywhere — not only inside the box
-//! a glyph is measured by. So a use of a glyph whose procedure can draw
-//! either is measured through it, under the transform the interpreter runs
-//! it with, and a use whose procedure draws under a rectangle is **removed
-//! whole**, as a glyph partly under one is ([`cut_stream`]). The procedure
-//! itself is not rewritten, and [`cut_stream`]'s doc is the decision: it is
-//! the font's, every use of the glyph on every page runs it, and cutting the
-//! covered text out of it would cut it out of all of them — the over-removal
-//! a form drawn twice used to cost, with no copy to give the uses that were
-//! not covered short of a new glyph in the font. A procedure that shows a
-//! glyph whose procedure shows a glyph is followed down, a fixed budget of
-//! streams per use ([`draws_under`]), past which the answer is *covered* and
-//! [`RedactionWarning::UnboundedProcedure`] says so. What the budget cut
-//! short is said whatever removed the use: a soft mask's group under its
-//! state's name ([`RedactionWarning::PatternOrMask`]), anything else as
-//! `UnboundedProcedure` — a use the glyph's own box removed included, and
-//! one whose measurement after the answer ran out ([`Budget`]). A procedure
-//! is measured where either reader of 9.6.5 runs it: in the scope that
-//! showed the glyph, as this engine's interpreter does, and in the font's
-//! own `/Resources`, where Table 112 puts what it names
-//! ([`procedure_draws_under`]); until October 2026 a `Do` only the font's
-//! resources named was not measured and nothing said so.
+//! 9.6.5: a Type 3 glyph is drawn by running its procedure, which can show text in
+//! another font or draw an image anywhere, not only inside the box the glyph is
+//! measured by. A use of a glyph whose procedure can draw either is measured through
+//! it, and one whose procedure draws under a rectangle is **removed whole**. The
+//! procedure itself is every use's and is left as it was ([`cut_stream`] says why), and
+//! so is what it draws; a soft mask's group it sets that shows anything under a
+//! rectangle, and a cell it paints with, are named ([`RedactionWarning::PatternOrMask`]).
 //!
-//! # The injections that were counted
+//! # What cannot be measured is named
 //!
-//! Each defect below was reintroduced on its own and
-//! `cargo test --no-fail-fast -p tinker-pdf` run over the result, on
-//! 15 September 2026, against a suite of 1 508 tests. The flag matters: a
-//! plain `cargo test` stops at the first failure and undercounts. Every one
-//! of them is caught, and the two caught by exactly one test are caught by the
-//! test that was written for them.
+//! A redaction that silently fails to redact is worse than one that refuses: the
+//! caller believes the content is gone and distributes the file. A run in a font the
+//! resources do not have has no metrics, and one whose position is no number is
+//! nowhere: either is left whole and named rather than cut from positions that are
+//! approximately right ([`RedactionWarning::UnknownFont`],
+//! [`RedactionWarning::UnmeasurableFrame`]). So is a `Do` past what one stream's walk
+//! follows ([`RedactionWarning::TooManyXObjects`]). A warning says that something was
+//! not tested against the rectangles, and so there is none where there is no rectangle.
 //!
-//! | Injected | Caught by |
-//! | --- | ---: |
-//! | the rotation ignored, so the cut is axis-aligned | 9 |
-//! | the cut applied in page space rather than in the run's own frame | 21 |
-//! | a partly covered glyph kept, coverage requiring containment | 13 |
-//! | the replacement displacement dropped | 5 |
-//! | a fresh `Tm` per cut run, reconstructed and rounded | **1** |
-//! | the refusal removed for a vertical run | 2 |
-//! | the refusal removed for a rescaled Type 3 glyph space | 2 |
-//! | the warning not emitted when a run is skipped | 6 |
-//! | the non-showing half of `'` and `"` dropped from a cut run | 2 |
-//! | an existing `TJ` adjustment re-emitted with its sign flipped | **1** |
+//! # What this module does not remove
 //!
-//! The form-placement defects were counted the same way on
-//! 20 September 2026, against a suite of 1 593 tests, and none of the seven
-//! reports zero:
+//! The outline of a removed glyph, in the font program the document embeds, and the
+//! procedure of a Type 3 glyph nothing shows any more. [`crate::subset::apply`] cuts
+//! both out, and [`crate::write::save`] runs it unless it is asked not to, so the
+//! ordinary way of writing a redacted document out does not carry them
+//! ([`crate::SubsetOutcome::removed`] tells). Saving through
+//! [`tinker_pdf_cos::DocumentEditor::save`] does not run it.
 //!
-//! | Injected | Caught by |
-//! | --- | ---: |
-//! | the placement key built from `a b c d` only, so two placements one `cm` apart read as one — the defect above, put back | 4 |
-//! | the form's content read from the file rather than from the editor, so each placement's pass undoes the one before it | 3 |
-//! | the image deduplicated by object number *before* the coverage test, which is how it used to be | **1** |
-//! | [`RedactionWarning::RepeatedForm`] never raised | 4 |
-//! | `RepeatedForm` raised for any form at two placements, cut or not | 2 |
-//! | the placement key forgetting the object number, so two different forms at one placement collide | **1** |
-//! | [`MAX_PLACEMENTS`] removed, so a form at more placements than the cap no longer saturates its count | **1** |
-//!
-//! The three caught by exactly one test are each caught by the test written
-//! for them, which is what a count of one is supposed to mean here.
-//!
-//! The vertical and glyph-space defects were counted on 26 September 2026,
-//! over `cargo test --no-fail-fast -p tinker-pdf --lib` (every redaction
-//! test lives in the lib), 308 and then 315 tests. None reports zero, and
-//! every count of one is the test written for that defect:
-//!
-//! | Injected | Caught by |
-//! | --- | ---: |
-//! | a vertical advance read with the horizontal formula, from `/W` | 5 |
-//! | `w1` negated, so the column runs upward | 5 |
-//! | the vertical thousandth carrying `Th` | **1** |
-//! | a vertical box measured rightward from the pen, as a horizontal one is | **1** |
-//! | a Type 3 advance divided by 1000, the old formula | 3 |
-//! | a Type 3 box from the matrix's `a` and `d` alone, upright and untranslated | 3 |
-//! | a Type 3 box without the matrix's translation | **1** |
-//! | `/FontBBox` alone, not joined with the em | **1** |
-//! | `/FontBBox`'s bottom ignored | **1** |
-//! | the font selected inside a `q` surviving its `Q` | **1** |
-//!
-//! The copy-per-placement defects were counted the same way the same day,
-//! over 323 tests. The first campaign found one zero: a guard that marked a
-//! form met again on its own recursion stack as cyclic fired nothing when
-//! removed, because [`settle`]'s ordering already refuses a form that links
-//! to itself; the guard was deleted rather than kept for a count, and the
-//! injection that removes what does the work is the one below.
-//!
-//! | Injected | Caught by |
-//! | --- | ---: |
-//! | the page's `Do`s never pointed at copies | 8 |
-//! | each placement cut from what the one before it left, which is how it used to be | 7 |
-//! | the form's own object given to the first placement even when another is uncut | **1** |
-//! | a copy per placement rather than per outcome | **1** |
-//! | a form decided before the forms it draws | **1** |
-//! | a form that draws itself neither ordered nor cut the old way | **1** |
-//! | a form placed past the cap cut exactly | 2 |
-//! | the old way not carried down to what such a form draws | **1** |
-//! | a form's content read from the file rather than from the editor | 2 |
-//! | [`crate::subset`]'s walk put back over the file, with the editor's bytes for a rewritten stream | **1** |
-//!
-//! The appearance and glyph-procedure defects were counted on 2 October
-//! 2026, over `cargo test --no-fail-fast -p tinker-pdf --lib`, 339 tests.
-//! None reports zero, and every count of one is the test written for it:
-//!
-//! | Injected | Caught by |
-//! | --- | ---: |
-//! | appearances not walked, which is how it used to be | 6 |
-//! | an appearance placed in its own form space, the fit to `/Rect` ignored | 6 |
-//! | the fit computed from `/BBox` without the form's `/Matrix` | **1** |
-//! | only `/N` walked | **1** |
-//! | only the first state of a state dictionary walked | **1** |
-//! | the appearance of a hidden annotation skipped | **1** |
-//! | the copy written into an `/AP` object two annotations share | **1** |
-//! | annotations never pointed at their copies | 2 |
-//! | an annotation written into `/Annots` itself never edited | **1** |
-//! | an appearance with no `/Resources` measured in an empty scope | **1** |
-//! | glyph procedures never measured, which is how it used to be | 6 |
-//! | a procedure measured without `/FontMatrix` | 3 |
-//! | a procedure measured at the start of its run rather than at its own pen | **1** |
-//! | the second pass not removing the uses the first found covered | 5 |
-//! | one budget for the stream rather than one per use | 2 |
-//! | a spent budget answering *not covered* | **1** |
-//! | an inline image a procedure draws not counted | **1** |
-//! | a form a procedure draws not followed | **1** |
-//! | a procedure that draws only an inline image not recognised as drawing anything | **1** |
-//!
-//! The read of what else draws a form ([`Elsewhere`]) was counted the same
-//! day, over 344 tests. None reports zero:
-//!
-//! | Injected | Caught by |
-//! | --- | ---: |
-//! | a drawer elsewhere never asked about, which is how it used to be | 4 |
-//! | the redacted page counted as a drawer elsewhere | 11 |
-//! | a form a page's resources name counted as one it draws | **1** |
-//! | a form drawn elsewhere not followed into | **1** |
-//! | another page's annotations not read | **1** |
-//! | a Type 3 face's procedures not read | **1** |
-//! | a procedure's `Do` resolved only in its face's own `/Resources` | **1** |
-//!
-//! And [`MAX_FORM_DEPTH`]'s, over 346:
-//!
-//! | Injected | Caught by |
-//! | --- | ---: |
-//! | the walk stopping at thirteen levels of forms, which is how it used to be | 2 |
-//! | the walk's depth test as strict as the interpreter's | 2 |
-//!
-//! And [`MAX_XOBJECT_USES`]'s, over 356:
-//!
-//! | Injected | Caught by |
-//! | --- | ---: |
-//! | the `Do`s past the cap dropped with nothing said, which is how it used to be | 2 |
-//! | the cap one `Do` looser | 2 |
-//! | the cap one `Do` tighter | 3 |
-//! | the warning raised with no rectangle | **1** |
-//! | two passes merged without summing | **1** |
-//!
-//! And the patterns and masks named, over 364:
-//!
-//! | Injected | Caught by |
-//! | --- | ---: |
-//! | the page's own never read, which is how it used to be | 3 |
-//! | a form's never read | **1** |
-//! | a glyph procedure's never read | **1** |
-//! | a stroking pattern (`SCN`) not recognised | **1** |
-//! | a graphics state not read | 2 |
-//! | every pattern and mask named, whatever it draws | 2 |
-//! | named with no rectangle | **1** |
-//! | a procedure that paints with a pattern not measured | **1** |
-//! | a procedure that sets a state not measured | **1** |
-//!
-//! And what the review of lane 3B fixed (2 October 2026), each defect put
-//! back over the suite as it stood when its fix landed, 375 to 387 tests.
-//! None reports zero; the three that did at first — the cell under a
-//! vertical pen, a copy budget one cut loose, a cut in place named whatever
-//! draws it — were answered with the test that now catches each:
-//!
-//! | Injected | Caught by |
-//! | --- | ---: |
-//! | a form's cut a change only when it removed a glyph, which is how it used to be | **1** |
-//! | [`union`] writing only for a glyph | **1** |
-//! | a blank inline image counted again | **1** |
-//! | a written cut's images not reported | **1** |
-//! | a vertical box one advance below the pen whatever `v_y` says, which is how it used to be | **1** |
-//! | the horizontal origin above the pen | 4 |
-//! | `v_y` carrying `Th` | 2 |
-//! | the origin's cell a horizontal em | 3 |
-//! | the cell under the pen dropped | **1** |
-//! | a glyph procedure measured in the enclosing scope alone, which is how it used to be | **1** |
-//! | the font's-own-first pass dropped | **1** |
-//! | the enclosing-first pass without the font's own fonts | **1** |
-//! | the second pass's warnings counted again | **1** |
-//! | a spent budget not named, which is how it used to be | **1** |
-//! | every removed procedure use named as unbounded | 5 |
-//! | the spent flag never set | **1** |
-//! | no copy budget, which is how it used to be | 2 |
-//! | a form over budget not refunded | **1** |
-//! | a form over budget not sent the old way | 2 |
-//! | the copy budget one cut looser | **1** |
-//! | a form cut in place never asking what else draws it, which is how it used to be | **1** |
-//! | a form met shallower not read again, which is how it used to be | **1** |
-//! | a form cut in place named whatever draws it | **1** |
-//!
-//! And October 2026's two clauses of the ROADMAP's Editing row, over
-//! `cargo test --no-fail-fast -p tinker-pdf --lib redact`. Fonts read
-//! through the editor (clause (c)): fonts read from the file, which is how it
-//! used to be, fires 2; a font dictionary read through the editor and what it
-//! reaches through the file fires **1**. A soft mask's group measured (half
-//! of clause (b)):
-//!
-//! | Injected | Caught by |
-//! | --- | ---: |
-//! | a `gs` never recorded, which is how it used to be | 4 |
-//! | a mask's group given copies like any form | **1** |
-//! | the read of what else draws a form not following `gs` | **1** |
-//! | the group drawn at the identity rather than at its `gs` | **1** |
-//! | a procedure's mask not followed | **1** |
-//! | every `gs` recorded however often it repeats | **1** |
-//! | every `gs` recorded whatever its state sets, which is how it was until the lane's review | 2 |
-//! | a placement remembered before the bound is asked, which is how it was until the lane's review | **1** |
-//! | a procedure's group that removed a use left unnamed, which is how it was until the lane's review | **1** |
-//! | a procedure's group named whatever it drew, which is how it was before October 2026 | 2 |
-//! | a use its own box removed left unmeasured, which is how it was until the lane's second review | 2 |
-//! | a measurement ending at the first thing it found, which is how it was until the lane's second review | 3 |
-//! | the font's own reading skipped once the first decided the use, which is how it was until the lane's second review | **1** |
-//! | the budget a group measured only to be named spent, counted as why the use went | **1** |
-//! | the same, in the font's own reading | **1** |
-//!
-//! And what the lane's third review fixed, over the same filter, 140 tests:
-//!
-//! | Injected | Caught by |
-//! | --- | ---: |
-//! | a group named only when found with the budget unspent, which is how it was until the lane's third review | 2 |
-//! | a use named unbounded only when removed for want of budget, which is how it was until the lane's third review | **1** |
-//! | the font's own reading kept no stream of the budget | 2 |
-//! | a form drawn after the answer not followed, which is how it was until the lane's third review | **1** |
-//! | a glyph shown after the answer not followed, which is how it was until the lane's third review | **1** |
-//! | what a named group's measurement cut short counted as unnamed too | 2 |
-//!
-//! And a tiling pattern's cell measured (the other half of clause (b)), the
-//! same way:
-//!
-//! | Injected | Caught by |
-//! | --- | ---: |
-//! | the page's cells never read, which is how it used to be | 3 |
-//! | a cell anchored only at the page's space, as a page-anchored reader anchors it | **1** |
-//! | every tile measured at the lattice's origin | **1** |
-//! | the lattice's last index rounded up | **1** |
-//! | a cut cell named without its pattern's name | 2 |
-//! | the tile cap four times looser | 3 |
-//! | the tile cap an anchoring's alone, which is how it was until the lane's review | 2 |
+//! Nor an annotation's own text — `/Contents`, a rich-text `/RC`, a field's `/V` —
+//! which no page draws and which has no position to compare with a rectangle.
+
+mod cells;
+mod settle;
+mod shares;
+mod walk;
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
 use tinker_pdf_content::filter::{self, Edits, Filter, Operations};
@@ -579,11 +131,13 @@ use tinker_pdf_cos::{
 
 use crate::annotations::AnnotationFlags;
 use crate::annots::Placement;
-// Fonts are read through the editor now; the tests still open documents.
+use crate::drawers::{Drawers, Way};
+use cells::resolve_tiling_cell;
+use settle::{renames_of, with_names, Settling, Target};
+use shares::Shares;
 #[cfg(test)]
 use tinker_pdf_cos::CosDocument;
-
-use crate::drawers::{Drawers, Way};
+use walk::{Depth, Frame, Walk, Within, PAGE};
 
 /// What a redaction covers and how it is marked.
 #[derive(Clone, Copy, Debug)]
@@ -601,45 +155,21 @@ pub struct Redaction {
 /// Something a redaction could not do exactly, named rather than left silent
 /// (ruling 10).
 ///
-/// Two of the six are a **run left whole** because this module could not
-/// measure it, and each names the resource name of the font in force and how
-/// many bytes of showing operand were left in place, because "a run was
-/// skipped" with neither is a sentence a caller cannot act on — and this is
-/// the leniency that is invisible from outside, since what it costs is
-/// content the caller believes was removed.
+/// Three are of something **left**, because it could not be measured: a run in a font
+/// nothing is known of ([`RedactionWarning::UnknownFont`]), one at a position that is no
+/// number ([`RedactionWarning::UnmeasurableFrame`]), and the `Do`s past what one stream's
+/// walk follows ([`RedactionWarning::TooManyXObjects`]). What a run costs is said in
+/// `bytes` rather than glyphs: a run whose font is unknown cannot be decoded into glyphs
+/// at all.
 ///
-/// `bytes` rather than glyphs: a run whose font is unknown cannot be decoded
-/// into glyphs at all, and a count that is a guess for one variant and a
-/// measurement for the other is a count nobody can compare. Warnings with the
-/// same cause and the same resource are merged, so a page of text in a font
-/// that is not in scope yields one entry per font rather than one per
-/// operator.
+/// Two are of more **removed** than the rectangles cover:
+/// [`RedactionWarning::RepeatedForm`], a stream cut at several places at once, and
+/// [`RedactionWarning::UnboundedProcedure`], a glyph whose procedure took too much
+/// measuring. [`RedactionWarning::PatternOrMask`] is of a cell that was cut without its
+/// tiles being told, and of what a glyph's procedure paints with, which is not cut.
 ///
-/// Two more, `VerticalRun` and `RescaledType3Font`, existed until September
-/// 2026 and are gone because nothing raises them: vertical runs and a Type 3
-/// font's own glyph space are measured now (the module's "Vertical writing"
-/// and "A Type 3 font's own glyph space").
-///
-/// The third, [`RedactionWarning::RepeatedForm`], is the other direction and
-/// is the reason this type is no longer only about runs left whole: it says a
-/// cut was made *wider* than the rectangles asked for, which since September
-/// 2026 happens only to a form that draws itself or is placed past
-/// [`MAX_PLACEMENTS`] — every other form drawn twice is cut exactly, a copy
-/// per placement that needs one. Both are leniencies
-/// and both are things a caller must be told, so both live here; use
-/// [`RedactionWarning::resource`] to name whichever of the two kinds of
-/// resource a warning is about, since [`RedactionWarning::font`] and
-/// [`RedactionWarning::bytes`] have nothing to say about a form.
-///
-/// The fourth and fifth (October 2026) are content this module does not
-/// read, rather than a run or a form: [`RedactionWarning::TooManyXObjects`],
-/// a stream whose `Do`s ran past what one stream's walk follows, and
-/// [`RedactionWarning::PatternOrMask`], a tiling pattern or a soft mask
-/// whose content shows text or draws an image. Both were silent before they
-/// existed. The sixth, [`RedactionWarning::UnboundedProcedure`] (October
-/// 2026), is `RepeatedForm`'s direction again: a Type 3 glyph's use removed
-/// because measuring its procedure ran out of budget, not because anything
-/// was found under a rectangle.
+/// Warnings with the same cause and the same resource are merged, so a page of text in a
+/// font that is not in scope yields one entry per font rather than one per operator.
 ///
 /// Closed rather than `#[non_exhaustive]`, for `WarningKind`'s reason: a new
 /// class this module will not do exactly is a deliberate change to documented
@@ -669,57 +199,30 @@ pub enum RedactionWarning {
         /// How many bytes of showing operand were left in place.
         bytes: usize,
     },
-    /// One form XObject is drawn at more than one placement — two or more on
-    /// the redacted page, or one there and another wherever else something
-    /// draws it — it could not be given a copy per placement, and the
-    /// redaction cut it — so the cut is **wider** than the rectangles asked
-    /// for. `placements` counts the redacted page's.
+    /// One stream was cut for several of the places that draw it at once, so the cut is
+    /// **wider** than the rectangles ask for: what one covers at one place is gone at the
+    /// others too.
     ///
-    /// A form is ordinarily cut exactly: each placement that cuts differently
-    /// draws a copy of the form cut in its own frame, and this is not raised
-    /// (the module's "A form drawn twice"). Three kinds go the old way
-    /// instead, with everything they draw: a form that draws itself, directly
-    /// or through another, one with a placement past [`MAX_PLACEMENTS`], and
-    /// one whose copies would take the walk past [`MAX_FORM_COPY_BYTES`].
-    /// Every placement of such a form is still measured against the
-    /// rectangles — a glyph under a rectangle at any of them is removed,
-    /// which is what keeps a second placement from leaking — but the removal
-    /// happens in the one stream all of them share (8.10: a `Do` executes one
-    /// stream), so a glyph cut because the rectangle covered it at one
-    /// placement is also gone at placements no rectangle touched.
+    /// A form is ordinarily cut exactly, each placement that cuts differently drawing a
+    /// copy of it. Three kinds are cut in one stream, with everything they draw: a form
+    /// that draws itself, directly or through another; one drawn at more than
+    /// [`MAX_PLACEMENTS`] places; and one whose copies would take more than
+    /// [`MAX_FORM_COPY_BYTES`]. `placements` counts the redacted page's, and is at most
+    /// [`MAX_PLACEMENTS`]: a form drawn at more places than that is measured at none of
+    /// the ones past them, which is the one case where this warning means that text may
+    /// have **survived** under a rectangle, and a count at that bound is how to tell (a
+    /// form measured whole at exactly that many places reads the same, the safe way to be
+    /// wrong).
     ///
-    /// Over-removal is the direction this module errs in everywhere (a partly
-    /// covered glyph goes whole, a partly covered image goes whole), because
-    /// the alternative is the leak. But it is not free, and it is not
-    /// something a caller can see from `glyphs` alone — so it is named here.
+    /// A **tiling pattern's cell** (8.7.3.1) that was cut is named too, under the
+    /// pattern's resource name with the tiles measured as `placements`: every tile,
+    /// wherever the pattern paints, runs the cell's one stream. A cell measured at no more
+    /// than some of its tiles is named [`RedactionWarning::PatternOrMask`] as well.
     ///
-    /// A form cut exactly is named here too where whether another page draws it
-    /// could not be told, a document asking for more reading than is done to
-    /// know: its one stream takes a placement's cut, as when nothing else draws
-    /// it.
-    ///
-    /// A **tiling pattern's cell** (8.7.3.1) cut at the tiles a rectangle
-    /// meets is named here too, under the pattern's resource name with the
-    /// tiles measured as `placements`: every tile, wherever the pattern
-    /// paints, runs the cell's one stream.
-    ///
-    /// For a form, `placements` **saturates** at [`MAX_PLACEMENTS`]. A form
-    /// drawn at more than that many distinct transforms has the placements
-    /// past the cap measured against nothing at all, which is the one case
-    /// where this warning still means text may have *survived* under a
-    /// rectangle rather than only that too much went; a saturated count is
-    /// how to tell (a form measured whole at exactly that many placements
-    /// reads the same, the safe way to be wrong).
-    ///
-    /// For a cell it does not: `placements` is the number of tiles measured
-    /// and cut, never more than [`MAX_PLACEMENTS`] since the bound is the
-    /// cell's over all its anchorings ([`cell_tiles`]), and it says nothing
-    /// about what went unmeasured. A cell measured whole at exactly the bound
-    /// reports it, and one with anchorings left unmeasured can report fewer.
-    /// What says a cell showing text or an image was not measured whole is
-    /// [`RedactionWarning::PatternOrMask`] under the same name, raised
-    /// whether or not anything measured was cut. Until the lane's review a
-    /// cell's count was clamped as a form's is.
+    /// And a stream cut for the one place that draws it on the redacted page is named
+    /// where whether another page draws it could not be told, a document asking for more
+    /// reading than is done to know: a form, and as `Contents` a page's own content that
+    /// says it is one.
     RepeatedForm {
         /// The resource name the `Do` gave the form, or the pattern's.
         form: Vec<u8>,
@@ -735,10 +238,7 @@ pub enum RedactionWarning {
     /// — and one past it is counted here, its group not measured; one whose
     /// state sets no mask draws nothing and counts for nothing.
     ///
-    /// The cap bounds what one stream's walk holds (ruling 1). Until October
-    /// 2026 it was a bare `4096` in the rewrite, and what lay past it was left
-    /// with nothing in the report — an image under a rectangle as the
-    /// 4 097th `Do` stayed in the file and the report read `images: 0`.
+    /// The bound is on what one stream's walk holds (ruling 1).
     /// Raised only when there is a rectangle, as every warning here is.
     TooManyXObjects {
         /// How many `Do`s went unfollowed, summed over every pass that
@@ -746,35 +246,18 @@ pub enum RedactionWarning {
         /// placements, since each is a pass over it.
         skipped: usize,
     },
-    /// A stream painted with a **tiling pattern** (8.7.3.1) whose cell shows
-    /// text or draws an image that this module did not measure: what is
-    /// named was tested against no rectangle.
+    /// A stream painted with a **tiling pattern** (8.7.3.1) whose cell shows text or
+    /// draws an image, and whose tiles under the rectangles could not be told: there are
+    /// more than [`MAX_PLACEMENTS`] of them over every space its lattice is anchored to,
+    /// or its `/Matrix`, `/BBox` or steps place no lattice. The cell is cut as if a
+    /// rectangle covered it whole, so nothing it shows is left.
     ///
-    /// A cell is measured at every tile a rectangle meets, and cut
-    /// ([`RedactionWarning::RepeatedForm`] names that). It is named here
-    /// instead when its tiles under the rectangles, over every space its
-    /// lattice is anchored to, number more than [`MAX_PLACEMENTS`] — the
-    /// tiles measured are then cut and the rest named — or its `/Matrix`,
-    /// `/BBox` or steps place no lattice; when it invokes an XObject, sets a graphics state or paints
-    /// with another pattern, which its measurement does not follow (its own
-    /// text is still cut); and when a Type 3 glyph's procedure paints with
-    /// it. A cell that only paints paths is not named, because nothing it
-    /// draws is anything this module removes. Until October 2026 every such
-    /// cell was named, and a **soft mask's** group with them; both are
-    /// measured now. The variant keeps its name, since a caller matching on
-    /// it should not have to change for a class that got narrower.
-    ///
-    /// One group is named still, under the `/ExtGState` name that set it,
-    /// and it was measured: one a **Type 3 glyph's procedure** sets, when it
-    /// shows text or an image under a rectangle at a use of the glyph —
-    /// measured at every use, one the glyph's own box removed included, and
-    /// named whatever removed the use. The use goes; the group, like the
-    /// procedure, is every use's and is not cut ([`cut_stream`]), so what it
-    /// showed under the rectangle is still in the file — which is what this
-    /// says. Such a group whose measurement at a use the per-use budget cut
-    /// short ([`MAX_PLACEMENTS`] streams) is named as well, since it was
-    /// measured against nothing past that point, and the variant's first
-    /// meaning is exactly that.
+    /// And what a **Type 3 glyph's procedure** paints with, which is not cut, as the
+    /// procedure is not ([`cut_stream`]): a cell that shows text or draws an image, and the
+    /// group of a soft mask, under the `/ExtGState` name that set it, when it shows text or
+    /// an image under a rectangle at a use of the glyph. That use is removed and the group
+    /// stays in the file, whatever removed the use. A group whose measurement ran past what
+    /// one use may run ([`RedactionWarning::UnboundedProcedure`]) is named as well.
     PatternOrMask {
         /// The `/Pattern` or `/ExtGState` resource name.
         resource: Vec<u8>,
@@ -785,18 +268,7 @@ pub enum RedactionWarning {
     /// the use was **removed as though covered**, whatever its procedure
     /// draws, or what the procedure draws past where the budget stopped was
     /// **measured against nothing** and is in no soft mask's group named
-    /// for it ([`RedactionWarning::PatternOrMask`]).
-    ///
-    /// The first is over-removal, the direction this module errs in, and
-    /// named for [`RedactionWarning::RepeatedForm`]'s reason: it is not
-    /// something a caller can see from `glyphs` alone. Until October 2026
-    /// the use went and nothing said why. The second is raised whatever
-    /// removed the use — the glyph's own box, or what was found before the
-    /// budget ran out — because a group set where the measurement never
-    /// reached is not cut ([`cut_stream`]) and is in the file unread. Until
-    /// the lane's third review a use its box removed was never named, and a
-    /// measurement made after the answer, only to name what the use paints
-    /// with, said nothing when it ran out.
+    /// for it ([`RedactionWarning::PatternOrMask`]), whatever removed the use.
     UnboundedProcedure {
         /// The resource name of the Type 3 font the use was shown in.
         font: Vec<u8>,
@@ -924,7 +396,7 @@ const MAX_XOBJECT_USES: usize = 4096;
 
 /// How many distinct warnings one redaction keeps.
 ///
-/// Three causes times the resources on a page: a document that reaches this cap
+/// A few causes times the resources of a page: a document that reaches this bound
 /// has a resource dictionary a caller is not going to read through anyway, and
 /// the counts of the ones past it are lost rather than the list growing with
 /// the file (ruling 1).
@@ -957,41 +429,29 @@ pub const MAX_PLACEMENTS: usize = 64;
 /// any.
 ///
 /// [`Walk`] measures every placement of a form against the form as it was,
-/// and keeps each distinct outcome until [`settle`] has decided which
-/// placements share a stream; [`decide`] then writes each — a copy of the
-/// form for every placement cut differently. That is up to
-/// [`MAX_PLACEMENTS`] copies of a stream that may be
-/// `MAX_DECODED_STREAM` (128 MiB) long, held in the walk and again in the
-/// editor, for every form on the page: a deflate-bombed 128 MiB form placed
-/// at 64 offsets under one rectangle asked for about 8 GiB of each from a
-/// file of a few hundred kilobytes (the review of lane 3B, October 2026).
-/// So the walk spends one budget on every cut it holds, and a form whose
-/// next distinct cut the budget cannot pay for lets its cuts go and is cut
-/// the old way ([`union`]) — every placement's cut in its one stream, in
-/// place, a transient buffer at a time — with
+/// and keeps each distinct outcome until [`Settling::settle`] has decided which
+/// placements share a stream. That is up to [`MAX_PLACEMENTS`] copies of a stream that
+/// may be `MAX_DECODED_STREAM` long, held in the walk and again in the
+/// editor, for every form on the page, asked for by a file of a few hundred kilobytes
+/// (ruling 1). So the walk spends one budget on every cut it holds, and a form whose
+/// next distinct cut the budget cannot pay for lets its cuts go and is cut for all its
+/// placements at once, a transient buffer at a time, with
 /// [`RedactionWarning::RepeatedForm`] naming the widened cut when it has
 /// two placements or more. Nothing a rectangle covers survives either way;
-/// what the cap costs is exactness, and it is said.
+/// what the bound costs is exactness, and it is said.
 ///
 /// | | Bytes |
 /// | --- | --- |
 /// | The most any fixture in this repository spends: the one built to spend it | 32 MiB |
-/// | The most any other fixture spends — the firing test's exact half included — measured over every redaction test on 2 October 2026 | 92 920 |
 /// | A 200-page comic archive | 0 |
 /// | A 200-page fixed document | 0 |
 /// | A 300-page reflowable book | 0 |
 /// | **This cap** | **32 MiB** |
 ///
-/// The three zeros are facts about the paths: none of the container formats
-/// redacts. A page's forms are kilobytes in the ordinary case, and one that
-/// is not — a page imported as a form, a map — goes over the budget only
-/// when it is placed several times and cut differently at each, and is then
-/// cut in place, which is what happened to every form drawn twice until
-/// September 2026. `a_walk_past_its_copy_budget_cuts_the_form_in_place`
-/// builds a form of a mebibyte placed forty times, each placement cut at a
-/// different glyph, and is what fires it; `the_copy_budget_is_held_to_the_cut`
-/// holds forty cuts of the budget's fortieth and refuses forty of a byte
-/// more, at the fortieth.
+/// The three zeros are facts about the paths: none of the container formats redacts.
+/// A page's forms are kilobytes in the ordinary case, and one that is not — a page
+/// imported as a form, a map — goes over the budget only when it is placed several times
+/// and cut differently at each.
 pub const MAX_FORM_COPY_BYTES: usize = 32 << 20;
 
 /// Records a warning, merging it into one with the same cause and resource.
@@ -1136,18 +596,24 @@ pub fn apply(
     apply_reading(editor, page, areas, Drawers::read)
 }
 
-/// [`apply`], with what else draws a form read by `read`.
+/// [`apply`], with what draws each form of the document read by `read`.
 fn apply_reading(
     editor: &mut DocumentEditor,
     page: u32,
     areas: &[Redaction],
     read: fn(&DocumentEditor) -> Drawers,
 ) -> Option<RedactionReport> {
+    let mut reference = editor.page_ref(page)?;
+    let shares = editor.take_note::<Shares>();
+    let mut shares = shares.unwrap_or_else(|| Shares::of(editor, read));
+    // A page object that stands at two places is redacted at the one that was asked for.
+    if !areas.is_empty() && shares.has_twice(reference) {
+        reference = editor.part_page(page)?;
+        shares = Shares::of(editor, read);
+    }
     // The page **as this editor has it**: its place in the editor's page
     // order, its content as the editor now holds it, and its resources read
-    // through the editor. See [`EditorPage`] for the three ways reading the
-    // file instead went wrong.
-    let reference = editor.page_ref(page)?;
+    // through the editor ([`EditorPage`]).
     let EditorPage {
         content,
         existing,
@@ -1155,12 +621,13 @@ fn apply_reading(
     } = EditorPage::read(editor, reference)?;
     let fonts = fonts_in(editor, &resources);
 
+    let mut walk = Walk::new(areas);
     let mut measured = Vec::new();
     let (data, mut report, uses) = cut_stream(
         editor,
         &resources,
         &content,
-        areas,
+        &walk.frames[PAGE],
         &fonts,
         Matrix::IDENTITY,
         &mut measured,
@@ -1177,12 +644,13 @@ fn apply_reading(
     // Measured first and written after: every placement of a form is cut
     // from the form as it was, and only once all of them are known is it
     // decided which placements share a stream and which need a copy of their
-    // own ([`settle`]).
-    let mut walk = Walk::default();
-    walk.cells
-        .read(editor, &resources, &content, &[Matrix::IDENTITY], areas);
-    let frame = Frame::new(areas, Matrix::IDENTITY);
-    let children = walk.uses(editor, &resources, &uses, &frame, &mut report, 0);
+    // own ([`Settling::settle`]).
+    let within = Within {
+        ctm: Matrix::IDENTITY,
+        frame: PAGE,
+        depth: Depth::default(),
+    };
+    let children = walk.uses(editor, &resources, &uses, within, &mut report);
 
     // 12.5.5: every appearance stream an annotation on the page can show —
     // each of `/N`, `/R` and `/D`, every state — is a form XObject the page
@@ -1196,21 +664,25 @@ fn apply_reading(
     let shown: Vec<Option<usize>> = appearances
         .iter()
         .map(|appearance| {
-            let frame = Frame::new(areas, appearance.turn(rotation));
-            walk.appearance(editor, appearance, &resources, &frame, &mut report)
+            let turn = appearance.turn(rotation);
+            walk.appearance(editor, appearance, turn, &resources, &mut report)
         })
         .collect();
 
-    let elsewhere = Elsewhere::new(reference, read);
-    let targets = settle(editor, &walk, elsewhere, areas, &mut report);
-    // 8.7.3.1: every tiling pattern this page's streams painted with, its cell
-    // cut at each tile the rectangles meet, in its own stream ([`cut_cells`]).
-    cut_cells(editor, &walk.cells, areas, &mut report);
+    let mut settling = Settling {
+        editor,
+        walk: &walk,
+        shares: &mut shares,
+        page: reference,
+        report: &mut report,
+        written: Vec::new(),
+    };
+    let targets = settling.settle();
+    let written = settling.written;
     let inline_annotations = repoint_appearances(editor, &appearances, &shown, &targets);
 
-    // The page's own `Do`s that draw a copy name it by a resource name the
-    // page did not have, so the page gets a resources dictionary of its own
-    // that carries one.
+    // What the page itself draws by a copy it names by a resource name it did not
+    // have, so the page gets a resources dictionary of its own that carries one.
     let renames = renames_of(&children, &uses, &targets);
     let (mut data, scope) = if renames.is_empty() {
         (data, None)
@@ -1235,23 +707,7 @@ fn apply_reading(
         data.extend_from_slice(b"Q\n");
     }
 
-    // The redacted stream **overwrites** the object the old one lived in, and
-    // any further parts of a split `/Contents` array are deleted outright.
-    //
-    // Writing to a freshly allocated object instead would leave the original
-    // bytes sitting in the file, unreferenced but perfectly readable — which
-    // is the exact failure this whole module exists to prevent, and which the
-    // decompress-every-stream test caught when it was written that way.
-    let content_ref = match existing.split_first() {
-        Some((first, rest)) => {
-            for &stale in rest {
-                editor.delete(stale);
-            }
-            *first
-        }
-        None => editor.allocate(),
-    };
-
+    let content_ref = content_to_write(editor, &mut shares, &existing, &mut report);
     editor.put_stream(
         content_ref,
         StreamData {
@@ -1299,26 +755,63 @@ fn apply_reading(
     }
     editor.put_stated(reference, Object::Dict(dict));
 
+    shares.update(editor, reference, &existing, &written);
+    editor.leave_note(shares);
     Some(report)
 }
 
-/// One page, read through the editor rather than out of the file.
+/// The object the redacted content of a page is written in, whose streams were
+/// `existing`.
 ///
-/// Until September 2026 [`apply`] read the page with `pages::collect` and
-/// `content_bytes` over [`DocumentEditor::document`] — the file as it was
-/// opened — and three things followed, each an under-redaction:
+/// It **overwrites** the first of those that are the page's own, and any further ones
+/// are deleted outright: a freshly allocated object would leave the original
+/// bytes sitting in the file, unreferenced but perfectly readable. A stream another page
+/// draws as well, or that is drawn as a form, is not the page's own: it stays as it is
+/// for what else draws it, and a page that has no stream of its own is given one.
 ///
-/// - **A second redaction of the same page undid the first.** It read the
-///   file's content, cut its own rectangles out of that, and overwrote the
-///   stream the first redaction had written: the text the first one removed
-///   was back, and its report still said it was gone.
-/// - **A page the editor had moved was read from the wrong place.** The
-///   file's page *n* is not the editor's page *n* after `move_page`, so the
-///   redaction read one page's content and wrote it over another's stream.
-/// - **Inherited resources were not read.** `/Resources` was taken from the
-///   page dictionary alone, and 7.7.3.4 lets it be inherited from the page
-///   tree: every run on such a page was `UnknownFont`, which at least said
-///   so, and every form and image on it was silently not followed at all.
+/// One that says it is an XObject, in a document with more to read than is read, may be
+/// drawn as a form. It is overwritten all the same, and named.
+fn content_to_write(
+    editor: &mut DocumentEditor,
+    shares: &mut Shares,
+    existing: &[ObjRef],
+    report: &mut RedactionReport,
+) -> ObjRef {
+    let mut own: Vec<ObjRef> = Vec::new();
+    for &stream in existing {
+        if own.contains(&stream) {
+            continue;
+        }
+        let is_own = shares.is_own(editor, stream, existing);
+        if is_own.is_none() {
+            note(
+                &mut report.warnings,
+                RedactionWarning::RepeatedForm {
+                    form: b"Contents".to_vec(),
+                    placements: 1,
+                },
+            );
+        }
+        if is_own != Some(false) {
+            own.push(stream);
+        }
+    }
+    let Some((first, rest)) = own.split_first() else {
+        let made = editor.allocate();
+        if let Some(copied) = existing.first() {
+            editor.record_copy(made, *copied);
+        }
+        return made;
+    };
+    for &stale in rest {
+        editor.delete(stale);
+    }
+    *first
+}
+
+/// One page, read through the editor rather than out of the file: another redaction of
+/// it, or any other edit, is one this must keep; its place in the page order is the
+/// editor's; and its resources may be inherited from the page tree (7.7.3.4).
 struct EditorPage {
     /// The content streams, decoded and joined as the editor has them.
     content: Vec<u8>,
@@ -1404,11 +897,7 @@ type GlyphProcedures = HashMap<u32, Arc<[u8]>>;
 /// its glyph procedures draw, and the matrix that carries both into text
 /// space.
 ///
-/// Until September 2026 a Type 3 font whose `/FontMatrix` was not the 1/1000
-/// default was refused as `RescaledType3Font`, because this module turned a
-/// width into text space by dividing by 1000 — right for the conventional
-/// matrix and wrong by exactly the matrix for any other. It is read now,
-/// whole:
+/// The matrix is read whole, because it need not be the conventional 1/1000:
 ///
 /// - **The advance** is the horizontal component of the width carried
 ///   through the matrix, `w0 · a`. The PDF reference's note on a Type 3
@@ -1502,14 +991,8 @@ impl GlyphSpace {
 /// **Read through the editor**, every object a font reaches — its
 /// dictionary, descriptor, widths, encoding, CMaps, a Type 3 face's
 /// `/CharProcs` and `/Resources` — as the pages, resources and XObjects
-/// around it already were ([`EditorPage`]). Until October 2026 fonts alone
-/// were read from the file (`cos_font::from_resources` took a
-/// `CosDocument`), so a run in a font the editor allocated — a page
-/// [`DocumentEditor::import_page`] copied in, or a font object a caller
-/// wrote — had no metrics and was left whole as
-/// [`RedactionWarning::UnknownFont`]. `cos_font::from_resources_in` reads
-/// through any [`Resolve`], and the editor is one: its names are the
-/// file's, so nothing here re-interns.
+/// around it are ([`EditorPage`]): a run may be in a font the file does not have, that
+/// of a page [`DocumentEditor::import_page`] copied in, or one a caller wrote.
 fn fonts_in(editor: &DocumentEditor, resources: &Dict) -> HashMap<Vec<u8>, Arc<RunFont>> {
     let mut spaces = glyph_spaces(editor, resources);
     cos_font::from_resources_in(editor, resources)
@@ -1600,6 +1083,8 @@ impl<'a> ReservedFonts<'a> {
 /// a graphics state gave (`fonts::text_font`).
 struct ScopeAnswers<'a> {
     sets_mask: &'a dyn Fn(&[u8]) -> bool,
+    /// Whether a pattern is a tiling one, whose cell what paints with it draws.
+    is_cell: &'a dyn Fn(&[u8]) -> bool,
     state_font: &'a dyn Fn(&[u8]) -> Option<TextFont>,
     text_font: &'a dyn Fn(&[u8]) -> Option<Arc<RunFont>>,
 }
@@ -1734,23 +1219,20 @@ fn carries(content: &[u8]) -> bool {
 /// [`carries`] text or an image ([`RedactionWarning::PatternOrMask`]).
 ///
 /// A procedure is measured rather than cut ([`cut_stream`]), and a cell it
-/// paints with is not measured for it; a page's or a form's cells are, by
-/// [`Cells`] and [`cut_cells`].
+/// paints with is not measured for it; a page's or a form's cells are cut ([`Walk`]).
 ///
 /// A pattern is selected by the name `scn` or `SCN` ends with (8.6.6.2), its
 /// cell the pattern's own stream (8.7.3.1), resolved in `scope`, the
 /// resources of the stream that painted, through the editor. Only when there
-/// is a rectangle, as every warning here is; each name is resolved once. A
-/// soft mask's group was named here too until October 2026, and is measured
-/// now, as a placement of a form ([`Walk::one`]).
+/// is a rectangle, as every warning here is; each name is resolved once.
 fn unread(
     editor: &DocumentEditor,
     scope: &Dict,
     content: &[u8],
-    areas: &[Redaction],
+    frame: &Frame,
     warnings: &mut Vec<RedactionWarning>,
 ) {
-    if areas.is_empty() {
+    if frame.is_empty() {
         return;
     }
     let mut asked: HashSet<Vec<u8>> = HashSet::new();
@@ -1825,405 +1307,13 @@ fn resolve_mask_group(
     Some((group, object.as_dict()?.clone()))
 }
 
-/// One tiling pattern the page's streams painted with (8.7.3.1).
-struct CellUse {
-    reference: ObjRef,
-    /// The pattern's stream dictionary, as the editor had it.
-    dict: Dict,
-    /// The resource name that first selected it, for a warning.
-    name: Vec<u8>,
-    /// The spaces its lattice is anchored to, each once.
-    bases: Vec<Matrix>,
-}
-
-/// The tiling patterns one page's streams paint with, by object, so a
-/// pattern several streams select is measured once over every anchoring.
-/// Ordered, so the warnings come out in one order whatever order the page
-/// met them in.
-#[derive(Default)]
-struct Cells {
-    by_number: BTreeMap<u32, CellUse>,
-}
-
-impl Cells {
-    /// Records every tiling pattern `content` selects — the name `scn` or
-    /// `SCN` ends with (8.6.6.2) — resolved in `scope`, the resources of the
-    /// stream that painted, through the editor.
-    ///
-    /// Anchored twice when the two readings differ. 8.7.2 puts a pattern's
-    /// space in the default space of the stream that paints with it, which
-    /// for a form is the form's at the `Do`: each of `initials`, where this
-    /// engine's renderer anchors it (`GraphicsState::pattern_space`), one for
-    /// each place the stream is seen in ([`Frame`]). A reader that
-    /// anchors every lattice to the page's own space draws the cell there
-    /// instead. A reader either way draws the cell, so it is measured at
-    /// both, as a glyph procedure is measured in both of its scopes.
-    fn read(
-        &mut self,
-        editor: &DocumentEditor,
-        scope: &Dict,
-        content: &[u8],
-        initials: &[Matrix],
-        areas: &[Redaction],
-    ) {
-        if areas.is_empty() {
-            return;
-        }
-        let mut tokens = Tokenizer::new(content);
-        let mut operands: Vec<Token> = Vec::new();
-        while let Some(token) = tokens.next_token() {
-            let Token::Operator(op) = &token else {
-                operands.push(token);
-                continue;
-            };
-            match op.as_slice() {
-                // 8.9.7: the samples are not tokens.
-                b"BI" => {
-                    let consumed = tinker_pdf_content::interpret::skip_inline_image(tokens.rest());
-                    let at = tokens.position();
-                    tokens.seek(at.saturating_add(consumed));
-                }
-                b"scn" | b"SCN" => {
-                    if let Some(Token::Name(name)) = operands.last() {
-                        self.add(editor, scope, name, initials);
-                    }
-                }
-                _ => {}
-            }
-            operands.clear();
-        }
-    }
-
-    fn add(&mut self, editor: &DocumentEditor, scope: &Dict, name: &[u8], initials: &[Matrix]) {
-        let Some((reference, dict)) = resolve_tiling_cell(editor, scope, name) else {
-            return;
-        };
-        // Bounded like the walk's uses (ruling 1): past the bound a pattern
-        // not yet met is not recorded, and an anchoring not yet met is not
-        // added.
-        if !self.by_number.contains_key(&reference.num) && self.by_number.len() >= MAX_XOBJECT_USES
-        {
-            return;
-        }
-        let cell = self
-            .by_number
-            .entry(reference.num)
-            .or_insert_with(|| CellUse {
-                reference,
-                dict,
-                name: name.to_vec(),
-                bases: Vec::new(),
-            });
-        for base in std::iter::once(&Matrix::IDENTITY).chain(initials) {
-            let key = placement_key(*base);
-            if cell.bases.len() < MAX_PLACEMENTS
-                && !cell.bases.iter().any(|b| placement_key(*b) == key)
-            {
-                cell.bases.push(*base);
-            }
-        }
-    }
-}
-
-/// The tiling pattern `name` selects in `scope`: a pattern stream with
-/// `/PatternType 1` (8.7.3.1), and its dictionary. A shading pattern is a
-/// dictionary and draws no content, and answers `None`.
-fn resolve_tiling_cell(
-    editor: &DocumentEditor,
-    scope: &Dict,
-    name: &[u8],
-) -> Option<(ObjRef, Dict)> {
-    let table = Resolve::resolve_key(editor, scope, editor.intern(b"Pattern"));
-    let reference = table.as_dict()?.get_ref(editor.intern(name))?;
-    // A stream the editor wrote reads back as its dictionary, and one in the
-    // file as a stream; either way the content is `stream_bytes`'.
-    let object = editor.get(reference)?;
-    let dict = match &object {
-        Object::Stream(stream) => stream.dict.clone(),
-        other => other.as_dict()?.clone(),
-    };
-    let kind = Resolve::resolve_key(editor, &dict, editor.intern(b"PatternType")).as_int();
-    (kind == Some(1)).then_some((reference, dict))
-}
-
-/// The inverse of an affine map, when it has one.
-fn invert(m: Matrix) -> Option<Matrix> {
-    let det = m.a * m.d - m.b * m.c;
-    if det == 0.0 || !det.is_finite() {
-        return None;
-    }
-    let inverse = Matrix {
-        a: m.d / det,
-        b: -m.b / det,
-        c: -m.c / det,
-        d: m.a / det,
-        e: (m.c * m.f - m.d * m.e) / det,
-        f: (m.b * m.e - m.a * m.f) / det,
-    };
-    inverse.is_finite().then_some(inverse)
-}
-
-/// The lattice indices `k` whose tile `[b0 + k·step, b1 + k·step]` meets
-/// `[lo, hi]`, as an inclusive range — empty when `first > last` — or `None`
-/// when the step or the numbers cannot index a lattice at all.
-fn lattice_range(lo: f64, hi: f64, b0: f64, b1: f64, step: f64) -> Option<(i64, i64)> {
-    if step == 0.0 || !step.is_finite() {
-        return None;
-    }
-    let (p, q) = ((lo - b1) / step, (hi - b0) / step);
-    let (first, last) = (p.min(q).ceil(), p.max(q).floor());
-    // A lattice index past a billion is a tile no page reaches, and a count
-    // that cannot be held as an integer is not one this walk can bound.
-    let limit = 1e9;
-    if !first.is_finite() || !last.is_finite() || first.abs() > limit || last.abs() > limit {
-        return None;
-    }
-    Some((first as i64, last as i64))
-}
-
-/// The transforms of every tile of a cell's lattice whose `/BBox` meets a
-/// rectangle — pattern space carried to the page by `to_page`, the tile's
-/// translation first (8.7.3.1) — or `None` when there are more than
-/// [`MAX_PLACEMENTS`] of them or the lattice cannot be measured.
-///
-/// Every tile meeting a rectangle, whether or not the area the pattern fills
-/// reaches it: this module does not follow paths, and a tile the fill does
-/// not reach draws nothing, so measuring it can only remove more. That is the
-/// direction this module errs in.
-fn tiles(
-    to_page: Matrix,
-    bbox: [f64; 4],
-    step: (f64, f64),
-    areas: &[Redaction],
-) -> Option<Vec<Matrix>> {
-    let back = invert(to_page)?;
-    let [bx0, by0, bx1, by1] = bbox;
-    let mut seen: BTreeSet<(i64, i64)> = BTreeSet::new();
-    let mut out = Vec::new();
-    for area in areas.iter().map(|r| r.area) {
-        let corners = [
-            back.apply(area.x0, area.y0),
-            back.apply(area.x1, area.y0),
-            back.apply(area.x0, area.y1),
-            back.apply(area.x1, area.y1),
-        ];
-        let (mut px0, mut px1, mut py0, mut py1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
-        for (x, y) in corners {
-            px0 = px0.min(x);
-            px1 = px1.max(x);
-            py0 = py0.min(y);
-            py1 = py1.max(y);
-        }
-        let (i0, i1) = lattice_range(px0, px1, bx0, bx1, step.0)?;
-        let (j0, j1) = lattice_range(py0, py1, by0, by1, step.1)?;
-        if i0 > i1 || j0 > j1 {
-            continue;
-        }
-        let count = (i1 - i0 + 1).saturating_mul(j1 - j0 + 1);
-        if count > MAX_PLACEMENTS as i64 {
-            return None;
-        }
-        for i in i0..=i1 {
-            for j in j0..=j1 {
-                if seen.insert((i, j)) {
-                    if seen.len() > MAX_PLACEMENTS {
-                        return None;
-                    }
-                    out.push(Matrix::translate(i as f64 * step.0, j as f64 * step.1).then(to_page));
-                }
-            }
-        }
-    }
-    Some(out)
-}
-
-/// Every tile one cell is measured at, over every space its lattice is
-/// anchored to ([`CellUse::bases`]), each transform once, and whether any
-/// anchoring went unmeasured — its lattice not placeable, or its tiles past
-/// what the cell has left of [`MAX_PLACEMENTS`].
-///
-/// **The bound is the cell's, not an anchoring's.** A cell keeps up to
-/// [`MAX_PLACEMENTS`] anchorings and [`tiles`] gives each up to as many
-/// tiles, so bounding each anchoring alone let one cell run some four
-/// thousand passes over its stream — a pattern a form paints with, the form
-/// drawn at sixty-four transforms under a band of fifty tiles, ran 3 465 —
-/// and reported them as `placements: 64`. An anchoring whose tiles would
-/// take the cell past the bound is not measured at all, and the caller names
-/// the cell ([`RedactionWarning::PatternOrMask`]), as it names one whose
-/// tiles under the rectangles are too many for one anchoring.
-fn cell_tiles(
-    matrix: Matrix,
-    bases: &[Matrix],
-    bbox: [f64; 4],
-    step: (f64, f64),
-    areas: &[Redaction],
-) -> (Vec<Matrix>, bool) {
-    let mut out: Vec<Matrix> = Vec::new();
-    let mut seen: HashSet<PlacementKey> = HashSet::new();
-    let mut unmeasured = false;
-    for base in bases {
-        let Some(placed) = tiles(matrix.then(*base), bbox, step, areas) else {
-            unmeasured = true;
-            continue;
-        };
-        let fresh: Vec<Matrix> = placed
-            .into_iter()
-            .filter(|tile| !seen.contains(&placement_key(*tile)))
-            .collect();
-        if out.len().saturating_add(fresh.len()) > MAX_PLACEMENTS {
-            unmeasured = true;
-            continue;
-        }
-        for tile in fresh {
-            if seen.insert(placement_key(tile)) {
-                out.push(tile);
-            }
-        }
-    }
-    (out, unmeasured)
-}
-
-/// Whether content invokes what a cell's measurement does not follow: an
-/// XObject (`Do`), a graphics state that may set a soft mask (`gs`), or
-/// another pattern (`scn` or `SCN` ending in a name).
-fn draws_further(content: &[u8]) -> bool {
-    let mut tokens = Tokenizer::new(content);
-    let mut named = false;
-    while let Some(token) = tokens.next_token() {
-        match token {
-            Token::Operator(op) => {
-                match op.as_slice() {
-                    b"Do" | b"gs" => return true,
-                    b"scn" | b"SCN" if named => return true,
-                    b"BI" => {
-                        let consumed =
-                            tinker_pdf_content::interpret::skip_inline_image(tokens.rest());
-                        let at = tokens.position();
-                        tokens.seek(at.saturating_add(consumed));
-                    }
-                    _ => {}
-                }
-                named = false;
-            }
-            Token::Name(_) => named = true,
-            _ => named = false,
-        }
-    }
-    false
-}
-
-/// Cuts every tiling pattern's cell the page painted with, at every tile of
-/// its lattice a rectangle meets (8.7.3.1), in the pattern's own stream.
-///
-/// **In its own stream, so wider than asked, and named.** A cell is one
-/// stream every tile runs, wherever the pattern paints — a glyph a rectangle
-/// covers at one tile is gone at all of them — so a cut is reported as
-/// [`RedactionWarning::RepeatedForm`] under the pattern's resource name, with
-/// the tiles measured. Over-removal is this module's direction, and a copy
-/// per tile would be a pattern per tile.
-///
-/// What is still named rather than measured, [`RedactionWarning::PatternOrMask`]:
-/// a cell whose tiles meeting the rectangles, over every space its lattice
-/// is anchored to, number more than [`MAX_PLACEMENTS`] ([`cell_tiles`]: the
-/// anchorings within the bound are cut, so one cell runs its stream at most
-/// that many times), or whose `/Matrix`, `/BBox` or steps cannot place a
-/// lattice; and a cell that invokes XObjects, sets graphics states or paints
-/// with another pattern, whose text is cut and whose further drawing is not
-/// followed. Each only when the cell carries something this module removes
-/// ([`carries`]).
-fn cut_cells(
-    editor: &mut DocumentEditor,
-    cells: &Cells,
-    areas: &[Redaction],
-    report: &mut RedactionReport,
-) {
-    if areas.is_empty() {
-        return;
-    }
-    for cell in cells.by_number.values() {
-        let Some(content) = editor.stream_bytes(cell.reference) else {
-            continue;
-        };
-        let named = RedactionWarning::PatternOrMask {
-            resource: cell.name.clone(),
-        };
-        let number = |key: &[u8]| {
-            Resolve::resolve_key(&*editor, &cell.dict, editor.intern(key))
-                .as_number()
-                .filter(|v| v.is_finite() && *v != 0.0)
-        };
-        let key = editor.intern(b"Matrix");
-        let matrix = match Resolve::resolve_key(&*editor, &cell.dict, key).is_null() {
-            true => Some(Matrix::IDENTITY),
-            false => first_numbers_at::<6, _>(&*editor, &cell.dict, key)
-                .and_then(|v| Matrix::from_operands(&v)),
-        };
-        let bbox = Rect::read(&*editor, &cell.dict, editor.intern(b"BBox"))
-            .map(|Rect { x0, y0, x1, y1 }| [x0, y0, x1, y1]);
-        let (Some(matrix), Some(bbox), Some(xstep), Some(ystep)) =
-            (matrix, bbox, number(b"XStep"), number(b"YStep"))
-        else {
-            if carries(&content) {
-                note(&mut report.warnings, named);
-            }
-            continue;
-        };
-
-        // 8.7.3.1: a tiling pattern's `/Resources` is required; one that
-        // omits it names nothing a cut could resolve.
-        let resources = Resolve::resolve_key(&*editor, &cell.dict, Name::RESOURCES)
-            .as_dict()
-            .cloned()
-            .unwrap_or_default();
-        let fonts = fonts_in(editor, &resources);
-        let mut data = content.clone();
-        let (mut glyphs, mut images, mut operations, mut measured) = (0, 0, 0, 0usize);
-        let (placed, unmeasured) = cell_tiles(matrix, &cell.bases, bbox, (xstep, ystep), areas);
-        for tile in placed {
-            let (next, pass, _) = cut_stream(
-                editor,
-                &resources,
-                &data,
-                areas,
-                &fonts,
-                tile,
-                &mut report.warnings,
-            );
-            data = next;
-            glyphs += pass.glyphs;
-            images += pass.images;
-            operations += pass.operations;
-            measured += 1;
-        }
-        if (unmeasured || draws_further(&content)) && carries(&content) {
-            note(&mut report.warnings, named);
-        }
-        if glyphs > 0 || images > 0 {
-            let dict = plain_stream_dict(editor, &cell.dict);
-            editor.put_stream(cell.reference, StreamData { dict, data });
-            report.glyphs += glyphs;
-            report.images += images;
-            report.operations += operations;
-            note(
-                &mut report.warnings,
-                RedactionWarning::RepeatedForm {
-                    form: cell.name.clone(),
-                    placements: measured,
-                },
-            );
-        }
-    }
-}
-
 /// How deep form XObjects may nest before recursion is refused (8.10).
 ///
 /// **At least as deep as this engine draws.** The interpreter enters a form
 /// whose `Do` is made at a depth below its own `MAX_FORM_DEPTH`, 16
-/// (`interpret.rs`): sixteen levels of forms under a page. This was 12 until
-/// October 2026, and a form nested thirteen to sixteen deep was drawn by the
-/// renderer and never measured by a redaction — its text left under the
-/// rectangle with nothing in the report. The walk's test is `depth >` this,
-/// one level looser than the interpreter's `>=`, so a chain under an
+/// (`interpret.rs`): sixteen levels of forms under a page, and a form that is drawn and
+/// not measured would keep its text under the rectangle. The walk's test is `depth >`
+/// this, one level looser than the interpreter's `>=`, so a chain under an
 /// annotation's appearance, which the renderer runs as content rather than
 /// through a `Do`, is measured as deep as it is drawn too; a page's chain is
 /// measured one level deeper than it is drawn, which removes nothing the
@@ -2259,811 +1349,6 @@ fn placement_key(m: Matrix) -> PlacementKey {
     ]
 }
 
-/// A form XObject this redaction met, as it was before anything was written.
-struct FormEntry {
-    reference: ObjRef,
-    /// The resource name that first invoked it.
-    ///
-    /// The *first*, because one object can be reached by different names from
-    /// different scopes and a caller needs a name that appears in the file,
-    /// not a list of the ones that do.
-    name: Vec<u8>,
-    /// Its stream dictionary, as the editor had it.
-    dict: Dict,
-    /// Its decoded content, as the editor had it. Every placement is cut from
-    /// **this**, never from what another placement's cut left: each
-    /// placement's result is its own, and which of them share a stream is
-    /// decided afterwards ([`settle`]).
-    content: Vec<u8>,
-    /// The distinct outcomes of cutting `content`, one per outcome rather
-    /// than per placement — most placements of most forms cut nothing, and
-    /// all of those share one entry.
-    cuts: Vec<FormCut>,
-    /// Its placements, in the order they were entered.
-    nodes: Vec<usize>,
-    /// A placement was refused because [`MAX_PLACEMENTS`] was reached, so at
-    /// least one `Do` of it was measured against nothing.
-    refused: bool,
-    /// A distinct cut of it would have taken what the walk holds past
-    /// [`MAX_FORM_COPY_BYTES`], so its cuts were let go and it is cut the
-    /// old way ([`union`]), from `content`.
-    over_budget: bool,
-    /// It is a soft mask's group (11.6.5.2), drawn through a `gs`: cut the
-    /// old way, in its own stream ([`settle`]).
-    masked: bool,
-}
-
-/// One outcome of cutting a form's content.
-struct FormCut {
-    data: Vec<u8>,
-    /// Where each `Do`'s operand sits in `data`, one per [`XObjectUse`] the
-    /// cut recorded, so that a `Do` can be pointed at a copy afterwards.
-    names: Vec<std::ops::Range<usize>>,
-    glyphs: usize,
-    operations: usize,
-    /// Inline images the cut scrubbed (8.9.7). A change as much as a glyph
-    /// removed: a cut that scrubbed one and removed no glyph still has to be
-    /// written, or the samples stay in the file.
-    images: usize,
-}
-
-impl FormCut {
-    /// Whether the cut removed anything — a glyph or an inline image.
-    fn removed(&self) -> bool {
-        self.glyphs > 0 || self.images > 0
-    }
-}
-
-/// One placement of a form: which form, under which transform, and what it
-/// drew.
-struct FormPlacement {
-    /// Index into [`Walk::forms`].
-    form: usize,
-    /// The transform mapping the form's space to the page's, its `/Matrix`
-    /// included.
-    ctm: Matrix,
-    /// What turns the appearance it is drawn by after that ([`Frame::turn`]).
-    turn: Matrix,
-    /// What the form's content names things in at this placement: its own
-    /// `/Resources`, or the scope that invoked it when it has none (8.10.1).
-    resources: Dict,
-    /// Index into the form's [`FormEntry::cuts`].
-    cut: usize,
-    /// For each `Do` in the cut, the placement it made, when it drew a form
-    /// this walk entered.
-    children: Vec<Option<usize>>,
-}
-
-/// Every form placement one page draws, measured and not yet written.
-///
-/// This replaced a guard that rewrote each form in place, placement after
-/// placement, so the cuts accumulated in the one stream every placement
-/// shared — a glyph a rectangle covered at one placement was gone at all of
-/// them, and `RepeatedForm` said so. Keyed by the object **and** the
-/// transform, as that guard was ([`placement_key`]): a form that invokes
-/// itself arrives back at a placement already entered, and a form drawn
-/// somewhere else arrives under a different matrix and is a placement of its
-/// own. One that is seen turned beside there is another than one that is not
-/// ([`Frame`]).
-#[derive(Default)]
-struct Walk {
-    /// Every form met, in the order first met.
-    forms: Vec<FormEntry>,
-    /// Form object number to index into `forms`.
-    by_number: HashMap<u32, usize>,
-    /// Every placement, in the order entered.
-    nodes: Vec<FormPlacement>,
-    /// The placement guard: (object, transform, [`Frame::turn`]) to placement.
-    placed: HashMap<(u32, PlacementKey, PlacementKey), usize>,
-    /// Images already scrubbed, so one image is reported once however many
-    /// placements asked for it.
-    scrubbed: HashSet<u32>,
-    /// The bytes of every cut held in [`FormEntry::cuts`], against
-    /// [`MAX_FORM_COPY_BYTES`].
-    held: usize,
-    /// Every tiling pattern the page's streams painted with, for
-    /// [`cut_cells`] once the walk is done.
-    cells: Cells,
-}
-
-impl Walk {
-    /// Follows the XObjects one stream invoked, returning for each `Do` the
-    /// form placement it made, if any.
-    ///
-    /// A form is cut the way the page was, with the transform in force at the
-    /// `Do` as its starting one — the rectangles stay in page space, so the
-    /// form's own coordinates are brought into it rather than the other way
-    /// round. An image the redaction covers is scrubbed here and now: it is
-    /// replaced whole or not at all, so its placements need no copies.
-    fn uses(
-        &mut self,
-        editor: &mut DocumentEditor,
-        resources: &Dict,
-        uses: &[XObjectUse],
-        frame: &Frame<'_>,
-        report: &mut RedactionReport,
-        depth: u32,
-    ) -> Vec<Option<usize>> {
-        if depth > MAX_FORM_DEPTH {
-            return vec![None; uses.len()];
-        }
-        uses.iter()
-            .map(|used| self.one(editor, resources, used, frame, report, depth))
-            .collect()
-    }
-
-    fn one(
-        &mut self,
-        editor: &mut DocumentEditor,
-        resources: &Dict,
-        used: &XObjectUse,
-        frame: &Frame<'_>,
-        report: &mut RedactionReport,
-        depth: u32,
-    ) -> Option<usize> {
-        if used.mask {
-            // 11.6.5.2: the group is a form drawn at this placement. It is
-            // measured as one, and cut in its own stream ([`settle`] says why
-            // never through a copy).
-            let (reference, dict) = resolve_mask_group(editor, resources, &used.name)?;
-            let placement = Placing {
-                matrix: form_matrix(editor, &dict),
-                reference,
-                dict,
-                used,
-                scope: resources,
-            };
-            let node = self.form(editor, placement, frame, report, depth);
-            if let Some(entry) = self
-                .by_number
-                .get(&reference.num)
-                .and_then(|&at| self.forms.get_mut(at))
-            {
-                entry.masked = true;
-            }
-            return node;
-        }
-        let (reference, dict) = resolve_xobject(editor, resources, &used.name)?;
-        let subtype = Resolve::resolve_key(editor, &dict, editor.intern(b"Subtype"))
-            .as_name()
-            .and_then(|n| editor.document().name_bytes(n))
-            .map(|b| b.to_vec());
-
-        match subtype.as_deref() {
-            Some(b"Image") => {
-                // Tested at **every** placement, and scrubbed once. The only
-                // question is whether any placement is covered, and stopping
-                // at the first left an image covered only at its second in
-                // the file with `images: 0`.
-                if covers_unit_square(used, &frame.areas) && self.scrubbed.insert(reference.num) {
-                    scrub_image(editor, reference, &dict);
-                    report.images += 1;
-                }
-                None
-            }
-            Some(b"Form") => {
-                let placement = Placing {
-                    matrix: form_matrix(editor, &dict),
-                    reference,
-                    dict,
-                    used,
-                    scope: resources,
-                };
-                self.form(editor, placement, frame, report, depth)
-            }
-            _ => None,
-        }
-    }
-
-    fn form(
-        &mut self,
-        editor: &mut DocumentEditor,
-        placing: Placing<'_>,
-        frame: &Frame<'_>,
-        report: &mut RedactionReport,
-        depth: u32,
-    ) -> Option<usize> {
-        let Placing {
-            matrix,
-            reference,
-            dict,
-            used,
-            scope,
-        } = placing;
-
-        let inner = matrix.then(used.ctm);
-
-        let form = match self.by_number.get(&reference.num) {
-            Some(&index) => index,
-            None => {
-                // The bytes this editor has **now**, not the file's: an
-                // earlier redaction of this page, or of another page that
-                // draws the same form, is an edit this one must keep.
-                let content = editor.stream_bytes(reference)?;
-                let index = self.forms.len();
-                self.forms.push(FormEntry {
-                    reference,
-                    name: used.name.clone(),
-                    dict: dict.clone(),
-                    content,
-                    cuts: Vec::new(),
-                    nodes: Vec::new(),
-                    refused: false,
-                    over_budget: false,
-                    masked: false,
-                });
-                self.by_number.insert(reference.num, index);
-                index
-            }
-        };
-
-        // A placement already entered is the same placement again — two
-        // `Do`s under one transform, or a form that invokes itself arriving
-        // back where it started, which is what ends that recursion. Either
-        // way the link is recorded, and a form that links to itself is one
-        // [`settle`] cannot order, which is how it knows.
-        let key = (
-            reference.num,
-            placement_key(inner),
-            placement_key(frame.turn),
-        );
-        if let Some(&node) = self.placed.get(&key) {
-            return Some(node);
-        }
-        let entry = self.forms.get_mut(form)?;
-        if entry.nodes.len() >= MAX_PLACEMENTS {
-            entry.refused = true;
-            return None;
-        }
-
-        // 8.10.1: a form's own `/Resources` is what its content names things
-        // in. A form that omits the dictionary inherits the scope that
-        // invoked it, which is why the fallback is the caller's rather than
-        // the page's.
-        let inner_resources = Resolve::resolve_key(editor, &dict, Name::RESOURCES)
-            .as_dict()
-            .cloned()
-            .unwrap_or_else(|| scope.clone());
-        let fonts = fonts_in(editor, &inner_resources);
-        let (data, pass, inner_uses) = cut_stream(
-            editor,
-            &inner_resources,
-            &entry.content,
-            &frame.areas,
-            &fonts,
-            inner,
-            &mut report.warnings,
-        );
-        for warning in pass.warnings {
-            note(&mut report.warnings, warning);
-        }
-        self.cells.read(
-            editor,
-            &inner_resources,
-            &entry.content,
-            &[inner, inner.then(frame.turn)],
-            &frame.areas,
-        );
-        // A form over budget holds no cuts: it is cut the old way, from its
-        // content, once every placement is known, and no placement of it
-        // reads a cut.
-        let cut = match entry.cuts.iter().position(|c| c.data == data) {
-            Some(index) => index,
-            None if entry.over_budget => 0,
-            None if self.held.saturating_add(data.len()) > MAX_FORM_COPY_BYTES => {
-                let freed: usize = entry.cuts.iter().map(|c| c.data.len()).sum();
-                self.held = self.held.saturating_sub(freed);
-                entry.cuts = Vec::new();
-                entry.over_budget = true;
-                0
-            }
-            None => {
-                self.held = self.held.saturating_add(data.len());
-                entry.cuts.push(FormCut {
-                    data,
-                    names: inner_uses.iter().map(|u| u.at.clone()).collect(),
-                    glyphs: pass.glyphs,
-                    operations: pass.operations,
-                    images: pass.images,
-                });
-                entry.cuts.len() - 1
-            }
-        };
-
-        let node = self.nodes.len();
-        entry.nodes.push(node);
-        self.nodes.push(FormPlacement {
-            form,
-            ctm: inner,
-            turn: frame.turn,
-            resources: inner_resources.clone(),
-            cut,
-            children: Vec::new(),
-        });
-        self.placed.insert(key, node);
-
-        let children = self.uses(
-            editor,
-            &inner_resources,
-            &inner_uses,
-            frame,
-            report,
-            depth + 1,
-        );
-        if let Some(placement) = self.nodes.get_mut(node) {
-            placement.children = children;
-        }
-        Some(node)
-    }
-}
-
-/// The rectangles as what is drawn from one root is measured against them: from the
-/// page's content, or from one appearance.
-///
-/// They are the redaction's own, but for an appearance that is turned upright on a page
-/// that is shown turned (12.5.3, `/NoRotate`). That is one stream and is seen in two
-/// places, so there is no copy for each: it is measured where its `/Rect` puts it, against
-/// each rectangle and against each as it is before the turn. A quarter turn leaves a
-/// rectangle one, so what is measured under the second is what the first covers where the
-/// appearance is seen, exactly.
-struct Frame<'a> {
-    areas: Cow<'a, [Redaction]>,
-    /// What turns what is drawn after it is placed, the identity where nothing does.
-    turn: Matrix,
-}
-
-impl<'a> Frame<'a> {
-    /// The rectangles `areas` for what `turn`, a quarter turn or none, turns.
-    fn new(areas: &'a [Redaction], turn: Matrix) -> Frame<'a> {
-        let back = invert(turn).filter(|_| turn != Matrix::IDENTITY);
-        let Some(back) = back else {
-            let areas = Cow::Borrowed(areas);
-            return Frame { areas, turn };
-        };
-        // A rectangle may have no end, and infinity times nothing is no number.
-        let finite = |at: f64| at.clamp(f64::MIN, f64::MAX);
-        let before = |x: f64, y: f64| back.apply(finite(x), finite(y));
-        let turned = areas.iter().map(|&Redaction { area, .. }| {
-            let ((x0, y0), (x1, y1)) = (before(area.x0, area.y0), before(area.x1, area.y1));
-            Redaction {
-                area: Rect { x0, y0, x1, y1 },
-                mark: false,
-            }
-        });
-        Frame {
-            areas: areas.iter().copied().chain(turned).collect(),
-            turn,
-        }
-    }
-}
-
-/// A form `Do` about to be entered.
-struct Placing<'a> {
-    /// The form's own `/Matrix`, as what draws it reads it: content
-    /// ([`form_matrix`]), or an annotation ([`form_space`]).
-    matrix: Matrix,
-    reference: ObjRef,
-    dict: Dict,
-    used: &'a XObjectUse,
-    /// The resources the `Do` was resolved in.
-    scope: &'a Dict,
-}
-
-/// Which object a placement draws once the redaction is written.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Target {
-    /// The form's own object, as it was or rewritten.
-    Original,
-    /// A copy of the form, cut at this placement alone.
-    Copy(ObjRef),
-}
-
-/// What one placement needs its stream to be: which cut, and which of its
-/// `Do`s point at copies.
-type Outcome = (usize, Vec<(usize, ObjRef)>);
-
-/// Decides which object each placement draws, and writes every form stream
-/// that changed.
-///
-/// **Each placement is cut exactly at its own rectangles.** A form drawn at
-/// several placements that cut differently gets a copy per distinct outcome
-/// (8.10: a `Do` executes one stream, so two outcomes need two streams), and
-/// each `Do` is pointed at the stream holding its placement's outcome. Which
-/// outcome keeps the form's own object is chosen so that the object is never
-/// left holding anything nothing draws, and never loses anything something
-/// else draws:
-///
-/// - an **uncut** outcome keeps it untouched, when some placement cut nothing
-///   — so every other page that draws the form draws it as it was;
-/// - when every placement cut something and **something other than this
-///   page's walk draws the form** — another page, a form, a pattern or an
-///   annotation there, a Type 3 glyph's procedure anywhere ([`Elsewhere`]) —
-///   it is left
-///   untouched too and every placement here draws a copy: what it holds is
-///   what that other drawer shows, and none of it is under these rectangles
-///   there;
-/// - otherwise the **first** placement's outcome is written into it, which
-///   that placement then draws.
-///
-/// So the form's own object is drawn by this page or by something else, and
-/// never becomes an unreferenced stream still holding what a rectangle
-/// covered — which a copy for every placement, with nothing else drawing the
-/// form, would have made it.
-///
-/// Children are decided before the forms that draw them, because a form
-/// whose `Do` must point at a child's copy is itself a different outcome. A
-/// form this cannot order that way — one that draws itself, directly or
-/// through another, or draws one that does — or one with a placement past
-/// [`MAX_PLACEMENTS`], or one whose cuts went over [`MAX_FORM_COPY_BYTES`],
-/// or a soft mask's group — which a `gs` draws through a graphics state, so
-/// that a copy would need a copy of the state under a fresh name and the
-/// `gs` pointed at it, and the one state a stream sets is nearly always set
-/// once — is cut the old way instead, and so is everything it
-/// draws: every placement's cut in the one stream, and
-/// [`RedactionWarning::RepeatedForm`] naming it when that was wider than a
-/// placement asked for or when a placement went unmeasured ([`union`]). A
-/// copy per placement of a form that draws itself would be a copy per round
-/// of a recursion, and a placement past the cap was never measured, so no
-/// copy could say what it should hold. Everything such a form draws goes
-/// the old way with it because its one stream names its children by their
-/// own objects: a child given copies would be drawn, through that stream,
-/// from an object some other placement left uncut.
-fn settle(
-    editor: &mut DocumentEditor,
-    walk: &Walk,
-    mut elsewhere: Elsewhere,
-    areas: &[Redaction],
-    report: &mut RedactionReport,
-) -> Vec<Target> {
-    let count = walk.forms.len();
-    let mut targets = vec![Target::Original; walk.nodes.len()];
-
-    // The forms each form draws.
-    let mut kids: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); count];
-    for node in &walk.nodes {
-        for child in node.children.iter().flatten() {
-            if let (Some(set), Some(c)) = (kids.get_mut(node.form), walk.nodes.get(*child)) {
-                set.insert(c.form);
-            }
-        }
-    }
-
-    let mut old_way: Vec<bool> = walk
-        .forms
-        .iter()
-        .map(|f| f.refused || f.over_budget || f.masked)
-        .collect();
-    close_downward(&mut old_way, &kids);
-
-    // Children first (Kahn's algorithm over the forms still cut exactly).
-    let mut parents: Vec<Vec<usize>> = vec![Vec::new(); count];
-    for (form, set) in kids.iter().enumerate() {
-        for &kid in set {
-            if let Some(list) = parents.get_mut(kid) {
-                list.push(form);
-            }
-        }
-    }
-    let exact = |old_way: &[bool], f: usize| !old_way.get(f).copied().unwrap_or(true);
-    let mut waiting: Vec<usize> = kids
-        .iter()
-        .map(|set| set.iter().filter(|&&k| exact(&old_way, k)).count())
-        .collect();
-    let mut ready: VecDeque<usize> = (0..count)
-        .filter(|&f| exact(&old_way, f) && waiting.get(f) == Some(&0))
-        .collect();
-    let mut order = Vec::new();
-    while let Some(form) = ready.pop_front() {
-        order.push(form);
-        for &parent in parents.get(form).map(Vec::as_slice).unwrap_or_default() {
-            if !exact(&old_way, parent) {
-                continue;
-            }
-            if let Some(left) = waiting.get_mut(parent) {
-                *left = left.saturating_sub(1);
-                if *left == 0 {
-                    ready.push_back(parent);
-                }
-            }
-        }
-    }
-    // A form the order never reached is in a cycle, or draws one: a form
-    // that invokes itself links a placement to itself or to its own
-    // descendant, so it never runs out of undecided children.
-    let mut ordered = vec![false; count];
-    for &form in &order {
-        if let Some(slot) = ordered.get_mut(form) {
-            *slot = true;
-        }
-    }
-    for (form, slot) in old_way.iter_mut().enumerate() {
-        if !ordered.get(form).copied().unwrap_or(false) {
-            *slot = true;
-        }
-    }
-    close_downward(&mut old_way, &kids);
-
-    for &form in &order {
-        if exact(&old_way, form) {
-            decide(editor, walk, form, &mut targets, report, &mut elsewhere);
-        }
-    }
-
-    // Sorted by object number, because a report that depends on the order a
-    // page happened to invoke its forms in is one two equivalent files can
-    // disagree about.
-    let mut rest: Vec<usize> = (0..count).filter(|&f| !exact(&old_way, f)).collect();
-    crate::sort::by_key(&mut rest, |&f| {
-        walk.forms.get(f).map_or(0, |e| e.reference.num)
-    });
-    for form in rest {
-        union(editor, walk, form, areas, report, &mut elsewhere);
-    }
-    targets
-}
-
-/// Marks everything a marked form draws, at any depth.
-fn close_downward(marked: &mut [bool], kids: &[BTreeSet<usize>]) {
-    let mut stack: Vec<usize> = (0..marked.len())
-        .filter(|&f| marked.get(f).copied().unwrap_or(false))
-        .collect();
-    while let Some(form) = stack.pop() {
-        for &kid in kids.get(form).into_iter().flatten() {
-            if let Some(slot) = marked.get_mut(kid) {
-                if !*slot {
-                    *slot = true;
-                    stack.push(kid);
-                }
-            }
-        }
-    }
-}
-
-/// Decides one exactly-cut form's placements and writes its streams.
-fn decide(
-    editor: &mut DocumentEditor,
-    walk: &Walk,
-    form: usize,
-    targets: &mut [Target],
-    report: &mut RedactionReport,
-    elsewhere: &mut Elsewhere,
-) {
-    let Some(entry) = walk.forms.get(form) else {
-        return;
-    };
-    let outcomes: Vec<Outcome> = entry
-        .nodes
-        .iter()
-        .map(|&n| {
-            let Some(node) = walk.nodes.get(n) else {
-                return (0, Vec::new());
-            };
-            let renames = node
-                .children
-                .iter()
-                .enumerate()
-                .filter_map(|(i, child)| match targets.get((*child)?) {
-                    Some(Target::Copy(copy)) => Some((i, *copy)),
-                    _ => None,
-                })
-                .collect();
-            (node.cut, renames)
-        })
-        .collect();
-
-    let unchanged = |outcome: &Outcome| {
-        outcome.1.is_empty() && entry.cuts.get(outcome.0).is_none_or(|c| !c.removed())
-    };
-    // The outcome the form's own object holds, or `None` when it is left as
-    // it was for something else to draw and every placement here draws a
-    // copy ([`settle`] says which).
-    let home: Option<Outcome> = match outcomes.iter().find(|o| unchanged(o)) {
-        Some(uncut) => Some(uncut.clone()),
-        None => match elsewhere.draws(editor, entry.reference) {
-            Some(true) => None,
-            known => {
-                // The cut may reach a drawer that was not read. It is made all
-                // the same, or what it covers could stay in a stream nothing
-                // draws, and it is named.
-                if known.is_none() {
-                    note(
-                        &mut report.warnings,
-                        RedactionWarning::RepeatedForm {
-                            form: entry.name.clone(),
-                            placements: entry.nodes.len(),
-                        },
-                    );
-                }
-                outcomes.first().cloned()
-            }
-        },
-    };
-
-    // (object, the placement whose scope it is written in, its outcome)
-    let mut writes: Vec<(ObjRef, usize, Outcome)> = Vec::new();
-    let mut copies: Vec<(Outcome, ObjRef)> = Vec::new();
-    let mut home_written = home.as_ref().is_none_or(unchanged);
-    for (&n, outcome) in entry.nodes.iter().zip(&outcomes) {
-        if home.as_ref() == Some(outcome) {
-            if !home_written {
-                writes.push((entry.reference, n, outcome.clone()));
-                home_written = true;
-            }
-            continue;
-        }
-        let copy = match copies.iter().find(|(o, _)| o == outcome) {
-            Some((_, copy)) => *copy,
-            None => {
-                let copy = editor.allocate();
-                // A copy carries the form's dictionary, and what that says
-                // wrongly of itself: recorded, so a save's reader counts it
-                // as the form's ([`DocumentEditor::record_copy`]).
-                editor.record_copy(copy, entry.reference);
-                copies.push((outcome.clone(), copy));
-                writes.push((copy, n, outcome.clone()));
-                copy
-            }
-        };
-        if let Some(slot) = targets.get_mut(n) {
-            *slot = Target::Copy(copy);
-        }
-    }
-
-    for (at, n, (cut, renames)) in writes {
-        let (Some(node), Some(cut)) = (walk.nodes.get(n), entry.cuts.get(cut)) else {
-            continue;
-        };
-        // The operators are plain, so the dictionary must stop saying
-        // otherwise ([`plain_stream_dict`]).
-        let mut dict = plain_stream_dict(editor, &entry.dict);
-        let data = if renames.is_empty() {
-            cut.data.clone()
-        } else {
-            let renames: Vec<(std::ops::Range<usize>, ObjRef)> = renames
-                .iter()
-                .filter_map(|(i, copy)| Some((cut.names.get(*i)?.clone(), *copy)))
-                .collect();
-            let (data, scope) = with_names(editor, &cut.data, &node.resources, &renames);
-            dict.insert(Name::RESOURCES, Object::Dict(scope));
-            data
-        };
-        // Every number of it, and of the resources written into it, is one the
-        // file states.
-        editor.put_stream_stated(at, StreamData { dict, data });
-        report.glyphs += cut.glyphs;
-        report.operations += cut.operations;
-        report.images += cut.images;
-    }
-}
-
-/// Which forms something other than the redacted page's walk draws
-/// ([`Drawers`]), read once, the first time [`decide`] needs to know.
-///
-/// It is asked only about a form every placement of which on this page cut
-/// something — the one case where the form's own object would otherwise take
-/// a cut, and a drawer elsewhere would lose what this page's rectangles
-/// covered — and about a form [`union`] cuts in place at one placement, to
-/// name that loss when it cannot be avoided. Read lazily for that reason, and
-/// for the reason it is safe to: until the first such form, [`decide`] has
-/// written only copies, and [`union`] writes only cuts, which remove text and
-/// keep every operator that names a resource, so what draws what is, for it,
-/// as it was before this redaction.
-struct Elsewhere {
-    page: ObjRef,
-    read: fn(&DocumentEditor) -> Drawers,
-    drawers: Option<Drawers>,
-}
-
-impl Elsewhere {
-    fn new(page: ObjRef, read: fn(&DocumentEditor) -> Drawers) -> Elsewhere {
-        Elsewhere {
-            page,
-            read,
-            drawers: None,
-        }
-    }
-
-    /// Whether something other than this page's walk draws `form`; `None` where
-    /// the document asks for more reading than is done to know.
-    ///
-    /// The walk does not enter the glyph procedures of the Type 3 faces this page
-    /// selects: it measures a procedure rather than cutting it ([`cut_stream`]),
-    /// so the forms one draws are drawn, through it, as they are in the file, and
-    /// the procedure is another drawer. It does not enter the forms the cell of a
-    /// tiling pattern draws either, and names such a cell
-    /// ([`RedactionWarning::PatternOrMask`]); on this page the cell is no other
-    /// drawer, or what it draws under a rectangle would stay.
-    fn draws(&mut self, editor: &DocumentEditor, form: ObjRef) -> Option<bool> {
-        let drawers = self.drawers.get_or_insert_with(|| (self.read)(editor));
-        drawers.elsewhere(form, self.page, |way| way != Way::Glyph)
-    }
-}
-
-/// Cuts a form the old way: every placement's cut in its one stream.
-///
-/// For a form that draws itself, for one with a placement past
-/// [`MAX_PLACEMENTS`], and for one whose cuts went over
-/// [`MAX_FORM_COPY_BYTES`] — and everything any of them draws ([`settle`]
-/// says why).
-/// Overwritten in place, for the same reason the page's content is: a freshly
-/// allocated object would leave the original text in the file, unreferenced
-/// and perfectly readable.
-///
-/// Nothing a rectangle covers at any placement survives; what that costs is
-/// named rather than absorbed. A glyph removed because a rectangle covered
-/// it at one placement is gone at all of them, and
-/// [`RedactionWarning::RepeatedForm`] says so — raised only when a cut was
-/// actually made and something else draws the form too, another placement
-/// here or a drawer elsewhere ([`Elsewhere`]), or when a placement went
-/// unmeasured, since a form drawn twice that nothing was cut from is exact.
-fn union(
-    editor: &mut DocumentEditor,
-    walk: &Walk,
-    form: usize,
-    areas: &[Redaction],
-    report: &mut RedactionReport,
-    elsewhere: &mut Elsewhere,
-) {
-    let Some(entry) = walk.forms.get(form) else {
-        return;
-    };
-    let mut data = entry.content.clone();
-    let mut glyphs = 0usize;
-    let mut images = 0usize;
-    for &n in &entry.nodes {
-        let Some(node) = walk.nodes.get(n) else {
-            continue;
-        };
-        let fonts = fonts_in(editor, &node.resources);
-        let frame = Frame::new(areas, node.turn);
-        let (next, pass, _) = cut_stream(
-            editor,
-            &node.resources,
-            &data,
-            &frame.areas,
-            &fonts,
-            node.ctm,
-            &mut report.warnings,
-        );
-        data = next;
-        glyphs += pass.glyphs;
-        images += pass.images;
-        report.operations += pass.operations;
-    }
-    report.glyphs += glyphs;
-    report.images += images;
-    // An inline image scrubbed is a change as much as a glyph removed: until
-    // October 2026 only a glyph wrote the stream, and an image this cut
-    // scrubbed stayed in the file.
-    let removed = glyphs > 0 || images > 0;
-    // A cut in place is a cut for everything that draws the form: with two
-    // placements here it is wider than either asked for, and with one it is
-    // wider for a page, a form or a glyph procedure elsewhere that draws it
-    // ([`Elsewhere`]) — asked before the write, and only then. Until October
-    // 2026 only the first was named, and a page sharing a form this page
-    // cut the old way lost what these rectangles covered with nothing said.
-    let placements = entry.nodes.len();
-    let widened =
-        removed && (placements >= 2 || elsewhere.draws(editor, entry.reference) != Some(false));
-    if removed {
-        let dict = plain_stream_dict(editor, &entry.dict);
-        editor.put_stream(entry.reference, StreamData { dict, data });
-    }
-
-    // Only when there is a rectangle to fall under, which is the rule every
-    // other warning in this module follows: with no rectangles nothing was
-    // cut and nothing was widened.
-    if !areas.is_empty() && (widened || (placements >= 2 && entry.refused)) {
-        note(
-            &mut report.warnings,
-            RedactionWarning::RepeatedForm {
-                form: entry.name.clone(),
-                placements: placements.min(MAX_PLACEMENTS),
-            },
-        );
-    }
-}
-
 /// The `/Matrix` of a form that content draws, which its content is drawn under
 /// before the transform in force at the `Do` (8.10.2), as the renderer reads it: the
 /// first six items of the array, and the identity where one of them is no number.
@@ -3089,9 +1374,8 @@ fn form_matrix(editor: &DocumentEditor, dict: &Dict) -> Matrix {
 /// The procedure itself is left exactly as it is, and that is the decision
 /// this is written down for. A procedure is the font's: every use of that
 /// glyph, on this page and every other, runs the same stream. Cutting the
-/// covered text out of it would cut it out of every one of those — the
-/// over-removal a form drawn twice used to cost, with nowhere to put a copy
-/// short of a new glyph in the font. Worse, a bitmap face draws each glyph as
+/// covered text out of it would cut it out of every one of those, with nowhere to put
+/// a copy short of a new glyph in the font. Worse, a bitmap face draws each glyph as
 /// an inline image a shade larger than its advance, so a rectangle beside a
 /// word would have blanked that letter throughout the document. Removed per
 /// use, what goes is what the rectangle covers at that use and nothing else.
@@ -3110,22 +1394,24 @@ fn cut_stream(
     editor: &DocumentEditor,
     scope: &Dict,
     content: &[u8],
-    areas: &[Redaction],
+    frame: &Frame,
     fonts: &HashMap<Vec<u8>, Arc<RunFont>>,
     ctm: Matrix,
     warnings: &mut Vec<RedactionWarning>,
 ) -> (Vec<u8>, RedactionReport, Vec<XObjectUse>) {
     let sets_mask = |name: &[u8]| resolve_mask_group(editor, scope, name).is_some();
+    let is_cell = |name: &[u8]| resolve_tiling_cell(editor, scope, name).is_some();
     let state_font = |name: &[u8]| crate::fonts::font_of_state(editor, scope, name);
     let reserved = ReservedFonts::new(editor);
     let text_font = |name: &[u8]| reserved.get(name);
     let answers = ScopeAnswers {
         sets_mask: &sets_mask,
+        is_cell: &is_cell,
         state_font: &state_font,
         text_font: &text_font,
     };
     let mut procedures = Procedures::default();
-    let first = rewrite(content, areas, &[fonts], ctm, &mut procedures, &answers);
+    let first = rewrite(content, frame, &[fonts], ctm, &mut procedures, &answers);
     if procedures.found.is_empty() {
         return first;
     }
@@ -3133,7 +1419,7 @@ fn cut_stream(
         editor,
         scopes: vec![scope],
         fonts: vec![fonts],
-        areas,
+        frame,
     };
     let mut drop = HashSet::new();
     for glyph in &procedures.found {
@@ -3152,9 +1438,7 @@ fn cut_stream(
         // finish, not because anything was found under a rectangle — wider
         // than asked — and when what its procedure draws went unmeasured
         // past where the budget stopped, in no group named for it, whatever
-        // removed the use: a group set there is in the file unread. Until
-        // the lane's third review a use its own box removed was never
-        // named, so one whose measurement ran out said nothing at all.
+        // removed the use: a group set there is in the file unread.
         if (removed && budget.spent) || budget.unnamed {
             note(
                 warnings,
@@ -3172,7 +1456,7 @@ fn cut_stream(
         drop,
         ..Procedures::default()
     };
-    rewrite(content, areas, &[fonts], ctm, &mut again, &answers)
+    rewrite(content, frame, &[fonts], ctm, &mut again, &answers)
 }
 
 /// How many streams one use of a Type 3 glyph may still run while its
@@ -3193,9 +1477,7 @@ struct Budget {
     /// The budget ran out somewhere no group named for it covers: what lay
     /// past that point — a group set there among it — was measured against
     /// nothing and is named by nothing else, so [`cut_stream`] names the use
-    /// ([`RedactionWarning::UnboundedProcedure`]) whatever removed it. Until
-    /// the lane's third review a measurement made only to name gave back
-    /// `spent` and nothing else, and what it left unmeasured went unsaid.
+    /// ([`RedactionWarning::UnboundedProcedure`]) whatever removed it.
     unnamed: bool,
 }
 
@@ -3232,7 +1514,7 @@ struct Measure<'a> {
     scopes: Vec<&'a Dict>,
     /// The fonts the same scopes put in scope, in the same order.
     fonts: Vec<&'a HashMap<Vec<u8>, Arc<RunFont>>>,
-    areas: &'a [Redaction],
+    frame: &'a Frame,
 }
 
 /// Whether one use of a Type 3 glyph draws under a rectangle, its procedure
@@ -3245,19 +1527,14 @@ struct Measure<'a> {
 /// resolved in the enclosing scope first and then the font's, and then the
 /// other way round — and a use either measurement finds under a rectangle
 /// is removed: a name only one scope has resolves in both passes, and a
-/// name the two bind differently is measured as each binds it. Until
-/// October 2026 a `Do` the enclosing scope did not have was passed over in
-/// silence, and text in a font only the font's own resources named was
-/// left as `UnknownFont`.
+/// name the two bind differently is measured as each binds it.
 ///
 /// The second pass reads the same names as the first, so a warning it
 /// raises for a cause and a resource the first already named is dropped
 /// rather than counted twice. It runs even when the first decided the use:
 /// a soft mask's group the font's own resources bind is measured there and
 /// nowhere else, and it is named for what it shows under a rectangle
-/// whatever removed the use ([`draws_under`]). Until the lane's second
-/// review it ran only when the first found nothing, and such a group went
-/// unmeasured at that use.
+/// whatever removed the use ([`draws_under`]).
 ///
 /// The first pass is held one stream short of the budget, so the second
 /// always reads the procedure itself — a group it sets there is measured,
@@ -3286,7 +1563,7 @@ fn procedure_draws_under(
         editor: measure.editor,
         scopes,
         fonts,
-        areas: measure.areas,
+        frame: measure.frame,
     };
     let reserve = budget.left.min(1);
     budget.left -= reserve;
@@ -3306,7 +1583,7 @@ fn procedure_draws_under(
         editor: measure.editor,
         scopes,
         fonts,
-        areas: measure.areas,
+        frame: measure.frame,
     };
     let mut more = Vec::new();
     let drawn = draws_under(&theirs, &glyph.procedure, glyph.ctm, &mut more, budget);
@@ -3347,16 +1624,10 @@ fn procedure_draws_under(
 /// paints with is still measured, because it is named and not cut: every
 /// soft mask's group it sets, and every form and glyph procedure it draws,
 /// for a group set inside one. So a group is named whatever comes before it
-/// in the content. Until the lane's third review the measurement after the
-/// answer read groups alone, and a group inside a form or a glyph procedure
-/// drawn after it went unmeasured.
+/// in the content.
 ///
 /// A group the budget cut short is named too, measured against nothing as
 /// it was ([`Budget`]): it stays in the file, and was not measured whole.
-/// Until the lane's third review a group measured only to be named spent
-/// the budget, the answer it gave was put back and the streams were not, so
-/// every group after it met an empty budget, was "found" for want of one,
-/// was not named for that reason, and nothing said the budget had run out.
 fn draws_under(
     measure: &Measure<'_>,
     content: &[u8],
@@ -3384,13 +1655,15 @@ fn draws_under(
     let text_font = |name: &[u8]| reserved.get(name);
     let answers = ScopeAnswers {
         sets_mask: &sets_mask,
+        // Named and not followed ([`unread`]).
+        is_cell: &|_| false,
         state_font: &state_font,
         text_font: &text_font,
     };
     let mut procedures = Procedures::default();
     let (_, pass, uses) = rewrite(
         content,
-        measure.areas,
+        measure.frame,
         &measure.fonts,
         ctm,
         &mut procedures,
@@ -3400,16 +1673,17 @@ fn draws_under(
         note(warnings, warning);
     }
     for scope in &measure.scopes {
-        unread(measure.editor, scope, content, measure.areas, warnings);
+        unread(measure.editor, scope, content, measure.frame, warnings);
     }
     let mut drawn = pass.glyphs > 0 || pass.images > 0;
 
-    for used in &uses {
+    for XObjectUse { named, ctm } in &uses {
+        let (name, is_mask) = (&named.name, named.way == Way::Masks);
         let resolved = measure.scopes.iter().find_map(|scope| {
-            if used.mask {
-                resolve_mask_group(measure.editor, scope, &used.name)
+            if is_mask {
+                resolve_mask_group(measure.editor, scope, name)
             } else {
-                resolve_xobject(measure.editor, scope, &used.name)
+                resolve_xobject(measure.editor, scope, name)
             }
         });
         let Some((reference, dict)) = resolved else {
@@ -3427,13 +1701,13 @@ fn draws_under(
         // What a group's own measurement leaves unmeasured is the group's,
         // and naming the group says it; the flag is put back after.
         let unnamed = budget.unnamed;
-        if used.mask {
+        if is_mask {
             budget.unnamed = false;
         }
         let found = match subtype.as_deref() {
             // An image paints with nothing, so after the answer it has
             // nothing left to say.
-            Some(b"Image") => !decided && covers_unit_square(used, measure.areas),
+            Some(b"Image") => !decided && measure.frame.covers_unit_square(*ctm),
             Some(b"Form") => {
                 // With no stream left the form is measured against nothing,
                 // as `draws_under` would say, without decoding it or loading
@@ -3456,7 +1730,7 @@ fn draws_under(
                         let own = Resolve::resolve_key(measure.editor, &dict, Name::RESOURCES)
                             .as_dict()
                             .cloned();
-                        let placed = form_matrix(measure.editor, &dict).then(used.ctm);
+                        let placed = form_matrix(measure.editor, &dict).then(*ctm);
                         match &own {
                             Some(resources) => {
                                 let fonts = fonts_in(measure.editor, resources);
@@ -3464,7 +1738,7 @@ fn draws_under(
                                     editor: measure.editor,
                                     scopes: vec![resources],
                                     fonts: vec![&fonts],
-                                    areas: measure.areas,
+                                    frame: measure.frame,
                                 };
                                 draws_under(&inner, &inner_content, placed, warnings, budget)
                             }
@@ -3475,21 +1749,19 @@ fn draws_under(
             }
             _ => false,
         };
-        if used.mask {
+        if is_mask {
             // A mask's group is the procedure's, as what the procedure shows
             // is: the use goes, and the group is not cut, since every other
             // use of the glyph draws it too ([`cut_stream`]'s decision). So
             // what it showed under the rectangle is still in the file, and
             // that is named, as a cell a procedure paints with is, whatever
             // removed the use — and so is a group the budget cut short,
-            // which may show anything there. Until the lane's review a group
-            // that showed covered text went unnamed with `warnings: []`, and
-            // until its third one a group cut short did.
+            // which may show anything there.
             if found || budget.unnamed {
                 note(
                     warnings,
                     RedactionWarning::PatternOrMask {
-                        resource: used.name.clone(),
+                        resource: name.clone(),
                     },
                 );
             }
@@ -3516,83 +1788,6 @@ fn draws_under(
         }
     }
     drawn
-}
-
-/// The `Do`s of one stream that must draw a copy, and the copy each draws.
-fn renames_of(
-    children: &[Option<usize>],
-    uses: &[XObjectUse],
-    targets: &[Target],
-) -> Vec<(std::ops::Range<usize>, ObjRef)> {
-    children
-        .iter()
-        .zip(uses)
-        .filter_map(|(child, used)| match targets.get((*child)?)? {
-            Target::Copy(copy) => Some((used.at.clone(), *copy)),
-            Target::Original => None,
-        })
-        .collect()
-}
-
-/// Points `Do`s at copies: a fresh resource name for each copy, added to a
-/// copy of `scope`'s `/XObject`, and written over each `Do`'s operand.
-///
-/// Returns the stream with the names replaced and the resources dictionary
-/// that resolves them — everything in `scope` as it was, with `/XObject` a
-/// direct dictionary holding the old names and the new.
-///
-/// The name is `Rd` and the copy's object number, which no two copies share,
-/// lengthened while `scope` already uses it.
-fn with_names(
-    editor: &DocumentEditor,
-    data: &[u8],
-    scope: &Dict,
-    renames: &[(std::ops::Range<usize>, ObjRef)],
-) -> (Vec<u8>, Dict) {
-    let key = editor.intern(b"XObject");
-    let mut table = Resolve::resolve_key(editor, scope, key)
-        .as_dict()
-        .cloned()
-        .unwrap_or_default();
-
-    let mut chosen: HashMap<u32, Vec<u8>> = HashMap::new();
-    let mut edits: Vec<(std::ops::Range<usize>, Vec<u8>)> = Vec::new();
-    for (range, copy) in renames {
-        let name = match chosen.get(&copy.num) {
-            Some(name) => name.clone(),
-            None => {
-                let mut name = format!("Rd{}", copy.num).into_bytes();
-                // Terminates: each round lengthens the name, and the table
-                // has finitely many.
-                while table.get(editor.intern(&name)).is_some() {
-                    name.push(b'x');
-                }
-                table.insert(editor.intern(&name), Object::Ref(*copy));
-                chosen.insert(copy.num, name.clone());
-                name
-            }
-        };
-        edits.push((range.clone(), name));
-    }
-
-    // Back to front, so each range still means what it meant.
-    crate::sort::by_key(&mut edits, |(range, _)| std::cmp::Reverse(range.start));
-    let mut out = data.to_vec();
-    for (range, name) in edits {
-        // Every range is one `rewrite` recorded around a name it wrote, so
-        // it is inside the data and not empty; checked rather than trusted.
-        if range.start >= range.end || range.end > out.len() {
-            continue;
-        }
-        let mut token = Vec::with_capacity(name.len() + 1);
-        token.push(b'/');
-        token.extend_from_slice(&name);
-        out.splice(range, token);
-    }
-
-    let mut resources = scope.clone();
-    resources.insert(key, Object::Dict(table));
-    (out, resources)
 }
 
 /// Where an annotation's dictionary is.
@@ -3770,43 +1965,6 @@ fn appearance_fit(editor: &DocumentEditor, form: &Dict, rect: Rect) -> Option<(M
     Some((matrix, onto_rect))
 }
 
-impl Walk {
-    /// Enters one annotation appearance as a placement of its form.
-    ///
-    /// Its scope is the page's resources, for an appearance that has none of
-    /// its own (8.10.1), and its name — for a report that has to name it — is
-    /// `AP/` and the entry, with the state when there is one.
-    fn appearance(
-        &mut self,
-        editor: &mut DocumentEditor,
-        appearance: &AppearanceAt,
-        page_resources: &Dict,
-        frame: &Frame<'_>,
-        report: &mut RedactionReport,
-    ) -> Option<usize> {
-        let mut name = b"AP/".to_vec();
-        name.extend_from_slice(appearance.key);
-        if let Some(state) = appearance.state {
-            name.push(b'/');
-            name.extend_from_slice(&editor.document().name_bytes(state).unwrap_or_default());
-        }
-        let used = XObjectUse {
-            name,
-            ctm: appearance.fit,
-            at: 0..0,
-            mask: false,
-        };
-        let placing = Placing {
-            matrix: appearance.matrix,
-            reference: appearance.stream,
-            dict: appearance.dict.clone(),
-            used: &used,
-            scope: page_resources,
-        };
-        self.form(editor, placing, frame, report, 0)
-    }
-}
-
 /// Points each annotation whose appearance was given a copy at the copy.
 ///
 /// The annotation's `/AP` is written as a direct dictionary of its own — and
@@ -3888,11 +2046,6 @@ fn repoint_appearances(
 /// `/FDecodeParms`, since the data now lives in the stream rather than in a
 /// file they name. Everything else — `/BBox`, `/Matrix`, `/Resources`,
 /// `/Group` — is the form's and stays.
-///
-/// Until September 2026 a compressed form kept its `/Filter /FlateDecode` over
-/// the plain operators, and the saved file carried a stream no reader can
-/// decode: the form drew nothing at all, the text it was *not* asked to
-/// remove included.
 pub(crate) fn plain_stream_dict(editor: &DocumentEditor, dict: &Dict) -> Dict {
     let encoding: Vec<Name> = [
         b"Filter".as_slice(),
@@ -3915,18 +2068,8 @@ pub(crate) fn plain_stream_dict(editor: &DocumentEditor, dict: &Dict) -> Dict {
 /// The reference and dictionary a resource name selects from `/XObject`.
 ///
 /// The caller supplies the resource dictionary that is *in scope*, which is
-/// the whole correctness condition here. This used to look the name up in
-/// `page_refs().first()` — page zero — whatever page was being redacted and
-/// however deep in a form the name appeared.
-///
-/// Two ways that failed, and the second is the bad one:
-///
-/// - Redacting page one found nothing and reported nothing, leaving the
-///   content it was asked to remove in the file.
-/// - Redacting page one when page zero happened to have a resource of the
-///   same name — `/Im0` is the commonest name there is — scrubbed *page
-///   zero's* image and left page one's. It reported `images: 1`, so it looked
-///   like it had worked.
+/// the whole correctness condition here: `/Im0` is the commonest name there is, and
+/// looked up in the resources of another page it is another page's image.
 fn resolve_xobject(
     editor: &DocumentEditor,
     resources: &Dict,
@@ -3938,35 +2081,6 @@ fn resolve_xobject(
     let reference = table.as_dict()?.get_ref(editor.intern(name))?;
     let object = editor.get(reference)?;
     Some((reference, object.as_dict()?.clone()))
-}
-
-/// Whether a redaction covers the unit square an XObject was drawn into.
-///
-/// 8.9.5.2: an image occupies the unit square of the transform in force. A
-/// rotated or skewed transform makes that square something four numbers cannot
-/// describe, and rather than guess at its extent the image is treated as
-/// covered — over-removing a rotated image is the safe direction here, and it
-/// is rare enough to be worth the bluntness.
-///
-/// [`quad_meets_rect`] could now answer this exactly, since the transform is
-/// carried whole. It deliberately is not asked: making a rotated image's
-/// coverage exact changes which images survive a redaction, which is a
-/// decision about image content and belongs to the roadmap row that owns it
-/// rather than to the one about text runs.
-fn covers_unit_square(used: &XObjectUse, areas: &[Redaction]) -> bool {
-    if used.ctm.is_turned() {
-        return !areas.is_empty();
-    }
-    let x0 = used.ctm.e.min(used.ctm.e + used.ctm.a);
-    let x1 = used.ctm.e.max(used.ctm.e + used.ctm.a);
-    let y0 = used.ctm.f.min(used.ctm.f + used.ctm.d);
-    let y1 = used.ctm.f.max(used.ctm.f + used.ctm.d);
-
-    // Whichever of its corners the rectangle is given from, as [`quad_meets_rect`] has it.
-    areas.iter().any(|redaction| {
-        let a = redaction.area;
-        x1 > a.x0.min(a.x1) && x0 < a.x0.max(a.x1) && y1 > a.y0.min(a.y1) && y0 < a.y0.max(a.y1)
-    })
 }
 
 /// Replaces an image with a single blank sample.
@@ -4061,35 +2175,44 @@ fn is_blank_inline_image(blank: &[u8], span: &[u8]) -> bool {
     blank.trim_ascii_start() == span.trim_ascii_start()
 }
 
-/// One `Do` invocation, or one `gs` that may set a soft mask, and the
-/// transform in force when it happened.
-struct XObjectUse {
-    /// The `/XObject` name a `Do` gave, or the `/ExtGState` name a `gs` gave.
+/// A name a rewritten stream draws something by, and everywhere it says it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Named {
+    /// How it draws: a `Do` of an XObject, a `gs` whose state sets a soft mask
+    /// ([`resolve_mask_group`]), or a `scn` or `SCN` that selects a tiling pattern.
+    way: Way,
+    /// The name, in `/XObject`, `/ExtGState` or `/Pattern`.
     name: Vec<u8>,
-    /// The transform mapping the XObject's space to the page's — for a `gs`,
-    /// the one its mask's group is drawn under, before the group's own
-    /// `/Matrix` (11.6.5.2: the group is drawn *now*, at the `gs`).
-    ctm: Matrix,
-    /// Where the rewritten stream wrote the operand, `/` included, so that a
-    /// `Do` can be pointed at a copy of the form afterwards.
-    at: std::ops::Range<usize>,
-    /// A `gs` rather than a `Do`: what it draws, if anything, is the group of
-    /// the `/SMask` its graphics state sets ([`resolve_mask_group`]).
-    mask: bool,
+    /// Where the rewritten stream wrote it, `/` included, so that it can be pointed at a
+    /// copy of what it draws afterwards.
+    at: Vec<Range<usize>>,
 }
 
-/// What one pass of [`rewrite`] follows: every `Do`, and every `gs` whose
+/// One thing a stream draws, and the transform it is drawn under.
+struct XObjectUse {
+    named: Named,
+    /// The transform mapping the XObject's space to its root's — for a `gs`,
+    /// the one its mask's group is drawn under, before the group's own
+    /// `/Matrix` (11.6.5.2: the group is drawn *now*, at the `gs`). A pattern's cell is
+    /// drawn under none of the stream's (8.7.2), and has the first in force where it was
+    /// selected.
+    ctm: Matrix,
+}
+
+/// What one pass of [`rewrite`] follows: every `Do`, every `gs` whose
 /// graphics state sets a soft mask, under the one bound
-/// [`MAX_XOBJECT_USES`]. Everything it holds is held per use, so nothing in
+/// [`MAX_XOBJECT_USES`], and as many tiling patterns. Everything it holds but the places
+/// of what it recorded is held per use, so nothing else in
 /// it outgrows that bound however long the stream (ruling 1).
 struct Followed<'a> {
     uses: Vec<XObjectUse>,
-    /// The (name, transform) of every `gs` recorded, so that a state set
-    /// again where it was set before is one placement of its mask. Entered
-    /// only beside a use, so it holds no more than `uses` does: entered
-    /// first, it took an entry for every state at a distinct transform past
-    /// the bound too, one per twenty-two bytes of `1 0 0 1 1 0 cm /A gs `.
-    states: HashSet<(Vec<u8>, PlacementKey)>,
+    /// The (name, transform) of every `gs` recorded, and which use it is, so that a state
+    /// set again where it was set before is one placement of its mask. Entered
+    /// only beside a use, so it holds no more than `uses` does.
+    states: HashMap<(Vec<u8>, PlacementKey), usize>,
+    /// Which use each tiling pattern is, by its name: 8.7.2 anchors its lattice to the
+    /// stream, so it is one placement wherever the stream selects it.
+    cells: HashMap<Vec<u8>, usize>,
     /// Whether a state name sets a soft mask, asked of `sets_mask` once each
     /// while there are few enough names to remember; past that a name is
     /// asked every time, which costs a lookup and not memory.
@@ -4098,36 +2221,35 @@ struct Followed<'a> {
     /// walk would enter ([`resolve_mask_group`]): the stream's resources are
     /// the caller's, and [`rewrite`] has none.
     sets_mask: &'a dyn Fn(&[u8]) -> bool,
-    /// `Do`s and mask states past the bound, written back and not followed.
+    /// Whether a pattern is a tiling one ([`resolve_tiling_cell`]).
+    is_cell: &'a dyn Fn(&[u8]) -> bool,
+    /// The use the operation being read is.
+    current: Option<usize>,
+    /// `Do`s, mask states and patterns past the bound, written back and not followed.
     unfollowed: usize,
 }
 
 impl<'a> Followed<'a> {
-    fn new(sets_mask: &'a dyn Fn(&[u8]) -> bool) -> Self {
+    fn new(
+        sets_mask: &'a dyn Fn(&[u8]) -> bool,
+        is_cell: &'a dyn Fn(&[u8]) -> bool,
+    ) -> Followed<'a> {
         Followed {
             uses: Vec::new(),
-            states: HashSet::new(),
+            states: HashMap::new(),
+            cells: HashMap::new(),
             masking: HashMap::new(),
             sets_mask,
+            is_cell,
+            current: None,
             unfollowed: 0,
         }
     }
 
     /// Records a `Do` of `name` under `ctm`, or counts it unfollowed past
-    /// the bound. Whether it was recorded.
-    fn xobject(&mut self, name: &[u8], ctm: Matrix) -> bool {
-        if self.uses.len() < MAX_XOBJECT_USES {
-            self.uses.push(XObjectUse {
-                name: name.to_vec(),
-                ctm,
-                at: 0..0,
-                mask: false,
-            });
-            true
-        } else {
-            self.unfollowed = self.unfollowed.saturating_add(1);
-            false
-        }
+    /// the bound.
+    fn xobject(&mut self, name: &[u8], ctm: Matrix) {
+        self.current = self.record(Way::Invoked, name, ctm);
     }
 
     /// Records a `gs` of `name` under `ctm` when its state sets a soft mask
@@ -4136,28 +2258,64 @@ impl<'a> Followed<'a> {
     ///
     /// A state that sets no mask draws nothing, and is not a use: recorded
     /// as one, every `gs` at a distinct transform — an alpha set per object
-    /// — spent the bound the `Do`s share, and an image drawn after four
-    /// thousand of them went unscrubbed under a rectangle.
+    /// — would spend the bound the `Do`s share.
     fn state(&mut self, name: &[u8], ctm: Matrix) -> bool {
         if !self.sets_mask(name) {
             return false;
         }
         let key = (name.to_vec(), placement_key(ctm));
-        if self.states.contains(&key) {
+        self.current = self.states.get(&key).copied();
+        if self.current.is_some() {
             return false;
         }
-        if self.uses.len() >= MAX_XOBJECT_USES {
+        self.current = self.record(Way::Masks, name, ctm);
+        if let Some(at) = self.current {
+            self.states.insert(key, at);
+        }
+        self.current.is_some()
+    }
+
+    /// Records that the stream paints with the pattern `name`, where that is a tiling
+    /// one.
+    fn pattern(&mut self, name: &[u8], ctm: Matrix) {
+        self.current = self.cells.get(name).copied();
+        if self.current.is_some() || !(self.is_cell)(name) {
+            return;
+        }
+        if self.cells.len() >= MAX_XOBJECT_USES {
             self.unfollowed = self.unfollowed.saturating_add(1);
-            return false;
+            return;
         }
-        self.states.insert(key);
-        self.uses.push(XObjectUse {
+        self.current = Some(self.uses.len());
+        self.cells.insert(name.to_vec(), self.uses.len());
+        self.push(Way::Cell, name, ctm);
+    }
+
+    /// The use a `Do` or a `gs` is, where there is room for another.
+    fn record(&mut self, way: Way, name: &[u8], ctm: Matrix) -> Option<usize> {
+        if self.uses.len() - self.cells.len() >= MAX_XOBJECT_USES {
+            self.unfollowed = self.unfollowed.saturating_add(1);
+            return None;
+        }
+        self.push(way, name, ctm);
+        Some(self.uses.len() - 1)
+    }
+
+    fn push(&mut self, way: Way, name: &[u8], ctm: Matrix) {
+        let named = Named {
+            way,
             name: name.to_vec(),
-            ctm,
-            at: 0..0,
-            mask: true,
-        });
-        true
+            at: Vec::new(),
+        };
+        self.uses.push(XObjectUse { named, ctm });
+    }
+
+    /// Has the operation being read written its name at `at`, where it is a use.
+    fn written(&mut self, at: Range<usize>) {
+        let used = self.current.take().and_then(|used| self.uses.get_mut(used));
+        if let Some(used) = used {
+            used.named.at.push(at);
+        }
     }
 
     fn sets_mask(&mut self, name: &[u8]) -> bool {
@@ -4322,9 +2480,7 @@ impl Pen {
     /// which 9.4.4 puts in text-space y in both modes. For the default
     /// metrics the two are one cell. That is where this engine's interpreter
     /// puts a vertical glyph (`translate(-v_x, -v_y)` inside the size), and
-    /// the ideographic em cell a CJK face fills. Until October 2026 `v_y` was
-    /// not read, and a glyph whose position vector put it anywhere but one
-    /// advance below the pen was measured where it was not drawn.
+    /// the ideographic em cell a CJK face fills.
     ///
     /// Type 3, a rectangle in the font's own glyph space carried through its
     /// `/FontMatrix` and then scaled as any text-space point is (9.4.4):
@@ -4467,18 +2623,18 @@ struct GlyphUse {
 /// which font it selects, if any, as a `Tf` would.
 fn rewrite(
     content: &[u8],
-    areas: &[Redaction],
+    frame: &Frame,
     fonts: &[&HashMap<Vec<u8>, Arc<RunFont>>],
     initial: Matrix,
     procedures: &mut Procedures,
     scope: &ScopeAnswers<'_>,
 ) -> (Vec<u8>, RedactionReport, Vec<XObjectUse>) {
     let mut cutter = Cutter {
-        areas,
+        frame,
         fonts,
         procedures,
         scope,
-        followed: Followed::new(scope.sets_mask),
+        followed: Followed::new(scope.sets_mask, scope.is_cell),
         pen: Pen {
             ctm: initial,
             ..Pen::default()
@@ -4497,7 +2653,7 @@ fn rewrite(
         mut report,
         ..
     } = cutter;
-    if followed.unfollowed > 0 && !areas.is_empty() {
+    if followed.unfollowed > 0 && !frame.is_empty() {
         note(
             &mut report.warnings,
             RedactionWarning::TooManyXObjects {
@@ -4515,7 +2671,7 @@ fn rewrite(
 /// reads — its comments, stray delimiters and operands of no operator can hold
 /// anything — and that cuts what falls under a rectangle as it goes.
 struct Cutter<'a> {
-    areas: &'a [Redaction],
+    frame: &'a Frame,
     fonts: &'a [&'a HashMap<Vec<u8>, Arc<RunFont>>],
     procedures: &'a mut Procedures,
     scope: &'a ScopeAnswers<'a>,
@@ -4557,31 +2713,19 @@ impl Filter for Cutter<'_> {
             }
         };
 
-        // Whether this operator is a `Do` that was recorded as a use.
-        let mut recorded = false;
-
         match operator {
             // The stream's end: what is left over is of no operator.
             b"" => return edits.remove(),
             b"BI" => {
                 // 8.9.7: an inline image's samples are not tokens, so the
                 // span through `EI` is taken whole — where the interpreter
-                // says it ends — and written back byte for byte. Tokenizing
-                // it re-serialized the samples as whatever tokens they
-                // happened to spell, which corrupted every inline image on a
-                // redacted page and scrubbed none of them.
+                // says it ends — and written back byte for byte.
                 let span = operation.inline_image().unwrap_or_default();
 
                 // 8.9.7: it occupies the unit square of the transform in
                 // force, as an XObject image does, and goes whole or not at
                 // all for the same reason ([`scrub_image`]).
-                let placed = XObjectUse {
-                    name: Vec::new(),
-                    ctm: self.pen.ctm,
-                    at: 0..0,
-                    mask: false,
-                };
-                if covers_unit_square(&placed, self.areas) {
+                if self.frame.covers_unit_square(self.pen.ctm) {
                     let blank = blank_inline_image(span);
                     // One already blank — a scrub an earlier pass wrote —
                     // is not scrubbed again: nothing is removed, so nothing
@@ -4608,7 +2752,7 @@ impl Filter for Cutter<'_> {
                 // what to do about it, is the caller's business — this crate
                 // has the transform, and the caller has the dictionaries.
                 if let Some(Token::Name(name)) = operands.last() {
-                    recorded = self.followed.xobject(name, self.pen.ctm);
+                    self.followed.xobject(name, self.pen.ctm);
                 }
             }
             b"gs" => {
@@ -4628,7 +2772,14 @@ impl Filter for Cutter<'_> {
                         self.pen.font = self.find_font(&font);
                         self.pen.font_name = font;
                     }
-                    recorded = self.followed.state(name, self.pen.ctm);
+                    self.followed.state(name, self.pen.ctm);
+                }
+            }
+            b"scn" | b"SCN" => {
+                // 8.6.6.2: a name last is a pattern's. One with a cell draws it at every
+                // tile of its lattice.
+                if let Some(Token::Name(name)) = operands.last() {
+                    self.followed.pattern(name, self.pen.ctm);
                 }
             }
             b"cm" => {
@@ -4705,7 +2856,7 @@ impl Filter for Cutter<'_> {
                     self.pen.char_spacing = number(1);
                 }
                 if let Some(Token::String(bytes)) = operands.last() {
-                    let cut = redact_string(bytes, &self.pen, self.areas, self.procedures);
+                    let cut = redact_string(bytes, &self.pen, self.frame, self.procedures);
                     if let Some(warning) = cut.warning {
                         note(&mut self.report.warnings, warning);
                     }
@@ -4749,7 +2900,7 @@ impl Filter for Cutter<'_> {
                 for token in operands {
                     match token {
                         Token::String(s) => {
-                            let cut = redact_string(s, &local, self.areas, self.procedures);
+                            let cut = redact_string(s, &local, self.frame, self.procedures);
                             if let Some(warning) = cut.warning {
                                 note(&mut self.report.warnings, warning);
                             }
@@ -4785,14 +2936,10 @@ impl Filter for Cutter<'_> {
                 last = start..out.len();
                 out.push(b' ');
             }
-            // A `Do` or a `gs` is never rewritten, so its operand is always
-            // written here, and it is the last one. Every operation being
+            // What names something it draws is never rewritten, so its name is always
+            // written here, and it is the last operand. Every operation being
             // written anew, what was written so far is the stream up to here.
-            if recorded {
-                if let Some(used) = self.followed.uses.last_mut() {
-                    used.at = last;
-                }
-            }
+            self.followed.written(last);
             out.extend_from_slice(operator);
             out.push(b'\n');
         });
@@ -4806,8 +2953,8 @@ enum Run {
     /// A number the original `TJ` array already held, which is written back as
     /// it was.
     Adjustment(f64),
-    /// Displacement along the baseline, in unscaled text space, where glyphs
-    /// used to be.
+    /// Displacement along the baseline, in unscaled text space, where the removed
+    /// glyphs stood.
     Gap(f64),
 }
 
@@ -4919,7 +3066,7 @@ struct Cut {
 /// measure ([`cut_stream`]) — a use its own box removes as well, marked
 /// [`GlyphUse::covered`], since what its procedure draws with is named by
 /// that measurement and by nothing else.
-fn redact_string(bytes: &[u8], pen: &Pen, areas: &[Redaction], procedures: &mut Procedures) -> Cut {
+fn redact_string(bytes: &[u8], pen: &Pen, seen: &Frame, procedures: &mut Procedures) -> Cut {
     let whole = |warning: Option<RedactionWarning>| Cut {
         runs: vec![Run::Text(bytes.to_vec())],
         removed: 0,
@@ -4929,7 +3076,7 @@ fn redact_string(bytes: &[u8], pen: &Pen, areas: &[Redaction], procedures: &mut 
     // No rectangle, nothing to be uncertain about: a refusal warning says
     // "this run was not tested against your rectangles", and with no
     // rectangles that sentence has no content.
-    if areas.is_empty() {
+    if seen.is_empty() {
         return whole(None);
     }
 
@@ -4985,9 +3132,7 @@ fn redact_string(bytes: &[u8], pen: &Pen, areas: &[Redaction], procedures: &mut 
     let mut removed = 0usize;
 
     for ((code, (quad, advance)), origin) in codes.iter().zip(&boxes).zip(&origins) {
-        let mut inside = areas
-            .iter()
-            .any(|redaction| quad_meets_rect(quad, redaction.area));
+        let mut inside = seen.covers(quad);
 
         // 9.6.5: the procedure is what the glyph draws, and it can draw
         // beyond the box — text in a font of its own, an image. A use whose
@@ -5006,9 +3151,6 @@ fn redact_string(bytes: &[u8], pen: &Pen, areas: &[Redaction], procedures: &mut 
                 // it goes whatever its procedure draws, but what the
                 // procedure draws with — a soft mask's group, a pattern's
                 // cell — is not cut, and its measurement is what names it.
-                // Until the lane's second review such a use went unmeasured,
-                // and a group showing text under the same rectangle stayed in
-                // the file with nothing said.
                 let placed = Matrix {
                     a: pen.size * pen.horizontal_scale,
                     b: 0.0,
@@ -5065,9 +3207,7 @@ fn redact_string(bytes: &[u8], pen: &Pen, areas: &[Redaction], procedures: &mut 
 /// parallelogram the candidate directions are four — the rectangle's two axes
 /// and the parallelogram's two edge normals — and a direction along which one
 /// shape's projection ends where the other's begins is a separation, so a
-/// glyph box that merely *touches* the rectangle is not covered. That matches
-/// the strict comparisons this test replaced, which is why the fixtures that
-/// sit a boundary exactly on a glyph edge still mean what they meant.
+/// glyph box that merely *touches* the rectangle is not covered.
 ///
 /// Projections are taken over the corners as given, so a rectangle written
 /// with its corners the wrong way round — `x0` greater than `x1` — describes
@@ -6181,7 +4321,7 @@ trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n";
     /// most of its placements are. So it is not: `Fm1` is cut in place too,
     /// `SECRET` is in no stream, and both forms are named.
     #[test]
-    fn a_form_drawn_by_one_placed_past_the_cap_is_cut_the_old_way_too() {
+    fn a_form_drawn_by_one_placed_past_the_cap_is_cut_with_it() {
         let placements = MAX_PLACEMENTS + 2;
         let mut content = String::new();
         for i in 0..placements {
@@ -7234,12 +5374,13 @@ trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n";
         let content = b"q 1 0 0 1 0 0 cm ) ) ) >> BI garbage EI Q";
         let (out, report, _) = rewrite(
             content,
-            &[second_word()],
+            &Frame::page(&[second_word()]),
             &[&fonts],
             Matrix::IDENTITY,
             &mut Procedures::default(),
             &ScopeAnswers {
                 sets_mask: &|_| false,
+                is_cell: &|_| false,
                 state_font: &|_| None,
                 text_font: &|_| None,
             },
@@ -8898,12 +7039,17 @@ pub(crate) mod tests_support {
     pub fn redact(doc: Arc<CosDocument>, areas: &[Redaction]) -> (Vec<u8>, RedactionReport) {
         let mut editor = DocumentEditor::new(doc);
         let report = apply(&mut editor, 0, areas).expect("the page exists");
+        (saved_whole(&editor), report)
+    }
+
+    /// `editor` saved as a file of its own ([`held`]).
+    pub fn saved_whole(editor: &DocumentEditor) -> Vec<u8> {
         let bytes = editor.save(&tinker_pdf_cos::WriteOptions {
             mode: tinker_pdf_cos::WriteMode::Rewrite,
             ..tinker_pdf_cos::WriteOptions::default()
         });
-        super::tests_support::held(&editor, &bytes);
-        (bytes, report)
+        super::tests_support::held(editor, &bytes);
+        bytes
     }
 
     pub fn render(bytes: Vec<u8>) -> crate::Bitmap {
@@ -11574,15 +9720,12 @@ mod forms_elsewhere {
         saved(&editor)
     }
 
-    /// A form cut the old way is cut in place, so a page that shares it
-    /// loses there what this page's rectangles covered — a widened cut, and
-    /// it is named. Page two draws `/Fm0`, which page one draws through a
-    /// form that draws itself. Until October 2026 `union` named a widened
-    /// cut only for a form placed twice on the redacted page, and page two
-    /// lost `SECRET` with nothing said. When page two draws nothing, the cut
-    /// in place is exact, and nothing is named.
+    /// A form whose placements are cut together is written in a copy where another page
+    /// draws it: page two draws `/Fm0`, which page one draws through a
+    /// form that draws itself, and that one draws the copy. When page two draws nothing,
+    /// the cut is made in place. Either is exact, and nothing is named.
     #[test]
-    fn a_form_cut_in_place_that_another_page_draws_is_named() {
+    fn a_form_cut_together_that_another_page_draws_is_cut_in_a_copy() {
         let bytes = drawn_by_a_form_that_draws_itself(b"/Fm0 Do");
         assert_eq!(
             lines_on(bytes.clone(), 1),
@@ -11591,19 +9734,21 @@ mod forms_elsewhere {
         let secret = band(56.0, 45.0, 400.0, 70.0);
         let (after, report) = redact(open(bytes), &[secret]);
         assert_eq!(report.glyphs, 6, "SECRET");
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
         assert_eq!(
-            report.warnings,
-            vec![RedactionWarning::RepeatedForm {
-                form: b"Fm0".to_vec(),
-                placements: 1,
-            }],
-            "the cut reaches page two, and is named"
+            lines_on(after.clone(), 0),
+            vec![(50.0, "PUBLIC".to_string())]
         );
-        assert_eq!(lines_on(after, 1), vec![(50.0, "PUBLIC".to_string())]);
+        let whole = vec![(50.0, "PUBLIC SECRET".to_string())];
+        assert_eq!(lines_on(after, 1), whole, "page two lost nothing");
 
-        let (_, report) = redact(open(drawn_by_a_form_that_draws_itself(b"")), &[secret]);
+        let (after, report) = redact(open(drawn_by_a_form_that_draws_itself(b"")), &[secret]);
         assert_eq!(report.glyphs, 6, "SECRET");
         assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+        assert!(
+            !all_streams(&open(after)).contains("SECRET"),
+            "in no stream"
+        );
     }
 
     /// A form first met deep in another page's forms and then shallow is
@@ -11811,7 +9956,7 @@ mod xobject_cap {
     #[test]
     fn what_a_pass_remembers_of_its_states_is_bounded() {
         let masks = |_: &[u8]| true;
-        let mut followed = Followed::new(&masks);
+        let mut followed = Followed::new(&masks, &masks);
         let at = |x: usize| Matrix {
             e: x as f64,
             ..Matrix::IDENTITY
@@ -11826,7 +9971,7 @@ mod xobject_cap {
         assert_eq!(followed.unfollowed, 2 * MAX_XOBJECT_USES);
 
         let none = |_: &[u8]| false;
-        let mut followed = Followed::new(&none);
+        let mut followed = Followed::new(&none, &none);
         for n in 0..3 * MAX_XOBJECT_USES {
             assert!(!followed.state(format!("S{n}").as_bytes(), at(n)));
         }
@@ -11893,6 +10038,7 @@ mod xobject_cap {
 /// own `/Q0`, the same cell as `/P0`.
 #[cfg(test)]
 mod patterns_and_masks {
+    use super::cells::cell_tiles;
     use super::tests_support::*;
     use super::*;
 
@@ -12083,32 +10229,48 @@ mod patterns_and_masks {
         let bases: Vec<Matrix> = (0..MAX_PLACEMENTS)
             .map(|i| Matrix::translate(i as f64 * 0.37, i as f64 * 0.11))
             .collect();
-        let (placed, unmeasured) = cell_tiles(
+        let mut seen = HashSet::new();
+        let (placed, is_measured) = cell_tiles(
             Matrix::IDENTITY,
             &bases,
             [0.0, 0.0, 50.0, 20.0],
             (50.0, 20.0),
-            &[band(0.0, 0.0, 350.0, 100.0)],
+            &[band(0.0, 0.0, 350.0, 100.0).area],
+            &mut seen,
         );
         assert!(
             !placed.is_empty() && placed.len() <= MAX_PLACEMENTS,
             "{}",
             placed.len()
         );
-        assert!(unmeasured, "the anchorings past the bound are said to be");
+        assert!(!is_measured, "the anchorings past the bound are said to be");
+        assert_eq!(seen.len(), placed.len());
+
+        // The bound is the cell's, whatever of it is measured first: with what was
+        // measured before, no other anchoring is.
+        let (placed, is_measured) = cell_tiles(
+            Matrix::IDENTITY,
+            &bases[1..2],
+            [0.0, 0.0, 50.0, 20.0],
+            (50.0, 20.0),
+            &[band(0.0, 0.0, 350.0, 100.0).area],
+            &mut seen,
+        );
+        assert!(placed.is_empty() && !is_measured);
 
         // One anchoring within the bound is measured whole — nine columns by
         // seven rows, the tiles that only touch the band's edges among them
         // — and nothing is left unmeasured.
-        let (placed, unmeasured) = cell_tiles(
+        let (placed, is_measured) = cell_tiles(
             Matrix::IDENTITY,
             &bases[..1],
             [0.0, 0.0, 50.0, 20.0],
             (50.0, 20.0),
-            &[band(0.0, 0.0, 350.0, 100.0)],
+            &[band(0.0, 0.0, 350.0, 100.0).area],
+            &mut HashSet::new(),
         );
         assert_eq!(placed.len(), 9 * 7);
-        assert!(!unmeasured);
+        assert!(is_measured);
     }
 
     /// The same through a page: `/Fm0`, which paints with `/Q0`, drawn at
@@ -12201,12 +10363,11 @@ mod patterns_and_masks {
         assert_eq!(shown(&bytes), "SECRETSECRET");
     }
 
-    /// One group two pages draw through one graphics state: it cannot be
-    /// given a copy (the walk cuts a mask's group in its own stream), so the
-    /// cut on page one is a cut on page two, and `RepeatedForm` says so —
-    /// which needs the read of what else draws a form to follow `gs`.
+    /// One group two pages draw through one graphics state: page one draws a copy
+    /// that is cut, and page two the group as it was — which needs the read of what
+    /// else draws a form to follow `gs`.
     #[test]
-    fn a_mask_group_another_page_draws_is_cut_in_place_and_named() {
+    fn a_mask_group_another_page_draws_is_cut_in_a_copy() {
         let mut out = String::from("%PDF-1.7\n");
         out.push_str("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
         out.push_str("2 0 obj\n<< /Type /Pages /Count 2 /Kids [3 0 R 5 0 R] >>\nendobj\n");
@@ -12232,14 +10393,16 @@ mod patterns_and_masks {
         assert!(report.glyphs > 0);
         assert_eq!(
             report.warnings,
-            vec![RedactionWarning::RepeatedForm {
-                form: b"GS0".to_vec(),
-                placements: 1,
-            }]
+            Vec::new(),
+            "nothing is wider than was asked"
         );
-        assert_eq!(shown(&bytes), "", "no letter of it, in either page's group");
-        assert_eq!(text_of(bytes.clone()), "");
-        assert_eq!(lines_on(bytes, 1), Vec::new());
+        assert_eq!(shown(&bytes), "SECRET", "page two's");
+        let doc = open(bytes);
+        let group = doc.stream_decoded(ObjRef::new(9, 0)).expect("the group");
+        assert_eq!(literals(&String::from_utf8_lossy(&group)), "SECRET");
+        let mut editor = DocumentEditor::new(doc);
+        assert!(apply(&mut editor, 1, &[anywhere()]).is_some());
+        assert_eq!(shown(&saved_whole(&editor)), "", "nor page two's any more");
     }
 
     #[test]
