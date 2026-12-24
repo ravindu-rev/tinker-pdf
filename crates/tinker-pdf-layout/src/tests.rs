@@ -6961,6 +6961,27 @@ fn every_character_of_a_table_survives_it() {
     );
 }
 
+/// **A table has one header and one footer**, the first group of each kind:
+/// CSS 2.2 §17.2 has another *"treated as if it had `display: table-row-group`"*,
+/// which is drawn where it is written.
+#[test]
+fn a_second_header_or_footer_group_is_drawn_where_it_is_written() {
+    let of = |display, body| group_of(display, vec![row_of(vec![cell_of(body)])]);
+    let source = table_of(vec![
+        of(Display::TableFooterGroup, "foot"),
+        of(Display::TableRowGroup, "one"),
+        of(Display::TableHeaderGroup, "head"),
+        of(Display::TableFooterGroup, "two"),
+        of(Display::TableHeaderGroup, "three"),
+        of(Display::TableRowGroup, "four"),
+    ]);
+    let laid = run(&source, 200.0, 400.0);
+    let mut drawn: Vec<&crate::TextRun> = laid.pages[0].runs.iter().collect();
+    crate::sort::by(&mut drawn, |a, b| a.y.total_cmp(&b.y));
+    let drawn: Vec<&str> = drawn.iter().map(|run| run.text.as_str()).collect();
+    assert_eq!(drawn, ["head", "one", "two", "three", "four", "foot"]);
+}
+
 /// **A `<tfoot>` written first is read first and drawn last**, which is
 /// milestone 10's finding in two dimensions.
 ///

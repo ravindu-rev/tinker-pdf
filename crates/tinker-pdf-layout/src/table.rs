@@ -234,13 +234,15 @@ pub struct Row<'a> {
 /// Which of §17.2's three row-group values a group is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum GroupKind {
-    /// `table-header-group`, rendered first.
+    /// The first `table-header-group` of the table, rendered first.
     Header,
-    /// `table-row-group`, and the anonymous group a bare row goes in.
+    /// `table-row-group`, the anonymous group a bare row goes in, and a
+    /// `table-header-group` or a `table-footer-group` that is not the first:
+    /// §17.2 has those *"treated as if they had `display: table-row-group`"*.
     Body,
-    /// `table-footer-group`, rendered last **however early it was written** —
-    /// and HTML 4.01 required it to be written before the bodies, so a real
-    /// book's `<tfoot>` is read before content that is drawn above it.
+    /// The first `table-footer-group`, rendered last **however early it was
+    /// written** — and HTML 4.01 required it to be written before the bodies, so
+    /// a real book's `<tfoot>` is read before content that is drawn above it.
     Footer,
 }
 
@@ -283,9 +285,8 @@ pub struct TableBox<'a> {
 }
 
 impl<'a> TableBox<'a> {
-    /// The row groups in the order §17.2 renders them: every header group,
-    /// then every body group, then every footer group, each set in document
-    /// order.
+    /// The row groups in the order §17.2 renders them: the header group, every
+    /// body group in document order, and the footer group.
     ///
     /// **This is the second place in this crate where reading order stops
     /// being emission order**, and the first was milestone 10's floats. A
@@ -421,6 +422,8 @@ pub fn generate<'a>(table: &'a BoxNode) -> TableBox<'a> {
     // Pass one over the table's children: classify, drop, and collect the runs
     // that need a row around them.
     let mut stray: Vec<&'a BoxNode> = Vec::new();
+    // Whether the table has its header group and its footer group.
+    let (mut header, mut footer) = (false, false);
     for (at, child) in children.iter().enumerate() {
         if is_none(child) {
             continue;
@@ -500,8 +503,12 @@ pub fn generate<'a>(table: &'a BoxNode) -> TableBox<'a> {
             Display::TableRowGroup | Display::TableHeaderGroup | Display::TableFooterGroup => {
                 flush_stray(&mut stray, &mut out, table);
                 let kind = match display {
-                    Display::TableHeaderGroup => GroupKind::Header,
-                    Display::TableFooterGroup => GroupKind::Footer,
+                    Display::TableHeaderGroup if !std::mem::replace(&mut header, true) => {
+                        GroupKind::Header
+                    }
+                    Display::TableFooterGroup if !std::mem::replace(&mut footer, true) => {
+                        GroupKind::Footer
+                    }
                     _ => GroupKind::Body,
                 };
                 let rows = row_group_rows(child, &mut out.generated);
