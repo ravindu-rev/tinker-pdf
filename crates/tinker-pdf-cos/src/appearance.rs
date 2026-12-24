@@ -139,13 +139,16 @@ pub use faces::codes_of_characters;
 pub use field::{FieldBorder, FieldBorderStyle, FieldLook};
 pub use own::{StandIn, StandInAsked, StandIns};
 pub use placed::{form_space, streams_of, AppearanceKind};
-pub use rich::{rich_text_of, RichTextAsked, RichTextFault, RichTextSet, RichTexts};
+pub(crate) use rich::{default_style, RichText};
+pub use rich::{
+    rich_text_of, RichTextAsked, RichTextFault, RichTextLine, RichTextLines, RichTextSet, RichTexts,
+};
 pub use turned::{turned, Turned};
 pub use typeface::nearest_standard;
 pub(crate) use widget::{button, signature, ButtonStyle};
 
 pub(crate) use art::{Art, Frame};
-pub(crate) use entries::{blend_of, rect_of, rgb_of};
+pub(crate) use entries::{blend_of, rect_of};
 pub(crate) use face::{push_button, Icon};
 pub(crate) use field::{operator, FieldBox, FILLING};
 pub(crate) use list_box::Rows;
@@ -216,6 +219,26 @@ pub struct Drawn {
     pub objects: Vec<(ObjRef, Written)>,
 }
 
+impl From<StreamData> for Drawn {
+    /// A form that brings nothing with it.
+    fn from(form: StreamData) -> Drawn {
+        let objects = Vec::new();
+        Drawn { form, objects }
+    }
+}
+
+/// The resource dictionary (7.8.3) of `named`, each object under its category and its name.
+fn resources_of(doc: &dyn Resolve, named: Vec<(&'static [u8], Vec<u8>, Object)>) -> Dict {
+    let mut resources = Dict::new();
+    for (category, name, object) in named {
+        let category = doc.intern(category);
+        let mut named = resources.get_dict(category).cloned().unwrap_or_default();
+        named.insert(doc.intern(&name), object);
+        resources.insert(category, Object::Dict(named));
+    }
+    resources
+}
+
 impl Look {
     /// Makes `object` a resource of the appearance, under `name` in
     /// `category`.
@@ -284,13 +307,7 @@ impl Look {
                 Object::Int(0),
             ]),
         );
-        let mut resources = Dict::new();
-        for (category, name, object) in self.resources {
-            let category = doc.intern(category);
-            let mut named = resources.get_dict(category).cloned().unwrap_or_default();
-            named.insert(doc.intern(&name), object);
-            resources.insert(category, Object::Dict(named));
-        }
+        let resources = resources_of(doc, self.resources);
         dict.insert(Name::RESOURCES, Object::Dict(resources));
 
         Drawn {

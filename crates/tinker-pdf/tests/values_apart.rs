@@ -31,13 +31,13 @@ use tinker_pdf::thumbnails::{self, ThumbnailOptions};
 use tinker_pdf::typeset::{TextFont, TextStyle};
 use tinker_pdf::write::{ContentPolicy, Standard14Programs};
 use tinker_pdf::{
-    annotate, clean, impose, outline_text, redact, structure, trim, write, BilevelCodec, Bitmap,
-    ContinuousCodec, Date, Dict, Document, DocumentEditor, ExportOptions, FieldKind, FlattenPolicy,
-    HtmlBox, ImagePolicy, ImageRecoding, InferenceOptions, LayerBase, LayerEntry, LayerMembership,
-    LayerPolicy, MarkInfo, MathOptions, Merge, MergeOptions, Name, NewField, NewFieldKind,
-    NewLayerConfiguration, ObjRef, Object, OpenOptions, PageArrangement, PageMode, PageTransition,
-    Rect, RenderOptions, Sanitise, SaveOptions, SvgOptions, TableOptions, TableSource,
-    TransitionStyle, VisualOptions, WriteMode, WriteOptions,
+    annotate, clean, field_flags, impose, outline_text, redact, structure, trim, write,
+    BilevelCodec, Bitmap, ContinuousCodec, Date, Dict, Document, DocumentEditor, ExportOptions,
+    Field, FieldKind, FlattenPolicy, HtmlBox, ImagePolicy, ImageRecoding, InferenceOptions,
+    LayerBase, LayerEntry, LayerMembership, LayerPolicy, MarkInfo, MathOptions, Merge,
+    MergeOptions, Name, NewField, NewFieldKind, NewLayerConfiguration, ObjRef, Object, OpenOptions,
+    PageArrangement, PageMode, PageTransition, Rect, RenderOptions, Sanitise, SaveOptions,
+    SvgOptions, TableOptions, TableSource, TransitionStyle, VisualOptions, WriteMode, WriteOptions,
 };
 use tinker_pdf_cos::form::needs_appearances;
 use written_support::Handed;
@@ -1116,6 +1116,14 @@ const EDITS: &[Edit] = &[
             });
         }
         done.push(told(&editor.recalculate().map(|done| done.changed)));
+        done.join("\n")
+    }),
+    ("fill a field of rich text", |document, editor| {
+        let is_rich = |field: &&Field| field.flags & field_flags::RICH_TEXT != 0;
+        let fields = document.form_fields();
+        let rich = "<body><p>o<b>u</b>t</p></body>";
+        let fill = |field: &Field| told(&editor.fill_rich_text(&field.name, "out", rich));
+        let done: Vec<String> = fields.iter().filter(is_rich).map(fill).collect();
         done.join("\n")
     }),
     ("reset the form", |_, editor| told(&editor.reset_form())),

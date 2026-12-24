@@ -7,8 +7,8 @@ use std::collections::{HashMap, HashSet};
 
 use super::{without, Applied, DocumentEditor};
 use crate::appearance::{
-    self, operator, ButtonFace, ButtonStyle, FieldBorderStyle, FieldBox, FieldLook, Icon, Rows,
-    FILLING,
+    self, operator, ButtonFace, ButtonStyle, Drawn, FieldBorderStyle, FieldBox, FieldLook, Icon,
+    RichText, Rows, FILLING,
 };
 use crate::build::{number, FormXObject};
 use crate::dest::FieldSelection;
@@ -18,7 +18,7 @@ use crate::object::{Dict, ObjRef, Object, PdfString};
 use crate::pages::Rect;
 use crate::resolve::Resolve;
 use crate::text_string::{decode_text_string, encode_text_string};
-use crate::write::{write_own_real, written_real, StreamData};
+use crate::write::{write_own_real, written_real};
 use crate::{fill, form};
 
 /// Why a field could not be filled at all (12.7.4.3).
@@ -301,7 +301,7 @@ impl DocumentEditor {
         writer: Writer,
     ) -> Result<Vec<SkippedWidget>, FillError> {
         let field = self.fields().into_iter().find(|f| f.name == name);
-        self.write_in(&field.ok_or(FillError::NoSuchField)?, value, writer)
+        self.write_in(&field.ok_or(FillError::NoSuchField)?, value, None, writer)
     }
 
     /// [`DocumentEditor::fill_field`] of `field`, one of [`DocumentEditor::fields`], or
@@ -324,7 +324,7 @@ impl DocumentEditor {
         writer: Writer,
     ) -> Result<Vec<SkippedWidget>, FillError> {
         match given {
-            Given::Value(value) => self.write_in(field, value, writer),
+            Given::Value(value) => self.write_in(field, value, None, writer),
             Given::Options(places) => self.select_in(field, places),
         }
     }
@@ -391,11 +391,13 @@ impl DocumentEditor {
         String::from_utf8(self.doc.name_bytes(state)?.to_vec()).ok()
     }
 
-    /// [`DocumentEditor::write_field`] of a field that is at hand.
+    /// [`DocumentEditor::write_field`] of a field that is at hand, with `rich` for what it
+    /// says richly where that is more than its value.
     fn write_in(
         &mut self,
         field: &form::Field,
         value: &str,
+        rich: Option<&str>,
         writer: Writer,
     ) -> Result<Vec<SkippedWidget>, FillError> {
         if writer == Writer::User && is_ticked(field) {
@@ -420,7 +422,13 @@ impl DocumentEditor {
         );
         // What `/I` said was selected is not what is there now.
         let mut dict = without(&dict, self.intern(b"I"));
-        self.say_rich(&mut dict, Some(value), field.flags);
+        match rich {
+            Some(rich) => {
+                let rich = encode_text_string(rich, self.text_version());
+                dict.insert(self.intern(b"RV"), Object::String(rich));
+            }
+            None => self.say_rich(&mut dict, Some(value), field.flags),
+        }
         self.put(field.reference, Object::Dict(dict));
         let skipped = self.regenerate_value(field, value);
         self.clear_need_appearances();
@@ -432,9 +440,10 @@ impl DocumentEditor {
     /// the styles that 12.7.3.4 has. `value` is its characters alone, which are the
     /// field's value.
     ///
-    /// Neither is read here: that `rich` is well-formed, and that `value` is what it
-    /// says, is the caller's. The field is drawn as [`DocumentEditor::fill_field`]
-    /// draws it, `value` in the style of its `/DA`.
+    /// That `value` is what `rich` says is the caller's. The field is drawn as that has it,
+    /// over its default style, by an editor that has somebody to set rich text
+    /// ([`DocumentEditor::set_rich_texts`]); by any other, and where it cannot be set, as
+    /// [`DocumentEditor::fill_field`] draws it, `value` in the style of its `/DA`.
     ///
     /// # Errors
     ///
@@ -452,13 +461,7 @@ impl DocumentEditor {
         if field.kind != form::FieldKind::Text || field.flags & flags::RICH_TEXT == 0 {
             return Err(FillError::ValueRefused);
         }
-        let skipped = self.write_field(name, value, Writer::User)?;
-        if let Some(Object::Dict(mut dict)) = self.get(field.reference) {
-            let rich = encode_text_string(rich, self.text_version());
-            dict.insert(self.intern(b"RV"), Object::String(rich));
-            self.put(field.reference, Object::Dict(dict));
-        }
-        Ok(skipped)
+        self.write_in(&field, value, Some(rich), Writer::User)
     }
 
     /// Has `dict`, that of a field of `flags`, say `value` as a rich text string
@@ -1098,13 +1101,19 @@ impl DocumentEditor {
 
     /// Rewrites a text field's appearance for a value already stored,
     /// returning the widgets it could not draw. A password is as many asterisks
-    /// (12.7.4.3 Table 228).
+    /// (12.7.4.3 Table 228), and what a field of rich text says is as that says it.
     fn regenerate_text(&mut self, field: &form::Field, value: &str) -> Vec<SkippedWidget> {
-        let is_secret = field.kind == form::FieldKind::Text && field.flags & flags::PASSWORD != 0;
+        let has = |flag| field.kind == form::FieldKind::Text && field.flags & flag != 0;
+        let is_secret = has(flags::PASSWORD);
         let masked = is_secret.then(|| "*".repeat(value.chars().count()));
         let value = masked.as_deref().unwrap_or(value);
-        self.draw_widgets(field, |editor, _, place, layout| {
-            fill::text_appearance_in(editor, place, value, layout)
+        let own = self.get(field.reference);
+        let own = own.filter(|_| has(flags::RICH_TEXT) && !is_secret);
+        let rich = own.and_then(|own| RichText::of(self, own.as_dict()?, b"RV"));
+        self.draw_widgets(field, |editor, widget, place, layout| {
+            let rich = rich.as_ref();
+            rich.and_then(|rich| rich.in_field(editor, widget, place, value, layout))
+                .unwrap_or_else(|| fill::text_appearance_in(editor, place, value, layout).into())
         })
     }
 
@@ -1150,7 +1159,8 @@ impl DocumentEditor {
     fn regenerate_list(&mut self, field: &form::Field, first: usize) -> Vec<SkippedWidget> {
         self.draw_widgets(field, |editor, _, place, layout| {
             let rows = Rows::of(editor, place, &field.options, layout);
-            rows.draw(editor, &field.options, &field.selected, first)
+            let stream = rows.draw(editor, &field.options, &field.selected, first);
+            stream.into()
         })
     }
 
@@ -1158,7 +1168,7 @@ impl DocumentEditor {
     /// widgets it could not draw.
     fn regenerate_box(&mut self, field: &form::Field) -> Vec<SkippedWidget> {
         self.draw_widgets(field, |editor, _, place, _| {
-            fill::empty_appearance_in(editor, place)
+            fill::empty_appearance_in(editor, place).into()
         })
     }
 
@@ -1166,7 +1176,7 @@ impl DocumentEditor {
     /// returning those it could not draw.
     fn regenerate_face(&mut self, field: &form::Field) -> Vec<SkippedWidget> {
         self.draw_widgets(field, |editor, widget, place, layout| {
-            appearance::push_button(editor, place, widget, layout)
+            appearance::push_button(editor, place, widget, layout).into()
         })
     }
 
@@ -1175,16 +1185,15 @@ impl DocumentEditor {
     fn draw_widgets(
         &mut self,
         field: &form::Field,
-        drawn: impl Fn(&DocumentEditor, &Dict, &FieldBox, &fill::TextLayout<'_>) -> StreamData,
+        drawn: impl Fn(&DocumentEditor, &Dict, &FieldBox, &fill::TextLayout<'_>) -> Drawn,
     ) -> Vec<SkippedWidget> {
         let form = FormText::of(self, field);
         let (boxes, skipped) = self.boxes_of(field);
         for widget in boxes {
             let layout = form.layout(&widget.da);
-            let stream = drawn(self, &widget.dict, &widget.place, &layout);
-            let form_ref = self.allocate();
-            self.put_stream(form_ref, stream);
-            self.set_normal_appearance(widget.at, Object::Ref(form_ref));
+            let drawn = drawn(self, &widget.dict, &widget.place, &layout);
+            let form = self.add_drawn(drawn);
+            self.set_normal_appearance(widget.at, Object::Ref(form));
         }
         skipped
     }
@@ -1543,15 +1552,7 @@ impl NewField {
     /// Its `/DS`, the style a rich text string of it has by default (12.7.3.4 Table 225):
     /// what its `/DA` says of the font, the size and the colour.
     fn default_style(&self) -> String {
-        let mut style = "font-family:Helvetica".to_owned();
-        if self.font_size > 0.0 {
-            style.push_str(&format!(";font-size:{}pt", number(self.font_size)));
-        }
-        if let Some(colour) = appearance::rgb_of(&self.look.text) {
-            let [r, g, b] = colour.map(|part| (part * 255.0 + 0.5) as u8);
-            style.push_str(&format!(";color:#{r:02X}{g:02X}{b:02X}"));
-        }
-        style
+        appearance::default_style("Helvetica", self.font_size, &self.look.text)
     }
 
     /// Its `/DA` (12.7.3.3), in the form's default font.

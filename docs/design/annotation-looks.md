@@ -216,7 +216,8 @@ names is fetched, and a link in it is its words.
 4. **A face the editor was given**, as for [plain text](#text).
 
 **A size of nought** in the `/DA`, for text that says none of its own, is the largest whole
-size from twelve down to four at which all of the text is in the box.
+size from twelve down to four at which all of the text is in the box, or no more of it is past
+an edge than is at four.
 
 **Where it cannot be shown**, the plain text beside it is drawn as it is without one, and a
 `WarningKind::RichText` says why: there is no text in it, it cannot be read or not to its
@@ -620,6 +621,20 @@ value up to the first break.
 - A `/DA` that leaves the size open has it be one, from one to twelve units, at which there
   is room for all of the value: the largest at which there is for its own lines, and half a
   unit less until there is for those they are broken into.
+
+**Rich text** (12.7.4.3 Table 228) is set as an annotation's [is](#rich-text), over the
+field's `/DS`, its `/DA` and its `/Q`, in the room that a value has. In a field of several
+lines it is at the head of that room. One of a single line shows the first, which the end of
+a paragraph, a `<br>` or a line feed that is kept ends; it is broken nowhere, and the
+baseline of its largest letters is where a value of their size has its own.
+
+- A `/DA` that leaves the size open, for a text that says none itself, has it be the largest
+  at which all of the text is in the room, or at which the line goes across it: from twelve
+  units, and for a line from no more than the size whose capitals are as high as the room,
+  by halves down to one.
+- One that says what the value does, in the style that the `/DA` has, is drawn as the value.
+  So is one in a comb, or in a field whose `/DA` names a font that writes columns, and one
+  that cannot be set, which the document says of the field.
 
 **A comb** (12.7.4.3 Table 228) has its cells over all of the width of the box, as wide as
 one another and as many as `/MaxLen` says, so they are where a form has printed them. A

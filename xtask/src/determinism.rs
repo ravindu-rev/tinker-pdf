@@ -868,6 +868,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "a_rich_text_is_drawn_the_same_on_every_target",
     },
+    // AN-16.3: a page with two fields that are drawn from their rich text, one of several lines
+    // and one that is a line in the middle of its box: the file it writes, and its pixels.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "rich_fields_are_drawn_the_same_on_every_target",
+    },
     // The bytes of a report of twenty pages made in code, and the pixels of its first
     // chapter: a floated picture, justified text, lists, columns, and a table whose header
     // and footer are on each of its pages.

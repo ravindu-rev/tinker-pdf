@@ -108,7 +108,6 @@ rows. Form JavaScript has its own tier, next.
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
 | AN-16.2c | build | The other looks that show an annotation's words from its `/RC`: a line's caption, which Table 175 has be the text of `/Contents` or of `/RC`, a dimension's (12.5.6.9), and the note in a pop-up's window, which Table 170 has show `/RC`; each with the styles that its text says. | `crates/tinker-pdf-cos/src/appearance/caption.rs`, `crates/tinker-pdf-cos/src/appearance/popup.rs`, `crates/tinker-pdf/src/rich_text/set.rs`, `crates/tinker-pdf/tests/rich_text.rs`, `docs/design/annotation-looks.md`, `docs/features/editing.md` | `rich_captions_and_windows_render_as_their_xhtml`: each fixture renders as the same XHTML laid out by the EPUB path at the place of its caption or in its window, and extracts as written, in both builds. | AN-16.2b |
-| AN-16.3 | build | Rich-text fields: a field with the rich-text flag drawn from `/RV` and `/DS` the same way. | `crates/tinker-pdf/src/rich_text.rs` (new), `crates/tinker-pdf-cos/src/fill.rs`, `crates/tinker-pdf/tests/rich_text.rs` (new), `docs/features/forms.md` | `rich_fields_render_as_their_xhtml`: each fixture renders as the same XHTML laid out at the widget's box. | AN-16.2b |
 
 ## AN-17 — Signature fields through the form layer
 

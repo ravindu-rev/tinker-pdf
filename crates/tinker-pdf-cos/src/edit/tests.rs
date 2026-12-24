@@ -2536,6 +2536,124 @@ fn a_text_field_takes_its_value_as_its_flags_say() {
     check(&editor, 6, [&made, &None]);
 }
 
+/// What whoever sets an editor's rich text is asked for is what a field of it shows (12.7.4.3
+/// Table 228): in the room of its widget, over what its `/DA` and its `/Q` say, several lines
+/// from the foot of the page that they are set on and one by where its letters are on that.
+#[test]
+fn a_field_shows_its_rich_text_as_it_is_set() {
+    use crate::appearance::{OneLine, RichTextFault};
+    use form::flags::{COMB, MULTILINE, PASSWORD, RICH_TEXT};
+
+    let mut editor = DocumentEditor::new(document(1));
+    editor.set_rich_texts(Arc::new(OneLine));
+    let mut made = Vec::new();
+    for (name, high, size, flags) in [
+        ("lines", 50.0, 9.5, MULTILINE),
+        ("line", 50.0, 9.5, 0),
+        ("lines of any size", 50.0, 0.0, MULTILINE),
+        ("a line of any size", 14.0, 0.0, 0),
+        ("password", 50.0, 9.5, PASSWORD),
+        ("comb", 50.0, 9.5, COMB),
+    ] {
+        let kind = NewFieldKind::Text {
+            page: 0,
+            rect: Rect {
+                x0: 10.0,
+                y0: 10.0,
+                x1: 200.0,
+                y1: 10.0 + high,
+            },
+            value: None,
+            max_len: Some(20),
+        };
+        let mut field = NewField::new(name, kind);
+        field.flags = RICH_TEXT | flags;
+        field.font_size = size;
+        field.look.text = vec![1.0, 0.5, 0.0];
+        made.push(editor.add_field(&field).expect("a field is made"));
+        assert_eq!(editor.fill_rich_text(name, "Plain", "Rich"), Ok(Vec::new()));
+    }
+    let faults = |editor: &DocumentEditor| -> Vec<(Option<ObjRef>, RichTextFault)> {
+        let warnings = editor.document().warnings().into_iter();
+        let of_rich_text = warnings.filter_map(|warning| match warning.kind {
+            WarningKind::RichText(fault) => Some((warning.object, fault)),
+            _ => None,
+        });
+        of_rich_text.collect()
+    };
+    // What is not as a text says, of each that is shown, and the one that is in cells.
+    let styles = made[..4]
+        .iter()
+        .map(|field| (Some(*field), RichTextFault::Styles(1)));
+    let mut told: Vec<_> = styles.collect();
+    told.push((Some(made[5]), RichTextFault::Unset));
+    assert_eq!(faults(&editor), told);
+
+    let saved = reopen(&editor, WriteMode::Incremental);
+    let look = |name: &str| look_of(&saved, &field_named(&saved, name));
+    let asked = |size: &str| {
+        format!("(Rich|font-family:Helvetica{size};color:#FF8000|None|Helv Helvetica false false|")
+    };
+    for (name, foot, says) in [
+        ("lines", "2", "[9.5] [1.0, 0.5, 0.0] 0 Broken|186 46) Tj"),
+        ("line", "23.28", "[9.5] [1.0, 0.5, 0.0] 0 One|186 46) Tj"),
+    ] {
+        let look = look(name);
+        let start = format!("/Tx BMC\nq\n2 2 186 46 re\nW n\n1 0 0 1 2 {foot} cm\n");
+        assert!(look.contains(&start), "{look}");
+        assert!(look.contains(&(asked(";font-size:9.5pt") + says)), "{look}");
+        assert!(look.ends_with("Q\nEMC\n"), "{look}");
+    }
+    // A size that is open is by halves from the most that there is room for.
+    for (name, sizes) in [
+        (
+            "lines of any size",
+            ["[12.0, 11.5, 11.0, ", "2.0, 1.5, 1.0]"],
+        ),
+        ("a line of any size", ["[7.19", ", 1.0]"]),
+    ] {
+        let look = look(name);
+        let (_, tried) = look.split_once(&asked("")).expect("it is asked for");
+        assert!(tried.starts_with(sizes[0]), "{tried}");
+        let (tried, _) = tried.split_once(" [1.0, 0.5, 0.0]").expect("its colour");
+        assert!(tried.ends_with(sizes[1]), "{tried}");
+    }
+    assert!(look("password").contains("(*****) Tj"));
+    assert_eq!(look("comb").matches(") Tj").count(), "Plain".len());
+
+    // The font that it is set in comes with the look.
+    let widget = saved
+        .get(field_named(&saved, "line").widgets[0])
+        .expect("the widget");
+    let looks = widget.as_dict().expect("one").get_dict(saved.intern(b"AP"));
+    let form = looks
+        .and_then(|looks| looks.get(saved.intern(b"N")))
+        .cloned();
+    let mut found = saved.resolve(&form.expect("a look"));
+    for key in [&b"Resources"[..], b"Font", b"F0", b"BaseFont"] {
+        let dict = found.as_dict().cloned().expect("a dictionary");
+        found = saved.resolve_key(&dict, saved.intern(key));
+    }
+    let named = found.as_name().and_then(|name| saved.name_bytes(name));
+    assert_eq!(named.as_deref(), Some(&b"Helvetica"[..]));
+
+    // What says no more than the value does is drawn as that, and so is one with nothing in it.
+    assert_eq!(editor.fill_field("lines", "Plain"), Ok(Vec::new()));
+    assert_eq!(
+        editor.fill_rich_text("line", "Plain", "none"),
+        Ok(Vec::new())
+    );
+    let saved = reopen(&editor, WriteMode::Incremental);
+    for name in ["lines", "line"] {
+        let look = look_of(&saved, &field_named(&saved, name));
+        assert!(look.contains("(Plain) Tj") && !look.contains('|'), "{look}");
+    }
+    told.push((Some(made[1]), RichTextFault::Empty));
+    assert_eq!(faults(&editor), told);
+    assert_eq!(editor.fill_rich_text("lines", "", "none"), Ok(Vec::new()));
+    assert_eq!(faults(&editor), told);
+}
+
 /// An empty signature field is drawn as its box, where it has one, and the form says that it
 /// has a signature field whatever else its `/SigFlags` say (12.7.2 Table 219).
 #[test]

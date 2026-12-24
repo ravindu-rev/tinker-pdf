@@ -3,7 +3,6 @@
 use crate::object::Dict;
 use crate::pages::Rect;
 use crate::resolve::Resolve;
-use crate::warn::WarningKind;
 
 use super::border::Border;
 use super::cloud::Cloud;
@@ -13,7 +12,7 @@ use super::entries::{
 use super::extent::{painted, Extent};
 use super::line::{ending, Ending};
 use super::paint::{boxed, op, set_up, Paint};
-use super::rich::{RichText, RichTextFault};
+use super::rich::RichText;
 use super::text::{default_appearance, has_words, size_for, DefaultAppearance, Quadding, Setting};
 use super::track::Track;
 use super::typeface::{Line, Typeface};
@@ -66,7 +65,7 @@ pub(super) fn free_text(
     // Only a `/DA` says what plain text is set in.
     let has_plain = !da.is_null();
     let rich = RichText::of(doc, annotation, b"RC");
-    let rich = rich.filter(|rich| !(has_plain && rich.is_plain(&contents)));
+    let rich = rich.filter(|rich| !(has_plain && rich.is_plain(&contents, "")));
     let da = if has_plain || rich.is_none() {
         default_appearance(&da.as_string()?.bytes)?
     } else {
@@ -135,14 +134,15 @@ pub(super) fn free_text(
     let inner = border.inside(around, 2.0);
     let (width, height) = (inner.x1 - inner.x0, inner.y1 - inner.y0);
     if let Some(rich) = rich.filter(|_| width > 0.0 && height > 0.0) {
-        match rich.draw(&face, &da, quadding, inner, look) {
-            Ok(()) => return Some(()),
-            // As much text as there is beside it.
-            Err(RichTextFault::Empty) if !has_words(&contents) => {}
-            Err(fault) => {
-                let fault = WarningKind::RichText(fault);
-                doc.document().warn_once(None, fault);
-            }
+        let setting = Setting {
+            face: &face,
+            size: da.size,
+            color: da.color,
+            quadding,
+        };
+        if let Some(set) = rich.in_a_box(&contents, &setting, inner, &mut look.objects) {
+            set.write(look);
+            return Some(());
         }
         if !has_plain {
             return None;

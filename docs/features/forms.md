@@ -109,8 +109,14 @@ on, those that are selected on bands, and takes any number of them at once with
   reset, with a paragraph for each line. `DocumentEditor::fill_rich_text` takes a rich
   text string that the caller has made, beside the characters of it.
   `Field::rich_value` and `Field::default_style` read the two, which `rich_text` has the
-  elements and the styles of ([editing](editing.md)). What is drawn is the value, in the
-  one style of the `/DA`.
+  elements and the styles of ([editing](editing.md)). What is drawn is the rich text, as
+  the same XHTML is laid out in the box of the widget, over what the `/DS` and the `/DA`
+  say (`rich_fields_render_as_their_xhtml`, [the
+  design](../design/annotation-looks.md#a-fields-widget)). One that says what the value does
+  and no more, as those are that are written for a value, is drawn as that, and so is one
+  that cannot be set, which `WarningKind::RichText` says of the field
+  (`a_rich_field_that_cannot_be_set_says_its_value`). An editor made of `tinker_pdf_cos`
+  alone reads no markup, and draws the value.
 
 **A signature field** (`NewFieldKind::Signature`, 12.7.4.5) is a place to sign. It is made
 without a value and drawn with nothing in its box, and `save_signed` signs it where
@@ -787,10 +793,10 @@ more than one surface under one total. `page_templates()` lists the document's
 
 Mutation goes through `Document::editor()`, a `DocumentEditor`:
 `add_field`, `add_fields`, `unique_field_name`, `spawn_page`, which answers a
-`SpawnedPage` or a `SpawnError`, `fill_field`, `set_field_values`, `set_field_value`,
-`set_checkbox`, `select_radio`, `select_options`, `fill_rich_text`, `reset_form`,
-`reset_fields`, `perform`, `transaction`, `recalculate`,
-and `set_calculated_values` for a host that computes values itself.
+`SpawnedPage` or a `SpawnError`, `fill_field`, `fill_rich_text`, `set_field_values`,
+`set_field_value`, `set_checkbox`, `select_radio`, `select_options`, `reset_form`,
+`reset_fields`, `perform`, `transaction`, `recalculate`, and `set_calculated_values` for a
+host that computes values itself.
 `add_field` takes a `NewField` — a fully qualified name, a `NewFieldKind`
 (`Text`, `Checkbox`, `Radio` with its `RadioButton`s, `Choice`, `ListBox` and
 `ComboBox` with their `ChoiceOption`s, `PushButton` with its `ButtonFace`, `Signature`)
@@ -921,6 +927,7 @@ let bytes = editor.save(&WriteOptions::default());
 | Creating a field whose flags decide a different kind, or a list box marked editable | `AddFieldError::FlagsContradictKind` | Radio, Pushbutton, Combo and Edit are what `NewFieldKind` says, and a second answer to that question is a field that reads back as something else | — |
 | Creating a comb without a greatest length, or one that is multiline, a password or a file's name | `AddFieldError::FlagsContradictKind` | 12.7.4.3 Table 228 has the flag on no other field, and a reader is free to draw such a one as no comb | — |
 | A rich text string that is given to a field of plain text | `FillError::ValueRefused` | `/RV` says a value only where the field's flags have it be rich text (12.7.3.4), so nothing would show it | — |
+| Drawing the rich text of a comb, or of a field whose `/DA` names a font that writes columns | `WarningKind::RichText` with `RichTextFault::Unset` against the field, and its value is drawn | a comb has a cell for each character and a column none for lines, and XHTML is laid out in lines | 12.7.4.3 |
 | Creating a list box that starts with an option it does not have, or with several where it takes one | `AddFieldError::SelectionUnusable` | a value that names no option reads back as one that was never chosen | — |
 | A button export value that is empty, `Off`, repeated, or not a name | `AddFieldError::ExportUnusable` | 12.7.4.2.3 reserves `Off`, and two buttons answering to one state are one button | — |
 | XFDF beyond the commonly documented core, and FDF beyond `/Fields` and `/F` — annotations, page templates, JavaScript, appearances, flags, rich text | `FormDataWarning::NotRead`, naming the key or element and the field | ISO 19444-1 was not available to this build, and a skipped construct would read as one that was not there | — |
@@ -1011,6 +1018,14 @@ are seen and that are not, filled, signed and reset; and names made of a prefix 
 depth of the hierarchy, each the smallest that is free. `determinism.rs` has a page with a
 field of every type, each named from a prefix, and holds its file and its pixels to one hash
 on every target.
+
+`crates/tinker-pdf/tests/rich_text.rs` draws fields of rich text, of several lines and of one,
+and holds each page to one on which the same XHTML is laid out by itself, in the room that a
+value has or as one line in the middle of that: `rich_fields_render_as_their_xhtml`.
+`a_rich_field_with_no_size_is_as_large_as_its_box_has_it` works the size out by laying the
+text out at each, `a_rich_field_is_in_the_box_that_its_widget_has` has a border, a ground and
+a turn round one, and `a_rich_field_that_cannot_be_set_says_its_value` holds what is drawn
+then to the look of a field of plain text.
 
 `crates/tinker-pdf/tests/form_data.rs` covers the exchange: export then
 import reproduces every terminal field's value,

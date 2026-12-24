@@ -11,10 +11,12 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use tinker_pdf_cos::appearance::{
-    nearest_standard, RichTextAsked, RichTextFault, RichTextSet, RichTexts, StandInAsked,
+    nearest_standard, RichTextAsked, RichTextFault, RichTextLine, RichTextLines, RichTextSet,
+    RichTexts, StandInAsked,
 };
 use tinker_pdf_cos::build::DocumentBuilder;
-use tinker_pdf_css::property::{FontFamily, FontStyle};
+use tinker_pdf_css::cascade::ComputedStyle;
+use tinker_pdf_css::property::{Display, FontFamily, FontStyle, WhiteSpace};
 use tinker_pdf_font::{face_of, glyph_name_for_char, Cff, Sfnt};
 use tinker_pdf_layout::grapheme::Units;
 use tinker_pdf_layout::TextRun;
@@ -49,25 +51,24 @@ impl RichTexts for Setter {
         }
         let limits = Limits::DEFAULT;
         let mut text = Text::read(asked, &limits)?;
-        let mut sizes = asked.sizes.iter().copied();
-        let size = sizes.next().ok_or(RichTextFault::Unset)?;
-        let mut composed = text.composed(size, &limits)?;
+        let (size, smaller) = asked.sizes.split_first().ok_or(RichTextFault::Unset)?;
+        let mut composed = text.composed(*size, &limits)?;
         if text.stand_in(asked, &composed.undrawn())? {
-            composed = text.composed(size, &limits)?;
+            composed = text.composed(*size, &limits)?;
             if let Some((run, at)) = composed.undrawn().first() {
                 return Err(RichTextFault::Undrawn(first_of(run, at)));
             }
         }
-        for smaller in sizes {
-            if composed.overflow().iter().all(|past| *past <= NEAR) {
-                break;
-            }
-            composed = text.composed(smaller, &limits)?;
+        if let Some(shrunk) = text.shrunk(&composed, smaller, &limits)? {
+            composed = shrunk;
         }
+        // What it says may all be in what is not shown.
+        let (baseline, size) = composed.first_line().ok_or(RichTextFault::Empty)?;
         let mut builder = DocumentBuilder::new();
         let laid = composed.write(&mut DataUrls(&text.faces), &mut builder, &limits);
         Ok(RichTextSet {
             faults: faults_of(&text.warnings, text.unstretched(), &laid.warnings),
+            first: RichTextLine { baseline, size },
             page: builder.finish(),
         })
     }
@@ -78,6 +79,8 @@ struct Text<'d> {
     dom: Dom,
     /// What each element of it asks for its letters.
     asks: Vec<Ask>,
+    /// The white space that each element is given, where the text is set on one line.
+    white_space: Vec<&'static str>,
     faces: Faces<'d>,
     /// The style sheet, but for the faces and the size.
     sheet: String,
@@ -121,8 +124,19 @@ impl<'d> Text<'d> {
         }
         let page = (asked.width, asked.height);
         let styled = epub::styled(&mut NoResources, NAME, dom, &on(page, &sheet), limits);
-        let reading = styled.map_err(|_| RichTextFault::Unset)?;
+        let mut reading = styled.map_err(|_| RichTextFault::Unset)?;
         warn_of_sheets(&reading, &counted, &mut warnings);
+        let mut white_space = Vec::new();
+        if asked.lines == RichTextLines::One {
+            let styles = &reading.styles.styles;
+            if !cut_to_a_line(&mut reading.dom, styles) {
+                return Err(RichTextFault::Empty);
+            }
+            white_space.extend(styles.iter().map(|style| match style.white_space {
+                WhiteSpace::Pre | WhiteSpace::PreWrap => "pre",
+                WhiteSpace::Normal | WhiteSpace::NoWrap | WhiteSpace::PreLine => "nowrap",
+            }));
+        }
         let asks = asks_of(&reading, &stretches);
         let mut faces = Faces {
             form: FormFonts::of(asked.doc, asked.font),
@@ -136,6 +150,7 @@ impl<'d> Text<'d> {
         Ok(Text {
             dom: reading.dom,
             asks,
+            white_space,
             faces,
             sheet,
             page,
@@ -157,6 +172,10 @@ impl<'d> Text<'d> {
             }
             lists.push(list);
         }
+        for (node, white_space) in dom.nodes.iter_mut().zip(&self.white_space) {
+            let style = node.style.get_or_insert_with(String::new);
+            *style += &format!(";white-space:{white_space}!important");
+        }
         let mut author = format!("{}html{{font-size:{size}pt}}", self.sheet);
         self.faces.declare(&mut author);
         let mut resources = DataUrls(&self.faces);
@@ -166,6 +185,57 @@ impl<'d> Text<'d> {
         match composed.defect() {
             Some(_) => Err(RichTextFault::Unset),
             None => Ok(composed),
+        }
+    }
+
+    /// Whether it is set as one line.
+    fn is_one_line(&self) -> bool {
+        !self.white_space.is_empty()
+    }
+
+    /// How far `composed`, it laid out, goes past the left, the right, the foot and the head of
+    /// its box. How high one line is alters nothing of where it is.
+    fn past(&self, composed: &Composed) -> [f64; 4] {
+        let [left, foot, right, top] = composed.overflow();
+        let (foot, top) = match self.is_one_line() {
+            true => (0.0, 0.0),
+            false => (foot, top),
+        };
+        [left, right, foot, top].map(|past| past.max(NEAR))
+    }
+
+    /// It laid out at the first of `sizes`, the larger before the smaller, at which all of it is
+    /// in its box, or no more of it is past an edge than at the last. `None` where that is so
+    /// of `composed`, which it is at a size before those.
+    fn shrunk(
+        &self,
+        composed: &Composed,
+        sizes: &[f64],
+        limits: &Limits,
+    ) -> Result<Option<Composed>, RichTextFault> {
+        let now = self.past(composed);
+        let Some((last, mut between)) = sizes.split_last().filter(|_| now != [NEAR; 4]) else {
+            return Ok(None);
+        };
+        let mut found = self.composed(*last, limits)?;
+        let least = self.past(&found);
+        let is_as_good =
+            |past: [f64; 4]| past.iter().zip(least).all(|(past, least)| *past <= least);
+        if is_as_good(now) {
+            return Ok(None);
+        }
+        loop {
+            let (larger, rest) = between.split_at(between.len() / 2);
+            let Some((size, smaller)) = rest.split_first() else {
+                return Ok(Some(found));
+            };
+            let at_size = self.composed(*size, limits)?;
+            if is_as_good(self.past(&at_size)) {
+                found = at_size;
+                between = larger;
+            } else {
+                between = smaller;
+            }
         }
     }
 
@@ -265,6 +335,84 @@ fn clear_blank_paragraphs(dom: &mut Dom) {
         }
         has_none[at] = is_none;
     }
+}
+
+/// Leaves of `dom`, whose elements are of `styles`, what is on its first line, and says whether
+/// there is any text in that.
+///
+/// A line is ended by a `<br>`, by a line feed where they are kept, by the end of a paragraph,
+/// and, once there is something on it, by the edge of anything else that is not set in a line.
+fn cut_to_a_line(dom: &mut Dom, styles: &[ComputedStyle]) -> bool {
+    const PICTURES: [&str; 4] = ["img", "image", "svg", "math"];
+    let is_set_in_a_line = |element: usize| {
+        let display = styles.get(element).map(|style| style.display);
+        matches!(
+            display,
+            Some(
+                Display::Inline
+                    | Display::InlineBlock
+                    | Display::InlineFlex
+                    | Display::InlineMath
+                    | Display::None
+            )
+        )
+    };
+    let is_there = |element: usize| {
+        let style = styles.get(element);
+        style.is_some_and(|style| style.display != Display::None)
+    };
+    let (mut has_begun, mut has_text) = (false, false);
+    // Each element that is open, and which of what is in it is next.
+    let mut open: Vec<(usize, usize)> = dom.root.map(|root| (root, 0)).into_iter().collect();
+    while let Some((element, next)) = open.last().copied() {
+        let Some(node) = dom.nodes.get(element) else {
+            break;
+        };
+        match node.children.get(next) {
+            None => {
+                let is_paragraph = node.name == "p";
+                open.pop();
+                if is_paragraph || (has_begun && !is_set_in_a_line(element)) {
+                    break;
+                }
+            }
+            Some(Child::Text(text)) => {
+                let keeps = styles.get(element).map(|style| style.white_space);
+                let keeps_feeds = !matches!(keeps, Some(WhiteSpace::Normal | WhiteSpace::NoWrap));
+                let end = text.find('\n').filter(|_| keeps_feeds);
+                let line = text.get(..end.unwrap_or(text.len())).unwrap_or_default();
+                has_begun |= line.bytes().any(|byte| !byte.is_ascii_whitespace());
+                has_text |= line.chars().any(|c| !c.is_whitespace());
+                open.last_mut().into_iter().for_each(|(_, next)| *next += 1);
+                if let Some(end) = end {
+                    let node = dom.nodes.get_mut(element);
+                    let text = node.and_then(|node| node.children.get_mut(next));
+                    if let Some(Child::Text(text)) = text {
+                        text.truncate(end);
+                    }
+                    break;
+                }
+            }
+            Some(Child::Element(inner)) => {
+                let inner = *inner;
+                let name = dom.nodes.get(inner).map_or("", |node| node.name.as_str());
+                if name == "br" || (has_begun && !is_set_in_a_line(inner)) {
+                    break;
+                }
+                has_begun |= PICTURES.contains(&name);
+                open.last_mut().into_iter().for_each(|(_, next)| *next += 1);
+                if is_there(inner) {
+                    open.push((inner, 0));
+                }
+            }
+        }
+    }
+    for (element, next) in open {
+        if let Some(node) = dom.nodes.get_mut(element) {
+            node.children.truncate(next);
+        }
+    }
+    has_text
 }
 
 fn asks_of(reading: &Reading, stretches: &[FontStretch]) -> Vec<Ask> {

@@ -38,7 +38,7 @@ use crate::write::{write_name, StreamData};
 /// this build does not understand still comes out right. The `Tf` operands
 /// must be removed as *tokens*: dropping bytes leaves a stray number on the
 /// stack, and the next operator consumes the wrong one.
-fn operators(da: &[u8]) -> (Vec<u8>, f64, Vec<u8>) {
+pub(crate) fn operators(da: &[u8]) -> (Vec<u8>, f64, Vec<u8>) {
     let tokens: Vec<Vec<u8>> = da
         .split(|b| b.is_ascii_whitespace())
         .filter(|t| !t.is_empty())
@@ -1458,7 +1458,7 @@ pub(crate) fn headed(quadding: i64, room: Rect, length: f64) -> f64 {
 }
 
 /// The baseline of a line by itself in the middle of `room`, by its capitals.
-fn middle_baseline(room: Rect, size: f64) -> f64 {
+pub(crate) fn middle_baseline(room: Rect, size: f64) -> f64 {
     (room.y0 + room.y1 - size * CAPITAL) / 2.0
 }
 
@@ -1538,7 +1538,7 @@ fn used_of<R: Resolve + ?Sized>(doc: &R, defaults: &Dict, content: &[u8]) -> Dic
 
 /// Wraps a field's operators in the form XObject that carries them, in the box of its
 /// widget, with what they use of `resources`, the form's `/DR`.
-fn finish_appearance<R: Resolve + ?Sized>(
+pub(crate) fn finish_appearance<R: Resolve + ?Sized>(
     doc: &R,
     place: &FieldBox,
     content: Vec<u8>,

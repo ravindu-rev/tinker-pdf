@@ -5,8 +5,10 @@
 //! ([`crate::edit::DocumentEditor::set_rich_texts`]), and where it has nobody, or a text
 //! is one that they cannot set, the plain text beside it is what the look shows.
 
+use crate::build::number;
 use crate::copy::{Copies, CopyInto};
 use crate::doc::CosDocument;
+use crate::fill::{colour_of, finish_appearance, middle_baseline, operators, TextLayout};
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::page_content::{PageContent, INITIAL};
@@ -15,11 +17,13 @@ use crate::resolve::Resolve;
 use crate::warn::WarningKind;
 use crate::write::{StreamData, Written};
 
+use super::entries::rgb_of;
+use super::field::FieldBox;
 use super::own::Objects;
 use super::paint::{boxed, op};
-use super::text::{DefaultAppearance, Quadding, SIZES};
+use super::text::{has_words, paragraphs, Quadding, Setting, CAPITAL, SIZES};
 use super::typeface::Typeface;
-use super::Look;
+use super::{resources_of, Drawn, Look};
 
 /// The least side of a box that a text is set in, in points.
 const LEAST_SIDE: f64 = 1.0;
@@ -58,17 +62,39 @@ pub struct RichTextAsked<'a> {
     pub italic: bool,
     /// The size that the `/DA` sets, in points; or where it leaves one to be chosen, those
     /// that are tried, the largest first: the first at which all of the text is in the box
-    /// is taken, and otherwise the last.
+    /// is taken, or no more of it is past an edge than at the last.
     pub sizes: &'a [f64],
     /// The colour that the `/DA` sets, in sRGB, each part from 0 to 1.
     pub color: [f64; 3],
     /// The edge that lines keep to, a `/Q`: 0 for the left, 1 for the middle and 2 for the
     /// right.
     pub quadding: u8,
+    /// How its lines go in the box.
+    pub lines: RichTextLines,
     /// How wide the box is, in points.
     pub width: f64,
     /// How high it is.
     pub height: f64,
+}
+
+/// How the lines of a rich text go in its box.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RichTextLines {
+    /// They are broken where it ends.
+    Broken,
+    /// There is one, as of the text of a field that has no more (12.7.4.3): what is after the
+    /// first is left out, and that is broken nowhere.
+    One,
+}
+
+/// Where a line of a rich text is on the page that it is set on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RichTextLine {
+    /// How far above the foot of the page the baseline of the largest letters on it is, in
+    /// points.
+    pub baseline: f64,
+    /// How large those are.
+    pub size: f64,
 }
 
 /// A rich text that has been set ([`RichTexts::set`]).
@@ -76,6 +102,8 @@ pub struct RichTextAsked<'a> {
 pub struct RichTextSet {
     /// A PDF document whose first page is as large as the box and shows the text in it.
     pub page: Vec<u8>,
+    /// Where the first line of it that has letters is on that page.
+    pub first: RichTextLine,
     /// What of the text is not as it says.
     pub faults: Vec<RichTextFault>,
 }
@@ -198,55 +226,173 @@ impl RichText {
         })
     }
 
-    /// Whether it says no more than `plain` does, the text beside it: it is that as
-    /// [`rich_text_of`] writes it, and nothing is said of its looks.
-    pub(crate) fn is_plain(&self, plain: &str) -> bool {
+    /// Whether it says no more than what is beside it does: it is `plain`, the plain text, as
+    /// [`rich_text_of`] writes it, and nothing is said of its looks but what `style` has, the
+    /// default style that says what the `/DA` does.
+    pub(crate) fn is_plain(&self, plain: &str, style: &str) -> bool {
         // What each version of PDF has of its own is in the start tag.
         let mut versions = [(1, 5), (1, 6), (1, 7)].into_iter();
         let is_it = |version| rich_text_of(plain, version) == self.text;
-        self.default_style.is_empty() && versions.any(is_it)
+        ["", style].contains(&&*self.default_style) && versions.any(is_it)
     }
 
-    /// Draws it in `frame` of `look`, over what `da` says in `face`, against the edge that
-    /// `quadding` has, and cut at the edges.
+    /// It set in `frame` as the text of a look is, over what `setting` says, and cut at the
+    /// edges. A size of nought there is the largest of [`SIZES`] at which all of it is in the
+    /// box. What it is drawn with is added to `objects`.
     ///
-    /// # Errors
-    /// Why it is not drawn. Nothing is then.
-    pub(super) fn draw(
+    /// `None` where it cannot be, and `plain`, the text beside it, is what is to be shown: the
+    /// document says why.
+    pub(super) fn in_a_box(
         &self,
-        face: &Typeface<'_>,
-        da: &DefaultAppearance,
-        quadding: Quadding,
+        plain: &str,
+        setting: &Setting<'_, '_>,
         frame: Rect,
-        look: &mut Look,
-    ) -> Result<(), RichTextFault> {
-        if face.columns() {
-            return Err(RichTextFault::Unset);
-        }
+        objects: &mut Objects,
+    ) -> Option<SetText> {
         let asked = RichTextAsked {
             text: &self.text,
             default_style: &self.default_style,
-            sizes: match da.size {
+            sizes: match setting.size {
                 0.0 => &SIZES,
-                _ => std::slice::from_ref(&da.size),
+                _ => std::slice::from_ref(&setting.size),
             },
-            color: da.color,
-            quadding: match quadding {
+            color: setting.color,
+            quadding: match setting.quadding {
                 Quadding::Left => 0,
                 Quadding::Centred => 1,
                 Quadding::Right => 2,
             },
             width: frame.x1 - frame.x0,
             height: frame.y1 - frame.y0,
-            ..face.rich()
+            ..setting.face.rich()
         };
-        let set = set(&asked, frame, None, &mut look.objects)?;
-        look.out.extend_from_slice(&set.content);
-        for (category, name, object) in set.resources {
-            look.resource(category, &name, object);
-        }
-        Ok(())
+        let set = laid(setting.face, &asked)
+            .and_then(|laid| laid.drawn(asked.doc, frame, frame.y0, None, objects));
+        set.map_err(|fault| tell(asked.doc, None, fault, plain))
+            .ok()
     }
+
+    /// The look of `widget`, one of those of a field that this is the `/RV` of, in its box:
+    /// this where a plain text is set there, over what `layout` says. A field that is not of
+    /// several lines shows the first, in the middle of its box.
+    ///
+    /// There is none where the look is that of `value`, the field's own: where this says no
+    /// more than that does, and where it cannot be set, which is told of the field.
+    pub(crate) fn in_field(
+        &self,
+        doc: &dyn Resolve,
+        widget: &Dict,
+        place: &FieldBox,
+        value: &str,
+        layout: &TextLayout<'_>,
+    ) -> Option<Drawn> {
+        let (font, size, _) = operators(layout.da);
+        let colour = colour_of(layout.da).unwrap_or_else(|| vec![0.0]);
+        let face = Typeface::of(doc, Some(&font), widget).in_columns(value);
+        let over = face.rich();
+        if self.is_plain(value, &default_style(over.base_font, size, &colour)) {
+            return None;
+        }
+        let room = place.room();
+        let (width, height) = (room.x1 - room.x0, room.y1 - room.y0);
+        let one_line = !layout.multiline;
+        let lines = if one_line {
+            RichTextLines::One
+        } else {
+            RichTextLines::Broken
+        };
+        let sizes = match size {
+            0.0 if one_line => halves_from(height * CAPITAL),
+            0.0 => halves_from(SIZES[0]),
+            _ => vec![size],
+        };
+        let asked = RichTextAsked {
+            text: &self.text,
+            default_style: &self.default_style,
+            sizes: &sizes,
+            color: rgb_of(&colour).unwrap_or_default(),
+            quadding: match layout.quadding {
+                1 => 1,
+                2 => 2,
+                _ => 0,
+            },
+            lines,
+            width,
+            height,
+            ..over
+        };
+        let mut objects = Objects::default();
+        let is_comb = layout.comb.is_some_and(|cells| cells > 0);
+        let set = if is_comb {
+            Err(RichTextFault::Unset)
+        } else {
+            laid(&face, &asked).and_then(|laid| {
+                let foot = match lines {
+                    RichTextLines::One => {
+                        middle_baseline(room, laid.first.size) - laid.first.baseline
+                    }
+                    RichTextLines::Broken => room.y0,
+                };
+                laid.drawn(doc, room, foot, layout.field, &mut objects)
+            })
+        };
+        let set = match set {
+            Ok(set) => set,
+            Err(fault) => {
+                let first = paragraphs(value).next().filter(|_| one_line);
+                tell(doc, layout.field, fault, first.unwrap_or(value));
+                return None;
+            }
+        };
+        let mut content = Vec::new();
+        place.draw(&mut content, false);
+        // What a viewer knows the look of a field's value by (12.7.3.3).
+        content.extend_from_slice(b"/Tx BMC\n");
+        content.extend_from_slice(&set.content);
+        content.extend_from_slice(b"EMC\n");
+        let mut form = finish_appearance(doc, place, content, None);
+        let resources = resources_of(doc, set.resources);
+        form.dict.insert(Name::RESOURCES, Object::Dict(resources));
+        Some(Drawn {
+            form,
+            objects: objects.made,
+        })
+    }
+}
+
+/// Has the document say why the rich text of `of` is not what a look shows, where `plain`, which
+/// it shows in its place, has any words: one that has none is no more than there is in that.
+pub(super) fn tell(doc: &dyn Resolve, of: Option<ObjRef>, fault: RichTextFault, plain: &str) {
+    if fault != RichTextFault::Empty || has_words(plain) {
+        let fault = WarningKind::RichText(fault);
+        doc.document().warn_once(of, fault);
+    }
+}
+
+/// The default style (12.7.3.4 Table 225) that says of a text what a `/DA` does: the family of
+/// its font, its size where it has one, and its colour.
+pub(crate) fn default_style(family: &str, size: f64, colour: &[f64]) -> String {
+    let mut style = format!("font-family:{family}");
+    if size > 0.0 {
+        style.push_str(&format!(";font-size:{}pt", number(size)));
+    }
+    if let Some(colour) = rgb_of(colour) {
+        let [r, g, b] = colour.map(|part| (part * 255.0 + 0.5) as u8);
+        style.push_str(&format!(";color:#{r:02X}{g:02X}{b:02X}"));
+    }
+    style
+}
+
+/// The sizes that a field's text is tried at that has none: from `most` down by halves, all
+/// from twelve to one.
+fn halves_from(most: f64) -> Vec<f64> {
+    let mut size = most.clamp(1.0, 12.0);
+    let mut sizes = vec![size];
+    while size > 1.0 {
+        size = (size - 0.5).max(1.0);
+        sizes.push(size);
+    }
+    sizes
 }
 
 /// The text of `value`, a string or a stream of one (7.9.3).
@@ -270,74 +416,107 @@ pub(crate) struct SetText {
     pub(crate) resources: Vec<(&'static [u8], Vec<u8>, Object)>,
 }
 
-/// `asked` as whoever sets rich text for its document sets it, drawn in `frame`, which is
-/// as large as its box, and cut at the edges. What it draws with is added to `objects`, and
-/// what of it is not as it says is told of `of`, the object that has it.
-///
-/// # Errors
-/// Why it cannot be set. Nothing is added then.
-pub(crate) fn set(
-    asked: &RichTextAsked<'_>,
-    frame: Rect,
-    of: Option<ObjRef>,
-    objects: &mut Objects,
-) -> Result<SetText, RichTextFault> {
-    let doc = asked.doc;
-    let sides = [asked.width, asked.height];
-    if !sides.iter().all(|side| *side >= LEAST_SIDE) {
-        return Err(RichTextFault::Unset);
-    }
-    let setter = doc.rich_texts().ok_or(RichTextFault::Unset)?;
-    let RichTextSet { page, faults } = setter.set(asked)?;
-    let source = CosDocument::open(page).map_err(|_| RichTextFault::Unset)?;
-    let page = pages::at(&source, 0).ok_or(RichTextFault::Unset)?;
-
-    let before = objects.made.len();
-    let mut taking = Taking { doc, objects };
-    let mut copies = Copies::default();
-    // A mark of a list is drawn and is no text of it.
-    let drawn = PageContent::drawn(&mut taking, &mut copies, &source, &page, true);
-    let Some(drawn) = drawn else {
-        taking.objects.made.truncate(before);
-        return Err(RichTextFault::Unset);
-    };
-    let mut content = b"q\n".to_vec();
-    boxed(&mut content, frame);
-    content.extend_from_slice(b"W n\n");
-    op(
-        &mut content,
-        &[1.0, 0.0, 0.0, 1.0, frame.x0, frame.y0],
-        b"cm",
-    );
-    // The look has colours and a pen of its own, and the page begins without.
-    content.extend_from_slice(INITIAL);
-    content.extend_from_slice(&drawn.data);
-    content.extend_from_slice(b"\nQ\n");
-    if content.len() > crate::limits::MAX_DECODED_STREAM {
-        taking.objects.made.truncate(before);
-        return Err(RichTextFault::Unset);
-    }
-    let mut resources = Vec::new();
-    for category in CATEGORIES {
-        let named = drawn.resources.get(doc.intern(category));
-        let named = named.and_then(|named| taking.dict(named));
-        for (name, object) in named.iter().flat_map(Dict::iter) {
-            let Some(name) = doc.name_bytes(*name) else {
-                continue;
-            };
-            // What a look is as a whole is said of each graphics state of it, which it is
-            // to be at hand for.
-            let object = match taking.dict(object) {
-                Some(state) if category == b"ExtGState" => Object::Dict(state),
-                _ => object.clone(),
-            };
-            resources.push((category, name.to_vec(), object));
+impl SetText {
+    /// Adds it to `look`.
+    pub(super) fn write(self, look: &mut Look) {
+        look.out.extend_from_slice(&self.content);
+        for (category, name, object) in self.resources {
+            look.resource(category, &name, object);
         }
     }
-    for fault in faults {
-        doc.document().warn_once(of, WarningKind::RichText(fault));
+}
+
+/// A rich text that has been set, and is drawn nowhere yet.
+struct Laid {
+    source: CosDocument,
+    page: pages::Page,
+    first: RichTextLine,
+    faults: Vec<RichTextFault>,
+}
+
+/// `asked`, over what is said in `face`, as whoever sets rich text for its document sets it.
+///
+/// # Errors
+/// Why it cannot be set.
+fn laid(face: &Typeface<'_>, asked: &RichTextAsked<'_>) -> Result<Laid, RichTextFault> {
+    let sides = [asked.width, asked.height];
+    if face.columns() || !sides.iter().all(|side| *side >= LEAST_SIDE) {
+        return Err(RichTextFault::Unset);
     }
-    Ok(SetText { content, resources })
+    let setter = asked.doc.rich_texts().ok_or(RichTextFault::Unset)?;
+    let RichTextSet {
+        page,
+        first,
+        faults,
+    } = setter.set(asked)?;
+    let source = CosDocument::open(page).map_err(|_| RichTextFault::Unset)?;
+    let page = pages::at(&source, 0).ok_or(RichTextFault::Unset)?;
+    Ok(Laid {
+        source,
+        page,
+        first,
+        faults,
+    })
+}
+
+impl Laid {
+    /// It drawn in `frame`, with the foot of its page at `foot`, and cut at the edges. What it
+    /// is drawn with is added to `objects`, and what of it is not as it says is told of `of`,
+    /// the object that has it.
+    ///
+    /// # Errors
+    /// [`RichTextFault::Unset`] where it cannot be. Nothing is added then.
+    fn drawn(
+        self,
+        doc: &dyn Resolve,
+        frame: Rect,
+        foot: f64,
+        of: Option<ObjRef>,
+        objects: &mut Objects,
+    ) -> Result<SetText, RichTextFault> {
+        let before = objects.made.len();
+        let mut taking = Taking { doc, objects };
+        let mut copies = Copies::default();
+        // A mark of a list is drawn and is no text of it.
+        let drawn = PageContent::drawn(&mut taking, &mut copies, &self.source, &self.page, true);
+        let Some(drawn) = drawn else {
+            taking.objects.made.truncate(before);
+            return Err(RichTextFault::Unset);
+        };
+        let mut content = b"q\n".to_vec();
+        boxed(&mut content, frame);
+        content.extend_from_slice(b"W n\n");
+        op(&mut content, &[1.0, 0.0, 0.0, 1.0, frame.x0, foot], b"cm");
+        // The look has colours and a pen of its own, and the page begins without.
+        content.extend_from_slice(INITIAL);
+        content.extend_from_slice(&drawn.data);
+        content.extend_from_slice(b"\nQ\n");
+        if content.len() > crate::limits::MAX_DECODED_STREAM {
+            taking.objects.made.truncate(before);
+            return Err(RichTextFault::Unset);
+        }
+        let mut resources = Vec::new();
+        for category in CATEGORIES {
+            let named = drawn.resources.get(doc.intern(category));
+            let named = named.and_then(|named| taking.dict(named));
+            for (name, object) in named.iter().flat_map(Dict::iter) {
+                let Some(name) = doc.name_bytes(*name) else {
+                    continue;
+                };
+                // What a look is as a whole is said of each graphics state of it, which it is
+                // to be at hand for.
+                let object = match taking.dict(object) {
+                    Some(state) if category == b"ExtGState" => Object::Dict(state),
+                    _ => object.clone(),
+                };
+                resources.push((category, name.to_vec(), object));
+            }
+        }
+        for fault in self.faults {
+            doc.document().warn_once(of, WarningKind::RichText(fault));
+        }
+        Ok(SetText { content, resources })
+    }
 }
 
 /// What a page is drawn with, as it is taken into a look: each object of it as one of the
@@ -425,6 +604,7 @@ pub(super) mod tests {
                 sizes,
                 color,
                 quadding,
+                lines,
                 width,
                 height,
                 ..
@@ -432,7 +612,7 @@ pub(super) mod tests {
             let font = String::from_utf8_lossy(font);
             let line = format!(
                 "{text}|{default_style}|{language:?}|{font} {base_font} {bold} {italic}|{sizes:?} \
-                 {color:?} {quadding}|{width} {height}"
+                 {color:?} {quadding} {lines:?}|{width} {height}"
             );
             let mut builder = DocumentBuilder::new();
             assert!(builder.add_base_font(b"F0", b"Helvetica"));
@@ -449,6 +629,10 @@ pub(super) mod tests {
             crate::written_support::authored("a line of rich text", &page);
             Ok(RichTextSet {
                 page: if text == "broken" { Vec::new() } else { page },
+                first: RichTextLine {
+                    baseline: 1.0,
+                    size: 2.0,
+                },
                 faults: vec![RichTextFault::Styles(1)],
             })
         }
@@ -497,7 +681,7 @@ pub(super) mod tests {
         let drawn = free_text(&editor, &entries).expect("a look");
         let text = content(&drawn);
         let line = "(Rich|color:red|Some\\(\"en-GB\"\\)|F1 Helvetica-BoldOblique true true|[9.0] \
-                    [1.0, 0.0, 0.0] 2|96 46) Tj";
+                    [1.0, 0.0, 0.0] 2 Broken|96 46) Tj";
         assert!(text.contains(line), "{text}");
         assert!(!text.contains("Plain"));
         let start = "q\n12 22 96 46 re\nW n\n1 0 0 1 12 22 cm\n0 g 0 G 1 w";
@@ -575,7 +759,7 @@ pub(super) mod tests {
     fn a_rich_text_needs_no_default_appearance() {
         let editor = editor(true);
         let drawn = free_text(&editor, "/RC (Rich)").expect("a look");
-        let asked = "|Helv Helvetica false false|[12.0] [0.0, 0.0, 0.0] 0|";
+        let asked = "|Helv Helvetica false false|[12.0] [0.0, 0.0, 0.0] 0 Broken|";
         assert!(content(&drawn).contains(asked), "{}", content(&drawn));
         let drawn = free_text(&editor, "/RC (Rich) /DA (/F1 0 Tf)").expect("a look");
         assert!(content(&drawn).contains("|[12.0, 11.0, 10.0, 9.0, 8.0, 7.0, 6.0, 5.0, 4.0] "));

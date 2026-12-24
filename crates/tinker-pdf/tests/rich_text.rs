@@ -4,7 +4,9 @@ mod look_support;
 mod render_support;
 mod written_support;
 
-use look_support::{edited, page_file, stream_object, unlooked, Look, FIRST_OBJECT};
+use look_support::{
+    curvy_objects, edited, page_file, pdf_file, stream_object, unlooked, Look, FIRST_OBJECT,
+};
 use render_support::curvy_font;
 use tinker_pdf::epub::read::{Resources, Unavailable};
 use tinker_pdf::epub::Limits;
@@ -13,8 +15,9 @@ use tinker_pdf::rich_text::{
     FontStretch, RichTextError, RichTextNode, RichTextStyle, RichTextTree, RichTextWarning,
 };
 use tinker_pdf::{
-    Bitmap, Color, Document, DocumentEditor, HtmlBox, LaidHtml, RenderOptions, RichTextFault,
-    TextChar, TextPage, WarningKind, WriteMode, WriteOptions,
+    field_flags, Bitmap, Color, Document, DocumentEditor, FillError, HtmlBox, LaidHtml,
+    RenderOptions, RichTextFault, SkippedWidget, TextChar, TextPage, WarningKind, WriteMode,
+    WriteOptions,
 };
 use written_support::rewritten;
 
@@ -773,4 +776,365 @@ fn a_rich_text_that_cannot_be_set_leaves_the_plain_one() {
         faults,
         [RichTextFault::Styles(2), RichTextFault::Pictures(1)]
     );
+}
+
+/// A field of rich text on a page of its own: what its widget and it have, in which box, and
+/// what it is filled with.
+struct Field {
+    what: &'static str,
+    /// Its flags beside [`field_flags::RICH_TEXT`].
+    flags: i64,
+    rect: [f64; 4],
+    entries: &'static str,
+    value: &'static str,
+    rich: String,
+}
+
+impl Field {
+    /// The page with it on it, filled, and what the document says then of its rich text.
+    fn shown(&self) -> (Document, Vec<RichTextFault>) {
+        self.filled(field_flags::RICH_TEXT, |editor| {
+            editor.fill_rich_text("f", self.value, &self.rich)
+        })
+    }
+
+    /// The page with it on it as one of plain text, filled with its value.
+    fn shown_plainly(&self) -> Document {
+        self.filled(0, |editor| editor.fill_field("f", self.value))
+            .0
+    }
+
+    fn filled(
+        &self,
+        flags: i64,
+        fill: impl FnOnce(&mut DocumentEditor) -> Result<Vec<SkippedWidget>, FillError>,
+    ) -> (Document, Vec<RichTextFault>) {
+        let mut bodies: Vec<Vec<u8>> = vec![
+            b"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [7 0 R] \
+              /DR << /Font << /Cv 4 0 R >> >> >> >>"
+                .to_vec(),
+            b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+            format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Resources << >> \
+                 /Annots [7 0 R] >>",
+                SHEET.0, SHEET.1
+            )
+            .into_bytes(),
+        ];
+        bodies.extend(curvy_objects());
+        let [x0, y0, x1, y1] = self.rect;
+        let field = format!(
+            "<< /Type /Annot /Subtype /Widget /F 4 /FT /Tx /T (f) /Ff {} /Rect [{x0} {y0} {x1} \
+             {y1}] {} >>",
+            self.flags | flags,
+            self.entries
+        );
+        bodies.push(field.into_bytes());
+        let before = Document::open(pdf_file(&bodies)).expect("the fixture opens");
+        let mut editor = before.editor();
+        assert_eq!(fill(&mut editor), Ok(Vec::new()), "{}", self.what);
+        let warnings = before.warnings().into_iter();
+        for warning in warnings.filter(|warning| matches!(warning.kind, WarningKind::RichText(_))) {
+            assert_eq!(warning.object.map(|of| of.num), Some(7), "{}", self.what);
+        }
+        (saved(self.what, &before, &editor), faults(&before))
+    }
+}
+
+/// How far up and how large the first of the largest letters on the page of `document` are.
+fn largest(document: &Document) -> (f64, f64) {
+    let text = document.page(0).expect("the page").text();
+    let mut largest = (0.0, 0.0);
+    for c in text.lines().into_iter().flat_map(|line| &line.chars) {
+        if c.size > largest.1 && !c.text.trim().is_empty() {
+            largest = (c.origin.1, c.size);
+        }
+    }
+    largest
+}
+
+/// `rich` over `style` in `room` as one line by itself is there: with the capitals of its
+/// largest letters as far from the foot of the room as from the head.
+fn in_the_middle(what: &str, rich: &str, style: &str, room: [f64; 4]) -> Document {
+    let style = format!("{style}; white-space: nowrap");
+    let (baseline, size) = largest(&twin(what, &laid(rich, &style, room)));
+    let [x0, y0, x1, y1] = room;
+    let up = (y0 + y1 - 0.72 * size) / 2.0 - baseline;
+    twin(what, &laid(rich, &style, [x0, y0 + up, x1, y1 + up]))
+}
+
+/// The box of a field of several lines, and that of one of one line; and the room that the
+/// text of that is in, two units from the edges.
+const LINES: [f64; 4] = [20.0, 20.0, 220.0, 140.0];
+const LINE: [f64; 4] = [20.0, 60.0, 220.0, 90.0];
+const IN_LINE: [f64; 4] = [22.0, 62.0, 218.0, 88.0];
+
+/// AN-16.3's exit: a field of rich text shows that as the same XHTML is in its widget's box, or
+/// where it is of one line, the first of it in the middle of that, and reads as it says.
+#[test]
+fn rich_fields_render_as_their_xhtml() {
+    let of_two = "<p>One <b>two</b> <span style=\"font-size:15pt;color:#00f\">three</span></p>";
+    let styled = body("") + of_two + "<p>four</p></body>";
+    let first = body("") + of_two + "</body>";
+    for (flags, entries, style, is_drawn) in [
+        // What nothing says is as the `/DA` and the `/Q` have it.
+        (
+            field_flags::MULTILINE,
+            "/DA (/Helv 11 Tf 1 0 0 rg) /Q 1",
+            "font-size: 11pt; font-family: Helvetica; color: #f00; text-align: center",
+            false,
+        ),
+        // The default style is over those.
+        (
+            field_flags::MULTILINE,
+            "/DA (/Helv 11 Tf 1 0 0 rg) /Q 1 \
+             /DS (font:italic 13pt 'Times New Roman';text-align:right;color:green)",
+            "font-size: 13pt; font-family: Times; font-style: italic; color: green; \
+             text-align: right",
+            false,
+        ),
+        // One line is the first, and is broken nowhere.
+        (
+            0,
+            "/DA (/Cv 9 Tf 0 0.4 0.8 rg) /Q 2",
+            "font-size: 9pt; font-family: Curvy, Helvetica; color: rgb(0, 102, 204); \
+             text-align: right",
+            true,
+        ),
+        (
+            0,
+            "/DA (/TiRo 8 Tf 0 g) /DS (font-weight:bold;font-style:italic)",
+            "font-size: 8pt; font-family: Times; font-weight: bold; font-style: italic",
+            false,
+        ),
+    ] {
+        let of_lines = flags == field_flags::MULTILINE;
+        let what = format!("{entries} in {}", if of_lines { "lines" } else { "a line" });
+        let field = Field {
+            what: "a field of rich text",
+            flags,
+            rect: if of_lines { LINES } else { LINE },
+            entries,
+            value: "One two three\nfour",
+            rich: styled.clone(),
+        };
+        let (shown, faults) = field.shown();
+        assert_eq!(faults, [], "{what}");
+        let (twin, reads) = if of_lines {
+            (
+                twin(&what, &laid(&styled, style, INNER)),
+                "One two three four",
+            )
+        } else {
+            (
+                in_the_middle(&what, &first, style, IN_LINE),
+                "One two three",
+            )
+        };
+        holds_to(&what, &shown, &twin, DRAWS_THE_STANDARD_FONTS || is_drawn);
+        set_as(&what, &shown, &twin);
+        assert_eq!(words(&read(&shown)), reads, "{what}");
+        let page = twin.page(0).expect("the page");
+        assert_eq!(read(&shown), page.text().plain_text(), "{what}");
+    }
+}
+
+/// A field whose `/DA` has no size has its rich text be as large as fits, as a plain one is: by
+/// half points from twelve, or from the size whose capitals are as high as a line's room.
+#[test]
+fn a_rich_field_with_no_size_is_as_large_as_its_box_has_it() {
+    let fits = |laid: &LaidHtml| laid.overflow().iter().all(|past| *past < 1e-6);
+    let style = |size: f64| format!("font-size: {size}pt; font-family: Helvetica");
+    let mut sizes = Vec::new();
+    for many in [1, 9, 30] {
+        let words = "As many of these as there are. ".repeat(many);
+        let rich = body("") + &format!("<p>{words}<i>And one</i></p></body>");
+        let field = Field {
+            what: "a field with no size",
+            flags: field_flags::MULTILINE,
+            rect: LINES,
+            entries: "/DA (/Helv 0 Tf 0 g)",
+            value: "As many",
+            rich: rich.clone(),
+        };
+        let halves = (2..=24).rev().map(|half| f64::from(half) / 2.0);
+        let mut laid = halves.map(|size| (size, laid(&rich, &style(size), INNER)));
+        let (size, laid) = laid.find(|(_, laid)| fits(laid)).expect("one fits");
+        let (shown, faults) = field.shown();
+        assert_eq!(faults, []);
+        let what = format!("{many} at {size}");
+        let twin = twin("sized", &laid);
+        holds_to(&what, &shown, &twin, DRAWS_THE_STANDARD_FONTS);
+        set_as(&what, &shown, &twin);
+        sizes.push(size);
+    }
+    assert!(
+        sizes[0] == 12.0 && sizes[1] < 12.0 && sizes[2] < sizes[1],
+        "{sizes:?}"
+    );
+
+    let mut sizes = Vec::new();
+    for (text, height) in [
+        ("Short", 30.0),
+        ("Short", 14.0),
+        ("Far too long to be of its size", 30.0),
+    ] {
+        let rich = body("") + &format!("<p>{}<b>.</b></p></body>", text.repeat(2));
+        let [x0, y0, x1, _] = LINE;
+        let field = Field {
+            what: "a line with no size",
+            flags: 0,
+            rect: [x0, y0, x1, y0 + height],
+            entries: "/DA (/Helv 0 Tf 0 g)",
+            value: "Short",
+            rich: rich.clone(),
+        };
+        let room = [x0 + 2.0, y0 + 2.0, x1 - 2.0, y0 + height - 2.0];
+        let mut size = ((height - 4.0) * 0.72).min(12.0);
+        let is_across = |size| {
+            let style = style(size) + "; white-space: nowrap";
+            let [left, _, right, _] = laid(&rich, &style, room).overflow();
+            left.max(right) < 1e-6
+        };
+        while !is_across(size) {
+            size -= 0.5;
+        }
+        let (shown, faults) = field.shown();
+        assert_eq!(faults, []);
+        let what = format!("{text} at {size}");
+        let twin = in_the_middle("a line with no size", &rich, &style(size), room);
+        holds_to(&what, &shown, &twin, DRAWS_THE_STANDARD_FONTS);
+        set_as(&what, &shown, &twin);
+        sizes.push(size);
+    }
+    assert!(
+        sizes[0] == 12.0 && sizes[1] < 8.0 && sizes[2] < 12.0,
+        "{sizes:?}"
+    );
+}
+
+/// What says its own size is that whatever its box has room for, and what does not is then as
+/// large as it can be: no smaller for a word that is past the edge at any size.
+#[test]
+fn what_is_too_large_by_itself_makes_nothing_smaller() {
+    let rich = body("") + "<p>A <span style=\"font-size:60pt\">AAAAAAAAA</span></p><p>A</p></body>";
+    let field = Field {
+        what: "a word of its own size",
+        flags: field_flags::MULTILINE,
+        rect: LINES,
+        entries: "/DA (/Cv 0 Tf 0 g)",
+        value: "A",
+        rich: rich.clone(),
+    };
+    let (shown, faults) = field.shown();
+    assert_eq!(faults, []);
+    let style = "font-size: 12pt; font-family: Curvy, Helvetica";
+    let laid = laid(&rich, style, INNER);
+    assert!(laid.overflow()[2] > 1.0, "{:?}", laid.overflow());
+    let twin = twin("a word of its own size", &laid);
+    holds_to("a word of its own size", &shown, &twin, true);
+}
+
+/// The ground, the border and the turn of a widget are those that it has round a value that is
+/// not rich, and the text is cut at the room that a value has.
+#[test]
+fn a_rich_field_is_in_the_box_that_its_widget_has() {
+    let rich = body("") + "<p>A<span style=\"color:#00f\">A</span></p></body>";
+    let content = |rect, entries, is_rich: bool| {
+        let field = Field {
+            what: "a field in a box",
+            flags: 0,
+            rect,
+            entries,
+            value: "AA",
+            rich: rich.clone(),
+        };
+        let shown = if is_rich {
+            let (shown, faults) = field.shown();
+            assert_eq!(faults, []);
+            shown
+        } else {
+            field.shown_plainly()
+        };
+        let content = Look::of(&shown).content;
+        let (face, text) = content.split_once("/Tx BMC\n").expect("a value");
+        (face.to_owned(), text.to_owned())
+    };
+    let upright = "/DA (/Cv 12 Tf 0 0.5 0 rg) /MK << /BG [1 1 0.6] /BC [1 0 0] >> \
+                   /BS << /W 3 /S /B >>";
+    let turned = "/DA (/Cv 12 Tf 0 0.5 0 rg) /MK << /BG [1 1 0.6] /BC [1 0 0] /R 90 >> \
+                  /BS << /W 3 /S /B >>";
+    let (face, text) = content([20.0, 20.0, 130.0, 90.0], upright, true);
+    let (plain, _) = content([20.0, 20.0, 130.0, 90.0], upright, false);
+    assert_eq!(face, plain);
+    assert!(face.contains("1 1 0.6 rg"), "{face}");
+    // The border and its band are six units, and the text is twice as far in.
+    assert!(text.starts_with("q\n12 12 86 46 re\nW n\n"), "{text}");
+    // What is in a widget that is turned is laid out in its box as that then stands.
+    let on_end = content([20.0, 20.0, 90.0, 130.0], turned, true);
+    assert_eq!(on_end, (face, text));
+}
+
+/// A field says its value where its rich text says no more, and where that cannot be set,
+/// which the document says of the field.
+#[test]
+fn a_rich_field_that_cannot_be_set_says_its_value() {
+    let plain = body("") + "<p>AA</p></body>";
+    let private = body("") + "<p>A\u{E000}</p></body>";
+    let nothing = body("") + "<p> </p></body>";
+    let marked = body("") + "<p><b>AA</b></p></body>";
+    for (what, flags, rich, fault) in [
+        (
+            "a character that no font has",
+            0,
+            &private,
+            RichTextFault::Undrawn('\u{E000}'),
+        ),
+        ("no words", 0, &nothing, RichTextFault::Empty),
+        ("a comb", field_flags::COMB, &marked, RichTextFault::Unset),
+    ] {
+        let field = Field {
+            what,
+            flags,
+            rect: LINE,
+            entries: "/DA (/Cv 12 Tf 0 0.4 0.8 rg) /MaxLen 4",
+            value: "AA",
+            rich: rich.clone(),
+        };
+        let (shown, faults) = field.shown();
+        let plainly = field.shown_plainly();
+        assert_eq!(
+            Look::of(&shown).content,
+            Look::of(&plainly).content,
+            "{what}"
+        );
+        assert_eq!(faults, [fault], "{what}");
+    }
+    // One that says its value alone is laid out as rich text is where a style is beside it, and
+    // as plain text is where there is none, whoever wrote it.
+    let field = |entries| Field {
+        what: "no more than its value",
+        flags: 0,
+        rect: LINE,
+        entries,
+        value: "AA",
+        rich: plain.clone(),
+    };
+    let styled = "/DA (/Cv 12 Tf 0 0.4 0.8 rg) /DS (color:red)";
+    let (shown, _) = field(styled).shown();
+    let twin = in_the_middle(
+        "a style beside it",
+        &plain,
+        "font-size: 12pt; font-family: Curvy, Helvetica; color: red",
+        IN_LINE,
+    );
+    holds_to("a style beside it", &shown, &twin, true);
+    // What an editor writes for a value that it is given is that value.
+    let unstyled = field("/DA (/Cv 12 Tf 0 0.4 0.8 rg)");
+    let (filled, faults) = unstyled.filled(field_flags::RICH_TEXT, |editor| {
+        editor.fill_field("f", "AA")
+    });
+    assert_eq!(faults, []);
+    let plainly = unstyled.shown_plainly();
+    assert_eq!(Look::of(&filled).content, Look::of(&plainly).content);
 }

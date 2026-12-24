@@ -22,7 +22,7 @@ use super::faces::{
 };
 use super::own::{stood_in, Own, StandInAsked};
 use super::paint::op;
-use super::rich::RichTextAsked;
+use super::rich::{RichTextAsked, RichTextLines};
 use super::text::{paragraphs, wrap, Measure};
 use super::Look;
 
@@ -392,6 +392,7 @@ impl<'d> Typeface<'d> {
             sizes: &[],
             color: [0.0; 3],
             quadding: 0,
+            lines: RichTextLines::Broken,
             width: 0.0,
             height: 0.0,
         }

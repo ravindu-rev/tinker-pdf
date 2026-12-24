@@ -15489,6 +15489,128 @@ fn a_rich_text_is_drawn_the_same_on_every_target() {
     );
 }
 
+/// What [`rich_fields_are_drawn_the_same_on_every_target`] hashes.
+const RICH_FIELDS: &str = "95a757e41fc824448d18092d93574c234bfc8ed0038e5942ae8321f50a598176";
+
+/// **Fields of rich text are drawn the same on every target** (AN-16.3): one of several lines
+/// in a bevelled box, as large as all of it fits, and one that is a line across its box, both
+/// in the font that their form has. What it holds is the size of each, which the lengths of
+/// its lines choose, where the one line is, and how the page that each is set on becomes the
+/// look of its widget; the file is hashed, and its pixels. Before it hashes, it holds that
+/// both are read as they are written, and that both are smaller than a field's text is that
+/// has room.
+#[test]
+fn rich_fields_are_drawn_the_same_on_every_target() {
+    use tinker_pdf::field_flags::{MULTILINE, RICH_TEXT};
+    use tinker_pdf::{
+        FieldBorder, FieldBorderStyle, NewField, NewFieldKind, Object, PdfString, Rect, WarningKind,
+    };
+
+    let input = page_of_a_form_with_a_font();
+    let document = Document::open(input.clone()).expect("it opens");
+    let mut editor = document.editor();
+    let body = "<body xmlns=\"http://www.w3.org/1999/xhtml\">";
+    for (name, (y0, y1), flags, value, rich) in [
+        (
+            "Terms",
+            (44.0, 110.0),
+            RICH_TEXT | MULTILINE,
+            "Paid in full on the day it is owed, or\nAVAST: nothing is owed at all.",
+            "<p style=\"text-align:justify\">Paid <span style=\"color:#A02020\">in full</span> on \
+             the day that it is owed, and not a day later than the one that the two of them have \
+             agreed upon in what is written over their names, or</p>\
+             <p style=\"text-align:right\">AVAST: <u>nothing</u> is owed at all.</p>",
+        ),
+        (
+            "Reference",
+            (10.0, 34.0),
+            RICH_TEXT,
+            "To We 120, of Wayward and Vavasour, for the whole of it",
+            "<p>To <span style=\"font-size:150%\">We</span> 12<span \
+             style=\"vertical-align:3pt;font-size:60%\">0</span>, of <u>Wayward</u> and Vavasour, \
+             for the whole of it</p><p>and no more</p>",
+        ),
+    ] {
+        let kind = NewFieldKind::Text {
+            page: 0,
+            rect: Rect {
+                x0: 20.0,
+                y0,
+                x1: 220.0,
+                y1,
+            },
+            value: None,
+            max_len: None,
+        };
+        let mut field = NewField::new(name, kind);
+        field.flags = flags;
+        field.look.border = Some(FieldBorder {
+            colour: vec![0.2, 0.4, 0.2],
+            width: 1.0,
+            style: FieldBorderStyle::Beveled,
+        });
+        let field = editor.add_field(&field).expect("a field is made");
+        // In the form's own font, at no size, where one is made in Helvetica.
+        let dict = editor.get(field).and_then(|field| field.as_dict().cloned());
+        let mut dict = dict.expect("the field");
+        for (key, said) in [
+            (&b"DA"[..], "/Se 0 Tf 0.1 0.1 0.5 rg"),
+            (b"DS", "font-family:'Liberation Serif'"),
+        ] {
+            let said = Object::String(PdfString::literal(said.as_bytes().to_vec()));
+            dict.insert(editor.intern(key), said);
+        }
+        editor.put(field, Object::Dict(dict));
+        let rich = format!("{body}{rich}</body>");
+        assert_eq!(editor.fill_rich_text(name, value, &rich), Ok(Vec::new()));
+    }
+    let warnings = document.warnings();
+    let faults = warnings.iter();
+    let mut faults = faults.filter(|warning| matches!(warning.kind, WarningKind::RichText(_)));
+    assert_eq!(faults.next(), None);
+
+    let saved = editor.save(&tinker_pdf::WriteOptions::default());
+    let made = written_support::rewritten("a page with fields of rich text", &input, &saved);
+    let page = made.page(0).expect("the page");
+    for (at, said) in [
+        (
+            0,
+            ["Paid in full on the day", "AVAST: nothing is owed at all."],
+        ),
+        (
+            1,
+            ["To We 12", ", of Wayward and Vavasour, for the whole of it"],
+        ),
+    ] {
+        let read = page.annotation_text(at).expect("it is drawn");
+        let text = read.plain_text().replace('\n', " ");
+        assert!(said.iter().all(|said| text.contains(said)), "{text:?}");
+        assert!(!text.contains("no more"), "{text:?}");
+        let letters = read.lines().into_iter().flat_map(|line| &line.chars);
+        let least = letters.map(|c| c.size).fold(f64::MAX, f64::min);
+        assert!(4.0 < least && least < 11.0, "{least}");
+    }
+
+    let bitmap = page.render(&RenderOptions {
+        scale: 2.0,
+        ..RenderOptions::default()
+    });
+    assert_eq!((bitmap.width, bitmap.height), (480, 240));
+    let mut hashed = saved;
+    hashed.extend_from_slice(&bitmap.width.to_be_bytes());
+    hashed.extend_from_slice(&bitmap.height.to_be_bytes());
+    hashed.extend_from_slice(&bitmap.data);
+
+    let hash = sha(&hashed);
+    assert_eq!(
+        hash, RICH_FIELDS,
+        "fields of rich text are not drawn as they were. If two targets disagree, this is a \
+         determinism bug; if how one is laid out, made to fit or taken into a look changed on \
+         purpose, look at the page first, then paste:\n\n\
+         const RICH_FIELDS: &str = \"{hash}\";\n"
+    );
+}
+
 // ---- a layout made in code (ED-44) ------------------------------------------------
 
 /// What `a_layout_made_in_code_is_the_same_on_every_target` hashes: the document and
