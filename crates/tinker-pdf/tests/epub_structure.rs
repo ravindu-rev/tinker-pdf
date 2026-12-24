@@ -946,6 +946,65 @@ fn every_a_href_is_a_link_holding_its_annotation() {
     );
 }
 
+/// A picture in a link is active as its text is: the annotation is over the picture's
+/// place on the page, and the `/Link` holds it and the picture's `/Figure`, whether
+/// there is text in it as well or not.
+#[test]
+fn a_picture_in_a_link_is_active() {
+    let body = concat!(
+        r##"<p><a href="https://example.org/a"><img src="seal.png" alt="Seal" width="40" "##,
+        r##"height="20"/></a></p>"##,
+        r##"<p><a href="https://example.org/b">Text <img src="seal.png" alt="Again" "##,
+        r##"width="40" height="20"/></a> and <img src="seal.png" alt="None" width="40" "##,
+        r##"height="20"/></p>"##,
+    );
+    let style = "body, p { margin: 0 } img { width: 40px; height: 20px }";
+    let xhtml =
+        chapter(r#"lang="en""#, body).replace("</head>", &format!("<style>{style}</style></head>"));
+    let seal = cbz_support::rgb_png(4, 2, &[200, 30, 30].repeat(8));
+    let bytes = book_of("en", &xhtml, &[("seal.png", "image/png", seal)]);
+    let doc = converted(
+        "a picture in a link is active",
+        Document::open_with(bytes, &OpenOptions::at_page(400.0, 600.0)).expect("a book"),
+    );
+    let page = doc.page(0).expect("a page");
+    let mut links: Vec<(String, tinker_pdf::Rect)> = Vec::new();
+    for link in page.links() {
+        let Some(tinker_pdf_cos::Action::Uri(uri)) = link.target else {
+            panic!("{link:?}");
+        };
+        links.push((String::from_utf8_lossy(&uri).into_owned(), link.rect));
+    }
+    // Forty CSS pixels by twenty.
+    let of_a_picture = |rect: &tinker_pdf::Rect| {
+        (rect.x1 - rect.x0 - 30.0).abs() < 1e-6 && (rect.y1 - rect.y0 - 15.0).abs() < 1e-6
+    };
+    let [(first, over), (second, text), (third, beside)] = links.as_slice() else {
+        panic!("{links:?}");
+    };
+    assert_eq!(first, "https://example.org/a");
+    assert!(of_a_picture(over), "{over:?}");
+    assert_eq!([second, third], ["https://example.org/b"; 2]);
+    assert!(!of_a_picture(text) && of_a_picture(beside), "{links:?}");
+    assert!(beside.x0 > text.x0 && beside.y1 < over.y0, "{links:?}");
+
+    let tree = doc.structure().expect("a tree");
+    let held = |element: &&StructElement| -> usize {
+        let objects = element.kids.iter();
+        let objects = objects.filter(|kid| matches!(kid, StructKid::Object(_)));
+        objects.count()
+    };
+    let elements = tree.elements();
+    let of = |name: &str| -> Vec<usize> {
+        let named = elements
+            .iter()
+            .filter(|element| element.standard_type == name);
+        named.map(held).collect()
+    };
+    assert_eq!(of("Link"), [1, 2]);
+    assert_eq!(of("Figure").len(), 3);
+}
+
 /// **A table's `summary`, a header's `scope` and a cell's `headers` and spans
 /// are its Table 349 attributes** (14.8.5.7), compared cell by cell with the
 /// source.

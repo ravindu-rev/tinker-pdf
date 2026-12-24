@@ -2750,43 +2750,72 @@ type PageLinks = Vec<((f64, f64, f64, f64), Target, usize)>;
 /// Every `<a href>` in the book, as a rectangle on a page and a target.
 ///
 /// Indexed by page, so the writer can hand one page its own annotations
-/// without searching the whole book for them.
+/// without searching the whole book for them, and each page's in the order of
+/// their elements.
+///
+/// A link's rectangles are its **runs'** and its pictures', one each, and not one
+/// box round the lot: an anchor broken across a line break occupies two rectangles
+/// with the whole of the line between them, and a single bounding box would make
+/// every word on that line part of the link.
 fn cross_references(chapters: &[Chapter], limits: &Limits, total_pages: usize) -> Vec<PageLinks> {
     let mut out: Vec<PageLinks> = vec![Vec::new(); total_pages];
     for chapter in chapters {
         let Some(reading) = &chapter.reading else {
             continue;
         };
-        for (index, node) in reading.dom.nodes.iter().enumerate() {
-            if !node.is_html() || node.name != "a" {
-                continue;
-            }
-            let Some(href) = node.attr("href") else {
-                continue;
-            };
-            let Some(target) =
+        // Where each element that is a link goes, and for each element the
+        // innermost link that it is or is in.
+        let nodes = &reading.dom.nodes;
+        let mut targets: std::collections::BTreeMap<usize, Target> = Default::default();
+        let mut within: Vec<Option<usize>> = Vec::with_capacity(nodes.len());
+        for (index, node) in nodes.iter().enumerate() {
+            let href = node
+                .attr("href")
+                .filter(|_| node.is_html() && node.name == "a");
+            let target = href.and_then(|href| {
                 resolve_target(chapters, chapter.path.as_deref(), href, limits, total_pages)
-            else {
+            });
+            within.push(match target {
+                Some(target) => {
+                    targets.insert(index, target);
+                    Some(index)
+                }
+                None => node.parent.and_then(|parent| *within.get(parent)?),
+            });
+        }
+        if targets.is_empty() {
+            continue;
+        }
+        let frame = &chapter.frame;
+        for (offset, page) in chapter.pages.iter().enumerate() {
+            let Some(links) = out.get_mut(chapter.first_page + offset) else {
                 continue;
             };
-            // A link's rectangles are its **runs'**, one each, and not one box
-            // round the lot: an anchor broken across a line break occupies two
-            // rectangles with the whole of the line between them, and a single
-            // bounding box would make every word on that line part of the link.
-            for (offset, page) in chapter.pages.iter().enumerate() {
-                let at = chapter.first_page + offset;
-                for run in &page.runs {
-                    let Some(anchor) = run.anchor else {
-                        continue;
-                    };
-                    if !reading.dom.contains(index, anchor as usize) {
-                        continue;
+            let runs = page
+                .runs
+                .iter()
+                .map(|run| (run.anchor, run_rect(run, frame)));
+            let pictures = page.replaced.iter().map(|picture| {
+                let (right, bottom) = (picture.x + picture.width, picture.y + picture.height);
+                let rect = (
+                    frame.x(picture.x),
+                    frame.y(bottom),
+                    frame.x(right),
+                    frame.y(picture.y),
+                );
+                (picture.anchor, rect)
+            });
+            for (anchor, rect) in runs.chain(pictures) {
+                let mut link = anchor.and_then(|anchor| *within.get(anchor as usize)?);
+                while let Some(index) = link {
+                    if let Some(target) = targets.get(&index) {
+                        links.push((rect, target.clone(), index));
                     }
-                    if let Some(slot) = out.get_mut(at) {
-                        slot.push((run_rect(run, &chapter.frame), target.clone(), index));
-                    }
+                    let parent = nodes.get(index).and_then(|node| node.parent);
+                    link = parent.and_then(|parent| *within.get(parent)?);
                 }
             }
+            crate::sort::by_key(links, |(_, _, element)| *element);
         }
     }
     out
