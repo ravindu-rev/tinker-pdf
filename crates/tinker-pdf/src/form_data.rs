@@ -718,7 +718,7 @@ pub(crate) fn put_all<'d>(
 
 /// Gives `field`, one of `editor`'s, a value of a form data file: of a choice field the
 /// options that are exported as it, where all of it are.
-fn put_in(
+pub(crate) fn put_in(
     editor: &mut DocumentEditor,
     field: &Field,
     value: &FieldValue,

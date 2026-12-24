@@ -527,6 +527,15 @@ for action in document.actions_of(button) {
 }
 ```
 
+**Importing data** (`form_actions::import_data`). An import-data action names an FDF file
+(12.7.5.4), which the program that performs it reads and hands over: each field is given the
+value that the file has under its name, as `apply` gives it, and a read-only field too, whose
+flag bars the user and is there for a value that comes from elsewhere (Table 221). It is no
+matter of all or nothing: `ImportedData` says which fields were filled, which names no field
+has, which fields do not take the value that is there for them and so keep their own, and
+what of the file is not read. What a server answers a submission with is imported the same
+(`reset_and_import`).
+
 **Transactions.** `DocumentEditor::transaction` snapshots the editor's
 whole mutable state — overlay, deletions, page order, trailer entries and the
 object-number counter — runs a closure, and restores everything on `Err`. A closure
@@ -1009,7 +1018,9 @@ chosen in the form and without one. The flags that add to a payload are held to 
 writers, and the update that one has makes the filled form of the file. Encodings and
 refusals have tests beside these. The units hold the escapes of an HTML form, the parts of
 one with a file, file specifications, dates by their patterns, and that what is copied into
-an FDF file is there once.
+an FDF file is there once. Resets of every kind of field by lists of several shapes, and an
+import after one, leave what the test works out, in the form that is saved and opened again
+too, and what is sent of one copy makes the same of another.
 
 `crates/tinker-pdf/tests/page_templates.rs` lists the templates of a document from both
 trees, the hidden ones marked by the page tree, and of one whose pages an editor has moved.

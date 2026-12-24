@@ -1,14 +1,16 @@
 //! What the actions on a form send, take back and take in (12.7.5), held to what the rules of
 //! that clause make of the form that the test builds: the submissions
-//! (`tinker_pdf::form_actions::submission`) byte for byte.
+//! (`tinker_pdf::form_actions::submission`) byte for byte, and what a reset and an import
+//! leave in it (`import_data` there, and `DocumentEditor::perform`) field by field.
 
 use tinker_pdf::form_actions::{
-    submission, ActionTarget, Sender, Submission, SubmitError, SubmitForm, SubmitFormat,
-    SubmitMethod,
+    import_data, submission, ActionTarget, Applied, FilePath, NamedFile, Performed, Sender,
+    Submission, SubmitError, SubmitForm, SubmitFormat, SubmitMethod,
 };
-use tinker_pdf::form_data::FormDataError;
+use tinker_pdf::form_data::{FormDataError, FormDataWarning};
 use tinker_pdf::{
-    Action, Document, FieldValue, ObjRef, Object, PdfString, WriteMode, WriteOptions,
+    Action, Document, DocumentEditor, Field, FieldValue, FillError, ObjRef, Object, PdfString,
+    WriteMode, WriteOptions,
 };
 
 mod render_support;
@@ -830,4 +832,254 @@ fn a_form_is_sent_in_the_characters_that_its_action_names() {
         let expected = format!("person.none={expected}");
         assert_eq!(String::from_utf8_lossy(&said.body), expected, "{set}");
     }
+}
+
+/// The fields of [`answered`], in its order: what each has, and what a reset leaves it with.
+fn answers() -> [(&'static str, FieldValue, FieldValue); 10] {
+    let text = |text: &str| FieldValue::Text(text.to_owned());
+    let state = |state: &str| FieldValue::State(state.to_owned());
+    let many = |texts: &[&str]| FieldValue::Many(texts.iter().map(|it| (*it).to_owned()).collect());
+    [
+        // The group's default is that of each field in it that has none (Table 220).
+        ("person.name", text("Ada"), text("nobody")),
+        ("person.born", text("1815"), text("1800")),
+        // Without one a field goes back to no value.
+        ("note", text("later"), FieldValue::None),
+        ("agree", state("Yes"), state("Off")),
+        ("size", state("1"), state("0")),
+        ("town", text("Paris"), text("London")),
+        ("days", many(&["Monday", "Friday"]), many(&["Sunday"])),
+        // One that is read-only is so to its user (Table 221), and not to a reset.
+        ("fixed", text("12"), text("0")),
+        ("same", text("as it was"), text("as it was")),
+        // A push button has no value to go back to.
+        ("go", FieldValue::None, FieldValue::None),
+    ]
+}
+
+/// A form of [`answers`], and after its objects those of `more`, from number 40.
+fn answered(more: &[String]) -> Vec<u8> {
+    let look =
+        |state: &str| format!("/Subtype /Widget /AP << /N << /Off 30 0 R /{state} 30 0 R >> >>");
+    let place = |at: u32| {
+        let (low, high) = (10 * at, 10 * at + 9);
+        format!("/Subtype /Widget /Rect [10 {low} 90 {high}]")
+    };
+    let mut objects = vec![
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /DR << /Font << /Helv 31 0 R >> >> \
+         /DA (/Helv 0 Tf 0 g) /Fields [5 0 R 8 0 R 9 0 R 10 0 R 13 0 R 14 0 R 15 0 R 16 0 R 17 0 R] >> >>"
+            .to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots \
+         [6 0 R 7 0 R 8 0 R 9 0 R 11 0 R 12 0 R 13 0 R 14 0 R 15 0 R 16 0 R 17 0 R] >>"
+            .to_owned(),
+        "null".to_owned(),
+        "<< /T (person) /FT /Tx /DV (nobody) /Kids [6 0 R 7 0 R] >>".to_owned(),
+        format!("<< /Parent 5 0 R /T (name) /V (Ada) {} >>", place(1)),
+        format!("<< /Parent 5 0 R /T (born) /V (1815) /DV (1800) {} >>", place(2)),
+        format!("<< /T (note) /FT /Tx /V (later) {} >>", place(3)),
+        format!("<< /T (agree) /FT /Btn /V /Yes /DV /Off /AS /Yes /Rect [10 40 19 49] {} >>", look("Yes")),
+        "<< /T (size) /FT /Btn /Ff 32768 /V /1 /DV /0 /Kids [11 0 R 12 0 R] >>".to_owned(),
+        format!("<< /Parent 10 0 R /AS /Off /Rect [10 50 19 59] {} >>", look("0")),
+        format!("<< /Parent 10 0 R /AS /1 /Rect [20 50 29 59] {} >>", look("1")),
+        format!(
+            "<< /T (town) /FT /Ch /Ff 131072 /V (Paris) /DV (London) /Opt [(London) [(PAR) (Paris)]] {} >>",
+            place(6)
+        ),
+        format!(
+            "<< /T (days) /FT /Ch /Ff 2097152 /V [(Monday) (Friday)] /DV [(Sunday)] \
+             /Opt [[(mon) (Monday)] [(fri) (Friday)] (Sunday)] {} >>",
+            place(7)
+        ),
+        format!("<< /T (fixed) /FT /Tx /Ff 1 /V (12) /DV (0) /MaxLen 3 {} >>", place(8)),
+        format!("<< /T (same) /FT /Tx /V (as it was) /DV (as it was) {} >>", place(9)),
+        format!("<< /T (go) /FT /Btn /Ff 65536 {} >>", place(10)),
+    ];
+    objects.resize(29, "null".to_owned());
+    let mut objects: Vec<Vec<u8>> = objects.into_iter().map(String::into_bytes).collect();
+    objects.push(raw_stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 9 9]",
+        b"",
+    ));
+    objects.push(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec());
+    objects.resize(39, b"null".to_vec());
+    objects.extend(more.iter().map(|object| object.clone().into_bytes()));
+    identified(&raw_pdf(&objects))
+}
+
+/// A reset leaves each field that its action lists, or each that it does not, with its default
+/// value or with none (12.7.5.3), and an import gives each field that the file names the value
+/// that it has there (12.7.5.4), in the form that is saved as in the one that is edited.
+#[test]
+fn reset_and_import() {
+    let lists: [(&str, Option<&[&str]>); 5] = [
+        ("", None),
+        ("/Fields []", Some(&[])),
+        ("/Fields [(person)]", Some(&["person"])),
+        (
+            "/Fields [7 0 R (nobody) 10 0 R (days) 3 0 R 99 0 R (go)]",
+            Some(&["person.born", "size", "days", "go"]),
+        ),
+        (
+            "/Fields [5 0 R (person.name) (fixed) (same) (note)]",
+            Some(&["person", "fixed", "same", "note"]),
+        ),
+    ];
+    let of = |entry: &str, flags: u32| format!("<< /S /ResetForm {entry} /Flags {flags} >>");
+    let mut actions: Vec<String> = Vec::new();
+    for (entry, _) in lists {
+        actions.extend([of(entry, 0), of(entry, 1)]);
+    }
+    actions.push("<< /S /ImportData /F (answers.fdf) >>".to_owned());
+    let file = answered(&actions);
+    let document = Document::open(file.clone()).expect("the form opens");
+    let values = |fields: &[Field]| {
+        let values = fields
+            .iter()
+            .map(|field| (field.name.clone(), field.value.clone()));
+        values.collect::<Vec<_>>()
+    };
+    let named = |values: &[(&'static str, FieldValue)]| {
+        let values = values
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), value.clone()));
+        values.collect::<Vec<_>>()
+    };
+    let before = answers().map(|(name, value, _)| (name, value));
+    assert_eq!(values(&document.form_fields()), named(&before));
+    let place = |name: &str| {
+        let fields = document.form_fields();
+        fields
+            .iter()
+            .find(|field| field.name == name)
+            .expect("a field")
+            .reference
+    };
+    let performed = |editor: &mut DocumentEditor, number: usize| {
+        let object = Object::Ref(ObjRef::new(40 + number as u32, 0));
+        let action = document.action_chain(&object).remove(0);
+        editor.perform(action)
+    };
+
+    for (at, (entry, list)) in lists.iter().enumerate() {
+        for exclude in [false, true] {
+            let is_reset = |name: &str| {
+                let is_of = |it: &&str| name == *it || name.starts_with(&format!("{it}."));
+                list.is_none_or(|list| list.iter().any(is_of) != exclude)
+            };
+            let after = answers()
+                .map(|(name, value, default)| (name, if is_reset(name) { default } else { value }));
+            let changed = before
+                .iter()
+                .zip(&after)
+                .filter(|(before, after)| before != after);
+            let changed: Vec<ObjRef> = changed.map(|((name, _), _)| place(name)).collect();
+            // A page is no field, and a reference to no object says nothing (7.3.10).
+            let missing = if entry.contains("nobody") {
+                let page = ActionTarget::Object(ObjRef::new(3, 0));
+                vec![ActionTarget::Field("nobody".to_owned()), page]
+            } else {
+                Vec::new()
+            };
+
+            let mut editor = document.editor();
+            let applied = Applied {
+                changed,
+                missing,
+                skipped: Vec::new(),
+            };
+            let said = performed(&mut editor, 2 * at + usize::from(exclude));
+            assert_eq!(said, Performed::Applied(applied), "{entry}, {exclude}");
+            assert_eq!(
+                values(&editor.fields()),
+                named(&after),
+                "{entry}, {exclude}"
+            );
+            let saved = editor.save(&WriteOptions::default());
+            let saved = rewritten("reset", &file, &saved);
+            assert_eq!(
+                values(&saved.form_fields()),
+                named(&after),
+                "{entry}, {exclude}"
+            );
+        }
+    }
+
+    // The host reads the file that the action names, and what is in it goes into the form that
+    // was reset: what the form has no field for, and what a field does not take, stays out.
+    let given = [
+        ("person.name", Has::Text("Grace")),
+        ("person.born", Has::Nothing),
+        ("person.home", Has::Text("New York")),
+        ("agree", Has::State("Yes", "")),
+        ("size", Has::State("2", "")),
+        ("town", Has::Selected(&["PAR"])),
+        ("days", Has::Selected(&["mon", "Sunday"])),
+        ("fixed", Has::Text("7")),
+        ("same", Has::Text("first")),
+        ("go", Has::Text("on")),
+        ("same", Has::Text("last")),
+    ];
+    let answers_file = fdf(&given, None, "", None, None);
+    let mut editor = document.editor();
+    performed(&mut editor, 0);
+    let wanted = Action::ImportData {
+        file: Some(NamedFile::Path(FilePath::parse("answers.fdf"))),
+    };
+    assert_eq!(performed(&mut editor, 10), Performed::Request(wanted));
+    let done = import_data(&mut editor, &answers_file).expect("the file is read");
+    let filled = ["person.name", "agree", "town", "days", "fixed", "same"];
+    assert_eq!(done.filled, filled.map(place));
+    assert_eq!(done.missing, ["person.home"]);
+    let refused = done.refused.iter().map(|it| (it.field.as_str(), it.reason));
+    assert_eq!(
+        refused.collect::<Vec<_>>(),
+        [
+            ("size", FillError::ValueRefused),
+            ("go", FillError::ValueRefused)
+        ]
+    );
+    assert_eq!(done.skipped, []);
+    // By which the file says which document it is of: no value, and told.
+    let identifier = FormDataWarning::NotRead {
+        what: "ID".to_owned(),
+        field: String::new(),
+    };
+    assert_eq!(done.warnings, [identifier]);
+    let text = |text: &str| FieldValue::Text(text.to_owned());
+    let after = answers().map(|(name, _, default)| {
+        let value = match name {
+            "person.name" => text("Grace"),
+            "agree" => FieldValue::State("Yes".to_owned()),
+            "town" => text("Paris"),
+            "days" => FieldValue::Many(vec!["Monday".to_owned(), "Sunday".to_owned()]),
+            "fixed" => text("7"),
+            "same" => text("last"),
+            _ => default,
+        };
+        (name, value)
+    });
+    assert_eq!(values(&editor.fields()), named(&after));
+    let saved = editor.save(&WriteOptions::default());
+    let saved = rewritten("import", &file, &saved);
+    assert_eq!(values(&saved.form_fields()), named(&after));
+
+    // The user is barred from what is read-only after an import as before it, and what the
+    // data of a form are sent as is what they are taken in as.
+    assert!(editor.fill_field("fixed", "8").is_err());
+    let sent = SubmitForm {
+        url: Some("https://example.org/".to_owned()),
+        ..SubmitForm::default()
+    };
+    let sent = submission(&editor, &sent, &Sender::default()).expect("a payload");
+    let mut other = document.editor();
+    performed(&mut other, 0);
+    let done = import_data(&mut other, &sent.body).expect("the payload is read");
+    assert_eq!((done.missing.len(), done.refused.len()), (0, 0));
+    assert_eq!(values(&other.fields()), named(&after));
+
+    assert_eq!(
+        import_data(&mut other, b"%PDF-1.7"),
+        Err(FormDataError::NotFdf)
+    );
 }

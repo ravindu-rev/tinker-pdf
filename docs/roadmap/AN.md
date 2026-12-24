@@ -125,16 +125,15 @@ rows. Form JavaScript has its own tier, next.
 
 ## AN-19 — Submit, reset and import as payloads
 
-**Submit, reset and import as payloads**: the submit flags for annotations in what `form_actions::submission` makes for the host to send; reset with field lists; import data
+**Submit, reset and import as payloads**: the submit flags for annotations in what `form_actions::submission` makes for the host to send
 
 **Exit criterion.** each flag combination's payload equals the bytes computed in the test from 12.7.6.2's rules
 
-**Doc:** — · **Depends on:** —
+**Doc:** — · **Depends on:** AN-08
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
 | AN-19.2b | build | The markup annotations of a submission: `/Annots` in what flag 8 asks for, and with flag 11 those of the user that the host names, in place of `SubmitError::Flag(8)`. | `crates/tinker-pdf/src/form_actions/submit.rs`, `crates/tinker-pdf/tests/submit.rs`, `docs/features/forms.md` | `every_flag_shapes_the_payload`: each flag's payload equals the test's computation, over a form with markup annotations of two authors too. | AN-08.3 |
-| AN-19.3 | build | Reset with field lists, and import data applied from an FDF the host supplies. | `crates/tinker-pdf/src/form_actions.rs`, `crates/tinker-pdf/tests/submit.rs` | `reset_and_import`: values after reset and import equal the test's computation. | — |
 
 ## AN-23 — The rest of FDF and XFDF
 

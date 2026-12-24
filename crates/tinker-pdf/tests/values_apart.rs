@@ -17,7 +17,9 @@ use std::path::{Path, PathBuf};
 
 use render_support::{raw_pdf, raw_stream, SpotSpaces};
 use tinker_pdf::bookmarks::{self, GenerateOptions};
-use tinker_pdf::form_actions::{submission, Sender, SubmitForm, SubmitFormat, SubmitMethod};
+use tinker_pdf::form_actions::{
+    import_data, submission, Sender, SubmitForm, SubmitFormat, SubmitMethod,
+};
 use tinker_pdf::form_batch::{export, ExportFormat};
 use tinker_pdf::form_data::{self, FormData};
 use tinker_pdf::geometry::{self, Insets, PaperSize, Resize};
@@ -1092,6 +1094,12 @@ const EDITS: &[Edit] = &[
         let chosen = editor.select_options("tongues", &[0, 2]);
         let data = FormData::from_fields(&document.form_fields());
         told(&(chosen, form_data::apply(editor, &data)))
+    }),
+    ("import the data of a form", |_, editor| {
+        let file = b"%FDF-1.2\n1 0 obj\n<< /FDF << /Fields [<< /T (name) /V (Ada 12) >> \
+            << /T (tongues) /V [(en) (de)] >> << /T (group) /Kids [<< /T (nobody) /V (x) >>] >>] \
+            >> >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF";
+        told(&import_data(editor, file))
     }),
     ("add fields to a group", |_, editor| {
         let text = NewFieldKind::Text {
