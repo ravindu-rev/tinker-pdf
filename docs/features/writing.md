@@ -214,9 +214,19 @@ A stream is its data where a decode says all of it. One stays as it came, with
 its filters, its parameters and its bytes, where a filter is none this build
 has, where what a filter leaves is not all of the data or is a guess at some of
 it, and where the data is in a file of its own (7.3.8.2)
-(`a_save_that_undoes_filters_leaves_the_data`). In a file that is encrypted a
-`/Crypt` filter stays, for it says that its stream is in the clear, and stands
-first as 7.4.10 has it; in one that is not it says nothing and goes.
+(`a_save_that_undoes_filters_leaves_the_data`). No stream fails the save for it.
+`Saved::filters` names each one that has still a filter which was to go, by its
+number in the document that was saved, with a `KeptStreamReason`: damage, and
+what of it by the names a page's image gives it; a filter that is not known, one
+given what describes no data, or one behind an image codec; more filters than
+are read of one stream; data in another file, or sealed with a key the document
+was not opened with; more data than one stream or one save may come to; and of
+an image that stays in its codec, why (`a_bad_stream_is_kept_and_warned`,
+`a_stream_that_keeps_its_filters_says_why`). The containers and the
+cross-reference streams of the file a save is made from are in no rewrite, so
+nothing is said of one. In a file that is encrypted a `/Crypt` filter stays, for
+it says that its stream is in the clear, and stands first as 7.4.10 has it; in
+one that is not it says nothing and goes.
 
 An image codec codes samples, and to write those takes a reader of images, which
 `tinker-pdf-cos` has not: `DocumentEditor::save` undoes the filters before a
@@ -1104,9 +1114,9 @@ of the page before the edit, by the rectangle the edit changed
 | Linearizing a document with no catalog or no pages | none — `linearize` returns no layout and the ordinary rewrite is emitted | there is no first page to put first, and a file claiming `/Linearized` falsely is worse than an ordinary one | Annex F |
 | `object_streams` under `linearize` | none — ignored when linearization succeeds | packing page one's objects into a container with everything else is the opposite of the layout's point | 7.5.7 |
 | Re-compressing a stream that declares a `/Filter`, in a save that does not undo filters | none — handed through untouched, asserted in both directions | the dictionary is the only signal the bytes are already encoded; wrapping them again yields a stream no reader can undo | [filters](filters.md) |
-| Undoing the filters of a stream whose data they do not say whole: one of them is none this build has, a decode of it stops short or guesses, or an image codec stands before another | none — written with the filters, the parameters and the bytes it came with (`a_save_that_undoes_filters_leaves_the_data`) | what one reader makes of a damaged stream another may not, and a reading written in its place would leave no other | 7.4 |
-| Undoing the filters of a stream whose data is in another file | none — written as it came; `SaveOptions::external` takes the file in first | `/Filter` is not said of that file's bytes, `/FFilter` is | 7.3.8.2 |
-| Undoing filters past what `limits::MAX_UNDONE_BYTES` lets a save add to its file | none — the streams there is no room for are written as they came (`what_undoing_adds_to_a_file_is_bounded`) | a file has as many streams as it likes that decode to a thousand times their size | — |
+| Undoing the filters of a stream whose data they do not say whole: one of them is none this build has, a decode of it stops short or guesses, or an image codec stands before another | none — written with the filters, the parameters and the bytes it came with, and named with the reason in `Saved::filters` (`a_bad_stream_is_kept_and_warned`) | what one reader makes of a damaged stream another may not, and a reading written in its place would leave no other | 7.4 |
+| Undoing the filters of a stream whose data is in another file | none — written as it came (`KeptStreamReason::External`); `SaveOptions::external` takes the file in first | `/Filter` is not said of that file's bytes, `/FFilter` is | 7.3.8.2 |
+| Undoing filters past what `limits::MAX_UNDONE_BYTES` lets a save add to its file | none — the streams there is no room for are written as they came, each `KeptStreamReason::NoRoom` (`what_undoing_adds_to_a_file_is_bounded`) | a file has as many streams as it likes that decode to a thousand times their size | — |
 | Putting an encrypted file in digits | none — `armour` is ignored there, documented on the field (`every_layout_is_decompressed_and_armoured`) | the cipher's bytes stand outside every filter, and nothing in the file could say they are digits | 7.6.2 |
 | Coding the streams of an incremental update, or of a signature's, with Brotli | none — they are deflated whatever `coding` names, documented on the field (`an_update_never_codes_with_brotli`), and so is one a page brought from another document has of it, unless the document declares the extension already or the stream does not undo whole (`a_page_brought_into_an_update_is_coded_as_its_document_can_say`) | an update cannot raise the header it follows, and the version an extension extends is no later than the header's | 7.12.3 |
 | Coding with Brotli a document that has no catalog | none — it is deflated, documented on the field (`a_catalog_in_the_trailer_declares_and_a_missing_one_takes_flate`) | there is nowhere to declare the extension | 7.12.1 |

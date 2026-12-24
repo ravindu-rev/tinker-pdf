@@ -88,6 +88,7 @@ mod icc_destination;
 mod images;
 pub mod impose;
 mod json;
+mod kept;
 pub mod layers;
 pub mod layout_api;
 mod layout_text;

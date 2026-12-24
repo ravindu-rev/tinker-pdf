@@ -240,6 +240,7 @@ pub use crate::external::{
     ExternalFile, ExternalFiles, ExternalRefusal, ExternalReport, ExternalStreams,
     InternalisedStream, LeftExternal,
 };
+pub use crate::kept::{FilterReport, KeptStream, KeptStreamReason};
 pub use crate::minify::{ContentReport, MinifiedStream};
 pub use crate::recode::{
     BilevelCodec, ContinuousCodec, ImageCoding, ImagePolicy, ImageRecoding, ImageReport,
@@ -734,6 +735,17 @@ pub struct Saved {
     /// font the pages draw that embeds no program, embedded or left, with its
     /// reason — an empty report where there was none.
     pub embedded: Option<EmbedReport>,
+    /// What [`WriteOptions::undo_filters`] asked for, and what came of it:
+    /// `None` for a save that was to undo none, and otherwise every stream of
+    /// the file that has a filter which was to go, with its reason — an empty
+    /// report where there is none. None of them fails the save: a stream that
+    /// would not decode is written with the bytes, the filters and the
+    /// parameters it came with.
+    ///
+    /// In a save that compresses as well, neither an image's codec was to go
+    /// nor what is shorter than the stream is coded any other way, and neither
+    /// is named.
+    pub filters: Option<FilterReport>,
     /// What [`SaveOptions::stats`] asked to be counted: `None` unless it
     /// asked.
     pub stats: Option<Stats>,
@@ -840,7 +852,7 @@ pub fn save(editor: &mut DocumentEditor, options: &SaveOptions) -> Saved {
             work.as_ref(),
             options.parallelism,
         ),
-        false => 0,
+        false => crate::recode::UndoneImages::default(),
     };
     // Missing fonts next, so the font pass's walk sees what this wrote: the
     // programs it hands back are cut already, and the font pass passes over
@@ -909,14 +921,17 @@ pub fn save(editor: &mut DocumentEditor, options: &SaveOptions) -> Saved {
     if matches!(options.parallelism, Parallelism::Threads(threads) if threads > 0) {
         write.parallelism = options.parallelism;
     }
+    let (bytes, kept) = editor.save_undone(&write, work.as_deref(), undone.added);
+    let filters = undo_filters.then(|| FilterReport::of(editor, kept, undone.kept));
     Saved {
-        bytes: editor.save_undone(&write, work.as_deref(), undone),
+        bytes,
         external,
         content,
         fonts,
         standard_14,
         images,
         embedded,
+        filters,
         stats: work.filter(|_| options.stats).map(|work| work.stats()),
     }
 }

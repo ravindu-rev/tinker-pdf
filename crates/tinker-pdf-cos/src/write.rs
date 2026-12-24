@@ -59,6 +59,8 @@ pub(crate) use syntax::{
     Spelling,
 };
 pub use syntax::{write_literal, write_name, write_object, write_string, ObjectSyntax};
+pub(crate) use undo::Kept;
+pub use undo::KeptFilters;
 #[cfg(test)]
 pub(crate) use update::count;
 pub use update::{incremental_update, update_section, Prefix, SignaturePlaceholder};
@@ -217,8 +219,9 @@ pub struct WriteOptions {
     /// build has, where what a filter leaves is not all of the data or is a
     /// guess at some of it, and once the rest have added
     /// [`limits::MAX_UNDONE_BYTES`] to the file. So does one whose data is in
-    /// a file of its own (7.3.8.2). In an encrypted file a `/Crypt` filter
-    /// stays where it has its stream left in the clear.
+    /// a file of its own (7.3.8.2). No such stream fails the save, and
+    /// `tinker_pdf::write::Saved::filters` names each. In an encrypted file a
+    /// `/Crypt` filter stays where it has its stream left in the clear.
     ///
     /// [`limits::MAX_UNDONE_BYTES`]: crate::limits::MAX_UNDONE_BYTES
     pub undo_filters: bool,

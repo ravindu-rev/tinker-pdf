@@ -167,6 +167,7 @@ use tinker_pdf_filters::DeflateLevel;
 pub use tinker_pdf_filters::{JpegHuffman, JpegPreset, JpegProcess};
 
 use crate::images::{sample_at, ImageOpacity, ImageSpace, SampleCodec};
+use crate::kept::KeptStreamReason;
 use crate::resample::{self, Filter, Raster};
 use crate::resources::{matrix_at, CellWalk, Operation, PageResources};
 use crate::samples::{ImageSamples, SampleRefusal};
@@ -721,30 +722,71 @@ pub(crate) fn apply(
 /// the others, and has no reader of images. An update, which writes what the
 /// editor changed, has only that undone.
 ///
-/// Answers how many bytes that adds to the file, which is no more than `room`.
-/// An image stays in its codec where there is no room for its samples, and
-/// where no stream says of them what a page reads in the codec's
-/// ([`held_by_its_codec`], [`own_opacity`]).
+/// What that adds to the file is no more than `room` bytes. An image stays in
+/// its codec where there is no room for its samples, and where no stream says
+/// of them what a page reads in the codec's ([`held_by_its_codec`],
+/// [`own_opacity`]).
 pub(crate) fn undo(
     editor: &mut DocumentEditor,
     options: &WriteOptions,
     room: usize,
     work: Option<&Arc<crate::stats::Work>>,
     parallelism: Parallelism,
-) -> usize {
+) -> UndoneImages {
     let source = Source::of(editor, work, parallelism);
     let images = sweep(editor, &source.view);
     let masks = mask_targets(editor, &images);
     let is_rewrite = options.mode == WriteMode::Rewrite;
-    let mut added = 0;
+    let mut done = UndoneImages::default();
     for image in &images {
         let is_written = is_rewrite || editor.has_changed(image.reference);
         if is_written && source.has(editor, image.reference) {
             let job = Job::of(image, &masks);
-            added += undo_one(editor, &source, &job, room - added).unwrap_or(0);
+            let reason = match undo_one(editor, &source, &job, room - done.added) {
+                Ok(added) => {
+                    done.added += added;
+                    continue;
+                }
+                Err(Stays::Uncoded) => continue,
+                Err(Stays::NoRoom) => KeptStreamReason::NoRoom,
+                Err(Stays::Untouched(reason)) => KeptStreamReason::Image(reason),
+            };
+            done.kept.insert(image.reference.num, reason);
         }
     }
-    added
+    done
+}
+
+/// What [`undo`] did.
+#[derive(Debug, Default)]
+pub(crate) struct UndoneImages {
+    /// How many bytes it added to the file.
+    pub(crate) added: usize,
+    /// The images it left in their codecs, by number, and any other that it
+    /// could not read.
+    pub(crate) kept: BTreeMap<u32, KeptStreamReason>,
+}
+
+/// Why [`undo_one`] leaves an image as it is.
+enum Stays {
+    /// It is in no image codec, and the writer undoes the filters it has.
+    Uncoded,
+    /// The file has no room for its samples.
+    NoRoom,
+    /// They cannot be read, or no stream says of them what the codec does.
+    Untouched(UntouchedImageReason),
+}
+
+impl From<SampleRefusal> for Stays {
+    fn from(refusal: SampleRefusal) -> Stays {
+        Stays::Untouched(refusal.into())
+    }
+}
+
+impl From<UntouchedImageReason> for Stays {
+    fn from(reason: UntouchedImageReason) -> Stays {
+        Stays::Untouched(reason)
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2113,14 +2155,13 @@ pub(crate) fn write_exactly(editor: &mut DocumentEditor, found: &Found, samples:
 }
 
 /// Writes the samples of `job`'s image in place of what its codec coded them
-/// as. Answers how many bytes that added to the file: no more than `room`, or
-/// none, where it stays as it was.
+/// as, and answers how many bytes that added to the file: no more than `room`.
 fn undo_one(
     editor: &mut DocumentEditor,
     source: &Source,
     job: &Job<'_>,
     room: usize,
-) -> Option<usize> {
+) -> Result<usize, Stays> {
     let reference = job.image.reference;
     let colour_key = job.image.is_colour_keyed(editor);
     let before = stored_len(&source.view, reference);
@@ -2129,26 +2170,29 @@ fn undo_one(
     let image = source.reader.image_samples_if(reference, |frame| {
         let layout = Layout::of(frame, colour_key);
         let samples = layout.stride().saturating_mul(layout.height as usize);
-        if frame.codec == SampleCodec::Stream || samples.saturating_sub(before) > room {
-            return Err(UntouchedImageReason::NotAsked);
+        if frame.codec == SampleCodec::Stream {
+            return Err(Stays::Uncoded);
         }
-        held_by_its_codec(source, frame, &layout)
+        if samples.saturating_sub(before) > room {
+            return Err(Stays::NoRoom);
+        }
+        Ok(held_by_its_codec(source, frame, &layout)?)
     });
-    let mut image = image.ok()?;
+    let mut image = image?;
     let layout = Layout::of(&image, colour_key);
-    held_by_its_codec(source, &image, &layout).ok()?;
-    undamaged(&image).ok()?;
-    let is_masked = own_opacity(editor, job, &image).ok()?.is_some();
+    held_by_its_codec(source, &image, &layout)?;
+    undamaged(&image)?;
+    let is_masked = own_opacity(editor, job, &image)?.is_some();
     let opacity = image.opacity.take().filter(|_| is_masked);
     let mask = opacity.map(|opacity| Coded::plain(opacity.samples));
     let coded = Coded::plain(core::mem::take(&mut image.samples));
     let after = coded.stored() + mask.as_ref().map_or(0, Coded::stored);
     let added = after.saturating_sub(before);
     if added > room {
-        return None;
+        return Err(Stays::NoRoom);
     }
     write(editor, job.image, &image, &layout, coded, mask);
-    Some(added)
+    Ok(added)
 }
 
 #[derive(Clone, Copy)]
@@ -2916,9 +2960,12 @@ mod tests {
             (usize::MAX, vec![4, 5, 6]),
         ] {
             let mut editor = doc.editor();
-            let added = undo(&mut editor, &rewrite, room, None, Parallelism::Serial);
+            let done = undo(&mut editor, &rewrite, room, None, Parallelism::Serial);
             assert_eq!(undone(&editor), wanted, "with {room} bytes of room");
-            assert!(added <= room, "{added} bytes in {room}");
+            assert!(done.added <= room, "{} bytes in {room}", done.added);
+            let kept = (4..=6).filter(|num| !wanted.contains(num));
+            let kept = kept.map(|num| (num, KeptStreamReason::NoRoom));
+            assert_eq!(done.kept, kept.collect(), "with {room} bytes of room");
         }
 
         let update = WriteOptions {

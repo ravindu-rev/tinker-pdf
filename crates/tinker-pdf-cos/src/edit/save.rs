@@ -8,7 +8,7 @@ use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::resolve::Resolve;
 use crate::work::Work;
-use crate::write::{self, ObjectSet, StreamData, WriteMode, WriteOptions, Written};
+use crate::write::{self, KeptFilters, ObjectSet, StreamData, WriteMode, WriteOptions, Written};
 use tinker_pdf_crypto::Permissions;
 use tinker_pdf_filters::DeflateLevel;
 
@@ -301,13 +301,17 @@ impl DocumentEditor {
     /// not asked to count carries a tally of its own.
     #[must_use]
     pub fn save_counted(&self, options: &WriteOptions, work: Option<&Work>) -> Vec<u8> {
-        self.save_undone(options, work, 0)
+        self.save_undone(options, work, 0).0
     }
 
     /// [`DocumentEditor::save_counted`] of a save whose passes have undone
     /// filters of the document's streams that the writer leaves
     /// ([`WriteOptions::undo_filters`]), and so added `undone` bytes to the
     /// file, out of the [`limits::MAX_UNDONE_BYTES`] one save may add.
+    ///
+    /// Beside the file, each stream of it that has filters still which it was
+    /// to be rid of, by its number in the document, with the reason. None of
+    /// them fails the save: what cannot be undone is written as it was.
     ///
     /// Plumbing, for the crate that has the readers those filters take.
     #[doc(hidden)]
@@ -317,11 +321,17 @@ impl DocumentEditor {
         options: &WriteOptions,
         work: Option<&Work>,
         undone: usize,
-    ) -> Vec<u8> {
+    ) -> (Vec<u8>, BTreeMap<u32, KeptFilters>) {
         let settled = self.without_removed_pages();
         let editor = settled.as_ref().unwrap_or(self);
-        let passes = write::Passes { work, undone };
-        editor.save_with(options, write::Sealing::from_options(options), passes)
+        let kept = write::Kept::default();
+        let passes = write::Passes {
+            work,
+            undone,
+            kept: Some(&kept),
+        };
+        let bytes = editor.save_with(options, write::Sealing::from_options(options), passes);
+        (bytes, kept.into_streams())
     }
 
     /// The update an incremental save of these edits appends, **alone**: the

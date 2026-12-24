@@ -5,7 +5,7 @@ use std::ops::Deref;
 use std::sync::Arc;
 
 use super::ready::Making;
-use super::undo::Undoing;
+use super::undo::{KeptFilters, Undoing};
 use super::{ObjectSet, StreamData, Written};
 use crate::edit::DocumentEditor;
 use crate::name::{Name, NameTable};
@@ -247,8 +247,8 @@ pub(super) struct Treatment {
     pub(super) stages: Option<Vec<Stage>>,
     /// Whether those are not the ones its dictionary states.
     pub(super) is_restated: bool,
-    /// How its filters are undone, where the write undoes them and these can be.
-    pub(super) undoing: Option<Undoing>,
+    /// How its filters are undone, or why they are not, where the write is to undo them.
+    pub(super) undoing: Option<Result<Undoing, KeptFilters>>,
 }
 
 impl Treatment {
@@ -285,6 +285,7 @@ impl Treatment {
             return treatment;
         }
         let Some(mut stages) = stages(&stream.dict, names, lookup) else {
+            treatment.undoing = codings.undoing.map(|_| Err(KeptFilters::TooMany));
             return treatment;
         };
         let mut is_named = false;
@@ -300,10 +301,11 @@ impl Treatment {
                 treatment.is_restated = true;
             }
         }
-        // What is sealed with a filter the write has no key to is no data yet.
-        if let Some(chain) = codings.undoing.filter(|_| !is_named) {
-            treatment.undoing = Undoing::of(&stream.dict, &stages, &chain, how);
-        }
+        treatment.undoing = codings.undoing.map(|chain| match is_named {
+            // What is sealed with a filter the write has no key to is no data yet.
+            true => Err(KeptFilters::Sealed),
+            false => Undoing::of(&stream.dict, &stages, &chain, how),
+        });
         treatment.stages = Some(stages);
         treatment
     }

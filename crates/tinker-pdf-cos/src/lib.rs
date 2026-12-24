@@ -245,7 +245,7 @@ pub use warn::{CalculatorToken, MultipleMasterInstance, Warning, WarningKind, Wa
 pub use webp_embed::webp_image;
 pub use work::{Counter, Stats, Work};
 #[doc(hidden)]
-pub use write::Coder;
+pub use write::{Coder, KeptFilters};
 pub use write::{
     Encryption, FileIdentifier, ObjectSet, ObjectSyntax, StreamCoding, StreamData, StreamRoles,
     WriteMode, WriteOptions, Written,

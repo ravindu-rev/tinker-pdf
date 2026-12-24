@@ -763,7 +763,11 @@ fn an_update_leaves_metadata_in_the_clear_where_its_file_does() {
     let dict = dict.as_mut().expect("its dictionary");
     dict.insert(Name::FILTER, Object::Name(editor.intern(b"FlateDecode")));
     let (dict, data) = (dict.clone(), coded.clone());
-    editor.put_stream(r, StreamData { dict, data });
+    let given = StreamData {
+        dict: dict.clone(),
+        data,
+    };
+    editor.put_stream(r, given);
     for verbatim_metadata in [false, true] {
         let update = WriteOptions {
             undo_filters: true,
@@ -777,6 +781,26 @@ fn an_update_leaves_metadata_in_the_clear_where_its_file_does() {
         let xmp = tinker_pdf_cos::xmp_metadata(&opened(updated));
         assert_eq!(xmp, Some(packet.repeat(3)));
     }
+    // One that would not decode, its checksum another's, keeps its filter, and is in
+    // the clear as well.
+    let mut mistold = coded;
+    *mistold.last_mut().expect("its checksum") ^= 1;
+    let data = mistold.clone();
+    editor.put_stream(r, StreamData { dict, data });
+    let undone = WriteOptions {
+        undo_filters: true,
+        compress: false,
+        ..update
+    };
+    let mut editor = DocumentEditor::new(opened(editor.save(&undone)));
+    let dict = editor.get(r).and_then(|object| object.as_dict().cloned());
+    let mut dict = dict.expect("its dictionary");
+    dict.insert(editor.intern(b"Touched"), Object::Bool(true));
+    assert!(editor.put_dict_stated(r, dict));
+    let updated = held_save_opened("mistold metadata", &editor, &undone, "open-me");
+    assert!(in_the_clear(&updated, &mistold));
+    let xmp = tinker_pdf_cos::xmp_metadata(&opened(updated));
+    assert_eq!(xmp, Some(packet.repeat(3)), "a reader makes do with it");
 
     for (how, options) in sealed_rewrites() {
         let editor = DocumentEditor::new(Arc::clone(&doc));

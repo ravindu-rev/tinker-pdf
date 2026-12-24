@@ -842,7 +842,10 @@ mod tests {
             let dict = dict(&names, &[("Filter", name(&names, "BrotliDecode"))]);
             let data = packed.clone();
             objects.insert_stream(2, StreamData { dict, data });
-            let passes = Passes { work: None, undone };
+            let passes = Passes {
+                undone,
+                ..Passes::default()
+            };
             let bytes = rewrite_sealed(&objects, &trailer, &options, &names, None, passes);
             let label = format!("undone of {roles:?}, {undone} bytes of the room taken");
             let doc = crate::written_support::authored(&label, &bytes);

@@ -12,7 +12,7 @@ use super::coding::{Coder, Codings};
 use super::metadata::Metadata;
 use super::roles::Roles;
 use super::syntax::{is_text, ObjectSyntax, Speller, Spelling};
-use super::undo::{Undoing, Undone};
+use super::undo::{Kept, KeptFilters, Undoing, Undone};
 use super::{ObjectCipher, StreamData, Written};
 use crate::limits;
 use crate::name::{Name, NameTable};
@@ -116,6 +116,8 @@ pub(crate) struct ReadyStream {
     pub(crate) clear: Clear,
     /// [`Ready::is_extended`].
     is_extended: bool,
+    /// Why it has filters that the write was to undo, where it does.
+    kept: Option<KeptFilters>,
 }
 
 impl ReadyStream {
@@ -126,6 +128,7 @@ impl ReadyStream {
             data,
             clear,
             is_extended: false,
+            kept: None,
         }
     }
 
@@ -192,12 +195,18 @@ pub(crate) struct Passes<'a> {
     /// The bytes they added to the file by undoing filters, out of the
     /// [`limits::MAX_UNDONE_BYTES`] one save may add.
     pub(crate) undone: usize,
+    /// Where the writer names the streams that keep the filters it was to
+    /// undo, where the save is asked which.
+    pub(crate) kept: Option<&'a Kept>,
 }
 
 impl<'a> Passes<'a> {
     /// None, of a save that counts into `work`.
     pub(crate) fn counting(work: Option<&'a Work>) -> Passes<'a> {
-        Passes { work, undone: 0 }
+        Passes {
+            work,
+            ..Passes::default()
+        }
     }
 }
 
@@ -298,13 +307,20 @@ impl Making<'_> {
             stages,
             data: Cow::Borrowed(&stream.data),
         };
-        let undone = undoing.and_then(|undoing| {
+        let undone = undoing.map(|undoing| {
+            let undoing = undoing?;
             let undone = undoing.run(num, &stream.data, self)?;
-            Some((undoing, undone))
+            Ok((undoing, undone))
         });
-        let form = match undone {
-            Some((undoing, undone)) => self.anew(came, &undoing, undone),
-            None => self.coded(came),
+        let (form, kept) = match undone {
+            Some(Ok((undoing, undone))) => {
+                // What is coded anew is never samples, which are an image's.
+                let codec = undoing.codec.filter(|_| self.codings.coder.is_none());
+                let form = self.anew(came, &undoing, undone);
+                (form, codec.map(KeptFilters::Codec))
+            }
+            Some(Err(kept)) => (self.coded(came), Some(kept)),
+            None => (self.coded(came), None),
         };
 
         let is_armoured = self.is_put_in_digits(&form);
@@ -313,6 +329,7 @@ impl Making<'_> {
             dict: form.dict,
             data: form.data.into_owned(),
             clear,
+            kept,
         };
         match form.stages.filter(|_| is_armoured) {
             Some(stages) => made.armoured(stages, self.names),
@@ -432,17 +449,27 @@ struct Form<'d> {
 /// What undoing the filters of a file's streams may still add to it
 /// ([`limits::MAX_UNDONE_BYTES`]), spent in the order the streams are written,
 /// so that it is spent on the same ones whatever the threads.
-pub(crate) struct Room(usize);
+pub(crate) struct Room<'a> {
+    left: usize,
+    /// Where the streams are named that have filters still ([`Passes::kept`]).
+    kept: Option<&'a Kept>,
+}
 
-impl Room {
+impl<'a> Room<'a> {
     /// What the save's passes left of it, for a file nothing is written of.
-    pub(crate) fn after(passes: Passes<'_>) -> Room {
-        Room(limits::MAX_UNDONE_BYTES.saturating_sub(passes.undone))
+    pub(crate) fn after(passes: Passes<'a>) -> Room<'a> {
+        if let Some(kept) = passes.kept {
+            kept.clear();
+        }
+        Room {
+            left: limits::MAX_UNDONE_BYTES.saturating_sub(passes.undone),
+            kept: passes.kept,
+        }
     }
 
     /// `made`, object `num` of the file as `entry` was made ready, where there
     /// is room for what undoing its filters added; and with them on it where
-    /// there is not.
+    /// there is not. One that has them still is named, with the reason.
     pub(crate) fn admit<'e>(
         &mut self,
         (num, entry): (u32, &'e Written),
@@ -456,16 +483,24 @@ impl Room {
             return made;
         }
         let added = ready.data.len().saturating_sub(stream.data.len());
-        match self.0.checked_sub(added) {
+        let (made, why) = match self.left.checked_sub(added) {
             Some(left) => {
-                self.0 = left;
-                made
+                self.left = left;
+                let why = ready.kept.clone();
+                (made, why)
             }
             None => {
                 let codings = how.codings.leaving_filters();
-                Making { codings, ..*how }.ready(num, entry)
+                let made = Making { codings, ..*how }.ready(num, entry);
+                // Digits take room as well, of a stream with no filter too.
+                let has_any = stream.dict.contains_key(Name::FILTER);
+                (made, has_any.then_some(KeptFilters::NoRoom))
             }
+        };
+        if let Some((kept, why)) = self.kept.zip(why) {
+            kept.note(num, why);
         }
+        made
     }
 }
 
@@ -632,7 +667,7 @@ pub(super) fn write_entries(
 pub(crate) fn ready_window<'e>(
     entries: &[(u32, &'e Written)],
     how: &Making<'_>,
-    room: &mut Room,
+    room: &mut Room<'_>,
 ) -> Vec<Ready<'e>> {
     let mut held = 0usize;
     let mut out = Vec::with_capacity(entries.len());
@@ -784,7 +819,7 @@ pub(crate) fn write_ready(
 mod tests {
     use super::*;
     use crate::object::ObjRef;
-    use tinker_pdf_filters::DeflateLevel;
+    use tinker_pdf_filters::{DeflateLevel, Warning};
 
     use crate::write::{
         incremental_update_reserving, rewrite, ObjectSet, StreamCoding, UpdatePlan, WriteOptions,
@@ -1031,6 +1066,132 @@ mod tests {
                     let left = made(&table, stream(&table, given, data), &left, false);
                     assert!((dict, bytes) == left, "{given}: as it came");
                 }
+            }
+        }
+    }
+
+    /// **What a stream keeps its filters for is said of it**, and it has the
+    /// bytes, the filters and the parameters it came with, in a write that
+    /// compresses as in one that does not.
+    #[test]
+    fn a_stream_that_keeps_its_filters_says_why() {
+        let table = names();
+        let text = b"0 0 m 100 100 l S ".repeat(40);
+        let zlib = tinker_pdf_filters::zlib_compress(&text);
+        let digits = tinker_pdf_filters::ascii_hex_encode(&text);
+        let torn = zlib[..zlib.len() / 2].to_vec();
+        let mut mistold = zlib.clone();
+        if let Some(last) = mistold.last_mut() {
+            *last ^= 1;
+        }
+        let mut smudged = digits.clone();
+        smudged[7] = b'?';
+        // Each pair of bytes a run of a hundred and twenty-eight.
+        let swollen = [129, 0].repeat(limits::MAX_DECODED_STREAM / 128 + 1);
+        let many = format!("<</Filter[{}]>>", "/ASCIIHexDecode".repeat(33));
+        let named = |name: &str| table.intern(name.as_bytes());
+        let no_columns = tinker_pdf_filters::PredictorParams {
+            predictor: 12,
+            columns: 0,
+            ..Default::default()
+        };
+        let most = tinker_pdf_filters::Limits::new(1 << 20);
+        let refused = tinker_pdf_filters::flate_decode(&zlib, &most, Some(&no_columns));
+        let refused = refused.expect_err("rows of no columns");
+        let damaged = |of: &[Warning]| KeptFilters::Damaged(of.to_vec());
+        for (given, data, why) in [
+            (
+                "<</F(data)/Filter/FlateDecode>>",
+                &zlib,
+                KeptFilters::External,
+            ),
+            (many.as_str(), &digits, KeptFilters::TooMany),
+            (
+                "<</Filter[/FlateDecode/TheirDecode]>>",
+                &zlib,
+                KeptFilters::Unknown(named("TheirDecode")),
+            ),
+            (
+                "<</Filter[/DCTDecode/FlateDecode]>>",
+                &zlib,
+                KeptFilters::AfterCodec(named("FlateDecode")),
+            ),
+            (
+                "<</Filter[/Crypt/FlateDecode]/DecodeParms[<</Name/Theirs>>null]>>",
+                &zlib,
+                KeptFilters::Sealed,
+            ),
+            (
+                "<</Filter/FlateDecode/DP<</Predictor 12/Columns 0>>>>",
+                &zlib,
+                KeptFilters::Refused(refused),
+            ),
+            (
+                "<</Filter/FlateDecode>>",
+                &torn,
+                damaged(&[Warning::TruncatedInput]),
+            ),
+            (
+                "<</Filter[/Fl]/K 1>>",
+                &mistold,
+                damaged(&[Warning::AdlerMismatch]),
+            ),
+            (
+                "<</Filter/ASCIIHexDecode>>",
+                &smudged,
+                damaged(&[Warning::NonHexByte]),
+            ),
+            (
+                "<</Filter/RunLengthDecode>>",
+                &swollen,
+                KeptFilters::TooLarge,
+            ),
+            // Which is no filter that was to go where the write compresses.
+            (
+                "<</Filter/DCTDecode>>",
+                &text,
+                KeptFilters::Codec(named("DCTDecode")),
+            ),
+        ] {
+            for compress in [false, true] {
+                let options = WriteOptions {
+                    undo_filters: true,
+                    compress,
+                    ..WriteOptions::default()
+                };
+                let (objects, kept) = (ObjectSet::new(), Kept::default());
+                let making = Making {
+                    names: &table,
+                    codings: Codings::of_a_stream(&options, &table),
+                    roles: None,
+                    metadata: None,
+                    syntax: ObjectSyntax::Plain,
+                    plainly: None,
+                    // An update of a document it has no key to.
+                    enclosing: Enclosing {
+                        is_sealed: true,
+                        clear_metadata: false,
+                        has_named: true,
+                    },
+                    lookup: &objects,
+                    passes: Passes {
+                        kept: Some(&kept),
+                        ..Passes::default()
+                    },
+                };
+                let came = stream(&table, given, data);
+                let entry = Written::Stream(came.clone());
+                let mut room = Room::after(making.passes);
+                let made = room.admit((7, &entry), making.ready(7, &entry), &making);
+                let Ready::Stream(made) = made else {
+                    panic!("a stream is made ready as one");
+                };
+                assert_eq!(made.dict, came.dict, "{given}: its dictionary");
+                assert!(made.data == came.data, "{given}: its bytes");
+                let is_codec = matches!(why, KeptFilters::Codec(_));
+                let wanted = (!(compress && is_codec)).then(|| (7, why.clone()));
+                let kept = kept.into_streams();
+                assert_eq!(kept, wanted.into_iter().collect(), "{given}, {compress}");
             }
         }
     }
@@ -1432,14 +1593,26 @@ mod tests {
             (Written::Stream(given), added)
         };
         let [(large, most), (larger, _), (small, some)] = [40_000, 50_000, 1_000].map(of);
-        let mut room = Room(most + some);
-        let undone = [&large, &larger, &small, &small].map(|entry| {
-            let made = room.admit((1, entry), making.ready(1, entry), &making);
+        let kept = Kept::default();
+        let mut room = Room {
+            left: most + some,
+            kept: Some(&kept),
+        };
+        let undone = [(1, &large), (2, &larger), (3, &small), (4, &small)].map(|(num, entry)| {
+            let made = room.admit((num, entry), making.ready(num, entry), &making);
             matches!(made, Ready::Stream(made) if !made.dict.contains_key(Name::FILTER))
         });
         assert_eq!(undone, [true, false, true, false]);
-        assert_eq!(room.0, 0, "all of it is spent");
-        let after = |undone| Room::after(Passes { work: None, undone }).0;
+        assert_eq!(room.left, 0, "all of it is spent");
+        let kept = kept.into_streams();
+        assert_eq!(kept, [2, 4].map(|num| (num, KeptFilters::NoRoom)).into());
+        let after = |undone| {
+            let passes = Passes {
+                undone,
+                ..Passes::default()
+            };
+            Room::after(passes).left
+        };
         assert_eq!(after(0), limits::MAX_UNDONE_BYTES);
         assert_eq!(after(limits::MAX_UNDONE_BYTES - 7), 7);
         assert_eq!(after(usize::MAX), 0);

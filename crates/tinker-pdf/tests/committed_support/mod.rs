@@ -15,7 +15,7 @@ use tinker_pdf::{Document, ObjRef, Object, RenderOptions};
 use tinker_pdf_cos::write::write_object;
 use tinker_pdf_cos::{Dict, Name};
 
-use crate::written_support::{authored, rewritten, Handed, Key, Locked};
+use crate::written_support::{authored, expecting, rewritten, Expected, Handed, Key, Locked};
 
 /// Where the committed documents are, and the extensions they have there.
 const COMMITTED: [(&str, &[&str]); 3] = [
@@ -72,6 +72,8 @@ pub struct Source {
     pub doc: Document,
     /// What each of its pages shows.
     pub pages: Vec<(Vec<u8>, String)>,
+    /// What is wrong with it on purpose, where that stays wrong in every save of it.
+    pub damage: Vec<Expected>,
 }
 
 impl Source {
@@ -103,6 +105,7 @@ impl Source {
             password,
             pages: shown(&doc),
             doc,
+            damage: Vec::new(),
         }
     }
 
@@ -120,6 +123,7 @@ impl Source {
             password,
             pages: shown(&doc),
             doc,
+            damage: self.damage.clone(),
         }
     }
 
@@ -136,10 +140,13 @@ impl Source {
     }
 
     /// What a save wrote of it, held strictly valid: as a document this engine
-    /// wrote where it converted it, and otherwise as a rewrite of the file.
+    /// wrote where it converted it, and otherwise as a rewrite of the file; or
+    /// where the file is damaged on purpose, held to that damage and no more.
     #[track_caller]
     pub fn written<'k>(&self, label: &str, output: impl Into<Handed<'k>>) -> Document {
-        if self.converted {
+        if !self.damage.is_empty() {
+            expecting(label, output, &self.damage)
+        } else if self.converted {
             authored(label, output)
         } else {
             rewritten(label, self.locked(), output)

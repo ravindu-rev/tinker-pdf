@@ -7,11 +7,14 @@
 
 use std::collections::BTreeMap;
 
-use tinker_pdf::write::{save, ContentPolicy, FontPolicy, SaveOptions};
+use tinker_pdf::write::{
+    save, ContentPolicy, FilterReport, FontPolicy, KeptStreamReason, SaveOptions,
+};
 use tinker_pdf::{
-    BilevelCodec, BrotliLevel, ContinuousCodec, DeflateLevel, Document, DocumentEditor, Encryption,
-    FileIdentifier, ImagePolicy, ImageRecoding, ObjRef, Object, ObjectSyntax, Parallelism,
-    StreamCoding, StreamRoles, WriteMode, WriteOptions,
+    BilevelCodec, BrotliLevel, ContinuousCodec, DefectKind, DeflateLevel, Document, DocumentEditor,
+    Encryption, FileIdentifier, ImagePolicy, ImageRecoding, ObjRef, Object, ObjectSyntax,
+    Parallelism, StreamCoding, StreamRoles, UntouchedImageReason, WarningKind, WriteMode,
+    WriteOptions,
 };
 use tinker_pdf_cos::write::write_object;
 use tinker_pdf_cos::{Dict, Name, PdfString};
@@ -20,7 +23,7 @@ use tinker_pdf_filters::{
 };
 
 mod written_support;
-use written_support::{authored, Key, Locked};
+use written_support::{authored, Expected, Key, Locked};
 
 mod committed_support;
 use committed_support::{committed, shown, shown_at, streams, Source, Stored};
@@ -35,8 +38,7 @@ fn by(write: WriteOptions) -> SaveOptions {
 }
 
 impl Source {
-    /// Saves `editor`'s document, which shows what this one does, by
-    /// `options`, and holds what was written.
+    /// [`Source::reported`], but for what it says of filters.
     #[track_caller]
     fn saved_from(
         &self,
@@ -44,10 +46,30 @@ impl Source {
         how: &str,
         options: &WriteOptions,
     ) -> (Vec<u8>, Document) {
-        let bytes = save(editor, &by(options.clone())).bytes;
+        let (bytes, written, _) = self.reported(editor, how, options);
+        (bytes, written)
+    }
+
+    /// Saves `editor`'s document, which shows what this one does, by
+    /// `options`, and holds what was written; and that what it says of filters
+    /// is what the file has of them.
+    #[track_caller]
+    fn reported(
+        &self,
+        editor: &mut DocumentEditor,
+        how: &str,
+        options: &WriteOptions,
+    ) -> (Vec<u8>, Document, FilterReport) {
+        let saved = save(editor, &by(options.clone()));
+        let bytes = saved.bytes;
         let label = format!("{}, {how}", self.name);
         let encryption = options.encryption.as_ref();
-        let written = match encryption.map(|encryption| &encryption.user_password) {
+        // An update is sealed as the file it follows is.
+        let password = match options.mode {
+            WriteMode::Incremental => self.password,
+            WriteMode::Rewrite => encryption.map(|encryption| encryption.user_password.as_str()),
+        };
+        let written = match password {
             Some(password) => {
                 let key = Key::Password(password);
                 let bytes = bytes.clone();
@@ -66,7 +88,22 @@ impl Source {
         } else {
             assert!(shown(&written) == self.pages, "{label}: its pages");
         }
-        (bytes, written)
+
+        assert_eq!(saved.filters.is_some(), options.undo_filters, "{label}");
+        let report = saved.filters.unwrap_or_default();
+        // Each stream with a filter is one that kept it, in a file whose
+        // streams are given none and have the numbers they came with.
+        let is_told_by_number = options.mode == WriteMode::Rewrite
+            && options.encryption.is_none()
+            && options.roles == StreamRoles::ALL
+            && !options.verbatim_metadata
+            && !(options.compress || options.armour || options.linearize);
+        if options.undo_filters && is_told_by_number {
+            let kept = report.kept.iter().map(|kept| kept.stream.num);
+            let has = filtered(&written, &[]).into_iter().map(|(num, _)| num);
+            assert!(has.eq(kept), "{label}: {:?}", report.kept);
+        }
+        (bytes, written, report)
     }
 
     /// [`Source::saved_from`] of the document as it is.
@@ -935,6 +972,336 @@ fn pretty_and_compact_syntax() {
     let text = String::from_utf8_lossy(&bytes);
     for has in [" 0 obj\n<<\n  /Type /Catalog\n", "\ntrailer\n<<\n  /"] {
         assert!(text.contains(has), "{has:?}");
+    }
+}
+
+/// `data` deflated, with a checksum that is not its own.
+fn mistold(data: &[u8]) -> Vec<u8> {
+    let mut coded = zlib_compress_at(data, DeflateLevel::Fast);
+    if let Some(last) = coded.last_mut() {
+        *last ^= 1;
+    }
+    coded
+}
+
+/// A file of `loose` objects, numbered from one, and after them the
+/// dictionaries `packed`, the first of them its catalog, in an object stream;
+/// that and the cross-reference stream coded by `coded`.
+fn file_in_streams(
+    loose: &[Vec<u8>],
+    packed: &[&str],
+    coded: impl Fn(&[u8]) -> Vec<u8>,
+) -> Vec<u8> {
+    let first = loose.len() + 1;
+    let (mut index, mut held) = (String::new(), String::new());
+    for (num, object) in (first..).zip(packed) {
+        index += &format!("{num} {} ", held.len());
+        held += &format!("{object} ");
+    }
+    let dict = format!(
+        "/Type/ObjStm/N {}/First {}/Filter/FlateDecode",
+        packed.len(),
+        index.len()
+    );
+    let container = stream(&dict, &coded((index + &held).as_bytes()));
+    let within = first + packed.len();
+
+    let mut out = b"%PDF-1.7\n%\xE2\xE3\xCF\xD3\n".to_vec();
+    let mut rows = vec![0u8, 0, 0, 0, 255];
+    let row = |kind: u8, at: usize, index: usize| {
+        let at = u32::try_from(at).expect("a small file").to_be_bytes();
+        [kind, at[1], at[2], at[3], index as u8]
+    };
+    let loose = (1..).zip(loose).chain([(within, &container)]);
+    let mut placed: Vec<[u8; 5]> = Vec::new();
+    for (num, object) in loose {
+        placed.push(row(1, out.len(), 0));
+        out.extend(format!("{num} 0 obj\n").into_bytes());
+        out.extend(object);
+        out.extend(b"\nendobj\n");
+    }
+    let of_container = placed.pop();
+    placed.extend((0..packed.len()).map(|index| row(2, within, index)));
+    placed.extend(of_container);
+    let at = out.len();
+    placed.push(row(1, at, 0));
+    rows.extend(placed.concat());
+    let dict = format!(
+        "/Type/XRef/W[1 3 1]/Size {}/Root {first} 0 R/Filter/FlateDecode",
+        within + 2
+    );
+    out.extend(format!("{} 0 obj\n", within + 1).into_bytes());
+    out.extend(stream(&dict, &coded(&rows)));
+    out.extend(format!("\nendobj\nstartxref\n{at}\n%%EOF\n").into_bytes());
+    out
+}
+
+/// A document with streams that do not decode.
+struct Undecodable {
+    source: Source,
+    /// By its number, what a save that is to undo its filters says of each.
+    said: BTreeMap<u32, KeptStreamReason>,
+    /// Those of its streams that an update changes.
+    changed: &'static [u32],
+}
+
+/// A page whose document has a stream that does not decode for each reason
+/// there is, between ones that do, but for the reason [`refused`] has. The two
+/// streams that the file is read by do not decode either, its container and its
+/// cross-reference stream, and nothing is said of them: a reader makes do with a
+/// checksum that is not of the data, and no rewrite has them.
+fn undecodable() -> Undecodable {
+    let blue = b"0 0 1 rg 9 40 20 20 re f ".repeat(12);
+    let whole = zlib_compress_at(&blue, DeflateLevel::Fast);
+    let samples: Vec<u8> = (0..64 * 64u32).map(|at| (at * at % 251) as u8).collect();
+    let jpeg = JpegSource {
+        width: 64,
+        height: 64,
+        colour: JpegSourceColour::Gray,
+        stride: 64,
+        data: &samples,
+    };
+    let jpeg = jpeg_encode(&jpeg, &JpegOptions::default()).expect("a JPEG");
+    let image = |jpeg: &[u8]| {
+        let dict = "/Type/XObject/Subtype/Image/Width 64/Height 64/ColorSpace/DeviceGray\
+                    /BitsPerComponent 8/Filter/DCTDecode";
+        stream(dict, jpeg)
+    };
+    let packet = "<?xpacket begin='' id='W5M0MpCehiHzreSzNTczkc9d'?><x:xmpmeta \
+                  xmlns:x='adobe:ns:meta/'/><?xpacket end='w'?>";
+    let content = b"q 30 0 0 30 36 36 cm /Whole Do Q q 30 0 0 30 36 3 cm /Cut Do Q ";
+    let loose = [
+        stream("/Filter/FlateDecode", &mistold(content)[..]),
+        stream("/Filter/FlateDecode", &whole),
+        stream("/Filter/FlateDecode/K 1", &whole[..whole.len() - 9]),
+        image(&jpeg),
+        image(&jpeg[..jpeg.len() / 2]),
+        stream(
+            "/Type/Metadata/Subtype/XML/Filter/FlateDecode",
+            &mistold(packet.as_bytes()),
+        ),
+        stream("/Filter[/FlateDecode/TheirDecode]", &whole),
+        stream("/Filter/DCTDecode", &jpeg),
+        stream("/F(elsewhere)/Filter/FlateDecode", &whole),
+        stream("/Filter[/DCTDecode/FlateDecode]", &whole),
+    ];
+    let packed = [
+        "<</Type/Catalog/Pages 12 0 R/Metadata 6 0 R/Held[7 0 R 8 0 R 9 0 R 10 0 R]>>",
+        "<</Type/Pages/Kids[13 0 R]/Count 1>>",
+        "<</Type/Page/Parent 12 0 R/MediaBox[0 0 72 72]/Contents[1 0 R 2 0 R 3 0 R]\
+          /Resources<</XObject<</Whole 4 0 R/Cut 5 0 R>>>>>>",
+    ];
+    let file = file_in_streams(&loose, &packed, mistold);
+    let named = |name: &str| name.to_string();
+    let damaged = |warning: &str| KeptStreamReason::Damaged {
+        warnings: vec![named(warning)],
+    };
+    let said = [
+        (1, damaged("adler-mismatch")),
+        (3, damaged("truncated-input")),
+        (
+            5,
+            KeptStreamReason::Image(UntouchedImageReason::Damaged {
+                warnings: vec![named("truncated-input")],
+            }),
+        ),
+        (6, damaged("adler-mismatch")),
+        (
+            7,
+            KeptStreamReason::UnknownFilter {
+                name: named("TheirDecode"),
+            },
+        ),
+        (
+            8,
+            KeptStreamReason::NoImage {
+                codec: named("DCTDecode"),
+            },
+        ),
+        (9, KeptStreamReason::External),
+        (
+            10,
+            KeptStreamReason::AfterImageCodec {
+                name: named("FlateDecode"),
+            },
+        ),
+    ];
+    Undecodable {
+        source: Source::of("a page of streams that do not decode", file),
+        said: said.into(),
+        changed: &[2, 3, 5, 6],
+    }
+}
+
+/// A page whose document has a stream of which its own filter makes nothing,
+/// given rows of no columns; and which so is not strictly valid, whoever saves
+/// it.
+fn refused() -> Undecodable {
+    let coded = zlib_compress_at(&b"0 0 1 rg ".repeat(12), DeflateLevel::Fast);
+    let parameters = "/Filter/FlateDecode/DecodeParms<</Predictor 12/Columns 0>>";
+    let loose = [
+        stream("", b"0 0 1 rg 9 9 54 54 re f"),
+        stream(parameters, &coded),
+    ];
+    let packed = [
+        "<</Type/Catalog/Pages 4 0 R/Held 2 0 R>>",
+        "<</Type/Pages/Kids[5 0 R]/Count 1>>",
+        "<</Type/Page/Parent 4 0 R/MediaBox[0 0 72 72]/Contents 1 0 R/Resources<<>>>>",
+    ];
+    let sound = |data: &[u8]| zlib_compress_at(data, DeflateLevel::Fast);
+    let file = file_in_streams(&loose, &packed, sound);
+    let mut source = Source::of("a page beside a stream its filter refuses", file);
+    source.damage = [
+        DefectKind::StreamDoesNotDecode,
+        DefectKind::RepairedWhileReading(WarningKind::FilterParamsBad),
+    ]
+    .map(Expected::Defect)
+    .to_vec();
+    let why = "bad filter parameters: /Columns must be at least 1".to_string();
+    Undecodable {
+        source,
+        said: [(2, KeptStreamReason::Parameters { why })].into(),
+        changed: &[2],
+    }
+}
+
+/// A stream: the entries of its dictionary, as they are spelled, and its bytes.
+type Spelled = (BTreeMap<Vec<u8>, Vec<u8>>, Vec<u8>);
+
+/// The stream `num` of `doc`: what its dictionary says but for how long the
+/// file has it and the one thing it may refer to, a cross-reference stream's
+/// `/Root`; and its bytes.
+fn stream_of(doc: &Document, num: u32) -> Spelled {
+    let (cos, at) = (doc.cos(), ObjRef::new(num, 0));
+    let object = cos.get(at).expect("a stream");
+    let entries = by_name(doc, object.as_dict().expect("its dictionary"));
+    let entries = entries.into_iter().map(|(key, value)| {
+        let mut spelled = Vec::new();
+        write_object(&mut spelled, &value, cos.names_table());
+        (key, spelled)
+    });
+    let mut entries: BTreeMap<_, _> = entries.collect();
+    for key in ["Length", "Root"] {
+        entries.remove(key.as_bytes());
+    }
+    (entries, cos.stream_raw(at).expect("its bytes"))
+}
+
+/// **A stream that would not decode is written as it was, and named with the
+/// reason** ([`tinker_pdf::write::Saved::filters`]): with its bytes, its
+/// filters and what they are given, in every layout, compressed anew or not,
+/// from a file that is sealed and into one, and in what an update appends. No
+/// save fails for one, and the streams beside it are rid of their filters.
+#[test]
+fn a_bad_stream_is_kept_and_warned() {
+    let files = [undecodable(), refused()];
+    for file in &files {
+        for (layout, options) in layouts() {
+            for options in kept_apart(&options) {
+                file.holds(&file.source, layout, &options);
+            }
+        }
+
+        // Out of a sealed file, and into another.
+        let sealed_first = sealed(WriteOptions::default());
+        let locked = file.source.first_saved("sealed", &sealed_first);
+        for (layout, options) in [("out of it", WriteOptions::default()), layouts()[3].clone()] {
+            for options in kept_apart(&options) {
+                file.holds(&locked, layout, &options);
+            }
+        }
+        for source in [&file.source, &locked] {
+            file.holds_in_an_update(source);
+        }
+    }
+
+    let words = files.iter().flat_map(|file| file.said.values());
+    let words: std::collections::BTreeSet<String> = words.map(ToString::to_string).collect();
+    assert_eq!(words.len(), 8, "each reason in its own words: {words:?}");
+}
+
+/// `options` that undo filters, and code the streams anew or do not.
+fn kept_apart(options: &WriteOptions) -> [WriteOptions; 2] {
+    let undone = WriteOptions {
+        undo_filters: true,
+        ..options.clone()
+    };
+    [compressed(undone.clone()), undone]
+}
+
+impl Undecodable {
+    /// Whether a save by `options` is to say of the stream `num` what is said
+    /// of it: a codec is no filter that is to go from a file that is
+    /// compressed.
+    fn is_said(&self, num: u32, options: &WriteOptions) -> bool {
+        let is_codecs = matches!(
+            self.said[&num],
+            KeptStreamReason::Image(_) | KeptStreamReason::NoImage { .. }
+        );
+        !(options.compress && is_codecs)
+    }
+
+    /// Holds a rewrite of `source`, this document as it came or as it was saved
+    /// first, by `options`.
+    #[track_caller]
+    fn holds(&self, source: &Source, layout: &str, options: &WriteOptions) {
+        let how = format!("{layout}, compress: {}", options.compress);
+        let (_, written, report) = source.reported(&mut source.doc.editor(), &how, options);
+        let label = format!("{}, {how}", source.name);
+        let is_said = |(num, _): &(&u32, &KeptStreamReason)| self.is_said(**num, options);
+        let wanted: BTreeMap<_, _> = self.said.iter().filter(is_said).collect();
+        let kept = report.kept.iter();
+        let kept: BTreeMap<_, _> = kept.map(|kept| (&kept.stream.num, &kept.reason)).collect();
+        assert_eq!(kept, wanted, "{label}");
+
+        // A linearized file has numbers of its own.
+        let has = streams(&written).into_keys();
+        let has: Vec<_> = has.map(|num| stream_of(&written, num)).collect();
+        for num in kept.keys() {
+            let was = stream_of(&source.doc, **num);
+            let found = has.iter().filter(|is| **is == was).count();
+            assert_eq!(found, 1, "{label}: stream {num} as it came");
+        }
+        if !options.compress {
+            let is_filtered = |(dict, _): &&Spelled| dict.contains_key(&b"Filter"[..]);
+            let filtered = has.iter().filter(is_filtered).count();
+            assert_eq!(filtered, kept.len(), "{label}: the others have none");
+        }
+    }
+
+    /// Holds what an update appends of `source` to what it changed: the stream
+    /// that decodes without its filter, and the others behind what follows them.
+    #[track_caller]
+    fn holds_in_an_update(&self, source: &Source) {
+        for options in kept_apart(&WriteOptions {
+            mode: WriteMode::Incremental,
+            ..WriteOptions::default()
+        }) {
+            let mut editor = source.doc.editor();
+            let touched = editor.intern(b"Touched");
+            for num in self.changed {
+                let at = ObjRef::new(*num, 0);
+                let dict = editor.get(at).and_then(|object| object.as_dict().cloned());
+                let mut dict = dict.expect("a stream");
+                dict.insert(touched, Object::Bool(true));
+                assert!(editor.put_dict_stated(at, dict));
+            }
+            let how = format!("updated, compress: {}", options.compress);
+            let (_, written, report) = source.reported(&mut editor, &how, &options);
+            let label = format!("{}, {how}", source.name);
+            let kept = report.kept.iter();
+            let kept: Vec<_> = kept.map(|kept| (&kept.stream.num, &kept.reason)).collect();
+            let wanted = self.changed.iter().filter_map(|num| {
+                let said = self.said.get(num)?;
+                self.is_said(*num, &options).then_some((num, said))
+            });
+            assert_eq!(kept, wanted.collect::<Vec<_>>(), "{label}");
+            for num in self.changed {
+                let (mut is, was) = (stream_of(&written, *num), stream_of(&source.doc, *num));
+                assert_eq!(is.0.remove(&b"Touched"[..]), Some(b"true".to_vec()));
+                assert_eq!(is == was, self.said.contains_key(num), "{label}: {num}");
+            }
+        }
     }
 }
 

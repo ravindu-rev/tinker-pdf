@@ -14,8 +14,8 @@ use std::sync::Arc;
 use tinker_pdf_cos::limits::MAX_UNDONE_BYTES;
 use tinker_pdf_cos::write::StreamCoding;
 use tinker_pdf_cos::{
-    AuthLevel, CosDocument, Dict, DocumentBuilder, DocumentEditor, Encryption, Name, ObjRef,
-    Object, Parallelism, StreamData, WriteMode, WriteOptions,
+    AuthLevel, CosDocument, Dict, DocumentBuilder, DocumentEditor, Encryption, KeptFilters, Name,
+    ObjRef, Object, Parallelism, StreamData, WriteMode, WriteOptions,
 };
 use tinker_pdf_filters::{
     apply_chain, ascii_hex_encode, brotli_compress, zlib_compress, zlib_compress_at, BrotliLevel,
@@ -535,8 +535,10 @@ fn a_save_undoes_no_more_than_there_is_room_for() {
         // smaller, and for none like it after.
         let before: usize = held()[..5].iter().map(gains).sum();
         let left = before + gains(deflated) / 2;
-        let bytes = editor.save_undone(&options, None, MAX_UNDONE_BYTES - left);
+        let (bytes, kept) = editor.save_undone(&options, None, MAX_UNDONE_BYTES - left);
         let is = read(&opened(bytes));
+        let has_no_room = |why: &KeptFilters| *why == KeptFilters::NoRoom;
+        assert!(kept.values().any(has_no_room), "{layout}: it says so");
         let is_as_it_came = |at: usize| is[at].0.stored == is[at].1.data;
         assert!(
             !is_as_it_came(first),
@@ -545,7 +547,7 @@ fn a_save_undoes_no_more_than_there_is_room_for() {
         assert!(is_as_it_came(5), "{layout}: and none for this one");
         assert!(!is_as_it_came(8), "{layout}: one that gains nothing");
 
-        let bytes = editor.save_undone(&options, None, usize::MAX);
+        let (bytes, _) = editor.save_undone(&options, None, usize::MAX);
         let is = read(&opened(bytes));
         assert_eq!(
             is.len(),
