@@ -38,8 +38,9 @@ use tinker_pdf_cos::{
     PDF_1_7_NAMESPACE,
 };
 
-use crate::copies::{decodes_to_nothing, value, Copies};
+use crate::copies::{decodes_to_nothing, followed, value, Copies};
 use crate::math;
+use crate::resources::read_key;
 use tinker_pdf_shape::bidi::BaseDirection;
 
 /// How deep the `/K` tree may nest before a subtree is refused (14.7.2).
@@ -1002,8 +1003,10 @@ pub(crate) fn bind_counted(
     // so cannot be checked for cycles or reported by one. Resolving here cost
     // the root element exactly that, and a cycle back to it was then caught
     // one level too late.
-    let k = root.get(doc.intern(b"K")).cloned().unwrap_or(Object::Null);
-    let kids = walk.kids(&k, None, None, 0);
+    let kids = match root.get(doc.intern(b"K")) {
+        Some(k) => walk.kids(k, None, None, 0),
+        None => Vec::new(),
+    };
 
     // ISO 32000-2 Table 354: every namespace the elements use, within the
     // walk's copy budget — the array may name one dictionary with a long
@@ -1541,30 +1544,28 @@ pub(crate) fn writing_mode<R: Resolve + ?Sized>(
     element: &Dict,
     class_map: Option<&Dict>,
 ) -> Option<Option<BaseDirection>> {
-    let attributes = doc.resolve_key(element, doc.intern(b"A"));
-    if let Some(mode) = layout_writing_mode(doc, &attributes) {
+    let mut held = None;
+    let attributes = value(doc, element, b"A", &mut held);
+    if let Some(mode) = attributes.and_then(|stated| layout_writing_mode(doc, stated)) {
         return Some(mode);
     }
     let class_map = class_map?;
-    let classes = doc.resolve_key(element, doc.intern(b"C"));
-    let names: Vec<Arc<Object>> = match classes.as_array() {
-        Some(items) => items
-            .iter()
-            .take(limits::MAX_ARRAY_LEN)
-            .map(|item| doc.resolve(item))
-            .collect(),
-        None => vec![classes.clone()],
-    };
-    for name in &names {
-        let Some(name) = name.as_name() else {
-            continue;
-        };
-        let class = doc.resolve_key(class_map, name);
-        if let Some(mode) = layout_writing_mode(doc, &class) {
-            return Some(mode);
-        }
+    let mut held = None;
+    let classes = value(doc, element, b"C", &mut held)?;
+    listed_in(classes).iter().find_map(|name| {
+        let mut held = None;
+        let name = followed(doc, name, &mut held).as_name()?;
+        let mut held = None;
+        layout_writing_mode(doc, followed(doc, class_map.get(name)?, &mut held))
+    })
+}
+
+/// The items of a value that is one, or an array of them.
+fn listed_in(value: &Object) -> &[Object] {
+    match value.as_array() {
+        Some(items) => items.get(..limits::MAX_ARRAY_LEN).unwrap_or(items),
+        None => std::slice::from_ref(value),
     }
-    None
 }
 
 /// The `/WritingMode` of the first Layout attribute object that states one
@@ -1574,17 +1575,11 @@ fn layout_writing_mode<R: Resolve + ?Sized>(
     doc: &R,
     value: &Object,
 ) -> Option<Option<BaseDirection>> {
-    let objects: Vec<Arc<Object>> = match value.as_array() {
-        Some(items) => items
-            .iter()
-            .take(limits::MAX_ARRAY_LEN)
-            .map(|item| doc.resolve(item))
-            .collect(),
-        None => vec![Arc::new(value.clone())],
-    };
     let owner = doc.intern(b"O");
     let writing_mode = doc.intern(b"WritingMode");
-    for object in &objects {
+    for item in listed_in(value) {
+        let mut held = None;
+        let object = followed(doc, item, &mut held);
         let attributes = match (object.as_dict(), object.as_stream()) {
             (Some(attributes), _) => attributes,
             (None, Some(stream)) => &stream.dict,
@@ -1653,6 +1648,23 @@ fn read_parent_tree(
     (keys, counts)
 }
 
+/// An object of an array, where it lies: apart, as an object of its own, or within the array.
+enum Lying<'v> {
+    Apart(Arc<Object>),
+    Within(&'v Object),
+}
+
+impl std::ops::Deref for Lying<'_> {
+    type Target = Object;
+
+    fn deref(&self) -> &Object {
+        match self {
+            Lying::Apart(object) => object,
+            Lying::Within(object) => object,
+        }
+    }
+}
+
 /// The `/K` walk's state, so the caps are one budget rather than one per
 /// recursion.
 struct Walk<'a> {
@@ -1708,6 +1720,10 @@ impl Walk<'_> {
     }
 
     /// Reads a `/K` value: one kid, or an array of them (14.7.2).
+    ///
+    /// The walk reads each value where it lies ([`followed`]): a list, an element or an
+    /// attribute may be named by every element, and what is written in another object is a
+    /// copy of all it holds wherever it is resolved instead.
     fn kids(
         &mut self,
         value: &Object,
@@ -1716,7 +1732,8 @@ impl Walk<'_> {
         depth: u32,
     ) -> Vec<StructKid> {
         let mut out = Vec::new();
-        let resolved = self.doc.resolve(value);
+        let mut held = None;
+        let resolved = followed(self.doc, value, &mut held);
         if let Some(items) = resolved.as_array() {
             if items.len() > MAX_KIDS {
                 if let Some(element) = parent {
@@ -1724,8 +1741,7 @@ impl Walk<'_> {
                     self.warn(StructureWarning::KidsCapped { element, kids });
                 }
             }
-            let items: Vec<Object> = items.iter().take(MAX_KIDS).cloned().collect();
-            for item in &items {
+            for item in items.iter().take(MAX_KIDS) {
                 if self.stopped {
                     break;
                 }
@@ -1759,7 +1775,8 @@ impl Walk<'_> {
         };
         self.entries = left;
         let reference = value.as_objref();
-        let resolved = self.doc.resolve(value);
+        let mut held = None;
+        let resolved = followed(self.doc, value, &mut held);
 
         // 14.7.4.2: a bare integer is an `/MCID` in the content stream of the
         // page the enclosing element's `/Pg` names. Read after resolution as
@@ -1779,23 +1796,14 @@ impl Walk<'_> {
             return None;
         };
 
-        let kind = self
-            .doc
-            .resolve_key(dict, Name::TYPE)
-            .as_name()
-            .and_then(|n| self.doc.name_bytes(n))
-            .map(|n| n.to_vec());
-
+        let kind = self.name_at(dict, b"Type");
         match kind.as_deref() {
             // 14.7.4.2: an `/MCR` names a sequence, with a `/Pg` of its own —
             // and a `/Stm` and `/StmOwn` naming which *stream* it was
             // numbered in, without which two forms on one page that both
             // write `/MCID 0` are indistinguishable.
             Some(b"MCR") => {
-                let mcid = self
-                    .doc
-                    .resolve_key(dict, self.doc.intern(b"MCID"))
-                    .as_int()
+                let mcid = read_key(self.doc, dict, b"MCID", Object::as_int)
                     .and_then(|n| u32::try_from(n).ok())?;
                 let page = self.page_of(dict).or(page);
                 let (stream, stream_owner) = self.stream_of(dict, page, parent);
@@ -1846,12 +1854,7 @@ impl Walk<'_> {
             }
         }
 
-        let raw = self
-            .doc
-            .resolve_key(dict, self.doc.intern(b"S"))
-            .as_name()
-            .and_then(|n| self.doc.name_bytes(n))
-            .map(|n| n.to_vec());
+        let raw = self.name_at(dict, b"S").map(|name| name.to_vec());
         if raw.is_none() {
             if let Some(reference) = reference {
                 self.warn(StructureWarning::UntypedElement { element: reference });
@@ -1911,18 +1914,19 @@ impl Walk<'_> {
             }
             Vec::new()
         } else {
-            let k = dict
-                .get(self.doc.intern(b"K"))
-                .cloned()
-                .unwrap_or(Object::Null);
-            self.kids(&k, reference, page, depth + 1)
+            match dict.get(self.doc.intern(b"K")) {
+                Some(k) => self.kids(k, reference, page, depth + 1),
+                None => Vec::new(),
+            }
         };
 
         if let Some(reference) = reference {
             self.path.remove(&reference.num);
         }
 
-        let attributes = self.attribute_objects(dict);
+        let mut held = None;
+        let stated = value(self.doc, dict, b"A", &mut held);
+        let attributes = self.attribute_objects(stated);
         let table = self.table_attributes(&attributes, reference);
         let list = self.list_attributes(&attributes, reference);
         let namespace_attributes = self.namespace_attributes(&attributes, reference);
@@ -1951,33 +1955,39 @@ impl Walk<'_> {
         })
     }
 
-    /// The attribute objects of an element's `/A` (14.7.6.1): one, or an
+    /// The attribute objects an element's `/A` states (14.7.6.1): one, or an
     /// array of them, each a dictionary or a stream and each optionally
-    /// followed by a revision number, which is not one.
-    fn attribute_objects(&mut self, dict: &Dict) -> Vec<Arc<Object>> {
-        let value = self.doc.resolve_key(dict, self.doc.intern(b"A"));
-        // Held, not cloned: an attribute object may be named from every entry
-        // of a shared array, and each clone was a copy of the whole
-        // dictionary. An array is visited within the walk's values budget.
-        match value.as_array() {
+    /// followed by a revision number, which is not one. An array is visited
+    /// within the walk's values budget.
+    fn attribute_objects<'v>(&mut self, stated: Option<&'v Object>) -> Vec<Lying<'v>> {
+        let Some(stated) = stated else {
+            return Vec::new();
+        };
+        let items = match stated.as_array() {
             Some(items) => {
                 let allowed = self.values(items.len().min(limits::MAX_ARRAY_LEN));
-                items
-                    .iter()
-                    .take(allowed)
-                    .map(|item| self.doc.resolve(item))
-                    .collect()
+                items.get(..allowed).unwrap_or_default()
             }
-            None => vec![value],
-        }
+            None => std::slice::from_ref(stated),
+        };
+        items
+            .iter()
+            .map(|item| match item.as_objref() {
+                Some(_) => Lying::Apart(self.doc.resolve(item)),
+                None => Lying::Within(item),
+            })
+            .collect()
+    }
+
+    /// The bytes of the name `dict` has at `key`.
+    fn name_at(&self, dict: &Dict, key: &[u8]) -> Option<Arc<[u8]>> {
+        self.doc
+            .name_bytes(read_key(self.doc, dict, key, Object::as_name)?)
     }
 
     /// Whether an attribute object's `/O` is `owner`.
     fn is_owned_by(&self, attributes: &Dict, owner: &[u8]) -> bool {
-        self.doc
-            .resolve_key(attributes, self.doc.intern(b"O"))
-            .as_name()
-            .and_then(|n| self.doc.name_bytes(n))
+        self.name_at(attributes, b"O")
             .is_some_and(|name| *name == *owner)
     }
 
@@ -1991,7 +2001,7 @@ impl Walk<'_> {
     /// [`StructureWarning::AttributeIgnored`].
     fn namespace_attributes(
         &mut self,
-        objects: &[Arc<Object>],
+        objects: &[Lying<'_>],
         element: Option<ObjRef>,
     ) -> Vec<NamespaceAttributes> {
         let mut out = Vec::new();
@@ -2017,15 +2027,8 @@ impl Walk<'_> {
                 let Some(name) = self.doc.name_bytes(*key) else {
                     continue;
                 };
-                let resolved;
-                let value = match held {
-                    Object::Ref(_) => {
-                        resolved = self.doc.resolve(held);
-                        &*resolved
-                    }
-                    direct => direct,
-                };
-                let stated = match value {
+                let mut resolved = None;
+                let stated = match followed(self.doc, held, &mut resolved) {
                     Object::String(string) => self
                         .copies
                         .string(&string.bytes)
@@ -2064,7 +2067,7 @@ impl Walk<'_> {
     /// not define is dropped with [`StructureWarning::AttributeIgnored`].
     fn table_attributes(
         &mut self,
-        objects: &[Arc<Object>],
+        objects: &[Lying<'_>],
         element: Option<ObjRef>,
     ) -> Option<tinker_pdf_cos::TableAttributes> {
         let mut found: Option<tinker_pdf_cos::TableAttributes> = None;
@@ -2082,15 +2085,16 @@ impl Walk<'_> {
                 key: key.to_string(),
             };
 
-            let headers = self
-                .doc
-                .resolve_key(attributes, self.doc.intern(b"Headers"));
+            let mut held = None;
+            let headers = value(self.doc, attributes, b"Headers", &mut held);
+            let headers = headers.unwrap_or(&Object::Null);
             if let Some(items) = headers.as_array() {
                 if table.headers.is_empty() {
                     let allowed = self.values(items.len().min(limits::MAX_ARRAY_LEN));
                     let refused = self.copies.refused();
                     for item in items.iter().take(allowed) {
-                        match self.doc.resolve(item).as_string() {
+                        let mut held = None;
+                        match followed(self.doc, item, &mut held).as_string() {
                             Some(id) => {
                                 if let Some(id) = self.copies.string(&id.bytes) {
                                     table.headers.push(id);
@@ -2105,8 +2109,9 @@ impl Walk<'_> {
                 self.warn(ignored("Headers"));
             }
 
-            let scope = self.doc.resolve_key(attributes, self.doc.intern(b"Scope"));
-            if !scope.is_null() {
+            let mut held = None;
+            let scope = value(self.doc, attributes, b"Scope", &mut held);
+            if let Some(scope) = scope.filter(|scope| !scope.is_null()) {
                 let named = scope
                     .as_name()
                     .and_then(|n| self.doc.name_bytes(n))
@@ -2127,12 +2132,11 @@ impl Walk<'_> {
                 ("RowSpan", &mut table.row_span),
                 ("ColSpan", &mut table.col_span),
             ] {
-                let span = self
-                    .doc
-                    .resolve_key(attributes, self.doc.intern(key.as_bytes()));
-                if span.is_null() {
+                let mut held = None;
+                let span = value(self.doc, attributes, key.as_bytes(), &mut held);
+                let Some(span) = span.filter(|span| !span.is_null()) else {
                     continue;
-                }
+                };
                 match span
                     .as_int()
                     .and_then(|n| u32::try_from(n).ok())
@@ -2154,24 +2158,19 @@ impl Walk<'_> {
     /// with [`StructureWarning::AttributeIgnored`].
     fn list_attributes(
         &mut self,
-        objects: &[Arc<Object>],
+        objects: &[Lying<'_>],
         element: Option<ObjRef>,
     ) -> Option<tinker_pdf_cos::ListAttributes> {
         let mut found = tinker_pdf_cos::ListAttributes::default();
         for attributes in objects.iter().filter_map(|object| object.as_dict()) {
-            let owner = self
-                .doc
-                .resolve_key(attributes, self.doc.intern(b"O"))
-                .as_name()
-                .and_then(|n| self.doc.name_bytes(n));
+            let owner = self.name_at(attributes, b"O");
             let owner = match owner.as_deref() {
                 Some(owner @ b"List") => {
-                    let stated = self
-                        .doc
-                        .resolve_key(attributes, self.doc.intern(b"ListNumbering"));
-                    if stated.is_null() {
+                    let mut held = None;
+                    let stated = value(self.doc, attributes, b"ListNumbering", &mut held);
+                    let Some(stated) = stated.filter(|stated| !stated.is_null()) else {
                         continue;
-                    }
+                    };
                     let numbering = stated
                         .as_name()
                         .and_then(|n| self.doc.name_bytes(n))
@@ -2194,12 +2193,11 @@ impl Walk<'_> {
                 _ => continue,
             };
             for (key, slot) in [("start", &mut found.start), ("value", &mut found.value)] {
-                let stated = self
-                    .doc
-                    .resolve_key(attributes, self.doc.intern(key.as_bytes()));
-                if stated.is_null() {
+                let mut held = None;
+                let stated = value(self.doc, attributes, key.as_bytes(), &mut held);
+                let Some(stated) = stated.filter(|stated| !stated.is_null()) else {
                     continue;
-                }
+                };
                 // A number, or HTML's spelling of one.
                 let number = match (stated.as_int(), stated.as_string()) {
                     (Some(number), _) => i32::try_from(number).ok(),
@@ -2263,8 +2261,9 @@ impl Walk<'_> {
         dict: &Dict,
         element: Option<ObjRef>,
     ) -> Vec<crate::AssociatedFile> {
-        let listed = self.doc.resolve_key(dict, self.doc.intern(b"AF"));
-        let Some(entries) = listed.as_array() else {
+        let mut held = None;
+        let listed = value(self.doc, dict, b"AF", &mut held);
+        let Some(entries) = listed.and_then(Object::as_array) else {
             return Vec::new();
         };
         let allowed = self.values(entries.len().min(limits::MAX_ARRAY_LEN));
@@ -2372,10 +2371,11 @@ impl Walk<'_> {
             Some(value) => match self.doc.stream_named(value) {
                 Some(named) if self.is_page_content(page, named) => return (None, None),
                 Some(named) => {
-                    let key = self.doc.intern(b"StructParents");
                     let held = self.doc.resolve(value);
-                    let listed = held.as_dict().map(|held| self.doc.resolve_key(held, key));
-                    if listed.is_some_and(|listed| listed.as_int().is_some()) {
+                    let listed = held.as_dict().and_then(|held| {
+                        read_key(self.doc, held, b"StructParents", Object::as_int)
+                    });
+                    if listed.is_some() {
                         self.listed.insert(stream_id(named));
                     }
                     Some(named)

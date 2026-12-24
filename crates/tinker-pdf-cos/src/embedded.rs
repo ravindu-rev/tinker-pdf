@@ -5,7 +5,7 @@
 
 use crate::doc::CosError;
 use crate::object::{Dict, ObjRef, Object};
-use crate::resolve::Resolve;
+use crate::resolve::{behind, Resolve};
 use crate::text_string::{decode_text_string, parse_date, Date};
 use crate::warn::WarningKind;
 
@@ -22,12 +22,13 @@ pub const FILE_KEYS: [&[u8]; 5] = [b"UF", b"F", b"DOS", b"Mac", b"Unix"];
 /// not.
 #[must_use]
 pub fn embedded_stream<R: Resolve + ?Sized>(doc: &R, specification: &Dict) -> Option<ObjRef> {
-    let ef = doc.resolve_key(specification, doc.intern(b"EF"));
-    let ef = ef.as_dict()?;
-    let named = || FILE_KEYS.iter().filter_map(|key| ef.get(doc.intern(key)));
-    named()
-        .find_map(|value| doc.stream_named(value))
-        .or_else(|| named().find_map(Object::as_objref))
+    behind(doc, specification.get(doc.intern(b"EF"))?, |ef| {
+        let ef = ef.as_dict()?;
+        let named = || FILE_KEYS.iter().filter_map(|key| ef.get(doc.intern(key)));
+        named()
+            .find_map(|value| doc.stream_named(value))
+            .or_else(|| named().find_map(Object::as_objref))
+    })
 }
 
 /// The name of the file that `specification` is of: the first there is of
@@ -35,8 +36,9 @@ pub fn embedded_stream<R: Resolve + ?Sized>(doc: &R, specification: &Dict) -> Op
 #[must_use]
 pub fn file_name<R: Resolve + ?Sized>(doc: &R, specification: &Dict) -> Option<String> {
     FILE_KEYS.iter().find_map(|key| {
-        let name = doc.resolve_key(specification, doc.intern(key));
-        Some(decode_text_string(&name.as_string()?.bytes))
+        behind(doc, specification.get(doc.intern(key))?, |name| {
+            Some(decode_text_string(&name.as_string()?.bytes))
+        })
     })
 }
 

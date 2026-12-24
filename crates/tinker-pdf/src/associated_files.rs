@@ -24,7 +24,7 @@ use tinker_pdf_content::{Device, FontSource, MarkedProps};
 use tinker_pdf_cos::embedded::{embedded_stream, FILE_KEYS};
 use tinker_pdf_cos::{limits, CosDocument, Dict, ObjRef, Object};
 
-use crate::copies::{value, Copies};
+use crate::copies::{followed, value, Copies};
 use crate::resources::{read_resolved, PageResources};
 use crate::{Document, FileRelationship, Page};
 
@@ -209,8 +209,9 @@ impl Page {
         let Some(page) = object.as_dict() else {
             return Vec::new();
         };
-        let annots = doc.resolve_key(page, doc.intern(b"Annots"));
-        let Some(entries) = annots.as_array() else {
+        let mut held = None;
+        let annots = value(doc, page, b"Annots", &mut held);
+        let Some(entries) = annots.and_then(Object::as_array) else {
             return Vec::new();
         };
         let mut copies = Copies::new(MAX_ASSOCIATED_FILE_BYTES);
@@ -218,13 +219,12 @@ impl Page {
             .iter()
             .take(crate::annotations::MAX_ANNOTS)
             .map(|entry| {
-                let resolved = doc.resolve(entry);
-                let Some(annotation) = resolved.as_dict() else {
-                    return Vec::new();
-                };
-                let listed = doc.resolve_key(annotation, doc.intern(b"AF"));
+                let (mut held, mut list) = (None, None);
+                let annotation = followed(doc, entry, &mut held).as_dict();
+                let listed =
+                    annotation.and_then(|annotation| value(doc, annotation, b"AF", &mut list));
                 listed
-                    .as_array()
+                    .and_then(Object::as_array)
                     .map(|files| charged_files(doc, files, &mut copies).0)
                     .unwrap_or_default()
             })
@@ -416,8 +416,9 @@ impl Page {
 /// The `/AF` array of `holder`, read. An entry that is not a dictionary is
 /// skipped: it is not a file specification, and 14.13.1 makes every entry one.
 fn associated_files_of(doc: &CosDocument, holder: &Dict) -> Vec<AssociatedFile> {
-    let listed = doc.resolve_key(holder, doc.intern(b"AF"));
-    let Some(entries) = listed.as_array() else {
+    let mut held = None;
+    let listed = value(doc, holder, b"AF", &mut held);
+    let Some(entries) = listed.and_then(Object::as_array) else {
         return Vec::new();
     };
     let mut copies = Copies::new(MAX_ASSOCIATED_FILE_BYTES);
@@ -445,18 +446,19 @@ pub(crate) fn files_in(
 fn file_of(doc: &CosDocument, entry: &Object, copies: &mut Copies) -> Option<AssociatedFile> {
     let refused = copies.refused();
     let specification = entry.as_objref();
-    let resolved = doc.resolve(entry);
-    let spec = resolved.as_dict()?;
+    let mut held = None;
+    let spec = followed(doc, entry, &mut held).as_dict()?;
     let filename = FILE_KEYS.iter().find_map(|key| copies.text(doc, spec, key));
     let stream = embedded_stream(doc, spec);
     let (mime_type, size) = stream
         .and_then(|reference| {
             let object = doc.get(reference).ok()?;
             let dict = object.as_dict()?;
-            let params = doc.resolve_key(dict, doc.intern(b"Params"));
+            let (mut held, mut own) = (None, None);
+            let params = value(doc, dict, b"Params", &mut held).and_then(Object::as_dict);
             let size = params
-                .as_dict()
-                .and_then(|params| doc.resolve_key(params, doc.intern(b"Size")).as_int());
+                .and_then(|params| value(doc, params, b"Size", &mut own))
+                .and_then(Object::as_int);
             Some((copies.name(doc, dict, b"Subtype"), size))
         })
         .unwrap_or((None, None));
