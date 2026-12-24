@@ -3379,7 +3379,12 @@ its procedures draw (`type3_glyph_space`, where the skewed and rotated
 fixtures each name the neighbour an upright box would cut).
 A glyph
 the rectangle covers only *partly* is removed, because a content stream can
-show a glyph or not show it and only one of those two can leak.
+show a glyph or not show it and only one of those two can leak. An operator that
+the renderer passes over moves nothing here either — a `cm`, a `Td` or a `Tf` short of an
+operand, a transform that is no number any more, a `q` past those that are held open —
+so what is measured is where the text is drawn
+(`an_operator_that_does_nothing_moves_nothing`,
+`a_state_is_saved_as_the_renderer_saves_it`).
 
 *The page is
 read as the editor has it* — its place in the editor's page order, its
@@ -3407,7 +3412,16 @@ through one would leave the secret in the form — to at least the sixteen
 levels of nesting the interpreter draws
 (`text_as_deep_in_forms_as_the_renderer_draws_is_redacted`, and
 `the_renderer_draws_no_deeper_than_the_walk_measures`, which pins the
-two limits together). The group of a **soft mask** (11.6.5.2) is a form drawn at
+two limits together). A form begins in the graphics state at its `Do`, so a
+spacing, a scale, a rise, a leading, a font or a text matrix that is in force there
+moves what it shows until it sets its own, and it is measured in that state
+(`what_is_drawn_is_cut_in_the_state_it_is_drawn_in`), a glyph's procedure in the one
+that shows the glyph
+(`a_procedure_is_measured_in_the_state_that_shows_its_glyph`); one that is drawn twice
+at one place in two states, or in two scopes that lend it their names, is cut in each
+(`a_form_drawn_in_two_states_in_one_place_is_cut_in_each`,
+`a_form_without_resources_is_cut_in_each_scope_that_draws_it`). The group of a
+**soft mask** (11.6.5.2) is a form drawn at
 the `gs` that sets its state, and is measured there
 (`a_soft_mask_group_is_measured_where_its_gs_places_it`). The **cell of a tiling
 pattern** is measured at every tile of its lattice under a rectangle, the
@@ -3459,7 +3473,8 @@ back as plain operators with the encoding keys of its dictionary dropped
 (`/Filter`, `/DecodeParms`, `/DL` and the external-file keys;
 `a_compressed_form_is_written_back_as_a_stream_that_decodes`, which holds
 the saved file to the strict validator). The
-guard that stops a self-referential form recursing is keyed by the transform
+guard that stops a self-referential form recursing is keyed by the transform, and by
+what the stream goes by of the state it begins in (`redact/state.rs`),
 as well as by the object — bitwise and not by tolerance, because two
 transforms an ulp apart are two placements and calling them one is a
 decision not to cut — and what bounds the walk is a cap on placements per

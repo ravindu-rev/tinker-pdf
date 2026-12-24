@@ -76,6 +76,19 @@
 //! they draw, and so is a cell, whose tiles all run the one stream. That is wider than
 //! the rectangles ask for, and it is named ([`RedactionWarning::RepeatedForm`]).
 //!
+//! # The state a stream begins in
+//!
+//! A form is drawn in the graphics state at its `Do` (8.10.1), the group of a soft mask in
+//! the one at its `gs`, and a glyph's procedure in the one that shows the glyph: the
+//! spacings, the scale, the rise and the font set there are in force in the stream until it
+//! sets its own, and its words stand where they put them. So each is measured in it
+//! ([`Pen::within`]), and one that is drawn at the same place in two states, of which it
+//! goes by what differs, is two placements ([`Parts`]).
+//!
+//! An operator is read as the renderer reads it, one it cannot read among them: a `cm` or a
+//! `Td` short of a number does nothing, no more `q`s are open than it has open, and none
+//! saves the text matrices ([`Cutter`]).
+//!
 //! # A Type 3 glyph's procedure
 //!
 //! 9.6.5: a Type 3 glyph is drawn by running its procedure, which can show text in
@@ -113,6 +126,7 @@ mod cells;
 mod overlay;
 mod settle;
 mod shares;
+mod state;
 mod walk;
 
 use std::borrow::Cow;
@@ -123,6 +137,7 @@ use std::sync::{Arc, OnceLock};
 use tinker_pdf_content::filter::{self, Edits, Filter, Operations};
 use tinker_pdf_content::{
     write_number, write_operation, write_token, GraphicsState, Operation, Token, Tokenizer,
+    MAX_SAVED_STATES,
 };
 use tinker_pdf_cos::appearance::{form_space, streams_of};
 use tinker_pdf_cos::edit::drawn_over;
@@ -138,9 +153,10 @@ use cells::resolve_tiling_cell;
 use overlay::marks;
 use settle::{renames_of, with_names, Settling, Target};
 use shares::Shares;
+use state::{state_key, GoneBy, Parts, StateKey};
 #[cfg(test)]
 use tinker_pdf_cos::CosDocument;
-use walk::{Depth, Frame, Walk, Within, PAGE};
+use walk::{Depth, Frame, Walk, Within, OF_THE_PAGE, PAGE};
 
 /// What a redaction covers and how it is marked.
 #[derive(Clone, Copy, Debug)]
@@ -644,13 +660,19 @@ fn apply_reading(
 
     let mut walk = Walk::new(areas);
     let mut measured = Vec::new();
-    let (data, mut report, uses) = cut_stream(
+    let begins = Pen::default();
+    let StreamPass {
+        data,
+        mut report,
+        uses,
+        ..
+    } = cut_stream(
         editor,
         &resources,
         &content,
         &walk.frames[PAGE],
         &fonts,
-        Matrix::IDENTITY,
+        &begins,
         &mut measured,
     );
     for warning in measured {
@@ -667,11 +689,12 @@ fn apply_reading(
     // decided which placements share a stream and which need a copy of their
     // own ([`Settling::settle`]).
     let within = Within {
-        ctm: Matrix::IDENTITY,
+        begins,
         frame: PAGE,
         depth: Depth::default(),
+        named_in: OF_THE_PAGE,
     };
-    let children = walk.uses(editor, &resources, &uses, within, &mut report);
+    let children = walk.uses(editor, &resources, &uses, &within, &mut report);
 
     // 12.5.5: every appearance stream an annotation on the page can show —
     // each of `/N`, `/R` and `/D`, every state — is a form XObject the page
@@ -1076,7 +1099,9 @@ impl<'a> ReservedFonts<'a> {
 /// text-font name the scopes' `/Font` maps lack stands for — a reserved name
 /// a graphics state gave (`fonts::reserved_reference`).
 struct ScopeAnswers<'a> {
-    sets_mask: &'a dyn Fn(&[u8]) -> bool,
+    /// What of the state at its `gs` the group of the mask can go by; `None` of a state
+    /// that sets none.
+    sets_mask: &'a dyn Fn(&[u8]) -> Option<Parts>,
     /// Whether a pattern is a tiling one, whose cell what paints with it draws.
     is_cell: &'a dyn Fn(&[u8]) -> bool,
     state_font: &'a dyn Fn(&[u8]) -> Option<TextFont>,
@@ -1384,16 +1409,19 @@ fn form_matrix(editor: &DocumentEditor, dict: &Dict) -> Matrix {
 /// ([`RedactionWarning::PatternOrMask`]). It decides nothing about the use,
 /// and what the budget cut short of it is named as at any other use
 /// ([`Budget`]).
+///
+/// The stream begins in the state `begins`, whose transform is its own space to its
+/// root's.
 fn cut_stream(
     editor: &DocumentEditor,
     scope: &Dict,
     content: &[u8],
     frame: &Frame,
     fonts: &HashMap<Vec<u8>, Arc<RunFont>>,
-    ctm: Matrix,
+    begins: &Pen,
     warnings: &mut Vec<RedactionWarning>,
-) -> (Vec<u8>, RedactionReport, Vec<XObjectUse>) {
-    let sets_mask = |name: &[u8]| resolve_mask_group(editor, scope, name).is_some();
+) -> StreamPass {
+    let sets_mask = |name: &[u8]| frame.gone_by().of_mask(editor, scope, name);
     let is_cell = |name: &[u8]| resolve_tiling_cell(editor, scope, name).is_some();
     let state_font = |name: &[u8]| crate::fonts::font_of_state(editor, scope, name);
     let reserved = ReservedFonts::new(editor);
@@ -1405,7 +1433,7 @@ fn cut_stream(
         text_font: &text_font,
     };
     let mut procedures = Procedures::default();
-    let first = rewrite(content, frame, &[fonts], ctm, &mut procedures, &answers);
+    let first = rewrite(content, frame, &[fonts], begins, &mut procedures, &answers);
     if procedures.found.is_empty() {
         return first;
     }
@@ -1450,7 +1478,7 @@ fn cut_stream(
         drop,
         ..Procedures::default()
     };
-    rewrite(content, frame, &[fonts], ctm, &mut again, &answers)
+    rewrite(content, frame, &[fonts], begins, &mut again, &answers)
 }
 
 /// How many streams one use of a Type 3 glyph may still run while its
@@ -1542,7 +1570,7 @@ fn procedure_draws_under(
     budget: &mut Budget,
 ) -> bool {
     let Some(own) = glyph.font.own.as_ref() else {
-        return draws_under(measure, &glyph.procedure, glyph.ctm, warnings, budget);
+        return draws_under(measure, &glyph.procedure, &glyph.begins, warnings, budget);
     };
     let own_fonts = glyph
         .font
@@ -1561,7 +1589,8 @@ fn procedure_draws_under(
     };
     let reserve = budget.left.min(1);
     budget.left -= reserve;
-    let first = draws_under(&enclosing, &glyph.procedure, glyph.ctm, warnings, budget);
+    let begins = &glyph.begins;
+    let first = draws_under(&enclosing, &glyph.procedure, begins, warnings, budget);
     budget.left += reserve;
     // Whether the answer is already one given for want of budget; a second
     // pass run only to name what it finds decides nothing, so the budget it
@@ -1580,7 +1609,7 @@ fn procedure_draws_under(
         frame: measure.frame,
     };
     let mut more = Vec::new();
-    let drawn = draws_under(&theirs, &glyph.procedure, glyph.ctm, &mut more, budget);
+    let drawn = draws_under(&theirs, &glyph.procedure, begins, &mut more, budget);
     if first {
         budget.spent = spent;
     }
@@ -1592,8 +1621,8 @@ fn procedure_draws_under(
     first || drawn
 }
 
-/// Whether content drawn under `ctm` puts text or an image under a
-/// rectangle. Measured only: nothing is written.
+/// Whether content that is drawn in the state `begins` puts text or an image under
+/// a rectangle. Measured only: nothing is written.
 ///
 /// Text and inline images are what [`rewrite`] measures; an XObject is
 /// followed as the walk follows one — an image by its unit square, a form
@@ -1625,7 +1654,7 @@ fn procedure_draws_under(
 fn draws_under(
     measure: &Measure<'_>,
     content: &[u8],
-    ctm: Matrix,
+    begins: &Pen,
     warnings: &mut Vec<RedactionWarning>,
     budget: &mut Budget,
 ) -> bool {
@@ -1634,10 +1663,9 @@ fn draws_under(
     }
 
     let sets_mask = |name: &[u8]| {
-        measure
-            .scopes
-            .iter()
-            .any(|scope| resolve_mask_group(measure.editor, scope, name).is_some())
+        let mut scopes = measure.scopes.iter();
+        let gone_by = measure.frame.gone_by();
+        scopes.find_map(|scope| gone_by.of_mask(measure.editor, scope, name))
     };
     let state_font = |name: &[u8]| {
         measure
@@ -1655,11 +1683,13 @@ fn draws_under(
         text_font: &text_font,
     };
     let mut procedures = Procedures::default();
-    let (_, pass, uses) = rewrite(
+    let StreamPass {
+        report: pass, uses, ..
+    } = rewrite(
         content,
         measure.frame,
         &measure.fonts,
-        ctm,
+        begins,
         &mut procedures,
         &answers,
     );
@@ -1671,7 +1701,7 @@ fn draws_under(
     }
     let mut drawn = pass.glyphs > 0 || pass.images > 0;
 
-    for XObjectUse { named, ctm } in &uses {
+    for XObjectUse { named, pen } in &uses {
         let (name, is_mask) = (&named.name, named.way == Way::Masks);
         let resolved = measure.scopes.iter().find_map(|scope| {
             if is_mask {
@@ -1701,7 +1731,7 @@ fn draws_under(
         let found = match subtype.as_deref() {
             // An image paints with nothing, so after the answer it has
             // nothing left to say.
-            Some(b"Image") => !decided && measure.frame.covers_unit_square(*ctm),
+            Some(b"Image") => !decided && measure.frame.covers_unit_square(pen.ctm),
             Some(b"Form") => {
                 // With no stream left the form is measured against nothing,
                 // as `draws_under` would say, without decoding it or loading
@@ -1724,7 +1754,7 @@ fn draws_under(
                         let own = Resolve::resolve_key(measure.editor, &dict, Name::RESOURCES)
                             .as_dict()
                             .cloned();
-                        let placed = form_matrix(measure.editor, &dict).then(*ctm);
+                        let begins = &pen.within(form_matrix(measure.editor, &dict));
                         match &own {
                             Some(resources) => {
                                 let fonts = fonts_in(measure.editor, resources);
@@ -1734,9 +1764,9 @@ fn draws_under(
                                     fonts: vec![&fonts],
                                     frame: measure.frame,
                                 };
-                                draws_under(&inner, &inner_content, placed, warnings, budget)
+                                draws_under(&inner, &inner_content, begins, warnings, budget)
                             }
-                            None => draws_under(measure, &inner_content, placed, warnings, budget),
+                            None => draws_under(measure, &inner_content, begins, warnings, budget),
                         }
                     }
                 }
@@ -2218,15 +2248,15 @@ struct Named {
     at: Vec<Range<usize>>,
 }
 
-/// One thing a stream draws, and the transform it is drawn under.
+/// One thing a stream draws, and the state it is drawn in.
 struct XObjectUse {
     named: Named,
-    /// The transform mapping the XObject's space to its root's — for a `gs`,
-    /// the one its mask's group is drawn under, before the group's own
+    /// Its transform maps the XObject's space to its root's — for a `gs`,
+    /// it is the one its mask's group is drawn under, before the group's own
     /// `/Matrix` (11.6.5.2: the group is drawn *now*, at the `gs`). A pattern's cell is
-    /// drawn under none of the stream's (8.7.2), and has the first in force where it was
-    /// selected.
-    ctm: Matrix,
+    /// drawn in none of the stream's (8.7.2, 8.7.3.1), and has the first in force where it
+    /// was selected.
+    pen: Pen,
 }
 
 /// What one pass of [`rewrite`] follows: every `Do`, every `gs` whose
@@ -2236,21 +2266,21 @@ struct XObjectUse {
 /// it outgrows that bound however long the stream (ruling 1).
 struct Followed<'a> {
     uses: Vec<XObjectUse>,
-    /// The (name, transform) of every `gs` recorded, and which use it is, so that a state
-    /// set again where it was set before is one placement of its mask. Entered
-    /// only beside a use, so it holds no more than `uses` does.
-    states: HashMap<(Vec<u8>, PlacementKey), usize>,
+    /// The name of every `gs` recorded, the transform and what else its group can go by, and
+    /// which use it is, so that a state set again where it was set before is one placement
+    /// of its mask. Entered only beside a use, so it holds no more than `uses` does.
+    states: HashMap<(Vec<u8>, PlacementKey, StateKey), usize>,
     /// Which use each tiling pattern is, by its name: 8.7.2 anchors its lattice to the
     /// stream, so it is one placement wherever the stream selects it.
     cells: HashMap<Vec<u8>, usize>,
     /// Whether a state name sets a soft mask, asked of `sets_mask` once each
     /// while there are few enough names to remember; past that a name is
     /// asked every time, which costs a lookup and not memory.
-    masking: HashMap<Vec<u8>, bool>,
+    masking: HashMap<Vec<u8>, Option<Parts>>,
     /// Whether the graphics state a `gs` names sets a mask whose group the
-    /// walk would enter ([`resolve_mask_group`]): the stream's resources are
-    /// the caller's, and [`rewrite`] has none.
-    sets_mask: &'a dyn Fn(&[u8]) -> bool,
+    /// walk would enter ([`resolve_mask_group`]), and what that can go by: the stream's
+    /// resources are the caller's, and [`rewrite`] has none.
+    sets_mask: &'a dyn Fn(&[u8]) -> Option<Parts>,
     /// Whether a pattern is a tiling one ([`resolve_tiling_cell`]).
     is_cell: &'a dyn Fn(&[u8]) -> bool,
     /// The use the operation being read is.
@@ -2261,7 +2291,7 @@ struct Followed<'a> {
 
 impl<'a> Followed<'a> {
     fn new(
-        sets_mask: &'a dyn Fn(&[u8]) -> bool,
+        sets_mask: &'a dyn Fn(&[u8]) -> Option<Parts>,
         is_cell: &'a dyn Fn(&[u8]) -> bool,
     ) -> Followed<'a> {
         Followed {
@@ -2276,38 +2306,37 @@ impl<'a> Followed<'a> {
         }
     }
 
-    /// Records a `Do` of `name` under `ctm`, or counts it unfollowed past
+    /// Records a `Do` of `name` in the state `pen`, or counts it unfollowed past
     /// the bound.
-    fn xobject(&mut self, name: &[u8], ctm: Matrix) {
-        self.current = self.record(Way::Invoked, name, ctm);
+    fn xobject(&mut self, name: &[u8], pen: &Pen) {
+        self.current = self.record(Way::Invoked, name, pen);
     }
 
-    /// Records a `gs` of `name` under `ctm` when its state sets a soft mask
-    /// and it was not recorded under that transform already, or counts it
-    /// unfollowed past the bound. Whether it was recorded.
+    /// Records a `gs` of `name` in the state `pen` when it sets a soft mask
+    /// and was not recorded already where the mask's group draws the same, or counts it
+    /// unfollowed past the bound.
     ///
     /// A state that sets no mask draws nothing, and is not a use: recorded
     /// as one, every `gs` at a distinct transform — an alpha set per object
     /// — would spend the bound the `Do`s share.
-    fn state(&mut self, name: &[u8], ctm: Matrix) -> bool {
-        if !self.sets_mask(name) {
-            return false;
-        }
-        let key = (name.to_vec(), placement_key(ctm));
+    fn state(&mut self, name: &[u8], pen: &Pen) {
+        let Some(parts) = self.sets_mask(name) else {
+            return;
+        };
+        let key = (name.to_vec(), placement_key(pen.ctm), state_key(pen, parts));
         self.current = self.states.get(&key).copied();
         if self.current.is_some() {
-            return false;
+            return;
         }
-        self.current = self.record(Way::Masks, name, ctm);
+        self.current = self.record(Way::Masks, name, pen);
         if let Some(at) = self.current {
             self.states.insert(key, at);
         }
-        self.current.is_some()
     }
 
     /// Records that the stream paints with the pattern `name`, where that is a tiling
     /// one.
-    fn pattern(&mut self, name: &[u8], ctm: Matrix) {
+    fn pattern(&mut self, name: &[u8], pen: &Pen) {
         self.current = self.cells.get(name).copied();
         if self.current.is_some() || !(self.is_cell)(name) {
             return;
@@ -2318,26 +2347,27 @@ impl<'a> Followed<'a> {
         }
         self.current = Some(self.uses.len());
         self.cells.insert(name.to_vec(), self.uses.len());
-        self.push(Way::Cell, name, ctm);
+        self.push(Way::Cell, name, pen);
     }
 
     /// The use a `Do` or a `gs` is, where there is room for another.
-    fn record(&mut self, way: Way, name: &[u8], ctm: Matrix) -> Option<usize> {
+    fn record(&mut self, way: Way, name: &[u8], pen: &Pen) -> Option<usize> {
         if self.uses.len() - self.cells.len() >= MAX_XOBJECT_USES {
             self.unfollowed = self.unfollowed.saturating_add(1);
             return None;
         }
-        self.push(way, name, ctm);
+        self.push(way, name, pen);
         Some(self.uses.len() - 1)
     }
 
-    fn push(&mut self, way: Way, name: &[u8], ctm: Matrix) {
+    fn push(&mut self, way: Way, name: &[u8], pen: &Pen) {
         let named = Named {
             way,
             name: name.to_vec(),
             at: Vec::new(),
         };
-        self.uses.push(XObjectUse { named, ctm });
+        let pen = pen.clone();
+        self.uses.push(XObjectUse { named, pen });
     }
 
     /// Has the operation being read written its name at `at`, where it is a use.
@@ -2348,7 +2378,7 @@ impl<'a> Followed<'a> {
         }
     }
 
-    fn sets_mask(&mut self, name: &[u8]) -> bool {
+    fn sets_mask(&mut self, name: &[u8]) -> Option<Parts> {
         if let Some(&known) = self.masking.get(name) {
             return known;
         }
@@ -2376,6 +2406,9 @@ impl<'a> Followed<'a> {
 /// and has no horizontal scale in it. A `TJ` number displaces along the same
 /// axis in both. One number therefore carries both, and [`Pen::vertical`]
 /// says which axis it is.
+///
+/// The rest of the state a `q` saves (8.4.2) and the two text matrices, which it does not
+/// (9.4.1), are one here ([`Pen::restore`]).
 #[derive(Clone)]
 struct Pen {
     /// How far along the run's axis the pen has walked since the text matrix
@@ -2407,6 +2440,8 @@ struct Pen {
     horizontal_scale: f64,
     leading: f64,
     rise: f64,
+    /// What of it the stream has set itself, and does not have of the state it began in.
+    own: Parts,
 }
 
 impl Default for Pen {
@@ -2424,19 +2459,83 @@ impl Default for Pen {
             horizontal_scale: 1.0,
             leading: 0.0,
             rise: 0.0,
+            own: Parts::NONE,
         }
     }
 }
 
 impl Pen {
+    /// The state a stream begins in that is drawn in this one, whose space `matrix` maps
+    /// into the one in force (8.10.1): this, but for the transform. One that would be no
+    /// number changes nothing, as when it is drawn.
+    fn within(&self, matrix: Matrix) -> Pen {
+        let ctm = matrix.then(self.ctm);
+        Pen {
+            ctm: if ctm.is_finite() { ctm } else { self.ctm },
+            own: Parts::NONE,
+            ..self.clone()
+        }
+    }
+
+    /// The state that a `Q` brings back, `saved`, with the text matrices as they are.
+    fn restore(&mut self, saved: Pen) {
+        let own = saved.own.but(Parts::MATRICES) | self.own.of(Parts::MATRICES);
+        *self = Pen {
+            along: 0.0,
+            text: self.text_matrix(),
+            line: self.line,
+            own,
+            ..saved
+        };
+    }
+
+    /// Sets the number `part` to `value`, where that is one.
+    fn set(&mut self, part: Parts, value: Option<f64>) {
+        let Some(value) = value else {
+            return;
+        };
+        let parameter = match part {
+            Parts::CHAR_SPACING => &mut self.char_spacing,
+            Parts::WORD_SPACING => &mut self.word_spacing,
+            Parts::SCALE => &mut self.horizontal_scale,
+            Parts::LEADING => &mut self.leading,
+            Parts::RISE => &mut self.rise,
+            _ => return,
+        };
+        *parameter = value;
+        self.own |= part;
+    }
+
+    /// The text matrix where the pen is now.
+    fn text_matrix(&self) -> Matrix {
+        let walked = match self.vertical() {
+            true => Matrix::translate(0.0, self.along),
+            false => Matrix::translate(self.along, 0.0),
+        };
+        walked.then(self.text)
+    }
+
+    /// Has `font` in force, by `name` and in `size`. The pen stays where it is, on the axis
+    /// that the font writes along.
+    fn set_font(&mut self, name: Vec<u8>, font: Option<Arc<RunFont>>, size: f64) {
+        self.text = self.text_matrix();
+        self.along = 0.0;
+        (self.font_name, self.font, self.size) = (name, font, size);
+        self.own |= Parts::FONT;
+    }
+
+    /// Both text matrices are `line`.
+    fn set_line(&mut self, line: Matrix) {
+        (self.line, self.text, self.along) = (line, line, 0.0);
+        self.own |= Parts::MATRICES;
+    }
+
     /// Starts a new line at an offset from the current one, per `Td`.
     ///
     /// 9.4.2: relative to the text **line** matrix, not the text matrix, so
     /// the displacement a showing operator accumulated does not carry over.
     fn offset(&mut self, tx: f64, ty: f64) {
-        self.line = Matrix::translate(tx, ty).then(self.line);
-        self.text = self.line;
-        self.along = 0.0;
+        self.set_line(Matrix::translate(tx, ty).then(self.line));
     }
 
     /// Moves to the next line, per `T*`.
@@ -2623,13 +2722,13 @@ struct Procedures {
     found: Vec<GlyphUse>,
 }
 
-/// One Type 3 glyph shown, and the transform its procedure runs under: the
-/// font matrix, then the text rendering matrix at the glyph's origin (9.4.4),
+/// One Type 3 glyph shown, and the state its procedure begins in: the one that shows it,
+/// under the font matrix, then the text rendering matrix at the glyph's origin (9.4.4),
 /// then the transform in force — where the interpreter runs it.
 struct GlyphUse {
     index: usize,
     procedure: Arc<[u8]>,
-    ctm: Matrix,
+    begins: Pen,
     /// The font, for its own `/Resources` ([`procedure_draws_under`]).
     font: Arc<RunFont>,
     /// The resource name the `Tf` gave it, for a report that has to name
@@ -2643,7 +2742,19 @@ struct GlyphUse {
     covered: bool,
 }
 
-/// Rewrites a content stream with redacted glyphs removed.
+/// What a pass over a stream came to.
+struct StreamPass {
+    /// The stream with what was cut of it gone.
+    data: Vec<u8>,
+    report: RedactionReport,
+    /// What it draws.
+    uses: Vec<XObjectUse>,
+    /// What it goes by itself of the state it began in.
+    goes_by: Parts,
+}
+
+/// Rewrites a content stream that begins in the state `begins`, with redacted glyphs
+/// removed.
 ///
 /// A glyph is measured by its box. The Type 3 glyph occurrences `procedures`
 /// names are removed whatever their box says, and the other Type 3 glyphs
@@ -2655,23 +2766,26 @@ fn rewrite(
     content: &[u8],
     frame: &Frame,
     fonts: &[&HashMap<Vec<u8>, Arc<RunFont>>],
-    initial: Matrix,
+    begins: &Pen,
     procedures: &mut Procedures,
     scope: &ScopeAnswers<'_>,
-) -> (Vec<u8>, RedactionReport, Vec<XObjectUse>) {
+) -> StreamPass {
     let mut cutter = Cutter {
         frame,
         fonts,
         procedures,
         scope,
         followed: Followed::new(scope.sets_mask, scope.is_cell),
-        pen: Pen {
-            ctm: initial,
-            ..Pen::default()
-        },
+        pen: begins.clone(),
         saved: Vec::new(),
         report: RedactionReport::default(),
+        goes_by: Parts::NONE,
     };
+    // What the font in force is called names one of the stream's own to the renderer; and
+    // where that has none, it is what it was where it was set.
+    if let Some(own) = cutter.find_font(&begins.font_name) {
+        cutter.pen.font = Some(own);
+    }
     // Every operand of every operator, those this engine's interpreter would
     // not read with them: another reader shows what they say. And as much
     // written as there is to write, for a cut that was refused would leave
@@ -2681,6 +2795,7 @@ fn rewrite(
     let Cutter {
         followed,
         mut report,
+        goes_by,
         ..
     } = cutter;
     if followed.unfollowed > 0 && !frame.is_empty() {
@@ -2693,13 +2808,23 @@ fn rewrite(
     }
     // Nothing is refused of edits that are unbounded.
     let written = edits.stream(content).map(Cow::into_owned);
-    (written.unwrap_or_default(), report, followed.uses)
+    StreamPass {
+        data: written.unwrap_or_default(),
+        report,
+        uses: followed.uses,
+        goes_by,
+    }
 }
 
 /// What [`rewrite`] runs over a stream: a [`Filter`] that writes every
 /// operation anew, so that nothing of the stream is left but what an operator
 /// reads — its comments, stray delimiters and operands of no operator can hold
 /// anything — and that cuts what falls under a rectangle as it goes.
+///
+/// An operator moves its state as it moves the interpreter's, and what does nothing there
+/// does nothing here: one whose operands are not there, or are no numbers, and a `q` past
+/// those that are held ([`MAX_SAVED_STATES`]), for which the next `Q` brings back the state
+/// before. What a rectangle covers is what is drawn under it.
 struct Cutter<'a> {
     frame: &'a Frame,
     fonts: &'a [&'a HashMap<Vec<u8>, Arc<RunFont>>],
@@ -2709,9 +2834,34 @@ struct Cutter<'a> {
     pen: Pen,
     saved: Vec<Pen>,
     report: RedactionReport,
+    /// What of the state it began in the stream has gone by so far.
+    goes_by: Parts,
 }
 
 impl Cutter<'_> {
+    /// `parts` of the state in force are gone by now.
+    fn reads(&mut self, parts: Parts) {
+        self.goes_by |= parts.but(self.pen.own);
+    }
+
+    /// `T*` (9.4.2).
+    fn next_line(&mut self) {
+        self.reads(Parts::LINE | Parts::LEADING);
+        self.pen.next_line();
+    }
+
+    /// What is left of `bytes`, a string that is shown here.
+    fn shown(&mut self, bytes: &[u8]) -> Cut {
+        self.reads(Parts::GLYPH);
+        let measured = self.procedures.next;
+        let cut = redact_string(bytes, &self.pen, self.frame, self.procedures);
+        if self.procedures.next != measured {
+            // A glyph's procedure begins in the state that shows it, and can go by any of it.
+            self.reads(Parts::ALL);
+        }
+        cut
+    }
+
     /// The font a text-font name stands for: the scopes' `/Font` maps, then a
     /// reserved name's object (`fonts::reserved_reference`).
     fn find_font(&self, name: &[u8]) -> Option<Arc<RunFont>> {
@@ -2735,12 +2885,23 @@ impl Filter for Cutter<'_> {
         } = *operation;
         // Operands are counted from the end, because that is where the
         // operator's own arguments are regardless of what preceded them.
-        let number = |back: usize| -> f64 {
+        let operand = |back: usize| {
             let index = operands.len().checked_sub(back + 1);
-            match index.and_then(|i| operands.get(i)) {
-                Some(Token::Number(v)) if v.is_finite() => *v,
-                _ => 0.0,
-            }
+            index.and_then(|index| operands.get(index))
+        };
+        let number = |back: usize| match operand(back) {
+            Some(Token::Number(value)) if value.is_finite() => Some(*value),
+            _ => None,
+        };
+        let matrix = || {
+            Some(Matrix {
+                a: number(5)?,
+                b: number(4)?,
+                c: number(3)?,
+                d: number(2)?,
+                e: number(1)?,
+                f: number(0)?,
+            })
         };
 
         match operator {
@@ -2782,14 +2943,14 @@ impl Filter for Cutter<'_> {
                 // what to do about it, is the caller's business — this crate
                 // has the transform, and the caller has the dictionaries.
                 if let Some(Token::Name(name)) = operands.last() {
-                    self.followed.xobject(name, self.pen.ctm);
+                    self.followed.xobject(name, &self.pen);
                 }
             }
             b"gs" => {
                 // 11.6.5.2: a state that sets a soft mask draws the mask's
-                // group now, under the transform in force here — a placement
+                // group now, in the state in force here — a placement
                 // of a form like a `Do`'s, which the walk measures. Recorded
-                // once per name and transform, since a stream that sets one
+                // once where the group draws the same, since a stream that sets one
                 // state at every text object draws one mask, and under the
                 // same bound as the `Do`s: a state past it is not followed,
                 // and `TooManyXObjects` counts it with them. A state that
@@ -2797,96 +2958,85 @@ impl Filter for Cutter<'_> {
                 if let Some(Token::Name(name)) = operands.last() {
                     // 8.4.5: a state that sets `/Font [font size]` selects
                     // the text font and size as `Tf` does.
-                    if let Some((font, size)) = (self.scope.state_font)(name) {
-                        self.pen.size = size;
-                        self.pen.font = self.find_font(&font);
-                        self.pen.font_name = font;
+                    let selected = (self.scope.state_font)(name);
+                    if let Some((font, size)) = selected.filter(|(_, size)| size.is_finite()) {
+                        let known = self.find_font(&font);
+                        self.pen.set_font(font, known, size);
                     }
-                    self.followed.state(name, self.pen.ctm);
+                    self.followed.state(name, &self.pen);
                 }
             }
             b"scn" | b"SCN" => {
                 // 8.6.6.2: a name last is a pattern's. One with a cell draws it at every
                 // tile of its lattice.
                 if let Some(Token::Name(name)) = operands.last() {
-                    self.followed.pattern(name, self.pen.ctm);
+                    self.followed.pattern(name, &self.pen);
                 }
             }
             b"cm" => {
                 // Composed with whatever is already in force, because `cm`
                 // concatenates rather than replaces (8.4.4).
-                let operand = Matrix {
-                    a: number(5),
-                    b: number(4),
-                    c: number(3),
-                    d: number(2),
-                    e: number(1),
-                    f: number(0),
-                };
-                self.pen.ctm = operand.then(self.pen.ctm);
-            }
-            b"q" => self.saved.push(self.pen.clone()),
-            b"Q" => {
-                if let Some(restored) = self.saved.pop() {
-                    self.pen = restored;
+                let ctm = matrix().map(|matrix| matrix.then(self.pen.ctm));
+                if let Some(ctm) = ctm.filter(|ctm| ctm.is_finite()) {
+                    self.pen.ctm = ctm;
                 }
             }
-            b"BT" => {
-                // The text matrices reset; the text *state* does not.
-                self.pen.text = Matrix::IDENTITY;
-                self.pen.line = Matrix::IDENTITY;
-                self.pen.along = 0.0;
+            b"q" => {
+                if self.saved.len() < MAX_SAVED_STATES {
+                    self.saved.push(self.pen.clone());
+                }
             }
+            b"Q" => {
+                if let Some(saved) = self.saved.pop() {
+                    self.pen.restore(saved);
+                }
+            }
+            // The text matrices reset; the text *state* does not.
+            b"BT" => self.pen.set_line(Matrix::IDENTITY),
             b"Tf" => {
-                self.pen.size = number(0);
-                self.pen.font_name = operands
-                    .len()
-                    .checked_sub(2)
-                    .and_then(|i| operands.get(i))
-                    .and_then(|t| match t {
-                        Token::Name(name) => Some(name.clone()),
-                        _ => None,
-                    })
-                    .unwrap_or_default();
-                self.pen.font = self.find_font(&self.pen.font_name);
+                if let (Some(Token::Name(name)), Some(size)) = (operand(1), number(0)) {
+                    let font = self.find_font(name);
+                    self.pen.set_font(name.clone(), font, size);
+                }
             }
-            b"Tc" => self.pen.char_spacing = number(0),
-            b"Tw" => self.pen.word_spacing = number(0),
-            b"Tz" => self.pen.horizontal_scale = number(0) / 100.0,
-            b"TL" => self.pen.leading = number(0),
-            b"Ts" => self.pen.rise = number(0),
-            b"Td" => self.pen.offset(number(1), number(0)),
-            b"TD" => {
-                self.pen.leading = -number(0);
-                self.pen.offset(number(1), number(0));
+            b"Tc" => self.pen.set(Parts::CHAR_SPACING, number(0)),
+            b"Tw" => self.pen.set(Parts::WORD_SPACING, number(0)),
+            b"Tz" => {
+                let scale = number(0).map(|percent| percent / 100.0);
+                self.pen.set(Parts::SCALE, scale);
+            }
+            b"TL" => self.pen.set(Parts::LEADING, number(0)),
+            b"Ts" => self.pen.set(Parts::RISE, number(0)),
+            b"Td" | b"TD" => {
+                if let (Some(tx), Some(ty)) = (number(1), number(0)) {
+                    if operator == b"TD" {
+                        self.pen.set(Parts::LEADING, Some(-ty));
+                    }
+                    self.reads(Parts::LINE);
+                    self.pen.offset(tx, ty);
+                }
             }
             b"Tm" => {
                 // 9.4.2: the matrix *replaces* both text matrices, and it
                 // scales, rotates and skews the glyph space as well as
                 // placing it.
-                self.pen.line = Matrix {
-                    a: number(5),
-                    b: number(4),
-                    c: number(3),
-                    d: number(2),
-                    e: number(1),
-                    f: number(0),
-                };
-                self.pen.text = self.pen.line;
-                self.pen.along = 0.0;
-            }
-            b"T*" => self.pen.next_line(),
-            b"Tj" | b"'" | b"\"" => {
-                if operator != b"Tj" {
-                    self.pen.next_line();
+                if let Some(matrix) = matrix() {
+                    self.pen.set_line(matrix);
                 }
-                if operator == b"\"" {
-                    // `aw ac string "` sets both spacings before showing.
-                    self.pen.word_spacing = number(2);
-                    self.pen.char_spacing = number(1);
+            }
+            b"T*" => self.next_line(),
+            b"Tj" | b"'" | b"\"" => {
+                // `aw ac string "` sets both spacings before showing.
+                let spacings = number(2).zip(number(1)).filter(|_| operator == b"\"");
+                if let Some((word, character)) = spacings {
+                    self.pen.set(Parts::WORD_SPACING, Some(word));
+                    self.pen.set(Parts::CHAR_SPACING, Some(character));
+                }
+                if operator != b"Tj" {
+                    self.next_line();
                 }
                 if let Some(Token::String(bytes)) = operands.last() {
-                    let cut = redact_string(bytes, &self.pen, self.frame, self.procedures);
+                    let cut = self.shown(bytes);
                     if let Some(warning) = cut.warning {
                         note(&mut self.report.warnings, warning);
                     }
@@ -2902,10 +3052,10 @@ impl Filter for Cutter<'_> {
                         // of the run onto the previous line, which is a cut
                         // that is approximately right.
                         edits.write_with(|out| {
-                            if operator == b"\"" {
-                                write_number(out, pen.word_spacing);
+                            if let Some((word, character)) = spacings {
+                                write_number(out, word);
                                 out.extend_from_slice(b" Tw ");
-                                write_number(out, pen.char_spacing);
+                                write_number(out, character);
                                 out.extend_from_slice(b" Tc\n");
                             }
                             if operator != b"Tj" {
@@ -2926,32 +3076,32 @@ impl Filter for Cutter<'_> {
                 // every refusal twice.
                 let mut runs: Vec<Run> = Vec::new();
                 let mut removed = 0usize;
-                let mut local = self.pen.clone();
-                for token in operands {
+                let opens = |token: &Token| matches!(token, Token::ArrayOpen);
+                let array = operands.rsplit(opens).next().unwrap_or_default();
+                for token in array {
                     match token {
                         Token::String(s) => {
-                            let cut = redact_string(s, &local, self.frame, self.procedures);
+                            let cut = self.shown(s);
                             if let Some(warning) = cut.warning {
                                 note(&mut self.report.warnings, warning);
                             }
                             removed += cut.removed;
                             runs.extend(cut.runs);
-                            local.along += local.advance_of(s);
+                            self.pen.along += self.pen.advance_of(s);
                         }
                         Token::Number(v) if v.is_finite() => {
                             // 9.4.3: the number moves the pen *backwards* by
                             // its value in thousandths, along the baseline.
                             runs.push(Run::Adjustment(*v));
-                            local.along += -v / 1000.0 * local.thousandth();
+                            self.pen.along += -v / 1000.0 * self.pen.thousandth();
                         }
                         _ => {}
                     }
                 }
-                let before = std::mem::replace(&mut self.pen, local);
                 if removed > 0 {
                     self.report.operations += 1;
                     self.report.glyphs += removed;
-                    edits.write_with(|out| emit_array(out, &runs, before.thousandth()));
+                    edits.write_with(|out| emit_array(out, &runs, self.pen.thousandth()));
                     return;
                 }
             }
@@ -3192,7 +3342,12 @@ fn redact_string(bytes: &[u8], pen: &Pen, seen: &Frame, procedures: &mut Procedu
                 procedures.found.push(GlyphUse {
                     index,
                     procedure: Arc::clone(procedure),
-                    ctm: space.matrix.then(placed).then(frame),
+                    begins: Pen {
+                        along: *origin,
+                        ctm: space.matrix.then(placed).then(frame),
+                        own: Parts::NONE,
+                        ..pen.clone()
+                    },
                     font: Arc::clone(selected),
                     font_name: pen.font_name.clone(),
                     covered: inside,
@@ -5371,21 +5526,21 @@ trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n";
     fn garbage_content_survives_the_rewrite() {
         let fonts = HashMap::new();
         let content = b"q 1 0 0 1 0 0 cm ) ) ) >> BI garbage EI Q";
-        let (out, report, _) = rewrite(
+        let pass = rewrite(
             content,
             &Frame::page(&[second_word()]),
             &[&fonts],
-            Matrix::IDENTITY,
+            &Pen::default(),
             &mut Procedures::default(),
             &ScopeAnswers {
-                sets_mask: &|_| false,
+                sets_mask: &|_| None,
                 is_cell: &|_| false,
                 state_font: &|_| None,
                 text_font: &|_| None,
             },
         );
-        assert_eq!(report, RedactionReport::default());
-        assert!(out.contains(&b'q'), "the operators survive");
+        assert_eq!(pass.report, RedactionReport::default());
+        assert!(pass.data.contains(&b'q'), "the operators survive");
     }
 
     /// The page `import_page` copied in, its font numbered past everything
@@ -10060,25 +10215,27 @@ mod xobject_cap {
     /// the rest asked every time.
     #[test]
     fn what_a_pass_remembers_of_its_states_is_bounded() {
-        let masks = |_: &[u8]| true;
-        let mut followed = Followed::new(&masks, &masks);
-        let at = |x: usize| Matrix {
-            e: x as f64,
-            ..Matrix::IDENTITY
+        let masks = |_: &[u8]| Some(Parts::NONE);
+        let mut followed = Followed::new(&masks, &|_| true);
+        let at = |x: usize| Pen {
+            ctm: Matrix::translate(x as f64, 0.0),
+            ..Pen::default()
         };
         for x in 0..3 * MAX_XOBJECT_USES {
-            followed.state(b"A", at(x));
+            followed.state(b"A", &at(x));
         }
         assert_eq!(followed.uses.len(), MAX_XOBJECT_USES);
         assert_eq!(followed.unfollowed, 2 * MAX_XOBJECT_USES);
         assert_eq!(followed.states.len(), MAX_XOBJECT_USES);
-        assert!(!followed.state(b"A", at(0)), "already recorded");
+        followed.state(b"A", &at(1));
+        assert_eq!(followed.current, Some(1), "already recorded");
+        assert_eq!(followed.uses.len(), MAX_XOBJECT_USES);
         assert_eq!(followed.unfollowed, 2 * MAX_XOBJECT_USES);
 
-        let none = |_: &[u8]| false;
-        let mut followed = Followed::new(&none, &none);
+        let mut followed = Followed::new(&|_| None, &|_| false);
         for n in 0..3 * MAX_XOBJECT_USES {
-            assert!(!followed.state(format!("S{n}").as_bytes(), at(n)));
+            followed.state(format!("S{n}").as_bytes(), &at(n));
+            assert_eq!(followed.current, None);
         }
         assert!(followed.uses.is_empty());
         assert_eq!(

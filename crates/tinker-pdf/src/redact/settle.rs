@@ -11,7 +11,7 @@ use super::shares::Shares;
 use super::walk::{Drawn, Kind, Placement, StreamCut, Walk, PAGE};
 use super::{
     cut_stream, fonts_in, note, plain_stream_dict, resolve_mask_group, resolve_xobject, Named,
-    RedactionReport, RedactionWarning, XObjectUse,
+    RedactionReport, RedactionWarning, StreamPass, XObjectUse,
 };
 use crate::drawers::Way;
 
@@ -270,7 +270,7 @@ impl Settling<'_> {
         };
         for &node in &entry.nodes {
             let Placement {
-                ctm,
+                begins,
                 frame,
                 resources,
                 ..
@@ -278,13 +278,18 @@ impl Settling<'_> {
             let fonts = fonts_in(self.editor, resources);
             // What could not be measured was said when it was walked.
             let mut said = Vec::new();
-            let (data, pass, uses) = cut_stream(
+            let StreamPass {
+                data,
+                report: pass,
+                uses,
+                ..
+            } = cut_stream(
                 self.editor,
                 resources,
                 &joined.cut.data,
                 &self.walk.frames[*frame],
                 &fonts,
-                *ctm,
+                begins,
                 &mut said,
             );
             joined.cut.data = data;

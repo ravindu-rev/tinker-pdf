@@ -16,9 +16,9 @@ use tinker_pdf_render::MAX_PATTERN_DEPTH;
 use super::cells::{resolve_tiling_cell, Lattice};
 use super::{
     carries, cut_stream, fonts_in, form_matrix, note, placement_key, quad_meets_rect,
-    resolve_mask_group, resolve_xobject, scrub_image, AppearanceAt, Matrix, Named, PlacementKey,
-    Redaction, RedactionReport, RedactionWarning, XObjectUse, MAX_FORM_COPY_BYTES, MAX_FORM_DEPTH,
-    MAX_PLACEMENTS,
+    resolve_mask_group, resolve_xobject, scrub_image, state_key, AppearanceAt, GoneBy, Matrix,
+    Named, Parts, Pen, PlacementKey, Redaction, RedactionReport, RedactionWarning, StateKey,
+    StreamPass, XObjectUse, MAX_FORM_COPY_BYTES, MAX_FORM_DEPTH, MAX_PLACEMENTS,
 };
 use crate::drawers::Way;
 
@@ -38,6 +38,8 @@ pub(super) struct Frame {
     /// The point of the page about which it is seen there at every size, where it is.
     about: Option<(f64, f64)>,
     areas: Rc<[Rect]>,
+    /// What was found of the streams that are measured, for every frame.
+    gone_by: Rc<GoneBy>,
 }
 
 impl Frame {
@@ -47,7 +49,12 @@ impl Frame {
             views: vec![Matrix::IDENTITY],
             about: None,
             areas: areas.iter().map(Redaction::rect).collect(),
+            gone_by: Rc::default(),
         }
+    }
+
+    pub(super) fn gone_by(&self) -> &GoneBy {
+        &self.gone_by
     }
 
     /// Whether nothing is measured in it: there is no rectangle, or it is seen under none.
@@ -146,6 +153,9 @@ pub(super) struct Drawn {
     pub(super) over_budget: bool,
     /// The tiles it was measured at, as the cell of a tiling pattern.
     pub(super) tiles: HashSet<PlacementKey>,
+    /// What it goes by of the state it begins in, as far as it was entered, and what it
+    /// draws does.
+    goes_by: Parts,
 }
 
 /// One outcome of cutting a stream.
@@ -176,13 +186,13 @@ impl StreamCut {
     }
 }
 
-/// One placement of a stream: under which transform, and what it drew.
+/// One placement of a stream: in which state, and what it drew.
 pub(super) struct Placement {
     /// Index into [`Walk::streams`].
     pub(super) stream: usize,
-    /// The transform mapping the stream's space to its root's, its `/Matrix`
-    /// included.
-    pub(super) ctm: Matrix,
+    /// The state it begins in, whose transform maps the stream's space to its root's, its
+    /// `/Matrix` included.
+    pub(super) begins: Pen,
     /// The [`Frame`] it is measured in.
     pub(super) frame: usize,
     /// What its content names things in: its own `/Resources`, or the scope that
@@ -217,12 +227,14 @@ pub(super) struct Depth {
 }
 
 /// Where a stream that is followed stands.
-#[derive(Clone, Copy)]
 pub(super) struct Within {
-    /// Its own space to its root's.
-    pub(super) ctm: Matrix,
+    /// The state it begins in, whose transform maps its own space to its root's.
+    pub(super) begins: Pen,
     pub(super) frame: usize,
     pub(super) depth: Depth,
+    /// Whose resources its names stand in: the number of the stream that brings them, or
+    /// [`OF_THE_PAGE`].
+    pub(super) named_in: u32,
 }
 
 /// A stream about to be entered.
@@ -241,6 +253,13 @@ struct Placing<'a> {
 /// views and the point it is seen about.
 type ViewsKey = (Vec<PlacementKey>, Option<(u64, u64)>);
 
+/// A placement as it is told from another: the stream, the transform and the frame it is
+/// under, whose resources its names stand in, and what the stream goes by of the state it
+/// begins in.
+type PlacedAt = (u32, PlacementKey, usize, u32, StateKey);
+
+/// What stands in the page's resources, which no object is the number of.
+pub(super) const OF_THE_PAGE: u32 = 0;
 /// The [`Frame`] of the page's content.
 pub(super) const PAGE: usize = 0;
 /// The one whose rectangle is all there is, for what cannot be measured.
@@ -248,9 +267,11 @@ const EVERYTHING: usize = 1;
 
 /// Every placement of every stream one page draws, measured and not yet written.
 ///
-/// Placements are told apart by the object, the transform and the frame it is under: a
-/// form that invokes itself arrives back at a placement already entered, and a form drawn
-/// somewhere else arrives under a different matrix and is a placement of its own.
+/// Placements are told apart by the object, the transform and the frame it is under, and by
+/// what else decides where its glyphs stand ([`PlacedAt`]): a form drawn somewhere else
+/// arrives under a different matrix and is a placement of its own, and so is one that is
+/// drawn in the same place where another spacing is in force that it does not set itself.
+/// A form that invokes itself arrives back at a placement that is being followed.
 pub(super) struct Walk {
     /// Every stream met, in the order first met.
     pub(super) streams: Vec<Drawn>,
@@ -259,7 +280,9 @@ pub(super) struct Walk {
     /// Every placement, in the order entered.
     pub(super) nodes: Vec<Placement>,
     /// The placement guard.
-    placed: HashMap<(u32, PlacementKey, usize), usize>,
+    placed: HashMap<PlacedAt, usize>,
+    /// The placements that are being followed, each drawn by the one before.
+    open: Vec<usize>,
     /// The frames met, each once.
     pub(super) frames: Vec<Frame>,
     by_views: HashMap<ViewsKey, usize>,
@@ -287,6 +310,7 @@ impl Walk {
             by_number: HashMap::new(),
             nodes: Vec::new(),
             placed: HashMap::new(),
+            open: Vec::new(),
             frames: vec![Frame::page(areas), Frame::page(&[everything])],
             by_views: HashMap::from([((vec![placement_key(Matrix::IDENTITY)], None), PAGE)]),
             scrubbed: HashSet::new(),
@@ -299,12 +323,14 @@ impl Walk {
     fn frame(&mut self, views: Vec<Matrix>, about: Option<(f64, f64)>) -> usize {
         let key = views.iter().map(|view| placement_key(*view)).collect();
         let key = (key, about.map(|(x, y)| (x.to_bits(), y.to_bits())));
-        let areas = Rc::clone(&self.frames[PAGE].areas);
+        let Frame { areas, gone_by, .. } = &self.frames[PAGE];
+        let (areas, gone_by) = (Rc::clone(areas), Rc::clone(gone_by));
         *self.by_views.entry(key).or_insert_with(|| {
             self.frames.push(Frame {
                 views,
                 about,
                 areas,
+                gone_by,
             });
             self.frames.len() - 1
         })
@@ -313,7 +339,7 @@ impl Walk {
     /// Follows what the stream `within` draws by `uses`, returning for each the
     /// placement it made, if any.
     ///
-    /// A form is cut the way the page was, with the transform in force at the
+    /// A form is cut the way the page was, with the state in force at the
     /// `Do` as its starting one — the rectangles stay in page space, so the
     /// form's own coordinates are brought into it rather than the other way
     /// round. An image the redaction covers is scrubbed here and now: it is
@@ -323,7 +349,7 @@ impl Walk {
         editor: &mut DocumentEditor,
         resources: &Dict,
         uses: &[XObjectUse],
-        within: Within,
+        within: &Within,
         report: &mut RedactionReport,
     ) -> Vec<Option<usize>> {
         if within.depth.forms > MAX_FORM_DEPTH {
@@ -339,7 +365,7 @@ impl Walk {
         editor: &mut DocumentEditor,
         resources: &Dict,
         used: &XObjectUse,
-        within: Within,
+        within: &Within,
         report: &mut RedactionReport,
     ) -> Option<usize> {
         let (reference, dict) = match used.named.way {
@@ -351,7 +377,7 @@ impl Walk {
                 let subtype = Resolve::resolve_key(editor, &dict, Name::SUBTYPE).as_name();
                 if subtype == Some(editor.intern(b"Image")) {
                     // Tested at **every** placement, and scrubbed once.
-                    let covered = self.frames[within.frame].covers_unit_square(used.ctm);
+                    let covered = self.frames[within.frame].covers_unit_square(used.pen.ctm);
                     if covered && self.scrubbed.insert(reference.num) {
                         scrub_image(editor, reference, &dict);
                         report.images += 1;
@@ -364,14 +390,17 @@ impl Walk {
                 (reference, dict)
             }
         };
-        let ctm = form_matrix(editor, &dict).then(used.ctm);
+        let at = Within {
+            begins: used.pen.within(form_matrix(editor, &dict)),
+            ..*within
+        };
         let placing = Placing {
             reference,
             dict,
             name: &used.named.name,
             way: used.named.way,
             scope: resources,
-            at: Within { ctm, ..within },
+            at,
             kind: Kind::Form,
         };
         self.enter(editor, placing, report)
@@ -391,7 +420,7 @@ impl Walk {
         editor: &mut DocumentEditor,
         resources: &Dict,
         used: &XObjectUse,
-        within: Within,
+        within: &Within,
         report: &mut RedactionReport,
     ) -> Option<usize> {
         if within.depth.cells >= MAX_PATTERN_DEPTH || self.frames[PAGE].is_empty() {
@@ -404,7 +433,8 @@ impl Walk {
         let mut bases = Vec::new();
         if !painter.is_empty() {
             bases.push(Matrix::IDENTITY);
-            bases.extend(painter.views.iter().map(|view| within.ctm.then(*view)));
+            let views = painter.views.iter();
+            bases.extend(views.map(|view| within.begins.ctm.then(*view)));
         }
         let entry = self.streams.get_mut(index)?;
         let lattice = lattice.filter(|_| painter.about.is_none());
@@ -426,7 +456,8 @@ impl Walk {
             way: Way::Cell,
             scope: &Dict::new(),
             at: Within {
-                ctm: Matrix::IDENTITY,
+                // 8.7.3.1: a cell begins in the state the page does.
+                begins: Pen::default(),
                 frame: match is_measured {
                     true => self.frame(views, None),
                     false => EVERYTHING,
@@ -435,6 +466,7 @@ impl Walk {
                     forms: 0,
                     cells: within.depth.cells + 1,
                 },
+                named_in: reference.num,
             },
             kind: match is_measured {
                 true => Kind::Cell,
@@ -472,9 +504,10 @@ impl Walk {
             way: Way::Appearance,
             scope: page_resources,
             at: Within {
-                ctm: appearance.matrix.then(appearance.fit),
+                begins: Pen::default().within(appearance.matrix.then(appearance.fit)),
                 frame,
                 depth: Depth::default(),
+                named_in: OF_THE_PAGE,
             },
             kind: Kind::Form,
         };
@@ -508,6 +541,7 @@ impl Walk {
             refused: false,
             over_budget: false,
             tiles: HashSet::new(),
+            goes_by: Parts::NONE,
         });
         self.by_number.insert(reference.num, index);
         Some(index)
@@ -530,42 +564,71 @@ impl Walk {
         } = placing;
         let index = self.stream_at(editor, reference, &dict, (name, way))?;
 
+        // 8.10.1: a form's own `/Resources` is what its content names things
+        // in. A form that omits the dictionary inherits the scope that
+        // invoked it, which is why the fallback is the caller's rather than
+        // the page's.
+        let own = Resolve::resolve_key(editor, &dict, Name::RESOURCES);
+        let own = own.as_dict().cloned();
+        let named_in = own.as_ref().map_or(at.named_in, |_| reference.num);
+
         // A placement already entered is the same placement again — two
         // `Do`s under one transform, or a form that invokes itself arriving
-        // back where it started, which is what ends that recursion. Either
+        // back where it started, which is what ends that recursion: whatever state it
+        // has made by then, for a form is not drawn inside itself. Either
         // way the link is recorded, and a form that links to itself is one
         // that cannot be settled before what it draws, which is how that is known.
-        let key = (reference.num, placement_key(at.ctm), at.frame);
-        if let Some(&node) = self.placed.get(&key) {
+        let entry = self.streams.get_mut(index)?;
+        let place = placement_key(at.begins.ctm);
+        let state = state_key(&at.begins, entry.goes_by);
+        let known = self
+            .placed
+            .get(&(reference.num, place, at.frame, named_in, state));
+        let is_open = |node: &&usize| {
+            let open = self.nodes.get(**node);
+            open.is_some_and(|open| {
+                let is_there = open.frame == at.frame && placement_key(open.begins.ctm) == place;
+                open.stream == index && is_there
+            })
+        };
+        if let Some(&node) = known.or_else(|| self.open.iter().find(is_open)) {
             return Some(node);
         }
-        let entry = self.streams.get_mut(index)?;
         if entry.nodes.len() >= MAX_PLACEMENTS {
             entry.refused = true;
             return None;
         }
 
-        // 8.10.1: a form's own `/Resources` is what its content names things
-        // in. A form that omits the dictionary inherits the scope that
-        // invoked it, which is why the fallback is the caller's rather than
-        // the page's.
-        let resources = Resolve::resolve_key(editor, &dict, Name::RESOURCES)
-            .as_dict()
-            .cloned()
-            .unwrap_or_else(|| scope.clone());
+        let resources = own.unwrap_or_else(|| scope.clone());
         let fonts = fonts_in(editor, &resources);
-        let (data, pass, uses) = cut_stream(
+        let frame = &self.frames[at.frame];
+        let StreamPass {
+            data,
+            report: pass,
+            uses,
+            goes_by,
+        } = cut_stream(
             editor,
             &resources,
             &entry.content,
-            &self.frames[at.frame],
+            frame,
             &fonts,
-            at.ctm,
+            &at.begins,
             &mut report.warnings,
         );
         for warning in pass.warnings {
             note(&mut report.warnings, warning);
         }
+        entry.goes_by |= goes_by;
+        for XObjectUse { named, pen } in &uses {
+            // What it has not set itself by then is that of what draws it.
+            let inherited = Parts::ALL.but(pen.own).but(entry.goes_by);
+            if inherited != Parts::NONE {
+                let gone_by = named_goes_by(editor, frame.gone_by(), &resources, named);
+                entry.goes_by |= gone_by.of(inherited);
+            }
+        }
+        let state = state_key(&at.begins, entry.goes_by);
         let made = StreamCut {
             data,
             uses: uses.iter().map(|used| used.named.clone()).collect(),
@@ -597,26 +660,45 @@ impl Walk {
         entry.nodes.push(node);
         self.nodes.push(Placement {
             stream: index,
-            ctm: at.ctm,
+            begins: at.begins.clone(),
             frame: at.frame,
             resources: resources.clone(),
             cut,
             children: Vec::new(),
             kind,
         });
+        let key = (reference.num, place, at.frame, named_in, state);
         self.placed.insert(key, node);
 
         let forms = at.depth.forms + 1;
         let within = Within {
             depth: Depth { forms, ..at.depth },
+            named_in,
             ..at
         };
-        let children = self.uses(editor, &resources, &uses, within, report);
+        self.open.push(node);
+        let children = self.uses(editor, &resources, &uses, &within, report);
+        self.open.pop();
         if let Some(placement) = self.nodes.get_mut(node) {
             placement.children = children;
         }
         Some(node)
     }
+}
+
+/// What the thing that `named` names in `scope` can go by of the state it is drawn in.
+fn named_goes_by(editor: &DocumentEditor, gone_by: &GoneBy, scope: &Dict, named: &Named) -> Parts {
+    let drawn = match named.way {
+        // 8.7.3.1: it begins in the state the page does.
+        Way::Cell => None,
+        Way::Masks => resolve_mask_group(editor, scope, &named.name),
+        _ => resolve_xobject(editor, scope, &named.name).filter(|(_, dict)| {
+            let subtype = Resolve::resolve_key(editor, dict, Name::SUBTYPE).as_name();
+            subtype == Some(editor.intern(b"Form"))
+        }),
+    };
+    let goes_by = |(stream, dict): (ObjRef, Dict)| gone_by.of(editor, scope, (stream, &dict));
+    drawn.map_or(Parts::NONE, goes_by)
 }
 
 #[cfg(test)]
