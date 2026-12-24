@@ -10,7 +10,7 @@
 //! once the appearances are right, asking viewers to rebuild them can only
 //! make things worse.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use tinker_pdf_font::{Cff, Sfnt};
 use tinker_pdf_shape::bidi::{reorder, BaseDirection, Paragraph};
@@ -24,6 +24,7 @@ use crate::form::{self, FieldKind};
 use crate::lexer::{Lexer, TokenKind};
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
+use crate::operators::{category_named, resource_named, Next, Operators};
 use crate::pages::Rect;
 use crate::resolve::Resolve;
 use crate::warn::{WarningKind, WarningSink};
@@ -105,13 +106,7 @@ pub fn appearance_naming(
             // Another operand, such as the size a font is set at.
             _ => continue,
         };
-        let category: Option<&[u8]> = match operator {
-            Some(b"Tf") => Some(b"Font"),
-            Some(b"gs") => Some(b"ExtGState"),
-            Some(b"cs" | b"CS") => Some(b"ColorSpace"),
-            Some(b"scn" | b"SCN") => Some(b"Pattern"),
-            _ => None,
-        };
+        let category = operator.and_then(category_named);
         let Some(((start, end, name), category)) = named.take().zip(category) else {
             continue;
         };
@@ -1209,7 +1204,7 @@ pub(crate) fn text_appearance_in<R: Resolve + ?Sized>(
 
         content.extend_from_slice(b"ET\nQ\nEMC\n");
         report(doc.document(), field, &refusals, &unwritable);
-        return finish_appearance(doc.document(), content, w, h, resources);
+        return finish_appearance(doc, content, w, h, resources);
     }
 
     if column {
@@ -1240,7 +1235,7 @@ pub(crate) fn text_appearance_in<R: Resolve + ?Sized>(
         }
         content.extend_from_slice(b"ET\nQ\nEMC\n");
         report(doc.document(), field, &refusals, &unwritable);
-        return finish_appearance(doc.document(), content, w, h, resources);
+        return finish_appearance(doc, content, w, h, resources);
     }
 
     for (index, line) in lines.iter().enumerate() {
@@ -1279,7 +1274,7 @@ pub(crate) fn text_appearance_in<R: Resolve + ?Sized>(
 
     content.extend_from_slice(b"ET\nQ\nEMC\n");
     report(doc.document(), field, &refusals, &unwritable);
-    finish_appearance(doc.document(), content, w, h, resources)
+    finish_appearance(doc, content, w, h, resources)
 }
 
 /// What this appearance could not do, against the field it could not do it to
@@ -1315,9 +1310,51 @@ fn report(doc: &CosDocument, field: Option<ObjRef>, refusals: &[WarningKind], un
     doc.absorb(sink);
 }
 
-/// Wraps a field's operators in the form XObject that carries them.
-fn finish_appearance(
-    doc: &CosDocument,
+/// What `content`, an appearance's, uses of `defaults`, the form's `/DR`: an
+/// appearance is given the resources it needs of it (12.7.3.3), and no font a form
+/// offers its fields is then held by a field that is not set in it.
+///
+/// A default colour space (8.6.5.6) is used by no name of its own: it stands in for a
+/// device's wherever one is painted in, and stays. Content that nothing here can follow
+/// has everything, and so has one with an image in it, which names a colour space inside
+/// itself (8.9.7).
+fn used_of<R: Resolve + ?Sized>(doc: &R, defaults: &Dict, content: &[u8]) -> Dict {
+    const DEFAULTS: [&[u8]; 3] = [b"DefaultGray", b"DefaultRGB", b"DefaultCMYK"];
+    let spaces = doc.intern(b"ColorSpace");
+    let mut used: HashSet<(Name, Name)> = DEFAULTS
+        .iter()
+        .map(|space| (spaces, doc.intern(space)))
+        .collect();
+    let mut operators = Operators::new(content);
+    loop {
+        match operators.next() {
+            Next::Operator(operator) if operator.name != b"BI" => {
+                let named = resource_named(operator.name, operators.operands());
+                used.extend(named.map(|(table, name)| (doc.intern(table), doc.intern(name))));
+            }
+            Next::End => break,
+            Next::Operator(_) | Next::Lost => return defaults.clone(),
+        }
+    }
+    let mut resources = Dict::new();
+    for (category, table) in defaults.iter() {
+        let table = doc.resolve(table);
+        let entries = table.as_dict().into_iter().flat_map(Dict::iter);
+        let named: Dict = entries
+            .filter(|(name, _)| used.contains(&(*category, *name)))
+            .map(|(name, value)| (*name, value.clone()))
+            .collect();
+        if !named.is_empty() {
+            resources.insert(*category, Object::Dict(named));
+        }
+    }
+    resources
+}
+
+/// Wraps a field's operators in the form XObject that carries them, with what they use
+/// of `resources`, the form's `/DR`.
+fn finish_appearance<R: Resolve + ?Sized>(
+    doc: &R,
     content: Vec<u8>,
     w: f64,
     h: f64,
@@ -1347,7 +1384,8 @@ fn finish_appearance(
         ]),
     );
     if let Some(dr) = resources {
-        dict.insert(Name::RESOURCES, Object::Dict(dr.clone()));
+        let used = used_of(doc, dr, &content);
+        dict.insert(Name::RESOURCES, Object::Dict(used));
     }
 
     StreamData {
@@ -1507,6 +1545,75 @@ trailer\n<< /Size 3 /Root 1 0 R >>\n%%EOF\n";
 
     fn text_of(stream: &StreamData) -> String {
         String::from_utf8_lossy(&stream.data).into_owned()
+    }
+
+    /// The resources an appearance set in `da` has of `defaults`, a form's `/DR`, spelled
+    /// as the objects of a file whose fifth is `apart`.
+    fn resources_of(da: &str, defaults: &str, apart: &str) -> String {
+        let file = format!(
+            "%PDF-1.7\n\
+             1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [] /DR {defaults} >> >>\nendobj\n\
+             2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n\
+             5 0 obj\n{apart}\nendobj\n\
+             trailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF\n"
+        );
+        let doc = CosDocument::open(file.into_bytes()).expect("it opens");
+        let defaults = form::default_resources(&doc).expect("a /DR");
+        let layout = TextLayout {
+            da: da.as_bytes(),
+            quadding: 0,
+            multiline: false,
+            comb: None,
+            resources: Some(&defaults),
+            field: None,
+        };
+        let appearance = text_appearance(&doc, rect(), "Ada", &layout);
+        let resources = appearance.dict.get(Name::RESOURCES).expect("resources");
+        let mut out = Vec::new();
+        crate::write::write_object(&mut out, resources, doc.names_table());
+        String::from_utf8(out).expect("text")
+    }
+
+    /// 12.7.3.3: an appearance is given the resources it needs of the form's `/DR`. One
+    /// that held every font a form offers would keep them all in the file for one field.
+    #[test]
+    fn an_appearance_has_of_the_forms_resources_what_it_names() {
+        let defaults = "<< /Font << /One 10 0 R /Two 11 0 R /Three << /BaseFont /T >> >> \
+             /ExtGState << /G1 << /ca 0.5 >> /G2 12 0 R >> /ProcSet [/PDF /Text] \
+             /ColorSpace 5 0 R /Pattern << /P1 13 0 R /P2 14 0 R >> \
+             /XObject << /X 15 0 R >> >>";
+        let apart = "<< /Cs1 16 0 R /Cs2 17 0 R /DefaultRGB 18 0 R >>";
+        let of = |da: &str| resources_of(da, defaults, apart);
+        assert_eq!(
+            of("/Two 9 Tf 0 g"),
+            "<</Font <</Two 11 0 R>>/ColorSpace <</DefaultRGB 18 0 R>>>>",
+            "its font, and the space every colour in DeviceRGB is painted in instead",
+        );
+        assert_eq!(
+            of("/G1 gs /Three 9 Tf /Cs2 cs 0.25 scn /Pattern CS /P2 SCN"),
+            "<</Font <</Three <</BaseFont /T>>>>/ExtGState <</G1 <</ca 0.5>>>>\
+             /ColorSpace <</Cs2 17 0 R/DefaultRGB 18 0 R>>/Pattern <</P2 14 0 R>>>>",
+        );
+        // 7.3.5: by the bytes of the name, however it is spelled.
+        assert_eq!(
+            of("/T#77o 9 Tf 0 g"),
+            "<</Font <</Two 11 0 R>>/ColorSpace <</DefaultRGB 18 0 R>>>>",
+        );
+        assert_eq!(
+            of("/Four 9 Tf 0 g"),
+            "<</ColorSpace <</DefaultRGB 18 0 R>>>>",
+            "a font the form does not have is in none",
+        );
+        // An image names a space inside itself, and one never closed hides all after it.
+        for da in [
+            "/Two 9 Tf BI /W 1 /H 1 /CS /Cs1 ID x EI",
+            "/Two 9 Tf 0 g ID",
+        ] {
+            let all = of(da);
+            for name in ["/One 10 0 R", "/G2 12 0 R", "/ProcSet", "/X 15 0 R"] {
+                assert!(all.contains(name), "{da} has everything: {all}");
+            }
+        }
     }
 
     #[test]

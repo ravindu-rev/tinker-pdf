@@ -137,6 +137,42 @@ pub(crate) fn inline_image_close(rest: &[u8]) -> Option<usize> {
     None
 }
 
+/// The sub-dictionary of a resource dictionary (7.8.3, Table 33) that holds what
+/// `operator` names, for one that names a resource.
+pub(crate) fn category_named(operator: &[u8]) -> Option<&'static [u8]> {
+    match operator {
+        b"Tf" => Some(b"Font"),
+        b"gs" => Some(b"ExtGState"),
+        b"cs" | b"CS" => Some(b"ColorSpace"),
+        b"scn" | b"SCN" => Some(b"Pattern"),
+        b"sh" => Some(b"Shading"),
+        b"Do" => Some(b"XObject"),
+        b"BDC" | b"DP" => Some(b"Properties"),
+        _ => None,
+    }
+}
+
+/// The resource `operator` names, taking `operands`: the sub-dictionary it is in
+/// ([`category_named`]) and its name, which is the last name before the operator,
+/// and of a marked-content operator the last operand, whose tag is no resource
+/// (14.6.2).
+pub(crate) fn resource_named<'a>(
+    operator: &[u8],
+    operands: &'a [Token],
+) -> Option<(&'static [u8], &'a [u8])> {
+    let category = category_named(operator)?;
+    let name = |token: &'a Token| match &token.kind {
+        TokenKind::Name(name) => Some(name.as_slice()),
+        _ => None,
+    };
+    let named = match (category, operands) {
+        (b"Properties", [_, .., last]) => name(last),
+        (b"Properties", _) => None,
+        (_, operands) => operands.iter().rev().find_map(name),
+    };
+    named.map(|name| (category, name))
+}
+
 /// What an operator takes before it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Takes {
@@ -576,6 +612,46 @@ mod tests {
         ];
         assert_eq!(read, expected.map(|(n, text)| (n, text.to_owned())));
         assert!(matches!(Operators::new(b"ID x").next(), Next::Lost));
+    }
+
+    /// The resource an operator names is the last name it takes, and the last operand
+    /// alone where its first is a tag.
+    #[test]
+    fn an_operator_names_a_resource_of_its_sub_dictionary() {
+        let named = |content: &[u8]| {
+            let mut operators = Operators::new(content);
+            let Next::Operator(operator) = operators.next() else {
+                panic!("no operator in {content:?}");
+            };
+            let named = resource_named(operator.name, operators.operands());
+            named
+                .map(|(table, name)| [table, name].map(|b| String::from_utf8_lossy(b).into_owned()))
+        };
+        for (content, table, name) in [
+            (&b"/F1 12 Tf"[..], "Font", "F1"),
+            (b"/G gs", "ExtGState", "G"),
+            (b"/Cs cs", "ColorSpace", "Cs"),
+            (b"/DeviceRGB CS", "ColorSpace", "DeviceRGB"),
+            (b"0.5 1 /P scn", "Pattern", "P"),
+            (b"/P#20Q SCN", "Pattern", "P Q"),
+            (b"/S sh", "Shading", "S"),
+            (b"/X Do", "XObject", "X"),
+            (b"/OC /Layer BDC", "Properties", "Layer"),
+            (b"/Span /Said DP", "Properties", "Said"),
+        ] {
+            let expected = [table.to_owned(), name.to_owned()];
+            assert_eq!(named(content), Some(expected), "{content:?}");
+        }
+        for content in [
+            &b"0.5 0 0 scn"[..],
+            b"1 0 0 rg",
+            b"/Tag BMC",
+            b"/Tag BDC",
+            b"/P << /MCID 0 /K /V >> BDC",
+            b"12 Tf",
+        ] {
+            assert_eq!(named(content), None, "{content:?}");
+        }
     }
 
     /// **Each operator takes the operands its clause gives it**, no fewer, no

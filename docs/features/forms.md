@@ -78,8 +78,12 @@ rather than setting it. Layout honours the `/DA` font, size and colour
 (replayed verbatim, so an operator this build does not interpret still
 comes out right), `/Q` quadding, multiline wrap, auto-size for `Tf 0`, and
 comb fields (12.7.4.3): `/MaxLen` equal cells, one character centred in
-each, overflow dropped rather than drawn outside the last box. The value is
-a text string written by the shared encoder (7.9.2.2,
+each, overflow dropped rather than drawn outside the last box. Of the form's
+`/DR` the appearance has what its content names and nothing else (12.7.3.3),
+so a font the form offers its fields is held by those that are set in it; a
+default colour space (8.6.5.6), which stands in for a device's without being
+named, stays (`an_appearance_has_of_the_forms_resources_what_it_names`). The
+value is a text string written by the shared encoder (7.9.2.2,
 [document-model](document-model.md)): PDFDocEncoding where it carries the
 value, otherwise UTF-16BE behind `FE FF`, or UTF-8 behind `EF BB BF` in a
 document declaring 2.0 or later.
@@ -620,11 +624,12 @@ what stands behind a reference, merged widgets, qualified names, on-state
 discovery, cyclic trees, script surfacing including the stream form and the
 oversize refusal), in `fill.rs` (the `/DA` split and its names' escapes,
 quadding and where it is inherited from, multiline, auto-size shrink, comb
-cells and their overflow, escaping, UTF-16BE values, `/MaxLen` and
-ReadOnly refusals), and in `script.rs` (arithmetic through the AF
-helpers, each excluded construct refused by name, the inert `app.*` stubs,
-the policy defaults, and the document-level name table — arity, frames,
-recursion, the function cap and a hostile document scope that never panics).
+cells and their overflow, escaping, UTF-16BE values, what an appearance has
+of the `/DR`, `/MaxLen` and ReadOnly refusals), and in `script.rs`
+(arithmetic through the AF helpers, each excluded construct refused by name,
+the inert `app.*` stubs, the policy defaults, and the document-level name
+table — arity, frames, recursion, the function cap and a hostile document
+scope that never panics).
 
 `crates/tinker-pdf-cos/tests/form_transactions.rs` holds up the
 atomicity claims against hand-written fixtures: a successful fill's saved
