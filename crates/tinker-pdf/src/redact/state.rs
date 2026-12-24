@@ -3,23 +3,24 @@
 //!
 //! A form, the group of a soft mask and a glyph's procedure begin in the graphics state of
 //! what draws them (8.10.1): a word of it stands elsewhere where a spacing, a scale or a
-//! font was set before the `Do`. Most streams set everything they go by, and are one
-//! placement then whatever the state around them is.
+//! font was set before the `Do`, and a line is as wide as was set there. Most streams set
+//! everything they go by, and are one placement then whatever the state around them is.
 
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 use std::ops::{BitOr, BitOrAssign};
 use std::sync::Arc;
 
-use tinker_pdf_content::{Token, Tokenizer};
+use tinker_pdf_content::{LineCap, LineJoin, Token, Tokenizer};
 use tinker_pdf_cos::{Dict, DocumentEditor, Name, ObjRef, Resolve};
 
-use super::{resolve_mask_group, resolve_xobject, Matrix, Pen, MAX_PLACEMENTS};
+use super::{resolve_mask_group, resolve_xobject, LineArtMode, Matrix, Pen, MAX_PLACEMENTS};
+use crate::content_filter::paints_path;
 use crate::drawers::Way;
 
 /// Some of the parameters of the state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct Parts(u8);
+pub(super) struct Parts(u16);
 
 impl Parts {
     pub(super) const NONE: Parts = Parts(0);
@@ -34,11 +35,27 @@ impl Parts {
     pub(super) const TEXT: Parts = Parts(1 << 6);
     /// The text line matrix.
     pub(super) const LINE: Parts = Parts(1 << 7);
-    pub(super) const ALL: Parts = Parts(u8::MAX);
+    pub(super) const WIDTH: Parts = Parts(1 << 8);
+    pub(super) const CAP: Parts = Parts(1 << 9);
+    pub(super) const JOIN: Parts = Parts(1 << 10);
+    pub(super) const MITER_LIMIT: Parts = Parts(1 << 11);
+    /// The clip, of which a stream only ever makes less.
+    pub(super) const CLIP: Parts = Parts(1 << 12);
+    /// What becomes of line art.
+    pub(super) const ART: Parts = Parts(1 << 13);
+    pub(super) const ALL: Parts = Parts(u16::MAX);
+    /// What a word can stand where it does by.
+    pub(super) const TEXT_STATE: Parts = Parts(0xff);
     /// What a glyph stands where it does by.
-    pub(super) const GLYPH: Parts = Parts(Parts::ALL.0 & !Parts::LEADING.0 & !Parts::LINE.0);
+    pub(super) const GLYPH: Parts = Parts(Parts::TEXT_STATE.0 & !Parts::LEADING.0 & !Parts::LINE.0);
     /// What a `q` does not save (9.4.1).
     pub(super) const MATRICES: Parts = Parts(Parts::TEXT.0 | Parts::LINE.0);
+    /// What a line is as wide as, and ends and turns by.
+    pub(super) const NIB: Parts =
+        Parts(Parts::WIDTH.0 | Parts::CAP.0 | Parts::JOIN.0 | Parts::MITER_LIMIT.0);
+    /// What the group of a soft mask does not have of where its state is set
+    /// (`Walk::behind_mask`).
+    pub(super) const NONE_OF_A_MASK: Parts = Parts(Parts::CLIP.0 | Parts::ART.0);
 
     /// Those that `others` are not.
     pub(super) fn but(self, others: Parts) -> Parts {
@@ -77,6 +94,9 @@ pub(super) fn state_key(pen: &Pen, parts: Parts) -> StateKey {
         let known = known.map_or(0, |font| Arc::as_ptr(font).addr());
         (pen.font_name.clone(), known)
     });
+    let code =
+        |is_first: bool, is_second: bool| f64::from(u8::from(is_first) + 2 * u8::from(is_second));
+    let (cap, join) = (pen.nib.cap, pen.nib.join);
     let single = [
         (Parts::FONT, pen.size),
         (Parts::CHAR_SPACING, pen.char_spacing),
@@ -84,6 +104,23 @@ pub(super) fn state_key(pen: &Pen, parts: Parts) -> StateKey {
         (Parts::SCALE, pen.horizontal_scale),
         (Parts::LEADING, pen.leading),
         (Parts::RISE, pen.rise),
+        (Parts::WIDTH, pen.nib.width),
+        (
+            Parts::CAP,
+            code(cap == LineCap::Round, cap == LineCap::Square),
+        ),
+        (
+            Parts::JOIN,
+            code(join == LineJoin::Round, join == LineJoin::Bevel),
+        ),
+        (Parts::MITER_LIMIT, pen.nib.miter_limit),
+        (
+            Parts::ART,
+            code(
+                pen.art == LineArtMode::Keep,
+                pen.art == LineArtMode::Touched,
+            ),
+        ),
     ];
     let single = single.iter().filter(|(part, _)| has(*part));
     let mut numbers: Vec<f64> = single.map(|(_, number)| *number).collect();
@@ -92,6 +129,11 @@ pub(super) fn state_key(pen: &Pen, parts: Parts) -> StateKey {
         if has(part) {
             numbers.extend([a, b, c, d, e, f]);
         }
+    }
+    if has(Parts::CLIP) {
+        // A box of nothing is none.
+        numbers.extend(pen.clip.unwrap_or([0.0; 4]));
+        numbers.push(code(pen.clip.is_none(), false));
     }
     // One zero, whatever its sign.
     let bits = numbers.into_iter().map(|number| (number + 0.0).to_bits());
@@ -105,9 +147,8 @@ pub(super) struct GoneBy(RefCell<HashMap<u32, Parts>>);
 
 impl GoneBy {
     /// What the form or the group `stream` can go by of the state it is drawn in, by what
-    /// names things in `scope`: nothing, where neither it nor a form it draws shows text.
-    /// Few groups do, and a page that sets one mask at each of its lines draws one mask,
-    /// whatever its lines set.
+    /// names things in `scope`: nothing, where neither it nor a form it draws shows text or
+    /// paints a path.
     pub(super) fn of(
         &self,
         editor: &DocumentEditor,
@@ -120,6 +161,9 @@ impl GoneBy {
 
     /// The group of the soft mask that the graphics state `name` sets in `scope`, as
     /// [`GoneBy::of`] has it, and `None` for a state that sets none.
+    ///
+    /// Few groups go by anything, and a page that sets one mask at each of its lines draws
+    /// one mask, whatever its lines set.
     pub(super) fn of_mask(
         &self,
         editor: &DocumentEditor,
@@ -127,7 +171,8 @@ impl GoneBy {
         name: &[u8],
     ) -> Option<Parts> {
         let (group, dict) = resolve_mask_group(editor, scope, name)?;
-        Some(self.of(editor, scope, (group, &dict)))
+        let parts = self.of(editor, scope, (group, &dict));
+        Some(parts.but(Parts::NONE_OF_A_MASK))
     }
 
     /// The same, of at most `left` streams: where there are more, one goes by everything.
@@ -150,11 +195,7 @@ impl GoneBy {
         let content = editor.stream_bytes(stream).unwrap_or_default();
         let own = Resolve::resolve_key(editor, dict, Name::RESOURCES);
         let drawn = drawn_by(&content);
-        let mut parts = if drawn.shows_text {
-            Parts::ALL
-        } else {
-            Parts::NONE
-        };
+        let mut parts = drawn.goes_by;
         for (way, name) in &drawn.named {
             if parts == Parts::ALL {
                 break;
@@ -182,14 +223,15 @@ impl GoneBy {
     }
 }
 
-/// What a stream does by itself, and the names of what it draws.
+/// What a stream can go by itself, and the names of what it draws.
 #[derive(Default)]
 struct Drawn {
-    shows_text: bool,
+    goes_by: Parts,
     named: BTreeSet<(Way, Vec<u8>)>,
 }
 
-/// What `content` draws, as far as something in it shows text.
+/// What `content` draws, as far as something in it shows text: one that does goes by
+/// everything.
 fn drawn_by(content: &[u8]) -> Drawn {
     let mut drawn = Drawn::default();
     let mut tokens = Tokenizer::new(content);
@@ -201,8 +243,16 @@ fn drawn_by(content: &[u8]) -> Drawn {
         };
         let way = match op.as_slice() {
             b"Tj" | b"TJ" | b"'" | b"\"" => {
-                drawn.shows_text = true;
+                drawn.goes_by = Parts::ALL;
                 break;
+            }
+            b"S" | b"s" | b"B" | b"B*" | b"b" | b"b*" => {
+                drawn.goes_by |= Parts::NIB | Parts::CLIP | Parts::ART;
+                None
+            }
+            op if paints_path(op) || op == b"n" || op == b"sh" => {
+                drawn.goes_by |= Parts::CLIP | Parts::ART;
+                None
             }
             // 8.9.7: the samples are not tokens.
             b"BI" => {
@@ -517,6 +567,8 @@ mod tests {
             objects.push_str(&form(number, "/Fm Do", &draws(number + 1)));
         }
         objects.push_str(&form(last, "0 0 9 9 re f", FACE));
+        objects.push_str(&form(26, "0 0 9 9 re S /Fm Do", &draws(20)));
+        objects.push_str(&form(27, "0 0 1 rg /None gs", FACE));
         let editor = DocumentEditor::new(open(page("", "", &objects)));
         let scope = |named: u32| {
             let mut forms = Dict::new();
@@ -533,14 +585,17 @@ mod tests {
         };
         let known = GoneBy::default();
         let plain = scope(20);
+        let path = Parts::CLIP | Parts::ART;
         for (number, scope, parts) in [
-            (20, &plain, Parts::NONE),
-            (21, &plain, Parts::NONE),
+            (20, &plain, path),
+            (21, &plain, path),
             (22, &plain, Parts::ALL),
             (24, &plain, Parts::ALL),
-            (25, &plain, Parts::NONE),
+            (25, &plain, path),
             (25, &scope(23), Parts::ALL),
-            (last - 5, &plain, Parts::NONE),
+            (26, &plain, path | Parts::NIB),
+            (27, &plain, Parts::NONE),
+            (last - 5, &plain, path),
         ] {
             assert_eq!(of(&known, number, scope), parts, "{number}");
         }

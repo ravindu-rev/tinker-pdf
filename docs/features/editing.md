@@ -3536,6 +3536,33 @@ appearance draws is scrubbed the same way
 (`an_inline_image_a_form_draws_under_a_redaction_is_scrubbed`).
 An image already blank is not counted again.
 
+*A path goes whole or stays whole.* The bar of a chart, a signature and a word drawn as
+the outlines of its letters say what text does, and `RedactionOptions::line_art` says
+what becomes of them (`redact::apply_with`). `LineArtMode::Covered`, which `redact::apply`
+does, removes a path that the rectangles cover together, all of it or all that its clip
+lets be seen of it. One that is seen beside them as well — a frame around a word, a rule
+through it, the ground of the page — stays, with what of it is under them, and
+`RedactionReport::paths_left` counts it. `LineArtMode::Touched` removes every path that a
+rectangle touches, with all of it that is seen elsewhere, and `LineArtMode::Keep` none, so
+that what is drawn there stays in the file, under a mark as well
+(`each_line_art_mode_keeps_its_survivors`). A path is measured as it is painted: a fill
+where its rule has it, a stroke as wide as its pen is there, with its joins and its caps
+and as if it had no dashes. A shading that `sh` paints is as large as its clip and its
+`/BBox` let it be (`a_shading_goes_as_what_is_seen_of_it`). A path that is a clip as well
+stays one where it goes, and paints nothing, unless the rectangles cover that whole: a
+clip that lets nothing be seen stands in its place then, for the outlines of a word can be
+a clip. One that is a plain box stays, and a path that is neither painted nor a clip goes
+where a rectangle touches it. What is painted *with* is judged by what is
+painted: the paths of a tiling pattern's cell stay, and those of a glyph's procedure, and
+in the group of a soft mask, through which what stands beside the rectangles is painted
+too, a path goes where they cover it and not where they only touch it
+(`a_mask_and_a_pattern_keep_what_shows_beside_the_rectangle`). In an appearance that keeps
+its size however far a viewer zooms, text and images are measured at any zoom, and line
+art at magnification 1: a word is told from its own place, and a path is told from
+nothing, so the icon of a note above a rectangle and to the left of it, which some zoom
+shows under it, stays
+(`the_icon_of_a_note_is_judged_at_its_own_size`).
+
 *A Type 3 glyph whose
 procedure draws text or an image* (9.6.5) is measured through the
 procedure, under the transform the interpreter runs it with, because the
@@ -3553,7 +3580,7 @@ measured as each binds it (`a_procedure_is_measured_in_the_fonts_own_resources_t
 `RedactionReport::warnings`, because a redaction that silently fails to redact is
 worse than one that
 refuses: the caller believes the content is gone and distributes the file. Two of
-that type's six classes are a run that is left whole, one a stream of more XObjects
+that type's seven classes are a run that is left whole, one a stream of more XObjects
 than one stream's walk follows; the others are of a cut wider than the rectangles
 ask for and of what a glyph procedure paints with, all of them in the refusal table
 below.
@@ -3715,8 +3742,8 @@ let report = tinker_pdf::redact::apply(
     &[tinker_pdf::redact::Redaction { area: rect, mark: true }],
 )
 .expect("page 0 exists"); // None only when the page does not
-// report.operations cut, report.glyphs removed, report.images scrubbed,
-// report.warnings: runs left whole because they could not be measured
+// report.operations cut, report.glyphs and report.paths removed, report.images
+// scrubbed, report.warnings: runs left whole because they could not be measured
 
 let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 ```
@@ -3989,10 +4016,12 @@ for piece in by_outline(&document)?.pieces {
 asking `check_save` of what has been put in so far, and `finish()` — with
 `MergeOptions`, `Renaming`, `OutlineMode`, `MergeError`, `Merged`, `Renamed`,
 `NameKind`, `MergeWarning` and `MergeWarningKind`.
-`redact::{Redaction, RedactionReport, RedactionWarning, apply}`
+`redact::{Redaction, RedactionOptions, LineArtMode, RedactionReport, RedactionWarning,
+apply, apply_with}`
 and the two caps `redact::{MAX_PLACEMENTS, MAX_FORM_COPY_BYTES}` live in the facade
-(`apply` returns `Option<RedactionReport>`, `None` for a page that does not
-exist; the report counts `operations`, `glyphs` and `images`, and carries
+(`apply` is `apply_with` with the default `RedactionOptions`, which remove, and both
+return `Option<RedactionReport>`, `None` for a page that does not
+exist; the report counts `operations`, `glyphs`, `images`, `paths` and `paths_left`, and carries
 `warnings: Vec<RedactionWarning>` — empty is the answer a caller wants,
 since a non-empty list means some text was never tested against the
 rectangles at all)
@@ -4283,8 +4312,10 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
 | Redacting a run whose `Tf` named a font the resources in scope do not have | left whole, `UnknownFont` (`a_run_whose_font_is_not_in_scope_is_left_uncut_and_reported`) | no metrics at all, so no glyph can be placed. Permanent | — |
 | Redacting a run whose text rendering matrix is not finite | left whole, `UnmeasurableFrame` (`a_non_finite_text_matrix_is_left_uncut_and_reported`) | a position that is not a number cannot be compared with a rectangle. Permanent. The whole showing operand is left, never half of it | — |
 | Partial image redaction | the whole image is scrubbed (`RedactionReport::images`) | a hole needs a re-encode through a codec this build may not write | [filters](filters.md); [ROADMAP](../ROADMAP.md) ED-36a |
+| Cutting a **path** where the edge of a rectangle crosses it | it goes whole or stays whole, as the mode asks, and `RedactionReport::paths_left` counts those that stay (`what_goes_and_what_stays_is_counted`) | what is left beside the rectangle would be another path, whose new edge is drawn and whose curves are other curves; a caller who wants nothing of it under the rectangle asks for `LineArtMode::Touched` | 8.5 |
+| Measuring a path that begins with a line rather than with a point, or that goes too far off for a place there to be told from another | it is removed, wherever a renderer draws it, and `RedactionWarning::UnmeasuredPaths` counts those; not in the mode that keeps every path (`a_path_that_cannot_be_measured_goes_and_is_named`) | nothing says whether a rectangle covers it, and what cannot be measured is removed rather than kept | 8.5.2.1 |
 | Cutting exactly, a copy per placement, a form that **draws itself** (directly or through another form), one **placed past `MAX_PLACEMENTS`**, or one whose distinct cuts would take a redaction past **`MAX_FORM_COPY_BYTES`** (32 MiB of held cuts, `a_walk_past_its_copy_budget_cuts_the_form_in_place`) — and every form any of them draws | the cut is the union over every placement, in one stream, a copy where another page draws the form (`a_form_cut_together_that_another_page_draws_is_cut_in_a_copy`), and `RedactionWarning::RepeatedForm` names the form and its placement count when that was wider than a placement asked for or a placement went unmeasured (`a_self_referential_form_under_a_moving_transform_terminates`, `a_form_drawn_by_one_placed_past_the_cap_is_cut_with_it`) | a copy per placement of a form that draws itself would be a copy per round of a recursion, and a placement past the cap was never measured, so no copy could say what it should hold; what such a form draws goes the same way because its one stream names its children by their own objects. Over-removal is the direction this module errs in everywhere; the alternative here is the leak | 8.10 |
-| Cutting a **tiling pattern's cell** at the tiles a rectangle covers alone | the cell is measured at every tile of its lattice whose `/BBox` meets a rectangle and cut in one stream, so at every tile wherever the pattern paints on the page; `RedactionWarning::RepeatedForm` names the pattern and the tiles measured (`a_tiling_cell_whose_text_is_under_a_rectangle_is_cut_at_its_tiles`). A tile the fill does not reach is measured too | every tile runs the cell's one stream, and a copy per tile would be a pattern per tile; the walk does not follow paths, so it cannot tell a tile the fill reaches from one it does not, and measuring both removes more, never less | 8.7.3 |
+| Cutting a **tiling pattern's cell** at the tiles a rectangle covers alone | the cell is measured at every tile of its lattice whose `/BBox` meets a rectangle and cut in one stream, so at every tile wherever the pattern paints on the page; `RedactionWarning::RepeatedForm` names the pattern and the tiles measured (`a_tiling_cell_whose_text_is_under_a_rectangle_is_cut_at_its_tiles`). A tile the fill does not reach is measured too | every tile runs the cell's one stream, and a copy per tile would be a pattern per tile; the cell is measured by itself, without what is painted with it, so a tile the fill reaches is not told from one it does not, and measuring both removes more, never less | 8.7.3 |
 | Measuring a tiling cell with more than `MAX_PLACEMENTS` tiles under the rectangles, counted over every space its lattice is anchored to, or one whose `/Matrix`, `/BBox` or steps place no lattice | the cell is cut as if a rectangle covered it whole, and `RedactionWarning::PatternOrMask` names it, when it shows text or draws an image (`a_cell_anchored_past_its_bound_is_cut_where_measured_and_named`, `a_tiling_pattern_whose_cell_shows_text_is_named`) | the tile count bounds the work a lattice of tiny cells under a page-sized rectangle would ask (ruling 1), and what cannot be measured is removed rather than kept | ruling 1, 8.7.3 |
 | Cutting what a **Type 3 glyph's procedure** paints with | a use whose soft mask's group draws under a rectangle is removed, but the group is **not cut**, and neither is a cell the procedure paints with: what they show stays in the file, and `PatternOrMask` names the state or the pattern (`a_glyph_whose_procedure_masks_text_under_a_rectangle_is_removed`, `what_a_glyph_procedure_paints_with_is_named`) — a group whatever removed the use: the glyph's own box (`a_covered_glyph_whose_procedure_masks_text_under_a_rectangle_names_the_group`), text the procedure shows itself (`a_procedure_whose_own_text_removed_the_use_still_names_its_group`), or the group, in either scope a font with `/Resources` of its own is read in (`a_group_the_fonts_own_resources_bind_is_measured_when_the_first_reading_removed_the_use`). The measurement shares the use's budget of `MAX_PLACEMENTS` streams, and what that budget cuts short is said rather than absorbed: a group whose measurement it cut short, or that it left nothing to measure with, is named `PatternOrMask` too (`a_group_after_a_naming_that_spent_the_budget_is_named`), and a group set inside a form or a glyph's procedure is reached whatever comes before it (`what_a_form_or_a_glyph_drawn_after_the_answer_paints_with_is_named`) | a procedure's group is the procedure's: every use of the glyph draws it, and the procedure is not rewritten (the Type 3 row below) | 11.6.5 |
 | Measuring more than `MAX_PLACEMENTS` distinct placements of one form | the count in `RepeatedForm` saturates at the cap, which is how a caller tells "too much went" from "something may have survived" (`a_form_placed_more_times_than_the_cap_saturates_its_count`) | a form that invokes itself under a matrix that moves each round makes a fresh placement every time; a count bounds it, where a tolerance on matrices would have to be loose enough to call two real placements one | ruling 1 |
@@ -5057,6 +5088,12 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
   that shows its own glyph ending; every use with a budget of its own; a
   procedure's text in a font no scope has reported; and a glyph in a form
   drawn twice measured at each placement.
+- What becomes of paths is in `crates/tinker-pdf/tests/redact_line_art.rs`: paths and
+  shadings each known by a number, filled, stroked, clipped, turned, through a clip and as
+  one, in a form drawn once and twice, in an appearance, in a mask's group and in a cell,
+  each asked for in the streams of the saved file and every pixel beside the rectangle
+  compared. `redact/line_art.rs` holds where a path stands to the coverage the rasteriser
+  gives the same path, over generated ones.
 - Beside them, in Helvetica: `patterns_and_masks` (a tiling pattern or a
   soft mask that shows text named, one of paths not, in the scope of the
   stream that painted, and what a glyph procedure paints with), `xobject_cap`

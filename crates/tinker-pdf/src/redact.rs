@@ -32,6 +32,9 @@
 //! An image goes whole as soon as a rectangle touches it, at every place that
 //! draws it ([`scrub_image`]).
 //!
+//! A path goes whole as well, one that the rectangles cover, or one that they touch, or
+//! none: a caller says which ([`LineArtMode`]), and [`line_art`] where a path is.
+//!
 //! # The cut happens in the run's own frame
 //!
 //! A rectangle is given in page space and a glyph is placed in *text* space, by
@@ -123,6 +126,7 @@
 //! which no page draws and which has no position to compare with a rectangle.
 
 mod cells;
+mod line_art;
 mod overlay;
 mod settle;
 mod shares;
@@ -136,8 +140,8 @@ use std::sync::{Arc, OnceLock};
 
 use tinker_pdf_content::filter::{self, Edits, Filter, Operations};
 use tinker_pdf_content::{
-    write_number, write_operation, write_token, GraphicsState, Operation, Token, Tokenizer,
-    MAX_SAVED_STATES,
+    write_number, write_operation, write_token, GraphicsState, LineCap, LineJoin, Operation, Token,
+    Tokenizer, MAX_SAVED_STATES,
 };
 use tinker_pdf_cos::appearance::{form_space, streams_of};
 use tinker_pdf_cos::edit::drawn_over;
@@ -148,8 +152,10 @@ use tinker_pdf_cos::{
 
 use crate::annotations::AnnotationFlags;
 use crate::annots::{flags_of, Placement};
+use crate::content_filter::{bounds_of, corners, meet, Bounds, EVERYWHERE};
 use crate::drawers::{Drawers, Way};
 use cells::resolve_tiling_cell;
+use line_art::{nib_of_state, shading_box, Drawing, Nib, Paths};
 use overlay::marks;
 use settle::{renames_of, with_names, Settling, Target};
 use shares::Shares;
@@ -189,6 +195,42 @@ impl Redaction {
     }
 }
 
+/// What becomes of the paths under the rectangles of a redaction (8.5), and of the
+/// shadings that are painted as they are (8.7.4.2).
+///
+/// A path is one operation however many lines it is made of, and goes whole or stays. It is
+/// where it is painted: a fill as far as its rule has it, a stroke with its width, its
+/// joins and its caps. One that is neither painted nor a clip is seen nowhere, and goes
+/// where a rectangle touches it, in both of the modes that remove any.
+///
+/// What is painted *with* is judged by what is painted: the cell of a tiling pattern keeps
+/// its paths, and so does the procedure of a Type 3 glyph, which goes with the glyph.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LineArtMode {
+    /// Every path stays where it is. A word that is drawn as the outlines of its letters
+    /// can still be read there, and out of the file where a mark is over it.
+    Keep,
+    /// A path goes where the rectangles cover all of it, or all that its clip lets be seen
+    /// of it, and reach that. One that is seen beside them stays whole, what is under them
+    /// included — a frame around a word, a rule through it, the ground of the page — and is
+    /// counted ([`RedactionReport::paths_left`]).
+    #[default]
+    Covered,
+    /// A path goes, all of it, where a rectangle touches any of it, whether its clip lets
+    /// that be seen or not. In the group of a soft mask, through which what stands beside
+    /// the rectangles is painted as well, one goes where they cover it.
+    Touched,
+}
+
+/// What a redaction does with what stands under its rectangles, for [`apply_with`].
+///
+/// By default it removes: a mode that leaves something there is asked for by its name.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RedactionOptions {
+    /// What becomes of the paths.
+    pub line_art: LineArtMode,
+}
+
 /// Something a redaction could not do exactly, named rather than left silent
 /// (ruling 10).
 ///
@@ -199,10 +241,11 @@ impl Redaction {
 /// `bytes` rather than glyphs: a run whose font is unknown cannot be decoded into glyphs
 /// at all.
 ///
-/// Two are of more **removed** than the rectangles cover:
-/// [`RedactionWarning::RepeatedForm`], a stream cut at several places at once, and
+/// Three are of more **removed** than the rectangles cover:
+/// [`RedactionWarning::RepeatedForm`], a stream cut at several places at once,
 /// [`RedactionWarning::UnboundedProcedure`], a glyph whose procedure took too much
-/// measuring. [`RedactionWarning::PatternOrMask`] is of a cell that was cut without its
+/// measuring, and [`RedactionWarning::UnmeasuredPaths`], paths that are nowhere.
+/// [`RedactionWarning::PatternOrMask`] is of a cell that was cut without its
 /// tiles being told, and of what a glyph's procedure paints with, which is not cut.
 ///
 /// Warnings with the same cause and the same resource are merged, so a page of text in a
@@ -312,6 +355,14 @@ pub enum RedactionWarning {
         /// How many uses were removed this way, summed over every pass.
         uses: usize,
     },
+    /// Paths that begin at no point, with a line and not with an `m` or an `re` (8.5.2.1),
+    /// or that go to a place too far off to be told from another, were **removed**
+    /// wherever they are: nothing says whether a rectangle covers them. Not in the mode that
+    /// keeps every path ([`LineArtMode::Keep`]).
+    UnmeasuredPaths {
+        /// How many, summed over every pass.
+        paths: usize,
+    },
 }
 
 impl RedactionWarning {
@@ -330,7 +381,8 @@ impl RedactionWarning {
             | RedactionWarning::UnboundedProcedure { font, .. } => font,
             RedactionWarning::RepeatedForm { .. }
             | RedactionWarning::TooManyXObjects { .. }
-            | RedactionWarning::PatternOrMask { .. } => &[],
+            | RedactionWarning::PatternOrMask { .. }
+            | RedactionWarning::UnmeasuredPaths { .. } => &[],
         }
     }
 
@@ -338,7 +390,8 @@ impl RedactionWarning {
     /// variants, a form XObject for [`RedactionWarning::RepeatedForm`], a
     /// pattern or a graphics state for [`RedactionWarning::PatternOrMask`],
     /// and nothing for [`RedactionWarning::TooManyXObjects`], whose `Do`s past
-    /// the cap were never resolved to a resource at all.
+    /// the cap were never resolved to a resource at all, and for
+    /// [`RedactionWarning::UnmeasuredPaths`], which have no name.
     ///
     /// This is what distinguishes two warnings of the same kind, so it is
     /// never empty except where there is no name to quote.
@@ -365,7 +418,8 @@ impl RedactionWarning {
             RedactionWarning::RepeatedForm { .. }
             | RedactionWarning::TooManyXObjects { .. }
             | RedactionWarning::PatternOrMask { .. }
-            | RedactionWarning::UnboundedProcedure { .. } => 0,
+            | RedactionWarning::UnboundedProcedure { .. }
+            | RedactionWarning::UnmeasuredPaths { .. } => 0,
         }
     }
 
@@ -410,6 +464,11 @@ impl RedactionWarning {
             RedactionWarning::UnboundedProcedure { uses, .. } => {
                 if let RedactionWarning::UnboundedProcedure { uses: more, .. } = other {
                     *uses = uses.saturating_add(*more);
+                }
+            }
+            RedactionWarning::UnmeasuredPaths { paths } => {
+                if let RedactionWarning::UnmeasuredPaths { paths: more } = other {
+                    *paths = paths.saturating_add(*more);
                 }
             }
             // A name, and nothing to count: one entry says the resource was
@@ -518,12 +577,34 @@ pub struct RedactionReport {
     /// codec this build may have no encoder for, and leaving the rest is not a
     /// redaction.
     pub images: usize,
+    /// How many paths were removed, and shadings that `sh` paints; a path that is a clip as
+    /// well, and stays one, among them ([`LineArtMode`]).
+    pub paths: usize,
+    /// How many paths and shadings a rectangle touches that stay, at every place they are
+    /// drawn at, because they are seen beside the rectangles as well
+    /// ([`LineArtMode::Covered`]). In the mode that keeps every path none is looked at.
+    pub paths_left: usize,
     /// Runs this redaction could not measure and therefore left whole.
     ///
     /// Empty is the answer a caller wants. A non-empty list means some text on
     /// the page was never tested against the rectangles at all, so whether the
     /// redaction is complete is not something this report can say.
     pub warnings: Vec<RedactionWarning>,
+}
+
+impl RedactionReport {
+    /// Counts what `cut` took out as well.
+    fn count(&mut self, cut: &RedactionReport) {
+        self.operations += cut.operations;
+        self.glyphs += cut.glyphs;
+        self.images += cut.images;
+        self.paths += cut.paths;
+    }
+
+    /// Whether anything was taken out.
+    fn took(&self) -> bool {
+        self.glyphs > 0 || self.images > 0 || self.paths > 0
+    }
 }
 
 /// A two-dimensional affine transform, `[a b c d e f]` as PDF writes one.
@@ -618,26 +699,44 @@ impl Matrix {
     fn is_turned(self) -> bool {
         self.b.abs() > 1e-9 || self.c.abs() > 1e-9
     }
+
+    /// The same, as a content stream's.
+    fn of_content(self) -> tinker_pdf_content::Matrix {
+        let Matrix { a, b, c, d, e, f } = self;
+        tinker_pdf_content::Matrix { a, b, c, d, e, f }
+    }
 }
 
-/// Applies redactions to one page of an open editor.
+/// Applies redactions to one page of an open editor, with everything taken out that is
+/// taken out by default ([`RedactionOptions`]).
 ///
 /// Returns what was removed, or `None` when the page does not exist. Applying
-/// an empty list, or one that covers no text, is a no-op that still reports
+/// an empty list, or one that covers nothing, is a no-op that still reports
 /// success — a redaction that finds nothing is not an error.
 pub fn apply(
     editor: &mut DocumentEditor,
     page: u32,
     areas: &[Redaction],
 ) -> Option<RedactionReport> {
-    apply_reading(editor, page, areas, Drawers::read)
+    apply_with(editor, page, areas, &RedactionOptions::default())
 }
 
-/// [`apply`], with what draws each form of the document read by `read`.
+/// [`apply`], with what stands under the rectangles treated as `options` say.
+pub fn apply_with(
+    editor: &mut DocumentEditor,
+    page: u32,
+    areas: &[Redaction],
+    options: &RedactionOptions,
+) -> Option<RedactionReport> {
+    apply_reading(editor, page, areas, options, Drawers::read)
+}
+
+/// [`apply_with`], with what draws each form of the document read by `read`.
 fn apply_reading(
     editor: &mut DocumentEditor,
     page: u32,
     areas: &[Redaction],
+    options: &RedactionOptions,
     read: fn(&DocumentEditor) -> Drawers,
 ) -> Option<RedactionReport> {
     let mut reference = editor.page_ref(page)?;
@@ -658,9 +757,11 @@ fn apply_reading(
     } = EditorPage::read(editor, reference)?;
     let fonts = fonts_in(editor, &resources);
 
-    let mut walk = Walk::new(areas);
+    let media = editor.page_box(page);
+    let seen = media.map_or(EVERYWHERE, |media| [media.x0, media.y0, media.x1, media.y1]);
+    let mut walk = Walk::new(areas, seen, options);
     let mut measured = Vec::new();
-    let begins = Pen::default();
+    let begins = walk.root(PAGE);
     let StreamPass {
         data,
         mut report,
@@ -745,7 +846,7 @@ fn apply_reading(
 
     // Painted last, so they cover whatever remains beneath them, and in the state the
     // page began in: its content may end in a space of its own, or in a clip.
-    let marks = editor.page_box(page).and_then(|media| marks(areas, media));
+    let marks = media.and_then(|media| marks(areas, media));
     if let Some(marks) = marks {
         data = drawn_over(&data, &marks);
     }
@@ -1105,6 +1206,10 @@ struct ScopeAnswers<'a> {
     /// Whether a pattern is a tiling one, whose cell what paints with it draws.
     is_cell: &'a dyn Fn(&[u8]) -> bool,
     state_font: &'a dyn Fn(&[u8]) -> Option<TextFont>,
+    /// The width, the cap, the join and the miter limit that a graphics state sets.
+    state_nib: &'a dyn Fn(&[u8]) -> [Option<f64>; 4],
+    /// The box that a shading is painted in, where it has one.
+    shading_box: &'a dyn Fn(&[u8]) -> Option<Rect>,
     text_font: &'a dyn Fn(&[u8]) -> Option<Arc<RunFont>>,
 }
 
@@ -1377,8 +1482,16 @@ fn form_matrix(editor: &DocumentEditor, dict: &Dict) -> Matrix {
         .unwrap_or(Matrix::IDENTITY)
 }
 
-/// Cuts one content stream: [`rewrite`], and then again with every Type 3
-/// glyph removed whose procedure draws text or an image under a rectangle.
+/// The box of a form, or of the group of a mask, that all it draws is clipped to (8.10.1);
+/// none where it has none that holds anything, as the renderer reads it.
+fn form_box(editor: &DocumentEditor, dict: &Dict) -> Option<Rect> {
+    let own = Rect::read(editor, dict, editor.intern(b"BBox"));
+    own.filter(|own| own.x0 < own.x1 && own.y0 < own.y1)
+}
+
+/// Cuts one content stream: [`rewrite`], and then again without the paths that go, and
+/// with every Type 3 glyph removed whose procedure draws text or an image under a
+/// rectangle.
 ///
 /// # A glyph procedure is measured per use, and is not rewritten
 ///
@@ -1430,11 +1543,26 @@ fn cut_stream(
         sets_mask: &sets_mask,
         is_cell: &is_cell,
         state_font: &state_font,
+        state_nib: &|name| nib_of_state(editor, scope, name),
+        shading_box: &|name| shading_box(editor, scope, name),
         text_font: &text_font,
     };
     let mut procedures = Procedures::default();
-    let first = rewrite(content, frame, &[fonts], begins, &mut procedures, &answers);
-    if procedures.found.is_empty() {
+    let mut paths = Paths::default();
+    let pass = |procedures: &mut Procedures, paths: &mut Paths| {
+        rewrite(
+            content,
+            frame,
+            &[fonts],
+            begins,
+            procedures,
+            paths,
+            &answers,
+        )
+    };
+    let first = pass(&mut procedures, &mut paths);
+    let paths = paths.found();
+    if procedures.found.is_empty() && paths.is_none() {
         return first;
     }
     let measure = Measure {
@@ -1471,14 +1599,17 @@ fn cut_stream(
             );
         }
     }
-    if drop.is_empty() {
+    if drop.is_empty() && paths.is_none() {
         return first;
     }
     let mut again = Procedures {
         drop,
         ..Procedures::default()
     };
-    rewrite(content, frame, &[fonts], begins, &mut again, &answers)
+    let mut last = pass(&mut again, &mut paths.unwrap_or_default());
+    // What the paths were judged by was asked in the pass that judged them.
+    last.goes_by |= first.goes_by;
+    last
 }
 
 /// How many streams one use of a Type 3 glyph may still run while its
@@ -1680,6 +1811,9 @@ fn draws_under(
         // Named and not followed ([`unread`]).
         is_cell: &|_| false,
         state_font: &state_font,
+        // No path of it is looked at.
+        state_nib: &|_| [None; 4],
+        shading_box: &|_| None,
         text_font: &text_font,
     };
     let mut procedures = Procedures::default();
@@ -1691,6 +1825,7 @@ fn draws_under(
         &measure.fonts,
         begins,
         &mut procedures,
+        &mut Paths::default(),
         &answers,
     );
     for warning in pass.warnings {
@@ -1754,7 +1889,7 @@ fn draws_under(
                         let own = Resolve::resolve_key(measure.editor, &dict, Name::RESOURCES)
                             .as_dict()
                             .cloned();
-                        let begins = &pen.within(form_matrix(measure.editor, &dict));
+                        let begins = &pen.within(form_matrix(measure.editor, &dict), None);
                         match &own {
                             Some(resources) => {
                                 let fonts = fonts_in(measure.editor, resources);
@@ -2440,6 +2575,14 @@ struct Pen {
     horizontal_scale: f64,
     leading: f64,
     rise: f64,
+    /// What lines are drawn with.
+    nib: Nib,
+    /// A box that all is in that the clip lets be seen, in the root's space; none where that
+    /// is nothing.
+    clip: Option<Bounds>,
+    /// What becomes of the paths. It is none of the renderer's state: it changes with what
+    /// is drawn, from the stream of the page to the group of a mask.
+    art: LineArtMode,
     /// What of it the stream has set itself, and does not have of the state it began in.
     own: Parts,
 }
@@ -2459,6 +2602,9 @@ impl Default for Pen {
             horizontal_scale: 1.0,
             leading: 0.0,
             rise: 0.0,
+            nib: Nib::default(),
+            clip: Some(EVERYWHERE),
+            art: LineArtMode::Keep,
             own: Parts::NONE,
         }
     }
@@ -2466,12 +2612,22 @@ impl Default for Pen {
 
 impl Pen {
     /// The state a stream begins in that is drawn in this one, whose space `matrix` maps
-    /// into the one in force (8.10.1): this, but for the transform. One that would be no
-    /// number changes nothing, as when it is drawn.
-    fn within(&self, matrix: Matrix) -> Pen {
+    /// into the one in force, and which is clipped to the box `own` there (8.10.1): this, but
+    /// for the transform and the clip. A transform that would be no number changes nothing,
+    /// as when it is drawn.
+    fn within(&self, matrix: Matrix, own: Option<Rect>) -> Pen {
         let ctm = matrix.then(self.ctm);
+        let ctm = if ctm.is_finite() { ctm } else { self.ctm };
+        let own = own.and_then(|Rect { x0, y0, x1, y1 }| {
+            bounds_of(corners([x0, y0, x1, y1]).map(|(x, y)| ctm.apply(x, y)))
+        });
+        let clip = match own {
+            Some(own) => self.clip.and_then(|clip| meet(clip, own)),
+            None => self.clip,
+        };
         Pen {
-            ctm: if ctm.is_finite() { ctm } else { self.ctm },
+            ctm,
+            clip,
             own: Parts::NONE,
             ..self.clone()
         }
@@ -2503,6 +2659,23 @@ impl Pen {
             _ => return,
         };
         *parameter = value;
+        self.own |= part;
+    }
+
+    /// Sets what `part` is of what lines are drawn with to `value`, where that is one it
+    /// can be (8.4.3).
+    fn set_nib(&mut self, part: Parts, value: Option<f64>) {
+        let Some(value) = value.filter(|value| value.is_finite()) else {
+            return;
+        };
+        let nib = &mut self.nib;
+        match part {
+            Parts::WIDTH if value >= 0.0 => nib.width = value,
+            Parts::CAP => nib.cap = LineCap::from_operand(value),
+            Parts::JOIN => nib.join = LineJoin::from_operand(value),
+            Parts::MITER_LIMIT if value >= 1.0 => nib.miter_limit = value,
+            _ => return,
+        }
         self.own |= part;
     }
 
@@ -2754,7 +2927,7 @@ struct StreamPass {
 }
 
 /// Rewrites a content stream that begins in the state `begins`, with redacted glyphs
-/// removed.
+/// removed, and the paths that `paths` has go.
 ///
 /// A glyph is measured by its box. The Type 3 glyph occurrences `procedures`
 /// names are removed whatever their box says, and the other Type 3 glyphs
@@ -2768,12 +2941,15 @@ fn rewrite(
     fonts: &[&HashMap<Vec<u8>, Arc<RunFont>>],
     begins: &Pen,
     procedures: &mut Procedures,
+    paths: &mut Paths,
     scope: &ScopeAnswers<'_>,
 ) -> StreamPass {
     let mut cutter = Cutter {
         frame,
         fonts,
         procedures,
+        paths,
+        drawing: Drawing::default(),
         scope,
         followed: Followed::new(scope.sets_mask, scope.is_cell),
         pen: begins.clone(),
@@ -2796,8 +2972,18 @@ fn rewrite(
         followed,
         mut report,
         goes_by,
+        paths,
         ..
     } = cutter;
+    report.paths_left = paths.left;
+    if paths.unmeasured > 0 {
+        note(
+            &mut report.warnings,
+            RedactionWarning::UnmeasuredPaths {
+                paths: paths.unmeasured,
+            },
+        );
+    }
     if followed.unfollowed > 0 && !frame.is_empty() {
         note(
             &mut report.warnings,
@@ -2829,6 +3015,8 @@ struct Cutter<'a> {
     frame: &'a Frame,
     fonts: &'a [&'a HashMap<Vec<u8>, Arc<RunFont>>],
     procedures: &'a mut Procedures,
+    paths: &'a mut Paths,
+    drawing: Drawing,
     scope: &'a ScopeAnswers<'a>,
     followed: Followed<'a>,
     pen: Pen,
@@ -2856,8 +3044,9 @@ impl Cutter<'_> {
         let measured = self.procedures.next;
         let cut = redact_string(bytes, &self.pen, self.frame, self.procedures);
         if self.procedures.next != measured {
-            // A glyph's procedure begins in the state that shows it, and can go by any of it.
-            self.reads(Parts::ALL);
+            // A glyph's procedure begins in the state that shows it, and what it shows can
+            // go by any of it.
+            self.reads(Parts::TEXT_STATE);
         }
         cut
     }
@@ -2904,6 +3093,9 @@ impl Filter for Cutter<'_> {
             })
         };
 
+        if self.draws(operation, edits) {
+            return;
+        }
         match operator {
             // The stream's end: what is left over is of no operator.
             b"" => return edits.remove(),
@@ -2956,6 +3148,11 @@ impl Filter for Cutter<'_> {
                 // and `TooManyXObjects` counts it with them. A state that
                 // sets no mask is not a use at all ([`Followed::state`]).
                 if let Some(Token::Name(name)) = operands.last() {
+                    let [width, cap, join, limit] = (self.scope.state_nib)(name);
+                    self.pen.set_nib(Parts::WIDTH, width);
+                    self.pen.set_nib(Parts::CAP, cap);
+                    self.pen.set_nib(Parts::JOIN, join);
+                    self.pen.set_nib(Parts::MITER_LIMIT, limit);
                     // 8.4.5: a state that sets `/Font [font size]` selects
                     // the text font and size as `Tf` does.
                     let selected = (self.scope.state_font)(name);
@@ -2991,6 +3188,10 @@ impl Filter for Cutter<'_> {
                     self.pen.restore(saved);
                 }
             }
+            b"w" => self.pen.set_nib(Parts::WIDTH, number(0)),
+            b"J" => self.pen.set_nib(Parts::CAP, number(0)),
+            b"j" => self.pen.set_nib(Parts::JOIN, number(0)),
+            b"M" => self.pen.set_nib(Parts::MITER_LIMIT, number(0)),
             // The text matrices reset; the text *state* does not.
             b"BT" => self.pen.set_line(Matrix::IDENTITY),
             b"Tf" => {
@@ -3345,6 +3546,8 @@ fn redact_string(bytes: &[u8], pen: &Pen, seen: &Frame, procedures: &mut Procedu
                     begins: Pen {
                         along: *origin,
                         ctm: space.matrix.then(placed).then(frame),
+                        // What it paints is the glyph, and goes with that.
+                        art: LineArtMode::Keep,
                         own: Parts::NONE,
                         ..pen.clone()
                     },
@@ -5528,14 +5731,17 @@ trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n";
         let content = b"q 1 0 0 1 0 0 cm ) ) ) >> BI garbage EI Q";
         let pass = rewrite(
             content,
-            &Frame::page(&[second_word()]),
+            &Frame::page(&[second_word()], EVERYWHERE),
             &[&fonts],
             &Pen::default(),
             &mut Procedures::default(),
+            &mut Paths::default(),
             &ScopeAnswers {
                 sets_mask: &|_| None,
                 is_cell: &|_| false,
                 state_font: &|_| None,
+                state_nib: &|_| [None; 4],
+                shading_box: &|_| None,
                 text_font: &|_| None,
             },
         );
@@ -9848,7 +10054,9 @@ mod forms_elsewhere {
         let bytes = drawn_through_one_without_resources();
         let mut editor = DocumentEditor::new(open(bytes));
         let nothing_twice = |editor: &DocumentEditor| Drawers::read_at_most(editor, 0);
-        let report = apply_reading(&mut editor, 0, &bands(), nothing_twice).expect("page one");
+        let options = RedactionOptions::default();
+        let report = apply_reading(&mut editor, 0, &bands(), &options, nothing_twice);
+        let report = report.expect("page one");
         assert_eq!(
             report.warnings,
             vec![RedactionWarning::RepeatedForm {

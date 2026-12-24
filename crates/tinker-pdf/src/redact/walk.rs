@@ -6,6 +6,7 @@
 //! was, and only when all of them are known is it decided which of them share a stream
 //! and which need one of their own ([`super::settle`]).
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
@@ -15,11 +16,13 @@ use tinker_pdf_render::MAX_PATTERN_DEPTH;
 
 use super::cells::{resolve_tiling_cell, Lattice};
 use super::{
-    carries, cut_stream, fonts_in, form_matrix, note, placement_key, quad_meets_rect,
-    resolve_mask_group, resolve_xobject, scrub_image, state_key, AppearanceAt, GoneBy, Matrix,
-    Named, Parts, Pen, PlacementKey, Redaction, RedactionReport, RedactionWarning, StateKey,
-    StreamPass, XObjectUse, MAX_FORM_COPY_BYTES, MAX_FORM_DEPTH, MAX_PLACEMENTS,
+    carries, cut_stream, fonts_in, form_box, form_matrix, note, placement_key, quad_meets_rect,
+    resolve_mask_group, resolve_xobject, scrub_image, state_key, AppearanceAt, GoneBy, LineArtMode,
+    Matrix, Named, Parts, Pen, PlacementKey, Redaction, RedactionOptions, RedactionReport,
+    RedactionWarning, StateKey, StreamPass, XObjectUse, MAX_FORM_COPY_BYTES, MAX_FORM_DEPTH,
+    MAX_PLACEMENTS,
 };
+use crate::content_filter::{bounds_of, corners, inverse, Bounds, EVERYWHERE};
 use crate::drawers::Way;
 
 /// What everything drawn from one root is measured against: the rectangles, and every
@@ -38,19 +41,63 @@ pub(super) struct Frame {
     /// The point of the page about which it is seen there at every size, where it is.
     about: Option<(f64, f64)>,
     areas: Rc<[Rect]>,
+    /// The box of the page.
+    page: Bounds,
+    /// What [`Frame::line_art`] says.
+    line_art: OnceCell<Vec<Bounds>>,
     /// What was found of the streams that are measured, for every frame.
     gone_by: Rc<GoneBy>,
 }
 
 impl Frame {
-    /// The rectangles `areas` for what stands on the page as it is.
-    pub(super) fn page(areas: &[Redaction]) -> Frame {
+    /// The rectangles `areas` for what stands as it is on a page that shows the box `page`.
+    pub(super) fn page(areas: &[Redaction], page: Bounds) -> Frame {
         Frame {
             views: vec![Matrix::IDENTITY],
             about: None,
             areas: areas.iter().map(Redaction::rect).collect(),
+            page,
+            line_art: OnceCell::new(),
             gone_by: Rc::default(),
         }
+    }
+
+    /// The rectangles that a path is measured by, in the root's space.
+    ///
+    /// Where it is seen at every size there is of the page's (`/NoZoom`), those it is under
+    /// at its own: a word is told from its place, which is under a rectangle at some size,
+    /// and a path from nothing there. At every size the icon of a note is under each
+    /// rectangle that the point it hangs from is above and to the left of.
+    pub(super) fn line_art(&self) -> &[Bounds] {
+        self.line_art.get_or_init(|| {
+            let areas = self
+                .areas
+                .iter()
+                .map(|area| [area.x0, area.y0, area.x1, area.y1]);
+            areas.flat_map(|area| self.seen_from(area)).collect()
+        })
+    }
+
+    /// The box of what the page shows of the root's space.
+    fn shown(&self) -> Option<Bounds> {
+        let boxes = self.seen_from(self.page);
+        bounds_of(boxes.into_iter().flat_map(corners))
+    }
+
+    /// Where the box `of` the page is in the root's space, from each place that is seen at.
+    fn seen_from(&self, of: Bounds) -> Vec<Bounds> {
+        let back = self
+            .views
+            .iter()
+            .filter_map(|view| inverse(&view.of_content()));
+        let seen = back.map(|back| {
+            let corners = corners(of).map(|(x, y)| back.apply(x, y));
+            let is_somewhere = |at: &Bounds| at.iter().all(|side| !side.is_nan());
+            bounds_of(corners)
+                .filter(is_somewhere)
+                .unwrap_or(EVERYWHERE)
+        });
+        seen.collect()
     }
 
     pub(super) fn gone_by(&self) -> &GoneBy {
@@ -164,18 +211,15 @@ pub(super) struct StreamCut {
     /// What each thing `data` draws is named by, and where, so that it can be pointed at
     /// a copy afterwards.
     pub(super) uses: Vec<Named>,
-    pub(super) glyphs: usize,
-    pub(super) operations: usize,
-    /// Inline images the cut scrubbed (8.9.7). A change as much as a glyph
-    /// removed: a cut that scrubbed one and removed no glyph still has to be
-    /// written, or the samples stay in the file.
-    pub(super) images: usize,
+    /// What it took out: glyphs, paths and inline images (8.9.7), each of which is a change
+    /// that has to be written, or what it was of stays in the file.
+    pub(super) taken: RedactionReport,
 }
 
 impl StreamCut {
-    /// Whether the cut removed anything — a glyph or an inline image.
+    /// Whether the cut removed anything.
     pub(super) fn removed(&self) -> bool {
-        self.glyphs > 0 || self.images > 0
+        self.taken.took()
     }
 
     /// The memory it is held in.
@@ -283,6 +327,8 @@ pub(super) struct Walk {
     placed: HashMap<PlacedAt, usize>,
     /// The placements that are being followed, each drawn by the one before.
     open: Vec<usize>,
+    /// What becomes of line art.
+    art: LineArtMode,
     /// The frames met, each once.
     pub(super) frames: Vec<Frame>,
     by_views: HashMap<ViewsKey, usize>,
@@ -295,7 +341,8 @@ pub(super) struct Walk {
 }
 
 impl Walk {
-    pub(super) fn new(areas: &[Redaction]) -> Walk {
+    /// Of a page that shows the box `page`.
+    pub(super) fn new(areas: &[Redaction], page: Bounds, options: &RedactionOptions) -> Walk {
         let everything = Redaction {
             area: Rect {
                 x0: f64::MIN,
@@ -311,7 +358,8 @@ impl Walk {
             nodes: Vec::new(),
             placed: HashMap::new(),
             open: Vec::new(),
-            frames: vec![Frame::page(areas), Frame::page(&[everything])],
+            art: options.line_art,
+            frames: vec![Frame::page(areas, page), Frame::page(&[everything], page)],
             by_views: HashMap::from([((vec![placement_key(Matrix::IDENTITY)], None), PAGE)]),
             scrubbed: HashSet::new(),
             held: 0,
@@ -323,13 +371,20 @@ impl Walk {
     fn frame(&mut self, views: Vec<Matrix>, about: Option<(f64, f64)>) -> usize {
         let key = views.iter().map(|view| placement_key(*view)).collect();
         let key = (key, about.map(|(x, y)| (x.to_bits(), y.to_bits())));
-        let Frame { areas, gone_by, .. } = &self.frames[PAGE];
-        let (areas, gone_by) = (Rc::clone(areas), Rc::clone(gone_by));
+        let Frame {
+            areas,
+            page,
+            gone_by,
+            ..
+        } = &self.frames[PAGE];
+        let (areas, page, gone_by) = (Rc::clone(areas), *page, Rc::clone(gone_by));
         *self.by_views.entry(key).or_insert_with(|| {
             self.frames.push(Frame {
                 views,
                 about,
                 areas,
+                page,
+                line_art: OnceCell::new(),
                 gone_by,
             });
             self.frames.len() - 1
@@ -390,8 +445,12 @@ impl Walk {
                 (reference, dict)
             }
         };
+        let begins = match used.named.way {
+            Way::Masks => self.behind_mask(&used.pen, within.frame),
+            _ => used.pen.clone(),
+        };
         let at = Within {
-            begins: used.pen.within(form_matrix(editor, &dict)),
+            begins: begins.within(form_matrix(editor, &dict), form_box(editor, &dict)),
             ..*within
         };
         let placing = Placing {
@@ -497,6 +556,8 @@ impl Walk {
             name.extend_from_slice(&editor.document().name_bytes(state).unwrap_or_default());
         }
         let frame = self.frame(appearance.views(rotation), appearance.seen_about());
+        let matrix = appearance.matrix.then(appearance.fit);
+        let own = form_box(editor, &appearance.dict);
         let placing = Placing {
             reference: appearance.stream,
             dict: appearance.dict.clone(),
@@ -504,7 +565,7 @@ impl Walk {
             way: Way::Appearance,
             scope: page_resources,
             at: Within {
-                begins: Pen::default().within(appearance.matrix.then(appearance.fit)),
+                begins: self.root(frame).within(matrix, own),
                 frame,
                 depth: Depth::default(),
                 named_in: OF_THE_PAGE,
@@ -616,25 +677,17 @@ impl Walk {
             &at.begins,
             &mut report.warnings,
         );
-        for warning in pass.warnings {
-            note(&mut report.warnings, warning);
+        for warning in &pass.warnings {
+            note(&mut report.warnings, warning.clone());
         }
-        entry.goes_by |= goes_by;
-        for XObjectUse { named, pen } in &uses {
-            // What it has not set itself by then is that of what draws it.
-            let inherited = Parts::ALL.but(pen.own).but(entry.goes_by);
-            if inherited != Parts::NONE {
-                let gone_by = named_goes_by(editor, frame.gone_by(), &resources, named);
-                entry.goes_by |= gone_by.of(inherited);
-            }
-        }
-        let state = state_key(&at.begins, entry.goes_by);
+        report.paths_left += pass.paths_left;
         let made = StreamCut {
             data,
             uses: uses.iter().map(|used| used.named.clone()).collect(),
-            glyphs: pass.glyphs,
-            operations: pass.operations,
-            images: pass.images,
+            taken: RedactionReport {
+                warnings: Vec::new(),
+                ..pass
+            },
         };
         // A stream over budget holds no cuts: its placements are cut together, from
         // its content, once every one is known, and none of them reads a cut.
@@ -667,9 +720,6 @@ impl Walk {
             children: Vec::new(),
             kind,
         });
-        let key = (reference.num, place, at.frame, named_in, state);
-        self.placed.insert(key, node);
-
         let forms = at.depth.forms + 1;
         let within = Within {
             depth: Depth { forms, ..at.depth },
@@ -678,27 +728,68 @@ impl Walk {
         };
         self.open.push(node);
         let children = self.uses(editor, &resources, &uses, &within, report);
+        // What it draws goes by what it had not set itself by then.
+        let drawn = uses.iter().zip(&children);
+        let drawn = drawn.map(|(used, child)| self.goes_by(used, *child));
+        let goes_by = drawn.fold(goes_by, |parts, part| parts | part);
         self.open.pop();
+        let entry = self.streams.get_mut(index)?;
+        entry.goes_by |= goes_by;
+        let state = state_key(&within.begins, entry.goes_by);
+        let key = (reference.num, place, within.frame, named_in, state);
+        self.placed.insert(key, node);
         if let Some(placement) = self.nodes.get_mut(node) {
             placement.children = children;
         }
         Some(node)
     }
-}
 
-/// What the thing that `named` names in `scope` can go by of the state it is drawn in.
-fn named_goes_by(editor: &DocumentEditor, gone_by: &GoneBy, scope: &Dict, named: &Named) -> Parts {
-    let drawn = match named.way {
-        // 8.7.3.1: it begins in the state the page does.
-        Way::Cell => None,
-        Way::Masks => resolve_mask_group(editor, scope, &named.name),
-        _ => resolve_xobject(editor, scope, &named.name).filter(|(_, dict)| {
-            let subtype = Resolve::resolve_key(editor, dict, Name::SUBTYPE).as_name();
-            subtype == Some(editor.intern(b"Form"))
-        }),
-    };
-    let goes_by = |(stream, dict): (ObjRef, Dict)| gone_by.of(editor, scope, (stream, &dict));
-    drawn.map_or(Parts::NONE, goes_by)
+    /// What of the state a stream began in the placement `child` goes by, which it made by
+    /// `used`.
+    fn goes_by(&self, used: &XObjectUse, child: Option<usize>) -> Parts {
+        let Some(node) = child else {
+            return Parts::NONE;
+        };
+        let stream = self.nodes.get(node).map(|node| node.stream);
+        let stream = stream.and_then(|stream| self.streams.get(stream));
+        let parts = match (used.named.way, stream) {
+            // 8.7.3.1: a cell begins in the state the page does.
+            (Way::Cell, _) => Parts::NONE,
+            // One that draws itself goes by more than is known yet.
+            _ if self.open.contains(&node) => Parts::ALL,
+            (_, stream) => stream.map_or(Parts::ALL, |stream| stream.goes_by),
+        };
+        let parts = match used.named.way {
+            Way::Masks => parts.but(Parts::NONE_OF_A_MASK),
+            _ => parts,
+        };
+        parts.but(used.pen.own)
+    }
+
+    /// The state that the content of the page begins in, or the appearance that `frame` is
+    /// of.
+    pub(super) fn root(&self, frame: usize) -> Pen {
+        Pen {
+            clip: self.frames[frame].shown(),
+            art: self.art,
+            ..Pen::default()
+        }
+    }
+
+    /// The state that the group of a soft mask begins in, which is set in `pen`. What is
+    /// painted through the mask is clipped as it is painted, and the mask is not where it
+    /// is set: the clip is none of it. And it stands beside the rectangles as well, so that
+    /// a path of the group is there for more than what it covers itself.
+    fn behind_mask(&self, pen: &Pen, frame: usize) -> Pen {
+        Pen {
+            clip: self.frames[frame].shown(),
+            art: match pen.art {
+                LineArtMode::Touched => LineArtMode::Covered,
+                art => art,
+            },
+            ..pen.clone()
+        }
+    }
 }
 
 #[cfg(test)]

@@ -209,7 +209,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-36b.1 | build | Line-art redaction modes: none, remove a path the rectangles cover wholly, remove a path they touch, by the paths' geometry from ED-01's objects. | `crates/tinker-pdf/src/redact.rs`, `crates/tinker-pdf/tests/redact_line_art.rs` (new), `docs/features/editing.md` | `redact_line_art.rs` (new) `each_line_art_mode_keeps_its_survivors`: fixtures with known paths keep exactly the survivors each mode should. | ED-01.7, ED-01.17, ED-01.18 |
 | ED-36b.2 | build | Text mode none: the redaction marks drawn and the text left, beside the default removal. | `crates/tinker-pdf/src/redact.rs`, `crates/tinker-pdf/tests/redact_line_art.rs` (new) | `text_none_marks_only`: the text extracts as before and the marks are drawn. | ED-36b.1 |
 | ED-36b.3 | build | `tpdf redact`, rectangles from arguments or a file, with `--line-art <mode>` and `--text none`. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | `tpdf redact` runs each mode over `testdata/` fixtures to the facade's output. | ED-36b.2 |
 

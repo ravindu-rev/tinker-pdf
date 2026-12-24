@@ -192,9 +192,7 @@ impl Settling<'_> {
                 .filter_map(|(drawn, copy)| Some((cut.uses.get(*drawn)?, *copy)))
                 .collect();
             self.write(at, entry, &cut.data, &walk.nodes[n].resources, &renames);
-            self.report.glyphs += cut.glyphs;
-            self.report.operations += cut.operations;
-            self.report.images += cut.images;
+            self.report.count(&cut.taken);
         }
         let cut_cell = |&node: &usize| {
             let node = &walk.nodes[node];
@@ -263,9 +261,7 @@ impl Settling<'_> {
             cut: StreamCut {
                 data: entry.content.clone(),
                 uses: Vec::new(),
-                glyphs: 0,
-                operations: 0,
-                images: 0,
+                taken: RedactionReport::default(),
             },
         };
         for &node in &entry.nodes {
@@ -294,9 +290,7 @@ impl Settling<'_> {
             );
             joined.cut.data = data;
             joined.cut.uses = uses.into_iter().map(|used| used.named).collect();
-            joined.cut.glyphs += pass.glyphs;
-            joined.cut.operations += pass.operations;
-            joined.cut.images += pass.images;
+            joined.cut.taken.count(&pass);
         }
         joined
     }
@@ -348,9 +342,7 @@ impl Settling<'_> {
                     Target::Copy(copy) => copy,
                 };
                 self.write(at, entry, &cut.data, resources, &renames);
-                self.report.glyphs += cut.glyphs;
-                self.report.operations += cut.operations;
-                self.report.images += cut.images;
+                self.report.count(&cut.taken);
             }
             let placements = entry.nodes.len();
             // Only when there is a rectangle to fall under: with none nothing was cut

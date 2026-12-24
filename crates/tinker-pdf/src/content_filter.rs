@@ -88,7 +88,7 @@ mod paths;
 
 pub use drawn::MAX_DRAWN_BYTES;
 
-pub(crate) use bounds::{bounds_of, corners, inverse, is_bounded, union, Bounds, EVERYWHERE};
+pub(crate) use bounds::{bounds_of, corners, inverse, is_bounded, meet, union, Bounds, EVERYWHERE};
 pub(crate) use drawn::{
     without, CameTo, Drawn, DrawnFilter, How, Mark, Marked, Running, MAX_OPEN_SAVES,
 };
