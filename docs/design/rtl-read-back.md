@@ -262,8 +262,10 @@ its own the rest would be compared on the opposite one. A line whose
 direction is `(a, 0)` with `a > 0` — every unturned line and every one under a
 positive scale — takes the page's `x` and `y` themselves, not a dot product,
 so its lines, characters and order are those the page's axes give, to the
-bit; so does a vertical line, and one whose direction has no finite, non-zero
-length. Quads, origins, `text_order` and the writer's rules do not take the
+bit; so does one whose direction has no finite, non-zero length. A vertical
+line is measured down its column, `u` the direction its glyphs go down it by:
+`(0, −1)` in an unturned one, which its places are the page's `y` and `x` by, to
+the bit. Quads, origins, `text_order` and the writer's rules do not take the
 frame.
 
 **What it reads.** A turned line reads as the line unturned, character for

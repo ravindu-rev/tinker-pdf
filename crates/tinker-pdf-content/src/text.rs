@@ -1630,7 +1630,7 @@ impl PendingLine {
     }
 
     /// Whether `anchor`, a glyph of device size `size`'s place on its baseline,
-    /// is off the baseline of this line, a horizontal one.
+    /// is off the baseline of this line, or off a vertical one's column.
     fn is_off(&self, anchor: (f64, f64), size: f64) -> bool {
         let across = self.frame.across(anchor) - self.frame.across(self.origin);
         across.abs() > size.max(1.0) * 0.5
@@ -1651,7 +1651,7 @@ struct PendingLine {
     origin: (f64, f64),
     /// Where the last glyph's box ended along the line — the furthest place
     /// of its corners ([`Frame::along`]) — which is where the pen would be if
-    /// the run continued. Down a column, where the baseline origin of the next
+    /// the run continued. In a column, where the baseline origin of the next
     /// glyph would be: the box says where a glyph is drawn, a position vector
     /// away from the pen (9.7.4.3), and not where that stopped.
     pen: f64,
@@ -2236,11 +2236,10 @@ fn mends(before: &PendingLine, rest: &PendingLine) -> bool {
         })
 }
 
-/// **The axes a horizontal line is measured on**
-/// (`docs/design/rtl-read-back.md`, "A line under a half turn"): `u`, the
-/// line's direction over its length, and `n`, `u` turned a quarter
-/// anticlockwise. A point's place along the line is its dot product with
-/// `u`, and across it its dot product with `n`.
+/// **The axes a line is measured on** (`docs/design/rtl-read-back.md`, "A
+/// line under a half turn"): `u`, the line's direction over its length, and
+/// `n`, `u` turned a quarter anticlockwise. A point's place along the line is
+/// its dot product with `u`, and across it its dot product with `n`.
 ///
 /// Measured on the page's axes, a line under a half turn runs to the page's
 /// left: its pen would stand where its last glyph starts, no [`Stretch`]
@@ -2254,8 +2253,14 @@ fn mends(before: &PendingLine, rest: &PendingLine) -> bool {
 /// A line whose direction is `(a, 0)` with `a > 0` — every unturned line and
 /// every one under a positive scale — takes the page's `x` and `y`
 /// themselves, not a dot product, so that its lines, characters and order are
-/// those the page's axes give, to the bit; so does a vertical line, and one
-/// whose direction has no finite, non-zero length.
+/// those the page's axes give, to the bit; so does one whose direction has no
+/// finite, non-zero length.
+///
+/// A vertical line's direction is the one its glyphs go down it by (9.7.4.3),
+/// the second column of their transform turned about. An unturned column's is
+/// `(0, −1)`, by which a point's place is its `y`, negated, along the column
+/// and its `x` across it, to the bit; under a turn each glyph of a column would
+/// stand an em off the one before it on the page's axes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Frame {
     /// The page's own `x` and `y`.
@@ -2265,21 +2270,26 @@ enum Frame {
 }
 
 impl Frame {
-    /// The frame of a line of `wmode` whose first glyph runs along
-    /// `direction`, the first column of its transform. Its length is the
-    /// square root of the sum of squares, which IEEE 754 rounds correctly and
-    /// so alike on every target (ruling 4), where `hypot` is rounded as each
-    /// platform's library rounds it; a direction too long or too short for
-    /// its squares to be finite and above zero takes the page's axes.
+    /// The frame of a line of `wmode` whose glyphs go on along `direction`:
+    /// the first column of its first glyph's transform, or the second turned
+    /// about where it is vertical. Its length is the square root of the sum of
+    /// squares, which IEEE 754 rounds correctly and so alike on every target
+    /// (ruling 4), where `hypot` is rounded as each platform's library rounds
+    /// it; a direction too long or too short for its squares to be finite and
+    /// above zero is an unturned line's.
     fn of(wmode: WritingMode, (a, b): (f64, f64)) -> Frame {
-        if wmode == WritingMode::Vertical || (a > 0.0 && b == 0.0) {
-            return Frame::Page;
+        let unturned = match wmode {
+            WritingMode::Horizontal => Frame::Page,
+            WritingMode::Vertical => Frame::Along((0.0, -1.0)),
+        };
+        if wmode == WritingMode::Horizontal && a > 0.0 && b == 0.0 {
+            return unturned;
         }
         let length = (a * a + b * b).sqrt();
         if length.is_finite() && length > 0.0 {
             Frame::Along((a / length, b / length))
         } else {
-            Frame::Page
+            unturned
         }
     }
 
@@ -2916,37 +2926,27 @@ impl TextDevice {
             Some(line) => {
                 let same_font = line.font_id == glyph.font_id;
                 // A glyph continues the line when it runs the same way and sits
-                // near where the previous one ended — measured horizontally in
-                // the line's own frame ([`Frame`]): along it and across it.
+                // near where the previous one ended — measured in the line's own
+                // frame ([`Frame`]): along it and across it.
                 let frame = line.frame;
                 let turned = line.is_turned_from(direction);
                 let expected_gap = size.max(1.0) * 3.0;
-                let far = match wmode {
-                    WritingMode::Horizontal => line.is_off(anchor, size),
-                    WritingMode::Vertical => (anchor.0 - line.origin.0).abs() > size.max(1.0) * 0.5,
-                };
-                let backwards = match wmode {
-                    WritingMode::Horizontal => {
-                        frame.along(anchor) + expected_gap < frame.along(line.origin)
-                    }
-                    WritingMode::Vertical => anchor.1 - expected_gap > line.origin.1,
-                };
+                let far = line.is_off(anchor, size);
+                let backwards = frame.along(anchor) + expected_gap < frame.along(line.origin);
                 // A line that an `ET` closed is resumed only where the last one
                 // stopped. Half an em of slack, which is a space and is not a
                 // column: two cells of a table row sit on one baseline and are
                 // two lines, and a paragraph that changed font mid-word is one.
                 let slack = size.max(1.0) * 0.5;
-                let along = frame.along(origin);
+                let along = frame.along(match wmode {
+                    WritingMode::Horizontal => origin,
+                    WritingMode::Vertical => anchor,
+                });
                 let carried = wmode == WritingMode::Horizontal
                     && line
                         .stretched
                         .is_some_and(|stretch| stretch.carries(line, reads.strong, along, size));
-                let disjoint = line.closed
-                    && !carried
-                    && match wmode {
-                        WritingMode::Horizontal => along > line.pen + slack,
-                        WritingMode::Vertical => anchor.1 < line.pen - slack,
-                    };
+                let disjoint = line.closed && !carried && along > line.pen + slack;
                 let elsewhere = turned || far || backwards || (line.wmode != wmode && !same_font);
                 // A line cut only where the pen moved on along the same
                 // baseline goes on with the word its last glyph was in, unless
@@ -2981,7 +2981,10 @@ impl TextDevice {
             // the rest of ([`PendingLine::frame`]).
             let frame = match &self.current {
                 Some(before) if rest => before.frame,
-                _ => Frame::of(wmode, direction),
+                _ => match wmode {
+                    WritingMode::Horizontal => Frame::of(wmode, direction),
+                    WritingMode::Vertical => Frame::of(wmode, (-t.c, -t.d)),
+                },
             };
             self.flush();
             self.current = Some(PendingLine {
@@ -2990,10 +2993,7 @@ impl TextDevice {
                 direction,
                 frame,
                 origin: anchor,
-                pen: match wmode {
-                    WritingMode::Horizontal => frame.along(anchor),
-                    WritingMode::Vertical => anchor.1,
-                },
+                pen: frame.along(anchor),
                 font_id: glyph.font_id,
                 closed: false,
                 stretched: None,
@@ -3028,7 +3028,11 @@ impl TextDevice {
             let (nearest, furthest) = line.frame.extent(&quad, bounds);
             line.pen = match wmode {
                 WritingMode::Horizontal => furthest,
-                WritingMode::Vertical => anchor.1 + t.apply(0.0, -h).1 - origin.1,
+                WritingMode::Vertical => {
+                    let down = t.apply(0.0, -h);
+                    let next = (anchor.0 + down.0 - origin.0, anchor.1 + down.1 - origin.1);
+                    line.frame.along(next)
+                }
             };
             line.word_extent = if blank {
                 None
@@ -3509,6 +3513,78 @@ mod tests {
         assert_eq!(lines(&near), ["山川"]);
         let apart = [whole("山"), ("川", 1.0, 0.55, 0.0)];
         assert_eq!(lines(&apart), ["山", "川"]);
+    }
+
+    /// **A column is read down its own direction**: turned by any angle, stretched or
+    /// slanted, it is continued and cut as it is upright, across its text objects and
+    /// within them, and two columns stay two.
+    #[test]
+    fn a_turned_column_is_continued_and_cut_as_it_is_unturned() {
+        // Each text object the glyphs it shows, a character that begins on the baseline
+        // so far across and so far down a column.
+        type Column = &'static [&'static [(&'static str, f64, f64)]];
+        let columns: [(Column, &[&str]); 6] = [
+            (
+                &[&[("山", 0.0, 0.0), ("川", 0.0, 10.0), ("水", 0.0, 20.0)]],
+                &["山川水"],
+            ),
+            (
+                &[
+                    &[("山", 0.0, 0.0)],
+                    &[("川", 0.0, 10.0)],
+                    &[("水", 0.0, 24.0)],
+                ],
+                &["山川水"],
+            ),
+            (&[&[("山", 0.0, 0.0)], &[("川", 0.0, 18.0)]], &["山", "川"]),
+            (&[&[("山", 0.0, 0.0), ("川", 0.0, 60.0)]], &["山川"]),
+            (&[&[("山", 0.0, 60.0), ("川", 0.0, 0.0)]], &["山", "川"]),
+            (
+                &[&[
+                    ("山", 0.0, 0.0),
+                    ("川", 0.0, 10.0),
+                    ("水", -20.0, 0.0),
+                    ("火", -20.0, 10.0),
+                ]],
+                &["山川", "水火"],
+            ),
+        ];
+        let upright = [1.0, 0.0, 0.0, 1.0];
+        let turned = [
+            upright,
+            [0.0, 1.0, -1.0, 0.0],
+            [-1.0, 0.0, 0.0, -1.0],
+            [0.0, -1.0, 1.0, 0.0],
+            [0.6, 0.8, -0.8, 0.6],
+            [2.0, 0.0, 0.0, 2.0],
+            [1.0, 0.0, 0.25, 1.0],
+            [-1.0, 0.0, 0.0, 1.0],
+        ];
+        for (objects, expected) in columns {
+            for [a, b, c, d] in turned {
+                let page = Matrix {
+                    a,
+                    b,
+                    c,
+                    d,
+                    e: 400.0,
+                    f: 300.0,
+                };
+                let mut device = TextDevice::new();
+                let state = GraphicsState::new(Matrix::IDENTITY);
+                for object in objects {
+                    for (text, across, down) in *object {
+                        // 9.7.4.3: 0.88 of an em up and half the width across.
+                        let mut shown = glyph(text, across - 5.0, -8.8 - down, 10.0);
+                        shown.transform = shown.transform.then(&page);
+                        (shown.vertical, shown.advance) = (true, -10.0);
+                        device.show_glyph(&shown, &state);
+                    }
+                    device.end_text();
+                }
+                assert_eq!(read_lines(device), expected, "{objects:?} under {page:?}");
+            }
+        }
     }
 
     /// Each of `pieces` shown as a text object of its own — a word, then a
