@@ -16,19 +16,20 @@ handed out before the editor existed stays valid and unchanged. Readers
 never observe a half-applied edit and never dangle.
 
 **Object-level access.** `allocate` mints a fresh object number, the one
-`upcoming` says it will; `get` reads through the overlay so a later edit sees
-an earlier one (a field filled and then read back returns the filled value, not
-the saved one);
-`put`, `put_stream` and `delete` write; `intern` turns bytes into a `Name`
-through the document's name table. `stream_bytes` reads a stream as the
-editor has it, decoded — including a stream copied in by `import_page`,
-which keeps the file's `/Filter`. `has_changed(r)` says whether the editor has
-written or deleted `r`, so that what it is now is the editor's: a pass that
-keeps what it decoded until it ends — the font pass, below — reads a stream it
-answers `true` for from the editor and any other from what it kept, through
-the operation's `DecodedStreams`, which decodes each stream once and is read
-through a `Resolve` of its own, the `Cached` view, by code written against
-the trait.
+`upcoming` says it will, past every number that the document has or that
+something was `put` under
+(`a_number_something_was_put_under_is_not_handed_out`); `get` reads through the
+overlay so a later edit sees an earlier one (a field filled and then read back
+returns the filled value, not the saved one); `put`, `put_stream` and `delete`
+write; `intern` turns bytes into a `Name` through the document's name table.
+`stream_bytes` reads a stream as the editor has it, decoded — including a stream
+copied in by `import_page`, which keeps the file's `/Filter`. `has_changed(r)`
+says whether the editor has written or deleted `r`, so that what it is now is
+the editor's: a pass that keeps what it decoded until it ends — the font pass,
+below — reads a stream it answers `true` for from the editor and any other from
+what it kept, through the operation's `DecodedStreams`, which decodes each
+stream once and is read through a `Resolve` of its own, the `Cached` view, by
+code written against the trait.
 
 **Objects by path.** `object_at("/Root/AcroForm/NeedAppearances")` reads what
 stands there, `entry_at` the entry as written — a reference, where one stands —

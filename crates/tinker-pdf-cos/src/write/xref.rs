@@ -6,9 +6,13 @@ use std::collections::BTreeMap;
 use super::container::Place;
 use super::ready::{write_ready, Ready, ReadyStream};
 use super::syntax::{is_text, Speller};
-use super::{Clear, ObjectSet};
+use super::Clear;
 use crate::name::Name;
 use crate::object::{Dict, Object};
+
+/// The furthest into a file that a classic table places an object: it has ten
+/// digits for it (7.5.4).
+pub(super) const FURTHEST_IN_A_TABLE: u64 = 9_999_999_999;
 
 /// One row of a cross-reference stream, before it is packed into `/W` fields.
 ///
@@ -18,10 +22,63 @@ use crate::object::{Dict, Object};
 enum Row {
     /// Type 0: free. Object zero always is; nothing else here ever is.
     Free,
-    /// Type 1: at this byte offset in the file.
-    AtOffset(u64),
+    /// Type 1: at this byte offset in the file, of this generation.
+    AtOffset(u64, u16),
     /// Type 2: the k-th object of the container that has this number.
     InStream(u32, u16),
+}
+
+/// The rows of a cross-reference stream, each under the number of its object.
+///
+/// One per object that exists, and then `/Index` subsections over the runs —
+/// the same device [`write_classic_rows`] uses, spelled the way 7.5.8.2 Table
+/// 17 spells it. A row for every number up to the highest would cost what the
+/// numbering allows instead of what the document holds:
+/// `pdfjs/test/pdfs/bug1980958.pdf` holds four objects and numbers the last of
+/// them `i32::MAX`.
+///
+/// A reader that ignores `/Index` reads the default `[0 Size]` and gets the
+/// wrong rows, so this is not a free choice — but `/Index` is not optional
+/// to support either.
+pub(super) struct Rows(BTreeMap<u32, Row>);
+
+impl Rows {
+    /// Those of `written`, which lie loose in the file. Object zero heads the
+    /// free list, and 7.5.8.2 keeps that requirement from the classic table.
+    pub(super) fn of(written: impl Iterator<Item = ClassicRow>) -> Rows {
+        let mut rows = BTreeMap::from([(0, Row::Free)]);
+        for row in written {
+            rows.insert(row.num, Row::AtOffset(row.offset, row.gen));
+        }
+        Rows(rows)
+    }
+
+    /// These, and those of `packed` in the containers that have the numbers
+    /// `containers`. An object is only in one if it has no place of its own; one
+    /// written twice would be a defect upstream of here, and the place is the
+    /// entry a reader can act on.
+    pub(super) fn and_packed(mut self, packed: &BTreeMap<u32, Place>, containers: &[u32]) -> Rows {
+        for (num, place) in packed {
+            if let Some(container) = containers.get(place.container) {
+                let row = Row::InStream(*container, place.index);
+                self.0.entry(*num).or_insert(row);
+            }
+        }
+        self
+    }
+
+    /// The runs of numbers that follow one another, each its first and how many
+    /// it has, as `/Index` states them.
+    fn runs(&self) -> Vec<(u32, u32)> {
+        let mut runs: Vec<(u32, u32)> = Vec::new();
+        for num in self.0.keys() {
+            match runs.last_mut() {
+                Some((first, count)) if num - *first == *count => *count += 1,
+                _ => runs.push((*num, 1)),
+            }
+        }
+        runs
+    }
 }
 
 /// What `rows` say, a row after another as `/W` (7.5.8.2 Table 17) splits
@@ -33,7 +90,7 @@ fn fields<'a>(rows: impl Iterator<Item = &'a Row> + Clone) -> (Vec<u8>, [i64; 3]
     let told: Vec<(u8, u64, u16)> = rows
         .map(|row| match *row {
             Row::Free => (0, 0, u16::MAX),
-            Row::AtOffset(offset) => (1, offset, 0),
+            Row::AtOffset(offset, gen) => (1, offset, gen),
             Row::InStream(container, index) => (2, u64::from(container), index),
         })
         .collect();
@@ -62,84 +119,30 @@ const OF_ITS_DATA: [&[u8]; 8] = [
     b"DL",
 ];
 
-/// Writes a cross-reference stream (7.5.8).
+/// Writes a cross-reference stream (7.5.8), object `num`, which begins at `at`
+/// in the file and has `rows` and its own.
 ///
 /// Needed rather than preferred once objects live in containers: a classic
 /// table has only "free" and "at this offset", and no way to say "object N is
-/// the k-th in stream M".
+/// the k-th in stream M". And so it is for a file longer than such a table has
+/// digits for ([`FURTHEST_IN_A_TABLE`]).
 ///
-/// `at` is where it begins in the file, `places` are the packed objects, and
-/// `containers` the number of each container they name.
+/// `num` is a number that nothing else in the file has: a reader reaches this
+/// stream through `startxref` and `/Encrypt` through the trailer, so that two
+/// objects of one number would go unnoticed until one was looked for by it.
 pub(super) fn write_xref_stream(
     out: &mut Vec<u8>,
-    at: u64,
-    offsets: &[(u32, u64)],
-    (places, containers): (&BTreeMap<u32, Place>, &[u32]),
+    (num, at): (u32, u64),
+    mut rows: Rows,
     trailer: &Dict,
-    objects: &ObjectSet,
     speller: Speller<'_>,
 ) {
     let names = speller.names;
-    // Every object that has an offset, not just the containers. `/Encrypt` is
-    // numbered above the first, and sizing from the container alone left that
-    // object with no entry at all: the file reopened as unencrypted with zero
-    // pages while its content was genuinely ciphertext, which is
-    // unrecoverable.
-    let highest_written = offsets.iter().map(|(num, _)| *num).max().unwrap_or(0);
-    // The stream is an object as well, and it takes the next number after
-    // everything already written — not `container + 1`, which is the number
-    // `/Encrypt` takes on an encrypted rewrite. Those two collided, so such a
-    // file carried **two objects numbered the same**, and the reason nothing
-    // noticed is that neither of them is found by number: a reader reaches the
-    // stream through `startxref` and `/Encrypt` through the trailer. The dense
-    // table hid it further, by resolving the collision in favour of whichever
-    // branch it tested first.
-    let stream_number = highest_written.saturating_add(1);
-    let size = stream_number.saturating_add(1);
-
-    // One row per object that exists, in a map, and then `/Index` subsections
-    // over the runs — the same device `write_classic_xref` has always used,
-    // spelled the way 7.5.8.2 Table 17 spells it.
-    //
-    // This used to write `0..size` densely and look up each number by scanning
-    // `offsets` and `packed`. Two defects in one loop. The scans made it
-    // quadratic in the object count, which is invisible until a file is large.
-    // The density made it unbounded in the highest object *number*, which is a
-    // different thing entirely: `pdfjs/test/pdfs/bug1980958.pdf` holds four
-    // objects and numbers the last of them `i32::MAX`, so the loop ran two
-    // thousand million times and `Vec::with_capacity(size * 8)` asked for
-    // seventeen gigabytes to hold the result.
-    //
-    // A reader that ignores `/Index` reads the default `[0 Size]` and gets the
-    // wrong rows, so this is not a free choice — but `/Index` is not optional
-    // to support either, and this engine's own reader has honoured it since
-    // the cross-reference stream reader was written.
-    let mut rows: BTreeMap<u32, Row> = BTreeMap::new();
-    // Object zero heads the free list, and 7.5.8.2 keeps that requirement from
-    // the classic table.
-    rows.insert(0, Row::Free);
-    for (num, offset) in offsets {
-        rows.insert(*num, Row::AtOffset(*offset));
-    }
-    for (num, place) in places {
-        // A packed object is only in a container if it has no offset of its
-        // own; an object written twice would be a defect upstream of here, and
-        // the offset is the entry a reader can act on.
-        if let Some(container) = containers.get(place.container) {
-            let row = Row::InStream(*container, place.index);
-            rows.entry(*num).or_insert(row);
-        }
-    }
-    rows.insert(stream_number, Row::AtOffset(at));
-
-    let mut index_pairs: Vec<(u32, u32)> = Vec::new();
-    for num in rows.keys() {
-        match index_pairs.last_mut() {
-            Some((first, count)) if *first + *count == *num => *count += 1,
-            _ => index_pairs.push((*num, 1)),
-        }
-    }
-    let (data, widths) = fields(rows.values());
+    rows.0.insert(num, Row::AtOffset(at, 0));
+    let (data, widths) = fields(rows.0.values());
+    // 7.5.5 Table 15: one more than the highest number in the file, whichever
+    // object has it, in a container or not.
+    let highest = rows.0.keys().next_back().copied().unwrap_or(num);
 
     let mut dict = Dict::new();
 
@@ -160,34 +163,16 @@ pub(super) fn write_xref_stream(
     for (key, value) in trailer.iter().filter(|(key, _)| !stored.contains(key)) {
         dict.insert(*key, value.clone());
     }
-    for (key, value) in objects.trailer_hints.iter() {
-        dict.insert(*key, value.clone());
-    }
 
-    // The three the writer owns, and which no inherited value may override.
+    // The four the writer owns, and which no inherited value may override.
     dict.insert(Name::TYPE, Object::Name(names.intern(b"XRef")));
-    dict.insert(Name::SIZE, Object::Int(i64::from(size)));
+    dict.insert(Name::SIZE, Object::Int(i64::from(highest) + 1));
     dict.insert(Name::W, Object::Array(widths.map(Object::Int).to_vec()));
     // 7.5.8.2 Table 17: which object numbers the rows above describe. Its
-    // default is `[0 Size]`, which is what this stream used to be — and what
-    // made its cost a function of the highest object number rather than of the
-    // object count.
-    dict.insert(
-        Name::INDEX,
-        Object::Array(
-            index_pairs
-                .iter()
-                .flat_map(|(first, count)| {
-                    [
-                        Object::Int(i64::from(*first)),
-                        Object::Int(i64::from(*count)),
-                    ]
-                })
-                .collect(),
-        ),
-    );
-    // A stale /Prev would point at a revision this file does not contain.
-    let dict = crate::edit::without(&dict, Name::PREV);
+    // default is `[0 Size]`.
+    let runs = rows.runs().into_iter();
+    let index = runs.flat_map(|(first, count)| [first, count].map(|n| Object::Int(n.into())));
+    dict.insert(Name::INDEX, Object::Array(index.collect()));
 
     // Not compressed: a cross-reference stream is what a reader finds *first*,
     // by offset, before it knows anything about filters, and its entries are
@@ -201,7 +186,7 @@ pub(super) fn write_xref_stream(
     };
     // 7.6.2: a cross-reference stream is never encrypted — a reader finds it
     // before it knows there is an /Encrypt dictionary to look for.
-    write_ready(out, stream_number, Ready::Stream(made), speller, None, None);
+    write_ready(out, num, Ready::Stream(made), speller, None, None);
 }
 
 /// Writes a classic cross-reference table (7.5.4).
@@ -209,24 +194,29 @@ pub(super) fn write_xref_stream(
 /// Entries are grouped into contiguous subsections, which is what makes an
 /// incremental update's table small: only the objects that changed appear.
 pub(super) fn write_classic_xref(out: &mut Vec<u8>, offsets: &[(u32, u64)]) {
-    let rows: Vec<ClassicRow> = offsets
-        .iter()
-        .map(|&(num, offset)| ClassicRow {
-            num,
-            offset,
-            gen: 0,
-        })
-        .collect();
+    let rows: Vec<ClassicRow> = offsets.iter().copied().map(ClassicRow::first).collect();
     write_classic_rows(out, &rows);
 }
 
-/// One in-use row of a classic table: an object, where its `N G obj` header
-/// is, and the generation that header states.
+/// One in-use row of a table: an object, where its `N G obj` header is, and the
+/// generation that header states.
 #[derive(Clone, Copy)]
 pub(super) struct ClassicRow {
     pub(super) num: u32,
     pub(super) offset: u64,
     pub(super) gen: u16,
+}
+
+impl ClassicRow {
+    /// That of object `num` at `offset` in a file that has none of a later
+    /// generation than the first.
+    pub(super) fn first((num, offset): (u32, u64)) -> ClassicRow {
+        ClassicRow {
+            num,
+            offset,
+            gen: 0,
+        }
+    }
 }
 
 /// The head of the free list, object zero, in a section of its own.
@@ -306,7 +296,7 @@ pub(super) fn write_classic_rows(out: &mut Vec<u8>, offsets: &[ClassicRow]) {
 mod tests {
     use super::*;
     use crate::object::ObjRef;
-    use crate::write::{rewrite, WriteOptions};
+    use crate::write::{rewrite, ObjectSet, WriteOptions};
 
     /// A document whose trailer is a coded cross-reference stream's dictionary,
     /// as most files written since PDF 1.5 have it, is packed into a file whose
@@ -393,7 +383,7 @@ mod tests {
     fn an_offset_is_stated_in_as_many_bytes_as_it_takes() {
         let near = [
             Row::Free,
-            Row::AtOffset(u64::from(u32::MAX)),
+            Row::AtOffset(u64::from(u32::MAX), 0),
             Row::InStream(0x0102_0304, 0x0506),
         ];
         let (data, widths) = fields(near.iter());
@@ -408,7 +398,7 @@ mod tests {
             .concat()
         );
 
-        let far = [Row::Free, Row::AtOffset(1 << 32), Row::InStream(9, 1)];
+        let far = [Row::Free, Row::AtOffset(1 << 32, 0), Row::InStream(9, 1)];
         let (data, widths) = fields(far.iter());
         assert_eq!(widths, [1, 5, 2]);
         assert_eq!(
@@ -420,7 +410,7 @@ mod tests {
             ]
             .concat()
         );
-        let furthest = fields([Row::AtOffset(u64::MAX)].iter());
+        let furthest = fields([Row::AtOffset(u64::MAX, 0)].iter());
         assert_eq!(furthest.1, [1, 8, 2]);
     }
 

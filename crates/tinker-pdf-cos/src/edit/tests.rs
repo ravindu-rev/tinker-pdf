@@ -814,6 +814,51 @@ fn a_pages_resources_are_the_nearest_nodes_that_has_any() {
     assert_eq!(editor.page_resources(number), None);
 }
 
+/// A number that an object was put under is not handed out for another: one past those in
+/// use, and the last there is, after which there are none.
+#[test]
+fn a_number_something_was_put_under_is_not_handed_out() {
+    let mut editor = DocumentEditor::new(document(1));
+    let next = editor.upcoming().num;
+    let at = |num| ObjRef::new(num, 0);
+    editor.put(at(next + 5), Object::Int(1));
+    assert_eq!(editor.allocate(), at(next + 6));
+    editor.put(at(next), Object::Int(2));
+    editor.put(at(u32::MAX), Object::Int(3));
+    assert_eq!(editor.allocate(), at(next + 7));
+    editor.put_stream(
+        at(next + 9),
+        StreamData {
+            dict: Dict::new(),
+            data: Vec::new(),
+        },
+    );
+    assert_eq!(editor.allocate(), at(next + 10));
+
+    // A document that has the last number has those before it to give.
+    let bytes = editor.save(&WriteOptions::default());
+    let doc = Arc::new(CosDocument::open(bytes).expect("it opens"));
+    assert_eq!(doc.max_object_number(), u32::MAX, "the premise");
+    for mode in [WriteMode::Rewrite, WriteMode::Incremental] {
+        let mut editor = DocumentEditor::new(doc.clone());
+        let added: Vec<ObjRef> = (0..3).map(|_| editor.allocate()).collect();
+        for (value, r) in (10..).zip(&added) {
+            editor.put(*r, Object::Int(value));
+        }
+        let options = WriteOptions {
+            mode,
+            ..WriteOptions::default()
+        };
+        let saved = CosDocument::open(editor.save(&options)).expect("it opens");
+        let read = |r: ObjRef| saved.get(r).ok().and_then(|object| object.as_int());
+        let values: Vec<Option<i64>> = added.iter().map(|r| read(*r)).collect();
+        assert_eq!(values, [Some(10), Some(11), Some(12)], "{mode:?}");
+        assert_eq!(read(at(u32::MAX)), Some(3), "{mode:?}");
+        assert_eq!(read(at(next + 5)), Some(1), "{mode:?}");
+        assert_eq!(pages::count(&saved), 1, "{mode:?}");
+    }
+}
+
 /// An editor's revision is new after every change to what it holds and after a
 /// rollback, the same while nothing changes, and never another editor's.
 #[test]

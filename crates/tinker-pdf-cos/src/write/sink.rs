@@ -14,14 +14,18 @@ use std::sync::Arc;
 use super::chain::{Looked, Lookup};
 use super::ready::{write_entries, Making, Passes, Serialising};
 use super::sealing::{build_sealing, Sealing, StreamCipher};
-use super::xref::{classic_row, classic_section, write_xref_stream, CLASSIC_FREE_HEAD};
+use super::xref::{
+    classic_row, classic_section, write_xref_stream, ClassicRow, Rows, CLASSIC_FREE_HEAD,
+    FURTHEST_IN_A_TABLE,
+};
 use super::{
     header, is_stale, with_identifier, write_entry, Codings, Enclosing, Identity, ObjectCipher,
-    ObjectSet, StreamCoding, StreamRoles, WriteMode, WriteOptions, Written,
+    StreamCoding, StreamRoles, WriteMode, WriteOptions, Written,
 };
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object};
 use crate::pieces::Pieces;
+use crate::xref::unused_from;
 
 /// Why a document cannot be written as it is built by the options asked for. Each of them
 /// is of a whole document, which there is not yet, or of one that was there before; a file
@@ -110,10 +114,6 @@ const TOGETHER: usize = 4 << 20;
 
 /// How many bytes of the table are spelled before they go to the sink.
 const TABLE_PIECE: usize = 32 << 10;
-
-/// The furthest into a file that a classic table places an object: it has ten digits for it
-/// (7.5.4).
-const FURTHEST_IN_A_TABLE: u64 = 9_999_999_999;
 
 /// Writes a document to a sink an object at a time, in whatever order they come.
 ///
@@ -319,9 +319,12 @@ impl<W: Write> SinkWriter<W> {
         let mut trailer = crate::edit::without(&identified, Name::PREV);
         trailer = crate::edit::without(&trailer, Name::XREF_STM);
 
+        // The numbers a document has them under that is written whole.
+        let numbers = || self.offsets.iter().map(|(num, _)| num);
+        let own = unused_from(self.offsets.last(), numbers);
+        let past_encrypt = u32::from(self.encryption.is_some());
         if let Some((dict, _)) = self.encryption.take() {
-            // The number it has in a document that is written whole.
-            let num = self.offsets.last().saturating_add(2);
+            let num = own.saturating_add(1);
             let mut out = Vec::new();
             write_entry(
                 &mut out,
@@ -338,20 +341,12 @@ impl<W: Write> SinkWriter<W> {
         let at = self.len;
         let mut out = Vec::new();
         if self.offsets.furthest() > FURTHEST_IN_A_TABLE {
-            let offsets: Vec<(u32, u64)> = self.offsets.iter().collect();
-            let packed = (&BTreeMap::new(), &[][..]);
-            write_xref_stream(
-                &mut out,
-                at,
-                &offsets,
-                packed,
-                &trailer,
-                &ObjectSet::new(),
-                speller,
-            );
+            let rows = Rows::of(self.offsets.iter().map(ClassicRow::first));
+            let num = own.saturating_add(2 * past_encrypt);
+            write_xref_stream(&mut out, (num, at), rows, &trailer, speller);
         } else {
             self.write_table()?;
-            let size = i64::from(self.offsets.last().saturating_add(1));
+            let size = i64::from(self.offsets.last()) + 1;
             trailer.insert(Name::SIZE, Object::Int(size));
             out.extend_from_slice(b"trailer\n");
             speller.dict(&mut out, &trailer);

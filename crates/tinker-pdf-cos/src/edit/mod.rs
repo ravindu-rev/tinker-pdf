@@ -126,7 +126,8 @@ pub struct DocumentEditor {
     /// Objects deleted, which are written as null so references to them
     /// resolve to nothing rather than to stale data.
     deleted: SharedSet,
-    /// The next unused object number.
+    /// The next unused object number, past every one that something was put under
+    /// ([`crate::xref::unused_past`]).
     ///
     /// **Restored by a rollback**, so an abandoned edit hands its numbers
     /// back. The alternative was considered and rejected: numbers allocated
@@ -307,7 +308,7 @@ impl DocumentEditor {
     #[must_use]
     pub fn new(doc: Arc<CosDocument>) -> DocumentEditor {
         // New objects start past everything the document already uses.
-        let next = doc.max_object_number().saturating_add(1);
+        let next = doc.unused_number();
         DocumentEditor {
             doc,
             overlay: Overlay::default(),
@@ -893,10 +894,7 @@ impl DocumentEditor {
     #[doc(hidden)]
     pub fn put_stated(&mut self, r: ObjRef, object: Object) {
         let _entry = self.enter("put_stated");
-        self.changes();
-        self.deleted.remove(&r.num);
-        self.overlay.insert(r.num, Written::Object(object));
-        self.drawings.wrote(r.num, &self.overlay);
+        self.wrote(r.num, Written::Object(object));
     }
 
     /// [`DocumentEditor::put_stream`], as [`DocumentEditor::put_stated`] is
@@ -904,10 +902,16 @@ impl DocumentEditor {
     #[doc(hidden)]
     pub fn put_stream_stated(&mut self, r: ObjRef, stream: StreamData) {
         let _entry = self.enter("put_stream_stated");
+        self.wrote(r.num, Written::Stream(stream));
+    }
+
+    /// Object `num` of the document is `entry` from now on.
+    fn wrote(&mut self, num: u32, entry: Written) {
         self.changes();
-        self.deleted.remove(&r.num);
-        self.overlay.insert(r.num, Written::Stream(stream));
-        self.drawings.wrote(r.num, &self.overlay);
+        self.deleted.remove(&num);
+        self.overlay.insert(num, entry);
+        self.next = crate::xref::unused_past(num, self.next);
+        self.drawings.wrote(num, &self.overlay);
     }
 
     /// [`DocumentEditor::put_stated`] for the dictionary of `r` alone: where

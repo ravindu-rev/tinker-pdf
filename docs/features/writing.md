@@ -41,35 +41,43 @@ update, an object stream and a linearized layout unchanged, beside an edit's own
 `an_edits_own_numbers_take_six_decimals`, and `editor_structures.rs`'s
 `a_destination_added_leaves_the_others_as_they_are_stated`).
 
-**Full rewrite.** Every reachable revision of the document is flattened
-and re-emitted. Garbage collection (`WriteOptions::garbage_collect`) is
-opt-in mark-and-sweep from the trailer, walking every key of every
-reachable object with no schema — and it is *off* by default, because a
-rewrite serializes everything. A redaction does not inherit from the flag
-that what it took out is in no object left behind: it overwrites what it cuts
-in place, and from then on every save of its editor, an update as well, leaves
-out the objects that nothing in the document leads to
-([editing](editing.md)). What
-is not serialized is what the source was written in: its object streams
-(7.5.7) and cross-reference streams (7.5.8) hold everything that lay in them
-as it was before any edit, and a rewrite has none of them
+**Full rewrite.** Every reachable revision of the document is flattened and
+re-emitted. Garbage collection (`WriteOptions::garbage_collect`) is opt-in
+mark-and-sweep from the trailer, walking every key of every reachable object
+with no schema — and it is *off* by default, because a rewrite serializes
+everything. A redaction does not inherit from the flag that what it took out is
+in no object left behind: it overwrites what it cuts in place, and from then on
+every save of its editor, an update as well, leaves out the objects that nothing
+in the document leads to ([editing](editing.md)). What is not serialized is what
+the source was written in: its object streams (7.5.7) and cross-reference
+streams (7.5.8) hold everything that lay in them as it was before any edit, and
+a rewrite has none of them
 (`edit::tests::a_rewrite_leaves_the_containers_of_its_file_behind`). Every
 object is at generation zero, whatever it was at, and a reference to it says so
-(7.3.10). The
-cross-reference is a classic
-table (7.5.4) with contiguous subsections and exactly-twenty-byte entries;
-with `object_streams` on, eligible non-stream objects pack into an
-`/ObjStm` container (7.5.7) and the file switches to a cross-reference
-stream (7.5.8), whose dictionary then carries the trailer entries itself —
-such a file has no `trailer` keyword at all (7.5.8.2). One container takes
-them all until it holds as many objects as the two bytes number that an entry
-states a place in it with, or half the bytes this engine decodes of one
-stream; the rest go into further ones, and an object past those bytes by
-itself into none
-(`more_objects_than_one_container_numbers_are_all_found`). An entry's offset
-is four bytes, and wider in a file they do not reach across. The trailer `/Size`
-is one more than the highest object number *in the file*, containers and
-the `/Encrypt` dictionary included (7.5.5 Table 15).
+(7.3.10). The parameter dictionary of a file that was linearized says nothing
+true of the new one, and is written empty
+(`a_layout_that_is_gone_is_not_packed`).
+
+The cross-reference is a classic table (7.5.4) with contiguous subsections and
+exactly-twenty-byte entries; with `object_streams` on, eligible non-stream
+objects pack into an `/ObjStm` container (7.5.7) and the file switches to a
+cross-reference stream (7.5.8), whose dictionary then carries the trailer
+entries itself — such a file has no `trailer` keyword at all (7.5.8.2). One
+container takes them all until it holds as many objects as the two bytes number
+that an entry states a place in it with, or half the bytes this engine decodes
+of one stream; the rest go into further ones, and an object past those bytes by
+itself into none (`more_objects_than_one_container_numbers_are_all_found`). An
+entry's offset is four bytes, and wider in a file they do not reach across. A
+classic table's is ten digits, so a file that runs past them, a rewrite or an
+update, has a cross-reference stream whatever was asked for
+(`an_update_past_ten_digits_is_placed_by_a_stream`). What a write adds to the
+document's own objects, its containers, its cross-reference stream and its
+`/Encrypt` dictionary, is numbered past the highest of them. Where an object has
+one of the last numbers that thirty-two bits hold, which is what this engine
+reads one into, that is in the widest run of numbers that no object has
+(`what_a_write_adds_beside_the_last_numbers_has_its_own`). The trailer `/Size`
+is one more than the highest object number *in the file*, containers and the
+`/Encrypt` dictionary included (7.5.5 Table 15).
 
 **A document with no catalog.** Table 15 makes `/Root` a required reference
 to the catalog, and 7.7.2's catalog names the page tree. A damaged file can
@@ -1169,6 +1177,7 @@ of the page before the edit, by the rectangle the edit changed
 | Linearizing an incremental update | none — `linearize` is quietly dropped, documented on the field | an update appends to whatever layout the original had; claiming `/Linearized` over it would be a lie a reader believes | 7.5.6, Annex F |
 | Linearizing a document with no catalog or no pages | none — `linearize` returns no layout and the ordinary rewrite is emitted; `tpdf linearize`, which is asked for nothing else, refuses the document (`a_document_with_no_page_is_not_linearized`) | there is no first page to put first, and a file claiming `/Linearized` falsely is worse than an ordinary one | Annex F |
 | Linearizing a document that lists its pages again at more than 1 024 places, or pages with more on them than 16 MiB for all of the copies | none — the ordinary rewrite is emitted, as for a document without pages, and `tpdf linearize` refuses the document (`a_page_listed_too_often_is_written_plainly`) | each place takes a page of its own, and a few bytes of a file list one as often as they like | F.4.1 |
+| Linearizing a file longer than 4 294 967 295 bytes | none — the ordinary rewrite is emitted, as for a document without pages, and `tpdf linearize` refuses the document | its hint tables state where an object lies in thirty-two bits | Table F.3 |
 | `object_streams` under `linearize` | none — ignored when linearization succeeds | packing page one's objects into a container with everything else is the opposite of the layout's point | 7.5.7 |
 | Re-compressing a stream that declares a `/Filter`, in a save that does not undo filters | none — handed through untouched, asserted in both directions | the dictionary is the only signal the bytes are already encoded; wrapping them again yields a stream no reader can undo | [filters](filters.md) |
 | Undoing the filters of a stream whose data they do not say whole: one of them is none this build has, a decode of it stops short or guesses, or an image codec stands before another | none — written with the filters, the parameters and the bytes it came with, and named with the reason in `Saved::filters` (`a_bad_stream_is_kept_and_warned`) | what one reader makes of a damaged stream another may not, and a reading written in its place would leave no other | 7.4 |

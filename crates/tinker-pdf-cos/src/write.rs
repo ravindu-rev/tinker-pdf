@@ -28,6 +28,7 @@ use tinker_pdf_pool::Parallelism;
 
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, Object, PdfString};
+use crate::xref::unused_from;
 
 mod chain;
 pub(crate) mod coding;
@@ -72,7 +73,7 @@ pub(crate) use update::{
 
 use container::Packed;
 use ready::{write_entries, Serialising};
-use xref::{write_classic_xref, write_xref_stream};
+use xref::{write_classic_xref, write_xref_stream, ClassicRow, Rows, FURTHEST_IN_A_TABLE};
 
 /// How a document should be written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -801,10 +802,9 @@ pub(crate) fn rewrite_sealed(
         let into = objects
             .entries
             .iter()
+            .filter(|(num, entry)| Some(**num) != last && !is_stale(entry, names))
             .filter_map(|(num, entry)| match entry {
-                Written::Object(object) if packable(object) && Some(*num) != last => {
-                    Some((*num, object))
-                }
+                Written::Object(object) if packable(object) => Some((*num, object)),
                 _ => None,
             });
         Packed::of(into, speller)
@@ -828,7 +828,8 @@ pub(crate) fn rewrite_sealed(
     // containers'. A gap is not merely untidy: the cross-reference table is
     // sized from the numbers actually used, and a number nobody claims is a
     // free entry a reader will honour.
-    let above = |by: u32| objects.max_number().saturating_add(by);
+    let own = unused_from(objects.max_number(), || objects.entries.keys().copied());
+    let above = |by: u32| own.saturating_sub(1).saturating_add(by);
     let encrypt_num = above(2);
     let past_encrypt = u32::from(encryption.is_some());
     let containers: Vec<u32> = (1..)
@@ -904,39 +905,36 @@ pub(crate) fn rewrite_sealed(
             Object::Ref(crate::object::ObjRef::new(encrypt_num, 0)),
         );
     }
-    let trailer = &trailer;
 
     let xref_at = out.len() as u64;
+    let furthest = offsets.iter().map(|(_, at)| *at).max().unwrap_or(0);
     // Objects inside a container need a cross-reference stream to be found:
-    // a classic table can say "free" or "at this offset" and nothing else.
-    if containers.is_empty() {
+    // a classic table can say "free" or "at this offset" and nothing else, and
+    // the offset in ten digits.
+    if containers.is_empty() && furthest <= FURTHEST_IN_A_TABLE {
         write_classic_xref(&mut out, &offsets);
-    } else {
-        let packed = (&packed.places, containers.as_slice());
-        write_xref_stream(
-            &mut out, xref_at, &offsets, packed, trailer, objects, speller,
-        );
-    }
-
-    // A rewrite has no earlier revision, so /Prev is simply not written; the
-    // caller's trailer is not expected to carry one.
-    let mut trailer = trailer.clone();
-    // 7.5.5 Table 15: one more than the highest object number *in the file*,
-    // which includes the container and the `/Encrypt` dictionary. Taking it
-    // from the object set alone understated it on every encrypted file.
-    let highest = offsets
-        .iter()
-        .map(|(num, _)| *num)
-        .max()
-        .unwrap_or_else(|| objects.max_number());
-    trailer.insert(
-        Name::SIZE,
-        Object::Int(i64::from(highest.saturating_add(1))),
-    );
-
-    if containers.is_empty() {
+        // 7.5.5 Table 15: one more than the highest object number *in the
+        // file*, which includes the `/Encrypt` dictionary. Taking it from the
+        // object set alone understated it on every encrypted file.
+        let highest = offsets.iter().map(|(num, _)| *num).max();
+        let highest = highest.unwrap_or_else(|| objects.max_number());
+        trailer.insert(Name::SIZE, Object::Int(i64::from(highest) + 1));
         out.extend_from_slice(b"trailer\n");
         speller.dict(&mut out, &trailer);
+    } else {
+        for (key, value) in objects.trailer_hints.iter() {
+            trailer.insert(*key, value.clone());
+        }
+        // A stale /Prev would point at a revision this file does not contain.
+        let trailer = crate::edit::without(&trailer, Name::PREV);
+        let rows = Rows::of(offsets.iter().copied().map(ClassicRow::first));
+        let rows = rows.and_packed(&packed.places, &containers);
+        // After the last container and the /Encrypt dictionary, which is never
+        // the first of these.
+        let taken = u32::try_from(containers.len()).unwrap_or(u32::MAX);
+        let taken = taken.max(past_encrypt).saturating_add(past_encrypt);
+        let num = above(taken.saturating_add(1));
+        write_xref_stream(&mut out, (num, xref_at), rows, &trailer, speller);
     }
     out.extend_from_slice(format!("\nstartxref\n{xref_at}\n%%EOF\n").as_bytes());
 
@@ -1152,6 +1150,8 @@ mod tests {
 
 #[cfg(test)]
 mod objstm_tests {
+    use std::sync::Arc;
+
     use super::*;
     use crate::object::ObjRef;
     use crate::CosDocument;
@@ -1297,6 +1297,103 @@ mod objstm_tests {
             assert_eq!(size, Some(i64::from(last) + own + 1), "{what}");
             let containers = bytes.windows(7).filter(|at| at == b"/ObjStm");
             assert_eq!(containers.count(), 3, "{what}");
+        }
+    }
+
+    /// The object an ordinary file has nothing of, what a linearized one says of its own
+    /// layout (F.3.3), says nothing in a container either.
+    #[test]
+    fn a_layout_that_is_gone_is_not_packed() {
+        let table = NameTable::new();
+        let mut objects = ObjectSet::new();
+        let catalog = [(Name::TYPE, Object::Name(table.intern(b"Catalog")))];
+        objects.insert(1, Object::Dict(catalog.into_iter().collect()));
+        let stale = [(table.intern(b"Linearized"), Object::Int(1))];
+        objects.insert(2, Object::Dict(stale.into_iter().collect()));
+        objects.insert(3, Object::Int(7));
+        let mut trailer = Dict::new();
+        trailer.insert(Name::ROOT, Object::Ref(ObjRef::new(1, 0)));
+        for syntax in [ObjectSyntax::Plain, ObjectSyntax::Compact] {
+            for object_streams in [false, true] {
+                let options = WriteOptions {
+                    object_streams,
+                    compress: true,
+                    syntax,
+                    ..WriteOptions::default()
+                };
+                let doc = crate::CosDocument::open(rewrite(&objects, &trailer, &options, &table));
+                let doc = doc.expect("it opens");
+                let read = |num| doc.get(ObjRef::new(num, 0)).expect("it is there");
+                assert_eq!(*read(2), Object::Dict(Dict::new()), "{object_streams}");
+                assert_eq!(*read(3), Object::Int(7), "{object_streams}");
+            }
+        }
+    }
+
+    /// Objects with the last numbers there are leave none after them, and what the write
+    /// adds takes others: every object is in the file under its own number.
+    #[test]
+    fn what_a_write_adds_beside_the_last_numbers_has_its_own() {
+        let table = Arc::new(NameTable::new());
+        let named = |name: &[u8]| Object::Name(table.intern(name));
+        let catalog = [
+            (Name::TYPE, named(b"Catalog")),
+            (Name::PAGES, Object::Ref(ObjRef::new(u32::MAX, 0))),
+        ];
+        let pages = [
+            (Name::TYPE, named(b"Pages")),
+            (Name::COUNT, Object::Int(0)),
+            (Name::KIDS, Object::Array(Vec::new())),
+        ];
+        let mut objects = ObjectSet::new();
+        objects.insert(3, Object::Dict(catalog.into_iter().collect()));
+        objects.insert(u32::MAX - 1, Object::Int(5));
+        objects.insert(u32::MAX, Object::Dict(pages.into_iter().collect()));
+        let mut trailer = Dict::new();
+        trailer.insert(Name::ROOT, Object::Ref(ObjRef::new(3, 0)));
+
+        let sealed = Encryption {
+            user_password: "open".to_string(),
+            owner_password: "owner".to_string(),
+            permissions: -1,
+            entropy: [9; 48],
+        };
+        for encryption in [None, Some(sealed)] {
+            for object_streams in [false, true] {
+                let options = WriteOptions {
+                    object_streams,
+                    encryption: encryption.clone(),
+                    ..WriteOptions::default()
+                };
+                let mut files = vec![rewrite(&objects, &trailer, &options, &table)];
+                if !object_streams {
+                    let sink = SinkWriter::new(Vec::new(), &options, Arc::clone(&table));
+                    let mut sink = sink.expect("nothing is refused");
+                    for (num, entry) in objects.iter() {
+                        sink.write(*num, entry).expect("a vector takes it");
+                    }
+                    files.push(sink.finish(&trailer).expect("a vector takes it"));
+                }
+                for bytes in files {
+                    let handed: crate::written_support::Handed<'_> = match encryption {
+                        Some(_) => crate::written_support::Locked {
+                            bytes: bytes.clone(),
+                            key: crate::written_support::Key::Password("open"),
+                        }
+                        .into(),
+                        None => bytes.clone().into(),
+                    };
+                    let what = format!("{} {object_streams}", encryption.is_some());
+                    let doc = crate::written_support::authored(&what, handed);
+                    let read = |num| doc.get(ObjRef::new(num, 0)).expect("it is there");
+                    assert_eq!(*read(u32::MAX - 1), Object::Int(5), "{what}");
+                    let pages = read(u32::MAX);
+                    let count = pages.as_dict().and_then(|pages| pages.get_int(Name::COUNT));
+                    assert_eq!(count, Some(0), "{what}");
+                    let size = doc.trailer().get_int(Name::SIZE);
+                    assert_eq!(size, Some(i64::from(u32::MAX) + 1), "{what}");
+                }
+            }
         }
     }
 

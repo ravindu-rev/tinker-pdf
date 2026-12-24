@@ -1629,6 +1629,13 @@ impl CosDocument {
         }
     }
 
+    /// The number new objects are numbered from, so that an edit cannot collide with
+    /// something the document already uses ([`xref::unused_from`]).
+    pub(crate) fn unused_number(&self) -> u32 {
+        let numbers = || self.xref().iter().map(|(num, _)| num);
+        xref::unused_from(self.max_object_number(), numbers)
+    }
+
     /// The highest object number the cross-reference table knows.
     ///
     /// New objects start above it, so an edit cannot collide with something

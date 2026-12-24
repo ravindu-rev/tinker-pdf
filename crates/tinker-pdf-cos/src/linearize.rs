@@ -201,7 +201,12 @@ pub(crate) fn linearize_sealed(
         } else {
             options.version
         };
-        Some((plan.emit(version, names), plan.may_be_longer))
+        // The hint tables have 32 bits to say where something is (Table F.3,
+        // items 2 and 5), and a file that says it wrong is worse than one in
+        // the ordinary layout.
+        let bytes = plan.emit(version, names);
+        u32::try_from(bytes.len()).ok()?;
+        Some((bytes, plan.may_be_longer))
     };
     let (bytes, may_be_longer) = laid_out(options.syntax)?;
     let plainly = match may_be_longer {

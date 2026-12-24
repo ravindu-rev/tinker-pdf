@@ -953,13 +953,9 @@ impl DocumentEditor {
         }
         // Above every number the document, the save and this editor's
         // allocations use: a signature's dictionary is allocated and
-        // written by the signer, outside `set`.
-        let unused = set
-            .max_number()
-            .max(standing.iter().map(|row| row.num).max().unwrap_or(0))
-            .max(self.doc.max_object_number())
-            .saturating_add(1)
-            .max(self.next);
+        // written by the signer, outside `set`, and what is deleted may be a
+        // number that no object has.
+        let unused = crate::xref::unused_past(set.max_number(), self.next);
         let catalog = match named {
             Some(root) if root.num > 0 && root.gen == 0 => root.num,
             _ => unused,

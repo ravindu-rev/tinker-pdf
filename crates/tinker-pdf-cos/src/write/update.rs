@@ -6,7 +6,7 @@ use tinker_pdf_pool::Parallelism;
 use super::chain::{Enclosing, Lookup};
 use super::ready::{write_entries, Making, Passes, Serialising};
 use super::syntax::ObjectSyntax;
-use super::xref::{write_classic_rows, ClassicRow};
+use super::xref::{write_classic_rows, write_xref_stream, ClassicRow, Rows, FURTHEST_IN_A_TABLE};
 use super::{
     with_identifier, Codings, FileIdentifier, Identity, Metadata, ObjectCipher, ObjectSet, Roles,
     WriteOptions, Written,
@@ -358,7 +358,6 @@ pub(crate) fn update_section_reserving(
         crate::sort::by_key(&mut rows, |row| row.num);
         rows.dedup_by_key(|row| row.num);
     }
-    write_classic_rows(&mut out, &rows);
 
     // 14.4: an update keeps the document's permanent identifier and moves the
     // second string, so a reader can tell two revisions of one document from
@@ -380,28 +379,16 @@ pub(crate) fn update_section_reserving(
     // unqualified clobbered the correct value the caller passes in, and a
     // conforming reader must then ignore every object above it — including
     // the edited page's own `/Contents`. It can only ever go up.
-    let existing = trailer
-        .get(Name::SIZE)
-        .and_then(Object::as_int)
-        .and_then(|v| u32::try_from(v).ok())
-        .unwrap_or(0);
-    let size = changed
-        .max_number()
-        .saturating_add(1)
-        .max(existing)
-        // The signature object is not in `changed` — it was serialised by the
-        // caller — so its number has to be counted here or a reader would be
-        // required to ignore the one object the file exists to carry.
-        .max(reserved.map_or(0, |(num, _)| num.saturating_add(1)))
-        // And neither is an object the section states where it lies.
-        .max(
-            plan.standing
-                .iter()
-                .map(|standing| standing.num.saturating_add(1))
-                .max()
-                .unwrap_or(0),
-        );
-    trailer.insert(Name::SIZE, Object::Int(i64::from(size)));
+    // What it states is believed where an object could have such a number.
+    let most = i64::from(u32::MAX) + 1;
+    let existing = trailer.get_int(Name::SIZE).filter(|size| *size <= most);
+    // The signature object is not in `changed` — it was serialised by the
+    // caller — so its number has to be counted here or a reader would be
+    // required to ignore the one object the file exists to carry. And neither
+    // is an object the section states where it lies. Each has a row.
+    let highest = rows.iter().map(|row| row.num).max().unwrap_or(0);
+    let size = existing.unwrap_or(0).max(i64::from(highest) + 1);
+    trailer.insert(Name::SIZE, Object::Int(size));
     // 7.5.5 Table 15: /Prev names the previous cross-reference *section*. A
     // document with none — one the repair scanner rebuilt — gets no /Prev at
     // all, rather than a `/Prev 0` that sends every reader to byte zero.
@@ -414,8 +401,15 @@ pub(crate) fn update_section_reserving(
         trailer = crate::edit::without(&trailer, Name::PREV);
     }
 
-    out.extend_from_slice(b"trailer\n");
-    speller.dict(&mut out, &trailer);
+    if rows.iter().all(|row| row.offset <= FURTHEST_IN_A_TABLE) {
+        write_classic_rows(&mut out, &rows);
+        out.extend_from_slice(b"trailer\n");
+        speller.dict(&mut out, &trailer);
+    } else {
+        let num = u32::try_from(size).unwrap_or(u32::MAX);
+        let rows = Rows::of(rows.into_iter());
+        write_xref_stream(&mut out, (num, xref_at), rows, &trailer, speller);
+    }
     out.extend_from_slice(format!("\nstartxref\n{xref_at}\n%%EOF\n").as_bytes());
 
     (out, placeholder)

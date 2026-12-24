@@ -844,7 +844,7 @@ impl EditCheckpoint {
         from.changes(self.overlay.map_mut())?;
         from.changes(self.deleted.map_mut())?;
         self.next = u32::read(from)?;
-        if self.next <= from.document.max_object_number() && self.next < u32::MAX {
+        if self.next < from.document.unused_number() {
             return Err(JournalError::Damaged);
         }
         from.change(&mut self.page_order)?;

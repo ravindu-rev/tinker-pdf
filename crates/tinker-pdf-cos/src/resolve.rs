@@ -133,7 +133,7 @@ pub trait Resolve {
     /// The first object number nothing uses, from which what is drawn over this
     /// view numbers the objects it brings with it ([`crate::appearance::Drawn`]).
     fn unused_number(&self) -> u32 {
-        self.document().max_object_number().saturating_add(1)
+        self.document().unused_number()
     }
 
     /// The faces this view has for text that no font of its document's draws, or

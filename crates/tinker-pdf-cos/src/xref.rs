@@ -165,6 +165,42 @@ impl XrefTable {
     }
 }
 
+/// How many numbers there are to be at the least for the objects that an edit or a write
+/// adds: more than one ever does.
+const ROOM: u32 = 1 << 24;
+
+/// The number that objects new beside others are numbered from, of which `highest` is the
+/// highest number and `numbers` are all, in ascending order: the one after it. Where that
+/// leaves fewer than [`ROOM`] of them, as an object may that has one of the last numbers
+/// there are, it is where the widest run begins that no object is in.
+pub(crate) fn unused_from<N: Iterator<Item = u32>>(
+    highest: u32,
+    numbers: impl FnOnce() -> N,
+) -> u32 {
+    if highest < u32::MAX - ROOM {
+        return highest + 1;
+    }
+    let mut widest = 0..0;
+    let mut from = 1;
+    for num in numbers() {
+        let run = from..num;
+        if run.len() > widest.len() {
+            widest = run;
+        }
+        from = num.saturating_add(1);
+    }
+    widest.start
+}
+
+/// The number that objects are new from, which was `unused`, once one has been put under
+/// `num`. One of the last numbers is its object's alone ([`unused_from`]).
+pub(crate) fn unused_past(num: u32, unused: u32) -> u32 {
+    match num < u32::MAX - ROOM {
+        true => unused.max(num + 1),
+        false => unused,
+    }
+}
+
 /// One incremental-update revision (7.5.6).
 ///
 /// Usually one cross-reference section, and two where the revision wrote two:
@@ -1149,6 +1185,32 @@ mod tests {
         table.replace(2, XrefEntry::Offset { offset: 1, gen: 0 });
         assert_eq!(table.get(2), Some(XrefEntry::Offset { offset: 1, gen: 0 }));
         assert_eq!(table.len(), 2);
+    }
+
+    /// New objects are numbered past every other, but for those with the last numbers there
+    /// are: past which there would be none for them.
+    #[test]
+    fn new_objects_have_room_for_their_numbers() {
+        let from = |numbers: &[u32]| {
+            let highest = numbers.last().copied().unwrap_or(0);
+            unused_from(highest, || numbers.iter().copied())
+        };
+        assert_eq!(from(&[]), 1);
+        assert_eq!(from(&[0, 1, 2, 9]), 10);
+        assert_eq!(from(&[1, 2_147_483_647]), 2_147_483_648);
+        let last = u32::MAX - ROOM;
+        assert_eq!(from(&[1, last - 1]), last);
+        assert_eq!(from(&[0, 1, 2, last]), 3);
+        assert_eq!(from(&[1, 2, 9, 3_000_000_000, u32::MAX]), 10);
+        assert_eq!(
+            from(&[1, 1_000_000_000, u32::MAX - 1, u32::MAX]),
+            1_000_000_001
+        );
+
+        assert_eq!(unused_past(4, 9), 9);
+        assert_eq!(unused_past(9, 9), 10);
+        assert_eq!(unused_past(last - 1, 9), last);
+        assert_eq!(unused_past(u32::MAX, 9), 9);
     }
 
     #[test]

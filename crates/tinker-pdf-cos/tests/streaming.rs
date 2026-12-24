@@ -1148,6 +1148,75 @@ fn a_new_object_takes_no_number_of_a_table_that_is_not_here() {
     assert!(!doc.main_table_fetched());
 }
 
+/// A file so long that nobody holds it: `front`, then zeros up to `back_at`, then `back`.
+struct Vast {
+    front: Vec<u8>,
+    back_at: u64,
+    back: Vec<u8>,
+}
+
+impl ByteSource for Vast {
+    fn len(&self) -> u64 {
+        self.back_at + self.back.len() as u64
+    }
+
+    fn read(&self, range: Range<u64>) -> Result<Arc<[u8]>, SourceMiss> {
+        assert!(range.end - range.start < 1 << 24, "all of it was asked for");
+        let byte = |at: u64| match at.checked_sub(self.back_at) {
+            Some(at) => self.back.get(at as usize).copied().unwrap_or(0),
+            None => self.front.get(at as usize).copied().unwrap_or(0),
+        };
+        Ok((range.start..range.end.min(self.len())).map(byte).collect())
+    }
+}
+
+/// An update of a file past ten digits of bytes, which are what a classic table places an
+/// object in, places what it writes by a cross-reference stream.
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn an_update_past_ten_digits_is_placed_by_a_stream() {
+    // The objects of a short file, and its table where the file ends.
+    let bytes = saved("short", WriteOptions::default(), false);
+    let table = bytes.windows(6).rposition(|at| at == b"\nxref\n");
+    let (front, table) = bytes.split_at(table.expect("it has a table") + 1);
+    let said = table.windows(9).rposition(|at| at == b"startxref");
+    let back_at = 10_000_000_000;
+    let mut back = table[..said.expect("it says where")].to_vec();
+    back.extend_from_slice(format!("startxref\n{back_at}\n%%EOF\n").as_bytes());
+    let open = |back: &[u8]| {
+        let source = Vast {
+            front: front.to_vec(),
+            back_at,
+            back: back.to_vec(),
+        };
+        CosDocument::open_source(Arc::new(source)).expect("it opens")
+    };
+    let count = pages::count(&open(&back));
+    for (turned, sections) in [(0, 2), (1, 3)] {
+        let doc = open(&back);
+        assert_eq!(doc.ladder_level(), LadderLevel::Trust);
+        let mut editor = DocumentEditor::new(Arc::new(doc));
+        assert!(editor.rotate_page(turned, 90));
+        let added = editor.allocate();
+        editor.put(added, Object::Int(7));
+        let section = editor.save_update(&WriteOptions::default());
+        assert!(
+            section.windows(10).any(|at| at == b"/Type /XRe"),
+            "a stream"
+        );
+        back.extend_from_slice(&section);
+
+        let doc = open(&back);
+        assert_eq!(doc.ladder_level(), LadderLevel::Trust);
+        assert_eq!(doc.revisions().len(), sections);
+        assert_eq!(doc.get(added).ok().and_then(|at| at.as_int()), Some(7));
+        let pages = pages::collect(&doc);
+        assert_eq!(pages.len(), count as usize);
+        let rotated: Vec<u16> = pages.iter().take(3).map(|page| page.rotation).collect();
+        assert_eq!(rotated, [90, if turned == 1 { 90 } else { 0 }, 0]);
+    }
+}
+
 /// Several edits that are to be made of all the document or not at all are, whatever has not
 /// arrived: without what one of them reads the range is the answer, and the editor, its
 /// journal and the numbers it gives out are as they were; with it, all of them are made.
