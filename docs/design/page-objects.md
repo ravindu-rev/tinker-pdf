@@ -688,10 +688,15 @@ a form or a group that is named and that nothing drew.
   for the placements of a form that come to different things, past the first of
   them: a page draws a form as long as it likes in a dozen bytes. Past it the
   list is refused.
-- **`MAX_DRAWN_BYTES`** (1 GiB): what a filter over what is drawn may write in all.
+- **`MAX_DRAWN_BYTES`** (1 GiB): what a run over a document may write in all, a `Pass`
+  over its streams or a filter over what is drawn, each stream that changes whole and
+  with the resources that change beside it.
   One stream is held to the cap above, and a file may have as many pages draw one
-  content stream as it likes, each under resources that make another thing of it. A
-  page past it stays as it was, and is said to. The copies of what brings no resources are
+  content stream as it likes, each under resources that make another thing of it, or
+  after a stream of its own that does. A
+  page past it stays as it was, and is said to. The copies of what it draws that keep it
+  so may be as much again; past that it would draw something else, and the run is refused
+  and undone. The copies of what brings no resources are
   counted before anything is written, and where they alone are past it nothing is.
 - **`MAX_PLACES`** (4 194 304): how many places of one stream a filter tells apart: the
   spans it has something else stand in, the operators it takes back, and those it holds

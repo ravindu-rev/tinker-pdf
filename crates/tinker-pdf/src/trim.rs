@@ -265,8 +265,11 @@ impl fmt::Display for WhyLeft {
 ///
 /// # Errors
 ///
-/// [`FilterError::NoArea`] for a rectangle that has none, or margins that are no numbers, and
-/// [`FilterError::Unreadable`] where the editor's document does not read back.
+/// [`FilterError::NoArea`] for a rectangle that has none, or margins that are no numbers,
+/// [`FilterError::Unreadable`] where the editor's document does not read back, and
+/// [`FilterError::TooLarge`] where what stays as it was would take more copies of what it
+/// draws than may be written ([`crate::content_filter::MAX_DRAWN_BYTES`]). Nothing is
+/// changed then.
 pub fn apply(
     editor: &mut DocumentEditor,
     options: &TrimOptions,

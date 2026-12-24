@@ -178,7 +178,8 @@ impl fmt::Display for WhyLeft {
 /// [`FilterError::Unreadable`] where the editor's document does not read back, and
 /// [`FilterError::TooLarge`] where appearances that bring no resources are on pages whose
 /// names have so many meanings that a copy for each would be more than may be written
-/// ([`crate::content_filter::MAX_DRAWN_BYTES`]). Nothing is changed then.
+/// ([`crate::content_filter::MAX_DRAWN_BYTES`]), or where what stays as it was would take
+/// more copies than that of what it draws. Nothing is changed then.
 pub fn apply(
     editor: &mut DocumentEditor,
     options: &OutlineOptions,

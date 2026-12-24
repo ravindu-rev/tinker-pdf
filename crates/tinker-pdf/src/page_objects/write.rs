@@ -467,6 +467,12 @@ impl PartsWritten {
         self.changed.is_empty() && self.new.is_empty()
     }
 
+    /// How many bytes those that change are.
+    pub(crate) fn bytes(&self) -> usize {
+        let changed = self.changed.iter().map(|(_, data)| data.len());
+        changed.sum::<usize>() + self.new.len()
+    }
+
     /// Takes out what the stream at `place` in `/Contents` comes out as, where it
     /// changes: the caller puts it.
     pub(crate) fn take(&mut self, place: usize) -> Option<Vec<u8>> {
@@ -479,7 +485,8 @@ impl PartsWritten {
     /// added to `applied`.
     ///
     /// A stream another page names too, by the count in `named`, is copied for
-    /// this one: into one of `copies`, where a page before came to the same.
+    /// this one: into one of `copies`, where a page before came to the same. How many
+    /// bytes were put.
     pub(crate) fn write(
         self,
         editor: &mut DocumentEditor,
@@ -488,7 +495,8 @@ impl PartsWritten {
         named: &mut HashMap<u32, usize>,
         copies: &mut Copies,
         applied: &mut Applied,
-    ) {
+    ) -> usize {
+        let mut bytes = 0;
         let mut streams: Vec<ObjRef> = content.parts.iter().map(|(stream, _)| *stream).collect();
         let mut renamed = false;
         for (index, data) in self.changed {
@@ -511,6 +519,7 @@ impl PartsWritten {
             if !is_own {
                 *used = used.saturating_sub(1);
             }
+            bytes += data.len();
             let put = put_part(editor, *stream, data, is_own);
             if !is_own {
                 named.insert(put.num, 1);
@@ -521,6 +530,7 @@ impl PartsWritten {
             applied.written.push(put);
         }
         if !self.new.is_empty() {
+            bytes += self.new.len();
             let stream = editor.allocate();
             let (dict, data) = (Dict::new(), self.new);
             editor.put_stream(stream, StreamData { dict, data });
@@ -543,6 +553,7 @@ impl PartsWritten {
             editor.put_stated(page, Object::Dict(dict));
             applied.written.push(page);
         }
+        bytes
     }
 }
 

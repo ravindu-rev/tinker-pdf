@@ -102,7 +102,8 @@ pub struct CleanReport {
     pub wrapped: usize,
     /// The pages and the streams left as they were, because they would be more
     /// than 64 MiB longer, or changed in more places than are told apart
-    /// ([`tinker_pdf_content::filter::MAX_PLACES`]).
+    /// ([`tinker_pdf_content::filter::MAX_PLACES`]), or come after as much was written as
+    /// may be in all ([`crate::content_filter::MAX_DRAWN_BYTES`]).
     pub left: Vec<ObjRef>,
 }
 
@@ -112,9 +113,13 @@ pub struct CleanReport {
 ///
 /// Each stream is written where it is and once, for every page that draws it.
 pub fn apply(editor: &mut DocumentEditor, options: &CleanOptions) -> CleanReport {
+    run(Pass::new(editor), options)
+}
+
+/// [`apply`] by `pass`.
+fn run(mut pass: Pass<'_>, options: &CleanOptions) -> CleanReport {
     let cleaning = options.cleaning();
     let mut cleaned = CleanReport::default();
-    let mut pass = Pass::new(editor);
     let applied = pass.filter_every_page(
         false,
         || Cleaner::new(cleaning),
@@ -201,5 +206,33 @@ impl CleanReport {
         self.colours_dropped += cleaned.colours_dropped;
         self.sequences_ended += cleaned.sequences_ended;
         self.wrapped += usize::from(cleaned.is_wrapped);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::content_filter::tests_support::drawing;
+
+    /// A page, or a stream, past what a run may write in all stays as it was and is named:
+    /// one content comes out with as many restores as the page left saves before it.
+    #[test]
+    fn what_is_past_what_a_run_may_write_is_left() {
+        let line = "0.0 0 m 1.0 1 l S ".repeat(50);
+        let streams = ["q", "q q", "q q q", &line];
+        let (mut editor, _) = drawing(&[&[0, 3], &[1, 3], &[2, 3]], &streams);
+        let pages = editor.page_refs();
+        let most = 2 * line.len();
+        let left = |most: usize| {
+            let (mut editor, _) = drawing(&[&[0, 3], &[1, 3], &[2, 3]], &streams);
+            run(
+                Pass::new(&mut editor).within(most),
+                &CleanOptions::default(),
+            )
+            .left
+        };
+        assert_eq!(left(most), pages[2..]);
+        assert_eq!(left(10 * most), []);
+        assert_eq!(apply(&mut editor, &CleanOptions::default()).left, []);
     }
 }

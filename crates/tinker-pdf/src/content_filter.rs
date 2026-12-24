@@ -68,6 +68,7 @@ pub use tinker_pdf_content::Token;
 
 pub use crate::page_objects::{Applied, TextRenderMode};
 
+use crate::page_objects::scope::spelled;
 use crate::page_objects::write::{
     is_drawn_too, named_streams, naming, put_part, Copies, PartsWritten,
 };
@@ -349,10 +350,12 @@ pub enum FilterError {
     /// filter that asks for the graphics state needs.
     Unreadable(OpenError),
     /// The filter writes more than 64 MiB beyond what it takes the place of
-    /// ([`tinker_pdf_content::splice::MAX_REPLACED_BYTES`]), or a rewriting of the whole
-    /// document would have more than [`MAX_DRAWN_BYTES`] to copy before it begins.
+    /// ([`tinker_pdf_content::splice::MAX_REPLACED_BYTES`]), or more than
+    /// [`MAX_DRAWN_BYTES`] with what the [`Pass`] wrote before. Or a rewriting of the whole
+    /// document would have more than that to copy before it begins, or more than as much
+    /// again for what stays as it was to draw what it drew.
     TooLarge {
-        /// How many bytes it writes beyond that.
+        /// How many bytes that is.
         bytes: usize,
     },
     /// The filter changes one stream in more places than are told apart
@@ -404,7 +407,8 @@ impl std::error::Error for FilterError {}
 /// # Errors
 ///
 /// [`FilterError::NoSuchPage`] past the last page, [`FilterError::TooLarge`]
-/// where the filter adds more than it may, and [`FilterError::Unreadable`] where
+/// where the filter adds more than it may, [`FilterError::TooMany`] where it changes a
+/// stream in more places, and [`FilterError::Unreadable`] where
 /// it asks for a state and the editor's document does not read back.
 pub fn page(
     editor: &mut DocumentEditor,
@@ -419,6 +423,9 @@ pub fn page(
 /// It holds the editor, so nothing else changes the document while it lasts;
 /// what it has to know of the whole document — which streams several pages draw,
 /// the document as the editor has it — it reads once.
+///
+/// It writes [`MAX_DRAWN_BYTES`] in all: a page or a stream past that is refused as
+/// [`FilterError::TooLarge`] and stays as it was.
 pub struct Pass<'e> {
     editor: &'e mut DocumentEditor,
     /// How often the pages name each stream, counted when one first changes.
@@ -431,9 +438,40 @@ pub struct Pass<'e> {
     work: Option<Arc<Work>>,
     /// The streams a filter did not read whole.
     in_part: HashSet<u32>,
+    /// How many bytes were written, or are held to be, and how many may be.
+    bytes: usize,
+    most: usize,
 }
 
 impl Pass<'_> {
+    /// The pass, which may write `most` bytes.
+    #[cfg(test)]
+    pub(crate) fn within(mut self, most: usize) -> Self {
+        self.most = most;
+        self
+    }
+
+    /// Whether `more` bytes may be written beside those that were.
+    fn has_room(&self, more: usize) -> Result<(), FilterError> {
+        let bytes = self.bytes.saturating_add(more);
+        match bytes <= self.most {
+            true => Ok(()),
+            false => Err(FilterError::TooLarge { bytes }),
+        }
+    }
+
+    /// Counts `more` bytes that are written, or held to be, where they may be.
+    pub(crate) fn takes(&mut self, more: usize) -> Result<(), FilterError> {
+        self.has_room(more)?;
+        self.bytes += more;
+        Ok(())
+    }
+
+    /// Counts `bytes` no more, which were held and not written.
+    pub(crate) fn gives_back(&mut self, bytes: usize) {
+        self.bytes = self.bytes.saturating_sub(bytes);
+    }
+
     /// The document as the pass has it.
     pub(crate) fn editor(&self) -> &DocumentEditor {
         self.editor
@@ -485,10 +523,12 @@ struct Outcome {
 }
 
 impl Shared {
-    /// Notes that the stream comes to `data` where `page` draws it.
-    fn comes_to(&mut self, data: Option<Vec<u8>>, page: (ObjRef, usize)) {
+    /// Notes that the stream comes to `data` where `page` draws it. How many bytes more
+    /// are held for that: none where it came to the same before.
+    fn comes_to(&mut self, data: Option<Vec<u8>>, page: (ObjRef, usize)) -> usize {
         let hash = data.as_deref().map(sha256);
-        let outcomes = &mut self.outcomes;
+        let bytes = data.as_ref().map_or(0, Vec::len);
+        let (outcomes, known) = (&mut self.outcomes, self.known.len());
         let at = *self.known.entry(hash).or_insert_with(|| {
             let pages = Vec::new();
             outcomes.push(Outcome { data, pages });
@@ -496,6 +536,10 @@ impl Shared {
         });
         if let Some(outcome) = outcomes.get_mut(at) {
             outcome.pages.push(page);
+        }
+        match self.known.len() > known {
+            true => bytes,
+            false => 0,
         }
     }
 }
@@ -551,6 +595,8 @@ impl<'e> Pass<'e> {
             view: None,
             work,
             in_part: HashSet::new(),
+            bytes: 0,
+            most: MAX_DRAWN_BYTES,
         }
     }
 
@@ -578,6 +624,7 @@ impl<'e> Pass<'e> {
         filter: &mut dyn Filter,
     ) -> Result<Applied, FilterError> {
         let (page, content, parts) = self.filtered(index, reads_state, filter)?;
+        self.has_room(parts.bytes())?;
         let mut applied = Applied::default();
         let written = PageWritten {
             content,
@@ -597,10 +644,11 @@ impl<'e> Pass<'e> {
             resources,
         } = written;
         if !parts.is_empty() || resources.is_some() {
+            self.bytes += resources.as_ref().map_or(0, |dict| spelled(dict).len());
             let editor = &mut *self.editor;
             let named = self.named.get_or_insert_with(|| named_streams(editor));
             let to = (page, &content);
-            parts.write(editor, to, resources, named, &mut self.copies, applied);
+            self.bytes += parts.write(editor, to, resources, named, &mut self.copies, applied);
         }
     }
 
@@ -621,6 +669,7 @@ impl<'e> Pass<'e> {
         self.every_page(|pass, index, page| {
             let mut filter = make();
             let made = pass.filtered(index, reads_state, &mut filter);
+            let made = made.and_then(|made| pass.has_room(made.2.bytes()).map(|()| made));
             let refused = made.as_ref().err().cloned();
             // What a page refused shares is for it what it was.
             let (content, parts) = match made {
@@ -664,12 +713,13 @@ impl<'e> Pass<'e> {
                         outcomes: Vec::new(),
                         known: HashMap::new(),
                     });
-                    of.comes_to(parts.take(place), (page, place));
+                    self.bytes += of.comes_to(parts.take(place), (page, place));
                 }
             }
             if !parts.is_empty() || resources.is_some() {
+                self.bytes += resources.as_ref().map_or(0, |dict| spelled(dict).len());
                 let (editor, copies) = (&mut *self.editor, &mut self.copies);
-                parts.write(
+                self.bytes += parts.write(
                     editor,
                     (page, &content),
                     resources,
@@ -815,6 +865,7 @@ impl<'e> Pass<'e> {
     ) -> Result<Applied, FilterError> {
         let mut applied = Applied::default();
         if let Some(data) = self.filtered_stream(stream, reads_state, filter)? {
+            self.takes(data.len())?;
             self.put(stream, data);
             applied.written.push(stream);
         }
@@ -902,4 +953,138 @@ fn joined(streams: Vec<ObjRef>, mut read: impl FnMut(ObjRef) -> Option<Vec<u8>>)
         joined.parts.push((part, span));
     }
     joined
+}
+
+/// What the tests of the pipeline and of what runs on it build their documents with.
+#[cfg(test)]
+pub(crate) mod tests_support {
+    use super::*;
+
+    /// The document of `objects`, which are written as they are from 1 on.
+    pub(crate) fn stated(objects: &[String]) -> Arc<CosDocument> {
+        let mut file = String::from("%PDF-1.7\n");
+        for (num, object) in (1..).zip(objects) {
+            file += &format!("{num} 0 obj\n{object}\nendobj\n");
+        }
+        let size = objects.len() + 1;
+        file += &format!("trailer\n<< /Size {size} /Root 1 0 R >>\n%%EOF\n");
+        Arc::new(CosDocument::open(file.into_bytes()).expect("it opens"))
+    }
+
+    /// A document of a page for each of `pages`, which draws those of `streams` it names by
+    /// their places, and the objects that they are.
+    pub(crate) fn drawing(pages: &[&[usize]], streams: &[&str]) -> (DocumentEditor, Vec<ObjRef>) {
+        let first = 3 + pages.len();
+        let kids: Vec<String> = (3..first).map(|num| format!("{num} 0 R")).collect();
+        let mut objects = vec![
+            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+            format!(
+                "<< /Type /Pages /Count {} /Kids [{}] /MediaBox [0 0 100 100] >>",
+                kids.len(),
+                kids.join(" ")
+            ),
+        ];
+        for page in pages {
+            let named = page.iter().map(|place| format!("{} 0 R", first + place));
+            let named: Vec<String> = named.collect();
+            objects.push(format!(
+                "<< /Type /Page /Parent 2 0 R /Contents [{}] >>",
+                named.join(" ")
+            ));
+        }
+        for content in streams {
+            let length = content.len();
+            objects.push(format!(
+                "<< /Length {length} >>\nstream\n{content}\nendstream"
+            ));
+        }
+        let placed = (first..).take(streams.len());
+        let placed = placed.map(|num| ObjRef::new(u32::try_from(num).expect("a number"), 0));
+        (DocumentEditor::new(stated(&objects)), placed.collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tests_support::drawing;
+    use super::*;
+
+    /// Has as many bytes stand for each `n` as it says.
+    struct Grows(usize);
+
+    impl Filter for Grows {
+        fn operation(
+            &mut self,
+            operation: &Operation<'_>,
+            _: Option<&GraphicsState>,
+            edits: &mut Edits,
+        ) {
+            if operation.operator == b"n" {
+                edits.write_with(|out| out.resize(out.len() + self.0, b' '));
+            }
+        }
+    }
+
+    /// Four pages that draw one stream, each after one of its own.
+    const PAGES: [&[usize]; 4] = [&[0, 4], &[1, 4], &[2, 4], &[3, 4]];
+    const STREAMS: [&str; 5] = ["0 g", "1 g", "2 g", "3 g", "n"];
+
+    /// **What a run over every page writes in all is bounded** ([`MAX_DRAWN_BYTES`]), and a
+    /// page past that stays as it was: a page is a few bytes of a file that has one stream
+    /// come to something else for each. What comes to the same for several counts once.
+    #[test]
+    fn a_run_over_every_page_writes_no_more_than_may_be() {
+        let ran = |each: &dyn Fn(usize) -> usize| {
+            let (mut editor, streams) = drawing(&PAGES, &STREAMS);
+            let mut count = 0;
+            let make = || {
+                count += 1;
+                Grows(each(count))
+            };
+            let mut stands = Vec::new();
+            let done = |_: ObjRef, _: &Grows, let_through: Result<(), FilterError>| {
+                stands.push(let_through.is_ok());
+            };
+            let mut pass = Pass::new(&mut editor).within(2_500);
+            let applied = pass.filter_every_page(false, make, done);
+            let pages = editor.page_refs();
+            let lengths = pages.iter().map(|page| contents_of(&editor, *page).bytes);
+            let lengths: Vec<usize> = lengths.map(|bytes| bytes.len()).collect();
+            let of_all = applied.written == [streams[4]];
+            (stands, lengths, of_all)
+        };
+        // With its own stream, and a line feed after each.
+        let own = "0 g".len() + 2;
+        let alike = ran(&|_| 1_000);
+        assert_eq!(alike, (vec![true; 4], vec![own + 1_000; 4], true));
+        let (stands, lengths, _) = ran(&|count| 1_000 + count);
+        assert_eq!(stands, [true, true, false, false]);
+        assert_eq!(lengths, [own + 1_001, own + 1_002, own + 1, own + 1]);
+    }
+
+    /// So is what a caller's [`Pass`] does, a page or a stream at a time.
+    #[test]
+    fn a_pass_writes_no_more_than_may_be() {
+        let (mut editor, streams) = drawing(&PAGES, &STREAMS);
+        let mut pass = Pass::new(&mut editor).within(2_500);
+        for page in 0..3 {
+            let applied = pass.filter_page(page, false, &mut Grows(1_000));
+            assert!(applied.is_ok(), "they come to one copy");
+        }
+        let refused = |applied: Result<Applied, FilterError>| match applied {
+            Err(FilterError::TooLarge { bytes }) => bytes,
+            other => panic!("{other:?}"),
+        };
+        let page = pass.filter_page(3, false, &mut Grows(1_600));
+        assert_eq!(refused(page), 2_600);
+        let shared = streams[4];
+        let stream = pass.filter_stream(shared, false, &mut Grows(1_501));
+        assert_eq!(refused(stream), 2_501);
+        assert_eq!(
+            pass.editor().stream_bytes(shared).as_deref(),
+            Some(&b"n"[..])
+        );
+        let stream = pass.filter_stream(shared, false, &mut Grows(1_500));
+        assert_eq!(stream.expect("it fits").written, [shared]);
+    }
 }

@@ -7,6 +7,7 @@
 //! distance on the page, coordinates are rounded by it first, as far as it is known how
 //! large the stream is drawn ([`Sizes`]).
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -37,7 +38,8 @@ pub struct ContentReport {
     /// than their pages say. A filter does not read them whole, they are something else
     /// besides, or they come out as different things for different pages; or they would be
     /// changed in more places than are told apart
-    /// ([`tinker_pdf_content::filter::MAX_PLACES`]).
+    /// ([`tinker_pdf_content::filter::MAX_PLACES`]), or are past what a run over a document
+    /// may hold ([`crate::content_filter::MAX_DRAWN_BYTES`]).
     pub kept: Vec<ObjRef>,
 }
 
@@ -67,12 +69,16 @@ pub(crate) fn apply(
     options: &WriteOptions,
     work: Option<&Arc<Work>>,
 ) -> ContentReport {
+    run(Pass::counting(editor, work.cloned()), within, options)
+}
+
+/// [`apply`] by `pass`.
+fn run(mut pass: Pass<'_>, within: Option<f64>, options: &WriteOptions) -> ContentReport {
     let coding = match options.mode {
         WriteMode::Rewrite => options.coding,
         // An update is written with no extension's.
         WriteMode::Incremental => StreamCoding::Flate,
     };
-    let mut pass = Pass::counting(editor, work.cloned());
     let within = within.filter(|within| *within > 0.0 && within.is_finite());
     // Before anything is written.
     let rounding = within.and_then(|within| Some((within, Sizes::of(&mut pass)?)));
@@ -121,12 +127,20 @@ impl Codes for Named {
 }
 
 /// What a stream comes to, each `None` where that is what it was.
-#[derive(Clone, Default)]
+#[derive(Default)]
 struct Made {
     /// With every number as it was.
     exact: Option<Vec<u8>>,
     /// With its coordinates rounded, where they are.
     rounded: Option<Vec<u8>>,
+}
+
+impl Made {
+    /// How many bytes it is.
+    fn bytes(&self) -> usize {
+        let each = [&self.exact, &self.rounded].into_iter().flatten();
+        each.map(Vec::len).sum()
+    }
 }
 
 /// What a stream that several pages draw comes to: only what it does for all of them.
@@ -140,6 +154,7 @@ impl Minifying<'_> {
     /// `named` counts.
     fn pages(&mut self, named: &HashMap<u32, usize>) {
         let mut shared: BTreeMap<u32, Shared> = BTreeMap::new();
+        let mut held = 0;
         let mut read = HashSet::new();
         for index in 0..self.pass.editor().page_count() {
             // A page may stand in the document twice.
@@ -164,22 +179,31 @@ impl Minifying<'_> {
                     self.put_content(stream, made);
                     continue;
                 }
-                let known = shared.entry(stream.num).or_insert_with(|| Shared {
-                    stream,
-                    made: made.clone(),
-                });
-                // Another page may have it end what a stream before it began, or name
-                // another font by the same name.
-                known
-                    .made
-                    .exact
-                    .take_if(|known| made.exact.as_ref() != Some(known));
-                known
-                    .made
-                    .rounded
-                    .take_if(|known| made.rounded.as_ref() != Some(known));
+                match shared.entry(stream.num) {
+                    // Held until every page is read.
+                    Entry::Vacant(entry) => {
+                        let made = match self.pass.takes(made.bytes()) {
+                            Ok(()) => made,
+                            Err(_) => Made::default(),
+                        };
+                        held += made.bytes();
+                        entry.insert(Shared { stream, made });
+                    }
+                    // Another page may have it end what a stream before it began, or name
+                    // another font by the same name.
+                    Entry::Occupied(mut known) => {
+                        let known = &mut known.get_mut().made;
+                        known
+                            .exact
+                            .take_if(|known| made.exact.as_ref() != Some(known));
+                        known
+                            .rounded
+                            .take_if(|known| made.rounded.as_ref() != Some(known));
+                    }
+                }
             }
         }
+        self.pass.gives_back(held);
         for Shared { stream, made } in shared.into_values() {
             self.put_content(stream, made);
         }
@@ -271,7 +295,9 @@ impl Minifying<'_> {
     fn put(&mut self, stream: ObjRef, made: Made) {
         let made = self.pass.has_read_whole(stream).then_some(made);
         let editor = self.pass.editor();
-        match made.and_then(|made| in_fewer_bytes(editor, stream, made, self.coding)) {
+        let made = made.and_then(|made| in_fewer_bytes(editor, stream, made, self.coding));
+        let made = made.filter(|(data, _)| self.pass.takes(data.data.len()).is_ok());
+        match made {
             Some((data, minified)) => {
                 self.pass.editor_mut().put_stream_stated(stream, data);
                 self.report.minified.push(minified);
@@ -353,4 +379,30 @@ fn read(editor: &DocumentEditor, value: &Object) -> Option<Font> {
     let kind = editor.resolve_key(font, Name::SUBTYPE).as_name();
     let is_composite = kind == Some(editor.intern(b"Type0"));
     Some(is_composite.then(|| Arc::new(cos_font::read_in(editor, font))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::content_filter::tests_support::drawing;
+
+    /// What several pages draw is held until each of them is read: a stream past what a run
+    /// may hold in all stays as it was, and is among those that did.
+    #[test]
+    fn what_is_past_what_a_run_may_hold_is_kept() {
+        let line = "0.0 0 m 1.0 1 l S ".repeat(50);
+        let closed = line.replace('S', "s");
+        let streams = [&line[..], &closed];
+        let ran = |most: usize| {
+            let (mut editor, streams) = drawing(&[&[0, 1], &[0, 1]], &streams);
+            let pass = Pass::new(&mut editor).within(most);
+            let report = run(pass, None, &WriteOptions::default());
+            let minified = report.minified.iter().map(|minified| minified.stream);
+            (minified.collect::<Vec<_>>(), report.kept, streams)
+        };
+        let (minified, kept, streams) = ran(line.len());
+        assert_eq!((&minified[..], &kept[..]), (&streams[..1], &streams[1..]));
+        let (minified, kept, streams) = ran(4 * line.len());
+        assert_eq!((minified, kept), (streams, Vec::new()));
+    }
 }

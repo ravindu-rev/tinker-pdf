@@ -35,7 +35,9 @@ use tinker_pdf_content::{
     NestedSpending, Operation, PathSegment, Token, MAX_SAVED_STATES,
 };
 use tinker_pdf_cos::pages::{self as cos_pages, Contents};
-use tinker_pdf_cos::{CosDocument, Dict, Name, ObjRef, Object, Resolve, StreamData};
+use tinker_pdf_cos::{
+    CosDocument, Dict, EditCheckpoint, Name, ObjRef, Object, Resolve, StreamData,
+};
 use tinker_pdf_crypto::sha2::sha256;
 
 use super::borrowers::{Borrowers, Lent, ShownAs, What};
@@ -54,28 +56,30 @@ use crate::redact::{plain_stream_dict, show_instead};
 use crate::resources::{type3_procedures, Operation as Reading, PageResources};
 use crate::DocumentEditor;
 
-/// The most a run over everything a document draws may write, in bytes, all its
-/// streams together.
+/// The most a run over a document may write, in bytes, all its streams together: what a
+/// [`Pass`] filters, and what a rewriting makes of everything the document draws.
 ///
 /// One stream may write [`MAX_REPLACED_BYTES`] more than it held, and nothing bounds
 /// how many there are but the size of the file: a page is seventy bytes of it where
 /// it names the content of another, and is written for itself where its resources
-/// are others. A page that would pass this stays as it was with all it draws, and
-/// so does a stream that runs by itself; what comes after is written where it fits.
+/// are others, or what it draws before that is. Each stream that changes counts whole, and
+/// the resources that change with it. A page that would pass this stays as it was with all
+/// it draws, and so does a stream that runs by itself; what comes after is written where it
+/// fits. The copies of what it draws that keep it so may be as much again.
 ///
 /// | | Bytes written |
 /// | --- | --- |
-/// | The most any fixture in this repository writes | 17 218 |
+/// | The most any fixture in this repository writes | 29 239 |
 /// | A 200-page comic, whose pages show an image and no text | 0 |
 /// | A dense 200-page fixed document, 2 000 elements a page, each a glyph drawn as its outline | 256 000 000 |
 /// | A 300-page reflowable book, 2 500 glyphs a page, each drawn as its outline | 480 000 000 |
 /// | **This cap** | **1 GiB** |
 ///
 /// A glyph's outline is twenty segments, most of them curves of three points, and
-/// an operator that places it: 640 bytes. The fixtures' figure is a page of two Type 3
-/// fonts, whose glyphs are what their procedures draw; the test that fires the cap
-/// lowers it. What is no content, the samples of an image say, is not among it: the filter
-/// that has it be something else bounds that.
+/// an operator that places it: 640 bytes. The fixtures' figure is two pages of small
+/// squares, each cut to a box of its own; the tests that fire the cap lower it. What is no
+/// content, the samples of an image say, is not among it: the filter that has it be
+/// something else bounds that.
 pub const MAX_DRAWN_BYTES: usize = 16 * MAX_REPLACED_BYTES;
 
 /// How many saves may be open where one more is written: Annex C, and PDF/A with it,
@@ -358,6 +362,12 @@ impl Made {
         })
     }
 
+    /// How many bytes are written of it.
+    fn bytes(&self) -> usize {
+        let resources = self.resources.as_ref();
+        self.data.len() + resources.map_or(0, |resources| spelled(resources).len())
+    }
+
     fn key(&self) -> Key {
         self.is_changed.then(|| {
             let mut spelled = (self.added.len() as u64).to_le_bytes().to_vec();
@@ -393,9 +403,15 @@ pub(super) struct Versions {
     settled: usize,
     /// How often some of it was let go of.
     pub(super) let_go: usize,
-    /// How many bytes were written, and how many may be.
+    /// How many bytes were settled, how many the roots before this one came to, and how
+    /// many may be written in all.
     bytes: usize,
+    roots: usize,
     most: usize,
+    /// Whether the root that runs stays as it was ([`Versions::keeps`]).
+    stays: bool,
+    /// How many bytes there would have been where that was more than may be.
+    past: Option<usize>,
 }
 
 /// What draws the streams that a pass runs beside what it writes.
@@ -452,6 +468,18 @@ pub(super) enum Put {
     Object(Object),
     /// What one that is no content comes to.
     Another(Another),
+}
+
+impl Put {
+    /// How many bytes are written of it that count.
+    fn bytes(&self) -> usize {
+        match self {
+            Put::Made(made) => made.bytes(),
+            Put::Form(form, _) => spelled(&form.dict).len() + form.data.len(),
+            Put::Resources(resources) => spelled(resources).len(),
+            Put::Stream(_) | Put::Object(_) | Put::Another(_) => 0,
+        }
+    }
 }
 
 /// A stream that is run for itself.
@@ -523,7 +551,9 @@ impl Pass<'_> {
         faces: Option<&Arc<Faces>>,
         filter: &mut F,
     ) -> Result<Applied, FilterError> {
+        self.most = most;
         let view = self.view()?;
+        let before = self.editor.checkpoint();
         let mut applied = Applied::default();
         let mut nested = Nested::default();
         let (mut alone, mut named) = (Vec::new(), Vec::new());
@@ -607,7 +637,22 @@ impl Pass<'_> {
                 self.drawn_alone(&view, &reached, faces, filter, &mut versions, &mut applied);
             }
         }
-        Ok(applied)
+        self.ended(applied, versions.past, &before)
+    }
+
+    /// What was `applied` in a run; or that it wrote more than may be, `past` that, where
+    /// something would not draw what it drew then: the document is as it was `before`.
+    fn ended(
+        self,
+        applied: Applied,
+        past: Option<usize>,
+        before: &EditCheckpoint,
+    ) -> Result<Applied, FilterError> {
+        let Some(bytes) = past else {
+            return Ok(applied);
+        };
+        self.editor.restore(before);
+        Err(FilterError::TooLarge { bytes })
     }
 
     /// Has the annotations of each page show the copies that were made of their appearances.
@@ -633,6 +678,7 @@ impl Pass<'_> {
         };
         let page = self.editor.page_ref(index).ok_or(none)?;
         let view = self.view()?;
+        let before = self.editor.checkpoint();
         let mut applied = Applied::default();
         let mut alone = Nested::default().reached(self.editor, page);
         alone.retain(|reached| matches!(reached.way, Way::Cell | Way::Appearance));
@@ -660,7 +706,7 @@ impl Pass<'_> {
         let at = (&view, index, page);
         let written = self.drawn_page(at, faces, filter, &mut versions, &mut applied);
         self.write_page(page, written, &mut applied);
-        Ok(applied)
+        self.ended(applied, versions.past, &before)
     }
 
     /// Runs `filter` over the content of a page and what that draws, and writes
@@ -704,6 +750,7 @@ impl Pass<'_> {
         // Where that is refused the run was.
         let parts = PartsWritten::of(&content, &with).unwrap_or_default();
         let resources = scope.borrow().changed(self.editor);
+        let resources = resources.filter(|dict| versions.keeps(spelled(dict).len()));
         PageWritten {
             content,
             parts,
@@ -803,13 +850,14 @@ impl Pass<'_> {
         }
         match font.to {
             _ if !is_changed => {}
-            Some(object) => {
+            Some(object) if self.keeps(versions, spelled(&dict).len()) => {
                 if let Some(of) = font.object {
                     self.editor.record_copy(object, of);
                 }
                 self.editor.put_dict_stated(object, dict);
                 applied.written.push(object);
             }
+            Some(_) => {}
             None => {
                 versions.fonts.insert(spelled(&font.dict), dict);
                 // Some that name it may have been made.
@@ -885,11 +933,23 @@ impl Pass<'_> {
             None => to,
         };
         known.insert(key, to);
-        if let Some(made) = made.filter(|made| made.is_changed || to != stream) {
+        let made = made.filter(|made| made.is_changed || to != stream);
+        if let Some(made) = made.filter(|made| self.keeps(versions, made.bytes())) {
             put(self.editor, view, stream, to, made);
             applied.written.push(to);
         }
         (to, named)
+    }
+
+    /// Counts `more` bytes that are written of what runs by itself, where they may be
+    /// ([`Versions::keeps`]).
+    fn keeps(&mut self, versions: &mut Versions, more: usize) -> bool {
+        versions.roots = self.bytes;
+        let is_let = versions.keeps(more);
+        if is_let {
+            self.bytes = self.bytes.saturating_add(more);
+        }
+        is_let
     }
 
     /// Runs `filter` over `root` and what it draws, and writes each stream it
@@ -902,6 +962,7 @@ impl Pass<'_> {
         versions: &mut Versions,
         applied: &mut Applied,
     ) -> (Vec<Replacement>, SharedScope) {
+        versions.roots = self.bytes;
         let before = versions.mark();
         let mut ran = self.run_whole(view, root, filter, versions);
         ran.made = ran
@@ -918,7 +979,9 @@ impl Pass<'_> {
                 versions.forget(before);
                 // It stays as it was, whatever others have what it draws be.
                 let mut nothing = Nothing::default();
+                versions.stays = true;
                 let ran = self.run_whole(view, root, &mut nothing, versions);
+                versions.stays = false;
                 filter.stays(&nothing.draws);
                 (ran.draws, ran.made.unwrap_or_default(), ran.scope)
             }
@@ -1022,11 +1085,12 @@ impl Pass<'_> {
         let fits = |made: &Vec<Replacement>| {
             let taken: usize = made.iter().map(|one| one.span.len()).sum();
             let given: usize = made.iter().map(|one| one.with.len()).sum();
-            versions.bytes = versions.bytes.saturating_add(given);
             let length = root.content.len().saturating_sub(taken);
+            let length = length.saturating_add(given);
             let is_let = splice::check(root.content.len(), made).is_ok();
-            let is_run = spending.fits(length.saturating_add(given));
-            is_let && is_run && versions.bytes <= versions.most
+            // Of what changes all is written.
+            let written = if made.is_empty() { 0 } else { length };
+            is_let && spending.fits(length) && versions.has_room(written)
         };
         let made = running.edits.finish().ok();
         Ran {
@@ -1053,7 +1117,10 @@ impl Versions {
             settled: 0,
             let_go: 0,
             bytes: 0,
+            roots: 0,
             most,
+            stays: false,
+            past: None,
         }
     }
 
@@ -1088,6 +1155,32 @@ impl Versions {
         let lent = self.borrowers.read(editor, scopes, self.most);
         self.bytes = self.borrowers.copied();
         lent.map_err(|bytes| FilterError::TooLarge { bytes })
+    }
+
+    /// How many bytes there are with `more`.
+    fn with(&self, more: usize) -> usize {
+        self.bytes.saturating_add(self.roots).saturating_add(more)
+    }
+
+    /// Whether `more` bytes may be written of the root that runs: where not it is to stay as
+    /// it was.
+    fn has_room(&mut self, more: usize) -> bool {
+        match self.stays {
+            true => self.keeps(more),
+            false => more == 0 || self.with(more) <= self.most,
+        }
+    }
+
+    /// Whether `more` bytes may be written of what it takes that something draws what it
+    /// drew, once what it names is something else for others: as much again as of the rest.
+    /// Past that it would be drawn otherwise, and the run is refused ([`Pass::ended`]).
+    fn keeps(&mut self, more: usize) -> bool {
+        let bytes = self.with(more);
+        let is_let = more == 0 || bytes <= self.most.saturating_mul(2);
+        if !is_let {
+            self.past.get_or_insert(bytes);
+        }
+        is_let
     }
 
     /// What the names of `resources` stand for as they are: a Type 3 font written into
@@ -1167,22 +1260,22 @@ impl Versions {
         put: Option<Put>,
         draws: Vec<ObjRef>,
     ) -> bool {
-        let written = match &put {
-            Some(Put::Made(made)) => made.data.len(),
-            Some(Put::Form(form, _)) => form.data.len(),
-            _ => 0,
-        };
-        self.bytes = self.bytes.saturating_add(written);
+        let written = put.as_ref().map_or(0, Put::bytes);
+        let is_let = self.has_room(written);
+        if is_let {
+            self.bytes = self.bytes.saturating_add(written);
+        }
         let settled = Settled {
             at: self.settled,
             known,
             to,
-            put,
+            // What may not be written is not held.
+            put: put.filter(|_| is_let),
             draws,
         };
         self.settled += 1;
         self.waiting.insert(to.num, settled);
-        self.bytes <= self.most
+        is_let
     }
 
     /// What waits of what `draws` names, and of what that draws at any remove, in the
@@ -1720,8 +1813,8 @@ impl<F: DrawnFilter> Drawing<'_, F> {
         let to = self.editor.allocate();
         self.versions.flat.insert(key, to);
         let stated = Some(Put::Resources(stated));
-        self.versions
-            .settle(Known::Flat(key), to, stated, Vec::new());
+        let versions = &mut *self.versions;
+        self.is_over |= !versions.settle(Known::Flat(key), to, stated, Vec::new());
         to
     }
 
@@ -2084,6 +2177,7 @@ mod tests {
     use tinker_pdf_content::filter::Operations;
 
     use super::*;
+    use crate::content_filter::tests_support::{drawing, stated};
     use crate::subset::tests_support::written_support::authored;
     use crate::{DocumentBuilder, ImageData};
 
@@ -2189,6 +2283,151 @@ mod tests {
         assert_eq!(lengths[1..], [3, 3, 1002]);
     }
 
+    /// What stands for an operator, by how many pages were begun.
+    struct By<F>(F, usize);
+
+    impl<F: Fn(usize, &[u8], &mut Edits)> DrawnFilter for By<F> {
+        type Held = ();
+
+        fn begin(&mut self, _how: How, _around: Option<&mut Running<()>>) {}
+
+        fn operation(
+            &mut self,
+            at: &mut Running<()>,
+            its: &Operation<'_>,
+            _: &GraphicsState,
+            _: &mut Objects<'_>,
+        ) {
+            (self.0)(self.1, its.operator, &mut at.edits);
+        }
+
+        fn draws(&mut self, _at: &mut Running<()>, _drawn: Drawn<'_>) {}
+
+        fn ran(&mut self, _at: &mut Running<()>, _passed_over: bool) {}
+
+        fn ended(&mut self, (): (), _came_to: CameTo, _around: Option<&mut Running<()>>) {}
+
+        fn page(&mut self, _page: Option<&cos_pages::Page>) {
+            self.1 += 1;
+        }
+    }
+
+    /// **All of a stream counts that changes in part**, for all of it is written: of four
+    /// pages that draw one long stream, which comes to something else for each, two fit.
+    #[test]
+    fn a_stream_that_changes_in_part_counts_whole() {
+        let long = format!("{}n", "0 g ".repeat(300));
+        let each: &[usize] = &[0];
+        let (mut editor, _) = drawing(&[each; 4], &[&long]);
+        let mut filter = By(
+            |page: usize, operator: &[u8], edits: &mut Edits| {
+                if operator == b"n" {
+                    edits.write_with(|out| out.resize(out.len() + page, b' '));
+                }
+            },
+            0,
+        );
+        let ran = Pass::new(&mut editor).filter_drawn_within(2_500, None, &mut filter);
+        ran.expect("it runs");
+        let stays = |page: &ObjRef| contents_of(&editor, *page).bytes.ends_with(b"n\n");
+        let stay: Vec<bool> = editor.page_refs().iter().map(stays).collect();
+        assert_eq!(stay, [false, false, true, true]);
+    }
+
+    /// Two pages of `contents`, and `forms` that both name, F, G and so on.
+    fn two_pages(contents: [&str; 2], forms: &[&str]) -> DocumentEditor {
+        let stream = |entries: &str, content: &str| {
+            let length = content.len();
+            format!("<< {entries} /Length {length} >>\nstream\n{content}\nendstream")
+        };
+        let named = ('F'..).zip(7..).take(forms.len());
+        let named = named.map(|(name, num)| format!("/{name} {num} 0 R"));
+        let named = named.collect::<Vec<_>>().join(" ");
+        let page = |content: u32| {
+            format!(
+                "<< /Type /Page /Parent 2 0 R /Contents {content} 0 R /Resources << /XObject \
+                 << {named} >> >> >>"
+            )
+        };
+        let mut objects = vec![
+            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+            "<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>".to_owned(),
+            page(5),
+            page(6),
+        ];
+        objects.extend(contents.map(|content| stream("", content)));
+        let form = "/Subtype /Form /BBox [0 0 9 9]";
+        objects.extend(forms.iter().map(|content| stream(form, content)));
+        DocumentEditor::new(stated(&objects))
+    }
+
+    /// **A page that stays draws its forms as they were too**, though next to nothing more may
+    /// be written: what that takes may be as much again.
+    #[test]
+    fn a_page_past_what_may_be_written_draws_its_forms_as_they_were() {
+        let form = format!("{}n", "0 g ".repeat(100));
+        let mut editor = two_pages(["/F Do n", "/F Do n"], &[&form]);
+        let mut filter = By(
+            |_: usize, operator: &[u8], edits: &mut Edits| {
+                if operator == b"n" {
+                    edits.write_with(|out| out.resize(out.len() + 1_000, b' '));
+                }
+            },
+            0,
+        );
+        // A little more than what the first page and its form come to.
+        let most = 2_000 + form.len() + 200;
+        let ran = Pass::new(&mut editor).filter_drawn_within(most, None, &mut filter);
+        ran.expect("it runs");
+        let pages = editor.page_refs();
+        let stays = |page: &ObjRef| contents_of(&editor, *page).bytes.ends_with(b"n\n");
+        assert_eq!([stays(&pages[0]), stays(&pages[1])], [false, true]);
+        let drawn = |page: &ObjRef| {
+            let content = contents_of(&editor, *page).bytes;
+            let mut operations = Operations::new(&content);
+            let operation = operations.next_operation().expect("it draws the form");
+            let [Token::Name(name)] = operation.operands else {
+                panic!("{:?}", operation.operands);
+            };
+            let resources = editor.page_resources(*page).expect("its resources");
+            let named = resources.get(Name::XOBJECT).and_then(Object::as_dict);
+            let form = named.and_then(|named| named.get_ref(editor.intern(name)));
+            editor
+                .stream_bytes(form.expect("a form"))
+                .expect("its content")
+        };
+        assert!(drawn(&pages[0]).len() > 1_000);
+        assert_eq!(drawn(&pages[1]), form.as_bytes());
+    }
+
+    /// Where that takes more yet the run is refused, for a page would draw what a form is for
+    /// another; and nothing of it is written.
+    #[test]
+    fn a_page_that_cannot_stay_is_an_error() {
+        let long = "0 g ".repeat(250);
+        let forms = [&long[..]; 3];
+        let ran = |second: &str| {
+            let mut editor = two_pages(["/F Do /G Do /H Do", second], &forms);
+            let mut filter = By(
+                |_: usize, operator: &[u8], edits: &mut Edits| match operator {
+                    b"g" => edits.remove(),
+                    b"n" => edits.write_with(|out| out.resize(out.len() + 2_000, b' ')),
+                    _ => {}
+                },
+                0,
+            );
+            let ran = Pass::new(&mut editor).filter_drawn_within(1_100, None, &mut filter);
+            (ran.map(|applied| applied.written.len()), editor.is_dirty())
+        };
+        assert_eq!(ran("/F Do /G Do /H Do"), (Ok(3), true));
+        let (refused, is_dirty) = ran("/F Do /G Do /H Do n");
+        assert!(!is_dirty);
+        assert!(
+            matches!(refused, Err(FilterError::TooLarge { bytes }) if bytes > 2_200),
+            "{refused:?}"
+        );
+    }
+
     /// **And it draws what it drew** where that is something else for another page: an image
     /// is there as it was in a copy, one for all that have it so, and the filter hears of it.
     #[test]
@@ -2246,17 +2485,6 @@ mod tests {
             assert!(count > 1);
         }
         assert_eq!(images.len(), 2);
-    }
-
-    /// The file of `objects`, which are written as they are from 1 on.
-    fn stated(objects: &[String]) -> Arc<CosDocument> {
-        let mut file = String::from("%PDF-1.7\n");
-        for (num, object) in (1..).zip(objects) {
-            file += &format!("{num} 0 obj\n{object}\nendobj\n");
-        }
-        let size = objects.len() + 1;
-        file += &format!("trailer\n<< /Size {size} /Root 1 0 R >>\n%%EOF\n");
-        Arc::new(CosDocument::open(file.into_bytes()).expect("it opens"))
     }
 
     /// The same of its shadings, whatever names one: the resources, a pattern that is an

@@ -835,8 +835,9 @@ one in a save that compresses nothing. `Saved::content` is a `ContentOutcome`:
 in an update, which appends (7.5.6). The report names each stream written anew
 with how many bytes the file has of it and would have had (`MinifiedStream`),
 and in `kept` each that stays as it was: one that is no shorter, one a filter
-does not read whole or would change in more places than it may
-([editing](editing.md), "Filtering a page's operators"), one of a page's that says it
+does not read whole or may not change as much
+([editing](editing.md), "Filtering a page's operators"), one past the 1 GiB that a run
+may hold (`what_is_past_what_a_run_may_hold_is_kept`), one of a page's that says it
 is an XObject besides, and one
 that several pages draw and that comes to something else for each, whose fonts
 split its strings otherwise or whose operators begin in another stream. What

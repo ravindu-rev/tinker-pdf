@@ -22,9 +22,9 @@
 //! `MAX_REPLACED_BYTES` lets one stream grow by, a file may ask for once a page,
 //! and a page costs it a few bytes where it draws the content of another. Past the
 //! cap a page is left as it was, with what it draws, and said to be; the rest are
-//! written. The firing test lowers it; the `fixtures` is a page of two Type 3 fonts
-//! whose glyphs are drawn by what their procedures hold, and the yardsticks are pages
-//! of nothing but glyphs, each drawn as its outline.
+//! written. The firing test lowers it; the `fixtures` is two pages of small squares, each
+//! cut to a box of its own, and the yardsticks are pages of nothing but glyphs, each
+//! drawn as its outline.
 //!
 //! *Amended, 3D artwork (AN-11a.2, AN-11a.3).* **Three more rows.** `MAX_INSTANCES` is
 //! the places a scene's nodes are listed at: a node stands once for each way to
@@ -3793,7 +3793,7 @@ fn ledger() -> Vec<Bound> {
             name: "MAX_DRAWN_BYTES",
             cap: MAX_DRAWN_BYTES as u128,
             published: "1 GiB",
-            fixtures: 17_218,
+            fixtures: 29_239,
             // A page of it shows an image and no text.
             comic: 0,
             // Two hundred pages whose two thousand elements are all glyphs.
