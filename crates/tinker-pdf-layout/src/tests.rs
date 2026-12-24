@@ -2518,6 +2518,96 @@ fn clearance_does_not_let_the_margins_it_sits_between_collapse() {
     conserved(&tree, &laid);
 }
 
+/// Which page the run reading `body` is on, and the top of the line box it is
+/// on.
+fn page_and_top(laid: &Layout, body: &str) -> (usize, f64) {
+    for (page, laid) in laid.pages.iter().enumerate() {
+        if let Some(run) = laid.runs.iter().find(|run| run.text == body) {
+            return (page, run.y - BASELINE);
+        }
+    }
+    panic!("no run reads {body:?}");
+}
+
+/// `lead` lines, a float and `over` beside it, each word of either on a line of
+/// its own, and under the float a cleared box reading `x`.
+fn over_clearance(
+    lead: usize,
+    float: &str,
+    (over, after): (&str, PageBreak),
+    before: PageBreak,
+) -> BoxNode {
+    let mut upper = block();
+    upper.margin.left = px(20.0);
+    upper.width = Size::Length(LengthPercentage::Px(20.0));
+    upper.page_break_after = after;
+    let mut cleared = block();
+    cleared.clear = Clear::Left;
+    cleared.page_break_before = before;
+    let mut children: Vec<BoxNode> = (0..lead).map(|_| para("a")).collect();
+    children.push(float_box(Float::Left, 20.0, float));
+    children.push(BoxNode::element(upper, vec![text(over)]));
+    children.push(BoxNode::element(cleared, vec![text("x")]));
+    BoxNode::element(block(), children)
+}
+
+/// **The margins over and under clearance are one place to break** (§13.3.3):
+/// a box that is not to be parted from the one after it is not parted from it
+/// there either, whichever of the two says so.
+#[test]
+fn clearance_does_not_part_what_a_page_break_would_not() {
+    // Three lines and then a float of two, beside a heading: what is under it is
+    // the first thing that this page has no room for.
+    let heading = |after| {
+        let laid = run(
+            &over_clearance(3, "F G", ("h", after), PageBreak::Auto),
+            300.0,
+            60.0,
+        );
+        (page_and_top(&laid, "h").0, page_and_top(&laid, "x"))
+    };
+    assert_eq!(heading(PageBreak::Auto), (0, (1, 0.0)));
+    assert_eq!(heading(PageBreak::Avoid), (1, (1, 24.0)), "a heading alone");
+
+    // A float that goes past the page's end, so that the page would end over the
+    // clearance.
+    let upper = |before| {
+        let laid = run(
+            &over_clearance(3, "F G H I J", ("h i j", PageBreak::Auto), before),
+            300.0,
+            84.0,
+        );
+        (page_and_top(&laid, "h").0, page_and_top(&laid, "x"))
+    };
+    assert_eq!(upper(PageBreak::Auto), (0, (1, 24.0)));
+    assert_eq!(upper(PageBreak::Avoid), (1, (1, 60.0)));
+}
+
+/// **What two boxes with clearance between them force, they force once**
+/// (§13.3.3), and the page after begins with the box that had the clearance: it is
+/// past the floats of the page before without any (§9.5.2).
+#[test]
+fn a_page_break_is_forced_once_at_clearance() {
+    use PageBreak::{Always, Auto};
+    for (after, before) in [(Always, Auto), (Auto, Always), (Always, Always)] {
+        let tree = over_clearance(1, "F G", ("h", after), before);
+        let laid = run(&tree, 300.0, 400.0);
+        assert_eq!(laid.pages.len(), 2, "{after:?}, {before:?}");
+        assert_eq!(page_and_top(&laid, "h"), (0, 12.0));
+        assert_eq!(page_and_top(&laid, "x"), (1, 0.0), "{after:?}, {before:?}");
+        conserved(&tree, &laid);
+
+        // Where the float goes on to the next page the box is under the rest of it,
+        // and on that page.
+        let tree = over_clearance(0, "F G H I J", ("h i j", after), before);
+        let laid = run(&tree, 300.0, 48.0);
+        assert_eq!(laid.pages.len(), 2, "{after:?}, {before:?}");
+        assert_eq!(page_and_top(&laid, "J").0, 1);
+        assert_eq!(page_and_top(&laid, "x"), (1, 24.0), "{after:?}, {before:?}");
+        conserved(&tree, &laid);
+    }
+}
+
 /// §9.5: a line box is shortened beside a float and **restored below it**.
 ///
 /// The second half is what a build that only narrows the first line gets

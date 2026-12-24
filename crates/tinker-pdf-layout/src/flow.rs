@@ -251,6 +251,11 @@ pub(crate) struct MarginBreak {
     /// has what rules A and B say of that ([`Builder::commit_margin`]), and a
     /// break in it is in both.
     pub ends_rows: bool,
+    /// Whether clearance (§9.5.2) is under this, between it and the margin of the
+    /// box that has it ([`Builder::clear_by`]). The boxes over the clearance and that
+    /// one meet at both, so rule A asks all of them at each. What they force, they
+    /// force once: under the clearance, which nothing is above on a page of its own.
+    pub cleared: bool,
 }
 
 impl MarginBreak {
@@ -263,6 +268,7 @@ impl MarginBreak {
             allowed_by_a: true,
             allowed_by_b: !inside,
             ends_rows: false,
+            cleared: false,
         };
         for value in breaks {
             place.meet(value);
@@ -1649,6 +1655,13 @@ impl<M: Metrics> Builder<'_, M> {
     /// (`css-break-3` §3.1.1), which is before the edges of all the boxes that it is
     /// the first thing in. So it is with a last child ([`Builder::commit_last`]).
     fn commit_margin(&mut self) -> Option<usize> {
+        self.commit(false)
+    }
+
+    /// [`Builder::commit_margin`], and where the margins are `cleared`, over
+    /// clearance, what is said of a break there is kept for the margin under it
+    /// ([`MarginBreak::cleared`]).
+    fn commit(&mut self, cleared: bool) -> Option<usize> {
         let items = self.flow.items.len();
         let opened = self.opened.filter(|opened| opened.items == items);
         let over = opened.and_then(|opened| opened.over);
@@ -1665,13 +1678,22 @@ impl<M: Metrics> Builder<'_, M> {
         let place = match between {
             true => {
                 let values = pending.breaks.iter().map(|(_, value)| *value);
-                MarginBreak::of(values, pending.avoided_inside())
+                MarginBreak {
+                    cleared,
+                    ..MarginBreak::of(values, pending.avoided_inside())
+                }
             }
             false => MarginBreak::default(),
         };
         let inside = self.inside_open();
         self.emit(pending.value(), ItemKind::Margin(place), inside);
         self.end_rows_at(items);
+        for (_, value) in &pending.breaks {
+            self.meet_over_clearance(items, *value);
+        }
+        if cleared {
+            self.pending.breaks = pending.breaks;
+        }
         match between {
             true => Some(items),
             false => over,
@@ -1712,6 +1734,25 @@ impl<M: Metrics> Builder<'_, M> {
             place.meet(value);
         }
         self.end_rows_at(at);
+        self.meet_over_clearance(at, value);
+    }
+
+    /// Has a break value that is met at the margin `at` meet the others at the one over
+    /// the clearance that `at` is under, where it is ([`MarginBreak::cleared`]).
+    fn meet_over_clearance(&mut self, at: usize, value: PageBreak) {
+        let Some(over) = at.checked_sub(2) else {
+            return;
+        };
+        if let Some(Item {
+            kind: ItemKind::Margin(place),
+            ..
+        }) = self.flow.items.get_mut(over)
+        {
+            if place.cleared {
+                place.meet(value);
+                self.end_rows_at(over);
+            }
+        }
     }
 
     /// Has the spacing under a table's last row, where the margin `at` follows it, say
@@ -2339,33 +2380,25 @@ impl<M: Metrics> Builder<'_, M> {
     /// the width its containing block gives it and starts below the floats it
     /// would have overlapped. A float that only begins below the box's top
     /// edge is not looked for, since this box's height is not known yet.
+    ///
+    /// Returns where the floats end that the box is to be under.
     #[inline(never)]
-    fn clear_beside_floats(
+    fn beside_floats(
         &mut self,
         left: f64,
         width: f64,
         margin_top: f64,
-    ) -> Result<(), Refusal> {
+    ) -> Result<Option<f64>, Refusal> {
         if self.floats.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         self.budget.spend_layout(self.floats.len())?;
         let top = self.cursor() + margin_top;
         let (lo, hi) = self.floats.band(top, top + 1.0, left, left + width);
         if lo <= left + EPSILON && hi >= left + width - EPSILON {
-            return Ok(());
+            return Ok(None);
         }
-        let Some(bottom) = self.floats.clearance_bottom(Clear::Both) else {
-            return Ok(());
-        };
-        let clearance = bottom - top;
-        if clearance <= 0.0 {
-            return Ok(());
-        }
-        let inside = self.inside_open();
-        self.commit_margin();
-        self.emit(clearance, ItemKind::Edge, inside);
-        Ok(())
+        Ok(self.floats.clearance_bottom(Clear::Both))
     }
 
     /// **The content past a clipping box's used height, taken back out of the
@@ -3300,9 +3333,9 @@ impl<M: Metrics> Builder<'_, M> {
     /// the distance to the margin instead would let the next box's margin
     /// collapse it away again.
     ///
-    /// A scroll container is cleared a second time, past the floats its border
-    /// box would overlap: see [`Builder::clear_beside_floats`]. The two are
-    /// one call from [`Builder::block`] for that function's frame.
+    /// A scroll container is under the floats its border box would overlap too:
+    /// see [`Builder::beside_floats`]. The two are one call from
+    /// [`Builder::block`] for that function's frame.
     fn clear(
         &mut self,
         style: &Consumed,
@@ -3311,28 +3344,40 @@ impl<M: Metrics> Builder<'_, M> {
         left: f64,
         width: f64,
     ) -> Result<(), Refusal> {
+        let mut bottom = None;
         if contained {
-            self.clear_beside_floats(left, width, margin_top)?;
+            bottom = self.beside_floats(left, width, margin_top)?;
         }
-        if style.clear == Clear::None {
-            return Ok(());
-        }
-        self.budget.spend_layout(self.floats.len())?;
-        let Some(bottom) = self.floats.clearance_bottom(style.clear) else {
-            // Nothing on those sides is floated, so there is nothing to clear
+        if style.clear != Clear::None {
+            self.budget.spend_layout(self.floats.len())?;
+            // Where nothing on those sides is floated, there is nothing to clear
             // and nothing to say: `clear` on a book's every `<hr>` is not a
             // fidelity gap and a warning about it would drown the ones that
             // are.
-            return Ok(());
-        };
-        let clearance = bottom - (self.cursor() + margin_top);
+            let named = self.floats.clearance_bottom(style.clear);
+            bottom = named.map_or(bottom, |named| {
+                Some(bottom.map_or(named, |bottom| bottom.max(named)))
+            });
+        }
+        if let Some(bottom) = bottom {
+            self.clear_by(bottom - (self.cursor() + margin_top));
+        }
+        Ok(())
+    }
+
+    /// Clearance of a height, under the margins that are standing here.
+    ///
+    /// **The margin over it and the one under it are one margin to a page break**
+    /// (§13.3.3): the box over it and the box that has it meet there, with nothing of
+    /// either between them. A page that ends in it leaves the floats behind, and the box
+    /// is past them at the top of the next one without any (§9.5.2).
+    fn clear_by(&mut self, clearance: f64) {
         if clearance <= 0.0 {
-            return Ok(());
+            return;
         }
         let inside = self.inside_open();
-        self.commit_margin();
+        self.commit(true);
         self.emit(clearance, ItemKind::Edge, inside);
-        Ok(())
     }
 
     /// One floated box: §9.5.1's placement, and its content in a formatting

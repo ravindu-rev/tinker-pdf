@@ -382,13 +382,9 @@ fn span<'a>(
             // infinite fragmentainer above cannot express this one -- a forced
             // break is a cut nothing overflowed into -- so it is the single
             // place the flag is read.
-            if index > cursor && paginate {
-                if let ItemKind::Margin(margin) = &flow.items[index].kind {
-                    if margin.forced {
-                        forced_at = Some(index);
-                        break;
-                    }
-                }
+            if index > cursor && paginate && forces(flow, cursor, index) {
+                forced_at = Some(index);
+                break;
             }
             if flow.items[index].y + flow.items[index].height > limit + EPSILON {
                 if let ItemKind::Margin(margin) = &flow.items[index].kind {
@@ -934,6 +930,22 @@ fn beside(
             out,
         );
     }
+}
+
+/// Whether the page that begins with the item `start` has to end at the item `index`.
+///
+/// What the boxes over clearance and the one that has it force is forced under it
+/// ([`crate::flow::MarginBreak::cleared`]): the page after begins with that box, and not
+/// with room for floats that are on the page before. Where they go on, and a page ends
+/// over the clearance to begin with it, that end is the one they force.
+fn forces(flow: &Flow, start: usize, index: usize) -> bool {
+    let margin = |at: usize| match flow.items.get(at).map(|item| &item.kind) {
+        Some(ItemKind::Margin(margin)) => Some(margin),
+        _ => None,
+    };
+    let over = index.checked_sub(2).and_then(margin);
+    let is_done = over.is_some_and(|over| over.cleared) && start + 1 == index;
+    margin(index).is_some_and(|margin| margin.forced && !margin.cleared && !is_done)
 }
 
 /// The best permitted cut at or before `overflow`, relaxing §13.3.3's rules in
