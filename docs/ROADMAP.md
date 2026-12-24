@@ -210,13 +210,11 @@ FT-27.1, FT-27.2, FT-27.3, FT-28.1, FT-28.2, FT-28.3, FT-28.4, FT-28.5,
 FT-28.6, FT-29.1, FT-29.2, FT-29.3, FT-29.4, FT-29.5, FT-29.6, FT-29.7,
 FT-29.8, FT-29.9.
 
-701–800: FT-33.1, FT-33.2, FT-33.3, FT-35.1, FT-36.1, FT-36.2, FT-37.1,
-ED-02.15, ED-02.16a.
+701–800: FT-33.1, FT-33.2, FT-33.3, FT-35.1, FT-36.1, FT-36.2, FT-37.1.
 
-801–900: ED-19.1, ED-19.2, ED-19.3, ED-20.1, ED-21.1, ED-21.2, ED-21.3,
-ED-23.1, ED-23.2, ED-23.3, ED-23.4, ED-23.5, ED-24.2, ED-24.3, ED-24.4,
-ED-24.5, ED-24.6, ED-29.1, ED-29.2, ED-29.3, ED-29.4, ED-32.1, ED-32.2,
-ED-32.3.
+801–900: ED-19.1, ED-19.2, ED-19.3, ED-21.1, ED-21.2, ED-21.3, ED-23.1,
+ED-23.2, ED-23.3, ED-23.4, ED-23.5, ED-24.3, ED-24.4, ED-24.5, ED-24.6,
+ED-29.1, ED-29.2, ED-29.3, ED-29.4, ED-32.1, ED-32.2, ED-32.3.
 
 901–1000: ED-35.1, ED-35.2, ED-35.3, ED-35.4, ED-36a.1, ED-36a.2, ED-36b.1,
 ED-36b.2, ED-36b.3, ED-36a.3, ED-36c.1, ED-36c.2, ED-36d.1, ED-36d.2, ED-36d.3,
@@ -240,7 +238,8 @@ correctness (ruling 24). Then the long proofs, several lanes at once:
 MS-18.2, K-06.2, K-02.5, MS-13.2, MS-13.3, MS-13.4, MS-13.5b, K-04.12,
 RC-20.16, FT-01.7, FT-01.12, FT-11.10, FT-14.9, FT-30.7, FT-30.9, FT-31.2,
 FT-31.3, ED-04.5b, ED-25.5, ED-38.4, ED-44.7, AN-01.2, K-04.11b, MS-22.2b,
-MS-25.2b, MS-27.2b, K-05.3b, RC-01.9b, ED-01.7b, ED-01.17b, ED-51.1b.
+MS-25.2b, MS-27.2b, K-05.3b, RC-01.9b, ED-01.7b, ED-01.17b, ED-02.15b,
+ED-51.1b.
 
 Then the timing runs, on the named machine with nothing else running:
 
