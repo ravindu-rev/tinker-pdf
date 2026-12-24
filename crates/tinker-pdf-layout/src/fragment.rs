@@ -371,6 +371,9 @@ fn span<'a>(
         let limit = origin + fragmentainer;
         let mut forced_at = None;
         let mut overflow_at = None;
+        // The first margin beyond the page that is between a box's edge and what is in
+        // it. It is nothing to end the page for: what comes after it says.
+        let mut beyond = None;
         for index in seen.max(cursor)..flow.items.len() {
             // §13.3.1's forced break, which an unpaginated flow has nowhere
             // to take: RS §8.1 makes a pre-paginated document one page per
@@ -388,6 +391,12 @@ fn span<'a>(
                 }
             }
             if flow.items[index].y + flow.items[index].height > limit + EPSILON {
+                if let ItemKind::Margin(margin) = &flow.items[index].kind {
+                    if index > cursor && !margin.is_place() {
+                        beyond = beyond.or(Some(index));
+                        continue;
+                    }
+                }
                 overflow_at = Some(index);
                 break;
             }
@@ -511,9 +520,10 @@ fn span<'a>(
                     },
                     (None, Some(at)) => choose(flow, cursor, at, warnings),
                 };
-                let last = &flow.items[cut.end - 1];
+                let end = beyond.map_or(cut.end, |at| cut.end.min(at));
+                let last = &flow.items[end - 1];
                 Ending {
-                    end: cut.end,
+                    end,
                     // The band at `cursor`, if there is one being cut, finishes
                     // on this page: `drawn` is where its remainder starts and
                     // there is nothing below it left to clip.

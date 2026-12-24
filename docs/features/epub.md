@@ -106,10 +106,12 @@ resolution, `rowspan` clamped; `css-flexbox-1`'s line algorithm with
 grow/shrink freeze-and-redistribute and `order`, and `inline-flex` as an
 atomic inline-level box whose inside is that layout and whose baseline is its
 first (§8.5); §13.3 fragmentation rules A–D with the spec's own escape, between
-two rows of a table as between two blocks — the values of both and of the groups
-that begin and end there, those over the first row and under the last meeting the
-table's own (`css-break-3` §3.1.1), and no break where a cell spans both, which
-`Warning::BreakAcrossARowspan` counts where one is forced;
+two blocks and not between a box's edge and the first or the last child in it, whose
+values meet the box's own (`css-break-3` §3.1.1), and between two rows of a table as
+between two blocks — the values of both and of the groups that begin and end there,
+those over the first row and under the last meeting the table's own, and no break
+where a cell spans both, which `Warning::BreakAcrossARowspan` counts where one is
+forced;
 `page-break-*`, `orphans`, `widows`, and `css-break-3`'s `break-before`,
 `break-after` and `break-inside`, which §3.4 makes the same three properties
 under their modern names — `break-before: page` is `page-break-before:

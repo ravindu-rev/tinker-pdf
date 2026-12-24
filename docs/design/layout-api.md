@@ -123,9 +123,12 @@ made smaller to fit where the box allows that.
 ### Pagination
 
 A page ends where CSS 2.2 §13.3.3 permits, and rows are in it as css-tables-3 §6
-has them. A break goes in the spacing between two rows no cell spans. What meets at
-that spacing decides, as at the margin between two blocks: the row above and the
-one below, and where one row group ends and another begins the two groups.
+has them. An edge of a box is on a page with something of what is in the box: a
+break over its first child is one over it, and one under its last child is one
+under it (css-break-3 §3.1.1). A break in a table goes in the spacing between two
+rows no cell spans. What meets at that spacing decides, as at the margin between
+two blocks: the row above and the one below, and where one row group ends and
+another begins the two groups.
 
 - `page-break-before` and `page-break-after` of a row or a group force the break,
   or, with `avoid`, prevent it (Rule A). On the first row they are the table's

@@ -1863,6 +1863,174 @@ fn the_rules_are_dropped_one_pair_at_a_time() {
         .any(|(w, _)| *w == Warning::BreakForcedPastTheRules));
 }
 
+/// A box of `content` with a ground, and `top` and `bottom` points of padding.
+fn padded(top: f64, bottom: f64, content: Vec<BoxNode>) -> BoxNode {
+    let mut style = tinted(block());
+    style.padding.top = LengthPercentage::Px(top);
+    style.padding.bottom = LengthPercentage::Px(bottom);
+    BoxNode::element(style, content)
+}
+
+/// [`para`] with something else said of it.
+fn para_with(body: &str, state: impl Fn(&mut ComputedStyle)) -> BoxNode {
+    let mut node = para(body);
+    state(&mut node.style);
+    node
+}
+
+/// What is read on each page of `children`, a page being `height` high, and where the
+/// tops of the grounds on it are and how high those are.
+fn grounds(children: Vec<BoxNode>, height: f64) -> Vec<(String, Vec<(f64, f64)>)> {
+    let laid = run(&BoxNode::element(block(), children), 200.0, height);
+    assert!(laid.warnings.is_empty(), "{:?}", laid.warnings);
+    let of = |page: &crate::Page| {
+        let boxes = page.boxes.iter().filter(|part| part.background.a > 0);
+        boxes.map(|part| (part.y, part.height)).collect::<Vec<_>>()
+    };
+    let pages = laid.pages.iter().enumerate();
+    pages
+        .map(|(at, page)| (page_text(&laid, at), of(page)))
+        .collect()
+}
+
+/// §13.3.3 has a page end between two boxes and between two lines, and not between a
+/// box's edge and the first or the last child in it, where the edge would be left by
+/// itself: the box goes to the next page with its first line, and its last lines go
+/// there with its lower edge.
+#[test]
+fn a_page_does_not_end_between_a_boxs_edge_and_what_is_in_it() {
+    let page = |text: &str, boxes: &[(f64, f64)]| (text.to_string(), boxes.to_vec());
+    let after = |box_: BoxNode| vec![para("a"), para("b"), box_, para("d")];
+    let whole = [page("ab", &[]), page("cd", &[(0.0, 22.0)])];
+    assert_eq!(
+        grounds(after(padded(10.0, 0.0, vec![para("c")])), 40.0),
+        whole
+    );
+    assert_eq!(
+        grounds(after(padded(0.0, 10.0, vec![para("c")])), 40.0),
+        whole
+    );
+    // Nor between two edges, whatever is at the margin in them.
+    let nested = |top: f64, bottom: f64| {
+        let inner = padded(top, bottom, vec![para("c")]);
+        padded(top, bottom, vec![inner])
+    };
+    let twice = [page("ab", &[]), page("cd", &[(0.0, 22.0), (0.0, 17.0)])];
+    assert_eq!(grounds(after(nested(0.0, 5.0)), 45.0), twice);
+    let twice = [page("ab", &[]), page("cd", &[(0.0, 22.0), (5.0, 17.0)])];
+    assert_eq!(grounds(after(nested(5.0, 0.0)), 45.0), twice);
+
+    // It ends between the children, as it did.
+    let three = || {
+        let children = vec![para("b"), para("c"), para("d")];
+        vec![para("a"), padded(10.0, 10.0, children)]
+    };
+    let cut = |first: &str, high: f64, second: &str, rest: f64| {
+        [page(first, &[(12.0, high)]), page(second, &[(0.0, rest)])]
+    };
+    assert_eq!(grounds(three(), 40.0), cut("ab", 22.0, "cd", 34.0));
+    assert_eq!(grounds(three(), 46.0), cut("abc", 34.0, "d", 22.0));
+    // The last fits, and the edge under it does not.
+    assert_eq!(grounds(three(), 60.0), cut("abc", 34.0, "d", 22.0));
+    // Which is no page of its own at the end of a document either.
+    let last = vec![para("a"), padded(0.0, 10.0, vec![para("b"), para("c")])];
+    assert_eq!(grounds(last, 40.0), cut("ab", 12.0, "c", 22.0));
+}
+
+/// A break value of a first child is its container's, and one of a last child
+/// (`css-break-3` §3.1.1): the page ends over the box and under it, and not in it.
+#[test]
+fn a_break_at_a_boxs_first_or_last_child_is_one_at_the_box() {
+    let page = |text: &str, boxes: &[(f64, f64)]| (text.to_string(), boxes.to_vec());
+    let before = |text: &str| para_with(text, |style| style.page_break_before = PageBreak::Always);
+    let ends = |text: &str| para_with(text, |style| style.page_break_after = PageBreak::Always);
+
+    // Over the outer of two, and once where the box asks for it as well.
+    let mut asks = padded(5.0, 0.0, vec![padded(5.0, 0.0, vec![before("b")])]);
+    let over = [page("a", &[]), page("bc", &[(0.0, 22.0), (5.0, 17.0)])];
+    let around = |box_: &BoxNode| vec![para("a"), box_.clone(), para("c")];
+    assert_eq!(grounds(around(&asks), 400.0), over);
+    asks.style.page_break_before = PageBreak::Always;
+    assert_eq!(grounds(around(&asks), 400.0), over);
+    // A document that begins with it has no empty page before it.
+    let alone = [page("b", &[(0.0, 22.0), (5.0, 17.0)])];
+    assert_eq!(grounds(vec![asks], 400.0), alone);
+
+    // Under the outer of two, and under a gap that a height leaves.
+    let last = padded(0.0, 5.0, vec![padded(0.0, 5.0, vec![ends("b")])]);
+    let under = [page("ab", &[(12.0, 22.0), (12.0, 17.0)]), page("c", &[])];
+    assert_eq!(grounds(around(&last), 400.0), under);
+    let mut high = padded(0.0, 0.0, vec![ends("b")]);
+    high.style.height = Size::Length(LengthPercentage::Px(30.0));
+    let under = [page("ab", &[(12.0, 30.0)]), page("c", &[])];
+    assert_eq!(grounds(around(&high), 400.0), under);
+
+    // A break that is avoided there is avoided at the box: a heading in a box of its
+    // own stays with the text under it.
+    let mut heading = para("b");
+    heading.style.page_break_after = PageBreak::Avoid;
+    let headed = vec![para("a"), padded(0.0, 4.0, vec![heading]), para("c")];
+    let kept = [page("a", &[]), page("bc", &[(0.0, 16.0)])];
+    assert_eq!(grounds(headed, 38.0), kept);
+    let mut note = para("c");
+    note.style.page_break_before = PageBreak::Avoid;
+    let noted = vec![para("a"), para("b"), padded(4.0, 0.0, vec![note])];
+    let kept = [page("a", &[]), page("bc", &[(12.0, 16.0)])];
+    assert_eq!(grounds(noted, 38.0), kept);
+
+    // A caption is its table's first child.
+    let mut table = table_of(vec![caption_of(base(), "b"), row_of(vec![cell_of("c")])]);
+    if let Content::Children(children) = &mut table.content {
+        children[0].style.page_break_before = PageBreak::Always;
+    }
+    table.style = tinted(table.style);
+    table.style.padding.top = LengthPercentage::Px(5.0);
+    let over = [page("a", &[]), page("bc", &[(0.0, 29.0)])];
+    assert_eq!(grounds(vec![para("a"), table], 400.0), over);
+}
+
+/// Between two children of a box there is a place for a page to end though the first is
+/// empty and takes no room, and what is said of a break at the second is said there.
+#[test]
+fn a_break_after_an_empty_first_child_is_in_the_box() {
+    let page = |text: &str, boxes: &[(f64, f64)]| (text.to_string(), boxes.to_vec());
+    let empty = || BoxNode::element(block(), Vec::new());
+    let forced = || para_with("b", |style| style.page_break_before = PageBreak::Always);
+    let box_ = padded(10.0, 0.0, vec![empty(), forced()]);
+    let cut = [page("a", &[(12.0, 10.0)]), page("b", &[(0.0, 12.0)])];
+    assert_eq!(grounds(vec![para("a"), box_], 400.0), cut);
+    // Over the edge of the second, where it has one.
+    let second = padded(5.0, 0.0, vec![forced()]);
+    let box_ = padded(10.0, 0.0, vec![empty(), second]);
+    let cut = [
+        page("a", &[(12.0, 10.0)]),
+        page("b", &[(0.0, 17.0), (0.0, 17.0)]),
+    ];
+    assert_eq!(grounds(vec![para("a"), box_], 400.0), cut);
+}
+
+/// The margin under the last child of a box that keeps it inside needs no room on a
+/// page: the page ends under the box, and the margin is not on it.
+#[test]
+fn a_margin_kept_in_a_box_moves_nothing_to_the_next_page() {
+    let page = |text: &str, boxes: &[(f64, f64)]| (text.to_string(), boxes.to_vec());
+    let last = para_with("b", |style| style.margin.bottom = px(10.0));
+    let mut kept = padded(0.0, 0.0, vec![last]);
+    kept.style.overflow_x = Overflow::Hidden;
+    kept.style.overflow_y = Overflow::Hidden;
+    let children = |more: &[&str]| {
+        let more = more.iter().map(|text| para(text));
+        [para("a"), kept.clone()].into_iter().chain(more).collect()
+    };
+    let first = page("ab", &[(12.0, 12.0)]);
+    assert_eq!(grounds(children(&[]), 28.0), std::slice::from_ref(&first));
+    let second = page("cd", &[]);
+    assert_eq!(grounds(children(&["c", "d"]), 28.0), [first, second]);
+    // Where there is room it is in the box.
+    let all = page("abcd", &[(12.0, 22.0)]);
+    assert_eq!(grounds(children(&["c", "d"]), 400.0), [all]);
+}
+
 /// A page break happens **in** the margin, so the margin does not reappear at
 /// the top of the next page.
 ///

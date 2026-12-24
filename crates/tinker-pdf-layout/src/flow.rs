@@ -233,6 +233,9 @@ pub(crate) struct ReplacedPaint {
 
 /// CSS 2.2 §13.3.3's first kind of break position: the margin between two
 /// block-level boxes.
+///
+/// One that neither rule allows is no such position: it is between a box's edge and
+/// the first or the last child in it ([`Builder::commit_margin`]).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct MarginBreak {
     /// Rule A: at least one of the `page-break-before`/`page-break-after`
@@ -254,23 +257,44 @@ impl MarginBreak {
     /// What rules A and B say of a place where boxes with these
     /// `page-break-before` and `page-break-after` values meet, `inside` being
     /// whether a box round all of them has `page-break-inside: avoid`.
-    fn of(breaks: &[PageBreak], inside: bool) -> MarginBreak {
-        let forced = breaks
-            .iter()
-            .any(|b| matches!(b, PageBreak::Always | PageBreak::Left | PageBreak::Right));
-        let avoided = breaks.contains(&PageBreak::Avoid);
-        MarginBreak {
-            forced,
+    fn of(breaks: impl IntoIterator<Item = PageBreak>, inside: bool) -> MarginBreak {
+        let mut place = MarginBreak {
+            forced: false,
+            allowed_by_a: true,
+            allowed_by_b: !inside,
+            ends_rows: false,
+        };
+        for value in breaks {
+            place.meet(value);
+        }
+        place
+    }
+
+    /// Has the break value of one more box meet the others here.
+    fn meet(&mut self, value: PageBreak) {
+        match value {
+            PageBreak::Auto => {}
             // Rule A: allowed when at least one value forces, or when all of them
             // are `auto`. Written as the specification writes it rather than as
             // "no avoid", because the two differ exactly when a forced break and an
             // avoid meet — which is the case a book with `page-break-before: always`
             // on a chapter inside a `page-break-after: avoid` heading produces.
-            allowed_by_a: forced || !avoided,
+            PageBreak::Always | PageBreak::Left | PageBreak::Right => {
+                self.forced = true;
+                self.allowed_by_a = true;
+                self.allowed_by_b = true;
+            }
             // Rule B bites only where every value is `auto`.
-            allowed_by_b: forced || avoided || !inside,
-            ends_rows: false,
+            PageBreak::Avoid => {
+                self.allowed_by_a = self.forced;
+                self.allowed_by_b = true;
+            }
         }
+    }
+
+    /// Whether this is a break position at all.
+    pub(crate) fn is_place(&self) -> bool {
+        self.allowed_by_a || self.allowed_by_b
     }
 }
 
@@ -615,8 +639,9 @@ struct Pending {
     positive: f64,
     /// The most negative one.
     negative: f64,
-    /// Every `page-break-before`/`page-break-after` of a box meeting here.
-    breaks: Vec<PageBreak>,
+    /// The `page-break-before` of each box that begins here and the
+    /// `page-break-after` of each that ends here, in the order in which they do.
+    breaks: Vec<(Meets, PageBreak)>,
     /// The `page-break-inside: avoid` boxes that are ancestors of **every**
     /// element meeting here, as an intersection built one contribution at a
     /// time.
@@ -631,7 +656,52 @@ struct Pending {
     avoid_common: Option<Vec<usize>>,
 }
 
+/// How a box is at a margin: it begins there, under its own upper margin, or it has
+/// ended there, over its lower one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Meets {
+    Begins,
+    Ends,
+}
+
+/// The upper edge of a box, as the last thing in the flow ([`Builder::open_edge`]).
+#[derive(Clone, Copy, Debug)]
+struct Opened {
+    /// The margin over it, or over the edges round it that it is the first thing in.
+    over: Option<usize>,
+    /// How many items there are with it.
+    items: usize,
+}
+
 impl Pending {
+    /// Takes what is said of a break by the boxes that begin here before one has
+    /// ended here: where they are the first thing in a box, each is the first child
+    /// of the one before.
+    fn take_first(&mut self) -> Vec<PageBreak> {
+        let ended = |(meets, _): &(Meets, PageBreak)| *meets == Meets::Ends;
+        let first = self.breaks.iter().position(ended);
+        let first = self.breaks.drain(..first.unwrap_or(self.breaks.len()));
+        first.map(|(_, value)| value).collect()
+    }
+
+    /// Takes what is said of a break by the boxes that end here and that none begins
+    /// after: where a box ends with them, each is the last child of the next. It is
+    /// one value, as they all meet: what one forces, or else what one avoids.
+    fn take_last(&mut self) -> Vec<(Meets, PageBreak)> {
+        let begins = |(meets, _): &(Meets, PageBreak)| *meets == Meets::Begins;
+        let last = self.breaks.iter().rposition(begins);
+        let last = self.breaks.split_off(last.map_or(0, |at| at + 1));
+        let mut said = None;
+        for (_, value) in last {
+            said = match (said, value) {
+                (Some(said), PageBreak::Auto) => Some(said),
+                (Some(said), PageBreak::Avoid) if said != PageBreak::Auto => Some(said),
+                _ => Some(value),
+            };
+        }
+        said.map(|value| (Meets::Ends, value)).into_iter().collect()
+    }
+
     fn add(&mut self, margin: f64) {
         self.exists = true;
         if margin >= 0.0 {
@@ -675,6 +745,9 @@ struct Builder<'a, M: Metrics> {
     warnings: HashMap<Warning, usize>,
     y: f64,
     pending: Pending,
+    /// The last upper edge of a box, which nothing is under yet where the flow has no
+    /// more items than it had then.
+    opened: Option<Opened>,
     /// Blocks whose border box is open, innermost last.
     open: Vec<usize>,
     /// Of those, the ones with `page-break-inside: avoid`, which is rule B's
@@ -1311,6 +1384,7 @@ pub(crate) fn build<M: Metrics>(
         warnings: HashMap::new(),
         y: 0.0,
         pending: Pending::default(),
+        opened: None,
         open: Vec::new(),
         open_avoid: Vec::new(),
         floats: FloatContext::default(),
@@ -1413,29 +1487,95 @@ impl<M: Metrics> Builder<'_, M> {
         index
     }
 
-    /// Commits whatever margins are adjoining, if any.
-    fn commit_margin(&mut self) {
+    /// Commits whatever margins are adjoining, if any, and returns the last margin
+    /// over what comes next that a page may end at.
+    ///
+    /// **Between a box's edge and its first child there is no such margin**: §13.3.3
+    /// has one between two boxes, and another between a box's content edge and what is
+    /// in it where there is a gap, and here there is none — the edge would be left by
+    /// itself. What the child says of a break before it is said of one before the box
+    /// (`css-break-3` §3.1.1), which is before the edges of all the boxes that it is
+    /// the first thing in. So it is with a last child ([`Builder::commit_last`]).
+    fn commit_margin(&mut self) -> Option<usize> {
+        let items = self.flow.items.len();
+        let opened = self.opened.filter(|opened| opened.items == items);
+        let over = opened.and_then(|opened| opened.over);
         if !self.pending.exists {
-            return;
+            return over;
         }
-        let pending = std::mem::take(&mut self.pending);
-        let place = MarginBreak::of(&pending.breaks, pending.avoided_inside());
-        let height = pending.value();
-        if let Some(Item {
-            kind: ItemKind::Margin(over),
-            ..
-        }) = self.flow.items.last_mut()
-        {
-            if over.ends_rows {
-                over.allowed_by_a = place.allowed_by_a;
-                over.allowed_by_b = place.allowed_by_b;
+        let mut pending = std::mem::take(&mut self.pending);
+        if opened.is_some() {
+            for value in pending.take_first() {
+                self.meet_at(over, value);
             }
         }
-        let inside = self
-            .open
-            .last()
-            .is_some_and(|block| self.flow.blocks[*block].first.is_some());
-        self.emit(height, ItemKind::Margin(place), inside);
+        let between = !pending.breaks.is_empty();
+        let place = match between {
+            true => {
+                let values = pending.breaks.iter().map(|(_, value)| *value);
+                MarginBreak::of(values, pending.avoided_inside())
+            }
+            false => MarginBreak::default(),
+        };
+        let inside = self.inside_open();
+        self.emit(pending.value(), ItemKind::Margin(place), inside);
+        self.end_rows_at(items);
+        match between {
+            true => Some(items),
+            false => over,
+        }
+    }
+
+    /// Commits the margins under a box's last child, inside the box: no break is there
+    /// ([`Builder::commit_margin`]), and what is said of one after the child is kept for
+    /// the margin under the box.
+    fn commit_last(&mut self) {
+        let said = self.pending.take_last();
+        self.commit_margin();
+        self.pending.breaks = said;
+    }
+
+    /// Emits a box's upper edge, `height` high, under the margins that are standing over
+    /// it.
+    #[inline(never)]
+    fn open_edge(&mut self, height: f64) {
+        let over = self.commit_margin();
+        self.emit(height, ItemKind::Edge, true);
+        self.opened = Some(Opened {
+            over,
+            items: self.flow.items.len(),
+        });
+    }
+
+    /// Has a break value meet the others at the margin `at`, which is in the flow.
+    fn meet_at(&mut self, at: Option<usize>, value: PageBreak) {
+        let Some(at) = at else {
+            return;
+        };
+        if let Some(Item {
+            kind: ItemKind::Margin(place),
+            ..
+        }) = self.flow.items.get_mut(at)
+        {
+            place.meet(value);
+        }
+        self.end_rows_at(at);
+    }
+
+    /// Has the spacing under a table's last row, where the margin `at` follows it, say
+    /// of a break what that says ([`MarginBreak::ends_rows`]).
+    fn end_rows_at(&mut self, at: usize) {
+        let pair = self.flow.items.get_mut(at.saturating_sub(1)..=at);
+        if let Some([rows, margin]) = pair {
+            if let (ItemKind::Margin(rows), ItemKind::Margin(place)) =
+                (&mut rows.kind, &margin.kind)
+            {
+                if rows.ends_rows {
+                    rows.allowed_by_a = place.allowed_by_a;
+                    rows.allowed_by_b = place.allowed_by_b;
+                }
+            }
+        }
     }
 
     /// One block-level box.
@@ -1546,7 +1686,9 @@ impl<M: Metrics> Builder<'_, M> {
         // `page-break-before` joins the break position that margin is. The
         // avoid set is taken **before** this box is opened, because an element
         // is not its own ancestor.
-        self.pending.breaks.push(style.page_break_before);
+        self.pending
+            .breaks
+            .push((Meets::Begins, style.page_break_before));
         if style.is_table() {
             self.break_with_rows(node, false);
         }
@@ -1589,8 +1731,7 @@ impl<M: Metrics> Builder<'_, M> {
             // A border or a padding between the parent and its first child is
             // exactly what stops case 2 from happening, so the margin is
             // committed here and the two do not meet.
-            self.commit_margin();
-            self.emit(top_edge, ItemKind::Edge, true);
+            self.open_edge(top_edge);
         }
 
         let content_x = left + border.left + padding.left;
@@ -1674,7 +1815,7 @@ impl<M: Metrics> Builder<'_, M> {
 
         let bottom_edge = border.bottom + padding.bottom - std::mem::take(&mut self.overhang);
         if bottom_edge > 0.0 {
-            self.commit_margin();
+            self.commit_last();
             self.emit(bottom_edge, ItemKind::Edge, true);
         }
         self.open.pop();
@@ -1696,7 +1837,9 @@ impl<M: Metrics> Builder<'_, M> {
         // no border, no padding, no content and no height, its top margin is
         // still sitting in the same accumulator — which is case 3, collapsing
         // through, with no code of its own.
-        self.pending.breaks.push(style.page_break_after);
+        self.pending
+            .breaks
+            .push((Meets::Ends, style.page_break_after));
         if style.is_table() {
             self.break_with_rows(node, true);
         }
@@ -1721,9 +1864,14 @@ impl<M: Metrics> Builder<'_, M> {
     /// table's rows is in a frame of its own rather than in `block`'s.
     #[inline(never)]
     fn break_with_rows(&mut self, table: &BoxNode, after: bool) {
+        let meets = match after {
+            true => Meets::Ends,
+            false => Meets::Begins,
+        };
+        let values = table::breaks_outside(table, after);
         self.pending
             .breaks
-            .extend(table::breaks_outside(table, after));
+            .extend(values.map(|value| (meets, value)));
     }
 
     /// A block box's used width and left edge: CSS 2.2 §10.3.3, §10.3.4 and
@@ -1901,16 +2049,20 @@ impl<M: Metrics> Builder<'_, M> {
             max_height,
         );
         if wanted > content_height {
+            let inside = self.pending.avoided_inside();
+            let said = self.pending.take_last();
+            let ended = self.pending.exists && self.pending.breaks.is_empty();
             self.commit_margin();
+            self.pending.breaks = said;
             if let Some(Item {
                 kind: ItemKind::Margin(over),
                 ..
             }) = self.flow.items.last_mut()
             {
-                // Between a table's last row and the gap under it, which goes on
-                // to the next page by itself as the one under a block's last
-                // child does.
-                over.allowed_by_a |= over.ends_rows;
+                // Between the last child, or a table's last row, and the content
+                // edge there is a gap, which goes on to the next page by itself.
+                over.allowed_by_a |= over.ends_rows || ended;
+                over.allowed_by_b |= ended && !inside;
             }
             self.emit(wanted - content_height, ItemKind::Edge, true);
         } else if clip.y && content_height > wanted + EPSILON {
@@ -1982,7 +2134,7 @@ impl<M: Metrics> Builder<'_, M> {
     ///    placed are nobody else's to flow round.
     #[inline(never)]
     fn leave_context(&mut self, style: &Consumed) {
-        self.commit_margin();
+        self.commit_last();
         let inner = std::mem::replace(
             &mut self.floats,
             self.outer_floats.pop().unwrap_or_default(),
@@ -3449,6 +3601,7 @@ impl<M: Metrics> Builder<'_, M> {
         let context = std::mem::take(&mut self.floats);
         let y = std::mem::replace(&mut self.y, 0.0);
         let pending = std::mem::take(&mut self.pending);
+        let opened = self.opened.take();
         let open = std::mem::take(&mut self.open);
         let open_avoid = std::mem::take(&mut self.open_avoid);
         let ceiling_box = std::mem::replace(&mut self.ceiling_box, f64::NEG_INFINITY);
@@ -3492,6 +3645,7 @@ impl<M: Metrics> Builder<'_, M> {
         let height = std::mem::replace(&mut self.y, y);
         self.floats = context;
         self.pending = pending;
+        self.opened = opened;
         self.open = open;
         self.open_avoid = open_avoid;
         self.ceiling_box = ceiling_box;
@@ -3931,7 +4085,9 @@ impl<M: Metrics> Builder<'_, M> {
         // Under a caption, the break values over the first row meet the
         // caption's ([`table::breaks_outside`]).
         if let Some(first) = rows_of.first().filter(|_| !tree.captions.is_empty()) {
-            self.pending.breaks.extend(tree.breaks_over(*first));
+            let over = tree.breaks_over(*first);
+            let over = over.map(|value| (Meets::Begins, value));
+            self.pending.breaks.extend(over);
         }
         self.commit_margin();
         let ends = Ends::of(&tree, &rows_of, &tops, vspacing, edges, self.page.1);
@@ -4031,7 +4187,7 @@ impl<M: Metrics> Builder<'_, M> {
         let (above, below) = (rows_of[above], rows_of[at]);
         let together = above.0 == below.0 && tree.groups[below.0].keeps_together();
         let ([a, b], [c, d]) = (tree.breaks_under(above), tree.breaks_over(below));
-        let mut place = MarginBreak::of(&[a, b, c, d], avoid || together);
+        let mut place = MarginBreak::of([a, b, c, d], avoid || together);
         if ends.kept(at) && !place.forced {
             place.allowed_by_a = false;
         }
