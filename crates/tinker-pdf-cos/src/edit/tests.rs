@@ -3,6 +3,7 @@ use crate::appearance::{ButtonFace, FieldBorder, FieldBorderStyle, FieldLook};
 use crate::build::{DocumentBuilder, FormXObject};
 use crate::dest::{ActionTarget, FieldSelection};
 use crate::form;
+use crate::object::PdfString;
 use crate::pages::{self, Rect};
 use crate::resolve::Resolve;
 use crate::warn::{Warning, WarningKind};
@@ -123,6 +124,90 @@ fn a_packed_rewrite_carries_the_objects_the_document_has() {
 
     let saved = CosDocument::open(bytes).expect("the rewrite reopens");
     assert_eq!(pages::count(&saved), 1, "and it is still the same page");
+}
+
+/// **A rewrite has none of the containers of the file it came from.** An object stream
+/// and a cross-reference stream are how that file was written (7.5.7, 7.5.8), and every
+/// object that lay in one lies there as it was before an edit: carried along, what was
+/// changed or deleted is still in the new file for whoever decodes its streams.
+#[test]
+fn a_rewrite_leaves_the_containers_of_its_file_behind() {
+    let packed = WriteOptions {
+        object_streams: true,
+        compress: true,
+        ..WriteOptions::default()
+    };
+    let mut editor = DocumentEditor::new(document(2));
+    let _ = editor.set_title("The secret plan");
+    let forgotten = editor.allocate();
+    let words = PdfString::literal(b"a secret note".to_vec());
+    editor.put(forgotten, Object::String(words));
+    let source = Arc::new(authored("a packed document", editor.save(&packed)));
+
+    let streams = |doc: &CosDocument, kind: &[u8]| -> Vec<Vec<u8>> {
+        let numbers = doc.xref().iter().map(|(num, _)| ObjRef::new(num, 0));
+        numbers
+            .filter(|r| {
+                let object = doc.get(*r).expect("it reads");
+                let kind_of = |dict: &Dict| dict.get_name(Name::TYPE);
+                let is = object.as_stream().and_then(|stream| kind_of(&stream.dict));
+                is.and_then(|name| doc.name_bytes(name)).as_deref() == Some(kind)
+            })
+            .map(|r| doc.stream_decoded(r).expect("it decodes"))
+            .collect()
+    };
+    let says = |stream: &[u8]| stream.windows(6).any(|at| at == b"secret");
+    let containers = streams(&source, b"ObjStm");
+    assert!(containers.iter().any(|one| says(one)), "the premise");
+
+    let mut editor = DocumentEditor::new(Arc::clone(&source));
+    let _ = editor.set_title("The plan");
+    editor.delete(forgotten);
+    let linearized = WriteOptions {
+        linearize: true,
+        ..WriteOptions::default()
+    };
+    // How many of either there are is the layout's own: one of each at most.
+    for (what, options, most) in [
+        ("a rewrite", WriteOptions::default(), 0),
+        ("a packed rewrite", packed, 1),
+        ("a linearized rewrite", linearized, 0),
+    ] {
+        let bytes = editor.save(&options);
+        rewritten(what, source.bytes(), &bytes);
+        let saved = CosDocument::open(bytes).expect("it opens");
+        assert_eq!(pages::count(&saved), 2, "{what}");
+        assert_eq!(streams(&saved, b"ObjStm").len(), most, "{what}");
+        for kind in [&b"ObjStm"[..], b"XRef"] {
+            let kept = streams(&saved, kind);
+            assert!(kept.len() <= 1, "{what}");
+            assert!(!kept.iter().any(|one| says(one)), "{what}");
+        }
+    }
+    // An update is appended to the file, which it leaves as it is.
+    let saved = reopen(&editor, WriteMode::Incremental);
+    assert_eq!(streams(&saved, b"ObjStm"), containers);
+    assert_eq!(pages::count(&saved), 2);
+
+    // Nor does an edit that puts every stream back bring them along. One that it adds is the
+    // document's, whatever it says it is.
+    let mut editor = DocumentEditor::new(Arc::clone(&source));
+    for (num, _) in source.xref().iter() {
+        let r = ObjRef::new(num, 0);
+        let object = source.get(r).expect("it reads");
+        if let Some(stream) = object.as_stream() {
+            let dict = stream.dict.clone();
+            let data = source.stream_raw(r).expect("its bytes");
+            editor.put_stream(r, StreamData { dict, data });
+        }
+    }
+    let mut dict = Dict::new();
+    dict.insert(Name::TYPE, Object::Name(editor.intern(b"XRef")));
+    let (added, data) = (editor.allocate(), b"what an edit adds".to_vec());
+    editor.put_stream(added, StreamData { dict, data });
+    let saved = reopen(&editor, WriteMode::Rewrite);
+    assert!(streams(&saved, b"ObjStm").is_empty());
+    assert_eq!(streams(&saved, b"XRef"), [b"what an edit adds"]);
 }
 
 #[test]

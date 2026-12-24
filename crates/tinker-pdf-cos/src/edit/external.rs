@@ -63,8 +63,7 @@ impl DocumentEditor {
         }
         let object = Resolve::get(self, r).ok()?;
         let dict = object.as_dict()?;
-        let kind = dict.get_name(Name::TYPE).and_then(|n| self.name_bytes(n));
-        if matches!(kind.as_deref(), Some(b"XRef" | b"ObjStm")) {
+        if self.is_container(dict) {
             return None;
         }
         self.stated(dict, self.intern(b"F"))

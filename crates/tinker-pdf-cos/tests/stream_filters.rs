@@ -243,20 +243,25 @@ struct Read {
     stored: Vec<u8>,
 }
 
-/// The streams `doc`'s catalog lists.
-fn read(doc: &CosDocument) -> Vec<Read> {
+/// The streams that `doc`'s catalog lists and it has, each with what it was put in as.
+fn read(doc: &CosDocument) -> Vec<(Read, Held)> {
     let catalog = doc.catalog().expect("a catalog");
     let listed = catalog.get_array(doc.intern(b"Held")).expect("its streams");
-    let listed = listed.iter().filter_map(Object::as_objref);
+    assert_eq!(listed.len(), held().len());
     let named = |name: &Object| {
         let name = doc.name_bytes(name.as_name().expect("a name"));
         String::from_utf8_lossy(&name.expect("spelled")).into_owned()
     };
+    // One that is gone is named by a reference to nothing, or by null where the save
+    // numbers its objects anew.
     listed
-        .map(|at| {
-            let object = doc.get(at).expect("a stream");
-            let filter = doc.resolve_key(object.as_dict().expect("its dictionary"), Name::FILTER);
-            Read {
+        .iter()
+        .zip(held())
+        .filter_map(|(named_as, was)| {
+            let at = named_as.as_objref()?;
+            let object = doc.get(at).expect("it reads");
+            let filter = doc.resolve_key(&object.as_stream()?.dict, Name::FILTER);
+            let is = Read {
                 at,
                 filters: match filter.as_ref() {
                     Object::Null => Vec::new(),
@@ -264,7 +269,8 @@ fn read(doc: &CosDocument) -> Vec<Read> {
                     one => vec![named(one)],
                 },
                 stored: doc.stream_raw(at).expect("its bytes"),
-            }
+            };
+            Some((is, was))
         })
         .collect()
 }
@@ -314,7 +320,9 @@ fn layouts(options: &WriteOptions) -> Vec<(&'static str, WriteOptions)> {
 /// Saves the document by `options`, in the clear and out of a sealed file, holds
 /// each save strictly valid, the streams that are damaged aside, and hands it to
 /// `hold`: how it was made, its bytes, whether its streams are sealed, and it,
-/// opened.
+/// opened. It has every stream but the one that says that it is a cross-reference
+/// stream (7.5.8): a rewrite takes that for how the file was written that it is
+/// made from, and leaves it behind.
 #[track_caller]
 fn in_every_layout(options: &WriteOptions, hold: impl Fn(&str, &[u8], bool, &CosDocument)) {
     let plain = document();
@@ -351,6 +359,10 @@ fn in_every_layout(options: &WriteOptions, hold: impl Fn(&str, &[u8], bool, &Cos
             );
             let doc = opened(bytes.clone());
             assert_eq!(doc.is_encrypted(), is_sealed, "{how}");
+            let there = read(&doc).into_iter().map(|(_, was)| was.what);
+            let is_there = |held: &Held| is_update || held.kind != Some("XRef");
+            let wanted = held().into_iter().filter(is_there).map(|held| held.what);
+            assert!(there.eq(wanted), "{how}: the streams it has");
             hold(&how, &bytes, is_sealed, &doc);
         }
     }
@@ -369,7 +381,7 @@ fn a_save_that_undoes_filters_leaves_the_data() {
         ..WriteOptions::default()
     };
     in_every_layout(&undo, |how, _, is_sealed, doc| {
-        for (is, was) in read(doc).into_iter().zip(held()) {
+        for (is, was) in read(doc) {
             let what = format!("{how}: {}", was.what);
             let [sealed, clear] = was.left;
             assert_eq!(is.filters, if is_sealed { sealed } else { clear }, "{what}");
@@ -411,7 +423,7 @@ fn a_save_that_compresses_anew_lengthens_nothing() {
     };
     for options in [anew, brotli] {
         in_every_layout(&options, |how, _, _, doc| {
-            for (is, was) in read(doc).into_iter().zip(held()) {
+            for (is, was) in read(doc) {
                 let what = format!("{how}, {:?}: {}", options.coding, was.what);
                 let is_brotli = |names: &[String]| names.contains(&"BrotliDecode".to_string());
                 let is_for_all = was.filters.contains(&"BrotliDecode") && !is_brotli(&is.filters);
@@ -460,7 +472,7 @@ fn a_save_as_text_is_ascii() {
             let comment = bytes.iter().filter(|byte| !is_text(byte)).count();
             assert_eq!(comment, 4, "{how}: the bytes that say it is binary data");
         }
-        for (is, was) in read(doc).into_iter().zip(held()) {
+        for (is, was) in read(doc) {
             let what = format!("{how}: {}", was.what);
             let is_digits = !is_sealed && !was.data.iter().all(is_text);
             // The one filter 7.4.10 has first of all.
@@ -525,7 +537,7 @@ fn a_save_undoes_no_more_than_there_is_room_for() {
         let left = before + gains(deflated) / 2;
         let bytes = editor.save_undone(&options, None, MAX_UNDONE_BYTES - left);
         let is = read(&opened(bytes));
-        let is_as_it_came = |at: usize| is[at].stored == held()[at].data;
+        let is_as_it_came = |at: usize| is[at].0.stored == is[at].1.data;
         assert!(
             !is_as_it_came(first),
             "{layout}: there is room for the first"
@@ -535,7 +547,12 @@ fn a_save_undoes_no_more_than_there_is_room_for() {
 
         let bytes = editor.save_undone(&options, None, usize::MAX);
         let is = read(&opened(bytes));
-        for (is, was) in is.iter().zip(held()) {
+        assert_eq!(
+            is.len(),
+            held().len(),
+            "{layout}: what an edit puts is there"
+        );
+        for (is, was) in is {
             let is_undone = gains(&was) == 0 && is.stored == was.plain;
             assert!(is_undone || is.stored == was.data, "{layout}: {}", was.what);
         }

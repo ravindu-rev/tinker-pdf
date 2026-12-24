@@ -47,7 +47,11 @@ opt-in mark-and-sweep from the trailer, walking every key of every
 reachable object with no schema — and it is *off* by default, because a
 rewrite serializes everything: redaction overwrites content streams in
 place precisely so that an unreferenced object cannot survive with the
-original text in it, and that guarantee is not inherited from a flag. The
+original text in it, and that guarantee is not inherited from a flag. What
+is not serialized is what the source was written in: its object streams
+(7.5.7) and cross-reference streams (7.5.8) hold everything that lay in them
+as it was before any edit, and a rewrite has none of them
+(`edit::tests::a_rewrite_leaves_the_containers_of_its_file_behind`). The
 cross-reference is a classic
 table (7.5.4) with contiguous subsections and exactly-twenty-byte entries;
 with `object_streams` on, eligible non-stream objects pack into an

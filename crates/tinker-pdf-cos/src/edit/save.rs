@@ -478,6 +478,16 @@ impl DocumentEditor {
         ))
     }
 
+    /// Whether `dict` is the dictionary of an object stream or of a cross-reference stream
+    /// (7.5.7, 7.5.8). Those are how a file is written and nothing its document has: a save
+    /// writes its own, and one that came with the file holds what lay in it as it was
+    /// before any edit.
+    pub(super) fn is_container(&self, dict: &Dict) -> bool {
+        let kind = Resolve::resolve_key(self, dict, Name::TYPE);
+        let kind = kind.as_name().and_then(|name| self.name_bytes(name));
+        matches!(kind.as_deref(), Some(b"XRef" | b"ObjStm"))
+    }
+
     /// Writes this editor as it is, what it says of pages that are gone with
     /// it: every door here takes that out first
     /// ([`DocumentEditor::without_removed_pages`]).
@@ -561,6 +571,18 @@ impl DocumentEditor {
                 // both halves of that table, so the objects are visited in the
                 // same order as before and the bytes a rewrite produces are
                 // unchanged for every file whose numbering is dense.
+                //
+                // Everything but the streams the file was written in: what an
+                // edit changed or deleted lies in them as it was.
+                let containers: HashSet<u32> = self
+                    .doc
+                    .xref()
+                    .iter()
+                    .filter_map(|(_, entry)| match entry {
+                        crate::XrefEntry::InStream { stream_num, .. } => Some(stream_num),
+                        _ => None,
+                    })
+                    .collect();
                 let mut all = ObjectSet::new();
                 for (num, _) in self.doc.xref().iter() {
                     if num == 0 {
@@ -569,7 +591,7 @@ impl DocumentEditor {
                         continue;
                     }
                     let r = ObjRef::new(num, 0);
-                    if self.deleted.contains(&num) {
+                    if self.deleted.contains(&num) || containers.contains(&num) {
                         continue;
                     }
                     // The encryption dictionary itself goes with the entry
@@ -579,8 +601,8 @@ impl DocumentEditor {
                         continue;
                     }
                     match self.overlay.get(&num) {
-                        Some(Written::Object(object)) => all.insert(num, object.clone()),
-                        Some(Written::Stream(stream)) => all.insert_stream(num, stream.clone()),
+                        // Written below.
+                        Some(_) => {}
                         None => {
                             if let Ok(object) = self.doc.get(r) {
                                 if matches!(object.as_ref(), Object::Null) {
@@ -589,6 +611,9 @@ impl DocumentEditor {
                                 // A stream must carry its data, which the
                                 // parsed object does not hold.
                                 if let Object::Stream(stream) = object.as_ref() {
+                                    if self.is_container(&stream.dict) {
+                                        continue;
+                                    }
                                     if let Ok(data) = self.doc.stream_raw(r) {
                                         all.insert_stream(
                                             num,
@@ -605,8 +630,14 @@ impl DocumentEditor {
                         }
                     }
                 }
+                // An edit of every stream puts those back as well. What it adds is the
+                // document's own, whatever that says it is.
+                let is_left = |num: u32, dict: &Dict| {
+                    self.is_container(dict) && self.doc.xref().get(num).is_some()
+                };
                 for (num, entry) in &self.overlay {
                     match entry {
+                        Written::Stream(stream) if is_left(*num, &stream.dict) => {}
                         Written::Object(object) => all.insert(*num, object.clone()),
                         Written::Stream(stream) => all.insert_stream(*num, stream.clone()),
                     }
