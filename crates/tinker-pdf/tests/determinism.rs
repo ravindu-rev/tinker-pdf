@@ -10591,7 +10591,7 @@ fn table_exports_are_stable_across_targets() {
 /// What `markdown_export_is_stable_across_targets` hashes: a book's Markdown and its
 /// chunks, by its tags and by what its pages draw, recorded from the first target it runs
 /// on, which prints the line to paste, and held on every other.
-const MARKDOWN_EXPORT: &str = "ab988a877d32a35f8dd39cc27c1d35aa2e7b724cace4a219a0ce3845ef070006";
+const MARKDOWN_EXPORT: &str = "f29844e045e75af739e093dc4f96ee8ec7fb7732dba8f017517b6dec72ecddc6";
 
 /// The book the export's fingerprint is of, built here so the `wasm32-wasip1` leg needs no
 /// file: a chapter over several pages, with headings, a paragraph that a page's end cuts,
@@ -13679,7 +13679,7 @@ fn merged_documents_are_the_same_bytes_on_every_target() {
 /// What `pages_of_every_format_put_into_a_pdf_are_the_same_bytes_on_every_target`
 /// hashes: the saved file. Recorded from the first target it runs on, which prints
 /// what to paste, and held on every other.
-const INSERTED_FORMATS: &str = "4affb21aee1ba9ffa59be6624a75eaa0061a1804e2029d84a3d6211af1f90e3d";
+const INSERTED_FORMATS: &str = "a8807648328f1dbb10373f4cdb8c5558c7c535ba00d9f8efa96dd4f5299c6f67";
 
 /// **A PDF with pages of every other format among its own is the same bytes on
 /// every target** (ED-42.2, `docs/design/merge.md`): the documents of

@@ -161,6 +161,19 @@ a name folded or a font program parsed twice. EPUB, HTML, Markdown and
 SVG-in-book runs take it through `face_runs`, and every per-run walk of a
 run's characters makes one.
 
+**A box that nothing says the width of is as wide as what it holds**
+(`css-sizing-3` §5.2), where it does not fill what it is in: a float, an atomic
+inline-level box, a positioned box with a side free, a table's column and a flex
+item. What it holds counts with its padding, its borders and its margins on both
+sides; a picture and a box that states its width count for that, and a table, a
+flex container and a box of columns for what their columns or items come to. Where
+a line or a box stands in the room it has is no part of it, so a centred heading
+leaves its column as wide as its words are. It is no wider than there is room for,
+and no narrower than the longest word and the widest box in it. A percentage is of
+the containing block's width, and is none where that turns on the box itself
+(§5.2.1). A caption is set in its table's width, and has the table no narrower than
+it can be itself (CSS 2.2 §17.5.2.2).
+
 **A `<br>` is a forced line break** — HTML §15.3.4's `br { display-outside:
 newline; }`, from the XML reader's tree and HTML's parser's alike.
 `epub::read` lays it out as the line feed CSS 2.1's own sample sheet made it

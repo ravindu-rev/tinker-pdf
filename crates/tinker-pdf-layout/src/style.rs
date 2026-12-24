@@ -679,6 +679,104 @@ impl Consumed {
         }
     }
 
+    /// Works out what of it is a percentage of its containing block's width, for a
+    /// box that is not laid out in that width: `containing`, which the four
+    /// margins and paddings are of too, the upper and lower ones among them (§8.3).
+    pub fn percentages_of(&mut self, containing: f64) {
+        let of = |length: &mut LengthPercentage| {
+            if let LengthPercentage::Percent(percent) = *length {
+                *length = LengthPercentage::Px(containing * percent / 100.0);
+            }
+        };
+        let Sides {
+            top,
+            right,
+            bottom,
+            left,
+        } = &mut self.margin;
+        for margin in [top, right, bottom, left] {
+            if let MarginValue::Length(length) = margin {
+                of(length);
+            }
+        }
+        let Sides {
+            top,
+            right,
+            bottom,
+            left,
+        } = &mut self.padding;
+        [top, right, bottom, left].into_iter().for_each(of);
+        for inset in [&mut self.inset.left, &mut self.inset.right] {
+            if let Inset::Length(length) = inset {
+                of(length);
+            }
+        }
+        if let Size::Length(length) = &mut self.width {
+            of(length);
+        }
+        if let MinSize::Length(length) = &mut self.min_width {
+            of(length);
+        }
+        if let MaxSize::Length(length) = &mut self.max_width {
+            of(length);
+        }
+    }
+
+    /// The same for a containing block that is as wide as what is in it asks for,
+    /// `css-sizing-3` §5.2.1: a percentage of its width is nothing as a margin, a
+    /// padding or a least width, and as a width or a greatest one is not stated.
+    pub fn percentages_unknown(&mut self) {
+        if matches!(&self.width, Size::Length(length) if is_percentage(length)) {
+            self.width = Size::Auto;
+        }
+        if matches!(&self.max_width, MaxSize::Length(length) if is_percentage(length)) {
+            self.max_width = MaxSize::None;
+        }
+        self.percentages_of(0.0);
+    }
+
+    /// Has it count only for how wide the flow that it is in needs to be, where that
+    /// is what the flow is laid out to find: as wide as its content would be with
+    /// `widest`, and as narrow as it can be without.
+    ///
+    /// No percentage of that width is known, one of what is in the box neither
+    /// ([`Consumed::percentages_unknown`]), but that a picture is as narrow as it
+    /// lets it be. An `auto` margin is nothing (§5.2), text and floats stand at the
+    /// start of a line that has no end, and a word that `overflow-wrap: break-word`
+    /// would break is whole (`css-text-3` §5.4).
+    pub fn measured(&mut self, widest: bool, replaced: bool) {
+        match replaced && !widest {
+            true => self.percentages_of(0.0),
+            false => self.percentages_unknown(),
+        }
+        if matches!(&self.flex_basis, Size::Length(length) if is_percentage(length)) {
+            self.flex_basis = Size::Auto;
+        }
+        for gap in [&mut self.column_gap, &mut self.row_gap] {
+            if matches!(gap, Gap::Length(length) if is_percentage(length)) {
+                *gap = Gap::Length(LengthPercentage::ZERO);
+            }
+        }
+        if is_percentage(&self.text_indent) {
+            self.text_indent = LengthPercentage::ZERO;
+        }
+        for margin in [&mut self.margin.left, &mut self.margin.right] {
+            if *margin == MarginValue::Auto {
+                *margin = MarginValue::Length(LengthPercentage::ZERO);
+            }
+        }
+        self.text_align = TextAlign::Left;
+        if self.float != Float::None {
+            self.float = Float::Left;
+        }
+        if self.clear != Clear::None {
+            self.clear = Clear::Both;
+        }
+        if self.overflow_wrap == OverflowWrap::BreakWord {
+            self.overflow_wrap = OverflowWrap::Normal;
+        }
+    }
+
     /// Whether this box establishes a **multi-column formatting context**,
     /// `css-multicol-1` §3.
     ///
@@ -854,6 +952,10 @@ fn box_paint(
             .collect(),
         transformed,
     }))
+}
+
+fn is_percentage(length: &LengthPercentage) -> bool {
+    matches!(length, LengthPercentage::Percent(_))
 }
 
 /// CSS 2.2 §10.4's and §10.7's `min-width`/`min-height` as a used length.

@@ -91,6 +91,22 @@ impl Item {
         self.hypothetical + self.extra
     }
 
+    /// What it counts for in the width of a container that is as wide as its items,
+    /// §9.9.3, `content` being how wide its content is or, where that is more, the
+    /// width it states: no more than its base size where it does not grow, no less
+    /// where it does not shrink, and between its minimum and its maximum.
+    #[must_use]
+    pub fn contribution(&self, content: f64) -> f64 {
+        let mut size = content;
+        if self.grow <= 0.0 {
+            size = size.min(self.base);
+        }
+        if self.shrink <= 0.0 {
+            size = size.max(self.base);
+        }
+        size.min(self.max).max(self.min) + self.extra
+    }
+
     /// The outer flex base size, §9.7 step 3's measure.
     #[must_use]
     pub fn outer_base(&self) -> f64 {

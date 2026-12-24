@@ -82,7 +82,7 @@ use crate::math::{self, Formula, MathElement, MathNode};
 use crate::metrics::{
     FirstStrong, FontRequest, Metrics, Neighbour, Shaper, ShapingContext, CONTEXT_BYTES,
 };
-use crate::style::{consume, Consumed};
+use crate::style::{clamp_size, consume, Consumed};
 use crate::table::{self, CellWidths, Edge, Grid, Origin, Slot, TableBox};
 use crate::text::{self, Collapser};
 use crate::uax14;
@@ -319,11 +319,6 @@ pub(crate) struct Abreast {
     pub items: Vec<Item>,
     /// The row and cell decorations, indexing [`Abreast::items`].
     pub blocks: Vec<BlockRecord>,
-    /// Where the table whose rows these are ends, its last column's padding
-    /// and the spacing after it within, which no text says: how wide the
-    /// table is, to what is made as wide as it. A flex line and a container's
-    /// columns are measured by their text, and have none.
-    pub right: Option<f64>,
 }
 
 /// What a flow item is.
@@ -564,6 +559,14 @@ struct Builder<'a, M: Metrics> {
     /// cell is not. A build that merged them would zero a flex item's margins,
     /// which is invisible on every fixture written without one.
     flex_pass: Option<FlexPass>,
+    /// How wide the containing block of the very next box [`Builder::block`] lays
+    /// out is, which is what the box's percentages are of.
+    ///
+    /// A third one-shot slot, for the boxes that are not laid out in the width of
+    /// their containing block: a float, an atomic inline and a positioned box are
+    /// laid out in the width found for them, and a cell in its columns'. Asked of
+    /// that width, a `width: 50%` that found it is taken a second time.
+    holder: Option<Holder>,
     /// Document order, stamped on every run as it is made.
     ///
     /// **Reading order stops being emission order the moment a float exists.**
@@ -601,6 +604,13 @@ struct Builder<'a, M: Metrics> {
     /// Whether this is a trial whose lines are measured and thrown away
     /// ([`Builder::measure_content`]).
     trial: bool,
+    /// How wide the flow being laid out has turned out to be, where that is what it
+    /// is laid out to find. `None` in every other flow, and in one inside it that is
+    /// given a width, a float's or a cell's: that counts as the box it is the inside
+    /// of.
+    measured: Option<Measured>,
+    /// [`Builder::measured`] of the very next sub-flow, and what it came to.
+    measure: Option<Measured>,
     /// The formulas laid out and not yet set, by the address of the node each
     /// was laid out from, which each keeps so that no other can take it.
     ///
@@ -646,6 +656,72 @@ struct Builder<'a, M: Metrics> {
     /// takes off the bottom edge it emits next, so the border box still ends
     /// at the padding box's used bottom.
     overhang: f64,
+}
+
+/// How wide a box's containing block is, where the box is laid out in another width
+/// ([`Builder::holder`]).
+enum Holder {
+    Wide(f64),
+    /// It is as wide as what is in it asks for, so that nothing in it is a percentage
+    /// of its width.
+    Unknown,
+}
+
+/// How wide a flow has to be for what is in it, `css-sizing-3` §5
+/// ([`Builder::measure_content`]).
+///
+/// A box counts once it is closed, for what it holds and its own padding, border
+/// and margin on both sides, or for the width it states. Where a box stands, and
+/// what is done with room to spare, is no part of that, and in a flow that is
+/// measured nothing is moved from where it starts ([`Consumed::measured`]).
+struct Measured {
+    /// Whether the measure is one that nothing reaches, which has everything on as
+    /// few lines as it can be, and not one that nothing fits.
+    widest: bool,
+    /// The boxes that are open, innermost last, over what stands for the one that
+    /// holds them all.
+    open: Vec<Holding>,
+}
+
+/// One open box of a flow that is measured.
+#[derive(Default)]
+struct Holding {
+    /// Where its content starts.
+    from: f64,
+    /// How wide its content has been so far.
+    width: f64,
+    /// `min-width` and `max-width`, or for both the width it states.
+    held: (Option<f64>, Option<f64>),
+    /// Its padding, border and margin on the right.
+    after: f64,
+}
+
+impl Measured {
+    fn new(widest: bool) -> Measured {
+        Measured {
+            widest,
+            open: vec![Holding::default()],
+        }
+    }
+
+    /// Something in the innermost open box goes on to `right`.
+    fn reach(&mut self, right: f64) {
+        if let Some(holding) = self.open.last_mut() {
+            holding.width = holding.width.max(right - holding.from);
+        }
+    }
+
+    /// The innermost open box is closed, and what holds it has it in it.
+    fn close(&mut self) {
+        if let Some(inner) = self.open.pop() {
+            let width = clamp_size(inner.width, inner.held.0, inner.held.1);
+            self.reach(inner.from + width + inner.after);
+        }
+    }
+
+    fn width(&self) -> f64 {
+        self.open.first().map_or(0.0, |holder| holder.width)
+    }
 }
 
 /// A formula laid out and waiting to be set ([`Builder::formulas`]).
@@ -1065,11 +1141,14 @@ pub(crate) fn build<M: Metrics>(
         }],
         cell: None,
         flex_pass: None,
+        holder: None,
         sequence: 0,
         paragraphs: 0,
         inside_marker: None,
         embeddings: EmbeddingStack::default(),
         trial: false,
+        measured: None,
+        measure: None,
         formulas: HashMap::new(),
         outer_floats: Vec::new(),
         clipping: 0,
@@ -1189,6 +1268,12 @@ impl<M: Metrics> Builder<'_, M> {
             return Err(Refusal::TooDeep { depth });
         }
         let mut style = consume(&node.style);
+        match self.holder.take() {
+            Some(Holder::Wide(containing)) => style.percentages_of(containing),
+            Some(Holder::Unknown) if self.measured.is_none() => style.percentages_unknown(),
+            _ => {}
+        }
+        self.as_measured(node, &mut style);
         if style.is_none() {
             return Ok(());
         }
@@ -1392,6 +1477,9 @@ impl<M: Metrics> Builder<'_, M> {
             self.emit(bottom_edge, ItemKind::Edge, true);
         }
         self.open.pop();
+        if let Some(measured) = &mut self.measured {
+            measured.close();
+        }
         if anchors {
             self.positioned.pop();
         }
@@ -1486,13 +1574,14 @@ impl<M: Metrics> Builder<'_, M> {
         // again with `min-width`. `style::clamp_size` is that order, which is
         // not `f64::clamp`: a `min-width` larger than the `max-width` wins.
         let tentative = stated_width.unwrap_or(auto_width);
+        let least = crate::style::min_length(style.min_width, Some(containing)).map(to_content);
+        let most = crate::style::max_length(style.max_width, Some(containing)).map(to_content);
+        let table = replaced.is_none() && style.is_table();
         let content_width = match replaced {
             Some((width, _)) => width,
-            None => crate::style::clamp_size(
-                tentative,
-                crate::style::min_length(style.min_width, Some(containing)).map(to_content),
-                crate::style::max_length(style.max_width, Some(containing)).map(to_content),
-            ),
+            // Measured, a box is held to them once it is known what is in it.
+            None if self.measured.is_some() && stated_width.is_none() && !table => tentative,
+            None => clamp_size(tentative, least, most),
         };
         // §10.3.3: with a used width that is not `auto`, two `auto` margins
         // centre the box and the leftover is otherwise put on the right. An
@@ -1515,8 +1604,26 @@ impl<M: Metrics> Builder<'_, M> {
         if content_width + extra > containing + 0.001 {
             self.warn(Warning::ContentOverflowedPage);
         }
+        let left = left.max(0.0);
+        if let Some(measured) = &mut self.measured {
+            let stated = replaced.is_some() || stated_width.is_some();
+            let own = stated.then_some(content_width);
+            measured.open.push(Holding {
+                from: left + style.border_width.left + style.padding_px(Side::Left, containing),
+                width: 0.0,
+                // A table is as wide as its columns, of which its own width is only
+                // the least ([`Builder::table`]).
+                held: match table {
+                    true => (None, None),
+                    false => (own.or(least), own.or(most)),
+                },
+                after: style.padding_px(Side::Right, containing)
+                    + style.border_width.right
+                    + margin_right,
+            });
+        }
         Horizontal {
-            left: left.max(0.0),
+            left,
             content_width,
             replaced,
         }
@@ -2069,7 +2176,7 @@ impl<M: Metrics> Builder<'_, M> {
                 // inline box's children standing in its place.
                 let children = self.split_inlines(written, depth, false)?;
                 let children = children.as_slice();
-                let styles: Vec<Consumed> = children.iter().map(|c| consume(&c.style)).collect();
+                let styles: Vec<Consumed> = children.iter().map(|c| self.consumed(c)).collect();
                 let any_block = styles.iter().any(|s| !s.is_none() && s.is_block_level());
                 if !any_block {
                     // CSS 2.2 §9.4.2: an inline formatting context.
@@ -2354,7 +2461,7 @@ impl<M: Metrics> Builder<'_, M> {
         if depth > self.limits.max_depth {
             return Err(Refusal::TooDeep { depth });
         }
-        let style = consume(&node.style);
+        let style = self.consumed(node);
         if style.is_none() {
             return Ok(());
         }
@@ -2540,6 +2647,7 @@ impl<M: Metrics> Builder<'_, M> {
             return Err(Refusal::TooDeep { depth });
         }
         let outer_width = self.float_width(node, style, containing, depth, avoid, false)?;
+        self.holder = self.holds(containing);
         let Sublayout {
             mut items,
             mut blocks,
@@ -2580,6 +2688,13 @@ impl<M: Metrics> Builder<'_, M> {
             translate(&mut record.items, &mut record.blocks, left, top);
             record.top += top;
             record.bottom += top;
+        }
+        if let Some(measured) = &mut self.measured {
+            measured.reach(left + outer_width);
+            if !measured.widest {
+                // Nothing fits, so nothing is beside it.
+                return Ok(());
+            }
         }
         self.floats.push(Placed {
             side: style.float,
@@ -2631,6 +2746,10 @@ impl<M: Metrics> Builder<'_, M> {
         if depth > self.limits.max_depth {
             return Err(Refusal::TooDeep { depth });
         }
+        if self.measured.is_some() {
+            // What is out of flow has no part in how wide the flow is.
+            return Ok(());
+        }
         self.budget.spend_box()?;
         // §9.6.1 again: `fixed`'s containing block is the page box and
         // `absolute`'s is the nearest positioned ancestor, which is what the
@@ -2668,6 +2787,7 @@ impl<M: Metrics> Builder<'_, M> {
         };
 
         self.placed = true;
+        self.holder = Some(Holder::Wide(against.width));
         let Sublayout {
             mut items,
             mut blocks,
@@ -2748,6 +2868,7 @@ impl<M: Metrics> Builder<'_, M> {
         containing: f64,
     ) -> Result<(), Refusal> {
         let width = self.float_width(node, style, containing, depth, false, false)?;
+        self.holder = self.holds(containing);
         let atomic = self.set_apart(node, style, width, depth)?;
         out.push(Piece {
             text: "\u{FFFC}".to_string(),
@@ -2904,6 +3025,9 @@ impl<M: Metrics> Builder<'_, M> {
             TextAlign::End => 1.0 - start,
         };
         let x = left + slack.max(0.0) * share;
+        if let Some(measured) = &mut self.measured {
+            measured.reach(x + width);
+        }
 
         let before = self.sequence;
         for run in &mut runs {
@@ -2947,7 +3071,7 @@ impl<M: Metrics> Builder<'_, M> {
     /// §10.3.5: a float's used width, shrink-to-fit where `width` is `auto`.
     ///
     /// *"min(max(preferred minimum width, available width), preferred width)"*,
-    /// and the two preferred widths are measured by laying the float's content
+    /// and the two preferred widths are measured by laying the float
     /// out twice — once at a measure nothing can reach, which puts every
     /// paragraph on one line, and once at a measure nothing fits in, which puts
     /// every unbreakable word on one. Measuring them from the same line breaker
@@ -2974,9 +3098,7 @@ impl<M: Metrics> Builder<'_, M> {
         // §10.3.6 for a floating replaced box and §10.3.5's sentence for an
         // absolutely positioned one say the same thing in the same words:
         // *"the used value of `width` is determined as for inline replaced
-        // elements"*. So a picture never reaches the shrink-to-fit trials
-        // below, which would measure it as nothing — they count the rightmost
-        // edge any **text** reached and a picture has none.
+        // elements"*. So a picture has no shrink-to-fit trials.
         if let Some((width, _)) = replaced_box(node, style, containing) {
             return Ok(width + extra + margins);
         }
@@ -2996,28 +3118,43 @@ impl<M: Metrics> Builder<'_, M> {
             .max(0.0);
             return Ok(content + extra + margins);
         }
-        // A trial measures how far right its text reached, which counts the
-        // insets on the **left** of it and none of the ones on the right.
-        let right = style.padding_px(Side::Right, containing)
-            + style.border_width.right
-            + style.margin_px(Side::Right, containing);
         self.placed = out_of_flow;
-        let preferred = self.measure_content(node, MAX_MEASURE, depth, avoid)? + right;
+        self.holder = self.holds(containing);
+        let preferred = self.measure_content(node, MAX_MEASURE, depth, avoid)?;
         self.placed = out_of_flow;
-        let minimum = self.measure_content(node, 0.0, depth, avoid)? + right;
+        self.holder = self.holds(containing);
+        let minimum = self.measure_content(node, 0.0, depth, avoid)?;
         Ok(containing.max(minimum).min(preferred).max(minimum))
     }
 
-    /// The outer width one trial layout came to: the rightmost edge any text
-    /// in it reached.
-    ///
-    /// Text and not boxes, but for a table's, which is as wide as its columns
-    /// and not as the measure. A block inside the float with an `auto` width
-    /// fills whatever measure the trial was run at, so counting block records
-    /// would make the preferred width of every float the width of the trial —
-    /// which is the shrink-to-fit bug that produces a page-wide float holding
-    /// one word. What it costs is a float whose only wide thing is a block with
-    /// a stated `width`; see the refusal table in `docs/features/epub.md`.
+    /// What a box that is laid out next has round it, `containing` wide: in a flow
+    /// that is measured that is no width to be a percentage of, and nor is it round
+    /// what a formula holds.
+    fn holds(&self, containing: f64) -> Option<Holder> {
+        Some(match self.measured.is_none() && containing < MAX_MEASURE {
+            true => Holder::Wide(containing),
+            false => Holder::Unknown,
+        })
+    }
+
+    /// `node`'s style, as it counts for the width of the flow where that is what it
+    /// is laid out to find.
+    fn consumed(&self, node: &BoxNode) -> Consumed {
+        let mut style = consume(&node.style);
+        self.as_measured(node, &mut style);
+        style
+    }
+
+    fn as_measured(&self, node: &BoxNode, style: &mut Consumed) {
+        if let Some(measured) = &self.measured {
+            let replaced = matches!(node.content, Content::Replaced(_));
+            style.measured(measured.widest, replaced);
+        }
+    }
+
+    /// How wide `node` is with its margins, laid out at `measure`: at
+    /// [`MAX_MEASURE`] as wide as its content would be, and at zero as narrow as
+    /// that can be ([`Measured`]).
     fn measure_content(
         &mut self,
         node: &BoxNode,
@@ -3031,46 +3168,13 @@ impl<M: Metrics> Builder<'_, M> {
         // function threw away.
         let warnings = std::mem::take(&mut self.warnings);
         let outer = std::mem::replace(&mut self.trial, true);
+        self.measure = Some(Measured::new(measure > 0.0));
         let trial = self.sublayout(node, measure, depth, avoid);
+        let measured = self.measure.take();
         self.trial = outer;
         self.warnings = warnings;
-        let trial = trial?;
-        let (items, floats) = (trial.items, trial.floats);
-        let mut width = 0.0f64;
-        // A band's text is inside it, so a trial that did not look would
-        // measure a cell holding a nested table as empty and give its column no
-        // width at all.
-        fn extend(items: &[Item], width: &mut f64) {
-            for item in items {
-                match &item.kind {
-                    ItemKind::Line(line) => {
-                        for run in &line.runs {
-                            *width = width.max(run.x + run.width);
-                        }
-                        // An atomic box's own text is inside it, so a trial
-                        // that did not look would measure a paragraph holding
-                        // an `inline-block` as the width of the words beside it.
-                        for placed in &line.boxes {
-                            extend(&placed.items, width);
-                        }
-                        if let Some(formula) = &line.math {
-                            *width = width.max(formula.right);
-                        }
-                    }
-                    ItemKind::Rows(band) | ItemKind::FlexLine(band) | ItemKind::Columns(band) => {
-                        extend(&band.items, width);
-                        *width = width.max(band.right.unwrap_or(0.0));
-                    }
-                    ItemKind::Margin(_) | ItemKind::Edge => {}
-                }
-            }
-        }
-        let mut extents = |items: &[Item]| extend(items, &mut width);
-        extents(&items);
-        for float in &floats {
-            extents(&float.items);
-        }
-        Ok(width)
+        trial?;
+        Ok(measured.map_or(0.0, |measured| measured.width()))
     }
 
     /// Lays a subtree out in a formatting context of its own, at `x = 0`.
@@ -3124,6 +3228,7 @@ impl<M: Metrics> Builder<'_, M> {
         // an isolating span opens no level for the runs inside it, which UAX
         // #9 reads as one neutral of the line outside.
         let embeddings = std::mem::take(&mut self.embeddings);
+        let measured = std::mem::replace(&mut self.measured, self.measure.take());
 
         let result = match inside {
             None => self.block(node, measure, 0.0, depth, avoid, 0),
@@ -3160,6 +3265,7 @@ impl<M: Metrics> Builder<'_, M> {
         self.content_top = content_top;
         self.inside_marker = inside_marker;
         self.embeddings = embeddings;
+        self.measure = std::mem::replace(&mut self.measured, measured);
         result?;
         Ok(Sublayout {
             items: inner,
@@ -3175,7 +3281,8 @@ impl<M: Metrics> Builder<'_, M> {
     /// separable:
     ///
     /// 1. §17.2.1 generates the boxes the document left out — [`table::generate`];
-    /// 2. §17.4's captions are laid out above the table;
+    /// 2. §17.4's captions say how narrow the table may be, and are laid out above
+    ///    its rows once it is known how wide it is;
     /// 3. §17.5 places every cell in the grid, `colspan` and `rowspan` included;
     /// 4. §17.6.2 resolves the collapsing borders, which must happen **before**
     ///    any measuring because a collapsed border changes how much room a cell
@@ -3214,8 +3321,12 @@ impl<M: Metrics> Builder<'_, M> {
         // which is what keeps the stamps ascending. `caption-side` is
         // `Unsupported` by name, so a caption asked for at the bottom is a
         // reported gap rather than a caption drawn in the wrong place.
+        //
+        // It is set in the table's width, which is not known yet, and has the table
+        // no narrower than it can be itself: §17.5.2.2's CAPMIN.
+        let mut capmin = 0.0f64;
         for caption in &tree.captions {
-            self.block(caption, content_width, content_x, depth + 1, avoid, 0)?;
+            capmin = capmin.max(self.measure_content(caption, 0.0, depth + 1, avoid)?);
         }
         // **The first of the three places the layout total is charged.** A
         // `colspan` is a number in the file and the slots it occupies are the
@@ -3230,7 +3341,7 @@ impl<M: Metrics> Builder<'_, M> {
             self.warn(Warning::RowspanPastTheRowGroup);
         }
         if grid.columns == 0 || grid.slots.is_empty() {
-            return Ok(());
+            return self.captions(&tree, content_x, content_width, capmin, depth, avoid);
         }
         // **The second.** The grid is rows by columns and neither factor bounds
         // the other: five cells of `colspan="1000"` are five boxes and five
@@ -3269,7 +3380,7 @@ impl<M: Metrics> Builder<'_, M> {
             let Some(described) = column.node.or(column.group) else {
                 continue;
             };
-            let consumed = consume(&described.style);
+            let consumed = self.consumed(described);
             if let Size::Length(length) = consumed.width {
                 *width = Some(resolve_length(length, content_width).max(0.0));
             }
@@ -3311,7 +3422,7 @@ impl<M: Metrics> Builder<'_, M> {
             let slot = grid.slots[at];
             let cell = &tree.groups[slot.group].rows[slot.row].cells[slot.cell];
             let inner = cell.content.node();
-            let consumed = consume(&inner.style);
+            let consumed = self.consumed(inner);
             specified[at] = match consumed.width {
                 Size::Auto => None,
                 Size::Length(length) => Some(resolve_length(length, content_width).max(0.0)),
@@ -3324,21 +3435,19 @@ impl<M: Metrics> Builder<'_, M> {
                 // measuring from the breaker that will set the text is what
                 // stops the width and the set text disagreeing about where a
                 // word ends.
-                let inset = borders[at].map_or(consumed.border_width, |c| c.width);
-                let right = consumed.padding_px(Side::Right, content_width) + inset.right;
-                let left = consumed.padding_px(Side::Left, content_width) + inset.left;
                 self.cell = Some(CellPass {
                     width: None,
                     borders: borders[at],
                 });
-                let max = self.measure_content(inner, MAX_MEASURE, depth + 1, avoid)? + right;
+                self.holder = self.holds(content_width);
+                let max = self.measure_content(inner, MAX_MEASURE, depth + 1, avoid)?;
                 self.cell = Some(CellPass {
                     width: None,
                     borders: borders[at],
                 });
-                let min = self.measure_content(inner, 0.0, depth + 1, avoid)? + right;
-                let empty = left + right;
-                (min.max(empty), max.max(min).max(empty))
+                self.holder = self.holds(content_width);
+                let min = self.measure_content(inner, 0.0, depth + 1, avoid)?;
+                (min, max.max(min))
             };
             cells.push(CellWidths {
                 left: slot.left,
@@ -3376,13 +3485,11 @@ impl<M: Metrics> Builder<'_, M> {
             table::fixed(grid.columns, &declared, &first, available)
         } else {
             let constraints = table::constraints(grid.columns, &cells, &declared);
-            // §17.5.2.2's second pass. CAPMIN is zero here because the captions
-            // were laid out at the *containing block's* width a few lines up
-            // and cannot therefore make the table wider; see the refusal
-            // table in `docs/features/epub.md`.
+            // §17.5.2.2's second pass, over the columns alone.
+            let capmin = capmin - spacing_total;
             let used = match style.width {
-                Size::Auto => table::automatic_width(&constraints, available, 0.0),
-                Size::Length(_) => available,
+                Size::Auto => table::automatic_width(&constraints, available, capmin),
+                Size::Length(_) => available.max(capmin),
             };
             table::distribute(&constraints, used)
         };
@@ -3399,6 +3506,7 @@ impl<M: Metrics> Builder<'_, M> {
         if table_width > content_width + EPSILON {
             self.warn(Warning::ContentOverflowedPage);
         }
+        self.captions(&tree, content_x, table_width, table_width, depth, avoid)?;
 
         let mut lefts = Vec::with_capacity(grid.columns);
         let mut x = content_x + hspacing;
@@ -3423,6 +3531,7 @@ impl<M: Metrics> Builder<'_, M> {
                 width: Some(width),
                 borders: borders[at],
             });
+            self.holder = self.holds(content_width);
             laid[at] = Some(self.sublayout(cell.content.node(), width, depth + 1, avoid)?);
         }
 
@@ -3625,6 +3734,73 @@ impl<M: Metrics> Builder<'_, M> {
         Ok(())
     }
 
+    /// A multi-column container in a flow that is measured: what is in its columns is
+    /// laid out as one, and says how wide each of them has to be, and what spans them
+    /// how wide they are together.
+    ///
+    /// It has the columns it asks for by number, but where it can be narrower than
+    /// those are at the width it asks for as well, and then it has one.
+    fn columns_measured(
+        &mut self,
+        node: &BoxNode,
+        style: &Consumed,
+        content_x: f64,
+        content_width: f64,
+        depth: usize,
+        avoid: bool,
+    ) -> Result<(), Refusal> {
+        let block = self.open.last().copied().unwrap_or_default();
+        let children: &[BoxNode] = match &node.content {
+            Content::Children(children) => children,
+            _ => &[],
+        };
+        let (mut column, mut across) = (0.0f64, 0.0f64);
+        let mut rest = Some(children);
+        while let Some(run) = rest {
+            let to = run.iter().position(spans_columns).unwrap_or(run.len());
+            // No children is text, which is laid out as the one run that it is.
+            let set = (!children.is_empty()).then_some(&run[..to]);
+            self.children(
+                node,
+                set,
+                style,
+                content_x,
+                content_width,
+                depth,
+                avoid,
+                block,
+            )?;
+            column = column.max(self.take_width());
+            if let Some(spanner) = run.get(to) {
+                self.block(spanner, content_width, content_x, depth + 1, avoid, 0)?;
+                across = across.max(self.take_width());
+            }
+            rest = run.get(to + 1..);
+        }
+        let gap = style.gap_px(style.column_gap, content_width);
+        let widest = self.measured.as_ref().is_some_and(|flow| flow.widest);
+        let (count, least) = match (style.column_count, style.column_width) {
+            (ColumnCount::Count(count), ColumnWidth::Auto) => (count, 0.0),
+            (ColumnCount::Count(count), ColumnWidth::Px(px)) if widest => (count, px),
+            (ColumnCount::Auto, ColumnWidth::Px(px)) if widest => (1, px),
+            _ => (1, 0.0),
+        };
+        let count = f64::from(count.max(1));
+        if let Some(measured) = &mut self.measured {
+            let columns = column.max(least) * count + gap * (count - 1.0);
+            measured.reach(content_x + columns.max(across));
+        }
+        Ok(())
+    }
+
+    /// How wide what the innermost open box of a measured flow holds has been, which
+    /// is then as if it held nothing.
+    fn take_width(&mut self) -> f64 {
+        let flow = self.measured.as_mut();
+        let holding = flow.and_then(|measured| measured.open.last_mut());
+        holding.map_or(0.0, |holding| std::mem::take(&mut holding.width))
+    }
+
     /// A multi-column container's content, `css-multicol-1`.
     ///
     /// **One flow item, `N` columns inside it.** A column of a multi-column
@@ -3662,6 +3838,9 @@ impl<M: Metrics> Builder<'_, M> {
         // §5.1's gap is `css-align-3` §8.1's, and `normal` is one em **because
         // this box turned out to be multi-column** — which is why the value is
         // carried unresolved as far as here.
+        if self.measured.is_some() {
+            return self.columns_measured(node, style, content_x, content_width, depth, avoid);
+        }
         let gap = style.gap_px(style.column_gap, content_width);
         let (count, width) = column_geometry(style, content_width, gap);
         // §6's `column-span: all`: a spanning box *"interrupts"* the columns,
@@ -3683,14 +3862,7 @@ impl<M: Metrics> Builder<'_, M> {
             );
         };
         self.note_deep_spanners(children, depth)?;
-        let spans = |child: &BoxNode| {
-            let inner = &child.style;
-            inner.column_span == ColumnSpan::All
-                && inner.display != Display::None
-                && inner.float == Float::None
-                && !matches!(inner.position, Position::Absolute | Position::Fixed)
-        };
-        if !children.iter().any(spans) {
+        if !children.iter().any(spans_columns) {
             return self.column_set(
                 node,
                 None,
@@ -3703,7 +3875,7 @@ impl<M: Metrics> Builder<'_, M> {
         }
         let mut from = 0;
         for (at, child) in children.iter().enumerate() {
-            if !spans(child) {
+            if !spans_columns(child) {
                 continue;
             }
             self.column_run(
@@ -3884,7 +4056,6 @@ impl<M: Metrics> Builder<'_, M> {
             let mut band = Abreast {
                 items: Vec::new(),
                 blocks: Vec::new(),
-                right: None,
             };
             let mut height = 0.0f64;
             for &(_, to, top) in chunk {
@@ -4061,9 +4232,12 @@ impl<M: Metrics> Builder<'_, M> {
         // ---- steps 1 and 2: the items, sized along the main axis ------------
         let mut items: Vec<FlexItem> = Vec::with_capacity(boxes.len());
         let mut cross_inner: Vec<f64> = Vec::with_capacity(boxes.len());
+        // What each counts for in the width of the container, where that is measured.
+        let widest = self.measured.as_ref().map(|measured| measured.widest);
+        let mut counted: Vec<f64> = Vec::with_capacity(boxes.len());
         for item in &boxes {
             let inner = item.node();
-            let consumed = consume(&inner.style);
+            let consumed = self.consumed(inner);
             // CSS 2.2 §8.3: a percentage margin or padding is a percentage of
             // the containing block's **width**, on all four sides. §9 changes
             // nothing about that, so a `margin-top: 10%` on an item in a column
@@ -4135,8 +4309,10 @@ impl<M: Metrics> Builder<'_, M> {
             let available_cross = (content_width - margin_cross - inset_cross).max(0.0);
             let (min_main, max_main, item_cross) = if row {
                 self.flex_pass = Some(FlexPass::Measure);
+                self.holder = self.holds(content_width);
                 let min = self.measure_content(inner, 0.0, depth + 1, avoid)?;
                 self.flex_pass = Some(FlexPass::Measure);
+                self.holder = self.holds(content_width);
                 let max = self.measure_content(inner, MAX_MEASURE, depth + 1, avoid)?;
                 // A row container's cross size is a height, which is not known
                 // until the item has been laid out at its used main size. Zero
@@ -4148,8 +4324,10 @@ impl<M: Metrics> Builder<'_, M> {
                 // height at a stated width is not a range. What is a range is
                 // the cross axis, and that is what the two trials measure here.
                 self.flex_pass = Some(FlexPass::Measure);
+                self.holder = self.holds(content_width);
                 let min_cross = self.measure_content(inner, 0.0, depth + 1, avoid)?;
                 self.flex_pass = Some(FlexPass::Measure);
+                self.holder = self.holds(content_width);
                 let max_cross = self.measure_content(inner, MAX_MEASURE, depth + 1, avoid)?;
                 // `css-sizing-3`'s fit-content: the max-content size, floored
                 // by the min-content size and capped by what there is room for.
@@ -4157,7 +4335,8 @@ impl<M: Metrics> Builder<'_, M> {
                 let stretched = consumed.align_self.resolve(style.align_items)
                     == AlignItems::Stretch
                     && matches!(cross_property, Size::Auto)
-                    && !wrap.wraps();
+                    && !wrap.wraps()
+                    && widest.is_none();
                 // §9.4 step 11's stretch and `css-sizing-3`'s fit-content are
                 // both *"clamped by the used min and max cross sizes"*, and
                 // **the clamp is not written here**, which is a finding and not
@@ -4171,6 +4350,7 @@ impl<M: Metrics> Builder<'_, M> {
                 // no fixture that can tell the two builds apart, which is the
                 // definition of code that is not doing anything.
                 let cross = if stretched { available_cross } else { fit };
+                self.holder = self.holds(content_width);
                 let height = self.trial_height(inner, cross, depth + 1, avoid)?;
                 (height, height, cross)
             };
@@ -4223,6 +4403,16 @@ impl<M: Metrics> Builder<'_, M> {
                 main_lead: margin(main_lead),
             });
             cross_inner.push(item_cross);
+            // §9.9.3: its content, or the width it states where that is more.
+            let content = match widest {
+                Some(true) => max_main,
+                _ => min_main,
+            };
+            let content = content.max(specified_main.unwrap_or(0.0));
+            counted.push(match (row, items.last()) {
+                (true, Some(item)) => item.sizes.contribution(content),
+                _ => item_cross + margin_cross + inset_cross,
+            });
         }
 
         // ---- steps 3, 4 and 5: order, lines, flexible lengths ---------------
@@ -4323,6 +4513,21 @@ impl<M: Metrics> Builder<'_, M> {
         // as a special case.
         let lines_total: f64 =
             line_cross.iter().sum::<f64>() + gaps_between(ranges.len(), cross_gap);
+        if let Some(measured) = &mut self.measured {
+            // §9.9.1 and §9.9.2: the items beside one another count together, and those
+            // that a line each may hold count for the widest of them.
+            let sum = counted.iter().sum::<f64>() + gaps_between(counted.len(), main_gap);
+            let most = counted.iter().copied().fold(0.0, f64::max);
+            measured.reach(
+                content_x
+                    + match (row, measured.widest) {
+                        (true, true) => sum,
+                        (true, false) if !wrap.wraps() => sum,
+                        (false, true) if ranges.len() > 1 => lines_total,
+                        _ => most,
+                    },
+            );
+        }
         let container_cross = container_cross_definite.unwrap_or(lines_total);
         let (lead, gap, extra) = flex::align_content(
             style.align_content,
@@ -4435,6 +4640,27 @@ impl<M: Metrics> Builder<'_, M> {
         Ok(())
     }
 
+    /// A table's captions, §17.4, `width` wide and over what is laid out next — or,
+    /// where the flow is measured, no more than that the table is `counted` wide.
+    fn captions(
+        &mut self,
+        tree: &TableBox<'_>,
+        content_x: f64,
+        width: f64,
+        counted: f64,
+        depth: usize,
+        avoid: bool,
+    ) -> Result<(), Refusal> {
+        if let Some(measured) = &mut self.measured {
+            measured.reach(content_x + counted);
+            return Ok(());
+        }
+        for caption in &tree.captions {
+            self.block(caption, width, content_x, depth + 1, avoid, 0)?;
+        }
+        Ok(())
+    }
+
     /// One trial layout's height, with the item's own box stripped — §9.2's
     /// content size along a **block** axis, which [`Builder::measure_content`]
     /// cannot give because it answers about widths.
@@ -4497,7 +4723,6 @@ impl<M: Metrics> Builder<'_, M> {
             let mut band = Abreast {
                 items: Vec::new(),
                 blocks: Vec::new(),
-                right: None,
             };
             for &at in &placement[from..to] {
                 place_flex_item(
@@ -4533,7 +4758,6 @@ impl<M: Metrics> Builder<'_, M> {
         let mut band = Abreast {
             items: Vec::new(),
             blocks: Vec::new(),
-            right: None,
         };
         let mut height = 0.0f64;
         for (position, &at) in placement.iter().enumerate() {
@@ -4744,11 +4968,7 @@ impl<M: Metrics> Builder<'_, M> {
                 }
             }
         }
-        Ok(Abreast {
-            items,
-            blocks,
-            right: Some(content_x + table_width),
-        })
+        Ok(Abreast { items, blocks })
     }
 
     /// One of §17.5.1's layers over one cell's area — `(x, width, top,
@@ -5049,7 +5269,8 @@ impl<M: Metrics> Builder<'_, M> {
             // **start** edge, which is the right in a right-to-left
             // paragraph — the side `line` aligns `start` to, by the same
             // test.
-            let rtl = paragraph.unwrap_or(container.direction == Direction::Rtl);
+            let rtl = paragraph.unwrap_or(container.direction == Direction::Rtl)
+                && self.measured.is_none();
             // §9.5's other half: the measure is what the floats beside this
             // line have left of it, and where nothing is left the line goes
             // under them. Both are decided **before** the line is filled,
@@ -6010,6 +6231,9 @@ impl<M: Metrics> Builder<'_, M> {
             }
             offset += run.width;
         }
+        if let Some(measured) = &mut self.measured {
+            measured.reach(offset);
+        }
 
         // The placeholder runs carry the `x` the alignment pass computed, so
         // the boxes take it from them and the placeholders go. One pass and not
@@ -6076,7 +6300,8 @@ impl<M: Metrics> math::Host for Builder<'_, M> {
     }
 
     fn boxed(&mut self, node: &BoxNode, depth: usize) -> Result<math::Boxed, Refusal> {
-        let style = consume(&node.style);
+        let mut style = consume(&node.style);
+        style.measured(true, matches!(node.content, Content::Replaced(_)));
         let width = self.float_width(node, &style, MAX_MEASURE, depth, false, false)?;
         // What is inside a formula that is kept is kept with it.
         let trial = std::mem::replace(&mut self.trial, false);
@@ -6114,6 +6339,16 @@ impl<M: Metrics> math::Host for Builder<'_, M> {
     fn max_depth(&self) -> usize {
         self.limits.max_depth
     }
+}
+
+/// Whether a child of a multi-column container spans its columns: an in-flow
+/// block-level box with `column-span: all` (`css-multicol-1` §6).
+fn spans_columns(child: &BoxNode) -> bool {
+    let style = &child.style;
+    style.column_span == ColumnSpan::All
+        && style.display != Display::None
+        && style.float == Float::None
+        && !matches!(style.position, Position::Absolute | Position::Fixed)
 }
 
 /// CSS 2.2 §10.3.2's last case: the used `width` of a replaced box that has no
@@ -7209,7 +7444,6 @@ fn shift(items: &mut [Item], dx: f64, dy: f64) {
             }
             ItemKind::Rows(band) | ItemKind::FlexLine(band) | ItemKind::Columns(band) => {
                 shift(&mut band.items, dx, dy);
-                band.right = band.right.map(|right| right + dx);
                 for record in &mut band.blocks {
                     record.x += dx;
                     record.dy += dy;
@@ -7241,7 +7475,6 @@ pub(crate) fn translate(items: &mut [Item], blocks: &mut [BlockRecord], dx: f64,
             // passed `dy` down as well would move a table inside a float twice.
             ItemKind::Rows(band) | ItemKind::FlexLine(band) | ItemKind::Columns(band) => {
                 translate(&mut band.items, &mut band.blocks, dx, 0.0);
-                band.right = band.right.map(|right| right + dx);
             }
             ItemKind::Margin(_) | ItemKind::Edge => {}
         }

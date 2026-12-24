@@ -1899,10 +1899,8 @@ pub enum PageBreakInside {
 /// difference is not what a first implementation guesses. Both allow a break
 /// inside a word that would otherwise overflow; they differ in whether the
 /// opportunity counts when a box's *min-content* size is computed — `anywhere`
-/// counts and `break-word` does not. This build does not compute min-content
-/// sizes at all, so the two behave alike here and the distinction is recorded
-/// where it is made rather than collapsed into one variant, because collapsing
-/// it is what makes a value silently become its neighbour.
+/// counts and `break-word` does not, so a cell of the first may be narrower than
+/// its longest word and one of the second may not.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OverflowWrap {
     /// `normal`

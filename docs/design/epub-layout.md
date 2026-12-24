@@ -22,6 +22,12 @@ from XHTML and the cascade, and paints the fragments into a PDF — and
 - **§17's table model**: §17.2.1's anonymous-box generation, §17.5.2.2's
   two-pass automatic width, §17.6.2.1's five-rule border conflict resolution,
   `rowspan` clamped.
+- **`css-sizing-3`'s intrinsic widths**: a box that is as wide as what it holds is
+  laid out twice to find how wide that is, at a measure that nothing reaches and at
+  one that nothing fits, and `Builder::measured` has each box in it count, once it
+  is closed, for what it holds and its own padding, border and margin, or for the
+  width it states. In such a layout nothing is moved from where it starts, and no
+  percentage of the width is known (`Consumed::measured`).
 - **`css-flexbox-1`'s line algorithm**: grow/shrink freeze-and-redistribute,
   `order`.
 - **`css-multicol-1`'s columns**, as one `Abreast` shape beside bands and flex

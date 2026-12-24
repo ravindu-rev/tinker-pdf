@@ -2656,6 +2656,344 @@ fn a_float_with_no_width_is_shrunk_to_fit() {
     conserved(&tree, &laid);
 }
 
+/// **A percentage is of the containing block's width and is taken once.** A
+/// float, an inline-block and a positioned box are laid out in the width found
+/// for them, and half of that again is a quarter.
+#[test]
+fn a_percentage_is_taken_once_of_the_containing_block() {
+    let percent = LengthPercentage::Percent;
+    let mut half = block();
+    half.width = Size::Length(percent(50.0));
+    half.margin.left = MarginValue::Length(percent(5.0));
+    half.padding.left = percent(5.0);
+    let (mut floated, mut inline, mut placed_box) = (half.clone(), half.clone(), half);
+    floated.float = Float::Left;
+    inline.display = Display::InlineBlock;
+    placed_box.position = Position::Absolute;
+    for style in [floated, inline, placed_box] {
+        let node = BoxNode::element(style, vec![text("aaa bbb ccc")]);
+        let laid = run(&BoxNode::element(block(), vec![node]), 200.0, 400.0);
+        // Ten points of margin, ten of padding, and a hundred for the text.
+        assert_eq!(placed(&laid, "aaa bbb"), (20.0, 0.0));
+        assert_eq!(placed(&laid, "ccc"), (20.0, 12.0));
+    }
+
+    let mut most = block();
+    most.float = Float::Left;
+    most.max_width = MaxSize::Length(percent(20.0));
+    let tree = BoxNode::element(
+        block(),
+        vec![BoxNode::element(most, vec![text("aa bb")]), text("cc dd")],
+    );
+    let laid = run(&tree, 200.0, 400.0);
+    assert_eq!(placed(&laid, "bb"), (0.0, 12.0));
+    assert_eq!(placed(&laid, "cc dd"), (40.0, 0.0));
+}
+
+/// And so with a cell's padding, which is of its table's width and not of its
+/// column's, on both sides and wherever the column is measured or filled.
+#[test]
+fn a_cells_padding_is_a_percentage_of_its_table() {
+    let mut style = styled(Display::TableCell);
+    style.padding.left = LengthPercentage::Percent(10.0);
+    style.padding.right = LengthPercentage::Percent(10.0);
+    let padded = BoxNode::element(style, vec![text("aa bb")]);
+    let tree = table_of(vec![row_of(vec![padded, cell_of("c")])]);
+    let laid = run(&tree, 200.0, 400.0);
+    assert_eq!(placed(&laid, "aa bb"), (20.0, 0.0));
+    assert_eq!(placed(&laid, "c"), (90.0, 0.0));
+}
+
+/// How wide a box is that takes no more than it needs, in a page of 200 points: where
+/// what is beside it begins.
+fn shrunk(mut style: ComputedStyle, content: Vec<BoxNode>) -> f64 {
+    style.float = Float::Left;
+    let node = BoxNode::element(style, content);
+    let tree = BoxNode::element(block(), vec![node, text("|")]);
+    placed(&run(&tree, 200.0, 400.0), "|").0
+}
+
+/// **A box that shrinks to fit is as wide as what it holds, wherever that stands**
+/// (`css-sizing-3` §5.2): the room that a line, a block or a float leaves beside it
+/// is no part of it, nor is what is out of the flow.
+#[test]
+fn a_shrunk_box_is_as_wide_as_what_it_holds_wherever_that_stands() {
+    for align in [
+        TextAlign::Left,
+        TextAlign::Right,
+        TextAlign::Center,
+        TextAlign::Start,
+        TextAlign::End,
+        TextAlign::Justify,
+    ] {
+        for direction in [Direction::Ltr, Direction::Rtl] {
+            let mut style = block();
+            style.text_align = align;
+            style.direction = direction;
+            let width = shrunk(style, vec![text("aaa bbb")]);
+            assert_eq!(width, 70.0, "{align:?} {direction:?}");
+        }
+    }
+    let mut centred = block();
+    centred.width = basis(50.0);
+    centred.margin.left = MarginValue::Auto;
+    centred.margin.right = MarginValue::Auto;
+    let centred = BoxNode::element(centred, vec![text("a")]);
+    assert_eq!(shrunk(block(), vec![centred]), 50.0);
+    let right = float_box(Float::Right, 30.0, "a");
+    assert_eq!(shrunk(block(), vec![right, text("bbb")]), 60.0);
+    let apart = placed_at(Position::Absolute, None, None, None);
+    let apart = BoxNode::element(apart, vec![text("aaaaaaaa")]);
+    assert_eq!(shrunk(block(), vec![apart, text("bb")]), 20.0);
+}
+
+/// And so with the cells of a table: a heading in the middle of its cell has its
+/// column no wider than it is.
+#[test]
+fn a_centred_cell_has_its_column_no_wider_than_its_text() {
+    let cell = |body: &str| {
+        let mut style = styled(Display::TableCell);
+        style.text_align = TextAlign::Center;
+        BoxNode::element(style, vec![text(body)])
+    };
+    let tree = table_of(vec![
+        row_of(vec![cell("aaaa"), cell("bb")]),
+        row_of(vec![cell("cc"), cell("dddd")]),
+    ]);
+    let laid = run(&tree, 200.0, 400.0);
+    assert_eq!(placed(&laid, "aaaa"), (0.0, 0.0));
+    assert_eq!(placed(&laid, "bb"), (50.0, 0.0));
+    assert_eq!(placed(&laid, "cc"), (10.0, 12.0));
+    assert_eq!(placed(&laid, "dddd"), (40.0, 12.0));
+}
+
+/// What is on the right of what a box holds counts as what is on the left of it
+/// does: its own padding, border and margin, and those of what is in it.
+#[test]
+fn what_is_on_the_right_of_a_boxs_content_counts_in_its_width() {
+    let mut inner = block();
+    inner.padding = Sides::all(LengthPercentage::Px(6.0));
+    inner.border_width = Sides::all(1.0);
+    inner.border_style = Sides::all(BorderStyle::Solid);
+    inner.margin.left = px(3.0);
+    inner.margin.right = px(5.0);
+    let outer = inner.clone();
+    let inner = BoxNode::element(inner, vec![text("aa bb")]);
+    assert_eq!(shrunk(block(), vec![inner.clone()]), 72.0);
+    assert_eq!(shrunk(outer, vec![inner.clone()]), 94.0);
+    let cell = BoxNode::element(styled(Display::TableCell), vec![inner]);
+    let laid = run(
+        &table_of(vec![row_of(vec![cell, cell_of("c")])]),
+        200.0,
+        400.0,
+    );
+    assert_eq!(placed(&laid, "aa bb"), (10.0, 7.0));
+    assert_eq!(placed(&laid, "c").0, 72.0);
+}
+
+/// A box that states its width counts for that, whatever is in it, and one that
+/// states a least or a greatest is held to it. A percentage of a width that turns on
+/// the box is none (`css-sizing-3` §5.2.1).
+#[test]
+fn a_width_that_is_stated_is_what_a_box_counts_for() {
+    let with = |set: &dyn Fn(&mut ComputedStyle)| {
+        let mut style = block();
+        set(&mut style);
+        shrunk(
+            block(),
+            vec![BoxNode::element(style, vec![text("aaa bbb")])],
+        )
+    };
+    assert_eq!(with(&|style| style.width = basis(110.0)), 110.0);
+    assert_eq!(with(&|style| style.width = basis(20.0)), 20.0);
+    assert_eq!(with(&|style| style.min_width = min_px(90.0)), 90.0);
+    assert_eq!(with(&|style| style.max_width = max_px(40.0)), 40.0);
+    let half = LengthPercentage::Percent(50.0);
+    assert_eq!(with(&|style| style.width = Size::Length(half)), 70.0);
+    assert_eq!(with(&|style| style.min_width = MinSize::Length(half)), 70.0);
+    assert_eq!(with(&|style| style.max_width = MaxSize::Length(half)), 70.0);
+    assert_eq!(with(&|style| style.padding.right = half), 70.0);
+}
+
+/// A picture counts for its width, on a line as by itself, so what is in the next
+/// cell is beside it and not over it; and one that may be no wider than what holds it
+/// lets that be narrower than itself.
+#[test]
+fn a_picture_counts_for_its_width() {
+    let whole = picture(Intrinsic::raster(40.0, 30.0));
+    let mut inline = whole.clone();
+    inline.style.display = Display::Inline;
+    for picture in [whole, inline] {
+        let line = vec![picture.clone(), text("a")];
+        assert_eq!(shrunk(block(), vec![picture.clone()]), 40.0);
+        let beside = if picture.style.display == Display::Inline {
+            50.0
+        } else {
+            40.0
+        };
+        assert_eq!(shrunk(block(), line), beside);
+        let cell = BoxNode::element(styled(Display::TableCell), vec![picture]);
+        let laid = run(
+            &table_of(vec![row_of(vec![cell, cell_of("c")])]),
+            200.0,
+            400.0,
+        );
+        assert_eq!(placed(&laid, "c").0, 40.0);
+    }
+
+    let mut narrowed = picture(Intrinsic::raster(150.0, 75.0));
+    narrowed.style.max_width = MaxSize::Length(LengthPercentage::Percent(100.0));
+    let cell = BoxNode::element(styled(Display::TableCell), vec![narrowed]);
+    let laid = run(
+        &table_of(vec![row_of(vec![cell, cell_of("word")])]),
+        100.0,
+        400.0,
+    );
+    let drawn = only_replaced(&laid, 0);
+    assert_eq!((drawn.width, drawn.height), (60.0, 30.0));
+    assert_eq!(placed(&laid, "word").0, 60.0);
+}
+
+/// A table in a cell that is to be all of it leaves the cell as wide as its own
+/// columns are.
+#[test]
+fn a_table_that_fills_a_cell_has_the_cell_as_wide_as_its_columns() {
+    let mut inner = styled(Display::Table);
+    inner.width = Size::Length(LengthPercentage::Percent(100.0));
+    let inner = BoxNode::element(inner, vec![row_of(vec![cell_of("aa"), cell_of("bbb")])]);
+    let cell = BoxNode::element(styled(Display::TableCell), vec![inner]);
+    let laid = run(
+        &table_of(vec![row_of(vec![cell, cell_of("c")])]),
+        200.0,
+        400.0,
+    );
+    assert_eq!(placed(&laid, "bbb").0, 20.0);
+    assert_eq!(placed(&laid, "c").0, 50.0);
+}
+
+/// `css-flexbox-1` §9.9: a row is as wide as its items and the gaps between them, and
+/// a column as the widest of them; and where its items may be on several lines, a row
+/// need be no wider than one of them.
+#[test]
+fn a_flex_container_is_as_wide_as_its_items() {
+    let items = || {
+        vec![
+            flex_item("aa", 0.0, 1.0, Size::Auto),
+            flex_item("bbb", 1.0, 1.0, basis(0.0)),
+        ]
+    };
+    let mut row = flex_container(FlexDirection::Row, FlexWrap::NoWrap);
+    row.column_gap = Gap::Length(LengthPercentage::Px(10.0));
+    row.justify_content = JustifyContent::SpaceBetween;
+    assert_eq!(shrunk(row, items()), 60.0);
+    let column = flex_container(FlexDirection::Column, FlexWrap::NoWrap);
+    assert_eq!(shrunk(column, items()), 30.0);
+    // A picture is an item as wide as it is, and what an item states it is.
+    let mut stated = block();
+    stated.width = basis(70.0);
+    stated.margin.left = px(5.0);
+    let stated = BoxNode::element(stated, vec![text("a")]);
+    let drawn = vec![picture(Intrinsic::raster(40.0, 30.0)), stated];
+    let row = flex_container(FlexDirection::Row, FlexWrap::NoWrap);
+    assert_eq!(shrunk(row, drawn), 115.0);
+
+    for (wrap, second) in [
+        (FlexWrap::NoWrap, (20.0, 0.0)),
+        (FlexWrap::Wrap, (0.0, 12.0)),
+    ] {
+        let mut style = flex_container(FlexDirection::Row, wrap);
+        style.float = Float::Left;
+        let laid = run(
+            &BoxNode::element(block(), vec![BoxNode::element(style, items())]),
+            40.0,
+            400.0,
+        );
+        assert_eq!(placed(&laid, "bbb"), second, "{wrap:?}");
+    }
+}
+
+/// `css-multicol-1` §3: a box of columns is as wide as each of them asks to be, by
+/// their number and with the gaps between them, and what spans them counts once.
+#[test]
+fn a_multi_column_box_is_as_wide_as_its_columns() {
+    let of = |count, width, content| shrunk(multicol(count, width, Some(10.0)), content);
+    assert_eq!(of(Some(2), None, vec![para("aaa bbb")]), 150.0);
+    assert_eq!(of(None, Some(50.0), vec![para("aa")]), 50.0);
+    assert_eq!(of(Some(2), Some(50.0), vec![para("aa")]), 110.0);
+    let mut across = block();
+    across.column_span = ColumnSpan::All;
+    let across = BoxNode::element(across, vec![text("aaaaaaaaaaaa")]);
+    let parted = vec![para("aa"), across, para("bbb")];
+    assert_eq!(of(Some(2), None, parted.clone()), 120.0);
+    assert_eq!(of(Some(4), None, parted), 150.0);
+}
+
+/// `css-text-3` §5.4: what holds a word that may be broken anywhere can be narrower
+/// than the word, and what holds one that is broken only where it does not fit cannot.
+#[test]
+fn a_word_that_may_be_broken_anywhere_sets_no_least_width() {
+    for (wrap, lines) in [
+        (OverflowWrap::Normal, 1),
+        (OverflowWrap::BreakWord, 1),
+        (OverflowWrap::Anywhere, 2),
+    ] {
+        let mut style = base();
+        style.overflow_wrap = wrap;
+        let word = BoxNode::text(style.clone(), "aaaaaaaa");
+        style.display = Display::TableCell;
+        let cell = BoxNode::element(style, vec![word]);
+        let laid = run(&table_of(vec![row_of(vec![cell])]), 50.0, 400.0);
+        assert_eq!(laid.pages[0].runs.len(), lines, "{wrap:?}");
+    }
+}
+
+/// Where a box is as narrow as it can be, a float in it is on a line of its own, and
+/// so is the word after it.
+#[test]
+fn the_least_width_of_a_box_has_its_floats_beside_nothing() {
+    let mut style = block();
+    style.float = Float::Left;
+    let inner = vec![float_box(Float::Left, 30.0, "a"), text("bbbb")];
+    let tree = BoxNode::element(block(), vec![BoxNode::element(style, inner), text("|")]);
+    let laid = run(&tree, 50.0, 400.0);
+    assert_eq!(placed(&laid, "bbbb"), (0.0, 12.0));
+    assert_eq!(placed(&laid, "|"), (0.0, 24.0));
+}
+
+fn caption_of(style: ComputedStyle, body: &str) -> BoxNode {
+    let mut style = style;
+    style.display = Display::TableCaption;
+    BoxNode::element(style, vec![text(body)])
+}
+
+/// §17.4 and §17.5.2.2: a caption is as wide as its table is, and has the table no
+/// narrower than it can be itself, whatever width the table states.
+#[test]
+fn a_caption_is_set_in_the_width_of_its_table() {
+    let mut centred = base();
+    centred.text_align = TextAlign::Center;
+    let rows = row_of(vec![cell_of("cc"), cell_of("ddd")]);
+    let tree = table_of(vec![caption_of(centred, "aaa bbb"), rows.clone()]);
+    let laid = run(&tree, 200.0, 400.0);
+    assert_eq!(placed(&laid, "aaa"), (10.0, 0.0));
+    assert_eq!(placed(&laid, "bbb"), (10.0, 12.0));
+    assert_eq!(placed(&laid, "cc"), (0.0, 24.0));
+    conserved(&tree, &laid);
+
+    for width in [Size::Auto, basis(60.0)] {
+        let mut style = tinted(styled(Display::Table));
+        style.width = width;
+        let tree = BoxNode::element(style, vec![caption_of(base(), "a bbbbbbbb"), rows.clone()]);
+        let laid = run(&tree, 200.0, 400.0);
+        assert_eq!(first_width(&laid, 0), 80.0, "{width:?}");
+        assert_eq!(placed(&laid, "bbbbbbbb"), (0.0, 12.0), "{width:?}");
+        assert_eq!(shrunk(block(), vec![tree]), 80.0, "{width:?}");
+    }
+
+    let alone = table_of(vec![caption_of(base(), "aaa bbb")]);
+    assert_eq!(placed(&run(&alone, 200.0, 400.0), "aaa bbb"), (0.0, 0.0));
+}
+
 // ---- warnings ---------------------------------------------------------------
 
 /// `display: inline-block` is named rather than laid out, and is **not**
