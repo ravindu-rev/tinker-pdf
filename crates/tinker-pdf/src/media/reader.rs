@@ -15,7 +15,7 @@ use super::rendition::{
 };
 use super::{
     AnnotationEvent, Asked, EventActions, LanguageTexts, MediaAnnotation, MediaContent, MediaFile,
-    Screen,
+    NamedRendition, Screen,
 };
 use crate::annotations::{rect_of, MAX_ANNOTATION_BYTES};
 use crate::copies::{followed, value, Copies};
@@ -100,6 +100,8 @@ pub(super) struct Reader<'r> {
     fault: Option<NonViable>,
     /// Made once there is an annotation that sets something off.
     pub(super) actions: Option<Resolver<'r>>,
+    /// Whether the last that was read of a listing could not be paid for, which ends it.
+    pub(super) is_spent: bool,
 }
 
 impl<'r> Reader<'r> {
@@ -111,6 +113,7 @@ impl<'r> Reader<'r> {
             path: Vec::new(),
             fault: None,
             actions: None,
+            is_spent: false,
         }
     }
 
@@ -136,7 +139,8 @@ impl<'r> Reader<'r> {
         self.copies.text(self.doc, dict, key)
     }
 
-    /// The annotation `dict` is, where media play on it.
+    /// The annotation `dict` is, where media play on it: with nothing read of what it has,
+    /// where that cannot be paid for.
     pub(super) fn annotation(
         &mut self,
         annotation: Option<ObjRef>,
@@ -158,10 +162,9 @@ impl<'r> Reader<'r> {
                 }
                 _ => return None,
             };
-        if !self.pays(dict, size_of::<MediaAnnotation>()) {
-            return None;
-        }
-        let content = read(self, dict);
+        self.is_spent = !self.pays(dict, size_of::<MediaAnnotation>());
+        let nothing = Dict::default();
+        let content = read(self, if self.is_spent { &nothing } else { dict });
         Some(MediaAnnotation {
             annotation,
             rect: rect_of(self.doc, dict),
@@ -397,12 +400,40 @@ impl Reader<'_> {
         Some(rendition)
     }
 
+    /// The rendition that a document has by `name`: with nothing read of it, where that
+    /// cannot be paid for.
+    pub(super) fn named(&mut self, name: &[u8], entry: &Object) -> Option<NamedRendition> {
+        let refused = self.copies.refused();
+        let name = self.decoded(name);
+        let read = name.as_ref().and_then(|_| self.rendition(entry));
+        self.is_spent = read.is_none() && self.copies.refused() > refused;
+        let unread = Rendition {
+            reference: entry.as_objref(),
+            name: None,
+            criteria: Criteria::default(),
+            kind: RenditionKind::Unknown,
+            non_viable: None,
+            incomplete: true,
+        };
+        Some(NamedRendition {
+            name: name.unwrap_or_default(),
+            rendition: read.or_else(|| self.is_spent.then_some(unread))?,
+        })
+    }
+
     /// `/R` of a choice. What is no rendition is not among them, and nor is one that is in itself.
     fn selector(&mut self, dict: &Dict) -> Vec<Rendition> {
         let mut held = None;
         let listed = value(self.doc, dict, b"R", &mut held).and_then(Object::as_array);
-        let listed = listed.into_iter().flatten();
-        listed.filter_map(|entry| self.rendition(entry)).collect()
+        let mut renditions = Vec::new();
+        for entry in listed.into_iter().flatten() {
+            // Each is paid for whatever it is, since the array may be that of any number.
+            if !self.copies.charge(size_of::<Object>()) {
+                break;
+            }
+            renditions.extend(self.rendition(entry));
+        }
+        renditions
     }
 
     fn medium(&mut self, dict: &Dict) -> MediaRendition {

@@ -91,11 +91,12 @@
 //! [`MAX_ANNOTATION_BYTES`](crate::MAX_ANNOTATION_BYTES) out of the document, as a listing
 //! of a page's annotations does: any number of annotations may name one rendition, and
 //! any number of renditions one clip. A dictionary costs what it is read into and the
-//! size of its entries, a string its bytes before decoding. What cannot be paid for is
-//! left out, as is what is in more than `limits::MAX_RESOLVE_DEPTH` renditions or clips,
-//! and `incomplete` says so. What the actions of a listing come to is bounded apart, by
-//! `limits::MAX_ACTION_BYTES`. A rendition that is in itself, and a clip that is a section
-//! of itself, is left out where it comes round.
+//! size of its entries, a string its bytes before decoding, and an entry of a list
+//! something whatever it is. What cannot be paid for is left out, as is what is in more
+//! than `limits::MAX_RESOLVE_DEPTH` renditions or clips, and `incomplete` says so; and a
+//! listing ends with the first of which nothing can be paid for. What the actions of a
+//! listing come to is bounded apart, by `limits::MAX_ACTION_BYTES`. A rendition that is in
+//! itself, and a clip that is a section of itself, is left out where it comes round.
 //!
 //! Feature documentation: `docs/features/editing.md`.
 
@@ -105,10 +106,9 @@ mod rendition;
 mod rich;
 mod sound;
 
-use tinker_pdf_cos::{trees, Action, ObjRef, Object};
+use tinker_pdf_cos::{limits, trees, Action, ObjRef, Object};
 
 use self::reader::Reader;
-use crate::annotations::MAX_ANNOTS;
 use crate::copies::{followed, value};
 use crate::form_actions::NamedFile;
 use crate::{Document, Page};
@@ -313,6 +313,9 @@ impl LanguageTexts {
 
 impl Page {
     /// What each annotation of the page that media play on has, in the order of `/Annots`.
+    ///
+    /// Where they have more than a listing may copy, the first of which nothing can be paid
+    /// for is the last there is: nothing is said of what it has, and it is `incomplete`.
     #[must_use]
     pub fn media(&self) -> Vec<MediaAnnotation> {
         let doc = &*self.doc;
@@ -324,15 +327,18 @@ impl Page {
             .as_dict()
             .and_then(|page| value(doc, page, b"Annots", &mut held))
             .and_then(Object::as_array);
+        let annotations = annotations.into_iter().flatten();
         let mut reader = Reader::new(doc);
-        let annotations = annotations.into_iter().flatten().take(MAX_ANNOTS);
-        annotations
-            .filter_map(|entry| {
-                let mut held = None;
-                let dict = followed(doc, entry, &mut held).as_dict()?;
-                reader.annotation(entry.as_objref(), dict)
-            })
-            .collect()
+        let mut media = Vec::new();
+        for entry in annotations.take(limits::MAX_ARRAY_LEN) {
+            let mut held = None;
+            let dict = followed(doc, entry, &mut held).as_dict();
+            media.extend(dict.and_then(|dict| reader.annotation(entry.as_objref(), dict)));
+            if reader.is_spent {
+                break;
+            }
+        }
+        media
     }
 }
 
@@ -355,7 +361,8 @@ impl Document {
     }
 
     /// The renditions that the document has by name, for its scripts to find, in the order
-    /// of their names (7.7.4 Table 31, 13.2.3.1).
+    /// of their names (7.7.4 Table 31, 13.2.3.1). They end as those of [`Page::media`] do
+    /// where there is more than a listing may copy.
     #[must_use]
     pub fn renditions(&self) -> Vec<NamedRendition> {
         let doc = &*self.inner;
@@ -369,13 +376,13 @@ impl Document {
             return Vec::new();
         };
         let mut reader = Reader::new(doc);
-        let named = trees::name_tree_of(doc, tree).into_iter();
-        named
-            .filter_map(|(name, entry)| {
-                let name = reader.decoded(&name)?;
-                let rendition = reader.rendition(&entry)?;
-                Some(NamedRendition { name, rendition })
-            })
-            .collect()
+        let mut renditions = Vec::new();
+        for (name, entry) in trees::name_tree_of(doc, tree) {
+            renditions.extend(reader.named(&name, &entry));
+            if reader.is_spent {
+                break;
+            }
+        }
+        renditions
     }
 }

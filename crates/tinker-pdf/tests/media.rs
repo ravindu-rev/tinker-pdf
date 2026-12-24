@@ -840,6 +840,71 @@ fn what_leads_back_is_cut_and_what_is_copied_is_bounded() {
     assert!(read.incomplete && (60..64).contains(&whole.count()));
 }
 
+/// An array that any number of choices have between them is gone through for each only while that is
+/// paid for, though there is no rendition in it.
+#[test]
+fn a_list_of_no_rendition_is_paid_for_by_each_choice() {
+    let choice = format!("<< /S /SR /R [{}] >>", "6 0 R ".repeat(200));
+    let numbers = format!("[{}]", "7 ".repeat(100_000));
+    let read = rendition(&[&choice, "<< /S /SR /R 7 0 R >>", &numbers]);
+    let RenditionKind::Selector(within) = &read.kind else {
+        panic!("a choice");
+    };
+    let whole = within.iter().filter(|rendition| !rendition.incomplete);
+    let whole = whole.count();
+    assert!(read.incomplete && (1..50).contains(&whole), "{whole}");
+    let kinds = within.iter().map(|rendition| &rendition.kind);
+    assert!(kinds.eq(vec![&RenditionKind::Selector(vec![]); within.len()]));
+}
+
+/// A listing goes through every annotation of a page, however many there are, and every rendition
+/// that has a name. Where it can pay for no more, the last of it is the one that it came to, which
+/// says so.
+#[test]
+fn a_listing_says_where_it_ends() {
+    // Dictionaries of so many entries that some hundreds of them are what may be copied.
+    let entries: String = (0..10_000).map(|n| format!("/K{n} 0 ")).collect();
+    let annotation = format!("<< /Subtype /Screen /Rect [0 0 9 9] /T (Wide) {entries} >>");
+    let choice = format!("<< /S /SR /R [] /N (Wide) {entries} >>");
+    let names: String = (100..900).map(|n| format!("({n}) 6 0 R ")).collect();
+    let doc = opened(
+        &format!("/Names << /Renditions << /Names [{names}] >> >>"),
+        &format!("[{}]", "5 0 R ".repeat(800)),
+        &[object(&annotation), object(&choice)],
+    );
+    let media = doc.page(0).expect("a page").media();
+    let (last, whole) = media.split_last().expect("an annotation");
+    assert!((100..799).contains(&whole.len()), "{}", whole.len());
+    for annotation in whole {
+        assert_eq!(screen(annotation).title.as_deref(), Some("Wide"));
+        assert!(!annotation.incomplete);
+    }
+    assert_eq!(screen(last).title, None);
+    let place = (last.annotation, last.rect, last.incomplete);
+    assert_eq!(place, (Some(named(5)), (0.0, 0.0, 9.0, 9.0), true));
+
+    let renditions = doc.renditions();
+    let (last, whole) = renditions.split_last().expect("a rendition");
+    assert!((100..799).contains(&whole.len()), "{}", whole.len());
+    for (named, number) in whole.iter().zip(100..) {
+        assert_eq!(named.name, number.to_string());
+        assert_eq!(named.rendition.name.as_deref(), Some("Wide"));
+        assert!(!named.rendition.incomplete);
+    }
+    assert_eq!(last.name, (100 + whole.len()).to_string());
+    let place = (last.rendition.reference, last.rendition.incomplete);
+    assert_eq!(place, (Some(named(6)), true));
+    assert_eq!(last.rendition.kind, RenditionKind::Unknown);
+
+    // Past as many annotations as a listing of them by themselves has at once.
+    let annots = format!("[{} 5 0 R]", "null ".repeat(5_000));
+    let sound = object("<< /Subtype /Sound /Rect [0 0 9 9] >>");
+    let doc = opened("", &annots, &[sound]);
+    let media = doc.page(0).expect("a page").media();
+    let of = media.iter().map(|annotation| annotation.annotation);
+    assert_eq!(of.collect::<Vec<_>>(), [Some(named(5))]);
+}
+
 /// The middles of the intervals that a law of G.711 cuts what it codes into, from nought up, where
 /// it has so many of each width one after another. The first of all is nought itself where it is one
 /// wide, as Table 2 has it.
@@ -1690,5 +1755,5 @@ fn what_rich_media_share_is_paid_for_each_time() {
     let kids = format!("[{}]", "7 0 R ".repeat(100_000));
     let (whole, all) = listed("/Assets << /Kids 6 0 R >>", &[&kids, "<< >>"]);
     assert!((1..50).contains(&whole), "{whole}");
-    assert_eq!(all, whole + 1, "nothing is left to pay with");
+    assert_eq!(all, whole + 2, "nothing is left to pay with");
 }

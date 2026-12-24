@@ -2914,7 +2914,8 @@ known. What such a rendition states is read all the same
 (`what_has_to_be_honoured_has_to_be_known`). A listing, and a rendition by itself,
 copies at most `MAX_ANNOTATION_BYTES`, follows renditions and clips in one another as
 deep as `MAX_RESOLVE_DEPTH` and none into itself, and marks what it cut `incomplete`
-(`what_leads_back_is_cut_and_what_is_copied_is_bounded`).
+(`what_leads_back_is_cut_and_what_is_copied_is_bounded`); one that can pay for no more
+ends with what it came to (`a_listing_says_where_it_ends`).
 
 A sound (13.3) is a sound annotation's, or one that a sound action names, which
 `Document::sound` reads: a `media::Sound` with its rate, how many channels it has, how
