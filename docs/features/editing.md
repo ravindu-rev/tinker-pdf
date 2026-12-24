@@ -3575,7 +3575,10 @@ its procedures draw (`type3_glyph_space`, where the skewed and rotated
 fixtures each name the neighbour an upright box would cut).
 A glyph
 the rectangle covers only *partly* is removed, because a content stream can
-show a glyph or not show it and only one of those two can leak. An operator that
+show a glyph or not show it and only one of those two can leak. One that it only
+touches stays, and so does one that it reaches into by no more than the rounding of the sums
+that say where the two end: the box that the text of a page gives for a glyph covers that glyph
+and neither of its neighbours (`the_box_of_a_glyph_covers_that_glyph_alone`). An operator that
 the renderer passes over moves nothing here either — a `cm`, a `Td` or a `Tf` short of an
 operand, a transform that is no number any more, a `q` past those that are held open —
 so what is measured is where the text is drawn

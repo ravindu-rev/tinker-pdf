@@ -4207,6 +4207,11 @@ fn redact_string(bytes: &[u8], pen: &Pen, seen: &Frame, procedures: &mut Procedu
 /// shape's projection ends where the other's begins is a separation, so a
 /// glyph box that merely *touches* the rectangle is not covered.
 ///
+/// Where one ends is a sum of many numbers, and whoever took a rectangle from the
+/// text of the page summed them in another order. So an overlap that is no more than
+/// the rounding of such a sum is none: it would take the neighbours of what the
+/// rectangle is for, by what digit comes last where they stand.
+///
 /// Projections are taken over the corners as given, so a rectangle written
 /// with its corners the wrong way round — `x0` greater than `x1` — describes
 /// the same area rather than an empty one.
@@ -4216,6 +4221,12 @@ fn redact_string(bytes: &[u8], pen: &Pen, seen: &Frame, procedures: &mut Procedu
 /// reduces to a segment against the rectangle. Both edges collapsing reduces
 /// it to a point.
 fn quad_meets_rect(quad: &[(f64, f64); 4], area: Rect) -> bool {
+    /// How far two sums for one place are apart at most, for each unit that the place is
+    /// away from the origin.
+    const ROUNDING: f64 = 1e-11;
+    // Of a `start` that has no end the sum is no number, and nothing ends by that.
+    let ends_by = |end: f64, start: f64| end <= start + ROUNDING * start.abs().max(1.0);
+
     let corners = [
         (area.x0, area.y0),
         (area.x1, area.y0),
@@ -4252,7 +4263,7 @@ fn quad_meets_rect(quad: &[(f64, f64); 4], area: Rect) -> bool {
         };
         let (glyph_lo, glyph_hi) = span(quad);
         let (area_lo, area_hi) = span(&corners);
-        if glyph_hi <= area_lo || area_hi <= glyph_lo {
+        if ends_by(glyph_hi, area_lo) || ends_by(area_hi, glyph_lo) {
             return false;
         }
     }
@@ -4328,6 +4339,36 @@ mod tests {
                 y1: 70.0,
             },
             mark: false,
+        }
+    }
+
+    /// What the text of a page has as the box of a glyph covers that glyph and neither of
+    /// those beside it, wherever on the page they stand and however large they are.
+    #[test]
+    fn the_box_of_a_glyph_covers_that_glyph_alone() {
+        const LINE: &str = "Quillworts grow in shallow water";
+        for (size, x) in [(12.0, 20.0), (9.7, 33.3), (11.05, 71.9), (7.3, 100.1)] {
+            let mut builder = DocumentBuilder::new();
+            builder.add_base_font(b"F0", b"Helvetica");
+            builder.add_page(400.0, 100.0, |page| page.text(b"F0", size, x, 50.3, LINE));
+            let document = crate::Document::open(builder.finish()).expect("it opens");
+            let text = document.page(0).expect("a page").text();
+            let mut count = 0;
+            for glyph in text.lines().iter().flat_map(|line| &line.chars) {
+                let quad = glyph.quad;
+                let area = Rect {
+                    x0: quad.ll.0,
+                    y0: quad.ll.1,
+                    x1: quad.ur.0,
+                    y1: quad.ur.1,
+                };
+                let mut editor = document.editor();
+                let report = apply(&mut editor, 0, &[Redaction { area, mark: false }]);
+                let gone = report.map(|report| report.glyphs);
+                assert_eq!(gone, Some(1), "{:?} at {x}, {size} high", glyph.text);
+                count += 1;
+            }
+            assert_eq!(count, LINE.len());
         }
     }
 
