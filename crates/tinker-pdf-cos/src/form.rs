@@ -328,17 +328,30 @@ impl Field {
     /// what each option that is selected is exported as.
     #[must_use]
     pub fn exported_value(&self) -> FieldValue {
-        let count = match &self.value {
+        self.as_exported(&self.value, &self.selected)
+    }
+
+    /// The field's default value, which is what a reset restores, as data exported of the
+    /// form has a value: [`Field::exported_value`] of it.
+    #[must_use]
+    pub fn exported_default(&self) -> FieldValue {
+        let selected = places_of(self, &self.default, Vec::new());
+        self.as_exported(&self.default, &selected)
+    }
+
+    /// `value`, which names the options at `selected`, by what they are exported as.
+    fn as_exported(&self, value: &FieldValue, selected: &[usize]) -> FieldValue {
+        let count = match value {
             FieldValue::Text(_) => 1,
             FieldValue::Many(values) => values.len(),
             FieldValue::State(_) | FieldValue::None => 0,
         };
-        if self.selected.is_empty() || self.selected.len() != count {
-            return self.value.clone();
+        if selected.is_empty() || selected.len() != count {
+            return value.clone();
         }
-        let exports = self.selected.iter().filter_map(|at| self.export_of(*at));
+        let exports = selected.iter().filter_map(|at| self.export_of(*at));
         let mut exports: Vec<String> = exports.map(str::to_owned).collect();
-        match (&self.value, exports.pop()) {
+        match (value, exports.pop()) {
             (FieldValue::Text(_), Some(export)) => FieldValue::Text(export),
             (_, last) => {
                 exports.extend(last);
@@ -1329,24 +1342,34 @@ pub fn on_state(doc: &CosDocument, widget: ObjRef) -> Option<Name> {
 /// [`on_state`] through a view.
 pub(crate) fn on_state_in<R: Resolve + ?Sized>(doc: &R, widget: ObjRef) -> Option<Name> {
     let off = doc.intern(b"Off");
-    states_in(doc, widget).into_iter().find(|name| *name != off)
+    let first = |states: &[(Name, Object)]| {
+        let mut names = states.iter().map(|(name, _)| *name);
+        names.find(|name| *name != off)
+    };
+    of_states(doc, widget, first)?
 }
 
 /// The states a button's widget has a normal appearance for (12.5.5): the keys of the
 /// dictionary its `/AP` has under `/N`, and none where that is one appearance.
 pub(crate) fn states_in<R: Resolve + ?Sized>(doc: &R, widget: ObjRef) -> Vec<Name> {
-    let read = || {
-        let object = doc.get(widget).ok()?;
-        let appearances = doc.resolve_key(object.as_dict()?, doc.intern(b"AP"));
-        let normal = appearances.as_dict()?.get(doc.intern(b"N"))?;
-        if doc.stream_named(normal).is_some() {
-            return None;
-        }
-        let normal = doc.resolve(normal);
-        let states = normal.as_dict()?.entries();
-        Some(states.iter().map(|(name, _)| *name).collect())
-    };
-    read().unwrap_or_default()
+    let all = |states: &[(Name, Object)]| states.iter().map(|(name, _)| *name).collect();
+    of_states(doc, widget, all).unwrap_or_default()
+}
+
+/// What `read` makes of the entries whose names [`states_in`] has: any number of widgets may
+/// have one dictionary, so no more of it is read than is asked for.
+fn of_states<R: Resolve + ?Sized, T>(
+    doc: &R,
+    widget: ObjRef,
+    read: impl FnOnce(&[(Name, Object)]) -> T,
+) -> Option<T> {
+    let object = doc.get(widget).ok()?;
+    let appearances = doc.resolve_key(object.as_dict()?, doc.intern(b"AP"));
+    let normal = appearances.as_dict()?.get(doc.intern(b"N"))?;
+    if doc.stream_named(normal).is_some() {
+        return None;
+    }
+    Some(read(doc.resolve(normal).as_dict()?.entries()))
 }
 
 #[cfg(test)]
@@ -1623,6 +1646,24 @@ trailer\n<< /Size 12 /Root 1 0 R >>\n%%EOF\n";
             let field = choice(&format!("<< {options} {value} >>"));
             assert_eq!(field.selected, selected, "{value}");
             assert_eq!(field.exported_value(), exported, "{value}");
+        }
+
+        // What a reset gives says the options by their names alone.
+        for (default, exported) in [
+            (
+                "/DV (red) /V (blue) /I [1]",
+                FieldValue::Text("red".to_owned()),
+            ),
+            ("/DV (blue)", FieldValue::Text("b".to_owned())),
+            (
+                "/DV [(green) (blue)]",
+                FieldValue::Many(vec!["b".to_owned(), "g".to_owned()]),
+            ),
+            ("/DV (grey)", FieldValue::Text("grey".to_owned())),
+            ("/V (blue)", FieldValue::None),
+        ] {
+            let field = choice(&format!("<< {options} {default} >>"));
+            assert_eq!(field.exported_default(), exported, "{default}");
         }
     }
 

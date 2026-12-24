@@ -17,10 +17,10 @@ use crate::{
 pub const FORM_FORMAT_VERSION: u32 = 1;
 
 /// What the JSON object says it is.
-const FORMAT: &str = "tinker-pdf/form";
+pub(super) const FORMAT: &str = "tinker-pdf/form";
 
 /// The types of fields, by what the text calls them.
-const TYPES: [(&str, FieldKind); 7] = [
+pub(super) const TYPES: [(&str, FieldKind); 7] = [
     ("text", FieldKind::Text),
     ("checkbox", FieldKind::Checkbox),
     ("radio", FieldKind::Radio),
@@ -94,6 +94,11 @@ const TICKED: &str = "Yes";
 /// [`ImportError`] on the first thing met that is none of this, with its line: nothing of the
 /// text is passed over. What a document would refuse of a field, `add_fields` does.
 pub fn fields_from_json(text: &str) -> Result<Vec<NewField>, ImportError> {
+    fields_in(text)?.into_iter().map(field_of).collect()
+}
+
+/// The fields of the form that `text` is the object of, each still to be read.
+pub(super) fn fields_in(text: &str) -> Result<Vec<Member>, ImportError> {
     // The form, the list of its fields, one of them, a list of what that has, one of those, and
     // the corners of it.
     const DEPTH: u32 = 6;
@@ -114,7 +119,7 @@ pub fn fields_from_json(text: &str) -> Result<Vec<NewField>, ImportError> {
     }
     let fields = form.need("fields")?.list()?;
     form.end()?;
-    fields.into_iter().map(field_of).collect()
+    Ok(fields)
 }
 
 fn field_of(item: Member) -> Result<NewField, ImportError> {
@@ -342,7 +347,7 @@ fn look_of(kind: FieldKind, field: &mut Members) -> Result<FieldLook, ImportErro
 }
 
 /// The members of an object, each to be taken by its key.
-struct Members {
+pub(super) struct Members {
     line: u32,
     left: Vec<(String, Json)>,
     taken: Vec<&'static str>,
@@ -358,16 +363,25 @@ impl Members {
     }
 
     /// What is under `key`, where there is something and it is not `null`.
-    fn take(&mut self, key: &'static str) -> Option<Member> {
+    pub(super) fn take(&mut self, key: &'static str) -> Option<Member> {
         let at = self.left.iter().position(|(there, _)| there == key)?;
         self.taken.push(key);
         let (_, Json { line, value }) = self.left.remove(at);
         (value != Value::Null).then_some(Member { key, line, value })
     }
 
-    fn need(&mut self, key: &'static str) -> Result<Member, ImportError> {
+    pub(super) fn need(&mut self, key: &'static str) -> Result<Member, ImportError> {
         let missing = wrong(self.line, ImportDefect::Missing(key.to_owned()));
         self.take(key).ok_or(missing)
+    }
+
+    /// Refuses the first that is there again after it was taken.
+    pub(super) fn once(&self) -> Result<(), ImportError> {
+        let mut left = self.left.iter();
+        match left.find(|(key, _)| self.taken.contains(&key.as_str())) {
+            Some((key, again)) => Err(wrong(again.line, ImportDefect::Twice(key.clone()))),
+            None => Ok(()),
+        }
     }
 
     /// Refuses the first that was not taken: there is none of its key, or two are.
@@ -387,15 +401,15 @@ impl Members {
 }
 
 /// What is under a key, or an item of the list that is.
-struct Member {
+pub(super) struct Member {
     key: &'static str,
     line: u32,
-    value: Value,
+    pub(super) value: Value,
 }
 
 impl Member {
     /// That it is not what is to be there.
-    fn refused(&self) -> ImportError {
+    pub(super) fn refused(&self) -> ImportError {
         wrong(self.line, ImportDefect::Value(self.key.to_owned()))
     }
 
@@ -405,7 +419,7 @@ impl Member {
         read(value).ok_or_else(|| wrong(line, ImportDefect::Value(key.to_owned())))
     }
 
-    fn text(self) -> Result<String, ImportError> {
+    pub(super) fn text(self) -> Result<String, ImportError> {
         self.read_by(text_of)
     }
 
@@ -424,7 +438,7 @@ impl Member {
         is_whole.then_some(number as u32).ok_or(refused)
     }
 
-    fn list(self) -> Result<Vec<Member>, ImportError> {
+    pub(super) fn list(self) -> Result<Vec<Member>, ImportError> {
         let key = self.key;
         let items = self.read_by(|value| match value {
             Value::List(items) => Some(items),
@@ -440,7 +454,7 @@ impl Member {
         self.list()?.into_iter().map(Member::number).collect()
     }
 
-    fn members(self) -> Result<Members, ImportError> {
+    pub(super) fn members(self) -> Result<Members, ImportError> {
         let line = self.line;
         self.read_by(|value| match value {
             Value::Object(members) => Some(Members::of(line, members)),

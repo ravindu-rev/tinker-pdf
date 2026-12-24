@@ -427,6 +427,26 @@ of a push button is an object of the document's, which a text has no name for: i
 given to the `NewField` that is read. `field_flags::named` lists the flags that a
 field of a type may have, by those names.
 
+**The fields of a form as a text.** `export(document, format)` writes every field,
+and `import(text, format)` reads the names, the types and the values back, as the
+`FormData` that another copy is filled with. Each `ExportFormat` says of a field its
+name, its type as a description has it, its value as form data has it, what a reset
+leaves it with, its flags by name, how many characters it takes, and what there is to
+choose, as `choices` has it: the options with what each is exported as, or the states
+that the buttons of a check box or a radio group turn on, by what `/Opt` calls them where
+the states are only their places (12.7.4.2.3).
+
+- `Csv` is a record for each field (RFC 4180), under the names of the columns. Several
+  selections are a line each of their value, and so is each option.
+- `Json` is the object that `fields_from_json` reads, so that a form can be made again of
+  it: with where each field is, and not how it looks. What no field is made with is under
+  keys which that refuses by their name rather than pass over, a value other than the one
+  a reset gives and several widgets among them.
+- `Xml` is an element for each field, with one in it for each value and each option.
+
+`ExportFormat::of(text)` tells which of the three a text is
+(`exports_re_import_to_the_values`, `a_form_is_made_again_of_its_export`).
+
 **On the command line** (`tools/tpdf/src/forms.rs`). `tpdf forms fill` fills a form with
 what each `--field NAME=VALUE` gives, or with what a file has that `--data` names: an
 `.fdf` or an `.xfdf` file is one copy's, and a `.csv` or a `.json` file is a table, whose
@@ -691,9 +711,10 @@ form_data::apply(&mut editor, &form_data::read_xfdf(xfdf.as_bytes())?)?;
 Filling by the batch lives in `tinker_pdf::form_batch`: `FormTable::{from_csv,
 from_json, push, columns, len, is_empty, row}`, `fill(&template, &data)`,
 `fill_each(&template, &table)`, `join(copies, options)` with the merge's own
-`MergeOptions`, `fields_from_json(&text)`, the types `Filled`, `Joined` and
-`JoinedCopy`, and the errors `ImportError`, with its line and its `ImportDefect`, and
-`JoinError`.
+`MergeOptions`, `fields_from_json(&text)`, `export(&document, format)` and
+`import(&text, format)` with an `ExportFormat`, `choices(&document, &field)`, the
+types `Filled`, `Joined` and `JoinedCopy`, and the errors `ImportError`, with its line
+and its `ImportDefect`, `ExportError` and `JoinError`.
 
 ```rust
 let table = FormTable::from_csv(&text)?;
@@ -781,6 +802,9 @@ let bytes = editor.save(&WriteOptions::default());
 | A table to fill a form from with a row of more values than there are columns, or fewer, a field that has no name or is there twice, or a list in a list | `form_batch::ImportError`, with the line and an `ImportDefect` | there is no telling which field a value is for, and a copy filled with another's is worse than none | — |
 | A table of more than 2^26 values, a row having one for each column, or of more than 64 MiB of its fields' names | `ImportDefect::TooLarge`; `FormTable::push` answers `false` and adds nothing | a row may be two characters and a group's name is in that of each of its fields, so a small text can ask for terabytes | [ruling 1](../rulings.md) |
 | A description of a form with a key there is none of for a field of its type, or without one that is needed, or a value that is not of its key | `form_batch::ImportError`, with the line and an `ImportDefect` | what is passed over would be a form other than the one described | — |
+| The fields of a form read back from a text that says no name or no type of one, or a type there is none of | `form_batch::ImportError`, with the line and an `ImportDefect` | a value is a text, a state or a list by the type of its field | — |
+| A form with a character XML 1.0 cannot carry, exported as XML | `form_batch::ExportError::NotRepresentable`, naming the field | written any other way it would come back different; the other two formats carry it | — |
+| A form whose fields are more than 2^28 bytes of text, exported | `ExportError::TooLarge` | any number of widgets may share one caption or one state, so a small file can ask for terabytes; part of a form is another form | [ruling 1](../rulings.md) |
 | A row with a value that its field refuses, or for a field the form has not | `FillRejection`, naming the field, for that row alone | a copy with part of its row is another's, and the other rows are not the worse for it | — |
 | A widget missing 12.5.2 Table 164's `/Rect` | `SkippedWidget` with `WidgetDefect::RectMissing` | the value is written and drawable widgets drawn; the damage is named, never silent (rulings 2, 10) | [rulings](../rulings.md) |
 | Shaping a value against a symbolic or non-TrueType simple `/DA` font, a vertical CMap over a CFF, a CFF with no `/ToUnicode`, or in a vertical comb field | `WarningKind::FieldCharacterUnrepresentable { character }` per character; the single-byte path draws `?` | a symbolic font's codes name glyphs rather than characters; the wrapper reads codes from `/ToUnicode` and a column from an sfnt; 12.7.4.3 lays comb cells across the box | [design/shaping.md](../design/shaping.md) |
@@ -888,6 +912,15 @@ looks. The units beside the code read RFC 4180 rule by rule, hold each defect of
 a description to its line, and fill a table to its bounds and past them. The tests of
 `tools/tpdf/src/forms.rs` hold each file that `forms fill` and `forms reset` write of
 `testdata/form-fields.pdf` to the facade's, byte for byte.
+
+`crates/tinker-pdf/tests/form_export.rs` writes a form of a field of every type in each of the
+three formats, with values that hold what each format ends a value, a line or a string with,
+and holds what is read back to the values and another copy that is filled with it to the
+first, whether the values are what a reset gives or not. A small form's three texts are
+written out whole in the test. A form is made again of its JSON and exports as the same text.
+What no field is made with is exported from a file built in the test: several widgets, one
+that no page has, states that are the places of the buttons, a type that there is none of, no
+name, one name twice, and a flag that has no name. The units hold each defect of such a text to its line.
 
 `crates/tinker-pdf/tests/page_templates.rs` lists the templates of a document from both
 trees, the hidden ones marked by the page tree, and of one whose pages an editor has moved.

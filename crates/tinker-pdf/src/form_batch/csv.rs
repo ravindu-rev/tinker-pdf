@@ -1,4 +1,4 @@
-//! Comma-separated values (RFC 4180): records read one after another.
+//! Comma-separated values (RFC 4180): records read one after another, and written.
 
 use std::borrow::Cow;
 
@@ -111,6 +111,35 @@ impl<'t> Records<'t> {
     }
 }
 
+/// Writes a record of `cells`: `None` for no value, which an empty one is not.
+pub(super) fn write_record<'t>(
+    out: &mut String,
+    cells: impl Iterator<Item = Option<Cow<'t, str>>>,
+) {
+    for (at, cell) in cells.enumerate() {
+        if at > 0 {
+            out.push(',');
+        }
+        let Some(cell) = cell else {
+            continue;
+        };
+        // Rule 4 has a space be the value's own, and many a reader trims one that no
+        // quotation mark is around.
+        let is_quoted = cell.is_empty()
+            || cell.contains(['"', ',', '\r', '\n'])
+            || cell.starts_with(char::is_whitespace)
+            || cell.ends_with(char::is_whitespace);
+        if is_quoted {
+            out.push('"');
+            out.push_str(&cell.replace('"', "\"\""));
+            out.push('"');
+        } else {
+            out.push_str(&cell);
+        }
+    }
+    out.push_str("\r\n");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,5 +220,33 @@ mod tests {
         ] {
             assert_eq!(read(text), Err(expected), "{text:?}");
         }
+    }
+
+    #[test]
+    fn a_record_is_read_as_it_was_written() {
+        let record = |cells: &[Option<&str>]| {
+            let mut out = String::new();
+            let cells = cells.iter().map(|cell| cell.map(Cow::Borrowed));
+            write_record(&mut out, cells);
+            out
+        };
+        assert_eq!(record(&[Some("a b"), None, Some("")]), "a b,,\"\"\r\n");
+        let texts = [
+            "plain",
+            "",
+            "a,b",
+            "\"",
+            "\r",
+            "\n",
+            " a",
+            "a\t",
+            "\u{8}",
+            "\u{1F600}é",
+        ];
+        let mut cells: Vec<_> = texts.iter().map(|text| Some(*text)).collect();
+        cells.push(None);
+        let mut expected = some(&texts);
+        expected.push(None);
+        assert_eq!(read(&record(&cells)), Ok(vec![(1, expected)]));
     }
 }

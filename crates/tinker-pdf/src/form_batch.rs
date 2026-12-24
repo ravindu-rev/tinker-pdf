@@ -1,5 +1,6 @@
 //! Forms by the batch: a template filled once for each row of a table, into a document each or
-//! all into one, and the fields that a form is made with, all of them from one text.
+//! all into one, the fields that a form is made with, all of them from one text, and those of a
+//! form written as one.
 //!
 //! Feature documentation: `docs/features/forms.md`.
 //!
@@ -33,6 +34,7 @@
 
 mod csv;
 mod description;
+mod export;
 mod table;
 
 use std::borrow::Cow;
@@ -40,6 +42,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::ops::Range;
 
+use tinker_pdf_content::serialize::json_string;
 use tinker_pdf_cos::{
     DocumentEditor, Field, FieldKind, FieldValue, FillRejection, SkippedWidget, WriteOptions,
 };
@@ -50,10 +53,11 @@ use crate::merge::{NameKind, OutlineMode};
 use crate::{field_flags, Document, Merge, MergeError, MergeOptions, Merged, OpenError};
 
 pub use description::{fields_from_json, FORM_FORMAT_VERSION};
+pub use export::{choices, export, import, ExportError, ExportFormat};
 pub use table::FormTable;
 
 /// Why a text could not be read ([`FormTable::from_csv`], [`FormTable::from_json`],
-/// [`fields_from_json`]).
+/// [`fields_from_json`], [`import`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportError {
     /// The line it is wrong on, counted from 1.
@@ -68,6 +72,8 @@ pub struct ImportError {
 pub enum ImportDefect {
     /// It is not of the format: what was to be there.
     Syntax(String),
+    /// It is no well-formed XML, and why.
+    Xml(String),
     /// A row has more values than there are columns, or fewer, so that there is no telling
     /// which field each is for.
     Width {
@@ -76,20 +82,23 @@ pub enum ImportDefect {
         /// How many columns there are.
         columns: usize,
     },
-    /// A field is there twice, among the columns or in a row, or a key of a description.
+    /// A field is there twice, among the columns or in a row, or a key of a description, or a
+    /// column of the fields of a form.
     Twice(String),
     /// A field has no name.
     Unnamed,
     /// What is there for the field of this name is no value: a list in a list. In a
     /// description, what is under this key is not what is to be there.
     Value(String),
-    /// The object is not of `format` `tinker-pdf/form`.
+    /// The object, or the element that is all of the XML, is not of `format`
+    /// `tinker-pdf/form`.
     NotAForm,
-    /// The object is of another version than [`FORM_FORMAT_VERSION`].
+    /// It is of another version than [`FORM_FORMAT_VERSION`].
     Version,
     /// There is no such key here, or none in the description of a field of that type.
     Unknown(String),
-    /// There is nothing under this key, which is to have something.
+    /// There is nothing under this key, which is to have something, or no such column or
+    /// attribute.
     Missing(String),
     /// The table has more than 2^26 values, a row having one for each column, or more of the
     /// fields' names than [`form_data::MAX_FORM_DATA_BYTES`].
@@ -101,6 +110,7 @@ impl fmt::Display for ImportError {
         write!(f, "line {}: ", self.line)?;
         match &self.defect {
             ImportDefect::Syntax(what) => write!(f, "{what} was to be there"),
+            ImportDefect::Xml(why) => write!(f, "it is no well-formed XML: {why}"),
             ImportDefect::Width { values, columns } => {
                 write!(
                     f,
@@ -110,7 +120,7 @@ impl fmt::Display for ImportError {
             ImportDefect::Twice(name) => write!(f, "`{name}` is there twice"),
             ImportDefect::Unnamed => f.write_str("a field has no name"),
             ImportDefect::Value(name) => write!(f, "`{name}` cannot be that"),
-            ImportDefect::NotAForm => f.write_str("it is no object of the format tinker-pdf/form"),
+            ImportDefect::NotAForm => f.write_str("it is not of the format tinker-pdf/form"),
             ImportDefect::Version => {
                 write!(f, "it is no version {FORM_FORMAT_VERSION} of a form")
             }
@@ -230,6 +240,28 @@ fn as_given<'v>(
         }
         _ => Cow::Borrowed(value),
     }
+}
+
+/// Writes `text`, one of several on a line each, as [`selections`] reads it: as a string of JSON
+/// where it is empty, begins with a quotation mark or has a control character.
+fn item(out: &mut String, text: &str) {
+    let is_plain = !text.is_empty() && !text.starts_with('"') && !text.contains(char::is_control);
+    match is_plain {
+        true => out.push_str(text),
+        false => json_string(out, text),
+    }
+}
+
+/// `texts` on a line each ([`item`]).
+fn lines_of(texts: &[String]) -> String {
+    let mut out = String::new();
+    for (at, text) in texts.iter().enumerate() {
+        if at > 0 {
+            out.push('\n');
+        }
+        item(&mut out, text);
+    }
+    out
 }
 
 /// The texts that the lines of `text` say, one that is a string of JSON what it is of.
