@@ -94,7 +94,10 @@ silently-ignored property a build failure rather than a rendering surprise.
 **The layout engine** (`tinker-pdf-layout`, a leaf crate whose input is a
 caller-built tree rather than bytes): CSS 2.2's box model and the three
 margin-collapsing cases of §8.3.1; block and inline formatting contexts
-(§9.4), an inline box split round an in-flow block inside it (§9.2.1.1); all
+(§9.4), an inline box split round an in-flow block inside it (§9.2.1.1); a
+flow of its own for each float, inline block, table cell, flex item and box out
+of the flow, whose margins and those in it do not collapse (§8.3.1) and which
+is as high as the floats in it reach (§10.6.7); all
 nine float rules of §9.5, each its own step and fixture; the §17 table model
 with one header group and one footer group, the first of each — another is a row
 group where it is written (§17.2) — §17.2.1's anonymous-box generation — cells

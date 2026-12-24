@@ -787,6 +787,14 @@ struct Builder<'a, M: Metrics> {
     /// absolute` figure **inside** a `position: absolute` sidebar is still
     /// taken out of the sidebar's flow, which is §9.6's own rule.
     placed: bool,
+    /// Whether the very next box [`Builder::block`] lays out is the one that a flow
+    /// of its own is of ([`Builder::sublayout`]): a float, an inline block, a
+    /// positioned box, a cell or a flex item.
+    ///
+    /// Each establishes a block formatting context, so its margins do not collapse
+    /// with those of what is in it (CSS 2.2 §8.3.1), and it is as tall as the floats
+    /// in it reach (§10.6.7).
+    outermost: bool,
     /// §9.6's containing blocks: the innermost positioned ancestor, or the
     /// initial containing block where there is none.
     ///
@@ -1587,6 +1595,7 @@ pub(crate) fn build<M: Metrics>(
         page: (options.width, options.height),
         framed: options.framed,
         placed: false,
+        outermost: false,
         // §10.1's initial containing block is the page box. Everything with no
         // positioned ancestor is placed against this, which is what makes a
         // `position: absolute` box in a book with no `position: relative`
@@ -1819,6 +1828,7 @@ impl<M: Metrics> Builder<'_, M> {
         if depth > self.limits.max_depth {
             return Err(Refusal::TooDeep { depth });
         }
+        let outermost = std::mem::take(&mut self.outermost);
         let Some(style) = self.style_of_block(node, containing) else {
             return Ok(());
         };
@@ -1853,10 +1863,11 @@ impl<M: Metrics> Builder<'_, M> {
             replaced,
         } = self.horizontal(node, &style, containing, x, extra);
         let border_box_width = content_width + extra;
-        // `css-overflow-3` §3.1. The axes it clips, and whether it is a scroll
-        // container and so a formatting context of its own (CSS 2.2 §9.4.1).
+        // `css-overflow-3` §3.1. The axes it clips, and whether it is a formatting
+        // context of its own (CSS 2.2 §9.4.1), as a scroll container is and what a
+        // flow of its own is of.
         let clip = Clip::of(&style, replaced.is_some());
-        let contained = clip.any() && style.is_scroll_container();
+        let contained = outermost || clip.any() && style.is_scroll_container();
 
         let block = self.record_block(node, &style, left, border_box_width);
 
@@ -4117,6 +4128,7 @@ impl<M: Metrics> Builder<'_, M> {
         depth: usize,
         avoid: bool,
     ) -> Result<Sublayout, Refusal> {
+        self.outermost = true;
         self.subflow(node, None, None, measure, depth, avoid)
     }
 

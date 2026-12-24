@@ -261,6 +261,87 @@ fn a_border_stops_a_parent_collapsing_with_its_first_child() {
     assert_eq!(baselines(&laid, 0), vec![64.0]);
 }
 
+/// A page with one box on it that holds `children` and has a flow of its own, as each of
+/// the kinds of box that has: a float, an inline block, a box taken out of the flow, a
+/// flex item and a table's cell. With it, the top and the height of the box, over and
+/// under which it has a margin of five points where it is of a kind that has any.
+fn with_flows_of_their_own(children: &[BoxNode]) -> Vec<(&'static str, Layout, (f64, f64))> {
+    let grounded = |mut style: ComputedStyle| {
+        style.margin.top = px(5.0);
+        style.margin.bottom = px(5.0);
+        style.background_color = Color::BLACK;
+        BoxNode::element(style, children.to_vec())
+    };
+    let kinds = [
+        ("float", vec![grounded(floated(Float::Left, 60.0))]),
+        ("inline block", vec![grounded(styled(Display::InlineBlock))]),
+        (
+            "out of the flow",
+            vec![grounded(placed_at(
+                Position::Absolute,
+                Some(0.0),
+                Some(0.0),
+                None,
+            ))],
+        ),
+        (
+            "flex item",
+            vec![BoxNode::element(
+                styled(Display::Flex),
+                vec![grounded(block())],
+            )],
+        ),
+        (
+            "cell",
+            vec![table_of(vec![row_of(vec![grounded(styled(
+                Display::TableCell,
+            ))])])],
+        ),
+    ];
+    let laid = kinds.map(|(kind, body)| {
+        let tree = BoxNode::element(block(), body);
+        let laid = run(&tree, 200.0, 400.0);
+        conserved(&tree, &laid);
+        let mut grounds = laid.pages[0].boxes.iter().filter(|b| b.background.a > 0);
+        let ground = grounds.next().map(|b| (b.y, b.height));
+        assert_eq!(grounds.count(), 0, "{kind}");
+        (kind, laid, ground.unwrap())
+    });
+    laid.into()
+}
+
+/// §8.3.1: the margins of a float, of an inline block, of a box that is positioned
+/// absolutely and of a flex item *"do not collapse (not even with their in-flow
+/// children)"*, at the top nor at the bottom.
+#[test]
+fn the_margins_in_a_box_with_a_flow_of_its_own_stay_in_it() {
+    let child = para_with("X", |style| {
+        style.margin.top = px(10.0);
+        style.margin.bottom = px(10.0);
+    });
+    for (kind, laid, ground) in with_flows_of_their_own(&[child]) {
+        // The box's own margin, which a cell has none of; then the child's in the box.
+        let top = if kind == "cell" { 0.0 } else { 5.0 };
+        assert_eq!(baselines(&laid, 0), vec![top + 19.0], "{kind}");
+        assert_eq!(ground, (top, 32.0), "{kind}");
+    }
+}
+
+/// §10.6.7: a box with a flow of its own is as high as the floats in it reach, so what is
+/// after it is under them.
+#[test]
+fn a_box_with_a_flow_of_its_own_is_as_high_as_the_floats_in_it() {
+    let picture = BoxNode::element(
+        floated(Float::Left, 20.0),
+        vec![para("i"), para("j"), para("k")],
+    );
+    for (kind, laid, ground) in with_flows_of_their_own(&[picture, text("t")]) {
+        let top = if kind == "cell" { 0.0 } else { 5.0 };
+        assert_eq!(ground, (top, 36.0), "{kind}");
+        assert_eq!(placed(&laid, "t"), (20.0, top), "{kind}");
+    }
+}
+
 /// §8.3.1's arithmetic: the **maximum of the positive** margins plus the
 /// **minimum of the negative** ones, which is not the maximum of the signed
 /// values.
