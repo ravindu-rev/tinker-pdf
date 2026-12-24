@@ -60,32 +60,23 @@ use std::process::Command;
 /// message — a hash that moves without one is indistinguishable from a hash
 /// that broke.
 ///
-/// The two write hashes were recorded August 2026 on windows/x86_64, and are
-/// target-independent by ruling 4: the writer's output is fixed-point and
-/// integer throughout, and the one input that would otherwise vary —
-/// encryption entropy — is not used by either script; nor by `document-ops`
-/// and `sanitise`, recorded October 2026 on linux/x86_64 with the read hashes.
-/// `read-surface` moved when it gained the document-ops artefact and every
-/// page's five boundaries, from be7deb04... to c02151fc.... The read texts
+/// What is written is target-independent by ruling 4: the writer's output is
+/// fixed-point and integer throughout, and the one input that would otherwise
+/// vary — encryption entropy — is used by none of the scripts. The read texts
 /// spell every number by its IEEE bits or as an integer, so they are as
 /// target-independent as the reads under them. `signatures` judges validity
 /// only at the instant it names, never at "now", so it does not move with the
-/// calendar. It moved from e2f5e33c... to c3490eb5... when it gained
-/// `ecdsa-p256-altered`, the one verdict whose digest and signature check
-/// disagree: before it, a surface reading either answer from the other's
-/// accessor agreed with every other surface, which the Ruby binding's
-/// injection campaign showed. `forms` and `form-data` were recorded October
-/// 2026 on linux/x86_64 when the forms surface crossed; the form-data text
-/// hashes the FDF and XFDF the writer makes, both of which are text with no
-/// date or identifier in them, so they are as fixed as the rest. `graphics`
-/// was recorded the same way when the builder's graphics resources crossed,
-/// and `tagged` when tagged writing did.
+/// calendar, and one of its fixtures, `ecdsa-p256-altered`, is a signature
+/// whose digest and signature check disagree, so a surface that reads either
+/// answer from the other's accessor prints another hash. The text of
+/// `form-data` has the FDF and the XFDF the writer makes, neither of which
+/// holds a date or an identifier.
 ///
 /// `command-stream` is the bytes each surface writes back from the graphics
 /// artefact's page streams, read into its own records and fields: a surface
 /// whose decode drops, reorders or alters a field, or whose encoder writes
-/// one otherwise, prints another hash. The hash is a run's output: the
-/// facade's line, which windows/x86_64 and linux/x86_64 print alike.
+/// one otherwise, prints another hash. A stream begins with the version of its
+/// format, so a new minor version moves it.
 const EXPECTED: &[(&str, &str)] = &[
     (
         "fill-and-save",
@@ -137,7 +128,7 @@ const EXPECTED: &[(&str, &str)] = &[
     ),
     (
         "command-stream",
-        "5373cd46edc7a92ba54a2e9d7dc6299f051cff22a3cb5038833c827ecf737158",
+        "a30cf6fc25f9d47d91f78c73514a8b2ec0794098807494bde60e980f879c9fe8",
     ),
     (
         "tagged",
