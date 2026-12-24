@@ -128,6 +128,7 @@ mod render_part;
 mod resample;
 mod resources;
 pub mod review;
+pub mod rich_text;
 mod samples;
 mod separations;
 pub mod shaping;

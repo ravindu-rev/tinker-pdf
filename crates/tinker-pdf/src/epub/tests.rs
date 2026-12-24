@@ -1257,6 +1257,40 @@ fn dom(markup: &str) -> super::xhtml::Dom {
     super::xhtml::read(markup.as_bytes(), &XmlLimits::DEFAULT).expect("markup")
 }
 
+/// A tree put inside more elements is the tree that the markup with those elements round it
+/// is, and a document's own namespace is XHTML's where it says so.
+#[test]
+fn a_tree_goes_inside_more_elements() {
+    let within = "<p dir=\"auto\">\u{5D0}<b>b</b> <i>c</i></p>d";
+    let body = format!(
+        "<body xmlns=\"{}\">{within}</body>",
+        super::xhtml::XHTML_NAMESPACE
+    );
+    let whole = format!(
+        "<html xmlns=\"{}\"><x>{body}</x></html>",
+        super::xhtml::XHTML_NAMESPACE
+    );
+    let inside = dom(&body).inside(&["html", "x"]);
+    let expected = dom(&whole);
+    assert_eq!(inside.root, expected.root);
+    let without_namespaces = |tree: &super::xhtml::Dom| {
+        let mut nodes = tree.nodes.clone();
+        for node in &mut nodes {
+            node.attributes.retain(|(name, _)| name != "xmlns");
+        }
+        nodes
+    };
+    assert_eq!(without_namespaces(&inside), without_namespaces(&expected));
+    assert_eq!(dom(&body).inside(&[]).nodes, dom(&body).nodes);
+
+    let misspelled = body.replace("1999/xhtml", "1999/xtml");
+    assert!(!dom(&misspelled).nodes[0].is_html());
+    let taken = dom(&misspelled).taken_as_xhtml();
+    assert_eq!(without_namespaces(&taken), without_namespaces(&dom(&body)));
+    let picture = "<svg xmlns=\"http://www.w3.org/2000/svg\"><p/></svg>";
+    assert_eq!(dom(picture).taken_as_xhtml().nodes, dom(picture).nodes);
+}
+
 /// **A sibling is an *element* sibling**, and the text between two of them is
 /// not one.
 ///

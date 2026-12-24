@@ -1,0 +1,302 @@
+//! Rich text (ISO 32000-1 12.7.3.4), as `docs/features/editing.md` has it under *Rich text*.
+
+use tinker_pdf::layout_api::Align;
+use tinker_pdf::rich_text::{
+    FontStretch, RichTextError, RichTextNode, RichTextStyle, RichTextTree, RichTextWarning,
+};
+use tinker_pdf::Color;
+
+/// The start of a rich text as those that write one have it, up to the end of the start tag of
+/// its `<body>`, which `style` is in.
+fn body(style: &str) -> String {
+    format!(
+        "<?xml version=\"1.0\"?><body xmlns=\"http://www.w3.org/1999/xhtml\" \
+         xmlns:xfa=\"http://www.xfa.org/schema/xfa-data/1.0/\" xfa:contentType=\"text/html\" \
+         xfa:APIVersion=\"Writer:1.0\" xfa:spec=\"2.4\"{style}>"
+    )
+}
+
+/// What a style is, in the words of the expectations below: the families, the size, what the
+/// letters are where they are not regular ones, the colour where it is not black, and the edge.
+fn look(style: &RichTextStyle) -> String {
+    let mut out = format!(
+        "{} {}",
+        style.families.join("/"),
+        (style.size * 100.0).round() / 100.0
+    );
+    if style.weight != 400 {
+        out += &format!(" w{}", style.weight);
+    }
+    if style.italic {
+        out += " italic";
+    }
+    if style.stretch != FontStretch::Normal {
+        out += &format!(" {:?}", style.stretch);
+    }
+    if style.colour != Color::BLACK {
+        let Color { r, g, b, .. } = style.colour;
+        out += &format!(" #{r:02x}{g:02x}{b:02x}");
+    }
+    if style.rise != 0.0 {
+        out += &format!(" {:+}", (style.rise * 100.0).round() / 100.0);
+    }
+    for (is, name) in [
+        (style.underline, "under"),
+        (style.overline, "over"),
+        (style.line_through, "through"),
+    ] {
+        if is {
+            out += &format!(" {name}");
+        }
+    }
+    let edge = match style.align {
+        Align::Left => "left",
+        Align::Right => "right",
+        Align::Center => "center",
+        Align::Justify => "justify",
+        _ => "elsewhere",
+    };
+    format!("{out} {edge}")
+}
+
+/// Every text of `tree` that has more than white space in it: the elements that it is in, from
+/// the root, its words, and what it looks like.
+fn texts(tree: &RichTextTree) -> Vec<[String; 3]> {
+    fn walk(tree: &RichTextTree, at: RichTextNode, inside: &str, out: &mut Vec<[String; 3]>) {
+        if let Some(text) = tree.text(at) {
+            let words: Vec<&str> = text.split_whitespace().collect();
+            if !words.is_empty() {
+                let style = tree.style(at).expect("a text has a style");
+                assert_eq!(
+                    tree.parent(at).and_then(|parent| tree.style(parent)),
+                    Some(style)
+                );
+                out.push([inside.to_owned(), words.join(" "), look(style)]);
+            }
+            return;
+        }
+        let name = tree.name(at).expect("what is no text is an element");
+        let inside = format!("{inside}/{name}");
+        for child in tree.children(at) {
+            assert!(tree.parent(child).is_some());
+            walk(tree, child, &inside, out);
+        }
+    }
+    let mut out = Vec::new();
+    assert_eq!(tree.parent(tree.root()), None);
+    walk(tree, tree.root(), "", &mut out);
+    out
+}
+
+/// A rich text, its default style, and its texts as [`texts`] has them.
+type Case = (String, Option<&'static str>, Vec<[&'static str; 3]>);
+
+/// AN-16.1's exit: each of these is the elements and the styles that a person reads in it, and a
+/// property that is not honoured is told.
+#[test]
+fn rich_text_parses_to_its_tree() {
+    let cases: Vec<Case> = vec![
+        // 12.7.3.4's own example, with its namespace as it is spelled there.
+        (
+            "<?xml version=\"1.0\"?>\n<body xmlns=\"http://www.w3.org/1999/xtml\" \
+             xmlns:xfa=\"http://www.xfa.org/schema/xfa-data/1.0/\" xfa:contentType=\"text/html\" \
+             xfa:APIVersion=\"Writer:8.0.0\" xfa:spec=\"2.4\">\n  <p style=\"text-align:left\">\n   \
+             <b>\n <i>\n Here is some bold italic text\n </i>\n </b>\n </p>\n \
+             <p style=\"font-size:16pt\">\n This text uses default text state parameters but \
+             changes the font size to 16.\n </p>\n</body>"
+                .to_owned(),
+            Some("font: 18pt Arial"),
+            vec![
+                ["/body/p/b/i", "Here is some bold italic text", "Arial 18 w700 italic left"],
+                [
+                    "/body/p",
+                    "This text uses default text state parameters but changes the font size to 16.",
+                    "Arial 16 left",
+                ],
+            ],
+        ),
+        // Every property of Table 226, on the elements of Table 224.
+        (
+            body(" style=\"font-size:12.0pt;text-align:right;color:#E52237;font-weight:normal;\
+                  font-style:normal;font-family:Helvetica,sans-serif;font-stretch:normal\"")
+                + "<p dir=\"ltr\">a<span style=\"font:italic bold 10pt 'Courier New',monospace\">b\
+                   <span style=\"color:rgb(0,128,255);font-weight:200\">c</span></span></p>\
+                   <p style=\"text-align:center;font-stretch:ultra-condensed\">d\
+                   <span style=\"vertical-align:+4.0pt\">e<i style=\"vertical-align:-1pt\">f</i>\
+                   </span><span style=\"vertical-align:-3pt;font-stretch:semi-expanded\">g</span></p>\
+                   <p style=\"text-decoration:underline\">h<b style=\"text-decoration:line-through\">i\
+                   </b></p></body>",
+            None,
+            vec![
+                ["/body/p", "a", "Helvetica/sans-serif 12 #e52237 right"],
+                ["/body/p/span", "b", "Courier New/monospace 10 w700 italic #e52237 right"],
+                [
+                    "/body/p/span/span",
+                    "c",
+                    "Courier New/monospace 10 w200 italic #0080ff right",
+                ],
+                ["/body/p", "d", "Helvetica/sans-serif 12 UltraCondensed #e52237 center"],
+                [
+                    "/body/p/span",
+                    "e",
+                    "Helvetica/sans-serif 12 UltraCondensed #e52237 +4 center",
+                ],
+                [
+                    "/body/p/span/i",
+                    "f",
+                    "Helvetica/sans-serif 12 italic UltraCondensed #e52237 +3 center",
+                ],
+                [
+                    "/body/p/span",
+                    "g",
+                    "Helvetica/sans-serif 12 SemiExpanded #e52237 -3 center",
+                ],
+                ["/body/p", "h", "Helvetica/sans-serif 12 #e52237 under right"],
+                [
+                    "/body/p/b",
+                    "i",
+                    "Helvetica/sans-serif 12 w700 #e52237 under through right",
+                ],
+            ],
+        ),
+        // The default style is under all that the text says, the size and the family of one
+        // `font` in the order that some have them in.
+        (
+            body("") + "<p>a</p><p style=\"color:#000\">b</p></body>",
+            Some("font: Helvetica,sans-serif 14.0pt; text-align:center; color:#E52237"),
+            vec![
+                ["/body/p", "a", "Helvetica/sans-serif 14 #e52237 center"],
+                ["/body/p", "b", "Helvetica/sans-serif 14 center"],
+            ],
+        ),
+        // Nothing says anything: CSS's own style, set to where the text begins.
+        (
+            body("") + "<p>a</p><p dir=\"rtl\">\u{5D0}</p></body>",
+            None,
+            vec![["/body/p", "a", "serif 12 left"], ["/body/p", "\u{5D0}", "serif 12 right"]],
+        ),
+        // Elements that 12.7.3.4 has none of, a text round a `<body>` and one with none.
+        (
+            "<html><body><h1>a</h1><ul><li>b<u>c</u></li></ul></body></html>".to_owned(),
+            Some("font-family:Arial"),
+            vec![
+                ["/html/body/h1", "a", "Arial 24 w700 left"],
+                ["/html/body/ul/li", "b", "Arial 12 left"],
+                ["/html/body/ul/li/u", "c", "Arial 12 under left"],
+            ],
+        ),
+        ("<span>a <b>b</b></span>".to_owned(), Some("font: 9pt Arial"), vec![
+            ["/span", "a", "Arial 9 left"],
+            ["/span/b", "b", "Arial 9 w700 left"],
+        ]),
+    ];
+    for (rich, default_style, expected) in &cases {
+        let tree = RichTextTree::read(rich, *default_style).expect("a rich text");
+        assert_eq!(texts(&tree), *expected, "{rich}");
+        assert_eq!(tree.warnings(), [], "{rich}");
+    }
+
+    let tree = RichTextTree::read(
+        &(body("")
+            + "<p style=\"tab-stops:12pt;kerning-mode:pair\">a<span style=\"xfa-spacerun:yes\">\u{A0}\
+               </span><span style=\"tab-stops:1pt;font-size:huge\">b</span></p></body>"),
+        Some("orphan; color:#12345;tab-stops:3pt"),
+    )
+    .expect("a rich text");
+    let unsupported = |property: &str, declarations| RichTextWarning::PropertyUnsupported {
+        property: property.to_owned(),
+        declarations,
+    };
+    let unreadable = |property: &str| RichTextWarning::DeclarationUnreadable {
+        property: property.to_owned(),
+        declarations: 1,
+    };
+    assert_eq!(
+        tree.warnings(),
+        [
+            unsupported("tab-stops", 3),
+            unreadable("orphan"),
+            unreadable("color"),
+            unsupported("kerning-mode", 1),
+            unsupported("font-size", 1),
+        ]
+    );
+}
+
+/// A text that is not well-formed XML has all of its words, and is told. What is before the
+/// markup says nothing of it.
+#[test]
+fn rich_text_that_is_no_xml_is_read_as_html() {
+    for (rich, expected) in [
+        (
+            "<body style='color:red'><p>a & b<p>c",
+            ["/html/body/p", "a & b", "serif 12 #ff0000 left"],
+        ),
+        // A prefix that nothing binds, and a reference that only a DTD has.
+        (
+            "<body xfa:spec='2.0'><p>a&nbsp;b</p></body>",
+            ["/html/body/p", "a b", "serif 12 left"],
+        ),
+        ("a <b>b</b>", ["/html/body", "a", "serif 12 left"]),
+    ] {
+        let tree = RichTextTree::read(rich, None).expect("a rich text");
+        assert_eq!(texts(&tree)[0], expected, "{rich}");
+        assert_eq!(tree.warnings(), [RichTextWarning::NotXml], "{rich}");
+    }
+    // Characters that are known are not read again in what the file they were in was in.
+    for before in [
+        "\u{FEFF}\r\n",
+        "<?xml version='1.1' encoding='UTF-16'?>\r\n",
+    ] {
+        let rich = format!("{before}<body><p>\u{e9}\u{4e2d}</p></body>");
+        let tree = RichTextTree::read(&rich, None).expect("a rich text");
+        assert_eq!(texts(&tree)[0][1], "\u{e9}\u{4e2d}");
+        assert_eq!(tree.warnings(), []);
+    }
+    for nothing in ["", " \r\n", "\u{FEFF}", "<?xml version='1.0'?> "] {
+        let read = RichTextTree::read(nothing, Some("font: 9pt Arial"));
+        assert_eq!(read.map(|_| ()), Err(RichTextError::Empty), "{nothing:?}");
+    }
+}
+
+/// What an element has besides its style, and what the rules of a `<style>` come to.
+#[test]
+fn a_rich_text_is_asked_for_its_attributes_and_its_sheets() {
+    let rich = "<html><head><style>p { tab-stops: 3pt; color: blue }</style></head>\
+                <body xfa:spec=\"2.4\" xmlns:xfa=\"http://www.xfa.org/schema/xfa-data/1.0/\">\
+                <p style=\"tab-stops:9pt\">a</p><p>b</p></body></html>";
+    let tree = RichTextTree::read(rich, None).expect("a rich text");
+    let body = tree.children(tree.root()).last().expect("a body");
+    assert_eq!(tree.attribute(body, "xfa:spec"), Some("2.4"));
+    assert_eq!(tree.attribute(body, "style"), None);
+    let paragraph = tree.children(body).next().expect("a paragraph");
+    assert_eq!(tree.attribute(paragraph, "style"), Some("tab-stops:9pt"));
+    let text = tree.children(paragraph).next().expect("a text");
+    assert_eq!(
+        (tree.name(text), tree.attribute(text, "style")),
+        (None, None)
+    );
+    assert_eq!(tree.children(text).count(), 0);
+    assert_eq!(
+        tree.style(text).map(|style| style.colour),
+        Some(Color::rgb(0, 0, 255))
+    );
+    let property = "tab-stops".to_owned();
+    let unsupported = RichTextWarning::PropertyUnsupported {
+        property,
+        declarations: 3,
+    };
+    assert_eq!(tree.warnings(), [unsupported]);
+}
+
+/// A text of more elements than are read of one is refused, and one that is nested deeper than
+/// is read is read as far as that.
+#[test]
+fn a_rich_text_has_its_bounds() {
+    let many = "<body>".to_owned() + &"<b/>".repeat(66_000) + "</body>";
+    let read = RichTextTree::read(&many, None);
+    assert_eq!(read.map(|_| ()), Err(RichTextError::TooLarge));
+    let deep = "<body>".to_owned() + &"<b>".repeat(400) + "a" + &"</b>".repeat(400) + "</body>";
+    let tree = RichTextTree::read(&deep, None).expect("a rich text");
+    assert_eq!(tree.warnings(), [RichTextWarning::Truncated]);
+}

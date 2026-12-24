@@ -1856,6 +1856,45 @@ pub(crate) fn compose<R: read::Resources + ?Sized>(
     }
 }
 
+/// One content document read and styled as [`compose`] has it, and laid out nowhere.
+///
+/// # Errors
+/// What the style sheet or the cascade is refused for.
+pub(crate) fn styled<R: read::Resources + ?Sized>(
+    resources: &mut R,
+    name: &str,
+    dom: xhtml::Dom,
+    sheet: &Sheet<'_>,
+    limits: &Limits,
+) -> Result<read::Reading, tinker_pdf_css::Refusal> {
+    let frame = Frame {
+        page: sheet.layout.page,
+        margin: sheet.margin,
+    };
+    let (width, height) = frame.content_px();
+    let media = MediaContext::screen(width, height);
+    let mut budget = CssBudget::new(&limits.css);
+    let ua = ua_sheet(&media, &limits.css, &mut budget);
+    let given = css_parse(
+        sheet.author.as_bytes(),
+        Some(name),
+        &NoImports,
+        &media,
+        &limits.css,
+        &mut budget,
+    )?;
+    let context = read::Context {
+        ua: &ua,
+        author: &[given],
+        limits,
+        css_limits: &limits.css,
+        media: &media,
+        pre_paginated: false,
+        initial: &initial_style(sheet.layout.font_size),
+    };
+    read::read_dom(resources, name, dom, &context, &mut budget)
+}
+
 /// What laying chapters out met ([`lay_chapters`]).
 #[derive(Debug, Default)]
 struct Passed {

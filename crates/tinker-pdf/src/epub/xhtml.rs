@@ -756,6 +756,60 @@ impl Dom {
         resolve_auto_directions(&mut self.nodes);
         self
     }
+
+    /// The tree with every element that is in the namespace of its document element in
+    /// XHTML's: for a document that is XHTML by what holds it, whatever it states.
+    pub(crate) fn taken_as_xhtml(mut self) -> Dom {
+        let stated = self.root.and_then(|root| self.nodes.get(root));
+        let stated = stated.and_then(|root| root.namespace.clone());
+        let foreign = [XHTML_NAMESPACE, SVG_NAMESPACE, MATHML_NAMESPACE];
+        if let Some(stated) = stated.filter(|stated| !foreign.contains(&stated.as_str())) {
+            for node in &mut self.nodes {
+                if node.namespace.as_ref() == Some(&stated) {
+                    node.namespace = Some(XHTML_NAMESPACE.to_owned());
+                }
+            }
+            resolve_auto_directions(&mut self.nodes);
+        }
+        self
+    }
+
+    /// The tree inside one more XHTML element for each of `names`, the first of them round
+    /// all the others: they are the first of its elements, in that order, and each other is
+    /// as many places on.
+    pub(crate) fn inside(mut self, names: &[&str]) -> Dom {
+        let Some(root) = self.root else {
+            return self;
+        };
+        let by = names.len();
+        for node in &mut self.nodes {
+            for link in [&mut node.parent, &mut node.previous, &mut node.next] {
+                *link = link.map(|at| at + by);
+            }
+            for child in &mut node.children {
+                if let Child::Element(at) = child {
+                    *at += by;
+                }
+            }
+        }
+        let mut around = Dom::default();
+        for name in names {
+            let parent = around.nodes.len().checked_sub(1);
+            around.element(
+                parent,
+                (*name).to_owned(),
+                Some(XHTML_NAMESPACE.to_owned()),
+                Vec::new(),
+            );
+        }
+        if let Some(innermost) = around.nodes.last_mut() {
+            innermost.children.push(Child::Element(root + by));
+            self.nodes[root].parent = Some(by - 1);
+            self.root = Some(0);
+        }
+        self.nodes.splice(0..0, around.nodes);
+        self
+    }
 }
 
 /// Reads a content document into a tree.

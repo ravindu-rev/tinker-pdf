@@ -1193,11 +1193,11 @@ impl FlexPass {
 /// not defined"* — and this is the number this build picked, as a fraction of
 /// the **parent's** font size, which is the box §10.8 says the offset is
 /// proper for the superscripts of.
-const SUPER_RISE: f64 = 1.0 / 3.0;
+pub const SUPER_RISE: f64 = 1.0 / 3.0;
 
 /// The same for `sub`, and it is not the same number: a descender has less
 /// room under a baseline than an ascender has over it.
-const SUB_DROP: f64 = 1.0 / 5.0;
+pub const SUB_DROP: f64 = 1.0 / 5.0;
 
 /// `middle` needs an x-height and [`crate::Metrics`] does not carry one.
 ///

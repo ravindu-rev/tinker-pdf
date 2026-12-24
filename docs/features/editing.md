@@ -3077,6 +3077,29 @@ is stated until it is given another. A file that the annotation has no more, or 
 with it, is deleted where nothing else in the document has it
 (`an_annotations_file_goes_with_it`).
 
+**Rich text.** What a markup annotation says is in its `/RC` with its styles, and what a
+field says in its `/RV` (12.7.3.4): XHTML whose elements state a few properties of CSS,
+over a default style, `/DS`. `rich_text::RichTextTree::read(rich, default_style)` reads one
+into its elements and its texts, each with the `RichTextStyle` that all of it comes to: the
+families, the size, the weight, the slope and the width of the letters, their colour, the
+edge the lines are set to, how far above its line the text stands, and the lines under, over
+and through it (`rich_text_parses_to_its_tree`).
+
+- It is read by the reader of markup, the cascade and the values that a chapter of an
+  [EPUB](epub.md) is read by, so what those have beyond the elements and the properties of
+  12.7.3.4 is read of a rich text too, a `<u>`, a list or the rules of a `<style>` among it.
+  Nothing that it names is fetched.
+- The default style is under every other. What nothing says is as CSS has it: twelve points
+  of black serif letters, set to where the text starts; and a paragraph has no room round it.
+- `font` is every property that it is short for (CSS 2.2 15.8), in the order that 12.7.3.4
+  has them, in any that CSS has, and with the size after the family, as some have it.
+- An XML declaration says nothing of characters that are known already, and an element in a
+  namespace that nobody has, as the standard's own example spells it, is XHTML's.
+- A text that is not well-formed XML is read as HTML, so that nothing it says is lost, which
+  `RichTextWarning::NotXml` says. A property that is not honoured, or not at the value it
+  has, and a declaration that cannot be read are warnings with the property and how many
+  times it is declared.
+
 **Changing an annotation.** `annotate::update(&mut editor, reference, &annotation)`
 writes an annotation that was read and changed over the one it was, whether the file
 had it or the editor made it. Its points are lists to add to, change and clear —
@@ -4337,6 +4360,11 @@ editor has it, in their threads, and the state each user has them in. `Review`'s
 `tinker_pdf_cos::{answers, Answer}`, which says which annotations of a page answer others,
 and `Date::unix_seconds()`.
 
+`rich_text::{RichTextTree, RichTextNode, RichTextStyle, FontStretch, RichTextWarning,
+RichTextError}` are on the facade: a tree's `read()`, `root()`, `children()`, `parent()`,
+`name()`, `text()`, `attribute()`, `style()` and `warnings()`. The `/RC` it reads is
+`Annotation::rich_text` and the `/RV` is `Field::rich_value`.
+
 `measure::{Viewport, Measure, RectilinearMeasure, NumberFormat, FractionStyle,
 UnitPlace, Measured, MeasureError, Fault, add_viewport, set_viewport,
 remove_viewport, set_measured, MAX_MEASURE_BYTES, Scale, Axes, Measurement,
@@ -5202,6 +5230,14 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
   forms and the hidden layer a picture is written as are unit tests in
   `crates/tinker-pdf-cos/src/appearance/redrawn.rs`, `edit/basis.rs`, `edit/pictures.rs`
   and `edit/layers.rs`.
+- `crates/tinker-pdf/tests/rich_text.rs` — rich text: `rich_text_parses_to_its_tree` reads
+  12.7.3.4's own example, one with each element and each property that the clause has, and
+  others as those that write them have them, and holds each text to the elements that it is
+  in and to the style that a person works out for it, and what is not honoured to the
+  warnings it is told by. Markup that is no XML, what stands before the markup, the rules of
+  a `<style>` and a text of more than is read of one are beside it, and a `font` in each
+  order of its parts, among other declarations, is in the unit tests of
+  `crates/tinker-pdf/src/rich_text/declared.rs`.
 - `crates/tinker-pdf/tests/annotation_borders.rs` — a border's effect and its
   style, held to
   the geometry [annotation-looks](../design/annotation-looks.md) gives it, in the

@@ -108,8 +108,9 @@ on, those that are selected on bands, and takes any number of them at once with
   does. Both are written as it is made, and `/RV` again by a fill, a calculation or a
   reset, with a paragraph for each line. `DocumentEditor::fill_rich_text` takes a rich
   text string that the caller has made, beside the characters of it.
-  `Field::rich_value` and `Field::default_style` read the two. What is drawn is the
-  value, in the one style of the `/DA`.
+  `Field::rich_value` and `Field::default_style` read the two, which `rich_text` has the
+  elements and the styles of ([editing](editing.md)). What is drawn is the value, in the
+  one style of the `/DA`.
 
 **A signature field** (`NewFieldKind::Signature`, 12.7.4.5) is a place to sign. It is made
 without a value and drawn with nothing in its box, and `save_signed` signs it where
