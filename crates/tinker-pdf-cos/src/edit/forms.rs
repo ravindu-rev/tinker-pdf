@@ -307,11 +307,60 @@ impl DocumentEditor {
             fill::value_object_in(value, self.text_version()),
         );
         // What `/I` said was selected is not what is there now.
-        let dict = without(&dict, self.intern(b"I"));
+        let mut dict = without(&dict, self.intern(b"I"));
+        self.say_rich(&mut dict, Some(value), field.flags);
         self.put(field.reference, Object::Dict(dict));
         let skipped = self.regenerate_value(&field, value);
         self.clear_need_appearances();
         Ok(skipped)
+    }
+
+    /// Fills a rich-text field ([`flags::RICH_TEXT`]) with `rich`, a rich text
+    /// string: an XML document whose root is XHTML's `<body>`, of the elements and
+    /// the styles that 12.7.3.4 has. `value` is its characters alone, which are the
+    /// field's value.
+    ///
+    /// Neither is read here: that `rich` is well-formed, and that `value` is what it
+    /// says, is the caller's. The field is drawn as [`DocumentEditor::fill_field`]
+    /// draws it, `value` in the style of its `/DA`.
+    ///
+    /// # Errors
+    ///
+    /// [`FillError::ValueRefused`] where the field is not of rich text, or would
+    /// refuse `value`; the rest as [`DocumentEditor::fill_field`] answers.
+    pub fn fill_rich_text(
+        &mut self,
+        name: &str,
+        value: &str,
+        rich: &str,
+    ) -> Result<Vec<SkippedWidget>, FillError> {
+        let field = self.fields().into_iter().find(|field| field.name == name);
+        let field = field.ok_or(FillError::NoSuchField)?;
+        if field.kind != form::FieldKind::Text || field.flags & flags::RICH_TEXT == 0 {
+            return Err(FillError::ValueRefused);
+        }
+        let skipped = self.write_field(name, value, Writer::User)?;
+        if let Some(Object::Dict(mut dict)) = self.get(field.reference) {
+            let rich = encode_text_string(rich, self.text_version());
+            dict.insert(self.intern(b"RV"), Object::String(rich));
+            self.put(field.reference, Object::Dict(dict));
+        }
+        Ok(skipped)
+    }
+
+    /// Has `dict`, that of a field of `flags`, say `value` as a rich text string
+    /// where the field is of rich text (12.7.3.4), and where it is not, or has no
+    /// value, no other than its value.
+    fn say_rich(&self, dict: &mut Dict, value: Option<&str>, flags: i64) {
+        let key = self.intern(b"RV");
+        match value.filter(|_| flags & flags::RICH_TEXT != 0) {
+            Some(value) => {
+                let version = self.text_version();
+                let rich = encode_text_string(&rich_text_of(value, version), version);
+                dict.insert(key, Object::String(rich));
+            }
+            None => *dict = without(dict, key),
+        }
     }
 
     /// Selects those of a choice field's options that are at `options`, places
@@ -781,6 +830,13 @@ impl DocumentEditor {
                     dict = without(&dict, v);
                 }
             }
+            if field.kind == form::FieldKind::Text {
+                let default = match &field.default {
+                    form::FieldValue::Text(text) => Some(text.as_str()),
+                    _ => None,
+                };
+                self.say_rich(&mut dict, default, field.flags);
+            }
             if field.kind.is_choice() {
                 field.selected = form::places_of(&field, &field.default, Vec::new());
                 self.say_places(&mut dict, &field.selected, field.flags);
@@ -812,7 +868,7 @@ impl DocumentEditor {
                         let place = dict.and_then(|dict| Rect::read(self, dict, rect));
                         !place.is_some_and(|place| place.is_empty())
                     });
-                    skipped.extend(self.regenerate_text(&field, ""));
+                    skipped.extend(self.regenerate_box(&field));
                 }
                 _ => {
                     let value = match &field.default {
@@ -833,8 +889,12 @@ impl DocumentEditor {
     }
 
     /// Rewrites a text field's appearance for a value already stored,
-    /// returning the widgets it could not draw.
+    /// returning the widgets it could not draw. A password is as many asterisks
+    /// (12.7.4.3 Table 228).
     fn regenerate_text(&mut self, field: &form::Field, value: &str) -> Vec<SkippedWidget> {
+        let is_secret = field.kind == form::FieldKind::Text && field.flags & flags::PASSWORD != 0;
+        let masked = is_secret.then(|| "*".repeat(value.chars().count()));
+        let value = masked.as_deref().unwrap_or(value);
         self.draw_widgets(field, |editor, _, place, layout| {
             fill::text_appearance_in(editor, place, value, layout)
         })
@@ -883,6 +943,14 @@ impl DocumentEditor {
         self.draw_widgets(field, |editor, _, place, layout| {
             let rows = Rows::of(editor, place, &field.options, layout);
             rows.draw(editor, &field.options, &field.selected, first)
+        })
+    }
+
+    /// Rewrites the appearance of a field that has nothing to say, returning the
+    /// widgets it could not draw.
+    fn regenerate_box(&mut self, field: &form::Field) -> Vec<SkippedWidget> {
+        self.draw_widgets(field, |editor, _, place, _| {
+            fill::empty_appearance_in(editor, place)
         })
     }
 
@@ -1112,7 +1180,10 @@ impl ChoiceOption {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum NewFieldKind {
-    /// A text field (12.7.4.3), merged with its one widget (12.7.3.3).
+    /// A text field (12.7.4.3), merged with its one widget (12.7.3.3). What it
+    /// takes is said by its flags: [`flags::MULTILINE`], [`flags::PASSWORD`],
+    /// [`flags::FILE_SELECT`], [`flags::RICH_TEXT`], and [`flags::COMB`] for one
+    /// with a `max_len` and none of the first three.
     Text {
         /// The zero-based page the widget is drawn on.
         page: u32,
@@ -1120,7 +1191,8 @@ pub enum NewFieldKind {
         rect: Rect,
         /// The initial value, if any.
         value: Option<String>,
-        /// `/MaxLen`, the most characters the field takes.
+        /// `/MaxLen`, the most characters the field takes, and how many cells
+        /// one that is a comb is divided into.
         max_len: Option<u32>,
     },
     /// A check box (12.7.4.2.3), merged with its one widget.
@@ -1202,6 +1274,15 @@ pub enum NewFieldKind {
         /// is an editable combo box.
         value: Option<String>,
     },
+    /// A signature field (12.7.4.5), merged with its one widget and not signed:
+    /// a place for [`SigningTarget::Field`](super::SigningTarget::Field) to sign.
+    Signature {
+        /// The zero-based page the widget is drawn on.
+        page: u32,
+        /// Where on that page, in default user space. One of no height and no
+        /// width is of a signature that is not to be seen.
+        rect: Rect,
+    },
 }
 
 /// A field for [`DocumentEditor::add_field`] to create.
@@ -1237,6 +1318,32 @@ impl NewField {
             font_size: 0.0,
             look: FieldLook::default(),
         }
+    }
+
+    /// Whether it can be divided into cells where it says it is (12.7.4.3 Table 228): a
+    /// text field of so many characters, on one line, that is no password and no file's.
+    fn is_divided_as_it_says(&self) -> bool {
+        const NOT_DIVIDED: i64 = flags::MULTILINE | flags::PASSWORD | flags::FILE_SELECT;
+        match &self.kind {
+            NewFieldKind::Text { max_len, .. } if self.flags & flags::COMB != 0 => {
+                max_len.is_some_and(|cells| cells > 0) && self.flags & NOT_DIVIDED == 0
+            }
+            _ => true,
+        }
+    }
+
+    /// Its `/DS`, the style a rich text string of it has by default (12.7.3.4 Table 225):
+    /// what its `/DA` says of the font, the size and the colour.
+    fn default_style(&self) -> String {
+        let mut style = "font-family:Helvetica".to_owned();
+        if self.font_size > 0.0 {
+            style.push_str(&format!(";font-size:{}pt", number(self.font_size)));
+        }
+        if let Some(colour) = appearance::rgb_of(&self.look.text) {
+            let [r, g, b] = colour.map(|part| (part * 255.0 + 0.5) as u8);
+            style.push_str(&format!(";color:#{r:02X}{g:02X}{b:02X}"));
+        }
+        style
     }
 
     /// Its `/DA` (12.7.3.3), in the form's default font.
@@ -1289,7 +1396,8 @@ pub enum AddFieldError {
     /// does not have, or several to start selected in one that takes one.
     SelectionUnusable,
     /// Flags that contradict the kind: one of the four bits the kind decides,
-    /// or Edit on a list box.
+    /// Edit on a list box, or Comb on a text field that has no greatest length or
+    /// is multiline, a password or a file's name (12.7.4.3 Table 228).
     FlagsContradictKind,
     /// A font size that is negative or not a number.
     FontSizeUnusable,
@@ -1409,6 +1517,36 @@ fn usable_look(look: &FieldLook) -> Result<(), AddFieldError> {
     } else {
         Err(AddFieldError::BorderUnusable)
     }
+}
+
+/// `text` as a rich text string of a document of `version` (12.7.3.4): a paragraph a line, in
+/// the style its field has by default. A character that XML does not have is left out of it.
+fn rich_text_of(text: &str, version: (u8, u8)) -> String {
+    // Table 224: the XFA specification that each version of PDF has its rich text by.
+    let of_xfa = match version {
+        (0 | 1, 0..=5) => "2.0",
+        (1, 6) => "2.2",
+        _ => "2.4",
+    };
+    let mut rich = format!(
+        "<?xml version=\"1.0\"?><body xmlns=\"http://www.w3.org/1999/xhtml\" \
+         xmlns:xfa=\"http://www.xfa.org/schema/xfa-data/1.0/\" xfa:contentType=\"text/html\" \
+         xfa:APIVersion=\"tinker-pdf:1.0\" xfa:spec=\"{of_xfa}\">"
+    );
+    for line in appearance::paragraphs(text) {
+        rich.push_str("<p>");
+        for c in line.chars() {
+            match c {
+                '&' => rich.push_str("&amp;"),
+                '<' => rich.push_str("&lt;"),
+                '>' => rich.push_str("&gt;"),
+                '\0'..='\u{8}' | '\u{B}'..='\u{1F}' | '\u{FFFE}' | '\u{FFFF}' => {}
+                _ => rich.push(c),
+            }
+        }
+        rich.push_str("</p>");
+    }
+    rich + "</body>"
 }
 
 /// One widget a new field places: its page, its rectangle and, for a button,
@@ -1538,6 +1676,8 @@ enum Shown {
     List,
     /// A push button's face.
     Face,
+    /// Its box alone.
+    Box,
 }
 
 impl DocumentEditor {
@@ -1574,7 +1714,7 @@ impl DocumentEditor {
         let Some((last, ancestors)) = partials.split_last() else {
             return Err(AddFieldError::NameMalformed);
         };
-        if spec.flags & KIND_BITS != 0 {
+        if spec.flags & KIND_BITS != 0 || !spec.is_divided_as_it_says() {
             return Err(AddFieldError::FlagsContradictKind);
         }
         if !spec.font_size.is_finite() || spec.font_size < 0.0 {
@@ -1626,6 +1766,11 @@ impl DocumentEditor {
                     let v = fill::value_object_in(value, version);
                     dict.insert(self.intern(b"V"), v.clone());
                     dict.insert(self.intern(b"DV"), v);
+                }
+                self.say_rich(&mut dict, value.as_deref(), spec.flags);
+                if spec.flags & flags::RICH_TEXT != 0 {
+                    let style = encode_text_string(&spec.default_style(), version);
+                    dict.insert(self.intern(b"DS"), Object::String(style));
                 }
                 self.put(field_ref, Object::Dict(dict));
                 widgets.push((field_ref, place.page));
@@ -1696,6 +1841,15 @@ impl DocumentEditor {
                 dict.insert(Name::KIDS, Object::Array(kids));
                 self.put(field_ref, Object::Dict(dict));
             }
+            NewFieldKind::Signature { .. } => {
+                let place = placements.first().ok_or(AddFieldError::RectUnusable)?;
+                let mut dict = self.widget_dict(place, &spec.look);
+                self.field_entries(&mut dict, b"Sig", last, parent, spec.flags);
+                self.put(field_ref, Object::Dict(dict));
+                widgets.push((field_ref, place.page));
+                shown = (!place.rect.is_empty()).then_some(Shown::Box);
+                self.say_signature_fields();
+            }
             NewFieldKind::PushButton { face, .. } => {
                 let place = placements.first().ok_or(AddFieldError::RectUnusable)?;
                 let mut dict = self.widget_dict(place, &spec.look);
@@ -1728,6 +1882,7 @@ impl DocumentEditor {
                     Shown::Value(value) => self.regenerate_value(&field, &value),
                     Shown::List => self.regenerate_list(&field, field.top_index),
                     Shown::Face => self.regenerate_face(&field),
+                    Shown::Box => self.regenerate_box(&field),
                 };
             }
         }
@@ -1761,6 +1916,20 @@ impl DocumentEditor {
                     }
                 }
                 Ok(vec![place(*page, *rect, None)?])
+            }
+            NewFieldKind::Signature { page, rect } => {
+                let is_unseen = rect.x0 == rect.x1 && rect.y0 == rect.y1;
+                if !is_unseen || !(rect.x0.is_finite() && rect.y0.is_finite()) {
+                    return Ok(vec![place(*page, *rect, None)?]);
+                }
+                let page = self
+                    .page_ref(*page)
+                    .ok_or(AddFieldError::NoSuchPage(*page))?;
+                Ok(vec![Placement {
+                    page,
+                    rect: *rect,
+                    export: None,
+                }])
             }
             NewFieldKind::Checkbox {
                 page, rect, export, ..

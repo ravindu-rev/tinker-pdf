@@ -472,7 +472,7 @@ pub(super) fn is_line_break(c: char) -> bool {
 /// and the line feed after it one break, and the text after the last break
 /// the last, even where it is empty: a trailing line feed leaves an empty
 /// last line, as two in a row leave an empty one between.
-pub(super) fn paragraphs(text: &str) -> impl Iterator<Item = &str> {
+pub(crate) fn paragraphs(text: &str) -> impl Iterator<Item = &str> {
     let mut rest = Some(text);
     std::iter::from_fn(move || {
         let current = rest?;

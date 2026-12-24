@@ -653,7 +653,8 @@ fn of_everything() -> Vec<u8> {
         (
             49,
             "<< /Type /Annot /Subtype /Widget /Parent 48 0 R /FT /Tx /T (inner) /V (in) /F 4 \
-             /Rect [150 200 250 220] /P 3 0 R >>",
+             /Rect [150 200 250 220] /P 3 0 R /Ff 33554432 /DV (out) /DS (font-size:9pt) \
+             /RV (<body xmlns=\"http://www.w3.org/1999/xhtml\"><p>in</p></body>) >>",
         ),
         (50, "<< /Type /OCG /Name (Shown) /Intent /View /Usage << /Print << /PrintState /ON >> >> >>"),
         (51, "<< /Type /OCG /Name (Hidden) /Intent [/View /Design] >>"),
@@ -1022,14 +1023,20 @@ const EDITS: &[Edit] = &[
         let data = FormData::from_fields(&document.form_fields());
         told(&(chosen, form_data::apply(editor, &data)))
     }),
-    ("add a field to a group", |_, editor| {
-        let kind = NewFieldKind::Text {
+    ("add fields to a group", |_, editor| {
+        let text = NewFieldKind::Text {
             page: 0,
             rect: rect(150.0, 230.0, 250.0, 250.0),
             value: Some("more".to_owned()),
             max_len: None,
         };
-        told(&editor.add_field(&NewField::new("group.more", kind)).is_ok())
+        let sign = NewFieldKind::Signature {
+            page: 0,
+            rect: rect(150.0, 260.0, 250.0, 280.0),
+        };
+        let fields = [("group.more", text), ("group.sign", sign)];
+        let made = fields.map(|(name, kind)| editor.add_field(&NewField::new(name, kind)).is_ok());
+        told(&made)
     }),
     ("flatten", |document, editor| {
         let pages: Vec<u32> = (0..document.page_count()).collect();

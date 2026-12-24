@@ -6,6 +6,7 @@ use crate::name::Name;
 use crate::object::PdfString;
 use crate::object::{Dict, ObjRef, Object};
 use crate::pages::Rect;
+use crate::resolve::integer_at;
 use crate::sign::{
     SignError, SignatureAppearance, SignatureImage, Signer, SigningRequest, SigningTarget,
     TimestampRequest, ValidationData,
@@ -592,6 +593,20 @@ impl DocumentEditor {
                 dict.insert(annots, Object::Array(vec![Object::Ref(widget)]));
                 self.put(page, Object::Dict(dict));
             }
+        }
+    }
+
+    /// Has the form say that it has a signature field, bit 1 of `/SigFlags` (12.7.2
+    /// Table 219).
+    pub(super) fn say_signature_fields(&mut self) {
+        let Some((home, mut form)) = self.acroform() else {
+            return;
+        };
+        let key = self.intern(b"SigFlags");
+        let flags = integer_at(self, &form, key).unwrap_or(0);
+        if flags & 1 == 0 {
+            form.insert(key, Object::Int(flags | 1));
+            self.put_acroform(home, form);
         }
     }
 

@@ -87,6 +87,31 @@ either, of texts alone. A list box shows its options in a column from the one at
 on, those that are selected on bands, and takes any number of them at once with
 `field_flags::MULTI_SELECT`. Which start selected is said by their places.
 
+**What a text field takes** is said by the flags it is made with, `NewField::flags`
+(12.7.4.3 Table 228), which `field_flags` has the names of:
+
+- `COMB` divides it into as many equal cells as its `max_len` says, across the whole
+  width of its box, and each character of its value stands in the middle of one. It is
+  refused without a `max_len`, and with `MULTILINE`, `PASSWORD` or `FILE_SELECT`.
+- `PASSWORD` has its value drawn as an asterisk for each character. `/V` is what it was
+  filled with: Table 228 advises against keeping a password in a file, which is for the
+  caller to heed.
+- `FILE_SELECT` has it take the name of a file, a text like another. What the file holds
+  is for whoever submits the form to send (12.7.5.2).
+- `RICH_TEXT` has it say its value as a rich text string too (12.7.3.4), `/RV`, over a
+  style of its own, `/DS`, which says of the font, the size and the colour what its `/DA`
+  does. Both are written as it is made, and `/RV` again by a fill, a calculation or a
+  reset, with a paragraph for each line. `DocumentEditor::fill_rich_text` takes a rich
+  text string that the caller has made, beside the characters of it.
+  `Field::rich_value` and `Field::default_style` read the two. What is drawn is the
+  value, in the one style of the `/DA`.
+
+**A signature field** (`NewFieldKind::Signature`, 12.7.4.5) is a place to sign. It is made
+without a value and drawn with nothing in its box, and `save_signed` signs it where
+`SigningTarget::Field` names it. A rectangle of no height and no width makes one whose
+signature is not to be seen. The form says that it has such a field in bit 1 of its
+`/SigFlags` (12.7.2 Table 219).
+
 **The look of a field** is `NewField::look`: a ground (`/MK /BG`), a border in its own
 colour, width and style (`/MK /BC` and `/BS`), and the colour of its text or its mark
 (`/DA`), for a field of any type. `Document::field_look`, and the editor's, read it off
@@ -109,8 +134,9 @@ is what 12.5.5's mapping expects, with the ground and the border the widget's
 rather than setting it. Layout honours the `/DA` font, size and colour
 (replayed verbatim, so an operator this build does not interpret still
 comes out right), `/Q` quadding, multiline wrap, auto-size for `Tf 0`, and
-comb fields (12.7.4.3): `/MaxLen` equal cells, one character centred in
-each, overflow dropped rather than drawn outside the last box. Of the form's
+comb fields (12.7.4.3): `/MaxLen` equal cells across the whole box, one
+character centred in each, a short value in the cells `/Q` has it in, overflow
+dropped rather than drawn outside the last box. Of the form's
 `/DR` the appearance has what its content names and nothing else (12.7.3.3),
 so a font the form offers its fields is held by those that are set in it; a
 default colour space (8.6.5.6), which stands in for a device's without being
@@ -643,6 +669,8 @@ let bytes = editor.save(&WriteOptions::default());
 | A part for a page that is made of a template in the structure tree and in the articles the template is in | it has none: what it draws is claimed by no element, and no bead is on it | an element and a bead are of one page, and the template's are the template's | 14.7, 12.4.3 |
 | Making a page of a template with its fields under the names they have there, or laid over a page that is there | not offered | two fields of one name are one field, and a page is laid over another by `overlay` ([editing](editing.md)) | 12.7.3.2 |
 | Creating a field whose flags decide a different kind, or a list box marked editable | `AddFieldError::FlagsContradictKind` | Radio, Pushbutton, Combo and Edit are what `NewFieldKind` says, and a second answer to that question is a field that reads back as something else | — |
+| Creating a comb without a greatest length, or one that is multiline, a password or a file's name | `AddFieldError::FlagsContradictKind` | 12.7.4.3 Table 228 has the flag on no other field, and a reader is free to draw such a one as no comb | — |
+| A rich text string that is given to a field of plain text | `FillError::ValueRefused` | `/RV` says a value only where the field's flags have it be rich text (12.7.3.4), so nothing would show it | — |
 | Creating a list box that starts with an option it does not have, or with several where it takes one | `AddFieldError::SelectionUnusable` | a value that names no option reads back as one that was never chosen | — |
 | A button export value that is empty, `Off`, repeated, or not a name | `AddFieldError::ExportUnusable` | 12.7.4.2.3 reserves `Off`, and two buttons answering to one state are one button | — |
 | XFDF beyond the commonly documented core, and FDF beyond `/Fields` and `/F` — annotations, page templates, JavaScript, appearances, flags, rich text | `FormDataWarning::NotRead`, naming the key or element and the field | ISO 19444-1 was not available to this build, and a skipped construct would read as one that was not there | — |
@@ -670,7 +698,7 @@ what stands behind a reference, merged widgets, qualified names, on-state
 discovery, cyclic trees, script surfacing including the stream form and the
 oversize refusal), in `fill.rs` (the `/DA` split and its names' escapes,
 quadding and where it is inherited from, multiline, auto-size shrink, comb
-cells and their overflow, escaping, UTF-16BE values, what an appearance has
+cells, where they are and their overflow, escaping, UTF-16BE values, what an appearance has
 of the `/DR`, the box a value is set in, `/MaxLen` and ReadOnly refusals), in
 `appearance/field.rs`, `face.rs` and `list_box.rs` (each style of border, each turn, the
 room of a caption and an icon under each `/TP`, what a malformed entry reads as, the rows of
@@ -712,7 +740,9 @@ icon, and a ground and a border on a field of every type, each saved both ways, 
 clean, read back as it was given, and drawn with its caption, its icon, its border and
 its ground where the layout has them; and list boxes of one selection, of several and of
 none, made, filled, given another's data and reset, each row read off the page by the length
-of its option and the band it is on.
+of its option and the band it is on; and a comb, its letters measured in their cells, a
+password drawn as asterisks are, the name of a file, rich text, and signature fields that
+are seen and that are not, filled, signed and reset.
 
 `crates/tinker-pdf/tests/form_data.rs` covers the exchange: export then
 import reproduces every terminal field's value,

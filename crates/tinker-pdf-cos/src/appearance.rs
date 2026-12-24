@@ -140,7 +140,7 @@ pub use turned::{turned, Turned};
 pub(crate) use widget::{button, signature, ButtonStyle};
 
 pub(crate) use art::{Art, Frame};
-pub(crate) use entries::{blend_of, rect_of};
+pub(crate) use entries::{blend_of, rect_of, rgb_of};
 pub(crate) use face::{push_button, Icon};
 pub(crate) use field::{operator, FieldBox, FILLING};
 pub(crate) use list_box::Rows;
@@ -149,7 +149,7 @@ pub(crate) use placed::{
     stands_in, then, unsaid, Matrix, PaintedBy, IDENTITY,
 };
 pub(crate) use redrawn::{asked, is_described, is_own, look_of, Asked};
-pub(crate) use text::{CAPITAL, LEADING, RISE};
+pub(crate) use text::{paragraphs, CAPITAL, LEADING, RISE};
 
 use entries::{drawable, opacity_of, quads_of};
 use extent::Extent;

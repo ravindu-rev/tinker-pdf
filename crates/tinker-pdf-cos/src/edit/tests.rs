@@ -2065,6 +2065,151 @@ fn a_reset_selects_the_options_of_the_default() {
     assert_eq!(one.selected, [0]);
 }
 
+/// The content of the look of the one widget of `field`.
+fn look_of(doc: &CosDocument, field: &form::Field) -> String {
+    let object = doc.get(field.widgets[0]).expect("the widget");
+    let looks = object.as_dict().expect("one").get_dict(doc.intern(b"AP"));
+    let look = looks.and_then(|looks| looks.get_ref(doc.intern(b"N")));
+    let drawn = doc.stream_decoded(look.expect("a look"));
+    String::from_utf8_lossy(&drawn.expect("it is drawn")).into_owned()
+}
+
+/// A text field takes its value as its flags say (12.7.4.3 Table 228), however it is given one:
+/// a password is drawn as asterisks, and rich text is said as that too (12.7.3.4), but where
+/// it is taken from the caller.
+#[test]
+fn a_text_field_takes_its_value_as_its_flags_say() {
+    let text = |name: &str, value: Option<&str>, flags: i64| {
+        let kind = NewFieldKind::Text {
+            page: 0,
+            rect: Rect {
+                x0: 10.0,
+                y0: 10.0,
+                x1: 200.0,
+                y1: 60.0,
+            },
+            value: value.map(str::to_owned),
+            max_len: Some(20),
+        };
+        let mut field = NewField::new(name, kind);
+        field.flags = flags;
+        field.font_size = 9.5;
+        field.look.text = vec![1.0, 0.5, 0.0];
+        field
+    };
+    let mut editor = DocumentEditor::new(document(1));
+    let lines = form::flags::RICH_TEXT | form::flags::MULTILINE;
+    for field in [
+        text("password", Some("secret"), form::flags::PASSWORD),
+        text("rich", Some("a < b & c\rd\n\u{1}e"), lines),
+        text("empty", None, form::flags::RICH_TEXT),
+        text("plain", Some("plain"), 0),
+    ] {
+        editor.add_field(&field).expect("a field is made");
+    }
+    let rich = |body: &str| {
+        Some(format!(
+            "<?xml version=\"1.0\"?><body xmlns=\"http://www.w3.org/1999/xhtml\" \
+             xmlns:xfa=\"http://www.xfa.org/schema/xfa-data/1.0/\" xfa:contentType=\"text/html\" \
+             xfa:APIVersion=\"tinker-pdf:1.0\" xfa:spec=\"2.4\">{body}</body>"
+        ))
+    };
+    let made = rich("<p>a &lt; b &amp; c</p><p>d</p><p>e</p>");
+    let check = |editor: &DocumentEditor, stars: usize, said: [&Option<String>; 2]| {
+        let saved = reopen(editor, WriteMode::Incremental);
+        let password = look_of(&saved, &field_named(&saved, "password"));
+        assert!(
+            password.contains(&format!("({}) Tj", "*".repeat(stars))),
+            "{password}"
+        );
+        for (name, rich) in ["rich", "empty"].into_iter().zip(said) {
+            let field = field_named(&saved, name);
+            assert_eq!(&field.rich_value, rich, "{name}");
+            let style = "font-family:Helvetica;font-size:9.5pt;color:#FF8000";
+            assert_eq!(field.default_style.as_deref(), Some(style), "{name}");
+        }
+        let plain = field_named(&saved, "plain");
+        assert_eq!((plain.rich_value, plain.default_style), (None, None));
+    };
+    check(&editor, 6, [&made, &None]);
+
+    assert_eq!(editor.fill_field("password", "word"), Ok(Vec::new()));
+    assert_eq!(editor.fill_field("rich", ""), Ok(Vec::new()));
+    assert_eq!(
+        editor
+            .set_calculated_values(&[("empty", "4>3")])
+            .map_err(|e| e.reason),
+        Ok(Vec::new())
+    );
+    let field = editor
+        .fields()
+        .into_iter()
+        .find(|field| field.name == "password");
+    let value = field.map(|field| field.value);
+    assert_eq!(value, Some(form::FieldValue::Text("word".to_owned())));
+    check(&editor, 4, [&rich("<p></p>"), &rich("<p>4&gt;3</p>")]);
+
+    let bold = rich("<p><b>e</b></p>");
+    let body = bold.as_deref().expect("a body");
+    assert_eq!(editor.fill_rich_text("empty", "e", body), Ok(Vec::new()));
+    check(&editor, 4, [&rich("<p></p>"), &bold]);
+    for (name, value, refused) in [
+        ("plain", "e", FillError::ValueRefused),
+        (
+            "empty",
+            "more than twenty characters",
+            FillError::ValueRefused,
+        ),
+        ("none", "e", FillError::NoSuchField),
+    ] {
+        assert_eq!(
+            editor.fill_rich_text(name, value, body),
+            Err(refused),
+            "{name}"
+        );
+    }
+
+    assert!(editor.reset_form().is_empty());
+    check(&editor, 6, [&made, &None]);
+}
+
+/// An empty signature field is drawn as its box, where it has one, and the form says that it
+/// has a signature field whatever else its `/SigFlags` say (12.7.2 Table 219).
+#[test]
+fn a_signature_field_is_made_without_a_signature() {
+    let mut editor = DocumentEditor::new(form_document());
+    let (home, mut form) = editor.acroform().expect("a form");
+    form.insert(editor.intern(b"SigFlags"), Object::Int(2));
+    editor.put_acroform(home, form);
+    for (name, x1, y1) in [("seen", 60.0, 40.0), ("unseen", 10.0, 10.0)] {
+        let rect = Rect {
+            x0: 10.0,
+            y0: 10.0,
+            x1,
+            y1,
+        };
+        let mut field = NewField::new(name, NewFieldKind::Signature { page: 0, rect });
+        field.look.background = Some(vec![0.5]);
+        editor.add_field(&field).expect("a field is made");
+    }
+    let saved = reopen(&editor, WriteMode::Incremental);
+    let form = form::acro_form_in(&saved).expect("a form");
+    assert_eq!(
+        saved.resolve_key(&form, saved.intern(b"SigFlags")).as_int(),
+        Some(3)
+    );
+    let [seen, unseen] = ["seen", "unseen"].map(|name| field_named(&saved, name));
+    for field in [&seen, &unseen] {
+        assert_eq!(field.kind, form::FieldKind::Signature);
+        assert_eq!(field.value, form::FieldValue::None);
+    }
+    let look = look_of(&saved, &seen);
+    assert!(look.contains("0.5 g") && !look.contains("Tx BMC"), "{look}");
+    let object = saved.get(unseen.reference).expect("the widget");
+    let dict = object.as_dict().expect("one");
+    assert!(!dict.contains_key(saved.intern(b"AP")));
+}
+
 /// A default that is a text stream (12.7.4.3) is what a reset brings back, and what it draws.
 #[test]
 fn a_reset_to_a_text_stream_draws_its_text() {
@@ -2089,13 +2234,7 @@ fn a_reset_to_a_text_stream_draws_its_text() {
     let field = field_named(&saved, "name");
     assert_eq!(field.value, form::FieldValue::Text("Grace".to_owned()));
     assert_eq!(field.default, field.value);
-    let object = saved.get(field.widgets[0]).expect("the widget");
-    let looks = object.as_dict().expect("one").get_dict(saved.intern(b"AP"));
-    let look = looks.and_then(|looks| looks.get_ref(saved.intern(b"N")));
-    let drawn = saved
-        .stream_decoded(look.expect("a look"))
-        .expect("it is drawn");
-    let drawn = String::from_utf8_lossy(&drawn).into_owned();
+    let drawn = look_of(&saved, &field);
     assert!(drawn.contains("(Grace) Tj"), "{drawn}");
 }
 

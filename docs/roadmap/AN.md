@@ -103,8 +103,7 @@ rows. Form JavaScript has its own tier, next.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-14.3 | build | Empty signature fields, and file-select, password, rich-text and comb text fields. | `crates/tinker-pdf-cos/src/edit/forms.rs`, `crates/tinker-pdf-cos/src/fill.rs`, `crates/tinker-pdf/tests/field_types.rs` (new) | `special_text_fields_create_fill_and_draw`: each is created, filled, re-read and drawn (comb cells as computed), and validates strictly. | — |
-| AN-14.4 | build | Unique names generated from a prefix across the field hierarchy, and a fingerprint of one page of every field type. | `crates/tinker-pdf-cos/src/edit/forms.rs`, `crates/tinker-pdf/tests/field_types.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | `names_are_unique`: generated names never collide with existing ones; the fingerprint holds on every K-07 target. | AN-14.3, K-07 |
+| AN-14.4 | build | Unique names generated from a prefix across the field hierarchy, and a fingerprint of one page of every field type. | `crates/tinker-pdf-cos/src/edit/forms.rs`, `crates/tinker-pdf/tests/field_types.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | `names_are_unique`: generated names never collide with existing ones; the fingerprint holds on every K-07 target. | K-07 |
 
 ## AN-15 — An interactive form-filling session
 
@@ -149,7 +148,7 @@ rows. Form JavaScript has its own tier, next.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-17.1 | build | A signature field signed from the form layer: an empty field found by name and signed through SG-06's path, its widget given the signature's appearance. | `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/src/signature.rs`, `crates/tinker-pdf/tests/signature_fields.rs` (new), `docs/features/forms.md` | `signature_fields.rs` (new) `a_field_signed_through_the_form_layer_verifies`: a field created, signed and verified through the form layer gives the verdict the signing path gives. | SG-06.6, AN-14.3 |
+| AN-17.1 | build | A signature field signed from the form layer: an empty field found by name and signed through SG-06's path, its widget given the signature's appearance. | `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/src/signature.rs`, `crates/tinker-pdf/tests/signature_fields.rs` (new), `docs/features/forms.md` | `signature_fields.rs` (new) `a_field_signed_through_the_form_layer_verifies`: a field created, signed and verified through the form layer gives the verdict the signing path gives. | SG-06.6 |
 | AN-17.2 | build | Clearing a signature field from the form layer through SG-17's operation, retiring the refusal in the forms doc. | `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/signature_fields.rs` (new), `docs/features/forms.md` | `a_cleared_field_signs_again`: the cleared field carries no value, earlier signatures still verify, and it signs again. | AN-17.1, SG-17.1 |
 
 ## AN-19 — Submit, reset and import as payloads

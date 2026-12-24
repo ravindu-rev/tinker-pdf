@@ -11,9 +11,10 @@ use std::sync::Arc;
 
 use tinker_pdf::{
     field_flags, form_data, AddFieldError, Bitmap, ButtonFace, CaptionPlace, ChoiceOption, Dict,
-    Document, DocumentBuilder, DocumentEditor, Field, FieldBorder, FieldBorderStyle, FieldKind,
-    FieldLook, FieldValue, FillError, FormXObject, ImageData, NewField, NewFieldKind, ObjRef,
-    RadioButton, Rect, RenderOptions, SimpleFontProvider,
+    DigestAlgorithm, Document, DocumentBuilder, DocumentEditor, Field, FieldBorder,
+    FieldBorderStyle, FieldKind, FieldLook, FieldValue, FillError, FormXObject, ImageData,
+    NewField, NewFieldKind, ObjRef, RadioButton, Rect, RenderOptions, SignRefused, Signer,
+    SigningRequest, SigningTarget, SimpleFontProvider, WriteMode, WriteOptions,
 };
 
 mod render_support;
@@ -39,7 +40,6 @@ fn blank() -> Document {
 
 /// What `editor` holds, saved each way and held as a document this engine wrote alone.
 fn saved(label: &str, editor: &DocumentEditor) -> [Document; 2] {
-    use tinker_pdf::{WriteMode, WriteOptions};
     [WriteMode::Incremental, WriteMode::Rewrite].map(|mode| {
         let options = WriteOptions {
             mode,
@@ -504,4 +504,193 @@ fn list_boxes_create_fill_and_draw() {
     let mut editor = imported.editor();
     assert!(editor.reset_form().is_empty());
     holds("reset list boxes", &editor, &back, &shown);
+}
+
+/// Signs whatever it is given with the digest of it, which is no signature.
+struct Seal;
+
+impl Signer for Seal {
+    fn digest_algorithm(&self) -> DigestAlgorithm {
+        DigestAlgorithm::Sha256
+    }
+
+    fn sign(&self, digest: &[u8]) -> Result<Vec<u8>, SignRefused> {
+        Ok(digest.to_vec())
+    }
+}
+
+/// A rich text string of `lines`, as this engine writes one (12.7.3.4 Table 224).
+fn rich(lines: &str) -> String {
+    format!(
+        "<?xml version=\"1.0\"?><body xmlns=\"http://www.w3.org/1999/xhtml\" \
+         xmlns:xfa=\"http://www.xfa.org/schema/xfa-data/1.0/\" xfa:contentType=\"text/html\" \
+         xfa:APIVersion=\"tinker-pdf:1.0\" xfa:spec=\"2.4\">{lines}</body>"
+    )
+}
+
+/// AN-14.3: a text field is what its flags say (12.7.4.3 Table 228) — a comb with a character
+/// to each of its cells, a password that is drawn as asterisks, the name of a file, or rich
+/// text that is said beside its value — and a signature field is made without a signature and
+/// signed where it is (12.7.4.5).
+#[test]
+fn special_text_fields_create_fill_and_draw() {
+    use field_flags::{COMB, FILE_SELECT, MULTILINE, PASSWORD, RICH_TEXT};
+    /// How many cells the comb has, and how wide each is.
+    const CELLS: (usize, f64) = (8, 15.0);
+    /// How wide a letter of the comb is at ten units.
+    const LETTER: f64 = 6.67;
+
+    let place = |at: usize| {
+        let y = 10.0 + 40.0 * at as f64;
+        rect(10.0, y, 10.0 + CELLS.0 as f64 * CELLS.1, y + 24.0)
+    };
+    let text = |at: usize, value: &str, max_len: Option<u32>| NewFieldKind::Text {
+        page: 0,
+        rect: place(at),
+        value: Some(value.to_owned()),
+        max_len,
+    };
+    let make = |name: &str, kind: NewFieldKind, flags: i64| {
+        let mut field = NewField::new(name, kind);
+        field.look = coloured();
+        field.font_size = 10.0;
+        field.flags = flags;
+        field
+    };
+    let mut editor = blank().editor();
+    for (cells, flags) in [
+        (None, 0),
+        (Some(0), 0),
+        (Some(8), MULTILINE),
+        (Some(8), PASSWORD),
+        (Some(8), FILE_SELECT),
+    ] {
+        let field = make("comb", text(0, "", cells), COMB | flags);
+        let refused = Err(AddFieldError::FlagsContradictKind);
+        assert_eq!(editor.add_field(&field), refused, "{cells:?} {flags}");
+    }
+    let sign = |rect: Rect| NewFieldKind::Signature { page: 0, rect };
+    let flat = make("flat", sign(rect(10.0, 10.0, 10.0, 30.0)), 0);
+    assert_eq!(editor.add_field(&flat), Err(AddFieldError::RectUnusable));
+    assert!(!editor.is_dirty());
+
+    for field in [
+        make("letters", text(0, "AAA", None), 0),
+        make("comb", text(1, "AAA", Some(8)), COMB),
+        make("stars", text(2, "******", None), 0),
+        make("password", text(3, "secret", None), PASSWORD),
+        make("file", text(4, "/reports/A.pdf", None), FILE_SELECT),
+        make("rich", text(5, "A & A", None), RICH_TEXT),
+        make("seen", sign(place(6)), 0),
+        make("unseen", sign(rect(0.0, 0.0, 0.0, 0.0)), 0),
+    ] {
+        editor.add_field(&field).expect("a field is made");
+    }
+
+    // The values of the text fields, what the one of rich text says, and how many cells of the
+    // comb have a letter, in a document that is saved and read again.
+    let holds = |document: &Document, values: [&str; 6], rich: &str, cells: usize| {
+        let names = ["letters", "comb", "stars", "password", "file", "rich"];
+        for (name, value) in names.into_iter().zip(values) {
+            let is = field(document, name);
+            assert_eq!(is.kind, FieldKind::Text, "{name}");
+            assert_eq!(is.value, FieldValue::Text(value.to_owned()), "{name}");
+            let said = (name == "rich").then_some(rich);
+            assert_eq!(is.rich_value.as_deref(), said, "{name}");
+            let style = "font-family:Helvetica;font-size:10pt;color:#0000FF";
+            let style = (name == "rich").then_some(style);
+            assert_eq!(is.default_style.as_deref(), style, "{name}");
+        }
+        for name in ["seen", "unseen"] {
+            assert_eq!(field(document, name).kind, FieldKind::Signature);
+        }
+        let drawn = Drawn::of(document.clone());
+        // A letter stands in the middle of its cell, wherever its ink is from its origin.
+        let letters = place(0);
+        let first = rect(
+            letters.x0,
+            letters.y0,
+            letters.x0 + 4.0 + LETTER,
+            letters.y1,
+        );
+        let ink = drawn.find(first, is_blue).expect("a letter").x0 - letters.x0 - 4.0;
+        let comb = place(1);
+        for cell in 0..CELLS.0 {
+            let x = comb.x0 + CELLS.1 * cell as f64;
+            let found = drawn.find(rect(x, comb.y0, x + CELLS.1, comb.y1), is_blue);
+            assert_eq!(found.is_some(), cell < cells, "cell {cell}");
+            if let Some(found) = found {
+                let letter = x + (CELLS.1 - LETTER) / 2.0 + ink;
+                assert!(
+                    (found.x0 - letter).abs() <= 0.5,
+                    "{found:?} is not at {letter}"
+                );
+            }
+        }
+        // A password is drawn as that many asterisks are.
+        let (stars, password) = (place(2), place(3));
+        for (down, across) in (0..48).flat_map(|down| (0..240).map(move |across| (down, across))) {
+            let point = |place: Rect| {
+                let (x, y) = (f64::from(across) / SCALE, f64::from(down) / SCALE);
+                drawn.at(place.x0 + x + 0.25, place.y0 + y + 0.25)
+            };
+            assert_eq!(point(stars), point(password), "{across} {down}");
+        }
+        for at in [4, 5] {
+            assert!(drawn.find(place(at), is_blue).is_some(), "{at}");
+        }
+        let seen = place(6);
+        assert_eq!(drawn.at(seen.x0 + 1.0, seen.y0 + 12.0), GREEN);
+        assert_eq!(drawn.at(seen.x0 + 60.0, seen.y0 + 12.0), YELLOW);
+    };
+    let made = ["AAA", "AAA", "******", "secret", "/reports/A.pdf", "A & A"];
+    let said = rich("<p>A &amp; A</p>");
+    let [document, again] = saved("special text fields", &editor);
+    for document in [&document, &again] {
+        holds(document, made, &said, 3);
+    }
+
+    let mut editor = document.editor();
+    let refused = Err(FillError::ValueRefused);
+    assert_eq!(editor.fill_field("comb", "AAAAAAAAA"), refused);
+    assert_eq!(editor.fill_rich_text("file", "A", &said), refused);
+    let filled = ["AAA", "AAAAAAAA", "****", "word", "A", "bold"];
+    for (name, value) in ["comb", "stars", "password", "file"]
+        .into_iter()
+        .zip(&filled[1..5])
+    {
+        assert_eq!(editor.fill_field(name, value), Ok(Vec::new()), "{name}");
+    }
+    let bold = rich("<p><b>bold</b></p>");
+    assert_eq!(editor.fill_rich_text("rich", "bold", &bold), Ok(Vec::new()));
+    let [document, again] = saved("filled special text fields", &editor);
+    for document in [&document, &again] {
+        holds(document, filled, &bold, 8);
+    }
+
+    let mut signed = document;
+    for name in ["seen", "unseen"] {
+        let request = SigningRequest::new(SigningTarget::Field(name.to_owned()), &Seal);
+        let options = WriteOptions {
+            mode: WriteMode::Incremental,
+            ..WriteOptions::default()
+        };
+        let bytes = signed.editor().save_signed(&options, &request);
+        signed = authored(&format!("{name}, signed"), bytes.expect("it is signed"));
+    }
+    let fields = signed
+        .signatures()
+        .into_iter()
+        .map(|signature| signature.field);
+    let named = |name: &str| Some(name.to_owned());
+    assert_eq!(fields.collect::<Vec<_>>(), [named("seen"), named("unseen")]);
+    holds(&signed, filled, &bold, 8);
+
+    let mut editor = signed.editor();
+    assert!(editor.reset_form().is_empty());
+    let [document, again] = saved("reset special text fields", &editor);
+    for document in [&document, &again] {
+        holds(document, made, &said, 3);
+        assert!(document.signatures().is_empty());
+    }
 }

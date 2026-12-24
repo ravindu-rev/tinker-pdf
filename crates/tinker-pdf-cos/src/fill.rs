@@ -1253,13 +1253,29 @@ pub(crate) fn text_appearance_in<R: Resolve + ?Sized>(
     let room = place.room();
     let (wide, high) = (room.x1 - room.x0, room.y1 - room.y0);
 
-    let texts: Vec<&str> = if multiline {
+    // A single-line field shows one line whatever the value contains.
+    let first = value.lines().next().unwrap_or(value);
+    let texts: Vec<&str> = if let Some(cells) = comb {
+        // Each cell's character is set on its own, and that is the right answer rather than
+        // a shortcut: a comb field draws one character per printed box, so a joining
+        // script's letters are in the isolated form in one whatever their neighbours are.
+        let cells = usize::try_from(cells).unwrap_or(usize::MAX);
+        let characters = first.char_indices().take(cells);
+        let characters = characters.map(|(at, c)| &first[at..at + c.len_utf8()]);
+        characters.collect()
+    } else if multiline {
         value.split('\n').collect()
     } else {
-        // A single-line field shows one line whatever the value contains.
-        vec![value.lines().next().unwrap_or(value)]
+        vec![first]
     };
+    // 12.7.4.3: the field is divided into as many equal cells as its /MaxLen says. Laid out
+    // as ordinary text a value drifts out of the printed boxes it exists to sit inside,
+    // character by character, which is the whole reason the flag is there.
+    let cell = place.size().0 / comb.unwrap_or(1) as f64;
     let lines = text.lines(&texts, |longest| {
+        if comb.is_some() {
+            return fitted(high * CAPITAL, cell, longest);
+        }
         // A column's length is its advance and its breadth is an em, so the two swap axes:
         // the longest column must fit the height, and the columns side by side the width.
         let (along, across) = if is_vertical {
@@ -1282,28 +1298,33 @@ pub(crate) fn text_appearance_in<R: Resolve + ?Sized>(
     // 12.7.4.3: the marked-content pair is how a viewer recognises a
     // regenerated field appearance as its own rather than as page content.
     content.extend_from_slice(b"/Tx BMC\nq\n");
-    clip(&mut content, room);
+    let inside = place.inside();
+    let shown = match comb {
+        // The first cell and the last go to the sides of the box.
+        Some(_) => Rect {
+            x0: inside.x0,
+            x1: inside.x1,
+            ..room
+        },
+        None => room,
+    };
+    clip(&mut content, shown);
     text.begin(&mut content);
 
     if let Some(cells) = comb {
-        // 12.7.4.3: a comb field divides its width into /MaxLen equal cells and centres one
-        // character in each. Laid out as ordinary text it drifts out of the printed boxes it
-        // exists to sit inside, character by character, which is the whole reason the flag
-        // is there.
-        let cell = wide / cells as f64;
-        let line = texts.first().copied().unwrap_or("");
+        let count = lines.len() as i64;
+        // /Q, by whole cells.
+        let before = match quadding {
+            1 => (cells - count) / 2,
+            2 => cells - count,
+            _ => 0,
+        };
         let y = middle_baseline(room, size);
-        for (index, c) in line.chars().take(cells as usize).enumerate() {
-            // Each cell is shaped on its own, and that is the right answer rather than a
-            // shortcut: a comb field draws one character per printed box, so a joining
-            // script's letters are in the isolated form in one whatever their neighbours
-            // are.
-            let c = c.to_string();
-            let line = text.line(&c, Some(size));
+        for (index, line) in (before..).zip(&lines) {
             // Centred in its cell, which is what makes the column line up whatever the
             // character is.
-            let x = room.x0 + cell * index as f64 + (cell - text.length(&line)) / 2.0;
-            text.write(&mut content, &line, x, y);
+            let x = cell * index as f64 + (cell - text.length(line)) / 2.0;
+            text.write(&mut content, line, x, y);
         }
     } else if is_vertical {
         for (index, line) in lines.iter().enumerate() {
@@ -1337,6 +1358,14 @@ pub(crate) fn text_appearance_in<R: Resolve + ?Sized>(
 
     content.extend_from_slice(b"ET\nQ\nEMC\n");
     text.finish(doc, place, content)
+}
+
+/// The appearance of a field that has nothing to say, in the box of a widget: its ground and
+/// its border.
+pub(crate) fn empty_appearance_in<R: Resolve + ?Sized>(doc: &R, place: &FieldBox) -> StreamData {
+    let mut content = Vec::new();
+    place.draw(&mut content, false);
+    finish_appearance(doc, place, content, None)
 }
 
 /// Where along `room` a line `length` long starts by `/Q` (12.7.4.3): 0 is left, 1 centred,
@@ -2161,6 +2190,55 @@ trailer\n<< /Size 21 /Root 1 0 R >>\n%%EOF\n";
         }
     }
 
+    /// 12.7.4.3: the cells are those of the whole box, `/Q` says which of them a value that
+    /// is shorter is in, and an open size has the widest character fit its cell.
+    #[test]
+    fn a_combs_cells_are_those_of_its_box() {
+        let file = b"%PDF-1.7\n\
+             1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [] /DR << /Font \
+             << /Helv << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >> >>\nendobj\n\
+             2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n\
+             trailer\n<< /Size 3 /Root 1 0 R >>\n%%EOF\n";
+        let doc = CosDocument::open(&file[..]).expect("it opens");
+        let resources = form::default_resources(&doc);
+        let wide = Rect {
+            x0: 0.0,
+            y0: 0.0,
+            x1: 200.0,
+            y1: 20.0,
+        };
+        let drawn = |value: &str, da: &'static [u8], quadding: i64, cells: i64| {
+            let layout = TextLayout {
+                da,
+                quadding,
+                multiline: false,
+                comb: Some(cells),
+                resources: resources.as_ref(),
+                field: None,
+            };
+            text_of(&text_appearance(&doc, wide, value, &layout))
+        };
+        for (quadding, first) in [(0, 0.0), (1, 1.0), (2, 3.0)] {
+            let content = drawn("AB", b"/Helv 10 Tf 0 g", quadding, 5);
+            let moves = content.lines().filter(|line| line.ends_with(" Tm"));
+            let xs = moves.filter_map(|line| line.split_whitespace().nth(4)?.parse().ok());
+            let xs: Vec<f64> = xs.collect();
+            // Either letter is 667 thousandths wide.
+            let at = first * 40.0 + (40.0 - 6.67) / 2.0;
+            let is_near = |a: f64, b: f64| (a - b).abs() < 0.01;
+            assert_eq!(xs.len(), 2, "{content}");
+            assert!(is_near(xs[0], at) && is_near(xs[1], at + 40.0), "{xs:?}");
+        }
+        let content = drawn("iW", b"/Helv 0 Tf 0 g", 0, 40);
+        let size = content.lines().find(|line| line.ends_with(" Tf"));
+        let size = size.and_then(|line| line.split_whitespace().nth(1)?.parse::<f64>().ok());
+        let size = size.expect("a size");
+        assert_eq!(
+            size, 5.3,
+            "a W is 944 thousandths wide, and a cell five units"
+        );
+    }
+
     /// More characters than cells cannot be laid out, so the overflow is
     /// dropped rather than drawn outside the last box.
     #[test]
@@ -2251,6 +2329,8 @@ trailer\n<< /Size 21 /Root 1 0 R >>\n%%EOF\n";
             exports: Vec::new(),
             selected: Vec::new(),
             top_index: 0,
+            rich_value: None,
+            default_style: None,
             max_len: Some(3),
             default_appearance: None,
             scripts: form::FieldScripts::default(),
@@ -2276,6 +2356,8 @@ trailer\n<< /Size 21 /Root 1 0 R >>\n%%EOF\n";
             exports: Vec::new(),
             selected: Vec::new(),
             top_index: 0,
+            rich_value: None,
+            default_style: None,
             scripts: form::FieldScripts::default(),
             max_len: None,
             default_appearance: None,

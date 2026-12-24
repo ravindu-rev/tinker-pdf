@@ -213,7 +213,7 @@ pub(super) fn color_of(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Entry<[f64
 
 /// The colour that one number is as a grey, three as an RGB one or four as a CMYK
 /// one, as RGB: `None` for any other count of them.
-pub(super) fn rgb_of(components: &[f64]) -> Option<[f64; 3]> {
+pub(crate) fn rgb_of(components: &[f64]) -> Option<[f64; 3]> {
     match *components {
         [g] => Some([g; 3]),
         [r, g, b] => Some([r, g, b]),

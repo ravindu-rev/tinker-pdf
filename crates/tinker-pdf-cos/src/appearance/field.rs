@@ -190,7 +190,7 @@ impl FieldBox {
     }
 
     /// What is inside its border.
-    pub(super) fn inside(&self) -> Rect {
+    pub(crate) fn inside(&self) -> Rect {
         inset(self.whole(), self.border.depth())
     }
 

@@ -259,6 +259,11 @@ pub struct Field {
     pub selected: Vec<usize>,
     /// The place of the option that a list box shows first, its `/TI`.
     pub top_index: usize,
+    /// The value of a text field as a rich text string (12.7.3.4), its `/RV`:
+    /// an XHTML body, whose characters alone the value is.
+    pub rich_value: Option<String>,
+    /// The style that a rich text string's own is over, its `/DS`.
+    pub default_style: Option<String>,
     /// `/MaxLen`, when a text field caps its length.
     pub max_len: Option<i64>,
     /// The default appearance string, inherited if the field does not carry
@@ -679,10 +684,22 @@ fn read_field<R: Resolve + ?Sized>(
         exports,
         selected: Vec::new(),
         top_index: 0,
+        rich_value: None,
+        default_style: None,
         max_len: inherited.max_len,
         default_appearance: inherited.appearance.and_then(|it| appearance(room, it)),
         scripts: field_scripts(doc, dict, &mut reading.scripts),
     };
+    if kind == FieldKind::Text {
+        let rich = dict.get(doc.intern(b"RV"));
+        let rich = rich.map(|rich| read_value(doc, Some(rich), kind, streams, room));
+        if let Some(FieldValue::Text(rich)) = rich {
+            field.rich_value = Some(rich);
+        }
+        let style = dict.get(doc.intern(b"DS"));
+        let style = style.map(|style| behind(doc, style, |style| room.text(style.as_string()?)));
+        field.default_style = style.flatten();
+    }
     if kind.is_choice() {
         // Places that are as many as the values are read, and no others: any
         // number of fields may name one array of them.

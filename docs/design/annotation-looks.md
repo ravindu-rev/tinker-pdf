@@ -564,6 +564,17 @@ and along it where `/Q` has it.
   across at, from one to twelve units, so a list is as large wherever it is scrolled to.
 - In a font that writes columns, the rows are columns, from the right.
 
+**A comb** (12.7.4.3 Table 228) has its cells over all of the width of the box, as wide as
+one another and as many as `/MaxLen` says, so they are where a form has printed them. A
+character stands in the middle of its cell, as high as a value of one line does, and is
+clipped by the border rather than by the room text has.
+
+- A value that is shorter than the comb begins in the first of its cells, or by `/Q` has
+  as many free before it as behind it, or ends in the last.
+- A `/DA` that leaves the size open has the widest character fit its cell.
+
+**A password** is drawn as an asterisk for each of its characters.
+
 ## What has no look
 
 - **`Widget`** (12.5.6.19), from the annotation alone: it would say something
