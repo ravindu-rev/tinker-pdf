@@ -15309,3 +15309,105 @@ fn a_layout_made_in_code_is_the_same_on_every_target() {
          const LAYOUT_MADE_IN_CODE: &str = \"{hash}\";\n"
     );
 }
+
+/// What `redacted_glyphs_are_the_same_bytes_on_every_target` hashes: the saved file, recorded
+/// from the first target it runs on, which prints the line to paste, and held on every other.
+const REDACTED_GLYPHS: &str = "de2918b6b1c385ecba5db9dfcbbce6c49ff29e54c1d54a113fc207464630e1ce";
+
+/// **A page whose Type 3 glyphs were redacted is the same bytes on every target** (ED-35.4),
+/// by the SHA-256 of the file it is saved in: glyphs that say words by text of their own, by
+/// a form, by a mask and by a pattern, each shown under a rectangle and beside it, and one
+/// that is shown under it alone. Before it hashes, it holds the page to what went and what is
+/// drawn yet, so one that says its words fails rather than becoming the pin.
+#[test]
+fn redacted_glyphs_are_the_same_bytes_on_every_target() {
+    use render_support::{raw_pdf, raw_stream};
+    use tinker_pdf::redact::{self, Redaction};
+    use tinker_pdf::WriteOptions;
+
+    let word = |size: f64| format!("BT /F0 {size} Tf .3 Tc (BAC) Tj ET");
+    let content = "BT .2 .4 .7 rg /T3 10.5 Tf 1 0 0 1 20 150 Tm (abcde) Tj \
+        .98 .1 -.1 .98 20 60 Tm (abcd) Tj ET";
+    let form = |entries: &str, content: &str| {
+        raw_stream(
+            &format!(
+                "/Type /XObject /Subtype /Form /BBox [0 0 100 100] \
+                 /Resources << /Font << /F0 5 0 R >> >> {entries}"
+            ),
+            content.as_bytes(),
+        )
+    };
+    let glyphs = [
+        format!("100 0 d0 {}", word(30.5)),
+        "100 0 d0 .5 0 0 .5 0 10 cm /Fm Do".to_owned(),
+        "100 0 d0 /Masked gs 0 0 90 90 re f".to_owned(),
+        "100 0 d0 /Pattern cs /Words scn 5 5 80 60 re f".to_owned(),
+        format!("100 0 d0 {}", word(20.0)),
+    ];
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R \
+          /Resources << /Font << /T3 8 0 R >> >> >>"
+            .to_vec(),
+        raw_stream("", content.as_bytes()),
+    ];
+    objects.extend(render_support::curvy_font_objects());
+    objects.push(
+        b"<< /Type /Font /Subtype /Type3 /FontBBox [0 0 100 100] /FontMatrix [.01 0 0 .01 0 0] \
+          /CharProcs << /a 9 0 R /b 10 0 R /c 11 0 R /d 12 0 R /e 13 0 R >> \
+          /Encoding << /Differences [97 /a /b /c /d /e] >> /FirstChar 97 /LastChar 101 \
+          /Widths [100 100 100 100 100] /Resources << /Font << /F0 5 0 R >> \
+          /XObject << /Fm 14 0 R >> /Pattern << /Words 16 0 R >> \
+          /ExtGState << /Masked << /SMask << /S /Luminosity /G 15 0 R >> >> >> >> >>"
+            .to_vec(),
+    );
+    objects.extend(glyphs.iter().map(|glyph| raw_stream("", glyph.as_bytes())));
+    objects.extend([
+        form("", &format!("{} 0 -5 90 4 re f", word(44.25))),
+        form(
+            "/Group << /S /Transparency /CS /DeviceGray >>",
+            &format!(".9 g {}", word(40.0)),
+        ),
+        raw_stream(
+            "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 40 20] \
+             /XStep 40 /YStep 20 /Matrix [.1 0 0 .1 0 0] /Resources << /Font << /F0 5 0 R >> >>",
+            word(15.75).as_bytes(),
+        ),
+    ]);
+    let input = raw_pdf(&objects);
+    let document = Document::open(input.clone()).expect("it opens");
+    let mut editor = document.editor();
+    let area = tinker_pdf_cos::Rect {
+        x0: 10.0,
+        y0: 145.0,
+        x1: 190.0,
+        y1: 165.0,
+    };
+    let areas = [Redaction { area, mark: true }];
+    let report = redact::apply(&mut editor, 0, &areas).expect("the page is there");
+    assert_eq!((report.glyphs, report.warnings.len()), (5, 0), "{report:?}");
+    let saved = editor.save(&WriteOptions::default());
+    let handed = written_support::Handed::from(saved.clone()).with_copies(editor.copies());
+    let after = written_support::rewritten("a page of redacted glyphs", &input, handed);
+    let numbers = 1..=after.cos().max_object_number();
+    for stream in numbers.map(|number| tinker_pdf::ObjRef::new(number, 0)) {
+        let said = after.cos().stream_decoded(stream).unwrap_or_default();
+        let is_in = said.windows(5).any(|bytes| bytes == b"(BAC)");
+        assert!(!is_in, "{stream:?} says it");
+    }
+    let drawn = after
+        .page(0)
+        .expect("a page")
+        .render(&RenderOptions::default());
+    assert!(ink(&drawn) > 3000, "{} pixels are drawn", ink(&drawn));
+
+    let hash = sha(&saved);
+    assert_eq!(
+        hash, REDACTED_GLYPHS,
+        "the redacted glyphs are not the bytes they were. If two targets disagree, this is \
+         a determinism bug; if what a redaction writes changed on purpose, read the content \
+         first, then paste:\n\n\
+         const REDACTED_GLYPHS: &str = \"{hash}\";\n"
+    );
+}

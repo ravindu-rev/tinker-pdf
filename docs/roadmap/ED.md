@@ -170,18 +170,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-29.3 | build | The journal saved beside the file with the identity of the bytes it belongs to, and reloaded only when they match. | `crates/tinker-pdf-cos/src/edit/journal.rs` (new), `crates/tinker-pdf-cos/tests/journal.rs` (new) | `a_journal_round_trips`: a saved journal reloads and undoes as before; against any other bytes it is refused by a typed error. | ED-29.2 |
 | ED-29.4 | test | A property test of random operation sequences: every sequence undone to its start saves byte-identically to the original. | `crates/tinker-pdf-cos/tests/journal.rs` (new) | `random_sequences_undo_to_the_original` runs a fixed number of proptest cases and finds no failure. | ED-29.3 |
 
-## ED-35 — Type 3 glyph procedures rewritten under redaction
-
-**Type 3 glyph procedures rewritten under redaction** (redaction clause (a))
-
-**Exit criterion.** glyph-procedure streams rewritten, so the covered words are absent from every procedure stream an uncovered use still runs, and what a procedure draws under a rectangle is cut; or the owner's ruling that removal at the use with `subset::apply`'s emptying suffices
-
-**Doc:** — · **Depends on:** H-11
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-35.4 | test | The row's fixtures in the redaction suite and a fingerprint of one rewritten Type 3 page. *Note:* Only if H-11 requires procedures rewritten. | `crates/tinker-pdf/tests/redact_type3.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | Every glyph-procedure fixture of the refusal table passes with the procedure rewritten; the fingerprint holds on every K-07 target. | ED-35.3, K-07 |
-
 ## ED-36c — A flatten-to-image redaction mode
 
 **A flatten-to-image redaction mode** that leaves no vector or text residue
