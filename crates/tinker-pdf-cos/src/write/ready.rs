@@ -3,13 +3,14 @@
 //! time.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 
 use tinker_pdf_pool::Parallelism;
 
 use super::chain::{restated, Clear, Enclosing, Lookup, Stage, Treatment};
 use super::coding::{Coder, Codings};
 use super::roles::Roles;
-use super::syntax::{is_text, Speller};
+use super::syntax::{is_text, ObjectSyntax, Speller, Spelling};
 use super::undo::{Undoing, Undone};
 use super::{ObjectCipher, StreamData, Written};
 use crate::limits;
@@ -164,6 +165,13 @@ pub(crate) struct Making<'a> {
     pub(crate) codings: Codings,
     /// Which of them that is for, where it is not for all.
     pub(crate) roles: Option<&'a Roles>,
+    /// How the file spells its objects.
+    pub(crate) syntax: ObjectSyntax,
+    /// The containers of a file whose objects are to take no more than they
+    /// need, by number, with the same objects spelled as they are by default:
+    /// what is shorter may be longer once it is coded, and a container is
+    /// written the way that comes to less.
+    pub(crate) plainly: Option<&'a BTreeMap<u32, Written>>,
     /// What the file they go into says of their encryption.
     pub(crate) enclosing: Enclosing,
     /// Where a stream's dictionary finds what it refers to.
@@ -187,6 +195,19 @@ impl<'a> Passes<'a> {
     /// None, of a save that counts into `work`.
     pub(crate) fn counting(work: Option<&'a Work>) -> Passes<'a> {
         Passes { work, undone: 0 }
+    }
+}
+
+impl<'a> Making<'a> {
+    /// What the file's objects are spelled with, whoever serialises one.
+    pub(crate) fn speller(&self) -> Speller<'a> {
+        Speller {
+            names: self.names,
+            spelling: Spelling {
+                syntax: self.syntax,
+                ascii: self.armours(),
+            },
+        }
     }
 }
 
@@ -220,8 +241,28 @@ impl Making<'_> {
                     false => self.codings.leaving_streams(),
                 };
                 let how = Making { codings, ..*self };
-                Ready::Stream(how.made(num, stream, Treatment::of(stream, &how)))
+                let made = |stream: &StreamData| how.made(num, stream, Treatment::of(stream, &how));
+                let plainly = self.plainly.and_then(|plainly| plainly.get(&num));
+                Ready::Stream(match plainly {
+                    Some(Written::Stream(plainly)) => how.shorter(made(stream), made(plainly)),
+                    _ => made(stream),
+                })
             }
+        }
+    }
+
+    /// The shorter of two that say the same, `ours` where neither is; and
+    /// before both the one that has the document use no extension, where one
+    /// does, for that is more to say.
+    fn shorter(&self, ours: ReadyStream, other: ReadyStream) -> ReadyStream {
+        let weight = |made: &ReadyStream| {
+            let mut dict = Vec::new();
+            Speller::plain(self.names).dict(&mut dict, &made.dict);
+            (made.is_extended, dict.len().saturating_add(made.data.len()))
+        };
+        match weight(&other) < weight(&ours) {
+            true => other,
+            false => ours,
         }
     }
 
@@ -890,6 +931,8 @@ mod tests {
             names: table,
             codings: Codings::of_a_stream(options, table),
             roles: None,
+            syntax: ObjectSyntax::Plain,
+            plainly: None,
             enclosing: Enclosing::of_a_rewrite(is_sealed),
             lookup: &objects,
             passes: Passes::default(),
@@ -1364,6 +1407,8 @@ mod tests {
             names: &table,
             codings: Codings::of_an_update(&options, &table),
             roles: None,
+            syntax: ObjectSyntax::Plain,
+            plainly: None,
             enclosing: Enclosing::of_a_rewrite(false),
             lookup: &objects,
             passes: Passes::default(),

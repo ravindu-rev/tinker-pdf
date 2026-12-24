@@ -8,8 +8,8 @@
 
 use std::collections::BTreeMap;
 
-use super::syntax::Speller;
-use super::{StreamData, Written};
+use super::syntax::{ObjectSyntax, Speller};
+use super::{ObjectSet, StreamData, Written};
 use crate::limits;
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, Object};
@@ -57,6 +57,17 @@ struct Filling {
 }
 
 impl Filling {
+    /// States the next object, `num`, whose value is in the body from `at` on.
+    fn state(&mut self, num: u32, at: usize, speller: Speller<'_>) {
+        let end = match speller.spelling.syntax {
+            ObjectSyntax::Pretty => '\n',
+            ObjectSyntax::Plain | ObjectSyntax::Compact => ' ',
+        };
+        let stated = format!("{num} {at}{end}");
+        self.prologue.extend_from_slice(stated.as_bytes());
+        self.members += 1;
+    }
+
     fn stream(self, names: &NameTable) -> Written {
         let mut dict = Dict::new();
         dict.insert(Name::TYPE, Object::Name(names.intern(b"ObjStm")));
@@ -87,15 +98,15 @@ impl Packed {
         let mut packed = Packed::default();
         let mut open = Filling::default();
         for (num, object) in objects {
-            let mut at = open.body.len();
-            speller.object(&mut open.body, object);
-            open.body.push(b' ');
+            let before = open.body.len();
+            let mut at = speller.next(&mut open.body, object);
             if open.body.len() - at > full.bytes {
-                open.body.truncate(at);
+                open.body.truncate(before);
                 continue;
             }
             if open.body.len() > full.bytes || open.members == full.members {
                 let body = open.body.split_off(at);
+                open.body.truncate(before);
                 let next = Filling {
                     body,
                     ..Filling::default()
@@ -109,14 +120,30 @@ impl Packed {
                 index: open.members as u16,
             };
             packed.places.insert(num, place);
-            open.prologue
-                .extend_from_slice(format!("{num} {at} ").as_bytes());
-            open.members += 1;
+            open.state(num, at, speller);
         }
         if open.members > 0 {
             packed.containers.push(open.stream(speller.names));
         }
         packed
+    }
+
+    /// The containers, each with the objects that it has among `objects`
+    /// spelled as [`ObjectSyntax::Plain`] has them.
+    pub(super) fn plainly(&self, objects: &ObjectSet, speller: Speller<'_>) -> Vec<Written> {
+        let speller = speller.with_syntax(ObjectSyntax::Plain);
+        let mut filled: Vec<Filling> = Vec::new();
+        filled.resize_with(self.containers.len(), Filling::default);
+        // In the order of their numbers, in which each container has its own.
+        for (num, place) in &self.places {
+            let open = filled.get_mut(place.container);
+            if let (Some(open), Some(Written::Object(object))) = (open, objects.get(*num)) {
+                let at = speller.next(&mut open.body, object);
+                open.state(*num, at, speller);
+            }
+        }
+        let filled = filled.into_iter();
+        filled.map(|one| one.stream(speller.names)).collect()
     }
 }
 
@@ -172,6 +199,51 @@ mod tests {
                 (Some(1), Some(5), b"14 0 (xxxxxxxxxxxxxxxxx) "),
             ]
         );
+    }
+
+    /// The objects of a container are apart from each other in every syntax,
+    /// and each is where its prologue says; and a container spelled plainly
+    /// has the same ones, and what a write that asked for no more packs.
+    #[test]
+    fn a_container_is_spelled_as_it_is_asked_to_be() {
+        let names = NameTable::new();
+        let mut objects = ObjectSet::new();
+        objects.insert(1, Object::Int(1));
+        objects.insert(2, Object::Real(0.5));
+        objects.insert(3, Object::Array(vec![Object::Real(0.5)]));
+        objects.insert(4, Object::Int(4));
+        let packed = |syntax| {
+            let entries = objects.iter().filter_map(|(num, entry)| match entry {
+                Written::Object(object) => Some((*num, object)),
+                Written::Stream(_) => None,
+            });
+            Packed::of(entries, Speller::plain(&names).with_syntax(syntax))
+        };
+        let text = |container: &Written| match container {
+            Written::Stream(StreamData { dict, data }) => {
+                let first = dict.get_int(Name::FIRST).expect("its first");
+                let (prologue, body) = data.split_at(first as usize);
+                let text = |bytes: &[u8]| String::from_utf8(bytes.to_vec()).expect("ASCII");
+                (text(prologue), text(body))
+            }
+            Written::Object(_) => panic!("a container is a stream"),
+        };
+        for (syntax, prologue, body) in [
+            (ObjectSyntax::Plain, "1 0 2 2 3 6 4 12 ", "1 0.5 [0.5] 4 "),
+            (
+                ObjectSyntax::Pretty,
+                "1 0\n2 2\n3 6\n4 12\n",
+                "1\n0.5\n[0.5]\n4\n",
+            ),
+            (ObjectSyntax::Compact, "1 0 2 2 3 4 4 8 ", "1 .5[.5]4"),
+        ] {
+            let packed = packed(syntax);
+            let of_it: Vec<_> = packed.containers.iter().map(text).collect();
+            assert_eq!(of_it, [(prologue.to_string(), body.to_string())]);
+        }
+        let plainly = packed(ObjectSyntax::Compact).plainly(&objects, Speller::plain(&names));
+        let plain = packed(ObjectSyntax::Plain).containers;
+        assert_eq!(text(&plainly[0]), text(&plain[0]));
     }
 
     #[test]

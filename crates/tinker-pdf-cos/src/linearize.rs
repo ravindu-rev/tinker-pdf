@@ -125,8 +125,9 @@ use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object};
 use crate::write::coding;
 use crate::write::{
-    write_entry, write_ready, Clear, Codings, Enclosing, Making, ObjectCipher, ObjectSet, Passes,
-    Ready, ReadyStream, Roles, Room, Speller, Spelling, StreamCipher, WriteOptions, Written,
+    write_entry, write_ready, Clear, Codings, Enclosing, Making, ObjectCipher, ObjectSet,
+    ObjectSyntax, Passes, Ready, ReadyStream, Roles, Room, Speller, Spelling, StreamCipher,
+    WriteOptions, Written,
 };
 
 /// How many digits every patchable integer in the parameter dictionary gets.
@@ -169,30 +170,43 @@ pub(crate) fn linearize_sealed(
     sealing: Option<crate::write::Sealing<'_>>,
     passes: Passes<'_>,
 ) -> Option<Vec<u8>> {
-    // The cipher is built before a single object is serialised, because every
-    // length this layout depends on is a length of encrypted bytes.
-    let encryption = match sealing {
-        Some(sealing) => Some(crate::write::build_sealing(sealing, names)?),
-        None => None,
-    };
     let roles = Roles::of(options, objects, names);
-    let making = Making {
-        names,
-        codings: Codings::of(options, objects, trailer, names),
-        roles: roles.as_ref(),
-        enclosing: Enclosing::of_a_rewrite(encryption.is_some()),
-        lookup: objects,
-        passes,
+    let laid_out = |syntax: ObjectSyntax| -> Option<(Vec<u8>, bool)> {
+        // The cipher is built before a single object is serialised, because every
+        // length this layout depends on is a length of encrypted bytes.
+        let encryption = match sealing {
+            Some(sealing) => Some(crate::write::build_sealing(sealing, names)?),
+            None => None,
+        };
+        let making = Making {
+            names,
+            codings: Codings::of(options, objects, trailer, names),
+            roles: roles.as_ref(),
+            syntax,
+            plainly: None,
+            enclosing: Enclosing::of_a_rewrite(encryption.is_some()),
+            lookup: objects,
+            passes,
+        };
+        let plan = Plan::build_on(objects, trailer, &making, options.parallelism, encryption)?;
+        // A document one of whose streams an extension codes is of the version
+        // the extension extends, whatever was asked.
+        let version = if plan.extended {
+            coding::raised(options.version)
+        } else {
+            options.version
+        };
+        Some((plan.emit(version, names), plan.may_be_longer))
     };
-    let plan = Plan::build_on(objects, trailer, &making, options.parallelism, encryption)?;
-    // A document one of whose streams an extension codes is of the version
-    // the extension extends, whatever was asked.
-    let version = if plan.extended {
-        coding::raised(options.version)
-    } else {
-        options.version
+    let (bytes, may_be_longer) = laid_out(options.syntax)?;
+    let plainly = match may_be_longer {
+        true => laid_out(ObjectSyntax::Plain).map(|(plainly, _)| plainly),
+        false => None,
     };
-    Some(plan.emit(version, names))
+    match plainly.filter(|plainly| plainly.len() < bytes.len()) {
+        Some(plainly) => Some(plainly),
+        None => Some(bytes),
+    }
 }
 
 /// Which part of the file an object belongs to (F.3.1).
@@ -261,6 +275,11 @@ struct Plan {
     crypt: Option<StreamCipher>,
     /// How the file's objects are spelled, its trailers' among them.
     spelling: Spelling,
+    /// Whether the file may be longer than one spelled plainly, though none of
+    /// its objects is: the hint tables state a length in as many bits as the
+    /// lengths differ by, and those of objects some of which are shorter may
+    /// differ by more.
+    may_be_longer: bool,
 }
 
 /// One object, renumbered and serialised.
@@ -268,6 +287,8 @@ struct Placed {
     number: u32,
     section: Section,
     bytes: Vec<u8>,
+    /// How many more it would have spelled plainly ([`Speller::spared`]).
+    spared: usize,
 }
 
 impl Plan {
@@ -283,6 +304,8 @@ impl Plan {
             names,
             codings: Codings::of(&WriteOptions::default(), objects, trailer, names),
             roles: None,
+            syntax: ObjectSyntax::Plain,
+            plainly: None,
             enclosing: Enclosing::of_a_rewrite(encryption.is_some()),
             lookup: objects,
             passes: Passes::default(),
@@ -515,10 +538,7 @@ impl Plan {
         let first_page_object = *mapping.get(pages.first()?)?;
 
         let crypt = encryption.as_ref().map(|(_, cipher)| cipher);
-        let spelling = Spelling {
-            ascii: making.armours(),
-        };
-        let speller = Speller { names, spelling };
+        let speller = making.speller();
 
         let mut ordered = Vec::with_capacity(order.len() + 1);
         // 7.6.1: the `/Encrypt` dictionary is the one object never encrypted,
@@ -537,6 +557,7 @@ impl Plan {
                 number,
                 section: Section::Document,
                 bytes,
+                spared: speller.spared(|speller, out| speller.dict(out, dict)),
             });
         }
 
@@ -591,22 +612,26 @@ impl Plan {
             let sealed = crate::write::seal_window(numbers, &made, cipher, passes.work);
             for (((number, section), made), sealed) in now.into_iter().zip(made).zip(sealed) {
                 let mut bytes = Vec::new();
-                match made {
+                let spared = match made {
                     Ready::Object(object) => {
                         let object = renumber(object, &mapping, 0);
                         let made = Ready::Object(&object);
                         write_ready(&mut bytes, number, made, speller, cipher, None);
+                        speller.spared(|speller, out| speller.object(out, &object))
                     }
                     Ready::Stream(mut stream) => {
                         stream.dict = renumber_dict(&stream.dict, &mapping);
+                        let spared = speller.spared(|speller, out| speller.dict(out, &stream.dict));
                         let made = Ready::Stream(stream);
                         write_ready(&mut bytes, number, made, speller, cipher, sealed);
+                        spared
                     }
-                }
+                };
                 ordered.push(Placed {
                     number,
                     section,
                     bytes,
+                    spared,
                 });
             }
         }
@@ -668,6 +693,33 @@ impl Plan {
             .and_then(|old| mapping.get(old).copied())
             .unwrap_or(0);
 
+        // What the tables take more for the objects' being shorter, and what
+        // those spare. In digits the tables are twice as long and a little,
+        // and under a cipher longer by up to a block.
+        let spared: BTreeMap<u32, u32> = crate::sort::map(
+            ordered
+                .iter()
+                .map(|placed| (placed.number, placed.spared as u32)),
+        );
+        let spared_of = |num: &u32| spared.get(num).copied().unwrap_or(0);
+        let plain_pages: Vec<u32> = page_lengths
+            .iter()
+            .zip(&runs)
+            .map(|(length, run)| {
+                let run = run.iter().filter_map(|old| mapping.get(old));
+                length.saturating_add(run.map(spared_of).sum())
+            })
+            .collect();
+        let plain_shared: Vec<u32> = shared_lengths
+            .iter()
+            .zip(&shared_entries)
+            .map(|(length, num)| length.saturating_add(spared_of(num)))
+            .collect();
+        let grown = (column(&page_lengths) + column(&shared_lengths))
+            .saturating_sub(column(&plain_pages) + column(&plain_shared));
+        let all_spared: usize = ordered.iter().map(|placed| placed.spared).sum();
+        let may_be_longer = grown > 0 && all_spared < 3 * grown + 32;
+
         // Which of those entries each page needs. Page one's list stays empty:
         // its objects *are* the first entries, so a reader that has page one
         // has them already.
@@ -702,7 +754,8 @@ impl Plan {
             size: next,
             extended,
             crypt: encryption.map(|(_, cipher)| cipher),
-            spelling,
+            spelling: speller.spelling,
+            may_be_longer,
         })
     }
 
@@ -756,7 +809,7 @@ impl Plan {
 
         // Part 2 is a fixed size because every integer in it is written to a
         // fixed width, which is the whole reason this needs no second pass.
-        let parameters = self.parameter_dictionary(0, 0, 0, 0, 0, names);
+        let parameters = self.parameter_dictionary(0, 0, 0, 0, 0, speller);
         let part2_len = parameters.len();
 
         // Part 3 covers everything ahead of part 7: the document-level
@@ -877,7 +930,7 @@ impl Plan {
             hint_len as u64,
             end_of_first_page as u64,
             xref_zero_at as u64,
-            names,
+            speller,
         );
         debug_assert_eq!(parameters.len(), part2_len, "the dictionary is fixed width");
 
@@ -919,29 +972,29 @@ impl Plan {
         hint_len: u64,
         end_of_first_page: u64,
         xref_zero_at: u64,
-        names: &NameTable,
+        speller: Speller<'_>,
     ) -> Vec<u8> {
-        let _ = names;
-        let mut out = Vec::new();
+        let [hint_at, hint_len] = [hint_at, hint_len].map(padded);
+        let hints = match self.spelling.syntax {
+            ObjectSyntax::Plain => format!("[ {hint_at} {hint_len} ]"),
+            _ => format!("[{hint_at} {hint_len}]"),
+        };
+        let parameters = [
+            ("Linearized", "1".to_string()),
+            ("L", padded(length)),
+            ("H", hints),
+            ("O", padded(u64::from(self.first_page_object))),
+            ("E", padded(end_of_first_page)),
+            ("N", padded(u64::from(self.page_count))),
+            ("T", padded(xref_zero_at)),
+        ]
+        .map(|(key, value)| (key.as_bytes(), value.into_bytes()));
         // The number is the head group's first, not a reserved one. It is a
         // `Plan` field, so both builds of this dictionary produce the same
         // length and `emit`'s assertion holds.
-        out.extend_from_slice(format!("{} 0 obj\n", self.parameters_object).as_bytes());
-        out.extend_from_slice(b"<< /Linearized 1 /L ");
-        pad(&mut out, length);
-        out.extend_from_slice(b" /H [ ");
-        pad(&mut out, hint_at);
-        out.push(b' ');
-        pad(&mut out, hint_len);
-        out.extend_from_slice(b" ] /O ");
-        pad(&mut out, u64::from(self.first_page_object));
-        out.extend_from_slice(b" /E ");
-        pad(&mut out, end_of_first_page);
-        out.extend_from_slice(b" /N ");
-        pad(&mut out, u64::from(self.page_count));
-        out.extend_from_slice(b" /T ");
-        pad(&mut out, xref_zero_at);
-        out.extend_from_slice(b" >>\nendobj\n");
+        let mut out = format!("{} 0 obj\n", self.parameters_object).into_bytes();
+        speller.dict_with(&mut out, &Dict::new(), &parameters);
+        out.extend_from_slice(b"\nendobj\n");
         out
     }
 
@@ -975,15 +1028,12 @@ impl Plan {
 
         let mut out = Vec::new();
         out.extend_from_slice(b"trailer\n");
-        speller.dict(&mut out, &trailer);
-
-        if let Some(prev) = prev {
-            // The dictionary ends in `>>`; the padded entry goes inside it.
-            debug_assert!(out.ends_with(b">>"), "a dictionary was written");
-            out.truncate(out.len() - 2);
-            out.extend_from_slice(b" /Prev ");
-            pad(&mut out, prev);
-            out.extend_from_slice(b" >>");
+        match prev {
+            Some(prev) => {
+                let prev = (&b"Prev"[..], padded(prev).into_bytes());
+                speller.dict_with(&mut out, &trailer, &[prev]);
+            }
+            None => speller.dict(&mut out, &trailer),
         }
         out.push(b'\n');
         out
@@ -1150,14 +1200,18 @@ fn first_entry_offset(table: &[u8]) -> usize {
         .map_or(0, |at| 5 + at + 1)
 }
 
-/// Writes an integer right-aligned in a fixed field, so its value cannot
-/// change the length of what surrounds it.
-fn pad(out: &mut Vec<u8>, value: u64) {
-    let text = value.to_string();
-    for _ in text.len()..FIELD_WIDTH {
-        out.push(b'0');
-    }
-    out.extend_from_slice(text.as_bytes());
+/// An integer right-aligned in a fixed field, so its value cannot change the
+/// length of what surrounds it.
+fn padded(value: u64) -> String {
+    format!("{value:0FIELD_WIDTH$}")
+}
+
+/// How many bytes a hint table takes to state each of `lengths` by how far it
+/// is above the least of them.
+fn column(lengths: &[u32]) -> usize {
+    let (least, most) = (lengths.iter().min(), lengths.iter().max());
+    let apart = most.unwrap_or(&0).saturating_sub(*least.unwrap_or(&0));
+    (lengths.len() * usize::from(bits_for(apart))).div_ceil(8)
 }
 
 /// How many bytes the front cross-reference section occupies, given the head
@@ -1541,6 +1595,7 @@ mod tests {
             extended: false,
             crypt,
             spelling: Spelling::default(),
+            may_be_longer: false,
         }
     }
 
@@ -1572,8 +1627,9 @@ mod tests {
     /// claims to be encrypted.
     #[test]
     fn the_parameter_dictionary_carries_no_strings() {
-        let bytes =
-            a_plan(None).parameter_dictionary(3288, 1416, 133, 1549, 2801, &NameTable::new());
+        let names = NameTable::new();
+        let speller = Speller::plain(&names);
+        let bytes = a_plan(None).parameter_dictionary(3288, 1416, 133, 1549, 2801, speller);
         let text = String::from_utf8(bytes).expect("the parameter dictionary is ASCII");
 
         // 7.3.4: a string is written `(...)` or `<...>`. The dictionary's own
@@ -1607,14 +1663,128 @@ mod tests {
     #[test]
     fn the_parameter_dictionary_is_the_same_bytes_encrypted_or_not() {
         let names = NameTable::new();
-        let clear = a_plan(None).parameter_dictionary(3288, 1416, 133, 1549, 2801, &names);
+        let speller = Speller::plain(&names);
+        let clear = a_plan(None).parameter_dictionary(3288, 1416, 133, 1549, 2801, speller);
         let sealed =
-            a_plan(Some(a_cipher())).parameter_dictionary(3288, 1416, 133, 1549, 2801, &names);
+            a_plan(Some(a_cipher())).parameter_dictionary(3288, 1416, 133, 1549, 2801, speller);
         assert_eq!(
             String::from_utf8_lossy(&clear),
             String::from_utf8_lossy(&sealed),
             "the cipher never touches part 2"
         );
+    }
+
+    /// The parameters and both trailers are in the syntax of the file, and as
+    /// long whatever the fields come to say.
+    #[test]
+    fn the_parameters_are_spelled_as_the_objects_are() {
+        let names = NameTable::new();
+        for (syntax, wanted) in [
+            (
+                ObjectSyntax::Plain,
+                "5 0 obj\n<< /Linearized 1 /L 0000003288 /H [ 0000001416 0000000133 ] \
+                 /O 0000000007 /E 0000001549 /N 0000000006 /T 0000002801 >>\nendobj\n",
+            ),
+            (
+                ObjectSyntax::Compact,
+                "5 0 obj\n<</Linearized 1/L 0000003288/H[0000001416 0000000133]\
+                 /O 0000000007/E 0000001549/N 0000000006/T 0000002801>>\nendobj\n",
+            ),
+            (
+                ObjectSyntax::Pretty,
+                "5 0 obj\n<<\n  /Linearized 1\n  /L 0000003288\n  \
+                 /H [0000001416 0000000133]\n  /O 0000000007\n  /E 0000001549\n  \
+                 /N 0000000006\n  /T 0000002801\n>>\nendobj\n",
+            ),
+        ] {
+            let speller = Speller::plain(&names).with_syntax(syntax);
+            let plan = Plan {
+                spelling: speller.spelling,
+                ..a_plan(None)
+            };
+            let spelled = plan.parameter_dictionary(3288, 1416, 133, 1549, 2801, speller);
+            assert_eq!(String::from_utf8_lossy(&spelled), wanted);
+            let unknown = plan.parameter_dictionary(0, 0, 0, 0, 0, speller);
+            assert_eq!(unknown.len(), spelled.len());
+            let trailer = |prev| plan.trailer_bytes(Some(prev), speller);
+            assert_eq!(trailer(0).len(), trailer(1 << 32).len());
+        }
+    }
+
+    /// **A linearized file is never longer for its objects' being shorter.** The
+    /// hint tables state each length in the bits the lengths differ by, so where
+    /// the least of a thousand is one byte less, and they come to differ by a
+    /// power of two for it, the tables take a bit more for each.
+    #[test]
+    fn a_compact_file_is_not_longer_for_its_hint_tables() {
+        let names = NameTable::new();
+        // A page of a thousand streams, whose least object is a dictionary that
+        // has a space to spare and whose greatest is a string, which has none.
+        let page = |greatest: usize| {
+            let mut objects = ObjectSet::new();
+            let dict = |entries: Vec<(Name, Object)>| Object::Dict(entries.into_iter().collect());
+            let at = |num| Object::Ref(ObjRef::new(num, 0));
+            objects.insert(1, dict(vec![(Name::PAGES, at(2))]));
+            let kids = Object::Array(vec![at(3)]);
+            objects.insert(
+                2,
+                dict(vec![(Name::KIDS, kids), (Name::COUNT, Object::Int(1))]),
+            );
+            let key = |text: &[u8]| names.intern(text);
+            let of_page = [
+                (Name::PARENT, at(2)),
+                (key(b"Least"), at(4)),
+                (key(b"Greatest"), at(5)),
+                (Name::CONTENTS, Object::Array((6..1006).map(at).collect())),
+            ];
+            objects.insert(3, dict(of_page.to_vec()));
+            objects.insert(4, dict(vec![(key(b"A"), Object::Name(key(b"B")))]));
+            let text = crate::object::PdfString::literal(vec![b'x'; greatest]);
+            objects.insert(5, Object::String(text));
+            for num in 6..1006 {
+                let data = b"0 0 m 9 9 l S".to_vec();
+                let dict = Dict::new();
+                objects.insert_stream(num, StreamData { dict, data });
+            }
+            objects
+        };
+        let mut trailer = Dict::new();
+        trailer.insert(Name::ROOT, Object::Ref(ObjRef::new(1, 0)));
+        let apart = |greatest| {
+            let plan = Plan::build(&page(greatest), &trailer, &names, None);
+            let lengths = plan.expect("it linearizes").shared_lengths;
+            assert!(lengths.len() > 1000, "{} of them", lengths.len());
+            lengths.iter().max().expect("one") - lengths.iter().min().expect("one")
+        };
+        // As far apart as fill the bits they are stated in, spelled plainly.
+        let wanted = (apart(10_000) + 1).next_power_of_two() - 1;
+        let greatest = 10_000 + (wanted - apart(10_000)) as usize;
+        assert_eq!(apart(greatest), wanted);
+        let objects = page(greatest);
+        let written = |syntax| {
+            let options = WriteOptions {
+                syntax,
+                ..WriteOptions::default()
+            };
+            linearize(&objects, &trailer, &options, &names).expect("it linearizes")
+        };
+        let plain = written(ObjectSyntax::Plain);
+        assert!(written(ObjectSyntax::Compact) == plain, "the shorter file");
+
+        let making = Making {
+            names: &names,
+            codings: Codings::of(&WriteOptions::default(), &objects, &trailer, &names),
+            roles: None,
+            syntax: ObjectSyntax::Compact,
+            plainly: None,
+            enclosing: Enclosing::of_a_rewrite(false),
+            lookup: &objects,
+            passes: Passes::default(),
+        };
+        let serial = tinker_pdf_pool::Parallelism::Serial;
+        let compact = Plan::build_on(&objects, &trailer, &making, serial, None);
+        let compact = compact.expect("it linearizes").emit((1, 7), &names);
+        assert!(compact.len() > plain.len(), "which spelling it so is not");
     }
 
     // ---- The hint tables, read back -------------------------------------

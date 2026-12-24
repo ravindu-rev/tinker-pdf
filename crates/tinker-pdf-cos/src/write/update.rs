@@ -5,7 +5,7 @@ use tinker_pdf_pool::Parallelism;
 
 use super::chain::{Enclosing, Lookup};
 use super::ready::{write_entries, Making, Passes, Serialising};
-use super::syntax::{Speller, Spelling};
+use super::syntax::ObjectSyntax;
 use super::xref::{write_classic_rows, write_classic_xref, ClassicRow};
 use super::{with_identifier, Codings, ObjectCipher, ObjectSet, Roles, WriteOptions, Written};
 use crate::name::{Name, NameTable};
@@ -133,6 +133,8 @@ pub(crate) struct UpdatePlan<'a> {
     pub(crate) codings: Codings,
     /// Which of them that is for, where it is not for all.
     pub(crate) roles: Option<&'a Roles>,
+    /// How it spells its objects.
+    pub(crate) syntax: ObjectSyntax,
     pub(crate) crypt: Option<&'a dyn ObjectCipher>,
     /// What the document says of the encryption of its streams.
     pub(crate) enclosing: Enclosing,
@@ -170,6 +172,7 @@ impl<'a> UpdatePlan<'a> {
             names,
             codings: Codings::of_an_update(&options, names),
             roles: None,
+            syntax: options.syntax,
             crypt,
             enclosing: Enclosing {
                 is_sealed: crypt.is_some(),
@@ -184,24 +187,18 @@ impl<'a> UpdatePlan<'a> {
         }
     }
 
-    /// What the update makes its streams ready with.
-    fn making(&self) -> Making<'a> {
+    /// What the update makes its streams ready with, and spells its objects,
+    /// whoever serialises one of them.
+    pub(crate) fn making(&self) -> Making<'a> {
         Making {
             names: self.names,
             codings: self.codings,
             roles: self.roles,
+            syntax: self.syntax,
+            plainly: None,
             enclosing: self.enclosing,
             lookup: self.lookup,
             passes: self.passes,
-        }
-    }
-
-    /// How the update spells its objects, whoever serialises one of them.
-    pub(crate) fn speller(&self) -> Speller<'a> {
-        let ascii = self.making().armours();
-        Speller {
-            names: self.names,
-            spelling: Spelling { ascii },
         }
     }
 }
@@ -266,7 +263,8 @@ pub(crate) fn update_section_reserving(
     plan: &UpdatePlan<'_>,
 ) -> (Vec<u8>, Option<SignaturePlaceholder>) {
     let (names, crypt, reserved) = (plan.names, plan.crypt, plan.reserved);
-    let (making, speller) = (plan.making(), plan.speller());
+    let making = plan.making();
+    let speller = making.speller();
     let mut out = Vec::new();
 
     // 7.5.6: an update begins on a new line so the appended section cannot be

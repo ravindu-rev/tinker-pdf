@@ -512,6 +512,8 @@ mod tests {
                 let making = Making {
                     names: &names,
                     roles: None,
+                    syntax: crate::write::ObjectSyntax::Plain,
+                    plainly: None,
                     codings: Codings::of_an_update(&options, &names),
                     enclosing,
                     lookup: &objects,

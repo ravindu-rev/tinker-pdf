@@ -54,7 +54,7 @@ pub(crate) use syntax::{
     long_reals, round_reals, write_own_real, write_real, written_matrix, written_real, Speller,
     Spelling,
 };
-pub use syntax::{write_literal, write_name, write_object, write_string};
+pub use syntax::{write_literal, write_name, write_object, write_string, ObjectSyntax};
 #[cfg(test)]
 pub(crate) use update::count;
 pub use update::{incremental_update, update_section, Prefix, SignaturePlaceholder};
@@ -108,11 +108,11 @@ pub struct Encryption {
 ///
 /// Every field is about **bytes on disk** — layout, declared version,
 /// containers, what is done with the filters of streams, compression and its
-/// coding, text alone, encryption, what is dropped on the way and what is
-/// written once instead of twice — but the one about the threads the writer may
-/// spend making them, which changes no byte. That is deliberate
-/// and there is one absence worth naming, because it is the field the next
-/// person will reach for.
+/// coding, how objects are spelled, text alone, encryption, what is dropped on
+/// the way and what is written once instead of twice — but the one about the
+/// threads the writer may spend making them, which changes no byte. That is
+/// deliberate, and there is one absence worth naming, because it is the field
+/// the next person will reach for.
 ///
 /// **There is no font-subsetting switch here, and there must not be.**
 /// Subsetting a rewrite's embedded font programs means walking every content
@@ -229,6 +229,16 @@ pub struct WriteOptions {
     /// of every role. [`WriteOptions::armour`] is of the file, and puts every
     /// stream in digits whatever this says.
     pub roles: StreamRoles,
+    /// How the text of each object the save writes is laid out, a stream's
+    /// dictionary and a trailer among them. [`ObjectSyntax::Plain`] by default.
+    ///
+    /// The file holds the same objects in every one, under the same
+    /// identifier (14.4), and written as [`ObjectSyntax::Compact`] it is never
+    /// longer than by default. What frames an object — the lines of `obj`,
+    /// `stream` and `endobj` — and the cross-reference table are the same in
+    /// all of them, and so is the dictionary of a signature, which is patched
+    /// where it lies once the file is whole.
+    pub syntax: ObjectSyntax,
     /// Write the file as ASCII text: a stream that is not text as the
     /// hexadecimal digits of its bytes, behind `/ASCIIHexDecode` (7.4.2) ahead
     /// of the filters it has, and a string that is not text in digits too.
@@ -304,6 +314,7 @@ impl Default for WriteOptions {
             effort: DeflateLevel::Ratio,
             undo_filters: false,
             roles: StreamRoles::ALL,
+            syntax: ObjectSyntax::Plain,
             armour: false,
             encryption: None,
             garbage_collect: false,
@@ -605,16 +616,13 @@ pub(crate) fn rewrite_sealed(
         names,
         codings: Codings::of(options, objects, trailer, names),
         roles: roles.as_ref(),
+        syntax: options.syntax,
+        plainly: None,
         enclosing: Enclosing::of_a_rewrite(crypt.is_some()),
         lookup: objects,
         passes,
     };
-    let speller = Speller {
-        names,
-        spelling: Spelling {
-            ascii: making.armours(),
-        },
-    };
+    let speller = making.speller();
     let catalog = making
         .codings
         .may_extend()
@@ -688,12 +696,20 @@ pub(crate) fn rewrite_sealed(
     // many small objects together and then leaving the result uncompressed
     // makes the file *larger* than not packing it, which is the opposite of
     // the reason object streams exist.
+    let is_coded = making.codings.coder.is_some();
+    let plainly = (options.syntax == ObjectSyntax::Compact && is_coded).then(|| {
+        let plainly = packed.plainly(objects, speller);
+        containers.iter().copied().zip(plainly).collect()
+    });
     let extended = write_entries(
         &mut out,
         &mut offsets,
         &entries,
         Serialising {
-            making,
+            making: Making {
+                plainly: plainly.as_ref(),
+                ..making
+            },
             speller,
             crypt,
             parallelism: options.parallelism,
@@ -826,6 +842,65 @@ mod tests {
 
     fn names() -> NameTable {
         NameTable::new()
+    }
+
+    /// **A file whose objects are spelled compactly is never longer, though the
+    /// container that holds them is coded**: text that is shorter may come to
+    /// more under a filter, and the container is then coded from what the
+    /// default spells. Files of a few small objects, where a byte is not made
+    /// up for elsewhere.
+    #[test]
+    fn a_compact_container_takes_no_more_once_it_is_coded() {
+        let table = names();
+        let parsed = |text: &str| {
+            let mut sink = crate::warn::WarningSink::new();
+            crate::parse::parse_object_at(text.as_bytes(), 0, &table, &mut sink).object
+        };
+        // Whether the container of `members` holds what the default spells.
+        let is_plain = |members: &[String]| {
+            let mut objects = ObjectSet::new();
+            for (num, text) in (1..).zip(members) {
+                objects.insert(num, parsed(text));
+            }
+            let mut trailer = Dict::new();
+            trailer.insert(Name::ROOT, Object::Ref(ObjRef::new(1, 0)));
+            let written = |syntax| {
+                let options = WriteOptions {
+                    object_streams: true,
+                    compress: true,
+                    syntax,
+                    ..WriteOptions::default()
+                };
+                let bytes = rewrite(&objects, &trailer, &options, &table);
+                let doc = crate::CosDocument::open(bytes.clone()).expect("it opens");
+                let container = ObjRef::new(members.len() as u32 + 1, 0);
+                (bytes.len(), doc.stream_decoded(container).expect("one"))
+            };
+            let [plain, compact] = [ObjectSyntax::Plain, ObjectSyntax::Compact].map(written);
+            assert!(compact.0 <= plain.0, "{members:?}");
+            plain.1 == compact.1
+        };
+        let shorter_plainly = [
+            "<</K0 .25>>",
+            "<</K6[]/K3 1.25>>",
+            "<</K1 1.75/K4 .5/K8 64>>",
+            "<</K3 64/K0/V7>>",
+        ];
+        assert!(is_plain(&shorter_plainly.map(String::from)));
+        for many in 1..60_u32 {
+            let one = |num: u32| {
+                let at = |of: u32| (num + of) * (num + of) % 7;
+                let real = f64::from(num % 5) / 4.0;
+                format!(
+                    "<</K{}/V{}/K{}[/A/A]/K{} {real}>>",
+                    at(0),
+                    at(1),
+                    at(2),
+                    at(3)
+                )
+            };
+            is_plain(&(0..many).map(one).collect::<Vec<_>>());
+        }
     }
 
     #[test]

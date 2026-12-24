@@ -1,12 +1,34 @@
 //! Objects as a file spells them (7.3): strings, names, numbers, arrays and
-//! dictionaries, and how closely a real is stated.
+//! dictionaries, how closely a real is stated, and the white space between
+//! one token and the next.
 
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, Object, PdfString};
 
+/// How a save lays out the text of its objects
+/// ([`WriteOptions::syntax`](super::WriteOptions::syntax)). Each way reads back
+/// as the same objects, and a string is spelled as it came in all of them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ObjectSyntax {
+    /// An object on one line, a space before the value of each key and between
+    /// the items of an array.
+    #[default]
+    Plain,
+    /// For people to read: each entry of a dictionary on a line of its own,
+    /// indented by how deep it is, and an array over as many lines as it
+    /// fills.
+    Pretty,
+    /// In as few bytes as tell each token from the next (7.2.3), a real below
+    /// one without the zero before its point (7.3.3).
+    Compact,
+}
+
 /// How a write spells its objects.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Spelling {
+    /// What it puts between their tokens.
+    pub(crate) syntax: ObjectSyntax,
     /// Whether a string that is not text ([`is_text`]) is spelled in
     /// hexadecimal digits however it came, so that every byte of an object is
     /// ASCII's: the rest of what an object is spelled with is ASCII always.
@@ -38,6 +60,106 @@ impl<'a> Speller<'a> {
     pub(crate) fn dict(self, out: &mut Vec<u8>, dict: &Dict) {
         self.dict_at(out, dict, 0);
     }
+
+    /// Writes one dictionary, the entries of `dict` and then `spelled`, each a
+    /// key with a value that is text already: one of so many bytes whatever it
+    /// comes to say, which is put in its place when that is known.
+    pub(crate) fn dict_with(self, out: &mut Vec<u8>, dict: &Dict, spelled: &[(&[u8], Vec<u8>)]) {
+        out.extend_from_slice(b"<<");
+        self.entries_at(out, dict, 0);
+        for (key, value) in spelled {
+            match self.spelling.syntax {
+                ObjectSyntax::Plain => out.push(b' '),
+                ObjectSyntax::Pretty => new_line(out, 1),
+                ObjectSyntax::Compact => {}
+            }
+            write_name(out, key);
+            self.value_at(out, |out| out.extend_from_slice(value));
+        }
+        match self.spelling.syntax {
+            ObjectSyntax::Plain => out.push(b' '),
+            ObjectSyntax::Pretty => new_line(out, 0),
+            ObjectSyntax::Compact => {}
+        }
+        out.extend_from_slice(b">>");
+    }
+
+    /// Writes one object after those that `out` holds, which are read by where
+    /// they begin and end with nothing said between them (7.5.7), and answers
+    /// where this one does.
+    pub(crate) fn next(self, out: &mut Vec<u8>, object: &Object) -> usize {
+        let at = out.len();
+        self.object(out, object);
+        match self.spelling.syntax {
+            ObjectSyntax::Plain => out.push(b' '),
+            ObjectSyntax::Pretty => out.push(b'\n'),
+            ObjectSyntax::Compact => return at + usize::from(set_apart(out, at)),
+        }
+        at
+    }
+
+    /// How many bytes less than in [`ObjectSyntax::Plain`] what `write` writes
+    /// takes in this syntax, where it is the one that takes no more.
+    pub(crate) fn spared(self, write: impl Fn(Speller<'a>, &mut Vec<u8>)) -> usize {
+        if self.spelling.syntax != ObjectSyntax::Compact {
+            return 0;
+        }
+        let [plainly, ours] = [ObjectSyntax::Plain, self.spelling.syntax].map(|syntax| {
+            let mut out = Vec::new();
+            write(self.with_syntax(syntax), &mut out);
+            out.len()
+        });
+        plainly.saturating_sub(ours)
+    }
+
+    /// The same, in `syntax`.
+    pub(crate) fn with_syntax(self, syntax: ObjectSyntax) -> Speller<'a> {
+        Speller {
+            spelling: Spelling {
+                syntax,
+                ..self.spelling
+            },
+            ..self
+        }
+    }
+}
+
+/// How many characters a line of [`ObjectSyntax::Pretty`] is filled to with the
+/// items of an array.
+const LINE_WIDTH: usize = 78;
+
+/// How many levels deep a line is indented, by two spaces each. What is deeper
+/// is indented no further, so that a file of nothing but depth is not made many
+/// times its size.
+const MAX_INDENTED: u32 = 16;
+
+/// Ends the line, and indents the next for what is `depth` deep.
+fn new_line(out: &mut Vec<u8>, depth: u32) {
+    out.push(b'\n');
+    for _ in 0..depth.min(MAX_INDENTED) {
+        out.extend_from_slice(b"  ");
+    }
+}
+
+/// Whether the last line of `out` is past [`LINE_WIDTH`].
+fn is_full(out: &[u8]) -> bool {
+    let width = LINE_WIDTH + 1;
+    out.len() >= width && !out.iter().rev().take(width).any(|byte| *byte == b'\n')
+}
+
+/// Puts a space before what `out` has from `at` on, where it would read as one
+/// token with what is before it, neither being delimited there (7.2.3); and
+/// answers whether it did.
+fn set_apart(out: &mut Vec<u8>, at: usize) -> bool {
+    let before = at.checked_sub(1).and_then(|at| out.get(at));
+    // A name's own delimiter is no end of it: one of no characters ends there.
+    let is_ended = matches!(before, None | Some(b'(' | b')' | b'<' | b'>' | b'[' | b']'));
+    let is_begun = matches!(out.get(at), None | Some(b'(' | b'<' | b'[' | b'/'));
+    let runs_on = !is_ended && !is_begun;
+    if runs_on {
+        out.insert(at, b' ');
+    }
+    runs_on
 }
 
 /// Whether `bytes` are ASCII text: printable characters, spaces, tabs and the
@@ -301,7 +423,7 @@ impl Speller<'_> {
             Object::Bool(true) => out.extend_from_slice(b"true"),
             Object::Bool(false) => out.extend_from_slice(b"false"),
             Object::Int(v) => out.extend_from_slice(v.to_string().as_bytes()),
-            Object::Real(v) => write_real(out, *v),
+            Object::Real(v) => self.real(out, *v),
             Object::String(s) if self.spelling.ascii && !is_text(&s.bytes) => {
                 write_hex(out, &s.bytes);
             }
@@ -312,12 +434,7 @@ impl Speller<'_> {
             }
             Object::Array(items) => {
                 out.push(b'[');
-                for (i, item) in items.iter().enumerate() {
-                    if i > 0 {
-                        out.push(b' ');
-                    }
-                    self.object_at(out, item, depth + 1);
-                }
+                self.items_at(out, items, depth);
                 out.push(b']');
             }
             Object::Dict(dict) => self.dict_at(out, dict, depth),
@@ -329,19 +446,96 @@ impl Speller<'_> {
         }
     }
 
+    /// The items of an array that is `depth` deep.
+    fn items_at(self, out: &mut Vec<u8>, items: &[Object], depth: u32) {
+        let syntax = self.spelling.syntax;
+        // Where one of them takes several lines, each has its own.
+        let in_lines = syntax == ObjectSyntax::Pretty && items.iter().any(takes_lines);
+        for (i, item) in items.iter().enumerate() {
+            let at = out.len();
+            match syntax {
+                _ if in_lines => new_line(out, depth + 1),
+                _ if i == 0 => {}
+                ObjectSyntax::Pretty if is_full(out) => new_line(out, depth + 1),
+                ObjectSyntax::Plain | ObjectSyntax::Pretty => out.push(b' '),
+                ObjectSyntax::Compact => {}
+            }
+            self.object_at(out, item, depth + 1);
+            // An item the line has no room for goes on the next, but for an
+            // array, which breaks between its own.
+            let is_whole = !matches!(item, Object::Array(_)) && out.get(at) == Some(&b' ');
+            match syntax {
+                ObjectSyntax::Pretty if is_whole && is_full(out) => {
+                    let mut broken = Vec::new();
+                    new_line(&mut broken, depth + 1);
+                    out.splice(at..=at, broken);
+                }
+                ObjectSyntax::Compact if i > 0 => {
+                    set_apart(out, at);
+                }
+                _ => {}
+            }
+        }
+        if in_lines {
+            new_line(out, depth);
+        }
+    }
+
     fn dict_at(self, out: &mut Vec<u8>, dict: &Dict, depth: u32) {
         out.extend_from_slice(b"<<");
-        for (key, value) in dict.iter() {
-            self.name(out, *key);
-            out.push(b' ');
-            self.object_at(out, value, depth + 1);
+        self.entries_at(out, dict, depth);
+        if self.spelling.syntax == ObjectSyntax::Pretty && !dict.is_empty() {
+            new_line(out, depth);
         }
         out.extend_from_slice(b">>");
+    }
+
+    /// The entries of a dictionary that is `depth` deep.
+    fn entries_at(self, out: &mut Vec<u8>, dict: &Dict, depth: u32) {
+        for (key, value) in dict.iter() {
+            if self.spelling.syntax == ObjectSyntax::Pretty {
+                new_line(out, depth + 1);
+            }
+            self.name(out, *key);
+            self.value_at(out, |out| self.object_at(out, value, depth + 1));
+        }
+    }
+
+    /// What `write` writes as the value of the key before it.
+    fn value_at(self, out: &mut Vec<u8>, write: impl FnOnce(&mut Vec<u8>)) {
+        if self.spelling.syntax == ObjectSyntax::Compact {
+            let at = out.len();
+            write(out);
+            set_apart(out, at);
+        } else {
+            out.push(b' ');
+            write(out);
+        }
+    }
+
+    fn real(self, out: &mut Vec<u8>, value: f64) {
+        let at = out.len();
+        write_real(out, value);
+        if self.spelling.syntax == ObjectSyntax::Compact {
+            let digits = at + usize::from(out.get(at) == Some(&b'-'));
+            if out
+                .get(digits..)
+                .is_some_and(|digits| digits.starts_with(b"0."))
+            {
+                out.remove(digits);
+            }
+        }
     }
 
     fn name(self, out: &mut Vec<u8>, name: Name) {
         write_name(out, &self.names.bytes(name).unwrap_or_default());
     }
+}
+
+/// Whether [`ObjectSyntax::Pretty`] writes `object` over several lines whatever
+/// its length: a dictionary with something in it.
+fn takes_lines(object: &Object) -> bool {
+    matches!(object, Object::Dict(dict) if !dict.is_empty())
 }
 
 #[cfg(test)]
@@ -351,6 +545,225 @@ mod tests {
 
     fn names() -> NameTable {
         NameTable::new()
+    }
+
+    /// The object `text` spells, with nothing to repair in it.
+    fn parsed(text: &[u8], names: &NameTable) -> Object {
+        let mut sink = crate::warn::WarningSink::new();
+        let parsed = crate::parse::parse_object_at(text, 0, names, &mut sink);
+        let text = String::from_utf8_lossy(text);
+        assert!(sink.take().is_empty(), "{text} needed a repair");
+        parsed.object
+    }
+
+    /// `object` as `syntax` has it.
+    fn spelled(object: &Object, syntax: ObjectSyntax, names: &NameTable) -> Vec<u8> {
+        let mut out = Vec::new();
+        let speller = Speller::plain(names).with_syntax(syntax);
+        speller.object(&mut out, object);
+        out
+    }
+
+    /// The three of them.
+    const EVERY: [ObjectSyntax; 3] = [
+        ObjectSyntax::Plain,
+        ObjectSyntax::Pretty,
+        ObjectSyntax::Compact,
+    ];
+
+    #[test]
+    fn each_syntax_lays_an_object_out_its_own_way() {
+        let names = names();
+        let given = "<</Type/Page/Parent 2 0 R/MediaBox[0 0 595.5 -0.5]/Resources\
+                     <</Font<</F1 5 0 R>>/ExtGState<<>>>>/Contents[6 0 R 7 0 R]/Tabs/S\
+                     /AA[<</S/JavaScript/JS(1)>>null]/Hidden true/ID[<AB><CD>(e)]>>";
+        let object = parsed(given.as_bytes(), &names);
+        let text = |syntax| String::from_utf8(spelled(&object, syntax, &names)).expect("ASCII");
+        assert_eq!(
+            text(ObjectSyntax::Plain),
+            "<</Type /Page/Parent 2 0 R/MediaBox [0 0 595.5 -0.5]/Resources \
+             <</Font <</F1 5 0 R>>/ExtGState <<>>>>/Contents [6 0 R 7 0 R]/Tabs /S\
+             /AA [<</S /JavaScript/JS (1)>> null]/Hidden true/ID [<AB> <CD> (e)]>>"
+        );
+        assert_eq!(
+            text(ObjectSyntax::Compact),
+            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 595.5 -.5]/Resources\
+             <</Font<</F1 5 0 R>>/ExtGState<<>>>>/Contents[6 0 R 7 0 R]/Tabs/S\
+             /AA[<</S/JavaScript/JS(1)>>null]/Hidden true/ID[<AB><CD>(e)]>>"
+        );
+        let pretty = "\
+<<
+  /Type /Page
+  /Parent 2 0 R
+  /MediaBox [0 0 595.5 -0.5]
+  /Resources <<
+    /Font <<
+      /F1 5 0 R
+    >>
+    /ExtGState <<>>
+  >>
+  /Contents [6 0 R 7 0 R]
+  /Tabs /S
+  /AA [
+    <<
+      /S /JavaScript
+      /JS (1)
+    >>
+    null
+  ]
+  /Hidden true
+  /ID [<AB> <CD> (e)]
+>>";
+        assert_eq!(text(ObjectSyntax::Pretty), pretty);
+    }
+
+    /// A real has a point and no more digits than say it, but the compact one
+    /// has none before the point either; a whole one has no point in any.
+    #[test]
+    fn a_compact_real_has_no_digit_that_says_nothing() {
+        let names = names();
+        for (real, plain, compact) in [
+            (0.5, "0.5", ".5"),
+            (-0.25, "-0.25", "-.25"),
+            (10.5, "10.5", "10.5"),
+            (0.0, "0", "0"),
+            (-3.0, "-3", "-3"),
+            (100.0, "100", "100"),
+        ] {
+            let text = EVERY.map(|syntax| spelled(&Object::Real(real), syntax, &names));
+            assert_eq!(
+                text,
+                [plain, plain, compact].map(|text| text.as_bytes().to_vec())
+            );
+        }
+    }
+
+    /// **Whatever stands beside whatever, each syntax reads back as the object
+    /// it spells**, and a space the compact one has is one it needs: without it
+    /// two tokens are another object.
+    #[test]
+    fn every_syntax_reads_back_as_the_object_it_spells() {
+        let names = names();
+        let items = [
+            "1",
+            "-1",
+            ".5",
+            "-.002",
+            "10.5",
+            "true",
+            "null",
+            "/Name",
+            "/",
+            "/#20",
+            "(a)",
+            "()",
+            "<00>",
+            "<>",
+            "3 0 R",
+            "[]",
+            "[1]",
+            "[/A]",
+            "<<>>",
+            "<</A 1>>",
+            "<</A/B>>",
+            "<</ 1/B/>>",
+            "[[[]]]",
+            "[<</A[<<>>]>>]",
+        ];
+        for one in items {
+            for other in items {
+                let given = format!("[{one} {other} <</K {one} /L {other}>> [{other}] {one}]");
+                let object = parsed(given.as_bytes(), &names);
+                for syntax in EVERY {
+                    let text = spelled(&object, syntax, &names);
+                    let read = parsed(&text, &names);
+                    let text = String::from_utf8_lossy(&text);
+                    assert_eq!(read, object, "{given} in {syntax:?}: {text}");
+                }
+                let plain = spelled(&object, ObjectSyntax::Plain, &names);
+                let compact = spelled(&object, ObjectSyntax::Compact, &names);
+                assert!(compact.len() < plain.len(), "{given}");
+                for (at, _) in compact.iter().enumerate().filter(|(_, b)| **b == b' ') {
+                    let mut closed = compact.clone();
+                    closed.remove(at);
+                    let mut sink = crate::warn::WarningSink::new();
+                    let read = crate::parse::parse_object_at(&closed, 0, &names, &mut sink);
+                    let closed = String::from_utf8_lossy(&closed);
+                    assert_ne!(read.object, object, "{closed} says as much");
+                }
+            }
+        }
+    }
+
+    /// **A pretty line is as long as its items make it and no longer**: an
+    /// array goes on the next where an item passes the width, however it nests
+    /// and whatever is in it, and what is deep is indented so far and no
+    /// further.
+    #[test]
+    fn a_pretty_line_is_filled_and_no_more() {
+        let names = names();
+        let lines = |given: &str| -> Vec<usize> {
+            let text = spelled(
+                &parsed(given.as_bytes(), &names),
+                ObjectSyntax::Pretty,
+                &names,
+            );
+            let text = String::from_utf8(text).expect("ASCII");
+            text.lines().map(str::len).collect()
+        };
+        for item in [
+            "500", "[1]", "[]", "<<>>", "(ab)", "/Name", "12 0 R", "[[2] 3]",
+        ] {
+            let lines = lines(&format!("[{}]", format!("{item} ").repeat(200)));
+            let (last, filled) = lines.split_last().expect("a line");
+            let is_filled = |len: &usize| *len <= LINE_WIDTH + 8 && *len >= LINE_WIDTH - 8;
+            assert!(
+                filled.len() > 3 && filled.iter().all(is_filled),
+                "{item}: {lines:?}"
+            );
+            assert!(*last <= LINE_WIDTH + 8, "{item}: {lines:?}");
+        }
+        // What is longer than a line by itself has one.
+        let long = "x".repeat(200);
+        assert_eq!(lines(&format!("[1 2 ({long}) 3]")), [4, 204, 4]);
+
+        let deep = format!("{}1{}", "<</A ".repeat(200), ">>".repeat(200));
+        let widest = lines(&deep).into_iter().max();
+        assert_eq!(widest, Some(2 * MAX_INDENTED as usize + "/A <<".len()));
+    }
+
+    /// An entry whose value is put in its place later is one of the dictionary
+    /// it ends, in every syntax.
+    #[test]
+    fn an_entry_that_is_spelled_already_ends_its_dictionary() {
+        let names = names();
+        let mut given = Dict::new();
+        given.insert(Name::SIZE, Object::Int(3));
+        let reserved = [
+            (&b"Prev"[..], b"0000000012".to_vec()),
+            (&b"H"[..], b"[00 01]".to_vec()),
+        ];
+        let wanted = parsed(b"<</Size 3/Prev 12/H[0 1]>>", &names);
+        for (syntax, text) in [
+            (
+                ObjectSyntax::Plain,
+                "<</Size 3 /Prev 0000000012 /H [00 01] >>",
+            ),
+            (
+                ObjectSyntax::Pretty,
+                "<<\n  /Size 3\n  /Prev 0000000012\n  /H [00 01]\n>>",
+            ),
+            (
+                ObjectSyntax::Compact,
+                "<</Size 3/Prev 0000000012/H[00 01]>>",
+            ),
+        ] {
+            let mut out = Vec::new();
+            let speller = Speller::plain(&names).with_syntax(syntax);
+            speller.dict_with(&mut out, &given, &reserved);
+            assert_eq!(String::from_utf8_lossy(&out), text);
+            assert_eq!(parsed(&out, &names), wanted);
+        }
     }
 
     fn rendered(object: &Object) -> String {

@@ -253,6 +253,33 @@ stream that has no filter, which is there for tools that read no PDF (14.3.2)
 file that is encrypted nothing is put in digits: the cipher's bytes stand
 outside every filter (7.6.2) and are no text whatever they are made of.
 
+**How the objects are spelled.** `WriteOptions::syntax` lays out the text of
+each object in one of three ways, which read back as the same objects.
+`ObjectSyntax::Plain`, the default, has an object on one line, a space before
+the value of each key and between the items of an array. `Pretty` is for people
+to read: each entry of a dictionary is on a line of its own, indented by two
+spaces for each level it is deep, to the sixteenth, and an array fills as many
+lines of seventy-eight characters as it takes. `Compact` has white space only
+where two tokens would read as one without it (7.2.3), and no zero before the
+point of a real below one (7.3.3). A string is spelled as it came in all of them
+(`each_syntax_lays_an_object_out_its_own_way`,
+`every_syntax_reads_back_as_the_object_it_spells`,
+`a_pretty_line_is_filled_and_no_more`). The dictionaries of streams, trailers,
+the objects in a container and the parameters of a linearized file are laid out
+so too. The lines that frame an object are not, for ISO 19005 has each on its
+own, nor is the dictionary of a signature, which is patched where it lies.
+
+A compact file is never longer than one written by default. Two things would
+have it so. Shorter text may come to more once it is coded, so a container that
+is coded is made from both spellings and written from the one that comes to
+less (`a_compact_container_takes_no_more_once_it_is_coded`). And the hint tables
+of a linearized file state the length of each object in as many bits as the
+lengths differ by, which is one more for all of them where only the least is
+shorter: the writer counts what the tables take more and what the objects spare,
+and lays the file out both ways where the one could be the greater
+(`a_compact_file_is_not_longer_for_its_hint_tables`). `/ID` is made of the
+objects as the default spells them, so it is the same in all three.
+
 **Compression on the pool, when asked.** `WriteOptions::parallelism` is
 `Parallelism::Serial` by default, and each object is compressed and written in
 turn. With `Threads(n)` and `compress` on, the writer compresses the streams
@@ -397,10 +424,11 @@ traits in the core, because `wasm32-unknown-unknown` has no files.
 `WriteOptions` carries `mode` (`WriteMode::Rewrite` or
 `WriteMode::Incremental`), `linearize`, `version`, `object_streams`,
 `compress`, `coding` (`StreamCoding::Flate`), `effort` (`DeflateLevel::Ratio`),
-`undo_filters`, `roles` (`StreamRoles::ALL`), `armour`, `encryption`
-(`Option<Encryption>`), `garbage_collect`, `deduplicate_streams` and
-`parallelism` (`Parallelism::Serial`); the default is a plain rewrite on the
-calling thread that compresses nothing and undoes nothing.
+`undo_filters`, `roles` (`StreamRoles::ALL`), `syntax`
+(`ObjectSyntax::Plain`), `armour`, `encryption` (`Option<Encryption>`),
+`garbage_collect`, `deduplicate_streams` and `parallelism`
+(`Parallelism::Serial`); the default is a plain rewrite on the calling thread
+that compresses nothing and undoes nothing.
 
 ```rust
 let doc = Document::open(bytes.clone())?;
@@ -1121,7 +1149,9 @@ and so it is in Brotli, of what a save deflated (`brotli_recompression`), at eac
 level and in each layout, and in Flate again
 (`brotli_recompression_in_every_layout`). A save of one role does to the streams
 that have it what one of every role does, and leaves the rest the bytes they came
-as (`compress_by_role`).
+as (`compress_by_role`). In each syntax a file has the objects it has in the
+others, laid out in each way, compressed, as text and as an update
+(`pretty_and_compact_syntax`).
 One level down, `crates/tinker-pdf-cos/tests/stream_filters.rs` compares each
 stream's data before and after, over one stream of every kind there is: under
 predictors, chains, a `/Crypt` filter, an image codec, a filter no reader has,

@@ -10,9 +10,11 @@ use std::collections::BTreeMap;
 use tinker_pdf::write::{save, ContentPolicy, FontPolicy, SaveOptions};
 use tinker_pdf::{
     BilevelCodec, BrotliLevel, ContinuousCodec, DeflateLevel, Document, DocumentEditor, Encryption,
-    ImagePolicy, ImageRecoding, ObjRef, Parallelism, StreamCoding, StreamRoles, WriteMode,
-    WriteOptions,
+    ImagePolicy, ImageRecoding, ObjRef, Object, ObjectSyntax, Parallelism, StreamCoding,
+    StreamRoles, WriteMode, WriteOptions,
 };
+use tinker_pdf_cos::write::write_object;
+use tinker_pdf_cos::Name;
 use tinker_pdf_filters::{
     ascii_hex_encode, jpeg_encode, zlib_compress_at, JpegOptions, JpegSource, JpegSourceColour,
 };
@@ -804,6 +806,130 @@ fn an_update_compresses_by_role() {
         assert!(coded.iter().all(|role| *role == one), "{how}: {coded:?}");
         let has_one = there.values().any(|role| *role == one);
         assert_eq!(!coded.is_empty(), has_one, "{how}: some are coded");
+    }
+}
+
+/// Each object that the trailer of `doc` reaches, by number: as this engine
+/// spells it by default, and the bytes a stream is stored as.
+fn reached(doc: &Document) -> BTreeMap<u32, (Vec<u8>, Vec<u8>)> {
+    let cos = doc.cos();
+    let ends = [Name::ROOT, Name::INFO].into_iter();
+    let ends = ends.filter_map(|key| cos.trailer().get(key).cloned());
+    let mut within: Vec<Object> = ends.collect();
+    let mut found = BTreeMap::new();
+    while let Some(object) = within.pop() {
+        match object {
+            Object::Ref(at) if !found.contains_key(&at.num) => {
+                let object = cos.get(at).expect("an object");
+                let mut spelled = Vec::new();
+                write_object(&mut spelled, &object, cos.names_table());
+                let data = match object.as_stream() {
+                    Some(_) => cos.stream_raw(at).expect("its bytes"),
+                    None => Vec::new(),
+                };
+                found.insert(at.num, (spelled, data));
+                within.push(match object.as_dict() {
+                    Some(dict) => Object::Dict(dict.clone()),
+                    None => Object::clone(&object),
+                });
+            }
+            Object::Array(items) => within.extend(items),
+            Object::Dict(dict) => within.extend(dict.iter().map(|(_, value)| value.clone())),
+            _ => {}
+        }
+    }
+    found
+}
+
+/// Saves what `editor` returns, which shows what `source` does, by `options`,
+/// which are `how`, in each syntax: holds that every file has the objects of
+/// the first, and that the compact one is no longer than it. Answers how long
+/// each is, the default one first and the compact one last.
+#[track_caller]
+fn in_each_syntax(
+    source: &Source,
+    editor: impl Fn() -> DocumentEditor,
+    how: &str,
+    options: &WriteOptions,
+) -> [usize; 3] {
+    let every = [
+        ObjectSyntax::Plain,
+        ObjectSyntax::Pretty,
+        ObjectSyntax::Compact,
+    ];
+    let [plain, pretty, compact] = every.map(|syntax| {
+        let options = WriteOptions {
+            syntax,
+            ..options.clone()
+        };
+        let how = format!("{how}, {syntax:?}");
+        let (bytes, written) = source.saved_from(&mut editor(), &how, &options);
+        (bytes.len(), reached(&written))
+    });
+    let label = format!("{}, {how}", source.name);
+    assert!(
+        !plain.1.is_empty() && pretty.1 == plain.1,
+        "{label}: pretty"
+    );
+    assert!(compact.1 == plain.1, "{label}: compact");
+    assert!(compact.0 <= plain.0, "{label}: {} bytes", compact.0);
+    [plain.0, pretty.0, compact.0]
+}
+
+/// **A file for people to read and one in as few bytes as it takes are the
+/// document that one written by default is** ([`ObjectSyntax`]): the same
+/// objects, in every committed document; and in each layout, compressed, as
+/// text and in an update. The compact one is never longer.
+#[test]
+fn pretty_and_compact_syntax() {
+    let mut totals = [0; 3];
+    for name in committed() {
+        let source = Source::open(&name);
+        let editor = || source.doc.editor();
+        let lengths = in_each_syntax(&source, editor, "as it is", &WriteOptions::default());
+        let [plain, pretty, compact] = lengths;
+        assert!(compact < plain && plain < pretty, "{name}: {lengths:?}");
+        println!("{name}: {plain} bytes, pretty {pretty}, compact {compact}");
+        for (total, length) in totals.iter_mut().zip(lengths) {
+            *total += length;
+        }
+    }
+    println!("all of them, plain, pretty and compact: {totals:?}");
+
+    for name in SHAPED {
+        let source = Source::open(name);
+        for (layout, options) in layouts() {
+            let how = format!("{layout}, compressed");
+            in_each_syntax(&source, || source.doc.editor(), &how, &compressed(options));
+        }
+        let text = armoured(WriteOptions::default());
+        in_each_syntax(&source, || source.doc.editor(), "as text", &text);
+
+        let editor = || {
+            let mut editor = source.doc.editor();
+            for num in streams(&source.doc).into_keys() {
+                let at = ObjRef::new(num, 0);
+                let dict = editor.get(at).and_then(|object| object.as_dict().cloned());
+                assert!(editor.put_dict_stated(at, dict.expect("its dictionary")));
+            }
+            editor
+        };
+        let update = WriteOptions {
+            mode: WriteMode::Incremental,
+            ..compressed(WriteOptions::default())
+        };
+        in_each_syntax(&source, editor, "an update", &update);
+    }
+
+    let source = Source::open("testdata/form-fields.pdf");
+    let pretty = WriteOptions {
+        syntax: ObjectSyntax::Pretty,
+        ..WriteOptions::default()
+    };
+    let (bytes, _) = source.saved("to be read", &pretty);
+    let text = String::from_utf8_lossy(&bytes);
+    for has in [" 0 obj\n<<\n  /Type /Catalog\n", "\ntrailer\n<<\n  /"] {
+        assert!(text.contains(has), "{has:?}");
     }
 }
 

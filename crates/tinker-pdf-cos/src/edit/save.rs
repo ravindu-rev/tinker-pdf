@@ -329,8 +329,9 @@ impl DocumentEditor {
     /// [`WriteMode::Incremental`], whatever `options.mode` says — the same
     /// objects, the same trailer and the same inherited encryption, with
     /// [`WriteOptions::compress`], [`WriteOptions::undo_filters`],
-    /// [`WriteOptions::roles`], [`WriteOptions::armour`] and
-    /// [`WriteOptions::parallelism`] read as that save reads them.
+    /// [`WriteOptions::roles`], [`WriteOptions::syntax`],
+    /// [`WriteOptions::armour`] and [`WriteOptions::parallelism`] read as that
+    /// save reads them.
     ///
     /// Every offset in it counts from the document's start, so the document's
     /// bytes followed by these are that save, byte for byte; and nothing of
@@ -369,6 +370,7 @@ impl DocumentEditor {
                 names: self.doc.names_table(),
                 codings: write::Codings::of_an_update(options, self.doc.names_table()),
                 roles: parts.roles.as_ref(),
+                syntax: options.syntax,
                 crypt: cipher.as_ref().map(|c| c as &dyn write::ObjectCipher),
                 enclosing: write::Enclosing::of_an_update(&self.doc),
                 lookup: self,
@@ -399,6 +401,8 @@ impl DocumentEditor {
             names,
             codings: write::Codings::of_a_stream(options, names),
             roles: None,
+            syntax: options.syntax,
+            plainly: None,
             enclosing,
             lookup: self,
             passes: write::Passes::counting(self.work.as_deref()),
@@ -512,6 +516,7 @@ impl DocumentEditor {
                         names: self.doc.names_table(),
                         codings: write::Codings::of_an_update(options, self.doc.names_table()),
                         roles: parts.roles.as_ref(),
+                        syntax: options.syntax,
                         crypt: cipher.as_ref().map(|c| c as &dyn write::ObjectCipher),
                         enclosing: write::Enclosing::of_an_update(&self.doc),
                         lookup: self,

@@ -144,6 +144,7 @@ impl DocumentEditor {
             names: self.doc.names_table(),
             codings: write::Codings::of_an_update(options, self.doc.names_table()),
             roles: parts.roles.as_ref(),
+            syntax: options.syntax,
             crypt: cipher.as_ref().map(|c| c as &dyn write::ObjectCipher),
             enclosing: write::Enclosing::of_an_update(&self.doc),
             lookup: settled,
@@ -156,7 +157,7 @@ impl DocumentEditor {
             num: signature_ref.num,
             version: settled.text_version(),
             crypt: plan.crypt,
-            speller: plan.speller(),
+            speller: plan.making().speller(),
         };
         let reserved = reserved(parts.trailer.get_ref(Name::ROOT), &writing);
         let (mut out, placeholder) = write::incremental_update_reserving(
