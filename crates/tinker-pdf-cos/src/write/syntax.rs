@@ -2,9 +2,10 @@
 //! dictionaries, how closely a real is stated, and the white space between
 //! one token and the next.
 
+use super::chain::Lookup;
 use super::metadata::StatedObjects;
 use crate::name::{Name, NameTable};
-use crate::object::{Dict, Object, PdfString};
+use crate::object::{Dict, ObjRef, Object, PdfString};
 
 /// How a save lays out the text of its objects
 /// ([`WriteOptions::syntax`](super::WriteOptions::syntax)). Each way reads back
@@ -43,6 +44,9 @@ pub(crate) struct Speller<'a> {
     pub(crate) spelling: Spelling,
     /// The dictionaries that are spelled as they were, by number.
     pub(crate) stated: Option<&'a StatedObjects>,
+    /// What knows the generation each object is at in the file. A reference is spelled as
+    /// it is where nothing does.
+    pub(crate) lookup: Option<&'a dyn Lookup>,
 }
 
 impl<'a> Speller<'a> {
@@ -52,7 +56,18 @@ impl<'a> Speller<'a> {
             names,
             spelling: Spelling::default(),
             stated: None,
+            lookup: None,
         }
+    }
+
+    /// The generation that a reference `r` states in the file.
+    pub(crate) fn generation(self, r: ObjRef) -> u16 {
+        self.lookup.map_or(r.gen, |lookup| lookup.generation(r))
+    }
+
+    /// The reference that object `num` of the file is written under.
+    pub(crate) fn at(self, num: u32) -> ObjRef {
+        ObjRef::new(num, self.generation(ObjRef::new(num, 0)))
     }
 
     /// Writes one object.
@@ -65,8 +80,27 @@ impl<'a> Speller<'a> {
     /// and spelled as the rest are where not.
     pub(crate) fn numbered(self, out: &mut Vec<u8>, num: u32, object: &Object) {
         match self.stated.and_then(|stated| stated.get(&num)) {
-            Some(stated) if stated.object == *object => out.extend_from_slice(&stated.text),
+            Some(stated) if stated.object == *object && self.refers_so(object, 0) => {
+                out.extend_from_slice(&stated.text);
+            }
             _ => self.object(out, object),
+        }
+    }
+
+    /// Whether every reference in `object`, which is `depth` deep, states the generation
+    /// that it has to in the file.
+    fn refers_so(self, object: &Object, depth: u32) -> bool {
+        if depth > crate::limits::MAX_NEST_DEPTH {
+            return false;
+        }
+        let so = |object: &Object| self.refers_so(object, depth + 1);
+        let of_dict = |dict: &Dict| dict.iter().all(|(_, value)| so(value));
+        match object {
+            Object::Ref(r) => self.generation(*r) == r.gen,
+            Object::Array(items) => items.iter().all(so),
+            Object::Dict(dict) => of_dict(dict),
+            Object::Stream(stream) => of_dict(&stream.dict),
+            _ => true,
         }
     }
 
@@ -444,7 +478,8 @@ impl Speller<'_> {
             Object::String(s) => write_string(out, s),
             Object::Name(n) => self.name(out, *n),
             Object::Ref(r) => {
-                out.extend_from_slice(format!("{} {} R", r.num, r.gen).as_bytes());
+                let gen = self.generation(*r);
+                out.extend_from_slice(format!("{} {gen} R", r.num).as_bytes());
             }
             Object::Array(items) => {
                 out.push(b'[');

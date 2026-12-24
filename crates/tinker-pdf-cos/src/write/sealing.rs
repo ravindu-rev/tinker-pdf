@@ -5,7 +5,7 @@ use tinker_pdf_crypto::aes::Aes;
 
 use super::{Encryption, WriteOptions};
 use crate::name::{Name, NameTable};
-use crate::object::{Dict, Object, PdfString};
+use crate::object::{Dict, ObjRef, Object, PdfString};
 use crate::work::{Counter, Work};
 
 /// Encrypts strings and streams on the way out (7.6.2).
@@ -65,36 +65,40 @@ impl StreamCipher {
 /// encryption of a file that already exists, because an incremental update
 /// appends into one whose `/Encrypt` still stands and does not get to choose
 /// at all — it must speak RC4 to an RC4 file (7.6.2).
+///
+/// What is sealed is so for the object that has it, which each is told as `at`:
+/// 7.6.2 has an object's key be of its number and its generation.
 pub trait ObjectCipher {
-    /// Encrypts a stream belonging to object `num`.
-    fn encrypt_stream(&self, data: &[u8], num: u32) -> Vec<u8>;
-    /// A copy of `object` with every string inside it encrypted.
-    fn encrypt_strings(&self, object: &Object, num: u32) -> Object;
-    /// Encrypts several streams, each `(data, num)`, giving each the bytes
+    /// Encrypts the data of the stream that `at` names.
+    fn encrypt_stream(&self, data: &[u8], at: ObjRef) -> Vec<u8>;
+    /// A copy of `object`, which `at` names, with every string inside it
+    /// encrypted.
+    fn encrypt_strings(&self, object: &Object, at: ObjRef) -> Object;
+    /// Encrypts several streams, each `(data, at)`, giving each the bytes
     /// [`ObjectCipher::encrypt_stream`] gives it alone, in the order given;
     /// a cipher that seals them side by side through the AES core counts
     /// the passes it ran into `work` ([`crate::Stats::stream_seal_passes`]).
     /// An object at a time, counting nothing, unless the cipher says
     /// otherwise.
-    fn encrypt_streams(&self, streams: &[(&[u8], u32)], work: Option<&Work>) -> Vec<Vec<u8>> {
+    fn encrypt_streams(&self, streams: &[(&[u8], ObjRef)], work: Option<&Work>) -> Vec<Vec<u8>> {
         let _ = work;
         streams
             .iter()
-            .map(|&(data, num)| self.encrypt_stream(data, num))
+            .map(|&(data, at)| self.encrypt_stream(data, at))
             .collect()
     }
 }
 
 impl ObjectCipher for StreamCipher {
-    fn encrypt_stream(&self, data: &[u8], num: u32) -> Vec<u8> {
-        self.seal_stream(data, num)
+    fn encrypt_stream(&self, data: &[u8], at: ObjRef) -> Vec<u8> {
+        self.seal_stream(data, at.num)
     }
 
-    fn encrypt_strings(&self, object: &Object, num: u32) -> Object {
+    fn encrypt_strings(&self, object: &Object, at: ObjRef) -> Object {
         let mut counter = 1u32;
         walk_strings(object, &mut counter, &mut |bytes, nonce| {
             self.aes
-                .cbc_encrypt_with_iv_prefix(&self.iv_for(num, nonce), bytes)
+                .cbc_encrypt_with_iv_prefix(&self.iv_for(at.num, nonce), bytes)
         })
     }
 
@@ -102,10 +106,10 @@ impl ObjectCipher for StreamCipher {
     /// IV, through the one expanded key, a chain a lane
     /// ([`Aes::cbc_encrypt_side_by_side`]); a lone stream is a chain alone,
     /// the single-chain path's pass of one word a block.
-    fn encrypt_streams(&self, streams: &[(&[u8], u32)], work: Option<&Work>) -> Vec<Vec<u8>> {
+    fn encrypt_streams(&self, streams: &[(&[u8], ObjRef)], work: Option<&Work>) -> Vec<Vec<u8>> {
         let chains: Vec<([u8; 16], &[u8])> = streams
             .iter()
-            .map(|&(data, num)| (self.iv_for(num, 0), data))
+            .map(|&(data, at)| (self.iv_for(at.num, 0), data))
             .collect();
         let sealed = self.aes.cbc_encrypt_side_by_side(&chains);
         if let Some(work) = work {
@@ -122,27 +126,23 @@ pub struct InheritedCipher<'a> {
 }
 
 impl ObjectCipher for InheritedCipher<'_> {
-    fn encrypt_stream(&self, data: &[u8], num: u32) -> Vec<u8> {
-        // Generation zero: `write_entry` writes every object as `num 0 obj`,
-        // and 7.6.2's per-object key is salted with the generation it is
-        // written under.
-        self.key.encrypt_stream(num, 0, data)
+    fn encrypt_stream(&self, data: &[u8], at: ObjRef) -> Vec<u8> {
+        self.key.encrypt_stream(at.num, at.gen, data)
     }
 
-    fn encrypt_strings(&self, object: &Object, num: u32) -> Object {
+    fn encrypt_strings(&self, object: &Object, at: ObjRef) -> Object {
         let mut counter = 1u32;
         walk_strings(object, &mut counter, &mut |bytes, nonce| {
-            self.key.encrypt_string(num, 0, nonce, bytes)
+            self.key.encrypt_string(at.num, at.gen, nonce, bytes)
         })
     }
 
     /// Side by side where the file's method is `/AESV3`, whose key is the
     /// file's own; an object at a time under RC4 and `/AESV2`, which key each
-    /// object apart (`FileKey::encrypt_streams`). Generation zero, as
-    /// [`ObjectCipher::encrypt_stream`]'s.
-    fn encrypt_streams(&self, streams: &[(&[u8], u32)], work: Option<&Work>) -> Vec<Vec<u8>> {
-        let streams: Vec<(u32, u16, &[u8])> =
-            streams.iter().map(|&(data, num)| (num, 0, data)).collect();
+    /// object apart (`FileKey::encrypt_streams`).
+    fn encrypt_streams(&self, streams: &[(&[u8], ObjRef)], work: Option<&Work>) -> Vec<Vec<u8>> {
+        let streams = streams.iter().map(|&(data, at)| (at.num, at.gen, data));
+        let streams: Vec<(u32, u16, &[u8])> = streams.collect();
         let sealed = self.key.encrypt_streams(&streams);
         if let Some(work) = work {
             work.add(Counter::StreamSealPasses, sealed.passes);

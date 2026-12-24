@@ -9,7 +9,7 @@ use super::undo::{KeptFilters, Undoing};
 use super::{ObjectSet, StreamData, Written};
 use crate::edit::DocumentEditor;
 use crate::name::{Name, NameTable};
-use crate::object::{Dict, Object};
+use crate::object::{Dict, ObjRef, Object};
 use crate::resolve::Resolve;
 use crate::CosDocument;
 
@@ -32,15 +32,21 @@ impl Deref for Looked<'_> {
     }
 }
 
-/// Where a write finds what the dictionary of a stream refers to. Nothing it finds is a
-/// copy, since a list of filters that is an object of its own is read for every stream
-/// that names it, on whichever thread codes it.
+/// Where a write finds what its objects refer to: the entries of a stream's dictionary,
+/// and the generation of whatever is referred to. Nothing it finds is a copy, since a list
+/// of filters that is an object of its own is read for every stream that names it, on
+/// whichever thread codes it.
 pub(crate) trait Lookup: Sync {
     /// `object`, followed where it is a reference: null for one there is nothing of.
     fn look<'a>(&'a self, object: &'a Object) -> Looked<'a>;
+
+    /// The generation that the object `r` names is at in the file that is written, which a
+    /// reference to it has to state (7.3.10).
+    fn generation(&self, r: ObjRef) -> u16;
 }
 
-/// What the write writes. A stream among it has no value of its own to give, and is null.
+/// What the write writes. A stream among it has no value of its own to give, and is null,
+/// and every number is at generation zero, as in a file that has replaced none (7.5.4).
 impl Lookup for ObjectSet {
     fn look<'a>(&'a self, object: &'a Object) -> Looked<'a> {
         const NULL: &Object = &Object::Null;
@@ -56,14 +62,26 @@ impl Lookup for ObjectSet {
         }
         Looked::Held(NULL)
     }
+
+    fn generation(&self, _: ObjRef) -> u16 {
+        0
+    }
 }
 
-/// What the document has, changed or not.
+/// What the document has, changed or not, each at the generation it had: an update writes
+/// an object again under the reference that what it leaves alone has to it (7.5.6).
 impl Lookup for DocumentEditor {
     fn look<'a>(&'a self, object: &'a Object) -> Looked<'a> {
         match object {
             Object::Ref(_) => Looked::Shared(self.resolve(object)),
             direct => Looked::Held(direct),
+        }
+    }
+
+    fn generation(&self, r: ObjRef) -> u16 {
+        match self.document().generation(r.num) {
+            0 => r.gen,
+            at => at,
         }
     }
 }

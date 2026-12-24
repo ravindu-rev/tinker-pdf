@@ -229,9 +229,8 @@ pub(super) struct ClassicRow {
 }
 
 /// [`write_classic_xref`] over rows in ascending number order, each stating
-/// its own generation: an object this writer serialises is generation zero,
-/// and one an update leaves where it lies keeps the generation its header
-/// gives ([`Standing`]).
+/// the generation its object's header gives, whether the update writes that
+/// ([`Speller::at`]) or leaves it where it lies ([`Standing`]).
 pub(super) fn write_classic_rows(out: &mut Vec<u8>, offsets: &[ClassicRow]) {
     out.extend_from_slice(b"xref\n");
 

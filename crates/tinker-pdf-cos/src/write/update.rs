@@ -6,7 +6,7 @@ use tinker_pdf_pool::Parallelism;
 use super::chain::{Enclosing, Lookup};
 use super::ready::{write_entries, Making, Passes, Serialising};
 use super::syntax::ObjectSyntax;
-use super::xref::{write_classic_rows, write_classic_xref, ClassicRow};
+use super::xref::{write_classic_rows, ClassicRow};
 use super::{
     with_identifier, Codings, FileIdentifier, Metadata, ObjectCipher, ObjectSet, Roles,
     WriteOptions, Written,
@@ -338,29 +338,27 @@ pub(crate) fn update_section_reserving(
     }
 
     let xref_at = at(&out);
-    if plan.standing.is_empty() {
-        write_classic_xref(&mut out, &offsets);
-    } else {
+    let mut rows: Vec<ClassicRow> = offsets
+        .iter()
+        .map(|&(num, offset)| ClassicRow {
+            num,
+            offset,
+            gen: speller.at(num).gen,
+        })
+        .collect();
+    if !plan.standing.is_empty() {
         // The rows of what the section writes and of what it leaves where it
         // lies, in one ascending run: the written row first where a caller
         // names a number twice, since the section's own copy is the newest.
-        let mut rows: Vec<ClassicRow> = offsets
-            .iter()
-            .map(|&(num, offset)| ClassicRow {
-                num,
-                offset,
-                gen: 0,
-            })
-            .chain(plan.standing.iter().map(|standing| ClassicRow {
-                num: standing.num,
-                offset: standing.offset,
-                gen: standing.gen,
-            }))
-            .collect();
+        rows.extend(plan.standing.iter().map(|standing| ClassicRow {
+            num: standing.num,
+            offset: standing.offset,
+            gen: standing.gen,
+        }));
         crate::sort::by_key(&mut rows, |row| row.num);
         rows.dedup_by_key(|row| row.num);
-        write_classic_rows(&mut out, &rows);
     }
+    write_classic_rows(&mut out, &rows);
 
     // 14.4: an update keeps the document's permanent identifier and moves the
     // second string, so a reader can tell two revisions of one document from

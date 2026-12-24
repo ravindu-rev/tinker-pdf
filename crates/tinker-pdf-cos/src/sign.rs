@@ -707,7 +707,7 @@ impl Draft {
         let (places, strings): (Vec<usize>, Vec<Object>) = self.strings.into_iter().unzip();
         let strings = Object::Array(strings);
         let strings = match writing.crypt {
-            Some(cipher) => cipher.encrypt_strings(&strings, writing.num),
+            Some(cipher) => cipher.encrypt_strings(&strings, ObjRef::new(writing.num, 0)),
             None => strings,
         };
         let mut out = Vec::with_capacity(self.bytes.len());
@@ -1057,10 +1057,11 @@ mod tests {
         /// Writes each string as its number and its length.
         struct Counted;
         impl ObjectCipher for Counted {
-            fn encrypt_stream(&self, data: &[u8], _: u32) -> Vec<u8> {
+            fn encrypt_stream(&self, data: &[u8], _: ObjRef) -> Vec<u8> {
                 data.to_vec()
             }
-            fn encrypt_strings(&self, object: &Object, num: u32) -> Object {
+            fn encrypt_strings(&self, object: &Object, at: ObjRef) -> Object {
+                let num = at.num;
                 let strings = object.as_array().unwrap_or(&[]).iter().enumerate();
                 let counted = strings.map(|(at, string)| {
                     let len = string.as_string().map_or(0, |text| text.bytes.len());

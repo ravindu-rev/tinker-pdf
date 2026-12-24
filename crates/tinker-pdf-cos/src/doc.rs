@@ -1877,6 +1877,16 @@ impl CosDocument {
         self.merged_xref().get(num)
     }
 
+    /// The generation that object `num` is at (7.3.10): what its header states where
+    /// that has been read, and what its row does where not. Zero for one in an object
+    /// stream (7.5.7) and for a number that is in no use.
+    pub(crate) fn generation(&self, num: u32) -> u16 {
+        match self.entry(num) {
+            Some(XrefEntry::Offset { gen, .. }) => gen,
+            _ => 0,
+        }
+    }
+
     /// Annex F's hint tables, unpacked at most once.
     ///
     /// Not at open: page one is reached through `/O` and the first-page

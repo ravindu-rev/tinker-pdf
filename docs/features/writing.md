@@ -53,7 +53,9 @@ out the objects that nothing in the document leads to
 is not serialized is what the source was written in: its object streams
 (7.5.7) and cross-reference streams (7.5.8) hold everything that lay in them
 as it was before any edit, and a rewrite has none of them
-(`edit::tests::a_rewrite_leaves_the_containers_of_its_file_behind`). The
+(`edit::tests::a_rewrite_leaves_the_containers_of_its_file_behind`). Every
+object is at generation zero, whatever it was at, and a reference to it says so
+(7.3.10). The
 cross-reference is a classic
 table (7.5.4) with contiguous subsections and exactly-twenty-byte entries;
 with `object_streams` on, eligible non-stream objects pack into an
@@ -88,7 +90,11 @@ about itself, and is copied through.
 byte — asserted by tests, not assumed — with the appended section opening
 on its own newline (7.5.6). Only the changed objects are written, followed
 by a classic cross-reference section covering exactly them, so the table
-stays small. An update of nothing is a section that changes nothing, but for
+stays small. Each is written at the generation the document has it at, which
+is what everything that did not change refers to it by, and its row, the
+references of the other changed objects and the key it is sealed with where
+that is one of its own (7.6.2) have it at the same (`tests/generations.rs`).
+An update of nothing is a section that changes nothing, but for
 one of a document rolled back to a revision, which is the revision's bytes
 ([editing](editing.md)). `/Prev` names the previous cross-reference *section's*
 offset (7.5.5 Table 15). A document the repair scanner rebuilt has no section that

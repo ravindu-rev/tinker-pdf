@@ -544,8 +544,10 @@ impl Plan {
         let stated = making
             .metadata
             .map(|metadata| metadata.renumbered(&mapping));
+        // What is renumbered refers to every object at generation zero.
         let speller = Speller {
             stated: stated.as_ref(),
+            lookup: None,
             ..making.speller()
         };
 
@@ -617,8 +619,8 @@ impl Plan {
             for (old, section) in placed.by_ref().take(made.len()) {
                 now.push((*mapping.get(old)?, *section));
             }
-            let numbers = now.iter().map(|(number, _)| *number);
-            let sealed = crate::write::seal_window(numbers, &made, cipher, passes.work);
+            let at = now.iter().map(|(number, _)| speller.at(*number));
+            let sealed = crate::write::seal_window(at, &made, cipher, passes.work);
             for (((number, section), made), sealed) in now.into_iter().zip(made).zip(sealed) {
                 let mut bytes = Vec::new();
                 let spared = match made {

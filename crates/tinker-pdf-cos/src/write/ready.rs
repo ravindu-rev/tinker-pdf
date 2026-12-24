@@ -16,7 +16,7 @@ use super::undo::{Kept, KeptFilters, Undoing, Undone};
 use super::{ObjectCipher, StreamData, Written};
 use crate::limits;
 use crate::name::{Name, NameTable};
-use crate::object::{Dict, Object};
+use crate::object::{Dict, ObjRef, Object};
 use crate::work::Work;
 
 /// Compresses a stream's data and records the filter, when asked and when it
@@ -180,7 +180,7 @@ pub(crate) struct Making<'a> {
     pub(crate) plainly: Option<&'a BTreeMap<u32, Written>>,
     /// What the file they go into says of their encryption.
     pub(crate) enclosing: Enclosing,
-    /// Where a stream's dictionary finds what it refers to.
+    /// Where an object finds what it refers to.
     pub(crate) lookup: &'a dyn Lookup,
     /// What the save has done before them.
     pub(crate) passes: Passes<'a>,
@@ -220,6 +220,7 @@ impl<'a> Making<'a> {
                 ascii: self.armours(),
             },
             stated: self.metadata.map(|metadata| metadata.stated),
+            lookup: Some(self.lookup),
         }
     }
 }
@@ -648,7 +649,7 @@ pub(super) fn write_entries(
         any |= made.iter().any(Ready::is_extended);
         let (now, later) = rest.split_at(made.len().min(rest.len()));
         let sealed = seal_window(
-            now.iter().map(|(num, _)| *num),
+            now.iter().map(|(num, _)| how.speller.at(*num)),
             &made,
             how.crypt,
             making.passes.work,
@@ -704,11 +705,11 @@ pub(crate) fn window_len<'a>(entries: impl Iterator<Item = &'a Written>, window:
 /// The bytes each object of a window is written with where it is a stream,
 /// the window's streams sealed together by `crypt`
 /// ([`ObjectCipher::encrypt_streams`]), which counts what it ran into `work`:
-/// `numbers` are the window's object numbers and `made` its objects made
-/// ready. `None` for an object that is no stream and for one that stays in the
-/// clear, and for every object where nothing seals.
+/// `at` are the references the window's objects are written under and `made`
+/// the objects made ready. `None` for an object that is no stream and for one
+/// that stays in the clear, and for every object where nothing seals.
 pub(crate) fn seal_window(
-    numbers: impl Iterator<Item = u32>,
+    at: impl Iterator<Item = ObjRef>,
     made: &[Ready<'_>],
     crypt: Option<&dyn ObjectCipher>,
     work: Option<&Work>,
@@ -716,11 +717,11 @@ pub(crate) fn seal_window(
     let Some(cipher) = crypt else {
         return made.iter().map(|_| None).collect();
     };
-    let streams: Vec<(&[u8], u32)> = numbers
+    let streams: Vec<(&[u8], ObjRef)> = at
         .zip(made)
-        .filter_map(|(num, made)| match made {
+        .filter_map(|(at, made)| match made {
             Ready::Stream(stream) if stream.clear == Clear::Nothing => {
-                Some((stream.data.as_slice(), num))
+                Some((stream.data.as_slice(), at))
             }
             _ => None,
         })
@@ -765,14 +766,15 @@ pub(crate) fn write_ready(
     crypt: Option<&dyn ObjectCipher>,
     sealed: Option<Vec<u8>>,
 ) {
-    out.extend_from_slice(format!("{num} 0 obj\n").as_bytes());
+    let at = speller.at(num);
+    out.extend_from_slice(format!("{num} {} obj\n", at.gen).as_bytes());
     match entry {
         Ready::Object(object) => match crypt {
             // 7.6.2: every string in the file is encrypted too, not only the
             // streams. Leaving them in the clear puts titles, form values and
             // annotation contents in plain sight inside a file that claims to
             // be encrypted.
-            Some(cipher) => speller.object(out, &cipher.encrypt_strings(object, num)),
+            Some(cipher) => speller.object(out, &cipher.encrypt_strings(object, at)),
             None => speller.numbered(out, num, object),
         },
         Ready::Stream(ReadyStream {
@@ -787,9 +789,7 @@ pub(crate) fn write_ready(
             // so it wraps the compressed bytes rather than the other way round.
             let data = match (sealed, crypt) {
                 (Some(sealed), _) => sealed,
-                (None, Some(cipher)) if clear == Clear::Nothing => {
-                    cipher.encrypt_stream(&data, num)
-                }
+                (None, Some(cipher)) if clear == Clear::Nothing => cipher.encrypt_stream(&data, at),
                 (None, _) => data,
             };
             dict.insert(Name::LENGTH, Object::Int(data.len() as i64));
@@ -803,7 +803,7 @@ pub(crate) fn write_ready(
                 // so its strings take the object's string nonces, which start
                 // above the stream's own.
                 Some(cipher) => {
-                    speller.object(out, &cipher.encrypt_strings(&Object::Dict(dict), num));
+                    speller.object(out, &cipher.encrypt_strings(&Object::Dict(dict), at));
                 }
                 None => speller.numbered(out, num, &Object::Dict(dict)),
             }
@@ -818,7 +818,6 @@ pub(crate) fn write_ready(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::object::ObjRef;
     use tinker_pdf_filters::{DeflateLevel, Warning};
 
     use crate::write::{

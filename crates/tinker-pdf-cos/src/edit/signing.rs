@@ -161,7 +161,9 @@ impl DocumentEditor {
             crypt: plan.crypt,
             speller: plan.making().speller(),
         };
-        let reserved = reserved(parts.trailer.get_ref(Name::ROOT), &writing);
+        let root = parts.trailer.get_ref(Name::ROOT);
+        let root = root.map(|root| ObjRef::new(root.num, writing.speller.generation(root)));
+        let reserved = reserved(root, &writing);
         let (mut out, placeholder) = write::incremental_update_reserving(
             self.doc.bytes(),
             &parts.set,
