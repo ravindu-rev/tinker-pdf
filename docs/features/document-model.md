@@ -246,7 +246,10 @@ put in the place of the old (`a_transition_is_read_as_the_table_has_it`).
 
 **Actions and links.** `/GoTo`, `/GoToR`, `/URI`, `/Named` and `/Launch`
 (12.6.4) are read as data; anything else is preserved as `Action::Other`
-with its `/S` subtype rather than discarded. `Page::links()` reads
+with its `/S` subtype rather than discarded. The file of a `/GoToR` or a
+`/Launch` is the bytes its specification has under `/F`, or under the first of
+the other keys a name may be under (`the_file_of_an_action_is_named_by_any_key_there_is`).
+`Page::links()` reads
 `/Subtype /Link` annotations only (12.5.6.5), in `/Annots` order, each with
 its ordered `/Rect` and resolved target — and a link carrying neither
 `/Dest` nor a usable `/A` is kept with `target: None`, because a reader

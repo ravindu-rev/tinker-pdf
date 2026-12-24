@@ -194,9 +194,12 @@ impl Links {
             self.past.get_mut().insert(page);
             return None;
         }
-        let Some(action) = resolver.link_target(annotation) else {
+        let Some(mut action) = resolver.link_target(annotation) else {
             return Some(None);
         };
+        if let Action::GoToR { file, .. } = &mut action {
+            *file = resolver.file_in_unicode(annotation).or(file.take());
+        }
         let bytes = action.copied();
         if !self.copies(bytes, page) {
             return None;

@@ -3225,6 +3225,7 @@ fn links_mark_exactly_their_characters() {
                 (".", None),
             ],
         )],
+        vec![(98, vec![("Of ", None), ("a third", Some(12)), (".", None)])],
     ];
     let links = [
         to("https://example.com/a?b=c&d"),
@@ -3239,6 +3240,9 @@ fn links_mark_exactly_their_characters() {
         format!("/F 2 {}", to("https://example.com/hidden")),
         to("https://example.com/none"),
         "/Dest (missing)".into(),
+        "/A << /S /GoToR /F << /Type /Filespec /F (?.pdf) /UF <FEFF0431002E007000640066> >> \
+         /D (there) >>"
+            .into(),
     ];
     let others = [
         (
@@ -3253,6 +3257,7 @@ fn links_mark_exactly_their_characters() {
         p By [its URI](https://example.com/a?b=c&d), a [page](page 1), a [name](page 1 "chapter") or [an old](page 0 "old") one.
         p One over [the end of a line](https://example.com/over), and half a w[or](https://example.com/é%FF)d.
         p Of [two](other.pdf page 4) [files](b.pdf "there"), or of none and not seen.
+        p Of [a third](б.pdf "there").
         page 1
         "#;
     let warnings = [

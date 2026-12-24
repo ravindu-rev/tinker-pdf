@@ -8,6 +8,7 @@
 //! never conflates them, in either direction (ruling 6).
 
 use crate::doc::CosDocument;
+use crate::embedded::FILE_KEYS;
 use crate::limits;
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object, PdfString};
@@ -95,7 +96,8 @@ pub enum Action {
     GoTo(Destination),
     /// `/GoToR`: a destination in another file.
     GoToR {
-        /// The target file, as the file specification gave it.
+        /// The target file, as the file specification gave it: the bytes of its
+        /// `/F`, or of the first other key it has a name under.
         file: Option<Vec<u8>>,
         /// The destination within that file.
         dest: Option<Destination>,
@@ -400,16 +402,44 @@ impl<'d> Resolver<'d> {
         }
     }
 
-    /// 7.11.3: a file specification is a string, or a dictionary with the
-    /// string under `/F` (and platform-specific variants this ignores).
+    /// 7.11.3: a file specification is a string, or a dictionary with the string under
+    /// `/F` or, where it has none there, under the first of the other keys a name is
+    /// under ([`FILE_KEYS`]).
     fn file_spec(&self, dict: &Dict) -> Option<Vec<u8>> {
-        let value = self.doc.resolve_key(dict, self.f);
-        if let Some(s) = value.as_string() {
-            return Some(s.bytes.clone());
-        }
-        let inner = value.as_dict()?;
-        let f = self.doc.resolve_key(inner, self.f);
-        f.as_string().map(|s| s.bytes.clone())
+        let of = |dict: &Dict, key: Name| {
+            behind(self.doc, dict.get(key)?, |value| {
+                value.as_string().map(|text| text.bytes.clone())
+            })
+        };
+        of(dict, self.f).or_else(|| {
+            behind(self.doc, dict.get(self.f)?, |value| {
+                let inner = value.as_dict()?;
+                let others = FILE_KEYS.iter().map(|key| self.doc.intern(key));
+                std::iter::once(self.f)
+                    .chain(others)
+                    .find_map(|key| of(inner, key))
+            })
+        })
+    }
+
+    /// The name in Unicode (`/UF`, 7.11.3) of the file that the action of `annotation`
+    /// is about, for whoever shows it as text: its `/F` may only stand in for that.
+    /// `None` where the specification has none, or is read by a file system of its own
+    /// (`/FS`).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn file_in_unicode(&self, annotation: &Dict) -> Option<Vec<u8>> {
+        behind(self.doc, annotation.get(self.a)?, |action| {
+            behind(self.doc, action.as_dict()?.get(self.f)?, |value| {
+                let dict = value.as_dict()?;
+                if dict.contains_key(self.doc.intern(b"FS")) {
+                    return None;
+                }
+                behind(self.doc, dict.get(self.doc.intern(b"UF"))?, |name| {
+                    name.as_string().map(|text| text.bytes.clone())
+                })
+            })
+        })
     }
 
     /// What a link annotation does (12.5.6.5): goes where its `/Dest` says, or
@@ -836,6 +866,39 @@ mod link_tests {
                 kind: expected,
             };
             assert_eq!(resolver.destination(value), Some(read), "{view}");
+        }
+    }
+
+    /// 7.11.3: the file an action is about is named by a string or by any key of a
+    /// dictionary that a name may be under, and what shows it as text has the name in
+    /// Unicode, where the entries are not for another file system to read.
+    #[test]
+    fn the_file_of_an_action_is_named_by_any_key_there_is() {
+        let doc = form_doc("", &["(own.pdf)", "<< /UF 4 0 R >>"]);
+        let resolver = Resolver::new(&doc);
+        for (specification, name, unicode) in [
+            ("(a.pdf)", Some("a.pdf"), None),
+            ("4 0 R", Some("own.pdf"), None),
+            ("<< /F (a.pdf) >>", Some("a.pdf"), None),
+            ("<< /F (a.pdf) /UF (b.pdf) >>", Some("a.pdf"), Some("b.pdf")),
+            ("5 0 R", Some("own.pdf"), Some("own.pdf")),
+            ("<< /Unix (c.pdf) /F 9 >>", Some("c.pdf"), None),
+            ("<< /FS /URL /F (d) /UF (e) >>", Some("d"), None),
+            ("<< /Desc (none) >>", None, None),
+            ("9", None, None),
+        ] {
+            let link = parsed(
+                &doc,
+                &format!("<< /A << /S /GoToR /F {specification} >> >>"),
+            );
+            let bytes = |name: Option<&str>| name.map(|name| name.as_bytes().to_vec());
+            let read = Action::GoToR {
+                file: bytes(name),
+                dest: None,
+            };
+            assert_eq!(resolver.link_target(&link), Some(read), "{specification}");
+            let shown = resolver.file_in_unicode(&link);
+            assert_eq!(shown, bytes(unicode), "{specification}");
         }
     }
 
