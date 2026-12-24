@@ -599,7 +599,7 @@ pub struct Applied {
 pub struct Edited {
     /// What was written.
     pub applied: Applied,
-    /// What of the text given is not shown in the font of its run, in the order the
+    /// What of the text given is shown in a font that was added for it, in the order the
     /// page draws it.
     pub warnings: Vec<FaceWarning>,
 }

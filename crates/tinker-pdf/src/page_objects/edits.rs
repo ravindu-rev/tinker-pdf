@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use tinker_pdf_shape::bidi::BaseDirection;
 
 use super::carry::{Known, Stream};
-use super::cuts::{Item, Items, Puts};
+use super::cuts::{Item, Puts};
 use super::hosts::{at_home, Hosts, Standing};
 use super::paragraph::Found;
 use super::plan::{Plans, Wanted};
@@ -96,9 +96,9 @@ pub enum WhichParagraph {
 /// the two hold is refused with the lines that would stand outside, and so is one a clip of
 /// the page would cut.
 ///
-/// The characters a font lacks are found for it as
-/// [`apply_with_faces`](super::apply_with_faces) finds them, `faces` at hand, and
-/// [`Edited::warnings`] says what is shown in another font.
+/// What a run's font lacks for its words another font of the paragraph shows that is as
+/// heavy and as slanted. Else it is found as [`apply_with_faces`](super::apply_with_faces)
+/// finds it, `faces` at hand, and [`Edited::warnings`] says what is shown so.
 ///
 /// The whole list applies or none of it does, as [`apply`](super::apply)'s: `page` says
 /// what the page was, and one that has changed since is refused. Of two edits of one
@@ -221,7 +221,7 @@ fn planned<'e>(
         }
         let items = shown(run, own.glyphs.len(), of);
         let wanted = Wanted {
-            removed: items.list.is_empty(),
+            removed: items.is_empty(),
             ..Wanted::default()
         };
         let plan = plans.entry(path.to_vec()).or_default();
@@ -266,9 +266,6 @@ struct OfRun {
     glyphs: BTreeSet<usize>,
     /// What it shows in their place, one after another.
     items: Vec<Item>,
-    /// The size another font than its own is selected at for each run something of it is
-    /// set as.
-    sizes: BTreeMap<usize, f64>,
 }
 
 impl Around<'_> {
@@ -353,11 +350,6 @@ impl Around<'_> {
         }
         for (run, items) in way.hosted {
             let of = runs.entry(run).or_default();
-            let sizes = items.iter().filter_map(|(_, item)| {
-                let size = laid.sizes.get(&item.run)?;
-                Some((item.run, *size))
-            });
-            of.sizes = crate::sort::map(sizes);
             of.items = items.into_iter().map(|(_, item)| item).collect();
         }
         let glyphs = found.lines.iter().zip(&laid.glyphs);
@@ -393,30 +385,25 @@ impl OfRun {
 
 /// What the run at `run`, of `count` glyphs, shows as the paragraphs `of` have it: what each
 /// of them does where its first glyph was, and the glyphs that are of none where they are.
-fn shown(run: usize, count: usize, mut of: Vec<OfRun>) -> Items {
+fn shown(run: usize, count: usize, mut of: Vec<OfRun>) -> Vec<Item> {
     let owned = of.iter().enumerate();
     let owned = owned.flat_map(|(at, of)| of.glyphs.iter().map(move |glyph| (*glyph, at)));
     let owners: BTreeMap<usize, usize> = crate::sort::map(owned);
-    let mut out = Items::default();
-    let list = &mut out.list;
+    let mut out: Vec<Item> = Vec::new();
     let mut begun: BTreeSet<usize> = BTreeSet::new();
     for glyph in 0..count {
         let Some(owner) = owners.get(&glyph).copied() else {
             let own = Item::kept(run, glyph..glyph + 1, (0.0, 0.0));
-            match list.last_mut().filter(|last| last.goes_on(&own)) {
+            match out.last_mut().filter(|last| last.goes_on(&own)) {
                 Some(last) => last.extend(&own),
-                None => list.push(own),
+                None => out.push(own),
             }
             continue;
         };
         if begun.insert(owner) {
             let items = of.get_mut(owner).map(|of| std::mem::take(&mut of.items));
-            list.extend(items.unwrap_or_default());
+            out.extend(items.unwrap_or_default());
         }
-    }
-    // Of two paragraphs that set something as one run the first says how large.
-    for of in of.into_iter().rev() {
-        out.sizes.extend(of.sizes);
     }
     out
 }

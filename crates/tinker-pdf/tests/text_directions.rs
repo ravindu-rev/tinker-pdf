@@ -868,6 +868,26 @@ fn joined_letters_are_laid_out_from_the_right() {
     }
 }
 
+/// **A word of one script in a text of another is shown in the font the paragraph has for
+/// that**, with no face at hand: its letters joined as the font's program joins them.
+#[test]
+fn a_word_of_another_script_is_in_the_font_there_is_for_it() {
+    let text = |last: &str| {
+        arabic(&format!(
+            "THE HOUSE OF smith STANDS ON A HILL OVER THE TOWN, AND THE RIVER GOES BY IT ON \
+             THREE OF ITS SIDES. NOTHING OF IT HAS CHANGED SINCE IT CAME TO {last}"
+        ))
+    };
+    for (was, is) in [("jones", "ANNA"), ("ANNA", "jones")] {
+        let label = format!("{was} is {is}");
+        let document = typeset(&label, &broken(&text(was), 200.0));
+        let measure = box_of(&label, &document, &text(was)) + 1e-6;
+        let edited = reworded(&label, &document, &[(0, &text(is))]);
+        is_typeset(&label, &edited, &broken(&text(is), measure));
+        assert!(box_of(&label, &edited, &text(is)) <= measure, "{label}");
+    }
+}
+
 /// How wide the one paragraph of `document` is, which reads as `text` from right to left.
 #[track_caller]
 fn box_of(label: &str, document: &Document, text: &str) -> f64 {

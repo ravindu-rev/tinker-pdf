@@ -468,6 +468,10 @@ shows together, and then what is left of it.
    reader draws what it has for it. 9.7.4.3 gives a simple font no way down a column,
    so there the character is refused.
 
+A paragraph that is edited asks the other fonts it is drawn in as well: those as heavy
+and as slanted as the run's before the third of these, and the rest before the last
+([text-editing](text-editing.md), "The font a word is set in").
+
 **White space asks no face**, since there is nothing to draw. Of a kind the run's font
 has no code for it is shown by the font's space, and what comes after it stands as far
 on as its name has it wide (The Unicode Standard, 6.2, "Space Characters"): a thin space

@@ -42,8 +42,6 @@ pub(super) struct ReadBack<'r, 's> {
     pub(super) lines: &'r BTreeMap<usize, Line>,
     /// Those that are left as they were.
     pub(super) whole: &'r BTreeMap<usize, (usize, usize)>,
-    /// The size each run shows other fonts than its own at.
-    pub(super) sizes: &'r BTreeMap<usize, f64>,
     /// The sequences that do nothing but state a text, which each letter may do by itself.
     pub(super) plain: &'r BTreeMap<usize, usize>,
     /// Which glyphs of each run word spacing goes with (9.3.3), where that is known.
@@ -373,7 +371,6 @@ impl ReadBack<'_, '_> {
             e: from.e - text.rise * c + item.by.0,
             f: from.f - text.rise * d + item.by.1,
         };
-        let other = self.sizes.get(&item.run).copied().unwrap_or(text.size);
         let (glyphs, stated) = set.reads();
         let stated = if fed.is_stating { Vec::new() } else { stated };
         let mut stated = stated.into_iter().peekable();
@@ -383,12 +380,8 @@ impl ReadBack<'_, '_> {
             if let Some((_, text)) = stated.peek().filter(|(places, _)| places.start == at) {
                 fed.state(of, text);
             }
-            let size = if glyph.font.is_some() {
-                other
-            } else {
-                text.size
-            };
-            let rise = text.rise + glyph.rise * size;
+            let size = text.size * glyph.em;
+            let rise = text.rise + glyph.rise * text.size;
             let em = Matrix {
                 a: size * text.horizontal_scale,
                 b: 0.0,

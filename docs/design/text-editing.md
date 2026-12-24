@@ -317,12 +317,27 @@ feature, or the face it was cut from does; and else the first face at hand that 
 shows it. Where none has, the glyph for a line is shown, by the font's own code.
 
 **What is drawn as one is shown in one font.** The font shows all the glyphs of what is
-shaped together, or the next face does. A ligature that no code can be had for is shown
+shaped together, or the next one does. A ligature that no code can be had for is shown
 by its letters before another face is asked.
+
+**The other fonts of the paragraph are asked next.** A text may hold two languages, each
+in a font of its own, and a word of the one may be put in the place of a word of the
+other. What the font of a run does not show is asked of the other fonts the paragraph is
+drawn in, the one whose text is nearest first: of those as heavy and as slanted as the
+run's before any other face is, and of the rest only where no face at hand has it,
+before it is left to a font of names. So is a space, in a paragraph that shows any of
+its own. The word is of its run all the same, in its marked content, its order, its
+colour and its size; the font alone is another, selected as large as any other face is
+there, and nothing is told of it. In a column a mark is looked for as it stands there in
+all of them before it is shown as along a line. A paragraph has sixteen of its fonts
+asked at most. Text that is seen is not shown in the font of text that is not, nor by a
+code the document does not say the meaning of, a bullet's in a font of symbols, though a
+reader takes it for a letter (9.10.2).
 
 **What is missing is told.** `PageObjects::shaped` answers for a paragraph and a text
 the glyphs its fonts show it by, and exactly the characters they do not, so a host can
-ask for the face before it edits.
+ask for the face before it edits. One that only a font of another weight has is among
+those, since a face at hand comes before that.
 
 **Other faces** follow as ED-03 has them: those handed over, the stand-in of the
 build, its fallback faces by script, and a font of names. What is shown so is its own
@@ -372,10 +387,11 @@ stood beside, and what comes after one that begins the paragraph stays where it 
 Where nothing shows the spaces between the words, and their font has none, none is shown
 between the new ones either.
 
-**A hyphen is shown where a line ends in it.** A soft hyphen of the text takes up no room
-inside a line and shows nothing there. At a line's end it is shown by the font's own or by
-its `-`, in a sequence that states U+00AD (14.9.4), so that the text reads back as it was
-given. One the paragraph had where a line ended is gone with the end of that line.
+**A hyphen is shown where a line ends in it.** A soft hyphen of the text takes up no
+room inside a line and shows nothing there. At a line's end it is shown by the font's
+own or by its `-`, or by another font as what else the font lacks is, in a sequence that
+states U+00AD (14.9.4), so that the text reads back as it was given. One the paragraph
+had where a line ended is gone with the end of that line.
 
 **A justified line is filled by its word spaces**: each is as wide as the paragraph's
 word spacing and an equal share of what is left of the box. Ideographs have no space

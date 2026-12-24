@@ -11,7 +11,7 @@ use tinker_pdf_cos::{decode_text_string, Resolve};
 
 use super::carry::{scope_at, Carry, Drawn, Stream};
 use super::codes::Lacks;
-use super::cuts::{cut, laid, whole, Cut, Items};
+use super::cuts::{cut, laid, whole, Cut, Item};
 use super::parameters::{set_here, Parameter, Parameters};
 use super::placeholders::one_line;
 use super::remove::{displacement, spacings, write_displacement};
@@ -47,7 +47,7 @@ pub(super) struct Words {
     /// rest stay as they are: asked for by itself.
     pub(super) cuts: Vec<Cut>,
     /// All it shows, each of it where a paragraph has it: asked for by itself too.
-    pub(super) items: Option<Items>,
+    pub(super) items: Option<Vec<Item>>,
 }
 
 impl Words {

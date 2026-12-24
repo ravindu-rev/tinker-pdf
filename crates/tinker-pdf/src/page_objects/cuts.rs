@@ -20,10 +20,11 @@ use super::placeholders::{direction_of, one_line};
 use super::remove::numbers_to;
 use super::rewrite::Rewrite;
 use super::scope::Scope;
-use super::setting::{along, Dress, Set, Setter, Showing};
+use super::setting::{along, Dress, Other, Set, Setter, Showing};
 use super::stretch::{written, Stretch, Written};
 use super::text::{lacking, language_of, put_back, Run, Shown};
 use super::{EditError, ObjectKind, ShownGlyph};
+use crate::fonts::reserved_reference;
 use crate::resources::PageResources;
 use crate::DocumentEditor;
 
@@ -49,15 +50,6 @@ pub(super) struct Value {
     pub(super) room: (f64, f64),
     /// How much of what it leaves of that is before it: none, half or all.
     pub(super) before: f64,
-}
-
-/// What a run shows of a paragraph set anew, in the order it shows it.
-#[derive(Clone, Debug, Default)]
-pub(super) struct Items {
-    pub(super) list: Vec<Item>,
-    /// The size another font than its own is selected at ([`Setter::size`]) for each run
-    /// something of it is set as.
-    pub(super) sizes: BTreeMap<usize, f64>,
 }
 
 /// Something a run shows at a place of its own.
@@ -182,17 +174,16 @@ pub(super) fn laid(
     rewrite: &Rewrite<'_>,
     edited: &Run<'_>,
     state: &DrawnState,
-    items: &Items,
+    items: &[Item],
     editor: &DocumentEditor,
     scope: &mut Scope,
 ) -> Result<Shown, EditError> {
     let &Run { index, run, .. } = edited;
     let mut voices: BTreeMap<usize, Voice<'_>> = BTreeMap::new();
     let mut wears: BTreeMap<usize, Wears<'_, '_>> = BTreeMap::new();
-    for of in crate::sort::set(items.list.iter().map(|item| item.run)) {
+    for of in crate::sort::set(items.iter().map(|item| item.run)) {
         let voice = Voice::of(rewrite, of, state)?;
-        let size = items.sizes.get(&of).copied().unwrap_or_default();
-        wears.insert(of, Wears::of(rewrite, of, voice.state, size));
+        wears.insert(of, Wears::of(rewrite, of, voice.state));
         voices.insert(of, voice);
     }
     let object = rewrite.id(index);
@@ -213,7 +204,7 @@ pub(super) fn laid(
         pen: run.placed,
         is_placed: false,
     };
-    for item in &items.list {
+    for item in items {
         let (Some(voice), Some(wears)) = (voices.get(&item.run), wears.get_mut(&item.run)) else {
             continue;
         };
@@ -309,7 +300,7 @@ pub(super) fn cut(
     let own = &own.glyphs;
     let setter = Setter::of(resources, text, vertical, own, language, known);
     let mut setter = setter.ok_or_else(partly)?.editing(editor);
-    let mut wears = Wears::of(rewrite, index, state, setter.size());
+    let mut wears = Wears::of(rewrite, index, state);
     let mut kept = Kept {
         text,
         vertical: run.vertical,
@@ -394,7 +385,7 @@ pub(super) fn whole(
     let set = setter
         .set(&says, direction_of(&says, direction))
         .map_err(refused)?;
-    let mut wears = Wears::of(rewrite, index, &drawn.state, setter.size());
+    let mut wears = Wears::of(rewrite, index, &drawn.state);
     wears.dress.own.clone_from(&selects);
     wears.take(&set, editor, scope)?;
 
@@ -424,20 +415,17 @@ struct Wears<'w, 'r> {
     /// The run, and the state it is shown in.
     index: usize,
     state: &'w DrawnState,
-    /// The size they are selected at.
-    size: f64,
     dress: Dress,
     /// Whether it is shown by a code its own font has yet to say something of.
     gains: bool,
 }
 
 impl<'w, 'r> Wears<'w, 'r> {
-    fn of(rewrite: &'w Rewrite<'r>, index: usize, state: &'w DrawnState, size: f64) -> Self {
+    fn of(rewrite: &'w Rewrite<'r>, index: usize, state: &'w DrawnState) -> Self {
         Wears {
             rewrite,
             index,
             state,
-            size,
             dress: Dress::default(),
             gains: false,
         }
@@ -455,7 +443,6 @@ impl<'w, 'r> Wears<'w, 'r> {
             rewrite,
             index,
             state,
-            size,
             dress,
             gains,
         } = self;
@@ -464,17 +451,31 @@ impl<'w, 'r> Wears<'w, 'r> {
         for warning in set.warnings(&rewrite.id(*index)) {
             faces.warn(warning);
         }
-        for font in set.fonts() {
-            if dress.fonts.contains_key(&font) {
+        for (font, em) in set.fonts() {
+            if dress.fonts.contains_key(font) {
                 continue;
             }
-            if let Some(object) = faces.object(font) {
-                let name = scope.font(editor, Object::Ref(object));
-                let operands = [Token::Name(name), Token::Number(*size)];
-                let mut selects = Vec::new();
-                write_operation(&mut selects, &operands, b"Tf");
-                dress.fonts.insert(font, selects);
-            }
+            let name = match font {
+                Other::Added(font) => {
+                    let Some(object) = faces.object(*font) else {
+                        continue;
+                    };
+                    scope.font(editor, Object::Ref(object))
+                }
+                Other::Named(name) => {
+                    // One that only a graphics state selects (8.4.5) has no name for `Tf`.
+                    let is_named = scope.named(editor, b"Font", name).is_some();
+                    match reserved_reference(name).filter(|_| !is_named) {
+                        Some(object) => scope.font(editor, Object::Ref(object)),
+                        None => name.to_vec(),
+                    }
+                }
+            };
+            let size = state.graphics.text.size * em;
+            let operands = [Token::Name(name), Token::Number(size)];
+            let mut selects = Vec::new();
+            write_operation(&mut selects, &operands, b"Tf");
+            dress.fonts.insert(font.clone(), selects);
         }
         if !dress.fonts.is_empty() && dress.own.is_empty() {
             let font = Parameters::of(&[Parameter::Font]);

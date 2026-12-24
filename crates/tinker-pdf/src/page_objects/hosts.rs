@@ -1327,7 +1327,6 @@ impl<'h, 'p> Hosts<'h, 'p> {
             declared,
             lines: &self.lines,
             whole: &self.whole,
-            sizes: &self.laid.sizes,
             plain: &self.plain,
             spaced: &self.runs,
         }

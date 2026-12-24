@@ -11,10 +11,10 @@ mod embed_support;
 mod render_support;
 mod text_edit_support;
 mod written_support;
-use embed_support::Face;
+use embed_support::{pdf, stream, Face};
 use text_edit_support::{
-    content, longer, over_boxes, read, reworded, reworded_if_it_fits, saved, seen, text, width,
-    BELOW, BOLD, SANS,
+    content, fonts, longer, over_boxes, pictures, read, reworded, reworded_if_it_fits, saved, seen,
+    text, width, Shown, BELOW, BOLD, SANS,
 };
 use written_support::authored;
 
@@ -999,6 +999,259 @@ fn what_is_put_after_a_space_is_set_as_letters_are() {
     assert_eq!(fonts(&after, "one and two"), "111000000");
     let neither = format!("(one) Tj {bold} ( ) Tj /C0 10 Tf <003A003A> Tj");
     assert!(fonts(&neither, "one and WW").starts_with("000000"));
+}
+
+/// Asserts that the first page of `is` shows what that of `set` does: each glyph in the font
+/// and at the place it has there, and all of it drawn as it is.
+#[track_caller]
+fn is_shown_as(label: &str, is: &Document, set: &Document) {
+    let (glyphs, expected) = (seen(is, 0), seen(set, 0));
+    assert_eq!(glyphs.len(), expected.len(), "{label}");
+    for (is, set) in glyphs.iter().zip(&expected) {
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-3;
+        let is_there = near(is.at.0, set.at.0) && near(is.at.1, set.at.1);
+        let is_alike = is.text == set.text && is.font == set.font;
+        assert!(is_there && is_alike, "{label}: {is:?} is not {set:?}");
+    }
+    for (is, set) in pictures(is, 0).into_iter().zip(pictures(set, 0)) {
+        render_support::same_picture(is, set, label);
+    }
+}
+
+/// `was` with its one paragraph saying `text`, with `faces` at hand; and what is told of it.
+#[track_caller]
+fn given(was: &Document, text: &str, faces: &[FontMetrics]) -> (Document, Vec<FaceWarning>) {
+    let mut editor = was.editor();
+    let page = read(&editor, 0);
+    let edits = [ParagraphEdit::new(0, text)];
+    let edited = edit_paragraphs(&mut editor, &page, &edits, faces).expect("it is edited");
+    let is = saved(text, &editor);
+    assert_eq!(read(&is.editor(), 0).paragraphs()[0].text, text);
+    (is, edited.warnings)
+}
+
+/// The one face at hand, which is called `name` and has the characters `has`.
+fn at_hand(name: &'static str, has: &str) -> Vec<FontMetrics> {
+    let face = Face::covering(name, has, 500).truetype();
+    vec![FontMetrics::from_bytes(face).expect("the face reads")]
+}
+
+/// A face of a few capital letters.
+fn capitals() -> Vec<FontMetrics> {
+    at_hand("Capitals", "DEHIMN")
+}
+
+/// **What the font of a word does not show another font of its paragraph does**, as large as
+/// the word and in its colour, and each letter its own font has is in that still. No face is
+/// asked for it, and nothing is told.
+#[test]
+fn a_word_is_shown_in_another_font_of_its_paragraph() {
+    let page = |word: &str| {
+        let shown = format!(
+            "BT /F0 10 Tf 60 300 Td (One of these ) Tj 1 0 0 rg /F2 8 Tf {word} 0 g \
+             /F0 10 Tf ( words is to be another) Tj ET"
+        );
+        tagged("a word of small letters", &shown)
+    };
+    let was = page("(small) Tj");
+    // A space is as wide as those of the paragraph are: 0.278 of an em of 10 points.
+    let parted = "(in) Tj /F0 8 Tf ( ) Tj /F2 8 Tf [-69.5 (me)] TJ";
+    for (word, shown) in [
+        ("HIDE", "/F0 8 Tf (HIDE) Tj"),
+        ("mINe", "(m) Tj /F0 8 Tf (IN) Tj /F2 8 Tf (e) Tj"),
+        ("in me", parted),
+    ] {
+        let text = format!("One of these {word} words is to be another");
+        let (is, told) = given(&was, &text, &capitals());
+        assert_eq!(told, [], "{word}");
+        is_shown_as(word, &is, &page(shown));
+    }
+}
+
+/// The face this build carries that is asked first for a word no font at hand shows.
+fn carried() -> Option<&'static str> {
+    if cfg!(feature = "bundled-fonts") {
+        Some("LiberationSans")
+    } else if cfg!(feature = "fallback-scripts") {
+        Some("NotoSans-Regular")
+    } else {
+        None
+    }
+}
+
+/// **One that is heavier or slanted otherwise is asked after every face at hand**, and before
+/// a character is left to its name.
+#[test]
+fn a_font_of_another_weight_is_asked_after_every_face() {
+    let page = |word: &str, last: &str| {
+        let shown = format!(
+            "BT /F1 10 Tf 60 300 Td (One of these ) Tj /F2 8 Tf {word} Tj /F1 10 Tf \
+             ( words is to be ) Tj {last} 10 Tf (another) Tj ET"
+        );
+        tagged("a word between bold ones", &shown)
+    };
+    for (last, faces, lends) in [
+        ("/F1", Vec::new(), carried()),
+        ("/F1", capitals(), Some("Capitals")),
+        // There is one as heavy further on.
+        ("/F0", capitals(), None),
+    ] {
+        let text = "One of these HIDE words is to be another";
+        let (is, told) = given(&page("(small)", last), text, &faces);
+        let Some(face) = lends else {
+            assert_eq!(told, []);
+            is_shown_as(last, &is, &page(&format!("{last} 8 Tf (HIDE)"), last));
+            continue;
+        };
+        let [FaceWarning::Fallback { text, face: by, .. }] = &told[..] else {
+            panic!("{told:?}");
+        };
+        assert_eq!((&**text, &**by), ("HIDE", face));
+    }
+}
+
+/// A Type 3 font (9.6.5) of the letters from `first` to `last`, each a box as wide as Liberation
+/// Sans has it, `unit` ems to one of its hundred units.
+fn of_procedures(first: char, last: char, unit: f64) -> String {
+    let all = |of: &dyn Fn(char) -> String| (first..=last).map(of).collect::<String>();
+    let (from, to) = (u32::from(first), u32::from(last));
+    format!(
+        "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 100 100] \
+         /FontMatrix [{unit} 0 0 {unit} 0 0] /CharProcs << {} >> \
+         /Encoding << /Type /Encoding /Differences [{from} {}] >> \
+         /FirstChar {from} /LastChar {to} /Widths [{}] /Resources << >> >>",
+        all(&|c| format!("/{c} 7 0 R ")),
+        all(&|c| format!("/{c} ")),
+        all(&|c| format!("{:.3} ", width(&SANS, c) * 100.0)),
+    )
+}
+
+/// A page whose one paragraph shows `shown` from 60, 300 on in the two fonts `fonts` spell:
+/// `/T0` and `/T1`, or in place of that `/G1`, a graphics state that has it at a size of 1. The
+/// procedure of each letter of either is object 7.
+#[track_caller]
+fn in_fonts(label: &str, fonts: [String; 2], shown: &str) -> Document {
+    let content = format!("/P << /MCID 0 >> BDC BT 1 0 0 1 60 300 Tm {shown} ET EMC");
+    let resources = match shown.contains("/G1") {
+        true => "/Font << /T0 5 0 R >> /ExtGState << /G1 << /Font [6 0 R 1] >> >>",
+        false => "/Font << /T0 5 0 R /T1 6 0 R >>",
+    };
+    let page = format!(
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Contents 4 0 R \
+         /StructParents 0 /Resources << {resources} >> >>"
+    );
+    let [first, second] = fonts.map(String::into_bytes);
+    let objects = [
+        b"<< /Type /Catalog /Pages 2 0 R /MarkInfo << /Marked true >> /StructTreeRoot 8 0 R >>"
+            .to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+        page.into_bytes(),
+        stream("", content.as_bytes()),
+        first,
+        second,
+        stream("", b"500 0 d0 0 0 40 70 re f"),
+        b"<< /Type /StructTreeRoot /K 9 0 R /ParentTree << /Nums [0 [9 0 R]] >> >>".to_vec(),
+        b"<< /Type /StructElem /S /P /P 8 0 R /Pg 3 0 R /K 0 >>".to_vec(),
+    ];
+    authored(label, pdf(&objects))
+}
+
+/// **It is as large there as the word's own letters are**, whatever size either font is drawn
+/// at, and what comes after it stands where it ends: in fonts of procedures (9.6.5) one of
+/// which has letters ten times as high as the other at the same size. The page has a name for
+/// it then, though a graphics state alone selected it (8.4.5).
+#[test]
+fn another_font_shows_a_word_as_large_as_its_own() {
+    let wide = |text: &str| text.chars().map(|c| width(&SANS, c) * 10.0).sum::<f64>();
+    let (second, third) = (63.0 + wide("some"), 66.0 + wide("somewords"));
+    for selects in ["/T1 1 Tf", "/G1 gs"] {
+        let shown = format!(
+            "/T0 10 Tf (some) Tj 1 0 0 1 {second} 300 Tm (words) Tj \
+             1 0 0 1 {third} 300 Tm {selects} (LETTERS) Tj"
+        );
+        let own = [of_procedures('a', 'z', 0.01), of_procedures('A', 'Z', 0.1)];
+        let was = in_fonts("two fonts of procedures", own, &shown);
+        let (is, told) = given(&was, "LED me LETTERS", &[]);
+        assert_eq!(told, [], "{selects}");
+        assert_eq!(fonts(&is.editor(), 0).len(), 2, "{selects}");
+        let mut glyphs = seen(&is, 0);
+        glyphs.sort_by(|a, b| a.at.0.total_cmp(&b.at.0));
+        let mut glyphs = glyphs.into_iter();
+        let mut at = 60.0;
+        for word in ["LED", "me", "LETTERS"] {
+            for c in word.chars().map(String::from) {
+                let glyph = glyphs.next().expect("each letter is shown");
+                let to = at + wide(&c);
+                let off = (glyph.at.0 - at).abs().max((glyph.to.0 - to).abs());
+                let is_small = glyph.font == b"T0";
+                let is_own = glyph.text == c && is_small == (word == "me");
+                assert!(off < 1e-2 && is_own, "{selects}: {c} at {at} is {glyph:?}");
+                at = to;
+            }
+            at += 3.0;
+        }
+        assert!(glyphs.next().is_none(), "{selects}");
+    }
+}
+
+/// **A font of symbols that does not say what its codes stand for is asked for no letter**
+/// (9.10.2), though a reader takes the code of a bullet for one.
+#[test]
+fn a_font_of_symbols_is_asked_for_no_letter() {
+    let symbols = "<< /Type /Font /Subtype /TrueType /BaseFont /Bullets /FirstChar 108 \
+         /LastChar 108 /Widths [600] /FontDescriptor << /Type /FontDescriptor \
+         /FontName /Bullets /Flags 4 /FontBBox [0 -200 1000 800] /ItalicAngle 0 /Ascent 800 \
+         /Descent -200 /CapHeight 700 /StemV 80 >> >>";
+    let fonts = [of_procedures('a', 'z', 0.01), symbols.to_owned()];
+    let shown = "/T1 10 Tf (l) Tj 1 0 0 1 75 300 Tm /T0 10 Tf (small) Tj";
+    let was = in_fonts("a bullet", fonts, shown);
+    let (is, told) = given(&was, "l HIDE", &capitals());
+    assert!(
+        matches!(&told[..], [FaceWarning::Fallback { .. }]),
+        "{told:?}"
+    );
+    let glyphs = seen(&is, 0).into_iter();
+    let bullets: Vec<Shown> = glyphs.filter(|glyph| glyph.font == b"T1").collect();
+    assert_eq!(bullets.len(), 1, "{bullets:?}");
+}
+
+/// The hyphen a line ends in is another font's where the word's own has none, as a letter
+/// would be: of one as heavy before a face at hand is asked, and of one that is not after.
+#[test]
+fn a_hyphen_is_shown_in_another_font() {
+    for (other, faces, lends) in [
+        ("F0", at_hand("Hyphen", "-"), None),
+        ("F1", Vec::new(), carried()),
+        ("F1", at_hand("Hyphen", "-"), Some("Hyphen")),
+    ] {
+        let face = Face::covering("Plain", "abcdefghijklmnopqrstuvwxyz ", 500);
+        let mut builder = text_edit_support::builder();
+        assert!(builder.add_embedded_font(b"F4", b"Plain", &face.truetype()));
+        let shown = format!(
+            "BT /F4 10 Tf 60 300 Td (some words that go on to the end) Tj \
+             0 -12 Td (of it here ) Tj /{other} 10 Tf (Sans) Tj ET"
+        );
+        builder.add_page(400.0, 400.0, |page| {
+            page.tagged(b"P", |page| page.raw(shown.as_bytes()));
+        });
+        let was = authored("a font of no hyphen", builder.finish());
+        let text = "some words that go on to fore\u{AD}cast of it here Sans";
+        let (is, told) = given(&was, text, &faces);
+        let glyphs = seen(&is, 0).into_iter();
+        let others: Vec<Shown> = glyphs.filter(|glyph| glyph.font != b"F4").collect();
+        let says: String = others.iter().map(|glyph| &*glyph.text).collect();
+        assert_eq!(says, "-Sans", "{other}");
+        // After the 29 characters before it, each half an em wide.
+        let off = (others[0].at.0 - 205.0).abs();
+        assert!(off < 1e-3, "{other}: {:?}", others[0]);
+        match (lends, &told[..]) {
+            (None, []) => assert_eq!(others[0].font, other.as_bytes()),
+            (Some(lends), [FaceWarning::Fallback { text, face, .. }]) => {
+                assert_eq!((&**text, &**face), ("\u{AD}", lends));
+            }
+            _ => panic!("{other}: {lends:?} is told as {told:?}"),
+        }
+    }
 }
 
 /// The glyphs of the first line of page 0 of `document`, which goes the way `(x, y)` from

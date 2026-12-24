@@ -933,14 +933,15 @@ impl<'s, 't> Pieces<'s, 't> {
         };
         for (run, part) in self.styles.parts(self.text, &whole, &styled) {
             for (kind, of) in self.cut(&part) {
-                let piece = match kind {
-                    Kind::Hyphen => Piece {
+                let mut pieces = match kind {
+                    Kind::Hyphen => vec![Piece {
                         wide: self.hyphen(run),
                         ..self.piece(of, kind, Body::Asked(run))
-                    },
-                    _ => self.set(run, &whole, of, kind)?,
+                    }],
+                    Kind::Blank => vec![self.blank(run, &whole, of)?],
+                    _ => self.ink(run, &whole, &of)?,
                 };
-                self.made.push(piece);
+                self.made.append(&mut pieces);
             }
         }
         Ok(())
@@ -977,27 +978,37 @@ impl<'s, 't> Pieces<'s, 't> {
         out.into_iter().map(|(kind, _, of)| (kind, of)).collect()
     }
 
-    /// The bytes `of` of the text, of the word `word`, set as the run at `run` shows its
-    /// own: white space by nothing, where the paragraph has none that shows and neither has
-    /// the run's font.
-    fn set(
+    /// The bytes `of` of the text, of the word `word`, which there is to see something of, as
+    /// the run at `run` shows its own: each in the font of the paragraph that it is to be in.
+    fn ink(
+        &mut self,
+        run: usize,
+        word: &Range<usize>,
+        of: &Range<usize>,
+    ) -> Result<Vec<Piece>, EditError> {
+        let turns = self.piece(of.clone(), Kind::Ink, Body::Gap).level.is_rtl();
+        let parts = self.styles.shown_by(&self.said, run, word, of, turns);
+        let parts = parts.into_iter();
+        let parts = parts.map(|(font, of)| self.set(run, font, word, of, Kind::Ink));
+        parts.collect()
+    }
+
+    /// The white space `of`, of the word `word`, as the run at `run` shows its own: by nothing,
+    /// where the paragraph has none that shows and neither has the run's font.
+    fn blank(
         &mut self,
         run: usize,
         word: &Range<usize>,
         of: Range<usize>,
-        kind: Kind,
     ) -> Result<Piece, EditError> {
         let says = self.text.get(of.clone()).unwrap_or_default();
-        let count = says.chars().count();
-        let plain = says.chars().filter(|c| is_plain(*c)).count();
-        let own = self.piece(of.clone(), kind, Body::Gap);
+        let own = self.piece(of.clone(), Kind::Blank, Body::Gap);
+        let object = self.object(run);
         let setter = self.styles.setter(run);
-        let Some(setter) = setter else {
-            let object = self.object(run);
-            return Err(EditError::PartlyRead { object });
-        };
-        let gap = kind == Kind::Blank && self.gaps && says.chars().all(|c| c == ' ');
+        let setter = setter.ok_or(EditError::PartlyRead { object })?;
+        let gap = self.gaps && says.chars().all(|c| c == ' ');
         if gap && setter.wide(&[' ']).is_none() {
+            let count = says.chars().count();
             let apart = count as f64 * self.space;
             return Ok(Piece {
                 wide: apart,
@@ -1006,6 +1017,30 @@ impl<'s, 't> Pieces<'s, 't> {
                 ..own
             });
         }
+        let turns = own.level.is_rtl();
+        let shown = self.styles.shown_by(&self.said, run, word, &of, turns);
+        // As the first of it is.
+        let font = shown.first().and_then(|(font, _)| *font);
+        self.set(run, font, word, of, Kind::Blank)
+    }
+
+    /// The bytes `of` of the text, of the word `word`, set as the run at `run` shows its own,
+    /// in the font of the paragraph at `font` where there is one.
+    fn set(
+        &mut self,
+        run: usize,
+        font: Option<usize>,
+        word: &Range<usize>,
+        of: Range<usize>,
+        kind: Kind,
+    ) -> Result<Piece, EditError> {
+        let says = self.text.get(of.clone()).unwrap_or_default();
+        let count = says.chars().count();
+        let plain = says.chars().filter(|c| is_plain(*c)).count();
+        let own = self.piece(of.clone(), kind, Body::Gap);
+        let object = self.object(run);
+        let setter = self.styles.setter_in(run, font);
+        let setter = setter.ok_or(EditError::PartlyRead { object })?;
         let set = setter.piece(&self.said, word, &of, own.level.is_rtl());
         let (set, wide, mut shares) = self.taken(run, set)?;
         self.shares.entry(run).or_default().append(&mut shares);
@@ -1070,11 +1105,6 @@ impl<'s, 't> Pieces<'s, 't> {
         self.anchors.get(&run).map_or(0.0, |(_, stood)| stood.em)
     }
 
-    /// The size the run at `run` selects another font than its own at.
-    pub(super) fn size(&mut self, run: usize) -> Option<f64> {
-        self.styles.setter(run).map(|setter| setter.size())
-    }
-
     /// Where a glyph of the run at `run` stands: on which line, and which that is.
     pub(super) fn anchor(&self, run: usize) -> Option<&(usize, Stood)> {
         self.anchors.get(&run)
@@ -1100,7 +1130,8 @@ impl<'s, 't> Pieces<'s, 't> {
         if let Some(wide) = self.hyphens.get(&run) {
             return *wide;
         }
-        let setter = self.styles.setter(run);
+        let font = self.styles.hyphen_in(run);
+        let setter = self.styles.setter_in(run, font);
         let wide = setter.and_then(|setter| setter.wide(&[SOFT_HYPHEN, '-']));
         let wide = wide.unwrap_or(HYPHEN_EMS) * self.em(run);
         self.hyphens.insert(run, wide);
@@ -1118,7 +1149,8 @@ impl<'s, 't> Pieces<'s, 't> {
             return Ok(true);
         };
         let taken_for = self.hyphen(run);
-        let Some(setter) = self.styles.setter(run) else {
+        let font = self.styles.hyphen_in(run);
+        let Some(setter) = self.styles.setter_in(run, font) else {
             return Ok(true);
         };
         let set = setter.hyphen(begin);
@@ -1160,7 +1192,7 @@ impl<'s, 't> Pieces<'s, 't> {
             _ => None,
         });
         if let Some((run, piece)) = asked {
-            let own = self.set(run, &piece.of, piece.of.clone(), Kind::Blank)?;
+            let own = self.blank(run, &piece.of, piece.of.clone())?;
             if let Some(shown) = self.made.get_mut(at) {
                 (shown.body, shown.wide, shown.spacing) = (own.body, own.wide, own.spacing);
             }

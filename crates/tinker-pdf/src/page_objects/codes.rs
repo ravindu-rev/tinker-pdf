@@ -139,6 +139,12 @@ impl Codes {
         }
     }
 
+    /// Whether the document says what `code` stands for, rather than that a reader has to
+    /// take the code of a symbol for a letter.
+    pub(super) fn states(&self, code: u32) -> bool {
+        self.font.stated_text(code).is_some()
+    }
+
     /// The code `glyphs`, shown in the font already, show each text by: the one most of
     /// them do, or the first of those.
     pub(super) fn shown<'g>(&self, glyphs: impl IntoIterator<Item = &'g ShownGlyph>) -> ShownBy {

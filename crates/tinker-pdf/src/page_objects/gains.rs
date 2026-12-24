@@ -34,6 +34,8 @@ pub(super) struct Place<'p> {
     pub(super) name: &'p [u8],
     pub(super) program: &'p Rc<Program>,
     pub(super) vertical: bool,
+    /// Whether it is only asked what the font could gain, and gains nothing.
+    pub(super) asks: bool,
 }
 
 /// The code that shows a glyph of a font's own program.
@@ -192,6 +194,9 @@ impl Gains {
             .iter()
             .map(|glyph| gaining.lend(place, glyph, &mut trial));
         let coded: Vec<Coded> = coded.collect::<Option<_>>()?;
+        if place.asks {
+            return Some(coded);
+        }
         gaining.take(trial);
         if !lacks.is_empty() {
             let mut programs = self.programs.borrow_mut();

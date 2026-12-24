@@ -481,6 +481,28 @@ fn a_glyph_of_no_code_is_told() {
     assert_eq!(missing(&new), "");
 }
 
+/// **What the font of a character's run lacks another font of the paragraph shows** that is as
+/// heavy, by the run in it that is nearest; and what only one that is not has is missing, so
+/// that a face can be had for it.
+#[test]
+fn a_character_is_of_the_font_that_has_it() {
+    let face = Face::covering("Letters", "abcdefghijklmnopqrstuvwxyz ", 500);
+    for (last, runs, lacks) in [
+        ("/F1 10 Tf (Bo) Tj /F0 10 Tf (ld)", "0220001122", ""),
+        ("/F1 10 Tf (Bold)", "00001111", "MA"),
+    ] {
+        let mut builder = builder();
+        assert!(builder.add_embedded_font(b"F2", b"Letters", &face.truetype()));
+        let content = format!("BT /F2 10 Tf 20 300 Td (small ) Tj {last} Tj ET");
+        builder.add_page(400.0, 400.0, |page| page.raw(content.as_bytes()));
+        let page = read(&authored("two fonts", builder.finish()).editor(), 0);
+        let new = shaped(&page, "sMAll Bold", &[]);
+        let of = new.glyphs.iter().map(|glyph| glyph.object.to_string());
+        assert_eq!(of.collect::<String>(), runs, "{last}");
+        assert_eq!(missing(&new), lacks, "{last}");
+    }
+}
+
 /// A text that goes down a column is shown by glyphs that stand upright in it, whatever
 /// script they are of, by the codes of the font that has it do so.
 #[test]

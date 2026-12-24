@@ -2163,10 +2163,12 @@ a program is asked by itself only where the codes of the font agree with it on w
 glyph is whose (`a_program_is_believed_where_its_codes_say_the_same`). What no program
 says is shown by the codes that stand for it, those the text around it is shown by first
 (`a_new_character_is_shown_as_the_text_around_it_shows_it`), which is all there is for a
-font that embeds none. Each glyph has its run, its number in the program and its code,
-where it has one (`a_glyph_of_no_code_is_told`); the characters nothing shows are listed
-once each, and white space is never one (`white_space_is_never_missing`). Nothing is
-changed by it.
+font that embeds none. What the font of its run lacks a character has from another font
+of the paragraph that is as heavy and as slanted, where one shows it
+(`a_character_is_of_the_font_that_has_it`). Each glyph has its run, its number in the
+program and its code, where it has one (`a_glyph_of_no_code_is_told`); the characters
+nothing shows are listed once each, and white space is never one
+(`white_space_is_never_missing`). Nothing is changed by it.
 
 `edit_paragraphs(editor, page, edits, faces)` has paragraphs of a page say other texts,
 each by a `ParagraphEdit`: which paragraph, by its place among the page's or by a text
@@ -2178,8 +2180,14 @@ text is laid out where the old one stood (`a_reflowed_paragraph_stays_in_its_box
   was shown by and what stands between them, and a run no word of which changes or moves
   is not written (`what_stays_the_same_is_shown_as_it_was`). A word that changed is set
   anew, each of its characters with the font, the size, the colour and the spacing of
-  the one it stands for (`new_text_is_set_as_what_it_stands_for`), out of the faces that
-  show a placeholder's value;
+  the one it stands for (`new_text_is_set_as_what_it_stands_for`). What that font does
+  not show another one of the paragraph that is as heavy and as slanted does, as large
+  and in the same colour (`a_word_is_shown_in_another_font_of_its_paragraph`,
+  `another_font_shows_a_word_as_large_as_its_own`,
+  `a_word_of_another_script_is_in_the_font_there_is_for_it`), by a code that is said to
+  stand for it (`a_font_of_symbols_is_asked_for_no_letter`), then the faces that show a
+  placeholder's value, and any other font of the paragraph before a font of names does
+  (`a_font_of_another_weight_is_asked_after_every_face`);
 - **only the lines a change reaches are broken again**: from the one before the first
   word changed, which may have room for more, up to where a line begins with a word that
   began one and all after it is the same. The lines from there on stay, or move whole by
@@ -2224,9 +2232,10 @@ text is laid out where the old one stood (`a_reflowed_paragraph_stays_in_its_box
   a box is drawn after that there as well
   (`a_character_goes_over_the_box_it_goes_onto_in_a_column`);
 - **a word is parted at a soft hyphen, U+00AD**, where a line ends in it and nowhere
-  else. The hyphen that is shown there is in a sequence that states it, so the text
-  reads back with it, and one that was shown for that alone is taken off where no line
-  ends in it any more (`a_word_is_parted_where_a_line_ends_in_it`);
+  else. The hyphen that is shown there, by another font of the paragraph where the
+  word's has none (`a_hyphen_is_shown_in_another_font`), is in a sequence that states
+  it, so the text reads back with it, and one that was shown for that alone is taken off
+  where no line ends in it any more (`a_word_is_parted_where_a_line_ends_in_it`);
 - **what stands apart stays apart**: a bullet that has no text and what comes after it,
   a value after its label and a wide space (`a_bullet_and_a_tab_stay_where_they_are`),
   and the words of a font that has no space (`words_that_stand_apart_go_on_to`);

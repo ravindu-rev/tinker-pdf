@@ -45,10 +45,8 @@ pub(super) struct Laid {
     pub(super) outside: Vec<String>,
     /// Whether it goes from the right.
     pub(super) rtl: bool,
-    /// What of it other fonts than the run's own show, by the run, and the size each run
-    /// that shows any of it selects those at.
+    /// What of it no font of the paragraph shows, by the run it is set as.
     pub(super) shares: BTreeMap<usize, Vec<Share>>,
-    pub(super) sizes: BTreeMap<usize, f64>,
 }
 
 /// A line of a paragraph as it is set now.
@@ -275,12 +273,6 @@ pub(super) fn laid<'s>(
     let Reflow { pieces, laid, .. } = &mut reflow;
     laid.shares = std::mem::take(&mut pieces.shares);
     laid.beside = std::mem::take(&mut pieces.beside);
-    for put in &laid.puts {
-        let run = put.beside.run;
-        if let Some(size) = pieces.size(run) {
-            laid.sizes.insert(run, size);
-        }
-    }
     Ok(Some(reflow.laid))
 }
 
@@ -340,7 +332,6 @@ impl<'s, 't> Reflow<'s, 't> {
                 outside: Vec::new(),
                 rtl: frame.rtl,
                 shares: BTreeMap::new(),
-                sizes: BTreeMap::new(),
             },
             pieces,
         };

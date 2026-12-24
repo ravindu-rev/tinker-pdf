@@ -37,7 +37,8 @@ use crate::{DocumentEditor, FontMetrics, LeftReason};
 #[non_exhaustive]
 pub enum FaceWarning {
     /// Some of a text is shown in another face than the rest of its run: the
-    /// run's own font has no code or no glyph for it.
+    /// run's own font has no code or no glyph for it, nor has one of a
+    /// paragraph's that would do.
     Fallback {
         /// The run, as the page was read.
         object: ObjectId,
@@ -79,6 +80,11 @@ pub(super) struct Style {
 }
 
 impl Style {
+    /// Whether it is bold, and whether it is slanted.
+    pub(super) fn looks(&self) -> (bool, bool) {
+        (self.request.bold, self.request.italic)
+    }
+
     /// That of the font `name` of `resources`, for a text in `language`.
     pub(super) fn of(resources: &PageResources, name: &[u8], language: Option<String>) -> Style {
         let mut request = resources.font_request(name).unwrap_or_default();

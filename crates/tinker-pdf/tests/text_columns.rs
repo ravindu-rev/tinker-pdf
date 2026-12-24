@@ -443,6 +443,34 @@ fn a_mark_is_drawn_as_it_is_down_a_column() {
         draw(page, b"K0", head(4), &line("、", &[]));
     });
     draws_as(label, &is, &down(&builder.finish()));
+
+    // Another font of the paragraph that shows one is asked before any face.
+    let label = "by another font of the paragraph";
+    let page = |shown: &str| {
+        let mut builder = DocumentBuilder::new();
+        assert!(builder.add_cid_font(b"K0", b"Kana", &WHOLE));
+        assert!(builder.add_cid_font(b"K1", b"Other", &other));
+        builder.add_page(400.0, 400.0, |page| {
+            page.tagged(b"P", |page| {
+                draw(page, b"K0", head(0), &line("はなととりと", &[]));
+                let (x, mut y) = head(1);
+                for c in shown.chars() {
+                    match c {
+                        '、' => draw(page, b"K1", (x, y), &[(form, c.to_string())]),
+                        c => draw(page, b"K0", (x, y), &line(&c.to_string(), &[])),
+                    }
+                    y -= 10.0;
+                }
+            });
+        });
+        down(&builder.finish())
+    };
+    let was = authored(label, page("やまか、は"));
+    let new = "やま、か、は";
+    let (is, edited) = given(label, &was, (0, &format!("はなととりと{new}")), &faces);
+    assert_eq!(edited.warnings, [], "{label}");
+    assert_eq!(extracted(&is), ["はなととりと", new], "{label}");
+    draws_as(label, &is, &page(new));
 }
 
 /// **White space of a column that no font at hand has is read all the same** (14.9.4): the

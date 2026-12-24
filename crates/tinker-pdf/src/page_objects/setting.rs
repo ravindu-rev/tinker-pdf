@@ -3,6 +3,7 @@
 //! the operators that draw them (`docs/design/page-objects.md`, "Text found on a
 //! line" and "A character the run's font lacks").
 
+use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -29,6 +30,15 @@ use super::{ObjectId, ShownGlyph};
 use crate::shaping::{at_size, cluster_texts, spans_stated, Placed};
 use crate::DocumentEditor;
 
+/// A font something is shown in that is not its run's own.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Other {
+    /// One of those added, by its place among them.
+    Added(usize),
+    /// Another one of the paragraph, by the name the stream has for it.
+    Named(Rc<[u8]>),
+}
+
 /// A glyph of a text as it is set.
 #[derive(Clone, Debug)]
 pub(super) struct SetGlyph {
@@ -38,11 +48,10 @@ pub(super) struct SetGlyph {
     pub(super) text: String,
     /// Where in the text that begins.
     pub(super) cluster: usize,
-    /// The font it is of, by its place among the ones added; `None` for the run's
-    /// own.
-    pub(super) font: Option<usize>,
+    /// The font it is of; `None` for the run's own.
+    pub(super) font: Option<Other>,
     /// How many ems of the run's own font one of that is.
-    em: f64,
+    pub(super) em: f64,
     /// How far it moves the pen.
     pub(super) moves: Moves,
     /// The number before it (9.4.3), in thousandths of an em of its font: none where it
@@ -202,9 +211,11 @@ impl Set {
         set
     }
 
-    /// The fonts it is shown in besides the run's own.
-    pub(super) fn fonts(&self) -> impl Iterator<Item = usize> + '_ {
-        self.glyphs.iter().filter_map(|glyph| glyph.font)
+    /// The fonts it is shown in besides the run's own, each with how many ems of that one
+    /// of it is.
+    pub(super) fn fonts(&self) -> impl Iterator<Item = (&Other, f64)> + '_ {
+        let glyphs = self.glyphs.iter();
+        glyphs.filter_map(|glyph| Some((glyph.font.as_ref()?, glyph.em)))
     }
 
     /// Whether it is shown by codes the run's own font has yet to say something of.
@@ -327,12 +338,24 @@ enum By {
     Name,
 }
 
+/// How large the font of a setter is beside the one of the run that shows what it sets.
+struct Worn {
+    /// Its name.
+    name: Rc<[u8]>,
+    /// How many ems of the run's font one of it is, and one of any font but those two.
+    em: f64,
+    others: f64,
+}
+
 /// What sets texts as a run shows its own.
 pub(super) struct Setter<'s> {
     resources: &'s ReadScope<'s>,
     /// The run's font, by its name there.
     name: &'s [u8],
-    text: &'s TextState,
+    text: Cow<'s, TextState>,
+    /// Where it is not the run's, but another one of the paragraph that the run is to show
+    /// something in.
+    worn: Option<Worn>,
     vertical: bool,
     /// The font's ways to show a text.
     finds: Finds,
@@ -343,10 +366,16 @@ pub(super) struct Setter<'s> {
     spaces: bool,
     /// How many ems of any other font one of this one is.
     em: f64,
-    style: Style,
+    /// The language of what the run shows.
+    language: Option<String>,
+    /// How its font looks, once that is asked: it takes the width of every code.
+    style: OnceCell<Style>,
     known: &'s Known,
     /// What has the font, where that can be given something.
     editor: Option<&'s DocumentEditor>,
+    /// Whether it is only asked what of a text the font shows, by any glyph or by none that a
+    /// column has another for.
+    asks: Option<bool>,
 }
 
 impl<'s> Setter<'s> {
@@ -362,6 +391,20 @@ impl<'s> Setter<'s> {
         known: &'s Known,
     ) -> Option<Setter<'s>> {
         let name = text.font.as_deref()?;
+        let text = Cow::Borrowed(text);
+        Setter::in_font(resources, name, text, vertical, own, language, known)
+    }
+
+    /// The same in the font `name`, whichever the state says.
+    fn in_font(
+        resources: &'s ReadScope<'s>,
+        name: &'s [u8],
+        text: Cow<'s, TextState>,
+        vertical: bool,
+        own: impl IntoIterator<Item = &'s ShownGlyph>,
+        language: Option<String>,
+        known: &'s Known,
+    ) -> Option<Setter<'s>> {
         let (font, _) = resources.named_font(name)?;
         let seen = text.render_mode != TextRenderMode::Invisible;
         let column = vertical.then(|| known.program(resources, name)).flatten();
@@ -383,15 +426,52 @@ impl<'s> Setter<'s> {
             resources,
             name,
             text,
+            worn: None,
             vertical,
             finds,
             drawn: seen || font.kind() == FontKind::Type3,
             spaces: spaces.len() == 2 && spaces.iter().all(|code| code.takes_word_spacing()),
             em,
-            style: Style::of(resources, name, language),
+            language,
+            style: OnceCell::new(),
             known,
             editor: None,
+            asks: None,
         })
+    }
+
+    /// What sets a text in `name`, another font of the paragraph, as the run this sets as is
+    /// to show it: as large as that has any font but its own.
+    pub(super) fn beside(&self, name: &'s [u8]) -> Option<Setter<'s>> {
+        let text = Cow::Owned(TextState::clone(&self.text));
+        let language = self.language.clone();
+        let (resources, vertical, known) = (self.resources, self.vertical, self.known);
+        let setter = Setter::in_font(resources, name, text, vertical, [], language, known);
+        let mut setter = setter?;
+        let em = self.em / setter.em;
+        setter.text.to_mut().size *= em;
+        setter.worn = Some(Worn {
+            name: Rc::from(name),
+            em,
+            others: self.em,
+        });
+        setter.editor = self.editor;
+        em.is_normal().then_some(setter)
+    }
+
+    fn style(&self) -> &Style {
+        let style = || Style::of(self.resources, self.name, self.language.clone());
+        self.style.get_or_init(style)
+    }
+
+    /// Whether its font is bold, and whether it is slanted.
+    pub(super) fn looks(&self) -> (bool, bool) {
+        self.style().looks()
+    }
+
+    /// Whether what it sets is to be seen.
+    pub(super) fn is_seen(&self) -> bool {
+        self.finds.seen
     }
 
     /// The same, for an edit of what `editor` has: the font gains what it lacks for
@@ -581,6 +661,7 @@ impl<'s> Setter<'s> {
             name,
             program,
             vertical,
+            asks: self.asks.is_some(),
         };
         let lent = match wanting.is_empty() {
             true => None,
@@ -765,8 +846,22 @@ impl<'s> Setter<'s> {
     /// shows be stated with what stands beside that.
     fn end(&self, set: &mut Set) {
         self.part(&mut set.glyphs);
-        set.off = place(&mut set.glyphs, self.text, self.vertical, self.spaces);
+        set.off = place(&mut set.glyphs, &self.text, self.vertical, self.spaces);
         fill(&mut set.glyphs);
+        let Some(worn) = &self.worn else {
+            return;
+        };
+        // What the run it is for says of itself is in ems of that one's own font.
+        set.off *= worn.em;
+        for glyph in set.glyphs.iter_mut().filter(|glyph| !glyph.is_gap()) {
+            glyph.em = match glyph.font {
+                Some(_) => worn.others,
+                None => worn.em,
+            };
+            glyph.rise *= worn.em;
+            let own = || Other::Named(Rc::clone(&worn.name));
+            glyph.font.get_or_insert_with(own);
+        }
     }
 
     /// The bytes `of` of a text, which are of the word `word` of it and stand at the one
@@ -784,9 +879,7 @@ impl<'s> Setter<'s> {
         turns: bool,
     ) -> Result<(Set, Vec<Share>), Lacks> {
         let turns = turns && !self.vertical;
-        let text = said.text.get(of.clone()).unwrap_or_default();
-        let characters = text.char_indices().map(|(at, c)| (of.start + at, c));
-        let characters: Vec<(usize, char)> = characters.collect();
+        let characters = characters(said, of);
         let mut shares = Vec::new();
         let mut set = Set {
             glyphs: self.stretch(said, Some(word), &characters, turns, &mut shares)?,
@@ -829,13 +922,14 @@ impl<'s> Setter<'s> {
         Ok((set, shares))
     }
 
-    /// How far on in ems a code of the run's own font for one of `characters` moves the
-    /// pen, the spacing after it not counted: the first of them that has one.
+    /// How far on in ems of the run's font a code of this one's for one of `characters` moves
+    /// the pen, the spacing after it not counted: the first of them that has one.
     pub(super) fn wide(&mut self, characters: &[char]) -> Option<f64> {
         let code = |c: &char| self.next(&[(0, *c)], false).ok();
         let (glyph, _) = characters.iter().find_map(code)?;
         let sign = if self.vertical { -1.0 } else { 1.0 };
-        Some(sign * glyph.moves.advance / self.text.size).filter(|wide| wide.is_finite())
+        let em = sign * self.worn.as_ref().map_or(1.0, |worn| worn.em);
+        Some(em * glyph.moves.advance / self.text.size).filter(|wide| wide.is_finite())
     }
 
     /// The glyphs that show `characters`, which stand at one level, in the order
@@ -907,6 +1001,21 @@ impl<'s> Setter<'s> {
             }
             // White space is shown in no other face, but where one goes on over it.
             let blank = |(_, c): &(usize, char)| default_ignorable(*c) || is_blank(*c);
+            if let Some(by_any) = self.asks {
+                let is_shown = match cluster.iter().all(blank) {
+                    true => self.next(&[(cluster[0].0, ' ')], false).is_ok(),
+                    false => {
+                        let is_composed = self.composed(cluster, turns).is_some();
+                        is_composed || by_any && self.level(&plain, at, cluster).is_some()
+                    }
+                };
+                if !is_shown {
+                    let (last, c) = cluster[cluster.len() - 1];
+                    shares.push((cluster[0].0..last + c.len_utf8(), None));
+                }
+                at = end;
+                continue;
+            }
             if cluster.iter().all(blank) {
                 let has = |face: &Rc<Face>| cluster.iter().all(|(_, c)| face.has(*c));
                 match &mut open {
@@ -1061,6 +1170,62 @@ impl<'s> Setter<'s> {
         (glyphs.collect(), until, lacks)
     }
 
+    /// Which of the bytes `of` of a text, of the word `word` of it, the run's own font has
+    /// nothing to show by, whatever that may gain: clusters, whole, in their order. They
+    /// stand at one level, which `turns` them or does not. `by_any` has a mark of a column be
+    /// shown by the glyph it has along a line as well.
+    pub(super) fn lacks(
+        &mut self,
+        said: &Said<'_>,
+        word: &Range<usize>,
+        of: &Range<usize>,
+        turns: bool,
+        by_any: bool,
+    ) -> Vec<Range<usize>> {
+        if self.editor.is_none() {
+            let mut out = Vec::new();
+            let mut at = of.start;
+            for shows in self.in_own(said, word, of) {
+                let from = at;
+                let lacks = match shows {
+                    Shows::Glyphs(glyphs) => {
+                        at += glyphs.iter().map(|(own, _)| own.text.len()).sum::<usize>();
+                        false
+                    }
+                    Shows::Codes(codes) => {
+                        at += codes.iter().map(|(_, says)| says.len()).sum::<usize>();
+                        false
+                    }
+                    Shows::Nothing(c) => {
+                        at += c.len_utf8();
+                        !marks_nothing(c)
+                    }
+                };
+                if lacks {
+                    out.push(from..at);
+                }
+            }
+            return out;
+        }
+        let mut lacks = Vec::new();
+        self.asks = Some(by_any);
+        let turns = turns && !self.vertical;
+        let asked = self.stretch(said, Some(word), &characters(said, of), turns, &mut lacks);
+        self.asks = None;
+        match asked {
+            Ok(_) => lacks.into_iter().map(|(of, _)| of).collect(),
+            Err(_) => vec![of.clone()],
+        }
+    }
+
+    /// Whether a face at hand draws `text` for what is seen.
+    pub(super) fn has_face(&self, text: &str) -> bool {
+        let characters: Vec<char> = text.chars().collect();
+        let faces = &self.known.faces;
+        let face = || faces.drawing(&characters, 0, characters.len(), self.style(), false);
+        self.finds.seen && face().is_some()
+    }
+
     /// The glyph of the run's own font for what `characters`, which stand at one
     /// level, begin with, mirrored where the level `turns` them (UAX #9 L4), and
     /// how many of them that is.
@@ -1073,6 +1238,7 @@ impl<'s> Setter<'s> {
         characters: &[(usize, char)],
         turns: bool,
     ) -> Result<(SetGlyph, usize), (usize, Lacks)> {
+        let is_other = self.worn.is_some();
         let Setter {
             resources,
             name,
@@ -1108,6 +1274,11 @@ impl<'s> Setter<'s> {
             let begin = *places.first().ok_or((0, Lacks::Code(first)))?;
             let code = codes.piece(&drawn, finds, name, resources);
             let code = code.map_err(|lacks| (begin, lacks))?;
+            // 9.10.2: a reader guesses what a font of symbols does not say of its codes, which
+            // is no reason to have it show a letter of other text.
+            if is_other && !codes.states(code.code) {
+                return Err((begin, Lacks::Code(first)));
+            }
             let last = places.get(code.reads.chars().count().saturating_sub(1));
             let end = last.map_or(begin, |last| *last) + 1;
             let rest = characters.get(end..).unwrap_or_default();
@@ -1168,7 +1339,7 @@ impl<'s> Setter<'s> {
             // No face is written for what is not seen, where a name will do.
             if self.finds.seen || self.vertical {
                 let faces = &self.known.faces;
-                let face = || faces.drawing(run, at, length, &self.style, false);
+                let face = || faces.drawing(run, at, length, self.style(), false);
                 if let Some(face) = self.down(run, at, part).or_else(face) {
                     return (length, By::Face(face));
                 }
@@ -1183,7 +1354,7 @@ impl<'s> Setter<'s> {
         let is_other = |(_, c): &(usize, char)| stands_otherwise(*c);
         let goes_down = self.vertical && cluster.iter().any(is_other);
         let faces = &self.known.faces;
-        let face = || faces.drawing(run, at, cluster.len(), &self.style, true);
+        let face = || faces.drawing(run, at, cluster.len(), self.style(), true);
         goes_down.then(face).flatten()
     }
 
@@ -1230,7 +1401,7 @@ impl<'s> Setter<'s> {
         let facing = turns.then(|| mirror(character, Level::RTL)).flatten();
         let next = || self.known.next_object();
         let faces = &self.known.faces;
-        let (font, lent) = faces.name(facing.unwrap_or(character), &self.style, next);
+        let (font, lent) = faces.name(facing.unwrap_or(character), self.style(), next);
         let stands = Stands {
             offset: 0.0,
             advance: lent.width / 1000.0,
@@ -1263,7 +1434,7 @@ impl<'s> Setter<'s> {
             code: lent.code,
             text,
             cluster,
-            font: Some(font),
+            font: Some(Other::Added(font)),
             em: self.em,
             before: 0.0,
             inserted: false,
@@ -1416,6 +1587,13 @@ fn is_blank(c: char) -> bool {
     c.is_whitespace() && c != '\u{1680}'
 }
 
+/// The characters of the bytes `of` of the text `said` is of, by where in it each begins.
+fn characters(said: &Said<'_>, of: &Range<usize>) -> Vec<(usize, char)> {
+    let text = said.text.get(of.clone()).unwrap_or_default();
+    let characters = text.char_indices();
+    characters.map(|(at, c)| (of.start + at, c)).collect()
+}
+
 /// Characters of a text that glyphs of a run's own program show all or none of.
 struct Group {
     /// Which they are, by their places among those of the text.
@@ -1499,7 +1677,7 @@ fn place(glyphs: &mut [SetGlyph], text: &TextState, vertical: bool, spaces: bool
     // How far a reader spaces what comes after the last glyph.
     let mut after = 0.0;
     for at in 0..glyphs.len() {
-        let next = glyphs.get(at + 1).map(|next| next.font);
+        let next = glyphs.get(at + 1).map(|next| next.font.is_none());
         let glyph = &mut glyphs[at];
         if let Some(gap) = glyph.stands.filter(|_| glyph.is_gap()) {
             let word = if spaces && parts(&glyph.text) {
@@ -1517,7 +1695,7 @@ fn place(glyphs: &mut [SetGlyph], text: &TextState, vertical: bool, spaces: bool
         glyph.before = if number.is_finite() { number } else { 0.0 };
         off -= glyph.before * glyph.em / if vertical { 1000.0 } else { -1000.0 };
         let own = glyph.font.is_none();
-        if own && glyph.stands.is_none() && next.is_none_or(|next| next.is_none()) {
+        if own && glyph.stands.is_none() && next.is_none_or(|is_own| is_own) {
             continue;
         }
         let natural = ems(glyph.moves.advance);
@@ -1600,8 +1778,8 @@ pub(super) fn along(ems: f64, vertical: bool) -> f64 {
 /// The operators that select the fonts glyphs are shown in.
 #[derive(Debug, Default)]
 pub(super) struct Dress {
-    /// What selects each of the fonts added, by its place among them.
-    pub(super) fonts: BTreeMap<usize, Vec<u8>>,
+    /// What selects each of the others.
+    pub(super) fonts: BTreeMap<Other, Vec<u8>>,
     /// What selects the run's own again.
     pub(super) own: Vec<u8>,
 }
@@ -1641,7 +1819,7 @@ impl Showing {
         let mut wears = (None, 0.0);
         for (at, glyph) in glyphs.iter().enumerate() {
             let states = span.as_ref().filter(|(places, _)| places.start == at);
-            let another = !glyph.is_gap() && (glyph.font, glyph.rise) != wears;
+            let another = !glyph.is_gap() && (glyph.font.as_ref(), glyph.rise) != wears;
             if states.is_some() || another || glyph.apart || glyph.before != 0.0 {
                 self.string(&std::mem::take(&mut shown));
             }
@@ -1649,7 +1827,7 @@ impl Showing {
                 self.begin_stating(states);
             }
             if another {
-                self.wear(&mut wears, (glyph.font, glyph.rise), dress, text);
+                self.wear(&mut wears, (glyph.font.as_ref(), glyph.rise), dress, text);
             }
             if glyph.before != 0.0 {
                 self.number(glyph.before);
@@ -1670,10 +1848,10 @@ impl Showing {
 
     /// Has what is shown next be in the font `to` says and as many ems off the
     /// baseline, where what `wears` says is in force.
-    fn wear(
+    fn wear<'g>(
         &mut self,
-        wears: &mut (Option<usize>, f64),
-        to: (Option<usize>, f64),
+        wears: &mut (Option<&'g Other>, f64),
+        to: (Option<&'g Other>, f64),
         dress: &Dress,
         text: &TextState,
     ) {
@@ -1683,7 +1861,7 @@ impl Showing {
         }
         self.flush();
         if from.0 != to.0 {
-            let selects = to.0.map_or(Some(&dress.own), |font| dress.fonts.get(&font));
+            let selects = to.0.map_or(Some(&dress.own), |font| dress.fonts.get(font));
             self.out
                 .extend_from_slice(selects.map_or(&[], Vec::as_slice));
         }
@@ -1802,9 +1980,12 @@ mod tests {
             own: b"/F1 9 Tf\n".to_vec(),
             ..Dress::default()
         };
-        for font in set.fonts() {
-            let selects = format!("/X{font} 9 Tf\n").into_bytes();
-            dress.fonts.insert(font, selects);
+        for (font, _) in set.fonts() {
+            let Other::Added(at) = font else {
+                panic!("it is a font of none that was there");
+            };
+            let selects = format!("/X{at} 9 Tf\n").into_bytes();
+            dress.fonts.insert(font.clone(), selects);
         }
         let mut showing = Showing::default();
         showing.glyphs(&set.glyphs, &dress, state);
@@ -1942,12 +2123,12 @@ mod tests {
         let stands = |offset, advance| Some(Stands { offset, advance });
         // The second a tenth on from where it begins and as wide as it is said to be,
         // the third a mark over it, the fourth narrower than the font says.
-        set.glyphs[1].font = Some(0);
+        set.glyphs[1].font = Some(Other::Added(0));
         set.glyphs[1].stands = stands(0.1, 0.5);
         set.glyphs[1].joined = true;
-        set.glyphs[2].font = Some(0);
+        set.glyphs[2].font = Some(Other::Added(0));
         set.glyphs[2].stands = stands(-0.3, 0.0);
-        set.glyphs[3].font = Some(0);
+        set.glyphs[3].font = Some(Other::Added(0));
         set.glyphs[3].stands = stands(0.0, 0.4);
         let off = place(&mut set.glyphs, &text, false, true);
         let before: Vec<f64> = set.glyphs.iter().map(|glyph| glyph.before).collect();
