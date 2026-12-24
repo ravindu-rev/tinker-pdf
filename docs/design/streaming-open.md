@@ -9,7 +9,9 @@ writer produces Annex F output whose hint tables `validate::hints` reads back
 bit for bit, and the same reader is held to linearized files this project did
 not write. The design is a source abstraction, an open path that discovers
 structure incrementally, and honesty — typed, per [rulings](../rulings.md) 2
-and 10 — about the operations that still need every byte.
+and 10 — about the operations that still need every byte. The other way
+round, a document that is built leaves for a sink as its pages are finished
+(*Streaming write*).
 
 ## Scope
 
@@ -43,10 +45,10 @@ and 10 — about the operations that still need every byte.
   source belongs there and in the Python and .NET bindings, never in an
   engine crate (*A file-backed source in the hosts that own files*).
 - **No async.** Argued below; the trait is synchronous.
-- **No streaming write.** `DocumentEditor`'s incremental save requires the
-  original bytes verbatim as its prefix (`CosDocument::bytes` says why:
-  signatures); a save on a streamed document fetches all. A streaming writer
-  is [ROADMAP](../ROADMAP.md) row ED-38.
+- **No streaming save of an opened document.** `DocumentEditor`'s incremental
+  save requires the original bytes verbatim as its prefix (`CosDocument::bytes`
+  says why: signatures); a save on a streamed document fetches all. A document
+  that is built is written as it is made, which is *Streaming write*, below.
 - **No prefetch heuristics.** Speculative read-ahead is a host policy; the
   engine asks for exactly the ranges it needs and the counter stays honest.
   Offering a linearized file's hint tables to the host as prefetch ranges is
@@ -1057,6 +1059,170 @@ same way.
 | The windowed verdict costs a read per run of nearby object headers, so a file of many small objects pays close to one read of itself at open | Kept by nothing, against a whole-file read kept for the life of the document; the 23 MB file has a handful of objects, and a figure that moves names the change |
 | The test binary's own resident floor, which nothing here has measured, leaves the 10 MB band less room than `tpdf`'s floor does | MS-05.3 records the case before P-05.9 holds it; a floor over the band is not a reason to widen the band |
 | `CosDocument::bytes()` materialises a streamed document through `Backing::whole` rather than `fetch_whole`, so a save, a signature's byte range or a verdict over one pulls the whole file without the `WholeFileFetched` that a repair warns | Not this row's: P-05's hosts read whole for every verdict flag and every writing command, so none of them meets it; named for the row that owns ruling 10's declarations |
+
+## Streaming write
+
+A document that is built needs no more in memory at once than what its pages
+share. The builder hands each page to the caller's sink as the page is added,
+with every object that is finished by then, and writes last what all of the
+pages have a part in: the fonts, cut to what was drawn with them, the root of the
+page tree, the catalog, and the table that says where everything is. The peak is
+then that of the largest object and of the fonts, whatever the number of pages.
+
+### Scope
+
+- **A sink writer** in `tinker-pdf-cos` (`write/sink.rs`): `SinkWriter` writes
+  numbered objects to a `std::io::Write` as they are handed over, in whatever
+  order they come, records where each begins, and ends the file with the
+  cross-reference table and the trailer. For objects that come in the order of
+  their numbers it writes the bytes `rewrite` writes.
+- **The builder's streaming mode** (`build/stream.rs`):
+  `DocumentBuilder::stream_to(sink, options)` makes a `StreamedBuilder`, which is
+  used as the builder it was made of is, through every call there is, and whose
+  `finish` writes what is left and says whether the sink took all of it.
+- **`WriteOptions` where an object can be written by them alone**: compression
+  and its effort, how objects are spelled, text alone, encryption, threads. The
+  rest is refused by a typed `SinkRefusal` before a byte is written (*What cannot
+  be streamed*).
+
+### Non-goals
+
+- **No streamed save of an editor.** What an editor writes comes out of a document
+  that is open, and an update of it begins with that document's bytes.
+- **No other bytes for a document built whole.** `DocumentBuilder::finish` numbers
+  and orders its objects as it does; a streamed build of the same document has
+  other numbers, and draws, reads and validates alike.
+- **No seeking.** Bytes go to the sink once and in order, so a socket or a pipe
+  will do; nothing is patched afterwards, which decides what is refused.
+
+### Design
+
+#### The sink
+
+The sink is a `std::io::Write`, as the banded renderer's is
+(`crates/tinker-pdf/src/display/banded.rs`): the trait says how bytes leave and
+nothing of where they go, so a file, a pipe or a host's own callback is the
+caller's, and `wasm32-unknown-unknown` has it as every target does. Building is
+calls that return nothing, so the first error a sink gives is kept: nothing is
+written after it, pages are taken and let go, and `finish` returns it. A builder
+that is to stop at once asks for it (`StreamedBuilder::error`).
+
+A `StreamedBuilder` is a type of its own rather than a flag of the builder, since
+the two end differently: `DocumentBuilder::finish` returns a file, and there is
+none to return once most of it is gone. It lends the builder it holds, so whatever
+takes a builder to add pages to it, a layout or a merge, streams them too.
+
+#### Numbers are reserved ahead of the objects
+
+An object has its number from when something first refers to it, which may be long
+before it is written: a font's is given as the font is registered and its program
+is cut when the last page has drawn with it; a node of the page tree has one from
+its first page, and is written when it is full. The writer takes an object with
+its number and minds no order, and the table is what sorts them. A number that was
+reserved and has no object at the end is a free one.
+
+Where each object begins is kept as the length of the one before it where the
+numbers follow each other, which they do but for what was reserved ahead, so it is
+a few bytes an object; and the table is written to the sink a piece at a time,
+without being held as text.
+
+#### What is written when
+
+| When | What |
+|---|---|
+| as a page is added | everything registered since the last one: images, forms, patterns, shadings, colour spaces, layers, each finished from when it is registered; then the page's content, its associated files, its annotations and its dictionary |
+| as it fills | a node of the page tree |
+| as what it waits for comes | the annotation of a link to a page that is not there yet, or that belongs to a structure element that is not |
+| when every page is added | the fonts; the structure tree; the profile's objects; the outline, the named destinations and the layers' configuration; the root of the page tree, the catalog and the document information |
+| last | `/Encrypt`, the cross-reference table and the trailer |
+
+What a page drew with each font is added to the document's record of it as the
+page is written, which is all that a page leaves behind beside its number, unless
+it is tagged.
+
+#### The page tree
+
+A page names its parent, so its parent has a number before the page is written,
+and how many pages there will be is not known. The root is object 2, as in every
+document this builder writes, and takes the first pages itself: a short document
+has the one node it has when it is built whole. What comes after goes into
+subtrees that hang from the root, each as deep as it takes to hold many times what
+the one before it did, whose nodes all have their parent's number from the start.
+A node is written once it is full, and the ones still open at the end as they are.
+The depth grows as the logarithm of the page count and what is held of the tree is
+one node a level.
+
+#### Links
+
+A link to a page by its index is written with its page where the page it leads to
+is there, and otherwise when that is; one that leads past the last page is written
+without a destination at the end, as it is in a document built whole. A link by a
+name is written once the name is registered and its page is there; a name that has
+no page at the end has its links written nowhere, so until that is known a page
+that has one names its `/Annots` by reference, and the array waits with it. A page
+that is all links to later ones therefore stays in memory, as annotations, until
+those are added.
+
+#### What is held to the end
+
+- **The structure tree.** An element goes on from page to page under the key its
+  caller gives it, and its kids are put in the caller's order once all of them are
+  there, so a tagged document holds its elements, and grows with them. Its marked
+  content does not stay: that is the pages'.
+- **What the caller handed over whole**: the outline, the names, the document
+  information, a profile.
+- **The names of resources.** A page's resources are those registered when it was
+  begun, so a document with an image of its own on every page lets go of the names
+  between them (`clear_image_resources`), as one built whole does to keep its pages
+  from listing them all.
+- **A placed page's source**, which is the caller's own document, and which object
+  of it each copy came from, so that two pages share what they shared there.
+
+#### What cannot be streamed
+
+Each is refused as the mode is begun, before a byte is written, by a `SinkRefusal`
+that names it. A file with any of them is had by opening the streamed one and
+saving it.
+
+| Asked for | Why not |
+|---|---|
+| object streams (`object_streams`) | the writer packs every object that is no stream, so it would hold them all until the last one is there |
+| linearization (`linearize`) | the first page's objects and the hint tables, which say where every page's are, stand before the rest of the file (Annex F) |
+| streams written once for all that are alike (`deduplicate_streams`) | whatever refers to a stream was written before it is known that one like it is there already |
+| leaving out what nothing refers to (`garbage_collect`) | the last object may refer to the first |
+| compression by what a stream is for (`roles`) | what refers to a stream says what it is for |
+| Brotli (`coding`) | a file that has any of it declares that in its header, which is written first, and one in which it saved nothing does not |
+| an update (`WriteMode::Incremental`), filters undone (`undo_filters`), metadata as it came (`verbatim_metadata`) | each is of a document that was there before |
+
+The identifier of the file (14.4) is a digest of its objects, and is taken as they
+pass, so it is that of the whole writer for the same objects in the same order.
+
+### Milestones
+
+1. **ED-38.2**, the sink writer. `the_sink_writer_matches_the_whole_writer`
+   (`crates/tinker-pdf-cos/tests/streaming_write.rs`): for objects in the order of
+   their numbers the bytes are `rewrite`'s, under every option that is not refused;
+   and every one that is, is, by its own reason.
+2. **ED-38.3**, the builder's mode. `streamed_documents_match`
+   (`crates/tinker-pdf/tests/streaming_write.rs`, where there is a renderer):
+   generated documents built streaming validate strictly, and render and read as
+   their whole builds do. `a_page_leaves_the_builder_as_it_is_added`
+   (`crates/tinker-pdf-cos/src/build/stream.rs`) counts the objects the builder
+   holds as each page ends: those the pages share and those that wait, and none of
+   any page before.
+3. **ED-38.4**, the peak. MS-05 has a streamed document of a thousand pages and one
+   of ten thousand, and `over_a_page_count` (`crates/tinker-pdf/tests/peak_memory.rs`)
+   holds the second to the first's peak, read in the same run, within the tolerance
+   of a band.
+
+### Risks
+
+| Risk | Mitigation |
+|---|---|
+| An object is written before something changes it | What is registered is never written to again: the builder keeps what it still adds to, a font or an element, out of its objects until the end. A number that is written twice is an error of the writer's, not a second object |
+| Something is kept for every page, and nobody notices | The count of `a_page_leaves_the_builder_as_it_is_added` is of objects, and the peak of ten thousand pages against a thousand is of everything |
+| The two builds part, since each has its own order | They write a page, a font and the document's own objects through the same functions; what is the mode's alone is when, and `streamed_documents_match` holds what comes of it |
+| A placed page needs what was copied for one before it, which is written and gone | It is copied again from the page's own document, whose objects all have their copies' numbers, so nothing is written twice |
 
 ## Dependencies
 
