@@ -10,10 +10,11 @@ use tinker_pdf_cos::dest::{
     uri_of, ActionTarget, FieldSelection, SentAnnotations, SentFile, SubmitForm, SubmitFormat,
     SubmitMethod,
 };
+use tinker_pdf_cos::script::canonical_date;
 use tinker_pdf_cos::write::{WriteMode, WriteOptions};
 use tinker_pdf_cos::{
-    Dict, DocumentEditor, Field, FieldKind, FieldValue, ObjRef, Object, PdfString, Resolve,
-    SaveRefusal,
+    decode_text_string, Dict, DocumentEditor, Field, FieldKind, FieldValue, ObjRef, Object,
+    PdfString, Rect, Resolve, SaveRefusal, Script,
 };
 
 use super::html::{self, Content, Entry};
@@ -35,6 +36,9 @@ pub struct Sender<'a> {
     /// Reads the file at a path that a field holds ([`field_flags::FILE_SELECT`]), whose
     /// contents are what is sent for it.
     pub read: Option<ReadFile<'a>>,
+    /// The widget whose click set the action off, and where in it the click was: across and up
+    /// its page, as its rectangle is. Of an action that none did there is nothing to say.
+    pub pressed: Option<(ObjRef, f64, f64)>,
 }
 
 impl fmt::Debug for Sender<'_> {
@@ -42,6 +46,7 @@ impl fmt::Debug for Sender<'_> {
         f.debug_struct("Sender")
             .field("file", &self.file)
             .field("read", &self.read.is_some())
+            .field("pressed", &self.pressed)
             .finish()
     }
 }
@@ -161,7 +166,8 @@ pub fn submission(
     let selected = action.fields.among(editor, &fields);
     let listed = fields.iter().zip(&selected.fields);
     let sent = listed.filter(|(field, is_in)| **is_in && is_sent(field, action));
-    let sent: Vec<Sent<'_>> = sent.map(|(field, _)| Sent::of(field)).collect();
+    let sent = sent.map(|(field, _)| Sent::of(field, action.canonical_dates));
+    let sent: Vec<Sent<'_>> = sent.collect();
     let size = sent.iter().fold(0usize, |size, Sent { field, value }| {
         size.saturating_add(field.name.len() + value_cost(value))
     });
@@ -198,21 +204,13 @@ fn posted(url: &str, content_type: &str, body: Vec<u8>) -> Submission {
     }
 }
 
-/// The first flag of `action` that asks for what is not made of the form in `editor`.
+/// The flag of `action` that asks for what is not made of the document in `editor`.
 fn refused(editor: &DocumentEditor, action: &SubmitForm) -> Option<u32> {
-    match action.format {
-        SubmitFormat::Pdf { .. } => None,
-        SubmitFormat::Html {
-            coordinates: true, ..
-        } => Some(5),
-        SubmitFormat::Fdf { updates: true, .. } => Some(7),
-        SubmitFormat::Fdf { annotations, .. }
-            if annotations != SentAnnotations::None && has_markup(editor) =>
-        {
-            Some(8)
-        }
-        _ => action.canonical_dates.then_some(10),
-    }
+    let SubmitFormat::Fdf { annotations, .. } = action.format else {
+        return None;
+    };
+    let is_asked = annotations != SentAnnotations::None;
+    (is_asked && has_markup(editor)).then_some(8)
 }
 
 /// Whether a page of the document has a markup annotation (12.5.6.2).
@@ -259,10 +257,17 @@ struct Sent<'f> {
 }
 
 impl<'f> Sent<'f> {
-    fn of(field: &'f Field) -> Sent<'f> {
+    /// `field` as it is sent, where `are_dates` a date as 7.9.4 writes one.
+    fn of(field: &'f Field, are_dates: bool) -> Sent<'f> {
         let value = match field.kind {
             FieldKind::PushButton | FieldKind::Signature => FieldValue::None,
             _ => field.exported_value(),
+        };
+        let value = match value {
+            FieldValue::Text(text) if are_dates => {
+                FieldValue::Text(date_in(field, &text).unwrap_or(text))
+            }
+            value => value,
         };
         let is_empty = match &value {
             // Nothing is selected, and no file.
@@ -273,6 +278,14 @@ impl<'f> Sent<'f> {
         let value = if is_empty { FieldValue::None } else { value };
         Sent { field, value }
     }
+}
+
+/// The date that `text` is, which `field` has for its value: one that a script of the field
+/// takes for a date, that by which it is shown before that by which it is typed.
+fn date_in(field: &Field, text: &str) -> Option<String> {
+    let scripts = [&field.scripts.format, &field.scripts.keystroke];
+    let mut scripts = scripts.into_iter().flatten().filter_map(Script::source);
+    scripts.find_map(|script| canonical_date(script, text))
 }
 
 /// Whether what `field` holds is the path of a file (Table 228's FileSelect).
@@ -343,6 +356,14 @@ fn as_html(
             FieldValue::None => {}
         }
     }
+    if let SubmitFormat::Html {
+        coordinates: true, ..
+    } = action.format
+    {
+        for (name, at) in coordinates(editor, sender).into_iter().flatten() {
+            entries.push(Entry::new(name, Content::Text(at.into())));
+        }
+    }
     let encoding = html::encoding_of(action.char_set.as_deref());
     // A file is sent in a body of parts (12.7.4.3), which a GET has no place for.
     if entries.iter().any(Entry::is_file) {
@@ -360,6 +381,32 @@ fn as_html(
             missing: Vec::new(),
         },
     })
+}
+
+/// Where the widget was clicked (Table 237, flag 5): how far from the left of its rectangle and
+/// how far down from its top, in whole units, each under the mapping name of its field, or the
+/// name where it has none; and under no name where that is one space.
+fn coordinates(editor: &DocumentEditor, sender: &Sender<'_>) -> Option<[(String, String); 2]> {
+    let (widget, x, y) = sender.pressed?;
+    let mut fields = editor.fields().into_iter();
+    let field = fields.find(|field| field.widgets.contains(&widget))?;
+    let widget = Resolve::get(editor, widget).ok()?;
+    let rect = Rect::read(editor, widget.as_dict()?, editor.intern(b"Rect"))?;
+    let dict = Resolve::get(editor, field.reference).ok()?;
+    let mapped = Resolve::resolve_key(editor, dict.as_dict()?, editor.intern(b"TM"));
+    let mapped = mapped
+        .as_string()
+        .map(|name| decode_text_string(&name.bytes));
+    let before = match mapped.as_deref() {
+        Some(" ") => String::new(),
+        Some(name) if !name.is_empty() => format!("{name}."),
+        _ => format!("{}.", field.name),
+    };
+    let whole = |distance: f64| (distance.floor() as i64).to_string();
+    Some([
+        (format!("{before}x"), whole(x - rect.x0)),
+        (format!("{before}y"), whole(rect.y1 - y)),
+    ])
 }
 
 // ---- as form data --------------------------------------------------------
@@ -418,9 +465,9 @@ fn as_fdf(
         data.fields.push(FieldData { name, value });
     }
 
-    let file = match action.format {
-        SubmitFormat::Fdf { file, .. } => file,
-        _ => SentFile::default(),
+    let (updates, file) = match action.format {
+        SubmitFormat::Fdf { updates, file, .. } => (updates, file),
+        _ => (false, SentFile::default()),
     };
     match file {
         SentFile::Unsaid => {}
@@ -448,6 +495,16 @@ fn as_fdf(
             }
             path => data.source = path.map(file_specification),
         },
+    }
+    // Table 243's `/Differences`: all that has changed since the document was opened, which is
+    // one update here.
+    if updates && editor.is_dirty() {
+        let options = as_an_update();
+        editor.check_save(&options).map_err(SubmitError::Save)?;
+        let update = beside.stream("", &editor.save_update(&options));
+        let entry = format!(" /Differences {update} 0 R");
+        beside.entries.extend(entry.into_bytes());
+        beside.is_of((1, 4));
     }
     let id = Resolve::resolve_key(editor, editor.document().trailer(), editor.intern(b"ID"));
     if let Some([first, second]) = id.as_array() {
@@ -521,12 +578,16 @@ fn document_of(editor: &DocumentEditor) -> Result<Vec<u8>, SubmitError> {
     if !editor.is_dirty() {
         return Ok(document.bytes().to_vec());
     }
-    let options = WriteOptions {
-        mode: WriteMode::Incremental,
-        ..WriteOptions::default()
-    };
+    let options = as_an_update();
     editor.check_save(&options).map_err(SubmitError::Save)?;
     Ok(editor.save(&options))
+}
+
+fn as_an_update() -> WriteOptions {
+    WriteOptions {
+        mode: WriteMode::Incremental,
+        ..WriteOptions::default()
+    }
 }
 
 /// Whether `file` is a URL and no path: a scheme (RFC 3986, 3.1) of more than the letter that
@@ -616,7 +677,7 @@ mod tests {
     /// What a flag asks for that is not made is named by its position, and is no hindrance
     /// where the format has no such thing or the document none of it.
     #[test]
-    fn what_is_not_made_is_named_by_its_flag() {
+    fn markup_annotations_are_refused_by_their_flag() {
         let page = |annotations: &str| {
             let file = format!(
                 "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
@@ -631,39 +692,27 @@ mod tests {
         let link = "<< /Subtype /Link /Rect [0 0 9 9] >>";
         let plain = page(link);
         let marked = page(&format!("{link} << /Subtype 5 0 R /Rect [0 0 9 9] >>"));
-        let asked = |format| SubmitForm {
-            url: Some("https://example.org/".to_owned()),
-            canonical_dates: true,
-            format,
-            ..SubmitForm::default()
-        };
-        let fdf = |updates, annotations| {
-            asked(SubmitFormat::Fdf {
-                updates,
-                annotations,
-                file: SentFile::Named,
-            })
+        let fdf = |annotations| SubmitFormat::Fdf {
+            updates: true,
+            annotations,
+            file: SentFile::Named,
         };
         let method = SubmitMethod::Post;
-        let html = |coordinates| {
-            asked(SubmitFormat::Html {
-                method,
-                coordinates,
-            })
-        };
-        for (editor, action, position) in [
-            (&marked, asked(SubmitFormat::Pdf { method }), None),
-            (&marked, html(true), Some(5)),
-            (&marked, html(false), Some(10)),
-            (&marked, asked(SubmitFormat::Xfdf), Some(10)),
-            (&marked, fdf(true, SentAnnotations::All), Some(7)),
-            (&marked, fdf(false, SentAnnotations::All), Some(8)),
-            (&marked, fdf(false, SentAnnotations::Own), Some(8)),
-            (&marked, fdf(false, SentAnnotations::None), Some(10)),
-            (&plain, fdf(false, SentAnnotations::All), Some(10)),
+        for (editor, format, position) in [
+            (&marked, SubmitFormat::Pdf { method }, None),
+            (&marked, SubmitFormat::Xfdf, None),
+            (&marked, fdf(SentAnnotations::None), None),
+            (&marked, fdf(SentAnnotations::All), Some(8)),
+            (&marked, fdf(SentAnnotations::Own), Some(8)),
+            (&plain, fdf(SentAnnotations::All), None),
         ] {
+            let action = SubmitForm {
+                url: Some("https://example.org/".to_owned()),
+                format,
+                ..SubmitForm::default()
+            };
             let said = submission(editor, &action, &Sender::default());
-            assert_eq!(said.err(), position.map(SubmitError::Flag), "{action:?}");
+            assert_eq!(said.err(), position.map(SubmitError::Flag), "{format:?}");
         }
     }
 }

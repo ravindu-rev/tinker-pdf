@@ -3,10 +3,13 @@
 //! (`tinker_pdf::form_actions::submission`) byte for byte.
 
 use tinker_pdf::form_actions::{
-    submission, ActionTarget, Sender, SubmitError, SubmitForm, SubmitFormat, SubmitMethod,
+    submission, ActionTarget, Sender, Submission, SubmitError, SubmitForm, SubmitFormat,
+    SubmitMethod,
 };
 use tinker_pdf::form_data::FormDataError;
-use tinker_pdf::{Action, Document, ObjRef, Object, WriteMode, WriteOptions};
+use tinker_pdf::{
+    Action, Document, FieldValue, ObjRef, Object, PdfString, WriteMode, WriteOptions,
+};
 
 mod render_support;
 use render_support::{raw_pdf, raw_stream};
@@ -104,7 +107,11 @@ fn form(more: &[String]) -> Vec<u8> {
     objects.push(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Of 3 0 R >>".to_vec());
     objects.resize(39, b"null".to_vec());
     objects.extend(more.iter().map(|object| object.clone().into_bytes()));
-    let file = raw_pdf(&objects);
+    identified(&raw_pdf(&objects))
+}
+
+/// `file` with an identifier in its trailer (14.4).
+fn identified(file: &[u8]) -> Vec<u8> {
     let trailer = b"/Root 1 0 R >>";
     let at = file.windows(trailer.len()).rposition(|it| it == trailer);
     let (before, after) = file.split_at(at.expect("a trailer"));
@@ -292,13 +299,15 @@ fn string(text: &str) -> String {
 }
 
 /// An FDF file (12.7.7) of the fields `sent`, with the objects that they name after its
-/// catalogue: `contents` are those of the file that is chosen, where they are sent, and `whole`
-/// the document's, where that is sent with them (flag 14).
+/// catalogue: `contents` are those of the file that is chosen, where they are sent, `whole`
+/// the document's, where that is sent with them (flag 14), and `update` what has changed in it
+/// (flag 7).
 fn fdf(
     sent: &[(&'static str, Has)],
     contents: Option<&[u8]>,
     file: &str,
     whole: Option<&[u8]>,
+    update: Option<&[u8]>,
 ) -> Vec<u8> {
     let mut objects: Vec<Vec<u8>> = Vec::new();
     let mut is_newer = false;
@@ -379,9 +388,18 @@ fn fdf(
         }
         None => file.to_owned(),
     };
-    let version = if is_newer { "/Version /1.7 " } else { "" };
+    let update = update.map_or(String::new(), |update| {
+        let head = format!("<< /Length {} >>\nstream\n", update.len());
+        objects.push([head.as_bytes(), update, b"\nendstream"].concat());
+        format!(" /Differences {} 0 R", objects.len() + 1)
+    });
+    let version = match is_newer {
+        true => "/Version /1.7 ",
+        false if !update.is_empty() => "/Version /1.4 ",
+        false => "",
+    };
     let catalogue =
-        format!("<< {version}/FDF << /Fields [{fields} ]{file} /ID [(one) <00FF>] >> >>");
+        format!("<< {version}/FDF << /Fields [{fields} ]{file}{update} /ID [(one) <00FF>] >> >>");
     objects.insert(0, catalogue.into_bytes());
 
     let mut out = b"%FDF-1.2\n%\xe2\xe3\xcf\xd3\n".to_vec();
@@ -468,6 +486,7 @@ fn payloads_equal_their_computation() {
     let sender = Sender {
         file: Some("C:\\forms\\order.pdf"),
         read: Some(&read),
+        ..Sender::default()
     };
     let mut seen = [0; 6];
     for (at, (asked, url)) in asked.iter().enumerate() {
@@ -520,7 +539,12 @@ fn payloads_equal_their_computation() {
                     " /F (/C/forms/order.pdf)"
                 };
                 let media = Some("application/vnd.fdf".to_owned());
-                (5, false, media, fdf(&sent, Some(CHOSEN.1), named, whole))
+                (
+                    5,
+                    false,
+                    media,
+                    fdf(&sent, Some(CHOSEN.1), named, whole, None),
+                )
             };
             let method = if is_got {
                 SubmitMethod::Get
@@ -550,6 +574,180 @@ fn payloads_equal_their_computation() {
     }
     // Each kind of payload is among them, a file's in the half where one is chosen.
     assert_eq!(seen, [1024, 512, 80, 88, 88, 256]);
+}
+
+/// An action that has these flags and lists these fields.
+fn asked(flags: u32, list: &str) -> String {
+    format!("<< /S /SubmitForm /F (https://example.org/form) {list} /Flags {flags} >>")
+}
+
+/// The flags of Table 237 that are neither of the format, the fields nor the file: what each
+/// adds to a payload, or changes in it, is what its row there says, and a payload that has no
+/// place for it is as it is without the flag.
+#[test]
+fn every_flag_shapes_the_payload() {
+    const HTML: u32 = 1 << 2;
+    const GET: u32 = 1 << 3;
+    const COORDINATES: u32 = 1 << 4;
+    const XFDF: u32 = 1 << 5;
+    const UPDATES: u32 = 1 << 6;
+    const ANNOTATIONS: u32 = 1 << 7 | 1 << 10;
+    const DATES: u32 = 1 << 9;
+
+    // 5: where the button was pressed, from the upper left corner of its rectangle, which is
+    // [100 100 150 120], under the mapping name of its field.
+    let list = "/Fields [(agree)]";
+    let actions = [
+        asked(HTML | COORDINATES, list),
+        asked(HTML | COORDINATES | GET, list),
+        asked(HTML | COORDINATES, "/Fields []"),
+        asked(HTML, list),
+        asked(COORDINATES, list),
+        asked(XFDF | COORDINATES, list),
+    ];
+    let document = Document::open(form(&actions)).expect("the form opens");
+    let button = ObjRef::new(20, 0);
+    let pressed = Sender {
+        pressed: Some((button, 112.75, 115.5)),
+        ..Sender::default()
+    };
+    for (mapped, name) in [(None, "send."), (Some("go to"), "go+to."), (Some(" "), "")] {
+        let mut editor = document.editor();
+        if let Some(mapped) = mapped {
+            let object = editor.get(button).expect("the button");
+            let mut dict = object.as_dict().expect("a dictionary").clone();
+            let mapped = PdfString::literal(mapped.as_bytes().to_vec());
+            dict.insert(editor.intern(b"TM"), Object::String(mapped));
+            editor.put(button, Object::Dict(dict));
+        }
+        let sent = |at: u32, sender: &Sender<'_>| {
+            let said = submission(&editor, &action(&document, 40 + at), sender);
+            said.expect("a payload")
+        };
+        let place = format!("{name}x=12&{name}y=4");
+        let text = |sent: &Submission| String::from_utf8_lossy(&sent.body).into_owned();
+        assert_eq!(text(&sent(0, &pressed)), format!("agree=Yes&{place}"));
+        let got = format!("https://example.org/form?agree=Yes&{place}");
+        assert_eq!(sent(1, &pressed).url, got);
+        assert_eq!(text(&sent(2, &pressed)), place);
+        // Not asked for, and not of a click on a field.
+        assert_eq!(text(&sent(3, &pressed)), "agree=Yes");
+        for pressed in [None, Some((ObjRef::new(3, 0), 1.0, 1.0))] {
+            let sender = Sender {
+                pressed,
+                ..Sender::default()
+            };
+            assert_eq!(text(&sent(0, &sender)), "agree=Yes");
+        }
+        // Neither FDF nor XFDF has a place for it.
+        for at in [4, 5] {
+            assert_eq!(sent(at, &pressed), sent(at, &Sender::default()));
+            assert!(!text(&sent(at, &pressed)).contains("x="));
+        }
+    }
+
+    // 7: the update that has what has changed since the document was opened, which makes the
+    // form of it that is filled in. 8 and 11: the markup annotations, of which it has none.
+    let actions = [
+        asked(UPDATES | ANNOTATIONS, list),
+        asked(0, list),
+        asked(HTML | UPDATES, list),
+    ];
+    let file = form(&actions);
+    let document = Document::open(file.clone()).expect("the form opens");
+    let blank = document.editor();
+    let mut filled = document.editor();
+    filled.fill_field("person.none", "now").expect("filled");
+    let options = WriteOptions {
+        mode: WriteMode::Incremental,
+        ..WriteOptions::default()
+    };
+    let update = filled.save(&options).split_off(file.len());
+    let ticked = [("agree", Has::State("Yes", "Yes"))];
+    for (editor, update) in [(&blank, None), (&filled, Some(&update[..]))] {
+        for (at, expected) in [
+            (0, fdf(&ticked, None, "", None, update)),
+            (1, fdf(&ticked, None, "", None, None)),
+            (2, b"agree=Yes".to_vec()),
+        ] {
+            let said = submission(editor, &action(&document, 40 + at), &Sender::default());
+            let said = said.expect("a payload").body;
+            assert!(said == expected, "{at}: {}", String::from_utf8_lossy(&said));
+        }
+    }
+    let whole = Document::open([file, update].concat()).expect("the document with its update");
+    let fields = whole.form_fields();
+    let now = fields.iter().find(|field| field.name == "person.none");
+    let now = now.map(|field| &field.value);
+    assert_eq!(now, Some(&FieldValue::Text("now".to_owned())));
+
+    // 10: what a script of the field takes for a date, as 7.9.4 has it.
+    let dates = [
+        (
+            "born",
+            r#"/F << /S /JavaScript /JS (AFDate_FormatEx("dd/mm/yyyy");) >>"#,
+            "1/2/2024",
+            "D:20240201",
+        ),
+        (
+            "due",
+            r#"/K << /S /JavaScript /JS (AFDate_KeystrokeEx("mm/dd/yyyy");) >>"#,
+            "1/2/2024",
+            "D:20240102",
+        ),
+        (
+            "at",
+            r#"/F << /S /JavaScript /JS (AFDate_FormatEx("m/d/yy h:MM tt");) >>"#,
+            "1/2/24 3:05 pm",
+            "D:202401021505",
+        ),
+        (
+            "when",
+            r#"/F << /S /JavaScript /JS (AFDate_FormatEx("dd/mm/yyyy");) >>"#,
+            "soon",
+            "soon",
+        ),
+        (
+            "price",
+            r#"/F << /S /JavaScript /JS (AFNumber_Format(2, 0, 0, 0, "", true);) >>"#,
+            "1/2/2024",
+            "1/2/2024",
+        ),
+        ("note", "", "1/2/2024", "1/2/2024"),
+    ];
+    let mut objects: Vec<String> = [
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R 5 0 R 6 0 R 7 0 R 8 0 R 9 0 R] >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    let field = |(name, event, value, _): &(&str, &str, &str, &str)| {
+        format!("<< /T ({name}) /FT /Tx /V ({value}) /AA << {event} >> >>")
+    };
+    objects.extend(dates.iter().map(field));
+    objects.resize(39, "null".to_owned());
+    for format in [0, HTML, XFDF] {
+        objects.push(asked(format, ""));
+        objects.push(asked(format | DATES, ""));
+    }
+    let objects: Vec<Vec<u8>> = objects.into_iter().map(String::into_bytes).collect();
+    let document = Document::open(identified(&raw_pdf(&objects))).expect("the dates open");
+    let editor = document.editor();
+    for at in 0..6 {
+        let said = submission(&editor, &action(&document, 40 + at), &Sender::default());
+        let said = said.expect("a payload").body;
+        let sent = dates.map(|(name, _, value, date)| {
+            let is_canonical = at % 2 == 1;
+            (name, Has::Text(if is_canonical { date } else { value }))
+        });
+        let expected = match at / 2 {
+            0 => fdf(&sent, None, "", None, None),
+            1 => url_encoded(&sent).into_bytes(),
+            _ => xfdf(&sent, None),
+        };
+        assert!(said == expected, "{at}: {}", String::from_utf8_lossy(&said));
+    }
 }
 
 /// What is asked for is made whole or not at all: an action that says no URL, a file that is
@@ -582,16 +780,12 @@ fn what_cannot_be_sent_is_refused() {
     // An FDF file names it all the same, and says nothing of one that it is of.
     asked.format = SubmitFormat::default();
     let said = submission(&editor, &asked, &nothing).expect("a payload");
-    let expected = fdf(
-        &Asked {
-            list: None,
-            flags: 0,
-        }
-        .sent(Some(CHOSEN.0)),
-        None,
-        "",
-        None,
-    );
+    let sent = Asked {
+        list: None,
+        flags: 0,
+    }
+    .sent(Some(CHOSEN.0));
+    let expected = fdf(&sent, None, "", None, None);
     assert!(
         said.body == expected,
         "{}",

@@ -480,8 +480,8 @@ showed before is not in the file.
 (12.7.5.2) is made for the program that sends it: the engine opens no connection and reads
 no file. `submission(editor, action, sender)` gives the URL, the method, the MIME type and
 the body, whole, of the form as the editor has it, and what the action lists that no field
-is. What the document does not say, a `Sender` does: where its file is, and what the file
-at a path holds that a field has.
+is. What the document does not say, a `Sender` does: where its file is, what the file at a
+path holds that a field has, and where the click was that set the action off.
 
 Sent are the fields that the action's `FieldSelection` has, by their qualified names,
 without those whose flags say `NO_EXPORT` and those that have no name. One without a `/V` is
@@ -503,6 +503,19 @@ file (`FILE_SELECT`, 12.7.4.3) is in FDF the specification of the file, which is
 where the `Sender` gives its contents, and has no value in XFDF. In an HTML form it is the
 file itself: the whole is then a `multipart/form-data` body, by POST
 (`payloads_equal_their_computation`).
+
+Three flags say what else goes along (`every_flag_shapes_the_payload`):
+
+- Flag 5 adds to an HTML form where its widget was clicked, `name.x` and `name.y`, in whole
+  units from the left of the widget's rectangle and down from its top. The name is the
+  mapping name of the field, `/TM`, where it has one, and none where that is one space.
+- Flag 7 puts the incremental update into an FDF file, `/Differences`, that has all of what
+  was changed since the document was opened, a signature among it.
+- Flag 10 writes a date as 7.9.4 does, `D:YYYYMMDDHHmmSS`, as much of it as is given. What a
+  field holds is one where the script that formats it or watches over what is typed there
+  takes it for one, by a call of `AFDate_Format`, `AFDate_Keystroke`, the `Ex` of either,
+  `util.printd` or `util.scand`; and it is read by the pattern given there. What is no date,
+  or leaves open which year it is of, is sent as it is.
 
 ```rust
 for action in document.actions_of(button) {
@@ -865,7 +878,7 @@ let bytes = editor.save(&WriteOptions::default());
 | A form whose fields are more than 2^28 bytes of text, exported | `ExportError::TooLarge` | any number of widgets may share one caption or one state, so a small file can ask for terabytes; part of a form is another form | [ruling 1](../rulings.md) |
 | A row with a value that its field refuses, or for a field the form has not | `FillRejection`, naming the field, for that row alone | a copy with part of its row is another's, and the other rows are not the worse for it | — |
 | A submission for an action that does not say where to, or of an HTML form whose field is for a file that the program does not give | `SubmitError::NoUrl`, `SubmitError::FileUnread` with the field and the path | what is asked for is made whole or not at all: a server takes what it gets for all that there is | — |
-| What a flag of a submit-form action asks for that is not made: the coordinates of a click (5), the updates to the document (7), its markup annotations, where it has any (8), and dates in the form of 7.9.4 (10) | `SubmitError::Flag`, with the flag's position | a server that asked for them would take the payload for one that has them | [ROADMAP](../ROADMAP.md) AN-19 |
+| A submission with the markup annotations of the document, flag 8, where it has any | `SubmitError::Flag(8)` | a server that asked for them would take the payload for one that has them | [ROADMAP](../ROADMAP.md) AN-19 |
 | A widget missing 12.5.2 Table 164's `/Rect` | `SkippedWidget` with `WidgetDefect::RectMissing` | the value is written and drawable widgets drawn; the damage is named, never silent (rulings 2, 10) | [rulings](../rulings.md) |
 | Shaping a value against a symbolic or non-TrueType simple `/DA` font, a vertical CMap over a CFF, a CFF with no `/ToUnicode`, or in a vertical comb field | `WarningKind::FieldCharacterUnrepresentable { character }` per character; the single-byte path draws `?` | a symbolic font's codes name glyphs rather than characters; the wrapper reads codes from `/ToUnicode` and a column from an sfnt; 12.7.4.3 lays comb cells across the box | [design/shaping.md](../design/shaping.md) |
 | Shaping a value under a **registry CMap** in a build without `cmap-predefined` | `WarningKind::PredefinedCMapApproximate(name)` against the field, then the per-character warnings | the code-to-CID tables that would be inverted were never compiled in — a capability that depends on a feature has to say so | [fonts.md](fonts.md) |
@@ -991,9 +1004,11 @@ of it; a small table's two texts are written out whole. The tests of
 for every combination of the flags that say which fields are sent, how and with what file,
 over lists of fields by reference and by name; and holds the URL, the method, the type and
 each byte of what is sent to what the test computes of them by its own writers, with a file
-chosen in the form and without one. Encodings and refusals have tests beside it. The units
-hold the escapes of an HTML form, the parts of one with a file, file specifications, and
-that what is copied into an FDF file is there once.
+chosen in the form and without one. The flags that add to a payload are held to the same
+writers, and the update that one has makes the filled form of the file. Encodings and
+refusals have tests beside these. The units hold the escapes of an HTML form, the parts of
+one with a file, file specifications, dates by their patterns, and that what is copied into
+an FDF file is there once.
 
 `crates/tinker-pdf/tests/page_templates.rs` lists the templates of a document from both
 trees, the hidden ones marked by the page tree, and of one whose pages an editor has moved.

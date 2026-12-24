@@ -66,7 +66,9 @@
 
 use crate::limits;
 
+mod dates;
 mod literals;
+pub use dates::canonical_date;
 pub use literals::literals;
 
 /// Why a script would not run.
