@@ -27,7 +27,7 @@ use crate::emit::write_operation;
 use crate::interpret::{inline_image_end, interpret, interpret_counted, FontSource, MAX_OPERANDS};
 use crate::splice::{splice, spliced, Replacement, SpliceError, MAX_REPLACED_BYTES};
 use crate::state::{GraphicsState, Matrix};
-use crate::tokenizer::{Token, Tokenizer};
+use crate::tokenizer::{is_delimiter, Token, Tokenizer};
 
 /// What rewrites a content stream, an operation at a time.
 ///
@@ -263,6 +263,8 @@ pub struct Edits {
     first: Vec<u8>,
     /// By where the operation begins, and where in `written` what goes of it does.
     taken_back: BTreeMap<(usize, usize), Place>,
+    /// Whether no more white space is put than keeps two tokens apart.
+    is_tight: bool,
     /// Whether as much may be written as is asked.
     unbounded: bool,
     /// Whether more was asked than may be written.
@@ -280,6 +282,8 @@ struct Here {
     is_apart: bool,
     /// Whether it ends in white space.
     ends_apart: bool,
+    /// The first byte of all it is written in.
+    first: Option<u8>,
     /// Where in [`Edits::written`] what stands for it begins.
     from: usize,
     said: Said,
@@ -322,6 +326,16 @@ impl Place {
     pub fn written(mut self) -> Place {
         self.stands = false;
         self
+    }
+
+    /// What was written from this on through `later`, which stands after it.
+    #[must_use]
+    pub fn to(self, later: &Place) -> Place {
+        Place {
+            span: self.span.start..later.span.end.max(self.span.end),
+            written: self.written.start..later.written.end.max(self.written.end),
+            stands: false,
+        }
     }
 
     /// What was written for the operation since `earlier` was asked, alone.
@@ -376,13 +390,38 @@ impl Edits {
         self
     }
 
+    /// From here on puts no more white space between two operations than keeps them
+    /// apart (7.2.3): one that is written begins right after the one before it where
+    /// that is written too and one of the two bytes that meet is a delimiter.
+    pub fn tighten(&mut self) {
+        self.is_tight = true;
+    }
+
+    /// Whether the operation at hand is the first of a part of the stream, the first
+    /// part aside ([`Edits::in_parts`]).
+    #[must_use]
+    pub fn begins_a_part(&self) -> bool {
+        self.joints.binary_search(&self.here.own).is_ok()
+    }
+
+    /// Whether the operation at hand begins in one part of the stream and goes on into
+    /// another.
+    #[must_use]
+    pub fn crosses_a_joint(&self) -> bool {
+        let next = self.joints.partition_point(|joint| *joint <= self.here.own);
+        let joint = self.joints.get(next);
+        joint.is_some_and(|joint| *joint < self.here.span.end)
+    }
+
     /// Goes on to `operation`, which follows the one before it in the stream:
     /// what is said from here on is of it.
     pub fn at(&mut self, operation: &Operation<'_>) {
         self.close();
-        let goes_on = operation.written.first();
-        if goes_on.is_some_and(|first| !is_space(*first)) {
-            self.part(operation.span.start);
+        let first = operation.written.first().copied();
+        // Where they are kept no further apart than they have to be, that waits for what
+        // is said of it.
+        if !self.is_tight && first.is_some_and(|first| !is_space(first)) {
+            self.part(operation.span.start, first);
         }
         let follows = self.here.span.end == operation.span.start;
         let after_space = operation.span.start == 0 || (follows && self.here.ends_apart);
@@ -396,6 +435,7 @@ impl Edits {
                 Some(last) => is_space(*last),
                 None => after_space,
             },
+            first,
             from: self.written.len(),
             said: Said::Nothing,
         };
@@ -419,7 +459,8 @@ impl Edits {
     /// Has the operation at hand stand as it is written, after what was written
     /// in its place so far and before what is written next.
     pub fn keep(&mut self) {
-        self.part(self.here.own);
+        let begins = self.here.own == self.here.span.start;
+        self.part(self.here.own, self.here.first.filter(|_| begins));
         self.here.said = Said::Kept;
     }
 
@@ -430,7 +471,7 @@ impl Edits {
         let Range { start, end } = self.here.span;
         let from = start.saturating_add(from).clamp(self.here.own, end);
         if from < end {
-            self.part(self.here.own);
+            self.part(self.here.own, None);
         }
         self.give_way(from, true);
         if let Some(piece) = self.pieces.last_mut() {
@@ -501,6 +542,17 @@ impl Edits {
     /// only adds to: a filter that writes every operation anew finds in its
     /// length where in the result it stands.
     pub fn write_with(&mut self, write: impl FnOnce(&mut Vec<u8>)) {
+        self.write_after(false, write);
+    }
+
+    /// The same of what goes on right where something written before it ends, for the
+    /// operation at hand or for one before it with nothing that stands between: the two
+    /// are whole operations together.
+    pub fn write_on(&mut self, write: impl FnOnce(&mut Vec<u8>)) {
+        self.write_after(true, write);
+    }
+
+    fn write_after(&mut self, goes_on: bool, write: impl FnOnce(&mut Vec<u8>)) {
         self.remove();
         if self.is_over {
             return;
@@ -509,9 +561,15 @@ impl Edits {
             Said::Kept => (self.here.span.end, self.here.ends_apart),
             _ => (self.here.own, self.here.is_apart),
         };
-        self.part(place);
+        if !goes_on && !self.is_tight {
+            self.part(place, None);
+        }
         self.stand_at(place, is_apart);
+        let begun = self.written.len();
         write(&mut self.written);
+        if !goes_on && self.is_tight {
+            self.set_apart(begun);
+        }
         if let Some(piece) = self.pieces.last_mut() {
             piece.written.end = self.written.len();
         }
@@ -543,13 +601,29 @@ impl Edits {
         self.taken_back.insert(at, place);
     }
 
-    /// Has what was written up to `place` end in white space, so that whatever
-    /// follows it there stands apart from it.
-    fn part(&mut self, place: usize) {
+    /// Puts white space before what was written from `begun` on, where it would run on
+    /// from what is written before it in the same place.
+    fn set_apart(&mut self, begun: usize) {
+        let runs_on =
+            |byte: Option<&u8>| byte.is_some_and(|byte| !is_space(*byte) && !is_delimiter(*byte));
+        let begins = self
+            .pieces
+            .last()
+            .map_or(begun, |piece| piece.written.start);
+        let before = self.written.get(begins..begun).and_then(<[u8]>::last);
+        if runs_on(before) && runs_on(self.written.get(begun)) {
+            self.written.insert(begun, b'\n');
+        }
+    }
+
+    /// Has what was written up to `place` end in white space, so that what follows
+    /// it there, which begins with `next` where that is known, stands apart from it.
+    fn part(&mut self, place: usize, next: Option<u8>) {
+        let is_apart = self.is_tight && next.is_some_and(is_delimiter);
         let Some(piece) = self.pieces.last_mut() else {
             return;
         };
-        let runs_on = |last: &u8| !is_space(*last);
+        let runs_on = |last: &u8| !is_apart && !is_space(*last);
         if piece.span.end == place && !piece.written.is_empty() {
             if self.written.last().is_some_and(runs_on) {
                 self.written.push(b'\n');
@@ -579,6 +653,12 @@ impl Edits {
 
     /// Has what was said of the operation at hand stand.
     fn close(&mut self) {
+        if self.is_tight && self.here.said == Said::Nothing {
+            let first = self.here.first.filter(|first| !is_space(*first));
+            if first.is_some() {
+                self.part(self.here.span.start, first);
+            }
+        }
         if self.here.said == Said::Gone {
             let is_anew = self.written.len() > self.here.from;
             self.give_way(self.here.span.end, is_anew);
@@ -675,6 +755,12 @@ impl Edits {
             with.extend_from_slice(self.written.get(rest).unwrap_or_default());
             // What is written begins between two tokens, wherever it stands.
             let is_apart = piece.is_apart && gone_to != Some(piece.span.start);
+            if self.is_tight && with.len() > 1 && with.first() == Some(&b'\n') {
+                // It parts this from what was taken back.
+                with.remove(0);
+            }
+            let needs_none = |first: &u8| is_space(*first) || is_delimiter(*first);
+            let is_apart = is_apart || self.is_tight && with.first().is_some_and(needs_none);
             if !is_apart && !with.is_empty() {
                 with.insert(0, b'\n');
             }
@@ -723,6 +809,7 @@ fn is_space(byte: u8) -> bool {
 mod tests {
     use super::*;
     use crate::device::ImageRef;
+    use crate::emit::write_compact_operation;
     use proptest::prelude::*;
 
     /// The committed seeds of the fuzz targets that read content.
@@ -984,6 +1071,106 @@ mod tests {
                 e.remove();
             }),
             "q/A gs 1 w(a)Tj Q"
+        );
+    }
+
+    /// Tightened, what is written stands apart from what is around it only where the
+    /// two would run on into one another, and what goes leaves no white space behind.
+    #[test]
+    fn what_is_tightened_stands_apart_only_where_two_would_run_on() {
+        let content = b"q  1 w  /A gs  2 w  (a) Tj  Q";
+        let tight = |orders: Orders<'_>| {
+            let made = filtered(content, &|index, operation, edits| {
+                edits.tighten();
+                orders(index, operation, edits);
+            });
+            String::from_utf8(made).expect("ASCII")
+        };
+        let anew = |operation: &Operation<'_>, edits: &mut Edits| {
+            edits.write_with(|out| {
+                write_compact_operation(out, operation.operands, operation.operator);
+            });
+        };
+        assert_eq!(tight(&|_, _, _| {}).as_bytes(), content);
+        assert_eq!(
+            tight(&|_, operation, edits| anew(operation, edits)),
+            "q\n1 w/A gs\n2 w(a)Tj\nQ"
+        );
+        // Beside what stands as it is written.
+        let some = |of: [usize; 2]| {
+            tight(&|index, operation, edits| {
+                if of.contains(&index) {
+                    anew(operation, edits);
+                }
+            })
+        };
+        assert_eq!(some([1, 2]), "q\n1 w/A gs  2 w  (a) Tj  Q");
+        assert_eq!(some([0, 4]), "q  1 w  /A gs  2 w(a)Tj  Q");
+        let some = |of: usize| {
+            tight(&|index, operation, edits| match index {
+                index if index == of => edits.keep_from(2),
+                _ => anew(operation, edits),
+            })
+        };
+        assert_eq!(some(1), "q\n1 w/A gs\n2 w(a)Tj\nQ");
+        // What it begins with then is not known.
+        assert_eq!(some(2), "q\n1 w\n/A gs\n2 w(a)Tj\nQ");
+        // Without some of it, which goes once what follows is written.
+        let without = |from: usize, to: usize| {
+            let places = std::cell::RefCell::new(Vec::new());
+            tight(&|index, operation, edits| {
+                anew(operation, edits);
+                places.borrow_mut().push(edits.place());
+                if index == to {
+                    let places = places.borrow();
+                    edits.take_back(places[from].clone().to(&places[to]));
+                }
+            })
+        };
+        assert_eq!(without(0, 0), "1 w/A gs\n2 w(a)Tj\nQ");
+        assert_eq!(without(0, 1), "/A gs\n2 w(a)Tj\nQ");
+        assert_eq!(without(0, 2), "2 w(a)Tj\nQ");
+        assert_eq!(without(1, 3), "q(a)Tj\nQ");
+        assert_eq!(without(1, 4), "q\nQ");
+        // And what goes on where something written before it ends.
+        let end = std::cell::RefCell::new(None);
+        let gone_on = tight(&|index, operation, edits| match index {
+            4 => {
+                edits.write_bytes(b"(a");
+                let begun = edits.place();
+                edits.write_on(|out| out.extend_from_slice(b")Tj"));
+                *end.borrow_mut() = Some(edits.place().since(&begun));
+            }
+            5 => {
+                edits.take_back(end.borrow_mut().take().expect("what ends it"));
+                edits.write_on(|out| out.extend_from_slice(b"\nb)Tj"));
+            }
+            _ => anew(operation, edits),
+        });
+        assert_eq!(gone_on, "q\n1 w/A gs\n2 w(a\nb)Tj");
+    }
+
+    /// An operation is known to be the first of a part, and to go on into the next.
+    #[test]
+    fn an_operation_knows_where_the_parts_of_a_stream_meet() {
+        let content = b"1 w\n % one\n2 w 3\nw 4 w";
+        let mut edits = Edits::in_parts(vec![4, 11, 17]);
+        let mut found = Vec::new();
+        let mut operations = Operations::new(content);
+        while let Some(operation) = operations.next_operation() {
+            edits.at(&operation);
+            found.push((edits.begins_a_part(), edits.crosses_a_joint()));
+        }
+        let (first, across) = ((true, false), (false, true));
+        assert_eq!(
+            found,
+            [
+                (false, false),
+                first,
+                across,
+                (false, false),
+                (false, false)
+            ]
         );
     }
 
@@ -1442,8 +1629,12 @@ mod tests {
                     _ => None,
                 };
             };
-            for edits in [Edits::new(), Edits::in_parts(joints.clone())] {
-                let mut edits = edits;
+            let either = |edits: &Edits| [false, true].map(|is_tight| (edits.clone(), is_tight));
+            let each = [Edits::new(), Edits::in_parts(joints.clone())];
+            for (mut edits, is_tight) in each.iter().flat_map(either) {
+                if is_tight {
+                    edits.tighten();
+                }
                 read(Operations::whole(&content), &mut edits, &mut Ordered(0, &say));
                 if let Some(place) = waiting.borrow_mut().take() {
                     edits.take_back(place);

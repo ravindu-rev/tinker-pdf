@@ -1340,6 +1340,16 @@ writes a stream plainly, balances its `q`s, and takes out the colours nothing is
 in and the state it leaves set ([editing](editing.md), "Cleaning"). Over arbitrary
 streams `any_stream_reads_as_it_did` holds the operators written plainly, and
 `any_stream_draws_as_it_did` what a device is told of a stream however it is cleaned.
+`minify.rs` is one that writes a stream in fewer bytes, of which a device is told what
+it was told, call by call and number by number
+(`a_device_is_told_what_it_was_told`, over arbitrary streams and pages of several),
+but for a save with nothing before its restore and for which operator showed a glyph:
+two strings shown with nothing between them are one where the font's codes are whole
+in the first, which `Codes` answers (`CMap::are_whole`, 9.7.6.2). What it asks of
+`Edits` beside the rest is that two operations stand apart only where they would run
+into one another (`Edits::tighten`), that one goes on where another ends
+(`write_on`), and whether the one at hand begins a part of the stream or goes on into
+the next, where it knows nothing of what came before.
 A rewriting that has nested streams come out longer than they are asks
 `NestedSpending` whether the interpreter would still run them all, by the budget it
 runs them under (`other_lengths_spend_what_they_would_be_found_to`).

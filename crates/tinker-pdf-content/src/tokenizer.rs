@@ -297,7 +297,7 @@ impl<'a> Tokenizer<'a> {
     }
 }
 
-fn is_delimiter(c: u8) -> bool {
+pub(crate) fn is_delimiter(c: u8) -> bool {
     matches!(
         c,
         b'(' | b')' | b'<' | b'>' | b'[' | b']' | b'{' | b'}' | b'/' | b'%'

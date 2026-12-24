@@ -26,6 +26,7 @@ pub mod emit;
 pub mod filter;
 pub mod interpret;
 pub mod layout_text;
+pub mod minify;
 pub mod names;
 pub mod objects;
 pub mod plain;

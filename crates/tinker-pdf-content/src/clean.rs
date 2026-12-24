@@ -12,7 +12,7 @@ use crate::interpret::{ended_inline_image, MAX_SAVED_STATES};
 use crate::state::GraphicsState;
 use crate::tokenizer::Tokenizer;
 
-mod colours;
+pub(crate) mod colours;
 use colours::Colours;
 
 /// What a cleaning does. Nothing of it changes what the stream draws.

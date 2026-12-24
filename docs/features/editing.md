@@ -1964,7 +1964,8 @@ written across it and the stream after it
 says is `written`, the objects that changed; how many operators were added and taken
 out, each page's content counted as the page draws it; and `left`, the pages and
 streams that stay as they were because they would be more than 64 MiB longer
-(`a_stream_too_long_to_write_plainly_is_left`).
+(`a_stream_too_long_to_write_plainly_is_left`). A save that writes content in fewer
+bytes reaches the same streams ([writing](writing.md), "Content in fewer bytes").
 
 **Text to outlines.** `outline_text::apply(&mut editor, &OutlineOptions::default())`
 draws the text of a document as the outlines of its glyphs, and `outline_text::page`

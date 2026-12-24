@@ -576,7 +576,9 @@ piece, however many operators make it.
 **What comes out** is a list of `Replacement`s, one for each run of adjoining
 operations something was said of. White space and comments go with the operation
 they stand before, since its span begins at the end of the one before it; a line
-feed is put between a piece that is written and whatever would run into it. A
+feed is put between a piece that is written and whatever would run into it, and
+between two operations that are written beside one another, or only where those would
+run into one another where a filter asks for that (`Edits::tighten`). A
 page's content may be several streams read as one (7.8.2), so `Edits::in_parts` is told where each begins: a piece ends
 at a boundary, and an operation written across one goes into the stream its first
 token stands in. A list may write `MAX_REPLACED_BYTES` beyond what it takes the

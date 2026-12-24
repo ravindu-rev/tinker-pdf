@@ -308,7 +308,7 @@ impl CosDocument {
         r: ObjRef,
         work: Option<&Work>,
     ) -> Result<Vec<u8>, CosError> {
-        self.chain_read(r, work, true, None)
+        self.chain_read(r, work, true, None).map(|(data, _)| data)
     }
 
     /// [`CosDocument::stream_decoded_counted`], handing back beside the
@@ -327,6 +327,19 @@ impl CosDocument {
         tolerated: &mut Vec<filters::Warning>,
     ) -> Result<Vec<u8>, CosError> {
         self.chain_read(r, work, true, Some(tolerated))
+            .map(|(data, _)| data)
+    }
+
+    /// [`CosDocument::stream_decoded_counted`], and whether that is all there
+    /// is to read of the stream: `false` where one of its filters is none this
+    /// build has, or tolerated something of what it was run on, so that another
+    /// reader may have the stream hold something else.
+    pub(crate) fn stream_decoded_judged(
+        &self,
+        r: ObjRef,
+        work: Option<&Work>,
+    ) -> Result<(Vec<u8>, bool), CosError> {
+        self.chain_read(r, work, true, None)
     }
 
     /// [`CosDocument::stream_decoded`], recording nothing: what the filter
@@ -386,7 +399,7 @@ impl CosDocument {
         r: ObjRef,
         work: Option<&Work>,
     ) -> Result<Vec<u8>, CosError> {
-        self.chain_read(r, work, false, None)
+        self.chain_read(r, work, false, None).map(|(data, _)| data)
     }
 
     /// [`CosDocument::stream_image_input_counted`], handing back what the
@@ -403,19 +416,21 @@ impl CosDocument {
         tolerated: &mut Vec<filters::Warning>,
     ) -> Result<Vec<u8>, CosError> {
         self.chain_read(r, work, false, Some(tolerated))
+            .map(|(data, _)| data)
     }
 
     /// The stream `r` read through its chain — to its end, or with
     /// `warn_undecoded` false to the codec that ends it — recorded in the
     /// document's warnings and counted into `work`, and what the chain
-    /// tolerated appended to `tolerated` where the caller asks for it.
+    /// tolerated appended to `tolerated` where the caller asks for it. With the
+    /// bytes, whether nothing was recorded of the chain.
     fn chain_read(
         &self,
         r: ObjRef,
         work: Option<&Work>,
         warn_undecoded: bool,
         tolerated: Option<&mut Vec<filters::Warning>>,
-    ) -> Result<Vec<u8>, CosError> {
+    ) -> Result<(Vec<u8>, bool), CosError> {
         let object = self.get(r)?;
         let stream = object.as_stream().ok_or(CosError::NotAStream(r))?;
         let mut sink = WarningSink::new();
@@ -432,9 +447,10 @@ impl CosDocument {
                     }),
             );
         }
+        let is_whole = sink.is_empty();
         self.absorb(sink);
         count_run(work, r, &out);
-        out
+        out.map(|data| (data, is_whole))
     }
 
     /// Decodes already-decrypted bytes against a stream dictionary.

@@ -5,9 +5,9 @@ passes a caller turns on one at a time: images coded again and brought down,
 font programs cut, equal streams merged, objects packed
 ([writing](../features/writing.md)). This document fixes four bundles of
 those, one for each use a document is made ready for, what each may change of
-what a page draws, and the three passes the bundles still lack: two subsets
-of one face made one program, a program of a standard font dropped, and
-content written shorter. One rule holds all of it: **a preset loses nothing
+what a page draws, and three passes besides: two subsets of one face made one
+program, a program of a standard font dropped, and content written shorter. One
+rule holds all of it: **a preset loses nothing
 but resolution, and says how much** (ruling 23). The sources are ISO 32000-2,
 its clauses cited by number, and the published metrics of the standard 14
 fonts.
@@ -228,9 +228,12 @@ its shape is that of the face the reader has.
 shorter, through the one filter over operators
 ([page objects](page-objects.md), *The filter*). It is in two parts.
 
-**What changes nothing is the default**, and what every preset takes: the
-device is told the same, call by call and number by number, so a page renders
-byte for byte as it did and reads as it read.
+**What changes nothing** is what `ContentPolicy::Minify` asks for, and every
+preset: the device is told the same, call by call and number by number, so a page
+renders byte for byte as it did and reads as it read. Two things it is told are
+others, and neither is of what is drawn: a save with nothing before its restore,
+which is not there any more, and which of the operators that show text a glyph is
+of, since neighbours among those are one.
 
 - White space that separates nothing, comments, and operands no operator takes
   go; numbers are in their shortest spelling, strings literal.
@@ -248,8 +251,11 @@ byte for byte as it did and reads as it read.
 
 Two `cm` with nothing between them stay two: one product of three matrices is
 not the other to the last bit. So does an inline image, from its `BI` to its
-`EI`. What one part of a page's `/Contents` holds is made shorter by itself:
-another page may draw it after something else.
+`EI`. What one part of a page's `/Contents` holds is made shorter by itself, an
+operator that is written across two of them left as it is: another page may draw it
+after something else. A stream several pages draw is written where it is if it comes
+to one thing for all of them, and stays where the fonts they show its text in have it
+come to another.
 
 **Rounding is the caller's to ask for, as a distance on the page.** Then the
 coordinates of a path, where a line of text begins and what adjusts the
@@ -298,11 +304,14 @@ holds the table to what a save makes (ruling 16).
    name and its metrics loses the program and draws every glyph where it was;
    one whose metrics differ, one that shows a glyph the standard font lacks and
    one that claims a standard that has each font embedded keep theirs.
-4. **ED-24.5, content.** `crates/tinker-pdf-content/src/minify.rs`. Exit:
-   `optimise.rs`'s `minified_content_renders_within_tolerance`: each committed
-   document with its content minified draws the same bytes, and rounded draws
-   each point within the distance asked for, smaller by the bytes the test
-   counts; and over arbitrary content the device is told the same.
+4. **ED-24.5, content.** `crates/tinker-pdf-content/src/minify.rs`, in two steps.
+   *a, what changes nothing.* Exit: `optimise.rs`'s
+   `minified_content_draws_the_same`: each committed document with its content
+   minified draws the same bytes, smaller by the bytes the test counts; and over
+   arbitrary content the device is told the same.
+   *b, rounding by a distance.* Exit: `minified_content_renders_within_tolerance`:
+   rounded, each draws each point within the distance asked for, and is smaller
+   again.
 5. **ED-24.6, `tpdf optimise --preset`.** Exit: the command writes, over the
    `testdata/` fixtures and under every preset, the bytes the facade does;
    `optimise_savings.tsv` holds what each saves; and `determinism.rs` gains the

@@ -440,6 +440,18 @@ impl DocumentEditor {
     /// stats over an editor nobody asked to count.
     #[must_use]
     pub fn stream_bytes_counted(&self, r: ObjRef, work: Option<&Work>) -> Option<Vec<u8>> {
+        self.stream_bytes_judged(r, work).map(|(data, _)| data)
+    }
+
+    /// [`DocumentEditor::stream_bytes_counted`], and whether that is all there is to
+    /// read of the stream: `false` where one of its filters is none this build has, or
+    /// tolerated something of what it was run on, so that another reader may have the
+    /// stream hold something else.
+    ///
+    /// Plumbing, for what writes a stream anew that nobody asked to change.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn stream_bytes_judged(&self, r: ObjRef, work: Option<&Work>) -> Option<(Vec<u8>, bool)> {
         if self.deleted.contains(&r.num) {
             return None;
         }
@@ -454,16 +466,17 @@ impl DocumentEditor {
                 sink.set_context(Some(r));
                 let dict = self.with_direct_filters(&stream.dict);
                 let decoded = self.doc.decode_with(&stream.data, &dict, r.num, &mut sink);
+                let is_whole = sink.is_empty();
                 self.doc.absorb(sink);
                 crate::streams::count_run(work, r, &decoded);
-                decoded.ok()
+                decoded.ok().map(|data| (data, is_whole))
             }
-            Some(Written::Stream(stream)) => Some(stream.data.clone()),
+            Some(Written::Stream(stream)) => Some((stream.data.clone(), true)),
             // An overlay entry that is not a stream replaced the stream with
             // something else, and the file's bytes are no longer what this
             // object is.
             Some(Written::Object(_)) => None,
-            None => self.doc.stream_decoded_counted(r, work).ok(),
+            None => self.doc.stream_decoded_judged(r, work).ok(),
         }
     }
 
@@ -769,6 +782,17 @@ impl DocumentEditor {
             Err(_) => return false,
         }
         true
+    }
+
+    /// How many bytes the data of `r` is as it stands, still encoded; `None` where
+    /// `r` is no stream that reads.
+    ///
+    /// Plumbing, for a pass of a save that measures what it saves.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn stored_len(&self, r: ObjRef) -> Option<usize> {
+        let data = self.stored_data(r).ok()?;
+        data.map(|data| data.len())
     }
 
     /// The data of `r` as it stands, where `r` is a stream: this editor's own,

@@ -94,7 +94,7 @@ pub mod math;
 pub mod mdp;
 pub mod measure;
 mod merge;
-
+mod minify;
 mod nested;
 mod netpbm;
 mod observe;

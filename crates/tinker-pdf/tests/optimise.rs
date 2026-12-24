@@ -11,27 +11,30 @@
 //! every image and, on the pages built, of the pixels they come to.
 //!
 //! The passes a preset is a bundle of are asked by themselves too: programs cut
-//! from one face are made one, whatever form they are embedded in. So is the one
-//! no preset asks for, which takes out the programs of the standard fonts.
+//! from one face are made one, whatever form they are embedded in, and content is
+//! written in fewer bytes. So is the one no preset asks for, which takes out the
+//! programs of the standard fonts.
 
 use std::collections::BTreeMap;
 
 use tinker_pdf::subset::{ApartReason, KeptProgram, KeptReason, UntouchedReason};
 use tinker_pdf::write::{
-    save, Preset, SaveOptions, Saved, Standard14Outcome, Standard14Programs, Type1Programs,
+    save, ContentOutcome, ContentPolicy, MinifiedStream, Preset, SaveOptions, Saved,
+    Standard14Outcome, Standard14Programs, Type1Programs,
 };
 use tinker_pdf::{
     BilevelCodec, Bitmap, ContinuousCodec, Document, FontEmbedding, FontPolicy, ImageCoding,
     ImageMask, ImageOutcome, ImagePolicy, MeasuredAt, Page, PageImage, RenderOptions, Resampling,
-    SubsetOutcome, WriteMode,
+    SubsetOutcome, WriteMode, WriteOptions,
 };
-use tinker_pdf_cos::{CosDocument, ObjRef};
+use tinker_pdf_cos::{CosDocument, Name, ObjRef};
 use tinker_pdf_font::{Type1CffRefusal, UnionRefusal};
 
 mod written_support;
+use written_support::rewritten;
 
 mod committed_support;
-use committed_support::{committed, Source};
+use committed_support::{committed, shown, Source};
 
 mod embed_support;
 use embed_support::{object, pdf, stream, widths_of, Face};
@@ -62,6 +65,7 @@ fn a_preset_is_options_that_lose_nothing_but_resolution() {
         assert!(!write.linearize && write.encryption.is_none(), "{preset:?}");
         assert!(matches!(options.embed, FontEmbedding::Leave), "{preset:?}");
         assert_eq!(options.standard_14, Standard14Programs::Keep, "{preset:?}");
+        assert_eq!(options.content, ContentPolicy::Minify, "{preset:?}");
         if preset == Preset::Prepress {
             assert_eq!(options.images, ImagePolicy::Keep);
             assert_eq!(options.fonts, FontPolicy::Keep);
@@ -1617,4 +1621,229 @@ fn a_program_that_says_more_than_a_standard_font_stays() {
         options.standard_14 = Standard14Programs::Keep;
         assert!(saved.bytes == written(&options).bytes, "{label}: the file");
     }
+}
+
+/// What a save asks for that writes content in fewer bytes and does nothing else but
+/// `compress`.
+fn minifying(compress: bool) -> SaveOptions {
+    SaveOptions {
+        write: WriteOptions {
+            compress,
+            ..WriteOptions::default()
+        },
+        content: ContentPolicy::Minify,
+        fonts: FontPolicy::Keep,
+        ..SaveOptions::default()
+    }
+}
+
+/// How many bytes a file has of the stream `stream`.
+#[track_caller]
+fn stored(document: &Document, stream: ObjRef) -> usize {
+    let raw = document.cos().stream_raw(stream);
+    raw.expect("a stream").len()
+}
+
+/// **Content written in fewer bytes is drawn and read as it was**, to the last byte of
+/// a render, in every document the tree commits; and the file has as many bytes fewer
+/// as the report says, of the streams it says so of and of no other.
+#[test]
+fn minified_content_draws_the_same() {
+    let (mut documents, mut smaller) = (0, 0);
+    for name in committed() {
+        let source = Source::open(&name);
+        let options = minifying(true);
+        let plain = SaveOptions {
+            content: ContentPolicy::Keep,
+            ..options.clone()
+        };
+        let plain = save(&mut source.doc.editor(), &plain);
+        assert_eq!(plain.content, ContentOutcome::Kept, "{name}");
+        let saved = save(&mut source.doc.editor(), &options);
+        let ContentOutcome::Minified(report) = &saved.content else {
+            panic!("{name}: {:?}", saved.content);
+        };
+        let had = source.written(&format!("{name}, as it is"), plain.bytes.clone());
+        let has = source.written(&name, saved.bytes.clone());
+        assert!(shown(&has) == source.pages, "{name}: what it shows");
+
+        let mut fewer = 0;
+        for MinifiedStream {
+            stream,
+            before,
+            after,
+        } in &report.minified
+        {
+            let label = format!("{name}, {stream:?}");
+            assert_eq!(stored(&had, *stream), *before, "{label}");
+            assert_eq!(stored(&has, *stream), *after, "{label}");
+            assert!(after < before, "{label}: {after} of {before}");
+            fewer += before - after;
+        }
+        for stream in &report.kept {
+            assert_eq!(stored(&had, *stream), stored(&has, *stream), "{name}");
+        }
+        assert!(
+            saved.bytes.len() + fewer <= plain.bytes.len(),
+            "{name}: {} of {} for {fewer} fewer",
+            saved.bytes.len(),
+            plain.bytes.len()
+        );
+        documents += 1;
+        smaller += usize::from(fewer > 0);
+    }
+    // Some hold nothing but what is as short as it can be.
+    assert!(2 * smaller > documents, "{smaller} of {documents}");
+}
+
+/// **Every stream of content that a page reaches is written in fewer bytes, once and
+/// where it is**: the parts of a page's own content, those that another page draws too
+/// among them, and what they name, at any remove. One stays that comes out otherwise for
+/// each page, that is no shorter, or that no filter reads whole.
+#[test]
+fn each_stream_of_content_is_minified_where_it_is() {
+    let wordy: &[u8] = b" 0.50  g % grey\n 1.0 1.0 m 5 1.0 l 5 5.0 l 1 5 l h  f";
+    let short = ".5 g\n1 1 4 4 re\nf";
+    // Long enough to be worth a filter in fewer bytes too.
+    let long = &wordy.repeat(3);
+    let shorter_long = &[short, &short[4..], &short[4..]].concat();
+    let own = b"/X Do  /Pattern cs  /P scn  20 20 9 9 re f  /M gs  40 40 20 20 re f \
+        BT /F 9 Tf 5 60 Td (a) Tj (b) Tj /T 9 Tf (A) Tj ET ";
+    let deflated = |entries: &str, data: &[u8]| {
+        let data = tinker_pdf_filters::zlib_compress(data);
+        stream(&format!("{entries} /Filter /FlateDecode"), &data)
+    };
+    let cut = {
+        let data = tinker_pdf_filters::zlib_compress(&wordy.repeat(20));
+        stream("/Filter /FlateDecode", &data[..data.len() - 12])
+    };
+    let boxed = "/Type /XObject /Subtype /Form /BBox [0 0 99 99]";
+    let page = |rest: &str| object(&format!("<< /Type /Page /Parent 2 0 R {rest} >>"));
+    let input = pdf(&[
+        object("<< /Type /Catalog /Pages 2 0 R >>"),
+        object("<< /Type /Pages /Count 4 /Kids [3 0 R 4 0 R 5 0 R 6 0 R] /MediaBox [0 0 99 99] >>"),
+        page(
+            "/Contents [7 0 R 8 0 R 9 0 R] /Resources << /Font << /F 13 0 R /T 14 0 R >> \
+             /XObject << /X 16 0 R >> /Pattern << /P 18 0 R >> \
+             /ExtGState << /M << /SMask << /S /Luminosity /G 19 0 R >> >> >> >> \
+             /Annots [<< /Type /Annot /Subtype /Stamp /Rect [50 50 90 90] /F 4 \
+             /AP << /N 20 0 R >> >>]",
+        ),
+        page("/Contents [8 0 R 9 0 R 10 0 R] /Resources << /Font << /F 21 0 R >> >>"),
+        page("/Contents 11 0 R"),
+        page("/Contents 12 0 R"),
+        // The first page's own, the two that both draw, and the second's.
+        stream("", own),
+        deflated("", long),
+        stream("", b"BT /F 9 Tf 5 40 Td (a) Tj (bc) Tj ET"),
+        stream("", b"0 g"),
+        // What is not all there, and what is coded as nothing knows.
+        cut,
+        stream("/Filter /Nonesuch", wordy),
+        object("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"),
+        object(
+            "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1000 1000] \
+             /FontMatrix [0.001 0 0 0.001 0 0] /Encoding << /Differences [65 /a] >> \
+             /FirstChar 65 /LastChar 65 /Widths [1000] /CharProcs << /a 15 0 R >> \
+             /Resources << >> >>",
+        ),
+        stream("", b"1000.0 0 d0  0 0 m 500 0 l 500 500 l 0 500 l h  f"),
+        stream(
+            &format!("{boxed} /Resources << /XObject << /In 17 0 R >> >>"),
+            b"/In  Do",
+        ),
+        stream(boxed, wordy),
+        stream(
+            "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 9 9] /XStep 9 \
+             /YStep 9 /Resources << >>",
+            wordy,
+        ),
+        stream(
+            &format!("{boxed} /Group << /S /Transparency /CS /DeviceGray >>"),
+            wordy,
+        ),
+        deflated(
+            &format!("{boxed} /DP << /Predictor 10 /Columns 1 >>"),
+            &long.iter().flat_map(|byte| [0, *byte]).collect::<Vec<u8>>(),
+        ),
+        object(
+            "<< /Type /Font /Subtype /Type0 /BaseFont /Two /Encoding /Identity-H \
+             /DescendantFonts [<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Two /DW 500 \
+             /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> >>] >>",
+        ),
+    ]);
+    let opened = Document::open(input.clone()).expect("the page");
+    let before = shown(&opened);
+    let at = |num| ObjRef::new(num, 0);
+    let own = "/X Do/Pattern cs/P scn\n20 20 9 9 re\nf/M gs\n40 40 20 20 re\nf\nBT/F 9 Tf\n\
+        5 60 Td(ab)Tj/T 9 Tf(A)Tj\nET";
+    let shorter = [
+        (7, own),
+        (8, shorter_long),
+        (15, "1000 0 d0\n0 0 500 500 re\nf"),
+        (16, "/In Do"),
+        (17, short),
+        (18, short),
+        (19, short),
+        (20, shorter_long),
+    ];
+    let has_filter = |document: &Document, num| {
+        let object = document.cos().get(at(num)).expect("an object");
+        let stream = object.as_stream().expect("a stream");
+        stream.dict.contains_key(Name::FILTER)
+    };
+    for compress in [false, true] {
+        let label = format!("compressed: {compress}");
+        let saved = save(&mut opened.editor(), &minifying(compress));
+        let counted = SaveOptions {
+            stats: true,
+            ..minifying(compress)
+        };
+        let counted = save(&mut opened.editor(), &counted);
+        assert!(
+            counted.bytes == saved.bytes,
+            "{label}: a count changes nothing"
+        );
+        assert_eq!(counted.content, saved.content, "{label}");
+        let stats = counted.stats.expect("it was asked");
+        assert!(stats.streams_decoded >= 14, "{label}: {stats:?}");
+
+        let ContentOutcome::Minified(report) = &saved.content else {
+            panic!("{label}: {:?}", saved.content);
+        };
+        let after = rewritten(&label, input.clone(), saved.bytes);
+        assert!(shown(&after) == before, "{label}: what is drawn");
+        let mut found: Vec<u32> = report.minified.iter().map(|one| one.stream.num).collect();
+        found.sort_unstable();
+        assert_eq!(found, shorter.map(|(num, _)| num), "{label}");
+        let mut kept = report.kept.clone();
+        kept.sort_unstable();
+        assert_eq!(kept, [9, 10, 11, 12].map(at), "{label}");
+        for (num, written) in shorter {
+            let content = after.cos().stream_decoded(at(num)).expect("content");
+            assert_eq!(String::from_utf8_lossy(&content), written, "{label}, {num}");
+            // One stays coded that was, whatever a save does with one that was not.
+            let is_coded = has_filter(&after, num);
+            assert!(
+                compress || is_coded == matches!(num, 8 | 20),
+                "{label}, {num}"
+            );
+        }
+        for num in [9, 10, 11, 12] {
+            let of = |document: &Document| document.cos().stream_decoded(at(num)).ok();
+            assert_eq!(of(&after), of(&opened), "{label}, {num}");
+        }
+        assert!(has_filter(&after, 11) && has_filter(&after, 12), "{label}");
+    }
+
+    let mut options = minifying(true);
+    options.write.mode = WriteMode::Incremental;
+    let saved = save(&mut opened.editor(), &options);
+    assert!(saved.bytes.starts_with(&input), "an update appends");
+    let ContentOutcome::MinifiedButTheOriginalsRemain(report) = &saved.content else {
+        panic!("{:?}", saved.content);
+    };
+    assert_eq!(report.minified.len(), shorter.len());
+    let after = rewritten("an update", input, saved.bytes);
+    assert!(shown(&after) == before, "an update: what is drawn");
 }

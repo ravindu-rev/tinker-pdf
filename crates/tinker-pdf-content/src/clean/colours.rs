@@ -128,7 +128,7 @@ impl Paint {
 
 /// The two colours of a stream as it goes on.
 #[derive(Debug, Default)]
-pub(super) struct Colours {
+pub(crate) struct Colours {
     fill: Paint,
     stroke: Paint,
     /// What the two were painted in at each `q`.
@@ -140,7 +140,7 @@ pub(super) struct Colours {
 impl Colours {
     /// Follows `operation`, and takes out of what is written what it shows was
     /// set for nothing. How many operators that was.
-    pub(super) fn follow(&mut self, operation: &Operation<'_>, edits: &mut Edits) -> usize {
+    pub(crate) fn follow(&mut self, operation: &Operation<'_>, edits: &mut Edits) -> usize {
         if self.is_lost {
             return 0;
         }

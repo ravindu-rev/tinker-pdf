@@ -301,6 +301,30 @@ impl CMap {
         (codes, steps)
     }
 
+    /// Whether `bytes` are codes, one after another to the last byte, that codespace
+    /// ranges claim: a string that goes on after them holds the codes that the two hold
+    /// apart. One that none claims may be read otherwise for what follows it.
+    #[must_use]
+    pub fn are_whole(&self, bytes: &[u8]) -> bool {
+        let mut rest = bytes;
+        while !rest.is_empty() {
+            let is_claimed = |len: &usize| {
+                let mut ranges = self.codespaces.iter();
+                rest.get(..*len)
+                    .is_some_and(|code| ranges.any(|range| range.contains(code)))
+            };
+            let len = match self.codespaces.is_empty() {
+                true => Some(usize::from(self.assumed_width())),
+                false => (1..=4).find(is_claimed),
+            };
+            let Some(after) = len.and_then(|len| rest.get(len..)) else {
+                return false;
+            };
+            rest = after;
+        }
+        true
+    }
+
     fn decode_codes_with(&self, bytes: &[u8], steps: &mut u64) -> Vec<(u32, u8)> {
         let mut out = Vec::new();
         let mut at = 0usize;
@@ -1742,6 +1766,36 @@ mod tests {
         // A one-byte code, then a two-byte one.
         let codes = cmap.decode_codes(&[0x41, 0x81, 0x50]);
         assert_eq!(codes, vec![(0x41, 1), (0x8150, 2)]);
+    }
+
+    /// **Bytes are whole codes where ranges claim every one of them**, so that what goes
+    /// on after them is split as it is by itself; a CMap that declares no range has codes
+    /// as wide as it is taken to have.
+    #[test]
+    fn bytes_are_whole_codes_where_ranges_claim_them_all() {
+        let cmap = parse(b"2 begincodespacerange <00> <80> <8140> <9FFC> endcodespacerange");
+        let whole: [&[u8]; 4] = [b"", b"\x41", b"\x41\x81\x50", b"\x81\x50\x80"];
+        // The first byte of a code, one that begins none, and one no second byte is of.
+        let apart: [&[u8]; 4] = [b"\x81", b"\x41\x81", b"\xFF", b"\x81\x20\x41"];
+        for (shown, is_whole) in whole
+            .iter()
+            .map(|w| (w, true))
+            .chain(apart.iter().map(|a| (a, false)))
+        {
+            assert_eq!(cmap.are_whole(shown), is_whole, "{shown:02X?}");
+            for more in [&b"\x41"[..], b"\x81\x50", b"\x50"] {
+                let mut codes = cmap.decode_codes(shown);
+                codes.extend(cmap.decode_codes(more));
+                let together = cmap.decode_codes(&[shown, more].concat());
+                assert!(!is_whole || together == codes, "{shown:02X?} {more:02X?}");
+            }
+        }
+        let undeclared = parse(b"1 begincidrange <0000> <FFFF> 0 endcidrange");
+        let width = usize::from(undeclared.assumed_width());
+        for count in 0..5 {
+            let shown = vec![0x41; count];
+            assert_eq!(undeclared.are_whole(&shown), count % width == 0);
+        }
     }
 
     /// **Looking a code up takes no more than a CMap says it may**, in one

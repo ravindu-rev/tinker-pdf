@@ -65,7 +65,11 @@ impl StreamCoding {
     }
 
     /// `data` coded, and the filter that undoes it.
-    pub(super) fn code(self, data: &[u8]) -> (Vec<u8>, &'static [u8]) {
+    ///
+    /// Plumbing, for a pass of a save that measures what the write will write.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn code(self, data: &[u8]) -> (Vec<u8>, &'static [u8]) {
         match self {
             StreamCoding::Flate => (tinker_pdf_filters::zlib_compress(data), b"FlateDecode"),
             StreamCoding::Brotli(level) => {

@@ -308,6 +308,14 @@ impl Font {
         Some(codes.into_iter().map(|(_, length)| length).collect())
     }
 
+    /// Whether `shown` is whole codes of the font, so that what comes after it in one
+    /// string is read as it is in a string of its own: always in a font whose codes are
+    /// bytes, and as its CMap has it in one that has a CMap (9.7.6.2).
+    #[must_use]
+    pub fn are_whole(&self, shown: &[u8]) -> bool {
+        self.coding().is_none_or(|cmap| cmap.are_whole(shown))
+    }
+
     /// The CMap that splits the font's strings into codes, a composite
     /// font's encoding; `None` where each byte is a code, in a simple font
     /// and in a composite one whose encoding did not read.

@@ -46,6 +46,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
@@ -72,6 +73,7 @@ use crate::page_objects::write::{
 };
 use crate::redact::plain_stream_dict;
 use crate::resources::{Operation as Reading, PageResources};
+use crate::stats::Work;
 use crate::vector::{self, LineState, Paint};
 use crate::{BlendMode, DocumentEditor};
 
@@ -419,12 +421,38 @@ pub struct Pass<'e> {
     /// The document with the edits made before the pass, read when a state is
     /// first asked for: what the pass writes changes no resource.
     view: Option<Arc<CosDocument>>,
+    /// What the pass counts into.
+    work: Option<Arc<Work>>,
+    /// The streams a filter did not read whole.
+    in_part: HashSet<u32>,
 }
 
 impl Pass<'_> {
     /// The document as the pass has it.
     pub(crate) fn editor(&self) -> &DocumentEditor {
         self.editor
+    }
+
+    /// The same, for what runs the pass to write to.
+    pub(crate) fn editor_mut(&mut self) -> &mut DocumentEditor {
+        self.editor
+    }
+
+    /// Whether what the pass has read of `stream` is all it holds
+    /// ([`DocumentEditor::stream_bytes_judged`]): not where it is damaged, or coded as
+    /// the engine does not know, and another reader may have more of it.
+    pub(crate) fn has_read_whole(&self, stream: ObjRef) -> bool {
+        !self.in_part.contains(&stream.num)
+    }
+
+    /// What `stream` holds.
+    fn read(&mut self, stream: ObjRef) -> Option<Vec<u8>> {
+        let work = self.work.as_deref();
+        let (data, is_whole) = self.editor.stream_bytes_judged(stream, work)?;
+        if !is_whole {
+            self.in_part.insert(stream.num);
+        }
+        Some(data)
     }
 }
 
@@ -503,11 +531,20 @@ impl<'e> Pass<'e> {
     /// A pass over the document as `editor` has it.
     #[must_use]
     pub fn new(editor: &'e mut DocumentEditor) -> Pass<'e> {
+        let work = editor.work().cloned();
+        Pass::counting(editor, work)
+    }
+
+    /// [`Pass::new`], counting into `work`: the tally of an operation that may have one
+    /// of its own, over an editor nobody asked to count.
+    pub(crate) fn counting(editor: &'e mut DocumentEditor, work: Option<Arc<Work>>) -> Pass<'e> {
         Pass {
             editor,
             named: None,
             copies: Copies::default(),
             view: None,
+            work,
+            in_part: HashSet::new(),
         }
     }
 
@@ -673,7 +710,7 @@ impl<'e> Pass<'e> {
 
     /// What `filter` makes of the content of page `index`: the page, its content
     /// and the streams of it that change.
-    fn filtered(
+    pub(crate) fn filtered(
         &mut self,
         index: u32,
         reads_state: bool,
@@ -686,14 +723,15 @@ impl<'e> Pass<'e> {
         let Some(page) = self.editor.page_ref(index) else {
             return Err(none);
         };
-        let content = contents_of(self.editor, page);
+        let streams = self.editor.page_contents(page);
+        let content = joined(streams, |stream| self.read(stream));
         // The parts that decode stand apart by the line feed that joins them.
         let begun = content.parts.iter().filter_map(|(_, span)| span.as_ref());
         let joints = begun.skip(1).map(|span| span.start).collect();
         let mut edits = Edits::in_parts(joints);
         if reads_state {
             let view = self.view()?;
-            let work = self.editor.work().cloned();
+            let work = self.work.clone();
             let page = cos_pages::at_counted(&view, index, work.as_deref());
             let reading = Reading::new(work.clone()).reporting_no_glyphs();
             let names = page.map(|page| PageResources::new_in(&view, &page, None, reading));
@@ -739,12 +777,27 @@ impl<'e> Pass<'e> {
         reads_state: bool,
         filter: &mut dyn Filter,
     ) -> Result<Applied, FilterError> {
-        let content = self.editor.stream_bytes(stream);
+        let mut applied = Applied::default();
+        if let Some(data) = self.filtered_stream(stream, reads_state, filter)? {
+            self.put(stream, data);
+            applied.written.push(stream);
+        }
+        Ok(applied)
+    }
+
+    /// What `filter` makes of the content of `stream`; `None` where that is what it was.
+    pub(crate) fn filtered_stream(
+        &mut self,
+        stream: ObjRef,
+        reads_state: bool,
+        filter: &mut dyn Filter,
+    ) -> Result<Option<Vec<u8>>, FilterError> {
+        let content = self.read(stream);
         let content = content.ok_or(FilterError::NoSuchStream { stream })?;
         let mut edits = Edits::new();
         if reads_state {
             let view = self.view()?;
-            let work = self.editor.work().cloned();
+            let work = self.work.clone();
             let reading = Reading::new(work.clone()).reporting_no_glyphs();
             let names = PageResources::over(&view, self.brings(stream), None, reading);
             let (work, space) = (work.as_deref(), Matrix::IDENTITY);
@@ -753,16 +806,14 @@ impl<'e> Pass<'e> {
             filter::read(Operations::new(&content), &mut edits, filter);
         }
         let made = edits.stream(&content).map_err(refused)?;
-        let mut applied = Applied::default();
-        if let std::borrow::Cow::Owned(data) = made {
-            self.put(stream, data);
-            applied.written.push(stream);
-        }
-        Ok(applied)
+        Ok(match made {
+            Cow::Owned(data) => Some(data),
+            Cow::Borrowed(_) => None,
+        })
     }
 
     /// The `/Resources` of `stream` itself.
-    fn brings(&self, stream: ObjRef) -> Option<Arc<Dict>> {
+    pub(crate) fn brings(&self, stream: ObjRef) -> Option<Arc<Dict>> {
         let object = self.editor.get(stream)?;
         let own = Resolve::resolve_key(self.editor, object.as_dict()?, Name::RESOURCES);
         own.as_dict().cloned().map(Arc::new)
@@ -783,7 +834,7 @@ impl<'e> Pass<'e> {
         if let Some(view) = &self.view {
             return Ok(Arc::clone(view));
         }
-        let view = match self.editor.work() {
+        let view = match &self.work {
             Some(work) => self.editor.view_counted(work),
             None => self.editor.view(),
         };
@@ -796,9 +847,16 @@ impl<'e> Pass<'e> {
 /// The content of `page` as `editor` has it: its streams joined, and where each
 /// stands ([`cos_pages::joined_contents`]).
 pub(crate) fn contents_of(editor: &DocumentEditor, page: ObjRef) -> Contents {
+    joined(editor.page_contents(page), |stream| {
+        editor.stream_bytes(stream)
+    })
+}
+
+/// `streams` joined, each as `read` has it.
+fn joined(streams: Vec<ObjRef>, mut read: impl FnMut(ObjRef) -> Option<Vec<u8>>) -> Contents {
     let mut joined = Contents::default();
-    for part in editor.page_contents(page) {
-        let span = editor.stream_bytes(part).map(|bytes| {
+    for part in streams {
+        let span = read(part).map(|bytes| {
             let start = joined.bytes.len();
             joined.bytes.extend_from_slice(&bytes);
             let end = joined.bytes.len();

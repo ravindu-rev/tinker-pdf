@@ -2053,6 +2053,7 @@ fn repoint_appearances(
 /// [`StreamData::data`] is the stream's *encoded* bytes, and what a rewrite
 /// hands over is plain operators. So every key that describes an encoding the
 /// data is no longer in goes (7.3.8.2, Table 5): `/Filter` and `/DecodeParms`,
+/// which the engine reads as Table 6's `/DP` too,
 /// `/DL` (the decoded length of bytes that are gone), `/Length` (the writer
 /// computes it), and the three external-file keys `/F`, `/FFilter` and
 /// `/FDecodeParms`, since the data now lives in the stream rather than in a
@@ -2062,6 +2063,7 @@ pub(crate) fn plain_stream_dict(editor: &DocumentEditor, dict: &Dict) -> Dict {
     let encoding: Vec<Name> = [
         b"Filter".as_slice(),
         b"DecodeParms",
+        b"DP",
         b"DL",
         b"Length",
         b"F",

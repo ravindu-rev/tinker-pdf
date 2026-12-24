@@ -89,6 +89,83 @@ pub fn write_operation(out: &mut Vec<u8>, operands: &[Token], operator: &[u8]) {
     out.push(b'\n');
 }
 
+/// Writes one operation in as few bytes as say it: a number without the zero before
+/// its point, a parenthesis in a string escaped only where one is without the other,
+/// and a space only between two tokens that would run into one another (7.2.3). It
+/// ends in its operator, so that what is written next, where it does not begin with a
+/// delimiter, is to be kept apart from it.
+pub fn write_compact_operation(out: &mut Vec<u8>, operands: &[Token], operator: &[u8]) {
+    let mut runs_on = false;
+    for token in operands {
+        runs_on = write_compact(out, token, runs_on);
+    }
+    if runs_on {
+        out.push(b' ');
+    }
+    out.extend_from_slice(operator);
+}
+
+/// Writes `token` in as few bytes as say it, after a space where the token before it
+/// `runs_on` and this one does not begin with a delimiter. Whether this one runs on.
+pub(crate) fn write_compact(out: &mut Vec<u8>, token: &Token, runs_on: bool) -> bool {
+    let is_delimited = matches!(
+        token,
+        Token::Name(_)
+            | Token::String(_)
+            | Token::ArrayOpen
+            | Token::ArrayClose
+            | Token::DictOpen
+            | Token::DictClose
+    );
+    if runs_on && !is_delimited {
+        out.push(b' ');
+    }
+    match token {
+        Token::Number(value) => {
+            let begun = out.len();
+            write_number(out, *value);
+            let digits = out.get(begun..).unwrap_or_default();
+            // 7.3.3 has `.5` and `-.002` as they are.
+            if digits.starts_with(b"0.") {
+                out.remove(begun);
+            } else if digits.starts_with(b"-0.") {
+                out.remove(begun + 1);
+            }
+        }
+        Token::String(bytes) => {
+            out.push(b'(');
+            write_string_text(out, bytes);
+            out.push(b')');
+        }
+        _ => write_token(out, token),
+    }
+    !is_delimited || matches!(token, Token::Name(_))
+}
+
+/// Writes what stands between the parentheses of a literal string (7.3.4.2) in as few
+/// bytes as say it. What is written so for two strings, one after the other, is what
+/// says the two as one.
+pub(crate) fn write_string_text(out: &mut Vec<u8>, bytes: &[u8]) {
+    let mut open = Some(0usize);
+    for byte in bytes {
+        open = match byte {
+            b'(' => open.map(|open| open + 1),
+            b')' => open.and_then(|open| open.checked_sub(1)),
+            _ => open,
+        };
+    }
+    let is_balanced = open == Some(0);
+    for &byte in bytes {
+        match byte {
+            b'(' | b')' if is_balanced => out.push(byte),
+            b'(' | b')' | b'\\' => out.extend_from_slice(&[b'\\', byte]),
+            // Left as it is it reads as a line feed.
+            b'\r' => out.extend_from_slice(b"\\r"),
+            _ => out.push(byte),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -119,6 +196,14 @@ mod tests {
             back.len() == 1 && same(&back[0], token),
             "{token:?} was written {:?} and read {back:?}",
             String::from_utf8_lossy(&out)
+        );
+        let mut compact = Vec::new();
+        write_compact(&mut compact, token, false);
+        let back = read(&compact);
+        assert!(
+            back.len() == 1 && same(&back[0], token) && compact.len() <= out.len(),
+            "{token:?} was written {:?} and read {back:?}",
+            String::from_utf8_lossy(&compact)
         );
         out
     }
@@ -308,6 +393,35 @@ mod tests {
         ]
     }
 
+    /// What is written in the fewest bytes has no zero before a point, no escape that
+    /// says nothing and no space that parts nothing.
+    #[test]
+    fn a_compact_operation_has_no_byte_that_says_nothing() {
+        let compact = |operands: &[Token], operator: &[u8]| {
+            let mut out = Vec::new();
+            write_compact_operation(&mut out, operands, operator);
+            String::from_utf8(out).expect("ASCII")
+        };
+        let numbers = [0.5, -0.5, 1.0, 0.0, 10.25, -0.002].map(Token::Number);
+        assert_eq!(compact(&numbers, b"cm"), ".5 -.5 1 0 10.25 -.002 cm");
+        let of = |text: &[u8]| Token::String(text.to_vec());
+        let shown = [
+            Token::ArrayOpen,
+            of(b"a(b)\\"),
+            Token::Number(-1.0),
+            Token::Number(2.0),
+            of(b")(\r"),
+            Token::ArrayClose,
+        ];
+        assert_eq!(compact(&shown, b"TJ"), "[(a(b)\\\\)-1 2(\\)\\(\\r)]TJ");
+        let named = [Token::Name(b"F".to_vec()), Token::Number(9.0)];
+        assert_eq!(compact(&named, b"Tf"), "/F 9 Tf");
+        let named = [Token::Name(b"A".to_vec()), Token::Name(b"B".to_vec())];
+        assert_eq!(compact(&named, b"BDC"), "/A/B BDC");
+        assert_eq!(compact(&[of(b"")], b"'"), "()'");
+        assert_eq!(compact(&[], b"q"), "q");
+    }
+
     proptest! {
         /// Any operands in any order, balanced or not, read back as
         /// themselves: every pair of tokens is one the writer keeps apart.
@@ -317,11 +431,28 @@ mod tests {
         ) {
             let mut out = Vec::new();
             write_operation(&mut out, &operands, b"TJ");
-            let back = read(&out);
-            prop_assert_eq!(back.len(), operands.len() + 1);
-            for (back, operand) in back.iter().zip(&operands) {
-                prop_assert!(same(back, operand), "{:?} was read {:?}", operand, back);
+            let mut compact = Vec::new();
+            write_compact_operation(&mut compact, &operands, b"TJ");
+            prop_assert!(compact.len() < out.len());
+            for back in [read(&out), read(&compact)] {
+                prop_assert_eq!(back.len(), operands.len() + 1);
+                for (back, operand) in back.iter().zip(&operands) {
+                    prop_assert!(same(back, operand), "{:?} was read {:?}", operand, back);
+                }
             }
+        }
+
+        /// The text of one string goes on in that of another, and the two are one.
+        #[test]
+        fn the_text_of_two_strings_is_that_of_the_one(
+            first in proptest::collection::vec(prop::sample::select(b"()\\\r\n1a".to_vec()), 0..8),
+            second in proptest::collection::vec(prop::sample::select(b"()\\\r\n1a".to_vec()), 0..8),
+        ) {
+            let mut out = b"(".to_vec();
+            write_string_text(&mut out, &first);
+            write_string_text(&mut out, &second);
+            out.push(b')');
+            prop_assert_eq!(read(&out), [Token::String([first, second].concat())]);
         }
     }
 }

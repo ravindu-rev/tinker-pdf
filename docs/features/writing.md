@@ -336,8 +336,8 @@ cutting every embedded program down to the glyphs the document still draws
 ([fonts](fonts.md), [editing](editing.md)). `SaveOptions` is `WriteOptions`
 verbatim plus `fonts: FontPolicy`, whose default is `FontPolicy::Subset` —
 `FontPolicy::Keep` is the other value and there is no third — `type1`,
-`unify_fonts`, `standard_14`, `images` and `embed`, below, `stats`, which
-counts the save's work, and `parallelism`, the threads the font pass's walk may
+`unify_fonts`, `standard_14`, `images`, `embed` and `content`, below, `stats`,
+which counts the save's work, and `parallelism`, the threads the font pass's walk may
 spend, handed to the writer in place of `WriteOptions::parallelism` where it
 asks for any.
 
@@ -794,10 +794,43 @@ incremental save appends the new programs with the dictionaries that name
 them, and the original file, which embedded none, keeps nothing of the
 pass's.
 
+**Content in fewer bytes, on the same door, off by default.**
+`SaveOptions::content` is a `ContentPolicy`, `Keep` by default. Asked to
+`Minify`, the save writes every stream of content that a page reaches in fewer
+bytes, before any other pass, and what is drawn and read of a page is what it
+was, to the last bit (`minified_content_draws_the_same`, over every document
+the tree commits). It is each stream of a page's `/Contents`, by itself, and
+the forms, soft masks' groups, tiling cells, Type 3 procedures and annotation
+appearances that a page names at any remove
+(`each_stream_of_content_is_minified_where_it_is`), each written once and where
+it is. A number is in its shortest spelling, and white space, a comment or an
+escape that says nothing goes; text shown with nothing between it is shown by
+one operator, and a line of text is moved by one; a rectangle is an `re`, a
+curve is given the fewest points it is said by, and a path that is closed is
+closed by its painter; what sets the state to what it is goes, and so does what
+is set or saved for nothing ([the design](../design/optimisation.md), *Content*,
+has the rules, and [content and text](content-and-text.md) the filter).
+
+A stream is written anew only where the file then has fewer bytes of it: what
+the save's own coding leaves of the one, against what was stored under a filter,
+or against what the save would have left of the other. One that had a filter has
+one in a save that compresses nothing. `Saved::content` is a `ContentOutcome`:
+`Kept`; `Minified`, with a `ContentReport`; or `MinifiedButTheOriginalsRemain`
+in an update, which appends (7.5.6). The report names each stream written anew
+with how many bytes the file has of it and would have had (`MinifiedStream`),
+and in `kept` each that stays as it was: one that is no shorter, one a filter
+does not read whole, one of a page's that says it is an XObject besides, and one
+that several pages draw and that comes to something else for each, whose fonts
+split its strings otherwise or whose operators begin in another stream. What
+follows the operators themselves finds others afterwards: a text run of
+[page objects](editing.md), and a span under `unmerged_spans`, is what one
+operator shows.
+
 **Counted work, on the same door.** `SaveOptions::stats` (off) asks the save
 to count what it does, and `Saved::stats` hands it back: an `Option<Stats>`
 that is `None` unless asked ([rendering](rendering.md) names the counters). A
-save counts its passes: the font pass's walk of the page tree, the fonts each
+save counts its passes: the streams the content pass reads; the font pass's
+walk of the page tree, the fonts each
 page's scope reads, each glyph's font-dictionary lookup, each glyph it selects
 in the program of a font that is an object and each form's scope; the image
 pass's walk, which it makes only to find placements for `max_ppi`; and every
@@ -826,8 +859,8 @@ an uncounted one.
 document is made ready for, and `Preset::options()` is the `SaveOptions` it
 stands for, any of which a caller changes before saving
 ([the design](../design/optimisation.md) has the reasons). Every one is a
-rewrite with `compress`, `garbage_collect` and `deduplicate_streams` on; they
-differ in this:
+rewrite with `compress`, `garbage_collect` and `deduplicate_streams` on and
+`content` asked to `Minify`; they differ in this:
 
 | | `Screen` | `Ebook` | `Print` | `Prepress` |
 | --- | --- | --- | --- | --- |

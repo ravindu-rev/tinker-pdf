@@ -184,6 +184,15 @@
 //! [`SaveOptions::fonts`] says, and [`Saved::standard_14`] names each program
 //! that went and each that stays, with its reason.
 //!
+//! # Content in fewer bytes, when asked
+//!
+//! [`SaveOptions::content`] is a [`ContentPolicy`], **`Keep` by default**. Asked to
+//! [`ContentPolicy::Minify`], the save writes every stream of content that a page
+//! reaches in fewer bytes, where the file then has fewer of it, and changes nothing
+//! that is drawn or read of it (`docs/design/optimisation.md`, *Content*). It runs
+//! before every other pass, all of which read content, and [`Saved::content`] names
+//! each stream that was written anew and each that was not.
+//!
 //! # Presets
 //!
 //! A [`Preset`] is a bundle of these options under the name of what a document
@@ -231,6 +240,7 @@ pub use crate::external::{
     ExternalFile, ExternalFiles, ExternalRefusal, ExternalReport, ExternalStreams,
     InternalisedStream, LeftExternal,
 };
+pub use crate::minify::{ContentReport, MinifiedStream};
 pub use crate::recode::{
     BilevelCodec, ContinuousCodec, ImageCoding, ImagePolicy, ImageRecoding, ImageReport,
     JpegHuffman, JpegPreset, JpegProcess, JpegTables, MeasuredAt, Recoded, Resampling,
@@ -308,6 +318,27 @@ pub enum Standard14Programs {
     Drop,
 }
 
+/// What a save does with the content of the document's pages
+/// (`docs/design/optimisation.md`, *Content*).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[non_exhaustive]
+pub enum ContentPolicy {
+    /// Every stream of content is written through as it is. **The default.**
+    #[default]
+    Keep,
+    /// Each stream of content that a page reaches is written in fewer bytes, where the
+    /// file then has fewer of it, and a page draws and reads what it did, to the last
+    /// bit: the content of the pages themselves, forms, the groups of soft masks, the
+    /// cells of tiling patterns, the procedures of Type 3 glyphs and the appearances of
+    /// annotations.
+    ///
+    /// What is written goes by the operators that take the fewest bytes for it, so that
+    /// text one operator showed may be shown with its neighbours by one, and what
+    /// follows the operators themselves finds others ([`crate::page_objects`],
+    /// [`crate::ModelOptions::unmerged_spans`]).
+    Minify,
+}
+
 /// Options for [`save`].
 ///
 /// [`WriteOptions`] verbatim, plus the two decisions it cannot make (see this
@@ -322,6 +353,10 @@ pub struct SaveOptions {
     /// leaves each in its file; [`ExternalStreams::Internalise`] names the host
     /// that is asked for the files, and writes each stream with its bytes.
     pub external: ExternalStreams,
+    /// What happens to the content of the pages, before everything below, which
+    /// reads it. [`ContentPolicy::Keep`] — the default — leaves every stream of it
+    /// as the file stored it.
+    pub content: ContentPolicy,
     /// What happens to the embedded font programs before any of that.
     pub fonts: FontPolicy,
     /// Whether the font pass rewrites the Type 1 programs it cuts as CFF.
@@ -360,11 +395,12 @@ pub struct SaveOptions {
     /// metric-matched asks for it as the document was opened.
     pub metric_matching: bool,
     /// Count what the save does and hand it back as [`Saved::stats`]: the
-    /// image and font passes' walks of the page tree, the images the image
-    /// pass decodes, the font dictionaries and forms' scopes the font pass
-    /// reads, and every stream the passes and the serializer decode. On an
-    /// editor [`DocumentEditor::count_work`] asked to count, the count is
-    /// everything counted over the editor since, this save included.
+    /// streams the content pass reads, the image and font passes' walks of the
+    /// page tree, the images the image pass decodes, the font dictionaries and
+    /// forms' scopes the font pass reads, and every stream the passes and the
+    /// serializer decode. On an editor [`DocumentEditor::count_work`] asked to
+    /// count, the count is everything counted over the editor since, this save
+    /// included.
     ///
     /// Off by default. A counted save writes the same bytes and reports the
     /// same passes as an uncounted one.
@@ -388,8 +424,9 @@ pub struct SaveOptions {
 /// What a document is made ready for: a bundle of [`SaveOptions`] with a name
 /// (`docs/design/optimisation.md`).
 ///
-/// Each is a rewrite that compresses what is not, drops what nothing reaches
-/// and writes streams that are the same once. **None loses anything but
+/// Each is a rewrite that compresses what is not, drops what nothing reaches,
+/// writes streams that are the same once and content in fewer bytes
+/// ([`ContentPolicy::Minify`]). **None loses anything but
 /// resolution**: no image is coded with a loss, one that keeps its samples has
 /// the ones it had, and one that is brought down shows, at every place it is
 /// drawn, something between the least and the greatest that the document
@@ -485,11 +522,39 @@ impl Preset {
                 object_streams,
                 ..WriteOptions::default()
             },
+            content: ContentPolicy::Minify,
             fonts,
             type1,
             unify_fonts,
             images,
             ..SaveOptions::default()
+        }
+    }
+}
+
+/// What came of [`SaveOptions::content`], reported by [`save`]:
+/// [`SubsetOutcome`]'s three values, for the same reasons.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ContentOutcome {
+    /// [`ContentPolicy::Keep`]: the pass did not run.
+    Kept,
+    /// The pass ran and this was a [`WriteMode::Rewrite`], so the streams the report
+    /// says were written anew replaced those there were.
+    Minified(ContentReport),
+    /// The pass ran and the save **appended** (7.5.6), so every stream is still in the
+    /// file's prefix as it was: a reader reads the shorter ones, and the file is
+    /// larger, not smaller.
+    MinifiedButTheOriginalsRemain(ContentReport),
+}
+
+impl ContentOutcome {
+    /// The report, when the pass ran.
+    #[must_use]
+    pub fn report(&self) -> Option<&ContentReport> {
+        match self {
+            ContentOutcome::Kept => None,
+            ContentOutcome::Minified(report)
+            | ContentOutcome::MinifiedButTheOriginalsRemain(report) => Some(report),
         }
     }
 }
@@ -641,6 +706,8 @@ pub struct Saved {
     /// stream whose bytes were in another file, taken in or left there, with its
     /// reason — an empty report where there was none.
     pub external: Option<ExternalReport>,
+    /// What [`SaveOptions::content`] asked for, and what came of it.
+    pub content: ContentOutcome,
     /// What [`SaveOptions::fonts`] asked for, and what came of it.
     pub fonts: SubsetOutcome,
     /// What [`SaveOptions::standard_14`] asked for, and what came of it. A
@@ -710,7 +777,18 @@ pub fn save(editor: &mut DocumentEditor, options: &SaveOptions) -> Saved {
             Some(crate::external::apply(editor, files, reached))
         }
     };
-    // Images first: the font pass reads content streams, and nothing this
+    // Content before what reads it: no pass after this one writes any.
+    let content = match options.content {
+        ContentPolicy::Keep => ContentOutcome::Kept,
+        ContentPolicy::Minify => {
+            let report = crate::minify::apply(editor, &options.write, work.as_ref());
+            match options.write.mode {
+                WriteMode::Rewrite => ContentOutcome::Minified(report),
+                WriteMode::Incremental => ContentOutcome::MinifiedButTheOriginalsRemain(report),
+            }
+        }
+    };
+    // Then the images: the font pass reads content streams, and nothing this
     // pass writes is one, so the order is free — and this way a later reader
     // of this function meets the passes in the order `SaveOptions` lists
     // them after `write`.
@@ -794,6 +872,7 @@ pub fn save(editor: &mut DocumentEditor, options: &SaveOptions) -> Saved {
     Saved {
         bytes: editor.save_counted(&write, work.as_deref()),
         external,
+        content,
         fonts,
         standard_14,
         images,
