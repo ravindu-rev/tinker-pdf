@@ -880,6 +880,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "spell_checking_is_the_same_on_every_target",
     },
+    // AN-25.5: the places found on a flat form of each sort, drawn, turned and written three
+    // ways, and the files whose fields they are made.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "a_detected_form_is_stable_across_targets",
+    },
     // The bytes of a report of twenty pages made in code, and the pixels of its first
     // chapter: a floated picture, justified text, lists, columns, and a table whose header
     // and footer are on each of its pages.

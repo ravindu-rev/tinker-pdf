@@ -6,9 +6,10 @@
 //! or from them (RC-17): the text page's box, transparency and overprint from
 //! its display list, and its grey test; a page's paths as data, clustered into
 //! drawings (FT-26.4); a hundred pages of tables, read, joined across the
-//! pages and written out (FT-32); and a hundred pages, tagged and not, exported
-//! with their structure and written as Markdown and in chunks (FT-25); and the
-//! values of a form of a thousand fields checked for spelling (AN-26).
+//! pages and written out (FT-32); a hundred pages, tagged and not, exported
+//! with their structure and written as Markdown and in chunks (FT-25); the
+//! values of a form of a thousand fields checked for spelling (AN-26); and flat
+//! forms, whose places to be filled in are found (AN-25).
 //!
 //! The harness, the sampling and the rules every name here keeps are
 //! `support/mod.rs`'s; `baseline.json`'s `analysis` list names these
@@ -17,13 +18,14 @@
 //! (`docs/design/performance.md`); the redaction and the validators, shorter,
 //! repeat inside an iteration, their unit counting every call. The
 //! mathematics, the page analysis rows, the vector data's, the tables', the
-//! export's and the spelling's have no target in tier P's table and no run has
-//! timed them, so the design's analysis table gives their window as untimed;
-//! the planning baseline, which has none of the answers, reads the text of the
-//! pages of mathematics in the first one's place, renders the same page in the
-//! next two's, records the paths' display list in the fourth's, in the tables'
-//! infers each page's by itself and writes its text, in the export's writes each
-//! page's text, and in the spelling's looks up what is between two spaces.
+//! export's, the spelling's and the flat forms' have no target in tier P's
+//! table and no run has timed them, so the design's analysis table gives their
+//! window as untimed; the planning baseline, which has none of the answers,
+//! reads the text of the pages of mathematics in the first one's place, renders
+//! the same page in the next two's, records the paths' display list in the
+//! fourth's, in the tables' infers each page's by itself and writes its text,
+//! in the export's writes each page's text, in the spelling's looks up what is
+//! between two spaces, and in the flat forms' reads their text.
 
 mod support;
 
@@ -35,6 +37,8 @@ use criterion::{criterion_group, criterion_main, Criterion};
 use support::{inputs, Group, Op, Per};
 #[cfg(not(tinker_planning_baseline))]
 use tinker_pdf::export::{ChunkOptions, Export, ExportBlock, ExportOptions};
+#[cfg(not(tinker_planning_baseline))]
+use tinker_pdf::form_detect::DetectedFields;
 use tinker_pdf::redact::{self, Redaction};
 #[cfg(not(tinker_planning_baseline))]
 use tinker_pdf::spelling;
@@ -49,6 +53,12 @@ use tinker_pdf::{
 };
 #[cfg(tinker_planning_baseline)]
 use tinker_pdf::{TextFormat, TextWriter};
+
+/// The flat forms that the tests of the detection draw
+/// (`docs/design/form-detection.md`, "How it is measured, and the floor").
+#[cfg(not(tinker_planning_baseline))]
+#[path = "../tests/flat_form_support/mod.rs"]
+mod flat_form_support;
 
 /// The pages each operation reads.
 const PAGES: usize = 5;
@@ -404,6 +414,57 @@ fn holds_the_spelling(form: &Document, known: &HashSet<&str>) {
 #[cfg(tinker_planning_baseline)]
 fn holds_the_spelling(_form: &Document, _known: &HashSet<&str>) {}
 
+/// The flat forms an iteration finds the places of: each sheet in every way that
+/// a box is drawn, with every turn and every script among them.
+const FLAT_FORMS: usize = 24;
+
+/// Each of them, drawn, and how many places it leaves to be filled in.
+#[cfg(not(tinker_planning_baseline))]
+fn drawn_forms() -> Vec<(Vec<u8>, usize)> {
+    use flat_form_support::{form, CONSTRUCTIONS, SCRIPTS, SORTS};
+
+    let draw = |at: usize| {
+        let (sheet, how) = (at / CONSTRUCTIONS.len(), at % CONSTRUCTIONS.len());
+        let script = SCRIPTS[(how + sheet) % SCRIPTS.len()];
+        let form = form(SORTS[sheet], CONSTRUCTIONS[how], at % 4, script, at);
+        (form.bytes, form.places.len())
+    };
+    (0..FLAT_FORMS).map(draw).collect()
+}
+
+/// The planning baseline draws no forms: a page of a report stands in each one's
+/// place. A paired run reads the head's bytes from the store in place of these.
+#[cfg(tinker_planning_baseline)]
+fn drawn_forms() -> Vec<(Vec<u8>, usize)> {
+    vec![(inputs::report(1), 0); FLAT_FORMS]
+}
+
+/// The places a page leaves to be filled in (`Page::detected_fields`).
+#[cfg(not(tinker_planning_baseline))]
+fn places(page: &Page) -> DetectedFields {
+    page.detected_fields()
+}
+
+/// The planning baseline finds no places: its arm reads the page's text, all it
+/// has of what a place is for.
+#[cfg(tinker_planning_baseline)]
+fn places(page: &Page) -> String {
+    page.text().plain_text()
+}
+
+/// Before its runs, as many places are found on each form as its sheet has.
+#[cfg(not(tinker_planning_baseline))]
+fn holds_the_forms(forms: &[Page]) {
+    for (page, (_, count)) in forms.iter().zip(drawn_forms()) {
+        let found = places(page);
+        assert_eq!((found.fields.len(), &found.warnings[..]), (count, &[][..]));
+    }
+}
+
+/// The planning baseline answers nothing to hold.
+#[cfg(tinker_planning_baseline)]
+fn holds_the_forms(_forms: &[Page]) {}
+
 /// A render's pixels, as many times as an iteration draws it.
 fn pixels_of(bitmap: &Bitmap, times: u64) -> Per {
     Per::Pixels(u64::from(bitmap.width) * u64::from(bitmap.height) * times)
@@ -666,6 +727,34 @@ fn analysis(c: &mut Criterion) {
             op.iter(move || black_box(misspelled(&form, &known)));
         },
     );
+
+    // ---- the places of flat forms (AN-25) --------------------------------
+
+    group.operation("form fields detected on 24 flat forms", |op| {
+        let files = inputs::store().set("flat-forms.bundle", || {
+            let forms = drawn_forms().into_iter().enumerate();
+            let forms = forms.map(|(at, (bytes, _))| inputs::Fixture {
+                name: format!("form-{at}.pdf"),
+                bytes: bytes.into(),
+            });
+            forms.collect()
+        });
+        let forms: Vec<Page> = files
+            .iter()
+            .map(|file| {
+                let form = Document::open(file.bytes.to_vec()).expect(&file.name);
+                form.page(0).expect("a page")
+            })
+            .collect();
+        assert_eq!(forms.len(), FLAT_FORMS);
+        holds_the_forms(&forms);
+        op.per(Per::Pages(FLAT_FORMS as u64));
+        op.iter(move || {
+            for page in &forms {
+                black_box(places(page));
+            }
+        });
+    });
 
     group.finish();
 }

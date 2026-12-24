@@ -160,18 +160,6 @@ rows. Form JavaScript has its own tier, next.
 | AN-24.1 | build | A barcode field: a widget whose appearance draws a PDF417, QR or Data Matrix symbol (ED-49) of its value. | `crates/tinker-pdf-cos/src/appearance.rs`, `crates/tinker-pdf/tests/barcode_fields.rs` (new), `docs/features/forms.md` | `barcode_fields.rs` (new) `the_drawn_symbol_decodes_to_the_value`: each symbology's drawn symbol decodes through ED-50 to the field's value. | ED-49, ED-50 |
 | AN-24.2 | build | The value computed from other fields by a calculation, and the symbol redrawn after each recalculation. | `crates/tinker-pdf-cos/src/calc.rs`, `crates/tinker-pdf/tests/barcode_fields.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | `the_symbol_follows_every_recalculation`: after each fill of a source field the drawn symbol decodes to the recalculated values; a fingerprint holds on every K-07 target. | AN-24.1, FJ-07, K-07 |
 
-## AN-25 — Form-field detection on flat forms
-
-**Form-field detection on flat forms**: boxes, underlines, comb cells, checkboxes and their labels turned into named fields
-
-**Exit criterion.** generated flat forms with known fields detected with recall and precision ≥ the floor the design states
-
-**Doc:** [design/form-detection.md](../design/form-detection.md) · **Depends on:** FT-30
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| AN-25.5 | build | `tpdf forms detect`, the speed row and a fingerprint of one detected form. | `tools/tpdf/src/main.rs`, `crates/tinker-pdf/benches/analysis.rs`, `crates/tinker-pdf/tests/determinism.rs`, `docs/features/forms.md` | The command runs over `testdata/` fixtures to the facade's output; the speed row is in the benchmark set; the fingerprint holds on every K-07 target. | AN-25.4, MS-04.8, K-07 |
-
 ## AN-26 — Spell checking of fields and comments
 
 **Spell checking of fields and comments** with host-supplied dictionaries

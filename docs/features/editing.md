@@ -4857,8 +4857,8 @@ flag it would ignore (`what_cannot_be_asked_of_it_is_refused`).
 they were where no flag gives another. `attachments remove` is `detach_files`,
 of the file that `--name` names or of `--all`, and says which of them something
 else in the document still has. (`attachments list` and `attachments extract`
-are [document-model](document-model.md)'s, and `forms fill` and `forms reset`
-[forms](forms.md)'s.)
+are [document-model](document-model.md)'s, and `forms fill`, `forms reset` and
+`forms detect` [forms](forms.md)'s.)
 `create` alone edits nothing: it makes a document of the text of its pages
 ([creation](creation.md)). Every other one saves through `write::save` as a
 rewrite and takes `--font-policy subset|keep`, defaulting to the facade's

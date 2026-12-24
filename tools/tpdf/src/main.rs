@@ -107,6 +107,7 @@ usage:
                           [--number LIST] [--password P]
   tpdf forms list <file.pdf>... [--password P]
   tpdf forms list <file.pdf> --csv | --json | --xml [--password P]
+  tpdf forms detect <flat.pdf>... [--page N | --pages LIST] [--password P]
   tpdf forms export <copy.pdf>... [--json] [--password P]
   tpdf layers list <file.pdf>... [--configuration N] [--password P]
   tpdf objects <file.pdf> [--object N [--stream [--raw]]] [--password P]
@@ -233,6 +234,7 @@ takes the image flags too):
                            [--number LIST] [--subtype LIST] [--all]
   tpdf annots flatten <file.pdf> --out FILE [--page N | --pages LIST]
                            [--usage USAGE] [--covering]
+  tpdf forms detect <flat.pdf> --out FILE [--page N | --pages LIST]
   tpdf forms fill <form.pdf> --out FILE --field NAME=VALUE... [--calculate]
   tpdf forms fill <form.pdf> --out FILE|DIR --data FILE [--calculate]
                            [--join [--renaming numbered|named]
@@ -1135,6 +1137,13 @@ are given, and a column for each field, as comma-separated values or with `--jso
 `forms fill --data` takes the table back. A file that cannot be read, or has no
 fields, is named, and no table is printed that is short of it.
 
+`forms detect` looks for what the pages of a form without fields leave to be filled
+in by hand: boxes, lines to write on, combs of a cell for each character and squares
+to tick. It prints a line for each, with the name a field there would have, what it
+is, where it is, and the text beside it that says what it is for. With `--out` it
+writes the form with a field made of each. No file says that a rectangle is there to
+be written in, so that is told from what is drawn: see what it prints first.
+
 `forms fill` writes a form with its fields filled in and drawn so. Of a table each
 row is a file, `<stem>-NNNN.pdf` by its number, in the directory that `--out` is, or
 with `--join` a copy among the others in one document. Where a row has nothing for a
@@ -1296,6 +1305,7 @@ fn main() -> ExitCode {
         "attachments list" => run(&options, attachments::list),
         "attachments extract" => writing::print(&options, attachments::extract(&options)),
         "forms list" => forms::list(&options),
+        "forms detect" => forms::detect(&options),
         "forms export" => forms::export(&options),
         "bookmarks get" => settings::bookmarks(&options),
         "labels get" => run(&options, settings::labels),
@@ -1360,7 +1370,10 @@ const FAMILIES: [(&str, &[&str]); 7] = [
     ("annots", &["list", "remove", "flatten"]),
     ("attachments", &["list", "add", "remove", "extract"]),
     ("bookmarks", &["get", "set"]),
-    ("forms", &["list", "export", "fill", "reset", "flatten"]),
+    (
+        "forms",
+        &["list", "detect", "export", "fill", "reset", "flatten"],
+    ),
     ("labels", &["get", "set"]),
     ("layers", &["list", "add", "set", "choose"]),
     ("metadata", &["get", "set"]),

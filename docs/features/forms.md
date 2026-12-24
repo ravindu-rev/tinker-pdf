@@ -487,6 +487,13 @@ that could not be drawn is named. Both save as every writing command does
 ([editing](editing.md)) and leave out what nothing names any more, so that what a field
 showed before is not in the file.
 
+`tpdf forms detect` prints a line for each place that the pages of a flat form leave to be
+filled in: the name that a field there would have, what it is, its page, its rectangle and
+the text that says what it is for; and one for each page that was not read, or not whole,
+with the facade's reason. With `--out` it writes the form with a field made of each, named by
+what was free (`forms_detect_prints_what_the_facade_finds`). It looks at every page, or at
+those that `--page` or `--pages` names.
+
 **Submitting a form** (`form_actions::submission`). What a submit-form action sends
 (12.7.5.2) is made for the program that sends it: the engine opens no connection and reads
 no file. `submission(editor, action, sender)` gives the URL, the method, the MIME type and
@@ -1178,7 +1185,11 @@ document's form has. The fields that are made of them are held to the same floor
 saved file has them, each is filled, and what it shows stands in its place and runs along
 it, a comb's characters each in its cell; and nothing is found again where a field stands.
 The units beside the code hold what lines close in, what lies over a point and what stands
-next to a box to a search of every rectangle there is.
+next to a box to a search of every rectangle there is. The tests of `tools/tpdf/src/forms.rs`
+hold what `forms detect` prints of every PDF of `testdata/` to the facade's, and of a flat form
+that they draw to its places, and the form that it writes of that one to the facade's byte for
+byte. `determinism.rs`'s `a_detected_form_is_stable_across_targets` pins the places of three
+of the generated forms, to the last bit of each rectangle, and the files that are made of them.
 
 `crates/tinker-pdf/tests/shaped_forms.rs`, run in the default build and in a
 `--no-default-features` build (where the registry pair swap places), holds up

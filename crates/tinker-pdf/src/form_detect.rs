@@ -119,6 +119,17 @@ pub enum DetectionWarning {
     TooManySlots,
 }
 
+impl core::fmt::Display for DetectionWarning {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::TooMuchDrawn => "it draws more than is read, so no places were looked for",
+            Self::TooManySlots => {
+                "its lines divide it too finely, so the boxes of some were not looked for"
+            }
+        })
+    }
+}
+
 /// The places [`Page::detected_fields`] found on a page.
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]

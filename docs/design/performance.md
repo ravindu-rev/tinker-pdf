@@ -1146,6 +1146,7 @@ target computes the same bytes) and through the tree's own writers elsewhere.
 | `tables(n)` | n A4 pages of ruled tables in the embedded face, four pages a table: a caption over its first page, a shaded header repeated on each, thirty-nine rows of three cells a page, a running head and a page number; untagged | the builder | the analysis group's row of a document's tables |
 | `chapters(n, tagged)` | n A4 pages of a heading in bold, two paragraphs of three rows filled as a paragraph's are, the first opening in bold, a list of three numbered items and a ruled table of three rows, between a running head and a page number, in two embedded faces, about eight hundred characters a page; tagged (`PageBuilder::tagged`), the head and the number in artifact scopes, or drawn the same with nothing marked | the builder | the analysis group's two rows of the export |
 | `formulas(n)` | n A4 pages, untagged, of seven paragraphs of five lines of `dense`'s seeded words, each begun by a formula and with a displayed one under it: a fraction over a radical beside a sum between its limits, or a matrix in parentheses drawn of parts beside a binomial; the words in Liberation Serif Regular and the letters in its italic, embedded whole, and the signs in Symbol, named and not embedded, each glyph where TeX puts it at ten points | the builder, `add_named_font` and `PageBuilder::raw` | — (FT-34.7's pages of mathematics) |
+| `drawn_forms()` | 24 flat forms of a page each: the four sheets of [form detection](form-detection.md), of boxes and combs, of lines and squares, of grids and of what is no place, each in the six ways that a box is drawn there, with every turn and every script among them | `tests/flat_form_support`, by path; the planning baseline's build reads the head's bytes | — (AN-25.5's flat forms) |
 | `photo(w, h, seed)` | RGB samples by formula: smooth fields, hard edges and a few levels of seeded noise | `samples.rs` | the photographic content of every image input |
 | `page_like()` | 1240×1755 RGB (6 528 600 bytes) of text-like marks on white, about a tenth of the pixels inked, by formula — never a render, so it cannot move with the renderer | `samples.rs`; its length and SHA-256 pinned beside the level-6 counts | "page-like data" |
 | `photo_like()` | `photo(1240, 1755, 0)`, 6 528 600 bytes, pinned the same way | `samples.rs` | "photo-like data" |
@@ -1261,9 +1262,9 @@ text of the document the operation reads, so all six stay inside the group.
 The mathematics row (FT-34) reads pages of its own, `formulas(5)`, the two
 page-analysis rows (RC-17) the render group's text page, `dense(1, 0)`, under
 the same stored name, the vector-data row (FT-26.4) a page of paths, and the
-row of a document's tables (FT-32) and the two of its export (FT-25) pages of
-their own; none is in tier P's table, and no run has timed them, so their window
-is *untimed*.
+row of a document's tables (FT-32), the two of its export (FT-25) and the flat
+forms' (AN-25) pages of their own; none is in tier P's table, and no run has
+timed them, so their window is *untimed*.
 
 | Id | Unit · an iteration | Input | Tier P | Window | Step |
 | --- | --- | --- | --- | --- | --- |
@@ -1283,6 +1284,7 @@ is *untimed*.
 | `analysis/100 tagged pages exported as Markdown and in chunks` | pages · 100 | `chapters(100, true)`, `Document::export` (`crates/tinker-pdf/src/export/mod.rs`) from the structure tree, `Export::markdown` and `Export::chunks` of 1 000 characters written as JSON; held before it is timed to a page start, a heading, two paragraphs, a list and a table a page, with nothing it had to tolerate; the planning baseline, which exports nothing, writes each page's text as JSON | the same | untimed | built |
 | `analysis/100 untagged pages exported as Markdown and in chunks` | pages · 100 | `chapters(100, false)`, the same pages with no tree: the reading order, the paragraphs, the heading, the list and the table inferred, and the rest the same | the same | untimed | built |
 | `analysis/the values of 1000 form fields checked for spelling` | bytes · the values' | `form(1000)`: `spelling::of` (`crates/tinker-pdf/src/spelling.rs`) with the words that the values are made of for a dictionary, each value split into its words and each word looked up (AN-26.1, [forms](../features/forms.md)); held before it is timed to find the word that every tenth field has besides, and no other; the planning baseline, which checks no spelling, reads the same values and looks up what is between two spaces | not in tier P's table; floor 1 | untimed | built |
+| `analysis/form fields detected on 24 flat forms` | pages · 24 | `drawn_forms()`, `Page::detected_fields` (`crates/tinker-pdf/src/form_detect.rs`) on each of them: the paths, the text and the images read, the boxes, lines and combs found, and each named by its label; held before it is timed to as many places on each form as its sheet has; the planning baseline, which finds none, reads the same pages' text in its place | the same | untimed | built |
 
 **render** — a page render is `Page::render` (`lib.rs:2247`) at
 `RenderOptions::at_dpi` (`:724`); "the text page" is `dense(1, 0)`'s page; a

@@ -1,10 +1,12 @@
-//! `tpdf forms list`, `forms export`, `forms fill` and `forms reset`: what the fields of a form
-//! are, what those of its copies have, and the fields given values and given back those they
-//! began with.
+//! `tpdf forms list`, `forms detect`, `forms export`, `forms fill` and `forms reset`: what the
+//! fields of a form are, where one without any leaves room for them, what those of its copies
+//! have, and the fields given values and given back those they began with.
 //!
-//! Wrappers over the facade (ruling 11), and all but the last over [`form_batch`]. `list` says
+//! Wrappers over the facade (ruling 11), and most of them over [`form_batch`]. `list` says
 //! of each field what there is to know of it, for a person or in one of the texts
-//! [`form_batch::export`] writes. `export` gathers what copies of a form have into a table,
+//! [`form_batch::export`] writes. `detect` says of each place that a page leaves to be filled
+//! in what [`tinker_pdf::Page::detected_fields`] does, or makes fields of them by
+//! [`create_fields`]. `export` gathers what copies of a form have into a table,
 //! and `fill` makes such copies: one with the values the command line has or a file of form
 //! data, or one for each row of a table, each in a file of its own or all of them in one
 //! document. `reset` performs what a button of a form does it by, [`Action::ResetForm`]. The
@@ -25,6 +27,7 @@ use std::path::Path;
 use tinker_pdf::form_actions::{ActionTarget, Applied, FieldSelection, Performed};
 use tinker_pdf::form_batch::{self, fill_each, join, ExportFormat, Filled, FormTable};
 use tinker_pdf::form_data::{read_fdf, read_xfdf, FieldData, FormData, FormDataError};
+use tinker_pdf::form_detect::{create_fields, DetectedField, DetectedKind};
 use tinker_pdf::{
     field_flags, Action, Document, DocumentEditor, Field, FieldValue, FillRejection, MergeOptions,
     OutlineMode, SkippedWidget, TextFormat, WriteOptions,
@@ -32,8 +35,8 @@ use tinker_pdf::{
 
 use crate::annots::is_given;
 use crate::writing::{
-    check, collected, merged_lines, needs_out, only_input, open_input, pages, plural, save_to,
-    stem, takes, takes_only,
+    check, collected, merged_lines, needs_out, only_input, open_input, pages, plural, rewrite,
+    save_to, stem, takes, takes_only, write_pages,
 };
 use crate::{open, run, sound, Options, Reads};
 
@@ -175,6 +178,111 @@ fn said(value: &FieldValue) -> String {
         }
         one => format!("{:?}", one.as_text()),
     }
+}
+
+/// What the command that looks for the places of a flat form is called, and which of its flags
+/// say on which pages.
+const DETECT: &str = "forms detect";
+const PAGES: [&str; 2] = ["--page", "--pages"];
+
+/// `tpdf forms detect <flat.pdf>... [--page N | --pages LIST]`: the places that are there to be
+/// filled in and have no field, each by the name that one would have; or, with `--out FILE`, the
+/// one form it is given with a field made of each.
+pub(crate) fn detect(options: &Options) -> Result<(), String> {
+    if is_given(options, "--out") {
+        return crate::writing::print(options, with_fields(options));
+    }
+    takes_only(
+        options,
+        DETECT,
+        &[&PAGES[..], &["--quiet", "--password"]].concat(),
+    )?;
+    run(options, |options, path, doc| {
+        for line in detected(options, path, doc)? {
+            println!("{line}");
+        }
+        Ok(())
+    })
+}
+
+/// What `detect` prints: a line for each place of the pages asked for, and one for each page
+/// that was not read, or not whole, with the facade's reason.
+fn detected(options: &Options, path: &str, doc: &Document) -> Result<Vec<String>, String> {
+    let mut lines = Vec::new();
+    let mut count = 0;
+    for index in options.pages(doc) {
+        let Some(page) = doc.page(index) else {
+            continue;
+        };
+        let found = page.detected_fields();
+        sound()?;
+        count += found.fields.len();
+        let fields = found.fields.iter();
+        lines.extend(fields.map(|field| format!("  {}", place(&field.name, index, field))));
+        let unread = found.warnings.iter();
+        lines.extend(unread.map(|why| format!("  page {}: {why}", index + 1)));
+    }
+    let count = match count {
+        0 => "no places to fill in".to_owned(),
+        count => plural(count, "place to fill in", "places to fill in"),
+    };
+    lines.insert(0, format!("{path}: {count}"));
+    Ok(lines)
+}
+
+/// `first_name: text on page 1 at 72,640,300,660: "First name"`, what a line says of a place
+/// whose field is called `name`, or would be.
+fn place(name: &str, page: u32, field: &DetectedField) -> String {
+    let kind = match field.kind {
+        DetectedKind::Text { multiline: true } => "text of several lines".to_owned(),
+        DetectedKind::Text { .. } => "text".to_owned(),
+        DetectedKind::Comb { cells } => format!("text of {cells} cells"),
+        DetectedKind::CheckBox => "checkbox".to_owned(),
+        other => format!("{other:?}"),
+    };
+    let (x0, y0, x1, y1) = field.rect;
+    // Hundredths, and no zero below zero.
+    let [x0, y0, x1, y1] = [x0, y0, x1, y1].map(|edge| (edge * 100.0).round() / 100.0 + 0.0);
+    let page = page + 1;
+    let mut line = format!("{name}: {kind} on page {page} at {x0},{y0},{x1},{y1}");
+    if field.rotation != 0 {
+        line.push_str(&format!(", turned {} degrees", field.rotation));
+    }
+    let label = field.label.iter();
+    line.extend(label.map(|label| format!(": {label:?}")));
+    line
+}
+
+/// `tpdf forms detect <flat.pdf> --out FILE [--page N | --pages LIST]`: the form with a field
+/// made of each of its places, by the name that is free.
+fn with_fields(options: &Options) -> Result<Vec<String>, String> {
+    takes(options, DETECT, &PAGES)?;
+    let out = needs_out(options, DETECT, "FILE")?;
+    let path = only_input(options, DETECT)?;
+    let doc = open_input(path, options)?;
+    let mut editor = doc.editor();
+    let write = rewrite();
+    let inputs = [(path, doc.is_encrypted())];
+    check(&editor, &write, &inputs, "making fields in it")?;
+    let mut count = 0;
+    let mut lines = Vec::new();
+    for index in write_pages(options, doc.page_count(), path)? {
+        let Some(page) = doc.page(index) else {
+            continue;
+        };
+        let found = page.detected_fields();
+        let made = create_fields(&mut editor, index, &found.fields)
+            .map_err(|no| format!("{path}: page {}: {no}", index + 1))?;
+        count += made.len();
+        let made = made.iter().zip(&found.fields);
+        lines.extend(made.map(|(is, field)| format!("    {}", place(&is.name, index, field))));
+        let unread = found.warnings.iter();
+        lines.extend(unread.map(|why| format!("    page {}: {why}", index + 1)));
+    }
+    let count = plural(count, "field is", "fields are");
+    lines.insert(0, format!("  {path}: {count} made"));
+    lines.extend(save_to(options, &mut editor, out, write)?);
+    Ok(lines)
 }
 
 /// `tpdf forms export <copy.pdf>... [--json]`: what the fields of copies of a form have, as the
@@ -686,6 +794,148 @@ mod tests {
         );
     }
 
+    /// The PDFs of `testdata/`.
+    fn fixtures() -> Vec<String> {
+        let files = std::fs::read_dir(fixture("")).expect("the fixtures");
+        let files = files.map(|file| file.expect("a file").file_name().into_string());
+        let files = files.map(|name| name.expect("a name"));
+        let mut names: Vec<String> = files.filter(|name| name.ends_with(".pdf")).collect();
+        names.sort();
+        names.iter().map(|name| fixture(name)).collect()
+    }
+
+    /// AN-25.5: `detect` prints what the facade finds on each page of each fixture, and of a
+    /// flat form, that this test draws, each place it has; and with `--out` the form is written
+    /// as the facade makes fields of them.
+    #[test]
+    fn forms_detect_prints_what_the_facade_finds() {
+        let fixtures = fixtures();
+        assert!(fixtures.len() > 4, "{fixtures:?}");
+        let passwords = [
+            ("encrypted-aes256.pdf", "open-sesame"),
+            ("permissions-noprint.pdf", "user"),
+        ];
+        for path in &fixtures {
+            let mut locked = passwords.iter().filter(|(name, _)| path.ends_with(name));
+            let doc = reopen(path, locked.next().map(|(_, password)| *password));
+            let lines = detected(&parse(&[path]), path, &doc).expect("it is read");
+            let mut found = Vec::new();
+            for index in 0..doc.page_count() {
+                let page = doc.page(index).expect("a page").detected_fields();
+                assert!(page.warnings.is_empty(), "{path}: {:?}", page.warnings);
+                found.extend(page.fields.into_iter().map(|field| (index + 1, field)));
+            }
+            assert_eq!(lines.len(), found.len() + 1, "{lines:?}");
+            for (line, (page, field)) in lines[1..].iter().zip(&found) {
+                let name = format!("  {}: ", field.name);
+                assert!(line.starts_with(&name), "{line}: {field:?}");
+                assert!(line.contains(&format!(" on page {page} at ")), "{line}");
+            }
+        }
+
+        let dir = scratch("forms-detect");
+        let content = "BT /F 10 Tf 20 164 Td (First name) Tj 0 -40 Td (Notes:) Tj \
+                       0 -40 Td (Post code) Tj 0 -40 Td (I agree) Tj ET \
+                       90 160 120 16 re 90 100 120 40 re 90 80 80 16 re \
+                       110 80 m 110 96 l 130 80 m 130 96 l 150 80 m 150 96 l \
+                       90 42 10 10 re S";
+        let bodies = [
+            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+            "<< /Type /Pages /Count 2 /Kids [3 0 R 6 0 R] >>".to_owned(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents 5 0 R \
+             /Resources << /Font << /F 4 0 R >> >> >>"
+                .to_owned(),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+            format!(
+                "<< /Length {} >>\nstream\n{content}\nendstream",
+                content.len()
+            ),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Rotate 90 /Contents 5 0 R \
+             /Resources << /Font << /F 4 0 R >> >> >>"
+                .to_owned(),
+        ];
+        let bodies = bodies.map(String::into_bytes);
+        let path = write(&dir, "flat.pdf", &crate::tests::file_of(&bodies));
+        let doc = reopen(&path, None);
+        let first = [
+            "first_name: text on page 1 at 90.5,160.5,209.5,175.5: \"First name\"",
+            "notes: text of several lines on page 1 at 90.5,100.5,209.5,139.5: \"Notes\"",
+            "post_code: text of 4 cells on page 1 at 90,80.5,170,95.5: \"Post code\"",
+            "i_agree: checkbox on page 1 at 90.5,42.5,99.5,51.5: \"I agree\"",
+        ];
+        let read = |args: &[&str]| {
+            let options = parse(&[&[path.as_str()], args].concat());
+            detected(&options, &path, &doc).expect("it is read")
+        };
+        let lines = read(&["--page", "1"]);
+        assert_eq!(lines[0], format!("{path}: 4 places to fill in"));
+        assert_eq!(lines[1..], first.map(|line| format!("  {line}")));
+        assert_eq!(read(&[]).len(), 9);
+
+        for (args, count) in [(&[][..], 8), (&["--pages", "1"], 4)] {
+            let out = format!("{dir}/out.pdf");
+            let options = parse(&[&[path.as_str(), "--out", &out], args].concat());
+            let lines = with_fields(&options).expect("fields are made");
+            assert_eq!(lines[0], format!("  {path}: {count} fields are made"));
+            assert_eq!(lines[1..5], first.map(|line| format!("    {line}")));
+
+            let mut editor = doc.editor();
+            let mut names = Vec::new();
+            for index in 0..count / 4 {
+                let found = doc.page(index).expect("a page").detected_fields().fields;
+                let made = create_fields(&mut editor, index, &found).expect("a field of each");
+                names.extend(made.into_iter().map(|made| made.name));
+            }
+            let options = SaveOptions {
+                write: rewrite(),
+                ..SaveOptions::default()
+            };
+            let written = std::fs::read(&out).expect("the file");
+            assert!(written == save(&mut editor, &options).bytes, "{args:?}");
+            held("a flat form with fields", (&path, None), &out, None);
+            let reopened = reopen(&out, None);
+            let fields = reopened.form_fields().into_iter().map(|field| field.name);
+            assert_eq!(fields.collect::<Vec<_>>(), names, "{args:?}");
+            for (line, name) in lines[1..].iter().zip(&names) {
+                assert!(line.starts_with(&format!("    {name}: ")), "{line}");
+            }
+            // Nothing is left to be found on a page that has them.
+            let again = parse(&[&out, "--page", "1"]);
+            let again = detected(&again, &out, &reopened).expect("it is read");
+            assert_eq!(again, [format!("{out}: no places to fill in")]);
+        }
+
+        // More lines than are read.
+        let mut lines = "0 0 m 9 9 l S ".repeat(16_400);
+        lines.push_str("20 20 90 16 re S");
+        let fine = [
+            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_owned(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents 4 0 R >>".to_owned(),
+            format!("<< /Length {} >>\nstream\n{lines}\nendstream", lines.len()),
+        ];
+        let full = write(
+            &dir,
+            "full.pdf",
+            &crate::tests::file_of(&fine.map(String::into_bytes)),
+        );
+        let says = "page 1: it draws more than is read, so no places were looked for";
+        let options = parse(&[&full]);
+        assert_eq!(
+            detected(&options, &full, &reopen(&full, None)).expect("it is read"),
+            [format!("{full}: no places to fill in"), format!("  {says}")]
+        );
+        let out = format!("{dir}/full-out.pdf");
+        let lines = with_fields(&parse(&[&full, "--out", &out])).expect("it is written");
+        assert_eq!(
+            lines[..2],
+            [
+                format!("  {full}: 0 fields are made"),
+                format!("    {says}")
+            ]
+        );
+    }
+
     /// What the copies have is a row each of the facade's table, which `fill` makes the same
     /// copies of; a file that is no copy is named, and there is no table without it.
     #[test]
@@ -1075,6 +1325,21 @@ mod tests {
                 &["--data", &table],
                 "forms reset takes no --data".to_owned(),
             ),
+            (
+                with_fields,
+                &["--field", "name"],
+                "forms detect takes no --field".to_owned(),
+            ),
+            (
+                with_fields,
+                &["--pages", "1,1"],
+                format!("{source}: page 1 is named twice in --pages"),
+            ),
+            (
+                with_fields,
+                &[source.as_str()],
+                "forms detect rewrites one file and was given 2".to_owned(),
+            ),
         ] {
             let args = [&[source.as_str(), "--out", &out], args].concat();
             let error = command(&parse(&args)).expect_err("it is refused");
@@ -1088,6 +1353,7 @@ mod tests {
                 [&args[..], &["--field", "name=Ada"]].concat(),
             ),
             (reset, args.to_vec()),
+            (with_fields, args.to_vec()),
         ] {
             let error = command(&parse(&args)).expect_err("it would be written open");
             assert!(error.contains(&locked), "{error}");

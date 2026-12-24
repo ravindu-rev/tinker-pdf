@@ -57,6 +57,7 @@
 //! stops drawing fails here rather than quietly becoming the new baseline.
 
 mod annotation_support;
+mod flat_form_support;
 mod mathml_support;
 mod written_support;
 
@@ -15683,6 +15684,66 @@ fn spell_checking_is_the_same_on_every_target() {
          determinism bug; if where a word ends or how it may be spelled changed on purpose, read \
          what is asked for first, then paste:\n\n\
          const SPELLING: &str = \"{hash}\";\n\n{said}"
+    );
+}
+
+/// What [`a_detected_form_is_stable_across_targets`] hashes.
+const DETECTED_FORM: &str = "9f46da484632d66164d6cbc3c6cc9c69e31283970b8c573aa9e27a25f4caa5a6";
+
+/// AN-25.5: the places of a flat form of each sort that has any, one down the page, one from
+/// the right and one from the left, each turned and drawn in another way: what each is, to the
+/// last bit of its rectangle, with its label and its name, and the file whose fields they are
+/// made.
+#[test]
+fn a_detected_form_is_stable_across_targets() {
+    use flat_form_support::{form, Construction, Script, Sort};
+    use tinker_pdf::form_detect::create_fields;
+    use tinker_pdf::WriteOptions;
+
+    let forms = [
+        (
+            Sort::BoxesAndCombs,
+            Construction::FourFills,
+            Script::DownThePage,
+        ),
+        (
+            Sort::LinesAndSquares,
+            Construction::Rounded,
+            Script::RightToLeft,
+        ),
+        (Sort::Grids, Construction::Ground, Script::LeftToRight),
+    ];
+    let mut hashed = Vec::new();
+    for (at, (sort, construction, script)) in forms.into_iter().enumerate() {
+        let form = form(sort, construction, at + 1, script, at);
+        let of_form = form.name();
+        let flat = Document::open(form.bytes.clone()).expect("the form opens");
+        let places = flat.page(0).expect("a page").detected_fields().fields;
+        assert_eq!(places.len(), form.places.len(), "{of_form}");
+        for place in &places {
+            let said = (place.kind, place.rotation, &place.label, &place.name);
+            hashed.extend_from_slice(format!("{said:?}\n").as_bytes());
+            let (x0, y0, x1, y1) = place.rect;
+            for edge in [x0, y0, x1, y1] {
+                hashed.extend_from_slice(&edge.to_bits().to_be_bytes());
+            }
+        }
+        let mut editor = flat.editor();
+        let made = create_fields(&mut editor, 0, &places).expect("a field of each place");
+        assert_eq!(made.len(), places.len(), "{of_form}");
+        let saved = editor.save(&WriteOptions::default());
+        let filled = written_support::rewritten(&of_form, &form.bytes, &saved);
+        assert!(filled.form_fields().len() >= places.len(), "{of_form}");
+        hashed.extend_from_slice(&saved);
+    }
+
+    let hash = sha(&hashed);
+    assert_eq!(
+        hash, DETECTED_FORM,
+        "the places of the flat forms are not what they were. If two targets disagree, this \
+         is a determinism bug; if what is found, how it is named or what is made of it changed \
+         on purpose, hold it to the floor first (tests/form_detection.rs), then paste:\n\n\
+         const DETECTED_FORM: &str = \"{hash}\";\n"
     );
 }
 

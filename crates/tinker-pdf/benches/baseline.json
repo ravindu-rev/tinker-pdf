@@ -575,7 +575,9 @@
         { "name": "100 untagged pages exported as Markdown and in chunks", "unit": "pages",
           "per_iteration": 100, "calls": 1, "gate": { "floor": 1 } },
         { "name": "the values of 1000 form fields checked for spelling", "unit": "bytes",
-          "per_iteration": 620474, "calls": 1, "gate": { "floor": 1 } }
+          "per_iteration": 620474, "calls": 1, "gate": { "floor": 1 } },
+        { "name": "form fields detected on 24 flat forms", "unit": "pages",
+          "per_iteration": 24, "calls": 1, "gate": { "floor": 1 } }
       ]
     },
     {
@@ -1003,6 +1005,7 @@
         "analysis/100 tagged pages exported as Markdown and in chunks",
         "analysis/100 untagged pages exported as Markdown and in chunks",
         "analysis/the values of 1000 form fields checked for spelling",
+        "analysis/form fields detected on 24 flat forms",
         "encode/PNG of the 1240x1755 text page",
         "encode/PNG of the near-blank page",
         "encode/deflate page-like data",

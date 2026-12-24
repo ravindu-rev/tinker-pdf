@@ -1239,8 +1239,8 @@ so the caps are properties of inputs, not of machines.
 - **`tpdf`** (`tools/tpdf`): the CLI over the facade. Its read commands are
   `info`, `text`, `grep`, `render`, `fields`, `fonts`, `images`, `outline`,
   `bookmarks get`, `labels get`, `metadata get`, `annots list`, `attachments list`,
-  `attachments extract`, `forms list`, `forms export`, `layers list`, `objects`,
-  `revisions`, `compare`, `check` and `probe`,
+  `attachments extract`, `forms list`, `forms detect`, `forms export`,
+  `layers list`, `objects`, `revisions`, `compare`, `check` and `probe`,
   and its write commands `create`, `merge`, `convert`, `split`, `collate`, `rotate`,
   `encrypt`, `decrypt`, `attach`, `stamp`, `overlay`, `impose`, `sanitise`, `clean`,
   `linearize`, `repair`, `outline-text`, `recolour`, `trim`, `optimise`, `redact`,
@@ -1279,7 +1279,8 @@ so the caps are properties of inputs, not of machines.
   finds and of marks, and of a page left as one image, with what went and what was left,
   `annots flatten`, `forms flatten` and `bake` those of its flattening, each with what
   stays and why, `forms fill` those of its filling, a copy, a row at a time and all rows
-  in one document, `forms reset` those of its reset, `barcode` those of each symbology as
+  in one document, `forms reset` those of its reset, `forms detect --out` those of a flat
+  form with a field in each place the facade finds, `barcode` those of each symbology as
   the facade draws it, and `bookmarks set`, `labels set` and `metadata set` what each one's
   `get` then prints. The image flags are held the same way: no flag leaves every
   stream as stored, `--images flate --bilevel g4` gives back exactly the samples
