@@ -388,9 +388,24 @@ struct Component {
     /// for a frame that streams.
     row_base: usize,
     rows_held: usize,
+    /// The coefficients that no scan so far brings to their last bit, a bit for
+    /// each in zig-zag order.
+    unsent: u64,
 }
 
 impl Component {
+    /// Notes that a scan had the coefficients of `band`, the least significant
+    /// bits of them still to come where `is_short` (T.81 G.1.2.1's `Al`).
+    fn receive(&mut self, (first, last): (usize, usize), is_short: bool) {
+        let count = last.saturating_sub(first).min(63);
+        let coefficients = (u64::MAX >> (63 - count)) << first.min(63);
+        if is_short {
+            self.unsent |= coefficients;
+        } else {
+            self.unsent &= !coefficients;
+        }
+    }
+
     /// Where block `(bx, by)` starts in `coeffs`, when `coeffs` holds it.
     fn at(&self, bx: usize, by: usize) -> Option<usize> {
         if bx >= self.blocks_x || by >= self.blocks_y || by < self.row_base {
@@ -1388,6 +1403,7 @@ fn scan_frame_counted(
     let mut mcus = (0usize, 0usize);
     let mut allocated = false;
     let mut truncated = false;
+    let mut ended = false;
     let mut painting: Option<(Painter, JpegLayout)> = None;
     // Chosen with the coefficients' sizes, at the first scan: a stream with
     // no scan fails below and is never asked about.
@@ -1408,7 +1424,11 @@ fn scan_frame_counted(
         match marker {
             // Padding and standalone markers.
             0x01 | 0xD0..=0xD7 | 0xFF => continue,
-            0xD9 => break, // EOI
+            // EOI
+            0xD9 => {
+                ended = true;
+                break;
+            }
             _ => {}
         }
 
@@ -1462,6 +1482,7 @@ fn scan_frame_counted(
                         h: usize::from(hv >> 4).clamp(1, 4),
                         v: usize::from(hv & 0x0F).clamp(1, 4),
                         quant: usize::from(tq).min(3),
+                        unsent: u64::MAX,
                         ..Component::default()
                     });
                 }
@@ -1695,6 +1716,18 @@ fn scan_frame_counted(
                     ),
                 };
                 truncated |= !complete;
+                // A sequential scan has every coefficient whole, and the first of
+                // a progressive one's come alone (G.1.1.1.1).
+                let received = match (progressive, ss) {
+                    (false, _) => ((0, 63), false),
+                    (true, 0) => ((0, 0), al > 0),
+                    (true, _) => (band, al > 0),
+                };
+                for &part in &parts {
+                    if let Some(component) = components.get_mut(part) {
+                        component.receive(received.0, received.1);
+                    }
+                }
 
                 // Entropy data carries no length; the next segment starts at
                 // the next marker that cannot appear inside it.
@@ -1712,7 +1745,10 @@ fn scan_frame_counted(
         warnings.push(Warning::TruncatedInput);
         return Err(JpegError::Truncated);
     }
-    if truncated {
+    // A file may do without its EOI, but one that has none and lacks a scan ends
+    // between two of them.
+    let lacks_a_scan = !ended && components.iter().any(|component| component.unsent != 0);
+    if truncated || lacks_a_scan {
         warnings.push(Warning::TruncatedInput);
     }
 
@@ -4093,12 +4129,60 @@ mod tests {
             partial.data.iter().any(|&p| p != 128),
             "the scans that did arrive were used"
         );
+        assert!(partial.warnings.contains(&Warning::TruncatedInput));
 
         let refined = decode(&full, 1 << 20).expect("the whole file decodes");
         assert_ne!(
             partial.data, refined.data,
             "and the missing refinement is visible as a coarser image"
         );
+    }
+
+    /// **A file that ends between two of its scans says that it is cut short**: no
+    /// scan of it is, and what it lacks is a band, the last bits of one, or a
+    /// component. One that lacks its EOI alone has all of its picture, and one
+    /// whose EOI stands where a scan was left out is as its writer made it.
+    #[test]
+    fn a_file_that_ends_between_two_scans_says_so() {
+        let warns = |bytes: &[u8]| {
+            let image = decode(bytes, 1 << 20).expect("it decodes");
+            image.warnings.contains(&Warning::TruncatedInput)
+        };
+        let ends = |file: &[u8]| {
+            let scan = |at: &usize| file[*at..].starts_with(&[0xFF, 0xDA]);
+            let scans = (0..file.len()).filter(scan).skip(1);
+            scans.chain([file.len() - 2]).collect::<Vec<usize>>()
+        };
+        // Twenty by eighteen pixels of three colours, whose first scan has a
+        // coefficient of each component and the others one component's.
+        let pixels: Vec<u8> = (0..20 * 18 * 3u32).map(|at| (at * at / 9) as u8).collect();
+        let source = JpegSource {
+            width: 20,
+            height: 18,
+            colour: JpegSourceColour::Rgb,
+            stride: 60,
+            data: &pixels,
+        };
+        let options = JpegOptions {
+            process: JpegProcess::Progressive,
+            ..JpegOptions::default()
+        };
+        let coloured = jpeg_encode(&source, &options).expect("it encodes");
+        for file in [
+            progressive_block(),
+            progressive_refined_block(),
+            coloured,
+            sequential_block(),
+        ] {
+            assert!(!warns(&file));
+            let ends = ends(&file);
+            for (which, &end) in ends.iter().enumerate() {
+                let cut = &file[..end];
+                let is_short = which + 1 < ends.len();
+                assert_eq!(warns(cut), is_short, "{} of {}", which + 1, ends.len());
+                assert!(!warns(&[cut, &[0xFF, 0xD9]].concat()));
+            }
+        }
     }
 
     #[test]

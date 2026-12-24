@@ -158,20 +158,23 @@ inverted CMYK turned against that ceiling — so a grey frame's sample narrowed
 as the strips narrow is the byte they hand out. A render on a page of sixteen
 bits a component asks for it (`docs/features/rendering.md`). Pixels are made a
 strip at a time: one MCU row of each component dequantised, transformed by an
-integer separable IDCT, replicated across the image's width and
-colour-converted into the strip, so no whole-image plane is held beside the
-output (`docs/design/jpeg-speed.md`). A progressive frame, and a sequential
-one in several scans, fills a coefficient buffer covering the whole image and
-is painted at the end. **A sequential frame whose components all arrive in
-its one scan streams** — entropy-decoded one MCU row at a time into one MCU
-row of coefficients, each row painted as it completes — when its sampling
-ratios divide and nothing after the scan (a frame header, a scan, a `DQT`, an
-Adobe marker) changes what the end of the decode reads; the test build decodes
-every sequential stream both ways and holds them equal. Huffman codes are read through
-two-level lookup tables over a 64-bit word of bits, and the transform makes
-each of its cosine table's products once, in `i32` lanes for every block whose
-coefficients are within its bound and in `i64` past it; both give the bytes
-the direct forms give, which the test build keeps to hold them to.
+integer separable IDCT, replicated across the image's width and colour-converted
+into the strip, so no whole-image plane is held beside the output
+(`docs/design/jpeg-speed.md`). A progressive frame, and a sequential one in
+several scans, fills a coefficient buffer covering the whole image and is
+painted at the end; one that ends between two of its scans, with no EOI and a
+component's coefficients or their last bits still to come, is painted from what
+it has and reports `TruncatedInput`. **A sequential frame whose components all
+arrive in its one scan streams** — entropy-decoded one MCU row at a time into
+one MCU row of coefficients, each row painted as it completes — when its
+sampling ratios divide and nothing after the scan (a frame header, a scan, a
+`DQT`, an Adobe marker) changes what the end of the decode reads; the test build
+decodes every sequential stream both ways and holds them equal. Huffman codes
+are read through two-level lookup tables over a 64-bit word of bits, and the
+transform makes each of its cosine table's products once, in `i32` lanes for
+every block whose coefficients are within its bound and in `i64` past it; both
+give the bytes the direct forms give, which the test build keeps to hold them
+to.
 
 **The strip decode takes a scale** (`JpegScale`): full size, or 1/2, 1/4 and
 1/8 in the DCT domain, for every frame type, both coders and both precisions.
