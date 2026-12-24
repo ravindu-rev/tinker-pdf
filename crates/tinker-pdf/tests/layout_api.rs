@@ -13,14 +13,15 @@ mod written_support;
 use std::path::PathBuf;
 
 use epub_support::typeface::Face;
-use pagination_support::{chars, content, drawn, report, saved};
+use pagination_support::{chars, content, drawn, lines, report, saved};
 use render_support::ink;
 use tinker_pdf::epub::read::{Resources, Unavailable};
 use tinker_pdf::epub::xhtml::MarkupDefect;
 use tinker_pdf::epub::Limits;
 use tinker_pdf::layout_api::{
-    Align, Block, Break, Division, Edges, Font, Image, Inline, Layout, LayoutError, Length, Line,
-    Paragraph, Rule, Span, Style,
+    Align, Block, Break, Cell, Column, Division, Edges, Font, Image, Inline, Item, Layout,
+    LayoutError, Length, Line, List, Marker, Paragraph, Row, RowGroup, Rule, Span, Style, Table,
+    VerticalAlign,
 };
 use tinker_pdf::{
     ArchiveWarning, Color, Document, DocumentBuilder, FromHtml, HtmlBox, LaidHtml, PageBox,
@@ -335,6 +336,244 @@ fn blocks_equal_their_html() {
     );
 }
 
+/// **Lists and tables are those of HTML**: every kind of marker, lists in lists and the
+/// numbers they go on from, and a table's caption, columns, header, groups and footer,
+/// with cells over many columns and rows, in both of the ways that borders are drawn.
+#[test]
+fn lists_and_tables_equal_their_html() {
+    let lists = Layout::new()
+        .language("en")
+        .add(
+            List::bulleted()
+                .item("one")
+                .item(
+                    Item::new("two")
+                        .add(List::bulleted().items(["a", "b"]))
+                        .add("after"),
+                )
+                .item(
+                    Item::new(Paragraph::new("three"))
+                        .add(List::numbered().item("i").item("ii"))
+                        .style(Style::new().color(RED)),
+                ),
+        )
+        .add(
+            List::numbered_from(8)
+                .items(["eight", "nine", "ten"])
+                .item(Item::new("twenty").value(20))
+                .item("twenty-one")
+                .style(Style::new().margin(4.0).padding(Edges {
+                    left: Length::Points(30.0),
+                    ..Edges::all(0.0)
+                })),
+        )
+        .add_all(
+            [
+                Marker::None,
+                Marker::Circle,
+                Marker::Square,
+                Marker::LowerAlpha,
+                Marker::UpperAlpha,
+                Marker::LowerRoman,
+                Marker::UpperRoman,
+            ]
+            .map(|marker| {
+                let mut list = List::numbered_from(4).markers(marker).item("other");
+                if marker == Marker::Square {
+                    list = list.style(Style::new().marker_inside());
+                }
+                list.item(Item::new("its own").style(Style::new().marker(Marker::Decimal)))
+            }),
+        );
+    let kinds = [
+        "none",
+        "circle",
+        "square",
+        "lower-alpha",
+        "upper-alpha",
+        "lower-roman",
+        "upper-roman",
+    ];
+    let of = |kind: &str| {
+        format!(
+            "<ol start=\"4\" class=\"{kind}\"><li>other</li><li class=\"own\">its own</li></ol>"
+        )
+    };
+    let html = markup(
+        " lang=\"en\"",
+        "",
+        &format!(
+            "<ul><li>one</li><li>two<ul><li>a</li><li>b</li></ul>after</li>\
+             <li class=\"red\"><p>three</p><ol><li>i</li><li>ii</li></ol></li></ul>\
+             <ol start=\"8\" class=\"in\"><li>eight</li><li>nine</li><li>ten</li>\
+             <li value=\"20\">twenty</li><li>twenty-one</li></ol>{}",
+            kinds.map(of).concat()
+        ),
+    );
+    let mut css = ".red { color: #a02020 } .in { margin: 4pt; padding: 0 0 0 30pt }
+        .own { list-style-type: decimal } .square { list-style-position: inside } "
+        .to_owned();
+    for kind in kinds {
+        css.push_str(&format!(".{kind} {{ list-style-type: {kind} }} "));
+    }
+    let made = pair("lists", &lists, &html, &css);
+    let all: Vec<String> = (0..made.page_count())
+        .flat_map(|page| lines(&made, page))
+        .collect();
+    let all = all.join("\n");
+    for said in [
+        "8.", "9.", "10.", "20.", "21.", "d.", "D.", "iv.", "IV.", "5.",
+    ] {
+        assert!(all.contains(said), "{said} is not in {all}");
+    }
+
+    let figure = |text: &str| Cell::new(text).style(Style::new().align(Align::End));
+    let table = Table::new()
+        .caption(Paragraph::new("Of the year").style(Style::new().italic().margin(2.0)))
+        .summary("A row for each month, and two to a quarter")
+        .columns([
+            Column::of(60.0).style(Style::new().background(Color::rgb(240, 240, 208))),
+            Column::new(),
+        ])
+        .columns([Column::of(Length::Percent(20.0)).times(2)])
+        .header(Row::new(["Month"]).cell(Cell::new("Sums").span(3, 1)))
+        .header(Row::new(["", "In", "Out", "Left"]))
+        .row(
+            Row::new([Cell::new("January").heading()])
+                .cell(figure("12"))
+                .cell(figure("4"))
+                .cell(
+                    figure("8")
+                        .span(1, 2)
+                        .style(Style::new().vertical_align(VerticalAlign::Middle)),
+                ),
+        )
+        .row(
+            Row::new([Cell::new("February").heading()])
+                .cell(figure("1"))
+                .cell(figure("9")),
+        )
+        .group(
+            RowGroup::new([Row::new([Cell::new("March").heading()])
+                .cell(Cell::new("nothing in all of it, and so no more is said here").span(3, 0))])
+            .row(Row::new([Cell::new("April").heading()]))
+            .row(Row::new([Cell::new("May").heading()]).style(Style::new().background(BLUE)))
+            .class("late")
+            .style(Style::new().color(RED)),
+        )
+        .rows(["June", "July"].map(|month| Row::new([month, "1", "2", "3"])))
+        .footer(Row::new(["All"]).cell(figure("19").span(3, 1)))
+        .id("months");
+    let html = "<table id=\"months\" summary=\"A row for each month, and two to a quarter\">\
+        <caption><p>Of the year</p></caption>\
+        <colgroup><col class=\"first\"/><col/><col span=\"2\" class=\"fifth\"/></colgroup>\
+        <thead><tr><th scope=\"col\">Month</th><th scope=\"col\" colspan=\"3\">Sums</th></tr>\
+        <tr><th scope=\"col\"></th><th scope=\"col\">In</th><th scope=\"col\">Out</th>\
+        <th scope=\"col\">Left</th></tr></thead>\
+        <tbody><tr><th scope=\"row\">January</th><td class=\"n\">12</td><td class=\"n\">4</td>\
+        <td class=\"n mid\" rowspan=\"2\">8</td></tr>\
+        <tr><th scope=\"row\">February</th><td class=\"n\">1</td><td class=\"n\">9</td></tr></tbody>\
+        <tbody class=\"late\"><tr><th scope=\"row\">March</th>\
+        <td colspan=\"3\" rowspan=\"0\">nothing in all of it, and so no more is said here</td></tr>\
+        <tr><th scope=\"row\">April</th></tr><tr class=\"may\"><th scope=\"row\">May</th></tr></tbody>\
+        <tbody><tr><td>June</td><td>1</td><td>2</td><td>3</td></tr>\
+        <tr><td>July</td><td>1</td><td>2</td><td>3</td></tr></tbody>\
+        <tfoot><tr><td>All</td><td class=\"n\" colspan=\"3\">19</td></tr></tfoot></table>";
+    let html = markup("", "", html);
+    let css = "caption p { font-style: italic; margin: 2pt } .n { text-align: end }
+        .first { width: 60pt; background: #f0f0d0 } .fifth { width: 20% }
+        .mid { vertical-align: middle } .late { color: #a02020 } .may { background: #2060c0 } ";
+    let made = pair("a table", &Layout::new().add(table.clone()), &html, css);
+    let tree = made.structure().expect("a structure tree");
+    let elements = tree.elements();
+    let kinds: Vec<&str> = elements
+        .iter()
+        .map(|of| of.standard_type.as_str())
+        .collect();
+    let count = |kind: &str| kinds.iter().filter(|of| **of == kind).count();
+    // The empty cell over the months is in no structure, having nothing in it to read.
+    assert_eq!(
+        (
+            count("Table"),
+            count("Caption"),
+            count("TR"),
+            count("TH"),
+            count("TD")
+        ),
+        (1, 1, 10, 10, 16),
+        "{kinds:?}"
+    );
+
+    // With lines, first each its own and then those that meet as one.
+    let line = || {
+        Style::new()
+            .border(Rule::solid(0.75))
+            .padding(Edges::sides(2.0, 4.0))
+    };
+    let lined = table.style(
+        Style::new()
+            .border(Rule::of(Line::Double, 3.0))
+            .width(180.0),
+    );
+    let grid = Table::new()
+        .row(Row::new([1u32, 2, 3].map(|number| {
+            Cell::new(number.to_string())
+                .span(1, 4 - number)
+                .style(line())
+        })))
+        .row(Row::new([Cell::new("under the last")
+            .span(1, 2)
+            .style(line())]))
+        .row(Row::new(
+            [Cell::new("d"), Cell::new("e")].map(|cell| cell.style(line())),
+        ));
+    let rules = "td, th { border: 0.75pt solid; padding: 2pt 4pt }";
+    let twin = "<table class=\"grid\"><tbody><tr><td rowspan=\"3\">1</td><td rowspan=\"2\">2</td>\
+        <td>3</td></tr><tr><td rowspan=\"2\">under the last</td></tr>\
+        <tr><td>d</td><td>e</td></tr></tbody></table>";
+    for (label, own, collapse) in [
+        (
+            "borders apart",
+            Style::new().cell_spacing(3.0),
+            "border-spacing: 3pt",
+        ),
+        (
+            "borders as one",
+            Style::new().collapsed_borders(),
+            "border-collapse: collapse",
+        ),
+    ] {
+        let layout = Layout::new()
+            .stylesheet(rules)
+            .add(lined.clone().style(own.clone()))
+            .add(grid.clone().style(own));
+        let html = html.replace("</body>", &format!("{twin}</body>"));
+        let css = format!(
+            "{css} {rules} table {{ {collapse} }} #months {{ border: 3pt double; width: 180pt }}"
+        );
+        pair(label, &layout, &html, &css);
+    }
+
+    // One in a cell of another and in an item of a list, and one with no rows.
+    let small = || Table::new().header(Row::new(["a"])).row(Row::new(["b"]));
+    let nested = Layout::new()
+        .add(Table::new().header(Row::new([Cell::new(small())]).cell("beside")))
+        .add(List::bulleted().item(small()))
+        .add(Table::new())
+        .add("after them");
+    let small = "<table><thead><tr><th scope=\"col\">a</th></tr></thead><tbody><tr><td>b</td></tr>\
+        </tbody></table>";
+    let html = markup(
+        "",
+        "",
+        &format!(
+            "<table><thead><tr><th scope=\"col\">{small}</th><th scope=\"col\">beside</th></tr>\
+             </thead></table><ul><li>{small}</li></ul><table></table>after them"
+        ),
+    );
+    pair("tables in others", &nested, &html, "");
+}
+
 /// **A face, a language, a direction, a class and a sheet are those of the markup** that
 /// has them.
 #[test]
@@ -465,6 +704,87 @@ fn places(laid: &LaidHtml) -> Vec<(String, Vec<[f64; 4]>)> {
         }
     });
     places
+}
+
+/// **A table's cells are where CSS 2.2 §17.5 has them**, worked out by hand for the same
+/// letters: two columns as wide as they are told to be and one as its cells need, rows as
+/// high as the most of their cells, and a cell over two rows and one over two columns.
+#[test]
+fn a_table_is_where_it_is_worked_out_to_be() {
+    let cell = |id: &str, text: &str| Cell::new(text).id(id);
+    let table = Table::new()
+        .columns([40.0, 60.0])
+        .row(Row::new([
+            cell("over", "a").span(1, 2),
+            cell("first", "b"),
+            cell("wide", "cccc cccc"),
+        ]))
+        .row(
+            Row::new([Cell::new("d").add(Paragraph::new("e")).id("second")])
+                .cell(cell("low", "f").style(Style::new().vertical_align(VerticalAlign::Bottom)))
+                .id("row"),
+        )
+        .row(Row::new([
+            cell("across", "g").span(2, 1),
+            cell("last", "h"),
+        ]))
+        .id("table");
+    let layout = |table: Table| {
+        Layout::new()
+            .font(Font::new("Plain", plain()))
+            .stylesheet("p { margin: 0 } td { padding: 0 }")
+            .style(
+                Style::new()
+                    .font_family("Plain")
+                    .font_size(10.0)
+                    .line_height(1.5),
+            )
+            .add(table)
+    };
+    let laid = |table: Table| {
+        let laid = layout(table).in_box(&HtmlBox::new(PLACE));
+        places(&laid.expect("it is laid out"))
+    };
+    let expected = |expected: &[(&str, [f64; 4])], found: Vec<(String, Vec<[f64; 4]>)>| {
+        assert_eq!(found.len(), expected.len(), "{found:?}");
+        for (id, rect) in expected {
+            let rects = found
+                .iter()
+                .find(|(of, _)| of == id)
+                .map(|(_, rects)| rects);
+            assert_eq!(rects, Some(&vec![*rect]), "{id}");
+        }
+    };
+    // Nine letters of five points: 45 beside the 40 and the 60 that are stated.
+    expected(
+        &[
+            ("table", [0.0, 160.0, 145.0, 220.0]),
+            ("over", [0.0, 175.0, 40.0, 220.0]),
+            ("first", [40.0, 205.0, 100.0, 220.0]),
+            ("wide", [100.0, 205.0, 145.0, 220.0]),
+            ("row", [0.0, 175.0, 145.0, 205.0]),
+            ("second", [40.0, 175.0, 100.0, 205.0]),
+            ("low", [100.0, 175.0, 145.0, 205.0]),
+            ("across", [0.0, 160.0, 100.0, 175.0]),
+            ("last", [100.0, 160.0, 145.0, 175.0]),
+        ],
+        laid(table.clone().style(Style::new().cell_spacing(0.0))),
+    );
+    // Four points between the cells and round them, and none in a cell over two.
+    expected(
+        &[
+            ("table", [0.0, 144.0, 161.0, 220.0]),
+            ("over", [4.0, 167.0, 44.0, 216.0]),
+            ("first", [48.0, 201.0, 108.0, 216.0]),
+            ("wide", [112.0, 201.0, 157.0, 216.0]),
+            ("row", [4.0, 167.0, 157.0, 197.0]),
+            ("second", [48.0, 167.0, 108.0, 197.0]),
+            ("low", [112.0, 167.0, 157.0, 197.0]),
+            ("across", [4.0, 148.0, 108.0, 163.0]),
+            ("last", [112.0, 148.0, 157.0, 163.0]),
+        ],
+        laid(table.style(Style::new().cell_spacing(4.0))),
+    );
 }
 
 /// **Lengths are points, and each element is where CSS has it**: worked out here by hand

@@ -7,7 +7,7 @@ use tinker_pdf_css::parser::{component_values, ComponentValue};
 use tinker_pdf_css::property::{parse_declaration, Parsed};
 use tinker_pdf_css::tokenizer::{tokenize, Token};
 
-use super::LayoutError;
+use super::{LayoutError, Marker};
 use crate::Color;
 
 /// How an element looks: declarations of CSS, each made by a method or, for any
@@ -176,6 +176,13 @@ impl Style {
         self.with("text-align", align.keyword())
     }
 
+    /// How high the text or the picture is in its line, and for a cell of a table, how high
+    /// what is in it is in the cell.
+    #[must_use]
+    pub fn vertical_align(self, align: VerticalAlign) -> Style {
+        self.with("vertical-align", align)
+    }
+
     /// Every space and every line break of the text as it stands, where one space is
     /// what any number of them are otherwise. A line that is too long is still broken.
     #[must_use]
@@ -214,6 +221,31 @@ impl Style {
     #[must_use]
     pub fn padding(self, edges: impl Into<Edges>) -> Style {
         self.with("padding", edges.into())
+    }
+
+    /// What stands beside the items of a list, or beside this item of one.
+    #[must_use]
+    pub fn marker(self, marker: Marker) -> Style {
+        self.with("list-style-type", marker.keyword())
+    }
+
+    /// The marker of an item in its first line, and not to the left of it.
+    #[must_use]
+    pub fn marker_inside(self) -> Style {
+        self.with("list-style-position", "inside")
+    }
+
+    /// How far the cells of a table are from each other and from its edge.
+    #[must_use]
+    pub fn cell_spacing(self, spacing: impl Into<Length>) -> Style {
+        self.with("border-spacing", spacing.into())
+    }
+
+    /// The borders of a table's cells and its own that meet as one, the widest of them,
+    /// and nothing between the cells.
+    #[must_use]
+    pub fn collapsed_borders(self) -> Style {
+        self.with("border-collapse", "collapse")
     }
 
     rules! {
@@ -514,6 +546,50 @@ impl Align {
     }
 }
 
+/// Where something is across its line, or what is in a cell up and down it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum VerticalAlign {
+    /// On the line that the letters stand on. In the cells of a row, their first lines on
+    /// one.
+    Baseline,
+    /// So much above it, or below where it is less than nothing.
+    Raised(Length),
+    /// Below it as an index is. It is no smaller for that.
+    Sub,
+    /// Above it as an exponent is. It is no smaller for that.
+    Super,
+    /// At the top of the line, or of the cell.
+    Top,
+    /// Its middle as high as that of a small letter, or in the middle of the cell.
+    Middle,
+    /// At the bottom of the line, or of the cell.
+    Bottom,
+}
+
+impl Display for VerticalAlign {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            VerticalAlign::Baseline => "baseline",
+            VerticalAlign::Raised(by) => return by.fmt(f),
+            VerticalAlign::Sub => "sub",
+            VerticalAlign::Super => "super",
+            VerticalAlign::Top => "top",
+            VerticalAlign::Middle => "middle",
+            VerticalAlign::Bottom => "bottom",
+        })
+    }
+}
+
+impl Value for VerticalAlign {
+    fn is_finite(&self) -> bool {
+        match self {
+            VerticalAlign::Raised(by) => by.is_finite(),
+            _ => true,
+        }
+    }
+}
+
 /// A colour as CSS writes one.
 struct Hex(Color);
 
@@ -564,6 +640,20 @@ mod tests {
             (
                 Style::new().background(Color { a: 128, ..red }),
                 "background-color: #ff001080",
+            ),
+            (
+                Style::new()
+                    .vertical_align(VerticalAlign::Raised(Length::Em(0.3)))
+                    .vertical_align(VerticalAlign::Middle),
+                "vertical-align: 0.3em; vertical-align: middle",
+            ),
+            (
+                Style::new().marker(Marker::UpperRoman).marker_inside(),
+                "list-style-type: upper-roman; list-style-position: inside",
+            ),
+            (
+                Style::new().cell_spacing(2.0).collapsed_borders(),
+                "border-spacing: 2pt; border-collapse: collapse",
             ),
             (
                 Style::new()

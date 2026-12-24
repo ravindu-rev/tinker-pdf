@@ -47,9 +47,13 @@ use crate::epub::Limits;
 use crate::html::{pages_of, HtmlError, HtmlReport, PageBox};
 use crate::html_box::{HtmlBox, HtmlBoxError, LaidHtml};
 
+mod list;
 mod style;
+mod table;
 
-pub use style::{Align, Edges, Length, Line, Rule, Style};
+pub use list::{Item, List, Marker};
+pub use style::{Align, Edges, Length, Line, Rule, Style, VerticalAlign};
+pub use table::{Cell, Column, Row, RowGroup, Table};
 
 /// What a layout's own pictures and faces are named by in its tree, before the number
 /// of each: a scheme that nothing else has.
@@ -134,6 +138,17 @@ struct Head {
     picture: Option<File>,
 }
 
+impl Head {
+    /// Gives it an attribute, in the place of the one of that name.
+    fn set(&mut self, name: &'static str, value: String) {
+        let mut attributes = self.attributes.iter_mut();
+        match attributes.find(|(stated, _)| *stated == name) {
+            Some((_, stated)) => *stated = value,
+            None => self.attributes.push((name, value)),
+        }
+    }
+}
+
 /// The bytes of a picture or of a face.
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct File(Arc<[u8]>);
@@ -167,15 +182,6 @@ impl Element {
                 picture: None,
             },
             inside: Vec::new(),
-        }
-    }
-
-    /// Gives it an attribute, in the place of the one of that name.
-    fn set(&mut self, name: &'static str, value: String) {
-        let mut attributes = self.head.attributes.iter_mut();
-        match attributes.find(|(stated, _)| *stated == name) {
-            Some((_, stated)) => *stated = value,
-            None => self.head.attributes.push((name, value)),
         }
     }
 
@@ -216,7 +222,7 @@ macro_rules! elements {
             /// [`LaidHtml::elements`] tells where it is.
             #[must_use]
             pub fn id(mut self, id: &str) -> $name {
-                self.element.set("id", id.to_owned());
+                self.element.head.set("id", id.to_owned());
                 self
             }
 
@@ -236,7 +242,7 @@ macro_rules! elements {
             /// BCP 47 tag such as `de-CH`.
             #[must_use]
             pub fn language(mut self, tag: &str) -> $name {
-                self.element.set("lang", tag.to_owned());
+                self.element.head.set("lang", tag.to_owned());
                 self
             }
         }
@@ -263,6 +269,8 @@ macro_rules! holders {
         }
     )*};
 }
+
+use {elements, holders};
 
 elements! { Paragraph Span Division Image }
 
@@ -310,7 +318,7 @@ impl Span {
     #[must_use]
     pub fn link(mut self, target: &str) -> Span {
         self.element.head.name = "a";
-        self.element.set("href", target.to_owned());
+        self.element.head.set("href", target.to_owned());
         self
     }
 }
@@ -342,7 +350,7 @@ impl Image {
     /// What it shows, in words, for who cannot see it.
     #[must_use]
     pub fn alt(mut self, text: &str) -> Image {
-        self.element.set("alt", text.to_owned());
+        self.element.head.set("alt", text.to_owned());
         self
     }
 
@@ -723,7 +731,7 @@ impl Layout {
         let mut writer = Writer::new();
         let mut document = Element::new("html");
         if let Some(language) = &self.language {
-            document.set("lang", language.clone());
+            document.head.set("lang", language.clone());
         }
         writer.open(&document.head)?;
 
@@ -744,8 +752,8 @@ impl Layout {
         // HTML has a margin of eight pixels round a body that says nothing of it. This is
         // how one says that it has none, which a rule of a style sheet holds over.
         let mut body = Element::new("body");
-        body.set("marginwidth", "0".to_owned());
-        body.set("marginheight", "0".to_owned());
+        body.head.set("marginwidth", "0".to_owned());
+        body.head.set("marginheight", "0".to_owned());
         body.head.style = self.style.clone();
         writer.open(&body.head)?;
         for step in &self.inside {

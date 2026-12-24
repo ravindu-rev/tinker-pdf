@@ -128,6 +128,12 @@ looks by methods that return it, and added to another, and a `Layout` is all of 
   or to an element of the layout. A `Division` holds blocks, which all of these are, text
   by itself among them, and `Break::Page` ends the page. Text is characters: a `<` begins
   nothing.
+- A `List` is bulleted or numbered, from any number on, with one of nine `Marker`s, and an
+  `Item` of it may have a number of its own. A `Table` has rows of cells, which may be in
+  `RowGroup`s, `header` rows above them and `footer` rows below, a caption, a summary and
+  `Column`s of a stated width; a `Cell` is over as many columns and rows as `span` says. A
+  header's cells say what their columns are and `Cell::heading` what its row is, which is
+  how the structure tree has them. Items and cells hold blocks, tables and lists too.
 - A `Style` is declarations of CSS: a method for each that documents use, with lengths in
   points or as a `Length` of another kind, and `declare(property, value)` for any other. One
   that CSS does not have is `LayoutError::Style`, whichever element has it; one that this
@@ -831,11 +837,11 @@ let pdf = b.finish();
 
 A layout made in code is `layout_api::Layout` (`new`, `title`, `language`, `style`,
 `stylesheet`, `font`, `add`, `add_all`, `pages`, `pages_with`, `in_box`, `in_box_with`), of
-`Paragraph`, `Division`, `Image` and `Break`, each a `Block`, and of `Span`, text and
-`Inline::line_break`, each an `Inline`:
+`Paragraph`, `Division`, `List`, `Table`, `Image` and `Break`, each a `Block`, and of
+`Span`, text and `Inline::line_break`, each an `Inline`:
 
 ```rust
-use tinker_pdf::layout_api::{Image, Layout, Paragraph, Rule, Span, Style};
+use tinker_pdf::layout_api::{Image, Layout, Paragraph, Row, Rule, Span, Style, Table};
 use tinker_pdf::PageBox;
 
 let total = Span::new("120.00").style(Style::new().bold());
@@ -844,6 +850,12 @@ let letter = Layout::new()
     .language("en")
     .add(Image::new(logo).alt("House of Paper").style(Style::new().width(90.0)))
     .add(Paragraph::heading(1, "Invoice 1047"))
+    .add(
+        Table::new()
+            .columns([240.0, 60.0])
+            .header(Row::new(["What", "Price"]))
+            .rows(lines.iter().map(|line| Row::new([line.what(), line.price()]))),
+    )
     .add(
         Paragraph::new("To be paid: ")
             .add(total)
@@ -1037,7 +1049,7 @@ outside any `/AF` sequence, and the call answers `false`
 | A raster coded as anything but deflate | `Rgb8` and `Gray8` are deflated, and so are the samples of a picture file that no filter reads; a fax's rows alone are coded as a fax | the builder is given samples and no word of whether they may lose any, or are black and white and would be smaller as JBIG2: `write::save`'s image policy is where a caller says so, over the document this one makes ([writing](writing.md)) | [filters](filters.md) |
 | A `Target::Uri` with nothing in it, or with a character no IRI has: a control character, a noncharacter, U+FFFD | `link` and `set_outline` return `false` | it stands for no URI (RFC 3987 2.2), and an unwritable target writes nothing rather than a plausible-and-wrong action | [document-model](document-model.md) |
 | Layout on the builder's own methods | none — positions are the caller's | [epub](epub.md)'s layout engine is a *consumer* of this API, and `FromHtml` and `layout_api` are where a caller reaches it: in the facade, because ruling 8 keeps the layout engine out of `tinker-pdf-cos` | — |
-| Lists and tables made in code, floats, columns and justified text, and what of it stays on one page | no method makes one; `Style::declare` takes the properties | they are the steps of a programmatic layout API that are not built | [design/layout-api.md](../design/layout-api.md), [ROADMAP](../ROADMAP.md) ED-44 |
+| Floats, columns and justified text made in code, a table's header on each of its pages, and what stays on one page | `Style` has no method for one; `Style::declare` takes the properties | they are the steps of a programmatic layout API that are not built | [design/layout-api.md](../design/layout-api.md), [ROADMAP](../ROADMAP.md) ED-44 |
 | A cascade or layout cap spent | `HtmlError::{StyleRefused, LayoutRefused}` | a book keeps the page as a placeholder; a creation call has no page count to keep, so it is refused by which half refused it | [epub](epub.md) |
 | A barcode symbology other than Intelligent Mail, Australia Post's and Japan Post's | there is no encoder of its name, and `tpdf barcode` names the ones there are | each is held to its specification's own worked examples, and waits for that specification | [design/barcodes.md](../design/barcodes.md), [ROADMAP](../ROADMAP.md) ED-49 |
 | Everything an `ArchivalProfile` forbids | the call returns `false` and pushes a typed `ArchivalRefusal` naming its clause; `finish_archival` returns `Err` for what only a finished document can be judged on | a builder that emitted what the validator rejects would make the validator the last line of defence rather than the second | [pdfa](pdfa.md) |
@@ -1187,9 +1199,10 @@ outside any `/AF` sequence, and the call answers `false`
 - `crates/tinker-pdf/tests/layout_api.rs` holds a **layout made in code** to markup written
   as its author would write it, with its rules in a sheet: the two finished documents are
   the same bytes, on pages and in a box, with the same report
-  (`blocks_equal_their_html`, `what_a_layout_is_set_in_equals_its_html`), and one that says
-  something else is not. Beside them: where each element of a layout is, worked out by hand
-  in points; each declaration that CSS does not have refused wherever it is, and one that
+  (`blocks_equal_their_html`, `lists_and_tables_equal_their_html`,
+  `what_a_layout_is_set_in_equals_its_html`), and one that says something else is not.
+  Beside them: where each element of a layout is and each cell of a table, worked out by
+  hand in points; each declaration that CSS does not have refused wherever it is, and one that
   this engine does not have counted; one picture on five elements in the document once;
   and divisions nested three thousand deep with none of their text lost.
 - `crates/tinker-pdf/tests/barcodes.rs` draws each symbology's symbol at
