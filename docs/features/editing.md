@@ -3266,6 +3266,23 @@ answers. A subordinate of a group is drawn as any annotation is, and so is what 
 nothing on its page (`a_reply_is_drawn_in_its_thread_alone`). A redaction still cuts the
 look of a reply, as it does that of a hidden annotation: the file has it.
 
+**Some of the comments, in an order**: `Review::select(&filter, &order)` gives those that a
+`review::Filter` admits, by their places in `Review::comments`
+(`comments_filter_and_sort`). A filter asks who made a comment, an empty name standing for
+nobody it names, for a date from a moment on and until one, for what the comment is, for
+the states it is in, by whichever user or by one, for its page, and whether it is a reply.
+What is left empty asks nothing, a comment with no date is in no span of time, and a group
+is whatever its annotations are: a caret and the words it has struck out are found as
+either. A comment is in a state where some user has it in that, and in `None` or
+`Unmarked`, which every comment begins in, where no user has it in another state of the
+model (`Comment::is_in`).
+
+An order is a list of `SortBy`: by page, by author, letter for letter, by date, by the name
+of the `/Subtype`, or by the state of a model that a comment was put in last, whoever did
+(`Comment::state`), in the order `State` has them; each from the first or from the last.
+What is alike by the first of them is in order by the next, and what is alike by all stays
+as the threads have it. A comment that names nobody or has no date comes last either way.
+
 What the comments of one review take is bounded by `MAX_ANNOTATION_BYTES`: their text, a
 kilobyte for each annotation read and 32 bytes for each that is listed. A page the rest
 does not do for is not read, nor any after it, and `Review::unread` names it;
@@ -4193,10 +4210,11 @@ its optional content is — `remove_annotation_appearance()`, `annotation_object
 that nothing has once one does not attach them any more.
 
 `review::{of, of_page, over, over_page, set_state, Review, Comment, Subordinate,
-StateChange, State, StateModel}` are on the facade: the comments of a document or a page,
-as it is or as an editor has it, in their threads, and the state each user has them in.
-`Review`'s `threads()`, `replies()` and `find()` go through them, and `Comment`'s
-`author()`, `date()`, `states()` and `state_of()` read one; over
+StateChange, State, StateModel, Filter, SortBy, SortKey}` are on the facade: the comments of
+a document or a page, as it is or as an editor has it, in their threads, and the state each
+user has them in. `Review`'s `threads()`, `replies()` and `find()` go through them and its
+`select()` picks some in an order; `Comment`'s `author()`, `date()`, `states()`,
+`state_of()`, `state()` and `is_in()` read one; over
 `tinker_pdf_cos::{answers, Answer}`, which says which annotations of a page answer others,
 and `Date::unix_seconds()`.
 
@@ -5000,8 +5018,10 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
   of its group, a reply to that, a state note, and what answers nothing or a link, has the
   colours of those that are drawn, and of no reply, in a render of each usage, a display
   list, SVG and a patch that takes the comment off the page, placed on another page and
-  flattened. In `review/tests.rs`, tables: the states of Table 171, the latest of a user's
-  states over orders of dates, what answers what, and the pages a budget does for.
+  flattened. A table of filters and orders has, for each, the letters of the comments it
+  picks out of seven, one of which names nobody, one has no date and one is a group. In
+  `review/tests.rs`, tables: the states of Table 171, the latest of a user's states over
+  orders of dates, what answers what, and the pages a budget does for.
 - `crates/tinker-pdf/tests/annotation_editing.rs` — annotations made through
   `annotate`, each said three ways: as the model has it, as the dictionary its
   tables give it, and as colours at points of the page worked out by hand.

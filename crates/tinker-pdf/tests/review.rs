@@ -12,7 +12,7 @@ mod written_support;
 
 use look_support::{pdf_file, stream_object};
 use tinker_pdf::annotate::{self, AnnotateError, Fault};
-use tinker_pdf::review::{self, Comment, Review, State, StateModel};
+use tinker_pdf::review::{self, Comment, Filter, Review, SortBy, SortKey, State, StateModel};
 use tinker_pdf::write::{append, AppendOptions};
 use tinker_pdf::{
     Annotation, AnnotationKind, AnnotationPayload, Date, Document, FlattenPolicy, NotDrawn,
@@ -539,4 +539,171 @@ fn a_reply_is_drawn_in_its_thread_alone() {
         .render(&at(None));
     assert_eq!(colours(&appended.document, &at(None)), expected);
     assert!(redrawn.data == whole.data, "redrawn by {patch:?}");
+}
+
+/// Comments to choose from, each saying the letter it is called by, on three pages, and what
+/// is a part of them.
+fn comments_to_choose_from() -> Vec<u8> {
+    let comment = |subtype: &str, said: char, more: &str| {
+        format!(
+            "<< /Type /Annot /Subtype /{subtype} /Rect [10 10 30 30] /Contents ({said}) {more} >>"
+        )
+    };
+    let state = |user: &str, to: u32, state: &str, model: &str, day: &str| {
+        format!(
+            "<< /Type /Annot /Subtype /Text /Rect [10 30 10 30] /T ({user}) /IRT {to} 0 R \
+             /State ({state}) /StateModel ({model}) /M (D:202603{day}) >>"
+        )
+    };
+    let page = |annots: &str| {
+        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 99 99] /Annots [{annots}] >>")
+    };
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Count 3 /Kids [3 0 R 4 0 R 5 0 R] >>".to_owned(),
+        page("6 0 R 7 0 R 8 0 R 13 0 R 14 0 R 15 0 R 16 0 R"),
+        page("9 0 R 17 0 R 10 0 R 18 0 R 19 0 R"),
+        page("11 0 R 12 0 R 20 0 R 21 0 R 22 0 R 23 0 R"),
+        comment("Text", 'a', "/T (Ada) /M (D:20260304100000Z)"), // 6
+        comment("Text", 'b', "/T (Ben) /M (D:20260305) /IRT 6 0 R"), // 7
+        comment("Square", 'c', "/T (Cyd)"),                      // 8
+        comment("Caret", 'd', "/T (Ada) /M (D:20260304120000+02'00)"), // 9
+        comment("Text", 'e', "/M (last week) /CreationDate (D:20260301)"), // 10
+        comment("Highlight", 'f', "/T (ada) /M (D:2026030409)"), // 11
+        comment("Ink", 'g', "/T (Ben) /M (D:20260306)"),         // 12
+        state("Ben", 6, "Accepted", "Review", "05"),             // 13
+        state("Ben", 13, "Rejected", "Review", "06"),            // 14
+        state("Cyd", 6, "Marked", "Marked", "07"),               // 15
+        state("Ada", 8, "Completed", "Review", "05"),            // 16
+        // One of the group of `d`, which is a caret.
+        comment("StrikeOut", '-', "/T (Nobody) /IRT 9 0 R /RT /Group"), // 17
+        state("Ben", 9, "None", "Review", "05"),                        // 18
+        state("Cyd", 10, "Accepted", "Review", "05"),                   // 19
+        state("Ada", 12, "Rejected", "Review", "08"),                   // 20
+        state("Ben", 12, "Accepted", "Review", "07"),                   // 21
+        state("Ada", 12, "Marked", "Marked", "07"),                     // 22
+        state("Ada", 22, "Unmarked", "Marked", "08"),                   // 23
+    ];
+    pdf_file(&objects.map(String::into_bytes))
+}
+
+/// **Comments are chosen and put in order** by who made them, when, what they are, the state
+/// they are in and their page. Each row asks for some, in an order, and has the letters of
+/// those it is to get.
+#[test]
+fn comments_filter_and_sort() {
+    let document = Document::open(comments_to_choose_from()).expect("the fixture opens");
+    let review = review::of(&document);
+    let all = Filter::default;
+    let by = |names: &[&str]| Filter {
+        authors: names.iter().map(|name| (*name).to_owned()).collect(),
+        ..all()
+    };
+    let between = |from: Option<&str>, until: Option<&str>| {
+        let date = |text: &str| tinker_pdf_cos::parse_date(text).expect("a date");
+        Filter {
+            from: from.map(date),
+            until: until.map(date),
+            ..all()
+        }
+    };
+    let of = |kinds: &[AnnotationKind]| Filter {
+        kinds: kinds.to_vec(),
+        ..all()
+    };
+    let in_state = |states: &[State], user: Option<&str>| Filter {
+        states: states.to_vec(),
+        user: user.map(str::to_owned),
+        ..all()
+    };
+    let on = |pages: &[u32]| Filter {
+        pages: pages.to_vec(),
+        ..all()
+    };
+    let replies = |replies: bool| Filter {
+        replies: Some(replies),
+        ..all()
+    };
+    let (up, down) = (SortBy::ascending, SortBy::descending);
+    let (reviewed, marked) = (StateModel::Review, StateModel::Marked);
+    let ten = "D:20260304110000+01'00";
+    let table: Vec<(Filter, Vec<SortBy>, &str)> = vec![
+        (all(), vec![], "abcdefg"),
+        (by(&["Ada"]), vec![], "ad"),
+        (by(&["Ben", "Ada", "Zoe"]), vec![], "abdg"),
+        (by(&["ada"]), vec![], "f"),
+        (by(&[""]), vec![], "e"),
+        (between(Some(ten), None), vec![], "abdg"),
+        (between(None, Some(ten)), vec![], "adef"),
+        (between(Some(ten), Some(ten)), vec![], "ad"),
+        (between(Some("D:2027"), None), vec![], ""),
+        (of(&[AnnotationKind::Text]), vec![], "abe"),
+        (of(&[AnnotationKind::StrikeOut]), vec![], "d"),
+        (
+            of(&[AnnotationKind::Ink, AnnotationKind::Highlight]),
+            vec![],
+            "fg",
+        ),
+        (in_state(&[State::Rejected], None), vec![], "ag"),
+        (in_state(&[State::Accepted], None), vec![], "eg"),
+        (
+            in_state(&[State::Accepted, State::Completed], None),
+            vec![],
+            "ceg",
+        ),
+        (in_state(&[State::None], None), vec![], "bdf"),
+        (in_state(&[State::Marked], None), vec![], "a"),
+        (in_state(&[State::Unmarked], None), vec![], "bcdefg"),
+        (in_state(&[State::Cancelled], None), vec![], ""),
+        (in_state(&[State::Accepted], Some("Ben")), vec![], "g"),
+        (in_state(&[State::None], Some("Ben")), vec![], "bcdef"),
+        (in_state(&[State::Rejected], Some("Nobody")), vec![], ""),
+        (on(&[1]), vec![], "de"),
+        (on(&[2, 0, 7]), vec![], "abcfg"),
+        (replies(true), vec![], "b"),
+        (replies(false), vec![], "acdefg"),
+        (all(), vec![up(SortKey::Page)], "abcdefg"),
+        (all(), vec![down(SortKey::Page)], "fgdeabc"),
+        (all(), vec![up(SortKey::Author)], "adbgcfe"),
+        (all(), vec![down(SortKey::Author)], "fcbgade"),
+        (all(), vec![up(SortKey::Date)], "efadbgc"),
+        (all(), vec![down(SortKey::Date)], "gbadfec"),
+        (all(), vec![up(SortKey::Subtype)], "dfgcabe"),
+        (all(), vec![up(SortKey::State(reviewed))], "bdfeagc"),
+        (all(), vec![down(SortKey::State(reviewed))], "cagebdf"),
+        (all(), vec![up(SortKey::State(marked))], "bcdefga"),
+        (
+            all(),
+            vec![up(SortKey::Author), down(SortKey::Date)],
+            "adgbcfe",
+        ),
+        (
+            all(),
+            vec![down(SortKey::State(marked)), down(SortKey::Page)],
+            "afgdebc",
+        ),
+        (
+            Filter {
+                pages: vec![0, 1],
+                replies: Some(false),
+                ..by(&["Ada", "Ben"])
+            },
+            vec![down(SortKey::Page), up(SortKey::Date)],
+            "da",
+        ),
+        (
+            in_state(&[State::Rejected], None),
+            vec![down(SortKey::Date)],
+            "ga",
+        ),
+    ];
+    for (filter, order, expected) in &table {
+        let chosen = review.select(filter, order).into_iter();
+        let said = chosen.map(|place| {
+            let comment = review.comments.get(place).expect("a place in the review");
+            assert!(filter.admits(comment), "{filter:?}");
+            comment.annotation.contents.clone().expect("a letter")
+        });
+        assert_eq!(said.collect::<String>(), *expected, "{filter:?}\n{order:?}");
+    }
 }

@@ -30,8 +30,7 @@ rows. Form JavaScript has its own tier, next.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-07.2 | build | Filtering and sorting comments by author, date, subtype, state and page. | `crates/tinker-pdf/src/review.rs`, `crates/tinker-pdf/tests/review.rs` | `comments_filter_and_sort`: a table of filters and orders gives the lists the test expects. | — |
-| AN-07.3 | build | A comment-summary document listing every comment with its page, author, state and replies, linked to its place. | `crates/tinker-pdf/src/review.rs`, `crates/tinker-pdf/tests/review.rs` | `the_summary_lists_every_comment_once`: every comment appears once and its link lands on its page. | AN-07.2, ED-45 |
+| AN-07.3 | build | A comment-summary document listing every comment with its page, author, state and replies, linked to its place. | `crates/tinker-pdf/src/review.rs`, `crates/tinker-pdf/tests/review.rs` | `the_summary_lists_every_comment_once`: every comment appears once and its link lands on its page. | — |
 | AN-07.4 | build | Comments migrated between versions: each re-anchored to its text in the new version through `Document::compare_text`. | `crates/tinker-pdf/src/review.rs`, `crates/tinker-pdf/tests/review.rs` | `comments_follow_their_text`: generated version pairs with known moves place each comment on its moved text; a comment whose text was deleted is reported, not placed. | — |
 
 ## AN-08 — Annotation exchange through XFDF and FDF

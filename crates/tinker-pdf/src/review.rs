@@ -10,6 +10,8 @@
 //! that the group's primary is, and a note that says that a user accepted a comment, or
 //! marked it, is a [`StateChange`] of that comment: neither is one of its own.
 //!
+//! [`Review::select`] picks some of the comments, in an order.
+//!
 //! A reply is an annotation as others are: [`Annotation::reply`] makes one and
 //! [`annotate::add`] writes it. [`set_state`] has a user set the state of a comment.
 //!
@@ -45,6 +47,10 @@ use tinker_pdf_cos::{answers, parse_date, Date, DocumentEditor, ObjRef, Object, 
 use crate::annotate::{self, AnnotateError, Fault};
 use crate::annotations::{read_one, Annotation, AnnotationKind, AnnotationPayload, Read};
 use crate::{Document, Page, MAX_ANNOTATION_BYTES};
+
+mod select;
+
+pub use select::{Filter, SortBy, SortKey};
 
 /// The comments of a document, or of a page of one.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -257,6 +263,37 @@ impl Comment {
         self.states()
             .find(|change| change.user.as_deref() == Some(user) && change.state.model() == model)
             .map_or(model.default_state(), |change| change.state)
+    }
+
+    /// The state it was put in last, by whichever user, of those `model` has: the latest of
+    /// all of them, as [`StateChange::is_latest`] finds that of one, and the one it began in
+    /// where nobody has set any.
+    #[must_use]
+    pub fn state(&self, model: StateModel) -> State {
+        let mut latest = Latest::default();
+        let changes = self.changes.iter().enumerate();
+        for (place, change) in changes.filter(|(_, change)| change.state.model() == model) {
+            latest.pass(place, change);
+        }
+        let latest = latest.at.and_then(|place| self.changes.get(place));
+        latest.map_or(model.default_state(), |change| change.state)
+    }
+
+    /// Whether it is in `state`: whether some user has it in that, or, for a state that every
+    /// comment begins in ([`StateModel::default_state`]), no user has it in another one of
+    /// that model.
+    #[must_use]
+    pub fn is_in(&self, state: State) -> bool {
+        let model = state.model();
+        let mut states = self
+            .states()
+            .map(|change| change.state)
+            .filter(|state| state.model() == model);
+        if state == model.default_state() {
+            states.all(|has| has == state)
+        } else {
+            states.any(|has| has == state)
+        }
     }
 }
 
