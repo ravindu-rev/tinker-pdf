@@ -7,6 +7,8 @@
 //! becomes of each kind of thing under them is its own flag's to say, and each removes
 //! where the flag is not given. With `--invisible-text` that alone goes which nobody sees of
 //! the text, from the whole of a page where no rectangle is given, and nothing is marked.
+//! What the document says elsewhere of what went is scrubbed with it, whatever the flags are,
+//! but for the places that `--leave` names.
 //!
 //! It saves as every writing command does (`writing`'s documentation), with
 //! [`WriteOptions::garbage_collect`]: a form that was cut in a copy may have no use left,
@@ -21,7 +23,7 @@ use std::collections::BTreeMap;
 
 use tinker_pdf::page_ranges::PageRanges;
 use tinker_pdf::redact::{
-    self, ImageMode, LineArtMode, RedactionOptions, RedactionReport, Residue, TextMode,
+    self, ImageMode, LineArtMode, RedactionOptions, RedactionReport, Residue, Scrubbed, TextMode,
 };
 use tinker_pdf::{Rect, WriteOptions};
 
@@ -32,7 +34,7 @@ use crate::writing::{
 use crate::{finite_numbers, page_list, Options};
 
 /// The flags `redact` takes.
-const FLAGS: [&str; 13] = [
+const FLAGS: [&str; 14] = [
     "--out",
     "--quiet",
     "--password",
@@ -46,6 +48,7 @@ const FLAGS: [&str; 13] = [
     "--line-art",
     "--no-marks",
     "--invisible-text",
+    "--leave",
 ];
 
 /// Those that say what becomes of what can be seen, of which `--invisible-text` leaves all as
@@ -60,6 +63,70 @@ const INVISIBLE: RedactionOptions = RedactionOptions {
     leave: Residue::NONE,
 };
 
+/// The switch of the facade that a place has.
+type Switch = fn(&mut Residue) -> &mut bool;
+
+/// The places that `--leave` can name.
+const PLACES: [(&str, Switch); 10] = [
+    ("structure", |leave| &mut leave.structure),
+    ("private-data", |leave| &mut leave.private_data),
+    ("annotations", |leave| &mut leave.annotations),
+    ("annotation-text", |leave| &mut leave.annotation_text),
+    ("field-values", |leave| &mut leave.field_values),
+    ("outline", |leave| &mut leave.outline),
+    ("destinations", |leave| &mut leave.destinations),
+    ("attachments", |leave| &mut leave.attachments),
+    ("metadata", |leave| &mut leave.metadata),
+    ("other-text", |leave| &mut leave.other_text),
+];
+
+/// What `--leave` takes, where what it was given is none of that.
+const LIST: &str = "`all`, or of `structure`, `private-data`, `annotations`, `annotation-text`, \
+                    `field-values`, `outline`, `destinations`, `attachments`, `metadata` and \
+                    `other-text` those that stay, with commas between";
+
+/// How many of something the facade scrubbed.
+type Count = fn(&mut Scrubbed) -> &mut usize;
+
+/// What it counts, and what one of each is and several are.
+const SCRUBBED: [(Count, &str, &str); 11] = [
+    (|went| &mut went.marks, "property list", "property lists"),
+    (
+        |went| &mut went.elements,
+        "structure element",
+        "structure elements",
+    ),
+    (
+        |went| &mut went.private_data,
+        "private entry",
+        "private entries",
+    ),
+    (|went| &mut went.annotations, "annotation", "annotations"),
+    (
+        |went| &mut went.annotation_text,
+        "text of an annotation",
+        "texts of annotations",
+    ),
+    (
+        |went| &mut went.field_values,
+        "entry of a field",
+        "entries of fields",
+    ),
+    (|went| &mut went.outline, "outline title", "outline titles"),
+    (
+        |went| &mut went.destinations,
+        "destination name",
+        "destination names",
+    ),
+    (|went| &mut went.attachments, "attachment", "attachments"),
+    (
+        |went| &mut went.metadata,
+        "metadata entry",
+        "metadata entries",
+    ),
+    (|went| &mut went.other_text, "other text", "other texts"),
+];
+
 /// What a rectangle is, where one that was given is none.
 const RECTANGLE: &str = "a rectangle `x0,y0,x1,y1` in points";
 
@@ -70,7 +137,7 @@ pub(crate) struct Redaction {
     areas: Vec<Rect>,
     /// `--areas FILE`.
     from: Option<String>,
-    /// `--text`, `--images` and `--line-art`.
+    /// `--text`, `--images`, `--line-art` and `--leave`.
     options: RedactionOptions,
     /// `--no-marks`.
     is_unmarked: bool,
@@ -122,9 +189,11 @@ impl Redaction {
             }
             "--no-marks" => self.is_unmarked = true,
             "--invisible-text" => {
+                let leave = self.options.leave;
                 self.is_of_invisible_text = true;
-                self.options = INVISIBLE;
+                self.options = RedactionOptions { leave, ..INVISIBLE };
             }
+            "--leave" => self.options.leave = read(flag, &value()?, LIST, places)?,
             _ => return Ok(false),
         }
         Ok(true)
@@ -174,6 +243,34 @@ impl Redaction {
     }
 }
 
+/// The places that `raw` names, with commas between.
+fn places(raw: &str) -> Option<Residue> {
+    if raw == "all" {
+        return Some(Residue::ALL);
+    }
+    let mut leave = Residue::NONE;
+    for name in raw.split(',').map(str::trim) {
+        let (_, switch) = PLACES.iter().find(|(place, _)| *place == name)?;
+        *switch(&mut leave) = true;
+    }
+    Some(leave)
+}
+
+/// What `scrubbed` has any of, as one says it.
+fn said_of(mut scrubbed: Scrubbed) -> Option<String> {
+    let counts = SCRUBBED.map(|(count, one, many)| match *count(&mut scrubbed) {
+        0 => None,
+        some => Some(plural(some, one, many)),
+    });
+    let said: Vec<String> = counts.into_iter().flatten().collect();
+    let (last, before) = said.split_last()?;
+    let before = match before {
+        [] => String::new(),
+        before => format!("{} and ", before.join(", ")),
+    };
+    Some(format!("  elsewhere: {before}{last} scrubbed"))
+}
+
 /// `raw` as a rectangle that something can be under.
 fn rectangle(raw: &str) -> Option<Rect> {
     match *finite_numbers(raw)?.as_slice() {
@@ -212,9 +309,10 @@ fn areas_of(path: &str) -> Result<Vec<(Option<PageRanges>, Rect)>, String> {
 
 /// `tpdf redact <file.pdf> --out FILE [--area X0,Y0,X1,Y1]... [--areas FILE] [--page N |
 /// --pages LIST] [--text remove|none] [--images remove|blank|unless-invisible|none]
-/// [--line-art covered|touched|none] [--no-marks]`: what stands under each rectangle taken out
-/// of the file, and a black mark over it. With `[--invisible-text]` in place of the last four,
-/// the text that is there and is not seen, of the whole page where there is no rectangle.
+/// [--line-art covered|touched|none] [--no-marks] [--leave LIST]`: what stands under each
+/// rectangle taken out of the file, with what is said of it elsewhere, and a black mark over it.
+/// With `[--invisible-text]` in place of the flags from `--text` to `--no-marks`, the text that
+/// is there and is not seen, of the whole page where there is no rectangle.
 pub(crate) fn redact(options: &Options) -> Result<Vec<String>, String> {
     const COMMAND: &str = "redact";
     takes_only(options, COMMAND, &FLAGS)?;
@@ -248,11 +346,14 @@ pub(crate) fn redact(options: &Options) -> Result<Vec<String>, String> {
     for (index, areas) in &on_pages {
         let report = redact::apply_with(&mut editor, *index, areas, &asked.options);
         let page = index + 1;
-        let report = report.ok_or_else(|| format!("{path}: page {page} could not be read"))?;
+        let mut report = report.ok_or_else(|| format!("{path}: page {page} could not be read"))?;
         done.glyphs += report.glyphs;
         done.images += report.images;
         done.paths += report.paths;
         done.paths_left += report.paths_left;
+        for (count, ..) in SCRUBBED {
+            *count(&mut done.scrubbed) += *count(&mut report.scrubbed);
+        }
         let warnings = report.warnings.iter();
         unjudged.extend(warnings.map(|warning| format!("  page {page}: {warning}")));
     }
@@ -273,6 +374,7 @@ pub(crate) fn redact(options: &Options) -> Result<Vec<String>, String> {
             plural(done.paths, "path", "paths"),
         ),
     ];
+    lines.extend(said_of(done.scrubbed));
     lines.extend(unjudged);
     lines.extend(save_to(options, &mut editor, out, write)?);
     Ok(lines)
@@ -281,11 +383,12 @@ pub(crate) fn redact(options: &Options) -> Result<Vec<String>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::writing::tests::{fixture, held, reopen, scratch, write};
+    use crate::writing::tests::{fixture, held, objects, reopen, scratch, write};
     use crate::written_support::authored;
+    use std::collections::BTreeSet;
     use std::path::Path;
     use tinker_pdf::write::{save, SaveOptions};
-    use tinker_pdf::{Document, DocumentBuilder, DocumentEditor, ImageData};
+    use tinker_pdf::{Document, DocumentBuilder, DocumentEditor, ImageData, Object};
 
     /// The options of `redact` given `args`.
     fn parse(args: &[&str]) -> Result<Options, String> {
@@ -694,6 +797,18 @@ mod tests {
                     &out,
                     area[0],
                     area[1],
+                    "--leave",
+                    "outline,fonts",
+                ],
+                format!("`--leave outline,fonts` is not {LIST}"),
+            ),
+            (
+                &[
+                    &source,
+                    "--out",
+                    &out,
+                    area[0],
+                    area[1],
                     "--line-art",
                     "all",
                 ],
@@ -737,5 +852,193 @@ mod tests {
             "{decrypted}"
         );
         assert!(!Path::new(&out).exists(), "nothing is written");
+    }
+
+    /// The word that [`telling`] shows.
+    const WORD: &str = "Quillfoot";
+
+    /// A page that shows [`WORD`] under the rectangle of [`agree`], beside a note, in a
+    /// document that says it in every place that `--leave` can name.
+    fn telling(dir: &str) -> String {
+        let stream = |entries: &str, data: &str| {
+            let length = data.len();
+            format!("<< {entries} /Length {length} >>\nstream\n{data}\nendstream")
+        };
+        let content = format!(
+            "/P << /MCID 0 /ActualText ({WORD}) >> BDC BT /F0 12 Tf 70 120 Td ({WORD}) Tj ET EMC"
+        );
+        let objects = [
+            format!(
+                "<< /Type /Catalog /Pages 2 0 R /MarkInfo << /Marked true >> /StructTreeRoot 6 0 R \
+                 /AcroForm << /Fields [10 0 R] /DA (/F0 9 Tf) /DR << /Font << /F0 5 0 R >> >> >> \
+                 /Names << /Dests << /Names [({WORD}) [3 0 R /Fit]] >> \
+                 /EmbeddedFiles << /Names [(a.txt) 13 0 R] >> >> /Outlines 11 0 R \
+                 /PageLabels << /Nums [0 << /P ({WORD} ) /S /D >>] >> >>"
+            ),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+            format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R \
+                 /StructParents 0 /Resources << /Font << /F0 5 0 R >> >> \
+                 /Annots [8 0 R 9 0 R 10 0 R] /LastModified (D:20260101000000Z) \
+                 /PieceInfo << /App << /LastModified (D:20260101000000Z) /Private ({WORD}) >> >> >>"
+            ),
+            stream("", &content),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+                .into(),
+            "<< /Type /StructTreeRoot /K 7 0 R /ParentTree << /Nums [0 [7 0 R]] >> >>".into(),
+            format!("<< /Type /StructElem /S /P /P 6 0 R /Pg 3 0 R /ActualText ({WORD}) /K 0 >>"),
+            "<< /Type /Annot /Subtype /Text /Rect [80 140 98 158] /Contents (Aside) >>".into(),
+            format!("<< /Type /Annot /Subtype /Text /Rect [5 5 23 23] /Contents (Of {WORD}) >>"),
+            format!(
+                "<< /Type /Annot /Subtype /Widget /FT /Tx /T (whom) /V ({WORD}) \
+                 /Rect [5 40 50 55] /DA (/F0 9 Tf) >>"
+            ),
+            "<< /Type /Outlines /First 12 0 R /Last 12 0 R /Count 1 >>".into(),
+            format!("<< /Title (On {WORD}) /Parent 11 0 R /Dest ({WORD}) >>"),
+            "<< /Type /Filespec /F (a.txt) /UF (a.txt) /EF << /F 14 0 R >> >>".into(),
+            stream("/Type /EmbeddedFile", &format!("What {WORD} wrote.")),
+            format!("<< /Title ({WORD}) >>"),
+        ];
+        let mut file = String::from("%PDF-1.7\n");
+        let mut table = String::from("0000000000 65535 f \n");
+        for (object, number) in objects.iter().zip(1..) {
+            table.push_str(&format!("{:010} 00000 n \n", file.len()));
+            file.push_str(&format!("{number} 0 obj\n{object}\nendobj\n"));
+        }
+        let (at, size) = (file.len(), objects.len() + 1);
+        file.push_str(&format!(
+            "xref\n0 {size}\n{table}trailer\n<< /Size {size} /Root 1 0 R /Info 15 0 R >>\n\
+             startxref\n{at}\n%%EOF\n"
+        ));
+        write(dir, "telling.pdf", file.as_bytes())
+    }
+
+    /// The strings of the document at `path` and the data of its streams, each as the letters
+    /// in it, of whichever encoding.
+    fn strings(path: &str) -> Vec<String> {
+        fn letters(bytes: &[u8]) -> String {
+            // The other half of each letter in UTF-16.
+            let written = bytes.iter().filter(|byte| **byte != 0);
+            written.map(|byte| char::from(*byte)).collect()
+        }
+        fn of(object: &Object, out: &mut Vec<String>) {
+            match object {
+                Object::String(string) => out.push(letters(&string.bytes)),
+                Object::Array(items) => items.iter().for_each(|item| of(item, out)),
+                Object::Dict(dict) => dict.iter().for_each(|(_, value)| of(value, out)),
+                Object::Stream(stream) => stream.dict.iter().for_each(|(_, value)| of(value, out)),
+                _ => {}
+            }
+        }
+        let doc = reopen(path, None);
+        let mut out = Vec::new();
+        for (at, object) in objects(&doc) {
+            of(&object, &mut out);
+            let data = doc.cos().stream_decoded(at).unwrap_or_default();
+            out.push(letters(&data));
+        }
+        out
+    }
+
+    /// **What the document says elsewhere of what went goes too, with no flag to ask for it**,
+    /// as the facade has it go, byte for byte; and each place that `--leave` names stays as it
+    /// is, that one alone. What went from each is said.
+    #[test]
+    fn redact_scrubs_every_place_that_it_is_not_told_to_leave() {
+        let dir = scratch("redact-elsewhere");
+        let (source, out) = (telling(&dir), format!("{dir}/out.pdf"));
+        let area = ["--area", "60,85,240,730"];
+        let is_said = || strings(&out).iter().any(|said| said.contains(WORD));
+        let notes = || {
+            let page = reopen(&out, None).page(0).expect("the page");
+            page.annotations().len()
+        };
+
+        let lines = run(&[&source, "--out", &out, area[0], area[1]]).expect("it is redacted");
+        assert_eq!(
+            lines[2],
+            "  elsewhere: 1 property list, 1 structure element, 1 private entry, 1 annotation, \
+             1 text of an annotation, 1 entry of a field, 1 outline title, 2 destination names, \
+             1 attachment, 1 metadata entry and 1 other text scrubbed"
+        );
+        assert!(!is_said(), "{:?}", strings(&out));
+        assert_eq!(notes(), 2);
+
+        for (name, switch) in PLACES {
+            let mut options = RedactionOptions::default();
+            *switch(&mut options.leave) = true;
+            agree((&source, &out), &["--leave", name], &options, true);
+            // The note under the rectangle is asked for by where it is, and says another word.
+            let is_there = notes() == 3;
+            assert_eq!(
+                (is_there, is_said()),
+                (name == "annotations", name != "annotations")
+            );
+        }
+        for (list, leave) in [
+            ("all", Residue::ALL),
+            (
+                "outline, metadata",
+                Residue {
+                    outline: true,
+                    metadata: true,
+                    ..Residue::NONE
+                },
+            ),
+        ] {
+            let options = RedactionOptions {
+                leave,
+                ..RedactionOptions::default()
+            };
+            agree((&source, &out), &["--leave", list], &options, false);
+        }
+        let lines = run(&[&source, "--out", &out, area[0], area[1], "--leave", "all"]);
+        assert!(lines.expect("it is redacted")[2].starts_with("wrote "));
+
+        // It is of what is seen by nobody as well, whichever of the two is given first.
+        for flags in [
+            ["--leave", "structure", "--invisible-text"],
+            ["--invisible-text", "--leave", "structure"],
+        ] {
+            let asked = parse(&[&[source.as_str(), "--out", &out][..], &flags].concat());
+            let leave = Residue {
+                structure: true,
+                ..Residue::NONE
+            };
+            let options = RedactionOptions { leave, ..INVISIBLE };
+            assert_eq!(
+                asked.expect("the arguments parse").redaction.options,
+                options
+            );
+        }
+    }
+
+    /// **Over the fixtures**, with all of each page redacted and nothing else asked for, no
+    /// string of the file has a word yet that a page showed.
+    #[test]
+    fn a_fixture_says_nothing_of_what_went() {
+        let dir = scratch("redact-fixtures");
+        let out = format!("{dir}/out.pdf");
+        let mut scrubbed = 0;
+        for source in sources(&dir) {
+            let before = reopen(&source, None);
+            let mut words = BTreeSet::new();
+            for index in 0..before.page_count() {
+                let text = before.page(index).expect("a page").text().plain_text();
+                let its = text.split(|each: char| !each.is_alphanumeric());
+                words.extend(its.filter(|word| word.len() > 3).map(str::to_lowercase));
+            }
+            assert!(!words.is_empty(), "{source}");
+            let lines = run(&[&source, "--out", &out, "--area", "0,0,2000,2000"]);
+            let lines = lines.expect("it is redacted");
+            scrubbed += usize::from(lines[2].starts_with("  elsewhere: "));
+            held("a fixture redacted whole", (&source, None), &out, None);
+            for said in strings(&out) {
+                let said = said.to_lowercase();
+                let left: Vec<&String> = words.iter().filter(|word| said.contains(*word)).collect();
+                assert!(left.is_empty(), "{source}: {left:?} in {said}");
+            }
+        }
+        assert!(scrubbed > 1, "some say things elsewhere: {scrubbed}");
     }
 }

@@ -193,18 +193,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-36d.2 | build | Applying marks: each `/Redact` applied as the direct redaction of its areas, then its overlay drawn (fill and overlay text, repeated where `/Repeat` asks), and the mark removed. | `crates/tinker-pdf/src/redact.rs`, `crates/tinker-pdf/tests/redact_marks.rs` (new) | `applying_marks_equals_direct_redaction_plus_the_overlay`: the applied page's content and render equal direct redaction with the same rectangles plus the overlay the test draws. | ED-36d.1 |
 | ED-36d.3 | build | `tpdf redact` by area and by search, marking (writing `/Redact` annotations) and applying. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | CLI tests mark by area and by search, then apply, over `testdata/` fixtures to the facade's output. | ED-36d.2, ED-36b |
 
-## ED-36e — No residue outside the content
-
-**No residue outside the content**: structure elements, `/ActualText`, an annotation's own `/Contents`, field values, outline titles, named destinations and attachments that reference redacted content scrubbed; links and annotations in the area removed
-
-**Exit criterion.** fixtures with redacted words planted in each place find none after application (text search and raw-stream search); `tpdf redact`, by default runs it on `testdata/` fixtures
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-36e.5 | build | The scrub on by default in `tpdf redact`, and a fingerprint of one scrubbed document. | `tools/tpdf/src/writing.rs`, `crates/tinker-pdf/tests/determinism.rs`, `docs/features/editing.md` | `tpdf redact` with no option scrubs every place over `testdata/` fixtures; the fingerprint holds on every K-07 target; the feature doc's residue limit is removed. | ED-36e.4, ED-36b, K-07 |
-
 ## ED-38 — Streaming write
 
 **Streaming write**: finished pages flushed to the sink; memory proportional to the largest object

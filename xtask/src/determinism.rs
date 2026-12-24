@@ -642,6 +642,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "redacted_glyphs_are_the_same_bytes_on_every_target",
     },
+    // ED-36e.5: a document that says elsewhere what was redacted, by the file it is saved
+    // in.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "a_scrubbed_document_is_the_same_bytes_on_every_target",
+    },
     // ED-22.4: two versions of one document compared, by the report as JSON and as
     // text.
     Fingerprint {

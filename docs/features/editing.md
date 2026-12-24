@@ -4627,15 +4627,19 @@ for it in the file that is written (`each_command_writes_what_the_facade_does`,
 for and of those that `--areas` names a file of, each line the pages of one, as `--pages`
 has them, and then its corners. `--text remove|none`, `--images
 remove|blank|unless-invisible|none` and `--line-art covered|touched|none` are the modes, and
-each rectangle is marked unless `--no-marks` says not. `--invisible-text` in their place is
-`TextMode::Invisible` with images and paths kept and nothing marked, of
-`Redaction::everywhere()` on each page asked for where no rectangle is given
-(`redact_takes_out_the_invisible_text_as_the_facade_does`). It prints how much went, how many
-paths stay because they reach past the rectangles, and each `RedactionWarning` as it displays
-itself, with its page (`redact_writes_the_bytes_the_facade_does`,
-`redact_does_with_images_what_the_facade_does`, `areas_are_on_the_pages_they_name`,
-`what_is_left_is_said_with_why`); a rectangle nothing can be under is refused, and so is
-every flag it would ignore (`what_cannot_be_asked_of_it_is_refused`). `attachments add` is `attach`, and with
+each rectangle is marked unless `--no-marks` says not. What the document says elsewhere of what
+went goes with no flag to ask for it, and `--leave` lists the places that are left as they are,
+by the names of the members of `Residue`, or `all` of them
+(`redact_scrubs_every_place_that_it_is_not_told_to_leave`, `a_fixture_says_nothing_of_what_went`).
+`--invisible-text` in the place of the modes is `TextMode::Invisible` with images and paths kept
+and nothing marked, of `Redaction::everywhere()` on each page asked for where no rectangle is
+given (`redact_takes_out_the_invisible_text_as_the_facade_does`). It prints how much went, how
+many paths stay because they reach past the rectangles, how much was scrubbed of each place, and
+each `RedactionWarning` as it displays itself, with its page
+(`redact_writes_the_bytes_the_facade_does`, `redact_does_with_images_what_the_facade_does`,
+`areas_are_on_the_pages_they_name`, `what_is_left_is_said_with_why`); a rectangle nothing can be
+under is refused, and so is every flag it would ignore (`what_cannot_be_asked_of_it_is_refused`).
+`attachments add` is `attach`, and with
 `--replace` it is `replace_attached_file`, the type and the description left as
 they were where no flag gives another. `attachments remove` is `detach_files`,
 of the file that `--name` names or of `--all`, and says which of them something

@@ -15411,3 +15411,113 @@ fn redacted_glyphs_are_the_same_bytes_on_every_target() {
          const REDACTED_GLYPHS: &str = \"{hash}\";\n"
     );
 }
+
+/// What `a_scrubbed_document_is_the_same_bytes_on_every_target` hashes: the saved file, recorded
+/// from the first target it runs on, which prints the line to paste, and held on every other.
+const SCRUBBED_DOCUMENT: &str = "fc0150aa111e5d08d72ac0a91730417116cea4787db699fdc5a666c7a7fc3298";
+
+/// **A document that said elsewhere what was redacted is the same bytes on every target**
+/// (ED-36e.5), by the SHA-256 of the file it is saved in: two words go off the one page that
+/// shows them, and out of the property list of that and of something beside it, a structure
+/// element, the page's private data, a note, a link, a field, an outline title, the name of a
+/// destination, an attached file, the information and the label of the page. Before it hashes,
+/// it holds the file to say neither, so one that does fails rather than becoming the pin.
+#[test]
+fn a_scrubbed_document_is_the_same_bytes_on_every_target() {
+    use render_support::{raw_pdf, raw_stream};
+    use tinker_pdf::redact::{self, Redaction, Scrubbed};
+    use tinker_pdf::WriteOptions;
+
+    let content = "/P << /MCID 0 /ActualText (Zoe Quill) >> BDC BT /F0 12.5 Tf 20 150 Td \
+        (Zoe Quill) Tj ET EMC /Span << /ActualText (Quill at the harbour) >> BDC \
+        BT /F0 12.5 Tf 20 60 Td (Harbour) Tj ET EMC";
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R /MarkInfo << /Marked true >> /StructTreeRoot 8 0 R \
+          /AcroForm << /Fields [12 0 R] /DA (/F0 9 Tf) /DR << /Font << /F0 5 0 R >> >> >> \
+          /Names << /Dests << /Names [(bay) [3 0 R /Fit] (zoe quill) [3 0 R /XYZ 0 170 0]] >> \
+          /EmbeddedFiles << /Names [(a.txt) 15 0 R (b.txt) 17 0 R] >> >> /Outlines 13 0 R \
+          /PageLabels << /Nums [0 << /P (Quill ) /S /D >>] >> >>"
+            .to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /StructParents 0 \
+          /Resources << /Font << /F0 5 0 R >> >> /LastModified (D:20260101000000Z) \
+          /PieceInfo << /App << /LastModified (D:20260101000000Z) /Private (Quill) >> >> \
+          /Annots [10 0 R 11 0 R 12 0 R 19 0 R] >>"
+            .to_vec(),
+        raw_stream("", content.as_bytes()),
+    ];
+    objects.extend(render_support::curvy_font_objects());
+    let others = [
+        "<< /Type /StructTreeRoot /K 9 0 R /ParentTree << /Nums [0 [9 0 R]] >> >>",
+        "<< /Type /StructElem /S /P /P 8 0 R /Pg 3 0 R /ActualText (Zoe Quill) /K 0 >>",
+        "<< /Type /Annot /Subtype /Text /Rect [150 20 168 38] /Contents (Of Quill, at dawn) >>",
+        "<< /Type /Annot /Subtype /Link /Rect [20 145 90 165] /Border [0 0 0] /Dest (bay) >>",
+        "<< /Type /Annot /Subtype /Widget /FT /Tx /T (whom) /V (Zoe) /Rect [120 80 180 95] \
+         /DA (/F0 9 Tf) >>",
+        "<< /Type /Outlines /First 14 0 R /Last 14 0 R /Count 1 >>",
+        "<< /Title (Quill at the harbour) /Parent 13 0 R /Dest (zoe quill) >>",
+    ];
+    objects.extend(others.map(|object| object.as_bytes().to_vec()));
+    for (name, says) in [("a.txt", "A letter to Zoe Quill."), ("b.txt", "Tides.")] {
+        let stream = objects.len() + 2;
+        objects.push(
+            format!("<< /Type /Filespec /F ({name}) /UF ({name}) /EF << /F {stream} 0 R >> >>")
+                .into_bytes(),
+        );
+        objects.push(raw_stream("/Type /EmbeddedFile", says.as_bytes()));
+    }
+    objects.push(
+        b"<< /Type /Annot /Subtype /Link /Rect [20 20 90 40] /Border [0 0 0] /Dest (zoe quill) >>"
+            .to_vec(),
+    );
+    let input = raw_pdf(&objects);
+    let mut editor = Document::open(input.clone()).expect("it opens").editor();
+    let _ = editor.set_title("What Quill said");
+    let area = tinker_pdf_cos::Rect {
+        x0: 10.0,
+        y0: 145.0,
+        x1: 190.0,
+        y1: 165.0,
+    };
+    let report = redact::apply(&mut editor, 0, &[Redaction { area, mark: true }]);
+    let report = report.expect("the page is there");
+    let scrubbed = Scrubbed {
+        marks: 2,
+        elements: 1,
+        private_data: 1,
+        annotations: 1,
+        annotation_text: 1,
+        field_values: 1,
+        outline: 1,
+        destinations: 3,
+        attachments: 1,
+        metadata: 1,
+        other_text: 1,
+    };
+    assert_eq!(report.scrubbed, scrubbed);
+    assert_eq!((report.glyphs, report.warnings.len()), (9, 0), "{report:?}");
+    let saved = editor.save(&WriteOptions::default());
+    let handed = written_support::Handed::from(saved.clone()).with_copies(editor.copies());
+    let after = written_support::rewritten("a scrubbed document", &input, handed);
+    for number in 1..=after.cos().max_object_number() {
+        let stream = tinker_pdf::ObjRef::new(number, 0);
+        let said = after.cos().stream_decoded(stream).unwrap_or_default();
+        for bytes in [&saved, &said] {
+            let text = String::from_utf8_lossy(bytes).to_lowercase();
+            assert!(
+                !text.contains("quill") && !text.contains("zoe"),
+                "{stream:?}"
+            );
+        }
+    }
+    assert_eq!(after.attachments().len(), 1, "the tides");
+
+    let hash = sha(&saved);
+    assert_eq!(
+        hash, SCRUBBED_DOCUMENT,
+        "the scrubbed document is not the bytes it was. If two targets disagree, this is \
+         a determinism bug; if what a redaction writes changed on purpose, read the file \
+         first, then paste:\n\n\
+         const SCRUBBED_DOCUMENT: &str = \"{hash}\";\n"
+    );
+}
