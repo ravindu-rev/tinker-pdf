@@ -494,6 +494,9 @@ pub(crate) struct Flow {
     /// The tables of the column whose header or footer is asked to be on each
     /// page that they are on, in the order they are in it.
     pub repeats: Vec<Repeats>,
+    /// How many bidi paragraphs there are, which is the last one's number
+    /// ([`TextRun::paragraph`]).
+    pub paragraphs: usize,
     pub warnings: Vec<(Warning, usize)>,
 }
 
@@ -1598,6 +1601,7 @@ pub(crate) fn build<M: Metrics>(
         format!("{:?}", a.0).cmp(&format!("{:?}", b.0))
     });
     let mut flow = builder.flow;
+    flow.paragraphs = builder.paragraphs;
     // §9.9.1's painting order, and a **stable** sort: two positioned boxes in
     // one layer are painted in the order the document generated them, which is
     // the order this vector already holds. `z-index` decides the layer and

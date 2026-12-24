@@ -643,7 +643,8 @@ pub(crate) fn paginate(
 
     // What is on every page, for its cost on each after the first.
     let mut everywhere = Page::default();
-    fixed(&flow, &mut everywhere);
+    fixed(&flow, (&Copies::default(), 0), &mut everywhere);
+    let copies = Copies::of(&everywhere, flow.paragraphs);
     let everywhere = cost(&everywhere);
 
     // The page's first item, and how much of it is on an earlier page.
@@ -703,6 +704,7 @@ pub(crate) fn paginate(
             fragmentainer,
             ending.column,
             &mut warnings,
+            (&copies, pages.len()),
         );
         order(&mut built);
         pages.push(built);
@@ -743,6 +745,7 @@ pub(crate) fn paginate(
             // that is never started never finishes.
             Column::FINISHED,
             &mut warnings,
+            (&copies, pages.len()),
         );
         order(&mut built);
         pages.push(built);
@@ -790,17 +793,57 @@ fn outside(
     height: f64,
     column: Column,
     warnings: &mut Vec<(Warning, usize)>,
+    copies: (&Copies, usize),
 ) {
     beside(&flow.floats, floats, out, top, height, column, warnings);
     beside(&flow.positioned, placed, out, top, height, column, warnings);
-    fixed(flow, out);
+    fixed(flow, copies, out);
+}
+
+/// The bidi paragraphs of the `fixed` boxes, for the numbers that they have on each
+/// page ([`TextRun::paragraph`]).
+#[derive(Default)]
+struct Copies {
+    /// Their numbers as they were set, in ascending order.
+    own: Vec<usize>,
+    /// How many paragraphs were set in all.
+    all: usize,
+}
+
+impl Copies {
+    /// Of a page with nothing but the `fixed` boxes on it.
+    fn of(page: &Page, all: usize) -> Copies {
+        let mut own: Vec<usize> = page.runs.iter().map(|run| run.paragraph).collect();
+        own.extend(page.atomics.iter().map(|atomic| atomic.unit.paragraph));
+        crate::sort::by_key(&mut own, |number| *number);
+        own.dedup();
+        own.retain(|number| *number != 0);
+        Copies { own, all }
+    }
+
+    /// The number that such a paragraph has on the page with this index: its own on the
+    /// first one, and one that no other has on each after it.
+    ///
+    /// What is on every page is charged to the budget for each, so there are far fewer
+    /// of these than there are numbers.
+    fn number(&self, paragraph: usize, page: usize) -> usize {
+        match (page.checked_sub(1), self.own.binary_search(&paragraph)) {
+            (Some(before), Ok(at)) => self.all + before * self.own.len() + at + 1,
+            _ => paragraph,
+        }
+    }
 }
 
 /// **§9.6.1's paged answer, in one loop.** *"In the case of paged media, fixed
 /// boxes are repeated on every page, and are fixed with respect to the page box."*
 /// Their own cursors are not kept, because a box that is drawn whole on every page
 /// has nothing to carry forward.
-fn fixed(flow: &Flow, out: &mut Page) {
+///
+/// **What is in one is a paragraph again on each page**, `page` being its index: a
+/// caller resolves a paragraph over the text of all its runs, wherever they are, and one
+/// that a page break cut goes on from one page to the next. Two copies of a line do not.
+fn fixed(flow: &Flow, (copies, page): (&Copies, usize), out: &mut Page) {
+    let (runs, atomics) = (out.runs.len(), out.atomics.len());
     for record in &flow.fixed {
         emit(
             &record.items,
@@ -811,6 +854,11 @@ fn fixed(flow: &Flow, out: &mut Page) {
             Cutting::NONE,
             out,
         );
+    }
+    let units = out.atomics.iter_mut().skip(atomics);
+    let units = units.map(|atomic| &mut atomic.unit);
+    for run in out.runs.iter_mut().skip(runs).chain(units) {
+        run.paragraph = copies.number(run.paragraph, page);
     }
 }
 

@@ -2156,6 +2156,41 @@ fn two_paragraphs_whose_ends_meet_are_two_lines() {
     }
 }
 
+/// **What is on every page is drawn alike on each** (CSS 2.2 §9.6.1): the text
+/// of a `fixed` box is a paragraph again on each page that has it, and not one
+/// paragraph over them all, in which the pages beside it had a say in its
+/// levels.
+///
+/// `ب!` in a left-to-right box: the letter is raised to 1, and the `!` between
+/// it and the paragraph's end takes the embedding level, 0, by N2 and follows
+/// it. Between that letter and the next copy's it would be at level 1 by N1 and
+/// stand left of its own.
+#[test]
+fn a_fixed_box_is_drawn_alike_on_each_page() {
+    let program = bidi_face().build();
+    let next = "</p><p style=\"page-break-before: always\">";
+    let body = format!(
+        "a{next}a{next}a<span style=\"position: fixed; left: 0; top: 240px\">\u{628}!</span>"
+    );
+    let book = faces_book_with(&[("Fixture Bidi", &program)], 24, "", &body);
+    let doc = synthesised(
+        "a fixed box is drawn alike on each page",
+        Document::open(book).expect("a book"),
+    );
+    assert_eq!(doc.page_count(), 3);
+    for page in 0..3 {
+        let lines = page_lines(&doc, page);
+        let [line, fixed] = &lines[..] else {
+            panic!("page {page} has not two lines: {lines:?}");
+        };
+        assert!(at(line, &[("a", LEFT)]), "page {page}: {line:?}");
+        assert!(
+            at(fixed, &[("\u{628}", LEFT), ("!", LEFT + GLYPH)]),
+            "page {page}: {fixed:?}"
+        );
+    }
+}
+
 /// **`unicode-bidi: plaintext` on a block: each paragraph takes its
 /// direction from its own first strong character, and its start side with
 /// it** (`css-writing-modes-3` §2.2).

@@ -804,7 +804,8 @@ pub struct TextRun {
     /// newline, CR, NEL or U+2029, but not U+2028 LINE SEPARATOR, which ends
     /// the line and not the paragraph (`css-writing-modes-3` §2.4) — numbered
     /// from one in the order this crate sets them, across the whole layout;
-    /// zero for a run set outside every paragraph, an outside list marker.
+    /// zero for a run set outside every paragraph, an outside list marker. What
+    /// is in a `fixed` box is a paragraph of its own on each page that has it.
     ///
     /// UAX #9 resolves a **paragraph** — rules X1 to I2 — and only then
     /// breaks it into lines, so a neutral at a line's start takes its level

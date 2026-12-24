@@ -6010,6 +6010,33 @@ fn a_fixed_box_is_drawn_on_every_page() {
     }
 }
 
+/// Text in one is a paragraph of its own on each page: a caller that resolves a
+/// paragraph's levels over all of its runs would else read the copies as one text.
+#[test]
+fn a_fixed_box_has_its_own_paragraphs_on_each_page() {
+    let header = placed_at(Position::Fixed, Some(0.0), Some(0.0), None);
+    let mut unit = base();
+    unit.display = Display::InlineBlock;
+    let unit = BoxNode::element(unit, vec![text("U")]);
+    let mut children = vec![para("a")];
+    children.push(BoxNode::element(header, vec![para("F"), para("G"), unit]));
+    children.extend("bcdefgh".chars().map(|c| para(&c.to_string())));
+    let laid = run(&BoxNode::element(block(), children), 200.0, 30.0);
+    assert!(laid.pages.len() > 2, "{} pages", laid.pages.len());
+    let mut numbers: Vec<usize> = Vec::new();
+    for page in &laid.pages {
+        numbers.extend(page.runs.iter().map(|run| run.paragraph));
+        assert_eq!(page.atomics.len(), 1, "the inline block is on each");
+        numbers.push(page.atomics[0].unit.paragraph);
+    }
+    let set = numbers.len();
+    assert_eq!(set, 8 + 4 * laid.pages.len());
+    numbers.sort_unstable();
+    numbers.dedup();
+    assert_eq!(numbers.len(), set, "each is a paragraph of its own");
+    assert!(numbers[0] > 0);
+}
+
 /// So are they charged to the budget, but for the first: a line on each of many pages
 /// is as little to write as the pages are.
 #[test]
