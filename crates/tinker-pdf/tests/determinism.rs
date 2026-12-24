@@ -12873,6 +12873,7 @@ fn places_on_maps_are_stable_across_targets() {
 /// What `a_filled_text_box_is_the_same_bytes_on_every_target` hashes: the
 /// document, recorded from the first target it runs on, which prints the line
 /// to paste, and held on every other.
+#[cfg(feature = "cmap-predefined")]
 const TEXT_BOX: &str = "9e549886db486e7e74991c985a3846ca3a4fd96dcc2ad480862a36fb3fa33101";
 
 /// **A filled text box is the same bytes on every target** (ED-45.4): a page
@@ -12883,6 +12884,7 @@ const TEXT_BOX: &str = "9e549886db486e7e74991c985a3846ca3a4fd96dcc2ad480862a36fb
 /// and where each glyph stands on it. Before it hashes, it holds the page to
 /// read as the lines the box says it set, a hyphen shown and the overflow
 /// reported, so a box that stops filling fails rather than becoming the pin.
+#[cfg(feature = "cmap-predefined")]
 #[test]
 fn a_filled_text_box_is_the_same_bytes_on_every_target() {
     use tinker_pdf::typeset::{SetText, TextFont, TextStyle};

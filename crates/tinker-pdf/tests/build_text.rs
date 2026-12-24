@@ -13,11 +13,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use render_support::{fallback_face, ink, same_picture};
-use tinker_pdf::typeset::{SetText, TextFont, TextStyle};
 use tinker_pdf::{
-    CharacterCollection, CjkFont, ContentTextError, ContentTextProblem, Document, DocumentBuilder,
-    Fill, Glyph, ImageData, LineCap, LineJoin, PageBuilder, Path, PathStyle, RenderOptions,
-    SimpleFontProvider, Stroke,
+    ContentTextError, ContentTextProblem, Document, DocumentBuilder, Fill, Glyph, ImageData,
+    LineCap, LineJoin, PageBuilder, Path, PathStyle, RenderOptions, SimpleFontProvider, Stroke,
 };
 use tinker_pdf_cos::build::{CompressedImage, ImageColorSpace, ImageFilter};
 use tinker_pdf_cos::{bmp_image, gif_image, jxr_image, png_image, tiff_image, webp_image};
@@ -158,7 +156,11 @@ fn fonts() -> DocumentBuilder {
 }
 
 /// `cjk.txt`, set.
+#[cfg(feature = "cmap-predefined")]
 fn cjk() -> DocumentBuilder {
+    use tinker_pdf::typeset::{SetText, TextFont, TextStyle};
+    use tinker_pdf::{CharacterCollection, CjkFont};
+
     let font = |name: &str, ordering: &str, supplement| {
         let collection = CharacterCollection {
             registry: "Adobe".to_owned(),
@@ -270,7 +272,7 @@ fn annotated_text_renders_as_its_builder_twin() {
         fn() -> DocumentBuilder,
         &'static [&'static str],
     );
-    let texts: [Twin; 4] = [
+    let texts: &[Twin] = &[
         ("shapes.txt", shapes, &["", "", "", ""]),
         (
             "fonts.txt",
@@ -280,6 +282,7 @@ fn annotated_text_renders_as_its_builder_twin() {
                 "another face\nand an old one\n",
             ],
         ),
+        #[cfg(feature = "cmap-predefined")]
         (
             "cjk.txt",
             cjk,
@@ -288,7 +291,7 @@ fn annotated_text_renders_as_its_builder_twin() {
         ),
         ("images.txt", images, &[""]),
     ];
-    for (name, twin, says) in texts {
+    for &(name, twin, says) in texts {
         let mut builder = DocumentBuilder::new();
         let pages = builder.add_content_text(&held(name), file);
         assert_eq!(pages, Ok(says.len()), "{name}");
@@ -310,6 +313,16 @@ fn annotated_text_renders_as_its_builder_twin() {
             let empty = (name, index) == ("shapes.txt", 3);
             assert_eq!(ink(&drawn) == 0, empty, "{what}");
             same_picture(drawn, twin, &what);
+        }
+    }
+
+    // A build without the registry's CMaps names the font it has no codes for.
+    #[cfg(not(feature = "cmap-predefined"))]
+    {
+        let refused = DocumentBuilder::new().add_content_text(&held("cjk.txt"), file);
+        match refused.map_err(|error| error.problem) {
+            Err(ContentTextProblem::Font { font, .. }) => assert_eq!(font, "STSong-Light"),
+            other => panic!("a font of a collection gives {other:?}"),
         }
     }
 

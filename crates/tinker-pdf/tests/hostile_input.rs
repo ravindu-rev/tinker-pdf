@@ -928,7 +928,9 @@ fn mutated_content_texts_are_pages_or_leave_nothing() {
     let (mut made, mut refused) = (0, 0);
     for (name, seed) in &seeds {
         if let Err(slip) = content_text::exercise(seed) {
-            panic!("the seed {name} is no pages: {slip}");
+            // A font named by its collection needs the registry's CMaps.
+            let refused = cfg!(not(feature = "cmap-predefined")) && name == "cjk";
+            assert!(refused, "the seed {name} is no pages: {slip}");
         }
         let mut rng = Rng(0x0043_5458_0001 ^ name.len() as u64);
         let cut = (0..seed.len()).map(|at| seed[..at].to_vec());

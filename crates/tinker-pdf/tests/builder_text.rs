@@ -900,19 +900,38 @@ fn collection_of(faces: &[Vec<u8>]) -> Vec<u8> {
     out
 }
 
-/// The CJK font `name`, of the collection `ordering` at `supplement`.
-fn named(name: &str, ordering: &str, supplement: u32) -> TextFont {
-    let collection = CharacterCollection {
+/// The collection `ordering` at `supplement`.
+fn characters_of(ordering: &str, supplement: u32) -> CharacterCollection {
+    CharacterCollection {
         registry: "Adobe".to_owned(),
         ordering: ordering.to_owned(),
         supplement: Some(supplement),
-    };
+    }
+}
+
+/// The CJK font `name`, of the collection `ordering` at `supplement`.
+#[cfg(feature = "cmap-predefined")]
+fn named(name: &str, ordering: &str, supplement: u32) -> TextFont {
+    let collection = characters_of(ordering, supplement);
     TextFont::cjk(CjkFont::new(name, &collection).expect("a collection"))
+}
+
+/// **A build without the registry's CMaps names no font by its collection**: it can
+/// write neither the codes of such a font's text nor their widths, and says so.
+#[cfg(not(feature = "cmap-predefined"))]
+#[test]
+fn a_build_without_the_tables_names_no_font_by_its_collection() {
+    for (ordering, supplement) in [("Japan1", 4), ("GB1", 4), ("CNS1", 3), ("Korea1", 1)] {
+        let named = CjkFont::new("Mincho", &characters_of(ordering, supplement));
+        let refused = Some(tinker_pdf::CjkFontError::NoTables);
+        assert_eq!(named.err(), refused, "{ordering}");
+    }
 }
 
 /// Text in each of the languages the predefined CMaps are for, with the font
 /// it is set in: the first article of the Universal Declaration of Human
 /// Rights, in Japanese, Chinese and Korean.
+#[cfg(feature = "cmap-predefined")]
 const CJK: [(&str, &str, u32, &[&str]); 4] = [
     (
         "Mincho",
@@ -958,6 +977,7 @@ const CJK: [(&str, &str, u32, &[&str]); 4] = [
 
 /// The one font `doc` has: its dictionary, for the keys a reader finds its
 /// text by.
+#[cfg(feature = "cmap-predefined")]
 fn only_font(doc: &Document) -> tinker_pdf_cos::object::Dict {
     let fonts = doc.fonts();
     let [font] = &fonts[..] else {
@@ -975,6 +995,7 @@ fn only_font(doc: &Document) -> tinker_pdf_cos::object::Dict {
 /// codes over the font's character collection, and read as typed though the
 /// document says nothing of what its codes read as: a reader finds each
 /// code's CID in the CMap, and the CID's character in the collection.
+#[cfg(feature = "cmap-predefined")]
 #[test]
 fn cjk_with_a_predefined_cmap() {
     for (name, ordering, supplement, lines) in CJK {
@@ -1006,6 +1027,7 @@ fn cjk_with_a_predefined_cmap() {
 /// ideograph past U+FFFF, whose code is a surrogate pair. A bracket in a
 /// right-to-left paragraph is drawn as the other of its pair, and a letter
 /// and its mark as the letter they make, and each reads as typed.
+#[cfg(feature = "cmap-predefined")]
 #[test]
 fn cjk_text_reads_as_typed_whatever_glyph_draws_it() {
     let font = named("Mincho", "Japan1", 4);
@@ -1050,6 +1072,7 @@ fn cjk_text_reads_as_typed_whatever_glyph_draws_it() {
 /// ideograph, half of one a half-width letter, and a Latin letter what the
 /// standard faces are drawn with; and beside a face the document embeds, each
 /// character is set in the first font that has it.
+#[cfg(feature = "cmap-predefined")]
 #[test]
 fn a_named_font_measures_and_is_mixed_with_an_embedded_one() {
     let font = named("Gothic", "Japan1", 4);
@@ -1079,6 +1102,7 @@ fn a_named_font_measures_and_is_mixed_with_an_embedded_one() {
 
 /// An archival document embeds every font, so a line in a named one is not
 /// drawn, and the refusal says why.
+#[cfg(feature = "cmap-predefined")]
 #[test]
 fn an_archival_document_sets_nothing_in_a_named_font() {
     let mut builder = DocumentBuilder::archival(ArchivalProfile {
@@ -1303,13 +1327,12 @@ fn a_right_to_left_paragraph_fills_a_box_from_the_right() {
     }
 }
 
-/// **Text no space parts is justified between its characters**: Japanese
-/// fills its lines an ideograph or a kana to the em, none of them begun by a
-/// comma or a full stop, and each but the last opens up by the same between
-/// every two; Thai between its grapheme clusters, no mark parted from its
-/// letter; and Korean at its spaces.
+/// **Japanese is justified between its characters**: it fills its lines an
+/// ideograph or a kana to the em, none of them begun by a comma or a full stop,
+/// and each but the last opens up by the same between every two.
+#[cfg(feature = "cmap-predefined")]
 #[test]
-fn text_without_spaces_is_justified_between_its_characters() {
+fn japanese_is_justified_between_its_characters() {
     let font = named("Mincho", "Japan1", 4);
     let style = TextStyle::new(&font, 10.0);
     let text =
@@ -1348,7 +1371,13 @@ fn text_without_spaces_is_justified_between_its_characters() {
     for (at, (_, x, _)) in last.iter().enumerate() {
         assert!((x - (20.0 + 10.0 * at as f64)).abs() < 1e-3, "{last:?}");
     }
+}
 
+/// **Text no space parts is justified between its characters**: Thai between
+/// its grapheme clusters, no mark parted from its letter, and Korean at its
+/// spaces.
+#[test]
+fn text_without_spaces_is_justified_between_its_characters() {
     // Each letter is 5 wide, a mark over it among them for want of a face
     // that says otherwise, so four clusters of six characters are 30.
     let thai = columns_face("\u{E01}\u{E34}\u{E19}\u{E49}\u{E33}");
