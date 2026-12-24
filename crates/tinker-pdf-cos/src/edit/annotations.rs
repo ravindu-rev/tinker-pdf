@@ -7,7 +7,8 @@ use super::looks::Look;
 use super::{without, DocumentEditor};
 use crate::appearance::{subtype_of, Appearance, Turned};
 use crate::build::Target;
-use crate::dest::{link_areas, no_border, uri_action, DestKind};
+use crate::dest::{areas_stated, link_areas, no_border, uri_action, DestKind};
+use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::pages::Rect;
@@ -304,7 +305,9 @@ impl DocumentEditor {
     /// The regions a page's link annotations make live, as this editor has
     /// the page — a link it added among them — each a quadrilateral's four
     /// corners in default user space ([`crate::dest::link_areas`]). A link with
-    /// no rectangle a reader can use makes nothing live.
+    /// no rectangle a reader can use makes nothing live, and one whose
+    /// quadrilaterals are past [`limits::MAX_LINK_AREAS`] of the page is taken to
+    /// be live over its rectangle, in which they lie.
     ///
     /// `None` where the page does not exist.
     #[must_use]
@@ -315,6 +318,7 @@ impl DocumentEditor {
         };
         let rect_key = self.intern(b"Rect");
         let mut regions = Vec::new();
+        let mut left = limits::MAX_LINK_AREAS;
         for entry in &self.annotations_of(&dict) {
             let annot = Resolve::resolve(self, entry);
             let Some(annot) = annot.as_dict() else {
@@ -326,7 +330,10 @@ impl DocumentEditor {
             let Some(rect) = Rect::read(self, annot, rect_key) else {
                 continue;
             };
-            regions.extend(link_areas(self, annot, rect, usize::MAX));
+            let rest = left.checked_sub(areas_stated(self, annot));
+            let most = rest.map_or(0, |rest| left - rest);
+            left = rest.unwrap_or(left);
+            regions.extend(link_areas(self, annot, rect, most));
         }
         Some(regions)
     }
@@ -345,6 +352,31 @@ mod tests {
         let mut builder = DocumentBuilder::new();
         builder.add_page(200.0, 100.0, |_| {});
         DocumentEditor::new(Arc::new(authored("a blank page", builder.finish())))
+    }
+
+    /// Links that name one list of quadrilaterals are read as far as
+    /// [`limits::MAX_LINK_AREAS`] of them go, and those after that are live over their
+    /// rectangles: a list is stated once, however many links there are.
+    #[test]
+    fn links_that_share_their_quadrilaterals_are_read_within_a_budget() {
+        const LINKS: usize = 17;
+        const QUADS: usize = limits::MAX_LINK_AREAS / (LINKS - 1);
+        let link = "<< /Subtype /Link /Rect [0 0 9 9] /QuadPoints 4 0 R >> ";
+        let bytes = format!(
+            "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+             2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n\
+             3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Annots [{}] >>\nendobj\n\
+             4 0 obj\n[{}]\nendobj\ntrailer\n<< /Size 5 /Root 1 0 R >>\n%%EOF\n",
+            link.repeat(LINKS),
+            "1 1 1 1 1 1 1 1 ".repeat(QUADS),
+        );
+        let doc = CosDocument::open(bytes.as_bytes()).expect("it opens");
+        let regions = DocumentEditor::new(Arc::new(doc)).link_regions(0);
+        let regions = regions.expect("a page");
+        assert_eq!(regions.len(), limits::MAX_LINK_AREAS + 1);
+        let whole = [(0.0, 0.0), (9.0, 0.0), (9.0, 9.0), (0.0, 9.0)];
+        assert_eq!(regions.last(), Some(&whole));
+        assert_eq!(regions.iter().filter(|region| **region == whole).count(), 1);
     }
 
     /// A URI link is a `/Link` live over its quads, inside a `/Rect` that holds

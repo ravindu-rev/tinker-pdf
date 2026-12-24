@@ -284,6 +284,17 @@ pub const MAX_TREE_ENTRIES: usize = 1 << 18;
 /// thirty bytes come to this.
 pub const MAX_LABEL_BYTES: usize = 64 << 20;
 
+/// Bytes that the links of one page may have of where they go, as the document states it
+/// (12.5.6.5).
+///
+/// A file states a place once, for all the links that go there and for all the times that
+/// a page lists one of them, and each link has a copy.
+pub const MAX_LINK_BYTES: usize = 64 << 20;
+
+/// Quadrilaterals that are read for the links of one page (12.5.6.5), those that no reader
+/// can use among them: any number of links may name one list of them.
+pub const MAX_LINK_AREAS: usize = 1 << 20;
+
 /// Bytes that the names, the values, the options and the default appearances of all the
 /// fields of a form may come to (12.7.3.1).
 ///

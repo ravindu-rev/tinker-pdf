@@ -10,7 +10,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 
 use tinker_pdf_content::Quad;
-use tinker_pdf_cos::dest::{each_link, link_areas};
+use tinker_pdf_cos::dest::{areas_stated, each_link, link_areas};
 use tinker_pdf_cos::{decode_text_string, Action, Destination, Dict, ObjRef, Object, Resolver};
 
 use super::{ExportWarning, LinkTarget};
@@ -126,7 +126,6 @@ impl Links {
         };
         let mut with: Option<(Resolver, Operation)> = None;
         let mut count = 0usize;
-        let points = doc.intern(b"QuadPoints");
         let mut left = MAX_AREAS;
         each_link(doc, page.inner.reference, &mut |own, annotation, rect| {
             let index = count;
@@ -150,12 +149,8 @@ impl Links {
             if of_element.is_none() {
                 // Links share them, and an annotation is on a page many times over, so
                 // they are counted before there is a copy of them.
-                let stated = match annotation.get(points) {
-                    Some(Object::Array(points)) => points.len(),
-                    Some(points) => doc.resolve(points).as_array().map_or(0, <[Object]>::len),
-                    None => 0,
-                };
-                let Some(rest) = left.checked_sub(stated / 8) else {
+                let stated = areas_stated(doc.as_ref(), annotation);
+                let Some(rest) = left.checked_sub(stated) else {
                     self.past.get_mut().insert(number);
                     return;
                 };
@@ -202,7 +197,7 @@ impl Links {
         let Some(action) = resolver.link_target(annotation) else {
             return Some(None);
         };
-        let bytes = length(&action);
+        let bytes = action.copied();
         if !self.copies(bytes, page) {
             return None;
         }
@@ -393,21 +388,6 @@ fn bounds_of(corners: [(f64, f64); 4]) -> (f64, f64, f64, f64) {
     corners.into_iter().fold(none, |(x0, y0, x1, y1), (x, y)| {
         (x0.min(x), y0.min(y), x1.max(x), y1.max(y))
     })
-}
-
-/// How many bytes of the document `action` has a copy of.
-fn length(action: &Action) -> usize {
-    let name = |to: &Destination| match to {
-        Destination::Named(name) | Destination::Uri(name) => name.len(),
-        Destination::Explicit { .. } => 0,
-    };
-    let of = |file: &Option<Vec<u8>>| file.as_ref().map_or(0, Vec::len);
-    match action {
-        Action::GoTo(to) => name(to),
-        Action::GoToR { file, dest } => of(file) + dest.as_ref().map_or(0, name),
-        Action::Launch { file } => of(file),
-        Action::Uri(said) | Action::Named(said) | Action::Other { subtype: said } => said.len(),
-    }
 }
 
 /// The URI `bytes` are, which 12.6.4.7 has in UTF-8: a byte that is no part of a

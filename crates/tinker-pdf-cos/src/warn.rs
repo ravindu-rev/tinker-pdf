@@ -79,6 +79,9 @@ pub enum WarningKind {
     /// more than [`limits::MAX_FIELD_BYTES`], or they list each other in more
     /// ways than a walk follows ([`limits::MAX_KIDS_FOLLOWED_AGAIN`]).
     FieldTreeTruncated,
+    /// 12.5.6.5: the links of a page say more of where they go than
+    /// [`limits::MAX_LINK_BYTES`]; those after that are listed without it.
+    LinksTruncated,
     /// 7.3.4.2: a literal string ran to end of input; it was closed there.
     UnterminatedString,
     /// 7.3.4.3: a hex string ran to end of input; it was closed there.
@@ -554,6 +557,7 @@ impl WarningKind {
             | WarningKind::BeadUnplaced
             | WarningKind::PortfolioBroken
             | WarningKind::FieldTreeTruncated
+            | WarningKind::LinksTruncated
             | WarningKind::FilterUnknown
             | WarningKind::FilterParamsBad
             | WarningKind::ImageCodecNotDecoded
@@ -593,6 +597,7 @@ impl WarningKind {
             WarningKind::BeadUnplaced => "bead-unplaced",
             WarningKind::PortfolioBroken => "portfolio-broken",
             WarningKind::FieldTreeTruncated => "field-tree-truncated",
+            WarningKind::LinksTruncated => "links-truncated",
             WarningKind::UnterminatedString => "unterminated-string",
             WarningKind::UnterminatedHexString => "unterminated-hex-string",
             WarningKind::NonHexInHexString => "non-hex-in-hex-string",

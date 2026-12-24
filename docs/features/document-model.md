@@ -250,7 +250,11 @@ with its `/S` subtype rather than discarded. `Page::links()` reads
 `/Subtype /Link` annotations only (12.5.6.5), in `/Annots` order, each with
 its ordered `/Rect` and resolved target — and a link carrying neither
 `/Dest` nor a usable `/A` is kept with `target: None`, because a reader
-drawing link borders still has to draw that one.
+drawing link borders still has to draw that one. A file states a place once, for
+all the links that go there, and each link has a copy of it: past
+`limits::MAX_LINK_BYTES` of them the links of a page are listed without one, and
+`Document::warnings()` has the page with `WarningKind::LinksTruncated`
+(`links_say_where_they_go_within_a_budget`).
 
 **Attachments.** `/Names` → `/EmbeddedFiles` (7.11.4) lists every
 attached file with its `/UF`-preferred filename (7.11.3), description,

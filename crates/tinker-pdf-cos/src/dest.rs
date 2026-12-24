@@ -8,10 +8,12 @@
 //! never conflates them, in either direction (ruling 6).
 
 use crate::doc::CosDocument;
+use crate::limits;
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object, PdfString};
 use crate::pages::{Page, PageIndex, Rect};
-use crate::resolve::{integer, Resolve};
+use crate::resolve::{behind, integer, Resolve};
+use crate::warn::WarningKind;
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
@@ -114,6 +116,25 @@ pub enum Action {
         /// The action's `/S` subtype.
         subtype: Vec<u8>,
     },
+}
+
+impl Action {
+    /// How many bytes of the document this is a copy of.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn copied(&self) -> usize {
+        let name = |to: &Destination| match to {
+            Destination::Named(name) | Destination::Uri(name) => name.len(),
+            Destination::Explicit { .. } => 0,
+        };
+        let of = |file: &Option<Vec<u8>>| file.as_ref().map_or(0, Vec::len);
+        match self {
+            Action::GoTo(to) => name(to),
+            Action::GoToR { file, dest } => of(file) + dest.as_ref().map_or(0, name),
+            Action::Launch { file } => of(file),
+            Action::Uri(said) | Action::Named(said) | Action::Other { subtype: said } => said.len(),
+        }
+    }
 }
 
 /// Reads destinations and actions in the context of one document.
@@ -442,7 +463,9 @@ pub struct Link {
     /// Where the link goes.
     ///
     /// `None` for a `/Link` that carries neither `/Dest` nor a usable `/A`,
-    /// which is legal, useless, and worth reporting rather than hiding.
+    /// which is legal, useless, and worth reporting rather than hiding, and for
+    /// one that the page has past [`limits::MAX_LINK_BYTES`] of what its links say,
+    /// which the document's warnings name ([`WarningKind::LinksTruncated`]).
     pub target: Option<Action>,
 }
 
@@ -456,14 +479,23 @@ pub struct Link {
 pub fn links(doc: &CosDocument, page: ObjRef) -> Vec<Link> {
     let mut resolver = None;
     let mut out = Vec::new();
+    let mut left = Some(limits::MAX_LINK_BYTES);
     each_link(doc, page, &mut |reference, annotation, rect| {
         let resolver = resolver.get_or_insert_with(|| Resolver::new(doc));
+        let target = left.and_then(|room| {
+            let target = resolver.link_target(annotation)?;
+            left = room.checked_sub(target.copied());
+            left.map(|_| target)
+        });
         out.push(Link {
             reference,
             rect,
-            target: resolver.link_target(annotation),
+            target,
         });
     });
+    if left.is_none() {
+        doc.warn_once(Some(page), WarningKind::LinksTruncated);
+    }
     out
 }
 
@@ -516,24 +548,23 @@ pub fn link_areas<R: Resolve + ?Sized>(
     rect: Rect,
     most: usize,
 ) -> Vec<[(f64, f64); 4]> {
-    let quads = view.resolve_key(annotation, view.intern(b"QuadPoints"));
-    let points = quads
-        .as_array()
-        .filter(|values| !values.is_empty() && values.len() % 8 == 0 && values.len() / 8 <= most);
     let inside = |(x, y): (f64, f64)| {
         let across = rect.x0 <= x && x <= rect.x1;
         x.is_finite() && y.is_finite() && across && rect.y0 <= y && y <= rect.y1
     };
-    let corners: Option<Vec<(f64, f64)>> = points.and_then(|values| {
-        let corners = values.chunks_exact(2).map(|corner| match corner {
-            [x, y] => {
-                let number = |value| view.resolve(value).as_number();
-                Some((number(x)?, number(y)?)).filter(|corner| inside(*corner))
-            }
+    let number = |value: &Object| behind(view, value, Object::as_number);
+    let read = |quads: &Object| -> Option<Vec<(f64, f64)>> {
+        let points = quads.as_array().filter(|values| {
+            !values.is_empty() && values.len() % 8 == 0 && values.len() / 8 <= most
+        })?;
+        let corners = points.chunks_exact(2).map(|corner| match corner {
+            [x, y] => Some((number(x)?, number(y)?)).filter(|corner| inside(*corner)),
             _ => None,
         });
         corners.collect()
-    });
+    };
+    let quads = annotation.get(view.intern(b"QuadPoints"));
+    let corners = quads.and_then(|quads| behind(view, quads, read));
     match corners {
         Some(corners) => corners
             .chunks_exact(4)
@@ -546,6 +577,19 @@ pub fn link_areas<R: Resolve + ?Sized>(
             (rect.x0, rect.y1),
         ]],
     }
+}
+
+/// How many quadrilaterals the `/QuadPoints` of `annotation` states, whether or not a
+/// reader can use them ([`link_areas`]).
+#[must_use]
+pub fn areas_stated<R: Resolve + ?Sized>(view: &R, annotation: &Dict) -> usize {
+    let quads = annotation.get(view.intern(b"QuadPoints"));
+    let stated = |quads: &Object| {
+        quads
+            .as_array()
+            .map_or(0, |points| points.len().div_ceil(8))
+    };
+    quads.map_or(0, |quads| behind(view, quads, stated))
 }
 
 // ---------------------------------------------------------------------------
@@ -872,6 +916,42 @@ trailer\n<< /Size 13 /Root 1 0 R >>\n%%EOF\n";
         let found = links(&doc, ObjRef::new(3, 0));
         assert!(found[2].target.is_none());
         assert_eq!(found[2].reference, Some(ObjRef::new(9, 0)));
+    }
+
+    /// A place is stated once for every link that goes there, and each link has a copy:
+    /// they are given as far as [`limits::MAX_LINK_BYTES`] go, the links after that are
+    /// listed without one, and the page is said to have them, once.
+    #[test]
+    fn links_say_where_they_go_within_a_budget() {
+        const LONG: usize = 1 << 20;
+        const LISTED: usize = limits::MAX_LINK_BYTES / LONG + 3;
+        let bytes = format!(
+            "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+             2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n\
+             3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Annots [{}5 0 R] >>\n\
+             endobj\n4 0 obj\n<< /Subtype /Link /Rect [1 1 2 2] /A << /S /URI /URI ({}) >> >>\n\
+             endobj\n5 0 obj\n<< /Subtype /Link /Rect [3 3 4 4] /Dest [3 0 R /Fit] >>\nendobj\n\
+             trailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF\n",
+            "4 0 R ".repeat(LISTED),
+            "u".repeat(LONG),
+        );
+        let doc = CosDocument::open(bytes.as_bytes()).expect("it opens");
+        let page = ObjRef::new(3, 0);
+        for _ in 0..2 {
+            let found = links(&doc, page);
+            assert_eq!(found.len(), LISTED + 1);
+            let told = found.iter().filter(|link| link.target.is_some()).count();
+            assert_eq!(told, limits::MAX_LINK_BYTES / LONG);
+            assert!(found.iter().take(told).all(|link| link.target.is_some()));
+        }
+        let warnings = doc.warnings();
+        let said = warnings
+            .iter()
+            .filter(|warning| warning.kind == WarningKind::LinksTruncated);
+        assert_eq!(
+            said.map(|warning| warning.object).collect::<Vec<_>>(),
+            [Some(page)]
+        );
     }
 
     #[test]
