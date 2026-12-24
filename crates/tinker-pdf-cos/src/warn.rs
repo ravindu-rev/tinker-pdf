@@ -79,11 +79,13 @@ pub enum WarningKind {
     /// more than [`limits::MAX_FIELD_BYTES`], or they list each other in more
     /// ways than a walk follows ([`limits::MAX_KIDS_FOLLOWED_AGAIN`]).
     FieldTreeTruncated,
-    /// 12.6.4.4: the targets of an embedded go-to action, which are the steps of its way,
-    /// come round, and it goes nowhere.
+    /// 12.6.2: an action comes round to itself by the `/Next` of what follows it, and is not
+    /// performed again; or the targets of an embedded go-to action, which are the steps of
+    /// its way (12.6.4.4), come round, and it goes nowhere.
     ActionCycle,
-    /// 12.6.4: what the actions say is more than [`limits::MAX_ACTION_BYTES`]; those past it
-    /// are read as far as their type.
+    /// 12.6.2: what the actions say is more than [`limits::MAX_ACTION_BYTES`], and those past
+    /// it are read as far as their type; or they follow one another in more ways than
+    /// [`limits::MAX_KIDS_FOLLOWED_AGAIN`] has room for, and are read as far as that.
     ActionsTruncated,
     /// 7.3.4.2: a literal string ran to end of input; it was closed there.
     UnterminatedString,

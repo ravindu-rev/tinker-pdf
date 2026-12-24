@@ -1,5 +1,5 @@
 //! The actions of a document (12.6, 12.7.5): that each type of them is read with all that
-//! its table has.
+//! its table has, and those that follow one another in their order.
 
 mod render_support;
 
@@ -12,7 +12,7 @@ use tinker_pdf::form_actions::{
 };
 use tinker_pdf::{
     Action, DestKind, Destination, Document, ObjRef, Object, PageTransition, Script,
-    TransitionLines, TransitionStyle,
+    TransitionLines, TransitionStyle, WarningKind,
 };
 
 fn object(number: u32) -> ObjRef {
@@ -453,4 +453,93 @@ fn every_action_type_reads_into_its_arm() {
         21,
         "the twenty there are, and one there is not"
     );
+}
+
+/// The objects that `document` warns of actions which come round to themselves.
+fn cycles(document: &Document) -> Vec<Option<ObjRef>> {
+    let warnings = document.warnings();
+    let cycles = warnings
+        .iter()
+        .filter(|warning| warning.kind == WarningKind::ActionCycle);
+    cycles.map(|warning| warning.object).collect()
+}
+
+/// 12.6.2: an action is followed by those of its `/Next`, one or several, each with what
+/// follows it before the one beside it, and one that comes round to itself is not performed
+/// again, which a typed warning says of it.
+#[test]
+fn chains_walk_and_cycles_stop() {
+    // Each action is named for its place among those that are performed.
+    let named = |name: &str, next: &str| format!("<< /S /Named /N /{name} {next} >>");
+    let link =
+        |entries: &str| format!("<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] {entries} >>");
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /OpenAction 10 0 R /Outlines 20 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 100 100] >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /Annots [4 0 R 5 0 R 6 0 R 7 0 R 8 0 R 9 0 R] >>".to_owned(),
+        // One after the other, of their own and in an array, down to a last that is shared.
+        link("/A 10 0 R"),
+        link("/Dest [3 0 R /Fit] /A 10 0 R"),
+        link(&format!("/A {}", named("one", "/Next 17 0 R"))),
+        link("/A 18 0 R"),
+        link("/A << /Next [<< /S /Named /N /one >> (two) [3 0 R /Fit] null 19 0 R] >>"),
+        link(""),
+        named(
+            "1",
+            &format!(
+                "/Next [{} 11 0 R 13 0 R]",
+                named("2", &format!("/Next {}", named("3", "/Next 16 0 R")))
+            ),
+        ),
+        named("5", "/Next 12 0 R"),
+        "[13 0 R 14 0 R]".to_owned(),
+        named("6", "/Next [15 0 R]"),
+        named("8", ""),
+        named("7", ""),
+        named("4", ""),
+        // Two that lead to one another, and one that leads to itself, each past others.
+        named("two", "/Next [21 0 R 17 0 R 22 0 R]"),
+        named("self", "/Next 18 0 R"),
+        named("last", ""),
+        "<< /Type /Outlines /First 23 0 R /Last 23 0 R /Count 1 >>".to_owned(),
+        named("three", "/Next << /S /Named /N /four /Next 17 0 R >>"),
+        named("five", ""),
+        "<< /Title (One) /Parent 20 0 R /A 13 0 R >>".to_owned(),
+    ];
+    let objects = objects.map(String::into_bytes);
+    let document = Document::open(raw_pdf(&objects)).expect("the document opens");
+    let names = |actions: Vec<Action>| {
+        let names = actions.into_iter().map(|action| match action {
+            Action::Named(name) => String::from_utf8(name).expect("a name"),
+            Action::GoTo(_) => "goes".to_owned(),
+            other => panic!("{other:?}"),
+        });
+        names.collect::<Vec<_>>().join(" ")
+    };
+    let of = |holder| names(document.actions_of(object(holder)));
+
+    let whole = "1 2 3 4 5 6 7 8 6 7";
+    assert_eq!(of(4), whole);
+    assert_eq!(of(5), "goes", "a destination is instead of an action");
+    assert_eq!(of(8), "one last", "what is no action is passed over");
+    assert_eq!([of(9), of(1), of(99)], ["", "", ""]);
+    assert_eq!(of(23), "6 7", "an entry of an outline");
+    let catalog = document.cos().catalog().expect("a catalog");
+    let open = catalog.get(document.cos().intern(b"OpenAction"));
+    let open = open.expect("an action as the document is opened");
+    assert_eq!(names(document.action_chain(open)), whole);
+    let fit = Object::Name(document.cos().intern(b"Fit"));
+    let page = Object::Array(vec![Object::Ref(object(3)), fit]);
+    assert_eq!(names(document.action_chain(&page)), "goes");
+    assert_eq!(
+        cycles(&document),
+        [],
+        "one that is shared does not come round"
+    );
+
+    assert_eq!(of(6), "one two three four five");
+    assert_eq!(cycles(&document), [Some(object(17))]);
+    assert_eq!(of(7), "self");
+    assert_eq!(of(6), "one two three four five");
+    assert_eq!(cycles(&document), [Some(object(17)), Some(object(18))]);
 }

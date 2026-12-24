@@ -1,7 +1,9 @@
 //! What the actions of a document say (12.6, 12.7.5): the types that the arms of
 //! [`Action`](crate::Action) hold, each with the entries that the table of its type has.
 //!
-//! An action is read, and nothing is performed by reading it.
+//! An action is read, and nothing is performed by reading it. One may be followed by others,
+//! and [`Document::actions_of`](crate::Document::actions_of) has all that activating a link
+//! or another annotation sets off, in the order in which it is performed.
 //!
 //! ```
 //! use tinker_pdf::form_actions::FieldSelection;
@@ -15,17 +17,23 @@
 //! # << /Type /Pages /Kids [3 0 R] /Count 1 >>
 //! # endobj
 //! # 3 0 obj
-//! # << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [<< /Type /Annot /Subtype /Link
-//! #    /Rect [20 20 80 40] /A << /S /ResetForm >> >>] >>
+//! # << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R] >>
+//! # endobj
+//! # 4 0 obj
+//! # << /Type /Annot /Subtype /Link /Rect [20 20 80 40]
+//! #    /A << /S /ResetForm /Next << /S /Named /N /FirstPage >> >> >>
 //! # endobj
 //! # trailer
-//! # << /Size 4 /Root 1 0 R >>
+//! # << /Size 5 /Root 1 0 R >>
 //! # %%EOF";
 //! let document = Document::open(file)?;
 //! let page = document.page(0).expect("a page");
 //! for link in page.links() {
-//!     if let Some(Action::ResetForm(FieldSelection::All)) = link.target {
-//!         println!("clears the form");
+//!     for action in link.reference.map_or(Vec::new(), |link| document.actions_of(link)) {
+//!         match action {
+//!             Action::ResetForm(FieldSelection::All) => println!("clears the form"),
+//!             other => println!("does what {:?} says", other.subtype()),
+//!         }
 //!     }
 //! }
 //! # Ok::<(), tinker_pdf::OpenError>(())
@@ -40,3 +48,34 @@ pub use tinker_pdf_cos::dest::{
     SubmitForm, SubmitFormat, SubmitMethod, ThreadTarget,
 };
 pub use tinker_pdf_cos::filespec::{FilePath, NamedFile};
+
+use tinker_pdf_cos::{Action, ObjRef, Object, Resolver};
+
+use crate::Document;
+
+impl Document {
+    /// What activating the object `holder` sets off, in the order in which it is performed
+    /// (12.6.2): the actions of a link, of another annotation or of an entry of the outline,
+    /// which is where its `/Dest` says to go, or its `/A` and all that follows that.
+    ///
+    /// An action that comes round to itself is not performed again from what follows it, and
+    /// [`WarningKind::ActionCycle`](crate::WarningKind::ActionCycle) says so of it among
+    /// [`Document::warnings`]. Empty where there is no action, and for an object that is
+    /// none of these.
+    #[must_use]
+    pub fn actions_of(&self, holder: ObjRef) -> Vec<Action> {
+        let object = self.inner.get(holder);
+        let dict = object.as_ref().ok().and_then(|object| object.as_dict());
+        dict.map_or(Vec::new(), |dict| {
+            Resolver::new(&self.inner).actions_of(dict)
+        })
+    }
+
+    /// The actions that the value of an entry sets off, as [`Document::actions_of`] has
+    /// those of an annotation: of the catalog's `/OpenAction`, which may be a destination
+    /// instead, or of an entry of an `/AA` (12.6.3).
+    #[must_use]
+    pub fn action_chain(&self, entry: &Object) -> Vec<Action> {
+        Resolver::new(&self.inner).chain(entry)
+    }
+}

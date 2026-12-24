@@ -268,7 +268,13 @@ fn readings(document: &Document) -> Readings {
         let shown = (page.transition(), page.display_duration());
         say("presentation", told(&shown));
         say("links", told(&page.links()));
-        say("annotations", told(&page.annotations()));
+        let annotations = page.annotations();
+        say("annotations", told(&annotations));
+        // An annotation in the page's own array has no object to ask for, and its twin has.
+        let own = annotations.iter().filter_map(|of| of.reference);
+        let actions = own.map(|of| document.actions_of(of));
+        let actions = actions.filter(|actions| !actions.is_empty());
+        say("actions", told(&actions.collect::<Vec<_>>()));
         let listed = page.annotation_list();
         say("annotation list", told(&listed));
         say("artworks", told(&page.artworks()));
@@ -484,7 +490,7 @@ fn of_everything() -> Vec<u8> {
              /ArtBox [20 20 280 280] \
              /Group << /Type /Group /S /Transparency /CS /DeviceRGB /I true /K false >> \
              /Annots [80 0 R 81 0 R 82 0 R 83 0 R 84 0 R 85 0 R 86 0 R 87 0 R 88 0 R 92 0 R \
-             93 0 R 94 0 R 95 0 R 96 0 R] /B [47 0 R] \
+             93 0 R 94 0 R 95 0 R 96 0 R 54 0 R] /B [47 0 R] \
              /Resources << /Font << /F1 60 0 R /F2 62 0 R /T3 64 0 R >> \
              /ExtGState << /G1 72 0 R >> /Properties << /L0 50 0 R /L1 51 0 R >> \
              /ColorSpace << /Lab [/Lab << /WhitePoint [0.9505 1 1.089] /Range [-100 100 -100 \
@@ -671,6 +677,26 @@ fn of_everything() -> Vec<u8> {
              /Rect [150 10 250 50] /DA (/F1 8 Tf 0 g) /MK << /BG [0.9] >> \
              /Opt [[(en) (English)] (French) [(de) (German)] [(d) (German)]] \
              /V [(German) (French)] /I [1 3] /DV [(English) (French)] /TI 1 >>",
+        ),
+        // An action of each type that says more than a place, after one that every kind of
+        // archive may have, so that what is said of the others is said in their order.
+        (
+            54,
+            "<< /Type /Annot /Subtype /Link /Rect [170 275 190 285] /A << /S /Named \
+             /N /NextPage /Next [<< /S /Hide /T [(name) 32 0 R] /H false >> \
+             << /S /SetOCGState /PreserveRB false \
+             /State [/OFF 50 0 R /Toggle 51 0 R] >> << /S /ResetForm /Fields [(name) 32 0 R] \
+             /Flags 1 >> << /S /SubmitForm /F << /FS /URL /F (https://example.org/form) >> \
+             /Fields [(name)] /Flags 534 >> << /S /ImportData /F (answers.fdf) >> \
+             << /S /Trans /Trans << /S /Wipe /D 2 /Di 90 >> >> << /S /JavaScript \
+             /JS (app.beep\\(0\\);) >> << /S /Sound /Sound 41 0 R /Volume 0.5 /Mix true >> \
+             << /S /Movie /T (Harbour) /Operation /Pause /Start [90 600] /FWScale [3 2] \
+             /FWPosition [0 1] /Mode /Repeat /ShowControls true >> << /S /Rendition /OP 0 \
+             /AN 80 0 R /R 40 0 R /JS (play\\(\\);) >> << /S /GoTo3DView /TA 80 0 R \
+             /V (Stern) >> << /S /RichMediaExecute /TA 80 0 R /CMD << /C (turn) \
+             /A [(left) 90 true] >> >> << /S /Thread /F (other.pdf) /D (Harbours) /B 1 >> \
+             << /S /GoToE /F (other.pdf) /D [1 /Fit] /T << /R /C /P 0 /A (clip) \
+             /T << /R /P >> >> >>] >> >>",
         ),
         (
             60,

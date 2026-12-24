@@ -269,6 +269,16 @@ number of annotations may name one action, so what is read of them for one page 
 `limits::MAX_ACTION_BYTES` at most: past it an action is told by its type, with
 `WarningKind::ActionsTruncated`.
 
+`Document::actions_of(holder)` lists all that activating a link, another annotation or an
+entry of the outline sets off, in the order in which it is performed (12.6.2): the action
+of its `/A`, and after each those of its `/Next`, one or several, every one with what
+follows it before the one beside it. `Document::action_chain(entry)` does so for the value
+of any other entry that has an action, the catalog's `/OpenAction` or one of an `/AA`. An
+action that comes round to itself is not performed again, and `WarningKind::ActionCycle`
+says so of it (`chains_walk_and_cycles_stop`). Actions that follow one another in more ways
+than `MAX_KIDS_FOLLOWED_AGAIN` has room for are listed as far as that, with
+`WarningKind::ActionsTruncated`.
+
 `Page::links()` reads
 `/Subtype /Link` annotations only (12.5.6.5), in `/Annots` order, each with
 its ordered `/Rect` and resolved target — and a link carrying neither
@@ -453,7 +463,7 @@ pages before the document's first (`the_ranges_are_the_ones_the_labels_are_of`).
 
 Everything is on the facade `Document` and `Page`: `metadata()`,
 `pdf_version()`, `outline()`, `article_threads()`, `page_labels()`,
-`page_label_ranges()`, `attachments()`, `embedded_file_info()`, `embedded_file_data()`,
+`page_label_ranges()`, `actions_of()`, `action_chain()`, `attachments()`, `embedded_file_info()`, `embedded_file_data()`,
 `portfolio()`, `portfolio_files()`, `xmp_metadata()`, `viewer_preferences()`,
 `language()`, `page_mode()`, `page_layout()`, `mark_info()`, `output_intents()`,
 `associated_files()`, `extensions()`, `page_count()`, `pages()`, `page(index)`, `layers()`,
@@ -717,6 +727,7 @@ a question about targets rather than about annotations (ruling 6).
 | Performing an action | each is read into its arm of `Action`, `/Launch` with the rest | reported, never executed — running a program because a document asked is not a service; what the engine performs itself, and the rest handed to the host as a request, is a roadmap row, and the engine launches nothing | [architecture](../architecture.md); [ROADMAP](../ROADMAP.md) AN-20 |
 | An embedded go-to action whose target dictionaries come round, or one of which names nothing | `Action::Other`, and `WarningKind::ActionCycle` for the first | 12.6.4.4 has an endless way be an error for which the action is not performed | 12.6.4.4 |
 | What the actions and the destinations' names of a page say past `limits::MAX_ACTION_BYTES` | `Action::Other` and no destination, `WarningKind::ActionsTruncated` | any number of annotations may name one action of any length, and each has a copy | [ruling 1](../rulings.md) |
+| An action that its own `/Next` comes round to, and those that follow one another in more ways than are walked | not performed again, `WarningKind::ActionCycle`; `WarningKind::ActionsTruncated` | a chain that goes round never ends, and a few actions that all name one another have more orders than there is time for | 12.6.2; [ruling 1](../rulings.md) |
 | Writing a view with a NaN coordinate, a negative zoom or an empty `/FitR` | `DestKind::is_writable` → `false` | `NaN` is not a PDF number, and an empty rectangle asks for infinite magnification | [ruling 6](../rulings.md) |
 | Writing a URI that is empty, or has a character no IRI has | `uri_of` → `None`; `PageBuilder::link` returns `false` | 12.6.4.7 makes `/URI` 7-bit ASCII and RFC 3987 3.1 maps an IRI to that; a control character, a noncharacter or U+FFFD has no place in either | [ruling 6](../rulings.md) |
 
@@ -762,7 +773,8 @@ a question about targets rather than about annotations (ruling 6).
   action, an unwritable target is refused leaving nothing behind, and an
   outline round-trips its shape, destinations and open flags.
 - `crates/tinker-pdf/tests/actions.rs` — an action of every type, with all that its table
-  lists and with as little as there may be, reads into its arm.
+  lists and with as little as there may be, reads into its arm; and chains of them, one
+  after the other and side by side, shared and going round, are listed in their order.
 - `crates/tinker-pdf/tests/page_geometry.rs` — rendered assertions that
   `/Rotate` moves ink to the right corner at every quarter turn, a shifted
   `/CropBox` origin lands content where it should, and a page with a

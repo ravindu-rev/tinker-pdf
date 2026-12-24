@@ -1,5 +1,6 @@
 //! What an action says beside its type (12.6.4, 12.7.5): the entries that the table of each
-//! type has, read off its dictionary for [`Action`]'s arms.
+//! type has, read off its dictionary for [`Action`]'s arms; and what follows an action
+//! (12.6.2).
 //!
 //! Reading an action performs nothing. An entry that is not there, or is not what its table
 //! has it be, is the default the table states, and none where it states none.
@@ -13,6 +14,7 @@ use std::sync::Arc;
 use super::{Action, Destination, Resolver};
 use crate::filespec::{named_file, NamedFile};
 use crate::form::Script;
+use crate::kids::Walked;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::resolve::{behind, first_numbers_at, integer, Resolve};
@@ -496,6 +498,104 @@ impl Resolver<'_> {
         let mut scripts = self.scripts.lock_safe();
         let (budget, streams) = &mut *scripts;
         streams.of_action(self.doc, dict, budget)
+    }
+
+    /// The actions that activating what `dict` is sets off, in the order in which they are
+    /// performed: a link's, another annotation's or an outline entry's (12.5.6.5, 12.3.3).
+    /// The one that goes where its `/Dest` says, or its `/A` with what follows that
+    /// ([`Resolver::chain`]).
+    #[must_use]
+    pub fn actions_of(&self, dict: &Dict) -> Vec<Action> {
+        if let Some(dest) = dict.get(self.dest) {
+            if let Some(goes) = self.destination(dest) {
+                return vec![Action::GoTo(goes)];
+            }
+        }
+        let is_action = |action: &&Object| self.doc.resolve(action).as_dict().is_some();
+        let action = dict.get(self.a).filter(is_action);
+        action.map_or(Vec::new(), |action| self.chain(action))
+    }
+
+    /// The actions that one sets off, in the order in which they are performed (12.6.2):
+    /// `first` itself, and after each what its `/Next` has, one action or an array of them,
+    /// with what follows each of those before the one beside it.
+    ///
+    /// `first` is the value of an entry that has an action, an annotation's `/A`, the
+    /// catalog's `/OpenAction` or one of an `/AA`, a reference or the dictionary itself. A
+    /// destination, which `/OpenAction` may be instead, is the action that goes there. An
+    /// action that has no type is not among the answers, and what follows it is.
+    ///
+    /// One that comes round to itself is not performed again from what follows it, and
+    /// [`WarningKind::ActionCycle`] says so of it. How much there may be of them is bounded:
+    /// what they say as [`Resolver::action`] has it, and how often one that several name is
+    /// followed by [`crate::limits::MAX_KIDS_FOLLOWED_AGAIN`]. Past either
+    /// [`WarningKind::ActionsTruncated`] says that there are more.
+    #[must_use]
+    pub fn chain(&self, first: &Object) -> Vec<Action> {
+        /// What is done next, and the object it is written in.
+        enum Step {
+            Perform(Object, ObjRef),
+            /// All that follows this one is done.
+            Leave(ObjRef),
+        }
+
+        if self.doc.resolve(first).as_dict().is_none() {
+            let goes = self.destination(first).map(Action::GoTo);
+            return goes.into_iter().collect();
+        }
+        let next = self.doc.intern(b"Next");
+        let mut walked = Walked::default();
+        let mut out = Vec::new();
+        // The last is the one to go on with. Who asks has the first in no object of theirs.
+        let mut steps = vec![Step::Perform(first.clone(), ObjRef::new(0, 0))];
+        while let Some(step) = steps.pop() {
+            let (item, within) = match step {
+                Step::Perform(item, within) => (item, within),
+                Step::Leave(action) => {
+                    walked.leave(action);
+                    continue;
+                }
+            };
+            let object = self.doc.resolve(&item);
+            let Some(dict) = object.as_dict() else {
+                continue;
+            };
+            let own = self.doc.object_named(&item);
+            if let Some(action) = own {
+                if !walked.enter(action) {
+                    if walked.is_first_round(action) {
+                        self.doc.warn_once(own, WarningKind::ActionCycle);
+                    }
+                    continue;
+                }
+                steps.push(Step::Leave(action));
+            }
+            if !self.takes(size_of::<Action>()) {
+                break;
+            }
+            out.extend(self.action(dict));
+            let Some(following) = dict.get(next) else {
+                continue;
+            };
+            let within = own.unwrap_or(within);
+            let following_it = self.doc.resolve(following);
+            let (list, items) = match following_it.as_ref() {
+                Object::Array(items) => {
+                    let list = self.doc.object_named(following);
+                    (list.unwrap_or(within), items.as_slice())
+                }
+                Object::Dict(_) => (within, std::slice::from_ref(following)),
+                _ => continue,
+            };
+            if walked.follow(list, items.len()) {
+                let items = items.iter().rev().cloned();
+                steps.extend(items.map(|item| Step::Perform(item, list)));
+            }
+        }
+        if walked.is_cut() {
+            self.doc.warn_once(None, WarningKind::ActionsTruncated);
+        }
+        out
     }
 }
 

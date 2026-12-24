@@ -486,7 +486,8 @@ impl<'d> Resolver<'d> {
         self.destination(&resolved)
     }
 
-    /// Reads an action dictionary (12.6.2), without what follows the action.
+    /// Reads an action dictionary (12.6.2), without what follows the action
+    /// ([`Resolver::chain`]).
     ///
     /// What the actions and the names that one resolver reads copy out of the document is
     /// bounded by [`limits::MAX_ACTION_BYTES`]: any number of annotations may name one
