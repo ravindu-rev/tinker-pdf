@@ -228,18 +228,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-36e.4 | fix | Document-level residue: outline titles, named destinations and attachments that reference redacted content scrubbed. | `crates/tinker-pdf/src/redact.rs`, `crates/tinker-pdf/tests/redact_residue.rs` (new) | Every case of `no_residue_anywhere` passes. | ED-36e.2, ED-36e.3 |
 | ED-36e.5 | build | The scrub on by default in `tpdf redact`, and a fingerprint of one scrubbed document. | `tools/tpdf/src/writing.rs`, `crates/tinker-pdf/tests/determinism.rs`, `docs/features/editing.md` | `tpdf redact` with no option scrubs every place over `testdata/` fixtures; the fingerprint holds on every K-07 target; the feature doc's residue limit is removed. | ED-36e.4, ED-36b, K-07 |
 
-## ED-36f — Remove only invisible text
-
-**Remove only invisible text** (render mode 3), the redaction mode for stripping an old OCR layer
-
-**Exit criterion.** fixtures with visible and invisible runs keep exactly the visible; `tpdf redact --invisible-text` runs it on `testdata/` fixtures
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-36f.2 | build | `tpdf redact --invisible-text`. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | `tpdf redact --invisible-text` runs over `testdata/` fixtures to the facade's output. | ED-36f.1, ED-36b |
-
 ## ED-37 — Write-option parity
 
 **Write-option parity**: decompress everything, recompress already-filtered streams (Flate at a higher effort, Brotli), compression effort, compress only fonts or only images, ASCII-hex armour, pretty and compact object syntax, keep metadata untouched, continue on error, regenerate or keep `/ID`

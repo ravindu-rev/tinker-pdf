@@ -5,7 +5,8 @@
 //! rectangles that are on it. They come from `--area`, each on every page that is named,
 //! and from the file `--areas` names, each line with the pages of its own rectangle. What
 //! becomes of each kind of thing under them is its own flag's to say, and each removes
-//! where the flag is not given.
+//! where the flag is not given. With `--invisible-text` that alone goes which nobody sees of
+//! the text, from the whole of a page where no rectangle is given, and nothing is marked.
 //!
 //! It saves as every writing command does (`writing`'s documentation), with
 //! [`WriteOptions::garbage_collect`]: a form that was cut in a copy may have no use left,
@@ -31,7 +32,7 @@ use crate::writing::{
 use crate::{finite_numbers, page_list, Options};
 
 /// The flags `redact` takes.
-const FLAGS: [&str; 12] = [
+const FLAGS: [&str; 13] = [
     "--out",
     "--quiet",
     "--password",
@@ -44,7 +45,19 @@ const FLAGS: [&str; 12] = [
     "--images",
     "--line-art",
     "--no-marks",
+    "--invisible-text",
 ];
+
+/// Those that say what becomes of what can be seen, of which `--invisible-text` leaves all as
+/// it is.
+const OF_WHAT_IS_SEEN: [&str; 4] = ["--text", "--images", "--line-art", "--no-marks"];
+
+/// What `--invisible-text` asks of the facade.
+const INVISIBLE: RedactionOptions = RedactionOptions {
+    text: TextMode::Invisible,
+    images: ImageMode::Keep,
+    line_art: LineArtMode::Keep,
+};
 
 /// What a rectangle is, where one that was given is none.
 const RECTANGLE: &str = "a rectangle `x0,y0,x1,y1` in points";
@@ -60,6 +73,8 @@ pub(crate) struct Redaction {
     options: RedactionOptions,
     /// `--no-marks`.
     is_unmarked: bool,
+    /// `--invisible-text`.
+    is_of_invisible_text: bool,
 }
 
 impl Redaction {
@@ -105,13 +120,23 @@ impl Redaction {
                 self.options.line_art = read(flag, &value()?, what, mode)?;
             }
             "--no-marks" => self.is_unmarked = true,
+            "--invisible-text" => {
+                self.is_of_invisible_text = true;
+                self.options = INVISIBLE;
+            }
             _ => return Ok(false),
         }
         Ok(true)
     }
 
+    /// Whether neither flag gives a rectangle.
+    fn has_no_area(&self) -> bool {
+        self.areas.is_empty() && self.from.is_none()
+    }
+
     /// The rectangles on each page of a document of `count` pages, those of `--area` on the
-    /// pages that are `named`.
+    /// pages that are `named`: all there is on each of those, where invisible text is asked
+    /// for and no rectangle is given.
     fn on_pages(
         &self,
         named: &[u32],
@@ -119,8 +144,12 @@ impl Redaction {
         path: &str,
     ) -> Result<BTreeMap<u32, Vec<redact::Redaction>>, String> {
         let mut on_pages: BTreeMap<u32, Vec<redact::Redaction>> = BTreeMap::new();
+        if self.has_no_area() {
+            let everywhere = |page: &u32| (*page, vec![redact::Redaction::everywhere()]);
+            return Ok(named.iter().map(everywhere).collect());
+        }
         let mut put = |pages: &[u32], area: Rect| {
-            let mark = !self.is_unmarked;
+            let mark = !self.is_unmarked && !self.is_of_invisible_text;
             for page in pages {
                 let areas = on_pages.entry(*page).or_default();
                 areas.push(redact::Redaction { area, mark });
@@ -183,12 +212,20 @@ fn areas_of(path: &str) -> Result<Vec<(Option<PageRanges>, Rect)>, String> {
 /// `tpdf redact <file.pdf> --out FILE [--area X0,Y0,X1,Y1]... [--areas FILE] [--page N |
 /// --pages LIST] [--text remove|none] [--images remove|blank|unless-invisible|none]
 /// [--line-art covered|touched|none] [--no-marks]`: what stands under each rectangle taken out
-/// of the file, and a black mark over it.
+/// of the file, and a black mark over it. With `[--invisible-text]` in place of the last four,
+/// the text that is there and is not seen, of the whole page where there is no rectangle.
 pub(crate) fn redact(options: &Options) -> Result<Vec<String>, String> {
     const COMMAND: &str = "redact";
     takes_only(options, COMMAND, &FLAGS)?;
     let asked = &options.redaction;
-    if asked.areas.is_empty() && asked.from.is_none() {
+    let is_given = |flag: &&&str| options.given.iter().any(|given| given == **flag);
+    match OF_WHAT_IS_SEEN.iter().find(is_given) {
+        Some(flag) if asked.is_of_invisible_text => {
+            return Err(format!("redact --invisible-text takes no {flag}"));
+        }
+        _ => {}
+    }
+    if asked.has_no_area() && !asked.is_of_invisible_text {
         return Err("redact needs --area X0,Y0,X1,Y1 or --areas FILE".to_string());
     }
     let out = needs_out(options, COMMAND, "FILE")?;
@@ -218,17 +255,16 @@ pub(crate) fn redact(options: &Options) -> Result<Vec<String>, String> {
         let warnings = report.warnings.iter();
         unjudged.extend(warnings.map(|warning| format!("  page {page}: {warning}")));
     }
-    let areas = on_pages.values().map(Vec::len).sum();
+    let of = match asked.has_no_area() {
+        true => "the invisible text".to_string(),
+        false => plural(on_pages.values().map(Vec::len).sum(), "area", "areas"),
+    };
     let left = match done.paths_left {
         0 => String::new(),
         left => format!(", and {left} left that reach past the rectangles"),
     };
     let mut lines = vec![
-        format!(
-            "  {path}: {} redacted on {}",
-            plural(areas, "area", "areas"),
-            pages(on_pages.len())
-        ),
+        format!("  {path}: {of} redacted on {}", pages(on_pages.len())),
         format!(
             "  content: {}, {} and {} taken out{left}",
             plural(done.glyphs, "glyph", "glyphs"),
@@ -413,6 +449,94 @@ mod tests {
         }
     }
 
+    /// A scanned page: a picture, and behind it the words of it that nobody sees, with a line
+    /// of text that is seen in the same text object.
+    fn scanned(dir: &str) -> String {
+        let mut builder = DocumentBuilder::new();
+        builder.add_base_font(b"F0", b"Helvetica");
+        let data = [200; 64];
+        let gray = ImageData::Gray8 {
+            width: 8,
+            height: 8,
+            data: &data,
+        };
+        assert!(builder.add_image(b"Im0", &gray));
+        for word in ["first", "second"] {
+            builder.add_page(200.0, 200.0, |page| {
+                let text = format!(
+                    "BT /F0 12 Tf 3 Tr 20 150 Td ({word}) Tj 0 -50 Td (below) Tj 0 Tr (seen) Tj ET"
+                );
+                page.raw(text.as_bytes());
+                page.image(b"Im0", 0.0, 120.0, 200.0, 80.0);
+            });
+        }
+        let bytes = builder.finish();
+        authored("a picture over its words", &bytes);
+        write(dir, "scanned.pdf", &bytes)
+    }
+
+    /// **`redact --invisible-text` writes what the facade does**, byte for byte, over every
+    /// fixture and over pages that have words nobody sees: of the whole of each page that is
+    /// asked for, and of the rectangles where any is given.
+    #[test]
+    fn redact_takes_out_the_invisible_text_as_the_facade_does() {
+        let dir = scratch("redact-invisible");
+        let out = format!("{dir}/out.pdf");
+        let scan = scanned(&dir);
+        let everywhere = || vec![redact::Redaction::everywhere()];
+        let above = || vec![area([0.0, 120.0, 200.0, 200.0], false)];
+        for (flags, of_page, taken) in [
+            (
+                &[][..],
+                [everywhere(), everywhere()],
+                ["the invisible text", "2 pages", "21 glyphs"],
+            ),
+            (
+                &["--page", "2"],
+                [vec![], everywhere()],
+                ["the invisible text", "1 page", "11 glyphs"],
+            ),
+            (
+                &["--area", "0,120,200,200"],
+                [above(), above()],
+                ["2 areas", "2 pages", "11 glyphs"],
+            ),
+        ] {
+            let args = [&[&scan, "--out", &out, "--invisible-text"][..], flags].concat();
+            let lines = run(&args).expect("it is redacted");
+            let [of, pages, glyphs] = taken;
+            let said = [
+                format!("  {scan}: {of} redacted on {pages}"),
+                format!("  content: {glyphs}, 0 images and 0 paths taken out"),
+            ];
+            assert_eq!(lines[..2], said, "{flags:?}");
+
+            let mut editor = reopen(&scan, None).editor();
+            for (index, areas) in of_page.iter().enumerate() {
+                if !areas.is_empty() {
+                    let done = redact::apply_with(&mut editor, index as u32, areas, &INVISIBLE);
+                    assert_eq!(done.expect("the page is there").warnings, []);
+                }
+            }
+            let written = std::fs::read(&out).expect("the output");
+            assert!(written == saved(&mut editor), "{flags:?}");
+            held("invisible text", (&scan, None), &out, None);
+        }
+
+        for source in sources(&dir) {
+            run(&[&source, "--out", &out, "--invisible-text"]).expect("it is redacted");
+            let before = reopen(&source, None);
+            let mut editor = before.editor();
+            for index in 0..before.page_count() {
+                let done = redact::apply_with(&mut editor, index, &everywhere(), &INVISIBLE);
+                assert_eq!(done, Some(RedactionReport::default()), "{source}");
+            }
+            let written = std::fs::read(&out).expect("the output");
+            assert!(written == saved(&mut editor), "{source}");
+            held("no invisible text", (&source, None), &out, None);
+        }
+    }
+
     /// Rectangles from the flags are on the pages that are named, those of a file on the
     /// pages of their own lines, and what went and what stays is said.
     #[test]
@@ -577,6 +701,21 @@ mod tests {
             (
                 &[&source, "--out", &out, area[0], area[1], "--max-ppi", "72"],
                 "redact takes no --max-ppi".to_string(),
+            ),
+            (
+                &[&source, "--out", &out, "--invisible-text", "--no-marks"],
+                "redact --invisible-text takes no --no-marks".to_string(),
+            ),
+            (
+                &[
+                    &source,
+                    "--out",
+                    &out,
+                    "--text",
+                    "remove",
+                    "--invisible-text",
+                ],
+                "redact --invisible-text takes no --text".to_string(),
             ),
         ] {
             assert_eq!(run(args), Err(why), "{args:?}");

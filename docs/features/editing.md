@@ -4284,7 +4284,10 @@ for it in the file that is written (`each_command_writes_what_the_facade_does`,
 for and of those that `--areas` names a file of, each line the pages of one, as `--pages`
 has them, and then its corners. `--text remove|none`, `--images
 remove|blank|unless-invisible|none` and `--line-art covered|touched|none` are the modes, and
-each rectangle is marked unless `--no-marks` says not. It prints how much went, how many
+each rectangle is marked unless `--no-marks` says not. `--invisible-text` in their place is
+`TextMode::Invisible` with images and paths kept and nothing marked, of
+`Redaction::everywhere()` on each page asked for where no rectangle is given
+(`redact_takes_out_the_invisible_text_as_the_facade_does`). It prints how much went, how many
 paths stay because they reach past the rectangles, and each `RedactionWarning` as it displays
 itself, with its page (`redact_writes_the_bytes_the_facade_does`,
 `redact_does_with_images_what_the_facade_does`, `areas_are_on_the_pages_they_name`,

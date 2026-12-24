@@ -195,6 +195,8 @@ takes the image flags too):
                            [--page N | --pages LIST] [--text remove|none]
                            [--images remove|blank|unless-invisible|none]
                            [--line-art covered|touched|none] [--no-marks]
+  tpdf redact   <file.pdf> --out FILE --invisible-text [--page N | --pages LIST]
+                           [--area X0,Y0,X1,Y1]... [--areas FILE]
   tpdf annots remove <file.pdf> --out FILE [--page N | --pages LIST]
                            [--number LIST] [--subtype LIST] [--all]
   tpdf annots flatten <file.pdf> --out FILE [--page N | --pages LIST]
@@ -653,6 +655,10 @@ redact options:
                what becomes of the paths: those go that the rectangles cover as far
                as they are seen (default), those that one of them touches, or none
   --no-marks   no black rectangle is drawn over each
+  --invisible-text
+               the text that is drawn invisibly goes and nothing else, as the words
+               behind the picture of a scanned page are: under the rectangles, or of
+               the whole of each page where there is none. No mark is drawn
 
 impose options:
   --n-up N     that many pages on each side of the paper, as large as fits: as
@@ -991,7 +997,9 @@ in what it draws, and it draws a black mark over each rectangle. An image that o
 touches goes whole, or as `--images` says. It takes the areas from its flags, from a
 file, or from both, and prints how much went, how many paths stay that reach past the
 rectangles, and with the page and the reason what it could not judge. It recodes no
-image as it saves, so the flags for that are not among its own.
+image as it saves, so the flags for that are not among its own. With
+`--invisible-text` it takes out the words that a page has and nobody sees, and the
+page looks as it did.
 
 `collate` puts the two sides of a stack of sheets together that a scanner read
 one side at a time: every front, and after them every back, in one file, or the

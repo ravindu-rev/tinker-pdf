@@ -44,7 +44,8 @@ rows: `ocr-inference.md` (OC-07), `ocr-models.md` (OC-08a) and
   in shapes taken from the scan is OC-14's.
 - **Changing what a page draws.** The layer goes over the page beside its
   content streams, which stay the objects they were, byte for byte.
-  Replacing an earlier OCR layer is OC-11's redo mode, through ED-36f.
+  Replacing an earlier OCR layer is OC-11's redo mode, through a redaction in
+  `TextMode::Invisible`.
 
 ## Design
 
