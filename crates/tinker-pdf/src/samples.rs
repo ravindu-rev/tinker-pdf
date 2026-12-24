@@ -102,10 +102,11 @@ pub enum SampleRefusal {
     /// where it is asked to ([`crate::write::SaveOptions::external`]).
     External,
     /// The stream goes through a filter that gives no samples here: `Crypt`,
-    /// a name this build does not know, or an image codec another filter
-    /// follows.
+    /// a name this build does not know, an image codec another filter
+    /// follows, or one past the most that are read of a stream's.
     Filter {
-        /// The filter's name, as the file writes it.
+        /// The filter's name, as the file writes it, or the first 127 bytes of
+        /// a longer one.
         name: String,
     },
     /// The image codec's own decoder refused the stream.

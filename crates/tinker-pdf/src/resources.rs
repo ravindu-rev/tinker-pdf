@@ -12777,26 +12777,29 @@ impl PageResources {
     /// are in another file is of what no reader looks at.
     fn sample_codec(&self, dict: &Dict) -> Result<crate::SampleCodec, crate::SampleRefusal> {
         use crate::SampleCodec;
-        let refused = |name: &[u8]| crate::SampleRefusal::Filter {
-            name: String::from_utf8_lossy(name).into_owned(),
+        let refused = |name: Option<&[u8]>| crate::SampleRefusal::Filter {
+            name: crate::kept::told(name.unwrap_or(b"?")),
         };
         if !self.doc.resolve_key(dict, self.name(b"F")).is_null() {
             return Err(crate::SampleRefusal::External);
         }
         let filters = self.doc.resolve_key(dict, Name::FILTER);
-        let names: Vec<Option<Name>> = match &*filters {
-            Object::Null => Vec::new(),
-            Object::Array(items) => items
-                .iter()
-                .map(|item| self.doc.resolve(item).as_name())
-                .collect(),
-            other => vec![other.as_name()],
+        let names: &[Object] = match &*filters {
+            Object::Null => &[],
+            Object::Array(items) => &items[..],
+            other => core::slice::from_ref(other),
         };
+        let named = |name: &Object| {
+            let name = self.doc.resolve(name).as_name();
+            name.and_then(|name| self.doc.name_bytes(name))
+        };
+        // The data of a stream that lists more is as it stands.
+        if let Some(past) = names.get(limits::MAX_FILTERS) {
+            return Err(refused(named(past).as_deref()));
+        }
         let mut codec = SampleCodec::Stream;
         for (at, name) in names.iter().enumerate() {
-            let name = name
-                .and_then(|name| self.doc.name_bytes(name))
-                .ok_or_else(|| refused(b"?"))?;
+            let name = named(name).ok_or_else(|| refused(None))?;
             codec = match name.as_ref() {
                 b"FlateDecode" | b"Fl" | b"LZWDecode" | b"LZW" | b"BrotliDecode"
                 | b"RunLengthDecode" | b"RL" | b"ASCIIHexDecode" | b"AHx" | b"ASCII85Decode"
@@ -12805,10 +12808,10 @@ impl PageResources {
                 b"JPXDecode" => SampleCodec::Jpx,
                 b"CCITTFaxDecode" | b"CCF" => SampleCodec::CcittFax,
                 b"JBIG2Decode" => SampleCodec::Jbig2,
-                other => return Err(refused(other)),
+                other => return Err(refused(Some(other))),
             };
             if at + 1 != names.len() {
-                return Err(refused(&name));
+                return Err(refused(Some(&name)));
             }
         }
         Ok(codec)

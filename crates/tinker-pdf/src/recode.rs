@@ -416,9 +416,11 @@ pub enum UntouchedImageReason {
     /// [`crate::write::SaveOptions::external`] did not take them in.
     External,
     /// Stored through a filter that gives no samples: `Crypt`, a name this
-    /// build does not know, or an image codec another filter follows.
+    /// build does not know, an image codec another filter follows, or one past
+    /// the most that are read of a stream's.
     Filter {
-        /// The filter's name, as the file writes it.
+        /// The filter's name, as the file writes it, or the first 127 bytes of
+        /// a longer one.
         name: String,
     },
     /// The filters failed, or produced fewer bytes than the image's size, its

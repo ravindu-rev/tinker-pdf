@@ -25,7 +25,8 @@ pub enum KeptStreamReason {
     TooManyFilters,
     /// One of its filters is none this build knows.
     UnknownFilter {
-        /// The filter's name, as the file writes it.
+        /// The filter's name, as the file writes it, or the first 127 bytes of a
+        /// longer one.
         name: String,
     },
     /// One of its filters follows an image codec, which nothing gives a meaning to.
@@ -128,6 +129,12 @@ pub struct FilterReport {
 /// as many streams as it has, and a report would have it for each.
 const TOLD_OF_A_NAME: usize = 127;
 
+/// What a report tells of the filter `name`: at most [`TOLD_OF_A_NAME`] bytes of it.
+pub(crate) fn told(name: &[u8]) -> String {
+    let told = name.get(..TOLD_OF_A_NAME).unwrap_or(name);
+    String::from_utf8_lossy(told).into_owned()
+}
+
 impl FilterReport {
     /// The streams of `kept`, which are those the writer wrote with filters, with what
     /// the image pass said of those that an image codec has.
@@ -137,11 +144,7 @@ impl FilterReport {
         mut images: BTreeMap<u32, KeptStreamReason>,
     ) -> FilterReport {
         let doc = editor.document();
-        let told = |name: Name| {
-            let bytes = doc.name_bytes(name).unwrap_or_default();
-            let bytes = bytes.get(..TOLD_OF_A_NAME).unwrap_or(&bytes);
-            String::from_utf8_lossy(bytes).into_owned()
-        };
+        let told = |name: Name| told(&doc.name_bytes(name).unwrap_or_default());
         let reason = |num: u32, kept: KeptFilters| match kept {
             KeptFilters::External => KeptStreamReason::External,
             KeptFilters::TooMany => KeptStreamReason::TooManyFilters,

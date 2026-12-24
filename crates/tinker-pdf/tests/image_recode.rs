@@ -760,6 +760,22 @@ fn an_image_with_no_samples_to_give_is_refused_by_reason() {
             filter("Nonesuch"),
         ),
         (
+            "a filter of a longer name than is told",
+            coded(&format!(
+                "/ColorSpace /DeviceRGB /Filter /{}",
+                "N".repeat(4_000)
+            )),
+            filter(&"N".repeat(127)),
+        ),
+        (
+            "a codec past the filters that are read",
+            coded(&format!(
+                "/ColorSpace /DeviceRGB /Filter [{} /DCTDecode]",
+                "/ASCIIHexDecode ".repeat(32)
+            )),
+            filter("DCTDecode"),
+        ),
+        (
             "samples in another file",
             coded("/ColorSpace /DeviceRGB /F (elsewhere) /FFilter /DCTDecode"),
             SampleRefusal::External,
