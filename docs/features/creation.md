@@ -1146,7 +1146,6 @@ outside any `/AF` sequence, and the call answers `false`
 | A cascade or layout cap spent | `HtmlError::{StyleRefused, LayoutRefused}` | a book keeps the page as a placeholder; a creation call has no page count to keep, so it is refused by which half refused it | [epub](epub.md) |
 | A barcode symbology other than Intelligent Mail, Australia Post's and Japan Post's | there is no encoder of its name, and `tpdf barcode` names the ones there are | each is held to its specification's own worked examples, and waits for that specification | [design/barcodes.md](../design/barcodes.md), [ROADMAP](../ROADMAP.md) ED-49 |
 | Everything an `ArchivalProfile` forbids | the call returns `false` and pushes a typed `ArchivalRefusal` naming its clause; `finish_archival` returns `Err` for what only a finished document can be judged on | a builder that emitted what the validator rejects would make the validator the last line of defence rather than the second | [pdfa](pdfa.md) |
-
 | A streamed document in object streams, linearized, or with anything else that takes all of it | `SinkRefusal`, from `stream_to`, before anything is written | see [writing](writing.md) | [design/streaming-open.md](../design/streaming-open.md) |
 
 ## Verified
@@ -1160,7 +1159,10 @@ outside any `/AF` sequence, and the call answers `false`
   count the objects the builder holds as each of some thousands of pages ends
   (`a_page_leaves_the_builder_as_it_is_added`), and
   `crates/tinker-pdf/tests/streaming_write_memory.rs` the bytes that are live while five
-  thousand are written against a thousand (`a_page_that_is_written_leaves_a_few_bytes`).
+  thousand are written against a thousand (`a_page_that_is_written_leaves_a_few_bytes`);
+  `crates/tinker-pdf/tests/peak_memory.rs` holds the peak of a process that writes ten
+  thousand pages so to that of one that writes a thousand
+  ([verification](../verification.md), *Peak memory, a process a case*).
 - `crates/tinker-pdf-cos/src/build.rs` carries its unit tests beside the
   code; `crates/tinker-pdf/tests/writer_graphics.rs` and
   `writer_navigation.rs` exercise ExtGStates, patterns, shadings, forms,

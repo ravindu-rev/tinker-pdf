@@ -161,7 +161,7 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-38.4 | measure | Peak memory of a streamed 10 000-page generated document, held in an MS-05 band that does not grow with page count. | `crates/tinker-pdf-cos/tests/streaming_write.rs` (new) | The 10 000-page write's peak lies in the same MS-05 band as the 1 000-page write's, and the band is committed. | ED-38.3, MS-05 |
+| ED-38.4b | measure | Read the peaks of `peak_memory.rs`'s two documents that are written as they are built, `write-1000` and `write-10000`, and hold them: two local Linux runs of `cargo test --release -p tinker-pdf --test peak_memory -- --ignored` in each build, each case's figure the larger of two runs within 2 % of each other, committed in place of `unheld` and held at 2 % in `peak_memory.tsv`, the longer one's figure in the band of the shorter one's. *Note:* ED-38.4a landed the cases unmeasured, and the relation every run holds between the two (`over_a_page_count`). The owner moved the long proofs, the peak-memory runs among them, after the list (MS-25.2b). | `crates/tinker-pdf/tests/peak_memory.tsv`, `crates/tinker-pdf/tests/peak_memory.rs`, `docs/verification.md` | Two local Linux runs read each case within 2 % in each build and the figures are committed; the next run holds each case at its own and the longer document within the shorter one's band, recorded here. | MS-05 |
 
 ## ED-44 — A programmatic layout API
 

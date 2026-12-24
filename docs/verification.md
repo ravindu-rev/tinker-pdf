@@ -2253,7 +2253,8 @@ A peak resident set belongs to a whole process, so
 process of its own: a page rendered at 300 dpi to PNG, the JPEG page at 300
 dpi, the JPEG 2000 page at 72, twenty pages at 150 dpi to PNG on four scoped
 threads, the text of 10 000 small pages, a merge of four 100-page files, the
-open of the 23 MB image file, and the first page rendered in bands (below).
+open of the 23 MB image file, the first page rendered in bands and a document
+written as it is built (both below).
 The test binary re-executes itself once a case. The parent writes each case's input from the benchmark set's own
 generators (`benches/support/inputs.rs`, reached by path); the child reads it
 once, into the buffer it opens, performs the one operation and prints the
@@ -2323,6 +2324,27 @@ render, never a wider bound (`a_banded_case_holds_one_band_and_its_writers_state
 holds the rule on every target). Both sides of that comparison stand over the
 open-only baseline, which falls out of it.
 
+Two cases build a document into a sink as it is made (ED-38,
+[streaming write](design/streaming-open.md), "Streaming write"), `write-1000` of
+a thousand pages and `write-10000` of ten thousand, each page with a line in an
+embedded face, an image of its own and links to the pages around it, and one in
+a thousand a colour scan at 300 dpi, to a sink that keeps nothing. They open no
+document, so they do not run again under the budget. What is held as a document
+is written does not grow with its pages, so the peak of both is that of a scan,
+and the parent holds the longer, in the same run, to the peak of the shorter and
+the 2 % below, and names a peak past it as a finding against what kept something
+of every page (`a_longer_document_is_held_to_the_peak_of_a_shorter_one` holds
+the rule on every target, and `a_document_is_written_whole_as_it_is_built` what
+the two write). The scan is there because the peak of a process that takes little
+more than its own binary moves by more than those 2 % from run to run; what a
+page leaves is counted to the byte by `tests/streaming_write_memory.rs`
+([creation](features/creation.md), "Verified").
+`ten_times_the_pages_are_written_at_the_same_peak` runs the two alone:
+
+```sh
+cargo test --release -p tinker-pdf --test peak_memory -- --ignored --nocapture ten_times_the_pages
+```
+
 The parent holds each case to its build's figure in `peak_memory.tsv`, the
 default and `bundled-fonts` builds each with their own, plus the 2 % the corpus
 bars give their peaks, and fails a case the table has no line for. Each figure
@@ -2332,8 +2354,9 @@ reads its peaks beside that machine. A case named `unheld`, by the owner's word
 (H-78), is measured and printed and held to nothing: one whose two runs spread
 by 2 % or more, or one whose two runs have not been read, as the two threaded
 cases' have not under their waves and their allocator, nor any budgeted
-case's, nor any banded case's; a budgeted case is held to its budget and an
-in-bands case to its bound all the same.
+case's, nor any banded case's, nor those of the two that write a document; a
+budgeted case is held to its budget and an in-bands case and the longer document
+to their bounds all the same.
 `TINKER_PEAK_RECORD` prints each case's line for the table instead of holding
 it:
 

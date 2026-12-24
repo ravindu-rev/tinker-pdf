@@ -39,6 +39,11 @@
 # first band — are held to nothing here until their first runs are read
 # (RC-16.6b), and held in every run to the peak of their one-band case, read
 # in the same run, plus their writer's state (`over_band` in peak_memory.rs).
+#
+# write-1000 and write-10000, a document of so many pages built into a sink as
+# it is made (ED-38), are held to nothing here until their first runs are read
+# (ED-38.4b), and in every run the longer to the peak of the shorter, read in
+# the same run, and its 2 % (`over_a_page_count` in peak_memory.rs).
 
 default	png-300	88739840
 default	jpeg-300	138256384
@@ -54,6 +59,8 @@ default	png-300-in-bands	unheld
 default	ppm-300-in-bands	unheld
 default	png-900-one-band	unheld
 default	png-900-in-bands	unheld
+default	write-1000	unheld
+default	write-10000	unheld
 default	png-300-under-64-mib	unheld
 default	jpeg-300-under-64-mib	unheld
 default	jpx-72-under-64-mib	unheld
@@ -82,6 +89,8 @@ bundled-fonts	png-300-in-bands	unheld
 bundled-fonts	ppm-300-in-bands	unheld
 bundled-fonts	png-900-one-band	unheld
 bundled-fonts	png-900-in-bands	unheld
+bundled-fonts	write-1000	unheld
+bundled-fonts	write-10000	unheld
 bundled-fonts	png-300-under-64-mib	unheld
 bundled-fonts	jpeg-300-under-64-mib	unheld
 bundled-fonts	jpx-72-under-64-mib	unheld
