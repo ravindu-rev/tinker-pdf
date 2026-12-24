@@ -345,17 +345,17 @@ impl Plan {
         // Which objects each page reaches, so an object two pages use can be
         // told from one only the first page uses.
         let thumb = names.intern(b"Thumb");
+        let tree: BTreeSet<u32> = page_tree_nodes(objects, pages_ref.num);
+        let leaves = crate::sort::set(pages.iter().copied());
         let per_page: Vec<BTreeSet<u32>> = pages
             .iter()
-            .map(|page| reachable_from(objects, *page, thumb))
+            .map(|page| reachable_from(objects, *page, thumb, (&tree, &leaves)))
             .collect();
 
         // The document-level set is everything the trailer reaches without
         // going through a page: the catalog, the page tree, `/Info`, the
         // name trees. A reader needs all of it before the first page means
         // anything.
-        let tree: BTreeSet<u32> = page_tree_nodes(objects, pages_ref.num);
-        let leaves = crate::sort::set(pages.iter().copied());
         let mut document: BTreeSet<u32> = BTreeSet::new();
         for (_, value) in trailer.iter() {
             for r in refs_of(value) {
@@ -1465,18 +1465,25 @@ fn page_tree_nodes(objects: &ObjectSet, tree: u32) -> BTreeSet<u32> {
     out
 }
 
-/// Everything a page needs, not counting the page tree above it.
+/// Everything a page needs: what it refers to, to whatever depth, but for the
+/// nodes of the page `tree` and the other `pages` (F.3.6).
 ///
-/// `/Parent` points back up the tree, and following it reaches the tree node,
-/// then its other kids, then their contents — so every page's set becomes the
-/// whole document, every object looks shared, and the first-page section
-/// comes out empty. The file still opens; it is simply not linearized, which
-/// is the one thing it claims to be. Removing the parent afterwards is not
-/// enough, because by then the walk has already gone through it.
+/// `/Parent` points back up the tree, and a link leads to another page.
+/// Following either reaches that page's contents and, from one page to the
+/// next, the whole document — so every object looks shared, or goes with a
+/// first page that lists the others. The file still opens; it is simply not
+/// linearized, which is the one thing it claims to be. Removing the other
+/// pages afterwards is not enough, because by then the walk has already gone
+/// through them.
 ///
 /// Its thumbnail, the page's `thumb`, is no part of it either: F.3.7 leaves that
 /// out of what goes with a page, and part 9 has it.
-fn reachable_from(objects: &ObjectSet, page: u32, thumb: Name) -> BTreeSet<u32> {
+fn reachable_from(
+    objects: &ObjectSet,
+    page: u32,
+    thumb: Name,
+    (tree, pages): (&BTreeSet<u32>, &BTreeSet<u32>),
+) -> BTreeSet<u32> {
     let mut live = BTreeSet::new();
     let mut queue = vec![page];
     while let Some(num) = queue.pop() {
@@ -1487,7 +1494,8 @@ fn reachable_from(objects: &ObjectSet, page: u32, thumb: Name) -> BTreeSet<u32> 
             continue;
         };
         for r in entry_refs_downward(entry, (num == page).then_some(thumb)) {
-            if !live.contains(&r.num) {
+            let is_another = tree.contains(&r.num) || pages.contains(&r.num);
+            if !is_another && !live.contains(&r.num) {
                 queue.push(r.num);
             }
         }
@@ -1998,6 +2006,66 @@ mod tests {
                 "another"
             ]
         );
+    }
+
+    /// F.3.6: a page that a link leads to is no part of the one it is on. The pages of a
+    /// document each of which links to all of them go where they go without the links,
+    /// the first with nothing of the others'.
+    #[test]
+    fn a_page_is_laid_out_without_those_it_links_to() {
+        for second_font in [false, true] {
+            let (mut objects, trailer, names) = a_document(4, second_font);
+            for num in [3, 4].into_iter().take(1 + usize::from(second_font)) {
+                let mut font = dict_of(&objects, num).expect("a font");
+                font.insert(Name::SUBTYPE, Object::Name(names.intern(b"Type1")));
+                objects.insert(num, Object::Dict(font));
+            }
+            let laid = |objects: &ObjectSet| {
+                let plan = Plan::build(objects, &trailer, &names, None).expect("it linearizes");
+                (
+                    plan.page_object_counts,
+                    plan.page_shared,
+                    plan.ordered.len(),
+                )
+            };
+            let before = laid(&objects);
+            let pages = collect_pages(&objects, 2);
+            let name = |name: &[u8]| Object::Name(names.intern(name));
+            let link = |page: &u32| {
+                let entries = [
+                    (&b"Type"[..], name(b"Annot")),
+                    (b"Subtype", name(b"Link")),
+                    (
+                        b"Rect",
+                        Object::Array([10, 10, 90, 20].map(Object::Int).to_vec()),
+                    ),
+                    (
+                        b"Dest",
+                        Object::Array(vec![Object::Ref(ObjRef::new(*page, 0)), name(b"Fit")]),
+                    ),
+                ];
+                let entries = entries.into_iter();
+                Object::Dict(
+                    entries
+                        .map(|(key, value)| (names.intern(key), value))
+                        .collect(),
+                )
+            };
+            let links = Object::Array(pages.iter().map(link).collect());
+            for page in &pages {
+                let mut dict = dict_of(&objects, *page).expect("a page");
+                dict.insert(names.intern(b"Annots"), links.clone());
+                objects.insert(*page, Object::Dict(dict));
+            }
+            assert_eq!(laid(&objects), before);
+
+            let options = WriteOptions {
+                linearize: true,
+                ..WriteOptions::default()
+            };
+            let bytes = crate::write::rewrite(&objects, &trailer, &options, &names);
+            crate::written_support::authored("pages that link to one another", &bytes);
+        }
     }
 
     fn a_built_plan(page_count: usize, second_font: bool) -> Plan {

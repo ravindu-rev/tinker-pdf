@@ -425,16 +425,18 @@ Annex F: parameter dictionary first, a cross-reference table for page
 one's objects ahead of them, the document-level objects, the primary hint
 stream, the first page's objects as one consecutive run led by its page
 object, the remaining pages, shared objects, and the main table at the
-end (F.3.1). The hint stream carries the two required tables — page-offset
-(F.4.1) and shared-object (F.4.2) — packed by column with per-run byte
-padding; the optional generic tables are omitted, which F.4 permits. There
-is no patching pass: the parameter dictionary's integers are written to a
-fixed width, a classic table's length follows from its entry count, and
-the hint tables' bit widths derive from counts and lengths, so every
-offset is known before a byte is emitted. `/E` is the end of the
-first-page section and `/T` the offset of the main table's first entry.
-Hints are advisory and most viewers ignore them; the practical win is HTTP
-range serving.
+end (F.3.1). A page's objects are what it refers to, to whatever depth, but
+for the pages its links lead to and the tree above it (F.3.6;
+`a_page_is_laid_out_without_those_it_links_to`). The hint stream carries the
+two required tables — page-offset (F.4.1) and shared-object (F.4.2) — packed
+by column with per-run byte padding; the optional generic tables are omitted,
+which F.4 permits. There is no patching pass: the parameter dictionary's
+integers are written to a fixed width, a classic table's length follows from
+its entry count, and the hint tables' bit widths derive from counts and
+lengths, so every offset is known before a byte is emitted. `/E` is the end
+of the first-page section and `/T` the offset of the main table's first
+entry. Hints are advisory and most viewers ignore them; the practical win is
+HTTP range serving.
 
 **The numbering is F.3.1's and not this writer's convenience.** Parts 7, 8
 and 9 — the remaining pages, the shared objects, everything no page
