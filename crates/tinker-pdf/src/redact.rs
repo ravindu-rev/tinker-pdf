@@ -2729,8 +2729,8 @@ impl Filter for Cutter<'_> {
                     let blank = blank_inline_image(span);
                     // One already blank — a scrub an earlier pass wrote —
                     // is not scrubbed again: nothing is removed, so nothing
-                    // is counted, and a placement cut the old way after
-                    // another does not count the one image twice.
+                    // is counted, and placements cut one after another in one
+                    // stream do not count the one image twice.
                     if !is_blank_inline_image(blank, span) {
                         self.report.images += 1;
                     }
@@ -3788,10 +3788,6 @@ trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n";
     }
 
     /// One form drawing `SECRET`, invoked at page y 50 and again at y 200.
-    ///
-    /// The fixture the pinned defect was written against, kept because it is
-    /// the evidence: the same bytes that used to demonstrate the second
-    /// placement going unmeasured now demonstrate it being measured.
     fn twice_placed_form() -> &'static [u8] {
         b"%PDF-1.7\n\
 1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
@@ -3810,21 +3806,13 @@ endstream\nendobj\n\
 trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n"
     }
 
-    /// **The pin, flipped twice.** A form drawn twice is measured at *both*
-    /// placements and cut **only** at the one the rectangle covers, and the
-    /// fixture is the one that used to prove the second placement was not
-    /// measured at all.
+    /// A form drawn twice is measured at *both* placements and cut **only** at
+    /// the one the rectangle covers.
     ///
     /// The form draws `SECRET` at page y 50 and again at page y 200; the
-    /// rectangle covers the second placement only. Until the September 2026
-    /// guard keyed by the transform, the second `Do` was a no-op: the text
-    /// stayed and the report said `glyphs: 0`, the silent under-redaction.
-    /// That guard then measured it, and cut it out of the one stream both
-    /// placements shared — so the first placement lost `SECRET` too, and
-    /// `RepeatedForm` named the widened cut.
-    ///
-    /// Now the covered placement draws a copy of the form cut at its own
-    /// frame, and the uncovered one draws the form as it was. So, together:
+    /// rectangle covers the second placement only. That one draws a copy of the
+    /// form cut at its own frame, and the uncovered one draws the form as it
+    /// was. So, together:
     ///
     /// - the page draws no ink inside the rectangle, and the form object that
     ///   still carries `SECRET` is the one the *first* placement draws;
@@ -4083,8 +4071,7 @@ trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n";
         }
     }
 
-    /// **The row's exit fixture.** A form whose two placements are cut
-    /// differently is cut exactly at each: one rectangle over `SECRET` at
+    /// A form whose two placements are cut differently is cut exactly at each: one rectangle over `SECRET` at
     /// the lower placement, another over `PUBLIC` at the upper, and each
     /// placement loses exactly the word its own rectangle covered.
     ///
@@ -4213,7 +4200,7 @@ trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n";
     ///
     /// The first takes `SECRET` from the lower placement, which is given a
     /// copy holding `PUBLIC`; the second takes `PUBLIC` from the same
-    /// placement, which now means from the copy — an object only the editor
+    /// placement, which is to say from the copy — an object only the editor
     /// has, so a walk that read forms out of the file would not find it and
     /// would leave `PUBLIC` under the second rectangle.
     #[test]
@@ -4310,8 +4297,8 @@ trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n";
         );
     }
 
-    /// A form placed more times than [`MAX_PLACEMENTS`] is cut the old way,
-    /// in its one stream — and so is **every form it draws**.
+    /// A form placed more times than [`MAX_PLACEMENTS`] is cut in its one
+    /// stream — and so is **every form it draws**.
     ///
     /// The text is in `Fm1`, drawn only through `Fm0`, and `Fm0` is placed
     /// past the cap, so `Fm0`'s placements share one stream whose `/Fm1 Do`
@@ -4510,9 +4497,7 @@ trailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF\n";
     }
 
     /// Text sixteen forms down — as deep as this engine's interpreter draws
-    /// — is redacted. Until October 2026 the walk stopped at thirteen, and
-    /// this line stayed on the page, extracted and drawn, with `glyphs: 0`
-    /// and no warning.
+    /// — is redacted.
     #[test]
     fn text_as_deep_in_forms_as_the_renderer_draws_is_redacted() {
         let doc = nested(16);
@@ -4762,11 +4747,6 @@ trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n";
     /// it with two cuts of three quarters of a mebibyte, is still cut
     /// exactly, a copy for its second placement. Below the budget the first
     /// page is cut exactly too, a copy per placement, and nothing is named.
-    ///
-    /// Until October 2026 there was no budget: every distinct cut of every
-    /// form was held to the end of the walk and cloned into the editor, up
-    /// to [`MAX_PLACEMENTS`] copies of a stream as long as the decoder
-    /// allows.
     #[test]
     fn a_walk_past_its_copy_budget_cuts_the_form_in_place() {
         let (bytes, over) = forty_cuts(40, 1 << 20, Some(768 << 10));
@@ -4946,11 +4926,8 @@ trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n";
 
     /// An inline image on a redacted page comes back **byte for byte**.
     ///
-    /// 8.9.7's samples are not tokens. Until September 2026 the rewrite
-    /// tokenized them like the rest of the stream and wrote back whatever
-    /// tokens they spelled: these four samples — a control byte, a space, a
-    /// `0` and an `@` — came back as three bytes, and every inline image on
-    /// every redacted page was corrupted, the redaction reporting success.
+    /// 8.9.7's samples are not tokens. These four — a control byte, a space, a
+    /// `0` and an `@` — read as tokens and written back would be three bytes.
     #[test]
     fn an_inline_image_is_carried_through_a_rewrite_byte_for_byte() {
         let bytes = inline_image_page("/W 2 /H 2 /CS /G /BPC 8");
@@ -5086,14 +5063,8 @@ trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n";
     /// An inline image a **form** draws is scrubbed when a rectangle covers
     /// it — at a form drawn once, at one drawn twice with both placements
     /// covered, in an annotation's appearance, and in a form that draws
-    /// itself, which is cut the old way.
-    ///
-    /// Until October 2026 a form's cut counted as a change only when it
-    /// removed a glyph: the scrubbed image was in the cut data, and the
-    /// form's own object was never written, so the samples stayed in the
-    /// file and drew where they were, and the report said `images: 0`. Only
-    /// a form placed twice with the placements cut *differently* happened to
-    /// write the scrub, as a copy.
+    /// itself, whose placements are cut together. No glyph goes with it, so the
+    /// image alone is what makes the form one that has to be written.
     #[test]
     fn an_inline_image_a_form_draws_under_a_redaction_is_scrubbed() {
         let annotation = "/Annots [<< /Type /Annot /Subtype /Square /Rect [0 0 200 200] \
@@ -5271,16 +5242,14 @@ trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n";
     /// A form whose content was **compressed** is written back as a stream
     /// that decodes.
     ///
-    /// The rewrite hands the writer plain operators, and until September 2026
-    /// it handed them over with the file's own stream dictionary, so a
-    /// `/FlateDecode` form kept its `/Filter` over bytes that were never
-    /// deflated. The saved file then carried a stream no reader can decode:
-    /// the form drew nothing — the text nobody asked to remove included — and
-    /// the strict validator names it (7.4). Every level is asserted, because
-    /// the failure showed at all of them: the validator, the streams,
-    /// extraction and the ink. Both writer settings too, since `compress`
-    /// is the path that would have encoded plain bytes and so hidden the
-    /// defect on half the saves.
+    /// The rewrite hands the writer plain operators. With the file's own stream
+    /// dictionary over them a `/FlateDecode` form would keep its `/Filter` on
+    /// bytes that were never deflated, a stream no reader can decode: the form
+    /// would draw nothing, the text nobody asked to remove included, and the
+    /// strict validator names it (7.4). It would show at every level, and every one
+    /// is asserted: the validator, the streams, extraction and the ink. With both
+    /// writer settings too, since `compress` encodes plain bytes and so would hide
+    /// it.
     #[test]
     fn a_compressed_form_is_written_back_as_a_stream_that_decodes() {
         use super::tests_support::{compressed_form_document, ink_in, open, render};
@@ -5433,10 +5402,8 @@ trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n";
         (editor, font)
     }
 
-    /// Clause (c) of the ROADMAP's Editing row: a run in a font only the
-    /// editor holds is measured through the editor and cut, where until
-    /// October 2026 it was left whole as `UnknownFont` because fonts alone
-    /// were read from the file.
+    /// A run in a font only the editor holds is measured through the editor and
+    /// cut.
     #[test]
     fn a_run_in_a_font_only_the_editor_holds_is_cut() {
         let (mut editor, font) = editor_with_an_imported_page();
@@ -5491,8 +5458,8 @@ trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n";
     }
 
     /// The same run through the file's own font reader names the font it
-    /// cannot find: the difference the editor's view makes is the whole of
-    /// clause (c), so it is pinned from both sides.
+    /// cannot find: the difference the editor's view makes, pinned from both
+    /// sides.
     #[test]
     fn the_file_alone_does_not_have_the_imported_font() {
         let (editor, _) = editor_with_an_imported_page();
@@ -5506,7 +5473,7 @@ trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n";
     }
 }
 
-/// Runs whose text matrix rotates or skews, which this module used to refuse.
+/// Runs whose text matrix rotates or skews.
 ///
 /// # What is adjudicated by what
 ///
@@ -5528,14 +5495,11 @@ trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n";
 /// where it *is* proved is part of labelling this link honestly:
 /// `crates/tinker-pdf/tests/render_analytic.rs` holds the renderer to formulas
 /// ISO 32000-1 publishes as expressions, and `render_differential.rs` holds
-/// pairs of documents that must draw the same picture. The golden bitmaps
-/// beside them are `UNREVIEWED` and the roadmap says so, which is why they are
-/// not named here. What the ink assertions add is orthogonal to all of that
-/// and is the
-/// reason they exist: a redaction that removed the bytes from one stream while
-/// leaving a second, unreferenced copy of them elsewhere passes every
-/// byte-level check in this file and fails the ink check, because the page
-/// still draws the glyph. Neither level is the safety property on its own.
+/// pairs of documents that must draw the same picture. What the ink assertions
+/// add is orthogonal to all of that and is the reason they exist: a redaction
+/// that removed the bytes from one stream while the page still draws the glyph
+/// from another passes a check of that stream and fails the ink check. Neither
+/// level is the safety property on its own.
 #[cfg(test)]
 mod rotated_runs {
     use super::tests_support::*;
@@ -5574,8 +5538,8 @@ mod rotated_runs {
         }
     }
 
-    /// The headline, and the row's exit criterion: a rotated run is cut, and
-    /// cut along its own baseline rather than along the page's.
+    /// The headline: a rotated run is cut, and cut along its own baseline rather
+    /// than along the page's.
     ///
     /// Both levels of the safety property are asserted here, because either
     /// alone passes a build the other fails: the bytes are gone from **every**
@@ -5840,8 +5804,8 @@ mod rotated_runs {
     /// matrix alone gets there.
     ///
     /// The same quarter turn as above, drawn under `1 0 0 1 0 -60 cm`, which
-    /// slides the whole run sixty points down the page. `SECRET` now occupies
-    /// page y 20..80, and the band that used to take it takes nothing.
+    /// slides the whole run sixty points down the page. `SECRET` occupies page y
+    /// 20..80, and the band that takes it without the `cm` takes nothing.
     #[test]
     fn a_rotated_run_is_measured_through_the_transform_too() {
         let shifted = boxed_glyph_document(
@@ -5985,10 +5949,6 @@ mod rotated_runs {
     /// is the one that still applies — so a selection that leaked past the
     /// `Q` would measure the outer run a hundred points a glyph, and the band
     /// over `SECRET` would take `P` and `U` instead.
-    ///
-    /// Until September 2026 the inner face was one redaction refused to
-    /// measure, and the leak showed as a refusal in the report; it shows in
-    /// the geometry now, which is where the cut is.
     #[test]
     fn a_font_selected_inside_a_q_does_not_outlive_it() {
         let doc = open(two_font_document(
@@ -6101,9 +6061,6 @@ mod refusals {
     /// A refusal is about a rectangle, so with no rectangles there is nothing
     /// to refuse. Warning on every unmeasurable run of every page a caller
     /// merely opened would make the list say nothing.
-    ///
-    /// Written over a vertical run until September 2026, when vertical runs
-    /// stopped being refused; a font that is not in scope is the refusal now.
     #[test]
     fn nothing_is_refused_when_there_is_nothing_to_redact() {
         let doc = open(boxed_glyph_document(
@@ -6139,7 +6096,7 @@ mod refusals {
     }
 }
 
-/// Vertical runs (9.7.4.3), which this module refused until September 2026.
+/// Vertical runs (9.7.4.3).
 ///
 /// # What is adjudicated by what
 ///
@@ -6212,8 +6169,7 @@ mod vertical_runs {
         }
     }
 
-    /// **The pin, flipped.** The fixture the refusal was written against —
-    /// `Identity-V` with nothing but `/DW` — is measured and cut now, and
+    /// A run of `Identity-V` with nothing but `/DW` is measured and cut, and
     /// nothing is reported, because nothing was left unmeasured.
     #[test]
     fn a_vertical_run_is_measured_rather_than_refused() {
@@ -6227,9 +6183,8 @@ mod vertical_runs {
         assert!(!streams.contains("SECRET"), "got: {streams}");
     }
 
-    /// The row's exit criterion: a rectangle over part of a column cuts
-    /// exactly the glyphs it covers, and every glyph it does not cover is
-    /// still drawn exactly where it was.
+    /// A rectangle over part of a column cuts exactly the glyphs it covers, and
+    /// every glyph it does not cover is still drawn exactly where it was.
     ///
     /// The band is y 64..124: `T`'s box (65..75) is inside it and `S`'s
     /// (115..125) reaches into it; `C`'s (125..135) stops a point above its
@@ -6367,10 +6322,9 @@ mod vertical_runs {
     /// CID 80, `P`, is given its own `/W2` entry. At `v_y = 0` its
     /// horizontal origin is the pen, (95, 100) at ten point, so the glyph
     /// stands *above* the pen; at `v_y = 1500` its origin is fifteen points
-    /// below it. Until October 2026 the box was one advance below the pen
-    /// whatever `v_y` said — right for the default 880 — so a band over
-    /// either glyph cut nothing and reported nothing. And the cell under the
-    /// pen still counts: a two-em glyph (`w1 = -2000`, a long dash) at the
+    /// below it. A box one advance below the pen, which is right for the default
+    /// 880, would be over neither. And the cell under the pen counts too: a
+    /// two-em glyph (`w1 = -2000`, a long dash) at the
     /// default `v_y` fills twenty points of column, ten more than the cell
     /// measured from its origin.
     #[test]
@@ -6443,8 +6397,7 @@ mod vertical_runs {
     }
 }
 
-/// A Type 3 font's own glyph space (9.6.5), which this module refused to
-/// measure until September 2026 whenever its `/FontMatrix` was not the
+/// A Type 3 font's own glyph space (9.6.5), whose `/FontMatrix` need not be the
 /// 1/1000 default.
 ///
 /// # What is adjudicated by what
@@ -6636,9 +6589,8 @@ mod type3_glyph_space {
         );
     }
 
-    /// **The pin, flipped.** The fixture the refusal was written against —
-    /// `/FontMatrix [0.01 0 0 0.01 0 0]` over thousand-unit widths, so each
-    /// glyph is ten ems wide — is measured and cut, and nothing is reported.
+    /// `/FontMatrix [0.01 0 0 0.01 0 0]` over thousand-unit widths, so that each
+    /// glyph is ten ems wide, is measured and cut, and nothing is reported.
     ///
     /// At `10 Tf` from x 10 the glyphs of `SECRET` are a hundred points each:
     /// `S` x 10..110 and `E` x 110..210 meet a rectangle over the whole
@@ -7512,9 +7464,9 @@ mod editor_reads {
 
     /// Two redactions of one page, one after the other, both hold.
     ///
-    /// The second used to read the file's content, cut its own rectangle out
-    /// of that and overwrite the stream the first had written — so `SECRET`,
-    /// which the first redaction removed and reported removed, was back.
+    /// The second reads what the first left. From the file's content, cut at its
+    /// own rectangle and written over the stream the first wrote, `SECRET` would
+    /// be back.
     #[test]
     fn a_second_redaction_of_a_page_keeps_the_first() {
         // `PUBLICSECRET` in ten-point boxes from x 20: `PUB` is x 20..50 and
@@ -8010,9 +7962,8 @@ mod appearance_streams {
             .expect("an /N stream")
     }
 
-    /// The row's exit, for an annotation: a FreeText annotation whose
-    /// appearance draws `PUBLIC SECRET`, and a rectangle over `SECRET` where
-    /// 12.5.5 puts it on the page.
+    /// A FreeText annotation whose appearance draws `PUBLIC SECRET`, and a
+    /// rectangle over `SECRET` where 12.5.5 puts it on the page.
     ///
     /// `SECRET` is gone from every stream, from the extractor and from the
     /// render; `PUBLIC` is in all three, and renders exactly as it did. The
@@ -8939,10 +8890,9 @@ mod glyph_procedures {
         panic!("no procedure is named {glyph}");
     }
 
-    /// The row's exit, for a glyph procedure: `A`, whose procedure shows
-    /// `SECRET`, at y 125 and again at y 200, and `B`, whose procedure shows
-    /// `PUBLIC`, at y 50; a band over the middle `SECRET` from x 20, ten
-    /// points clear of the glyph's own box (x 10..11).
+    /// `A`, whose procedure shows `SECRET`, at y 125 and again at y 200, and `B`,
+    /// whose procedure shows `PUBLIC`, at y 50; a band over the middle `SECRET`
+    /// from x 20, ten points clear of the glyph's own box (x 10..11).
     ///
     /// That use is removed — one glyph, gone from the extractor and the
     /// render — and the other use of the same glyph, and `B`, are not. The
@@ -9053,8 +9003,7 @@ mod glyph_procedures {
     /// It ends — the budget is spent — and the use is removed, which is the
     /// direction a measurement that could not finish errs in, and named,
     /// because a caller cannot tell that removal from a covered one by
-    /// `glyphs` (until October 2026 nothing said so). A face that draws
-    /// itself is not one a reader is looking at.
+    /// `glyphs`. A face that draws itself is not one a reader is looking at.
     #[test]
     fn a_glyph_procedure_that_shows_its_own_glyph_ends_and_errs_toward_removal() {
         let bytes = document("BT /T3 1 Tf 10 50 Td (E) Tj 100 0 Td (B) Tj ET");
@@ -9101,9 +9050,7 @@ mod glyph_procedures {
     /// both: `G`'s `/Im0` and `H`'s `/Own` are only in the font's, and `I`'s
     /// `/Fm1` is an empty form in the page's and `SECRET` in the font's.
     /// Each use under its band goes, and nothing is reported, because
-    /// nothing was left unmeasured. Until October 2026 the `Do` was resolved
-    /// in the enclosing scope alone and passed over when it missed —
-    /// `glyphs: 0, warnings: []` — and the text was named `UnknownFont`.
+    /// nothing was left unmeasured.
     #[test]
     fn a_procedure_is_measured_in_the_fonts_own_resources_too() {
         for (glyph, over, what) in [
@@ -9225,10 +9172,6 @@ mod glyph_procedures {
 /// at y 200, and the two rectangles take `SECRET` from the lower placement
 /// and `PUBLIC` from the upper, so no placement on page one is uncut. Page
 /// two draws the form some other way, or only names it.
-///
-/// Until October 2026 the form's own object took page one's first outcome
-/// whatever else drew it, and page two lost `SECRET` to a rectangle on page
-/// one, unreported.
 #[cfg(test)]
 mod forms_elsewhere {
     use super::tests_support::*;
@@ -9314,9 +9257,9 @@ mod forms_elsewhere {
         bytes
     }
 
-    /// The row's exit: page two draws `/Fm0` itself, and still draws all of
-    /// it. The form's own object is left as it was — page two is what draws
-    /// it now — and each of page one's placements draws a copy of its own.
+    /// Page two draws `/Fm0` itself, and still draws all of it once page one is
+    /// redacted. The form's own object is left as it was, for page two, and each
+    /// of page one's placements draws a copy of its own.
     #[test]
     fn a_form_another_page_draws_is_left_whole_when_every_placement_here_is_cut() {
         let bytes = two_pages(b"/Fm0 Do");
@@ -9754,10 +9697,9 @@ mod forms_elsewhere {
     /// A form first met deep in another page's forms and then shallow is
     /// read the second time. Page two draws a chain of sixteen forms whose
     /// last draws `/Fm1`, one level past where the read stops, and then
-    /// draws `/Fm1` itself, which draws `/Fm0`. Until October 2026 the read
-    /// remembered `/Fm1` from the deep visit it did not read and skipped the
-    /// shallow one, so `/Fm0` counted as drawn by nothing else, took page
-    /// one's cut, and page two lost `SECRET` unreported.
+    /// draws `/Fm1` itself, which draws `/Fm0`. Remembered from the deep visit,
+    /// which does not read it, `/Fm1` would not be read at the shallow one, and
+    /// `/Fm0` would count as drawn by nothing else.
     #[test]
     fn a_form_met_deep_and_then_shallow_on_another_page_is_read() {
         let mut builder = tinker_pdf_cos::DocumentBuilder::new();
@@ -9909,8 +9851,7 @@ mod xobject_cap {
     }
 
     /// One more, and the one past the cap is the one under the rectangle. It
-    /// is not followed and the image is not scrubbed — and the report says
-    /// so, where until October 2026 it read `images: 0` and nothing else.
+    /// is not followed and the image is not scrubbed — and the report says so.
     #[test]
     fn a_stream_of_more_xobjects_than_the_walk_follows_is_reported() {
         let (bytes, report) = redact(open(many(MAX_XOBJECT_USES + 1)), &[under()]);
@@ -9948,9 +9889,9 @@ mod xobject_cap {
     /// What one pass remembers of the states it met is bounded by what it
     /// records: three times the bound of mask states at distinct transforms
     /// records the bound and counts the rest unfollowed, and remembers no
-    /// more placements than it recorded — where it used to take an entry for
-    /// every one, recorded or not, a set as long as the stream. A state set
-    /// again where it was recorded is still one placement, past the bound
+    /// more placements than it recorded: an entry for every one, recorded or
+    /// not, would be a set as long as the stream. A state set again where it was
+    /// recorded is still one placement, past the bound
     /// too; and as many names as the bound are asked about and remembered,
     /// the rest asked every time.
     #[test]
@@ -10163,9 +10104,8 @@ mod patterns_and_masks {
         );
     }
 
-    /// Clause (b) of the ROADMAP's Editing row, its cell half: a tiling
-    /// pattern's cell is cut at every tile of its lattice a rectangle meets
-    /// (8.7.3.1). `/P0`'s cell shows `SECRET` at (0, 5) in a 50 by 20 cell,
+    /// A tiling pattern's cell is cut at every tile of its lattice a rectangle
+    /// meets (8.7.3.1). `/P0`'s cell shows `SECRET` at (0, 5) in a 50 by 20 cell,
     /// so tile (1, 1) draws it from x = 50 at y = 25; the band covers that
     /// tile's `ECRE` and nothing of tiles (1, 0) and (1, 2), which it also
     /// meets. In the cell's one stream, so at every tile, and named.
@@ -10274,7 +10214,7 @@ mod patterns_and_masks {
     }
 
     /// The same through a page: `/Fm0`, which paints with `/Q0`, drawn at
-    /// sixty-four transforms, under the reviewer's band. The cell is cut at
+    /// sixty-four transforms, under the same band. The cell is cut at
     /// the tiles it was measured at — `RepeatedForm` counts them, and they
     /// are no more than the bound — and named, because the tiles of the
     /// anchorings past it were measured against nothing.
@@ -10329,10 +10269,8 @@ mod patterns_and_masks {
         }
     }
 
-    /// Clause (b) of the ROADMAP's Editing row, its mask half: a soft mask's
-    /// group (11.6.5.2) is a form drawn at the `gs` that sets its state, and
-    /// it is measured there and cut. Until October 2026 it was named
-    /// (`PatternOrMask`) and not read.
+    /// A soft mask's group (11.6.5.2) is a form drawn at the `gs` that sets its
+    /// state, and it is measured there and cut.
     #[test]
     fn a_soft_mask_whose_group_shows_text_under_a_rectangle_is_cut() {
         let (bytes, report) = redact(open(document("/GS0 gs 0 0 200 200 re f")), &[anywhere()]);
@@ -10456,8 +10394,7 @@ mod patterns_and_masks {
     /// (`cut_stream`'s decision: every use of the glyph draws it), so its
     /// `SECRET` — whose `C`, `R`, `E` and `T` the band covers at this use —
     /// is still in the file. That is named: `PatternOrMask`, under the state
-    /// the procedure set, as a cell a procedure paints with is. Until the
-    /// lane's review the use went and nothing said the text had stayed.
+    /// the procedure set, as a cell a procedure paints with is.
     #[test]
     fn a_glyph_whose_procedure_masks_text_under_a_rectangle_is_removed() {
         let original = b"1000 0 d0 /GS0 gs 0 0 1000 1000 re f";
@@ -10530,12 +10467,10 @@ mod patterns_and_masks {
     const MASKS: &str = "1000 0 d0 100 0 0 100 0 0 cm /GS0 gs";
 
     /// A band over the glyph's own box and over the group's `SECRET`
-    /// alike, as a band over a Type 3 word usually is. The box alone
-    /// removes the use, and until the lane's second review it did so with
-    /// the procedure never measured — so the group, which is not cut, kept
-    /// `SECRET` under the band and nothing named it. A procedure is measured
-    /// at every use now, for what it leaves in the file, and the group is
-    /// named as it is where the box is clear.
+    /// alike, as a band over a Type 3 word usually is. The box alone removes the
+    /// use, and the procedure is measured all the same, for what it leaves in the
+    /// file: the group, which is not cut, is named as it is where the box is
+    /// clear.
     #[test]
     fn a_covered_glyph_whose_procedure_masks_text_under_a_rectangle_names_the_group() {
         let bytes = with_procedure("BT /T3 10 Tf 10 10 Td (B) Tj ET", MASKS, "", "");
@@ -10559,8 +10494,6 @@ mod patterns_and_masks {
     /// about (150, 25), as well as setting the group: what it shows decides
     /// the use, and the group is measured all the same, since it is named
     /// for what it leaves in the file and not for what removed the use.
-    /// Until the lane's second review the measurement stopped at the first
-    /// thing it found under a rectangle, and the group went unmeasured.
     #[test]
     fn a_procedure_whose_own_text_removed_the_use_still_names_its_group() {
         let procedure = format!("{MASKS} BT /F0 10 Tf 140 15 Td (X) Tj ET");
@@ -10579,9 +10512,7 @@ mod patterns_and_masks {
     /// (150, 300), is under the band too, so the first measurement — names
     /// resolved in the page's scope first — removes the use. The second,
     /// the font's own resources first, is where `/GS0` is the group under
-    /// the band, and it is run all the same: until the lane's second review
-    /// it ran only when the first found nothing, and the font's group was
-    /// never measured at this use.
+    /// the band, and it is run all the same.
     #[test]
     fn a_group_the_fonts_own_resources_bind_is_measured_when_the_first_reading_removed_the_use() {
         let procedure = format!("{MASKS} BT /F0 10 Tf 140 290 Td (X) Tj ET");
@@ -10680,17 +10611,12 @@ mod patterns_and_masks {
             .into_bytes()
     }
 
-    /// The reviewer's first probe. `B`'s own `X` is under the band and
-    /// decides the use; then `/GS7`'s group, measured only to be named,
-    /// recurses until the use's budget is gone; then `/GS0`'s group, whose
-    /// `SECRET` the band covers, is measured against what is left — nothing.
-    /// Until the lane's third review the budget a naming spent was given
-    /// back as a flag and not as streams, so `/GS0` met an empty budget, was
-    /// not named because it was "found" only for want of one, and the flag
-    /// was then put back: `warnings: []`, with the group's covered text in
-    /// the file. Each group the budget cut short is named now — it stays in
-    /// the file, and was not measured whole — and the use, which the `X`
-    /// decided, is not unbounded.
+    /// `B`'s own `X` is under the band and decides the use; then `/GS7`'s group,
+    /// measured only to be named, recurses until the use's budget is gone; then
+    /// `/GS0`'s group, whose `SECRET` the band covers, is measured against what is
+    /// left — nothing. Each group the budget cut short is named — it stays in the
+    /// file, and was not measured whole — and the use, which the `X` decided, is
+    /// not unbounded.
     #[test]
     fn a_group_after_a_naming_that_spent_the_budget_is_named() {
         let bytes = recursing(
@@ -10707,14 +10633,11 @@ mod patterns_and_masks {
         );
     }
 
-    /// The reviewer's second probe: a use its own box removed, whose
-    /// procedure draws `/Fm9` — which recurses until the budget is gone —
-    /// and then sets `/GS0`, whose `SECRET` the band covers. Until the lane's
-    /// third review `/GS0` met the empty budget and went unnamed, and a use
-    /// its box removed was never named `UnboundedProcedure`, so the covered
-    /// text stayed with `warnings: []`. Now the group is named, and so is
-    /// the font: what `/Fm9` draws past where the budget stopped it was
-    /// measured against nothing, and is in no group named for it.
+    /// A use its own box removed, whose procedure draws `/Fm9` — which recurses
+    /// until the budget is gone — and then sets `/GS0`, whose `SECRET` the band
+    /// covers. The group is named, and so is the font: what `/Fm9` draws past
+    /// where the budget stopped it was measured against nothing, and is in no
+    /// group named for it.
     #[test]
     fn a_covered_use_whose_measurement_ran_out_says_so() {
         let procedure = "1000 0 d0 q 100 0 0 100 0 0 cm /Fm9 Do Q 100 0 0 100 0 0 cm /GS0 gs";
@@ -10749,12 +10672,10 @@ mod patterns_and_masks {
         );
     }
 
-    /// The reviewer's nit: `B`'s own `X` decides the use, and then it draws
-    /// `/Fm8`, a form whose own `/ExtGState` sets `/GS0`, whose `SECRET` the
-    /// band covers. Until the lane's third review a form after the answer
-    /// was skipped, so a group set inside one was named only when nothing
-    /// earlier in the procedure had decided the use. A form, and a glyph's
-    /// procedure, is followed after the answer now, to name what it sets.
+    /// `B`'s own `X` decides the use, and then it draws `/Fm8`, a form whose own
+    /// `/ExtGState` sets `/GS0`, whose `SECRET` the band covers. A form, and a
+    /// glyph's procedure, is followed after the answer as well, to name what it
+    /// sets.
     #[test]
     fn what_a_form_or_a_glyph_drawn_after_the_answer_paints_with_is_named() {
         let procedure = "1000 0 d0 100 0 0 100 0 0 cm BT /F0 10 Tf 140 15 Td (X) Tj ET /Fm8 Do";
@@ -10780,8 +10701,6 @@ mod patterns_and_masks {
         // way: `A`, at about (10, 10), clear of the band, whose procedure
         // fills its em with `/P0` — the cell is named, as one a procedure
         // paints with is (`what_a_glyph_procedure_paints_with_is_named`).
-        // Until the lane's third review the glyph was never measured once
-        // the `X` had decided the use, and nothing was named.
         let procedure = "1000 0 d0 100 0 0 100 0 0 cm BT /F0 10 Tf 140 15 Td (X) Tj ET \
                          BT /T3 1 Tf 0 0 Td (A) Tj ET";
         let bytes = with_procedure("BT /T3 10 Tf 10 10 Td (B) Tj ET", procedure, "", "");
@@ -10826,7 +10745,7 @@ mod patterns_and_masks {
     }
 }
 
-/// Ruling 1 over everything a redaction now reads: annotation appearances
+/// Ruling 1 over everything a redaction reads: annotation appearances
 /// and their states, Type 3 glyph procedures that show text, draw a form or
 /// paint with a pattern, forms drawn twice and on a second page, tiling
 /// patterns and soft masks — in one small file, put through deterministic
