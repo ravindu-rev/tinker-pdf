@@ -356,7 +356,7 @@ pub(crate) fn update_section_reserving(
     // second string, so a reader can tell two revisions of one document from
     // two documents. Derived from the objects this revision actually writes,
     // which is what makes it move at all.
-    let mut trailer = with_identifier(trailer, changed, names, None);
+    let mut trailer = with_identifier(trailer, changed, names, None, plan.lookup);
     // The *changed* set's highest number is not the file's. Writing it
     // unqualified clobbered the correct value the caller passes in, and a
     // conforming reader must then ignore every object above it — including

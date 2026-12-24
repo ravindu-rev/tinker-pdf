@@ -39,6 +39,7 @@ mod undo;
 mod update;
 mod xref;
 
+use chain::Lookup;
 pub(crate) use chain::{Clear, Enclosing};
 pub(crate) use coding::Codings;
 pub use coding::{Coder, StreamCoding};
@@ -486,11 +487,16 @@ impl ObjectSet {
 /// source's identifier is lost, which is a real cost and the smaller one; 14.4
 /// suggests a derivation rather than requiring one, and Table 15 requires only
 /// that the two strings be there.
+///
+/// The array may be an object of its own in the source, and so may its strings,
+/// which `lookup` finds; Table 15 has them direct in a file that is encrypted,
+/// and they are in every one that is written.
 fn with_identifier(
     trailer: &Dict,
     objects: &ObjectSet,
     names: &NameTable,
     entropy: Option<&[u8; 48]>,
+    lookup: &dyn Lookup,
 ) -> Dict {
     let mut hasher = tinker_pdf_crypto::sha2::Sha256::new();
     let mut scratch = Vec::new();
@@ -511,13 +517,15 @@ fn with_identifier(
     let digest = hasher.finish();
     let derived = PdfString::hex(digest.get(..16).unwrap_or_default().to_vec());
 
-    let inherited = trailer
-        .get_array(Name::ID)
-        .and_then(<[Object]>::first)
-        .and_then(Object::as_string)
+    let stated = trailer.get(Name::ID).map(|stated| lookup.look(stated));
+    let first = stated
+        .as_ref()
+        .and_then(|stated| stated.as_array()?.first());
+    let inherited = first
+        .and_then(|first| lookup.look(first).as_string().cloned())
         .filter(|first| !first.bytes.is_empty());
     let permanent = match (inherited, entropy) {
-        (Some(first), None) => first.clone(),
+        (Some(first), None) => first,
         _ => derived.clone(),
     };
 
@@ -564,6 +572,7 @@ pub(crate) fn rewrite_sealed(
         objects,
         names,
         sealing.map(Sealing::identifier_entropy),
+        objects,
     );
     // 7.5.6: a rewrite is one revision, so it has no earlier section to chain
     // to. Both keys arrive from the *source* document's trailer — every file
@@ -842,6 +851,44 @@ mod tests {
 
     fn names() -> NameTable {
         NameTable::new()
+    }
+
+    /// The file's permanent identifier stays the document's where the document
+    /// has it by reference, whole or a string of it (7.5.5, Table 15): in a
+    /// rewrite and in an update, which write it where it belongs.
+    #[test]
+    fn an_identifier_that_is_an_object_of_its_own_is_kept() {
+        let table = names();
+        let first = b"\x01\x02\x03";
+        let string = |bytes: &[u8]| Object::String(PdfString::literal(bytes.to_vec()));
+        let at = |num| Object::Ref(ObjRef::new(num, 0));
+        for id in [
+            at(3),
+            Object::Array(vec![at(4), string(b"second")]),
+            Object::Array(vec![string(first), string(b"second")]),
+        ] {
+            let mut objects = ObjectSet::new();
+            let catalog = [(Name::TYPE, Object::Name(table.intern(b"Catalog")))];
+            objects.insert(1, Object::Dict(catalog.into_iter().collect()));
+            objects.insert(3, Object::Array(vec![at(4), at(4)]));
+            objects.insert(4, string(first));
+            let mut trailer = Dict::new();
+            trailer.insert(Name::ROOT, at(1));
+            trailer.insert(Name::ID, id);
+
+            let whole = rewrite(&objects, &trailer, &WriteOptions::default(), &table);
+            let mut changed = objects.clone();
+            changed.insert(1, Object::Dict(Dict::new()));
+            let updated = incremental_update(&whole, &changed, &trailer, 0, &table, false, None);
+            for written in [whole, updated] {
+                let doc = crate::CosDocument::open(written).expect("it opens");
+                let stated = doc.trailer().get_array(Name::ID).expect("two strings");
+                let strings: Vec<_> = stated.iter().filter_map(Object::as_string).collect();
+                assert_eq!(strings.len(), 2);
+                assert_eq!(strings[0].bytes, first);
+                assert_ne!(strings[1].bytes, b"second", "the second is of the revision");
+            }
+        }
     }
 
     /// **A file whose objects are spelled compactly is never longer, though the
