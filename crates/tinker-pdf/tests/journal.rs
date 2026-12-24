@@ -1,0 +1,490 @@
+//! The engine's passes over an editor in its journal (`docs/features/editing.md`, *Undoing
+//! and doing again*): each is one entry, however many operations it is made of, and is
+//! undone and done again whole.
+//!
+//! What an entry restores is held for every operation of the editor by itself in
+//! `crates/tinker-pdf-cos/tests/journal.rs`. The passes are made of those, so what is held
+//! here is that each is one of them: over some of every kind, and by the sources over all.
+
+mod epub_support;
+mod pagination_support;
+mod render_support;
+mod written_support;
+
+use std::path::{Path, PathBuf};
+
+use pagination_support::{band, pages, report, style, DATE};
+use tinker_pdf::content_filter::{self, ContentEdits, ContentFilter, ContentOperation};
+use tinker_pdf::form_actions;
+use tinker_pdf::form_data::{self, FormData};
+use tinker_pdf::geometry::{self, Bleed, BoxExtent, Insets, PaperSize, Resize};
+use tinker_pdf::overlay::{Overlay, PageMap};
+use tinker_pdf::page_objects::{self, Edit};
+use tinker_pdf::pagination::{BatesCounter, HeaderFooter, Parity, Tokens};
+use tinker_pdf::recolour::{self, DeviceSpace, RecolourOptions};
+use tinker_pdf::review::{self, State};
+use tinker_pdf::thumbnails::{self, ThumbnailOptions};
+use tinker_pdf::toc::TableOfContents;
+use tinker_pdf::typeset::{SetText, TextStyle};
+use tinker_pdf::watermark::{Watermark, WatermarkSource};
+use tinker_pdf::{
+    annotate, bates, clean, outline_text, redact, trim, write, Annotation, DestKind, Document,
+    DocumentBuilder, DocumentEditor, FieldKind, FieldValue, Merge, MergeOptions, OutlineEntry,
+    PageBoundary, Rect, SaveOptions, StampPlacement, Stamps, Target, WriteMode, WriteOptions,
+};
+
+/// A pass over a document that changes something.
+struct Row {
+    /// What its entry in the journal is called.
+    name: &'static str,
+    document: fn() -> Document,
+    /// What has to be done before it.
+    before: fn(&mut DocumentEditor),
+    run: fn(&Document, &mut DocumentEditor),
+}
+
+fn row(name: &'static str, run: fn(&Document, &mut DocumentEditor)) -> Row {
+    after(name, |_| {}, run)
+}
+
+fn after(
+    name: &'static str,
+    before: fn(&mut DocumentEditor),
+    run: fn(&Document, &mut DocumentEditor),
+) -> Row {
+    Row {
+        name,
+        document: || report("a report", 3, false),
+        before,
+        run,
+    }
+}
+
+const PAGES: [u32; 3] = [0, 1, 2];
+const RECT: Rect = Rect {
+    x0: 90.0,
+    y0: 140.0,
+    x1: 170.0,
+    y1: 215.0,
+};
+
+fn square() -> Annotation {
+    Annotation::square((20.0, 20.0, 80.0, 60.0))
+}
+
+fn noted(editor: &mut DocumentEditor) {
+    annotate::add(editor, 0, &square()).expect("a square");
+}
+
+fn numbered() -> HeaderFooter {
+    let mut texts = HeaderFooter::new(Tokens::new(DATE));
+    texts.header = band("Report", "", "{page}");
+    texts
+}
+
+fn headed(editor: &mut DocumentEditor) {
+    numbered().add(editor, &style()).expect("a header");
+}
+
+fn marked(editor: &mut DocumentEditor) {
+    let style = style();
+    let text = WatermarkSource::Text {
+        text: "Draft",
+        style: &style,
+        color: None,
+    };
+    let added = Watermark::new(DATE).add(editor, text);
+    added.expect("a watermark");
+}
+
+fn outlined(editor: &mut DocumentEditor) {
+    let entry = OutlineEntry {
+        title: "The first page".to_owned(),
+        target: Some(Target::Page {
+            index: 0,
+            view: DestKind::Fit,
+        }),
+        ..OutlineEntry::default()
+    };
+    assert!(editor.set_outline(&[entry]));
+}
+
+fn form() -> Document {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/form-fields.pdf");
+    Document::open(std::fs::read(path).expect("the fixture")).expect("it opens")
+}
+
+/// A document whose one page is set in a face that is embedded whole.
+fn whole_face() -> Document {
+    let mut builder = DocumentBuilder::new();
+    builder.set_language("en");
+    builder.set_subset_fonts(false);
+    let mut page = builder.begin_page(200.0, 100.0);
+    let style: TextStyle = style();
+    let set = builder.set_text(&mut page, &style, 20.0, 50.0, "set");
+    assert!(set.is_some());
+    builder.push_page(page);
+    written_support::authored("a face embedded whole", builder.finish())
+}
+
+/// Takes every `re` out of what it reads.
+struct NoBoxes;
+
+impl ContentFilter for NoBoxes {
+    fn operation(&mut self, operation: &ContentOperation<'_>, edits: &mut ContentEdits<'_>) {
+        if operation.operator() == b"re" {
+            edits.remove();
+        }
+    }
+}
+
+fn passes() -> Vec<Row> {
+    vec![
+        row("annotate::add", |_, editor| noted(editor)),
+        after("annotate::update", noted, |_, editor| {
+            let of = annotate::reference_of(editor, 0, 0).expect("the square");
+            let mut square = square();
+            square.contents = Some("another".to_owned());
+            annotate::update(editor, of, &square).expect("a square");
+        }),
+        after("annotate::remove", noted, |_, editor| {
+            let of = annotate::reference_of(editor, 0, 0).expect("the square");
+            annotate::remove(editor, of).expect("a square");
+        }),
+        after("review::set_state", noted, |_, editor| {
+            let of = annotate::reference_of(editor, 0, 0).expect("the square");
+            let set = review::set_state(editor, of, "Ada", State::Accepted, DATE);
+            set.expect("it is a comment");
+        }),
+        after("review::Summary::insert", noted, |_, editor| {
+            let summary = review::Summary::new(&style());
+            summary.insert(editor, 0).expect("its pages");
+        }),
+        row("bates::BatesNumbering::number", |_, editor| {
+            let mut numbering = bates::BatesNumbering::new(BatesCounter::default(), DATE);
+            numbering.number(editor, &style()).expect("numbers");
+        }),
+        row("pagination::HeaderFooter::add", |_, editor| headed(editor)),
+        after(
+            "pagination::RecordedHeaderFooter::replace",
+            headed,
+            |_, editor| {
+                let had = HeaderFooter::recorded(editor).remove(0);
+                let mut texts = numbered();
+                texts.tokens.pages = pages(2, None, Parity::All);
+                had.replace(editor, &texts, &style()).expect("a header");
+            },
+        ),
+        after(
+            "pagination::RecordedHeaderFooter::remove",
+            headed,
+            |_, editor| {
+                HeaderFooter::recorded(editor).remove(0).remove(editor);
+            },
+        ),
+        row("watermark::Watermark::add", |_, editor| marked(editor)),
+        after(
+            "watermark::RecordedWatermark::remove",
+            marked,
+            |_, editor| {
+                Watermark::recorded(editor).remove(0).remove(editor);
+            },
+        ),
+        row("geometry::set_boxes", |_, editor| {
+            let extent = BoxExtent::At([10.0, 10.0, 290.0, 390.0]);
+            let set = geometry::set_boxes(editor, &PAGES, PageBoundary::CropBox, extent);
+            set.expect("boxes");
+        }),
+        after(
+            "geometry::normalise_origins",
+            |editor| {
+                let boundary = PageBoundary::MediaBox;
+                assert!(editor.set_page_boundary(0, boundary, 10.0, 10.0, 290.0, 390.0));
+            },
+            |_, editor| {
+                geometry::normalise_origins(editor, &PAGES).expect("origins");
+            },
+        ),
+        row("geometry::scale", |_, editor| {
+            geometry::scale(editor, &PAGES, 0.5).expect("smaller pages");
+        }),
+        row("geometry::resize", |_, editor| {
+            let to = Resize::to(PaperSize::A4);
+            geometry::resize(editor, &PAGES, &to).expect("other paper");
+        }),
+        row("geometry::add_margins", |_, editor| {
+            geometry::add_margins(editor, &PAGES, Insets::all(9.0)).expect("margins");
+        }),
+        row("geometry::add_bleed", |_, editor| {
+            let added = geometry::add_bleed(editor, &PAGES, Insets::all(9.0), Bleed::Drawn);
+            added.expect("a bleed");
+        }),
+        after(
+            "geometry::flatten_rotation",
+            |editor| assert!(editor.rotate_page(1, 90)),
+            |_, editor| {
+                geometry::flatten_rotation(editor, &PAGES).expect("upright pages");
+            },
+        ),
+        row("clean::apply", |_, editor| {
+            let _ = clean::apply(editor, &clean::CleanOptions::default());
+        }),
+        row("recolour::apply", |_, editor| {
+            let gray = RecolourOptions::to(DeviceSpace::Cmyk);
+            recolour::apply(editor, &gray).expect("another space");
+        }),
+        row("redact::apply", |_, editor| {
+            let area = redact::Redaction {
+                area: RECT,
+                mark: true,
+            };
+            assert!(redact::apply(editor, 0, &[area]).is_some());
+        }),
+        row("redact::apply_with", |_, editor| {
+            let area = redact::Redaction {
+                area: RECT,
+                mark: false,
+            };
+            let options = redact::RedactionOptions::default();
+            assert!(redact::apply_with(editor, 0, &[area], &options).is_some());
+        }),
+        row("trim::apply", |_, editor| {
+            trim::apply(editor, &trim::TrimOptions::without(RECT)).expect("a trim");
+        }),
+        Row {
+            document: whole_face,
+            ..row("outline_text::apply", |_, editor| {
+                let options = outline_text::OutlineOptions::default();
+                outline_text::apply(editor, &options).expect("outlines");
+            })
+        },
+        row("thumbnails::embed", |document, editor| {
+            let options = ThumbnailOptions {
+                longest: 16,
+                gray: true,
+            };
+            let drawn = thumbnails::embed(document, editor, &PAGES, &options);
+            drawn.expect("pictures");
+        }),
+        row("overlay::Overlay::lay", |_, editor| {
+            let source = report("what is laid over it", 1, false);
+            let laid = Overlay::over(PageMap::default()).lay(editor, &source);
+            laid.expect("it is laid");
+        }),
+        row("merge::Merge", |document, editor| {
+            let mut merge = Merge::new(editor, MergeOptions::default());
+            merge.append(document, "again").expect("it is put in");
+            merge.append(document, "and again").expect("it is put in");
+            let _ = merge.finish();
+        }),
+        after("toc::TableOfContents::insert", outlined, |_, editor| {
+            let contents = TableOfContents::new(&style());
+            contents.insert(editor, 0).expect("a table");
+        }),
+        Row {
+            document: form,
+            ..row("form_data::apply", |document, editor| {
+                let mut data = FormData::from_fields(&document.form_fields());
+                for field in &mut data.fields {
+                    if let FieldValue::Text(text) = &mut field.value {
+                        text.push_str(" and more");
+                    }
+                }
+                form_data::apply(editor, &data).expect("it is filled in");
+            })
+        },
+        Row {
+            document: form,
+            ..row("form_actions::import_data", |document, editor| {
+                let fields = document.form_fields();
+                let text = fields.iter().find(|field| field.kind == FieldKind::Text);
+                let text = text.expect("a text field");
+                let file = format!(
+                    "%FDF-1.2\n1 0 obj << /FDF << /Fields [<< /T ({}) /V (another) >>] >> >> \
+                     endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n",
+                    text.name
+                );
+                let done = form_actions::import_data(editor, file.as_bytes());
+                assert_eq!(done.expect("it is read").filled.len(), 1);
+            })
+        },
+        row("content_filter::page", |_, editor| {
+            content_filter::page(editor, 0, &mut NoBoxes).expect("it is read");
+        }),
+        row("content_filter::Pass", |_, editor| {
+            let mut pass = content_filter::Pass::new(editor);
+            for page in PAGES {
+                pass.page(page, &mut NoBoxes).expect("it is read");
+            }
+        }),
+        row("page_objects::apply", |_, editor| {
+            let page = page_objects::read(editor, 0).expect("a page");
+            let edits = [Edit::Remove { object: 0.into() }];
+            page_objects::apply(editor, &page, &edits).expect("one is gone");
+        }),
+        row("stamps::Stamps::apply", |_, editor| {
+            let mut stamps = Stamps::new(editor).expect("it is read");
+            for page in PAGES {
+                assert!(stamps.draw(page, StampPlacement::Over, |_, page| {
+                    page.fill_rect(5.0, 5.0, 9.0, 9.0, 0.5);
+                }));
+            }
+            assert!(stamps.apply(editor));
+        }),
+        Row {
+            document: whole_face,
+            ..row("write::save", |_, editor| {
+                let _ = write::save(editor, &SaveOptions::default());
+            })
+        },
+    ]
+}
+
+/// What an editor writes of the state it is in: an update of the file, and a rewrite of it.
+fn saves(editor: &DocumentEditor) -> [Vec<u8>; 2] {
+    [WriteMode::Incremental, WriteMode::Rewrite].map(|mode| {
+        editor.save(&WriteOptions {
+            mode,
+            ..WriteOptions::default()
+        })
+    })
+}
+
+/// Each pass is one entry by its name: undone, the document is what it was, and done again,
+/// what the pass made of it.
+#[test]
+fn a_pass_is_one_entry_and_is_undone_whole() {
+    for row in passes() {
+        let Row {
+            name,
+            document,
+            before,
+            run,
+        } = row;
+        let document = document();
+        let mut editor = document.editor();
+        before(&mut editor);
+        editor.keep_journal();
+        let was = saves(&editor);
+        run(&document, &mut editor);
+        let is = saves(&editor);
+        assert!(was != is, "{name} changed nothing");
+        for save in &is {
+            written_support::rewritten(name, document.cos().bytes(), save);
+        }
+        assert_eq!(editor.undo().as_deref(), Some(name));
+        assert!(saves(&editor) == was, "{name}, undone");
+        assert_eq!(editor.undo(), None, "{name} is one entry");
+        assert_eq!(editor.redo().as_deref(), Some(name));
+        assert!(saves(&editor) == is, "{name}, done again");
+        assert_eq!(editor.redo(), None, "{name} is one entry");
+    }
+}
+
+/// A merge that is not finished is no entry, and neither is one that puts in nothing.
+#[test]
+fn a_merge_that_is_dropped_is_no_entry() {
+    let document = report("a report", 2, false);
+    let mut editor = document.editor();
+    editor.keep_journal();
+    let was = saves(&editor);
+    let mut merge = Merge::new(&mut editor, MergeOptions::default());
+    merge.append(&document, "again").expect("it is put in");
+    drop(merge);
+    assert!(saves(&editor) == was);
+    assert_eq!(editor.undo(), None);
+    let _ = Merge::new(&mut editor, MergeOptions::default()).finish();
+    assert_eq!(editor.undo(), None);
+}
+
+/// What is entered by the value that holds the editor: a merge and a pass, for as long as
+/// they last.
+const HOLDERS: [&str; 2] = ["content_filter::Pass::new", "merge::Merge::new"];
+
+/// The public functions in `source`, a file of the module `module`, that take an editor to
+/// change it, each with whether the first thing it does is to begin an entry of its name.
+fn changing(module: &str, source: &str) -> Vec<(String, bool)> {
+    let lines: Vec<&str> = source.lines().collect();
+    let (mut of, mut in_tests) = (None, false);
+    let mut found = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        if *line == "}" {
+            (of, in_tests) = (None, false);
+        } else if line.starts_with("impl") && !line.ends_with('}') {
+            let named = line.trim_start_matches(|c: char| c != ' ').trim_start();
+            of = named.split(['<', ' ']).next();
+        } else if *line == "#[cfg(test)]" {
+            in_tests = lines.get(at + 1).is_some_and(|next| next.ends_with('{'));
+        }
+        let Some(rest) = line.trim_start().strip_prefix("pub fn ") else {
+            continue;
+        };
+        let opens = |line: &&str| line.ends_with('{');
+        let body = at + lines[at..].iter().position(opens).expect("it has a body") + 1;
+        if in_tests || !lines[at..body].concat().contains("mut DocumentEditor") {
+            continue;
+        }
+        let name = rest.split(['(', '<']).next();
+        let path = [Some(module), of, name].into_iter().flatten();
+        let name = path.collect::<Vec<_>>().join("::");
+        let entry = format!("let _entry = editor.enter(\"{name}\");");
+        found.push((name, lines[body].trim() == entry));
+    }
+    found
+}
+
+fn sources(under: &Path, found: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(under).expect("the sources are there") {
+        let path = entry.expect("an entry").path();
+        if path.is_dir() {
+            sources(&path, found);
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            found.push(path);
+        }
+    }
+}
+
+/// Every public function of this crate that takes an editor to change it begins an entry by
+/// its own name, so a pass that is added is one entry too. What is not says here what it
+/// needs.
+#[test]
+fn every_pass_begins_its_entry() {
+    let under = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    sources(&under, &mut files);
+    let (mut entries, mut others) = (Vec::new(), Vec::new());
+    for file in files {
+        let source = std::fs::read_to_string(&file).expect("it is read");
+        let within = file.strip_prefix(&under).expect("it is in there");
+        let module = within.iter().next().and_then(|first| first.to_str());
+        let module = module.expect("a name").trim_end_matches(".rs");
+        for (name, is_entry) in changing(module, &source) {
+            match is_entry {
+                true => entries.push(name),
+                false => others.push(name),
+            }
+        }
+    }
+    for holder in HOLDERS {
+        assert!(
+            others.iter().any(|name| name == holder),
+            "{holder} is not there"
+        );
+    }
+    others.retain(|name| !HOLDERS.contains(&name.as_str()));
+    let others = others.join(", ");
+    assert!(
+        others.is_empty(),
+        "no entry of the journal: {others}. The body of each public function that takes an \
+         editor to change it begins with `let _entry = editor.enter(\"its::path\");`, the path \
+         it is named by here, so that whatever it does is one entry. One that makes a value \
+         which holds the editor, and is entered for as long as that lasts, is named in \
+         `HOLDERS` in this file instead"
+    );
+    assert!(entries.len() > 50, "{entries:?}");
+    for row in passes() {
+        let is_holder = HOLDERS.contains(&format!("{}::new", row.name).as_str());
+        let is_there = entries.iter().any(|name| name == row.name);
+        assert!(is_holder || is_there, "{} is no function", row.name);
+    }
+}

@@ -144,6 +144,7 @@ pub fn edit_paragraphs(
     edits: &[ParagraphEdit],
     faces: &[FontMetrics],
 ) -> Result<Edited, EditError> {
+    let _entry = editor.enter("page_objects::edit_paragraphs");
     let planned = |known: &Known, editor: &DocumentEditor| planned(page, edits, known, editor);
     let (applied, warnings, ()) = applied(editor, page, faces, planned)?;
     Ok(Edited { applied, warnings })

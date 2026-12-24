@@ -246,6 +246,7 @@ impl DocumentEditor {
     /// where the difference matters; it applies what can be applied and names
     /// what could not.
     pub fn set_field_value(&mut self, name: &str, value: &str) -> bool {
+        let _entry = self.enter("set_field_value");
         self.transaction(|tx| match tx.fill_field(name, value) {
             Ok(skipped) if skipped.is_empty() => Ok(()),
             _ => Err(()),
@@ -277,6 +278,7 @@ impl DocumentEditor {
     ///   `skipped.is_empty()`, or uses [`DocumentEditor::set_field_value`],
     ///   which does exactly that.
     pub fn fill_field(&mut self, name: &str, value: &str) -> Result<Vec<SkippedWidget>, FillError> {
+        let _entry = self.enter("fill_field");
         self.write_field(name, value, Writer::User)
     }
 
@@ -311,6 +313,7 @@ impl DocumentEditor {
         field: &form::Field,
         given: &Given<'_>,
     ) -> Result<Vec<SkippedWidget>, FillError> {
+        let _entry = self.enter("give");
         self.write_given(field, given, Writer::User)
     }
 
@@ -443,6 +446,7 @@ impl DocumentEditor {
         value: &str,
         rich: &str,
     ) -> Result<Vec<SkippedWidget>, FillError> {
+        let _entry = self.enter("fill_rich_text");
         let field = self.fields().into_iter().find(|field| field.name == name);
         let field = field.ok_or(FillError::NoSuchField)?;
         if field.kind != form::FieldKind::Text || field.flags & flags::RICH_TEXT == 0 {
@@ -492,6 +496,7 @@ impl DocumentEditor {
         name: &str,
         options: &[usize],
     ) -> Result<Vec<SkippedWidget>, FillError> {
+        let _entry = self.enter("select_options");
         let field = self.fields().into_iter().find(|field| field.name == name);
         self.select_in(&field.ok_or(FillError::NoSuchField)?, options)
     }
@@ -663,6 +668,7 @@ impl DocumentEditor {
         &mut self,
         values: &[(&str, &str)],
     ) -> Result<Vec<SkippedWidget>, FillRejection> {
+        let _entry = self.enter("set_field_values");
         self.write_fields(values, Writer::User)
     }
 
@@ -683,6 +689,7 @@ impl DocumentEditor {
         &mut self,
         values: &[(&str, &str)],
     ) -> Result<Vec<SkippedWidget>, FillRejection> {
+        let _entry = self.enter("set_calculated_values");
         self.write_fields(values, Writer::Calculation)
     }
 
@@ -704,6 +711,7 @@ impl DocumentEditor {
         values: &[(&str, V)],
         given: impl Fn(&DocumentEditor, &form::Field, V) -> Result<Given<'v>, FillError>,
     ) -> Result<Vec<SkippedWidget>, FillRejection> {
+        let _entry = self.enter("give_all");
         self.write_all(values, Writer::User, given)
     }
 
@@ -762,6 +770,7 @@ impl DocumentEditor {
     /// Any script that cannot be run refuses the **whole** pass, and nothing
     /// is written.
     pub fn recalculate(&mut self) -> Result<crate::calc::Recalculation, crate::calc::CalcError> {
+        let _entry = self.enter("recalculate");
         crate::calc::recalculate(self)
     }
 
@@ -776,6 +785,7 @@ impl DocumentEditor {
         &mut self,
         policy: crate::script::ScriptPolicy,
     ) -> Result<crate::calc::Recalculation, crate::calc::CalcError> {
+        let _entry = self.enter("recalculate_under");
         crate::calc::recalculate_under(self, policy)
     }
 
@@ -850,6 +860,7 @@ impl DocumentEditor {
     /// All of the field's widgets or none: a box that shows ticked on one page
     /// and clear on another is worse than one that refuses to be ticked.
     pub fn set_checkbox(&mut self, name: &str, on: bool) -> bool {
+        let _entry = self.enter("set_checkbox");
         self.transaction(|tx| {
             let Some(field) = tx
                 .fields()
@@ -904,6 +915,7 @@ impl DocumentEditor {
     ///
     /// So this is all of the group's widgets or none of them.
     pub fn select_radio(&mut self, name: &str, option: &str) -> bool {
+        let _entry = self.enter("select_radio");
         self.transaction(|tx| {
             let Some(field) = tx
                 .fields()
@@ -947,6 +959,7 @@ impl DocumentEditor {
     /// Restores every field to its default value (12.7.5.3): [`DocumentEditor::reset_fields`]
     /// for all of them.
     pub fn reset_form(&mut self) -> Vec<SkippedWidget> {
+        let _entry = self.enter("reset_form");
         self.reset_fields(&FieldSelection::All)
     }
 
@@ -970,6 +983,7 @@ impl DocumentEditor {
     /// and of a field whose `/FT` is no type of 12.7.4 there is no telling. A
     /// signature that is there goes, and what shows it goes with it.
     pub fn reset_fields(&mut self, fields: &FieldSelection) -> Vec<SkippedWidget> {
+        let _entry = self.enter("reset_fields");
         self.reset(fields).skipped
     }
 
@@ -1979,6 +1993,7 @@ impl DocumentEditor {
     ///
     /// [`AddFieldError`], and then nothing was written.
     pub fn add_field(&mut self, spec: &NewField) -> Result<ObjRef, AddFieldError> {
+        let _entry = self.enter("add_field");
         self.transaction(|tx| tx.create_field(spec, &mut NamesInUse::default()))
     }
 
@@ -1989,6 +2004,7 @@ impl DocumentEditor {
     ///
     /// [`AddFieldRejection`] for the first that is refused, and then nothing was written.
     pub fn add_fields(&mut self, specs: &[NewField]) -> Result<Vec<ObjRef>, AddFieldRejection> {
+        let _entry = self.enter("add_fields");
         self.transaction(|tx| {
             let mut names = NamesInUse::default();
             let created = specs.iter().map(|spec| {

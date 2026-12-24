@@ -362,6 +362,7 @@ impl DocumentEditor {
     /// An `/Extensions` that is an object of its own is written back to that
     /// object; one written in the catalog stays in it.
     pub fn declare_extension(&mut self, extension: &DeveloperExtension) -> bool {
+        let _entry = self.enter("declare_extension");
         let key = self.intern(b"Extensions");
         let Some(catalog) = self.catalog() else {
             return false;

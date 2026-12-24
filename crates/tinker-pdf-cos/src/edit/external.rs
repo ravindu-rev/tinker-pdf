@@ -92,6 +92,7 @@ impl DocumentEditor {
     ///
     /// [`InternaliseError`], and then nothing was written.
     pub fn internalise_stream(&mut self, r: ObjRef, data: Vec<u8>) -> Result<(), InternaliseError> {
+        let _entry = self.enter("internalise_stream");
         let dict = self.internalised(r)?;
         self.put_stream_stated(r, StreamData { dict, data });
         Ok(())

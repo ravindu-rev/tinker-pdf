@@ -15,7 +15,6 @@
 //! operation added later is a new file rather than a longer one.
 
 use std::any::Any;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -43,6 +42,7 @@ mod flatten;
 mod forms;
 mod graft;
 mod intents;
+mod journal;
 mod layers;
 mod looks;
 mod metadata;
@@ -56,6 +56,7 @@ mod removed;
 mod renamed;
 mod sanitise;
 mod save;
+mod shared;
 mod signing;
 mod space;
 mod stamp;
@@ -85,12 +86,15 @@ pub use external::InternaliseError;
 pub use files::{AttachError, Detached, EmbeddedFile};
 pub use flatten::{FlattenPolicy, FlattenUsage, Flattened, KeptAnnotation, WhyKept};
 pub use graft::GraftMap;
+#[doc(hidden)]
+pub use journal::Entered;
 pub use layers::{LayerUsage, PageElement, PrintElement};
 pub use metadata::MetadataSync;
 pub use paths::{EntryHolder, ObjectPath, ObjectPathError, PathStep};
 pub use pictures::PageDrawing;
 pub use sanitise::{DeletedObject, Removal, RemovedEntry, Sanitise, SanitiseReport};
 pub use save::SaveRefusal;
+use shared::{Overlay, Shared, SharedSet};
 pub use space::PageLayout;
 #[doc(hidden)]
 pub use stamp::drawn_over;
@@ -116,10 +120,10 @@ pub(crate) fn without(dict: &Dict, key: Name) -> Dict {
 pub struct DocumentEditor {
     doc: Arc<CosDocument>,
     /// Objects this editor has replaced or added.
-    overlay: HashMap<u32, Written>,
+    overlay: Overlay,
     /// Objects deleted, which are written as null so references to them
     /// resolve to nothing rather than to stale data.
-    deleted: HashSet<u32>,
+    deleted: SharedSet,
     /// The next unused object number.
     ///
     /// **Restored by a rollback**, so an abandoned edit hands its numbers
@@ -147,13 +151,13 @@ pub struct DocumentEditor {
     /// to nothing -- is not obviously better and costs a file that grows.
     next: u32,
     /// The page order, as references, once it has been disturbed.
-    page_order: Option<Vec<ObjRef>>,
+    page_order: Option<Arc<Vec<ObjRef>>>,
     /// The pages [`DocumentEditor::delete_page`] and
     /// [`DocumentEditor::keep_pages`] took out of the page order, by their
     /// numbers: what else the document says of them a save leaves out
     /// ([`DocumentEditor::without_removed_pages`]), and they are here until
     /// one does or they are back in the order.
-    removed_pages: BTreeSet<u32>,
+    removed_pages: SharedSet,
     /// Whether a save leaves out what nothing in the document leads to
     /// ([`DocumentEditor::shed_loose`]).
     sheds_loose: bool,
@@ -163,7 +167,7 @@ pub struct DocumentEditor {
     /// Held here rather than in an [`crate::write::ObjectSet`] trailer hint,
     /// which only the cross-reference-stream path reads; the trailer a save
     /// hands the writer is the one thing all three paths share.
-    trailer: Dict,
+    trailer: Arc<Dict>,
     /// Whether anything was copied in from an encrypted document —
     /// [`DocumentEditor::import_page`], [`DocumentEditor::import_page_as_form`],
     /// or what [`DocumentEditor::note_encrypted_source`] says was — whose
@@ -172,12 +176,12 @@ pub struct DocumentEditor {
     encrypted_source: bool,
     /// The objects this editor wrote as copies of the document's own, each
     /// with the object it copies ([`DocumentEditor::record_copy`]).
-    copies: BTreeMap<u32, ObjRef>,
+    copies: Shared<ObjRef>,
     /// The objects this editor made through a [`GraftMap`], each with the map
     /// it was and the source's number for it: what holds a map to its word
     /// once a copy is deleted, or a rollback hands its number to something
     /// else.
-    grafted: HashMap<u32, (u64, u32)>,
+    grafted: Shared<(u64, u32)>,
     /// The objects this editor drew annotations' looks in, for a later look of the same
     /// annotation to be written over.
     drawings: looks::Drawings,
@@ -211,6 +215,10 @@ pub struct DocumentEditor {
     /// What a pass over this editor left for the next one ([`DocumentEditor::leave_note`]),
     /// and the revision of the state it is of, which is the only one it is handed out in.
     note: Option<(u64, Box<dyn Any + Send + Sync>)>,
+    /// What was done with this editor since it was asked to keep that
+    /// ([`DocumentEditor::keep_journal`]). Not of the state it is in, so a rollback leaves
+    /// it to say what became of what was rolled back.
+    journal: Option<Box<journal::Kept>>,
 }
 
 /// The next revision any editor's change makes: one count for them all, so
@@ -227,8 +235,9 @@ static REVISIONS: AtomicU64 = AtomicU64::new(1);
 /// work it counted was done; the revision, which a rollback advances as any
 /// change does; the faces [`DocumentEditor::set_stand_ins`] gave it, which are no
 /// edit; where it last found each annotation, which is looked at again before
-/// it is used; and what a pass noted for the next, which holds for one revision
-/// alone. A field added to the editor without being added here is a silent
+/// it is used; what a pass noted for the next, which holds for one revision
+/// alone; and the journal, whose entries are such states themselves. A field added
+/// to the editor without being added here is a silent
 /// hole in every transaction, which is why the two declarations sit next to each
 /// other.
 ///
@@ -246,22 +255,26 @@ static REVISIONS: AtomicU64 = AtomicU64::new(1);
 /// The fields stay private. A checkpoint is meaningful only to the editor it
 /// came from, and this crate does not promise which things an editor keeps.
 ///
+/// It holds with the editor, and with every other checkpoint, whatever none of
+/// them has written since: taking one copies nothing, and what is edited after
+/// it costs a checkpoint that is held the objects that are replaced.
+///
 /// Restoring a checkpoint into a *different* editor is not checked and not
 /// meaningful: object numbers are relative to the document, so the result is
 /// an overlay addressing objects of another file. Nothing panics -- ruling 1
 /// binds this crate -- and nothing else is promised.
 #[derive(Clone)]
 pub struct EditCheckpoint {
-    overlay: HashMap<u32, Written>,
-    deleted: HashSet<u32>,
+    overlay: Overlay,
+    deleted: SharedSet,
     next: u32,
-    page_order: Option<Vec<ObjRef>>,
-    removed_pages: BTreeSet<u32>,
+    page_order: Option<Arc<Vec<ObjRef>>>,
+    removed_pages: SharedSet,
     sheds_loose: bool,
-    trailer: Dict,
+    trailer: Arc<Dict>,
     encrypted_source: bool,
-    copies: BTreeMap<u32, ObjRef>,
-    grafted: HashMap<u32, (u64, u32)>,
+    copies: Shared<ObjRef>,
+    grafted: Shared<(u64, u32)>,
     drawings: looks::Drawings,
 }
 
@@ -291,16 +304,16 @@ impl DocumentEditor {
         let next = doc.max_object_number().saturating_add(1);
         DocumentEditor {
             doc,
-            overlay: HashMap::new(),
-            deleted: HashSet::new(),
+            overlay: Overlay::default(),
+            deleted: SharedSet::default(),
             next,
             page_order: None,
-            removed_pages: BTreeSet::new(),
+            removed_pages: SharedSet::default(),
             sheds_loose: false,
-            trailer: Dict::new(),
+            trailer: Arc::default(),
             encrypted_source: false,
-            copies: BTreeMap::new(),
-            grafted: HashMap::new(),
+            copies: Shared::default(),
+            grafted: Shared::default(),
             drawings: looks::Drawings::default(),
             whereabouts: threads::Whereabouts::default(),
             segments: Vec::new(),
@@ -309,6 +322,7 @@ impl DocumentEditor {
             left_out: None,
             stand_ins: None,
             note: None,
+            journal: None,
         }
     }
 
@@ -519,6 +533,7 @@ impl DocumentEditor {
 
     /// Allocates an unused object number.
     pub fn allocate(&mut self) -> ObjRef {
+        let _entry = self.enter("allocate");
         let r = self.upcoming();
         self.next = self.next.saturating_add(1);
         r
@@ -560,6 +575,7 @@ impl DocumentEditor {
     /// (`docs/features/bindings.md`).
     #[doc(hidden)]
     pub fn record_copy(&mut self, copy: ObjRef, source: ObjRef) {
+        let _entry = self.enter("record_copy");
         if copy.num != source.num {
             self.copies.insert(copy.num, source);
         }
@@ -579,7 +595,7 @@ impl DocumentEditor {
     pub fn copies(&self) -> Vec<(ObjRef, ObjRef)> {
         self.copies
             .iter()
-            .map(|(&copy, &source)| (ObjRef::new(copy, 0), source))
+            .map(|(copy, &source)| (ObjRef::new(copy, 0), source))
             .collect()
     }
 
@@ -618,9 +634,10 @@ impl DocumentEditor {
     /// Nesting works and means what it says: an inner rollback restores the
     /// inner start, an outer one restores the outer start.
     ///
-    /// The snapshot copies this editor's changes, not the document -- the
-    /// document is immutable and shared behind an `Arc`. So a transaction
-    /// costs what has been edited so far, never what is being edited.
+    /// The snapshot is of this editor's changes, not of the document -- the
+    /// document is immutable and shared behind an `Arc` -- and shares them with
+    /// the editor ([`EditCheckpoint`]). So a transaction costs what `body`
+    /// changes, never what has been edited so far or what is being edited.
     ///
     /// A **panic** out of `body` is not a rollback. Nothing in this crate
     /// panics on document bytes (ruling 1), so this only arises from a
@@ -630,11 +647,12 @@ impl DocumentEditor {
         &mut self,
         body: impl FnOnce(&mut DocumentEditor) -> Result<T, E>,
     ) -> Result<T, E> {
+        let _entry = self.enter("transaction");
         let saved = self.checkpoint();
         match body(self) {
             Ok(value) => Ok(value),
             Err(error) => {
-                self.restore(&saved);
+                self.put_back(&saved);
                 Err(error)
             }
         }
@@ -646,13 +664,14 @@ impl DocumentEditor {
     /// The closure-free half of [`DocumentEditor::transaction`], which is
     /// nothing but `checkpoint` -> body -> `restore` on `Err`. Taking one
     /// changes nothing about the editor, and holding one across any number of
-    /// further edits is fine -- it is a copy, not a borrow.
+    /// further edits is fine -- it is a value, not a borrow.
     ///
-    /// The copy is of *this editor's changes*, never of the document: the
-    /// document is immutable and shared behind an `Arc`. So a checkpoint
-    /// costs what has been edited so far, not what is being edited -- which
-    /// is why taking one per keystroke in a form is affordable and taking one
-    /// per page of a hundred-megabyte file is too.
+    /// It shares this editor's changes with it, and the document is immutable
+    /// and shared behind an `Arc`. So taking one costs neither what has been
+    /// edited so far nor what is being edited -- which is why taking one per
+    /// keystroke in a form is affordable and taking one per page of a
+    /// hundred-megabyte file is too -- and holding one costs what the edits
+    /// after it replace.
     ///
     /// See [`EditCheckpoint`] for why this is a value rather than an open
     /// transaction.
@@ -691,7 +710,19 @@ impl DocumentEditor {
     ///
     /// The checkpoint is borrowed rather than consumed, so one checkpoint can
     /// undo several attempts -- the retry loop a closure cannot express.
+    ///
+    /// In a journal ([`DocumentEditor::keep_journal`]) it takes back the entries since the
+    /// checkpoint, as a transaction that is rolled back leaves none.
     pub fn restore(&mut self, saved: &EditCheckpoint) {
+        let _entry = self.enter("restore");
+        self.put_back(saved);
+        if let Some(journal) = &mut self.journal {
+            journal.restored();
+        }
+    }
+
+    /// [`DocumentEditor::restore`], of which a journal is told nothing.
+    fn put_back(&mut self, saved: &EditCheckpoint) {
         self.changes();
         self.overlay = saved.overlay.clone();
         self.deleted = saved.deleted.clone();
@@ -725,6 +756,7 @@ impl DocumentEditor {
     /// ([`DocumentEditor::record_copy`]), stays the number the file states;
     /// any other is one an edit worked out, and is taken to six decimals.
     pub fn put(&mut self, r: ObjRef, object: Object) {
+        let _entry = self.enter("put");
         self.put_among(r, object, Vec::new());
     }
 
@@ -742,6 +774,7 @@ impl DocumentEditor {
     /// Replaces or adds a stream, the reals of its dictionary taken as
     /// [`DocumentEditor::put`] takes an object's.
     pub fn put_stream(&mut self, r: ObjRef, mut stream: StreamData) {
+        let _entry = self.enter("put_stream");
         let long = |found: &mut Vec<u64>| {
             for (_, value) in stream.dict.iter() {
                 write::long_reals(value, found);
@@ -765,6 +798,7 @@ impl DocumentEditor {
     /// reason.
     #[doc(hidden)]
     pub fn put_stated(&mut self, r: ObjRef, object: Object) {
+        let _entry = self.enter("put_stated");
         self.changes();
         self.deleted.remove(&r.num);
         self.overlay.insert(r.num, Written::Object(object));
@@ -775,6 +809,7 @@ impl DocumentEditor {
     /// [`DocumentEditor::put`].
     #[doc(hidden)]
     pub fn put_stream_stated(&mut self, r: ObjRef, stream: StreamData) {
+        let _entry = self.enter("put_stream_stated");
         self.changes();
         self.deleted.remove(&r.num);
         self.overlay.insert(r.num, Written::Stream(stream));
@@ -788,6 +823,7 @@ impl DocumentEditor {
     /// False, putting nothing, for a stream whose data cannot be read.
     #[doc(hidden)]
     pub fn put_dict_stated(&mut self, r: ObjRef, dict: Dict) -> bool {
+        let _entry = self.enter("put_dict_stated");
         match self.stored_data(r) {
             Ok(Some(data)) => self.put_stream_stated(r, StreamData { dict, data }),
             Ok(None) => self.put_stated(r, Object::Dict(dict)),
@@ -871,6 +907,7 @@ impl DocumentEditor {
     /// earlier revision is exactly the mistake that makes "deleted" content
     /// recoverable.
     pub fn delete(&mut self, r: ObjRef) {
+        let _entry = self.enter("delete");
         self.changes();
         self.overlay.remove(&r.num);
         self.deleted.insert(r.num);

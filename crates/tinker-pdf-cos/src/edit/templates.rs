@@ -168,6 +168,7 @@ impl DocumentEditor {
     /// # Errors
     /// [`SpawnError`], and then nothing was written.
     pub fn spawn_page(&mut self, name: &[u8], index: u32) -> Result<SpawnedPage, SpawnError> {
+        let _entry = self.enter("spawn_page");
         let pages = self.page_count();
         let templates = self.page_templates();
         let template = templates.iter().find(|template| template.name == name);

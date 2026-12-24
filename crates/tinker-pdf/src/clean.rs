@@ -113,6 +113,7 @@ pub struct CleanReport {
 ///
 /// Each stream is written where it is and once, for every page that draws it.
 pub fn apply(editor: &mut DocumentEditor, options: &CleanOptions) -> CleanReport {
+    let _entry = editor.enter("clean::apply");
     run(Pass::new(editor), options)
 }
 
@@ -143,6 +144,7 @@ pub fn page(
     index: u32,
     options: &CleanOptions,
 ) -> Option<CleanReport> {
+    let _entry = editor.enter("clean::page");
     let page = editor.page_ref(index)?;
     let cleaning = options.cleaning();
     let mut cleaned = CleanReport::default();

@@ -152,7 +152,7 @@ impl DocumentEditor {
     #[must_use]
     pub fn object_numbers(&self) -> Vec<u32> {
         let document = self.doc.xref().iter().map(|(num, _)| num);
-        let there = document.chain(self.overlay.keys().copied());
+        let there = document.chain(self.overlay.keys());
         let there = there.filter(|num| *num > 0 && !self.deleted.contains(num));
         crate::sort::set(there).into_iter().collect()
     }
@@ -209,6 +209,7 @@ impl DocumentEditor {
     ///
     /// Returns false, changing nothing, when there is no catalog to change.
     pub fn update_catalog(&mut self, change: impl FnOnce(&mut Dict)) -> bool {
+        let _entry = self.enter("update_catalog");
         let (Some(root), Some(mut catalog)) = (self.root(), self.catalog()) else {
             return false;
         };

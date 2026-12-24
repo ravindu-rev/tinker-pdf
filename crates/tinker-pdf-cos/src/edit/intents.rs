@@ -13,6 +13,7 @@ impl DocumentEditor {
     /// Returns false, having changed nothing, where `source` states none.
     #[doc(hidden)]
     pub fn take_output_intents(&mut self, source: &CosDocument) -> bool {
+        let _entry = self.enter("take_output_intents");
         const KEY: &[u8] = b"OutputIntents";
         let stated = source.catalog().and_then(|catalog| {
             let key = source.names_table().lookup(KEY)?;

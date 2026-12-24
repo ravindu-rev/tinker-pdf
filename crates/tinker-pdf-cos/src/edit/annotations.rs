@@ -33,6 +33,7 @@ impl DocumentEditor {
     /// ([`DocumentEditor::put`]); [`DocumentEditor::add_annotation_stated`] writes
     /// them as they are given.
     pub fn add_annotation(&mut self, page: u32, annotation: Dict) -> Option<ObjRef> {
+        let _entry = self.enter("add_annotation");
         self.added(page, annotation, None, Self::put)
     }
 
@@ -44,6 +45,7 @@ impl DocumentEditor {
     /// reason: the facade's comparison marks a page's changes with it.
     #[doc(hidden)]
     pub fn add_annotations(&mut self, page: u32, annotations: Vec<Dict>) -> Option<Vec<ObjRef>> {
+        let _entry = self.enter("add_annotations");
         self.added_together(page, annotations, Self::put)
     }
 
@@ -58,6 +60,7 @@ impl DocumentEditor {
         page: u32,
         annotations: Vec<Dict>,
     ) -> Option<Vec<ObjRef>> {
+        let _entry = self.enter("add_annotations_stated");
         self.added_together(page, annotations, Self::put_stated)
     }
 
@@ -94,6 +97,7 @@ impl DocumentEditor {
         annotation: Dict,
         turned: Option<Turned>,
     ) -> Option<ObjRef> {
+        let _entry = self.enter("add_annotation_stated");
         self.added(page, annotation, turned, Self::put_stated)
     }
 
@@ -127,6 +131,7 @@ impl DocumentEditor {
     /// annotation, a `/Rect` that is not one, an entry of the note that is
     /// malformed, and text the window's font has no character for.
     pub fn add_popup_window(&mut self, popup: ObjRef) -> Option<ObjRef> {
+        let _entry = self.enter("add_popup_window");
         let object = self.get(popup)?;
         let dict = object.as_dict()?;
         if subtype_of(self, dict).as_deref() != Some(b"Popup") {
@@ -156,6 +161,7 @@ impl DocumentEditor {
         annotation: Dict,
         image: ObjRef,
     ) -> Option<ObjRef> {
+        let _entry = self.enter("add_image_stamp");
         self.page_dict(page)?;
         let mut annotation = without(&annotation, self.intern(b"Name"));
         for (key, value) in [
@@ -242,6 +248,7 @@ impl DocumentEditor {
     /// given, a corner is not a finite number, or `uri` is empty or has a
     /// character no IRI has.
     pub fn add_uri_link(&mut self, page: u32, quads: &[[f64; 8]], uri: &str) -> Option<ObjRef> {
+        let _entry = self.enter("add_uri_link");
         self.page_ref(page)?;
         if quads.is_empty() || !quads.iter().flatten().all(|value| value.is_finite()) {
             return None;
@@ -293,6 +300,7 @@ impl DocumentEditor {
     /// that cannot be written or is nowhere: a page past the last, a name that none of
     /// the document's destinations has.
     pub fn set_link_target(&mut self, r: ObjRef, target: &Target) -> bool {
+        let _entry = self.enter("set_link_target");
         let Some((r, link)) = self.dictionary_at(r) else {
             return false;
         };

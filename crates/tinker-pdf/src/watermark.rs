@@ -303,6 +303,7 @@ impl Watermark {
         editor: &mut DocumentEditor,
         source: WatermarkSource<'_>,
     ) -> Result<Watermarked, WatermarkError> {
+        let _entry = editor.enter("watermark::Watermark::add");
         editor.transaction(|editor| lay(editor, self, Some(source), None))
     }
 
@@ -521,12 +522,14 @@ impl RecordedWatermark {
         with: &Watermark,
         source: Option<WatermarkSource<'_>>,
     ) -> Result<Watermarked, WatermarkError> {
+        let _entry = editor.enter("watermark::RecordedWatermark::replace");
         editor.transaction(|editor| lay(editor, with, source, Some(&self)))
     }
 
     /// Takes it off the pages, which are then what they were without it, and
     /// its layer out of the document, unless something else is in it by now.
     pub fn remove(self, editor: &mut DocumentEditor) {
+        let _entry = editor.enter("watermark::RecordedWatermark::remove");
         self.set.remove(editor);
         if let Some(group) = self.group(editor) {
             without_layer(editor, group);

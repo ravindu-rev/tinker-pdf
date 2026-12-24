@@ -542,8 +542,9 @@ whole mutable state — overlay, deletions, page order, trailer entries and the
 object-number counter — runs a closure, and restores everything on `Err`. A closure
 rather than a begin/commit/rollback triple because the failure it prevents
 is silent: there is no way to leave the scope without either committing or
-rolling back. It nests, the snapshot copies only what has been edited (the
-document underneath is immutable behind an `Arc`), and the counter is
+rolling back. It nests, the snapshot copies nothing (what has been edited is
+shared until it is written again, and the document underneath is immutable
+behind an `Arc`), and the counter is
 restored so a failed edit does not grow the next saved file — at the stated
 cost that an `ObjRef` allocated inside a rolled-back transaction is void.
 `set_field_values` is the all-or-nothing multi-field apply built on it: the

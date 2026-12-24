@@ -1,6 +1,8 @@
 //! Trailer entries (7.5.5) the editor sets, and the document information
 //! dictionary (14.3.3) through them.
 
+use std::sync::Arc;
+
 use super::DocumentEditor;
 use crate::name::Name;
 use crate::object::{Dict, Object};
@@ -122,10 +124,11 @@ impl DocumentEditor {
     /// Part of the editor's state, so a [`crate::edit::EditCheckpoint`] and a
     /// rolled-back [`DocumentEditor::transaction`] restore it.
     pub fn set_trailer_entry(&mut self, key: Name, value: Object) -> bool {
+        let _entry = self.enter("set_trailer_entry");
         if !self.may_set_trailer_entry(key) {
             return false;
         }
-        self.trailer.insert(key, value);
+        Arc::make_mut(&mut self.trailer).insert(key, value);
         true
     }
 
@@ -151,6 +154,7 @@ impl DocumentEditor {
     /// [`DocumentEditor::set_trailer_entry`] so that saving and rolling back
     /// treat it like any other trailer entry.
     pub fn set_info(&mut self, key: &[u8], value: &str) {
+        let _entry = self.enter("set_info");
         let key = self.intern(key);
         let value = Object::String(encode_text_string(value, self.text_version()));
         self.set_info_entry(key, value);
@@ -178,7 +182,7 @@ impl DocumentEditor {
                 dict.insert(key, value);
                 let info = self.allocate();
                 self.put(info, Object::Dict(dict));
-                self.trailer.insert(Name::INFO, Object::Ref(info));
+                Arc::make_mut(&mut self.trailer).insert(Name::INFO, Object::Ref(info));
             }
         }
     }

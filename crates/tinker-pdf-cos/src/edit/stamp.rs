@@ -263,6 +263,7 @@ impl DocumentEditor {
         prefix: &[u8],
         object: Object,
     ) -> Option<Vec<u8>> {
+        let _entry = self.enter("add_resource");
         self.add_resources(page, category, prefix, vec![object])?
             .pop()
     }
@@ -423,6 +424,7 @@ impl DocumentEditor {
     /// with more content than is read ([`crate::limits::MAX_PAGE_CONTENT`]),
     /// after which nothing would be seen of it.
     pub fn stamp(&mut self, page: u32, form: ObjRef, placement: StampPlacement) -> Option<Vec<u8>> {
+        let _entry = self.enter("stamp");
         self.stamp_marked(page, form, placement, None)
     }
 
@@ -441,6 +443,7 @@ impl DocumentEditor {
         placement: StampPlacement,
         marked: Option<(&[u8], &Dict)>,
     ) -> Option<Vec<u8>> {
+        let _entry = self.enter("stamp_marked");
         if !self.is_form(form) {
             return None;
         }
@@ -512,6 +515,7 @@ impl DocumentEditor {
     ///
     /// Returns `None` for a degenerate `/BBox` or a non-finite `/Matrix`.
     pub fn add_form(&mut self, form: &FormXObject<'_>, resources: Dict) -> Option<ObjRef> {
+        let _entry = self.enter("add_form");
         if !is_box(&form.bbox) || form.matrix.is_some_and(|m| !all_finite(&m)) {
             return None;
         }
@@ -567,6 +571,7 @@ impl DocumentEditor {
     /// Returns `None`, changing nothing, for data that does not describe an
     /// image of the size it claims.
     pub fn add_image(&mut self, image: &ImageData<'_>) -> Option<ObjRef> {
+        let _entry = self.enter("add_image");
         let written = image_xobject(self.doc.names_table(), image, &|_| None)?;
         let StreamData { mut dict, data } = written.image;
         let reference = self.allocate();
@@ -613,6 +618,7 @@ impl DocumentEditor {
         page: u32,
         matrix: Option<[f64; 6]>,
     ) -> Option<ObjRef> {
+        let _entry = self.enter("import_page_as_form");
         let page = PageForm {
             page,
             matrix,
@@ -652,6 +658,7 @@ impl DocumentEditor {
         source: &CosDocument,
         pages: &[PageForm],
     ) -> Option<Vec<ObjRef>> {
+        let _entry = self.enter("import_pages_as_forms");
         let places = pages.iter().map(|page| page.page);
         let read = self.pages_to_draw(source, &places.collect::<Vec<u32>>())?;
         let mut matrices = pages.iter().filter_map(|page| page.matrix);
@@ -704,6 +711,7 @@ impl DocumentEditor {
         source: &CosDocument,
         pages: &[u32],
     ) -> Option<Vec<ObjRef>> {
+        let _entry = self.enter("import_shown_pages");
         let read = self.pages_to_draw(source, pages)?;
         self.hold_encrypted(source);
         let mut copies = Copies::default();

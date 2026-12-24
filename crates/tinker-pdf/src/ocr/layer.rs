@@ -134,6 +134,7 @@ pub fn add_text_layer(
     imported: &ImportedPage,
     onto: Option<Rect>,
 ) -> Result<Layered, LayerError> {
+    let _entry = editor.enter("ocr::add_text_layer");
     let view = editor.view().map_err(|_| LayerError::NoSuchPage { page })?;
     let geometry = tinker_pdf_cos::pages::at(&view, page).ok_or(LayerError::NoSuchPage { page })?;
     let crop = geometry.crop_box;

@@ -707,6 +707,7 @@ impl SubsetReport {
 /// it walks, each program its scopes read glyphs from, and each program it
 /// cuts that the walk did not read.
 pub fn apply(editor: &mut DocumentEditor) -> SubsetReport {
+    let _entry = editor.enter("subset::apply");
     let work = editor.work().cloned();
     apply_counting(
         editor,
@@ -2888,6 +2889,7 @@ pub fn extend(
     face: &[u8],
     glyphs: &BTreeSet<u16>,
 ) -> Result<Extension, ExtendError> {
+    let _entry = editor.enter("subset::extend");
     let mut sites = Sites::of(editor);
     sites.name(editor, [font]);
     let program = sites.program_of(font).ok_or(ExtendError::NoProgram)?;

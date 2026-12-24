@@ -75,6 +75,7 @@ impl DocumentEditor {
     ///
     /// [`ArticleError`], and then nothing was changed.
     pub fn set_article_threads(&mut self, threads: &[ArticleThread]) -> Result<(), ArticleError> {
+        let _entry = self.enter("set_article_threads");
         let catalog = self.catalog().ok_or(ArticleError::NoCatalog)?;
         let pages = self.page_refs();
         for (thread, article) in threads.iter().enumerate() {

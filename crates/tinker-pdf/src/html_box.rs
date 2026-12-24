@@ -513,6 +513,7 @@ impl LaidHtml {
     ///
     /// [`HtmlBoxError`], and then nothing was changed.
     pub fn place(&self, editor: &mut DocumentEditor, on: &[u32]) -> Result<(), HtmlBoxError> {
+        let _entry = editor.enter("html_box::LaidHtml::place");
         let view = editor.view().map_err(HtmlBoxError::Unreadable)?;
         let placed = on.iter().map(|index| {
             let page = pages::at(&view, *index).ok_or(HtmlBoxError::Page)?;

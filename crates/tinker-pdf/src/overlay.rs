@@ -187,6 +187,7 @@ impl Overlay {
         editor: &mut DocumentEditor,
         source: &Document,
     ) -> Result<Vec<u32>, OverlayError> {
+        let _entry = editor.enter("overlay::Overlay::lay");
         self.check()?;
         let view = editor.view().map_err(OverlayError::Unreadable)?;
         let (from, to) = (source.page_count(), pages::count(&view));

@@ -428,6 +428,7 @@ impl DocumentEditor {
         path: &str,
         value: Object,
     ) -> Result<Option<Object>, ObjectPathError> {
+        let _entry = self.enter("set_entry");
         if holds_a_stream(&value) {
             return Err(ObjectPathError::StreamInside);
         }
@@ -449,6 +450,7 @@ impl DocumentEditor {
     ///
     /// [`ObjectPathError`], the editor as it was.
     pub fn remove_entry(&mut self, path: &str) -> Result<Object, ObjectPathError> {
+        let _entry = self.enter("remove_entry");
         let path: ObjectPath = path.parse()?;
         self.change_entry(&path, None)?
             .ok_or(ObjectPathError::Missing { at: path })
@@ -719,7 +721,7 @@ impl DocumentEditor {
             for page in &after {
                 self.removed_pages.remove(&page.num);
             }
-            self.page_order = Some(after);
+            self.page_order = Some(Arc::new(after));
         }
     }
 }

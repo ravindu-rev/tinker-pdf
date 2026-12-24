@@ -673,6 +673,7 @@ pub fn apply(
     editor: &mut DocumentEditor,
     data: &FormData,
 ) -> Result<Vec<SkippedWidget>, FillRejection> {
+    let _entry = editor.enter("form_data::apply");
     let values = data.fields.iter();
     let values = values.map(|field| (field.name.as_str(), &field.value));
     put_all(editor, values, |_, _, value| Cow::Borrowed(value))

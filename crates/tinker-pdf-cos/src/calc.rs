@@ -387,6 +387,7 @@ fn sequence(fields: &[form::Field], order: &[ObjRef]) -> Vec<usize> {
 /// one unrunnable script refuses the whole pass rather than the field it
 /// belongs to.
 pub fn recalculate(editor: &mut DocumentEditor) -> Result<Recalculation, CalcError> {
+    let _entry = editor.enter("recalculate");
     recalculate_under(editor, ScriptPolicy::default())
 }
 
@@ -408,6 +409,7 @@ pub fn recalculate_under(
     editor: &mut DocumentEditor,
     policy: ScriptPolicy,
 ) -> Result<Recalculation, CalcError> {
+    let _entry = editor.enter("recalculate_under");
     // One read of the document: the field tree's `/AA` and, if the policy
     // allows it, `/Names /JavaScript` share this budget rather than starting
     // from the total apiece.

@@ -108,6 +108,7 @@ impl BatesNumbering {
         editor: &mut DocumentEditor,
         style: &TextStyle,
     ) -> Result<BatesRange, PaginationError> {
+        let _entry = editor.enter("bates::BatesNumbering::number");
         let mut texts = self.texts.clone();
         texts.tokens.bates = Some(self.counter.clone());
         if !texts.counts() {

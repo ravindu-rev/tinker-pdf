@@ -238,6 +238,7 @@ impl HeaderFooter {
         editor: &mut DocumentEditor,
         style: &TextStyle,
     ) -> Result<Paginated, PaginationError> {
+        let _entry = editor.enter("pagination::HeaderFooter::add");
         self.put(editor, style, Family::HeaderFooter)
     }
 
@@ -328,11 +329,13 @@ impl RecordedHeaderFooter {
         with: &HeaderFooter,
         style: &TextStyle,
     ) -> Result<Paginated, PaginationError> {
+        let _entry = editor.enter("pagination::RecordedHeaderFooter::replace");
         editor.transaction(|editor| lay(editor, with, style, self.family, Some(&self.set)))
     }
 
     /// Takes them off the pages, which are then what they were without them.
     pub fn remove(self, editor: &mut DocumentEditor) {
+        let _entry = editor.enter("pagination::RecordedHeaderFooter::remove");
         self.set.remove(editor);
     }
 }

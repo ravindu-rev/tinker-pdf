@@ -25,6 +25,7 @@ impl DocumentEditor {
     /// redaction has a key say no more what went.
     #[doc(hidden)]
     pub fn rename_keys(&mut self, renamed: &mut Renaming<'_>) -> usize {
+        let _entry = self.enter("rename_keys");
         let mut count = 0;
         let (mut names, holder) = self.names_dictionary();
         let of_names: Vec<(Name, Object)> = names.iter().cloned().collect();

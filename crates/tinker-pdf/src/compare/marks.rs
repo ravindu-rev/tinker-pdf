@@ -64,6 +64,7 @@ impl Comparison {
         editor: &mut DocumentEditor,
         document: ComparedDocument,
     ) -> Vec<ChangeMark> {
+        let _entry = editor.enter("compare::Comparison::annotate");
         let count = editor.page_count();
         let version = editor.text_version();
         let (contents, subject) = (editor.intern(b"Contents"), editor.intern(b"Subj"));

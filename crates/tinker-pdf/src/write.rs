@@ -785,6 +785,7 @@ pub struct Saved {
 /// and the glyphs that redaction removed are glyphs it drops. Run the other
 /// way round it would keep exactly what the redaction was for.
 pub fn save(editor: &mut DocumentEditor, options: &SaveOptions) -> Saved {
+    let _entry = editor.enter("write::save");
     // The editor's tally when it is counting, so that a merge's save reports
     // what was counted over the editor since `count_work`; the save's own
     // when it is not and the caller asked. Either way both passes and the

@@ -990,6 +990,7 @@ pub fn apply(
     page: u32,
     areas: &[Redaction],
 ) -> Option<RedactionReport> {
+    let _entry = editor.enter("redact::apply");
     apply_with(editor, page, areas, &RedactionOptions::default())
 }
 
@@ -1000,6 +1001,7 @@ pub fn apply_with(
     areas: &[Redaction],
     options: &RedactionOptions,
 ) -> Option<RedactionReport> {
+    let _entry = editor.enter("redact::apply_with");
     apply_reading(editor, page, areas, options, Drawers::read)
 }
 

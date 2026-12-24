@@ -130,6 +130,7 @@ pub fn caption_dimension(
     editor: &mut DocumentEditor,
     reference: ObjRef,
 ) -> Result<Measurement, CaptionError> {
+    let _entry = editor.enter("measure::caption_dimension");
     let annotation = annotate::read(editor, reference);
     let annotation = annotation.ok_or(CaptionError::Annotate(AnnotateError::NoAnnotation))?;
     if !annotation.is_dimension() {
@@ -169,6 +170,7 @@ pub fn caption_dimensions(
     editor: &mut DocumentEditor,
     page: u32,
 ) -> Result<Vec<Captioned>, AnnotateError> {
+    let _entry = editor.enter("measure::caption_dimensions");
     let (_, dict) = page_dict(editor, page).map_err(|_| AnnotateError::NoPage)?;
     let mut scales = Scales::of_page(editor, &dict);
     let mut held = None;

@@ -209,6 +209,7 @@ pub fn add(
     page: u32,
     annotation: &Annotation,
 ) -> Result<ObjRef, AnnotateError> {
+    let _entry = editor.enter("annotate::add");
     if annotation.kind == AnnotationKind::Link {
         return Err(invalid(("Dest", Fault::Missing)));
     }
@@ -364,6 +365,7 @@ fn placed_rect(
 ///
 /// [`AttachError::MimeType`] and [`AttachError::Date`], and then nothing was written.
 pub fn embed(editor: &mut DocumentEditor, file: &EmbeddedFile) -> Result<FileSpec, AttachError> {
+    let _entry = editor.enter("annotate::embed");
     let stream = editor.embed_file(file)?;
     Ok(FileSpec {
         name: Some(file.filename.clone()),
@@ -427,6 +429,7 @@ pub fn update(
     reference: ObjRef,
     annotation: &Annotation,
 ) -> Result<(), AnnotateError> {
+    let _entry = editor.enter("annotate::update");
     let before = there(editor, reference)?;
     let was = dictionary_of(editor, reference).ok_or(AnnotateError::NoAnnotation)?;
     whole(annotation)?;
@@ -510,6 +513,7 @@ pub fn update(
 ///
 /// [`AnnotateError::NoPage`].
 pub fn refresh(editor: &mut DocumentEditor, page: u32) -> Result<Vec<ObjRef>, AnnotateError> {
+    let _entry = editor.enter("annotate::refresh");
     editor
         .refresh_annotations(page)
         .ok_or(AnnotateError::NoPage)
@@ -525,6 +529,7 @@ pub fn refresh(editor: &mut DocumentEditor, page: u32) -> Result<Vec<ObjRef>, An
 /// is drawn of: a widget, a link, a window, and one whose entries are malformed or leave
 /// nothing to be seen. Then nothing was changed.
 pub fn redraw(editor: &mut DocumentEditor, reference: ObjRef) -> Result<(), AnnotateError> {
+    let _entry = editor.enter("annotate::redraw");
     there(editor, reference)?;
     if editor.redraw_annotation(reference) {
         Ok(())
@@ -570,6 +575,7 @@ pub fn set_appearance(
     state: Option<&str>,
     drawing: &DisplayList,
 ) -> Result<(), AnnotateError> {
+    let _entry = editor.enter("annotate::set_appearance");
     let annotation = there(editor, reference)?;
     if annotation.kind == AnnotationKind::Popup {
         return Err(no_look(Fault::NotAllowed));
@@ -613,6 +619,7 @@ pub fn remove_appearance(
     kind: AppearanceKind,
     state: Option<&str>,
 ) -> Result<(), AnnotateError> {
+    let _entry = editor.enter("annotate::remove_appearance");
     there(editor, reference)?;
     let state = state_name(editor, reference, state)?;
     if editor.remove_annotation_appearance(reference, kind, state.as_deref()) {
@@ -686,6 +693,7 @@ pub fn remove(
     editor: &mut DocumentEditor,
     reference: ObjRef,
 ) -> Result<Vec<ObjRef>, AnnotateError> {
+    let _entry = editor.enter("annotate::remove");
     if read(editor, reference).is_some_and(|a| a.kind == AnnotationKind::Widget) {
         return Err(invalid(("Subtype", Fault::Elsewhere)));
     }
@@ -710,6 +718,7 @@ pub fn remove_from(
     editor: &mut DocumentEditor,
     which: &BTreeMap<u32, Vec<usize>>,
 ) -> Result<BTreeMap<u32, Vec<usize>>, AnnotateError> {
+    let _entry = editor.enter("annotate::remove_from");
     if let Some(gone) = editor.remove_annotations(which) {
         return Ok(gone);
     }
@@ -739,6 +748,7 @@ pub fn add_link(
     link: &Annotation,
     target: &Target,
 ) -> Result<ObjRef, AnnotateError> {
+    let _entry = editor.enter("annotate::add_link");
     if link.kind != AnnotationKind::Link {
         return Err(unfit("Subtype"));
     }
@@ -764,6 +774,7 @@ pub fn set_link_target(
     reference: ObjRef,
     target: &Target,
 ) -> Result<(), AnnotateError> {
+    let _entry = editor.enter("annotate::set_link_target");
     if there(editor, reference)?.kind != AnnotationKind::Link {
         return Err(unfit("Subtype"));
     }
@@ -841,6 +852,7 @@ fn dictionary_of(editor: &DocumentEditor, reference: ObjRef) -> Option<Dict> {
 /// `None`, with nothing changed, for a page or an annotation there is not, and for an
 /// entry of the list that is no dictionary.
 pub fn reference_of(editor: &mut DocumentEditor, page: u32, index: usize) -> Option<ObjRef> {
+    let _entry = editor.enter("annotate::reference_of");
     editor.annotation_object(page, index)
 }
 

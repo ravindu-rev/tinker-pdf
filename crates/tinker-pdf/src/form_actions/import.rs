@@ -71,6 +71,7 @@ pub fn import_data(
     editor: &mut DocumentEditor,
     file: &[u8],
 ) -> Result<ImportedData, FormDataError> {
+    let _entry = editor.enter("form_actions::import_data");
     let data = read_fdf(file)?;
     let mut done = ImportedData {
         warnings: data.warnings,

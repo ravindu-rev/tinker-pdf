@@ -1,0 +1,1748 @@
+//! The journal over an editor: every public operation undone and done again
+//! (`docs/features/editing.md`, *Undoing and doing again*).
+//!
+//! The claim is an equality of files. [`operations`] has a call of each operation that
+//! changes something of one document, which has something for all of them; what is saved
+//! before it, after it, once it is undone and once it is done again is compared byte for
+//! byte. The sources are read for the operations there are, so one that is added without
+//! a row here, or that is no entry of its own, fails and says what it needs.
+
+mod written_support;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+
+use tinker_pdf_cos::appearance::{AppearanceKind, Drawn};
+use tinker_pdf_cos::collection::{
+    Portfolio, PortfolioDetail, PortfolioField, PortfolioFieldKind, PortfolioFolder, PortfolioValue,
+};
+use tinker_pdf_cos::dest::{ActionTarget, FieldSelection};
+use tinker_pdf_cos::edit::{PageDrawing, Performed};
+use tinker_pdf_cos::form::flags;
+use tinker_pdf_cos::{
+    limits, pages, parse_object_at, Action, ArticleThread, Bead, ChoiceOption, CosDocument, Date,
+    DestKind, DeveloperExtension, Dict, DigestAlgorithm, DocumentEditor, EmbeddedFile,
+    FlattenPolicy, FormXObject, Given, GraftMap, ImageData, LabelStyle, LayerUsage, MarkInfo,
+    Metadata, NewField, NewFieldKind, ObjRef, Object, OutlineEntry, PageArrangement, PageBoundary,
+    PageForm, PageLabelRange, PageLayout, PageMode, PageTransition, Rect, Sanitise, ScriptPolicy,
+    SignRefused, Signer, SigningRequest, SigningTarget, StampPlacement, StreamData, Target,
+    TimestampRequest, Timestamper, TransitionStyle, Trapped, ValidationData, ViewerPreferences,
+    WarningSink, WriteMode, WriteOptions,
+};
+
+// ---- the document ------------------------------------------------------------
+
+/// Annotations of the first page that no look is drawn for yet, and that ones that have one.
+const SQUARE: ObjRef = at(13);
+const NOTE: ObjRef = at(14);
+const POPUP: ObjRef = at(15);
+const LINK: ObjRef = at(16);
+const ATTACHMENT: ObjRef = at(17);
+/// One of the second page's, whose look somebody else drew, for two of its appearances.
+const PICTURED: ObjRef = at(18);
+const OUTLINE: ObjRef = at(30);
+const LAYER: ObjRef = at(50);
+/// The stream whose bytes are in another file.
+const OUTSIDE: ObjRef = at(70);
+
+const fn at(number: u32) -> ObjRef {
+    ObjRef::new(number, 0)
+}
+
+fn stream(entries: &str, data: &str) -> String {
+    let length = data.len();
+    format!("<< {entries} /Length {length} >>\nstream\n{data}\nendstream")
+}
+
+/// The file of `objects`, each by its number, whose trailer says `trailer`. It has no
+/// cross-reference table.
+fn raw(objects: &[(u32, String)], trailer: &str) -> Vec<u8> {
+    let mut out = String::from("%PDF-1.7\n");
+    for (number, object) in objects {
+        out.push_str(&format!("{number} 0 obj\n{object}\nendobj\n"));
+    }
+    out.push_str(&format!("trailer\n<< {trailer} >>\n%%EOF\n"));
+    out.into_bytes()
+}
+
+/// `file`, written by hand, as a rewrite has it: a file with a table, which an update can be
+/// written behind.
+fn whole(label: &str, file: Vec<u8>) -> Arc<CosDocument> {
+    let opened = Arc::new(CosDocument::open(file.clone()).expect("the file opens"));
+    let bytes = DocumentEditor::new(opened).save(&WriteOptions::default());
+    Arc::new(written_support::rewritten(label, file, bytes))
+}
+
+/// A document with something for each operation to change: three pages under a node that
+/// hands them their box and their font; notes, a link, a file and a form with a field that
+/// is calculated; a hidden template; an outline, labels, a destination, a script, a layer
+/// and files of the document's; and an image whose bytes are in another file.
+fn furnished() -> Vec<u8> {
+    let catalog = "<< /Type /Catalog /Pages 2 0 R /AcroForm 20 0 R /Outlines 30 0 R \
+        /Lang (en) /Metadata 60 0 R \
+        /PageLabels << /Nums [0 << /S /r >> 1 << /S /D >>] >> \
+        /Names << /Dests << /Names [(there) [4 0 R /Fit]] >> \
+        /EmbeddedFiles << /Names [(a.txt) 40 0 R (b.txt) 42 0 R] >> \
+        /Templates << /Names [(REPEAT) 6 0 R] >> \
+        /JavaScript << /Names [(open) << /S /JavaScript /JS (var open = 1;) >>] >> >> \
+        /OCProperties << /OCGs [50 0 R] /D << /Order [50 0 R] >> >> >>";
+    let page = |rest: &str| format!("<< /Type /Page /Parent 2 0 R {rest} >>");
+    let field = |rest: &str| format!("<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 {rest} >>");
+    let note = |rest: &str| format!("<< /Type /Annot /P 3 0 R /F 4 {rest} >>");
+    let file = |name: &str, held: u32| {
+        format!("<< /Type /Filespec /F ({name}) /UF ({name}) /EF << /F {held} 0 R >> >>")
+    };
+    let held = |text: &str| {
+        let params = format!("/Type /EmbeddedFile /Params << /Size {} >>", text.len());
+        stream(&params, text)
+    };
+    let form = |colour: &str| {
+        stream(
+            "/Type /XObject /Subtype /Form /BBox [0 0 20 20]",
+            &format!("{colour} rg 2 2 16 16 re f"),
+        )
+    };
+    let objects = [
+        (1, catalog.to_owned()),
+        (
+            2,
+            "<< /Type /Pages /Count 3 /Kids [3 0 R 4 0 R 5 0 R] /MediaBox [0 0 300 400] \
+             /Resources << /Font << /F0 7 0 R >> >> >>"
+                .to_owned(),
+        ),
+        (
+            3,
+            page(
+                "/Contents 10 0 R /Annots [13 0 R 14 0 R 15 0 R 16 0 R 17 0 R 21 0 R 22 0 R \
+                 23 0 R 24 0 R 26 0 R 27 0 R << /Type /Annot /Subtype /Square /F 4 \
+                 /Rect [200 20 220 40] /C [1 0 0] >>]",
+            ),
+        ),
+        (
+            4,
+            page(
+                "/Contents 11 0 R /Thumb 12 0 R /Annots [18 0 R] \
+                 /Resources << /XObject << /Im0 70 0 R >> >>",
+            ),
+        ),
+        (5, page("/Contents 11 0 R")),
+        (
+            6,
+            "<< /Type /Template /MediaBox [0 0 300 400] /Contents 11 0 R /Resources << >> >>"
+                .to_owned(),
+        ),
+        // A font of whose codes one stands for no text.
+        (
+            7,
+            "<< /Type /Font /Subtype /TrueType /BaseFont /Sent /FirstChar 65 /LastChar 66 \
+             /Widths [500 500] /FontDescriptor 9 0 R \
+             /Encoding << /Type /Encoding /Differences [65 /A /g17] >> >>"
+                .to_owned(),
+        ),
+        (
+            8,
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+                .to_owned(),
+        ),
+        (
+            9,
+            "<< /Type /FontDescriptor /FontName /Sent /Flags 4 /FontBBox [0 -200 1000 800] \
+             /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 >>"
+                .to_owned(),
+        ),
+        (10, stream("", "BT /F0 12 Tf 20 350 Td (AB) Tj ET")),
+        (11, stream("", "0 0 1 rg 20 20 50 50 re f")),
+        (
+            12,
+            stream(
+                "/Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 \
+                 /ColorSpace /DeviceGray",
+                "x",
+            ),
+        ),
+        (
+            13,
+            note("/Subtype /Square /Rect [20 20 80 60] /C [0 0 1] /Contents (a square)"),
+        ),
+        (
+            14,
+            note("/Subtype /Text /Rect [100 20 120 40] /Contents (a note) /T (me) /Popup 15 0 R"),
+        ),
+        (
+            15,
+            note("/Subtype /Popup /Rect [120 20 190 90] /Parent 14 0 R /Open true"),
+        ),
+        (
+            16,
+            note(
+                "/Subtype /Link /Rect [20 340 60 360] /Border [0 0 0] \
+                 /A << /S /URI /URI (https://example.com/a) >>",
+            ),
+        ),
+        (
+            17,
+            note("/Subtype /FileAttachment /Rect [230 20 250 40] /FS 44 0 R /Contents (a file)"),
+        ),
+        (
+            18,
+            "<< /Type /Annot /Subtype /Square /P 4 0 R /F 4 /Rect [100 100 120 120] \
+             /C [0 1 0] /AP << /N 19 0 R /D 28 0 R >> >>"
+                .to_owned(),
+        ),
+        (19, form("0 1 0")),
+        (
+            20,
+            "<< /Fields [21 0 R 22 0 R 23 0 R 24 0 R 25 0 R] /CO [23 0 R] \
+             /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 8 0 R >> >> >>"
+                .to_owned(),
+        ),
+        (
+            21,
+            field("/FT /Tx /T (net) /V (100) /DV (1) /Rect [20 250 90 270]"),
+        ),
+        (
+            22,
+            field("/FT /Tx /T (rate) /V (0.2) /DV (0.1) /Rect [100 250 170 270]"),
+        ),
+        (
+            23,
+            field(
+                "/FT /Tx /T (total) /V (0) /Ff 1 /Rect [180 250 250 270] /AA << /C << \
+                 /S /JavaScript /JS (event.value = getField('net').value * \
+                 getField('rate').value;) >> >>",
+            ),
+        ),
+        (
+            24,
+            field(
+                "/FT /Btn /T (agree) /V /Off /AS /Off /Rect [20 200 40 220] \
+                 /AP << /N << /Yes 19 0 R /Off 28 0 R >> >>",
+            ),
+        ),
+        (
+            25,
+            "<< /FT /Btn /Ff 49152 /T (colour) /V /Off /Kids [26 0 R 27 0 R] >>".to_owned(),
+        ),
+        (
+            26,
+            field(
+                "/Parent 25 0 R /AS /Off /Rect [60 200 80 220] \
+                 /AP << /N << /Red 19 0 R /Off 28 0 R >> >>",
+            ),
+        ),
+        (
+            27,
+            field(
+                "/Parent 25 0 R /AS /Off /Rect [100 200 120 220] \
+                 /AP << /N << /Blue 19 0 R /Off 28 0 R >> >>",
+            ),
+        ),
+        (28, form("0 0 0")),
+        (
+            30,
+            "<< /Type /Outlines /First 31 0 R /Last 32 0 R /Count 2 >>".to_owned(),
+        ),
+        (
+            31,
+            "<< /Title (One) /Parent 30 0 R /Next 32 0 R /Dest [3 0 R /Fit] >>".to_owned(),
+        ),
+        (
+            32,
+            "<< /Title (Two) /Parent 30 0 R /Prev 31 0 R /Dest [4 0 R /Fit] >>".to_owned(),
+        ),
+        (40, file("a.txt", 41)),
+        (41, held("a")),
+        (42, file("b.txt", 43)),
+        (43, held("b")),
+        (44, file("c.txt", 45)),
+        (45, held("c")),
+        (50, "<< /Type /OCG /Name (Notes) >>".to_owned()),
+        (60, stream("/Type /Metadata /Subtype /XML", PACKET)),
+        (61, "<< /Title (Before) /Producer (by hand) >>".to_owned()),
+        (
+            70,
+            stream(
+                "/Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 \
+                 /ColorSpace /DeviceGray /F << /Type /Filespec /F (outside.bin) >>",
+                "",
+            ),
+        ),
+    ];
+    raw(&objects, "/Root 1 0 R /Info 61 0 R")
+}
+
+const PACKET: &str = "<?xpacket begin=\"\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\
+    <x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF \
+    xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"\" \
+    xmlns:pdf=\"http://ns.adobe.com/pdf/1.3/\"><pdf:Keywords>before</pdf:Keywords>\
+    </rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end=\"w\"?>";
+
+/// A document that has a page at two places.
+fn twice() -> Vec<u8> {
+    let objects = [
+        (1, "<< /Type /Catalog /Pages 2 0 R >>".to_owned()),
+        (
+            2,
+            "<< /Type /Pages /Count 2 /Kids [3 0 R 3 0 R] /MediaBox [0 0 300 400] >>".to_owned(),
+        ),
+        (
+            3,
+            "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << >> >>".to_owned(),
+        ),
+        (4, stream("", "0 0 1 rg 20 20 50 50 re f")),
+    ];
+    raw(&objects, "/Root 1 0 R")
+}
+
+/// A document whose structure tree has two paragraphs of its one page.
+fn tagged() -> Vec<u8> {
+    let paragraph = |mcid: u32| {
+        format!("<< /Type /StructElem /S /P /P 6 0 R /Pg 3 0 R /ActualText (words) /K {mcid} >>")
+    };
+    let objects = [
+        (
+            1,
+            "<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 5 0 R /Lang (en) \
+             /MarkInfo << /Marked true >> >>"
+                .to_owned(),
+        ),
+        (
+            2,
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 300 400] >>".to_owned(),
+        ),
+        (
+            3,
+            "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << >> /StructParents 0 >>"
+                .to_owned(),
+        ),
+        (
+            4,
+            stream(
+                "",
+                "/P << /MCID 0 >> BDC 20 20 50 50 re f EMC /P << /MCID 1 >> BDC 80 20 50 50 re f \
+                 EMC",
+            ),
+        ),
+        (
+            5,
+            "<< /Type /StructTreeRoot /K 6 0 R /ParentTree << /Nums [0 [7 0 R 8 0 R]] >> \
+             /ParentTreeNextKey 1 >>"
+                .to_owned(),
+        ),
+        (
+            6,
+            "<< /Type /StructElem /S /Document /P 5 0 R /K [7 0 R 8 0 R] >>".to_owned(),
+        ),
+        (7, paragraph(0)),
+        (8, paragraph(1)),
+    ];
+    raw(&objects, "/Root 1 0 R")
+}
+
+/// Another document, for what is brought in from one: a page with a note that has a look,
+/// under a node that hands it its box, and what it says of its colours.
+fn other() -> Arc<CosDocument> {
+    static OTHER: OnceLock<Arc<CosDocument>> = OnceLock::new();
+    Arc::clone(OTHER.get_or_init(|| whole("the document that is brought in", others())))
+}
+
+fn others() -> Vec<u8> {
+    let objects = [
+        (
+            1,
+            "<< /Type /Catalog /Pages 2 0 R /OutputIntents [<< /Type /OutputIntent \
+             /S /GTS_PDFX /OutputConditionIdentifier (CGATS TR 001) /Info (paper) >>] >>"
+                .to_owned(),
+        ),
+        (
+            2,
+            "<< /Type /Pages /Count 2 /Kids [3 0 R 7 0 R] /MediaBox [0 0 200 100] >>".to_owned(),
+        ),
+        (
+            3,
+            "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Annots [5 0 R] /Resources << \
+             /Font << /H 8 0 R >> >> >>"
+                .to_owned(),
+        ),
+        (4, stream("", "BT /H 12 Tf 10 50 Td (there) Tj ET")),
+        (
+            5,
+            "<< /Type /Annot /Subtype /Square /P 3 0 R /F 4 /Rect [100 20 120 40] /C [0 1 0] \
+             /AP << /N 6 0 R >> >>"
+                .to_owned(),
+        ),
+        (
+            6,
+            stream(
+                "/Type /XObject /Subtype /Form /BBox [0 0 20 20]",
+                "0 1 0 rg 2 2 16 16 re f",
+            ),
+        ),
+        (
+            7,
+            "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << >> >>".to_owned(),
+        ),
+        (
+            8,
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+                .to_owned(),
+        ),
+    ];
+    raw(&objects, "/Root 1 0 R")
+}
+
+// ---- what a row is made of -----------------------------------------------------
+
+/// What `text` says, by the names of the document `editor` is of.
+fn object(editor: &DocumentEditor, text: &str) -> Object {
+    let mut sink = WarningSink::new();
+    let names = editor.document().names_table();
+    let parsed = parse_object_at(text.as_bytes(), 0, names, &mut sink);
+    assert!(sink.is_empty(), "{text}: {:?}", sink.take());
+    parsed.object
+}
+
+fn dict(editor: &DocumentEditor, text: &str) -> Dict {
+    let said = object(editor, text);
+    said.as_dict().cloned().expect("a dictionary")
+}
+
+/// A square of `colour` on the first page.
+fn square(editor: &DocumentEditor, colour: &str) -> Dict {
+    let text =
+        format!("<< /Type /Annot /Subtype /Square /F 4 /Rect [30 100 60 130] /C [{colour}] >>");
+    dict(editor, &text)
+}
+
+/// The dictionary of the object `r`, where it is there, with the entries `text` says of it
+/// too.
+fn also(editor: &DocumentEditor, r: ObjRef, text: &str) -> Dict {
+    let now = editor.get(r).and_then(|object| object.as_dict().cloned());
+    let mut now = now.unwrap_or_default();
+    for (key, value) in dict(editor, text).iter() {
+        now.insert(*key, value.clone());
+    }
+    now
+}
+
+fn image() -> ImageData<'static> {
+    ImageData::Rgb8 {
+        width: 2,
+        height: 1,
+        data: &[255, 0, 0, 0, 255, 0],
+    }
+}
+
+fn form(editor: &mut DocumentEditor, content: &[u8]) -> Option<ObjRef> {
+    let form = FormXObject {
+        bbox: [0.0, 0.0, 30.0, 30.0],
+        matrix: None,
+        group: None,
+        content,
+    };
+    editor.add_form(&form, Dict::new())
+}
+
+fn file(name: &str, data: &[u8]) -> EmbeddedFile {
+    EmbeddedFile {
+        name: name.to_owned(),
+        filename: name.to_owned(),
+        data: data.to_vec(),
+        ..EmbeddedFile::default()
+    }
+}
+
+fn portfolio() -> Portfolio {
+    let folder = |id: u32, name: &str| PortfolioFolder {
+        id: Some(id),
+        name: name.to_owned(),
+        ..PortfolioFolder::default()
+    };
+    Portfolio {
+        fields: vec![PortfolioField {
+            key: "who".to_owned(),
+            name: "Who".to_owned(),
+            kind: PortfolioFieldKind::Text,
+            visible: true,
+            editable: false,
+        }],
+        folders: Some(PortfolioFolder {
+            folders: vec![folder(1, "letters")],
+            ..folder(0, "all")
+        }),
+        ..Portfolio::default()
+    }
+}
+
+const RECT: Rect = Rect {
+    x0: 200.0,
+    y0: 300.0,
+    x1: 280.0,
+    y1: 320.0,
+};
+
+const DAY: Date = Date {
+    year: 2020,
+    month: 2,
+    day: 3,
+    hour: 4,
+    minute: 5,
+    second: 6,
+    utc_offset_minutes: Some(0),
+};
+
+/// A signature and a time stamp that are neither, for what a save writes round them.
+struct Seal;
+
+impl Signer for Seal {
+    fn digest_algorithm(&self) -> DigestAlgorithm {
+        DigestAlgorithm::Sha256
+    }
+
+    fn sign(&self, digest: &[u8]) -> Result<Vec<u8>, SignRefused> {
+        Ok(digest.to_vec())
+    }
+}
+
+impl Timestamper for Seal {
+    fn digest_algorithm(&self) -> DigestAlgorithm {
+        DigestAlgorithm::Sha256
+    }
+
+    fn timestamp(&self, digest: &[u8]) -> Result<Vec<u8>, SignRefused> {
+        Ok(digest.to_vec())
+    }
+}
+
+fn unseen(name: &str) -> SigningTarget {
+    SigningTarget::NewInvisibleField {
+        name: name.to_owned(),
+    }
+}
+
+// ---- the operations ------------------------------------------------------------
+
+/// A call of an operation that changes something of a document.
+struct Row {
+    /// What it is called, which is what its entry in the journal is.
+    name: &'static str,
+    /// The document.
+    of: fn() -> Vec<u8>,
+    /// What has to be done before it, and the objects that made: `None` where that cannot
+    /// be done, as it always can in a document that nothing else was done to.
+    before: fn(&mut DocumentEditor) -> Option<Vec<ObjRef>>,
+    /// The call, and whether it was taken.
+    run: fn(&mut DocumentEditor, &[ObjRef]) -> bool,
+}
+
+fn row(name: &'static str, run: fn(&mut DocumentEditor, &[ObjRef]) -> bool) -> Row {
+    after(name, |_| Some(Vec::new()), run)
+}
+
+fn after(
+    name: &'static str,
+    before: fn(&mut DocumentEditor) -> Option<Vec<ObjRef>>,
+    run: fn(&mut DocumentEditor, &[ObjRef]) -> bool,
+) -> Row {
+    Row {
+        name,
+        of: furnished,
+        before,
+        run,
+    }
+}
+
+fn one_form(editor: &mut DocumentEditor) -> Option<Vec<ObjRef>> {
+    Some(vec![form(editor, b"1 0 0 rg 0 0 30 30 re f")?])
+}
+
+/// A form that is stamped on the first page, as `Stamp0`, and another.
+fn stamped(editor: &mut DocumentEditor) -> Option<Vec<ObjRef>> {
+    let red = form(editor, b"1 0 0 rg 0 0 30 30 re f")?;
+    let green = form(editor, b"0 1 0 rg 0 0 30 30 re f")?;
+    let name = editor.stamp(0, red, StampPlacement::Over)?;
+    (name == b"Stamp0").then(|| vec![red, green])
+}
+
+fn in_folders(editor: &mut DocumentEditor) -> Option<Vec<ObjRef>> {
+    editor.set_portfolio(Some(&portfolio())).ok()?;
+    Some(Vec::new())
+}
+
+/// Every operation there is, each once: `every_operation_is_an_entry_and_has_a_row` holds
+/// the sources to it.
+fn operations() -> Vec<Row> {
+    let mut rows = on_annotations();
+    rows.extend(on_the_document());
+    rows.extend(on_forms());
+    rows.extend(on_objects());
+    rows.extend(on_pages());
+    rows
+}
+
+fn on_annotations() -> Vec<Row> {
+    vec![
+        row("add_annotation", |editor, _| {
+            let square = square(editor, "1 0 0");
+            editor.add_annotation(0, square).is_some()
+        }),
+        row("add_annotations", |editor, _| {
+            let two = ["1 0 0", "0 1 0"].map(|colour| square(editor, colour));
+            editor.add_annotations(0, two.to_vec()).is_some()
+        }),
+        row("add_annotations_stated", |editor, _| {
+            let two = ["1 0 0", "0 1 0"].map(|colour| square(editor, colour));
+            editor.add_annotations_stated(0, two.to_vec()).is_some()
+        }),
+        row("add_annotation_stated", |editor, _| {
+            let square = square(editor, "1 0 0");
+            editor.add_annotation_stated(0, square, None).is_some()
+        }),
+        // The first of the page's, and a field's.
+        row("take_annotations", |editor, _| {
+            editor.take_annotations(at(3), &[0, 5]) == 2
+        }),
+        row("add_popup_window", |editor, _| {
+            editor.add_popup_window(POPUP).is_some()
+        }),
+        after(
+            "add_image_stamp",
+            |editor| Some(vec![editor.add_image(&image())?]),
+            |editor, made| {
+                let stamp = dict(editor, "<< /Rect [30 100 60 130] /F 4 >>");
+                editor.add_image_stamp(0, stamp, made[0]).is_some()
+            },
+        ),
+        row("add_uri_link", |editor, _| {
+            let quad = [20.0, 340.0, 60.0, 340.0, 20.0, 360.0, 60.0, 360.0];
+            let link = editor.add_uri_link(1, &[quad], "https://example.com/b");
+            link.is_some()
+        }),
+        row("set_link_target", |editor, _| {
+            let target = Target::Uri("https://example.com/c".to_owned());
+            editor.set_link_target(LINK, &target)
+        }),
+        after(
+            "refresh_annotations",
+            |editor| {
+                let square = square(editor, "1 0 0");
+                let added = editor.add_annotation(0, square)?;
+                let blue = also(editor, added, "<< /C [0 0 1] >>");
+                editor.put(added, Object::Dict(blue));
+                Some(vec![added])
+            },
+            |editor, made| editor.refresh_annotations(0).as_deref() == Some(made),
+        ),
+        row("redraw_annotation", |editor, _| {
+            editor.redraw_annotation(SQUARE)
+        }),
+        row("update_annotation", |editor, _| {
+            let other = also(editor, SQUARE, "<< /C [0 1 1] >>");
+            editor.update_annotation(SQUARE, other, None)
+        }),
+        row("annotation_object", |editor, _| {
+            editor.annotation_object(0, 11).is_some()
+        }),
+        row("add_drawn", |editor, _| {
+            let dict = dict(
+                editor,
+                "<< /Type /XObject /Subtype /Form /BBox [0 0 1 1] >>",
+            );
+            let data = b"0 0 1 1 re f".to_vec();
+            let _ = editor.add_drawn(Drawn {
+                form: StreamData { dict, data },
+                objects: Vec::new(),
+            });
+            true
+        }),
+        after("set_annotation_appearance", one_form, |editor, made| {
+            let normal = AppearanceKind::Normal;
+            editor.set_annotation_appearance(SQUARE, normal, None, made[0])
+        }),
+        row("set_annotation_drawing", |editor, _| {
+            let source = other();
+            let page = pages::at(&source, 0).expect("a page");
+            let drawing = PageDrawing {
+                source: &source,
+                page: &page,
+                annotations: &[0],
+                shows: &|_| None,
+            };
+            let normal = AppearanceKind::Normal;
+            editor.set_annotation_drawing(SQUARE, normal, None, &drawing)
+        }),
+        row("remove_annotation_appearance", |editor, _| {
+            editor.remove_annotation_appearance(PICTURED, AppearanceKind::Down, None)
+        }),
+        row("remove_annotation", |editor, _| {
+            editor.remove_annotation(NOTE).is_some()
+        }),
+        row("remove_annotations", |editor, _| {
+            let some = BTreeMap::from([(0, vec![0, 3])]);
+            editor.remove_annotations(&some).is_some()
+        }),
+        after(
+            "tie",
+            |editor| {
+                editor.remove_entry("14 0 R/Popup").ok()?;
+                Some(Vec::new())
+            },
+            |editor, _| {
+                let was = first_said(editor, NOTE);
+                editor.tie(NOTE, &was);
+                true
+            },
+        ),
+        row("flatten_annotations", |editor, _| {
+            editor.flatten_annotations(0).is_some_and(|drawn| drawn > 0)
+        }),
+        row("flatten", |editor, _| {
+            editor.flatten(&[0, 1], FlattenPolicy::default()).is_some()
+        }),
+    ]
+}
+
+/// The dictionary that the object `r` is in the file.
+fn first_said(editor: &DocumentEditor, r: ObjRef) -> Dict {
+    let object = editor.document().get(r).expect("it is read");
+    object.as_dict().cloned().expect("a dictionary")
+}
+
+fn on_the_document() -> Vec<Row> {
+    vec![
+        row("set_article_threads", |editor, _| {
+            let thread = ArticleThread {
+                info: Metadata {
+                    title: Some("a story".to_owned()),
+                    ..Metadata::default()
+                },
+                beads: [0, 2].map(|page| Bead { page, rect: RECT }).to_vec(),
+            };
+            editor.set_article_threads(&[thread]).is_ok()
+        }),
+        row("set_portfolio", in_folders_now),
+        after("set_portfolio_details", in_folders, |editor, _| {
+            let detail = PortfolioDetail {
+                field: "who".to_owned(),
+                value: Some(PortfolioValue::Text("me".to_owned())),
+                prefix: None,
+            };
+            let set = editor.set_portfolio_details("a.txt", &[detail]);
+            set.is_ok()
+        }),
+        after("move_portfolio_file", in_folders, |editor, _| {
+            let moved = editor.move_portfolio_file("a.txt", Some(1));
+            moved.is_ok()
+        }),
+        row("add_named_destination", |editor, _| {
+            editor.add_named_destination(b"here", 0, DestKind::Fit)
+        }),
+        after(
+            "retire_all",
+            |editor| {
+                editor.remove_entry("/Root/Outlines").ok()?;
+                Some(Vec::new())
+            },
+            |editor, _| {
+                let links = [&b"First"[..], b"Last", b"Next"].map(|key| editor.intern(key));
+                editor.retire_all(&[(Object::Ref(OUTLINE), &links)]);
+                true
+            },
+        ),
+        row("set_page_labels", |editor, _| {
+            let range = PageLabelRange {
+                first_page: 0,
+                style: LabelStyle::LettersUpper,
+                prefix: Some("p".to_owned()),
+                start: 2,
+            };
+            editor.set_page_labels(&[range]).is_ok()
+        }),
+        row("shift_page_labels", |editor, _| {
+            editor.shift_page_labels(1, 2).is_ok()
+        }),
+        row("label_as_at", |editor, _| {
+            editor.label_as_at(&[2, 0, 1]);
+            true
+        }),
+        row("set_outline", |editor, _| {
+            let entry = OutlineEntry {
+                title: "All".to_owned(),
+                target: Some(Target::Page {
+                    index: 2,
+                    view: DestKind::Fit,
+                }),
+                ..OutlineEntry::default()
+            };
+            editor.set_outline(&[entry])
+        }),
+        row("set_viewer_preferences", |editor, _| {
+            let bare = ViewerPreferences {
+                hide_toolbar: Some(true),
+                ..ViewerPreferences::default()
+            };
+            editor.set_viewer_preferences(&bare)
+        }),
+        row("set_language", |editor, _| editor.set_language(Some("fr"))),
+        row("set_page_mode", |editor, _| {
+            editor.set_page_mode(Some(PageMode::UseThumbs))
+        }),
+        row("set_page_layout", |editor, _| {
+            editor.set_page_layout(Some(PageArrangement::OneColumn))
+        }),
+        row("set_mark_info", |editor, _| {
+            let unmarked = MarkInfo {
+                marked: Some(false),
+                ..MarkInfo::default()
+            };
+            editor.set_mark_info(&unmarked)
+        }),
+        row("attach_file", |editor, _| {
+            editor.attach_file(&file("d.txt", b"d")).is_ok()
+        }),
+        row("embed_file", |editor, _| {
+            editor.embed_file(&file("d.txt", b"d")).is_ok()
+        }),
+        row("replace_attached_file", |editor, _| {
+            let other = file("a.txt", b"another");
+            editor.replace_attached_file(&other).is_ok()
+        }),
+        row("detach_file", |editor, _| {
+            editor.detach_file("a.txt").is_ok()
+        }),
+        row("detach_files", |editor, _| {
+            editor.detach_files(&["a.txt", "b.txt"]).is_ok()
+        }),
+        after(
+            "leave_files",
+            |editor| {
+                editor.remove_entry("17 0 R/FS").ok()?;
+                Some(Vec::new())
+            },
+            |editor, _| {
+                let was = first_said(editor, ATTACHMENT);
+                editor.leave_files(ATTACHMENT, &was);
+                true
+            },
+        ),
+        row("take_output_intents", |editor, _| {
+            editor.take_output_intents(&other())
+        }),
+        row("set_layer_visible", |editor, _| {
+            editor.set_layer_visible(LAYER, false)
+        }),
+        row("add_layer", |editor, _| {
+            let _ = editor.add_layer("More", true, &LayerUsage::default());
+            true
+        }),
+        row("remove_layer", |editor, _| editor.remove_layer(LAYER)),
+        row("set_title", |editor, _| {
+            let _ = editor.set_title("After");
+            true
+        }),
+        row("set_author", |editor, _| {
+            let _ = editor.set_author("Me");
+            true
+        }),
+        row("set_subject", |editor, _| {
+            let _ = editor.set_subject("This");
+            true
+        }),
+        row("set_keywords", |editor, _| {
+            let _ = editor.set_keywords("one, two");
+            true
+        }),
+        row("set_creator", |editor, _| {
+            let _ = editor.set_creator("A hand");
+            true
+        }),
+        row("set_producer", |editor, _| {
+            let _ = editor.set_producer("Another hand");
+            true
+        }),
+        row("set_creation_date", |editor, _| {
+            editor.set_creation_date(DAY).is_some()
+        }),
+        row("set_modification_date", |editor, _| {
+            editor.set_modification_date(DAY).is_some()
+        }),
+        row("set_trapped", |editor, _| {
+            let _ = editor.set_trapped(Trapped::True);
+            true
+        }),
+        row("set_xmp_metadata", |editor, _| {
+            let packet = PACKET.replace("before", "after");
+            editor.set_xmp_metadata(packet.as_bytes()).is_some()
+        }),
+        row("sanitise", |editor, _| {
+            let what = Sanitise {
+                javascript: true,
+                embedded_files: true,
+                ..Sanitise::default()
+            };
+            let _ = editor.sanitise(&what);
+            true
+        }),
+        row("note_encrypted_source", |editor, _| {
+            editor.note_encrypted_source();
+            true
+        }),
+        row("declare_extension", |editor, _| {
+            let extension = DeveloperExtension::new("TNKR", (1, 7), 1);
+            editor.declare_extension(&extension)
+        }),
+        row("set_info", |editor, _| {
+            editor.set_info(b"Department", "Ours");
+            true
+        }),
+        row("update_catalog", |editor, _| {
+            let (key, value) = (editor.intern(b"Lang"), object(editor, "(de)"));
+            editor.update_catalog(|catalog| {
+                catalog.insert(key, value);
+            })
+        }),
+        row("add_validation_data", |editor, _| {
+            let mut data = ValidationData::new();
+            data.certificates = vec![vec![0x30, 0]];
+            editor.add_validation_data(&data)
+        }),
+        row("save_signed", |editor, _| {
+            let request = SigningRequest::new(unseen("signed"), &Seal);
+            let saved = editor.save_signed(&update(), &request);
+            saved.is_ok()
+        }),
+        row("save_timestamped", |editor, _| {
+            let request = TimestampRequest::new(unseen("stamped"), &Seal);
+            let saved = editor.save_timestamped(&update(), &request);
+            saved.is_ok()
+        }),
+    ]
+}
+
+fn in_folders_now(editor: &mut DocumentEditor, _: &[ObjRef]) -> bool {
+    in_folders(editor).is_some()
+}
+
+fn on_forms() -> Vec<Row> {
+    vec![
+        row("set_field_value", |editor, _| {
+            editor.set_field_value("net", "200")
+        }),
+        row("fill_field", |editor, _| {
+            editor.fill_field("net", "200").is_ok()
+        }),
+        row("set_field_values", |editor, _| {
+            let values = [("net", "200"), ("rate", "0.1")];
+            editor.set_field_values(&values).is_ok()
+        }),
+        row("set_calculated_values", |editor, _| {
+            let values = [("total", "7")];
+            let set = editor.set_calculated_values(&values);
+            set.is_ok()
+        }),
+        row("recalculate", |editor, _| editor.recalculate().is_ok()),
+        row("recalculate_under", |editor, _| {
+            let done = editor.recalculate_under(ScriptPolicy::default());
+            done.is_ok()
+        }),
+        row("set_checkbox", |editor, _| {
+            editor.set_checkbox("agree", true)
+        }),
+        row("select_radio", |editor, _| {
+            editor.select_radio("colour", "Red")
+        }),
+        after("select_options", listed, |editor, _| {
+            editor.select_options("size", &[2]).is_ok()
+        }),
+        after(
+            "fill_rich_text",
+            |editor| {
+                let kind = NewFieldKind::Text {
+                    page: 1,
+                    rect: RECT,
+                    value: None,
+                    max_len: None,
+                };
+                let mut field = NewField::new("rich", kind);
+                field.flags = flags::RICH_TEXT;
+                Some(vec![editor.add_field(&field).ok()?])
+            },
+            |editor, _| {
+                let rich = "<body xmlns=\"http://www.w3.org/1999/xhtml\"><p>new</p></body>";
+                editor.fill_rich_text("rich", "new", rich).is_ok()
+            },
+        ),
+        row("give", |editor, _| {
+            let net = editor
+                .fields()
+                .into_iter()
+                .find(|field| field.name == "net");
+            let given = Given::Value("200".into());
+            net.is_some_and(|net| editor.give(&net, &given).is_ok())
+        }),
+        after("give_all", listed, |editor, _| {
+            let values = [("net", "200"), ("size", "")];
+            let given = editor.give_all(&values, |_, _, value: &str| {
+                Ok(match value {
+                    "" => Given::Options(vec![1]),
+                    text => Given::Value(text.into()),
+                })
+            });
+            given.is_ok()
+        }),
+        row("reset_form", |editor, _| {
+            let _ = editor.reset_form();
+            true
+        }),
+        row("reset_fields", |editor, _| {
+            let net = ActionTarget::Field("net".to_owned());
+            let _ = editor.reset_fields(&FieldSelection::Only(vec![net]));
+            true
+        }),
+        row("perform", |editor, _| {
+            let hide = Action::Hide {
+                targets: vec![ActionTarget::Object(SQUARE)],
+                hide: true,
+            };
+            matches!(editor.perform(hide), Performed::Applied(done) if done.changed == [SQUARE])
+        }),
+        row("add_field", |editor, _| {
+            let kind = NewFieldKind::Text {
+                page: 1,
+                rect: RECT,
+                value: Some("new".to_owned()),
+                max_len: None,
+            };
+            let added = editor.add_field(&NewField::new("more", kind));
+            added.is_ok()
+        }),
+        row("add_fields", |editor, _| {
+            let button = |name| {
+                let kind = NewFieldKind::Checkbox {
+                    page: 1,
+                    rect: RECT,
+                    export: "Yes".to_owned(),
+                    checked: true,
+                };
+                NewField::new(name, kind)
+            };
+            let added = editor.add_fields(&["first", "second"].map(button));
+            added.is_ok_and(|added| added.len() == 2)
+        }),
+        row("spawn_page", |editor, _| {
+            editor.spawn_page(b"REPEAT", 3).is_ok()
+        }),
+    ]
+}
+
+/// A list with a field of its own, `size`, of whose three options the first is selected.
+fn listed(editor: &mut DocumentEditor) -> Option<Vec<ObjRef>> {
+    let options = ["small", "middling", "large"].map(ChoiceOption::new);
+    let kind = NewFieldKind::ListBox {
+        page: 1,
+        rect: RECT,
+        options: options.to_vec(),
+        selected: vec![0],
+        top: 0,
+    };
+    Some(vec![editor.add_field(&NewField::new("size", kind)).ok()?])
+}
+
+fn on_objects() -> Vec<Row> {
+    vec![
+        row("allocate", |editor, _| {
+            let _ = editor.allocate();
+            true
+        }),
+        after(
+            "record_copy",
+            |editor| Some(vec![editor.allocate()]),
+            |editor, made| {
+                editor.record_copy(made[0], SQUARE);
+                true
+            },
+        ),
+        row("transaction", |editor, _| {
+            let done: Result<(), ()> = editor.transaction(|editor| {
+                let own = editor.allocate();
+                editor.put(own, Object::Int(7));
+                let _ = editor.set_title("After");
+                Ok(())
+            });
+            done.is_ok()
+        }),
+        row("put", |editor, _| {
+            let other = also(editor, SQUARE, "<< /Contents (another) >>");
+            editor.put(SQUARE, Object::Dict(other));
+            true
+        }),
+        row("put_stream", |editor, _| {
+            let dict = Dict::new();
+            let data = b"1 0 0 rg 20 20 50 50 re f".to_vec();
+            editor.put_stream(at(11), StreamData { dict, data });
+            true
+        }),
+        row("put_stated", |editor, _| {
+            let other = also(editor, SQUARE, "<< /CA 0.123456789 >>");
+            editor.put_stated(SQUARE, Object::Dict(other));
+            true
+        }),
+        row("put_stream_stated", |editor, _| {
+            let dict = Dict::new();
+            let data = b"1 0 0 rg 20 20 50 50 re f".to_vec();
+            editor.put_stream_stated(at(11), StreamData { dict, data });
+            true
+        }),
+        row("put_dict_stated", |editor, _| {
+            let other = also(editor, SQUARE, "<< /CA 0.123456789 >>");
+            editor.put_dict_stated(SQUARE, other)
+        }),
+        after(
+            "delete",
+            |editor| {
+                editor.remove_entry("3 0 R/Annots/3").ok()?;
+                Some(Vec::new())
+            },
+            |editor, _| {
+                editor.delete(LINK);
+                true
+            },
+        ),
+        row("set_entry", |editor, _| {
+            let value = object(editor, "(de)");
+            editor.set_entry("/Root/Lang", value).is_ok()
+        }),
+        row("remove_entry", |editor, _| {
+            editor.remove_entry("/Root/Lang").is_ok()
+        }),
+        row("internalise_stream", |editor, _| {
+            let done = editor.internalise_stream(OUTSIDE, vec![7]);
+            done.is_ok()
+        }),
+        row("set_trailer_entry", |editor, _| {
+            let key = editor.intern(b"Mark");
+            editor.set_trailer_entry(key, Object::Int(7))
+        }),
+        row("add_name_tree", |editor, _| {
+            let entry = (b"one".to_vec(), Object::Int(1));
+            editor.add_name_tree(vec![entry]).is_ok()
+        }),
+        row("add_name_tree_stated", |editor, _| {
+            let entry = (b"one".to_vec(), Object::Int(1));
+            editor.add_name_tree_stated(vec![entry]).is_ok()
+        }),
+        row("add_number_tree", |editor, _| {
+            let entry = (1, Object::Int(1));
+            editor.add_number_tree(vec![entry]).is_ok()
+        }),
+        row("add_number_tree_stated", |editor, _| {
+            let entry = (1, Object::Int(1));
+            editor.add_number_tree_stated(vec![entry]).is_ok()
+        }),
+        row("add_to_unicode", |editor, _| {
+            let texts = BTreeMap::from([(66, "fi".to_owned())]);
+            editor.add_to_unicode(at(7), &texts).is_ok()
+        }),
+        after("delete_unreached", one_form, |editor, made| {
+            editor.delete_unreached(made) == 1
+        }),
+        after("shed_loose", one_form, |editor, _| {
+            editor.shed_loose();
+            true
+        }),
+        row("rename_keys", |editor, _| {
+            let mut renamed = |_: &[u8], key: &[u8]| (key == b"there").then(|| b"here".to_vec());
+            editor.rename_keys(&mut renamed) == 1
+        }),
+        Row {
+            of: tagged,
+            ..row("leave_items", |editor, _| {
+                let gone = BTreeMap::from([((3, Some(0)), true)]);
+                let mut holders = editor.holders();
+                editor.leave_items(&mut holders, &gone).elements == 1
+            })
+        },
+        row("graft", |editor, _| {
+            let mut map = GraftMap::new(other());
+            let copy = editor.graft(&mut map, &Object::Ref(at(8)));
+            copy.as_objref().is_some()
+        }),
+        after(
+            "graft_as",
+            |editor| Some(vec![editor.allocate()]),
+            |editor, made| {
+                let mut map = GraftMap::new(other());
+                editor.graft_as(&mut map, at(8), made[0])
+            },
+        ),
+        row("graft_page", |editor, _| {
+            let mut map = GraftMap::new(other());
+            editor.graft_page(&mut map, 0, 1).is_some()
+        }),
+        row("copy_object", |editor, _| {
+            let copy = editor.copy_object(&Object::Ref(at(7)));
+            copy.as_objref().is_some()
+        }),
+    ]
+}
+
+fn on_pages() -> Vec<Row> {
+    vec![
+        row("set_page_boundary", |editor, _| {
+            let boundary = PageBoundary::MediaBox;
+            editor.set_page_boundary(0, boundary, 0.0, 0.0, 310.0, 410.0)
+        }),
+        row("set_crop_box", |editor, _| {
+            editor.set_crop_box(0, 5.0, 5.0, 295.0, 395.0)
+        }),
+        row("set_bleed_box", |editor, _| {
+            editor.set_bleed_box(0, 5.0, 5.0, 295.0, 395.0)
+        }),
+        row("set_trim_box", |editor, _| {
+            editor.set_trim_box(0, 5.0, 5.0, 295.0, 395.0)
+        }),
+        row("set_art_box", |editor, _| {
+            editor.set_art_box(0, 5.0, 5.0, 295.0, 395.0)
+        }),
+        row("state_inherited", |editor, _| {
+            editor.state_inherited(&[0, 1]) == [0, 1]
+        }),
+        row("delete_page", |editor, _| editor.delete_page(1)),
+        row("move_page", |editor, _| editor.move_page(0, 2)),
+        row("rotate_page", |editor, _| editor.rotate_page(0, 90)),
+        row("set_page_transition", |editor, _| {
+            let transition = PageTransition {
+                style: TransitionStyle::Dissolve,
+                duration: 2.0,
+            };
+            editor.set_page_transition(0, Some(&transition))
+        }),
+        row("set_page_duration", |editor, _| {
+            editor.set_page_duration(0, Some(3.0))
+        }),
+        row("set_page_thumbnail", |editor, _| {
+            editor.set_page_thumbnail(0, &image()).is_some()
+        }),
+        row("remove_page_thumbnails", |editor, _| {
+            editor.remove_page_thumbnails(&[0, 1, 2]) == 1
+        }),
+        row("insert_page", |editor, _| {
+            editor.insert_page(1, 100.0, 100.0).is_some()
+        }),
+        row("import_page", |editor, _| {
+            editor.import_page(&other(), 0, 1).is_some()
+        }),
+        row("import_pages", |editor, _| {
+            editor.import_pages(&other(), &[0, 1], 3).is_some()
+        }),
+        row("keep_pages", |editor, _| editor.keep_pages(&[2, 0])),
+        after(
+            "forget_removed_pages",
+            |editor| editor.delete_page(1).then(Vec::new),
+            |editor, _| editor.forget_removed_pages(),
+        ),
+        Row {
+            of: twice,
+            ..row("part_page", |editor, _| {
+                let own = editor.part_page(1);
+                own.is_some_and(|page| page != at(3))
+            })
+        },
+        row("lay_out_pages", |editor, _| {
+            let half = Rect {
+                x0: 0.0,
+                y0: 0.0,
+                x1: 150.0,
+                y1: 200.0,
+            };
+            let layout = PageLayout {
+                page: 0,
+                matrix: [0.5, 0.0, 0.0, 0.5, 0.0, 0.0],
+                boxes: vec![(PageBoundary::MediaBox, half)],
+                cut: None,
+            };
+            editor.lay_out_pages(&[layout])
+        }),
+        row("append_content", |editor, _| {
+            editor.append_content(0, b"0 0 5 5 re f")
+        }),
+        after("add_resource", one_form, |editor, made| {
+            let named = editor.add_resource(0, b"XObject", b"Fm", Object::Ref(made[0]));
+            named.is_some()
+        }),
+        after("stamp", one_form, |editor, made| {
+            editor.stamp(0, made[0], StampPlacement::Over).is_some()
+        }),
+        after("stamp_marked", one_form, |editor, made| {
+            let empty = Dict::new();
+            let marked = Some((&b"Artifact"[..], &empty));
+            let name = editor.stamp_marked(0, made[0], StampPlacement::Under, marked);
+            name.is_some()
+        }),
+        after("unstamp", stamped, |editor, _| {
+            editor.unstamp(0, b"Stamp0").is_some()
+        }),
+        after("restamp", stamped, |editor, made| {
+            editor.restamp(0, b"Stamp0", made[1], None).is_some()
+        }),
+        row("add_form", |editor, _| {
+            form(editor, b"0 0 30 30 re f").is_some()
+        }),
+        row("add_image", |editor, _| {
+            editor.add_image(&image()).is_some()
+        }),
+        row("import_page_as_form", |editor, _| {
+            editor.import_page_as_form(&other(), 0, None).is_some()
+        }),
+        row("import_pages_as_forms", |editor, _| {
+            let second = PageForm {
+                page: 1,
+                ..PageForm::default()
+            };
+            editor.import_pages_as_forms(&other(), &[second]).is_some()
+        }),
+        row("import_shown_pages", |editor, _| {
+            editor.import_shown_pages(&other(), &[0]).is_some()
+        }),
+    ]
+}
+
+// ---- what a state is told by ---------------------------------------------------
+
+fn update() -> WriteOptions {
+    WriteOptions {
+        mode: WriteMode::Incremental,
+        ..WriteOptions::default()
+    }
+}
+
+/// What an editor has made of its document: all that a save writes of it, and what it says
+/// of itself beside that.
+#[derive(PartialEq)]
+struct State {
+    /// An update of the file, a rewrite of it, and one of what is reached, in containers.
+    saves: [Vec<u8>; 3],
+    /// How much there is of each thing, with the number the next object is given.
+    counts: String,
+    /// The copies of objects that it knows of.
+    copies: Vec<(ObjRef, ObjRef)>,
+    /// Whether it may be written in the clear.
+    is_clear: bool,
+}
+
+impl State {
+    fn of(editor: &DocumentEditor) -> State {
+        let whole = WriteOptions::default();
+        let reached = WriteOptions {
+            garbage_collect: true,
+            object_streams: true,
+            ..WriteOptions::default()
+        };
+        State {
+            is_clear: editor.check_save(&whole).is_ok(),
+            saves: [update(), whole, reached].map(|options| editor.save(&options)),
+            counts: format!("{:?}", editor.checkpoint()),
+            copies: editor.copies(),
+        }
+    }
+
+    /// Holds this to be the state `other` is, which is a long thing to print.
+    #[track_caller]
+    fn is(&self, other: &State, when: &str) {
+        assert_eq!(self.counts, other.counts, "{when}");
+        assert!(self == other, "{when}, what is saved is other than it was");
+    }
+}
+
+fn opened(of: fn() -> Vec<u8>) -> Arc<CosDocument> {
+    whole("the document that is edited", of())
+}
+
+/// Every operation is one entry of the journal, by its name. Undone, it leaves the editor in
+/// the state there was before it, down to the bytes each kind of save writes; done again, in
+/// the one it left; and called again where it is undone, it does what it did.
+#[test]
+fn every_operation_undoes_to_the_previous_save() {
+    for row in operations() {
+        let Row {
+            name,
+            of,
+            before,
+            run,
+        } = row;
+        let document = opened(of);
+        let mut editor = DocumentEditor::new(Arc::clone(&document));
+        let made = before(&mut editor).expect("the document has something for it");
+        editor.keep_journal();
+        assert_eq!(editor.undo(), None, "{name}: nothing is done yet");
+
+        let was = State::of(&editor);
+        assert!(run(&mut editor, &made), "{name} was not taken");
+        let is = State::of(&editor);
+        assert!(was != is, "{name} changed nothing");
+        for save in &is.saves[..2] {
+            written_support::rewritten(name, document.bytes(), save.as_slice());
+        }
+
+        assert_eq!(editor.undo().as_deref(), Some(name));
+        State::of(&editor).is(&was, &format!("{name}, undone"));
+        assert_eq!(editor.undo(), None, "{name} is one entry");
+        assert_eq!(editor.redo().as_deref(), Some(name));
+        State::of(&editor).is(&is, &format!("{name}, done again"));
+        assert_eq!(editor.redo(), None, "{name} is one entry");
+
+        assert_eq!(editor.undo().as_deref(), Some(name));
+        assert!(run(&mut editor, &made), "{name} was not taken again");
+        State::of(&editor).is(&is, &format!("{name}, called again"));
+        assert_eq!(editor.redo(), None, "{name}: it is done anew");
+    }
+}
+
+/// A session of many operations is undone, one after the other, to the file it began with,
+/// and done again to where it was left, by way of every state there was.
+#[test]
+fn a_session_goes_back_to_its_start_and_forward_again() {
+    let mut rows: BTreeMap<&str, Row> = BTreeMap::new();
+    rows.extend(operations().into_iter().map(|row| (row.name, row)));
+    let mut editor = DocumentEditor::new(opened(furnished));
+    editor.keep_journal();
+    let steps = [
+        "set_title",
+        "add_annotation",
+        "redraw_annotation",
+        "update_annotation",
+        "rotate_page",
+        "set_field_values",
+        "recalculate",
+        "remove_annotation",
+        "insert_page",
+        "transaction",
+        "set_outline",
+        "attach_file",
+        "move_page",
+        "flatten",
+        "delete_page",
+        "sanitise",
+        "set_info",
+    ];
+    let mut states = vec![State::of(&editor)];
+    for step in steps {
+        assert!((rows[step].run)(&mut editor, &[]), "{step} was not taken");
+        states.push(State::of(&editor));
+    }
+    // To and fro on the way: how it got there is nothing to a state.
+    for (back, forth) in [(3, 2), (5, 5), (steps.len() - 1, 0)] {
+        for _ in 0..back {
+            assert!(editor.undo().is_some());
+        }
+        for _ in 0..forth {
+            assert!(editor.redo().is_some());
+        }
+    }
+    State::of(&editor).is(&states[0], "all of it undone");
+    assert_eq!(editor.undo(), None);
+    for (step, state) in steps.iter().zip(&states[1..]) {
+        assert_eq!(editor.redo().as_deref(), Some(*step));
+        State::of(&editor).is(state, step);
+    }
+    assert_eq!(editor.redo(), None);
+    for (step, state) in steps.iter().zip(&states).rev() {
+        assert_eq!(editor.undo().as_deref(), Some(*step));
+        State::of(&editor).is(state, step);
+    }
+}
+
+fn rotate(editor: &mut DocumentEditor, page: u32) {
+    assert!(editor.rotate_page(page, 90));
+}
+
+/// What is refused, rolled back or found to be nothing to do is no entry, and leaves what
+/// was undone to be done again. What does change something is the end of that.
+#[test]
+fn what_changes_nothing_is_no_entry() {
+    let mut editor = DocumentEditor::new(opened(furnished));
+    rotate(&mut editor, 0);
+    assert_eq!((editor.undo(), editor.redo()), (None, None), "none is kept");
+    editor.keep_journal();
+    assert_eq!(editor.undo(), None, "it was done before one was kept");
+    rotate(&mut editor, 1);
+    let is = State::of(&editor);
+    assert_eq!(editor.undo().as_deref(), Some("rotate_page"));
+
+    let was = State::of(&editor);
+    assert!(!editor.rotate_page(99, 90));
+    assert!(editor.fill_field("no such field", "1").is_err());
+    let refused: Result<(), &str> = editor.transaction(|editor| {
+        rotate(editor, 2);
+        assert_eq!(
+            (editor.undo(), editor.redo()),
+            (None, None),
+            "it has not ended"
+        );
+        Err("changed its mind")
+    });
+    assert!(refused.is_err());
+    assert_eq!(editor.refresh_annotations(1), Some(Vec::new()));
+    assert_eq!(editor.undo(), None);
+    State::of(&editor).is(&was, "nothing was done");
+    // One that keeps a journal goes on with it.
+    editor.keep_journal();
+    assert_eq!(editor.redo().as_deref(), Some("rotate_page"));
+    State::of(&editor).is(&is, "done again");
+
+    assert!(editor.undo().is_some());
+    rotate(&mut editor, 2);
+    assert_eq!(editor.redo(), None);
+    assert!(editor.undo().is_some());
+    editor.end_journal();
+    assert_eq!((editor.undo(), editor.redo()), (None, None));
+    State::of(&editor).is(&was, "the document stays as it stands");
+}
+
+/// Whatever is done within an operation is part of it: it is undone whole, by the name its
+/// caller gave it, once it has ended.
+#[test]
+fn an_operation_of_others_is_one_entry() {
+    let mut editor = DocumentEditor::new(opened(furnished));
+    let turn = |editor: &mut DocumentEditor| {
+        editor.operation("turn both pages", |editor| {
+            rotate(editor, 0);
+            let within = editor.operation("the other", |editor| {
+                rotate(editor, 1);
+                (editor.undo(), editor.redo())
+            });
+            assert_eq!(within, (None, None), "neither has ended");
+            7
+        })
+    };
+    let start = State::of(&editor);
+    assert_eq!(turn(&mut editor), 7, "it is run where no journal is kept");
+    let turned = State::of(&editor);
+    assert!(start != turned);
+
+    let mut editor = DocumentEditor::new(opened(furnished));
+    editor.keep_journal();
+    assert_eq!(turn(&mut editor), 7);
+    State::of(&editor).is(&turned, "in a journal or not");
+    assert_eq!(editor.undo().as_deref(), Some("turn both pages"));
+    State::of(&editor).is(&start, "undone whole");
+    assert_eq!(editor.undo(), None);
+    assert_eq!(editor.redo().as_deref(), Some("turn both pages"));
+    State::of(&editor).is(&turned, "done again");
+
+    // A name is as long as one may be, and is not cut within a character.
+    let long = "\u{e9}".repeat(limits::MAX_OPERATION_NAME);
+    editor.operation(&long, |editor| rotate(editor, 2));
+    let kept = editor.undo().expect("it is an entry");
+    assert_eq!(kept.len(), limits::MAX_OPERATION_NAME - 1);
+    assert!(long.starts_with(&kept));
+
+    // One within which the journal is ended, and another begun, is no entry of that.
+    editor.operation("not kept", |editor| {
+        rotate(editor, 0);
+        editor.end_journal();
+        editor.keep_journal();
+        rotate(editor, 1);
+    });
+    rotate(&mut editor, 2);
+    let names = std::iter::from_fn(|| editor.undo()).collect::<Vec<_>>();
+    assert_eq!(names, ["rotate_page", "rotate_page"]);
+}
+
+/// A checkpoint that is restored takes back the entries since it was taken, as a rollback
+/// leaves none; and one of a state the journal does not have is an operation like others.
+#[test]
+fn a_checkpoint_that_is_restored_takes_its_entries_back() {
+    let mut editor = DocumentEditor::new(opened(furnished));
+    let start = editor.checkpoint();
+    rotate(&mut editor, 0);
+    editor.keep_journal();
+    let begun = State::of(&editor);
+    rotate(&mut editor, 1);
+    let once = (editor.checkpoint(), State::of(&editor));
+    rotate(&mut editor, 2);
+    let _ = editor.set_title("After");
+    let twice = (editor.checkpoint(), State::of(&editor));
+    editor.restore(&once.0);
+    State::of(&editor).is(&once.1, "restored");
+    assert_eq!(editor.redo(), None);
+    assert_eq!(editor.undo().as_deref(), Some("rotate_page"));
+    State::of(&editor).is(&begun, "undone");
+    assert_eq!(editor.undo(), None, "the ones since are gone");
+
+    // Nothing is taken back by restoring where the editor stands.
+    assert_eq!(editor.redo().as_deref(), Some("rotate_page"));
+    editor.restore(&once.0);
+    assert_eq!(editor.undo().as_deref(), Some("rotate_page"));
+    // Neither of these is a state the journal has.
+    for (state, by) in [(&start, None), (&twice.0, Some(&twice.1))] {
+        editor.restore(state);
+        if let Some(by) = by {
+            State::of(&editor).is(by, "restored");
+        }
+        assert_eq!(editor.undo().as_deref(), Some("restore"));
+        State::of(&editor).is(&begun, "the restoring undone");
+        assert_eq!(editor.undo(), None);
+    }
+}
+
+/// What the entries hold is bounded: the oldest are let go, and those that are left lead to
+/// the states there were. One that is too large by itself is not kept.
+#[test]
+fn a_journal_holds_no_more_than_it_may() {
+    const MEBIBYTE: usize = 1 << 20;
+    let mut editor = DocumentEditor::new(opened(furnished));
+    editor.keep_journal();
+    let fill = |editor: &mut DocumentEditor, step: u8, size: usize| {
+        let data = vec![step; size];
+        let dict = Dict::new();
+        editor.put_stream(at(11), StreamData { dict, data });
+    };
+    let filled = |editor: &DocumentEditor| editor.stream_bytes(at(11))?.first().copied();
+    for step in 0..8 {
+        fill(&mut editor, step, MEBIBYTE);
+    }
+    // Each holds the mebibyte that it replaced, but for the first, which replaced what is in
+    // the file.
+    editor.limit_journal(3 * MEBIBYTE + MEBIBYTE / 2);
+    for step in [6, 5, 4] {
+        assert!(editor.undo().is_some());
+        assert_eq!(filled(&editor), Some(step));
+    }
+    assert_eq!(editor.undo(), None, "the ones before were let go");
+    for step in [5, 6, 7] {
+        assert!(editor.redo().is_some());
+        assert_eq!(filled(&editor), Some(step));
+    }
+    // The newest is held for the oldest.
+    fill(&mut editor, 8, MEBIBYTE);
+    let undone = std::iter::from_fn(|| editor.undo()).count();
+    assert_eq!((undone, filled(&editor)), (3, Some(5)));
+    // One undone may be larger than what it replaced was, and is let go where it is too much.
+    fill(&mut editor, 9, 4 * MEBIBYTE);
+    assert!(editor.undo().is_some());
+    assert_eq!((filled(&editor), editor.redo()), (Some(5), None));
+    // One that replaces what is too much is no entry that can be undone, nor is any before it.
+    fill(&mut editor, 9, 4 * MEBIBYTE);
+    fill(&mut editor, 10, 1);
+    assert_eq!((editor.undo(), filled(&editor)), (None, Some(10)));
+    fill(&mut editor, 11, 1);
+    assert!(editor.undo().is_some() && filled(&editor) == Some(10));
+    editor.limit_journal(0);
+    assert_eq!((editor.undo(), editor.redo()), (None, None));
+}
+
+// ---- the sources ---------------------------------------------------------------
+
+/// What takes the editor to change it and is no operation: the journal's own doors, among them
+/// the restoring of a checkpoint, which is an entry only where the journal has not the state
+/// it is of; what one pass leaves for the next; and what is only asked.
+const NO_OPERATION: [&str; 14] = [
+    "count_work",
+    "end_journal",
+    "enter",
+    "keep_journal",
+    "leave_note",
+    "limit_journal",
+    "operation",
+    "page_of_annotation",
+    "redo",
+    "restore",
+    "set_stand_ins",
+    "take_note",
+    "undo",
+    "unfit_change",
+];
+
+/// The public functions in `source` that take an editor to change it, by name, each with
+/// whether the first thing it does is to begin an entry of that name.
+fn changing(source: &str) -> Vec<(String, bool)> {
+    let lines: Vec<&str> = source.lines().collect();
+    let mut is_editor = false;
+    let mut found = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        match *line {
+            "impl DocumentEditor {" => is_editor = true,
+            "}" => is_editor = false,
+            _ => {}
+        }
+        let Some(rest) = line.trim_start().strip_prefix("pub fn ") else {
+            continue;
+        };
+        let opens = |line: &&str| line.ends_with('{');
+        let body = at + lines[at..].iter().position(opens).expect("it has a body") + 1;
+        let signature = lines[at..body].concat();
+        let editor = match () {
+            () if is_editor && signature.contains("&mut self") => "self",
+            () if signature.contains("editor: &mut DocumentEditor") => "editor",
+            () => continue,
+        };
+        let name = rest.split(['(', '<']).next().unwrap_or_default();
+        let entry = format!("let _entry = {editor}.enter(\"{name}\");");
+        found.push((name.to_owned(), lines[body].trim() == entry));
+    }
+    found
+}
+
+fn sources(under: &Path, found: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(under).expect("the sources are there") {
+        let path = entry.expect("an entry").path();
+        if path.is_dir() {
+            sources(&path, found);
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            found.push(path);
+        }
+    }
+}
+
+/// Whatever is added to the editor's operations is an entry of the journal by its own name,
+/// and has a row in the table above, which holds that it is undone. What is not says here
+/// what it needs.
+#[test]
+fn every_operation_is_an_entry_and_has_a_row() {
+    type Names = BTreeSet<String>;
+    let mut files = Vec::new();
+    sources(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut files,
+    );
+    let (mut entries, mut others) = (Names::new(), Names::new());
+    for file in files {
+        let source = std::fs::read_to_string(&file).expect("it is read");
+        for (name, is_entry) in changing(&source) {
+            match is_entry {
+                true => entries.insert(name),
+                false => others.insert(name),
+            };
+        }
+    }
+    let of = |names: &[&str]| -> Names { names.iter().copied().map(str::to_owned).collect() };
+    let none = of(&NO_OPERATION);
+    let table: Vec<&str> = operations().iter().map(|row| row.name).collect();
+    let rows = of(&table);
+    let listed = |names: Names| names.into_iter().collect::<Vec<_>>().join(", ");
+
+    let no_entries = listed(&others - &none);
+    assert!(
+        no_entries.is_empty(),
+        "no entry of the journal: {no_entries}. The body of each public function that takes \
+         the editor to change it begins with `let _entry = self.enter(\"its_own_name\");`, or \
+         `editor.enter(..)` where it takes an editor by that name. One that changes nothing of \
+         the document is named in `NO_OPERATION` in this file instead"
+    );
+    let no_rows = listed(&(&entries - &none) - &rows);
+    assert!(
+        no_rows.is_empty(),
+        "no row in the table: {no_rows}. Each needs one among those of `operations()` in this \
+         file, `row(\"its_own_name\", |editor, _| ..)`, that calls it so that it changes \
+         something of the document `furnished()` makes and answers whether it was taken; \
+         `after(..)` first does what has to be there for it"
+    );
+    let gone = listed(&(&(&rows | &none) - &entries) - &others);
+    assert!(
+        gone.is_empty(),
+        "in the table, or in `NO_OPERATION`, and nowhere else: {gone}"
+    );
+    assert_eq!(table.len(), rows.len(), "one row for each");
+}

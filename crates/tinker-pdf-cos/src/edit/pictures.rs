@@ -92,6 +92,7 @@ impl DocumentEditor {
         state: Option<&[u8]>,
         form: ObjRef,
     ) -> bool {
+        let _entry = self.enter("set_annotation_appearance");
         let state = state.map(|state| self.intern(state));
         let Some(bearer) = self.bearer(r, kind).filter(|_| self.is_form(form)) else {
             return false;
@@ -124,6 +125,7 @@ impl DocumentEditor {
         state: Option<&[u8]>,
         drawing: &PageDrawing<'_>,
     ) -> bool {
+        let _entry = self.enter("set_annotation_drawing");
         let state = state.map(|state| self.intern(state));
         let Some(bearer) = self.bearer(r, kind) else {
             return false;
@@ -167,6 +169,7 @@ impl DocumentEditor {
         kind: AppearanceKind,
         state: Option<&[u8]>,
     ) -> bool {
+        let _entry = self.enter("remove_annotation_appearance");
         let state = state.map(|state| self.intern(state));
         let there = self
             .dictionary_at(r)

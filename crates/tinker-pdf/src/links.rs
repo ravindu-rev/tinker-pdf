@@ -148,6 +148,7 @@ pub fn create_links(
     page: u32,
     links: &[DetectedLink],
 ) -> Option<Vec<LinkOutcome>> {
+    let _entry = editor.enter("links::create_links");
     let mut regions = editor.link_regions(page)?;
     let mut outcomes = Vec::with_capacity(links.len());
     for link in links {

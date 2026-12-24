@@ -89,32 +89,38 @@ impl DocumentEditor {
     /// none. See [`MetadataSync`] for what the result says about the XMP
     /// packet.
     pub fn set_title(&mut self, title: &str) -> MetadataSync {
+        let _entry = self.enter("set_title");
         self.info_text(b"Title", title)
     }
 
     /// Sets `/Info /Author`.
     pub fn set_author(&mut self, author: &str) -> MetadataSync {
+        let _entry = self.enter("set_author");
         self.info_text(b"Author", author)
     }
 
     /// Sets `/Info /Subject`.
     pub fn set_subject(&mut self, subject: &str) -> MetadataSync {
+        let _entry = self.enter("set_subject");
         self.info_text(b"Subject", subject)
     }
 
     /// Sets `/Info /Keywords`.
     pub fn set_keywords(&mut self, keywords: &str) -> MetadataSync {
+        let _entry = self.enter("set_keywords");
         self.info_text(b"Keywords", keywords)
     }
 
     /// Sets `/Info /Creator`: the application the original document was
     /// authored in.
     pub fn set_creator(&mut self, creator: &str) -> MetadataSync {
+        let _entry = self.enter("set_creator");
         self.info_text(b"Creator", creator)
     }
 
     /// Sets `/Info /Producer`: the application that wrote the PDF.
     pub fn set_producer(&mut self, producer: &str) -> MetadataSync {
+        let _entry = self.enter("set_producer");
         self.info_text(b"Producer", producer)
     }
 
@@ -124,18 +130,21 @@ impl DocumentEditor {
     /// year outside 0 to 9999, a month outside 1 to 12, an hour past 23, an
     /// offset of a day or more.
     pub fn set_creation_date(&mut self, date: Date) -> Option<MetadataSync> {
+        let _entry = self.enter("set_creation_date");
         self.info_date(b"CreationDate", date)
     }
 
     /// Sets `/Info /ModDate`, under [`DocumentEditor::set_creation_date`]'s
     /// rules.
     pub fn set_modification_date(&mut self, date: Date) -> Option<MetadataSync> {
+        let _entry = self.enter("set_modification_date");
         self.info_date(b"ModDate", date)
     }
 
     /// Sets `/Info /Trapped` (14.3.3 Table 349), which is a name rather than
     /// a text string.
     pub fn set_trapped(&mut self, trapped: Trapped) -> MetadataSync {
+        let _entry = self.enter("set_trapped");
         let key = self.intern(b"Trapped");
         let value = self.name_object(trapped.name());
         self.set_info_entry(key, value);
@@ -159,6 +168,7 @@ impl DocumentEditor {
     /// [`MetadataSync`] says whether `/Info` holds entries the packet was not
     /// checked against.
     pub fn set_xmp_metadata(&mut self, packet: &[u8]) -> Option<MetadataSync> {
+        let _entry = self.enter("set_xmp_metadata");
         let key = self.intern(b"Metadata");
         let catalog = self.catalog()?;
         let mut dict = Dict::new();

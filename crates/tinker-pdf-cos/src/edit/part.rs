@@ -67,6 +67,7 @@ impl DocumentEditor {
     /// was, with nothing changed, for a page at one place. `None` past the
     /// last page.
     pub fn part_page(&mut self, index: u32) -> Option<ObjRef> {
+        let _entry = self.enter("part_page");
         let page = self.page_ref(index)?;
         let order = (0usize..).zip(self.page_refs());
         let places: Vec<usize> = order

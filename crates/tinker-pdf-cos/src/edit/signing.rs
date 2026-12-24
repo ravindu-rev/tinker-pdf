@@ -42,6 +42,7 @@ impl DocumentEditor {
         options: &WriteOptions,
         request: &SigningRequest<'_>,
     ) -> Result<Vec<u8>, SignError> {
+        let _entry = self.enter("save_signed");
         if options.mode != WriteMode::Incremental {
             return Err(SignError::NotIncremental);
         }
@@ -105,6 +106,7 @@ impl DocumentEditor {
         options: &WriteOptions,
         request: &TimestampRequest<'_>,
     ) -> Result<Vec<u8>, SignError> {
+        let _entry = self.enter("save_timestamped");
         if options.mode != WriteMode::Incremental {
             return Err(SignError::NotIncremental);
         }
@@ -198,6 +200,7 @@ impl DocumentEditor {
     /// Returns false, changing nothing, when the document has no catalog or
     /// [`ValidationData::gathered_at`] is no date.
     pub fn add_validation_data(&mut self, data: &ValidationData) -> bool {
+        let _entry = self.enter("add_validation_data");
         let gathered_at = data.gathered_at.map(crate::sign::stated_date);
         if gathered_at == Some(None) {
             return false;

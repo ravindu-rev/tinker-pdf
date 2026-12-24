@@ -240,6 +240,7 @@ impl Summary {
         editor: &mut DocumentEditor,
         index: u32,
     ) -> Result<InsertedSummary, SummaryError> {
+        let _entry = editor.enter("review::Summary::insert");
         let view = editor.view().map_err(SummaryError::Unreadable)?;
         let had = pages::count(&view);
         if index > had {

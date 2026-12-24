@@ -37,6 +37,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use super::save::refs_in;
+use super::shared::SharedSet;
 use super::{without, DocumentEditor};
 use crate::limits;
 use crate::name::Name;
@@ -207,6 +208,7 @@ impl DocumentEditor {
             left_out: self.left_out,
             stand_ins: self.stand_ins.clone(),
             note: None,
+            journal: None,
         };
         settled.forget_removed_pages();
         if self.sheds_loose {
@@ -230,7 +232,7 @@ impl DocumentEditor {
                 && itself().and_then(|page| self.resolve_key(&page, Name::TYPE).as_name())
                     != Some(template)
         };
-        let removed = self.removed_pages.iter().copied();
+        let removed = self.removed_pages.iter();
         crate::sort::set(removed.filter(is_gone))
     }
 
@@ -244,6 +246,7 @@ impl DocumentEditor {
     /// into one.
     #[doc(hidden)]
     pub fn forget_removed_pages(&mut self) -> bool {
+        let _entry = self.enter("forget_removed_pages");
         let had = crate::pages::index_or_walked(&self.doc);
         let order: Vec<u32> = had.pages().iter().map(|page| page.reference.num).collect();
         let mut gone = Gone {
@@ -256,7 +259,7 @@ impl DocumentEditor {
             ids: BTreeSet::new(),
             steps: Cell::new(limits::MAX_TREE_ENTRIES),
         };
-        self.removed_pages.clear();
+        self.removed_pages = SharedSet::default();
         if gone.objects.is_empty() {
             return false;
         }
@@ -279,6 +282,7 @@ impl DocumentEditor {
     /// Plumbing, as [`DocumentEditor::forget_removed_pages`] is.
     #[doc(hidden)]
     pub fn label_as_at(&mut self, places: &[u32]) {
+        let _entry = self.enter("label_as_at");
         let [labels, style, start] = [&b"PageLabels"[..], b"S", b"St"].map(|key| self.intern(key));
         let Some(had) = self
             .catalog()

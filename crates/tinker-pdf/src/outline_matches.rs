@@ -174,6 +174,7 @@ pub fn write_matched_to_unicode(
     editor: &mut DocumentEditor,
     matches: &OutlineMatches,
 ) -> BTreeMap<ObjRef, CorrectionOutcome> {
+    let _entry = editor.enter("outline_matches::write_matched_to_unicode");
     let mut outcomes = BTreeMap::new();
     if matches.fonts.is_empty() {
         return outcomes;

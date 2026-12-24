@@ -57,6 +57,7 @@
 //! whatever else still reaches.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 use super::paths::{EntryHolder, PathStep};
 use super::save::refs_in;
@@ -658,6 +659,7 @@ impl DocumentEditor {
     /// than following the trailer finds every script there — the caveat
     /// redaction carries, for the same reason.
     pub fn sanitise(&mut self, what: &Sanitise) -> SanitiseReport {
+        let _entry = self.enter("sanitise");
         let mut report = SanitiseReport::default();
         if *what == Sanitise::default() {
             return report;
@@ -814,7 +816,7 @@ impl DocumentEditor {
             });
             // 7.3.9: a null value is the entry being absent, and the merged
             // trailer drops it.
-            self.trailer.insert(Name::INFO, Object::Null);
+            Arc::make_mut(&mut self.trailer).insert(Name::INFO, Object::Null);
         }
         for (num, why) in &doomed {
             if live.contains(num) {

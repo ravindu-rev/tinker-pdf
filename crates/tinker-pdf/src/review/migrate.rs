@@ -178,6 +178,7 @@ impl std::error::Error for MigrateError {
 ///
 /// [`MigrateError`], and then nothing was changed.
 pub fn migrate(old: &Document, editor: &mut DocumentEditor) -> Result<Migration, MigrateError> {
+    let _entry = editor.enter("review::migrate");
     let view = editor.view().map_err(MigrateError::Unreadable)?;
     let new = old.as_edited(view);
     both_readable(old, &new).map_err(MigrateError::Compare)?;

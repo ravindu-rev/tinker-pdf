@@ -231,6 +231,7 @@ impl DocumentEditor {
     ///
     /// A rollback to before it was said undoes it.
     pub fn note_encrypted_source(&mut self) {
+        let _entry = self.enter("note_encrypted_source");
         self.encrypted_source = true;
     }
 
@@ -648,11 +649,11 @@ impl DocumentEditor {
                 let is_left = |num: u32, dict: &Dict| {
                     self.is_container(dict) && self.doc.xref().get(num).is_some()
                 };
-                for (num, entry) in &self.overlay {
+                for (num, entry) in self.overlay.iter() {
                     match entry {
-                        Written::Stream(stream) if is_left(*num, &stream.dict) => {}
-                        Written::Object(object) => all.insert(*num, object.clone()),
-                        Written::Stream(stream) => all.insert_stream(*num, stream.clone()),
+                        Written::Stream(stream) if is_left(num, &stream.dict) => {}
+                        Written::Object(object) => all.insert(num, object.clone()),
+                        Written::Stream(stream) => all.insert_stream(num, stream.clone()),
                     }
                 }
                 // The page tree as it was reordered, which `update_parts` folds
@@ -974,14 +975,14 @@ impl DocumentEditor {
     /// second assembly of them that could drift.
     pub(super) fn changed_set(&self) -> ObjectSet {
         let mut set = ObjectSet::new();
-        for (num, entry) in &self.overlay {
+        for (num, entry) in self.overlay.iter() {
             match entry {
-                Written::Object(object) => set.insert(*num, object.clone()),
-                Written::Stream(stream) => set.insert_stream(*num, stream.clone()),
+                Written::Object(object) => set.insert(num, object.clone()),
+                Written::Stream(stream) => set.insert_stream(num, stream.clone()),
             }
         }
-        for num in &self.deleted {
-            set.insert(*num, Object::Null);
+        for num in self.deleted.iter() {
+            set.insert(num, Object::Null);
         }
         for (num, object) in &self.page_tree_updates() {
             set.insert(*num, object.clone());

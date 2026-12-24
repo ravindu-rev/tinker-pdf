@@ -31,6 +31,7 @@ impl DocumentEditor {
     /// catalog, or a tree that would outgrow what this repository's own reader
     /// walks, or has: what is not read of it would be gone from the new one.
     pub fn add_named_destination(&mut self, name: &[u8], page: u32, view: DestKind) -> bool {
+        let _entry = self.enter("add_named_destination");
         if name.is_empty() || !view.is_writable() {
             return false;
         }

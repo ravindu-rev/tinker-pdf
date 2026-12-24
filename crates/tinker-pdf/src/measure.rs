@@ -796,6 +796,7 @@ pub fn add_viewport(
     page: u32,
     viewport: &Viewport,
 ) -> Result<usize, MeasureError> {
+    let _entry = editor.enter("measure::add_viewport");
     whole(viewport.incomplete)?;
     let (reference, mut dict) = page_dict(editor, page)?;
     let mut entries = listed(editor, &dict);
@@ -827,6 +828,7 @@ pub fn set_viewport(
     at: usize,
     viewport: &Viewport,
 ) -> Result<(), MeasureError> {
+    let _entry = editor.enter("measure::set_viewport");
     whole(viewport.incomplete)?;
     let (reference, mut dict) = page_dict(editor, page)?;
     let mut entries = listed(editor, &dict);
@@ -869,6 +871,7 @@ pub fn remove_viewport(
     page: u32,
     at: usize,
 ) -> Result<(), MeasureError> {
+    let _entry = editor.enter("measure::remove_viewport");
     let (reference, mut dict) = page_dict(editor, page)?;
     let mut entries = listed(editor, &dict);
     let place = places(editor, &entries)
@@ -898,6 +901,7 @@ pub fn set_measured(
     holder: ObjRef,
     measured: &Measured,
 ) -> Result<(), MeasureError> {
+    let _entry = editor.enter("measure::set_measured");
     whole(measured.incomplete)?;
     let mut dict = editor
         .get(holder)

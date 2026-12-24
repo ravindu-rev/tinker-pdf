@@ -370,6 +370,7 @@ pub fn set_boxes(
     boundary: PageBoundary,
     extent: BoxExtent,
 ) -> Result<Vec<u32>, GeometryError> {
+    let _entry = editor.enter("geometry::set_boxes");
     if !extent.is_numbers() {
         return Err(GeometryError::Setting("extent"));
     }
@@ -405,6 +406,7 @@ pub fn normalise_origins(
     editor: &mut DocumentEditor,
     pages: &[u32],
 ) -> Result<Vec<u32>, GeometryError> {
+    let _entry = editor.enter("geometry::normalise_origins");
     let pages = chosen(editor, pages)?.into_iter();
     let changes = pages.filter_map(|page| {
         let Rect { x0, y0, .. } = page.media_box;
@@ -428,6 +430,7 @@ pub fn scale(
     pages: &[u32],
     times: f64,
 ) -> Result<Vec<u32>, GeometryError> {
+    let _entry = editor.enter("geometry::scale");
     if !Scale::Times(times).is_a_size() {
         return Err(GeometryError::Setting("scale"));
     }
@@ -468,6 +471,7 @@ pub fn resize(
     pages: &[u32],
     how: &Resize,
 ) -> Result<Vec<u32>, GeometryError> {
+    let _entry = editor.enter("geometry::resize");
     let sides = how.paper.map(|paper| [paper.width, paper.height]);
     let sides = sides.into_iter().flatten();
     for (which, usable) in [
@@ -513,6 +517,7 @@ pub fn add_margins(
     pages: &[u32],
     by: Insets,
 ) -> Result<Vec<u32>, GeometryError> {
+    let _entry = editor.enter("geometry::add_margins");
     if !by.are_numbers() {
         return Err(GeometryError::Setting("margin"));
     }
@@ -540,6 +545,7 @@ pub fn add_bleed(
     by: Insets,
     bleed: Bleed,
 ) -> Result<Vec<u32>, GeometryError> {
+    let _entry = editor.enter("geometry::add_bleed");
     let sides = [by.left, by.bottom, by.right, by.top];
     if !by.are_numbers() || sides.iter().any(|side| *side < 0.0) {
         return Err(GeometryError::Setting("bleed"));
@@ -607,6 +613,7 @@ pub fn flatten_rotation(
     editor: &mut DocumentEditor,
     pages: &[u32],
 ) -> Result<Vec<u32>, GeometryError> {
+    let _entry = editor.enter("geometry::flatten_rotation");
     let pages = chosen(editor, pages)?.into_iter();
     let pages: Vec<Page> = pages.filter(|page| page.rotation != 0).collect();
     let changes = pages.iter().map(|page| {
@@ -644,6 +651,7 @@ pub fn flatten_inherited(
     editor: &mut DocumentEditor,
     pages: &[u32],
 ) -> Result<Vec<u32>, GeometryError> {
+    let _entry = editor.enter("geometry::flatten_inherited");
     let places = places(editor, pages)?;
     Ok(editor.state_inherited(&places))
 }

@@ -227,6 +227,7 @@ impl DocumentEditor {
     ///
     /// `None`, changing nothing, for a page there is not.
     pub fn flatten_annotations(&mut self, page: u32) -> Option<usize> {
+        let _entry = self.enter("flatten_annotations");
         let done = self.flatten(&[page], FlattenPolicy::default())?;
         Some(done.painted)
     }
@@ -281,6 +282,7 @@ impl DocumentEditor {
     /// `None`, changing nothing, for a page there is not, and in a document that has no
     /// catalog.
     pub fn flatten(&mut self, pages: &[u32], policy: FlattenPolicy) -> Option<Flattened> {
+        let _entry = self.enter("flatten");
         self.catalog()?;
         let mut asked: Vec<(ObjRef, u32)> = Vec::with_capacity(pages.len());
         let mut known = HashSet::new();

@@ -234,6 +234,7 @@ impl DocumentEditor {
     /// reason: the facade's merge replaces them.
     #[doc(hidden)]
     pub fn retire_all(&mut self, old: &[(Object, &[Name])]) {
+        let _entry = self.enter("retire_all");
         let push = |dict: &Dict, links: &[Name], stack: &mut Vec<(ObjRef, bool)>| {
             for link in links {
                 match dict.get(*link) {
@@ -303,6 +304,7 @@ impl DocumentEditor {
     /// 0, a range past the last page, a range numbering from 0, two ranges at
     /// one page, or no catalog.
     pub fn set_page_labels(&mut self, ranges: &[PageLabelRange]) -> Result<(), PageLabelError> {
+        let _entry = self.enter("set_page_labels");
         if self.catalog().is_none() {
             return Err(PageLabelError::NoCatalog);
         }
@@ -381,6 +383,7 @@ impl DocumentEditor {
     /// [`PageLabelError::Tree`] where the labels cannot be written, and then
     /// nothing was.
     pub fn shift_page_labels(&mut self, index: u32, count: u32) -> Result<(), PageLabelError> {
+        let _entry = self.enter("shift_page_labels");
         let key = self.intern(b"PageLabels");
         let Some(old) = self.catalog().and_then(|catalog| catalog.get(key).cloned()) else {
             return Ok(());
@@ -464,6 +467,7 @@ impl DocumentEditor {
     /// longer than [`limits::MAX_TREE_ENTRIES`], or a target or a style that
     /// cannot be written — or a document with no catalog.
     pub fn set_outline(&mut self, entries: &[OutlineEntry]) -> bool {
+        let _entry = self.enter("set_outline");
         if !outline_is_writable(entries) {
             return false;
         }
@@ -585,6 +589,7 @@ impl DocumentEditor {
     /// Returns false, writing nothing, when `prefs` is not
     /// [`ViewerPreferences::is_writable`] or there is no catalog.
     pub fn set_viewer_preferences(&mut self, prefs: &ViewerPreferences) -> bool {
+        let _entry = self.enter("set_viewer_preferences");
         if !prefs.is_writable() {
             return false;
         }
@@ -599,6 +604,7 @@ impl DocumentEditor {
     /// Returns false, writing nothing, for a text that has not the shape of a tag
     /// ([`is_language_tag`]) and where there is no catalog.
     pub fn set_language(&mut self, language: Option<&str>) -> bool {
+        let _entry = self.enter("set_language");
         if !language.is_none_or(is_language_tag) {
             return false;
         }
@@ -612,6 +618,7 @@ impl DocumentEditor {
     ///
     /// Returns false, writing nothing, where there is no catalog.
     pub fn set_page_mode(&mut self, mode: Option<PageMode>) -> bool {
+        let _entry = self.enter("set_page_mode");
         let mode = mode.map(|mode| self.name_object(mode.name().as_bytes()));
         self.state_setting(b"PageMode", mode)
     }
@@ -622,6 +629,7 @@ impl DocumentEditor {
     ///
     /// Returns false, writing nothing, where there is no catalog.
     pub fn set_page_layout(&mut self, arrangement: Option<PageArrangement>) -> bool {
+        let _entry = self.enter("set_page_layout");
         let name = arrangement.map(|of| self.name_object(of.name().as_bytes()));
         self.state_setting(b"PageLayout", name)
     }
@@ -635,6 +643,7 @@ impl DocumentEditor {
     ///
     /// Returns false, writing nothing, where there is no catalog.
     pub fn set_mark_info(&mut self, info: &MarkInfo) -> bool {
+        let _entry = self.enter("set_mark_info");
         let entries = info.entries(self);
         self.state_settings(b"MarkInfo", &MARK_INFO_KEYS, entries)
     }

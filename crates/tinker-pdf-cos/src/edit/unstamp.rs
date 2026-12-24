@@ -48,6 +48,7 @@ impl DocumentEditor {
     /// that name, or that has more content than is read
     /// ([`limits::MAX_PAGE_CONTENT`]) and may draw it there too.
     pub fn unstamp(&mut self, page: u32, name: &[u8]) -> Option<Vec<ObjRef>> {
+        let _entry = self.enter("unstamp");
         let (reference, form) = self.stamped(page, name)?;
         let mut gone = vec![form];
         self.redraw(reference, name, None, &mut gone)?;
@@ -82,6 +83,7 @@ impl DocumentEditor {
         form: ObjRef,
         marked: Option<(&[u8], &Dict)>,
     ) -> Option<Vec<ObjRef>> {
+        let _entry = self.enter("restamp");
         if !self.is_form(form) {
             return None;
         }
@@ -112,6 +114,7 @@ impl DocumentEditor {
     /// until it is deleted. This walks the whole document to know: call it
     /// once for all an edit cut loose.
     pub fn delete_unreached(&mut self, objects: &[ObjRef]) -> usize {
+        let _entry = self.enter("delete_unreached");
         if objects.is_empty() {
             return 0;
         }
@@ -151,6 +154,7 @@ impl DocumentEditor {
     /// redaction takes out may be in one of them.
     #[doc(hidden)]
     pub fn shed_loose(&mut self) {
+        let _entry = self.enter("shed_loose");
         if !self.sheds_loose {
             self.changes();
             self.sheds_loose = true;
@@ -794,7 +798,7 @@ mod tests {
                 }
                 editor.delete_unreached(&gone);
                 let streams = editor.overlay.iter().filter_map(|(number, written)| {
-                    matches!(written, Written::Stream(_)).then_some(*number)
+                    matches!(written, Written::Stream(_)).then_some(number)
                 });
                 let left: Vec<u32> = streams.collect();
                 assert!(left.is_empty(), "{parts}, {placed:?}: {left:?}");

@@ -39,6 +39,7 @@ impl DocumentEditor {
         x1: f64,
         y1: f64,
     ) -> bool {
+        let _entry = self.enter("set_page_boundary");
         if ![x0, y0, x1, y1].iter().all(|v| v.is_finite()) {
             return false;
         }
@@ -69,18 +70,21 @@ impl DocumentEditor {
     /// Sets a page's `/BleedBox` (14.11.2): where its content is clipped in a
     /// production environment. See [`DocumentEditor::set_page_boundary`].
     pub fn set_bleed_box(&mut self, index: u32, x0: f64, y0: f64, x1: f64, y1: f64) -> bool {
+        let _entry = self.enter("set_bleed_box");
         self.set_page_boundary(index, PageBoundary::BleedBox, x0, y0, x1, y1)
     }
 
     /// Sets a page's `/TrimBox` (14.11.2): the finished page after trimming.
     /// See [`DocumentEditor::set_page_boundary`].
     pub fn set_trim_box(&mut self, index: u32, x0: f64, y0: f64, x1: f64, y1: f64) -> bool {
+        let _entry = self.enter("set_trim_box");
         self.set_page_boundary(index, PageBoundary::TrimBox, x0, y0, x1, y1)
     }
 
     /// Sets a page's `/ArtBox` (14.11.2): the extent of its meaningful
     /// content. See [`DocumentEditor::set_page_boundary`].
     pub fn set_art_box(&mut self, index: u32, x0: f64, y0: f64, x1: f64, y1: f64) -> bool {
+        let _entry = self.enter("set_art_box");
         self.set_page_boundary(index, PageBoundary::ArtBox, x0, y0, x1, y1)
     }
 
@@ -100,6 +104,7 @@ impl DocumentEditor {
     /// page geometry is made of it.
     #[doc(hidden)]
     pub fn state_inherited(&mut self, pages: &[u32]) -> Vec<u32> {
+        let _entry = self.enter("state_inherited");
         let order = self.page_refs();
         let above = pages::nodes_handing(self, self.work.as_deref());
         let keys = pages::inheritable_keys(&self.doc);

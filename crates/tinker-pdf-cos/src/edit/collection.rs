@@ -158,6 +158,7 @@ impl DocumentEditor {
     ///
     /// [`PortfolioError`], and then **nothing was written**.
     pub fn set_portfolio(&mut self, portfolio: Option<&Portfolio>) -> Result<(), PortfolioError> {
+        let _entry = self.enter("set_portfolio");
         let key = self.intern(b"Collection");
         let catalog = self.catalog().ok_or(PortfolioError::NoCatalog)?;
         let now = self.portfolio_now();
@@ -240,6 +241,7 @@ impl DocumentEditor {
         file: &str,
         details: &[PortfolioDetail],
     ) -> Result<(), PortfolioError> {
+        let _entry = self.enter("set_portfolio_details");
         let entries = self.files_to_change()?;
         let (at, value) = filed(&entries, file)?;
         let (_, spec) = self.dictionary_that_is(value).unwrap_or_default();
@@ -270,6 +272,7 @@ impl DocumentEditor {
         file: &str,
         folder: Option<u32>,
     ) -> Result<String, PortfolioError> {
+        let _entry = self.enter("move_portfolio_file");
         let mut entries = self.files_to_change()?;
         let (at, _) = filed(&entries, file)?;
         let now = self.portfolio_now();

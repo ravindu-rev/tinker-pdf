@@ -8,11 +8,13 @@
 //! since its dictionary says how it looks and the picture no longer does. A stamp's, or
 //! a movie's poster, is a picture whatever its dictionary says.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use super::basis::{Bases, Basis};
 use super::layers::OwnLayer;
 use super::save::refs_in;
+use super::shared::{Overlay, Part, Shared, SharedSet, Weigh};
 use super::{without, DocumentEditor};
 use crate::appearance::{
     asked, corners, is_described, look_of, normal_form, rect_of, turned, Appearance,
@@ -33,18 +35,106 @@ use crate::write::Written;
 #[derive(Clone, Debug, Default)]
 pub(super) struct Drawings {
     /// The annotation each object was written for.
-    of: HashMap<u32, u32>,
+    of: Shared<u32>,
     /// The objects written for each annotation, in the order they were.
-    objects: HashMap<u32, Vec<u32>>,
+    objects: Shared<Arc<Vec<u32>>>,
     /// Those that are this engine's own drawing of their annotation, and not somebody's
     /// picture of it, nor what shows one.
-    drawn: HashSet<u32>,
+    drawn: SharedSet,
     /// The numbers of looks that are gone, which the next one drawn is given.
-    spare: Vec<u32>,
+    spare: Spare,
     /// The layers this editor made for what it draws ([`DocumentEditor::own_layer`]).
-    pub(super) layers: BTreeMap<OwnLayer, ObjRef>,
+    pub(super) layers: Arc<BTreeMap<OwnLayer, ObjRef>>,
     /// What each look is a look of, whoever drew it.
     pub(super) bases: Bases,
+}
+
+/// Numbers that are to be given again, the last that came first.
+#[derive(Clone, Debug, Default)]
+struct Spare {
+    /// The numbers, by the turn each came in.
+    numbers: Shared<u32>,
+    /// The turn of each of them.
+    turns: Shared<u32>,
+}
+
+impl Spare {
+    fn is_empty(&self) -> bool {
+        self.numbers.is_empty()
+    }
+
+    fn push(&mut self, number: u32) {
+        if !self.turns.contains_key(&number) {
+            let last = self.numbers.last().map(|(turn, _)| turn);
+            let turn = last.map_or(0, |last| last.saturating_add(1));
+            self.numbers.insert(turn, number);
+            self.turns.insert(number, turn);
+        }
+    }
+
+    fn pop(&mut self) -> Option<u32> {
+        let (turn, _) = self.numbers.last()?;
+        let number = self.numbers.remove(&turn)?;
+        self.turns.remove(&number);
+        Some(number)
+    }
+
+    /// Takes `number` out, which something else is written under.
+    fn withdraw(&mut self, number: u32) {
+        if let Some(turn) = self.turns.remove(&number) {
+            self.numbers.remove(&turn);
+        }
+    }
+}
+
+impl Weigh for BTreeMap<OwnLayer, ObjRef> {
+    fn weight(&self) -> usize {
+        self.len() * size_of::<(OwnLayer, ObjRef)>()
+    }
+}
+
+impl Part for Drawings {
+    /// What each look is a look of is what an editor works out as it meets one, and no
+    /// difference.
+    fn is_same(&self, other: &Self) -> bool {
+        let Drawings {
+            of,
+            objects,
+            drawn,
+            spare,
+            layers,
+            bases: _,
+        } = self;
+        of.is_same(&other.of)
+            && objects.is_same(&other.objects)
+            && drawn.is_same(&other.drawn)
+            && spare.numbers.is_same(&other.spare.numbers)
+            && layers.is_same(&other.layers)
+    }
+
+    fn beyond(&self, other: Option<&Self>) -> usize {
+        let Drawings {
+            of,
+            objects,
+            drawn,
+            spare: Spare { numbers, turns },
+            layers,
+            bases,
+        } = self;
+        of.beyond(other.map(|other| &other.of))
+            + objects.beyond(other.map(|other| &other.objects))
+            + drawn.beyond(other.map(|other| &other.drawn))
+            + numbers.beyond(other.map(|other| &other.spare.numbers))
+            + turns.beyond(other.map(|other| &other.spare.turns))
+            + layers.beyond(other.map(|other| &other.layers))
+            + bases.beyond(other.map(|other| &other.bases))
+    }
+}
+
+impl Extend<u32> for Spare {
+    fn extend<T: IntoIterator<Item = u32>>(&mut self, numbers: T) {
+        numbers.into_iter().for_each(|number| self.push(number));
+    }
 }
 
 impl Drawings {
@@ -66,19 +156,13 @@ impl Drawings {
         for object in &objects {
             self.of.insert(*object, annotation.num);
         }
-        self.objects
-            .entry(annotation.num)
-            .or_default()
-            .extend(objects);
+        let mut all = self.objects.remove(&annotation.num).unwrap_or_default();
+        Arc::make_mut(&mut all).extend(objects);
+        self.objects.insert(annotation.num, all);
     }
 
     /// The objects of `annotation`'s look that `kept` are, or are drawn with.
-    fn held(
-        &self,
-        annotation: ObjRef,
-        kept: Vec<u32>,
-        overlay: &HashMap<u32, Written>,
-    ) -> BTreeSet<u32> {
+    fn held(&self, annotation: ObjRef, kept: Vec<u32>, overlay: &Overlay) -> BTreeSet<u32> {
         let mut held = BTreeSet::new();
         let mut next = kept;
         while let Some(object) = next.pop() {
@@ -91,19 +175,13 @@ impl Drawings {
 
     /// Takes away from `annotation` the objects of its look that `kept` neither are nor
     /// are drawn with, and returns their numbers in the order they were written.
-    fn release(
-        &mut self,
-        annotation: ObjRef,
-        kept: Vec<u32>,
-        overlay: &HashMap<u32, Written>,
-    ) -> Vec<u32> {
+    fn release(&mut self, annotation: ObjRef, kept: Vec<u32>, overlay: &Overlay) -> Vec<u32> {
         let held = self.held(annotation, kept, overlay);
         let objects = self.objects.remove(&annotation.num).unwrap_or_default();
-        let (kept, gone): (Vec<u32>, Vec<u32>) = objects
-            .into_iter()
-            .partition(|object| held.contains(object));
+        let (kept, gone): (Vec<u32>, Vec<u32>) =
+            objects.iter().partition(|object| held.contains(*object));
         if !kept.is_empty() {
-            self.objects.insert(annotation.num, kept);
+            self.objects.insert(annotation.num, Arc::new(kept));
         }
         for object in &gone {
             self.of.remove(object);
@@ -115,7 +193,7 @@ impl Drawings {
     /// Takes note that `num` has just been written, in `overlay`. What was drawn there
     /// is not what was drawn any more, and what it refers to that was drawn for another
     /// annotation than it is has somebody else's hold on it.
-    pub(super) fn wrote(&mut self, num: u32, overlay: &HashMap<u32, Written>) {
+    pub(super) fn wrote(&mut self, num: u32, overlay: &Overlay) {
         self.bases.wrote(num);
         if self.of.is_empty() && self.spare.is_empty() {
             return;
@@ -124,8 +202,8 @@ impl Drawings {
             return self.let_go(vec![num], overlay);
         }
         let named = named_by(overlay.get(&num));
-        self.spare
-            .retain(|spare| *spare != num && !named.contains(spare));
+        self.spare.withdraw(num);
+        named.iter().for_each(|named| self.spare.withdraw(*named));
         let held = named
             .into_iter()
             .filter(|object| self.of.get(object).is_some_and(|of| *of != num));
@@ -134,14 +212,15 @@ impl Drawings {
 
     /// Lets go of `objects`, and of what is drawn that they refer to: it is reached
     /// through them.
-    pub(super) fn let_go(&mut self, mut objects: Vec<u32>, overlay: &HashMap<u32, Written>) {
+    pub(super) fn let_go(&mut self, mut objects: Vec<u32>, overlay: &Overlay) {
         while let Some(object) = objects.pop() {
             let Some(annotation) = self.of.remove(&object) else {
                 continue;
             };
             self.drawn.remove(&object);
-            if let Some(objects) = self.objects.get_mut(&annotation) {
-                objects.retain(|other| *other != object);
+            if let Some(mut objects) = self.objects.remove(&annotation) {
+                Arc::make_mut(&mut objects).retain(|other| *other != object);
+                self.objects.insert(annotation, objects);
             }
             objects.extend(named_by(overlay.get(&object)));
         }
@@ -275,6 +354,7 @@ impl DocumentEditor {
         mut annotation: Dict,
         turned: Option<Turned>,
     ) -> bool {
+        let _entry = self.enter("update_annotation");
         let Some((r, was)) = self.dictionary_at(r) else {
             return false;
         };
@@ -379,6 +459,7 @@ impl DocumentEditor {
     /// `None`, with nothing changed, for a page or an entry that is not there, and for an
     /// entry that is not a dictionary.
     pub fn annotation_object(&mut self, page: u32, index: usize) -> Option<ObjRef> {
+        let _entry = self.enter("annotation_object");
         let (reference, mut dict) = self.page_dict(page)?;
         let mut list = self.annotations_of(&dict);
         let entry = list.get_mut(index)?;
@@ -400,6 +481,7 @@ impl DocumentEditor {
     /// Writes a form XObject [`crate::appearance`] drew, with the objects it brings
     /// with it, and returns it.
     pub fn add_drawn(&mut self, drawn: Drawn) -> ObjRef {
+        let _entry = self.enter("add_drawn");
         self.write_drawn(drawn, false, &mut Numbers::default())
     }
 

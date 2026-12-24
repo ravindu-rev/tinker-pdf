@@ -328,6 +328,7 @@ impl DocumentEditor {
         &mut self,
         entries: Vec<(Vec<u8>, Object)>,
     ) -> Result<ObjRef, TreeWriteError> {
+        let _entry = self.enter("add_name_tree");
         self.add_tree(Self::put, |names, add| {
             trees::write_name_tree(entries, names, add)
         })
@@ -342,6 +343,7 @@ impl DocumentEditor {
         &mut self,
         entries: Vec<(Vec<u8>, Object)>,
     ) -> Result<ObjRef, TreeWriteError> {
+        let _entry = self.enter("add_name_tree_stated");
         self.add_tree(Self::put_stated, |names, add| {
             trees::write_name_tree(entries, names, add)
         })
@@ -371,6 +373,7 @@ impl DocumentEditor {
         &mut self,
         entries: Vec<(i64, Object)>,
     ) -> Result<ObjRef, TreeWriteError> {
+        let _entry = self.enter("add_number_tree");
         self.add_tree(Self::put, |names, add| {
             trees::write_number_tree(entries, names, add)
         })
@@ -384,6 +387,7 @@ impl DocumentEditor {
         &mut self,
         entries: Vec<(i64, Object)>,
     ) -> Result<ObjRef, TreeWriteError> {
+        let _entry = self.enter("add_number_tree_stated");
         self.add_tree(Self::put_stated, |names, add| {
             trees::write_number_tree(entries, names, add)
         })

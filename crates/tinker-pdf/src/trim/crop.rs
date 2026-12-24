@@ -79,6 +79,7 @@ pub fn auto_crop(
     editor: &mut DocumentEditor,
     options: &CropOptions,
 ) -> Result<CropReport, FilterError> {
+    let _entry = editor.enter("trim::auto_crop");
     let pages = editor.page_count();
     cropped(editor, options, 0..pages)
 }
@@ -93,6 +94,7 @@ pub fn auto_crop_page(
     index: u32,
     options: &CropOptions,
 ) -> Result<CropReport, FilterError> {
+    let _entry = editor.enter("trim::auto_crop_page");
     let pages = editor.page_count();
     if index >= pages {
         return Err(FilterError::NoSuchPage { page: index, pages });

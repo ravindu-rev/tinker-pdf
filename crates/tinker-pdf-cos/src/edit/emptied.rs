@@ -345,6 +345,7 @@ impl DocumentEditor {
         holders: &mut Holders,
         lost: &BTreeMap<DrawnItem, bool>,
     ) -> Unsaid {
+        let _entry = self.enter("leave_items");
         let mut unsaid = Unsaid::default();
         let Some((root, tree)) = self.structure_root() else {
             return unsaid;

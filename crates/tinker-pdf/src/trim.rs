@@ -274,6 +274,7 @@ pub fn apply(
     editor: &mut DocumentEditor,
     options: &TrimOptions,
 ) -> Result<TrimReport, FilterError> {
+    let _entry = editor.enter("trim::apply");
     trimmed(editor, options, None)
 }
 
@@ -288,6 +289,7 @@ pub fn page(
     index: u32,
     options: &TrimOptions,
 ) -> Result<TrimReport, FilterError> {
+    let _entry = editor.enter("trim::page");
     trimmed(editor, options, Some(index))
 }
 

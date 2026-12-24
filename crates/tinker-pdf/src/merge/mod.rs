@@ -37,6 +37,7 @@ use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
 
+use tinker_pdf_cos::edit::Entered;
 use tinker_pdf_cos::{
     limits, AuthLevel, CosDocument, DocumentEditor, Name, ObjRef, Object, SourceMiss,
 };
@@ -100,6 +101,8 @@ pub use report::{MergeWarning, MergeWarningKind, Merged};
 /// ```
 #[must_use = "a merge that is not finished is undone"]
 pub struct Merge<'e> {
+    /// The merge as one entry of the editor's journal, from here to its end.
+    _entry: Entered,
     editor: &'e mut DocumentEditor,
     options: MergeOptions,
     /// What is known of the document, from the first that is put in it on.
@@ -179,6 +182,7 @@ impl<'e> Merge<'e> {
     /// A merge into the document `editor` edits, as the editor has it.
     pub fn new(editor: &'e mut DocumentEditor, options: MergeOptions) -> Merge<'e> {
         Merge {
+            _entry: editor.enter("merge::Merge"),
             editor,
             options,
             joined: None,

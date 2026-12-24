@@ -53,6 +53,7 @@ impl DocumentEditor {
     /// What follows an action is not performed with it: `Resolver::chain` has all of them in
     /// their order, each to be performed by itself.
     pub fn perform(&mut self, action: Action) -> Performed {
+        let _entry = self.enter("perform");
         Performed::Applied(match &action {
             Action::Hide { targets, hide } => self.hide(targets, *hide),
             Action::SetOcgState {

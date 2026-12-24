@@ -3,6 +3,7 @@
 //! draws.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 use super::{without, Applied, DocumentEditor};
 use crate::dest::{ActionTarget, LayerChange, LayerState};
@@ -136,6 +137,7 @@ impl DocumentEditor {
     /// never declared is not one of the document's layers, and 8.11.4.3's
     /// lists only mean anything for the ones it did.
     pub fn set_layer_visible(&mut self, group: ObjRef, visible: bool) -> bool {
+        let _entry = self.enter("set_layer_visible");
         let Some(mut content) = self.optional_content() else {
             return false;
         };
@@ -335,6 +337,7 @@ impl DocumentEditor {
     /// 19005-2 and 19005-3 none with an occasion (6.9); this adds what it is
     /// asked for.
     pub fn add_layer(&mut self, name: &str, visible: bool, usage: &LayerUsage) -> ObjRef {
+        let _entry = self.enter("add_layer");
         let mut group = Dict::new();
         group.insert(Name::TYPE, Object::Name(self.intern(b"OCG")));
         let name = encode_text_string(name, self.text_version());
@@ -433,6 +436,7 @@ impl DocumentEditor {
     ///
     /// Returns false, changing nothing, where the document has no such layer.
     pub fn remove_layer(&mut self, group: ObjRef) -> bool {
+        let _entry = self.enter("remove_layer");
         let Some(mut content) = self.optional_content() else {
             return false;
         };
@@ -680,7 +684,7 @@ impl DocumentEditor {
         let made = self.drawings.layers.get(&layer).copied();
         made.filter(|group| self.is_as_made(layer, *group))
             .unwrap_or_else(|| {
-                self.drawings.layers.remove(&layer);
+                Arc::make_mut(&mut self.drawings.layers).remove(&layer);
                 self.allocate()
             })
     }
@@ -798,7 +802,7 @@ impl DocumentEditor {
                 });
             }
         }
-        self.drawings.layers.insert(layer, group);
+        Arc::make_mut(&mut self.drawings.layers).insert(layer, group);
         true
     }
 

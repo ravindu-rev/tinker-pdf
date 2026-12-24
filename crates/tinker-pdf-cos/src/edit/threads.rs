@@ -220,6 +220,7 @@ impl DocumentEditor {
     /// `None`, with nothing changed, for an `r` that is no annotation of a page, and for a
     /// widget, which is a field's.
     pub fn remove_annotation(&mut self, r: ObjRef) -> Option<Vec<ObjRef>> {
+        let _entry = self.enter("remove_annotation");
         let (r, own) = self.dictionary_at(r)?;
         let own = self.ties(Some(r), &own, &self.keys());
         // A window that no page lists is where whoever it is of is.
@@ -251,6 +252,7 @@ impl DocumentEditor {
         &mut self,
         which: &BTreeMap<u32, Vec<usize>>,
     ) -> Option<BTreeMap<u32, Vec<usize>>> {
+        let _entry = self.enter("remove_annotations");
         // A page that the document has twice is one, whichever its annotations are asked of.
         let mut pages: BTreeMap<ObjRef, (Vec<u32>, Vec<usize>)> = BTreeMap::new();
         for (index, places) in which {
@@ -310,6 +312,7 @@ impl DocumentEditor {
     /// asks for whatever is under a rectangle.
     #[doc(hidden)]
     pub fn take_annotations(&mut self, page: ObjRef, places: &[usize]) -> usize {
+        let _entry = self.enter("take_annotations");
         let Some((_, dict)) = self.dictionary_at(page) else {
             return 0;
         };
@@ -557,6 +560,7 @@ impl DocumentEditor {
     /// has it, and that one's `/Popup` is the window. A window that nobody has any more
     /// goes, since one "shall not appear alone" (12.5.6.14).
     pub fn tie(&mut self, r: ObjRef, was: &Dict) {
+        let _entry = self.enter("tie");
         let Some((r, now)) = self.dictionary_at(r) else {
             return;
         };

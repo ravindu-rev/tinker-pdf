@@ -184,6 +184,7 @@ pub fn apply(
     editor: &mut DocumentEditor,
     options: &OutlineOptions,
 ) -> Result<OutlineReport, FilterError> {
+    let _entry = editor.enter("outline_text::apply");
     let faces = Faces::of(options.fonts.clone(), options.metric_matching);
     let mut outlines = Outlines::default();
     let applied = Pass::new(editor).filter_drawn(faces.as_ref(), &mut outlines)?;
@@ -207,6 +208,7 @@ pub fn page(
     index: u32,
     options: &OutlineOptions,
 ) -> Result<OutlineReport, FilterError> {
+    let _entry = editor.enter("outline_text::page");
     let faces = Faces::of(options.fonts.clone(), options.metric_matching);
     let mut outlines = Outlines::default();
     let applied = Pass::new(editor).filter_drawn_on(index, faces.as_ref(), &mut outlines)?;

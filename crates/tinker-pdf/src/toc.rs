@@ -240,6 +240,7 @@ impl TableOfContents {
         editor: &mut DocumentEditor,
         index: u32,
     ) -> Result<InsertedContents, TocError> {
+        let _entry = editor.enter("toc::TableOfContents::insert");
         let view = editor.view().map_err(TocError::Unreadable)?;
         let had = pages::count(&view);
         if index > had {

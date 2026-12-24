@@ -190,6 +190,7 @@ pub fn replace_placeholders(
     placeholders: &[Placeholder],
     faces: &[FontMetrics],
 ) -> Result<Replaced, EditError> {
+    let _entry = editor.enter("page_objects::replace_placeholders");
     let (applied, warnings, places) = applied(editor, page, faces, |known, _| {
         let mut finding = Finding::of(placeholders);
         let names = Rc::new(ReadScope::of_page(&page.source, known.work()));

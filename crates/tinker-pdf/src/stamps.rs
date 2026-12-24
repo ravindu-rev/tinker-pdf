@@ -175,6 +175,7 @@ impl Stamps {
     /// Returns whether all of it is there. A page the editor no longer has is
     /// passed over.
     pub fn apply(self, editor: &mut DocumentEditor) -> bool {
+        let _entry = editor.enter("stamps::Stamps::apply");
         self.lay(editor, |_| Vec::new()).is_some()
     }
 

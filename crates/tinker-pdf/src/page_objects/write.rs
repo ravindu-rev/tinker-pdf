@@ -63,6 +63,7 @@ pub fn apply(
     page: &PageObjects,
     edits: &[Edit],
 ) -> Result<Applied, EditError> {
+    let _entry = editor.enter("page_objects::apply");
     let planned = |_: &Known, _: &DocumentEditor| Planned::of(plan(page, edits, false)?);
     let (applied, _, ()) = applied(editor, page, &[], planned)?;
     Ok(applied)
@@ -115,6 +116,7 @@ pub fn apply_with_faces(
     edits: &[Edit],
     faces: &[FontMetrics],
 ) -> Result<Edited, EditError> {
+    let _entry = editor.enter("page_objects::apply_with_faces");
     let planned = |_: &Known, _: &DocumentEditor| Planned::of(plan(page, edits, true)?);
     let (applied, warnings, ()) = applied(editor, page, faces, planned)?;
     Ok(Edited { applied, warnings })

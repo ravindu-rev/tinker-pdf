@@ -65,7 +65,7 @@ impl DocumentEditor {
     #[must_use]
     pub fn page_refs(&self) -> Vec<ObjRef> {
         match &self.page_order {
-            Some(order) => order.clone(),
+            Some(order) => order.to_vec(),
             None => pages::references_counted(&self.doc, self.work.as_deref()),
         }
     }
@@ -109,9 +109,9 @@ impl DocumentEditor {
         if self.page_order.is_none() {
             let order = self.page_refs();
             self.share_resources_of_nodes(&order);
-            self.page_order = Some(order);
+            self.page_order = Some(Arc::new(order));
         }
-        self.page_order.get_or_insert_with(Vec::new)
+        Arc::make_mut(self.page_order.get_or_insert_default())
     }
 
     /// Gives the resources a node between the page tree's root and the pages
@@ -159,6 +159,7 @@ impl DocumentEditor {
     /// merely unchanged in content — `is_dirty` must not become true because
     /// someone asked for a page that is not there.
     pub fn delete_page(&mut self, index: u32) -> bool {
+        let _entry = self.enter("delete_page");
         if index >= self.page_count() {
             return false;
         }
@@ -169,6 +170,7 @@ impl DocumentEditor {
 
     /// Moves a page to a new position.
     pub fn move_page(&mut self, from: u32, to: u32) -> bool {
+        let _entry = self.enter("move_page");
         let len = self.page_count();
         if from >= len || to >= len {
             return false;
@@ -189,6 +191,7 @@ impl DocumentEditor {
     /// *document* states that is not a multiple is still read leniently,
     /// rounded, as [`crate::pages::normalize_rotation`] reads it.
     pub fn rotate_page(&mut self, index: u32, degrees: i64) -> bool {
+        let _entry = self.enter("rotate_page");
         if degrees % 90 != 0 {
             return false;
         }
@@ -217,6 +220,7 @@ impl DocumentEditor {
     /// Returns false, having changed nothing, for one that Table 162 does not have
     /// ([`PageTransition::is_writable`]) and for a page there is not.
     pub fn set_page_transition(&mut self, index: u32, transition: Option<&PageTransition>) -> bool {
+        let _entry = self.enter("set_page_transition");
         if transition.is_some_and(|transition| !transition.is_writable()) {
             return false;
         }
@@ -231,6 +235,7 @@ impl DocumentEditor {
     /// Returns false, having changed nothing, for a number that is none or below
     /// nothing, and for a page there is not.
     pub fn set_page_duration(&mut self, index: u32, seconds: Option<f64>) -> bool {
+        let _entry = self.enter("set_page_duration");
         if !seconds.is_none_or(|seconds| seconds.is_finite() && seconds >= 0.0) {
             return false;
         }
@@ -272,6 +277,7 @@ impl DocumentEditor {
     /// area is a page a viewer cannot show, and 7.9.5 wants two distinct
     /// corners.
     pub fn set_crop_box(&mut self, index: u32, x0: f64, y0: f64, x1: f64, y1: f64) -> bool {
+        let _entry = self.enter("set_crop_box");
         if ![x0, y0, x1, y1].iter().all(|v| v.is_finite()) {
             return false;
         }
@@ -310,6 +316,7 @@ impl DocumentEditor {
     /// Returns `None`, changing nothing, for an image that is anything else or
     /// that is not of the size it claims, and for a page that is not there.
     pub fn set_page_thumbnail(&mut self, index: u32, image: &ImageData<'_>) -> Option<ObjRef> {
+        let _entry = self.enter("set_page_thumbnail");
         let page = self.page_ref(index)?;
         let Object::Dict(mut dict) = self.get(page)? else {
             return None;
@@ -347,6 +354,7 @@ impl DocumentEditor {
     /// The whole document is looked through for what else has them, once for all
     /// the pages.
     pub fn remove_page_thumbnails(&mut self, pages: &[u32]) -> usize {
+        let _entry = self.enter("remove_page_thumbnails");
         let key = self.intern(b"Thumb");
         let (mut removed, mut loose) = (0, Vec::new());
         for index in pages {
@@ -373,6 +381,7 @@ impl DocumentEditor {
     /// refused rather than clamped: a caller who miscounted wants to know,
     /// not to have the page land somewhere plausible.
     pub fn insert_page(&mut self, index: u32, width: f64, height: f64) -> Option<ObjRef> {
+        let _entry = self.enter("insert_page");
         let at = index as usize;
         if index > self.page_count() || !width.is_finite() || !height.is_finite() {
             return None;
@@ -427,6 +436,7 @@ impl DocumentEditor {
     /// Returns the new page's reference, or `None` when the source has no such
     /// page.
     pub fn import_page(&mut self, source: &CosDocument, page: u32, index: u32) -> Option<ObjRef> {
+        let _entry = self.enter("import_page");
         self.import_pages(source, &[page], index)?.pop()
     }
 
@@ -446,6 +456,7 @@ impl DocumentEditor {
         pages: &[u32],
         index: u32,
     ) -> Option<Vec<ObjRef>> {
+        let _entry = self.enter("import_pages");
         self.import_through(source, pages, index, &mut Grafts::default())
     }
 
@@ -496,6 +507,7 @@ impl DocumentEditor {
     ///
     /// Returns false when any index is out of range, having changed nothing.
     pub fn keep_pages(&mut self, keep: &[u32]) -> bool {
+        let _entry = self.enter("keep_pages");
         let order = self.page_refs();
         if keep.iter().any(|i| *i as usize >= order.len()) {
             return false;
@@ -531,6 +543,7 @@ impl DocumentEditor {
     /// with more content than is read ([`crate::limits::MAX_PAGE_CONTENT`]),
     /// which would be left without the rest of it.
     pub fn append_content(&mut self, page: u32, operators: &[u8]) -> bool {
+        let _entry = self.enter("append_content");
         let Some(reference) = self.page_ref(page) else {
             return false;
         };
@@ -640,7 +653,7 @@ impl DocumentEditor {
     /// The page tree a save is to write over the page order an edit has made:
     /// its root, the root's dictionary as this editor has it, and the order.
     fn pending_tree(&self) -> Option<(ObjRef, Dict, &[ObjRef])> {
-        let order = self.page_order.as_deref()?;
+        let order = self.page_order.as_ref()?.as_slice();
         let root = self.catalog()?.get_ref(Name::PAGES)?;
         match self.get(root)? {
             Object::Dict(node) => Some((root, node, order)),

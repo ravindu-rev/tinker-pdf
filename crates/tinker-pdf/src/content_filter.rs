@@ -54,6 +54,7 @@ use std::sync::Arc;
 use tinker_pdf_content::filter::{self, Edits, Filter, Operations};
 use tinker_pdf_content::splice::SpliceError;
 use tinker_pdf_content::{interpret, interpret_counted, Device, GraphicsState, Matrix, Operation};
+use tinker_pdf_cos::edit::Entered;
 use tinker_pdf_cos::pages::{self as cos_pages, Contents};
 use tinker_pdf_cos::{CosDocument, Dict, Name, ObjRef, Object, OpenError, Resolve, StreamData};
 use tinker_pdf_crypto::sha2::sha256;
@@ -416,6 +417,7 @@ pub fn page(
     index: u32,
     filter: &mut dyn ContentFilter,
 ) -> Result<Applied, FilterError> {
+    let _entry = editor.enter("content_filter::page");
     Pass::new(editor).page(index, filter)
 }
 
@@ -428,6 +430,8 @@ pub fn page(
 /// It writes [`MAX_DRAWN_BYTES`] in all: a page or a stream past that is refused as
 /// [`FilterError::TooLarge`] and stays as it was.
 pub struct Pass<'e> {
+    /// The pass as one entry of the editor's journal, for as long as it lasts.
+    _entry: Entered,
     editor: &'e mut DocumentEditor,
     /// How often the pages name each stream, counted when one first changes.
     named: Option<HashMap<u32, usize>>,
@@ -590,6 +594,7 @@ impl<'e> Pass<'e> {
     /// of its own, over an editor nobody asked to count.
     pub(crate) fn counting(editor: &'e mut DocumentEditor, work: Option<Arc<Work>>) -> Pass<'e> {
         Pass {
+            _entry: editor.enter("content_filter::Pass"),
             editor,
             named: None,
             copies: Copies::default(),

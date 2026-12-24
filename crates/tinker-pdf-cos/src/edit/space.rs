@@ -490,6 +490,7 @@ impl DocumentEditor {
     /// page geometry is made of it.
     #[doc(hidden)]
     pub fn lay_out_pages(&mut self, layouts: &[PageLayout]) -> bool {
+        let _entry = self.enter("lay_out_pages");
         let mut moving = Moving::default();
         let mut pages = Vec::with_capacity(layouts.len());
         for layout in layouts {
@@ -550,7 +551,7 @@ impl DocumentEditor {
         self.place(&mut dict, back);
         // One page after another may ask for the same.
         let made = self.copies.iter().filter(|(_, of)| **of == form);
-        let made: Vec<ObjRef> = made.map(|(copy, _)| ObjRef::new(*copy, 0)).collect();
+        let made: Vec<ObjRef> = made.map(|(copy, _)| ObjRef::new(copy, 0)).collect();
         let known = made.into_iter().find(|copy| {
             let same = self.dict_of(*copy).is_some_and(|copy| copy == dict);
             same && matches!(

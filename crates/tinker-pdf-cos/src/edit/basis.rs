@@ -7,9 +7,11 @@
 //! asked for when the look was drawn, was given, or was found to be right. For an
 //! annotation of the file that none of this has happened to, it is what the file says.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
+use std::sync::Arc;
 
 use super::looks::{stand_alike, Look};
+use super::shared::{Part, Shared, SharedSet, Weigh};
 use super::DocumentEditor;
 use crate::appearance::{asked, is_described, is_own, normal_form, turned, Asked, Turned};
 use crate::doc::CosDocument;
@@ -70,32 +72,56 @@ impl Basis {
 /// The looks this editor drew, was given or has found to be right, by their annotation.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Bases {
-    of: HashMap<u32, Basis>,
-    /// Each look's form, with its annotation.
-    forms: BTreeSet<(u32, u32)>,
+    of: Shared<Arc<Basis>>,
+    /// The annotations that each form is the look of.
+    forms: Shared<SharedSet>,
+}
+
+impl Weigh for Basis {
+    fn weight(&self) -> usize {
+        self.annotation.weight()
+    }
+}
+
+impl Part for Bases {
+    fn is_same(&self, other: &Self) -> bool {
+        self.of.is_same(&other.of) && self.forms.is_same(&other.forms)
+    }
+
+    fn beyond(&self, other: Option<&Self>) -> usize {
+        self.of.beyond(other.map(|other| &other.of))
+            + self.forms.beyond(other.map(|other| &other.forms))
+    }
 }
 
 impl Bases {
     pub(super) fn set(&mut self, annotation: ObjRef, basis: Basis) {
         self.forget(annotation);
         if let Some(form) = basis.form {
-            self.forms.insert((form.num, annotation.num));
+            let mut shown = self.forms.remove(&form.num).unwrap_or_default();
+            shown.insert(annotation.num);
+            self.forms.insert(form.num, shown);
         }
-        self.of.insert(annotation.num, basis);
+        self.of.insert(annotation.num, Arc::new(basis));
     }
 
     pub(super) fn forget(&mut self, annotation: ObjRef) {
         let gone = self.of.remove(&annotation.num);
-        if let Some(form) = gone.and_then(|basis| basis.form) {
-            self.forms.remove(&(form.num, annotation.num));
+        let Some(form) = gone.and_then(|basis| basis.form) else {
+            return;
+        };
+        if let Some(mut shown) = self.forms.remove(&form.num) {
+            shown.remove(&annotation.num);
+            if !shown.is_empty() {
+                self.forms.insert(form.num, shown);
+            }
         }
     }
 
     /// Takes note that the object `num` has just been written: a look that it was is now
     /// what its writer means it to be a look of.
     pub(super) fn wrote(&mut self, num: u32) {
-        while let Some(&(form, annotation)) = self.forms.range((num, 0)..=(num, u32::MAX)).next() {
-            self.forms.remove(&(form, annotation));
+        for annotation in self.forms.remove(&num).iter().flat_map(SharedSet::iter) {
             self.of.remove(&annotation);
         }
     }
@@ -165,7 +191,7 @@ impl DocumentEditor {
         let form = normal_form(self, now);
         let known = self.drawings.bases.of.get(&r.num);
         if let Some(basis) = known.filter(|basis| basis.form == form) {
-            return Some(basis.clone());
+            return Some(Basis::clone(basis));
         }
         let opened = self.doc.get(r).ok();
         let opened = opened
@@ -258,6 +284,7 @@ impl DocumentEditor {
     ///
     /// `None` for a page there is not.
     pub fn refresh_annotations(&mut self, page: u32) -> Option<Vec<ObjRef>> {
+        let _entry = self.enter("refresh_annotations");
         let (reference, mut dict) = self.page_dict(page)?;
         let mut drawn = Vec::new();
         if self.overlay.is_empty() && self.deleted.is_empty() {
@@ -341,6 +368,7 @@ impl DocumentEditor {
     /// [`crate::appearance::UNDETERMINED_SUBTYPES`] names, and one whose entries are
     /// malformed or leave nothing to be seen.
     pub fn redraw_annotation(&mut self, r: ObjRef) -> bool {
+        let _entry = self.enter("redraw_annotation");
         let Some((r, now)) = self.dictionary_at(r) else {
             return false;
         };

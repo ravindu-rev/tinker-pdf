@@ -404,6 +404,7 @@ pub fn set_state(
     state: State,
     date: Date,
 ) -> Result<ObjRef, AnnotateError> {
+    let _entry = editor.enter("review::set_state");
     let invalid = |key, fault| AnnotateError::Invalid { key, fault };
     let on = editor.page_of_annotation(comment);
     let on = on.ok_or(AnnotateError::NoAnnotation)?;

@@ -172,6 +172,7 @@ impl DocumentEditor {
     /// the MIME type cannot be a name, a date cannot be spelled, the tree is
     /// or would be longer than a reader walks, or there is no catalog.
     pub fn attach_file(&mut self, file: &EmbeddedFile) -> Result<ObjRef, AttachError> {
+        let _entry = self.enter("attach_file");
         let mut entries = self.files_to_change()?;
         let stated = self.file_stream(file, None)?;
         if entries.iter().any(|(key, _)| is_name(key, &file.name)) {
@@ -204,6 +205,7 @@ impl DocumentEditor {
     ///
     /// [`AttachError::MimeType`] and [`AttachError::Date`], and then nothing was written.
     pub fn embed_file(&mut self, file: &EmbeddedFile) -> Result<ObjRef, AttachError> {
+        let _entry = self.enter("embed_file");
         let stated = self.file_stream(file, None)?;
         Ok(self.put_file(stated, &file.data))
     }
@@ -264,6 +266,7 @@ impl DocumentEditor {
     /// written anew where its entry had no object for the specification, goes on past what
     /// is read of it; or there is no catalog.
     pub fn replace_attached_file(&mut self, file: &EmbeddedFile) -> Result<ObjRef, AttachError> {
+        let _entry = self.enter("replace_attached_file");
         let entries = self.files_to_change()?;
         let (at, value) = filed(&entries, &file.name)?;
         let value = value.clone();
@@ -306,6 +309,7 @@ impl DocumentEditor {
     /// [`AttachError`], and then **nothing was written**: no file is filed under the name,
     /// the tree goes on past what is read of it, or there is no catalog.
     pub fn detach_file(&mut self, name: &str) -> Result<Detached, AttachError> {
+        let _entry = self.enter("detach_file");
         let detached = self.detach_files(&[name])?;
         // One name has one answer.
         Ok(detached.first().copied().unwrap_or(Detached::Deleted))
@@ -320,6 +324,7 @@ impl DocumentEditor {
     /// As [`DocumentEditor::detach_file`], for any of them, and then **nothing was
     /// written**.
     pub fn detach_files(&mut self, names: &[&str]) -> Result<Vec<Detached>, AttachError> {
+        let _entry = self.enter("detach_files");
         if names.is_empty() {
             return Ok(Vec::new());
         }
@@ -413,6 +418,7 @@ impl DocumentEditor {
     /// its page by its `/FS` (12.5.6.15) or to itself by its `/AF` (14.13), and that it does
     /// not now, where nothing else in the document has them.
     pub fn leave_files(&mut self, r: ObjRef, was: &Dict) {
+        let _entry = self.enter("leave_files");
         let Some((r, now)) = self.dictionary_at(r) else {
             return;
         };

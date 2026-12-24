@@ -179,6 +179,7 @@ pub fn apply(
     editor: &mut DocumentEditor,
     options: &RecolourOptions,
 ) -> Result<RecolourReport, FilterError> {
+    let _entry = editor.enter("recolour::apply");
     let to = options.to;
     let mut pass = Pass::new(editor);
     let view = pass.view()?;

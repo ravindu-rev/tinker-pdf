@@ -135,6 +135,7 @@ pub fn embed(
     pages: &[u32],
     options: &ThumbnailOptions,
 ) -> Result<Vec<Embedded>, ThumbnailError> {
+    let _entry = editor.enter("thumbnails::embed");
     let edited = document.as_edited(editor.view().map_err(ThumbnailError::Unreadable)?);
     let mut asked = BTreeSet::new();
     let once = pages.iter().filter(|page| asked.insert(**page));

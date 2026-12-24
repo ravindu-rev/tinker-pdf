@@ -94,6 +94,7 @@ impl DocumentEditor {
         font: ObjRef,
         texts: &BTreeMap<u32, String>,
     ) -> Result<ToUnicodeAdded, ToUnicodeError> {
+        let _entry = self.enter("add_to_unicode");
         let (done, stream) = self.to_unicode_with(font, texts)?;
         if let (Some(stream), Some(Object::Dict(mut dict))) = (stream, self.get(font)) {
             let cmap = self.allocate();

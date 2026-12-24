@@ -2556,6 +2556,39 @@ object-number counter is restored deliberately: leaving it advanced grows
 the file on every *failed* edit. [Forms](forms.md) build their all-or-nothing
 multi-field fill on this primitive.
 
+**Undoing and doing again.** `keep_journal()` has an editor keep a journal: from then on
+each public operation that changes it, the editor's or a pass of the engine's over it, is an
+entry under the name it is called by. `undo()` puts the editor back to before the last entry
+that stands, `redo()` to after the last one that was undone, and each returns the name.
+
+*An entry is a state.* It holds the state the editor was in before its operation, the
+checkpoint a transaction takes, so undoing works nothing out backwards. The number the next
+object is given, the numbers of drawn looks that are free again and the objects deleted are
+what they were, and a save writes the bytes it wrote before the operation, whether it is an
+update or a rewrite; done again, those it wrote after it
+(`every_operation_undoes_to_the_previous_save`, over every operation there is: a test reads
+the sources for one that has no row or begins no entry).
+
+*An operation made of others is one entry.* So is a transaction; a pass over many pages,
+`watermark::Watermark::add` by its name; a merge, from its making to its end; and whatever a
+caller does in `operation(name, body)`. An operation that is refused, is rolled back or
+finds nothing to do is no entry, and leaves what was undone to be done again, which one that
+changes something does not (`what_changes_nothing_is_no_entry`). Within an operation nothing
+is undone. Restoring a checkpoint takes back the entries since it was taken, where the
+journal has the state it is of, and is an operation like others where it has not
+(`a_checkpoint_that_is_restored_takes_its_entries_back`).
+
+*What it costs is what is replaced.* The editor holds what it has written, by the objects'
+numbers, in trees of sixteen whose copies share every node that neither has written since
+(`edit/shared.rs`). A checkpoint costs a few counts; an entry costs the objects its
+operation wrote over or deleted, with the nodes that lead to them, and nothing for an object
+that is the file's. Together the entries hold `limits::MAX_JOURNAL_BYTES` bytes at most, or
+what `limit_journal()` says: the oldest are let go first, and what an operation replaced is
+counted as the next one begins or the journal is asked. An entry that is larger than that by
+itself cannot be undone, nor any before it (`a_journal_holds_no_more_than_it_may`). What was
+redacted or sanitised is in the journal like anything else that was replaced;
+`end_journal()` lets go of all of it.
+
 **Copies.** `record_copy(copy, source)` records that an object the editor
 writes is a copy of one of the document's own, and `copies()` hands the
 records back by ascending number, in the editor's numbers, which every save
@@ -4161,7 +4194,8 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `set_layer_visible()`, `add_layer()`, `remove_layer()`,
 `set_trailer_entry()`, `set_info()`,
 `view()`,
-`transaction()`, `checkpoint()`, `restore()`, `page_refs()`, `page_count()`,
+`transaction()`, `checkpoint()`, `restore()`, `keep_journal()`, `end_journal()`,
+`limit_journal()`, `undo()`, `redo()`, `operation()`, `page_refs()`, `page_count()`,
 `page_ref()`,
 `delete_page()`,
 `move_page()`, `rotate_page()`, `set_crop_box()`, `insert_page()`,
@@ -5241,6 +5275,15 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
   of what a field's element says of it, `edit/structure.rs` those of what each kind of
   element becomes, and `pdfua_rules.rs`'s `a_tagged_form_is_flattened_and_conforms` holds
   a tagged form to the PDF/UA rules before and after.
+- `crates/tinker-pdf-cos/tests/journal.rs` — every operation of the editor over one
+  document that has something for each: what three kinds of save write before it and after
+  it is what they write once it is undone and once it is done again, and once it is called
+  anew. A session of many operations goes back through every state it was in and forward
+  again; a journal holds no more than it may, and what is let go for that; and the sources
+  are read for an operation without a row or an entry. `crates/tinker-pdf/tests/journal.rs`
+  holds passes of the engine's to being one entry each, and all of them to beginning one.
+  `edit/shared.rs` holds its maps to a plain map through runs of writes, and what a copy of
+  one costs to the nodes and values it does not share.
 - `crates/tinker-pdf-cos/tests/form_transactions.rs` — `transaction`
   restores the first four fields (the fifth, the trailer entries, is
   `trailer_overlay.rs`'s).

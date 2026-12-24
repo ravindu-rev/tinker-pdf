@@ -162,6 +162,18 @@ pub const MAX_DECODED_STREAM: usize = 128 << 20;
 /// ([`crate::WarningKind::ContentTruncated`]).
 pub const MAX_PAGE_CONTENT: usize = 4 * MAX_DECODED_STREAM;
 
+/// Cap on the bytes the journal of an editor holds
+/// ([`crate::DocumentEditor::keep_journal`]) beside the document and its edits: what
+/// its operations replaced of the editor's own. The oldest entries are let go for the
+/// newest, so that a session of any length can undo its last operations. It is what
+/// twice the largest stream a filter chain decodes to
+/// ([`MAX_DECODED_STREAM`]) takes, so that an operation that replaces one can be undone.
+pub const MAX_JOURNAL_BYTES: usize = 2 * MAX_DECODED_STREAM;
+
+/// Cap on the bytes of the name a caller gives an operation in a journal
+/// ([`crate::DocumentEditor::operation`]); a longer one is cut.
+pub const MAX_OPERATION_NAME: usize = 255;
+
 /// The most that undoing the filters of its streams may add to a file a save
 /// writes ([`crate::write::WriteOptions::undo_filters`]), over what they take
 /// up as they are.

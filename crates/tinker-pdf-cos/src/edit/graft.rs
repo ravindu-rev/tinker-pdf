@@ -263,6 +263,7 @@ impl DocumentEditor {
     ///
     /// Numbers are written as the source states them.
     pub fn graft(&mut self, map: &mut GraftMap, value: &Object) -> Object {
+        let _entry = self.enter("graft");
         let source = Arc::clone(&map.source);
         let mut graft = self.graft_from(&source, &mut map.grafts);
         let rewritten = graft.rewritten(None, value);
@@ -283,6 +284,7 @@ impl DocumentEditor {
     /// content they write before the font is made.
     #[doc(hidden)]
     pub fn graft_as(&mut self, map: &mut GraftMap, from: ObjRef, to: ObjRef) -> bool {
+        let _entry = self.enter("graft_as");
         let source = Arc::clone(&map.source);
         let mut graft = self.graft_from(&source, &mut map.grafts);
         if self.became(&graft, from).is_some() {
@@ -307,6 +309,7 @@ impl DocumentEditor {
     /// Returns the new page's reference, or `None`, having changed nothing,
     /// when the source has no such page or `index` is past the end.
     pub fn graft_page(&mut self, map: &mut GraftMap, page: u32, index: u32) -> Option<ObjRef> {
+        let _entry = self.enter("graft_page");
         let source = Arc::clone(&map.source);
         self.import_through(&source, &[page], index, &mut map.grafts)?
             .pop()
@@ -319,6 +322,7 @@ impl DocumentEditor {
     /// copied: what `object` says of one, its copy says too.
     /// ([`DocumentEditor::import_page`] duplicates a page.)
     pub fn copy_object(&mut self, object: &Object) -> Object {
+        let _entry = self.enter("copy_object");
         let mut grafts = Grafts::default();
         let mut graft = Graft::new(From::Editor, &mut grafts, Vec::new());
         self.copy_reached(&mut graft, object)

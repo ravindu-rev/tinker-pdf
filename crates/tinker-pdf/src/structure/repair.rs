@@ -205,6 +205,7 @@ pub fn check(document: &Document) -> StructureCheck {
 /// Mends what is wrong with the structure tree of `editor`'s document, and returns what was
 /// ([`check`]). It writes the elements that change and nothing else.
 pub fn repair(editor: &mut DocumentEditor) -> StructureCheck {
+    let _entry = editor.enter("structure::repair");
     let Some(tree) = Tree::read(editor) else {
         return StructureCheck::of_none();
     };
