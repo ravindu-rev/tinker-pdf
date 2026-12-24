@@ -511,9 +511,6 @@ impl DocumentEditor {
         sealing: Option<write::Sealing<'_>>,
         passes: write::Passes<'_>,
     ) -> Vec<u8> {
-        // The document's trailer with this editor's entries over it, for both
-        // modes: an `/Info` created here is named by it or by nothing.
-        let trailer = self.merged_trailer();
         match options.mode {
             WriteMode::Incremental if self.is_as_rolled_back() => self.doc.bytes().to_vec(),
             WriteMode::Incremental => {
@@ -566,7 +563,7 @@ impl DocumentEditor {
                 // exists, writing a readable file is the honest outcome, and
                 // it is what `WriteOptions::encryption` will replace.
                 let encrypt = self.intern(b"Encrypt");
-                let mut trailer = without(&trailer, encrypt);
+                let mut trailer = without(&self.written_trailer(), encrypt);
                 let encrypt_num = self.doc.trailer().get_ref(encrypt).map(|r| r.num);
 
                 // A rewrite must carry everything, not only the changes.

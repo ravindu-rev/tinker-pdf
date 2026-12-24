@@ -123,6 +123,48 @@ fn hybrid() -> Vec<u8> {
     out
 }
 
+/// **An update's trailer says nothing of a section but the one it ends**
+/// (7.5.5): the stream that a hybrid file's table names is that table's other
+/// half (7.5.8.4), and one that named it again would have a reader look for an
+/// object there before it looks in the updates between the two. Nor does an
+/// update of a file that has a cross-reference stream say how that is read.
+#[test]
+fn an_update_says_nothing_of_the_sections_before_it() {
+    // The stream alone places object six.
+    let note = ObjRef::new(6, 0);
+    let mut bytes = hybrid();
+    for (what, at) in [("its update", 6), ("one after it", 7), ("a third", 8)] {
+        let doc = Arc::new(CosDocument::open(bytes.clone()).expect("it opens"));
+        let mut editor = DocumentEditor::new(doc);
+        editor.put(ObjRef::new(at, 0), Object::Int(1));
+        let saved = editor.save(&incremental());
+        written_support::rewritten(what, bytes.as_slice(), &saved);
+        bytes = saved;
+        let doc = CosDocument::open(bytes.clone()).expect("it opens again");
+        assert!(doc.warnings().is_empty(), "{what}: {:?}", doc.warnings());
+        let read = doc.get(note).expect("it reads").as_int();
+        assert_eq!(read, Some(1), "{what}: what the first one changed");
+    }
+
+    let file = packed(built(2));
+    let doc = Arc::new(CosDocument::open(file.clone()).expect("it opens"));
+    let mut editor = DocumentEditor::new(doc);
+    editor.set_info(b"Title", "one more");
+    for (what, options, from) in [
+        ("an update", incremental(), file.len()),
+        ("a rewrite", WriteOptions::default(), 0),
+    ] {
+        let saved = editor.save(&options);
+        written_support::rewritten(what, file.as_slice(), &saved);
+        let section = String::from_utf8_lossy(&saved[from..]).into_owned();
+        let trailer = section.rsplit("trailer").next().expect("a trailer");
+        assert!(trailer.contains("/Root"), "{what}: {trailer}");
+        for key in ["/Type", "/W ", "/Index", "/Length", "/Filter"] {
+            assert!(!trailer.contains(key), "{what}: {key} in {trailer}");
+        }
+    }
+}
+
 /// A builder document whose table states its catalog's offset a byte past
 /// the catalog's header, which an open repairs from a scan of the file
 /// (`Patch`). The catalog is what [`edit`] leaves alone, so the table's lie

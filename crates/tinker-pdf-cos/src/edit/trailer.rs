@@ -26,14 +26,32 @@ const WRITER_OWNED: [&[u8]; 11] = [
     b"DecodeParms",
 ];
 
+/// What a trailer says of the cross-reference section it ends, and not of the
+/// document: the stream that is a hybrid file's other half (7.5.8.4), and, where
+/// the section is a stream itself, what its rows are (7.5.8.2 Table 17) and how
+/// it is stored (7.3.8.2 Table 5).
+const OF_THE_SECTION: [&[u8]; 12] = [
+    b"XRefStm",
+    b"Type",
+    b"W",
+    b"Index",
+    b"Length",
+    b"Filter",
+    b"DecodeParms",
+    b"DP",
+    b"F",
+    b"FFilter",
+    b"FDecodeParms",
+    b"DL",
+];
+
 impl DocumentEditor {
-    /// The trailer as a save will write it: the document's (merged across its
-    /// revisions), with every entry this editor has set laid over it.
+    /// The trailer of the document as it is edited: the file's (merged across
+    /// its revisions), with every entry this editor has set laid over it.
     ///
     /// An entry set to null is left out: 7.3.9 makes a null value the entry
     /// being absent — this is how [`DocumentEditor::sanitise`] takes `/Info`
-    /// out. That is the trailer a rewrite writes; an incremental update
-    /// writes [`DocumentEditor::update_trailer`].
+    /// out.
     pub(crate) fn merged_trailer(&self) -> Dict {
         let mut trailer = self.doc.trailer().clone();
         for (key, value) in self.trailer.iter() {
@@ -46,7 +64,25 @@ impl DocumentEditor {
         trailer
     }
 
-    /// The trailer an incremental update writes: [`Self::merged_trailer`],
+    /// The trailer a rewrite writes: [`Self::merged_trailer`], without what
+    /// the file's own said of the sections that they were for.
+    ///
+    /// A save writes a section of its own. One that named a hybrid file's
+    /// stream as if it were its other half would have a reader look there
+    /// before it looks in the updates that came after that file (7.5.8.4), and
+    /// find what they changed as it was.
+    pub(super) fn written_trailer(&self) -> Dict {
+        let of_the_section = OF_THE_SECTION.map(|key| self.intern(key));
+        let mut trailer = Dict::new();
+        for (key, value) in self.merged_trailer().iter() {
+            if !of_the_section.contains(key) {
+                trailer.insert(*key, value.clone());
+            }
+        }
+        trailer
+    }
+
+    /// The trailer an incremental update writes: [`Self::written_trailer`],
     /// with every entry this editor removed written as null where an earlier
     /// revision's trailer has it.
     ///
@@ -59,7 +95,7 @@ impl DocumentEditor {
     /// Written as null, the key is present in the newest trailer and 7.3.9
     /// reads it as absent, which both kinds of reader agree on.
     pub(crate) fn update_trailer(&self) -> Dict {
-        let mut trailer = self.merged_trailer();
+        let mut trailer = self.written_trailer();
         for (key, value) in self.trailer.iter() {
             if matches!(value, Object::Null) && self.doc.trailer().contains_key(*key) {
                 trailer.insert(*key, Object::Null);
