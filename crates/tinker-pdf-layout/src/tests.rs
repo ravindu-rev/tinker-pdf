@@ -2894,8 +2894,10 @@ fn a_flex_container_is_as_wide_as_its_items() {
     stated.margin.left = px(5.0);
     let stated = BoxNode::element(stated, vec![text("a")]);
     let drawn = vec![picture(Intrinsic::raster(40.0, 30.0)), stated];
-    let row = flex_container(FlexDirection::Row, FlexWrap::NoWrap);
-    assert_eq!(shrunk(row, drawn), 115.0);
+    for (direction, width) in [(FlexDirection::Row, 115.0), (FlexDirection::Column, 75.0)] {
+        let style = flex_container(direction, FlexWrap::NoWrap);
+        assert_eq!(shrunk(style, drawn.clone()), width, "{direction:?}");
+    }
 
     for (wrap, second) in [
         (FlexWrap::NoWrap, (20.0, 0.0)),
@@ -2992,6 +2994,143 @@ fn a_caption_is_set_in_the_width_of_its_table() {
 
     let alone = table_of(vec![caption_of(base(), "aaa bbb")]);
     assert_eq!(placed(&run(&alone, 200.0, 400.0), "aaa bbb"), (0.0, 0.0));
+}
+
+/// `css-flexbox-1` §9.4 step 7: an item of a column that states its width has it, and
+/// is aligned by it.
+#[test]
+fn an_item_of_a_column_has_the_width_that_it_states() {
+    let column = |set: &dyn Fn(&mut ComputedStyle)| {
+        let mut style = block();
+        style.width = basis(60.0);
+        set(&mut style);
+        let item = BoxNode::element(style, vec![text("aa bb cc dd")]);
+        let style = flex_container(FlexDirection::Column, FlexWrap::NoWrap);
+        run(&BoxNode::element(style, vec![item]), 200.0, 400.0)
+    };
+    for (align, left) in [
+        (AlignSelf::Auto, 0.0),
+        (AlignSelf::Center, 70.0),
+        (AlignSelf::FlexEnd, 140.0),
+    ] {
+        let laid = column(&|style| style.align_self = align);
+        assert_eq!(placed(&laid, "aa bb"), (left, 0.0), "{align:?}");
+        assert_eq!(placed(&laid, "cc dd"), (left, 12.0), "{align:?}");
+    }
+    let laid = column(&|style| {
+        style.width = basis(80.0);
+        style.box_sizing = BoxSizing::BorderBox;
+        style.padding.left = LengthPercentage::Px(5.0);
+        style.padding.right = LengthPercentage::Px(15.0);
+    });
+    assert_eq!(placed(&laid, "cc dd"), (5.0, 12.0));
+    let laid = column(&|style| style.width = Size::Length(LengthPercentage::Percent(40.0)));
+    assert_eq!(placed(&laid, "dd"), (0.0, 12.0));
+    let laid = column(&|style| {
+        style.width = basis(180.0);
+        style.max_width = max_px(60.0);
+        style.align_self = AlignSelf::Center;
+    });
+    assert_eq!(placed(&laid, "cc dd"), (70.0, 12.0));
+}
+
+/// §10.3.3: of two `auto` margins each has half of what is left of the containing
+/// block, and one has all of it.
+#[test]
+fn one_auto_margin_has_all_that_is_left() {
+    let at = |left, right| {
+        let mut style = block();
+        style.width = basis(50.0);
+        style.margin.left = left;
+        style.margin.right = right;
+        let tree = BoxNode::element(style, vec![text("a")]);
+        placed(&run(&tree, 200.0, 400.0), "a").0
+    };
+    assert_eq!(at(MarginValue::Auto, px(20.0)), 130.0);
+    assert_eq!(at(px(20.0), MarginValue::Auto), 20.0);
+    assert_eq!(at(MarginValue::Auto, MarginValue::Auto), 75.0);
+    assert_eq!(at(MarginValue::Auto, px(180.0)), 0.0);
+}
+
+/// And a table is as wide as its columns are, so its margins have what they leave:
+/// what is in it, its caption and what is placed by it go with it.
+#[test]
+fn auto_margins_of_a_table_have_what_its_columns_leave() {
+    let at = |left, right| {
+        let mut style = tinted(styled(Display::Table));
+        style.position = Position::Relative;
+        style.margin.left = left;
+        style.margin.right = right;
+        let mut first = styled(Display::TableCell);
+        first.position = Position::Static;
+        let apart = placed_at(Position::Absolute, None, None, Some(0.0));
+        let apart = BoxNode::element(apart, vec![text("e")]);
+        let first = BoxNode::element(first, vec![text("bbb"), apart]);
+        let rows = row_of(vec![first, cell_of("c")]);
+        let tree = BoxNode::element(style, vec![caption_of(base(), "a"), rows]);
+        let laid = run(&tree, 200.0, 400.0);
+        assert_eq!(first_width(&laid, 0), 40.0);
+        let texts = ["a", "bbb", "c", "e"].map(|body| placed(&laid, body).0);
+        assert_eq!(laid.pages[0].boxes[0].x, texts[0]);
+        texts
+    };
+    let auto = MarginValue::Auto;
+    assert_eq!(at(auto, auto), [80.0, 80.0, 110.0, 110.0]);
+    assert_eq!(at(auto, px(20.0)), [140.0, 140.0, 170.0, 170.0]);
+    assert_eq!(at(px(20.0), auto), [20.0, 20.0, 50.0, 50.0]);
+}
+
+/// `css-flexbox-1` §8.1: what is left on a line of flex items is their `auto`
+/// margins', in equal parts, and there is none of it for `justify-content` or
+/// `align-self` then.
+#[test]
+fn auto_margins_of_flex_items_have_what_is_left() {
+    let item = |body: &str, auto: &[Side]| {
+        let mut style = block();
+        for side in auto {
+            style.margin.set(*side, MarginValue::Auto);
+        }
+        BoxNode::element(style, vec![text(body)])
+    };
+    let laid = |direction, items: Vec<BoxNode>| {
+        let mut style = flex_container(direction, FlexWrap::NoWrap);
+        style.justify_content = JustifyContent::Center;
+        style.height = basis(52.0);
+        run(&BoxNode::element(style, items), 200.0, 400.0)
+    };
+    let sides = [Side::Left, Side::Right];
+    let row = laid(
+        FlexDirection::Row,
+        vec![item("aa", &[]), item("bb", &[Side::Left])],
+    );
+    assert_eq!(lefts(&row), [0.0, 180.0]);
+    let row = laid(
+        FlexDirection::Row,
+        vec![item("aa", &sides), item("bb", &sides)],
+    );
+    assert_eq!(lefts(&row), [40.0, 140.0]);
+    let turned = vec![item("aa", &[Side::Left]), item("bb", &[])];
+    let row = laid(FlexDirection::RowReverse, turned);
+    assert_eq!((placed(&row, "aa").0, placed(&row, "bb").0), (180.0, 0.0));
+
+    // Across the line, and down a column.
+    for (auto, top) in [
+        (&[Side::Top][..], 40.0),
+        (&[Side::Top, Side::Bottom][..], 20.0),
+        (&[Side::Bottom][..], 0.0),
+    ] {
+        let row = laid(FlexDirection::Row, vec![item("aa", auto)]);
+        assert_eq!(placed(&row, "aa").1, top, "{auto:?}");
+        let column = laid(FlexDirection::Column, vec![item("aa", auto)]);
+        assert_eq!(placed(&column, "aa"), (0.0, top), "{auto:?}");
+    }
+    let column = laid(FlexDirection::Column, vec![item("aa", &sides)]);
+    assert_eq!(placed(&column, "aa").0, 90.0);
+    let row = flex_container(FlexDirection::Row, FlexWrap::NoWrap);
+    assert_eq!(
+        shrunk(row, vec![item("aa", &sides), item("bb", &sides)]),
+        40.0
+    );
 }
 
 // ---- warnings ---------------------------------------------------------------

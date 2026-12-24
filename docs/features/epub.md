@@ -174,6 +174,12 @@ the containing block's width, and is none where that turns on the box itself
 (§5.2.1). A caption is set in its table's width, and has the table no narrower than
 it can be itself (CSS 2.2 §17.5.2.2).
 
+**What a box leaves of the width it is in is its `auto` margins'** (§10.3.3): half
+of it to each of two, and all of it to one. A table is as wide as its columns come
+to, so its margins have what those leave. What is left on a line of flex items is
+the `auto` margins' of the items, in equal parts, before `justify-content` or
+`align-self` has any of it (`css-flexbox-1` §8.1).
+
 **A `<br>` is a forced line break** — HTML §15.3.4's `br { display-outside:
 newline; }`, from the XML reader's tree and HTML's parser's alike.
 `epub::read` lays it out as the line feed CSS 2.1's own sample sheet made it

@@ -880,6 +880,12 @@ impl FlexPass {
                 style.border_width = Sides::all(0.0);
             }
             FlexPass::Used { width, height } => {
+                // Its `auto` margins are the container's to work out.
+                for margin in [&mut style.margin.left, &mut style.margin.right] {
+                    if *margin == MarginValue::Auto {
+                        *margin = MarginValue::Length(LengthPercentage::ZERO);
+                    }
+                }
                 if let Some(width) = width {
                     style.width = Size::Length(LengthPercentage::Px(*width));
                     style.box_sizing = BoxSizing::BorderBox;
@@ -972,6 +978,11 @@ struct FlexItem {
     main_margins: f64,
     /// The main-start margin on its own.
     main_lead: f64,
+    /// Which of its margins are `auto`, as many of what is left as there are (§8.1):
+    /// the two on the main axis, the one towards main-start first, and the two on the
+    /// cross axis in the same way.
+    main_auto: [bool; 2],
+    cross_autos: [bool; 2],
 }
 
 /// One run of text in an inline formatting context, after phase I.
@@ -1584,22 +1595,24 @@ impl<M: Metrics> Builder<'_, M> {
             None => clamp_size(tentative, least, most),
         };
         // §10.3.3: with a used width that is not `auto`, two `auto` margins
-        // centre the box and the leftover is otherwise put on the right. An
-        // `auto` width that §10.4's clamp has narrowed reaches this too, and
-        // that is §10.4's own instruction rather than an extra rule: the second
-        // pass runs *"as if `width` were the clamped value"*, and by then it is
-        // not `auto`.
-        let both_auto =
-            style.margin.left == MarginValue::Auto && style.margin.right == MarginValue::Auto;
+        // centre the box, one takes the whole of the leftover, and with none it is
+        // put on the right. An `auto` width that §10.4's clamp has narrowed reaches
+        // this too, and that is §10.4's own instruction rather than an extra rule:
+        // the second pass runs *"as if `width` were the clamped value"*, and by then
+        // it is not `auto`. A table's own width is found later, and its margins have
+        // what is left then ([`Builder::table`]).
+        //
         // §10.3.4 sends a block-level replaced box through §10.3.3's margin
         // rules with the width §10.3.2 gave it, which is never `auto` — so two
         // `auto` margins centre a picture exactly as they centre a `<div>` with
         // a stated width.
         let definite = replaced.is_some() || stated_width.is_some() || content_width < tentative;
-        let left = if both_auto && definite {
-            x + ((containing - (content_width + extra)) / 2.0).max(0.0)
-        } else {
-            x + margin_left
+        let left = match definite {
+            true => {
+                let spare = containing - margin_left - margin_right - (content_width + extra);
+                x + margin_left + spare.max(0.0) * leading_share(style)
+            }
+            false => x + margin_left,
         };
         if content_width + extra > containing + 0.001 {
             self.warn(Warning::ContentOverflowedPage);
@@ -3502,7 +3515,22 @@ impl<M: Metrics> Builder<'_, M> {
         // the page with its cells in the left half of it -- is a background
         // that is visibly wrong and a border that is silently in the wrong
         // place.
-        self.flow.blocks[block].width -= content_width - table_width;
+        let spare = content_width - table_width;
+        self.flow.blocks[block].width -= spare;
+        // And what it leaves of the containing block is its `auto` margins', which
+        // for a width that is stated have had it ([`Builder::horizontal`]).
+        let shift = match style.width {
+            Size::Auto => spare.max(0.0) * leading_share(style),
+            Size::Length(_) => 0.0,
+        };
+        self.flow.blocks[block].x += shift;
+        let content_x = content_x + shift;
+        if style.position != Position::Static || style.transformed() {
+            if let Some(padding_box) = self.positioned.last_mut() {
+                padding_box.left += shift;
+                padding_box.width -= spare;
+            }
+        }
         if table_width > content_width + EPSILON {
             self.warn(Warning::ContentOverflowedPage);
         }
@@ -4250,6 +4278,16 @@ impl<M: Metrics> Builder<'_, M> {
             let margin = |side| consumed.margin_px(side, content_width);
             let inset =
                 |side| consumed.padding_px(side, content_width) + consumed.border_width.get(side);
+            let autos = |lead, trail, turned: bool| {
+                let auto = |side| consumed.margin.get(side) == MarginValue::Auto;
+                match turned {
+                    true => [auto(trail), auto(lead)],
+                    false => [auto(lead), auto(trail)],
+                }
+            };
+            let main_auto = autos(main_lead, main_trail, style.flex_direction.is_reversed());
+            let turned = flex::cross_position(wrap, 0.0, 0.0, 1.0) > 0.0;
+            let cross_autos = autos(cross_lead, cross_trail, turned);
             let margin_main = margin(main_lead) + margin(main_trail);
             let margin_cross = margin(cross_lead) + margin(cross_trail);
             let inset_main = inset(main_lead) + inset(main_trail);
@@ -4335,6 +4373,7 @@ impl<M: Metrics> Builder<'_, M> {
                 let stretched = consumed.align_self.resolve(style.align_items)
                     == AlignItems::Stretch
                     && matches!(cross_property, Size::Auto)
+                    && cross_autos == [false, false]
                     && !wrap.wraps()
                     && widest.is_none();
                 // §9.4 step 11's stretch and `css-sizing-3`'s fit-content are
@@ -4349,7 +4388,29 @@ impl<M: Metrics> Builder<'_, M> {
                 // reverted when its counted injection fired **zero** — there is
                 // no fixture that can tell the two builds apart, which is the
                 // definition of code that is not doing anything.
-                let cross = if stretched { available_cross } else { fit };
+                //
+                // Its own `width` comes before both (§9.4 step 7), and is clamped,
+                // being what the item is aligned by.
+                let stated = match cross_property {
+                    Size::Auto => None,
+                    Size::Length(length) => {
+                        let inside = |width: f64| match consumed.box_sizing {
+                            BoxSizing::ContentBox => width.max(0.0),
+                            BoxSizing::BorderBox => (width - inset_cross).max(0.0),
+                        };
+                        let of = Some(content_width);
+                        Some(clamp_size(
+                            inside(resolve_length(length, content_width)),
+                            crate::style::min_length(consumed.min_width, of).map(inside),
+                            crate::style::max_length(consumed.max_width, of).map(inside),
+                        ))
+                    }
+                };
+                let cross = match stated {
+                    Some(width) => width,
+                    None if stretched => available_cross,
+                    None => fit,
+                };
                 self.holder = self.holds(content_width);
                 let height = self.trial_height(inner, cross, depth + 1, avoid)?;
                 (height, height, cross)
@@ -4401,6 +4462,8 @@ impl<M: Metrics> Builder<'_, M> {
                 main_inset: inset_main,
                 main_margins: margin_main,
                 main_lead: margin(main_lead),
+                main_auto,
+                cross_autos,
             });
             cross_inner.push(item_cross);
             // §9.9.3: its content, or the width it states where that is more.
@@ -4545,7 +4608,10 @@ impl<M: Metrics> Builder<'_, M> {
         for (line, &(from, to)) in ranges.iter().enumerate() {
             for (position, &at) in placement.iter().enumerate().take(to).skip(from) {
                 let item = &items[at];
-                if item.align != AlignItems::Stretch || !item.cross_auto {
+                if item.align != AlignItems::Stretch
+                    || !item.cross_auto
+                    || item.cross_autos != [false, false]
+                {
                     continue;
                 }
                 let wanted = line_cross[line];
@@ -4595,22 +4661,42 @@ impl<M: Metrics> Builder<'_, M> {
             if used > available_main + EPSILON {
                 self.warn(Warning::ContentOverflowedPage);
             }
-            let (offset, between) =
-                flex::justify(style.justify_content, available_main - used, to - from);
+            // §8.1: the `auto` margins on a line take what is left on it in equal parts,
+            // and there is nothing for `justify-content` then.
+            let free = available_main - used;
+            let line_items = placement[from..to].iter().map(|at| &items[*at]);
+            let autos = line_items.flat_map(|item| item.main_auto);
+            let share = match autos.filter(|auto| *auto).count() {
+                0 => 0.0,
+                count => free.max(0.0) / count as f64,
+            };
+            let taken = |auto: bool| if auto { share } else { 0.0 };
+            let (offset, between) = match share > 0.0 {
+                true => (0.0, 0.0),
+                false => flex::justify(style.justify_content, free, to - from),
+            };
             let mut running = offset;
             for position in from..to {
                 let at = placement[position];
                 let outer = used_main[position] + sizes[position].extra;
+                let [lead, trail] = items[at].main_auto.map(taken);
+                running += lead;
                 main_at[at] =
                     flex::main_position(style.flex_direction, running, outer, available_main);
-                running += outer + between + main_gap;
-                let inside = flex::align(
-                    items[at].align,
-                    line_cross[line],
-                    outer_cross[at],
-                    baseline[at],
-                    line_baseline[line],
-                );
+                running += outer + trail + between + main_gap;
+                let left = (line_cross[line] - outer_cross[at]).max(0.0);
+                let inside = match items[at].cross_autos {
+                    [false, false] => flex::align(
+                        items[at].align,
+                        line_cross[line],
+                        outer_cross[at],
+                        baseline[at],
+                        line_baseline[line],
+                    ),
+                    [true, true] => left / 2.0,
+                    [true, false] => left,
+                    [false, true] => 0.0,
+                };
                 cross_at[at] =
                     flex::cross_position(wrap, inside, outer_cross[at], line_cross[line]);
             }
@@ -6338,6 +6424,17 @@ impl<M: Metrics> math::Host for Builder<'_, M> {
 
     fn max_depth(&self) -> usize {
         self.limits.max_depth
+    }
+}
+
+/// How much of the width that a box leaves of its containing block is on its left,
+/// §10.3.3: half between two `auto` margins, all of it where only the left one is,
+/// and otherwise nothing.
+fn leading_share(style: &Consumed) -> f64 {
+    match (style.margin.left, style.margin.right) {
+        (MarginValue::Auto, MarginValue::Auto) => 0.5,
+        (MarginValue::Auto, _) => 1.0,
+        _ => 0.0,
     }
 }
 
