@@ -3030,6 +3030,126 @@ fn a_percentage_is_taken_once_of_the_containing_block() {
     assert_eq!(placed(&laid, "cc dd"), (40.0, 0.0));
 }
 
+/// The box of the first painted element of a page: its left edge and how wide it is.
+fn first_across(laid: &Layout) -> (f64, f64) {
+    let first = &laid.pages[0].boxes[0];
+    (first.x, first.width)
+}
+
+/// **A stated width is held to `min-width` and `max-width` out of the flow too** (CSS 2.2
+/// §10.4), and what is beside the box or places it goes by the width it has.
+#[test]
+fn a_width_stated_for_a_box_apart_is_held_to_its_least_and_its_most() {
+    let across = |change: &dyn Fn(&mut ComputedStyle)| {
+        let mut style = tinted(block());
+        style.width = basis(100.0);
+        style.max_width = max_px(40.0);
+        change(&mut style);
+        let node = BoxNode::element(style, vec![text("a")]);
+        let tree = BoxNode::element(block(), vec![node, text("|")]);
+        let laid = run(&tree, 200.0, 400.0);
+        assert_eq!(laid.warnings, Vec::new());
+        (first_across(&laid), placed(&laid, "|").0)
+    };
+    assert_eq!(
+        across(&|style| style.float = Float::Right),
+        ((160.0, 40.0), 0.0)
+    );
+    assert_eq!(
+        across(&|style| style.float = Float::Left),
+        ((0.0, 40.0), 40.0)
+    );
+    assert_eq!(
+        across(&|style| style.display = Display::InlineBlock),
+        ((0.0, 40.0), 40.0)
+    );
+    let from_the_right = |style: &mut ComputedStyle| {
+        style.position = Position::Absolute;
+        style.inset.right = Inset::Length(LengthPercentage::Px(10.0));
+    };
+    assert_eq!(across(&from_the_right), ((150.0, 40.0), 0.0));
+    // And of the border box, where they are stated of that.
+    let bordered = |style: &mut ComputedStyle| {
+        style.float = Float::Right;
+        style.box_sizing = BoxSizing::BorderBox;
+        style.padding.left = LengthPercentage::Px(30.0);
+    };
+    assert_eq!(across(&bordered), ((160.0, 40.0), 0.0));
+    let widened = |style: &mut ComputedStyle| {
+        style.float = Float::Right;
+        style.min_width = MinSize::Length(LengthPercentage::Percent(60.0));
+    };
+    assert_eq!(across(&widened), ((80.0, 120.0), 0.0));
+}
+
+/// **A negative margin draws a box out of what it is in, wherever that is laid out**: the
+/// page's left edge is the least there is of a box in the page's own flow alone, and a box
+/// that is drawn out is not too wide for what it is in.
+#[test]
+fn a_negative_margin_draws_a_box_out_of_a_flow_of_its_own() {
+    let mut inset = block();
+    inset.margin.left = px(50.0);
+    let beside = |style: ComputedStyle| {
+        let node = BoxNode::element(style, vec![text("a")]);
+        let inner = BoxNode::element(inset.clone(), vec![node, text("|")]);
+        let laid = run(&BoxNode::element(block(), vec![inner]), 200.0, 400.0);
+        assert_eq!(laid.warnings, Vec::new());
+        (first_across(&laid), placed(&laid, "|").0)
+    };
+    let mut pulled = tinted(floated(Float::Left, 40.0));
+    pulled.margin.left = px(-15.0);
+    assert_eq!(beside(pulled.clone()), ((35.0, 40.0), 75.0));
+    pulled.float = Float::None;
+    pulled.display = Display::InlineBlock;
+    assert_eq!(beside(pulled), ((35.0, 40.0), 75.0));
+    // Which is how a positioned box is centred in a width it need not know.
+    let mut centred = tinted(placed_at(Position::Absolute, Some(0.0), None, None));
+    centred.inset.left = Inset::Length(LengthPercentage::Percent(50.0));
+    centred.margin.left = px(-50.0);
+    centred.width = basis(100.0);
+    assert_eq!(beside(centred), ((50.0, 100.0), 50.0));
+
+    // A box in a float, and the float as wide as the two of them are.
+    let mut child = tinted(block());
+    child.margin.left = px(-10.0);
+    let child = BoxNode::element(child, vec![text("abcd")]);
+    let mut float = floated(Float::Left, 0.0);
+    float.width = Size::Auto;
+    float.padding.left = LengthPercentage::Px(20.0);
+    let float = BoxNode::element(float, vec![child]);
+    let laid = run(
+        &BoxNode::element(block(), vec![float, text("|")]),
+        200.0,
+        400.0,
+    );
+    assert_eq!(laid.warnings, Vec::new());
+    assert_eq!(first_across(&laid), (10.0, 40.0));
+    assert_eq!(placed(&laid, "|"), (50.0, 0.0));
+
+    // In the page's flow a box goes no further than the page's edge, and one that is
+    // drawn out over the other edge for it is too wide for the page.
+    let across = |least: f64, margin: f64| {
+        let mut style = tinted(block());
+        style.margin.left = px(margin);
+        style.margin.right = px(margin);
+        let mut inset = block();
+        inset.margin.left = px(least);
+        inset.margin.right = px(least);
+        let node = BoxNode::element(style, vec![text("a")]);
+        let laid = run(&BoxNode::element(inset, vec![node]), 200.0, 400.0);
+        let first = first_across(&laid);
+        let warned: Vec<Warning> = laid
+            .warnings
+            .into_iter()
+            .map(|(warning, _)| warning)
+            .collect();
+        (first, warned)
+    };
+    assert_eq!(across(50.0, -10.0), ((40.0, 120.0), vec![]));
+    let over = vec![Warning::ContentOverflowedPage];
+    assert_eq!(across(0.0, -10.0), ((0.0, 220.0), over));
+}
+
 /// And so with a cell's padding, which is of its table's width and not of its
 /// column's, on both sides and wherever the column is measured or filled.
 #[test]

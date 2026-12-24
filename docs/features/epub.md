@@ -214,6 +214,10 @@ to, so its margins have what those leave. What is left on a line of flex items i
 the `auto` margins' of the items, in equal parts, before `justify-content` or
 `align-self` has any of it (`css-flexbox-1` §8.1).
 
+**A negative margin draws a box out of what it is in** (§10.3.3), a float over
+the edge of its column and a positioned box at `left: 50%` back by half of its
+own width. In the page's own flow no box goes past the page's left edge.
+
 **A flex container is held to its `min-height` and `max-height`** (§9.2 and §9.4). A
 row's one line is no lower than the first, and its items are aligned in that; a
 column's items share what the first leaves over, or stand in it as `justify-content`

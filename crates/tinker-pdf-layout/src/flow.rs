@@ -795,6 +795,9 @@ struct Builder<'a, M: Metrics> {
     /// with those of what is in it (CSS 2.2 §8.3.1), and it is as tall as the floats
     /// in it reach (§10.6.7).
     outermost: bool,
+    /// How many flows are put aside for the one that is being laid out
+    /// ([`Builder::put_aside`]): none where that is the page's own.
+    aside: usize,
     /// §9.6's containing blocks: the innermost positioned ancestor, or the
     /// initial containing block where there is none.
     ///
@@ -1596,6 +1599,7 @@ pub(crate) fn build<M: Metrics>(
         framed: options.framed,
         placed: false,
         outermost: false,
+        aside: 0,
         // §10.1's initial containing block is the page box. Everything with no
         // positioned ancestor is placed against this, which is what makes a
         // `position: absolute` box in a book with no `position: relative`
@@ -2238,10 +2242,18 @@ impl<M: Metrics> Builder<'_, M> {
             }
             false => x + margin_left,
         };
-        if content_width + extra > containing + 0.001 {
+        // Never past the page's own edge, where nothing of it could be read. A flow of its
+        // own is placed as a whole, and what stands out of it on its left is not off the page.
+        let placed = match self.aside {
+            0 => left.max(0.0),
+            _ => left,
+        };
+        // A box that a negative margin draws out of its containing block is not too wide for it.
+        let drawn_out = margin_left.min(0.0) + margin_right.min(0.0) + (placed - left);
+        if content_width + extra + drawn_out > containing + 0.001 {
             self.warn(Warning::ContentOverflowedPage);
         }
-        let left = left.max(0.0);
+        let left = placed;
         if let Some(measured) = &mut self.measured {
             let stated = replaced.is_some() || stated_width.is_some();
             let own = stated.then_some(content_width);
@@ -4084,15 +4096,21 @@ impl<M: Metrics> Builder<'_, M> {
             return Ok(self.formula(formula, depth)?.width + extra + margins);
         }
         if let Size::Length(length) = style.width {
-            let specified = match length {
-                LengthPercentage::Px(px) => px,
-                LengthPercentage::Percent(percent) => containing * percent / 100.0,
+            let to_content = |specified: f64| {
+                match style.box_sizing {
+                    BoxSizing::ContentBox => specified,
+                    BoxSizing::BorderBox => specified - extra,
+                }
+                .max(0.0)
             };
-            let content = match style.box_sizing {
-                tinker_pdf_css::property::BoxSizing::ContentBox => specified,
-                tinker_pdf_css::property::BoxSizing::BorderBox => specified - extra,
-            }
-            .max(0.0);
+            let least = crate::style::min_length(style.min_width, Some(containing));
+            let most = crate::style::max_length(style.max_width, Some(containing));
+            // §10.4 holds it to these here too, as [`Builder::horizontal`] holds the box.
+            let content = clamp_size(
+                to_content(resolve_length(length, containing)),
+                least.map(to_content),
+                most.map(to_content),
+            );
             return Ok(content + extra + margins);
         }
         self.placed = out_of_flow;
@@ -4244,6 +4262,7 @@ impl<M: Metrics> Builder<'_, M> {
     /// Puts what is laid out aside for a flow of its own ([`Aside`]).
     #[inline(never)]
     fn put_aside(&mut self) -> Box<Aside> {
+        self.aside += 1;
         Box::new(Aside {
             items: std::mem::take(&mut self.flow.items),
             blocks: std::mem::take(&mut self.flow.blocks),
@@ -4270,6 +4289,7 @@ impl<M: Metrics> Builder<'_, M> {
     #[inline(never)]
     fn take_up(&mut self, aside: Box<Aside>) -> Sublayout {
         let aside = *aside;
+        self.aside -= 1;
         self.flow.repeats = aside.repeats;
         self.floats = aside.context;
         self.pending = aside.pending;
@@ -7801,7 +7821,6 @@ fn resolve_length(length: LengthPercentage, containing: f64) -> f64 {
     }
 }
 
-/// One box's decorations, as a record with no items in it yet.
 /// What a block container holds, as [`Builder::children`] lays it out: the
 /// node's own [`Content`], or a run of its children in their place.
 #[derive(Clone, Copy)]
@@ -7811,6 +7830,7 @@ enum Written<'n> {
     Children(&'n [BoxNode]),
 }
 
+/// One box's decorations, as a record with no items in it yet.
 fn decorate(node: &BoxNode, x: f64, width: f64) -> BlockRecord {
     let style = consume(&node.style);
     let painted = style.background_color.a != 0
@@ -8794,11 +8814,6 @@ fn anonymous_table(parent: &ComputedStyle, run: &[&BoxNode]) -> BoxNode {
     }
 }
 
-/// Moves a finished sub-flow to where its float was placed.
-///
-/// A run's `y` is not touched because a run has not got one yet: it is written
-/// at pagination out of its line box's position, so moving the item moves the
-/// text with it.
 /// CSS 2.2 §9.4.3's offset, applied to the **ink** and not to the flow.
 ///
 /// [`translate`]'s twin, and the difference is the whole of §9.4.3: that one
@@ -8840,6 +8855,11 @@ fn shift(items: &mut [Item], dx: f64, dy: f64) {
     }
 }
 
+/// Moves a finished sub-flow to where its float was placed.
+///
+/// A run's `y` is not touched because a run has not got one yet: it is written
+/// at pagination out of its line box's position, so moving the item moves the
+/// text with it.
 pub(crate) fn translate(items: &mut [Item], blocks: &mut [BlockRecord], dx: f64, dy: f64) {
     for item in items {
         item.y += dy;
