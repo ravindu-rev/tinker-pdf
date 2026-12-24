@@ -2853,8 +2853,12 @@ impl CosDocument {
         let container = self.load(num, ctx, sink);
         let stream = container.as_stream()?;
         let r = self.ref_of(num);
-        let data = self.decrypted_bytes(r, stream);
-        let decoded = self.decode_with(&data, &stream.dict, num, sink).ok()?;
+        // What its filters are is read in the load that asks for the stream, as its
+        // `/N` and `/First` are: a stream that keeps in itself what it is read by
+        // comes round to that load, which is the end of it.
+        let data = self.decrypted_within(r, stream, ctx, sink);
+        let decoded = self.decode_within(&data, &stream.dict, ctx, sink, true);
+        let decoded = decoded.ok()?;
         self.objstm.count_decode();
 
         let n = self

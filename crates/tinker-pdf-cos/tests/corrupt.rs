@@ -700,6 +700,80 @@ fn an_object_stream_is_decompressed_exactly_once() {
     );
 }
 
+/// An object stream that keeps in itself what its filters are refers to itself: the
+/// reference reads as null, as one of any cycle does. What the stream holds is then the
+/// same whichever of it is read first, and is worked out once.
+#[test]
+fn an_object_stream_that_holds_what_it_is_read_by_ends_at_itself() {
+    let filters = [
+        ("/Filter 3 0 R", "/ASCIIHexDecode"),
+        ("/Filter [3 0 R]", "/ASCIIHexDecode"),
+        ("/Filter /Crypt /DecodeParms 3 0 R", "<< /Name /Identity >>"),
+    ];
+    for (entries, own) in filters {
+        let index = format!("3 0 6 {} ", own.len() + 1);
+        let first = index.len();
+        let mut b = Builder::new();
+        b.obj(1, b"<< /Type /Catalog /Pages 2 0 R >>")
+            .obj(2, b"<< /Type /Pages /Count 0 /Kids [] >>")
+            .stream(
+                4,
+                &format!("/Type /ObjStm /N 2 /First {first} {entries}"),
+                format!("{index}{own} [42]").as_bytes(),
+            );
+        let bytes = b.finish_xref_stream(5, &[(3, 4, 0), (6, 4, 1)], "/Root 1 0 R");
+        for is_sealed in [false, true] {
+            let read = |order: [u32; 2]| {
+                let doc = CosDocument::open(bytes.clone()).expect("opens");
+                if is_sealed {
+                    doc.set_decryptor(Arc::new(ReverseStringsOnly));
+                }
+                let read = order.map(|num| doc.get(ObjRef::new(num, 0)).expect("a value"));
+                let warned = kinds(&doc);
+                assert!(warned.contains(&WarningKind::ObjectCycle), "{entries}");
+                for num in order {
+                    let _ = doc.get(ObjRef::new(num, 0)).expect("a value");
+                }
+                assert_eq!(kinds(&doc), warned, "{entries}: nothing is read again");
+                read
+            };
+            let [own, other] = read([3, 6]);
+            assert_eq!(read([6, 3]), [other, own], "{entries}, sealed: {is_sealed}");
+        }
+    }
+}
+
+/// Object streams each of which keeps what the filters of the one before it are, more
+/// of them than a load goes into: the read stops at the cap and says so.
+#[test]
+fn a_chain_of_object_streams_is_read_as_far_as_a_load_goes() {
+    let mut b = Builder::new();
+    b.obj(1, b"<< /Type /Catalog /Pages 2 0 R >>")
+        .obj(2, b"<< /Type /Pages /Count 0 /Kids [] >>");
+    let streams = 3_000u32;
+    let mut held = Vec::new();
+    for at in 0..streams {
+        let (stream, member) = (10 + 2 * at, 11 + 2 * at);
+        let data = format!("{member} 0 []");
+        let first = data.len() - 2;
+        let filter = match at + 1 < streams {
+            true => format!("/Filter {} 0 R", member + 2),
+            false => String::new(),
+        };
+        b.stream(
+            stream,
+            &format!("/Type /ObjStm /N 1 /First {first} {filter}"),
+            data.as_bytes(),
+        );
+        held.push((member, stream, 0));
+    }
+    let bytes = b.finish_xref_stream(5, &held, "/Root 1 0 R");
+    let doc = CosDocument::open(bytes).expect("opens");
+    let first = doc.get(ObjRef::new(11, 0)).expect("a value");
+    assert_eq!(first.as_array().map(<[Object]>::len), Some(0));
+    assert!(kinds(&doc).contains(&WarningKind::LoadDepthCapHit));
+}
+
 #[test]
 fn object_streams_are_found_again_after_a_rescan() {
     let mut b = Builder::new();

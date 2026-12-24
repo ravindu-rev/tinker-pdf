@@ -268,7 +268,9 @@ the byte range a signature covers and the offset its own `startxref` names
 first-writer-wins, dense to a documented cap and spilling to a map above it,
 because `/Size` is a claim, not a fact. Objects inside object streams (7.5.7)
 are decompressed once and cached; 7.5.7's two rules — generation 0, never
-itself a stream — are enforced rather than assumed.
+itself a stream — are enforced rather than assumed. What an object stream is read
+by, its filters among it, is read in the load that asks for the stream: where the
+stream holds that itself, the reference is a cycle and reads as null.
 
 **Revisions.** A file saved incrementally keeps all it was: each save appends
 the objects it changed, a section placing them and an `%%EOF` (7.5.6).

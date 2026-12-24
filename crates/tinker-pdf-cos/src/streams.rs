@@ -483,7 +483,7 @@ impl CosDocument {
                 .windowed_extent(r, stream, &mut dropped)
                 .unwrap_or(stream.data_start..stream.data_start),
         };
-        let data = self.decrypted_in(r, stream, &range);
+        let data = self.decrypted_in(r, stream, &range, &mut ResolveCtx::new(), &mut dropped);
         self.decode_with(&data, &stream.dict, r.num, &mut dropped)
     }
 
@@ -621,11 +621,24 @@ impl CosDocument {
     ) -> Result<Vec<u8>, CosError> {
         let mut ctx = ResolveCtx::new();
         ctx.push(num);
+        self.decode_within(data, dict, &mut ctx, sink, warn_undecoded)
+    }
+
+    /// [`CosDocument::decode_chain`] within the load `ctx` is of, for a stream that a
+    /// load decodes to read an object out of it (7.5.7).
+    pub(crate) fn decode_within(
+        &self,
+        data: &[u8],
+        dict: &Dict,
+        ctx: &mut ResolveCtx,
+        sink: &mut WarningSink,
+        warn_undecoded: bool,
+    ) -> Result<Vec<u8>, CosError> {
         // The resolver and the chain builder both want the sink; giving the
         // resolver its own and merging afterwards keeps one `&mut` each.
         let mut resolved = WarningSink::new();
         let chain = {
-            let mut resolve = |o: &Object| self.resolve_in(o, &mut ctx, &mut resolved);
+            let mut resolve = |o: &Object| self.resolve_in(o, ctx, &mut resolved);
             build_chain(dict, &self.names, &mut resolve, 0, sink)
         };
         sink.extend(resolved.take());
@@ -655,13 +668,35 @@ impl CosDocument {
 
     /// The raw bytes, run through the decryptor unless 7.6.2 exempts them.
     pub(crate) fn decrypted_bytes(&self, r: ObjRef, stream: &StreamObj) -> Vec<u8> {
+        let mut sink = WarningSink::new();
+        let data = self.decrypted_within(r, stream, &mut ResolveCtx::new(), &mut sink);
+        self.absorb(sink);
+        data
+    }
+
+    /// [`CosDocument::decrypted_bytes`] within the load `ctx` is of, which reads
+    /// whether the stream is exempt.
+    pub(crate) fn decrypted_within(
+        &self,
+        r: ObjRef,
+        stream: &StreamObj,
+        ctx: &mut ResolveCtx,
+        sink: &mut WarningSink,
+    ) -> Vec<u8> {
         let range = self.stream_range(r, stream);
-        self.decrypted_in(r, stream, &range)
+        self.decrypted_in(r, stream, &range, ctx, sink)
     }
 
     /// The bytes of `range`, the stream's extent, run through the decryptor
     /// unless 7.6.2 exempts them.
-    fn decrypted_in(&self, r: ObjRef, stream: &StreamObj, range: &Range<u64>) -> Vec<u8> {
+    fn decrypted_in(
+        &self,
+        r: ObjRef,
+        stream: &StreamObj,
+        range: &Range<u64>,
+        ctx: &mut ResolveCtx,
+        sink: &mut WarningSink,
+    ) -> Vec<u8> {
         // One window over the extent rather than the whole document: this is
         // the read a page render spends most of its bytes on, and it is the
         // one the byte budgets measure.
@@ -677,7 +712,7 @@ impl CosDocument {
             None => return Vec::new(),
         };
         let raw = slice_range(window.bytes(), &local);
-        if !self.encrypted() || !self.stream_is_encrypted(&stream.dict) {
+        if !self.encrypted() || !self.stream_is_encrypted(&stream.dict, ctx, sink) {
             return raw.to_vec();
         }
         self.decryptor().decrypt_stream(r, raw)
@@ -688,7 +723,12 @@ impl CosDocument {
     /// Three exemptions, and each of them turns readable bytes into garbage if
     /// it is missed — a stream decrypted that should not have been comes out
     /// as noise, which reads as a corrupt file rather than as this mistake.
-    fn stream_is_encrypted(&self, dict: &Dict) -> bool {
+    fn stream_is_encrypted(
+        &self,
+        dict: &Dict,
+        ctx: &mut ResolveCtx,
+        sink: &mut WarningSink,
+    ) -> bool {
         // 7.6.2: a cross-reference stream carries the information needed to
         // find the /Encrypt dictionary, so it can never be encrypted itself.
         if dict.get_name(Name::TYPE) == Some(self.names.xref) {
@@ -707,7 +747,7 @@ impl CosDocument {
         // stream, and /Identity means none. A stream marked that way is
         // already plaintext inside an encrypted document — an appearance
         // stream a signature covers, most often.
-        if self.crypt_filter_is_identity(dict) {
+        if self.crypt_filter_is_identity(dict, ctx, sink) {
             return false;
         }
 
@@ -720,23 +760,30 @@ impl CosDocument {
     /// to the `/Crypt` entry in the filter array, and defaults to `/Identity`
     /// when absent — which is the case that matters, since that is how a
     /// producer marks a stream as already-plaintext.
-    fn crypt_filter_is_identity(&self, dict: &Dict) -> bool {
-        let filters = self.resolve_key(dict, Name::FILTER);
-        let index = match filters.as_ref() {
-            Object::Name(name) => (*name == self.names.chain.crypt).then_some(0usize),
+    fn crypt_filter_is_identity(
+        &self,
+        dict: &Dict,
+        ctx: &mut ResolveCtx,
+        sink: &mut WarningSink,
+    ) -> bool {
+        let mut read = |value: Option<&Object>| match value {
+            Some(value) => self.resolve_in(value, ctx, sink),
+            None => Object::Null,
+        };
+        let index = match read(dict.get(Name::FILTER)) {
+            Object::Name(name) => (name == self.names.chain.crypt).then_some(0usize),
             Object::Array(items) => items
                 .iter()
-                .position(|item| self.resolve(item).as_name() == Some(self.names.chain.crypt)),
+                .position(|item| read(Some(item)).as_name() == Some(self.names.chain.crypt)),
             _ => None,
         };
         let Some(index) = index else {
             return false;
         };
 
-        let parms = self.resolve_key(dict, Name::DECODE_PARMS);
-        let entry = match parms.as_ref() {
-            Object::Array(items) => items.get(index).map(|o| self.resolve(o)),
-            Object::Dict(_) => Some(parms.clone()),
+        let entry = match read(dict.get(Name::DECODE_PARMS)) {
+            Object::Array(items) => items.get(index).map(|item| read(Some(item))),
+            parms @ Object::Dict(_) => Some(parms),
             _ => None,
         };
 
