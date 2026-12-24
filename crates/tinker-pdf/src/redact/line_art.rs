@@ -301,7 +301,7 @@ impl Cutter<'_> {
         // One that is covered whole takes the clip with it, but for a box, which says no
         // more than where the page is divided.
         let clip = clips.filter(|_| !is_box(path)).map(|evenly| {
-            let stands = as_fill(evenly).stands(self.frame.line_art(), || None);
+            let stands = self.stands(&as_fill(evenly), || None);
             (
                 stands,
                 stands == Stands::Covered || stands == Stands::Unmeasured,
@@ -312,7 +312,7 @@ impl Cutter<'_> {
             let (stands, goes) = clip.unwrap_or_else(|| {
                 let stands = match clips {
                     Some(_) => Stands::Apart,
-                    None => as_fill(false).stands(self.frame.line_art(), || None),
+                    None => self.stands(&as_fill(false), || None),
                 };
                 (stands, stands != Stands::Apart)
             });
@@ -351,6 +351,9 @@ impl Cutter<'_> {
     fn judge_shading(&mut self, shading: &[u8]) -> Goes {
         if self.keeps_line_art() {
             return Goes::Nowhere;
+        }
+        if self.frame.covers_all() {
+            return Goes::Whole;
         }
         self.reads(Parts::CLIP);
         let ctm = self.pen.ctm.of_content();
@@ -395,6 +398,15 @@ impl Cutter<'_> {
         self.pen.art == LineArtMode::Keep || self.frame.is_empty()
     }
 
+    /// Where `painted` stands among the rectangles, seen through a clip that is in the box
+    /// `clip`: under them, wherever it is, where they have no end.
+    fn stands(&self, painted: &Painted<'_>, clip: impl FnOnce() -> Option<Bounds>) -> Stands {
+        match self.frame.covers_all() {
+            true => Stands::Covered,
+            false => painted.stands(self.frame.line_art(), clip),
+        }
+    }
+
     /// Whether what is painted goes, by the mode in force.
     fn goes(&mut self, painted: &Painted<'_>) -> bool {
         let is_touching = self.pen.art == LineArtMode::Touched;
@@ -405,8 +417,8 @@ impl Cutter<'_> {
         };
         // A path that is touched goes whatever is seen of it.
         let stands = match is_touching {
-            true => painted.stands(self.frame.line_art(), || None),
-            false => painted.stands(self.frame.line_art(), clip),
+            true => self.stands(painted, || None),
+            false => self.stands(painted, clip),
         };
         if asked {
             self.reads(Parts::CLIP);

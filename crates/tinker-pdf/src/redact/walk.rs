@@ -121,13 +121,21 @@ impl Frame {
         self.areas.is_empty() || self.views.is_empty()
     }
 
+    /// Whether one of the rectangles has no end, so that everything is under it wherever it
+    /// stands.
+    pub(super) fn covers_all(&self) -> bool {
+        let everything = Redaction::everywhere().rect();
+        self.areas.contains(&everything)
+    }
+
     /// Whether the quadrilateral `quad` of the root's space is under a rectangle
     /// anywhere it is seen.
     pub(super) fn covers(&self, quad: &[(f64, f64); 4]) -> bool {
-        self.views.iter().any(|view| {
-            let quad = quad.map(|(x, y)| view.apply(x, y));
-            self.is_under(&quad)
-        })
+        self.covers_all()
+            || self.views.iter().any(|view| {
+                let quad = quad.map(|(x, y)| view.apply(x, y));
+                self.is_under(&quad)
+            })
     }
 
     /// Whether the quadrilateral `quad` of the page is under a rectangle.
@@ -143,6 +151,7 @@ impl Frame {
     pub(super) fn goes_of_image(&self, pen: &Pen) -> Covered {
         let is_gone = match self.options.images {
             ImageMode::Keep => false,
+            ImageMode::Blank if self.covers_all() => true,
             ImageMode::Blank => return self.covered(pen.ctm, EVERYWHERE),
             ImageMode::Remove => self.covers_unit_square(pen.ctm),
             ImageMode::RemoveUnlessInvisible => {
@@ -182,15 +191,16 @@ impl Frame {
     /// One that is turned or skewed counts as covered wherever it stands: over-removing
     /// it is the safe direction.
     fn covers_unit_square(&self, ctm: Matrix) -> bool {
-        self.views.iter().any(|view| {
-            let placed = ctm.then(*view);
-            if placed.is_turned() {
-                return !self.areas.is_empty();
-            }
-            let (x0, x1) = (placed.e, placed.e + placed.a);
-            let (y0, y1) = (placed.f, placed.f + placed.d);
-            self.is_under(&[(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
-        })
+        self.covers_all()
+            || self.views.iter().any(|view| {
+                let placed = ctm.then(*view);
+                if placed.is_turned() {
+                    return !self.areas.is_empty();
+                }
+                let (x0, x1) = (placed.e, placed.e + placed.a);
+                let (y0, y1) = (placed.f, placed.f + placed.d);
+                self.is_under(&[(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+            })
     }
 }
 
@@ -402,15 +412,6 @@ pub(super) struct Walk {
 impl Walk {
     /// Of a page that shows the box `page`.
     pub(super) fn new(areas: &[Redaction], page: Bounds, options: &RedactionOptions) -> Walk {
-        let everything = Redaction {
-            area: Rect {
-                x0: f64::MIN,
-                y0: f64::MIN,
-                x1: f64::MAX,
-                y1: f64::MAX,
-            },
-            mark: false,
-        };
         Walk {
             streams: Vec::new(),
             by_number: HashMap::new(),
@@ -419,7 +420,7 @@ impl Walk {
             open: Vec::new(),
             frames: vec![
                 Frame::page(areas, page, options),
-                Frame::page(&[everything], page, options),
+                Frame::page(&[Redaction::everywhere()], page, options),
             ],
             by_views: HashMap::from([((vec![placement_key(Matrix::IDENTITY)], None), PAGE)]),
             scrubbed: HashSet::new(),
@@ -571,7 +572,8 @@ impl Walk {
         let (views, is_measured) = lattice.map_or((Vec::new(), false), |lattice| {
             lattice.tiles(&bases, &painter.areas, &mut entry.tiles)
         });
-        if !is_measured && carries(&entry.content, &painter.options) {
+        let is_known = is_measured || painter.covers_all();
+        if !is_known && carries(&entry.content, &painter.options) {
             note(
                 &mut report.warnings,
                 RedactionWarning::PatternOrMask {

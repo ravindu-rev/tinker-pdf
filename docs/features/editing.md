@@ -3585,6 +3585,19 @@ marks are drawn, and the words under them are searched for, copied and read out 
 file as before, which is a page that is marked and not one that is redacted
 (`text_none_marks_only`).
 
+`TextMode::Invisible` takes out that text alone which is drawn and not seen, in text
+rendering mode 3 (9.3.6): it is how a scanned page carries its words, behind its picture.
+The page looks as it did, and what can be seen stays, under the rectangles as well
+(`only_invisible_text_goes`, `the_invisible_text_of_a_rectangle_goes_alone`). The mode is the
+one in the state the words are shown in, wherever that was set, so a form that is drawn in
+two of them draws two (`a_word_is_as_invisible_as_the_state_it_is_shown_in`). A whole page is
+asked for with `Redaction::everywhere()`, a rectangle that has no end: everything is under
+that, so what no place can be told for goes as well and nothing is named, in any of the modes
+(`what_has_no_place_goes_from_the_whole_page`,
+`a_rectangle_without_an_end_is_over_all_there_is`). Words that something else hides — a picture
+over them, a clip, a layer that is off, a colour — are not told from those that are seen, and
+stay, and so do the glyphs of a Type 3 font, which are painted in every mode.
+
 *A path goes whole or stays whole.* The bar of a chart, a signature and a word drawn as
 the outlines of its letters say what text does, and `RedactionOptions::line_art` says
 what becomes of them. `LineArtMode::Covered`, which `redact::apply`
@@ -5154,6 +5167,11 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
   each asked for in the streams of the saved file and every pixel beside the rectangle
   compared. `redact/line_art.rs` holds where a path stands to the coverage the rasteriser
   gives the same path, over generated ones.
+- That the words nobody sees go and no other is in
+  `crates/tinker-pdf/tests/redact_invisible.rs`: both in one text object, shown by every
+  operator there is, in the page and in each thing that a page draws, the streams searched
+  and the pages compared pixel by pixel; the mode set around them, inside a `q` and before
+  the form that shows them; and words that stand nowhere.
 - What becomes of images is in `crates/tinker-pdf/tests/redact_images.rs`: one of every
   space, depth and codec blanked under a rectangle where it stands upright, turned, skewed
   and flipped, each sample held to whether it is under it by the test's own geometry; at

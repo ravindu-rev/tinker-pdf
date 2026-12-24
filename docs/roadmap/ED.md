@@ -238,7 +238,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-36f.1 | build | A redaction mode removing only text drawn in render mode 3, on a whole page or inside rectangles. | `crates/tinker-pdf/src/redact.rs`, `crates/tinker-pdf/tests/redact_invisible.rs` (new), `docs/features/editing.md` | `redact_invisible.rs` (new) `only_invisible_text_goes`: fixtures with visible and invisible runs, interleaved in one text object, keep exactly the visible; the render is unchanged. | — |
 | ED-36f.2 | build | `tpdf redact --invisible-text`. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | `tpdf redact --invisible-text` runs over `testdata/` fixtures to the facade's output. | ED-36f.1, ED-36b |
 
 ## ED-37 — Write-option parity

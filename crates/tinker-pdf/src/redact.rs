@@ -33,7 +33,8 @@
 //! draws it ([`scrub_image`]), or a caller has it lose the samples that are under one, and
 //! no more, or stay where what is under one is clipped away ([`ImageMode`], [`images`]).
 //!
-//! Text goes unless a caller has it stay ([`TextMode`]), which is a page that is marked.
+//! Text goes unless a caller has it stay, which is a page that is marked, or asks for that
+//! alone which is drawn and not seen ([`TextMode`]).
 //!
 //! A path goes whole as well, one that the rectangles cover, or one that they touch, or
 //! none: a caller says which ([`LineArtMode`]), and [`line_art`] where a path is.
@@ -189,6 +190,21 @@ pub struct Redaction {
 }
 
 impl Redaction {
+    /// All there is, on the page and beside it: what is removed goes wherever it stands, and
+    /// nothing has to be measured to tell. It has no mark.
+    #[must_use]
+    pub fn everywhere() -> Redaction {
+        Redaction {
+            area: Rect {
+                x0: f64::MIN,
+                y0: f64::MIN,
+                x1: f64::MAX,
+                y1: f64::MAX,
+            },
+            mark: false,
+        }
+    }
+
     /// The area by its lower left corner and its upper right one, all numbers there is
     /// arithmetic on: infinity times nothing is none.
     fn rect(&self) -> Rect {
@@ -239,6 +255,15 @@ pub enum TextMode {
     /// searched for, copied and read out of the file, where a mark is over them as well: a
     /// page whose text is kept is marked and not redacted.
     Keep,
+    /// Every glyph goes that any of a rectangle covers and that is drawn invisibly, in text
+    /// rendering mode 3 (9.3.6): the words that lie behind the picture of a scanned page. The
+    /// page looks as it did, and with [`Redaction::everywhere`] it has no such word left.
+    ///
+    /// The words that can be seen stay in the file under the rectangles, and so do those
+    /// that are hidden by anything else: by what is painted over them, by a clip, a layer that
+    /// is off or a colour. A glyph of a Type 3 font is painted in every mode, and stays with
+    /// all that its procedure draws.
+    Invisible,
     /// Every glyph goes that any of a rectangle covers.
     #[default]
     Remove,
@@ -1509,14 +1534,17 @@ fn carrying_procedures<R: Resolve + ?Sized>(doc: &R, font: &Dict) -> GlyphProced
 /// draws nothing more than its paths. `gs` always names a state, and the
 /// state may set a mask.
 fn carries(content: &[u8], options: &RedactionOptions) -> bool {
-    let (text, images) = (options.text, options.images);
+    let images = options.images;
+    // What sets no mode shows nothing invisibly: nothing it is in does either.
+    let mut shows = options.text == TextMode::Remove;
     let mut tokens = Tokenizer::new(content);
     let mut named = false;
     while let Some(token) = tokens.next_token() {
         match token {
             Token::Operator(op) => {
                 match op.as_slice() {
-                    b"Tj" | b"TJ" | b"'" | b"\"" if text != TextMode::Keep => return true,
+                    b"Tr" => shows |= options.text == TextMode::Invisible,
+                    b"Tj" | b"TJ" | b"'" | b"\"" if shows => return true,
                     b"BI" if images != ImageMode::Keep => return true,
                     // 8.9.7: the samples are not tokens.
                     b"BI" => {
@@ -2915,6 +2943,12 @@ impl Pen {
         self.font.as_ref().is_some_and(|f| f.font.is_vertical())
     }
 
+    /// Whether the font in force is a Type 3 one, whose glyphs are painted in every mode and
+    /// are no clip in any (9.3.6).
+    fn is_type3(&self) -> bool {
+        self.font.as_ref().is_some_and(|f| f.glyph_space.is_some())
+    }
+
     /// The displacement of one decoded code along the run's axis, per 9.4.4.
     ///
     /// In unscaled text space: the text matrix is *not* in it, because that
@@ -3249,10 +3283,7 @@ impl Cutter<'_> {
             // go by any of it.
             self.reads(Parts::TEXT_STATE);
         }
-        // Those of a Type 3 font are painted in every mode, and are no clip (9.3.6).
-        let font = self.pen.font.as_ref();
-        let is_type3 = font.is_some_and(|font| font.glyph_space.is_some());
-        if self.pen.mode.clips() && !is_type3 {
+        if self.pen.mode.clips() && !self.pen.is_type3() {
             let words = self.words.gathered();
             words.went |= cut.removed > 0;
             words.stays |= cut.shows;
@@ -3672,29 +3703,45 @@ fn redact_string(bytes: &[u8], pen: &Pen, seen: &Frame, procedures: &mut Procedu
         warning,
     };
 
+    let stays = match seen.options.text {
+        TextMode::Keep => true,
+        TextMode::Remove => false,
+        TextMode::Invisible => pen.mode != TextRenderMode::Invisible || pen.is_type3(),
+    };
     // No rectangle, nothing to be uncertain about: a refusal warning says
     // "this run was not tested against your rectangles", and with no
-    // rectangles that sentence has no content. Nor where all text stays.
-    if seen.is_empty() || seen.options.text == TextMode::Keep {
+    // rectangles that sentence has no content. Nor where the run stays.
+    if seen.is_empty() || stays {
         return whole(None);
     }
 
     let font = || crate::fonts::shown(&pen.font_name);
     let left = bytes.len();
+    // Where everything goes there is nothing to measure.
+    let is_everything = seen.covers_all();
 
     let Some(selected) = pen.font.as_ref() else {
+        if is_everything {
+            // It shows nothing, and moves nothing.
+            return Cut {
+                runs: Vec::new(),
+                removed: left,
+                shows: false,
+                warning: None,
+            };
+        }
         return whole(Some(RedactionWarning::UnknownFont {
             font: font(),
             bytes: left,
         }));
     };
     let frame = pen.frame();
-    if !frame.is_finite()
-        || !pen.along.is_finite()
-        || !pen.size.is_finite()
-        || !pen.rise.is_finite()
-        || !pen.horizontal_scale.is_finite()
-    {
+    let is_placed = frame.is_finite()
+        && pen.along.is_finite()
+        && pen.size.is_finite()
+        && pen.rise.is_finite()
+        && pen.horizontal_scale.is_finite();
+    if !is_placed && !is_everything {
         return whole(Some(RedactionWarning::UnmeasurableFrame {
             font: font(),
             bytes: left,
@@ -3715,7 +3762,9 @@ fn redact_string(bytes: &[u8], pen: &Pen, seen: &Frame, procedures: &mut Procedu
         // poking one hundredth of a point into the box decide the redaction,
         // and erring towards removal is the safe direction anyway.
         let quad = pen.glyph_box(code, along).map(|(x, y)| frame.apply(x, y));
-        if !advance.is_finite() || quad.iter().any(|p| !p.0.is_finite() || !p.1.is_finite()) {
+        let is_placed =
+            advance.is_finite() && quad.iter().all(|p| p.0.is_finite() && p.1.is_finite());
+        if !is_placed && !is_everything {
             return whole(Some(RedactionWarning::UnmeasurableFrame {
                 font: font(),
                 bytes: left,
