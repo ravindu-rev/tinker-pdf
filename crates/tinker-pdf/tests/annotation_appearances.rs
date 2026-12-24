@@ -297,6 +297,49 @@ fn an_appearance_s_own_restores_leave_its_box_in_force() {
     }
 }
 
+/// **An appearance that brings no resources names things in the page's**, as a form that
+/// the page draws does (7.8.3, 8.10.1): a form, a space and a font, at every door. One that
+/// brings some has those alone, if there is nothing in them.
+#[test]
+fn an_appearance_that_brings_no_resources_draws_in_the_pages() {
+    let names = "/Resources << /XObject << /Fm 6 0 R >> /ColorSpace << /Red [/Separation /Red \
+        /DeviceRGB << /FunctionType 2 /Domain [0 1] /N 1 /C0 [1 1 1] /C1 [1 0 0] >>] >> \
+        /Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >>";
+    let document = |page: &str, appearance: &str| {
+        let content = "/Fm Do /Red cs 1 scn 20 0 20 20 re f BT /F 9 Tf 2 24 Td (abc) Tj ET";
+        let form = |entries: &str, content: &str| {
+            let entries = format!("/Type /XObject /Subtype /Form /BBox [0 0 40 40] {entries}");
+            raw_stream(&entries, content.as_bytes())
+        };
+        let bytes = raw_pdf(&[
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+            format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 40] /Annots [4 0 R] {page} >>")
+                .into_bytes(),
+            b"<< /Type /Annot /Subtype /Stamp /Rect [0 0 40 40] /AP << /N 5 0 R >> >>".to_vec(),
+            form(appearance, content),
+            form("", "1 0 0 rg 0 0 20 20 re f"),
+        ]);
+        Document::open(bytes).expect("it opens")
+    };
+    let none = "/Resources << >>";
+    let (lacks, brings) = (document(names, ""), document(none, names));
+    drawn_alike(&lacks, &brings, "the names of the page");
+    let options = RenderOptions::default();
+    let alone = |document: &Document| {
+        let page = document.page(0).expect("a page");
+        page.render_annotation(0, &options).expect("it draws")
+    };
+    same_picture(alone(&lacks), alone(&brings), "by itself");
+
+    let has_none = document(names, none)
+        .page(0)
+        .expect("a page")
+        .render(&options);
+    let mut pixels = has_none.data.chunks_exact(has_none.components());
+    assert!(pixels.all(|pixel| pixel[..] != [255, 0, 0]));
+}
+
 // ---- the flags and the usage (RC-13.3) ----------------------------------------
 
 /// A 60 x 40 page with a grey bar of its own and, where `annotation` is

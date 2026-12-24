@@ -1007,6 +1007,41 @@ fn everything_a_page_draws_is_converted() {
     assert!(!names_font(&after));
 }
 
+/// And an appearance that brings no resources, whose text is in the font that its page has
+/// by that name (12.5.5, 7.8.3): one on two pages, each of which has another.
+#[test]
+fn an_appearance_is_converted_in_the_fonts_of_its_page() {
+    let page = |font: u32| {
+        let shown = "<< /Type /Annot /Subtype /Stamp /Rect [0 0 200 200] /AP << /N 9 0 R >> >>";
+        format!("{PAGE} /Resources << /Font << /F0 {font} 0 R >> >> /Annots [{shown}]")
+    };
+    let more = [
+        font_of_width(500),
+        form("", "BT /F0 32 Tf 4 4 Td (ABD) Tj ET"),
+    ];
+    let input = pages(&[&page(5), &page(8)], &boxes(), "", &more);
+    let (after, outlined) = converts("an appearance on two pages", &input);
+    assert_eq!(outlined, 6);
+    assert!(!names_font(&after));
+
+    // Where one page alone is converted, the other shows its text still.
+    let before = Document::open(input.clone()).expect("it opens");
+    let mut editor = before.editor();
+    let report = outline_text::page(&mut editor, 0, &OutlineOptions::default());
+    assert_eq!(report.expect("it converts").outlined, 3);
+    let saved = editor.save(&WriteOptions::default());
+    let handed = written_support::Handed::from(saved).with_copies(editor.copies());
+    let after = rewritten("an appearance on one of them", input, handed);
+    let text = |index| {
+        let page = after.page(index).expect("a page");
+        page.annotation_text(0).expect("it draws").plain_text()
+    };
+    assert_eq!((text(0).trim(), text(1).trim()), ("", "ABD"));
+    for (before, after) in renders(&before).into_iter().zip(renders(&after)) {
+        same_picture(before, after, "an appearance on one of them");
+    }
+}
+
 /// **A text object is painted as one** (9.3.8): glyphs that let through what is under
 /// them do not show one another where they overlap. Apart they are paths of their
 /// own, and overlapping they are one path, where they go round alike; the rest stays.

@@ -650,7 +650,10 @@ a form or a group that is named and that nothing drew.
   none either, and its names stand in the resources of what names it, so that it is
   another for each meaning that they have in those. For a filter that is to reach
   everything it is run once for each (`Borrowers`), with what it takes of them for its
-  own, and what names it there is made to name what comes of that.
+  own, and what names it there is made to name what comes of that. An appearance that
+  brings none has the page's (12.5.5, 7.8.3), and is run so for any filter that changes
+  what runs by itself, which trimming does not. A pass over one page runs one that another
+  page shows in a copy.
 - *Type 3 procedures* are not rewritten, nor is what they draw: a procedure is what its
   font has it be for every text that shows the glyph. A filter that is to reach
   everything (`DrawnFilter::reaches_all`) has them run by themselves, before anything

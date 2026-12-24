@@ -170,9 +170,9 @@ impl fmt::Display for WhyLeft {
 /// # Errors
 ///
 /// [`FilterError::Unreadable`] where the editor's document does not read back, and
-/// [`FilterError::TooLarge`] where tiling patterns and Type 3 fonts that bring no resources
-/// are named with so many meanings that a copy for each would be more than may be written
-/// ([`crate::content_filter::MAX_DRAWN_BYTES`]). Nothing is changed then.
+/// [`FilterError::TooLarge`] where tiling patterns, Type 3 fonts and appearances that bring
+/// no resources are named with so many meanings that a copy for each would be more than may
+/// be written ([`crate::content_filter::MAX_DRAWN_BYTES`]). Nothing is changed then.
 pub fn apply(
     editor: &mut DocumentEditor,
     options: &RecolourOptions,

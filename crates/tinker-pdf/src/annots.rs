@@ -508,7 +508,8 @@ fn each_appearance(
         if !kinds.draws(widget) {
             continue;
         }
-        let prepared = prepare(doc, &annotation, AppearanceKind::Normal, op);
+        let scope = page.resources.as_ref();
+        let prepared = prepare(doc, scope, &annotation, AppearanceKind::Normal, op);
         let read = || Artworks::of(doc, page, entries);
         let artwork = kinds.artwork != ArtworkRendering::Never && is_3d(doc, &annotation);
         let artwork = artwork.then(|| {
@@ -645,7 +646,8 @@ pub(crate) fn markup_of(
         None => {
             let mut held = None;
             let annotation = followed(&**doc, artworks.entries.get(index)?, &mut held).as_dict()?;
-            let prepared = prepare(doc, annotation, AppearanceKind::Normal, op);
+            let scope = artworks.resources.as_ref();
+            let prepared = prepare(doc, scope, annotation, AppearanceKind::Normal, op);
             artwork_of(doc, index, annotation, op, &prepared, artworks)
         }
     };
@@ -989,9 +991,11 @@ fn place_of(doc: &CosDocument, annotation: &Dict) -> Result<(Rect, AnnotationFla
 /// display list's recording and `Page::render_annotation`. What `op`, the render's
 /// operation, does not show ([`refusal`]) is refused before anything is decoded; the
 /// appearance is decoded once `op`, and counted into its tally when the render
-/// is counting.
+/// is counting. One that brings no `/Resources` names things in `scope`, the page's, as a
+/// form the page draws does (7.8.3, 8.10.1).
 pub(crate) fn prepare(
     doc: &Arc<CosDocument>,
+    scope: Option<&Arc<Dict>>,
     annotation: &Dict,
     kind: AppearanceKind,
     op: &Operation,
@@ -1011,11 +1015,9 @@ pub(crate) fn prepare(
     let transform = fit(bbox, matrix, rect).ok_or(NotDrawn::Degenerate)?;
     let bbox = bbox.filter(|bbox| !bbox.is_empty() && bbox.is_finite());
 
-    let resources = doc
-        .resolve_key(form_dict, tinker_pdf_cos::Name::RESOURCES)
-        .as_dict()
-        .cloned()
-        .unwrap_or_default();
+    let own = doc.resolve_key(form_dict, tinker_pdf_cos::Name::RESOURCES);
+    let resources = own.as_dict().or(scope.map(Arc::as_ref));
+    let resources = resources.cloned().unwrap_or_default();
     let group = GroupAttributes::of(doc, form_dict);
     let composited = composited(doc, annotation, form_dict, group.as_ref());
 
@@ -1838,7 +1840,7 @@ trailer\n<< /Root 1 0 R >>\n%%EOF\n";
         // each annotation drawn nowhere is one `prepare` declines.
         let normal = AppearanceKind::Normal;
         let annotated = annotation(Some(5), &|_| {});
-        let prepared = prepare(&doc, &annotated, normal, &Operation::none())
+        let prepared = prepare(&doc, None, &annotated, normal, &Operation::none())
             .expect("a bounded appearance is prepared");
         let placed = prepared.placed_rect(Placement::new(1.0, 0));
         assert_eq!(placed, (20.0, 30.0, 60.0, 50.0));
@@ -1850,7 +1852,7 @@ trailer\n<< /Root 1 0 R >>\n%%EOF\n";
             unplaced,
             stateless,
         ] {
-            assert!(prepare(&doc, &nowhere, normal, &Operation::none()).is_err());
+            assert!(prepare(&doc, None, &nowhere, normal, &Operation::none()).is_err());
         }
     }
 

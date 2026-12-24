@@ -897,6 +897,41 @@ fn what_brings_no_resources_draws_what_that_is_there() {
     }
 }
 
+/// **An appearance that brings no resources is converted in those of its page** (12.5.5,
+/// 7.8.3), once for each meaning that its names have: one that three pages show, whose space
+/// is another on the last two, on one of which the annotation is no object of its own.
+#[test]
+fn an_appearance_that_brings_no_resources_is_converted_in_those_of_its_page() {
+    let page = |space: &str, annotation: &str| {
+        format!(
+            "<< /Type /Page /Parent 2 0 R /Annots [{annotation}] \
+             /Resources << /ColorSpace << /Own /{space} >> >> >>"
+        )
+        .into_bytes()
+    };
+    let stamp = "<< /Type /Annot /Subtype /Stamp /Rect [20 20 180 180] /AP << /N 8 0 R >> >>";
+    let content = "/Own cs .5 .25 .75 .125 scn 0 0 100 200 re f .1 .2 .9 rg 100 0 100 200 re f";
+    let input = raw_pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Count 3 /Kids [3 0 R 4 0 R 5 0 R] /MediaBox [0 0 200 200] >>".to_vec(),
+        page("DeviceRGB", "6 0 R"),
+        page("DeviceCMYK", "7 0 R"),
+        page("DeviceCMYK", stamp),
+        stamp.as_bytes().to_vec(),
+        stamp.as_bytes().to_vec(),
+        form("", content),
+    ]);
+    for to in TARGETS {
+        let (after, report) = converts("an appearance on three pages", &input, to);
+        assert_eq!(report.left, [], "{to:?}");
+        let shown = |num: u32, keys: &str| stated_under(&after, num, keys);
+        assert_eq!(shown(6, "AP"), "<</N 8 0 R>>", "{to:?}");
+        let other = shown(7, "AP");
+        assert_ne!(other, "<</N 8 0 R>>", "{to:?}");
+        assert!(shown(5, "Annots").contains(&other), "{to:?}: {other}");
+    }
+}
+
 /// One operator of a stream, with its operands: what states a colour in any of the ways
 /// there are, short of operands or in a space that is not there too, and what paints
 /// whole pixels in it.

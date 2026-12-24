@@ -1474,11 +1474,12 @@ fn an_image_drawn_at_two_sizes_is_measured_at_the_one_asked_for() {
 }
 
 /// **An image drawn only by a tiling pattern's cell, a Type 3 glyph's
-/// procedure or a soft mask's group is resampled at the resolution it is drawn
-/// at there**: the pattern's `/Matrix` onto the space of the stream that
-/// paints with it, the font's onto the text it is shown in, and the transform
-/// in force where the mask is set. 24 samples an inch are asked for, so an
-/// axis drawn `s` points to a sample is averaged by `ceil(3 / s)`.
+/// procedure, a soft mask's group or an annotation is resampled at the
+/// resolution it is drawn at there**: the pattern's `/Matrix` onto the space of
+/// the stream that paints with it, the font's onto the text it is shown in, the
+/// transform in force where the mask is set, and the appearance's box onto the
+/// annotation's. 24 samples an inch are asked for, so an axis drawn `s` points
+/// to a sample is averaged by `ceil(3 / s)`.
 #[test]
 fn images_in_patterns_glyphs_and_masks_resample() {
     let (w, h) = (24usize, 16usize);
@@ -1672,6 +1673,20 @@ fn images_in_patterns_glyphs_and_masks_resample() {
             vec![
                 cell("2 0 0 1 0 0", own, draw),
                 form(group, "0 0 72 72 re f"),
+            ],
+            Some((2, 3)),
+        ),
+        (
+            "an appearance drawing by a name of the page's",
+            "",
+            // What is beside the resources of the page goes on after them.
+            format!("{page_image} >> /Annots [6 0 R] /PieceInfo <<"),
+            vec![
+                b"<< /Type /Annot /Subtype /Stamp /Rect [0 0 48 16] /AP << /N 7 0 R >> >>".to_vec(),
+                stream(
+                    "/Type /XObject /Subtype /Form /BBox [0 0 24 16]",
+                    draw.as_bytes(),
+                ),
             ],
             Some((2, 3)),
         ),

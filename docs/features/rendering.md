@@ -2278,10 +2278,12 @@ the transparency group it is: isolated or a knockout group where its form's
 `/Group` says so, and in the blend mode its annotation's `/BM` names (ISO 32000-2,
 read whatever version the document declares), over the page and the annotations
 before it (`annots.rs`'s `Appearance::interpret`). One that is neither and has no
-mode but `Normal` is its elements, painted one by one. Each starts in a graphics
-state of its own: what the page's content leaves in force at its end — a clip, a
-soft mask, a text object never ended — reaches no annotation, and what one leaves
-reaches no other (`Renderer::push_resources`). Its form's `/BBox` clips it whatever
+mode but `Normal` is its elements, painted one by one. What it names stands in its
+form's `/Resources`, and in the page's where that brings none, as in a form that the
+page draws (7.8.3, `an_appearance_that_brings_no_resources_draws_in_the_pages`).
+Each starts in a graphics state of its own: what the page's content leaves in force
+at its end — a clip, a soft mask, a text object never ended — reaches no annotation,
+and what one leaves reaches no other (`Renderer::push_resources`). Its form's `/BBox` clips it whatever
 its stream restores, a `Q` too many among it (`interpret_appearance`). An appearance
 whose own stream selects `Multiply`, as a highlight's does, covers the text it marks
 where its `/Group` is isolated: inside that group there is no page to multiply with.

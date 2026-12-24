@@ -59,7 +59,7 @@
 //! placement of one against the stream as it was, and [`Settling`] then gives each
 //! distinct outcome a stream: a copy, cut in that placement's frame, which what
 //! draws it there names by a name of its own ([`with_names`]), an annotation by an
-//! `/AP` of its own ([`repoint_appearances`]).
+//! `/AP` of its own ([`show_instead`]).
 //!
 //! **What another page draws is left to it.** A stream that something this page's
 //! walk does not follow draws as well — a content stream another page names, a form,
@@ -697,7 +697,18 @@ fn apply_reading(
     };
     let targets = settling.settle();
     let written = settling.written;
-    let inline_annotations = repoint_appearances(editor, &appearances, &shown, &targets);
+    let copies = appearances
+        .into_iter()
+        .zip(shown)
+        .filter_map(|(shown, node)| {
+            let target = node.and_then(|node| targets.get(node))?;
+            match target {
+                Target::Copy(copy) => Some((shown, *copy)),
+                Target::Original => None,
+            }
+        });
+    let copies: Vec<(AppearanceAt, ObjRef)> = copies.collect();
+    show_instead(editor, reference, &copies);
 
     // What the page itself draws by a copy it names by a resource name it did not
     // have, so the page gets a resources dictionary of its own that carries one.
@@ -735,32 +746,6 @@ fn apply_reading(
     // of which draws the copies. Its numbers stay the ones the file states.
     if let Some(scope) = scope {
         dict.insert(Name::RESOURCES, Object::Dict(scope));
-    }
-    // An annotation written into `/Annots` itself rather than as an object
-    // is edited where it sits.
-    if !inline_annotations.is_empty() {
-        let key = editor.intern(b"Annots");
-        match dict.get(key).cloned() {
-            Some(Object::Array(mut items)) => {
-                for (index, annotation) in inline_annotations {
-                    if let Some(slot) = items.get_mut(index) {
-                        *slot = Object::Dict(annotation);
-                    }
-                }
-                dict.insert(key, Object::Array(items));
-            }
-            Some(Object::Ref(array)) => {
-                if let Some(Object::Array(mut items)) = editor.get(array) {
-                    for (index, annotation) in inline_annotations {
-                        if let Some(slot) = items.get_mut(index) {
-                            *slot = Object::Dict(annotation);
-                        }
-                    }
-                    editor.put(array, Object::Array(items));
-                }
-            }
-            _ => {}
-        }
     }
     editor.put_stated(reference, Object::Dict(dict));
 
@@ -1800,7 +1785,7 @@ fn draws_under(
 }
 
 /// Where an annotation's dictionary is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum AnnotationAt {
     /// An object of its own, which is how nearly every file writes one.
     Object(ObjRef),
@@ -1821,7 +1806,7 @@ pub(crate) struct AppearanceAt {
     state: Option<Name>,
     pub(crate) stream: ObjRef,
     /// The stream's dictionary.
-    dict: Dict,
+    pub(crate) dict: Dict,
     /// The form's own `/Matrix`, as an appearance is drawn by it.
     matrix: Matrix,
     /// 12.5.5's matrix **A**: what maps the form's space, after its own
@@ -1982,29 +1967,23 @@ fn appearance_fit(editor: &DocumentEditor, form: &Dict, rect: Rect) -> Option<(M
     Some((matrix, onto_rect))
 }
 
-/// Points each annotation whose appearance was given a copy at the copy.
+/// Has the annotations on `page` show each of `copies` in place of the appearance beside
+/// it, and hands back what was written.
 ///
 /// The annotation's `/AP` is written as a direct dictionary of its own — and
 /// the state dictionary under it, when the entry is one — because either may
-/// be an object other annotations share, none of which draws the copy.
-/// Returns the edits to annotations written inline in `/Annots`, which the
-/// caller makes where the page is written.
-fn repoint_appearances(
+/// be an object other annotations share, none of which draws the copy. An annotation
+/// written into `/Annots` itself rather than as an object is edited where it sits.
+pub(crate) fn show_instead(
     editor: &mut DocumentEditor,
-    appearances: &[AppearanceAt],
-    shown: &[Option<usize>],
-    targets: &[Target],
-) -> Vec<(usize, Dict)> {
+    page: ObjRef,
+    copies: &[(AppearanceAt, ObjRef)],
+) -> Vec<ObjRef> {
     let mut edited: Vec<(AnnotationAt, Dict)> = Vec::new();
-    for (appearance, node) in appearances.iter().zip(shown) {
-        let Some(Target::Copy(copy)) = node.and_then(|n| targets.get(n).copied()) else {
-            continue;
-        };
-        let slot = match edited
-            .iter()
-            .position(|(at, _)| *at == appearance.annotation)
-        {
-            Some(slot) => slot,
+    let mut slots: HashMap<AnnotationAt, usize> = HashMap::new();
+    for (appearance, copy) in copies {
+        let slot = match slots.get(&appearance.annotation) {
+            Some(slot) => *slot,
             None => {
                 let dict = match appearance.annotation {
                     AnnotationAt::Object(r) => editor.get(r).and_then(|o| o.as_dict().cloned()),
@@ -2013,6 +1992,7 @@ fn repoint_appearances(
                 let Some(dict) = dict else {
                     continue;
                 };
+                slots.insert(appearance.annotation, edited.len());
                 edited.push((appearance.annotation, dict));
                 edited.len() - 1
             }
@@ -2029,28 +2009,59 @@ fn repoint_appearances(
             .unwrap_or_default();
         match appearance.state {
             None => {
-                ap.insert(key, Object::Ref(copy));
+                ap.insert(key, Object::Ref(*copy));
             }
             Some(state) => {
                 let mut states = Resolve::resolve_key(editor, &ap, key)
                     .as_dict()
                     .cloned()
                     .unwrap_or_default();
-                states.insert(state, Object::Ref(copy));
+                states.insert(state, Object::Ref(*copy));
                 ap.insert(key, Object::Dict(states));
             }
         }
         annotation.insert(ap_key, Object::Dict(ap));
     }
 
+    let mut written = Vec::new();
     let mut inline = Vec::new();
     for (at, annotation) in edited {
         match at {
-            AnnotationAt::Object(r) => editor.put(r, Object::Dict(annotation)),
+            AnnotationAt::Object(object) => {
+                editor.put_stated(object, Object::Dict(annotation));
+                written.push(object);
+            }
             AnnotationAt::Inline(index) => inline.push((index, annotation)),
         }
     }
-    inline
+    if inline.is_empty() {
+        return written;
+    }
+    let key = editor.intern(b"Annots");
+    let Some(Object::Dict(mut dict)) = editor.get(page) else {
+        return written;
+    };
+    let stated = dict.get(key).cloned().unwrap_or(Object::Null);
+    let object = editor.object_named(&stated);
+    let Some(mut items) = editor.resolve(&stated).as_array().map(<[Object]>::to_vec) else {
+        return written;
+    };
+    for (index, annotation) in inline {
+        if let Some(slot) = items.get_mut(index) {
+            *slot = Object::Dict(annotation);
+        }
+    }
+    // Where the array is.
+    let holder = object.unwrap_or(page);
+    match object {
+        Some(array) => editor.put_stated(array, Object::Array(items)),
+        None => {
+            dict.insert(key, Object::Array(items));
+            editor.put_stated(page, Object::Dict(dict));
+        }
+    }
+    written.push(holder);
+    written
 }
 
 /// A stream dictionary made fit for bytes this module wrote.
@@ -8458,8 +8469,8 @@ mod appearance_streams {
     }
 
     /// An appearance with no `/Resources` of its own names its font in the
-    /// page's (8.10.1, as the subsetter reads an appearance too), and is
-    /// measured there — not left as a run in a font no scope has.
+    /// page's (8.10.1), as the renderer draws it, and is measured there — not left
+    /// as a run in a font no scope has.
     #[test]
     fn an_appearance_without_resources_is_measured_in_the_pages() {
         let (doc, font) = page();
@@ -8482,9 +8493,13 @@ mod appearance_streams {
         let note = object(&mut editor, note);
         annots(&mut editor, vec![note]);
 
-        let (after, report) = redact(open(saved(&editor)), &[band(over_secret_at(40.0))]);
+        let ink = |bytes: &[u8]| ink_in(&render(bytes.to_vec()), 300.0, over_secret_at(40.0));
+        let before = saved(&editor);
+        assert!(ink(&before) > 10, "SECRET is drawn in the page's font");
+        let (after, report) = redact(open(before), &[band(over_secret_at(40.0))]);
         assert_eq!(report.glyphs, 6);
         assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+        assert_eq!(ink(&after), 0);
         let streams = all_streams(&CosDocument::open(after).expect("it reopens"));
         assert!(
             streams.contains("PUBLIC") && !streams.contains("SECRET"),

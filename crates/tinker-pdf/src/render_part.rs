@@ -323,7 +323,7 @@ impl Page {
         // decode counts too.
         let op = self.render_operation(options, options.usage);
         let doc = &self.doc;
-        let prepared = annots::prepare(doc, &dict, kind, &op);
+        let prepared = annots::prepare(doc, self.inner.resources.as_ref(), &dict, kind, &op);
         let (mut artwork, mut markup) = (None, None);
         if is_3d(doc, &dict) && options.artwork != ArtworkRendering::Never {
             let entries = self.annots_entries();
@@ -392,7 +392,8 @@ impl Page {
     /// read whether or not that view is shown: its flags and the layers it is
     /// in read for a render with no usage (12.5.3), the normal appearance in its
     /// `/AS` state, 12.5.5's fit onto `/Rect`, its `/BBox` clip, its names resolved
-    /// in its own `/Resources`, and `/NoZoom` and `/NoRotate` placed for a
+    /// in its own `/Resources`, or the page's where it brings none, and `/NoZoom` and
+    /// `/NoRotate` placed for a
     /// magnification of 1 and the page's `/Rotate`. The characters are in
     /// page user space, y upward, as [`Page::text`]'s are, and each line is in
     /// logical order (ruling 14). A sequence the appearance opens is in the
@@ -412,7 +413,8 @@ impl Page {
         // A text extraction's operation, as `Page::text`'s: no glyph a font
         // does not carry is reported, and no provider is consulted.
         let op = resources::Operation::new(None).reporting_no_glyphs();
-        let appearance = annots::prepare(&self.doc, &dict, AppearanceKind::Normal, &op)
+        let scope = self.inner.resources.as_ref();
+        let appearance = annots::prepare(&self.doc, scope, &dict, AppearanceKind::Normal, &op)
             .map_err(|why| RenderPartError::AnnotationNotDrawn { index, why })?;
         let placement = annots::Placement::new(1.0, self.inner.rotation);
         let mut device = TextDevice::new();

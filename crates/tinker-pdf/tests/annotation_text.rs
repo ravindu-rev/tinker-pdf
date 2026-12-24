@@ -1,7 +1,8 @@
 //! An annotation's text (FT-27.1): `Page::annotation_text` runs the text
 //! device over exactly what `Page::render_annotation` draws — the normal
 //! appearance in its `/AS` state, fitted onto `/Rect` by 12.5.5, clipped to
-//! its `/BBox`, its names resolved in its own `/Resources` — and answers a
+//! its `/BBox`, its names resolved in its own `/Resources`, or in the page's where
+//! it brings none — and answers a
 //! `TextPage` in page user space in logical order.
 //!
 //! Every page here, and the subtype fixture page `annotation_support` holds
@@ -117,6 +118,25 @@ fn fixture(catalog_extra: &str, page_extra: &str, objects: &[&str]) -> Vec<u8> {
     ];
     all.extend(objects.iter().map(|o| o.as_bytes().to_vec()));
     pdf(&all)
+}
+
+/// An appearance that brings no resources shows its text in the fonts of the page (7.8.3).
+#[test]
+fn an_appearance_that_brings_no_resources_reads_in_the_fonts_of_the_page() {
+    let content = "BT /Helv 12 Tf 5 5 Td (In the font of the page) Tj ET";
+    let form = format!(
+        "<< /Type /XObject /Subtype /Form /BBox [0 0 200 20] /Length {} >>\nstream\n{content}\n\
+         endstream",
+        content.len()
+    );
+    let stamp = "<< /Type /Annot /Subtype /Stamp /Rect [20 100 220 120] /AP << /N 6 0 R >> >>";
+    let bytes = fixture("", "/Annots [5 0 R]", &[stamp, &form]);
+    let document = Document::open(bytes).expect("it opens");
+    let page = document.page(0).expect("a page");
+    let text = page.annotation_text(0).expect("it draws");
+    assert!(text.warnings.is_empty(), "{:?}", text.warnings);
+    assert_eq!(text.plain_text(), "In the font of the page\n");
+    inside(&text, (20.0, 100.0, 220.0, 120.0));
 }
 
 /// The interactive form both writer's fixtures find their font in

@@ -1987,10 +1987,12 @@ that makes an appearance anew writes text (`a_form_keeps_the_fonts_of_its_fields
   `a_form_that_draws_itself_is_drawn_once`). A tiling pattern's cell and every state and
   look of an annotation's appearance are drawn the same everywhere and converted once,
   and so is a form that is named and drawn nowhere; a hidden layer is converted as a
-  shown one (`everything_a_page_draws_is_converted`). `page` copies what other pages
-  draw too, of its content and of the forms and masks in it, so that they stay as they
-  were (`a_page_is_converted_by_itself`); a cell or an appearance it rewrites where it
-  is.
+  shown one (`everything_a_page_draws_is_converted`). An appearance that brings no
+  resources has the page's (12.5.5, 7.8.3), and is converted once for each meaning that
+  its names have in those (`an_appearance_is_converted_in_the_fonts_of_its_page`). `page`
+  copies what other pages draw too, of its content and of the forms and masks in it, and
+  such an appearance, so that they stay as they were (`a_page_is_converted_by_itself`); a
+  cell, or an appearance that brings its resources, it rewrites where it is.
 - **The outline** is that of the font's program, and where the document embeds none
   that of the face that stands in for it: one the options' `fonts` give, as they would
   a document opened with them (`text_is_drawn_in_the_face_that_stands_in_for_its_font`),
@@ -2138,8 +2140,10 @@ operator short of its operands, which sets none, goes (`what_states_no_colour_le
   pattern that paints it, and copied where it is painted in two default spaces or two
   intents: that in force at the paint, and not where the pattern was set
   (`a_shading_is_converted_for_each_way_it_is_painted`). A cell or a font that brings no
-  resources is converted in those of what names it, once for each meaning that its names
-  have in them (`what_brings_no_resources_is_converted_for_each_meaning_of_its_names`), and
+  resources is converted in those of what names it, and an appearance in those of its page,
+  once for each meaning that its names have in them
+  (`what_brings_no_resources_is_converted_for_each_meaning_of_its_names`,
+  `an_appearance_that_brings_no_resources_is_converted_in_those_of_its_page`), and
   is given what it names of them where it is to name something new
   (`what_brings_no_resources_is_converted_in_those_around_it`).
 - **Default spaces** (8.6.5.6): what is converted is of the device space itself, so what
@@ -3413,7 +3417,9 @@ one: every appearance an annotation on the page can show — each of `/N`,
 `/R` and `/D`, every state of each whatever `/AS` selects, and a hidden
 annotation's too — is a placement of its form at the transform the renderer
 draws it with, the `/BBox` carried through the form's `/Matrix` and fitted
-onto `/Rect`, each read by the function the renderer reads it by. An
+onto `/Rect`, each read by the function the renderer reads it by. One that brings
+no `/Resources` names its fonts, and what it draws, in the page's, as it is drawn
+(`an_appearance_without_resources_is_measured_in_the_pages`). An
 annotation that stays upright on a page that is shown turned (`/NoRotate`) is
 seen turned about the upper left corner of its `/Rect`, and its appearance
 loses what a rectangle covers there and what one covers where `/Rect` puts it,

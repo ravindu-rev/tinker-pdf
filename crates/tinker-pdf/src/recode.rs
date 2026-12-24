@@ -912,7 +912,9 @@ fn walk(
         let scope = PageResources::new_in(view, &page, None, op.clone());
         device.run(&content, Matrix::IDENTITY, Arc::new(scope));
         for (content, resources, matrix) in appearances(view, page.reference, work) {
-            let resources = resources.unwrap_or_default();
+            // 7.8.3: one that brings none names things in the page's.
+            let around = page.resources.as_deref().cloned();
+            let resources = resources.or(around).unwrap_or_default();
             let scope = PageResources::from_dict_in(view, resources, None, op.clone());
             device.run(&content, matrix, Arc::new(scope));
         }

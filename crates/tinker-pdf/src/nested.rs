@@ -53,7 +53,7 @@ pub(crate) struct Reached {
     pub(crate) way: Way,
     pub(crate) stream: ObjRef,
     /// The resources that name it so, which its own names stand in where it brings
-    /// none; `None` of an appearance.
+    /// none: of an appearance, the page's.
     pub(crate) around: Option<Arc<Object>>,
 }
 
@@ -90,7 +90,9 @@ impl Nested {
     /// The streams `page` reaches that no page asked about before it reached so.
     pub(crate) fn reached(&mut self, editor: &DocumentEditor, page: ObjRef) -> Vec<Reached> {
         let mut todo = Vec::new();
+        let mut around = None;
         if let Some((holder, resources)) = self.resources_of(editor, page) {
+            around = Some(editor.resolve(&resources));
             // One that is no object of its own is known by the node it is in.
             if resources.as_objref().is_some() || self.read.insert((Role::Resources, holder.num)) {
                 todo.push(Met {
@@ -103,7 +105,7 @@ impl Nested {
         if let Some(Object::Dict(page)) = editor.get(page) {
             let annotations = editor.resolve_key(&page, editor.intern(b"Annots"));
             for annotation in annotations.as_array().unwrap_or_default() {
-                appearances(editor, annotation, &mut todo);
+                appearances(editor, annotation, around.as_ref(), &mut todo);
             }
         }
         self.follow(editor, todo)
@@ -283,9 +285,14 @@ fn named(
     todo.extend(dict.iter().map(|(_, object)| met(each, object)));
 }
 
-/// Adds to `todo` every appearance `annotation` can show (12.5.5): a stream, or
-/// a dictionary of one for each state.
-fn appearances(editor: &DocumentEditor, annotation: &Object, todo: &mut Vec<Met>) {
+/// Adds to `todo` every appearance `annotation`, of a page whose resources are `around`,
+/// can show (12.5.5): a stream, or a dictionary of one for each state.
+fn appearances(
+    editor: &DocumentEditor,
+    annotation: &Object,
+    around: Option<&Arc<Object>>,
+    todo: &mut Vec<Met>,
+) {
     let annotation = editor.resolve(annotation);
     let Some(annotation) = annotation.as_dict() else {
         return;
@@ -300,7 +307,7 @@ fn appearances(editor: &DocumentEditor, annotation: &Object, todo: &mut Vec<Met>
             todo.extend(streams.map(|(_, at)| Met {
                 role: Role::Content(Way::Appearance),
                 object: Object::Ref(at),
-                around: None,
+                around: around.cloned(),
             }));
         }
     }

@@ -71,6 +71,8 @@ pub(crate) struct Artworks<'a> {
     page: ObjRef,
     /// The page's `/Annots`.
     pub(crate) entries: &'a [Object],
+    /// The page's `/Resources`.
+    pub(crate) resources: Option<Arc<Dict>>,
     copies: Copies,
     /// How many of the page's annotations are 3D annotations.
     count: u64,
@@ -112,6 +114,7 @@ impl<'a> Artworks<'a> {
         Artworks {
             page: page.reference,
             entries,
+            resources: page.resources.clone(),
             copies: Copies::new(MAX_ARTWORK_BYTES),
             count,
             places,

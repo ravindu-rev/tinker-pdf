@@ -38,7 +38,7 @@ use tinker_pdf_cos::pages::{self as cos_pages, Contents};
 use tinker_pdf_cos::{CosDocument, Dict, Name, ObjRef, Object, Resolve, StreamData};
 use tinker_pdf_crypto::sha2::sha256;
 
-use super::borrowers::{Borrowers, What};
+use super::borrowers::{Borrowers, Lent, ShownAs, What};
 use super::bounds::{corners, Bounds};
 use super::glyphs::{points_of, Flat, Procedure};
 use super::marks::{Marks, Through};
@@ -50,7 +50,7 @@ use crate::nested::{Nested, Reached, ShownFont};
 use crate::page_objects::scope::{spelled, Resources, Scope};
 use crate::page_objects::write::PartsWritten;
 use crate::page_objects::Applied;
-use crate::redact::plain_stream_dict;
+use crate::redact::{plain_stream_dict, show_instead};
 use crate::resources::{type3_procedures, Operation as Reading, PageResources};
 use crate::DocumentEditor;
 
@@ -159,6 +159,12 @@ pub(crate) trait DrawnFilter {
     /// of; and what runs by itself and brings no resources is run over those of what names
     /// it, for each meaning that its names have there.
     fn reaches_all(&self) -> bool {
+        false
+    }
+
+    /// Whether what runs by itself stays as it is, a pattern's cell and an appearance: one
+    /// that brings no resources is run once then, whatever its names mean on each page.
+    fn leaves_alone(&self) -> bool {
         false
     }
 
@@ -537,14 +543,12 @@ impl Pass<'_> {
             page: None,
         });
         let mut versions = Versions::new(&view, most, others);
+        let pages = self.editor.page_refs();
+        let (mut lent, copies) = versions.lend_appearances(self.editor, &pages, filter)?;
         let mut fonts = Vec::new();
-        let mut cells = Vec::new();
         if filter.reaches_all() {
             let (shown, resources) = nested.fonts_and_resources();
-            let borrowers = versions.borrowers.read(self.editor, &resources, most);
-            let too_large = |bytes| FilterError::TooLarge { bytes };
-            let (lent, copied) = borrowers.map_err(too_large)?;
-            versions.bytes = copied;
+            lent.extend(versions.lend(self.editor, &resources)?);
             // What a font names is met after it: the last names no other that is not run.
             for ShownFont { object, dict } in shown.into_iter().rev() {
                 let own = Resolve::resolve_key(self.editor, &dict, Name::RESOURCES);
@@ -556,33 +560,37 @@ impl Pass<'_> {
                     resources,
                 }));
             }
-            for lent in lent {
-                let resources = Some(lent.resources);
-                match lent.what {
-                    What::Cell(cell) => cells.push((cell, lent.to, resources.map(Arc::new))),
-                    What::Font(dict, object) => fonts.push(FontAt {
-                        dict,
-                        object,
-                        to: Some(lent.to),
-                        resources,
-                    }),
-                }
+        }
+        let mut streams = Vec::new();
+        for Lent {
+            what,
+            to,
+            resources,
+        } in lent
+        {
+            match what {
+                What::Stream(stream) => streams.push((stream, to, resources)),
+                What::Font(dict, object) => fonts.push(FontAt {
+                    dict,
+                    object,
+                    to: Some(to),
+                    resources: Some(resources),
+                }),
             }
-            alone.retain(|reached| !versions.borrowers.has(reached.stream));
         }
         // Known before the first of them is run, which may draw another as a form.
         let apart = alone.iter().map(|reached| reached.stream.num);
         versions.alone = apart
-            .chain(cells.iter().map(|(cell, ..)| cell.num))
+            .chain(streams.iter().map(|(stream, ..)| stream.num))
             .collect();
+        alone.retain(|reached| !versions.borrowers.has(reached.stream));
         for font in fonts {
             self.drawn_font(&view, font, faces, filter, &mut versions, &mut applied);
         }
-        for (cell, to, resources) in cells {
-            let named = self.named(&view, How::Alone, resources, faces, &versions);
-            let of = (cell, to);
-            self.run_alone(&view, of, named, filter, &mut versions, &mut applied);
+        for lent in streams {
+            self.drawn_lent(&view, lent, faces, filter, &mut versions, &mut applied);
         }
+        self.show_copies(&copies, &mut applied);
         self.each_alone(&view, &alone, faces, filter, &mut versions, &mut applied);
         let pages = self.every_page(|pass, index, page| {
             let at = (&view, index, page);
@@ -602,9 +610,17 @@ impl Pass<'_> {
         Ok(applied)
     }
 
+    /// Has the annotations of each page show the copies that were made of their appearances.
+    fn show_copies(&mut self, copies: &[ShownAs], applied: &mut Applied) {
+        for (page, copies) in copies {
+            let shown = show_instead(self.editor, *page, copies);
+            applied.written.extend(shown);
+        }
+    }
+
     /// [`Pass::filter_drawn`] over page `index` alone and what that draws: what
     /// other pages draw too is copied for it, but for a pattern's cell and an
-    /// appearance, which are drawn the same everywhere.
+    /// appearance that brings its resources, which are drawn the same everywhere.
     pub(crate) fn filter_drawn_on<F: DrawnFilter>(
         mut self,
         index: u32,
@@ -625,7 +641,21 @@ impl Pass<'_> {
             page: Some(page),
         };
         let mut versions = Versions::new(&view, MAX_DRAWN_BYTES, Some(others));
+        let (lent, copies) = versions.lend_appearances(self.editor, &[page], filter)?;
         versions.alone = alone.iter().map(|reached| reached.stream.num).collect();
+        alone.retain(|reached| !versions.borrowers.has(reached.stream));
+        for Lent {
+            what,
+            to,
+            resources,
+        } in lent
+        {
+            if let What::Stream(stream) = what {
+                let lent = (stream, to, resources);
+                self.drawn_lent(&view, lent, faces, filter, &mut versions, &mut applied);
+            }
+        }
+        self.show_copies(&copies, &mut applied);
         self.each_alone(&view, &alone, faces, filter, &mut versions, &mut applied);
         let at = (&view, index, page);
         let written = self.drawn_page(at, faces, filter, &mut versions, &mut applied);
@@ -708,7 +738,9 @@ impl Pass<'_> {
         applied: &mut Applied,
     ) {
         let stream = reached.stream;
-        let around = reached.around.as_ref().filter(|_| filter.reaches_all());
+        // An appearance has the page's always, as it is drawn in them.
+        let has_those = filter.reaches_all() || reached.way == Way::Appearance;
+        let around = reached.around.as_ref().filter(|_| has_those);
         let around = around.and_then(|around| around.as_dict());
         let resources = self.brings(stream).or_else(|| {
             let around = around.map(|around| versions.borrowers.of_stream(stream, around));
@@ -716,6 +748,21 @@ impl Pass<'_> {
         });
         let named = self.named(view, How::Alone, resources, faces, versions);
         self.run_alone(view, (stream, stream), named, filter, versions, applied);
+    }
+
+    /// Runs `filter` over `stream`, which brings no resources, by itself in `resources`, and
+    /// what it draws: what it comes to is `to`.
+    fn drawn_lent<F: DrawnFilter>(
+        &mut self,
+        view: &Arc<CosDocument>,
+        (stream, to, resources): (ObjRef, ObjRef, Dict),
+        faces: Option<&Arc<Faces>>,
+        filter: &mut F,
+        versions: &mut Versions,
+        applied: &mut Applied,
+    ) {
+        let named = self.named(view, How::Alone, Some(Arc::new(resources)), faces, versions);
+        self.run_alone(view, (stream, to), named, filter, versions, applied);
     }
 
     /// Runs `filter` over each procedure that text in `font` shows, by itself, and what it
@@ -1008,6 +1055,39 @@ impl Versions {
             bytes: 0,
             most,
         }
+    }
+
+    /// The appearances on `pages` that bring no resources as each is to be run, and the
+    /// copies that the annotations of a page are to show then ([`Borrowers::appearances`]):
+    /// none where `filter` leaves them as they are. In a pass over one page, one that
+    /// something else shows as well is run in a copy.
+    fn lend_appearances<F: DrawnFilter>(
+        &mut self,
+        editor: &mut DocumentEditor,
+        pages: &[ObjRef],
+        filter: &F,
+    ) -> Result<(Vec<Lent>, Vec<ShownAs>), FilterError> {
+        if filter.leaves_alone() {
+            return Ok((Vec::new(), Vec::new()));
+        }
+        let mut others = self.others.as_mut().filter(|others| others.page.is_some());
+        let is_shared = |stream| others.as_mut().is_some_and(|others| others.draw(stream));
+        let lent = self
+            .borrowers
+            .appearances(editor, pages, self.most, is_shared);
+        self.bytes = self.borrowers.copied();
+        lent.map_err(|bytes| FilterError::TooLarge { bytes })
+    }
+
+    /// What `scopes` name that brings no resources, as it is to be run ([`Borrowers::read`]).
+    fn lend(
+        &mut self,
+        editor: &mut DocumentEditor,
+        scopes: &[Arc<Object>],
+    ) -> Result<Vec<Lent>, FilterError> {
+        let lent = self.borrowers.read(editor, scopes, self.most);
+        self.bytes = self.borrowers.copied();
+        lent.map_err(|bytes| FilterError::TooLarge { bytes })
     }
 
     /// What the names of `resources` stand for as they are: a Type 3 font written into

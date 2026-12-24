@@ -494,6 +494,11 @@ impl DrawnFilter for Trims {
         at.held.passes(operation);
     }
 
+    /// Only what a page draws is trimmed, where it draws it.
+    fn leaves_alone(&self) -> bool {
+        true
+    }
+
     fn page(&mut self, page: Option<&cos_pages::Page>) {
         self.here = page.and_then(|page| self.area.of(page));
         self.stays = page.is_some() && self.here.is_none();

@@ -1606,7 +1606,9 @@ the layers it is in read for a render with no usage, the normal appearance in
 its `/AS` state, 12.5.5's fit onto `/Rect`, the `/BBox` clip — and interpreted by
 `annots::read_prepared` through that fit, `/NoZoom` and `/NoRotate` placed
 for a magnification of 1 and the page's `/Rotate`, its names resolved in the
-appearance's own `/Resources`, into the text device. The `TextPage` is in
+appearance's own `/Resources`, or in the page's where it brings none
+(`an_appearance_that_brings_no_resources_reads_in_the_fonts_of_the_page`), into
+the text device. The `TextPage` is in
 page user space, its lines in logical order (ruling 14); a font the
 appearance names and cannot resolve is a `TextWarning::UnknownFont`. The
 appearance is run by `interpret_appearance` with the appearance stream's own

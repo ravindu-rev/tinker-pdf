@@ -1,8 +1,9 @@
 //! What runs by itself and brings no resources: the cell of a tiling pattern, which is to
-//! bring some (8.7.3.1, Table 74), and the procedures of a Type 3 font, which need not
-//! (9.6.5). Its names stand in the resources of what names it, so it is another for each
-//! meaning that they have there. It is run for each, with what it takes of those for its
-//! own; and what names it there is made to name what comes of that.
+//! bring some (8.7.3.1, Table 74), the procedures of a Type 3 font, which need not (9.6.5),
+//! and an annotation's appearance, which is a form and names things in the page's then
+//! (12.5.5, 7.8.3). Its names stand in the resources of what names it, so it is another for
+//! each meaning that they have there. It is run for each, with what it takes of those for
+//! its own; and what names it there is made to name what comes of that.
 
 use std::cell::{Cell, RefCell};
 use std::collections::hash_map::Entry as Known;
@@ -15,7 +16,9 @@ use tinker_pdf_content::{is_colour_operator, named_by, Operation};
 use tinker_pdf_cos::{CosDocument, Dict, Name, ObjRef, Object};
 use tinker_pdf_crypto::sha2::sha256;
 
+use crate::nested::Nested;
 use crate::page_objects::scope::{spelled, Scope};
+use crate::redact::{appearances_on, AppearanceAt};
 use crate::resources::{type3_procedures, Operation as Reading, PageResources};
 use crate::DocumentEditor;
 
@@ -61,7 +64,8 @@ enum Id {
 /// The same, as it is to be run.
 #[derive(Clone, Debug)]
 pub(super) enum What {
-    Cell(ObjRef),
+    /// The cell of a tiling pattern, or an appearance.
+    Stream(ObjRef),
     /// A Type 3 font, and the object it is where it is one.
     Font(Dict, Option<ObjRef>),
 }
@@ -69,7 +73,7 @@ pub(super) enum What {
 impl What {
     fn object(&self) -> Option<ObjRef> {
         match self {
-            What::Cell(cell) => Some(*cell),
+            What::Stream(stream) => Some(*stream),
             What::Font(_, object) => *object,
         }
     }
@@ -93,6 +97,9 @@ pub(super) struct Lent {
     pub(super) resources: Dict,
 }
 
+/// The appearances of a page that are another object there than they were, and that.
+pub(super) type ShownAs = (ObjRef, Vec<(AppearanceAt, ObjRef)>);
+
 /// What brings no resources in a document, and what each is where it is named.
 pub(super) struct Borrowers {
     view: Arc<CosDocument>,
@@ -104,8 +111,9 @@ pub(super) struct Borrowers {
     found: RefCell<ByCategory<Option<Rc<Found>>>>,
     /// By what it is and by what it takes, spelled, the object that it is there.
     lent: HashMap<Id, HashMap<[u8; 32], ObjRef>>,
-    /// Whether that is ever another than it was.
+    /// Whether that is ever another than it was, and how many bytes the copies come to.
     has_others: bool,
+    copied: usize,
     /// How much was looked up, in bytes: the names, and [`LOOKED_UP`] for each.
     looked: Cell<usize>,
 }
@@ -120,22 +128,26 @@ impl Borrowers {
             found: RefCell::default(),
             lent: HashMap::new(),
             has_others: false,
+            copied: 0,
             looked: Cell::new(0),
         }
     }
 
+    /// How many bytes the copies come to that were made room for.
+    pub(super) fn copied(&self) -> usize {
+        self.copied
+    }
+
     /// Reads what each of `scopes`, the resources of the document, names that brings none:
-    /// each of those as it is to be run, once for each meaning that its names have. Beside
-    /// them how many bytes their copies come to: where that, and the names looked up for
-    /// it, is more than `most`, it is all there is.
+    /// each of those as it is to be run, once for each meaning that its names have. Where the
+    /// copies, and the names looked up for them, come to more than `most`, how much that is.
     pub(super) fn read(
         &mut self,
         editor: &mut DocumentEditor,
         scopes: &[Arc<Object>],
         most: usize,
-    ) -> Result<(Vec<Lent>, usize), usize> {
+    ) -> Result<Vec<Lent>, usize> {
         let mut lent = Vec::new();
-        let mut copied = 0usize;
         // What the categories name that are objects of their own.
         let mut read: ByCategory<Rc<Vec<Rc<Found>>>> = HashMap::new();
         for resources in scopes.iter().filter_map(|scope| scope.as_dict()) {
@@ -155,33 +167,96 @@ impl Borrowers {
                     read.insert((category, object.num), takes);
                 }
                 for one in found.iter() {
-                    let needs = self.needs(resources, &one.takes);
-                    let spelled = spelled(&needs);
-                    let known = self.lent.entry(one.id.clone()).or_default();
-                    let is_first = known.is_empty();
-                    if let Known::Vacant(place) = known.entry(sha256(&spelled)) {
-                        let own = one.what.object().filter(|_| is_first);
-                        let to = own.unwrap_or_else(|| {
-                            copied = copied.saturating_add(one.length + spelled.len());
-                            editor.allocate()
-                        });
-                        self.has_others |= own.is_none();
-                        place.insert(to);
-                        lent.push(Lent {
-                            what: one.what.clone(),
-                            to,
-                            resources: needs,
-                        });
-                    }
-                    self.looks_up(&spelled);
-                    let all = copied.saturating_add(self.looked.get());
-                    if all > most {
-                        return Err(all);
-                    }
+                    self.lend(editor, (one, true), resources, &mut lent, most)?;
                 }
             }
         }
-        Ok((lent, copied))
+        Ok(lent)
+    }
+
+    /// The same of the appearances on `pages`, which name things in the resources of the
+    /// page. Beside them each page whose annotations are to show copies of some. One that
+    /// `is_shared` is another object for each meaning, for something else is to find it as
+    /// it is.
+    pub(super) fn appearances(
+        &mut self,
+        editor: &mut DocumentEditor,
+        pages: &[ObjRef],
+        most: usize,
+        mut is_shared: impl FnMut(ObjRef) -> bool,
+    ) -> Result<(Vec<Lent>, Vec<ShownAs>), usize> {
+        let (mut lent, mut copies) = (Vec::new(), Vec::new());
+        let nested = Nested::default();
+        for &page in pages {
+            let mut shown = appearances_on(editor, page);
+            shown.retain(|shown| !self.brings(&shown.dict));
+            let resources = nested
+                .resources_of(editor, page)
+                .filter(|_| !shown.is_empty());
+            let resources = resources.map(|(_, resources)| self.view.resolve(&resources));
+            let Some(resources) = resources.as_ref().and_then(|resources| resources.as_dict())
+            else {
+                continue;
+            };
+            let mut others = Vec::new();
+            for shown in shown {
+                let (takes, length) = self.stream(shown.stream);
+                let one = Found {
+                    id: Id::Object(shown.stream.num),
+                    what: What::Stream(shown.stream),
+                    takes,
+                    length,
+                };
+                let is_own = !is_shared(shown.stream);
+                let to = self.lend(editor, (&one, is_own), resources, &mut lent, most)?;
+                if to != shown.stream {
+                    others.push((shown, to));
+                }
+            }
+            if !others.is_empty() {
+                copies.push((page, others));
+            }
+        }
+        Ok((lent, copies))
+    }
+
+    /// The object that `one` is where `resources` name it, which is added to `lent` as it is
+    /// to be run where its names mean there what they meant nowhere before: the first such
+    /// is its own object, where that is nothing else's.
+    fn lend(
+        &mut self,
+        editor: &mut DocumentEditor,
+        (one, is_own): (&Found, bool),
+        resources: &Dict,
+        lent: &mut Vec<Lent>,
+        most: usize,
+    ) -> Result<ObjRef, usize> {
+        let needs = self.needs(resources, &one.takes);
+        let spelled = spelled(&needs);
+        self.looks_up(&spelled);
+        let known = self.lent.entry(one.id.clone()).or_default();
+        let is_first = known.is_empty();
+        let to = match known.entry(sha256(&spelled)) {
+            Known::Occupied(to) => *to.get(),
+            Known::Vacant(place) => {
+                let own = one.what.object().filter(|_| is_first && is_own);
+                self.has_others |= own.is_none();
+                let to = own.unwrap_or_else(|| {
+                    self.copied = self.copied.saturating_add(one.length + spelled.len());
+                    editor.allocate()
+                });
+                lent.push(Lent {
+                    what: one.what.clone(),
+                    to,
+                    resources: needs,
+                });
+                *place.insert(to)
+            }
+        };
+        match self.copied.saturating_add(self.looked.get()) {
+            all if all > most => Err(all),
+            _ => Ok(to),
+        }
     }
 
     /// What `stream`, which brings no resources, takes of `around`, those that name it.
@@ -189,7 +264,7 @@ impl Borrowers {
         self.needs(around, &self.stream(stream).0)
     }
 
-    /// Whether `stream` is a cell that brings none.
+    /// Whether `stream` is one that brings none.
     pub(super) fn has(&self, stream: ObjRef) -> bool {
         self.lent.contains_key(&Id::Object(stream.num))
     }
@@ -275,7 +350,7 @@ impl Borrowers {
                 let (takes, length) = self.stream(cell);
                 Some(Found {
                     id: Id::Object(cell.num),
-                    what: What::Cell(cell),
+                    what: What::Stream(cell),
                     takes,
                     length,
                 })
