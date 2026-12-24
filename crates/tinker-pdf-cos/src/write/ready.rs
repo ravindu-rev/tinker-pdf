@@ -3,6 +3,7 @@
 
 use tinker_pdf_pool::Parallelism;
 
+use super::chain::{restated, Clear, Enclosing, Lookup, Treatment};
 use super::syntax::write_dict;
 use super::{write_object, ObjectCipher, StreamCoding, Written};
 use crate::name::{Name, NameTable};
@@ -74,24 +75,42 @@ pub(crate) fn maybe_compress(
 pub(crate) enum Ready<'a> {
     /// An object, written as it stands.
     Object(&'a Object),
-    /// A stream's dictionary and its bytes, compressed as asked, with no
-    /// `/Length` yet.
-    Stream(Dict, Vec<u8>),
+    /// A stream.
+    Stream(ReadyStream),
 }
 
-/// `entry` made ready to serialise: a stream compressed as [`maybe_compress`]
-/// compresses it.
+/// A stream made ready to serialise.
+pub(crate) struct ReadyStream {
+    /// Its dictionary, with no `/Length` yet.
+    pub(crate) dict: Dict,
+    /// Its bytes, compressed as asked.
+    pub(crate) data: Vec<u8>,
+    /// What of it stays as it is in a file whose streams are sealed
+    /// ([`Treatment`]).
+    pub(crate) clear: Clear,
+}
+
+/// `entry` made ready to serialise: a stream with the filters `treatment` has
+/// for it, compressed as [`maybe_compress`] compresses it.
 pub(crate) fn ready<'a>(
     entry: &'a Written,
+    treatment: &Treatment,
     names: &NameTable,
     coding: Option<StreamCoding>,
 ) -> Ready<'a> {
     match entry {
         Written::Object(object) => Ready::Object(object),
         Written::Stream(stream) => {
-            let mut dict = stream.dict.clone();
+            let mut dict = match &treatment.stages {
+                Some(stages) => restated(&stream.dict, stages.clone(), names),
+                None => stream.dict.clone(),
+            };
             let data = maybe_compress(&stream.data, &mut dict, names, coding);
-            Ready::Stream(dict, data)
+            Ready::Stream(ReadyStream {
+                dict,
+                data,
+                clear: treatment.clear,
+            })
         }
     }
 }
@@ -100,8 +119,8 @@ pub(crate) fn ready<'a>(
 /// and is written with one.
 pub(crate) fn coded(entry: &Written, made: &Ready<'_>) -> bool {
     match (entry, made) {
-        (Written::Stream(given), Ready::Stream(dict, _)) => {
-            !given.dict.contains_key(Name::FILTER) && dict.contains_key(Name::FILTER)
+        (Written::Stream(given), Ready::Stream(made)) => {
+            !given.dict.contains_key(Name::FILTER) && made.dict.contains_key(Name::FILTER)
         }
         _ => false,
     }
@@ -126,11 +145,11 @@ fn compressed_on(caller: std::thread::ThreadId) {
 #[cfg(not(test))]
 fn compressed_on(_caller: std::thread::ThreadId) {}
 
-/// Every stream of `entries` made ready ([`ready`]) on the threads
-/// `parallelism` names, each into a pre-sized slot of its own, in entry
-/// order; `None` for an entry that is no stream.
+/// Every stream of `entries`, each with its treatment, made ready ([`ready`])
+/// on the threads `parallelism` names, each into a pre-sized slot of its own,
+/// in entry order; `None` for an entry that is no stream.
 pub(crate) fn ready_all<'a>(
-    entries: &[&'a Written],
+    entries: &[(&'a Written, Treatment)],
     names: &NameTable,
     coding: Option<StreamCoding>,
     parallelism: Parallelism,
@@ -138,7 +157,7 @@ pub(crate) fn ready_all<'a>(
     let streams: Vec<usize> = entries
         .iter()
         .enumerate()
-        .filter(|(_, entry)| matches!(entry, Written::Stream(_)))
+        .filter(|(_, (entry, _))| matches!(entry, Written::Stream(_)))
         .map(|(at, _)| at)
         .collect();
     let caller = std::thread::current().id();
@@ -147,7 +166,7 @@ pub(crate) fn ready_all<'a>(
         streams
             .get(slot)
             .and_then(|at| entries.get(*at))
-            .map(|entry| ready(entry, names, coding))
+            .map(|(entry, treatment)| ready(entry, treatment, names, coding))
     });
     let mut out: Vec<Option<Ready<'a>>> = entries.iter().map(|_| None).collect();
     for (at, made) in streams.into_iter().zip(made) {
@@ -176,15 +195,30 @@ pub(crate) const SEALED_TOGETHER: usize = tinker_pdf_crypto::aes::SIDE_BY_SIDE;
 
 /// How a run of numbered objects is serialised ([`write_entries`]): the
 /// names they are written with, what their streams are compressed with if
-/// they are, the cipher that seals them, the threads compression may take,
-/// and the tally the sealing counts into.
+/// they are, the cipher that seals them, what the file says of that and where
+/// a stream's dictionary finds what it refers to, the threads compression may
+/// take, and the tally the sealing counts into.
 #[derive(Clone, Copy)]
 pub(crate) struct Serialising<'a> {
     pub(crate) names: &'a NameTable,
     pub(crate) coding: Option<StreamCoding>,
     pub(crate) crypt: Option<&'a dyn ObjectCipher>,
+    pub(crate) enclosing: Enclosing,
+    pub(crate) lookup: &'a dyn Lookup,
     pub(crate) parallelism: Parallelism,
     pub(crate) work: Option<&'a Work>,
+}
+
+impl Serialising<'_> {
+    /// What becomes of `entry` ([`Treatment::of`]).
+    fn treatment(&self, entry: &Written) -> Treatment {
+        Treatment::of(entry, self.enclosing, self.names, self.lookup)
+    }
+
+    /// `entry` made ready on this thread.
+    fn ready<'e>(&self, entry: &'e Written) -> Ready<'e> {
+        ready(entry, &self.treatment(entry), self.names, self.coding)
+    }
 }
 
 /// Writes `entries` into `out` in their order, recording where each begins in
@@ -212,7 +246,7 @@ pub(super) fn write_entries(
     if !on_pool && how.crypt.is_none() {
         for (num, entry) in entries {
             offsets.push((*num, out.len() as u64));
-            let made = ready(entry, how.names, how.coding);
+            let made = how.ready(entry);
             any |= coded(entry, &made);
             write_ready(out, *num, made, how.names, None, None);
         }
@@ -231,18 +265,17 @@ pub(super) fn write_entries(
         let len = window_len(rest.iter().map(|(_, entry)| *entry), window);
         let (now, later) = rest.split_at(len.min(rest.len()));
         let made: Vec<Ready<'_>> = if on_pool {
-            let inner: Vec<&Written> = now.iter().map(|(_, entry)| *entry).collect();
+            let inner: Vec<(&Written, Treatment)> = now
+                .iter()
+                .map(|(_, entry)| (*entry, how.treatment(entry)))
+                .collect();
             ready_all(&inner, how.names, how.coding, how.parallelism)
                 .into_iter()
                 .zip(now)
-                .map(|(made, (_, entry))| {
-                    made.unwrap_or_else(|| ready(entry, how.names, how.coding))
-                })
+                .map(|(made, (_, entry))| made.unwrap_or_else(|| how.ready(entry)))
                 .collect()
         } else {
-            now.iter()
-                .map(|(_, entry)| ready(entry, how.names, how.coding))
-                .collect()
+            now.iter().map(|(_, entry)| how.ready(entry)).collect()
         };
         any |= now
             .iter()
@@ -279,8 +312,8 @@ pub(crate) fn window_len<'a>(entries: impl Iterator<Item = &'a Written>, window:
 /// the window's streams sealed together by `crypt`
 /// ([`ObjectCipher::encrypt_streams`]), which counts what it ran into `work`:
 /// `numbers` are the window's object numbers and `made` its objects made
-/// ready. `None` for an object that is no stream, and for every object where
-/// nothing seals.
+/// ready. `None` for an object that is no stream and for one that stays in the
+/// clear, and for every object where nothing seals.
 pub(crate) fn seal_window(
     numbers: impl Iterator<Item = u32>,
     made: &[Ready<'_>],
@@ -293,21 +326,23 @@ pub(crate) fn seal_window(
     let streams: Vec<(&[u8], u32)> = numbers
         .zip(made)
         .filter_map(|(num, made)| match made {
-            Ready::Stream(_, data) => Some((data.as_slice(), num)),
-            Ready::Object(_) => None,
+            Ready::Stream(stream) if stream.clear == Clear::Nothing => {
+                Some((stream.data.as_slice(), num))
+            }
+            _ => None,
         })
         .collect();
     let mut sealed = cipher.encrypt_streams(&streams, work).into_iter();
     made.iter()
         .map(|made| match made {
-            Ready::Stream(..) => sealed.next(),
-            Ready::Object(_) => None,
+            Ready::Stream(stream) if stream.clear == Clear::Nothing => sealed.next(),
+            _ => None,
         })
         .collect()
 }
 
 /// Writes one numbered object as it stands, whichever kind it is, with
-/// nothing compressed.
+/// nothing compressed and a stream sealed whatever it is.
 pub(super) fn write_entry(
     out: &mut Vec<u8>,
     num: u32,
@@ -315,7 +350,8 @@ pub(super) fn write_entry(
     names: &NameTable,
     crypt: Option<&dyn ObjectCipher>,
 ) {
-    write_ready(out, num, ready(entry, names, None), names, crypt, None);
+    let made = ready(entry, &Treatment::default(), names, None);
+    write_ready(out, num, made, names, crypt, None);
 }
 
 /// Writes one numbered object made ready ([`ready`]), encrypting it with
@@ -345,18 +381,24 @@ fn write_ready(
             Some(cipher) => write_object(out, &cipher.encrypt_strings(object, num), names),
             None => write_object(out, object, names),
         },
-        Ready::Stream(mut dict, data) => {
+        Ready::Stream(ReadyStream {
+            mut dict,
+            data,
+            clear,
+        }) => {
             // 7.3.8.2: /Length must agree with the bytes that follow, so the
             // writer computes it rather than trusting whatever was there.
             // Encryption is the last thing applied and the first thing undone,
             // so it wraps the compressed bytes rather than the other way round.
             let data = match (sealed, crypt) {
                 (Some(sealed), _) => sealed,
-                (None, Some(cipher)) => cipher.encrypt_stream(&data, num),
-                (None, None) => data,
+                (None, Some(cipher)) if clear == Clear::Nothing => {
+                    cipher.encrypt_stream(&data, num)
+                }
+                (None, _) => data,
             };
             dict.insert(Name::LENGTH, Object::Int(data.len() as i64));
-            match crypt {
+            match crypt.filter(|_| clear != Clear::Everything) {
                 // 7.6.2 again: a stream's dictionary holds strings as any
                 // object does — an embedded file's `/Params` `/CheckSum` and
                 // `/ModDate`, a form's `/PieceInfo` — and the reader decrypts
@@ -648,6 +690,8 @@ mod tests {
                         names: &table,
                         compress: true,
                         crypt: None,
+                        clear_metadata: false,
+                        lookup: &objects,
                         reserved: None,
                         parallelism,
                         work: None,

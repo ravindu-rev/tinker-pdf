@@ -135,7 +135,8 @@ impl DocumentEditor {
         producer: &dyn Signer,
     ) -> Result<Vec<u8>, SignError> {
         let settled = self.without_removed_pages();
-        let parts = settled.as_ref().unwrap_or(self).update_parts();
+        let settled = settled.as_ref().unwrap_or(self);
+        let parts = settled.update_parts();
         let key = self.doc.file_key();
         let cipher = key.as_ref().map(|key| write::InheritedCipher { key });
         let catalog = parts.trailer.get_ref(Name::ROOT);
@@ -149,6 +150,8 @@ impl DocumentEditor {
                 names: self.doc.names_table(),
                 compress: options.compress,
                 crypt: cipher.as_ref().map(|c| c as &dyn write::ObjectCipher),
+                clear_metadata: !self.doc.encrypts_metadata(),
+                lookup: settled,
                 reserved: Some((signature_ref.num, &reserved)),
                 parallelism: options.parallelism,
                 work: self.work.as_deref(),

@@ -61,8 +61,9 @@ Pre-R5 revisions salt a per-object key with the containing object's number
 and generation (7.6.2 Algorithm 1); strings decrypt when their containing
 indirect object loads, streams in `stream_raw`/`stream_decoded`, and three
 things are never handed to a decryptor at all (7.6.2): the `/Encrypt`
-dictionary itself, cross-reference streams, and strings inside object
-streams — the container was decrypted whole, so its contents already are.
+dictionary itself, cross-reference streams with the strings of their
+dictionaries (7.5.8.2), and strings inside object streams — the container was
+decrypted whole, so its contents already are.
 
 Two opt-outs the file can declare are honoured. `/EncryptMetadata false`
 leaves the metadata stream in the clear (and mixes `0xFFFFFFFF` into the
@@ -102,6 +103,16 @@ includes the strings in a stream's own dictionary — an embedded file's
 `/Params` `/CheckSum` and `/ModDate`, a form's `/PieceInfo` — on a rewrite
 and on an update under an inherited key
 (`strings_in_a_stream_dictionary_are_encrypted_too`).
+
+A stream that a reader takes as it stands is written as it stands: a
+cross-reference stream, as a file that had one leaves it in a rewrite, with the
+strings of its dictionary; a stream whose `/Crypt` filter is `/Identity`; and,
+in an update of a file that says `/EncryptMetadata false`, a metadata stream. A
+rewrite's own `/Encrypt` has metadata sealed. A `/Crypt` filter that names any
+other crypt filter means one of its own file's `/CF`: a rewrite has no such
+filter, and an update seals a stream with the one every stream has that names
+none, so the filter is taken off and the stream is sealed as the others are.
+
 Encryption composes with object streams and with linearized output
 (Annex F) — the linearized writer encrypts each object as it serialises it
 and measures the layout from the ciphertext. The file key is expanded once
@@ -426,6 +437,10 @@ content and `/Info` strings ciphertext on disk and intact after
 authentication, owner and user passwords distinguished, `/P` surviving
 the trip, identical plaintexts encrypting differently, and encryption
 composed with object streams;
+`a_stream_a_reader_takes_as_it_stands_is_written_so` holds what stays in the
+clear, and what a `/Crypt` filter of another file becomes, on every layout and
+on an update, and `an_update_leaves_metadata_in_the_clear_where_its_file_does`
+a packet written under `/EncryptMetadata false`;
 `streams_sealed_together_are_the_bytes_each_seals_alone` holds every stream
 of a rewrite — serial, on four threads and linearized — and of an update
 under an inherited `/AESV3` key to its plaintext sealed alone with the IV it

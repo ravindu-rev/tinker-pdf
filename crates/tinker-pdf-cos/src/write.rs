@@ -10,14 +10,13 @@
 //! signature covers a byte range of the original file, so a signed document
 //! can only be updated this way, and phase 10's signing support is built on
 //! exactly this.
-
 //!
 //! The parts both share are modules of their own: how an object is spelled
-//! (`syntax`), what a stream is coded with (`coding`), how it is made ready
-//! and serialised (`ready`), the encryption it is sealed with (`sealing`) and
-//! the cross-reference information that places it (`xref`). The update is in
-//! `update`; what a write is asked for, the set it writes and the rewrite
-//! are here.
+//! (`syntax`), what a stream's filters say (`chain`), what it is coded with
+//! (`coding`), how it is made ready and serialised (`ready`), the encryption
+//! it is sealed with (`sealing`) and the cross-reference information that
+//! places it (`xref`). The update is in `update`; what a write is asked for,
+//! the set it writes and the rewrite are here.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -27,6 +26,7 @@ use crate::name::{Name, NameTable};
 use crate::object::{Dict, Object, PdfString};
 use crate::work::Work;
 
+mod chain;
 pub(crate) mod coding;
 mod ready;
 pub(crate) mod sealing;
@@ -34,9 +34,10 @@ mod syntax;
 mod update;
 mod xref;
 
+pub(crate) use chain::{Clear, Enclosing, Treatment};
 pub use coding::StreamCoding;
 pub(crate) use ready::{
-    coded, pooled, ready, ready_all, seal_window, window_len, Ready, SEALED_TOGETHER,
+    coded, pooled, ready, ready_all, seal_window, window_len, Ready, ReadyStream, SEALED_TOGETHER,
 };
 pub(crate) use sealing::{build_sealing, Sealing, StreamCipher};
 pub use sealing::{InheritedCipher, ObjectCipher};
@@ -616,6 +617,8 @@ pub(crate) fn rewrite_sealed(
             names,
             coding: codings.coding,
             crypt,
+            enclosing: Enclosing::of_a_rewrite(),
+            lookup: objects,
             parallelism: options.parallelism,
             work,
         },

@@ -2805,8 +2805,11 @@ impl CosDocument {
         }
 
         // 7.6.2: strings decrypt with the containing object's reference. The
-        // /Encrypt dictionary is the one object exempt from it.
-        if self.encrypted() && self.encrypt_num() != Some(num) {
+        // /Encrypt dictionary is exempt from it, and a cross-reference stream,
+        // whose dictionary is the trailer that finds that one (7.5.8.2).
+        let is_xref = matches!(&object, Object::Stream(stream)
+            if stream.dict.get_name(Name::TYPE) == Some(self.names.xref));
+        if self.encrypted() && self.encrypt_num() != Some(num) && !is_xref {
             decrypt::decrypt_strings(
                 &mut object,
                 ObjRef::new(num, parsed.reference.gen),

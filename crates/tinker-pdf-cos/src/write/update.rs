@@ -3,6 +3,7 @@
 
 use tinker_pdf_pool::Parallelism;
 
+use super::chain::{Enclosing, Lookup};
 use super::ready::{write_entries, Serialising};
 use super::syntax::write_dict;
 use super::xref::{write_classic_rows, write_classic_xref, ClassicRow};
@@ -66,6 +67,8 @@ pub fn incremental_update(
             names,
             compress,
             crypt,
+            clear_metadata: false,
+            lookup: changed,
             reserved: None,
             parallelism: Parallelism::Serial,
             work: None,
@@ -103,6 +106,8 @@ pub fn update_section(
             names,
             compress,
             crypt,
+            clear_metadata: false,
+            lookup: changed,
             reserved: None,
             parallelism: Parallelism::Serial,
             work: None,
@@ -161,6 +166,10 @@ pub(crate) struct UpdatePlan<'a> {
     /// ([`WriteOptions::coding`]).
     pub(crate) compress: bool,
     pub(crate) crypt: Option<&'a dyn ObjectCipher>,
+    /// Whether the document's `/Encrypt` leaves metadata in the clear.
+    pub(crate) clear_metadata: bool,
+    /// What a changed object refers to, whether it changed or not.
+    pub(crate) lookup: &'a dyn Lookup,
     /// One object serialised by the caller, appended verbatim.
     pub(crate) reserved: Option<(u32, &'a crate::sign::Reserved)>,
     /// The threads the update's compression may spend
@@ -274,6 +283,8 @@ pub(crate) fn update_section_reserving(
             // no later than the header's, which an update cannot raise.
             coding: compress.then_some(StreamCoding::Flate),
             crypt,
+            enclosing: Enclosing::of_an_update(crypt.is_some(), plan.clear_metadata),
+            lookup: plan.lookup,
             parallelism: plan.parallelism,
             work: plan.work,
         },

@@ -126,7 +126,8 @@ use crate::object::{Dict, ObjRef, Object};
 use crate::work::Work;
 use crate::write::coding::{self, Codings};
 use crate::write::{
-    write_object, ObjectCipher, ObjectSet, StreamCipher, StreamData, WriteOptions, Written,
+    write_object, Clear, Enclosing, ObjectCipher, ObjectSet, Ready, ReadyStream, StreamCipher,
+    StreamData, Treatment, WriteOptions, Written,
 };
 
 /// How many digits every patchable integer in the parameter dictionary gets.
@@ -528,44 +529,47 @@ impl Plan {
             });
         }
 
-        // Every object renumbered first, and every stream among them
-        // compressed before one is laid out — side by side on the pool when
-        // the write asks for threads — so that each object's bytes, and so
-        // every length and offset measured from them, are the serial
-        // writer's. Encryption follows, in order, as each is serialised: the
-        // streams of a window of them sealed together, side by side through
-        // the AES core, each to the bytes it seals to alone.
-        let mut renumbered = Vec::with_capacity(order.len());
+        // Every stream compressed before an object is laid out — side by side
+        // on the pool when the write asks for threads — so that each object's
+        // bytes, and so every length and offset measured from them, are the
+        // serial writer's. Encryption follows, in order, as each is
+        // serialised: the streams of a window of them sealed together, side
+        // by side through the AES core, each to the bytes it seals to alone.
+        // An object is renumbered last, its stream made ready: what its
+        // dictionary refers to is found by the number it came with.
+        let enclosing = Enclosing::of_a_rewrite();
+        let treated = |entry| Treatment::of(entry, enclosing, names, objects);
+        let mut placed = Vec::with_capacity(order.len());
         for (old, section) in &order {
-            let entry = objects.get(*old)?;
-            renumbered.push((
-                *mapping.get(old)?,
-                *section,
-                renumber_entry(entry, &mapping),
-            ));
+            placed.push((*mapping.get(old)?, *section, objects.get(*old)?));
         }
         let coding = codings.coding;
         let made = if crate::write::pooled(coding, parallelism) {
-            let entries: Vec<&Written> = renumbered.iter().map(|(_, _, entry)| entry).collect();
+            let entries: Vec<(&Written, Treatment)> = placed
+                .iter()
+                .map(|(_, _, entry)| (*entry, treated(entry)))
+                .collect();
             crate::write::ready_all(&entries, names, coding, parallelism)
         } else {
-            renumbered.iter().map(|_| None).collect()
+            placed.iter().map(|_| None).collect()
         };
         let mut made = made.into_iter();
         let mut coded = false;
         let cipher = crypt.map(|cipher| cipher as &dyn ObjectCipher);
-        let mut rest = renumbered.as_slice();
+        let mut rest = placed.as_slice();
         while !rest.is_empty() {
             let len = crate::write::window_len(
-                rest.iter().map(|(_, _, entry)| entry),
+                rest.iter().map(|(_, _, entry)| *entry),
                 crate::write::SEALED_TOGETHER,
             );
             let (now, later) = rest.split_at(len.min(rest.len()));
-            let ready: Vec<crate::write::Ready<'_>> = now
+            let ready: Vec<Ready<'_>> = now
                 .iter()
                 .zip(&mut made)
                 .map(|((_, _, entry), made)| {
-                    made.unwrap_or_else(|| crate::write::ready(entry, names, coding))
+                    made.unwrap_or_else(|| {
+                        crate::write::ready(entry, &treated(entry), names, coding)
+                    })
                 })
                 .collect();
             coded |= now
@@ -580,7 +584,18 @@ impl Plan {
             );
             for (((number, section, _), ready), sealed) in now.iter().zip(ready).zip(sealed) {
                 let mut bytes = Vec::new();
-                write_indirect_ready(&mut bytes, *number, ready, names, crypt, sealed);
+                match ready {
+                    Ready::Object(object) => {
+                        let object = renumber(object, &mapping, 0);
+                        let ready = Ready::Object(&object);
+                        write_indirect_ready(&mut bytes, *number, ready, names, crypt, None);
+                    }
+                    Ready::Stream(mut stream) => {
+                        stream.dict = renumber_dict(&stream.dict, &mapping);
+                        let ready = Ready::Stream(stream);
+                        write_indirect_ready(&mut bytes, *number, ready, names, crypt, sealed);
+                    }
+                }
                 ordered.push(Placed {
                     number: *number,
                     section: *section,
@@ -597,7 +612,7 @@ impl Plan {
         if extended {
             let number = *mapping.get(&root.num)?;
             let declared = coding::declared(&catalog, objects, names);
-            let declared = renumber_entry(&Written::Object(Object::Dict(declared)), &mapping);
+            let declared = Written::Object(Object::Dict(renumber_dict(&declared, &mapping)));
             if let Some(placed) = ordered.iter_mut().find(|placed| placed.number == number) {
                 placed.bytes.clear();
                 write_indirect(&mut placed.bytes, number, &declared, names, crypt);
@@ -1441,16 +1456,6 @@ fn reachable_avoiding(
     live
 }
 
-fn renumber_entry(entry: &Written, mapping: &BTreeMap<u32, u32>) -> Written {
-    match entry {
-        Written::Object(object) => Written::Object(renumber(object, mapping, 0)),
-        Written::Stream(stream) => Written::Stream(StreamData {
-            dict: renumber_dict(&stream.dict, mapping),
-            data: stream.data.clone(),
-        }),
-    }
-}
-
 fn renumber_dict(dict: &Dict, mapping: &BTreeMap<u32, u32>) -> Dict {
     let mut out = Dict::with_capacity(dict.len());
     for (key, value) in dict.iter() {
@@ -1500,7 +1505,7 @@ fn write_indirect(
     names: &NameTable,
     crypt: Option<&StreamCipher>,
 ) {
-    let made = crate::write::ready(entry, names, None);
+    let made = crate::write::ready(entry, &Treatment::default(), names, None);
     write_indirect_ready(out, number, made, names, crypt, None);
 }
 
@@ -1511,7 +1516,7 @@ fn write_indirect(
 fn write_indirect_ready(
     out: &mut Vec<u8>,
     number: u32,
-    entry: crate::write::Ready<'_>,
+    entry: Ready<'_>,
     names: &NameTable,
     crypt: Option<&StreamCipher>,
     sealed: Option<Vec<u8>>,
@@ -1523,11 +1528,15 @@ fn write_indirect_ready(
         // contents in plain sight inside a file that claims to be encrypted —
         // and the ciphertext is longer than the plaintext, so this changes the
         // object's length as well as its contents.
-        crate::write::Ready::Object(object) => match crypt {
+        Ready::Object(object) => match crypt {
             Some(cipher) => write_object(out, &cipher.encrypt_strings(object, number), names),
             None => write_object(out, object, names),
         },
-        crate::write::Ready::Stream(mut dict, data) => {
+        Ready::Stream(ReadyStream {
+            mut dict,
+            data,
+            clear,
+        }) => {
             // Encryption is the last thing applied and the first thing undone,
             // so it wraps the compressed bytes rather than the other way
             // round. /Length is then taken from the encrypted data, which is
@@ -1535,15 +1544,17 @@ fn write_indirect_ready(
             // below describing the bytes that are written.
             let data = match (sealed, crypt) {
                 (Some(sealed), _) => sealed,
-                (None, Some(cipher)) => cipher.encrypt_stream(&data, number),
-                (None, None) => data,
+                (None, Some(cipher)) if clear == Clear::Nothing => {
+                    cipher.encrypt_stream(&data, number)
+                }
+                (None, _) => data,
             };
             dict.insert(Name::LENGTH, Object::Int(data.len() as i64));
             // A stream's dictionary holds strings as any object does, and
             // they are sealed with the object's others, as the ordinary
             // writer's `write_entry` seals them.
             let dict = Object::Dict(dict);
-            match crypt {
+            match crypt.filter(|_| clear != Clear::Everything) {
                 Some(cipher) => write_object(out, &cipher.encrypt_strings(&dict, number), names),
                 None => write_object(out, &dict, names),
             }

@@ -1,0 +1,466 @@
+//! A stream's filters as a write reads them (7.3.8.2), and what one of them says of
+//! how the stream is sealed rather than how it is coded.
+
+use std::ops::Deref;
+use std::sync::Arc;
+
+use super::{ObjectSet, Written};
+use crate::edit::DocumentEditor;
+use crate::name::{Name, NameTable};
+use crate::object::{Dict, Object};
+use crate::resolve::Resolve;
+
+/// An object as a [`Lookup`] finds it.
+pub(crate) enum Looked<'a> {
+    /// The one that was asked about, or one of a set.
+    Held(&'a Object),
+    /// One of a document.
+    Shared(Arc<Object>),
+}
+
+impl Deref for Looked<'_> {
+    type Target = Object;
+
+    fn deref(&self) -> &Object {
+        match self {
+            Looked::Held(object) => object,
+            Looked::Shared(object) => object,
+        }
+    }
+}
+
+/// Where a write finds what the dictionary of a stream refers to. Nothing it finds is a
+/// copy, since a list of filters that is an object of its own is read for every stream
+/// that names it.
+pub(crate) trait Lookup {
+    /// `object`, followed where it is a reference: null for one there is nothing of.
+    fn look<'a>(&'a self, object: &'a Object) -> Looked<'a>;
+}
+
+/// What the write writes. A stream among it has no value of its own to give, and is null.
+impl Lookup for ObjectSet {
+    fn look<'a>(&'a self, object: &'a Object) -> Looked<'a> {
+        const NULL: &Object = &Object::Null;
+        let mut at = object;
+        for _ in 0..crate::limits::MAX_RESOLVE_DEPTH {
+            match at {
+                Object::Ref(r) => match self.get(r.num) {
+                    Some(Written::Object(next)) => at = next,
+                    _ => return Looked::Held(NULL),
+                },
+                direct => return Looked::Held(direct),
+            }
+        }
+        Looked::Held(NULL)
+    }
+}
+
+/// What the document has, changed or not.
+impl Lookup for DocumentEditor {
+    fn look<'a>(&'a self, object: &'a Object) -> Looked<'a> {
+        match object {
+            Object::Ref(_) => Looked::Shared(self.resolve(object)),
+            direct => Looked::Held(direct),
+        }
+    }
+}
+
+/// The most filters of one stream that a write reads: far past what any has. A longer list
+/// is left as it is.
+const MOST_FILTERS: usize = 32;
+
+/// The most that a write restates of one filter's parameters, in entries and in bytes of
+/// strings: far past what any filter has, since what a file states once for all its streams
+/// is restated for each of them.
+const MOST_PARAMETERS: usize = 1024;
+
+/// One filter of a stream, in the order a reader undoes them.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Stage {
+    /// What `/Filter` names it.
+    pub(super) name: Name,
+    /// Its entry of `/DecodeParms`: a dictionary, or a reference to one, and null for a
+    /// filter that is given nothing.
+    pub(super) parms: Object,
+}
+
+/// The filters `dict` names: none where it names none, or names them in a way no reader
+/// takes for a name. `None` for more of them, or of their parameters, than a write reads.
+pub(super) fn stages(dict: &Dict, names: &NameTable, lookup: &dyn Lookup) -> Option<Vec<Stage>> {
+    let Some(filter) = dict.get(Name::FILTER) else {
+        return Some(Vec::new());
+    };
+    let named: Vec<Name> = match &*lookup.look(filter) {
+        Object::Name(name) => vec![*name],
+        Object::Array(items) if items.len() > MOST_FILTERS => return None,
+        Object::Array(items) => items
+            .iter()
+            .filter_map(|item| lookup.look(item).as_name())
+            .collect(),
+        _ => Vec::new(),
+    };
+    // Table 6's abbreviation too, which the reader takes in a stream's dictionary as
+    // producers write it.
+    let stated = dict
+        .get(Name::DECODE_PARMS)
+        .or_else(|| dict.get(names.lookup(b"DP")?));
+    let listed = stated.map(|stated| lookup.look(stated));
+    let given: &[Object] = match (stated, listed.as_deref()) {
+        (_, Some(Object::Array(items))) => items,
+        (Some(one), _) => std::slice::from_ref(one),
+        _ => &[],
+    };
+    let mut stages = Vec::with_capacity(named.len());
+    for (at, name) in named.into_iter().enumerate() {
+        let parms = match given.get(at) {
+            Some(parms) if lookup.look(parms).as_dict().is_some() => {
+                let mut left = MOST_PARAMETERS;
+                fits(parms, &mut left).then(|| parms.clone())?
+            }
+            _ => Object::Null,
+        };
+        stages.push(Stage { name, parms });
+    }
+    Some(stages)
+}
+
+/// Whether `object` comes to no more than `left`, its entries and the bytes of its strings
+/// counted, which are taken off it.
+fn fits(object: &Object, left: &mut usize) -> bool {
+    let own = match object {
+        Object::String(string) => string.bytes.len().saturating_add(1),
+        _ => 1,
+    };
+    let Some(rest) = left.checked_sub(own) else {
+        return false;
+    };
+    *left = rest;
+    match object {
+        Object::Array(items) => items.iter().all(|item| fits(item, left)),
+        Object::Dict(dict) => dict.iter().all(|(_, value)| fits(value, left)),
+        _ => true,
+    }
+}
+
+/// `dict` with `stages` for its filters: one as a name and a dictionary, several as arrays
+/// of them, and no entry for what there is none of.
+pub(super) fn restated(dict: &Dict, stages: Vec<Stage>, names: &NameTable) -> Dict {
+    let one_or_all = |mut items: Vec<Object>| match items.len() {
+        1 => items.remove(0),
+        _ => Object::Array(items),
+    };
+    let mut out = dict.clone();
+    let has_parms = stages.iter().any(|stage| !stage.parms.is_null());
+    let is_plain = stages.is_empty();
+    let (filters, parms): (Vec<Object>, Vec<Object>) = stages
+        .into_iter()
+        .map(|stage| (Object::Name(stage.name), stage.parms))
+        .unzip();
+    // In the place they had, so that a dictionary keeps its order.
+    match is_plain {
+        true => out = crate::edit::without(&out, Name::FILTER),
+        false => {
+            out.insert(Name::FILTER, one_or_all(filters));
+        }
+    }
+    match has_parms {
+        true => {
+            out.insert(Name::DECODE_PARMS, one_or_all(parms));
+        }
+        false => out = crate::edit::without(&out, Name::DECODE_PARMS),
+    }
+    match names.lookup(b"DP") {
+        Some(short) if out.contains_key(short) => crate::edit::without(&out, short),
+        _ => out,
+    }
+}
+
+/// What the file a write makes says of the encryption of its streams.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Enclosing {
+    /// Whether its `/Encrypt` leaves metadata in the clear: `/EncryptMetadata false`.
+    pub(crate) clear_metadata: bool,
+    /// Whether a crypt filter a stream names is one this file has, and the one it is
+    /// sealed with. Not in a file whose `/Encrypt` is new or gone; nor in one the write
+    /// seals into, which it does with the filter every stream has that names none.
+    pub(crate) has_named: bool,
+}
+
+impl Enclosing {
+    /// A file written afresh: its `/Encrypt` is one the write made
+    /// ([`super::Sealing`]), which has metadata sealed, or there is none.
+    pub(crate) fn of_a_rewrite() -> Enclosing {
+        Enclosing {
+            clear_metadata: false,
+            has_named: false,
+        }
+    }
+
+    /// A file written after another, under the `/Encrypt` that has: `seals` where the
+    /// write has the key to it.
+    pub(crate) fn of_an_update(seals: bool, clear_metadata: bool) -> Enclosing {
+        Enclosing {
+            clear_metadata,
+            has_named: !seals,
+        }
+    }
+}
+
+/// How much of a stream a write that seals its streams leaves as it is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Clear {
+    /// None of it: its data and the strings of its dictionary are sealed.
+    #[default]
+    Nothing,
+    /// Its data, and not the strings of its dictionary, which are sealed as an object's
+    /// are.
+    Data,
+    /// All of it.
+    Everything,
+}
+
+/// What a write settles of a stream before it makes it ready: all that takes reading what
+/// its dictionary refers to.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Treatment {
+    /// What of it stays as it is where the write seals.
+    pub(super) clear: Clear,
+    /// The filters it is written with, where they are not the ones it has.
+    pub(super) stages: Option<Vec<Stage>>,
+}
+
+impl Treatment {
+    /// What becomes of `entry` in a file that is `enclosing`: nothing where it is no
+    /// stream.
+    ///
+    /// 7.6.2 and 7.5.8.2 leave three kinds of stream unencrypted, and a reader decrypts
+    /// none of them: a cross-reference stream, which is read to find `/Encrypt` and whose
+    /// strings are in the clear with it; a metadata stream, where the file says so; and one
+    /// whose `/Crypt` filter is `/Identity` (7.4.10). A `/Crypt` filter that names another is
+    /// of a file's own `/CF`, so it goes with that file.
+    pub(crate) fn of(
+        entry: &Written,
+        enclosing: Enclosing,
+        names: &NameTable,
+        lookup: &dyn Lookup,
+    ) -> Treatment {
+        let Written::Stream(stream) = entry else {
+            return Treatment::default();
+        };
+        let kind = stream.dict.get_name(Name::TYPE);
+        let is_a = |name: &[u8]| kind.is_some() && kind == names.lookup(name);
+        let mut treatment = Treatment::default();
+        if is_a(b"XRef") {
+            treatment.clear = Clear::Everything;
+        } else if enclosing.clear_metadata && is_a(b"Metadata") {
+            treatment.clear = Clear::Data;
+        }
+        let crypt = names
+            .lookup(b"Crypt")
+            .filter(|_| stream.dict.contains_key(Name::FILTER));
+        let Some((crypt, mut stages)) = crypt.zip(stages(&stream.dict, names, lookup)) else {
+            return treatment;
+        };
+        let Some(at) = stages.iter().position(|stage| stage.name == crypt) else {
+            return treatment;
+        };
+        let is_identity = stages
+            .get(at)
+            .is_none_or(|stage| is_identity(stage, names, lookup));
+        if is_identity {
+            treatment.clear = treatment.clear.max(Clear::Data);
+        } else if !enclosing.has_named {
+            stages.remove(at);
+            treatment.stages = Some(stages);
+        }
+        treatment
+    }
+}
+
+/// Whether a `/Crypt` filter applies no encryption: Table 14 has `/Identity` for the
+/// `/Name` it states none of.
+fn is_identity(crypt: &Stage, names: &NameTable, lookup: &dyn Lookup) -> bool {
+    let parms = lookup.look(&crypt.parms);
+    let named = names
+        .lookup(b"Name")
+        .and_then(|key| lookup.look(parms.as_dict()?.get(key)?).as_name());
+    named.is_none_or(|named| Some(named) == names.lookup(b"Identity"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::object::ObjRef;
+    use crate::write::StreamData;
+
+    /// A dictionary as `text` spells it.
+    fn dict(names: &NameTable, text: &str) -> Dict {
+        let mut sink = crate::warn::WarningSink::new();
+        let parsed = crate::parse::parse_object_at(text.as_bytes(), 0, names, &mut sink);
+        parsed.object.as_dict().cloned().expect("a dictionary")
+    }
+
+    fn spelled(names: &NameTable, dict: Dict) -> String {
+        let mut out = Vec::new();
+        crate::write::write_object(&mut out, &Object::Dict(dict), names);
+        String::from_utf8(out).expect("text")
+    }
+
+    /// Whatever way a dictionary names its filters, they are read as a reader reads
+    /// them, each beside the parameters in its place, and written in one way: parameters
+    /// that are an object of their own stay one, for the streams that share them.
+    #[test]
+    fn the_filters_of_a_stream_are_read_and_restated() {
+        let names = NameTable::new();
+        let mut objects = ObjectSet::new();
+        let flate = Object::Name(names.intern(b"FlateDecode"));
+        let predictor = Object::Dict(dict(&names, "<</Predictor 12/Columns 4>>"));
+        let list = Object::Array(vec![Object::Ref(ObjRef::new(8, 0)), Object::Null]);
+        objects.insert(7, Object::Ref(ObjRef::new(8, 0)));
+        objects.insert(8, flate);
+        objects.insert(9, predictor);
+        objects.insert(10, list);
+        objects.insert(11, Object::Ref(ObjRef::new(11, 0)));
+
+        for (given, read, written) in [
+            ("<</K 1>>", 0, "<</K 1>>"),
+            ("<</Filter null/K 1>>", 0, "<</K 1>>"),
+            ("<</Filter[]/DecodeParms<</Columns 4>>>>", 0, "<<>>"),
+            ("<</Filter 11 0 R>>", 0, "<<>>"),
+            (
+                "<</Filter/FlateDecode/K 1>>",
+                1,
+                "<</Filter/FlateDecode/K 1>>",
+            ),
+            (
+                "<</Filter 7 0 R/DecodeParms 9 0 R/K 1>>",
+                1,
+                "<</Filter/FlateDecode/DecodeParms 9 0 R/K 1>>",
+            ),
+            (
+                "<</Filter[7 0 R]/DP[<</Columns 4>>]/K 1>>",
+                1,
+                "<</Filter/FlateDecode/K 1/DecodeParms<</Columns 4>>>>",
+            ),
+            (
+                "<</Filter[/ASCIIHexDecode 7 0 R]/DecodeParms[11 0 R 9 0 R]/DP<<>>>>",
+                2,
+                "<</Filter[/ASCIIHexDecode/FlateDecode]/DecodeParms[null 9 0 R]>>",
+            ),
+            (
+                "<</Filter 10 0 R/DecodeParms[null]>>",
+                1,
+                "<</Filter/FlateDecode>>",
+            ),
+        ] {
+            let given = dict(&names, given);
+            let found = stages(&given, &names, &objects).expect("few enough");
+            assert_eq!(found.len(), read, "{given:?}");
+            let made = restated(&given, found.clone(), &names);
+            let wanted = spelled(&names, dict(&names, written));
+            assert_eq!(spelled(&names, made.clone()), wanted, "{given:?}");
+            assert_eq!(stages(&made, &names, &objects), Some(found), "{given:?}");
+        }
+    }
+
+    /// A stream with more filters, or more given to one of them, than any filter has is
+    /// left as it is: what it names once, for as many streams as name it, is not read
+    /// through for each.
+    #[test]
+    fn more_filters_than_a_stream_has_are_left_alone() {
+        let names = NameTable::new();
+        let mut objects = ObjectSet::new();
+        let name = Object::Name(names.intern(b"FlateDecode"));
+        let read = |filters: usize, entries: usize, objects: &mut ObjectSet| {
+            let mut parms = Dict::new();
+            for at in 0..entries {
+                parms.insert(names.intern(format!("K{at}").as_bytes()), Object::Int(1));
+            }
+            let listed = Object::Array(vec![Object::Dict(parms)]);
+            objects.insert(1, Object::Array(vec![name.clone(); filters]));
+            objects.insert(2, listed);
+            let given = dict(&names, "<</Filter 1 0 R/DecodeParms 2 0 R>>");
+            stages(&given, &names, objects).map(|stages| stages.len())
+        };
+        assert_eq!(read(MOST_FILTERS, 8, &mut objects), Some(MOST_FILTERS));
+        assert_eq!(read(MOST_FILTERS + 1, 8, &mut objects), None);
+        assert_eq!(read(1, MOST_PARAMETERS - 1, &mut objects), Some(1));
+        assert_eq!(read(1, MOST_PARAMETERS, &mut objects), None);
+        assert_eq!(read(0, MOST_PARAMETERS, &mut objects), Some(0));
+    }
+
+    /// What each kind of stream comes to in a rewrite, in an update that seals, and in
+    /// one that has no key to seal with.
+    #[test]
+    fn a_stream_is_sealed_as_its_file_says() {
+        let names = NameTable::new();
+        let objects = ObjectSet::new();
+        let kept = |clear| (clear, None);
+        let without = |clear, filters: usize| (clear, Some(filters));
+        let theirs = "[/Crypt/FlateDecode]/DecodeParms[<</Name/Theirs>>null]";
+        for (given, rewritten, updated, keyless) in [
+            (
+                "/K 1".to_string(),
+                kept(Clear::Nothing),
+                kept(Clear::Nothing),
+                kept(Clear::Nothing),
+            ),
+            (
+                "/Type/XRef".to_string(),
+                kept(Clear::Everything),
+                kept(Clear::Everything),
+                kept(Clear::Everything),
+            ),
+            (
+                "/Type/Metadata".to_string(),
+                kept(Clear::Nothing),
+                kept(Clear::Data),
+                kept(Clear::Data),
+            ),
+            (
+                "/Filter/Crypt".to_string(),
+                kept(Clear::Data),
+                kept(Clear::Data),
+                kept(Clear::Data),
+            ),
+            (
+                "/Filter/Crypt/DecodeParms<</Name/Identity>>".to_string(),
+                kept(Clear::Data),
+                kept(Clear::Data),
+                kept(Clear::Data),
+            ),
+            (
+                "/Filter/Crypt/DecodeParms<</Name/Theirs>>".to_string(),
+                without(Clear::Nothing, 0),
+                without(Clear::Nothing, 0),
+                kept(Clear::Nothing),
+            ),
+            (
+                format!("/Filter{theirs}"),
+                without(Clear::Nothing, 1),
+                without(Clear::Nothing, 1),
+                kept(Clear::Nothing),
+            ),
+            (
+                format!("/Type/Metadata/Filter{theirs}"),
+                without(Clear::Nothing, 1),
+                without(Clear::Data, 1),
+                kept(Clear::Data),
+            ),
+        ] {
+            let entry = Written::Stream(StreamData {
+                dict: dict(&names, &format!("<<{given}>>")),
+                data: Vec::new(),
+            });
+            for (enclosing, wanted) in [
+                (Enclosing::of_a_rewrite(), rewritten),
+                (Enclosing::of_an_update(true, true), updated),
+                (Enclosing::of_an_update(false, true), keyless),
+            ] {
+                let made = Treatment::of(&entry, enclosing, &names, &objects);
+                let made = (made.clear, made.stages.map(|stages| stages.len()));
+                assert_eq!(made, wanted, "{given} in {enclosing:?}");
+            }
+        }
+    }
+}

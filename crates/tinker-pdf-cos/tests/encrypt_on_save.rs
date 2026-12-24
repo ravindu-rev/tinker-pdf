@@ -17,7 +17,8 @@ use std::sync::Arc;
 use tinker_pdf_cos::write::write_object;
 use tinker_pdf_cos::{
     pages, AuthLevel, CosDocument, Dict, DocumentBuilder, DocumentEditor, Encryption, LadderLevel,
-    ObjRef, Object, Parallelism, PdfString, StreamData, WarningKind, Work, WriteMode, WriteOptions,
+    Name, ObjRef, Object, Parallelism, PdfString, StreamData, WarningKind, Work, WriteMode,
+    WriteOptions,
 };
 
 /// Forty-eight deterministic bytes. Real callers pass real randomness; a test
@@ -526,6 +527,241 @@ fn strings_in_a_stream_dictionary_are_encrypted_too() {
                 .contains("CONFIDENTIAL CONTENT"),
             "{how}: and so does the stream"
         );
+    }
+}
+
+/// A stream of [`with_streams_that_say_how_they_are_sealed`].
+struct Said {
+    /// What it holds.
+    data: &'static [u8],
+    /// A string of its dictionary.
+    note: &'static [u8],
+    /// Whether a file that seals its streams has the first in the clear, and
+    /// the second.
+    is_clear: (bool, bool),
+    /// Whether it still has its `/Crypt` filter once written.
+    keeps_crypt: bool,
+}
+
+const SAID: [Said; 4] = [
+    Said {
+        data: b"IN THE CLEAR UNDER A FILTER THAT NAMES NOTHING",
+        note: b"A NOTE ON THE FIRST",
+        is_clear: (true, false),
+        keeps_crypt: true,
+    },
+    Said {
+        data: b"IN THE CLEAR UNDER /IDENTITY",
+        note: b"A NOTE ON THE SECOND",
+        is_clear: (true, false),
+        keeps_crypt: true,
+    },
+    Said {
+        data: b"IN THE CLEAR AS CROSS-REFERENCES",
+        note: b"A NOTE ON THE THIRD",
+        is_clear: (true, true),
+        keeps_crypt: false,
+    },
+    Said {
+        data: b"SEALED UNDER A FILTER OF ANOTHER FILE",
+        note: b"A NOTE ON THE FOURTH",
+        is_clear: (false, false),
+        keeps_crypt: false,
+    },
+];
+
+/// `editor` with a stream for each of [`SAID`], which its catalog names: one
+/// whose `/Crypt` filter has no parameters; one of a chain whose filters, and
+/// whose `/Crypt`'s `/Identity`, are objects of their own; a cross-reference
+/// stream, as a file that had one leaves it; and one whose `/Crypt` names a
+/// crypt filter this file's `/CF` has none of.
+fn with_streams_that_say_how_they_are_sealed(editor: &mut DocumentEditor) {
+    let hex = |data: &[u8]| -> Vec<u8> {
+        let digits: String = data.iter().map(|byte| format!("{byte:02x}")).collect();
+        format!("{digits}>").into_bytes()
+    };
+    let name = |editor: &DocumentEditor, bytes: &[u8]| Object::Name(editor.intern(bytes));
+    let crypt = name(editor, b"Crypt");
+    let ascii = name(editor, b"ASCIIHexDecode");
+    let parms = |editor: &mut DocumentEditor, named: &[u8]| {
+        let mut parms = Dict::new();
+        parms.insert(editor.intern(b"Name"), name(editor, named));
+        let r = editor.allocate();
+        editor.put(r, Object::Dict(parms));
+        Object::Array(vec![Object::Ref(r), Object::Null])
+    };
+    let chain = editor.allocate();
+    editor.put(chain, Object::Array(vec![crypt.clone(), ascii.clone()]));
+    let identity = parms(editor, b"Identity");
+    let another = parms(editor, b"TheirCryptFilter");
+
+    let mut dicts = vec![Dict::new(), Dict::new(), Dict::new(), Dict::new()];
+    dicts[0].insert(Name::FILTER, crypt.clone());
+    dicts[1].insert(Name::FILTER, Object::Ref(chain));
+    dicts[1].insert(Name::DECODE_PARMS, identity);
+    dicts[2].insert(Name::TYPE, name(editor, b"XRef"));
+    dicts[2].insert(Name::FILTER, ascii.clone());
+    dicts[3].insert(Name::FILTER, Object::Array(vec![crypt, ascii]));
+    dicts[3].insert(Name::DECODE_PARMS, another);
+
+    let mut listed = Vec::new();
+    for (at, (mut dict, said)) in dicts.into_iter().zip(SAID).enumerate() {
+        let r = editor.allocate();
+        let data = match at {
+            0 => said.data.to_vec(),
+            _ => hex(said.data),
+        };
+        let note = Object::String(PdfString::literal(said.note.to_vec()));
+        dict.insert(editor.intern(b"Note"), note);
+        editor.put_stream(r, StreamData { dict, data });
+        listed.push(Object::Ref(r));
+    }
+    let root = editor
+        .document()
+        .trailer()
+        .get_ref(Name::ROOT)
+        .expect("a catalog");
+    let mut catalog = editor
+        .get(root)
+        .and_then(|object| object.as_dict().cloned())
+        .expect("a catalog");
+    catalog.insert(editor.intern(b"Said"), Object::Array(listed));
+    editor.put(root, Object::Dict(catalog));
+}
+
+/// **A stream a reader takes as it stands is written as it stands** (7.6.2).
+///
+/// A cross-reference stream is never encrypted, nor are the strings of its
+/// dictionary (7.5.8.2), nor is a stream whose `/Crypt` filter is `/Identity`
+/// (7.4.10), and a reader decrypts none of it: sealed all the same, the bytes
+/// are noise to it. A `/Crypt` that names any other
+/// filter means one of its own file's `/CF`, which a rewrite does not have and
+/// an update does not seal with, so the stream is sealed as every other is and
+/// says nothing of it. Every layout a rewrite has, an update under the key the
+/// document was opened with, and a rewrite that seals nothing.
+#[test]
+fn a_stream_a_reader_takes_as_it_stands_is_written_so() {
+    let hold = |how: &str, bytes: Vec<u8>, password: Option<&str>| {
+        let doc = CosDocument::open(bytes.clone()).expect("it opens");
+        if let Some(password) = password {
+            assert_eq!(doc.authenticate(password), Ok(AuthLevel::User), "{how}");
+        }
+        let catalog = doc.catalog().expect("a catalog");
+        let said: Vec<ObjRef> = catalog
+            .get_array(doc.intern(b"Said"))
+            .expect("the streams it names")
+            .iter()
+            .filter_map(Object::as_objref)
+            .collect();
+        assert_eq!(said.len(), SAID.len(), "{how}");
+        for (r, said) in said.into_iter().zip(SAID) {
+            let what = format!("{how}: {}", String::from_utf8_lossy(said.data));
+            let read = doc.stream_decoded(r).expect("it decodes");
+            assert!(read == said.data, "{what}: read as it was");
+            let stated = doc.stream_raw_encrypted(r).expect("a stream").to_vec();
+            let is_plain = |sealed_clear: bool| sealed_clear || password.is_none();
+            let is_clear = (
+                in_the_clear(&stated, said.data),
+                in_the_clear(&bytes, said.note),
+            );
+            let wanted = (is_plain(said.is_clear.0), is_plain(said.is_clear.1));
+            assert_eq!(is_clear, wanted, "{what}");
+            let stream = doc.get(r).expect("the stream");
+            let dict = stream.as_dict().expect("its dictionary");
+            let note = dict.get_string(doc.intern(b"Note")).map(|s| &s.bytes[..]);
+            assert_eq!(note, Some(said.note), "{what}");
+            let filters = match doc.resolve_key(dict, Name::FILTER).as_ref() {
+                Object::Array(all) => all.clone(),
+                one => vec![one.clone()],
+            };
+            let crypt = Object::Name(doc.intern(b"Crypt"));
+            assert_eq!(filters.contains(&crypt), said.keeps_crypt, "{what}");
+        }
+    };
+
+    for (how, options) in sealed_rewrites() {
+        let mut editor = DocumentEditor::new(source());
+        with_streams_that_say_how_they_are_sealed(&mut editor);
+        hold(how, held_save(how, &editor, &options), Some("open-me"));
+    }
+
+    let mut editor = DocumentEditor::new(source());
+    with_streams_that_say_how_they_are_sealed(&mut editor);
+    let how = "a rewrite in the clear";
+    hold(how, held_save(how, &editor, &WriteOptions::default()), None);
+
+    let (_, mut editor, _) = aes256_fixture_with_streams(1, |_| "0 0 1 1 re f".to_string());
+    with_streams_that_say_how_they_are_sealed(&mut editor);
+    let how = "an update under the inherited key";
+    let update = WriteOptions {
+        mode: WriteMode::Incremental,
+        ..WriteOptions::default()
+    };
+    let saved = held_save_opened(how, &editor, &update, "open-sesame");
+    hold(how, saved, Some("open-sesame"));
+}
+
+/// **An update leaves metadata in the clear where its file does** (7.6.4,
+/// `/EncryptMetadata false`), so that a tool that reads no PDF finds the
+/// packet and a reader, which does not decrypt it, reads what was written. A
+/// rewrite makes an `/Encrypt` of its own, which has metadata sealed.
+#[test]
+fn an_update_leaves_metadata_in_the_clear_where_its_file_does() {
+    let mut bytes = encrypted("open-me", "owner-me", -1);
+    let (sealed, clear) = (
+        b"/EncryptMetadata true/CF <<",
+        b"/EncryptMetadata false/CF<<",
+    );
+    let at = bytes
+        .windows(sealed.len())
+        .position(|window| window == sealed)
+        .expect("the entry the writer states");
+    bytes[at..at + sealed.len()].copy_from_slice(clear);
+    let opened = |bytes: Vec<u8>| {
+        let doc = CosDocument::open(bytes).expect("it opens");
+        assert_eq!(doc.authenticate("open-me"), Ok(AuthLevel::User));
+        Arc::new(doc)
+    };
+
+    let packet = b"<?xpacket begin=''?><x:xmpmeta xmlns:x='adobe:ns:meta/'/><?xpacket end='w'?>";
+    let mut editor = DocumentEditor::new(opened(bytes));
+    let mut dict = Dict::new();
+    dict.insert(Name::TYPE, Object::Name(editor.intern(b"Metadata")));
+    dict.insert(Name::SUBTYPE, Object::Name(editor.intern(b"XML")));
+    let r = editor.allocate();
+    let data = packet.to_vec();
+    editor.put_stream(r, StreamData { dict, data });
+    let root = editor.document().trailer().get_ref(Name::ROOT);
+    let root = root.expect("a catalog");
+    let mut catalog = editor
+        .get(root)
+        .and_then(|object| object.as_dict().cloned())
+        .expect("a catalog");
+    catalog.insert(editor.intern(b"Metadata"), Object::Ref(r));
+    editor.put(root, Object::Dict(catalog));
+
+    let update = WriteOptions {
+        mode: WriteMode::Incremental,
+        compress: true,
+        ..WriteOptions::default()
+    };
+    let updated = held_save_opened("metadata in an update", &editor, &update, "open-me");
+    assert!(in_the_clear(&updated, packet), "a scanner finds the packet");
+    let doc = opened(updated);
+    assert_eq!(
+        tinker_pdf_cos::xmp_metadata(&doc).as_deref(),
+        Some(&packet[..])
+    );
+    let page = pages::collect(&doc).swap_remove(0);
+    let content = pages::content_bytes(&doc, &page);
+    assert!(String::from_utf8_lossy(&content).contains("CONFIDENTIAL CONTENT"));
+
+    for (how, options) in sealed_rewrites() {
+        let editor = DocumentEditor::new(Arc::clone(&doc));
+        let rewritten = held_save_opened(how, &editor, &options, "open-me");
+        assert!(!in_the_clear(&rewritten, packet), "{how}: it is sealed");
+        let xmp = tinker_pdf_cos::xmp_metadata(&opened(rewritten));
+        assert_eq!(xmp.as_deref(), Some(&packet[..]), "{how}");
     }
 }
 
