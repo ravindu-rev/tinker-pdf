@@ -252,16 +252,34 @@ pub fn first_numbers<const N: usize, R: Resolve + ?Sized>(
 }
 
 /// An object as it was found, which is no copy of it.
-pub(crate) enum Looked<'a> {
+#[doc(hidden)]
+pub enum Looked<'a> {
     /// The one that was asked about, or one of a set.
     Held(&'a Object),
     /// One of a document.
     Shared(Arc<Object>),
 }
 
-impl Looked<'_> {
+impl<'a> Looked<'a> {
     /// What is found where there is nothing (7.3.10).
     pub(crate) const NULL: Looked<'static> = Looked::Held(&Object::Null);
+
+    /// `object`, or what it refers to: [`Resolve::resolve`], which copies an object that is
+    /// no reference.
+    pub fn at<R: Resolve + ?Sized>(doc: &R, object: &'a Object) -> Looked<'a> {
+        match object {
+            Object::Ref(_) => Looked::Shared(doc.resolve(object)),
+            own => Looked::Held(own),
+        }
+    }
+
+    /// What `dict` has under `key` ([`Looked::at`]), or null.
+    pub fn key<R: Resolve + ?Sized>(doc: &R, dict: &'a Dict, key: Name) -> Looked<'a> {
+        match dict.get(key) {
+            Some(value) => Looked::at(doc, value),
+            None => Looked::NULL,
+        }
+    }
 }
 
 impl Deref for Looked<'_> {

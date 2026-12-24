@@ -37,7 +37,8 @@ producer wrote. Every span is checked against the file it claims to describe:
 `WholeFile`, `Revision` for a signature a later incremental update was layered
 on (7.5.6), or `Suspicious` with the reason named — a range past the end of
 the file, spans that overlap, a gap that lands somewhere that is not a
-hexadecimal string.
+hexadecimal string, or a signature that is not read whole because the
+document's signatures say too much.
 
 `/Contents` is read from the gap between the spans rather than from the object
 model. That is the only reading that can disagree with a lying `/ByteRange` —
@@ -184,9 +185,10 @@ extensions*). `Document::security_store` reads one back — as references to its
 streams, by the attachments precedent, so listing a store costs nothing like
 decoding it — and names what it skipped: a member that is not a stream, an
 entry that is not an array, a `/VRI` or a `/DSS` that is not a dictionary, a
-`/TU` that is not a date, each a `SecurityStoreWarning`. Nothing parses a CRL or an OCSP
-response, and the verdict does not consult the store: whether revocation data
-is fresh is a question with a clock in it.
+`/TU` that is not a date, each a `SecurityStoreWarning`, as a store that lists
+more than is read is. Nothing parses a CRL or an OCSP response, and the verdict
+does not consult the store: whether revocation data is fresh is a question with a
+clock in it.
 
 **A visible seal.** `SigningTarget::NewVisibleField { name, page, rect,
 appearance }` adds a signature field whose widget draws: a normal appearance
@@ -307,6 +309,8 @@ let crl = document.cos().stream_decoded(store.crls[0]);
 | CRL and OCSP fetching | embedded revocation data surfaced, not evaluated | the engine performs no I/O, so fetching stays the host's; parsing and evaluating what the host supplies is a roadmap row | [ROADMAP](../ROADMAP.md) SG-10 |
 | An elliptic curve that is not P-256 or P-384 | `Unchecked::UnsupportedKey`, naming the curve's OID | each curve needs its own constants and its own vectors; P-521, the Brainpool curves and EdDSA are roadmap rows | RFC 5480 §2.1.1; [ROADMAP](../ROADMAP.md) SG-02…SG-04 |
 | A compressed elliptic-curve point | `Unchecked::UnsupportedKey`, naming the form octet | recovering `y` means a square root in the field and guessing its sign, which would produce a different key half the time | SEC 1 §2.3.3; [ROADMAP](../ROADMAP.md) SG-02 |
+| What the signatures of a document say past 256 MiB: the gaps their `/ByteRange`s leave, their texts and names, and the fields they lock | `CoverageDefect::Unread`, and no contents to verify | any number of signatures may state one gap or name one text, and each has a copy | [rulings](../rulings.md) ruling 1 |
+| What a security store lists past 256 MiB of references | read as empty; `SecurityStoreWarning::Truncated` | any number of `/VRI` entries may name one array of streams, and each has a copy | [rulings](../rulings.md) ruling 1 |
 | An indefinite length inside `signedAttrs` | `CmsError::IndefiniteSignedAttributes` | RFC 5652 §5.4 requires those bytes to be DER and they are what gets digested; BER is read everywhere else in a `SignedData`, and only here is it refused | RFC 5652 §5.4 |
 
 ## Verified
@@ -466,7 +470,9 @@ field dictionary, both `/Contents` gap conventions, all four digest
 algorithms, an oversized CMS refused rather than truncated, a signer that
 declines, and — the shape the whole design exists for — one byte flipped
 inside a signed range, which turns the document digest to `Differs` and leaves
-the signature `Verified`.
+the signature `Verified`. Signatures that share one gap, and `/VRI` entries that
+share one array, are read at bounds of a few bytes, where what there is no room
+for is told of and nothing of it handed back.
 
 **What this cannot establish.** Under ruling 13 nothing outside this
 repository checks that a signature this code accepts is acceptable, or that

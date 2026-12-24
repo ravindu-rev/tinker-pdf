@@ -48,6 +48,7 @@ fn coverage_defect(coverage: &Coverage) -> Option<String> {
                 CoverageDefect::PastEndOfFile { .. } => "past-end-of-file",
                 CoverageDefect::GapIsNotContents => "gap-is-not-contents",
                 CoverageDefect::EndsMidFile { .. } => "ends-mid-file",
+                CoverageDefect::Unread => "unread",
             }
             .to_string(),
         ),

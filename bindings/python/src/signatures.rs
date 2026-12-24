@@ -46,6 +46,7 @@ fn coverage_defect(coverage: &Coverage) -> Option<&'static str> {
             CoverageDefect::PastEndOfFile { .. } => "past-end-of-file",
             CoverageDefect::GapIsNotContents => "gap-is-not-contents",
             CoverageDefect::EndsMidFile { .. } => "ends-mid-file",
+            CoverageDefect::Unread => "unread",
         }),
         _ => None,
     }
@@ -151,7 +152,7 @@ impl PySignature {
 
     /// Why a "suspicious" coverage is: "missing", "not-four-numbers",
     /// "not-an-offset", "does-not-start-at-zero", "spans-overlap",
-    /// "past-end-of-file", "gap-is-not-contents" or "ends-mid-file".
+    /// "past-end-of-file", "gap-is-not-contents", "ends-mid-file" or "unread".
     #[getter]
     fn coverage_defect(&self) -> Option<&'static str> {
         coverage_defect(&self.inner.coverage)

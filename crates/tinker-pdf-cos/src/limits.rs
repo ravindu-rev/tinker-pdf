@@ -336,6 +336,14 @@ pub const MAX_TREE_ENTRIES: usize = 1 << 18;
 /// thirty bytes come to this.
 pub const MAX_LABEL_BYTES: usize = 64 << 20;
 
+/// Bytes that the titles of a document's outline may come to (12.3.3): any number of its
+/// entries may have one string for a title, which is copied for each.
+pub const MAX_OUTLINE_BYTES: usize = 256 << 20;
+
+/// Bytes that the names, the file names and the descriptions of a document's attachments may
+/// come to (7.11.4). As the titles of an outline ([`MAX_OUTLINE_BYTES`]) many may be one.
+pub const MAX_ATTACHMENT_TEXT: usize = 256 << 20;
+
 /// Quadrilaterals that are read for the links of one page (12.5.6.5), those that no reader
 /// can use among them: any number of links may name one list of them.
 pub const MAX_LINK_AREAS: usize = 1 << 20;

@@ -7,12 +7,13 @@ use crate::embedded;
 use crate::limits;
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object};
-use crate::resolve::Resolve;
+use crate::resolve::{Looked, Resolve};
 use crate::text_string::{decode_text_string, parse_date, Date};
 use crate::trees;
 use crate::warn::WarningKind;
 use crate::work::Work;
 use std::collections::HashSet;
+use std::sync::Arc;
 
 /// The bit of an entry's `/F` for a title in italics, and the one for a title in
 /// bold (12.3.3, Table 154).
@@ -125,6 +126,11 @@ pub fn outline(doc: &CosDocument) -> Vec<OutlineItem> {
 /// document.
 #[must_use]
 pub fn outline_with_references(doc: &CosDocument) -> (Vec<OutlineItem>, Vec<ObjRef>) {
+    outline_within(doc, limits::MAX_OUTLINE_BYTES)
+}
+
+/// [`outline_with_references`], whose titles come to no more than `room` bytes.
+fn outline_within(doc: &CosDocument, room: usize) -> (Vec<OutlineItem>, Vec<ObjRef>) {
     let mut entries = Vec::new();
     let Some(catalog) = doc.catalog() else {
         return (Vec::new(), entries);
@@ -136,7 +142,16 @@ pub fn outline_with_references(doc: &CosDocument) -> (Vec<OutlineItem>, Vec<ObjR
     let items = match root.as_dict().and_then(|root| root.get_ref(first)) {
         Some(first) => {
             let resolver = Resolver::new(doc);
-            siblings(doc, &resolver, first, 0, &mut HashSet::new(), &mut entries)
+            let (mut visited, mut room) = (HashSet::new(), Some(room));
+            siblings(
+                doc,
+                &resolver,
+                first,
+                0,
+                &mut visited,
+                &mut entries,
+                &mut room,
+            )
         }
         None => Vec::new(),
     };
@@ -144,7 +159,9 @@ pub fn outline_with_references(doc: &CosDocument) -> (Vec<OutlineItem>, Vec<ObjR
 }
 
 /// Walks one chain of `/Next` siblings, recursing into each one's `/First`,
-/// and adds each entry's dictionary to `entries` before those under it.
+/// and adds each entry's dictionary to `entries` before those under it. `room`
+/// is for how many bytes of titles there is room still, or `None` once there was
+/// none for a title: the outline ends before it.
 fn siblings(
     doc: &CosDocument,
     resolver: &Resolver,
@@ -152,6 +169,7 @@ fn siblings(
     depth: u32,
     visited: &mut HashSet<u32>,
     entries: &mut Vec<ObjRef>,
+    room: &mut Option<usize>,
 ) -> Vec<OutlineItem> {
     let mut out = Vec::new();
     if depth > limits::MAX_NEST_DEPTH {
@@ -179,15 +197,19 @@ fn siblings(
         let Ok(object) = doc.get(node) else { break };
         let Some(dict) = object.as_dict() else { break };
 
-        let title = doc
-            .resolve_key(dict, title_key)
+        let title = Looked::key(doc, dict, title_key)
             .as_string()
             .map(|s| decode_text_string(&s.bytes))
             .unwrap_or_default();
+        *room = room.and_then(|room| room.checked_sub(title.len()));
+        if room.is_none() {
+            doc.warn(WarningKind::OutlineTruncated);
+            break;
+        }
 
         entries.push(node);
         let children = match dict.get_ref(first) {
-            Some(child) => siblings(doc, resolver, child, depth + 1, visited, entries),
+            Some(child) => siblings(doc, resolver, child, depth + 1, visited, entries, room),
             None => Vec::new(),
         };
 
@@ -200,7 +222,7 @@ fn siblings(
             children,
         });
 
-        current = dict.get_ref(next);
+        current = dict.get_ref(next).filter(|_| room.is_some());
     }
 
     out
@@ -730,8 +752,21 @@ pub fn attachments(doc: &CosDocument) -> Vec<Attachment> {
     files.map(|(file, _)| file).collect()
 }
 
-/// Every file attached to the document, each with its file specification (7.11.3).
-pub(crate) fn attachments_specified<R: Resolve + ?Sized>(doc: &R) -> Vec<(Attachment, Dict)> {
+/// Every file attached to the document, each with its file specification (7.11.3), which is
+/// a dictionary.
+pub(crate) fn attachments_specified<R>(doc: &R) -> Vec<(Attachment, Arc<Object>)>
+where
+    R: Resolve + ?Sized,
+{
+    attachments_within(doc, limits::MAX_ATTACHMENT_TEXT)
+}
+
+/// [`attachments_specified`], whose texts come to no more than `room` bytes: the list ends
+/// before the file whose texts would.
+fn attachments_within<R>(doc: &R, mut room: usize) -> Vec<(Attachment, Arc<Object>)>
+where
+    R: Resolve + ?Sized,
+{
     let Some(catalog) = doc.catalog() else {
         return Vec::new();
     };
@@ -745,7 +780,10 @@ pub(crate) fn attachments_specified<R: Resolve + ?Sized>(doc: &R) -> Vec<(Attach
 
     let mut out = Vec::new();
     for (name, value) in trees::name_tree_of(doc, tree) {
-        let resolved = doc.resolve(&value);
+        let resolved = match value {
+            Object::Ref(_) => doc.resolve(&value),
+            own => Arc::new(own),
+        };
         let Some(spec) = resolved.as_dict() else {
             continue;
         };
@@ -754,10 +792,17 @@ pub(crate) fn attachments_specified<R: Resolve + ?Sized>(doc: &R) -> Vec<(Attach
         // are in whatever encoding the producer's filesystem used.
         let filename = embedded::file_name(doc, spec).unwrap_or_default();
 
-        let description = doc
-            .resolve_key(spec, doc.intern(b"Desc"))
+        let description = Looked::key(doc, spec, doc.intern(b"Desc"))
             .as_string()
-            .map(|s| crate::text_string::decode_text_string(&s.bytes));
+            .map(|s| decode_text_string(&s.bytes));
+        let name = decode_text_string(&name);
+        let said = [name.len(), filename.len()].into_iter();
+        let said = said.chain(description.as_ref().map(String::len)).sum();
+        let Some(left) = room.checked_sub(said) else {
+            doc.warn(WarningKind::TreeTruncated);
+            break;
+        };
+        room = left;
 
         let stream = embedded::embedded_stream(doc, spec);
         let size = stream.and_then(|r| {
@@ -768,13 +813,13 @@ pub(crate) fn attachments_specified<R: Resolve + ?Sized>(doc: &R) -> Vec<(Attach
         });
 
         let file = Attachment {
-            name: crate::text_string::decode_text_string(&name),
+            name,
             filename,
             description,
             stream,
             size,
         };
-        out.push((file, spec.clone()));
+        out.push((file, resolved));
     }
     out
 }
@@ -870,6 +915,89 @@ trailer\n<< /Size 10 /Root 1 0 R >>\n%%EOF\n"
         );
         let numbers: Vec<u32> = references.iter().map(|entry| entry.num).collect();
         assert_eq!(numbers, [9, 8, 5, 7, 6]);
+    }
+
+    /// How often the document has said that it is `kind`.
+    fn told(doc: &CosDocument, kind: &WarningKind) -> usize {
+        let warnings = doc.warnings();
+        warnings
+            .iter()
+            .filter(|warning| warning.kind == *kind)
+            .count()
+    }
+
+    /// Any number of entries may have one string for a title. An outline ends before the
+    /// first title there is no room for, whatever that entry is under, and says so once.
+    #[test]
+    fn an_outline_ends_before_a_title_there_is_no_room_for() {
+        // Four entries, 6 and 7 under 5, and "Same" is the title of each.
+        for (room, depths, numbers) in [
+            (16, &[0, 1, 1, 0][..], &[5, 6, 7, 8][..]),
+            (15, &[0, 1, 1], &[5, 6, 7]),
+            (11, &[0, 1], &[5, 6]),
+            (4, &[0], &[5]),
+            (3, &[], &[]),
+        ] {
+            let doc = CosDocument::open(
+                b"%PDF-1.7\n\
+1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Outlines 3 0 R >>\nendobj\n\
+2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n\
+3 0 obj\n<< /First 5 0 R /Last 8 0 R >>\nendobj\n\
+4 0 obj\n(Same)\nendobj\n\
+5 0 obj\n<< /Title 4 0 R /First 6 0 R /Next 8 0 R >>\nendobj\n\
+6 0 obj\n<< /Title 4 0 R /Next 7 0 R >>\nendobj\n\
+7 0 obj\n<< /Title 4 0 R >>\nendobj\n\
+8 0 obj\n<< /Title 4 0 R >>\nendobj\n\
+trailer\n<< /Size 9 /Root 1 0 R >>\n%%EOF\n"
+                    .to_vec(),
+            )
+            .expect("it opens");
+            let (items, references) = outline_within(&doc, room);
+            let read = OutlineItem::flatten(&items);
+            assert!(read.iter().all(|(_, item)| item.title == "Same"));
+            let read: Vec<u32> = read.into_iter().map(|(depth, _)| depth).collect();
+            assert_eq!(read, depths, "{room} bytes");
+            let read: Vec<u32> = references.iter().map(|entry| entry.num).collect();
+            assert_eq!(read, numbers, "{room} bytes");
+            let is_cut = usize::from(numbers.len() < 4);
+            assert_eq!(told(&doc, &WarningKind::OutlineTruncated), is_cut);
+        }
+    }
+
+    /// As are the attachments that share what is said of them.
+    #[test]
+    fn a_list_of_attachments_ends_before_texts_there_is_no_room_for() {
+        let says = "/Type /Filespec /UF 3 0 R /Desc 4 0 R";
+        let file = format!(
+            "%PDF-1.7\n\
+1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names \
+[(a) 5 0 R (b) 6 0 R (c) << {says} >>] >> >> >>\nendobj\n\
+2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n\
+3 0 obj\n(same.txt)\nendobj\n\
+4 0 obj\n(What it is)\nendobj\n\
+5 0 obj\n<< {says} >>\nendobj\n\
+6 0 obj\n<< {says} >>\nendobj\n\
+trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n"
+        );
+        let one = "a".len() + "same.txt".len() + "What it is".len();
+        for (room, names) in [
+            (3 * one, &["a", "b", "c"][..]),
+            (3 * one - 1, &["a", "b"]),
+            (one, &["a"]),
+            (one - 1, &[]),
+        ] {
+            let doc = CosDocument::open(file.clone().into_bytes()).expect("it opens");
+            let files = attachments_within(&doc, room);
+            let read: Vec<&str> = files.iter().map(|(file, _)| file.name.as_str()).collect();
+            assert_eq!(read, names, "{room} bytes");
+            for (file, specification) in &files {
+                assert_eq!(file.filename, "same.txt");
+                assert_eq!(file.description.as_deref(), Some("What it is"));
+                assert!(specification.as_dict().is_some());
+            }
+            let is_cut = usize::from(names.len() < 3);
+            assert_eq!(told(&doc, &WarningKind::TreeTruncated), is_cut);
+        }
     }
 
     /// What a file says of a title's colour and style is read however it is

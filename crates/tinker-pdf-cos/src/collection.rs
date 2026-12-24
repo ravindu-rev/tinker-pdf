@@ -21,7 +21,7 @@ use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::outline::{attachments_specified, Attachment};
-use crate::resolve::Resolve;
+use crate::resolve::{Looked, Resolve};
 use crate::source::ReadSince;
 use crate::text_string::{decode_text_string, parse_date, Date};
 use crate::warn::WarningKind;
@@ -377,9 +377,11 @@ pub fn portfolio_files<R: Resolve + ?Sized>(doc: &R) -> Vec<PortfolioFile> {
             });
             let (folder, path, name) =
                 filed.unwrap_or_else(|| (None, Vec::new(), file.name.clone()));
-            let item = doc.resolve_key(&specification, doc.intern(b"CI"));
+            let specification = specification.as_dict();
+            let item = specification.map(|it| Looked::key(doc, it, doc.intern(b"CI")));
+            let item = item.as_deref().and_then(Object::as_dict);
             PortfolioFile {
-                details: reading.details(item.as_dict(), &fields),
+                details: reading.details(item, &fields),
                 folder,
                 path,
                 name,

@@ -58,13 +58,15 @@ pub enum WarningKind {
     ContentTruncated,
     /// 7.9.6: a name or number tree node was reached twice.
     TreeCycle,
-    /// 7.9.6: a tree exceeded its depth or entry cap.
+    /// 7.9.6: a tree exceeded its depth or entry cap, or the attachments that are listed
+    /// in one say more than [`limits::MAX_ATTACHMENT_TEXT`].
     TreeTruncated,
     /// 7.9.6: a leaf's key/value array had an odd length.
     TreeOddEntries,
     /// 12.3.3: an outline `/Next` or `/First` chain looped.
     OutlineCycle,
-    /// 12.3.3: the outline exceeded its depth or entry cap.
+    /// 12.3.3: the outline exceeded its depth or entry cap, or its titles
+    /// [`limits::MAX_OUTLINE_BYTES`].
     OutlineTruncated,
     /// 12.4.2: the labels of the pages came to more than
     /// [`limits::MAX_LABEL_BYTES`]; the pages after have none.

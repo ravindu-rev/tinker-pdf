@@ -210,8 +210,9 @@ cost decoding them. The evidence is a CRL and an OCSP response OpenSSL issued fo
 signer, held to coming back byte for byte, filed under the right key, with the signature still
 verifying over its revision. A member of the wrong *type* — an entry that is not an array, a
 `/VRI` that is not a dictionary, an unreadable `/TU`, a `/DSS` that is not a dictionary — is a
-typed `SecurityStoreWarning` (ruling 10), and a null `/DSS` — absent, or a reference to no
-object, 7.3.10 — is `None`.
+typed `SecurityStoreWarning` (ruling 10), as is a store whose lists come to more than the bound
+they are read within, one list counted for every entry that names it; and a null `/DSS` —
+absent, or a reference to no object, 7.3.10 — is `None`.
 
 ## Scope
 

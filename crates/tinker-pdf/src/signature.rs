@@ -59,12 +59,17 @@
 //! reading of one of them made it look as though its producer merged the
 //! signature dictionary into the field. It does not; it was simply unread.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
+use std::mem::size_of;
 use std::ops::Range;
+use std::sync::Arc;
 
+use tinker_pdf_cos::resolve::Looked;
 use tinker_pdf_cos::sign::{digest_spans, Certification, DigestAlgorithm, FieldLock};
-use tinker_pdf_cos::{CosDocument, Date, Dict, FieldKind, Name, ObjRef, Object};
+use tinker_pdf_cos::{decode_text_string, CosDocument, Date, Dict, FieldKind, Name};
+use tinker_pdf_cos::{ObjRef, Object};
 
+use crate::copies::Copies;
 use crate::Document;
 
 /// How a signature dictionary was reached, which is part of what it means.
@@ -161,7 +166,18 @@ pub enum CoverageDefect {
         /// The last byte offset the signature covers.
         covered_to: u64,
     },
+    /// The document's signatures say more than the 256 MiB that are read of
+    /// what they say, all of them together, and this one says some of what is
+    /// not read. Any number of signatures may have one text, or state the same
+    /// gap: what one says counts for it, whoever else says it.
+    ///
+    /// [`Signature::contents`] is empty, so there is nothing to verify, and
+    /// what else is absent may have been stated.
+    Unread,
 }
+
+/// How many bytes are read of what the signatures of a document say.
+const MOST_SAID: usize = 256 << 20;
 
 /// Something read leniently, or not read at all, while inventorying one
 /// signature (ruling 10: every leniency names what it touched).
@@ -500,6 +516,13 @@ pub enum SecurityStoreWarning {
         /// The entry's key.
         key: String,
     },
+    /// The store lists more than the 256 MiB of references that are read of
+    /// it, and what there was no room for reads as empty or absent. Any number
+    /// of `/VRI` entries may name one array: it counts for each.
+    Truncated {
+        /// The store's object.
+        store: Option<ObjRef>,
+    },
 }
 
 /// Reads the catalog's `/DSS`, if there is one.
@@ -508,12 +531,17 @@ pub enum SecurityStoreWarning {
 /// that does not exist (7.3.10): no store. Anything else that is not a
 /// dictionary is a store that could not be read, and says so.
 pub(crate) fn security_store(document: &Document) -> Option<SecurityStore> {
+    security_store_within(document, MOST_SAID)
+}
+
+/// [`security_store`], of what it lists no more than `most` bytes.
+fn security_store_within(document: &Document, most: usize) -> Option<SecurityStore> {
     let cos = document.cos();
     let catalog = cos.catalog()?;
     let dss_key = cos.intern(b"DSS");
     let (object, value) = match catalog.get(dss_key)? {
         Object::Ref(r) => (Some(*r), cos.get(*r).ok()?),
-        other => (None, std::sync::Arc::new(other.clone())),
+        other => (None, Arc::new(other.clone())),
     };
     if matches!(*value, Object::Null) {
         return None;
@@ -528,12 +556,13 @@ pub(crate) fn security_store(document: &Document) -> Option<SecurityStore> {
             .push(SecurityStoreWarning::NotADictionary { store: object });
         return Some(store);
     };
+    let mut copies = Copies::new(most);
     let mut warnings = Vec::new();
-    store.certificates = streams(cos, dss, b"Certs", object, &mut warnings);
-    store.crls = streams(cos, dss, b"CRLs", object, &mut warnings);
-    store.ocsp_responses = streams(cos, dss, b"OCSPs", object, &mut warnings);
+    store.certificates = streams(cos, dss, b"Certs", object, &mut warnings, &mut copies);
+    store.crls = streams(cos, dss, b"CRLs", object, &mut warnings, &mut copies);
+    store.ocsp_responses = streams(cos, dss, b"OCSPs", object, &mut warnings, &mut copies);
 
-    let vri = cos.resolve_key(dss, cos.intern(b"VRI"));
+    let vri = Looked::key(cos, dss, cos.intern(b"VRI"));
     if !matches!(*vri, Object::Null | Object::Dict(_)) {
         warnings.push(SecurityStoreWarning::VriNotADictionary { store: object });
     }
@@ -549,44 +578,48 @@ pub(crate) fn security_store(document: &Document) -> Option<SecurityStore> {
                     key: key.clone(),
                 });
             }
-            let resolved = cos.resolve(value);
+            let resolved = Looked::at(cos, value);
             let Some(entry) = resolved.as_dict() else {
                 warnings.push(SecurityStoreWarning::EntryNotADictionary { store: object, key });
                 continue;
             };
-            let tu = cos.intern(b"TU");
-            let updated = text_of(cos, entry, tu)
-                .as_deref()
-                .and_then(tinker_pdf_cos::parse_date);
-            if updated.is_none() && !matches!(*cos.resolve_key(entry, tu), Object::Null) {
+            let refused = copies.refused();
+            let updated = copies.text(cos, entry, b"TU");
+            let updated = updated.as_deref().and_then(tinker_pdf_cos::parse_date);
+            let is_read = updated.is_some() || copies.refused() > refused;
+            if !is_read && !matches!(*Looked::key(cos, entry, cos.intern(b"TU")), Object::Null) {
                 warnings.push(SecurityStoreWarning::DateUnreadable {
                     store: object,
                     key: key.clone(),
                 });
             }
             store.entries.push(ValidationEntry {
-                certificates: streams(cos, entry, b"Cert", object, &mut warnings),
-                crls: streams(cos, entry, b"CRL", object, &mut warnings),
-                ocsp_responses: streams(cos, entry, b"OCSP", object, &mut warnings),
+                certificates: streams(cos, entry, b"Cert", object, &mut warnings, &mut copies),
+                crls: streams(cos, entry, b"CRL", object, &mut warnings, &mut copies),
+                ocsp_responses: streams(cos, entry, b"OCSP", object, &mut warnings, &mut copies),
                 updated,
                 key,
             });
         }
+    }
+    if copies.refused() > 0 {
+        warnings.push(SecurityStoreWarning::Truncated { store: object });
     }
     store.warnings = warnings;
     Some(store)
 }
 
 /// The stream references in `dict`'s array `key`; anything else is skipped
-/// and named.
+/// and named, and none is read where `copies` does not do for them all.
 fn streams(
     cos: &CosDocument,
     dict: &Dict,
     key: &[u8],
     store: Option<ObjRef>,
     warnings: &mut Vec<SecurityStoreWarning>,
+    copies: &mut Copies,
 ) -> Vec<ObjRef> {
-    let array = cos.resolve_key(dict, cos.intern(key));
+    let array = Looked::key(cos, dict, cos.intern(key));
     let Some(items) = array.as_array() else {
         // Absent is an empty list; anything else is a list that could not be
         // read, and is named.
@@ -598,6 +631,9 @@ fn streams(
         }
         return Vec::new();
     };
+    if !copies.charge(items.len().saturating_mul(size_of::<ObjRef>())) {
+        return Vec::new();
+    }
     let mut out = Vec::with_capacity(items.len());
     let mut skipped = false;
     for item in items {
@@ -635,6 +671,11 @@ struct Candidate {
 /// signature — it is a place for one — and is left to
 /// [`Document::form_fields`], which already lists it.
 pub(crate) fn signatures(document: &Document) -> Vec<Signature> {
+    signatures_within(document, MOST_SAID)
+}
+
+/// [`signatures`], of what they say no more than `most` bytes.
+fn signatures_within(document: &Document, most: usize) -> Vec<Signature> {
     let cos = document.cos();
     let keys = Keys::new(cos);
     let mut seen: BTreeSet<(u32, u16)> = BTreeSet::new();
@@ -643,10 +684,23 @@ pub(crate) fn signatures(document: &Document) -> Vec<Signature> {
     collect_fields(document, cos, &keys, &mut seen, &mut candidates);
     collect_permissions(cos, &keys, &mut seen, &mut candidates);
 
+    let mut said = Said {
+        copies: Copies::new(most),
+        transforms: HashMap::new(),
+    };
     candidates
         .into_iter()
-        .map(|candidate| read(cos, &keys, candidate))
+        .map(|candidate| read(cos, &keys, candidate, &mut said))
         .collect()
+}
+
+/// What a document's signatures say, all of them together.
+struct Said {
+    /// What may be copied of it still.
+    copies: Copies,
+    /// What the `/Reference` arrays say that are objects of their own, each
+    /// gone through once.
+    transforms: HashMap<ObjRef, Transforms>,
 }
 
 /// The dictionary keys this module interns once rather than per signature.
@@ -810,14 +864,24 @@ fn collect_permissions(
     }
 }
 
-fn read(cos: &CosDocument, keys: &Keys, candidate: Candidate) -> Signature {
+fn read(cos: &CosDocument, keys: &Keys, candidate: Candidate, said: &mut Said) -> Signature {
+    let refused = said.copies.refused();
     let bytes = cos.bytes();
     let file_len = bytes.len() as u64;
     let sig = &candidate.dict;
     let mut warnings = candidate.warnings;
 
     let (spans, from_range) = read_byte_range(cos, sig, keys.byte_range, file_len);
-    let (contents, contents_at, gap) = read_contents(bytes, &spans, &mut warnings);
+    let gap = match spans.as_slice() {
+        [first, second] => second.start.saturating_sub(first.end),
+        _ => 0,
+    };
+    let gap = usize::try_from(gap).unwrap_or(usize::MAX);
+    let (contents, contents_at, gap) = if said.copies.charge(gap) {
+        read_contents(bytes, &spans, &mut warnings)
+    } else {
+        (Vec::new(), None, Gap::Elsewhere)
+    };
     if sig.get(Name::CONTENTS).is_none() && !spans.is_empty() {
         warnings.push(SignatureWarning::ContentsMissing);
     }
@@ -827,107 +891,155 @@ fn read(cos: &CosDocument, keys: &Keys, candidate: Candidate) -> Signature {
         Err(defect) => Coverage::Suspicious(defect),
     };
 
-    let (certification, field_lock) = transforms(cos, sig, keys);
+    let Transforms {
+        certification,
+        lock,
+    } = match sig.get(keys.reference) {
+        Some(Object::Ref(at)) => {
+            let stated = said.transforms.entry(*at);
+            let stated = stated.or_insert_with(|| transforms(cos, sig, keys));
+            stated.clone()
+        }
+        _ => transforms(cos, sig, keys),
+    };
+    let copies = &mut said.copies;
+    let field_lock = lock.and_then(|lock| field_lock(cos, &lock, keys, copies));
 
-    let named = |key: Name| cos.name_bytes(cos.resolve_key(sig, key).as_name()?);
+    let mut named = |key: Name| {
+        let name = cos.name_bytes(Looked::key(cos, sig, key).as_name()?)?;
+        copies.charge(name.len()).then_some(name)
+    };
+    let filter = named(Name::FILTER);
     let sub_filter_bytes = named(keys.sub_filter);
     let recognised = sub_filter_bytes.as_deref().and_then(SubFilter::from_bytes);
     let sub_filter_name = sub_filter_bytes
         .as_deref()
         .map(|bytes| String::from_utf8_lossy(bytes).into_owned());
     match (&sub_filter_name, recognised) {
+        (None, _) if copies.refused() > refused => {}
         (None, _) => warnings.push(SignatureWarning::SubFilterMissing),
         (Some(name), None) => warnings.push(SignatureWarning::SubFilterUnknown(name.clone())),
         (Some(_), Some(_)) => {}
     }
 
+    let mut text = |key: Name| {
+        let text = Looked::key(cos, sig, key);
+        let text = &text.as_string()?.bytes;
+        let is_read = copies.charge(text.len());
+        is_read.then(|| decode_text_string(text))
+    };
+    let signed_at = text(keys.modified);
+    let reason = text(keys.reason);
+    let location = text(keys.location);
+    let name = text(keys.signer);
+    let contact = text(keys.contact);
+
+    let (contents, coverage) = if copies.refused() == refused {
+        (contents, coverage)
+    } else {
+        let unread = Coverage::Suspicious(CoverageDefect::Unread);
+        (Vec::new(), unread)
+    };
     Signature {
         anchor: candidate.anchor,
         field: candidate.field,
         field_ref: candidate.field_ref,
         value_ref: candidate.value_ref,
-        filter: named(Name::FILTER).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()),
+        filter: filter.map(|bytes| String::from_utf8_lossy(&bytes).into_owned()),
         sub_filter: recognised,
         sub_filter_name,
         spans,
         coverage,
         contents,
         contents_at,
-        signed_at: text_of(cos, sig, keys.modified)
-            .as_deref()
-            .and_then(tinker_pdf_cos::parse_date),
-        reason: text_of(cos, sig, keys.reason),
-        location: text_of(cos, sig, keys.location),
-        name: text_of(cos, sig, keys.signer),
-        contact: text_of(cos, sig, keys.contact),
+        signed_at: signed_at.as_deref().and_then(tinker_pdf_cos::parse_date),
+        reason,
+        location,
+        name,
+        contact,
         certification,
         field_lock,
         warnings,
     }
 }
 
-/// 12.8.2: the `/Reference` array's transforms, which is where a signature
-/// stops being a claim about bytes and becomes a claim about what may change.
-///
+/// 12.8.2: what the transforms of a `/Reference` array say, which is where a
+/// signature stops being a claim about bytes and becomes a claim about what may
+/// change.
+#[derive(Clone, Default)]
+struct Transforms {
+    certification: Option<Certification>,
+    /// The entry of the array that says which fields are locked.
+    lock: Option<Arc<Object>>,
+}
+
 /// Both methods are read from the same array in one pass, because a signature
 /// may carry both and reading it twice would be two chances to disagree about
-/// what it said.
-fn transforms(
-    cos: &CosDocument,
-    sig: &Dict,
-    keys: &Keys,
-) -> (Option<Certification>, Option<FieldLock>) {
-    let array = cos.resolve_key(sig, keys.reference);
-    let Some(entries) = array.as_array() else {
-        return (None, None);
-    };
+/// what it said. Of two entries of one method the last says it.
+fn transforms(cos: &CosDocument, sig: &Dict, keys: &Keys) -> Transforms {
+    let array = Looked::key(cos, sig, keys.reference);
+    let entries = array.as_array().unwrap_or_default();
     let (mut certification, mut lock) = (None, None);
     for entry in entries {
-        let resolved = cos.resolve(entry);
-        let Some(reference) = resolved.as_dict() else {
+        let reference = Looked::at(cos, entry);
+        let Some(reference) = reference.as_dict() else {
             continue;
         };
-        let method = cos.resolve_key(reference, keys.transform_method);
-        let Some(method) = method.as_name().and_then(|name| cos.name_bytes(name)) else {
+        let method = Looked::key(cos, reference, keys.transform_method).as_name();
+        let Some(method) = method.and_then(|name| cos.name_bytes(name)) else {
             continue;
         };
-        let params = cos.resolve_key(reference, keys.transform_params);
+        let params = Looked::key(cos, reference, keys.transform_params);
         let Some(params) = params.as_dict() else {
             continue;
         };
         match method.as_ref() {
             b"DocMDP" => {
-                certification = cos
-                    .resolve_key(params, keys.permissions)
+                certification = Looked::key(cos, params, keys.permissions)
                     .as_int()
                     .and_then(Certification::from_level);
             }
-            b"FieldMDP" => lock = field_lock(cos, params, keys),
+            b"FieldMDP" => lock = Some(entry),
             _ => {}
         }
     }
-    (certification, lock)
+    Transforms {
+        certification,
+        lock: lock.map(|entry| Arc::new(entry.clone())),
+    }
 }
 
-/// 12.8.2.4 Table 257's `/Action` and `/Fields`.
-fn field_lock(cos: &CosDocument, params: &Dict, keys: &Keys) -> Option<FieldLock> {
-    let action = cos.resolve_key(params, keys.action).as_name();
+/// 12.8.2.4 Table 257's `/Action` and `/Fields`, as `entry` of a `/Reference`
+/// array states them.
+fn field_lock(
+    cos: &CosDocument,
+    entry: &Object,
+    keys: &Keys,
+    copies: &mut Copies,
+) -> Option<FieldLock> {
+    let reference = Looked::at(cos, entry);
+    let params = Looked::key(cos, reference.as_dict()?, keys.transform_params);
+    let params = params.as_dict()?;
+    let action = Looked::key(cos, params, keys.action).as_name();
     let action = action.and_then(|name| cos.name_bytes(name))?;
-    let named = || -> Vec<String> {
-        let fields = cos.resolve_key(params, keys.fields);
-        fields
-            .as_array()
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(|item| {
-                        cos.resolve(item)
-                            .as_string()
-                            .map(|text| tinker_pdf_cos::decode_text_string(&text.bytes))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
+    let mut named = || -> Vec<String> {
+        let fields = Looked::key(cos, params, keys.fields);
+        let fields = fields.as_array().unwrap_or_default();
+        let mut names = Vec::new();
+        if !copies.charge(fields.len().saturating_mul(size_of::<String>())) {
+            return names;
+        }
+        for field in fields {
+            let field = Looked::at(cos, field);
+            let Some(name) = field.as_string() else {
+                continue;
+            };
+            if !copies.charge(name.bytes.len()) {
+                break;
+            }
+            names.push(decode_text_string(&name.bytes));
+        }
+        names
     };
     match action.as_ref() {
         b"All" => Some(FieldLock::All),
@@ -938,13 +1050,6 @@ fn field_lock(cos: &CosDocument, params: &Dict, keys: &Keys) -> Option<FieldLock
         // ask for.
         _ => None,
     }
-}
-
-/// A text string entry, decoded per 7.9.2.2.
-fn text_of(cos: &CosDocument, dict: &Dict, key: Name) -> Option<String> {
-    let object = cos.resolve_key(dict, key);
-    let string = object.as_string()?;
-    Some(tinker_pdf_cos::decode_text_string(&string.bytes))
 }
 
 /// `/ByteRange` as spans, with the checks that do not need the file's
@@ -1230,6 +1335,132 @@ mod tests {
             vec![SignatureWarning::ContentsGapExcludesDelimiters],
             "covering its own delimiters is worth saying"
         );
+    }
+
+    /// Any number of `/VRI` entries may name one list, which counts for each.
+    /// The store says so once where there is no room for all of them.
+    #[test]
+    fn a_security_store_is_listed_up_to_a_bound() {
+        let entry = |at: u32| format!("/{at:040} << /Cert 5 0 R /CRL [6 0 R] /TU 7 0 R >>");
+        let file = format!(
+            "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R /DSS 4 0 R >>\nendobj\n\
+             2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n\
+             4 0 obj\n<< /Certs 5 0 R /VRI << {} {} >> >>\nendobj\n\
+             5 0 obj\n[6 0 R 6 0 R 6 0 R]\nendobj\n\
+             6 0 obj\n<< /Length 1 >>\nstream\n0\nendstream\nendobj\n\
+             7 0 obj\n(D:20260102030405Z)\nendobj\n\
+             trailer\n<< /Size 8 /Root 1 0 R >>\n%%EOF\n",
+            entry(1),
+            entry(2)
+        );
+        let document = Document::open(file.into_bytes()).expect("it opens");
+        let (one, date) = (size_of::<ObjRef>(), "D:20260102030405Z".len());
+        // Its certificates, and for each entry its date, its certificates and
+        // its revocation list.
+        let whole = 3 * one + 2 * (date + 3 * one + one);
+        for (most, lists, is_dated) in [
+            (whole, [3, 3, 1, 3, 1], [true, true]),
+            (whole - 1, [3, 3, 1, 3, 0], [true, true]),
+            (whole - one - 1, [3, 3, 1, 0, 1], [true, true]),
+            (3 * one, [3, 0, 0, 0, 0], [false, false]),
+            (0, [0, 0, 0, 0, 0], [false, false]),
+        ] {
+            let store = security_store_within(&document, most).expect("a store");
+            let [first, second] = store.entries.as_slice() else {
+                panic!("both entries, not {}", store.entries.len())
+            };
+            let read = [&store.certificates, &first.certificates, &first.crls];
+            let read = read.into_iter().chain([&second.certificates, &second.crls]);
+            assert_eq!(
+                read.map(Vec::len).collect::<Vec<_>>(),
+                lists,
+                "{most} bytes"
+            );
+            let dated = [first, second].map(|entry| entry.updated.is_some());
+            assert_eq!(dated, is_dated, "{most} bytes");
+            let truncated = SecurityStoreWarning::Truncated {
+                store: Some(ObjRef::new(4, 0)),
+            };
+            let told = (most < whole).then_some(truncated);
+            assert_eq!(store.warnings, Vec::from_iter(told), "{most} bytes");
+        }
+    }
+
+    /// Any number of signatures may state one gap and name one text. What each
+    /// says counts for it, and one that says more than there is room for has
+    /// nothing to verify (ruling 10).
+    #[test]
+    fn what_a_signature_says_past_the_bound_is_not_read() {
+        let mut file = String::from(
+            "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm \
+             << /Fields [10 0 R 11 0 R 12 0 R] /SigFlags 3 >> >>\nendobj\n\
+             2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n",
+        );
+        let mut gap = None;
+        for (field, value) in (10..13).zip(20..) {
+            file.push_str(&format!(
+                "{field} 0 obj\n<< /FT /Sig /T (S{field}) /V {value} 0 R >>\nendobj\n\
+                 {value} 0 obj\n<< /Type /Sig /Filter /Adobe.PPKLite \
+                 /SubFilter /adbe.pkcs7.detached /ByteRange 30 0 R /Reason 31 0 R \
+                 /Reference 32 0 R /Contents "
+            ));
+            let at = file.len();
+            file.push_str("<0a0B>");
+            gap.get_or_insert(at..file.len());
+            file.push_str(" >>\nendobj\n");
+        }
+        let gap = gap.expect("three signatures");
+        let range = "[0 0000000000 0000000000 0000000000]";
+        let at = file.len() + "30 0 obj\n".len();
+        file.push_str(&format!(
+            "30 0 obj\n{range}\nendobj\n31 0 obj\n(Agreed)\nendobj\n\
+             32 0 obj\n[<< /TransformMethod /DocMDP /TransformParams << /P 2 >> >> \
+             << /TransformMethod /FieldMDP /TransformParams \
+             << /Action /Include /Fields [(A) (B)] >> >>]\nendobj\n\
+             trailer\n<< /Size 33 /Root 1 0 R >>\n%%EOF\n"
+        ));
+        let covered = format!(
+            "[0 {:010} {:010} {:010}]",
+            gap.start,
+            gap.end,
+            file.len() - gap.end
+        );
+        file.replace_range(at..at + range.len(), &covered);
+        let document = Document::open(file.into_bytes()).expect("it opens");
+
+        let locked = ["A", "B"].map(String::from);
+        let one = "<0a0B>Adobe.PPKLiteadbe.pkcs7.detachedAgreedAB".len()
+            + locked.len() * size_of::<String>();
+        for (most, whole) in [
+            (usize::MAX, 3),
+            (3 * one, 3),
+            (3 * one - 1, 2),
+            (one, 1),
+            (one - 1, 0),
+        ] {
+            let signatures = signatures_within(&document, most);
+            assert_eq!(signatures.len(), 3, "each is told of");
+            for (at, signature) in signatures.iter().enumerate() {
+                let certified = Certification::FormFillAndSigning;
+                assert_eq!(signature.certification, Some(certified));
+                assert_eq!(
+                    signature.field_ref.map(|field| field.num),
+                    Some(10 + at as u32)
+                );
+                if at < whole {
+                    assert_eq!(signature.coverage, Coverage::WholeFile, "{most} bytes");
+                    assert_eq!(signature.contents, [0x0a, 0x0b]);
+                    assert_eq!(signature.reason.as_deref(), Some("Agreed"));
+                    let lock = FieldLock::Include(locked.to_vec());
+                    assert_eq!(signature.field_lock, Some(lock));
+                    assert!(signature.warnings.is_empty());
+                } else {
+                    let unread = Coverage::Suspicious(CoverageDefect::Unread);
+                    assert_eq!(signature.coverage, unread, "{most} bytes");
+                    assert!(signature.contents.is_empty() && !signature.covers_whole_file());
+                }
+            }
+        }
     }
 
     #[test]
