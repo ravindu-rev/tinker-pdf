@@ -294,11 +294,10 @@ API and by layout, each held to the strict validator (K-03).
 
 **Exit criterion.** layouts built through the API equal the same content laid out from HTML (reftest pairs); a 10 000-row table streams within an MS-05 band
 
-**Doc:** `design/layout-api.md` (owed) · **Depends on:** FT-15
+**Doc:** [design/layout-api.md](../design/layout-api.md) · **Depends on:** FT-15
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-44.1 | design | Create `docs/design/layout-api.md`: the API's elements and how each maps onto the layout crate's box tree (so the API and HTML share one engine), pagination, repeating headers and footers, row spans, keep rules, floats, columns, justification and hyphenation, the reftest method pairing each API layout with HTML, and a large table's streaming. | `docs/design/layout-api.md` (new) | The doc exists in the design-doc order, names ED-44.2 to ED-44.8's exit tests. | — |
 | ED-44.2 | build | Paragraph, division, image and break built into the layout crate's box tree. | `crates/tinker-pdf/src/layout_api.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/layout_api.rs` (new) | `layout_api.rs` (new) `blocks_equal_their_html`: each reftest pair (API, HTML) renders identically. | ED-44.1 |
 | ED-44.3 | build | Lists and tables, row and column spans included. | `crates/tinker-pdf/src/layout_api.rs` (new), `crates/tinker-pdf/tests/layout_api.rs` (new) | `lists_and_tables_equal_their_html`: each reftest pair renders identically. | ED-44.2 |
 | ED-44.4 | build | Pagination: repeating table headers and footers, keep-together and keep-with-next. | `crates/tinker-pdf/src/layout_api.rs` (new), `crates/tinker-pdf/tests/layout_api.rs` (new) | `pagination_equals_its_html`: reftest pairs breaking across pages render identically page by page. | ED-44.3 |
