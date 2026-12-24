@@ -76,6 +76,7 @@ use tinker_pdf_css::property::{
 
 use crate::flex;
 use crate::floats::{Ceilings, FloatContext, Placed};
+use crate::fragment::{room, room_after, Reached};
 use crate::grapheme;
 use crate::hyphenate::{self, Dictionary};
 use crate::limits::MAX_EMBEDDING_DEPTH;
@@ -789,6 +790,10 @@ struct Builder<'a, M: Metrics> {
     measured: Option<Measured>,
     /// [`Builder::measured`] of the very next sub-flow, and what it came to.
     measure: Option<Measured>,
+    /// The page that the flow has come to, for what is set to the room that is left on
+    /// it. `None` in a flow whose pages nobody knows: one that is laid out apart and
+    /// placed as a whole, and one that is not cut into pages.
+    reached: Option<Reached>,
     /// The formulas laid out and not yet set, by the address of the node each
     /// was laid out from, which each keeps so that no other can take it.
     ///
@@ -1339,6 +1344,7 @@ pub(crate) fn build<M: Metrics>(
         trial: false,
         measured: None,
         measure: None,
+        reached: options.paginate.then(Reached::default),
         formulas: HashMap::new(),
         outer_floats: Vec::new(),
         clipping: 0,
@@ -3454,6 +3460,7 @@ impl<M: Metrics> Builder<'_, M> {
         // #9 reads as one neutral of the line outside.
         let embeddings = std::mem::take(&mut self.embeddings);
         let measured = std::mem::replace(&mut self.measured, self.measure.take());
+        let reached = self.reached.take();
 
         let result = match inside {
             None => self.block(node, measure, 0.0, depth, avoid, 0),
@@ -3492,6 +3499,7 @@ impl<M: Metrics> Builder<'_, M> {
         self.inside_marker = inside_marker;
         self.embeddings = embeddings;
         self.measure = std::mem::replace(&mut self.measured, measured);
+        self.reached = reached;
         result?;
         Ok(Sublayout {
             items: inner,
@@ -4119,8 +4127,9 @@ impl<M: Metrics> Builder<'_, M> {
     /// container reads to its bottom and then jumps back to the top of the next
     /// one, which is the one thing a flow whose `y` never goes backwards cannot
     /// say — so the container is an [`Abreast`], the same answer a table band
-    /// and a flex line already are, and [`crate::fragment`] cuts it across
-    /// pages at one height over every column of it.
+    /// and a flex line already are, and one of them for each page that it is on:
+    /// [`crate::fragment`] cuts a band at one height over every column of it, and a
+    /// set of columns that no page has room for would be read across them.
     ///
     /// The steps are §3's and §4's, and each has an answer of its own:
     ///
@@ -4128,11 +4137,11 @@ impl<M: Metrics> Builder<'_, M> {
     ///    gap into a used count and a used width — [`column_geometry`];
     /// 2. the content is laid out **once**, at one column's width, in a flow of
     ///    its own;
-    /// 3. §4's `column-fill: balance` finds the shortest height that still fits
-    ///    the content in that many columns — [`balance`] over [`fill_columns`] —
-    ///    and `auto` fills them one after another to the height that the box
-    ///    states ([`Filling`]);
-    /// 4. the flow is sliced at that height and the slices are placed side by
+    /// 3. §7's `column-fill: balance` finds the shortest height that still fits
+    ///    the content in that many columns — [`balance`] over [`fill`] — and
+    ///    `auto` fills them one after another to the height that the box states
+    ///    ([`Filling`]), and either no higher than the page has room for ([`sets`]);
+    /// 4. the flow is sliced at those heights and the slices are placed side by
     ///    side;
     /// 5. §5's rule is drawn down the middle of each gap.
     ///
@@ -4313,7 +4322,7 @@ impl<M: Metrics> Builder<'_, M> {
             ..
         } = sub;
 
-        // §4: `balance` is the shortest height that still fits; `auto` fills
+        // §7: `balance` is the shortest height that still fits; `auto` fills
         // each column in turn, and a container with no stated height has no
         // bottom for the first column to reach — so all of it is the first
         // column.
@@ -4328,26 +4337,30 @@ impl<M: Metrics> Builder<'_, M> {
         // order is not, and a page's runs are sorted by a stamp that cannot
         // repair it.
         //
-        // So the slicer is never handed a band it has to cut. A container
-        // taller than a page becomes **several bands** stacked down the flow,
-        // one column set each, and each is short enough to be moved whole to
-        // the next page rather than divided. That is also what `css-break-3`
-        // §5 makes of a multi-column container across a fragmentainer
-        // boundary, so the cure and the specification are one sentence.
-        let ceiling = self.page.1.max(EPSILON);
-        let starts = match filling {
-            Filling::Balanced => {
-                let height = balance(&inner, count).min(ceiling);
-                fill_columns(&inner, |_| height)
+        // So the slicer is never handed a band it has to cut. A container that
+        // goes on over pages becomes **several bands** stacked down the flow, one
+        // column set each: the first no higher than what is left of the page that
+        // the container begins on, the others than a page. That is what §8.1 and
+        // `css-break-3` §5 make of a multi-column container across a
+        // fragmentainer boundary.
+        self.commit_margin();
+        let page = self.page.1.max(EPSILON);
+        let (mut starts, height) = sets(&inner, count, filling, page, page);
+        let mut kept = avoid && height <= page + EPSILON;
+        if let Some(reached) = &mut self.reached {
+            let here = room(&self.flow, self.y, page, reached);
+            if height > here + EPSILON && here + EPSILON < page {
+                let next = room_after(&self.flow, self.y, page, *reached);
+                kept &= height <= next + EPSILON;
+                if !kept {
+                    let first = match begins(&inner, count, filling, here) {
+                        true => here,
+                        false => next,
+                    };
+                    (starts, _) = sets(&inner, count, filling, first, page);
+                }
             }
-            Filling::InTurn { limit, left } => fill_columns(&inner, |column| {
-                let left = match column / count {
-                    0 => left,
-                    set => left - set as f64 * ceiling,
-                };
-                if left > EPSILON { left } else { limit }.min(ceiling)
-            }),
-        };
+        }
 
         // Every column's half-open range of items and its own top, in document
         // order — which is the order the sets are emitted in and therefore the
@@ -4384,8 +4397,16 @@ impl<M: Metrics> Builder<'_, M> {
             }
         }
 
-        self.commit_margin();
         for (set, chunk) in ranges.chunks(count).enumerate() {
+            if set > 0 {
+                // A page may end between two sets, where nothing that is read is cut.
+                let place = MarginBreak {
+                    allowed_by_a: true,
+                    allowed_by_b: !kept,
+                    ..MarginBreak::default()
+                };
+                self.emit(0.0, ItemKind::Margin(place), true);
+            }
             let mut band = Abreast {
                 items: Vec::new(),
                 blocks: Vec::new(),
@@ -7574,7 +7595,9 @@ fn column_geometry(style: &Consumed, available: f64, gap: f64) -> (usize, f64) {
 /// How high the columns of a container are, `css-multicol-1` §7.
 #[derive(Clone, Copy, Debug)]
 enum Filling {
-    /// No higher than what is in them needs: `column-fill: balance`.
+    /// No higher than what is in them needs: `column-fill: balance`. Of a container
+    /// that goes on over pages that is the last page's columns alone, and the others
+    /// are as high as the page has room for.
     Balanced,
     /// Each to `left`, before there is anything in the next: `column-fill: auto`.
     ///
@@ -7607,10 +7630,19 @@ impl Filling {
             left: limit - held,
         }
     }
+
+    /// How high the columns may be of a set that has sets `held` high over it.
+    fn height(self, held: f64) -> f64 {
+        match self {
+            Filling::Balanced => f64::INFINITY,
+            Filling::InTurn { limit, left } if left - held <= EPSILON => limit,
+            Filling::InTurn { left, .. } => left - held,
+        }
+    }
 }
 
-/// Fills columns, each to the height that `height` says one of its number has,
-/// greedily, and returns the first item index of each.
+/// Fills at most `count` columns `height` high, greedily, and returns the first item
+/// index of each and one past the last item that is in them.
 ///
 /// A column ends **before** the first item that would take it past the height,
 /// which is `css-break-3`'s class-2 break — between line boxes — with a box's
@@ -7621,22 +7653,71 @@ impl Filling {
 /// clause a box taller than the target starts a new column for ever, which is
 /// §9.3's own `"if the very first uncollected item wouldn't fit, collect just
 /// it"` met in a different specification.
-fn fill_columns(items: &[Item], height: impl Fn(usize) -> f64) -> Vec<usize> {
+fn fill(items: &[Item], height: f64, count: usize) -> (Vec<usize>, usize) {
     let mut starts = vec![0usize];
     let Some(first) = items.first() else {
-        return starts;
+        return (starts, 0);
     };
-    let mut bottom = first.y + height(0);
+    let mut bottom = first.y + height;
     for (at, item) in items.iter().enumerate().skip(1) {
-        if item.y + item.height > bottom + EPSILON && at > *starts.last().unwrap_or(&0) {
-            bottom = item.y + height(starts.len());
+        if item.y + item.height > bottom + EPSILON {
+            if starts.len() >= count {
+                return (starts, at);
+            }
+            bottom = item.y + height;
             starts.push(at);
         }
     }
-    starts
+    (starts, items.len())
 }
 
-/// `css-multicol-1` §4's `balance`: the shortest height that still fits the
+/// The columns of a whole container, the first item index of each, in sets of `count`
+/// under one another, and how high those are together: the first set no higher than
+/// `first`, and each further one than `page`.
+fn sets(
+    items: &[Item],
+    count: usize,
+    filling: Filling,
+    first: f64,
+    page: f64,
+) -> (Vec<usize>, f64) {
+    let mut starts = Vec::new();
+    let (mut from, mut total, mut held, mut room) = (0, 0.0, 0.0, first);
+    while let Some(rest) = items.get(from..).filter(|rest| !rest.is_empty()) {
+        let height = filling.height(held).min(room);
+        let (mut set, mut to) = fill(rest, height, count);
+        if to == rest.len() && matches!(filling, Filling::Balanced) {
+            (set, to) = fill(rest, balance(rest, count).min(room), count);
+        }
+        total += tallest(&rest[..to], &set);
+        starts.extend(set.into_iter().map(|at| from + at));
+        from += to;
+        held += height;
+        room = page;
+    }
+    (starts, total)
+}
+
+/// Whether a container can begin where there is `room` for its first set of columns:
+/// each has something in it that fits, and the first is not one line of a paragraph
+/// that has more of them to be together (§13.3.2's `orphans`).
+fn begins(items: &[Item], count: usize, filling: Filling, room: f64) -> bool {
+    let (set, to) = fill(items, filling.height(0.0).min(room), count);
+    let first = &items[..set.get(1).copied().unwrap_or(to)];
+    let lines = first
+        .iter()
+        .filter(|item| matches!(item.kind, ItemKind::Line(_)));
+    let lines = lines.count();
+    let parted = match items.get(first.len()).map(|item| &item.kind) {
+        Some(ItemKind::Line(line)) => {
+            line.index_in_block == lines && lines > 0 && lines < usize::from(line.orphans)
+        }
+        _ => false,
+    };
+    !parted && tallest(&items[..to], &set) <= room + EPSILON
+}
+
+/// `css-multicol-1` §7's `balance`: the shortest height that still fits the
 /// content in `count` columns.
 ///
 /// **A search and not a division.** `total / count` is the answer only when the
@@ -7647,7 +7728,7 @@ fn fill_columns(items: &[Item], height: impl Fn(usize) -> f64) -> Vec<usize> {
 ///
 /// Sixty-four halvings, which takes an interval of any real page height below
 /// the last bit of an `f64`. The number is stated rather than tuned: the value
-/// returned is only ever fed back through [`fill_columns`], whose comparisons
+/// returned is only ever fed back through [`fill`], whose comparisons
 /// carry `EPSILON`, so the last bits cannot reach the page.
 ///
 /// Ruling 4: `floor` and halving are exact in IEEE-754 and identical on every
@@ -7664,14 +7745,14 @@ fn balance(items: &[Item], count: usize) -> f64 {
     let mut hi = total;
     for _ in 0..64 {
         let mid = lo + (hi - lo) / 2.0;
-        if fill_columns(items, |_| mid).len() <= count {
+        if fill(items, mid, count).1 == items.len() {
             hi = mid;
         } else {
             lo = mid;
         }
     }
     // **The bisection's answer is a hair too small and the hair is visible.**
-    // `fill_columns` keeps a line whose bottom lands on the boundary to within
+    // `fill` keeps a line whose bottom lands on the boundary to within
     // `EPSILON`, so the smallest height it *accepts* is a hair under the height
     // it then comes to -- and at that height the first column drops its last
     // line while the second still takes it. Seven lines into two columns split
@@ -7683,7 +7764,7 @@ fn balance(items: &[Item], count: usize) -> f64 {
     // and the loop is bounded rather than trusted.
     let mut height = hi;
     for _ in 0..4 {
-        let actual = tallest(items, &fill_columns(items, |_| height));
+        let actual = tallest(items, &fill(items, height, count).0);
         if actual <= height + EPSILON {
             break;
         }
@@ -7692,7 +7773,7 @@ fn balance(items: &[Item], count: usize) -> f64 {
     height
 }
 
-/// The tallest of the columns a fill produced.
+/// The tallest of the columns a fill of all of `items` produced.
 fn tallest(items: &[Item], starts: &[usize]) -> f64 {
     let mut height = 0.0f64;
     for (column, &from) in starts.iter().enumerate() {

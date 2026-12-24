@@ -6020,7 +6020,200 @@ fn a_container_higher_than_a_page_fills_the_columns_of_each() {
     assert_eq!(placed(&laid, "f"), (100.0, 0.0));
 }
 
-/// §4's balance is a **search and not a division**: five lines into two columns
+/// What is on each page of a flow two hundred points wide that has a line for each
+/// letter of `over`, then a container of two columns that holds `content`, then a line
+/// reading `z`.
+fn over_pages(
+    height: f64,
+    over: &str,
+    content: Vec<BoxNode>,
+    state: impl Fn(&mut ComputedStyle),
+) -> (Layout, Vec<String>) {
+    let mut style = multicol(Some(2), None, Some(0.0));
+    state(&mut style);
+    let mut children: Vec<BoxNode> = over.chars().map(|c| para(&c.to_string())).collect();
+    children.push(BoxNode::element(style, content));
+    children.push(para("z"));
+    let laid = run(&BoxNode::element(block(), children), 200.0, height);
+    assert!(laid.warnings.is_empty(), "{:?}", laid.warnings);
+    let pages = (0..laid.pages.len()).map(|page| page_text(&laid, page));
+    let pages = pages.collect();
+    (laid, pages)
+}
+
+fn lines_of(letters: &str) -> Vec<BoxNode> {
+    letters.chars().map(|c| para(&c.to_string())).collect()
+}
+
+/// §7 and §8.1: a container goes on over pages in columns as high as each has room for,
+/// what is left of the one that it begins on and then a page, and only those on the
+/// last are balanced. Five lines to a page here, one of them over the container.
+#[test]
+fn a_container_begins_where_it_stands_and_only_its_last_page_is_balanced() {
+    let (laid, pages) = over_pages(60.0, "T", lines_of("abcdefghij"), |_| {});
+    assert_eq!(pages, ["Tabcdefgh", "ijz"]);
+    for (line, place) in [
+        ("a", (0.0, 12.0)),
+        ("d", (0.0, 48.0)),
+        ("e", (100.0, 12.0)),
+        ("h", (100.0, 48.0)),
+        ("i", (0.0, 0.0)),
+        ("j", (100.0, 0.0)),
+        ("z", (0.0, 12.0)),
+    ] {
+        assert_eq!(placed(&laid, line), place, "{line}");
+    }
+    // Pages that are its own are full, and what fits under what is over it is balanced
+    // there, as it is on no more than one page.
+    let (laid, pages) = over_pages(30.0, "", lines_of("abcdefghijk"), |_| {});
+    assert_eq!(pages, ["abcd", "efgh", "ijk", "z"]);
+    assert_eq!(placed(&laid, "k"), (100.0, 0.0));
+    let (laid, pages) = over_pages(60.0, "TU", lines_of("abcdef"), |_| {});
+    assert_eq!(pages, ["TUabcdef", "z"]);
+    assert_eq!(placed(&laid, "d"), (100.0, 24.0));
+}
+
+/// Where there is no room for a line in each column, or for as many lines of a
+/// paragraph as are to be together, a container begins the next page, and under what
+/// is not to be parted from it.
+#[test]
+fn a_container_with_no_room_for_its_first_lines_begins_the_next_page() {
+    let (_, pages) = over_pages(30.0, "TU", lines_of("abcdef"), |_| {});
+    assert_eq!(pages, ["TU", "abcd", "efz"]);
+
+    // One line of three is alone, and two are not.
+    let words = || vec![para("aaaaaaaa bbbbbbbb cccccccc dddddddd eeeeeeee")];
+    let (_, pages) = over_pages(36.0, "TU", words(), |_| {});
+    assert_eq!(
+        pages,
+        ["TU", "aaaaaaaabbbbbbbbccccccccddddddddeeeeeeee", "z"]
+    );
+    let (_, pages) = over_pages(36.0, "T", words(), |_| {});
+    assert_eq!(pages[0], "Taaaaaaaabbbbbbbbccccccccdddddddd");
+
+    let mut heading = para("H");
+    heading.style.page_break_after = PageBreak::Avoid;
+    let mut style = multicol(Some(2), None, Some(0.0));
+    style.margin.top = px(12.0);
+    let columns = BoxNode::element(style, lines_of("abcdefgh"));
+    let children = vec![para("T"), para("U"), heading, columns];
+    let laid = run(&BoxNode::element(block(), children), 200.0, 40.0);
+    let pages: Vec<String> = (0..laid.pages.len())
+        .map(|page| page_text(&laid, page))
+        .collect();
+    assert_eq!(pages, ["TU", "Hab", "cdefgh"]);
+    assert!(laid.warnings.is_empty(), "{:?}", laid.warnings);
+}
+
+/// A container that is not to be broken is moved whole where a page holds it, and one
+/// that no page holds begins where it stands.
+#[test]
+fn a_container_that_is_not_to_be_broken_is_moved_whole() {
+    let whole = |style: &mut ComputedStyle| style.page_break_inside = PageBreakInside::Avoid;
+    let (laid, pages) = over_pages(60.0, "T", lines_of("abcdefghij"), whole);
+    assert_eq!(pages, ["T", "abcdefghij", "z"]);
+    assert_eq!(placed(&laid, "f"), (100.0, 0.0));
+    let (_, pages) = over_pages(60.0, "T", lines_of("abcdefghijkl"), whole);
+    assert_eq!(pages, ["Tabcdefgh", "ijklz"]);
+    // Its two sets of columns are one thing to keep.
+    let stated = |style: &mut ComputedStyle| {
+        whole(style);
+        style.column_fill = ColumnFill::Auto;
+        style.height = basis(24.0);
+    };
+    let (_, pages) = over_pages(60.0, "TU", lines_of("abcdefgh"), stated);
+    assert_eq!(pages, ["TU", "abcdefghz"]);
+}
+
+/// The columns of a container that states its height are filled to what each page has of
+/// that: of sixty points twenty-four are on the first page, and the rest on the next.
+#[test]
+fn a_stated_height_is_filled_from_the_page_that_it_begins_on() {
+    let (laid, pages) = over_pages(48.0, "TU", lines_of("abcdefg"), |style| {
+        style.column_fill = ColumnFill::Auto;
+        style.height = basis(60.0);
+    });
+    assert_eq!(pages, ["TUabcd", "efgz"]);
+    assert_eq!(placed(&laid, "c"), (100.0, 24.0));
+    assert_eq!(placed(&laid, "g"), (0.0, 24.0));
+    assert_eq!(placed(&laid, "z"), (0.0, 36.0));
+}
+
+/// The room that is left on a page is what the column has left there once it is cut:
+/// after a break that a box asks for, and under a table that has its header over the
+/// rows on each page.
+#[test]
+fn the_room_for_a_container_is_that_of_the_page_it_comes_to_be_on() {
+    let mut chapter = para("U");
+    chapter.style.page_break_before = PageBreak::Always;
+    let mut header = group_of(Display::TableHeaderGroup, vec![row_of(vec![cell_of("H")])]);
+    header.style.page_break_inside = PageBreakInside::Avoid;
+    let rows = "123456"
+        .chars()
+        .map(|c| row_of(vec![cell_of(&c.to_string())]));
+    let rows = group_of(Display::TableRowGroup, rows.collect());
+    let table = table_of(vec![header, rows]);
+    for (over, expected) in [
+        (vec![para("T"), chapter], ["T", "Uabcdefgh", "ij"]),
+        // The header, `5` and `6` leave two lines.
+        (vec![table], ["H1234", "56abcd", "efghij"]),
+    ] {
+        let mut children = over;
+        let style = multicol(Some(2), None, Some(0.0));
+        children.push(BoxNode::element(style, lines_of("abcdefghij")));
+        let laid = run(&BoxNode::element(block(), children), 200.0, 60.0);
+        let pages: Vec<String> = (0..laid.pages.len())
+            .map(|page| page_text(&laid, page))
+            .collect();
+        assert_eq!(pages, expected);
+        assert!(laid.warnings.is_empty(), "{:?}", laid.warnings);
+    }
+}
+
+/// Wherever on its page a container begins, however long it is and whatever number of
+/// columns it has, with a box over all of them in the middle of it or not, each of its
+/// lines is in a page, after the one before it, and no page is empty.
+#[test]
+fn a_container_is_read_whole_wherever_it_begins() {
+    let letters = "abcdefghijklmnopqr";
+    for (height, over, lines) in [24.0, 30.0, 47.0, 60.0]
+        .into_iter()
+        .flat_map(|height| (0..6).map(move |over| (height, over)))
+        .flat_map(|(height, over)| (1..=letters.len()).map(move |lines| (height, over, lines)))
+    {
+        let (over, inside) = (&"TUVWXY"[..over], &letters[..lines]);
+        for (count, avoid, spanned) in [
+            (1, false, false),
+            (2, false, false),
+            (3, false, false),
+            (2, true, false),
+            (2, false, true),
+        ] {
+            let mut content = lines_of(inside);
+            if spanned {
+                content[lines / 2].style.column_span = ColumnSpan::All;
+            }
+            let (laid, pages) = over_pages(height, over, content, |style| {
+                style.column_count = ColumnCount::Count(count);
+                if avoid {
+                    style.page_break_inside = PageBreakInside::Avoid;
+                }
+            });
+            let case = format!("{over}{inside} at {height} in {count}: {pages:?}");
+            assert_eq!(pages.concat(), format!("{over}{inside}z"), "{case}");
+            assert!(pages.iter().all(|page| !page.is_empty()), "{case}");
+            for line in pages.concat().chars() {
+                let top = placed(&laid, &line.to_string()).1;
+                assert!(
+                    (-0.001..=height - 12.0 + 0.001).contains(&top),
+                    "{line} of {case}"
+                );
+            }
+        }
+    }
+}
+
+/// §7's balance is a **search and not a division**: five lines into two columns
 /// is three and two, because thirty is the shortest height that fits.
 ///
 /// `total / count` is thirty-six halved, which is thirty — and here the two

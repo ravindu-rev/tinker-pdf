@@ -241,6 +241,15 @@ user agent's sheet does not set the property, so a table that says nothing of it
 its header on its first page. One in a cell, a column, a float or a positioned box,
 which is cut with that, has it there once whatever it says.
 
+**A multi-column container goes on over pages** (`css-multicol-1` §7 and §8.1) in
+columns as high as each page has room for: what is left of the one that it begins on,
+then a page. Each page's are read down one after another, and only the last page's are
+balanced. It begins the next page where a line has no room in each column, or as many
+lines of a paragraph as `orphans` keeps together, and what is not to be parted from it
+goes there with it. With `break-inside: avoid` it is moved whole to a page that holds
+it. One in a cell, a float, a flex item or another container's column, whose pages
+nobody knows when it is laid out, has columns no higher than a page.
+
 **Painting** (`paint`, `typeface`). An embedded face's run is shaped whole and
 written through `DocumentBuilder::glyph_run`, which states **every glyph's own
 position** — so `GPOS`'s offsets reach the page and a mark sits at its anchor

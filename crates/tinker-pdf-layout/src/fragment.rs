@@ -320,59 +320,42 @@ fn slice(band: &Abreast, from: f64, available: f64) -> (f64, bool) {
     (cut, forced)
 }
 
-/// Cuts a flow into pages.
-///
-/// `budget` is charged for what a page has again of a table ([`again`]).
-pub(crate) fn paginate(
-    flow: Flow,
-    options: &Options,
-    limits: &Limits,
-    budget: &mut Budget,
-) -> Result<Layout, Refusal> {
-    // The fragmentainer, which is the page box for a paginated flow and has no
-    // bottom at all for one that is not. **A local rather than a branch**: with
-    // an infinite height every comparison below answers the way an unpaginated
-    // flow needs it to -- nothing overflows, no cut is chosen, no band is
-    // sliced, every float finishes on the page it began on -- so there is one
-    // cutter and not two, and a rule added to it cannot be added to only one of
-    // them. See [`Options::paginate`].
-    let fragmentainer = if options.paginate {
-        options.height
-    } else {
-        f64::INFINITY
-    };
-    let mut warnings = flow.warnings.clone();
-    let mut pages: Vec<Page> = Vec::new();
-    let mut floats: Vec<FloatCursor> = vec![FloatCursor::default(); flow.floats.len()];
-    // §9.6's out-of-flow boxes get cursors of their own rather than joining the
-    // floats': they are drawn **after** every float, which is §9.9.1's painting
-    // order, and they are never pushed.
-    let mut placed: Vec<FloatCursor> = vec![FloatCursor::default(); flow.positioned.len()];
-    if flow.items.is_empty() && flow.floats.is_empty() && flow.positioned.is_empty() {
-        // A book with nothing in it is one empty page rather than none: a
-        // caller that got zero pages would have to invent one, and inventing
-        // one is where a page of the wrong size comes from.
-        pages.push(blank(options));
-        return Ok(Layout { pages, warnings });
-    }
+/// One page of the column: where it begins and ends, and what it has again of a table.
+struct Span<'a> {
+    /// Where in the column the top of the page is.
+    origin: f64,
+    /// The table that goes on to it.
+    onto: Option<&'a Repeats>,
+    /// Whether that has neither its header nor its footer on it again, what its first
+    /// row here holds being too high to stand beside them.
+    alone: bool,
+    header: Option<(&'a Repeats, &'a Again)>,
+    footer: Option<(&'a Repeats, &'a Again)>,
+    ending: Ending,
+    /// Whether anything of the column is beyond it.
+    goes_on: bool,
+}
 
-    let mut cursor = 0usize;
-    // How much of the band at `cursor` is already on an earlier page. Zero
-    // whenever `cursor` names anything else, which is every item but a band --
-    // and zero again the moment `cursor` moves, which is what keeps one `f64`
-    // enough for a whole book: only the item the cutter is standing on can be
-    // half drawn.
-    let mut drawn = 0.0f64;
-    let mut after = 0.0;
-    // Whether the table that goes on to this page has neither its header nor its
-    // footer on it again, what its first row here holds being too high to stand
-    // beside them.
+/// The page that begins with the item `cursor`, of which `drawn` is on an earlier one,
+/// and is `fragmentainer` high. The items before `seen` are known to be on it.
+///
+/// `drawn` is zero whenever `cursor` names anything but a band, and zero again the
+/// moment that moves, which is what keeps one `f64` enough for a whole book: only the
+/// item the cutter is standing on can be half drawn.
+fn span<'a>(
+    flow: &'a Flow,
+    (cursor, drawn): (usize, f64),
+    seen: usize,
+    fragmentainer: f64,
+    paginate: bool,
+    warnings: &mut Vec<(Warning, usize)>,
+) -> Span<'a> {
     let mut alone = false;
-    while cursor < flow.items.len() {
+    loop {
         let top = flow.items[cursor].y + drawn;
         // `css-tables-3` §6.2: a table that goes on to this page has its header
         // over the first of its rows here, and the column begins under that.
-        let onto = table_at(&flow, cursor).filter(|table| cursor < table.end);
+        let onto = table_at(flow, cursor).filter(|table| cursor < table.end);
         let without = onto.map(|table| table.table).filter(|_| alone);
         let has_again = move |table: &&Repeats| Some(table.table) != without;
         let header = onto
@@ -380,10 +363,9 @@ pub(crate) fn paginate(
             .and_then(|table| Some((table, table.header.as_ref()?)));
         let origin = top - header.map_or(0.0, |(_, rows)| rows.height);
         let limit = origin + fragmentainer;
-        after = limit;
         let mut forced_at = None;
         let mut overflow_at = None;
-        for index in cursor..flow.items.len() {
+        for index in seen.max(cursor)..flow.items.len() {
             // §13.3.1's forced break, which an unpaginated flow has nowhere
             // to take: RS §8.1 makes a pre-paginated document one page per
             // itemref, and a `page-break-before: always` inside one is a
@@ -391,7 +373,7 @@ pub(crate) fn paginate(
             // infinite fragmentainer above cannot express this one -- a forced
             // break is a cut nothing overflowed into -- so it is the single
             // place the flag is read.
-            if index > cursor && options.paginate {
+            if index > cursor && paginate {
                 if let ItemKind::Margin(margin) = &flow.items[index].kind {
                     if margin.forced {
                         forced_at = Some(index);
@@ -407,7 +389,7 @@ pub(crate) fn paginate(
         // A page that ends among a table's rows has the table's footer under the
         // last of them, so it ends earlier where the two do not fit.
         if let Some(stop) = forced_at.or(overflow_at) {
-            let table = table_at(&flow, stop).filter(has_again);
+            let table = table_at(flow, stop).filter(has_again);
             if let Some((table, below)) =
                 table.and_then(|table| Some((table, height(&table.footer)?)))
             {
@@ -442,7 +424,7 @@ pub(crate) fn paginate(
         let mut ending = None;
         if let Some((at, band)) = overflowing {
             // What a page has again beside a row of the table that this is one of.
-            let table = table_at(&flow, at)
+            let table = table_at(flow, at)
                 .filter(|table| at < table.body.end)
                 .filter(has_again);
             let above = table.and_then(|table| height(&table.header)).unwrap_or(0.0);
@@ -473,7 +455,7 @@ pub(crate) fn paginate(
                     // and why they are still two: a host with no table in its
                     // book must not be told that a table row overflowed.
                     warn(
-                        &mut warnings,
+                        warnings,
                         match &flow.items[at].kind {
                             ItemKind::FlexLine(_) => Warning::FlexLineTallerThanPage,
                             ItemKind::Columns(_) => Warning::ColumnTallerThanPage,
@@ -521,7 +503,7 @@ pub(crate) fn paginate(
                         end: flow.items.len(),
                         next: flow.items.len(),
                     },
-                    (None, Some(at)) => choose(&flow, cursor, at, &mut warnings),
+                    (None, Some(at)) => choose(flow, cursor, at, warnings),
                 };
                 let last = &flow.items[cut.end - 1];
                 Ending {
@@ -557,11 +539,117 @@ pub(crate) fn paginate(
         };
         // The table whose rows go on to the next page, where it has a footer that
         // is not on this one.
-        let footer = table_at(&flow, ending.end - 1)
+        let footer = table_at(flow, ending.end - 1)
             .filter(|table| ending.end <= table.body.end)
             .filter(has_again)
             .and_then(|table| Some((table, table.footer.as_ref()?)));
+        return Span {
+            origin,
+            onto,
+            alone,
+            header,
+            footer,
+            ending,
+            goes_on: forced_at.or(overflow_at).is_some(),
+        };
+    }
+}
 
+/// The page that the column has come to while it is made ([`room`]).
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Reached {
+    /// Its first item, and how much of that is on an earlier page.
+    start: (usize, f64),
+    /// One past the last item that is known to be on it.
+    seen: usize,
+}
+
+/// How much is left at `y`, where the column has come to, of the page that is there,
+/// each page being `height` high and the column cut into them as [`paginate`] will.
+///
+/// `reached` is moved on to that page, and what is known of it by then is not looked
+/// for again.
+pub(crate) fn room(flow: &Flow, y: f64, height: f64, reached: &mut Reached) -> f64 {
+    // `paginate` says what there is to say of the pages.
+    let mut unsaid = Vec::new();
+    while reached.start.0 < flow.items.len() {
+        let page = span(flow, reached.start, reached.seen, height, true, &mut unsaid);
+        if !page.goes_on {
+            reached.seen = flow.items.len();
+            return page.origin + height - y;
+        }
+        reached.start = page.ending.next;
+        reached.seen = page.ending.next.0;
+    }
+    height
+}
+
+/// How much of the page after `reached` there is for what is to come at `y`, where none
+/// of it goes on that one: over it is what is not to be parted from it.
+pub(crate) fn room_after(flow: &Flow, y: f64, height: f64, reached: Reached) -> f64 {
+    let cut = choose(flow, reached.start.0, flow.items.len(), &mut Vec::new());
+    let top = flow.items.get(cut.next).map_or(y, |item| item.y);
+    top + height - y
+}
+
+/// Cuts a flow into pages.
+///
+/// `budget` is charged for what a page has again of a table ([`again`]).
+pub(crate) fn paginate(
+    flow: Flow,
+    options: &Options,
+    limits: &Limits,
+    budget: &mut Budget,
+) -> Result<Layout, Refusal> {
+    // The fragmentainer, which is the page box for a paginated flow and has no
+    // bottom at all for one that is not. **A local rather than a branch**: with
+    // an infinite height every comparison below answers the way an unpaginated
+    // flow needs it to -- nothing overflows, no cut is chosen, no band is
+    // sliced, every float finishes on the page it began on -- so there is one
+    // cutter and not two, and a rule added to it cannot be added to only one of
+    // them. See [`Options::paginate`].
+    let fragmentainer = if options.paginate {
+        options.height
+    } else {
+        f64::INFINITY
+    };
+    let mut warnings = flow.warnings.clone();
+    let mut pages: Vec<Page> = Vec::new();
+    let mut floats: Vec<FloatCursor> = vec![FloatCursor::default(); flow.floats.len()];
+    // §9.6's out-of-flow boxes get cursors of their own rather than joining the
+    // floats': they are drawn **after** every float, which is §9.9.1's painting
+    // order, and they are never pushed.
+    let mut placed: Vec<FloatCursor> = vec![FloatCursor::default(); flow.positioned.len()];
+    if flow.items.is_empty() && flow.floats.is_empty() && flow.positioned.is_empty() {
+        // A book with nothing in it is one empty page rather than none: a
+        // caller that got zero pages would have to invent one, and inventing
+        // one is where a page of the wrong size comes from.
+        pages.push(blank(options));
+        return Ok(Layout { pages, warnings });
+    }
+
+    // The page's first item, and how much of it is on an earlier page.
+    let mut start = (0usize, 0.0f64);
+    let mut after = 0.0;
+    while start.0 < flow.items.len() {
+        let span = span(
+            &flow,
+            start,
+            start.0,
+            fragmentainer,
+            options.paginate,
+            &mut warnings,
+        );
+        after = span.origin + fragmentainer;
+        let Span {
+            origin,
+            onto,
+            alone,
+            header,
+            footer,
+            ending,
+            ..
+        } = span;
         let added = |(table, rows): (&Repeats, &Again)| Added {
             table: table.table,
             height: rows.height,
@@ -572,7 +660,7 @@ pub(crate) fn paginate(
             below: footer.map(added),
         };
         let mut built = blank(options);
-        page(&flow, cursor, ending.end, origin, cutting, &mut built);
+        page(&flow, start.0, ending.end, origin, cutting, &mut built);
         if let Some((table, rows)) = header {
             // As its rows are over the first row under them.
             let offset = rows.height - flow.items[table.body.start].y;
@@ -585,7 +673,6 @@ pub(crate) fn paginate(
         if onto.is_some_and(|table| alone || table.refused) {
             warn(&mut warnings, Warning::TableHeaderNotRepeated);
         }
-        alone = false;
         outside(
             &flow,
             &mut floats,
@@ -604,11 +691,8 @@ pub(crate) fn paginate(
         // A cut that made no progress would loop for ever. Neither `slice`
         // against a page with room on it nor `choose` returns one, and this is
         // the assertion that says so rather than the hope that says so.
-        assert!(
-            ending.next > (cursor, drawn),
-            "a page break made no progress"
-        );
-        (cursor, drawn) = ending.next;
+        assert!(ending.next > start, "a page break made no progress");
+        start = ending.next;
     }
 
     // **A float can outlive the column it was written in**, and this is the
@@ -853,9 +937,16 @@ fn choose(
     }
 }
 
-/// Whether a break at this item is permitted under a tier's rules.
+/// Whether a break at this item is permitted under a tier's rules. One past the last is
+/// a band that is still to come ([`room_after`]).
 fn permitted(flow: &Flow, index: usize, tier: Tier) -> Option<Cut> {
-    match &flow.items[index].kind {
+    let Some(item) = flow.items.get(index) else {
+        return (tier == Tier::WithoutAc).then_some(Cut {
+            end: index,
+            next: index,
+        });
+    };
+    match &item.kind {
         ItemKind::Margin(margin) => {
             let ok = match tier {
                 Tier::All => margin.allowed_by_a && margin.allowed_by_b,
