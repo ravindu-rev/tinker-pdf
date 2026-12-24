@@ -15664,3 +15664,83 @@ fn a_scrubbed_document_is_the_same_bytes_on_every_target() {
          const SCRUBBED_DOCUMENT: &str = \"{hash}\";\n"
     );
 }
+
+/// What `a_flattened_page_is_the_same_bytes_on_every_target` hashes: the saved file, recorded
+/// from the first target it runs on, which prints the line to paste, and held on every other.
+const FLATTENED_PAGE: &str = "500adc9c1d0862b8a1267ec37701b00bfb511e0fdd1c9ce762f32b9518b118b3";
+
+/// **A page that is left as one image is the same bytes on every target** (ED-36c.2), by the
+/// SHA-256 of the file it is saved in: a page that is turned and has text, a slanted stroke, a
+/// shape that is half seen through and a note, with a word redacted, drawn at a resolution that
+/// puts nothing on a whole pixel. Before it hashes, it holds the page to be one image and to
+/// look as the redacted page does, so one that does not fails rather than becoming the pin.
+#[test]
+fn a_flattened_page_is_the_same_bytes_on_every_target() {
+    use render_support::{raw_pdf, raw_stream};
+    use tinker_pdf::redact::{self, Redaction};
+    use tinker_pdf::WriteOptions;
+
+    const DPI: f64 = 100.3;
+    let content = "0.9 g 10 10 180 130 re f 0.8 0.1 0.2 RG 3 w 20 20 m 150 90 l S \
+        /Half gs 0.1 0.5 0.3 rg 60 40 m 120 45 130 100 70 110 c h f \
+        BT 0 g /F0 15.5 Tf 25 145 Td (secret) Tj ET BT /F0 12.5 Tf 25 25 Td (harbour) Tj ET";
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 170] /Rotate 90 /Contents 4 0 R \
+          /Resources << /Font << /F0 5 0 R >> /ExtGState << /Half << /ca 0.5 >> >> >> \
+          /Annots [8 0 R] >>"
+            .to_vec(),
+        raw_stream("", content.as_bytes()),
+    ];
+    objects.extend(render_support::curvy_font_objects());
+    objects.push(
+        b"<< /Type /Annot /Subtype /Square /Rect [140 110 180 135] /C [0 0 1] /IC [1 1 0] >>"
+            .to_vec(),
+    );
+    let input = raw_pdf(&objects);
+    let document = Document::open(input.clone()).expect("it opens");
+    let mut editor = document.editor();
+    let area = tinker_pdf_cos::Rect {
+        x0: 10.0,
+        y0: 141.0,
+        x1: 190.0,
+        y1: 165.0,
+    };
+    let report = redact::apply(&mut editor, 0, &[Redaction { area, mark: true }]);
+    assert_eq!(report.map(|report| report.glyphs), Some(6));
+    let look = |bytes: Vec<u8>| {
+        let document = Document::open(bytes).expect("it opens");
+        let page = document.page(0).expect("a page");
+        let drawn = page.render(&RenderOptions::at_dpi(DPI));
+        (drawn.width, drawn.height, drawn.data)
+    };
+    let redacted = look(editor.save(&WriteOptions::default()));
+    let done = redact::flatten_to_image(&document, &mut editor, &[0], DPI).expect("it is drawn");
+    let [page] = done.as_slice() else {
+        panic!("one page: {done:?}");
+    };
+    assert_eq!(
+        (page.width, page.height, page.warnings.len()),
+        (237, 279, 0)
+    );
+    let saved = editor.save(&WriteOptions::default());
+    let handed = written_support::Handed::from(saved.clone()).with_copies(editor.copies());
+    let after = written_support::rewritten("a flattened page", &input, handed);
+    let page = after.page(0).expect("a page");
+    assert_eq!((page.images().len(), page.annotations().len()), (1, 0));
+    assert_eq!(page.text().plain_text(), "");
+    assert!(
+        look(saved.clone()) == redacted,
+        "it looks as the redacted page does"
+    );
+
+    let hash = sha(&saved);
+    assert_eq!(
+        hash, FLATTENED_PAGE,
+        "the flattened page is not the bytes it was. If two targets disagree, this is a \
+         determinism bug; if what a render draws or a redaction writes changed on purpose, \
+         look at the page first, then paste:\n\n\
+         const FLATTENED_PAGE: &str = \"{hash}\";\n"
+    );
+}

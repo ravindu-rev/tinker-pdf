@@ -648,6 +648,11 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "a_scrubbed_document_is_the_same_bytes_on_every_target",
     },
+    // ED-36c.2: a redacted page that is left as one image, by the file it is saved in.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "a_flattened_page_is_the_same_bytes_on_every_target",
+    },
     // ED-22.4: two versions of one document compared, by the report as JSON and as
     // text.
     Fingerprint {

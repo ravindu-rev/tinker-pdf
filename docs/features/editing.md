@@ -4775,10 +4775,14 @@ searched for, in any place `grep` looks in (`what_a_search_finds_and_what_says_i
 `--mark` puts a mark over each of those places instead and takes nothing out, with what `--fill`,
 `--overlay` or `--code` and `--repeat` say is to stand there, and `--apply` is
 `redact::apply_marks` of the pages asked for
-(`redact_searches_marks_and_applies_as_the_facade_does`;
-`redact_writes_the_bytes_the_facade_does`, `redact_does_with_images_what_the_facade_does`,
-`areas_are_on_the_pages_they_name`, `what_is_left_is_said_with_why`); a rectangle nothing can be
-under is refused, and so is every flag it would ignore (`what_cannot_be_asked_of_it_is_refused`).
+(`redact_searches_marks_and_applies_as_the_facade_does`). `--flatten` leaves each page that it
+redacts as one image by `redact::flatten_to_image`, drawn as `render` draws it by `--dpi`,
+`--fonts` and `--metric-matching`, and names what could not be drawn of it as it is
+(`redact_flattens_as_the_facade_does`, `a_page_is_flattened_as_it_is_rendered`). What it writes
+is what the facade writes (`redact_writes_the_bytes_the_facade_does`,
+`redact_does_with_images_what_the_facade_does`, `areas_are_on_the_pages_they_name`,
+`what_is_left_is_said_with_why`); a rectangle nothing can be under is refused, and so is every
+flag it would ignore (`what_cannot_be_asked_of_it_is_refused`).
 `attachments add` is `attach`, and with
 `--replace` it is `replace_attached_file`, the type and the description left as
 they were where no flag gives another. `attachments remove` is `detach_files`,

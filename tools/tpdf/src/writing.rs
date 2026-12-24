@@ -101,6 +101,7 @@ use std::collections::HashMap;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::Path;
+use std::sync::Arc;
 
 use tinker_pdf::clean::CleanOptions;
 use tinker_pdf::content_filter::FilterError;
@@ -115,10 +116,10 @@ use tinker_pdf::write::{
 };
 use tinker_pdf::{
     BilevelCodec, ContinuousCodec, Document, DocumentBuilder, DocumentEditor, EmbeddedFile,
-    Encryption, EntryHolder, FontPolicy, ImageOutcome, ImagePolicy, ImageRecoding, JpegHuffman,
-    JpegProcess, JpegTables, Merge, MergeError, MergeOptions, Merged, NameKind, OpenOptions,
-    OutlineMode, PageForm, PathStep, Removal, Renamed, Sanitise, SaveRefusal, StampPlacement,
-    SubsetOutcome, WriteMode, WriteOptions,
+    Encryption, EntryHolder, FontPolicy, FontProvider, ImageOutcome, ImagePolicy, ImageRecoding,
+    JpegHuffman, JpegProcess, JpegTables, Merge, MergeError, MergeOptions, Merged, NameKind,
+    OpenOptions, OutlineMode, PageForm, PathStep, Removal, Renamed, Sanitise, SaveRefusal,
+    StampPlacement, SubsetOutcome, WriteMode, WriteOptions,
 };
 
 use crate::{open, prepared, read_file, Options, Reads};
@@ -1762,11 +1763,20 @@ pub(crate) fn takes_only(options: &Options, command: &str, taken: &[&str]) -> Re
 /// P` is a person who took it for the new file's password and would get a
 /// file anybody opens.
 pub(crate) fn open_input(path: &str, options: &Options) -> Result<Document, String> {
+    open_drawn(path, options, None)
+}
+
+/// [`open_input`] for a command that draws pages, with the faces of `fonts`.
+pub(crate) fn open_drawn(
+    path: &str,
+    options: &Options,
+    fonts: Option<&Arc<dyn FontProvider>>,
+) -> Result<Document, String> {
     let (doc, _) = open(
         path,
         Reads::Whole,
         options.password.as_deref(),
-        None,
+        fonts,
         options.metric_matching,
     )?;
     password_used(path, &doc, options)?;
@@ -2011,7 +2021,7 @@ pub(crate) mod tests {
 
     /// Liberation Serif, whole: the face `bundled-fonts` embeds, and the one
     /// the facade's own subsetting tests embed.
-    fn face() -> Vec<u8> {
+    pub(crate) fn face() -> Vec<u8> {
         let path = format!(
             "{}/../../crates/tinker-pdf-font/data/liberation/LiberationSerif-Regular.ttf",
             env!("CARGO_MANIFEST_DIR")

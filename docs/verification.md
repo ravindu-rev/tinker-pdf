@@ -1266,8 +1266,8 @@ so the caps are properties of inputs, not of machines.
   of its trimming to a rectangle and to boxes of the page, and of its auto-crop,
   `optimise` those of a save by each preset, with what each flag puts in the place of a
   preset's, `redact` those of its redaction in each mode, of rectangles, of what a search
-  finds and of marks, with what went and what was left, `annots flatten`,
-  `forms flatten` and `bake` those of its flattening, each with what
+  finds and of marks, and of a page left as one image, with what went and what was left,
+  `annots flatten`, `forms flatten` and `bake` those of its flattening, each with what
   stays and why, `forms fill` those of its filling, a copy, a row at a time and all rows
   in one document, `forms reset` those of its reset, `barcode` those of each symbology as
   the facade draws it, and `bookmarks set`, `labels set` and `metadata set` what each one's

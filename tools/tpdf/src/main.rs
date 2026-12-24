@@ -212,7 +212,8 @@ takes the image flags too):
                            [--text remove|none]
                            [--images remove|blank|unless-invisible|none]
                            [--line-art covered|touched|none] [--no-marks]
-                           [--leave LIST]
+                           [--leave LIST] [--flatten [--dpi D] [--fonts PATH]
+                           [--metric-matching on|off]]
   tpdf redact   <file.pdf> --out FILE --invisible-text [--page N | --pages LIST]
                            [--area X0,Y0,X1,Y1]... [--areas FILE]
                            [--search TEXT]... [--leave LIST]
@@ -224,6 +225,8 @@ takes the image flags too):
                            [--text remove|none]
                            [--images remove|blank|unless-invisible|none]
                            [--line-art covered|touched|none] [--leave LIST]
+                           [--flatten [--dpi D] [--fonts PATH]
+                           [--metric-matching on|off]]
   tpdf annots remove <file.pdf> --out FILE [--page N | --pages LIST]
                            [--number LIST] [--subtype LIST] [--all]
   tpdf annots flatten <file.pdf> --out FILE [--page N | --pages LIST]
@@ -311,7 +314,7 @@ options:
                changes marked on its pages, rather than print the report
   --raw        with --stream, before the filters rather than after; with
                --layout, each line's text in the content stream's order
-  --dpi D      resolution for render (default 150)
+  --dpi D      resolution for render and for redact --flatten (default 150)
   --jobs N     render N pages at once (default 1)
   --overprint  with render, each page drawn with overprint simulated: on its
                plates, cyan, magenta, yellow, black and each spot colorant it
@@ -792,6 +795,9 @@ redact options:
   --repeat     with --mark, the words over and over, for as long as there is room
   --apply      does what the marks of the pages ask for, whoever put them there, and
                takes the marks off
+  --flatten    makes each page that is redacted one image of what it looks like, with
+               no text, no path and no link of it left in the file: at --dpi D pixels
+               an inch (default 150), in the faces of --fonts and --metric-matching
 
 impose options:
   --n-up N     that many pages on each side of the paper, as large as fits: as
@@ -1040,11 +1046,11 @@ split left out or the scripts a sanitise removed would still be in the file.
 A signature over the original bytes does not cover the new ones.
 
 A writing command refuses a flag it would ignore rather than writing the file
-without it — `--fonts` but with `outline-text` and `trim` (faces to draw with;
-the font policy is `--font-policy`), another command's flags, or `--password`
-on an input that is not encrypted — and refuses a page `--pages` names twice,
-which `rotate` would turn twice and `stamp` stamp twice. `split` pieces may
-overlap; the same piece twice is refused.
+without it — `--fonts` but with `outline-text`, `trim` and `redact --flatten`
+(faces to draw with; the font policy is `--font-policy`), another command's
+flags, or `--password` on an input that is not encrypted — and refuses a page
+`--pages` names twice, which `rotate` would turn twice and `stamp` stamp twice.
+`split` pieces may overlap; the same piece twice is refused.
 
 `create` makes a document of the text of its pages: the operators of their
 content as they are typed, and in comments that begin with %@ what a page has
@@ -1160,7 +1166,9 @@ With `--invisible-text` it takes out the words that a page has and nobody sees, 
 the page looks as it did. Where it searched it says what still has the words, on
 another page or in the title of a section, say, and where. With `--mark` it takes out
 nothing and puts a mark over each place, which `annots list` lists and `annots remove`
-takes off; `--apply` then does what the marks of a file ask for.
+takes off; `--apply` then does what the marks of a file ask for. With `--flatten`
+each page that it redacts is one image in the end, drawn as `render` draws it: no text
+can be found on it or copied from it any more. What could not be drawn is named.
 
 `collate` puts the two sides of a stack of sheets together that a scanner read
 one side at a time: every front, and after them every back, in one file, or the

@@ -14,6 +14,10 @@
 //! viewer shows and `annots` lists and takes off again, and `--apply` does what the marks of a
 //! file ask for, whoever put them there: [`redact::apply_marks`] of each page.
 //!
+//! With `--flatten` each page that is redacted is one image of what it looks like then, and
+//! nothing else: [`redact::flatten_to_image`], once all of them are, as `render` draws them by
+//! the same flags.
+//!
 //! It saves as every writing command does (`writing`'s documentation), with
 //! [`WriteOptions::garbage_collect`] where anything is taken out: a form that was cut in a copy
 //! may have no use left,
@@ -39,13 +43,13 @@ use tinker_pdf::{
 
 use crate::grep::{place, search_options};
 use crate::writing::{
-    check, color, needs_out, only_input, open_input, pages, plural, read, rewrite, save_to,
+    check, color, needs_out, only_input, open_drawn, pages, plural, read, rewrite, save_to,
     takes_only, within, write_pages,
 };
 use crate::{finite_numbers, open, page_list, Options, Reads};
 
 /// The flags `redact` takes.
-const FLAGS: [&str; 27] = [
+const FLAGS: [&str; 31] = [
     "--out",
     "--quiet",
     "--password",
@@ -73,6 +77,10 @@ const FLAGS: [&str; 27] = [
     "--code",
     "--repeat",
     "--apply",
+    "--flatten",
+    "--dpi",
+    "--fonts",
+    "--metric-matching",
 ];
 
 /// Flags, and those that say nothing beside each: `--invisible-text` leaves all that is seen
@@ -92,6 +100,7 @@ const APART: [(&str, &[&str]); 4] = [
             "--invisible-text",
             "--leave",
             "--apply",
+            "--flatten",
         ],
     ),
     (
@@ -108,7 +117,7 @@ const APART: [(&str, &[&str]); 4] = [
 ];
 
 /// Flags, and those that only say how each is meant.
-const WITH: [(&str, &[&str]); 2] = [
+const WITH: [(&str, &[&str]); 3] = [
     (
         "--search",
         &[
@@ -121,6 +130,7 @@ const WITH: [(&str, &[&str]); 2] = [
         ],
     ),
     ("--mark", &["--fill", "--overlay", "--code", "--repeat"]),
+    ("--flatten", &["--dpi", "--fonts", "--metric-matching"]),
 ];
 
 /// What `--invisible-text` asks of the facade.
@@ -227,6 +237,8 @@ pub(crate) struct Redaction {
     words: Vec<String>,
     /// `--repeat`: over and over, for as long as there is room.
     is_repeated: bool,
+    /// `--flatten`.
+    is_flattening: bool,
 }
 
 /// What is asked for on one page.
@@ -320,6 +332,7 @@ impl Redaction {
             "--code" => self.words.push(value()?),
             "--repeat" => self.is_repeated = true,
             "--apply" => self.is_applying = true,
+            "--flatten" => self.is_flattening = true,
             _ => return Ok(false),
         }
         Ok(true)
@@ -423,7 +436,7 @@ impl Redaction {
             let page = index + 1;
             let report = report.ok_or_else(|| format!("{path}: page {page} could not be read"))?;
             if !self.is_applying || report.applied > 0 {
-                done.pages += 1;
+                done.pages.push(index);
             }
             done.add(page, report);
         }
@@ -434,7 +447,8 @@ impl Redaction {
 /// What the facade did, over all the pages it was asked for.
 #[derive(Default)]
 struct Done {
-    pages: usize,
+    /// Those it redacted.
+    pages: Vec<u32>,
     report: RedactionReport,
     /// What it could not judge, with the page.
     unjudged: Vec<String>,
@@ -473,6 +487,32 @@ impl Done {
         lines.extend(self.unjudged);
         lines
     }
+}
+
+/// Makes each of `flattened` one image of itself, as [`Options::dpi`] says. Returns how many
+/// those are, as one says it, and what could not be drawn of them.
+fn flatten(
+    doc: &Document,
+    editor: &mut DocumentEditor,
+    (path, flattened): (&str, &[u32]),
+    options: &Options,
+) -> Result<Vec<String>, String> {
+    if flattened.is_empty() {
+        return Ok(Vec::new());
+    }
+    let done = redact::flatten_to_image(doc, editor, flattened, options.dpi)
+        .map_err(|error| format!("{path}: {error}"))?;
+    let on = pages(done.len());
+    let mut lines = vec![format!(
+        "  {path}: {on} flattened at {} pixels an inch",
+        options.dpi
+    )];
+    for page in done {
+        let what = format!("  page {} could not be drawn as it is", page.page + 1);
+        let warnings = page.warnings.iter();
+        lines.extend(warnings.map(|warning| format!("{what}: {warning:?}")));
+    }
+    Ok(lines)
 }
 
 /// The places that `raw` names, with commas between.
@@ -648,6 +688,9 @@ fn go_together(options: &Options) -> Result<(), String> {
 /// With `--mark [--fill RRGGBB] [--overlay TEXT | --code CODE...] [--repeat]` in place of all
 /// of those, a mark over each rectangle and nothing taken out, and with `--apply` in place of
 /// the rectangles, what the marks of the pages ask for.
+///
+/// With `[--flatten [--dpi D] [--fonts PATH] [--metric-matching on|off]]` each page that is
+/// redacted is one image from then on.
 pub(crate) fn redact(options: &Options) -> Result<Vec<String>, String> {
     const COMMAND: &str = "redact";
     takes_only(options, COMMAND, &FLAGS)?;
@@ -655,7 +698,8 @@ pub(crate) fn redact(options: &Options) -> Result<Vec<String>, String> {
     let asked = &options.redaction;
     let out = needs_out(options, COMMAND, "FILE")?;
     let path = only_input(options, COMMAND)?;
-    let doc = open_input(path, options)?;
+    let fonts = options.font_provider()?;
+    let doc = open_drawn(path, options, fonts.as_ref())?;
     let count = doc.page_count();
     let named = write_pages(options, count, path)?;
     let mut places = asked.on_pages(&named, count, path)?;
@@ -705,7 +749,11 @@ pub(crate) fn redact(options: &Options) -> Result<Vec<String>, String> {
         lines.append(&mut unfound);
     } else {
         let done = asked.take_out(&mut editor, path, (&named, &places))?;
-        let on = pages(done.pages);
+        let on = pages(done.pages.len());
+        let flattened = match asked.is_flattening {
+            true => flatten(&doc, &mut editor, (path, &done.pages), options)?,
+            false => Vec::new(),
+        };
         lines.push(match asked.is_applying {
             true => {
                 let marks = plural(done.report.applied, "mark", "marks");
@@ -715,6 +763,7 @@ pub(crate) fn redact(options: &Options) -> Result<Vec<String>, String> {
         });
         lines.append(&mut unfound);
         lines.extend(done.said());
+        lines.extend(flattened);
     }
     lines.extend(save_to(options, &mut editor, out, write)?);
     if !asked.is_marking && !asked.needles.is_empty() {
@@ -731,11 +780,15 @@ pub(crate) fn redact(options: &Options) -> Result<Vec<String>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::writing::tests::{fixture, held, objects, reopen, scratch, write};
+    use crate::writing::tests::{face, fixture, held, objects, reopen, scratch, write};
     use crate::written_support::authored;
     use std::path::Path;
+    use std::sync::Arc;
+    use tinker_pdf::redact::FlattenedPage;
     use tinker_pdf::write::{save, SaveOptions};
-    use tinker_pdf::{DocumentBuilder, ImageData, Object, OutlineEntry};
+    use tinker_pdf::{
+        DocumentBuilder, FontProvider, ImageData, Object, OutlineEntry, RenderOptions,
+    };
 
     /// The options of `redact` given `args`.
     fn parse(args: &[&str]) -> Result<Options, String> {
@@ -1137,6 +1190,27 @@ mod tests {
                     "y",
                 ],
                 "redact --overlay takes no --code".to_string(),
+            ),
+            (
+                &[&source, "--out", &out, area[0], area[1], "--dpi", "72"],
+                "--dpi is for --flatten".to_string(),
+            ),
+            (
+                &[&source, "--out", &out, "--flatten"],
+                "redact needs --area X0,Y0,X1,Y1, --areas FILE or --search TEXT, or --apply"
+                    .to_string(),
+            ),
+            (
+                &[
+                    &source,
+                    "--out",
+                    &out,
+                    "--mark",
+                    area[0],
+                    area[1],
+                    "--flatten",
+                ],
+                "redact --mark takes no --flatten".to_string(),
             ),
             (
                 &[&source, "--out", &out, "--mark", "--leave", "all"],
@@ -1637,5 +1711,108 @@ mod tests {
         assert_eq!([text(0), text(1)], ["Zoe  and quillwort", "Of Quill"]);
         let yet = "  `Quill` is said yet: page 2, outline On Quill";
         assert_eq!(lines.last().map(String::as_str), Some(yet));
+    }
+
+    /// **`redact --flatten` leaves of each page that it redacts the image that the facade makes
+    /// of it**, byte for byte, over every fixture: after rectangles and after marks, on the page
+    /// that is named and on no other.
+    #[test]
+    fn redact_flattens_as_the_facade_does() {
+        let dir = scratch("redact-flatten");
+        let (marked, out) = (format!("{dir}/marked.pdf"), format!("{dir}/out.pdf"));
+        let written = || std::fs::read(&out).expect("the output");
+        let text = |doc: &Document, index| doc.page(index).expect("a page").text().plain_text();
+        for source in sources(&dir) {
+            let before = reopen(&source, None);
+            let last = before.page_count() - 1;
+            let page = before.page_count().to_string();
+            let place = ["--page", &page, "--area", "60,85,240,730"];
+            let flat = ["--flatten", "--dpi", "36"];
+            let is_flat = |lines: &[String], path: &str, done: &[FlattenedPage]| {
+                let mut said = vec![format!("  {path}: 1 page flattened at 36 pixels an inch")];
+                let warnings = done.iter().flat_map(|page| &page.warnings);
+                said.extend(warnings.map(|warning| {
+                    format!("  page {page} could not be drawn as it is: {warning:?}")
+                }));
+                let mut after = lines.iter().skip_while(|line| **line != said[0]);
+                assert!(
+                    said.iter().all(|line| after.next() == Some(line)),
+                    "{lines:?}"
+                );
+                held("a flattened page", (path, None), &out, None);
+                let after = reopen(&out, None);
+                for index in 0..last {
+                    assert_eq!(text(&after, index), text(&before, index), "{source}");
+                }
+                assert_eq!(text(&after, last), "", "{source}");
+                let page = after.page(last).expect("a page");
+                assert_eq!((page.images().len(), page.annotations().len()), (1, 0));
+            };
+
+            let lines = run(&[&[&source, "--out", &out][..], &place, &flat].concat());
+            let mut editor = before.editor();
+            let areas = [area([60.0, 85.0, 240.0, 730.0], true)];
+            redact::apply(&mut editor, last, &areas).expect("the page is there");
+            let done = redact::flatten_to_image(&before, &mut editor, &[last], 36.0);
+            assert!(written() == saved(&mut editor), "{source}");
+            let lines = lines.expect("it is redacted");
+            is_flat(&lines, &source, &done.expect("it is drawn"));
+
+            run(&[&[&source, "--out", &marked, "--mark"][..], &place].concat()).expect("a mark");
+            let lines = run(&[&[&marked, "--out", &out, "--apply"][..], &flat].concat());
+            let with_marks = reopen(&marked, None);
+            let mut editor = with_marks.editor();
+            for index in 0..=last {
+                let options = RedactionOptions::default();
+                redact::apply_marks(&mut editor, index, &options).expect("the page is there");
+            }
+            let done = redact::flatten_to_image(&with_marks, &mut editor, &[last], 36.0);
+            assert!(written() == saved(&mut editor), "{source}");
+            let lines = lines.expect("they are applied");
+            is_flat(&lines, &marked, &done.expect("it is drawn"));
+        }
+    }
+
+    /// A page is drawn as `render` draws it, at that resolution where none is given and in the
+    /// faces that `--fonts` names, and one that nothing was looked for on stays as it is.
+    #[test]
+    fn a_page_is_flattened_as_it_is_rendered() {
+        let dir = scratch("redact-flatten-faces");
+        let faces = write(&dir, "serif.ttf", &face());
+        let (source, out) = (drawn(&dir), format!("{dir}/out.pdf"));
+        let options = parse(&[&source, "--fonts", &faces]).expect("the flags");
+        let fonts = options.font_provider().expect("the face is read");
+        let shown = |path: &str, index: u32, dpi: f64, fonts: Option<&Arc<dyn FontProvider>>| {
+            let (doc, _) = open(path, Reads::Whole, None, fonts, true).expect("it opens");
+            let page = doc.page(index).expect("a page");
+            page.render(&RenderOptions::at_dpi(dpi)).data
+        };
+        let area = "60,85,95,95";
+        for (flags, dpi, with) in [
+            (&[][..], 150.0, None),
+            (&["--fonts", &faces, "--dpi", "72"], 72.0, fonts.as_ref()),
+        ] {
+            let redacted = format!("{dir}/redacted.pdf");
+            run(&[&source, "--out", &redacted, "--area", area]).expect("it is redacted");
+            let args = [
+                &[&source, "--out", &out, "--area", area, "--flatten"][..],
+                flags,
+            ]
+            .concat();
+            let lines = run(&args).expect("it is flattened");
+            let said = format!("  {source}: 2 pages flattened at {dpi} pixels an inch");
+            assert!(lines.contains(&said), "{lines:?}");
+            for index in [0, 1] {
+                assert!(
+                    shown(&out, index, dpi, None) == shown(&redacted, index, dpi, with),
+                    "page {index}, {flags:?}"
+                );
+            }
+        }
+        let found = ["--search", "second", "--flatten", "--dpi", "36"];
+        run(&[&[&source, "--out", &out][..], &found].concat()).expect("it is flattened");
+        let after = reopen(&out, None);
+        let texts = [0, 1].map(|index| after.page(index).expect("a page").text().plain_text());
+        assert_eq!([texts[0].trim(), &texts[1]], ["first", ""]);
     }
 }

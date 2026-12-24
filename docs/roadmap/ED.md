@@ -152,18 +152,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-29.3 | build | The journal saved beside the file with the identity of the bytes it belongs to, and reloaded only when they match. | `crates/tinker-pdf-cos/src/edit/journal.rs` (new), `crates/tinker-pdf-cos/tests/journal.rs` (new) | `a_journal_round_trips`: a saved journal reloads and undoes as before; against any other bytes it is refused by a typed error. | ED-29.2 |
 | ED-29.4 | test | A property test of random operation sequences: every sequence undone to its start saves byte-identically to the original. | `crates/tinker-pdf-cos/tests/journal.rs` (new) | `random_sequences_undo_to_the_original` runs a fixed number of proptest cases and finds no failure. | ED-29.3 |
 
-## ED-36c — A flatten-to-image redaction mode
-
-**A flatten-to-image redaction mode** that leaves no vector or text residue
-
-**Exit criterion.** the output page carries one image and no text, and its render equals the redacted render; `tpdf redact --flatten` runs it on `testdata/` fixtures
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-36c.2 | build | `tpdf redact --flatten` and a fingerprint of one flattened page. | `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/determinism.rs` | `tpdf redact --flatten` runs over `testdata/` fixtures to the facade's output; the fingerprint holds on every K-07 target. | ED-36c.1, ED-36b, K-07 |
-
 ## ED-38 — Streaming write
 
 **Streaming write**: finished pages flushed to the sink; memory proportional to the largest object
