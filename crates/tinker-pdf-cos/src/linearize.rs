@@ -437,10 +437,17 @@ impl Plan {
                 shared_run.push(num);
             }
         }
-        // The thumbnails first, page by page (F.3.10).
-        let thumbnails = pages.iter().filter_map(|page| {
-            let image = dict_of(objects, *page)?.get_ref(thumb)?.num;
-            (section.get(&image) == Some(&Section::Other)).then_some(image)
+        // The thumbnails first, page by page (F.3.10), each with the objects its
+        // page's `/Thumb` leads through to it (7.3.10).
+        let thumbnails = pages.iter().flat_map(|page| {
+            let named = dict_of(objects, *page).and_then(|page| page.get_ref(thumb));
+            std::iter::successors(named, |at| match objects.get(at.num)? {
+                Written::Object(Object::Ref(next)) => Some(*next),
+                _ => None,
+            })
+            .map(|at| at.num)
+            .take(crate::limits::MAX_RESOLVE_DEPTH as usize)
+            .filter(|num| section.get(num) == Some(&Section::Other))
         });
         for num in thumbnails.chain(objects.numbers()) {
             push(num, Section::Other, &mut order);
@@ -1796,6 +1803,59 @@ mod tests {
             objects.insert(page, Object::Dict(dict));
         }
         assert_eq!(laid(&objects), before);
+    }
+
+    /// F.3.10: the pages' thumbnails lead part 9 in the order of the pages, whatever
+    /// their numbers are, and so does one that its page names through an object that is
+    /// a reference (7.3.10), with that object.
+    #[test]
+    fn the_thumbnails_go_page_by_page_however_a_page_names_its_own() {
+        let (mut objects, trailer, names) = a_document(3, true);
+        // Each page's image, the last page's the first by its number, and what the first
+        // page's `/Thumb` leads through.
+        for (page, named, image) in [(5, 51, 42), (7, 41, 41), (9, 40, 40)] {
+            let mut dict = dict_of(&objects, page).expect("a page");
+            dict.insert(names.intern(b"Thumb"), Object::Ref(ObjRef::new(named, 0)));
+            objects.insert(page, Object::Dict(dict));
+            let mut dict = Dict::new();
+            dict.insert(names.intern(b"Of"), Object::Int(page.into()));
+            let data = b"0".to_vec();
+            objects.insert_stream(image, StreamData { dict, data });
+        }
+        objects.insert(51, Object::Ref(ObjRef::new(52, 0)));
+        objects.insert(52, Object::Ref(ObjRef::new(42, 0)));
+        // And one nothing names, which comes after them.
+        objects.insert(30, Object::Int(7));
+
+        let plan = Plan::build(&objects, &trailer, &names, None).expect("it linearizes");
+        let kinds = [
+            ("/Of 5", "the first page's"),
+            ("/Of 7", "the second page's"),
+            ("/Of 9", "the third page's"),
+            (" 0 R", "a reference"),
+            ("", "another"),
+        ];
+        let told: Vec<&str> = plan
+            .ordered
+            .iter()
+            .filter(|placed| placed.section == Section::Other)
+            .filter_map(|placed| {
+                let written = String::from_utf8_lossy(&placed.bytes);
+                let kind = kinds.iter().find(|(has, _)| written.contains(has))?;
+                Some(kind.1)
+            })
+            .collect();
+        assert_eq!(
+            told,
+            [
+                "a reference",
+                "a reference",
+                "the first page's",
+                "the second page's",
+                "the third page's",
+                "another"
+            ]
+        );
     }
 
     fn a_built_plan(page_count: usize, second_font: bool) -> Plan {
