@@ -486,6 +486,12 @@ impl ObjectSet {
         self.stated.insert(num, stated);
     }
 
+    /// Takes out every object from number `first` on.
+    pub(crate) fn drop_from(&mut self, first: u32) {
+        self.entries.split_off(&first);
+        self.copied.split_off(&first);
+    }
+
     /// Records a trailer entry for a cross-reference stream to carry.
     pub fn set_trailer_hint(&mut self, key: Name, value: Object) {
         self.trailer_hints.insert(key, value);

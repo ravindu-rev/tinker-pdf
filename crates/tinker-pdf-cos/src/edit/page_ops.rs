@@ -465,7 +465,7 @@ impl DocumentEditor {
     /// still, and it is drawn in the layers the page is.
     ///
     /// Returns the new page's reference, or `None` when the source has no such
-    /// page.
+    /// page, or something it reaches has not arrived.
     pub fn import_page(&mut self, source: &CosDocument, page: u32, index: u32) -> Option<ObjRef> {
         let _entry = self.enter("import_page");
         self.import_pages(source, &[page], index)?.pop()
@@ -479,8 +479,9 @@ impl DocumentEditor {
     /// all of them, and a link from one to another leads there.
     ///
     /// Returns the new pages' references, or `None`, having changed nothing,
-    /// when the source does not have one of the pages or `index` is past the
-    /// end of this document.
+    /// when the source does not have one of the pages, `index` is past the end of
+    /// this document, or something of the pages has not arrived
+    /// (`docs/design/streaming-open.md`, *An edit*).
     pub fn import_pages(
         &mut self,
         source: &CosDocument,
@@ -488,7 +489,10 @@ impl DocumentEditor {
         index: u32,
     ) -> Option<Vec<ObjRef>> {
         let _entry = self.enter("import_pages");
-        self.import_through(source, pages, index, &mut Grafts::default())
+        let brought = self.if_whole(source, |editor| {
+            editor.import_through(source, pages, index, &mut Grafts::default())
+        });
+        brought.ok()?
     }
 
     /// An inheritable attribute of `page`, a page or a node of the page tree,

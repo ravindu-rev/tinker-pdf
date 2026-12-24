@@ -652,13 +652,21 @@ impl DocumentEditor {
     /// closed there.
     ///
     /// Returns `None` for a page the source does not have, a degenerate crop
-    /// box, or a matrix that is not finite.
+    /// box, or a matrix that is not finite; and, having changed nothing, where
+    /// something of the pages has not arrived (`docs/design/streaming-open.md`,
+    /// *An edit*).
     pub fn import_pages_as_forms(
         &mut self,
         source: &CosDocument,
         pages: &[PageForm],
     ) -> Option<Vec<ObjRef>> {
         let _entry = self.enter("import_pages_as_forms");
+        let made = self.if_whole(source, |editor| editor.forms_of(source, pages));
+        made.ok()?
+    }
+
+    /// [`DocumentEditor::import_pages_as_forms`] of what is there of `source`.
+    fn forms_of(&mut self, source: &CosDocument, pages: &[PageForm]) -> Option<Vec<ObjRef>> {
         let places = pages.iter().map(|page| page.page);
         let read = self.pages_to_draw(source, &places.collect::<Vec<u32>>())?;
         let mut matrices = pages.iter().filter_map(|page| page.matrix);
@@ -705,13 +713,20 @@ impl DocumentEditor {
     /// what is left behind, is as [`DocumentEditor::import_pages_as_forms`] says.
     ///
     /// Returns `None` for a page the source does not have and for one whose crop
-    /// box has no area.
+    /// box has no area; and, having changed nothing, where something of the pages
+    /// has not arrived (`docs/design/streaming-open.md`, *An edit*).
     pub fn import_shown_pages(
         &mut self,
         source: &CosDocument,
         pages: &[u32],
     ) -> Option<Vec<ObjRef>> {
         let _entry = self.enter("import_shown_pages");
+        let made = self.if_whole(source, |editor| editor.shown_forms_of(source, pages));
+        made.ok()?
+    }
+
+    /// [`DocumentEditor::import_shown_pages`] of what is there of `source`.
+    fn shown_forms_of(&mut self, source: &CosDocument, pages: &[u32]) -> Option<Vec<ObjRef>> {
         let read = self.pages_to_draw(source, pages)?;
         self.hold_encrypted(source);
         let mut copies = Copies::default();

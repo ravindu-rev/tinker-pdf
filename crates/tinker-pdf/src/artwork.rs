@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder};
+use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder, ReadSince};
 use tinker_pdf_svg::scene::DEFAULT_VIEWPORT;
 use tinker_pdf_svg::{document, transform};
 
@@ -78,11 +78,13 @@ impl Artwork {
     }
 
     /// Page `index` of `document`, as large as it is shown. `None` past the
-    /// last page, and for a document still locked by its password.
+    /// last page, for a document still locked by its password, and where what
+    /// says how large it is has not arrived.
     #[must_use]
     pub fn page(document: &Document, index: u32) -> Option<Artwork> {
         document.readable().ok()?;
-        let page = pages::at(&document.inner, index)?;
+        let read = document.inner.misses().from_now();
+        let page = pages::at(&document.inner, index).filter(|_| read.is_whole())?;
         Some(Artwork {
             source: Arc::clone(&document.inner),
             page: index,
@@ -107,13 +109,19 @@ impl Artwork {
     /// Registers it with `builder` under a resource name, with the fonts, the
     /// images and everything else it is drawn with, for `PageBuilder::image`
     /// to draw at any place and size, as it draws an image of pixels
-    /// ([`DocumentBuilder::add_placed_page`]).
+    /// ([`DocumentBuilder::add_placed_page`]). Returns whether it is there, which
+    /// is not so for what the builder refuses, nor before all of it has arrived.
     ///
     /// Two pages of one document share what they are both drawn with.
     pub fn add_to(&self, builder: &mut DocumentBuilder, resource: &[u8]) -> bool {
         builder
             .add_placed_page(resource, &self.source, self.page)
             .is_some()
+    }
+
+    /// What is read of its document from here on.
+    pub(crate) fn read_from_now(&self) -> ReadSince {
+        self.source.misses().from_now()
     }
 }
 

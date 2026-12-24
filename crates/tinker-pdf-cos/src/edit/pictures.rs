@@ -117,7 +117,9 @@ impl DocumentEditor {
     ///
     /// Everything it takes is the annotation's own, and goes with its look.
     ///
-    /// Returns false, changing nothing, where that does, and for a page without an area.
+    /// Returns false, changing nothing, where that does, for a page without an area, and
+    /// where something of the page has not arrived (`docs/design/streaming-open.md`, *An
+    /// edit*).
     pub fn set_annotation_drawing(
         &mut self,
         r: ObjRef,
@@ -126,6 +128,20 @@ impl DocumentEditor {
         drawing: &PageDrawing<'_>,
     ) -> bool {
         let _entry = self.enter("set_annotation_drawing");
+        let drawn = self.if_whole(drawing.source, |editor| {
+            editor.show_drawing(r, kind, state, drawing)
+        });
+        drawn.unwrap_or(false)
+    }
+
+    /// [`DocumentEditor::set_annotation_drawing`] of what is there of its page.
+    fn show_drawing(
+        &mut self,
+        r: ObjRef,
+        kind: AppearanceKind,
+        state: Option<&[u8]>,
+        drawing: &PageDrawing<'_>,
+    ) -> bool {
         let state = state.map(|state| self.intern(state));
         let Some(bearer) = self.bearer(r, kind) else {
             return false;

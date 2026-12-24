@@ -204,7 +204,8 @@ pub enum WatermarkError {
         /// The clause of it that says so, `6.9`.
         clause: &'static str,
     },
-    /// The document as the editor has it could not be read.
+    /// The document as the editor has it could not be read, or something of the artwork
+    /// has not arrived ([`OpenError::SourceUnavailable`]).
     Unreadable(OpenError),
     /// A page could not be drawn on.
     Page,
@@ -669,8 +670,11 @@ impl Shown {
             }
             WatermarkSource::Artwork(artwork) => {
                 says.name(b"Kind", b"Artwork");
+                let read = artwork.read_from_now();
                 if !artwork.add_to(&mut builder, SHOWN) {
-                    return Err(refused(&builder));
+                    let miss = read.missed().map(OpenError::SourceUnavailable);
+                    let miss = miss.map(WatermarkError::Unreadable);
+                    return Err(miss.unwrap_or_else(|| refused(&builder)));
                 }
                 artwork.size()
             }

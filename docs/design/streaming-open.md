@@ -305,6 +305,46 @@ What a call hands back is the caller's, and holds what it read: a `Page`, a
 page's objects, a render in progress. Where a miss came while it was made, the
 document is asked for it again.
 
+### An edit
+
+A read that misses is asked again; what an edit wrote of one is in the file.
+So an edit is held to more than a read is, by the same count of misses.
+
+**What is copied out of a document is all of it or nothing.** A page brought
+into another document without the font whose bytes were on their way would be
+without it for good, and nothing in the new file would say so. Every copy runs
+in `DocumentEditor::if_whole`: it notes both documents' counts, takes a
+checkpoint where either is streamed, and where a count has moved puts the
+editor back, with the numbers it gave out, and the copy answers as it does for
+a page that is not there: `import_page`, `import_pages`, `graft_page`,
+`import_page_as_form`, `import_pages_as_forms`, `import_shown_pages` and
+`set_annotation_drawing` with nothing done, `graft` and `copy_object` with
+null. A `GraftMap` needs nothing taken back, since what it says of a copy is
+held to what the editor has. A page placed in a document that is built
+(`add_placed_page`) goes the same way: the objects written for it are the last
+there are, so they go and their numbers are given again, and an
+`ArchivalProfile` refuses no page for what was not there to be read. The
+facade's operations that copy and have an error to say it with, `overlay`,
+`impose`, a page as a watermark and the comments taken over by
+`review::migrate`, say `OpenError::SourceUnavailable` with the range.
+
+**Nor is a redaction made of a part.** What cannot be read cannot be taken
+out, and a report that names nothing would say that all was: `redact::apply`,
+`apply_marks` and `flatten_to_image`, which leaves of a page only what was
+drawn of it, change nothing where anything they read is not there.
+
+**Any other edit works from what is there**, as a read does, and a host that
+edits a document before all of it has come runs it in
+`DocumentEditor::if_arrived`, one operation or several: that is the same rule,
+with the range as its error. An operation does not do so by itself because
+most have no way to say it, a number or a `bool` being their answer, and one
+that quietly did nothing would be worse than one that did what it could.
+
+A miss on another thread meanwhile refuses an edit that had all it asked for.
+That costs asking again. A merge, a journal's file, an update and what submits
+a form need all of the document and fetch it first (*What stays whole-file,
+and says so*, below).
+
 ### What stays whole-file, and says so
 
 - **Repair.** `ScanIndex::build` is one forward pass over everything; that
@@ -407,6 +447,8 @@ nothing but what the whole file holds or null; in
 everything is read by every reader; and in
 `crates/tinker-pdf/tests/streaming_kept.rs` a page, a display list and a reader
 of its objects that a caller had from before answer as those of the whole file.
+`crates/tinker-pdf/tests/streaming_edits.rs` holds the edits the same way,
+each to being made of all of the file or not at all.
 
 ## Milestones
 

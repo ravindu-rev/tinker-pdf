@@ -96,14 +96,22 @@ pub(crate) type Missed = OnceCell<SourceMiss>;
 /// the facade.
 #[doc(hidden)]
 #[derive(Clone, Debug, Default)]
-pub struct Misses(Option<Arc<AtomicU64>>);
+pub struct Misses(Option<Arc<Missing>>);
+
+/// What [`Misses`] is a handle of.
+#[derive(Debug, Default)]
+struct Missing {
+    count: AtomicU64,
+    /// The last of them.
+    last: Mutex<Option<SourceMiss>>,
+}
 
 impl Misses {
     /// The count now, to be held against a later one.
     #[must_use]
     pub fn so_far(&self) -> u64 {
-        let count = self.0.as_ref();
-        count.map_or(0, |count| count.load(Ordering::Relaxed))
+        let missing = self.0.as_ref();
+        missing.map_or(0, |missing| missing.count.load(Ordering::Acquire))
     }
 
     /// What is read of the document from here on.
@@ -116,9 +124,11 @@ impl Misses {
     }
 
     /// One more range that did not come.
-    fn count(&self, _: &SourceMiss) {
-        if let Some(count) = &self.0 {
-            count.fetch_add(1, Ordering::Relaxed);
+    fn count(&self, miss: &SourceMiss) {
+        if let Some(missing) = &self.0 {
+            *missing.last.lock_safe() = Some(miss.clone());
+            // After the range, which whoever sees the count move finds.
+            missing.count.fetch_add(1, Ordering::Release);
         }
     }
 }
@@ -137,6 +147,15 @@ impl ReadSince {
     #[must_use]
     pub fn is_whole(&self) -> bool {
         self.misses.so_far() == self.before
+    }
+
+    /// The last range asked for since then that has not come, where one has not.
+    #[must_use]
+    pub fn missed(&self) -> Option<SourceMiss> {
+        if self.is_whole() {
+            return None;
+        }
+        self.misses.0.as_ref()?.last.lock_safe().clone()
     }
 }
 

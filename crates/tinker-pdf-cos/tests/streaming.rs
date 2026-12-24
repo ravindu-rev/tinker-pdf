@@ -1049,6 +1049,59 @@ fn nothing_is_said_of_what_has_not_arrived() {
     assert!(short >= 4, "each of the four parts was missed: {short}");
 }
 
+/// Several edits that are to be made of all the document or not at all are, whatever has not
+/// arrived: without what one of them reads the range is the answer, and the editor, its
+/// journal and the numbers it gives out are as they were; with it, all of them are made.
+#[test]
+fn edits_that_miss_are_put_back() {
+    let bytes = saved("plain", WriteOptions::default(), false);
+    let len = bytes.len() as u64;
+    let save = |editor: &DocumentEditor| editor.save(&WriteOptions::default());
+    let edit = |editor: &mut DocumentEditor| {
+        let note = editor.allocate();
+        editor.put(note, Object::Int(7));
+        let named = editor.intern(b"Note");
+        editor.update_catalog(|catalog| {
+            catalog.insert(named, Object::Ref(note));
+        }) && editor.rotate_page(7, 90)
+            && editor.delete_page(3)
+            && editor.append_content(15, b"0 0 9 9 re f")
+    };
+    let whole = CosDocument::open(bytes.clone()).expect("it opens");
+    let mut editor = DocumentEditor::new(Arc::new(whole));
+    let untouched = save(&editor);
+    assert_eq!(editor.if_arrived(edit), Ok(true));
+    let made = save(&editor);
+    assert_ne!(made, untouched);
+
+    let mut refused = 0;
+    for from in 0..len.div_ceil(CHUNK_SIZE) {
+        let hole = from * CHUNK_SIZE..((from + 1) * CHUNK_SIZE).min(len);
+        let source = Arc::new(Fed::new(bytes.clone()));
+        source.feed(0..hole.start);
+        source.feed(hole.end..len);
+        let Ok(doc) = opened(&source) else {
+            continue;
+        };
+        let mut editor = DocumentEditor::new(Arc::new(doc));
+        editor.keep_journal();
+        let done = editor.if_arrived(edit);
+        source.feed(hole.clone());
+        if let Err(miss) = &done {
+            refused += 1;
+            assert!(hole.contains(&miss.needed.start), "{hole:?}: {miss}");
+            let journal = editor.journal().expect("it is kept");
+            assert!(journal.done.is_empty(), "without {hole:?}: {journal:?}");
+            assert_eq!(save(&editor), untouched, "without {hole:?}");
+            assert_eq!(editor.if_arrived(edit), Ok(true), "once {hole:?} was fed");
+        }
+        assert_eq!(save(&editor), made, "without {hole:?}");
+        assert_eq!(editor.undo().as_deref(), Some("if_arrived"));
+        assert_eq!(save(&editor), untouched, "without {hole:?}, undone");
+    }
+    assert!(refused > 1, "{refused}");
+}
+
 /// The objects of a stream that has arrived in part are none of them known, and
 /// all of them are once it is here; what is odd about one of them is said then,
 /// and once.

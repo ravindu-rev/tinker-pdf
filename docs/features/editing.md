@@ -2604,6 +2604,21 @@ object-number counter is restored deliberately: leaving it advanced grows
 the file on every *failed* edit. [Forms](forms.md) build their all-or-nothing
 multi-field fill on this primitive.
 
+**A document that has not all come.** Over a `ByteSource` that lacks a range
+([opening](opening.md)) what is read of it is as if it were not there. What is
+copied out of a document is therefore all of it or nothing, and so is a
+redaction: a page, an object or a page's look that needs what has not come is
+not brought over, a redaction is not applied, the editor is as it was, and the
+call answers as for a page that is not there or, where it has an error for it,
+with `OpenError::SourceUnavailable` and the range. Asked again when that has
+come, it does all of it (`a_copy_is_whole_or_is_not_made`,
+`a_copy_that_is_not_made_changes_nothing`,
+`a_redaction_is_of_all_there_is_or_is_not_made`). Any other edit works from what
+is there. `if_arrived(|editor| ...)` runs one or several on the same terms and
+answers the range, `SourceMiss`, where one was missing
+(`an_edit_is_made_of_all_there_is_or_not_at_all`). It costs nothing over a
+document whose bytes are in hand.
+
 **Undoing and doing again.** `keep_journal()` has an editor keep a journal: from then on
 each public operation that changes it, the editor's or a pass of the engine's over it, is an
 entry under the name it is called by. `undo()` puts the editor back to before the last entry
@@ -4449,8 +4464,8 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `is_layer()`,
 `set_trailer_entry()`, `set_info()`,
 `view()`,
-`transaction()`, `checkpoint()`, `restore()`, `keep_journal()`, `end_journal()`,
-`limit_journal()`, `undo()`, `redo()`, `operation()`, `journal()`, `save_journal()`,
+`transaction()`, `if_arrived()`, `checkpoint()`, `restore()`, `keep_journal()`,
+`end_journal()`, `limit_journal()`, `undo()`, `redo()`, `operation()`, `journal()`, `save_journal()`,
 `resume()`, `page_refs()`, `page_count()`,
 `page_ref()`,
 `delete_page()`,

@@ -104,7 +104,8 @@ pub enum Migrated {
 pub enum MigrateError {
     /// The two versions cannot be compared.
     Compare(CompareError),
-    /// The new version as the editor has it cannot be read.
+    /// The new version as the editor has it cannot be read, or something of either has not
+    /// arrived ([`OpenError::SourceUnavailable`]).
     Unreadable(OpenError),
 }
 
@@ -113,7 +114,7 @@ impl core::fmt::Display for MigrateError {
         match self {
             MigrateError::Compare(error) => write!(f, "{error}"),
             MigrateError::Unreadable(error) => {
-                write!(f, "the new document cannot be read: {error}")
+                write!(f, "a version of the document cannot be read: {error}")
             }
         }
     }
@@ -179,6 +180,12 @@ impl std::error::Error for MigrateError {
 /// [`MigrateError`], and then nothing was changed.
 pub fn migrate(old: &Document, editor: &mut DocumentEditor) -> Result<Migration, MigrateError> {
     let _entry = editor.enter("review::migrate");
+    let migrated = editor.if_whole(old.cos(), |editor| migrated(old, editor));
+    migrated.map_err(|miss| MigrateError::Unreadable(OpenError::SourceUnavailable(miss)))?
+}
+
+/// [`migrate`] of what is there of both.
+fn migrated(old: &Document, editor: &mut DocumentEditor) -> Result<Migration, MigrateError> {
     let view = editor.view().map_err(MigrateError::Unreadable)?;
     let new = old.as_edited(view);
     both_readable(old, &new).map_err(MigrateError::Compare)?;

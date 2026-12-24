@@ -602,7 +602,10 @@ rectangle, as it draws an image of pixels. It is a form XObject (8.10), so what
 it draws stays paths and text at every size. The fonts, images and everything
 else it is drawn with are copied into the document, once for all the pages of
 one source that share them, and a page placed under two names is one form
-(`DocumentBuilder::add_placed_page`, which `add_to` calls).
+(`DocumentBuilder::add_placed_page`, which `add_to` calls). A page of a document
+opened from a source is placed whole or not at all: where something it draws has
+not come, nothing of it is written, `add_to` returns `false`, and the same call
+places it once that is there (`a_placed_page_is_whole_or_is_not_there`).
 
 - **What is placed** is the page as it is shown: within its crop box, turned as
   it is, with the appearances a viewer shows of its annotations, each where

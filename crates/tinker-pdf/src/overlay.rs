@@ -188,6 +188,16 @@ impl Overlay {
         source: &Document,
     ) -> Result<Vec<u32>, OverlayError> {
         let _entry = editor.enter("overlay::Overlay::lay");
+        let laid = editor.if_whole(source.cos(), |editor| self.laid(editor, source));
+        laid.map_err(|miss| OverlayError::Unreadable(OpenError::SourceUnavailable(miss)))?
+    }
+
+    /// [`Overlay::lay`] of what is there of `source`.
+    fn laid(
+        &self,
+        editor: &mut DocumentEditor,
+        source: &Document,
+    ) -> Result<Vec<u32>, OverlayError> {
         self.check()?;
         let view = editor.view().map_err(OverlayError::Unreadable)?;
         let (from, to) = (source.page_count(), pages::count(&view));
@@ -355,7 +365,8 @@ pub enum OverlayError {
     /// The document claims to be PDF/A, and what was to be laid on it is not
     /// allowed in one: each reason.
     Refused(Vec<ArchivalRefusal>),
-    /// The document as the editor has it could not be read.
+    /// The document as the editor has it could not be read, or something of either that a
+    /// page is laid with has not arrived ([`OpenError::SourceUnavailable`]).
     Unreadable(OpenError),
     /// A page could not be drawn on, or one that was to be laid not be read.
     Page,

@@ -826,18 +826,20 @@ struct Shown {
 /// The pages of `document` at `places`, where every one is there and shows
 /// something.
 fn shown(document: &Document, places: &[u32]) -> Result<Vec<Shown>, ImposeError> {
-    let count = document.page_count();
-    let pages = places.iter().map(|page| {
-        let page = *page;
-        let there = document.page(page);
-        let (width, height) = there.ok_or(ImposeError::NoPage { page, count })?.size();
-        let size = [width, height];
-        match is_paper(PaperSize { width, height }) {
-            true => Ok(Shown { page, size }),
-            false => Err(ImposeError::Empty { page }),
-        }
-    });
-    pages.collect()
+    if_arrived(document, || {
+        let count = document.page_count();
+        let pages = places.iter().map(|page| {
+            let page = *page;
+            let there = document.page(page);
+            let (width, height) = there.ok_or(ImposeError::NoPage { page, count })?.size();
+            let size = [width, height];
+            match is_paper(PaperSize { width, height }) {
+                true => Ok(Shown { page, size }),
+                false => Err(ImposeError::Empty { page }),
+            }
+        });
+        pages.collect()
+    })
 }
 
 /// What of a page of this size is seen where `matrix` puts it, only what is in
@@ -927,6 +929,24 @@ pub fn impose(document: &Document, sheets: &[Sheet]) -> Result<DocumentEditor, I
     if sheets.is_empty() {
         return Err(ImposeError::NoSheets);
     }
+    if_arrived(document, || imposed(document, sheets))
+}
+
+/// What `read` answers of `document`, unless something it asked for has not arrived.
+fn if_arrived<T>(
+    document: &Document,
+    read: impl FnOnce() -> Result<T, ImposeError>,
+) -> Result<T, ImposeError> {
+    let since = document.inner.misses().from_now();
+    let answer = read();
+    match since.missed() {
+        Some(miss) => Err(ImposeError::Unreadable(OpenError::SourceUnavailable(miss))),
+        None => answer,
+    }
+}
+
+/// [`impose`] of what is there of `document`.
+fn imposed(document: &Document, sheets: &[Sheet]) -> Result<DocumentEditor, ImposeError> {
     let mut builder = DocumentBuilder::new();
     let about = document.metadata();
     for (key, text) in [
@@ -1083,7 +1103,8 @@ pub enum ImposeError {
     TooMany,
     /// There are no sheets to draw.
     NoSheets,
-    /// The new document could not be read.
+    /// The new document could not be read, or something of the pages has not arrived
+    /// ([`OpenError::SourceUnavailable`]).
     Unreadable(OpenError),
 }
 

@@ -22,6 +22,7 @@ use crate::appearance::{RichTexts, StandIns};
 use crate::doc::{CosDocument, CosError};
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
+use crate::source::{ReadSince, SourceMiss};
 use crate::work::Work;
 use crate::write::{self, StreamData, Written};
 
@@ -680,6 +681,47 @@ impl DocumentEditor {
         }
     }
 
+    /// Runs `edit`, one operation or several, over a document of which something may not
+    /// have arrived ([`CosDocument::open_streaming`]), and answers what it does; or, where
+    /// it read something that had not, puts this editor back to its state before and
+    /// answers what was missing.
+    ///
+    /// What has not arrived reads as if it were not in the document, so an edit made then
+    /// is made of what was there: a page's number leaves out what another one says, and a
+    /// page that is trimmed keeps what a form of it draws beside it. Made again once that
+    /// has come, it is made of all there is. The operations that copy out of a document, and
+    /// those whose whole point is that nothing is left, see to it themselves
+    /// ([`DocumentEditor::graft`]).
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DocumentBuilder, DocumentEditor, CosDocument, SourceMiss};
+    /// # use std::sync::Arc;
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let document = CosDocument::open(builder.finish()).unwrap();
+    /// # let mut editor = DocumentEditor::new(Arc::new(document));
+    /// match editor.if_arrived(|editor| editor.rotate_page(0, 90)) {
+    ///     Ok(turned) => assert!(turned, "there is a page"),
+    ///     Err(SourceMiss { needed }) => println!("{needed:?} first, and then again"),
+    /// }
+    /// ```
+    ///
+    /// A document whose bytes are in hand has all of them, and pays nothing for this. One
+    /// that something else reads at the same time may be said to lack what only that asked
+    /// for.
+    ///
+    /// # Errors
+    ///
+    /// The range that had not arrived, or the last of several.
+    pub fn if_arrived<T>(
+        &mut self,
+        edit: impl FnOnce(&mut DocumentEditor) -> T,
+    ) -> Result<T, SourceMiss> {
+        let _entry = self.enter("if_arrived");
+        let doc = Arc::clone(&self.doc);
+        self.if_whole(&doc, edit)
+    }
+
     /// Takes this editor's state as a value, for
     /// [`DocumentEditor::restore`] to put back.
     ///
@@ -757,6 +799,35 @@ impl DocumentEditor {
         self.copies = saved.copies.clone();
         self.grafted = saved.grafted.clone();
         self.drawings = saved.drawings.clone();
+    }
+
+    /// [`DocumentEditor::if_arrived`] of an edit that copies out of `source`, which may lack
+    /// something as well as this editor's own document may (`docs/design/streaming-open.md`,
+    /// *An edit*): a page would be without the font whose bytes were on their way, for good.
+    ///
+    /// Plumbing, hidden as [`DocumentEditor::record_copy`] is and for its reason: some of
+    /// what copies is the facade's. An operation that calls this has begun already.
+    ///
+    /// # Errors
+    ///
+    /// The range, or the last of several.
+    #[doc(hidden)]
+    pub fn if_whole<T>(
+        &mut self,
+        source: &CosDocument,
+        edit: impl FnOnce(&mut DocumentEditor) -> T,
+    ) -> Result<T, SourceMiss> {
+        let read = [source, &*self.doc].map(|doc| doc.misses().from_now());
+        let is_streamed = source.is_streamed() || self.doc.is_streamed();
+        let saved = is_streamed.then(|| self.checkpoint());
+        let edited = edit(self);
+        let Some(miss) = read.iter().find_map(ReadSince::missed) else {
+            return Ok(edited);
+        };
+        if let Some(saved) = &saved {
+            self.put_back(saved);
+        }
+        Err(miss)
     }
 
     /// Reads an object, seeing this editor's changes.

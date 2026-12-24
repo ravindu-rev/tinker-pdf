@@ -95,7 +95,8 @@ impl DocumentBuilder {
     /// document that conforms to the part does.
     ///
     /// Returns `None`, registering nothing, for a page `source` does not have,
-    /// one whose crop box has no area, and one refused.
+    /// one whose crop box has no area, one refused, and one of which something has
+    /// not arrived (`docs/design/streaming-open.md`, *An edit*).
     pub fn add_placed_page(
         &mut self,
         resource: &[u8],
@@ -110,13 +111,18 @@ impl DocumentBuilder {
         let (form, size) = match made {
             Some(made) => made,
             None => {
-                let from = pages::at(source, page)?;
+                let read = source.misses().from_now();
+                let from = pages::at(source, page).filter(|_| read.is_whole())?;
                 let size = from.size();
                 if !super::is_box(&[0.0, 0.0, size.0, size.1]) {
                     return None;
                 }
                 if let Some(profile) = &self.profile {
                     let refusals = Judge::refusals(source, &from, profile, resource);
+                    // What has not arrived is no reason to refuse a page.
+                    if !read.is_whole() {
+                        return None;
+                    }
                     if !refusals.is_empty() {
                         self.refusals.extend(refusals);
                         return None;
@@ -130,7 +136,20 @@ impl DocumentBuilder {
                         pages: BTreeMap::new(),
                     },
                 };
+                let (first, layers) = (self.next, self.layers.len());
+                let knew = placed.copies.knows_layers();
                 let form = self.place(&mut placed.copies, source, &from);
+                if !read.is_whole() {
+                    // All that was written for it is from `first` on, and goes again.
+                    self.objects.drop_from(first);
+                    self.next = first;
+                    self.layers.truncate(layers);
+                    placed.copies.forget_from(first, knew);
+                    if known.is_some() {
+                        self.placed.push(placed);
+                    }
+                    return None;
+                }
                 if let Some(form) = form {
                     placed.pages.insert(page, (form, size));
                 }

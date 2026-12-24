@@ -10,10 +10,17 @@ impl DocumentEditor {
     /// `/OutputIntents` of its catalog, with the profiles they name, are the ones
     /// of `source`'s, in place of any it has.
     ///
-    /// Returns false, having changed nothing, where `source` states none.
+    /// Returns false, having changed nothing, where `source` states none, and where
+    /// something of them has not arrived.
     #[doc(hidden)]
     pub fn take_output_intents(&mut self, source: &CosDocument) -> bool {
         let _entry = self.enter("take_output_intents");
+        let taken = self.if_whole(source, |editor| editor.intents_of(source));
+        taken.unwrap_or(false)
+    }
+
+    /// [`DocumentEditor::take_output_intents`] of what is there of `source`.
+    fn intents_of(&mut self, source: &CosDocument) -> bool {
         const KEY: &[u8] = b"OutputIntents";
         let stated = source.catalog().and_then(|catalog| {
             let key = source.names_table().lookup(KEY)?;

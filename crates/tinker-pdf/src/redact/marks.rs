@@ -117,7 +117,7 @@ impl Annotation {
 
 /// Applies the marks on page `page`: what each covers is redacted as [`apply_with`] does with
 /// `options`, what it says is to stand there then is drawn over it (12.5.6.23), and the mark is
-/// gone. A page that has none stays as it is. `None` where there is no such page.
+/// gone. A page that has none stays as it is. `None` where [`apply`](super::apply) is that.
 ///
 /// A mark covers its quadrilaterals, or all of its rectangle where it has none. Over them
 /// stands the form it names (`/RO`), or else what it fills them with and what it says, once or
@@ -152,6 +152,16 @@ pub fn apply_marks(
     options: &RedactionOptions,
 ) -> Option<RedactionReport> {
     let _entry = editor.enter("redact::apply_marks");
+    let applied = editor.if_arrived(|editor| marks_applied(editor, page, options));
+    applied.ok()?
+}
+
+/// [`apply_marks`] of what is there of the document.
+fn marks_applied(
+    editor: &mut DocumentEditor,
+    page: u32,
+    options: &RedactionOptions,
+) -> Option<RedactionReport> {
     let reference = editor.page_ref(page)?;
     let Marks {
         places,

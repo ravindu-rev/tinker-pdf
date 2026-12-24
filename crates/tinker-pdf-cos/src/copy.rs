@@ -88,6 +88,21 @@ impl Copies {
         std::mem::take(&mut self.layers)
     }
 
+    /// Whether the layers the source shows have been read.
+    pub(crate) fn knows_layers(&self) -> bool {
+        self.shown.is_some()
+    }
+
+    /// Forgets every copy whose number is `first` or a later one, and what was read of the
+    /// source's layers where it did not know them before (`knew_layers`).
+    pub(crate) fn forget_from(&mut self, first: u32, knew_layers: bool) {
+        self.numbers.retain(|_, copy| copy.num < first);
+        self.layers.retain(|(layer, _)| layer.num < first);
+        if !knew_layers {
+            self.shown = None;
+        }
+    }
+
     /// `value` of `source` as `into` says it, with everything it reaches
     /// copied there.
     ///

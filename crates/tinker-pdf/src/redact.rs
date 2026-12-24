@@ -1062,6 +1062,11 @@ impl Matrix {
 /// Returns what was removed, or `None` when the page does not exist. Applying
 /// an empty list, or one that covers nothing, is a no-op that still reports
 /// success — a redaction that finds nothing is not an error.
+///
+/// `None` too, with nothing changed, for a document of which something that is to be read
+/// for this has not arrived ([`Document::open_streaming`](crate::Document::open_streaming)):
+/// what cannot be read cannot be taken out, nor said to be there yet.
+/// [`DocumentEditor::if_arrived`] tells it from the other and has the range.
 pub fn apply(
     editor: &mut DocumentEditor,
     page: u32,
@@ -1083,7 +1088,9 @@ pub fn apply_with(
         areas,
         ..Asked::default()
     };
-    apply_reading(editor, page, &asked, options, Drawers::read)
+    let applied =
+        editor.if_arrived(|editor| apply_reading(editor, page, &asked, options, Drawers::read));
+    applied.ok()?
 }
 
 /// What a page is redacted for.

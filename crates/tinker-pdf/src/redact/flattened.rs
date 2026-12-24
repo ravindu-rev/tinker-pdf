@@ -53,7 +53,8 @@ pub enum FlattenError {
     },
     /// The resolution is no number above zero.
     NoResolution,
-    /// The document as it is edited does not open.
+    /// The document as it is edited does not open, or something of the pages, or of what the
+    /// document says of them, has not arrived ([`OpenError::SourceUnavailable`]).
     Unreadable(OpenError),
 }
 
@@ -103,6 +104,17 @@ pub fn flatten_to_image(
     dpi: f64,
 ) -> Result<Vec<FlattenedPage>, FlattenError> {
     let _entry = editor.enter("redact::flatten_to_image");
+    let flattened = editor.if_arrived(|editor| flattened(document, editor, pages, dpi));
+    flattened.map_err(|miss| FlattenError::Unreadable(OpenError::SourceUnavailable(miss)))?
+}
+
+/// [`flatten_to_image`] of what is there of the document.
+fn flattened(
+    document: &Document,
+    editor: &mut DocumentEditor,
+    pages: &[u32],
+    dpi: f64,
+) -> Result<Vec<FlattenedPage>, FlattenError> {
     if !dpi.is_finite() || dpi <= 0.0 {
         return Err(FlattenError::NoResolution);
     }

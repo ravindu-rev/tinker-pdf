@@ -1119,6 +1119,14 @@ fn on_objects() -> Vec<Row> {
             });
             done.is_ok()
         }),
+        row("if_arrived", |editor, _| {
+            let done = editor.if_arrived(|editor| {
+                let own = editor.allocate();
+                editor.put(own, Object::Int(7));
+                editor.set_title("After")
+            });
+            done.is_ok()
+        }),
         row("put", |editor, _| {
             let other = also(editor, SQUARE, "<< /Contents (another) >>");
             editor.put(SQUARE, Object::Dict(other));
@@ -1685,10 +1693,11 @@ fn a_journal_holds_no_more_than_it_may() {
 /// What takes the editor to change it and is no operation: the journal's own doors, among them
 /// the restoring of a checkpoint, which is an entry only where the journal has not the state
 /// it is of; what one pass leaves for the next; and what is only asked.
-const NO_OPERATION: [&str; 15] = [
+const NO_OPERATION: [&str; 16] = [
     "count_work",
     "end_journal",
     "enter",
+    "if_whole",
     "keep_journal",
     "leave_note",
     "limit_journal",

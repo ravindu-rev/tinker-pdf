@@ -405,7 +405,8 @@ of that is remembered**: no value, table or cache entry made without the range i
 kept and no warning is given for want of it, so the next call asks the source
 again and answers as over the whole file. What a call has handed back holds what
 it read: a page that was looked up while some of it was missing is looked up
-again.
+again. What is copied out of such a document, and what is edited in it, is under
+[editing](editing.md), *A document that has not all come*.
 
 **Opening over an original and its update.** `CosDocument::open_appended`
 opens a document whose bytes are an original and the incremental section

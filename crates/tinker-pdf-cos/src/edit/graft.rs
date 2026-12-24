@@ -262,14 +262,36 @@ impl DocumentEditor {
     /// layer is there already, and stays what a copy names.
     ///
     /// Numbers are written as the source states them.
+    ///
+    /// Null, having copied nothing, where something it reaches has not arrived
+    /// (`docs/design/streaming-open.md`, *An edit*).
     pub fn graft(&mut self, map: &mut GraftMap, value: &Object) -> Object {
         let _entry = self.enter("graft");
+        let copied = self.if_grafted(map, |editor, source, grafts| {
+            let mut graft = editor.graft_from(source, grafts);
+            let rewritten = graft.rewritten(None, value);
+            let copied = editor.copy_reached(&mut graft, rewritten.as_ref().unwrap_or(value));
+            editor.list_layers(&graft.layers);
+            copied
+        });
+        copied.unwrap_or(Object::Null)
+    }
+
+    /// What `copy` answers, which copies out of `map`'s source through what `map` has made
+    /// of it, as [`DocumentEditor::if_whole`] has it. What the map says of a copy that is
+    /// taken back is held to what the editor has ([`GraftMap`]).
+    fn if_grafted<T>(
+        &mut self,
+        map: &mut GraftMap,
+        copy: impl FnOnce(&mut DocumentEditor, &CosDocument, &mut Grafts) -> T,
+    ) -> Option<T> {
         let source = Arc::clone(&map.source);
-        let mut graft = self.graft_from(&source, &mut map.grafts);
-        let rewritten = graft.rewritten(None, value);
-        let copied = self.copy_reached(&mut graft, rewritten.as_ref().unwrap_or(value));
-        self.list_layers(&graft.layers);
-        copied
+        let knew = map.grafts.shown.is_some();
+        let copied = self.if_whole(&source, |editor| copy(editor, &source, &mut map.grafts));
+        if copied.is_err() && !knew {
+            map.grafts.shown = None;
+        }
+        copied.ok()
     }
 
     /// Copies `from`, an object of `map`'s source, with everything it reaches, as
@@ -278,22 +300,25 @@ impl DocumentEditor {
     /// it before it is there.
     ///
     /// Returns false where the map has something for `from` already, and where
-    /// `from` is a page, which is imported and never copied.
+    /// `from` is a page, which is imported and never copied; and, having copied
+    /// nothing, where something it reaches has not arrived.
     ///
     /// **Plumbing, not the surface**: for the facade, whose edits name a font in the
     /// content they write before the font is made.
     #[doc(hidden)]
     pub fn graft_as(&mut self, map: &mut GraftMap, from: ObjRef, to: ObjRef) -> bool {
         let _entry = self.enter("graft_as");
-        let source = Arc::clone(&map.source);
-        let mut graft = self.graft_from(&source, &mut map.grafts);
-        if self.became(&graft, from).is_some() {
-            return false;
-        }
-        graft.awaited = Some((from.num, to));
-        self.copy_reached(&mut graft, &Object::Ref(from));
-        self.list_layers(&graft.layers);
-        graft.awaited.is_none()
+        let copied = self.if_grafted(map, |editor, source, grafts| {
+            let mut graft = editor.graft_from(source, grafts);
+            if editor.became(&graft, from).is_some() {
+                return false;
+            }
+            graft.awaited = Some((from.num, to));
+            editor.copy_reached(&mut graft, &Object::Ref(from));
+            editor.list_layers(&graft.layers);
+            graft.awaited.is_none()
+        });
+        copied.unwrap_or(false)
     }
 
     /// Copies page `page` of `map`'s source into this document at `index`, as
@@ -307,12 +332,14 @@ impl DocumentEditor {
     /// everything they reach, since an annotation belongs to one page (12.5.2).
     ///
     /// Returns the new page's reference, or `None`, having changed nothing,
-    /// when the source has no such page or `index` is past the end.
+    /// when the source has no such page, `index` is past the end, or something the
+    /// page reaches has not arrived (`docs/design/streaming-open.md`, *An edit*).
     pub fn graft_page(&mut self, map: &mut GraftMap, page: u32, index: u32) -> Option<ObjRef> {
         let _entry = self.enter("graft_page");
-        let source = Arc::clone(&map.source);
-        self.import_through(&source, &[page], index, &mut map.grafts)?
-            .pop()
+        let brought = self.if_grafted(map, |editor, source, grafts| {
+            editor.import_through(source, &[page], index, grafts)
+        });
+        brought??.pop()
     }
 
     /// Copies `object`, a value as this editor has it, with everything it
@@ -321,11 +348,17 @@ impl DocumentEditor {
     /// A reference comes back as one to the copy. Pages and layers are not
     /// copied: what `object` says of one, its copy says too.
     /// ([`DocumentEditor::import_page`] duplicates a page.)
+    ///
+    /// Null, having copied nothing, where something it reaches has not arrived.
     pub fn copy_object(&mut self, object: &Object) -> Object {
         let _entry = self.enter("copy_object");
-        let mut grafts = Grafts::default();
-        let mut graft = Graft::new(From::Editor, &mut grafts, Vec::new());
-        self.copy_reached(&mut graft, object)
+        let doc = Arc::clone(&self.doc);
+        let copied = self.if_whole(&doc, |editor| {
+            let mut grafts = Grafts::default();
+            let mut graft = Graft::new(From::Editor, &mut grafts, Vec::new());
+            editor.copy_reached(&mut graft, object)
+        });
+        copied.unwrap_or(Object::Null)
     }
 
     /// A walk that copies out of `source` through `grafts`.

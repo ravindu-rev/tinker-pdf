@@ -569,7 +569,8 @@ pub fn redraw(editor: &mut DocumentEditor, reference: ObjRef) -> Result<(), Anno
 /// [`AnnotateError::NoAnnotation`]; `/Rect` of one that has no area; and by `/AP`, a
 /// window, which has none (12.5.6.14), or a `state` that is no name
 /// ([`Fault::NotAllowed`]), and a `kind` beside the normal one where there is none and
-/// none is drawn ([`Fault::Missing`]). Then nothing was changed.
+/// none is drawn, or a page of which something has not arrived ([`Fault::Missing`]). Then
+/// nothing was changed.
 pub fn set_appearance(
     editor: &mut DocumentEditor,
     reference: ObjRef,
@@ -589,19 +590,21 @@ pub fn set_appearance(
     let state = state_name(editor, reference, state)?;
 
     let page = drawing.page();
-    let (usage, layers) = (drawing.usage(), drawing.layers());
-    let op = page.operation(None, usage, layers, drawing.magnification());
-    let layers = op.optional(&page.doc);
-    let picture = PageDrawing {
-        source: &page.doc,
-        page: &page.inner,
-        annotations: &annots::shown(&page.doc, &page.inner, &op),
-        shows: &|object| layers.shows(&page.doc, object),
-    };
-    if editor.set_annotation_drawing(reference, kind, state.as_deref(), &picture) {
-        Ok(())
-    } else {
-        Err(no_look(Fault::Missing))
+    let drawn = editor.if_whole(&page.doc, |editor| {
+        let (usage, layers) = (drawing.usage(), drawing.layers());
+        let op = page.operation(None, usage, layers, drawing.magnification());
+        let layers = op.optional(&page.doc);
+        let picture = PageDrawing {
+            source: &page.doc,
+            page: &page.inner,
+            annotations: &annots::shown(&page.doc, &page.inner, &op),
+            shows: &|object| layers.shows(&page.doc, object),
+        };
+        page.is_whole && editor.set_annotation_drawing(reference, kind, state.as_deref(), &picture)
+    });
+    match drawn {
+        Ok(true) => Ok(()),
+        _ => Err(no_look(Fault::Missing)),
     }
 }
 
