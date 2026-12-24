@@ -600,7 +600,8 @@ pub struct BoxFragment {
     pub height: f64,
     /// `background-color`.
     pub background: Color,
-    /// `border-*-width`, already zero where the style is `none`.
+    /// `border-*-width`, already zero where the style is `none`, and zero on an
+    /// edge that is not the box's own but where the page cuts it.
     pub border_width: Sides<f64>,
     /// `border-*-style`.
     pub border_style: Sides<BorderStyle>,

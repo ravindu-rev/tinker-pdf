@@ -48,7 +48,7 @@ use crate::{
     AtomicFragment, BoxFragment, ClipFragment, FrameFragment, FrameKind, Layout, Limits, Options,
     Page, Refusal, ReplacedFragment, Warning,
 };
-use tinker_pdf_css::property::LengthPercentage;
+use tinker_pdf_css::property::{LengthPercentage, Sides};
 
 /// Slack for a comparison against a page height, in points.
 ///
@@ -906,46 +906,13 @@ fn emit(
         // one, or is cut inside its last.
         let cut_top = from > head || box_top > head_y;
         let cut_bottom = to < block.last || box_bottom < tail.y + tail.height;
-        frame_box(block, box_top + offset, box_bottom - box_top, out);
-        if block.clip.any() {
-            clip(
-                block,
-                box_top + offset + block.dy,
-                (box_bottom - box_top).max(0.0),
-                (cut_top, cut_bottom),
-                out,
-            );
-        }
-        if block.painted {
-            let height = (box_bottom - box_top).max(0.0);
-            out.boxes.push(BoxFragment {
-                x: block.x,
-                // CSS 2.2 §9.4.3's offset, which the flow deliberately does not
-                // carry: a relatively positioned box keeps its place in the
-                // column and only its ink moves.
-                y: box_top + offset + block.dy,
-                width: block.width,
-                height,
-                background: block.background,
-                border_width: block.border_width,
-                border_style: block.border_style,
-                border_color: block.border_color,
-                radius: corner_radii(
-                    block.paint.as_deref(),
-                    block.width,
-                    height,
-                    cut_top,
-                    cut_bottom,
-                ),
-                outline: block.paint.as_ref().and_then(|paint| paint.outline),
-                image: block.paint.as_ref().and_then(|paint| paint.image.clone()),
-                shadows: block
-                    .paint
-                    .as_ref()
-                    .map_or_else(Vec::new, |paint| paint.shadows.clone()),
-                anchor: block.anchor,
-            });
-        }
+        draw_box(
+            block,
+            box_top + offset,
+            box_bottom - box_top,
+            (cut_top, cut_bottom),
+            out,
+        );
         // The picture, once, on the page its box **begins** on. `from == head`
         // is that condition: a box cut across a page boundary has a fragment on
         // each page, and a picture drawn once per fragment would be drawn twice
@@ -989,6 +956,54 @@ fn emit(
 /// clip.
 fn draws(block: &BlockRecord) -> bool {
     block.painted || block.replaced.is_some() || block.clip.any()
+}
+
+/// Draws what a page has of one box, its border box there `height` high from
+/// `top` down: its background and borders, and the clip of what is in it.
+///
+/// `cut` says which of its two edges, the upper and the lower, are not the box's
+/// own but where a page, or the cut through a band, goes through it. It has no
+/// border there and no round corner: `css-break-3` §5.4's `slice`, the initial
+/// value of `box-decoration-break`, draws the box as if nothing broke it and
+/// cuts it then.
+fn draw_box(block: &BlockRecord, top: f64, height: f64, cut: (bool, bool), out: &mut Page) {
+    frame_box(block, top, height, out);
+    // CSS 2.2 §9.4.3's offset, which the flow deliberately does not carry: a
+    // relatively positioned box keeps its place in the column and only its ink
+    // moves.
+    let y = top + block.dy;
+    let height = height.max(0.0);
+    let border_width = Sides {
+        top: if cut.0 { 0.0 } else { block.border_width.top },
+        bottom: if cut.1 {
+            0.0
+        } else {
+            block.border_width.bottom
+        },
+        ..block.border_width
+    };
+    if block.clip.any() {
+        clip(block, (y, height), &border_width, cut, out);
+    }
+    if !block.painted {
+        return;
+    }
+    let paint = block.paint.as_deref();
+    out.boxes.push(BoxFragment {
+        x: block.x,
+        y,
+        width: block.width,
+        height,
+        background: block.background,
+        border_width,
+        border_style: block.border_style,
+        border_color: block.border_color,
+        radius: corner_radii(paint, block.width, height, cut.0, cut.1),
+        outline: paint.and_then(|paint| paint.outline),
+        image: paint.and_then(|paint| paint.image.clone()),
+        shadows: paint.map_or_else(Vec::new, |paint| paint.shadows.clone()),
+        anchor: block.anchor,
+    });
 }
 
 /// Lists the border box of `block` on this page, its top at `y` but for its
@@ -1073,24 +1088,21 @@ fn atomic_on(placed: &crate::flow::InlineBox, baseline: f64) -> AtomicFragment {
 
 /// One clipping box's fragment on this page, as its padding box.
 ///
-/// `top` and `height` are the **border box's** on this page; the border is
-/// taken off each edge the fragment really has, and an edge a page boundary
-/// cut is left where the cut put it, since the page clips that edge already.
-/// An axis the box does not clip is unbounded, for [`crate::ClipFragment`]'s
-/// reason.
+/// `top` and `height` are the **border box's** on this page, and `border` what
+/// it has of a border there, which is taken off: an edge a page boundary cut has
+/// none and is left where the cut put it, since the page clips that edge
+/// already. An axis the box does not clip is unbounded, for
+/// [`crate::ClipFragment`]'s reason.
 fn clip(
     block: &BlockRecord,
-    top: f64,
-    height: f64,
+    (top, height): (f64, f64),
+    border: &Sides<f64>,
     (cut_top, cut_bottom): (bool, bool),
     out: &mut Page,
 ) {
     let Some(anchor) = block.anchor else {
         return;
     };
-    let border = &block.border_width;
-    let inset_top = if cut_top { 0.0 } else { border.top };
-    let inset_bottom = if cut_bottom { 0.0 } else { border.bottom };
     let (x, width) = if block.clip.x {
         (
             block.x + border.left,
@@ -1101,8 +1113,8 @@ fn clip(
     };
     let (y, tall) = if block.clip.y {
         (
-            top + inset_top,
-            (height - inset_top - inset_bottom).max(0.0),
+            top + border.top,
+            (height - border.top - border.bottom).max(0.0),
         )
     } else {
         (f64::NEG_INFINITY, f64::INFINITY)
@@ -1121,10 +1133,10 @@ fn clip(
             ((h - across).max(0.0), (v - down).max(0.0))
         };
         [
-            less(outer[0], border.left, inset_top),
-            less(outer[1], border.right, inset_top),
-            less(outer[2], border.right, inset_bottom),
-            less(outer[3], border.left, inset_bottom),
+            less(outer[0], border.left, border.top),
+            less(outer[1], border.right, border.top),
+            less(outer[2], border.right, border.bottom),
+            less(outer[3], border.left, border.bottom),
         ]
     } else {
         [(0.0, 0.0); 4]
@@ -1229,43 +1241,13 @@ fn draw_band(band: &Abreast, offset: f64, window: Slice, outer: Within, out: &mu
         }
         let cut_top = box_top > band.items[head].y;
         let cut_bottom = box_bottom < tail.y + tail.height;
-        frame_box(block, box_top + offset, box_bottom - box_top, out);
-        if block.clip.any() {
-            clip(
-                block,
-                box_top + offset + block.dy,
-                (box_bottom - box_top).max(0.0),
-                (cut_top, cut_bottom),
-                out,
-            );
-        }
-        if block.painted {
-            let height = (box_bottom - box_top).max(0.0);
-            out.boxes.push(BoxFragment {
-                x: block.x,
-                y: box_top + offset + block.dy,
-                width: block.width,
-                height,
-                background: block.background,
-                border_width: block.border_width,
-                border_style: block.border_style,
-                border_color: block.border_color,
-                radius: corner_radii(
-                    block.paint.as_deref(),
-                    block.width,
-                    height,
-                    cut_top,
-                    cut_bottom,
-                ),
-                outline: block.paint.as_ref().and_then(|paint| paint.outline),
-                image: block.paint.as_ref().and_then(|paint| paint.image.clone()),
-                shadows: block
-                    .paint
-                    .as_ref()
-                    .map_or_else(Vec::new, |paint| paint.shadows.clone()),
-                anchor: block.anchor,
-            });
-        }
+        draw_box(
+            block,
+            box_top + offset,
+            box_bottom - box_top,
+            (cut_top, cut_bottom),
+            out,
+        );
         // A picture inside a band — a table cell, a flex item, a column — on
         // the page the band's own top is on, which is `window.from`'s job: a
         // band cut across pages has its own window and a box above it is not on

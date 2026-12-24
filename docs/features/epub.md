@@ -904,8 +904,9 @@ percentages of the border box's width and vertical ones of its height, §5.5's
 one factor scaling all four corners when two on a side would overlap, the
 padding edge's radii the border edge's less the border width (§5.3), and each
 side's colour filled between the two shapes inside a clip from the outer
-corner to the inner one. A box cut by a page boundary rounds only its real
-ends — `box-decoration-break: slice` — though its percentages resolve against
+corner to the inner one. A box cut by a page boundary has its borders and its
+round corners only at its real ends — `box-decoration-break: slice` — though
+the corners' percentages resolve against
 the fragment, and so does §5.5's overlap factor: a short last slice of a box
 with large radii has its corners scaled to the slice's height, horizontal
 radii included, where `css-break-3` §5.4 would cut the unbroken box's

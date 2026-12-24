@@ -4703,6 +4703,43 @@ fn a_cut_band_paints_one_row_fragment_per_page() {
     );
 }
 
+/// **A box has its borders where it begins and where it ends**, and none where a
+/// page cuts it (`css-break-3` §5.4's `slice`): one in the column, cut between
+/// its lines, and the cell of a row that is cut through.
+///
+/// Five lines of twelve points between two borders of two, on pages of thirty:
+/// two lines, two and one.
+#[test]
+fn a_box_a_page_cuts_has_no_border_at_the_cut() {
+    let bordered = |display: Display| {
+        let mut style = styled(display);
+        style.border_width = Sides::all(2.0);
+        style.border_style = Sides::all(BorderStyle::Solid);
+        style.orphans = 1;
+        style.widows = 1;
+        style
+    };
+    let of = |display: Display| BoxNode::element(bordered(display), vec![text("a b c d e")]);
+    let in_a_row = table_of(vec![row_of(vec![of(Display::TableCell)])]);
+    for (tree, width) in [(of(Display::Block), 14.0), (in_a_row, 14.0)] {
+        let laid = run(&tree, width, 30.0);
+        let fragments: Vec<(f64, f64, f64)> = laid
+            .pages
+            .iter()
+            .flat_map(|page| &page.boxes)
+            .map(|fragment| {
+                let border = fragment.border_width;
+                assert_eq!((border.left, border.right), (2.0, 2.0));
+                (border.top, border.bottom, fragment.height)
+            })
+            .collect();
+        assert_eq!(
+            fragments,
+            [(2.0, 0.0, 26.0), (0.0, 0.0, 24.0), (0.0, 2.0, 14.0)]
+        );
+    }
+}
+
 /// The narrowed warning: what overflows a page now is one box **inside** a
 /// band that is itself taller than a page, which no cut can avoid.
 ///
