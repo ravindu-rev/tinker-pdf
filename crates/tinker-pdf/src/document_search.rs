@@ -45,13 +45,13 @@
 //!
 //! A document's text is read as stretches in a fixed order: its pages, its
 //! annotations, its form fields, its outline and its attachments, each but
-//! the first a list of strings read through what the facade lists. A
-//! stretch's reader reads each string as a page of one block, its lines split
-//! at line ends and each character a glyph of its own, so the same joins,
-//! folding and matching read it; a boundary stands between two strings, each
-//! its own run.
+//! the first a list of strings. A stretch's reader reads each string as a page
+//! of one block, its lines split at line ends and each character a glyph of
+//! its own, so the same joins, folding and matching read it; a boundary stands
+//! between two strings, each its own run.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::mem::size_of;
 use std::ops::Range;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -60,9 +60,13 @@ use tinker_pdf_content::{
     hyphen_join, is_word, word_boundaries, Needle, Quad, SearchOptions, TextBlock, TextChar,
     TextLine, TextPage, WritingMode,
 };
-use tinker_pdf_cos::{FieldKind, FieldValue, ObjRef, OutlineItem};
+use tinker_pdf_cos::resolve::Looked;
+use tinker_pdf_cos::{
+    decode_text_string, CosDocument, Dict, FieldKind, FieldValue, Name, ObjRef, OutlineItem,
+};
 
-use crate::annotations::RichText;
+use crate::annotations::{kind_of, rect_of, rich_stream, AnnotationKind, Annots};
+use crate::copies::Copies;
 use crate::rich_text::plain_text;
 use crate::{Document, DocumentError, Stats, TextOptions};
 
@@ -255,13 +259,13 @@ pub enum HitPlace {
     /// for a hit that crosses a page break.
     Pages(Vec<PageQuads>),
     /// In an annotation's text: the page's annotation `index`, in `/Annots`
-    /// order as [`crate::Page::annotations`] lists it, with its `/Rect`.
+    /// order as [`crate::Page::annotations_from`] counts them, with its `/Rect`.
     Annotation {
         /// The page, zero-based.
         page: u32,
-        /// The annotation's index in the page's listing.
+        /// The annotation's index in the page's `/Annots`.
         index: usize,
-        /// Its `/Rect`, as the listing reads it.
+        /// Its `/Rect`, as the page's listing reads it.
         rect: (f64, f64, f64, f64),
         /// Which of its strings.
         text: AnnotationText,
@@ -377,17 +381,18 @@ impl SearchPosition {
 }
 
 /// Something a [`DocumentSearch`] reached and could not read (ruling 10): a
-/// document not searched is named, never counted as having no hit.
+/// document not searched, or not all of it, is named, never counted as having
+/// no hit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unsearched {
-    /// The attachments the unread document is filed under, outermost first;
-    /// empty for the document searched.
+    /// The attachments the document is filed under, outermost first; empty for
+    /// the document searched.
     pub attachment_path: Vec<String>,
     /// Why it was not read.
     pub reason: UnsearchedReason,
 }
 
-/// Why a document was not searched.
+/// Why a document, or some of it, was not searched.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum UnsearchedReason {
@@ -405,6 +410,14 @@ pub enum UnsearchedReason {
     /// An attachment with no stream, a stream that does not decode, or bytes
     /// that begin as a PDF and that `Document::open` refuses.
     Unreadable,
+    /// Its annotations are not searched from page `from` on, counted from zero:
+    /// with those of that page they say more than the 256 MiB that a search
+    /// reads of a document's annotations. A text that many of them have counts
+    /// for each. The rest of the document is searched.
+    Annotations {
+        /// The first page whose annotations are not searched.
+        from: u32,
+    },
 }
 
 /// A search of a whole document: a cursor through its hits, in the order the
@@ -438,6 +451,8 @@ pub struct DocumentSearch {
     readers: [Option<Reader>; STRETCHES],
     /// Whether each stretch's reader has been built.
     built: [bool; STRETCHES],
+    /// How many bytes are read of what the document's annotations say.
+    most: usize,
     /// The attached documents, listed when the cursor first reaches them.
     attached: Option<Attached>,
     /// The cursor's position.
@@ -445,8 +460,11 @@ pub struct DocumentSearch {
     /// The scan `next` continues, and its stretch, while the position is
     /// where it left it.
     stream: Option<(usize, Stream)>,
-    /// Hits the scan decided that `next` has not returned.
-    pending: VecDeque<SearchHit>,
+    /// Hits the scan decided that `next` has not returned, each with its
+    /// stretch. What is said of where a hit is, such as the titles over it, may
+    /// be long and the same for every hit of a line: it is written for the one
+    /// that is returned.
+    pending: VecDeque<(usize, RawHit)>,
     /// What the search could not read.
     unsearched: Vec<Unsearched>,
 }
@@ -516,6 +534,7 @@ impl DocumentSearch {
             read,
             readers: Default::default(),
             built: [false; STRETCHES],
+            most: MOST_SAID,
             attached: None,
             position: Spot::START,
             stream: None,
@@ -579,8 +598,9 @@ impl DocumentSearch {
 
     /// What the search reached and could not read, each once however often
     /// the cursor passed it: the document searched where no password has
-    /// opened it, and each attachment it reached and did not search, with
-    /// the attachment path it sits under.
+    /// opened it, each attachment it reached and did not search, and the
+    /// annotations of a document past what it reads of them, with the
+    /// attachment path they sit under.
     #[must_use]
     pub fn unsearched(&self) -> &[Unsearched] {
         &self.unsearched
@@ -596,14 +616,14 @@ impl DocumentSearch {
                 *built = true;
             }
             let sources = &self.options.sources;
+            let mut unread = None;
             let reader = match stretch {
                 0 if sources.pages => Some(Reader::pages(&self.doc, &self.options, needle)),
-                1 if sources.annotations => Some(Reader::items(
-                    &self.doc,
-                    &self.options,
-                    needle,
-                    annotation_items(&self.doc),
-                )),
+                1 if sources.annotations => {
+                    let (items, from) = annotation_items(&self.doc, self.most);
+                    unread = from.map(|from| UnsearchedReason::Annotations { from });
+                    Some(Reader::items(&self.doc, &self.options, needle, items))
+                }
                 2 if sources.form_fields => Some(Reader::items(
                     &self.doc,
                     &self.options,
@@ -627,6 +647,11 @@ impl DocumentSearch {
             if let Some(slot) = self.readers.get_mut(stretch) {
                 *slot = reader;
             }
+            let unread = unread.map(|reason| Unsearched {
+                attachment_path: self.path.clone(),
+                reason,
+            });
+            merge(&mut self.unsearched, unread);
         }
         self.readers.get_mut(stretch)?.as_mut()
     }
@@ -661,20 +686,18 @@ impl DocumentSearch {
             };
         }
         loop {
-            while let Some(hit) = self.pending.pop_front() {
-                if hit.start.0 >= *from {
-                    return Some(hit);
+            while let Some((stretch, raw)) = self.pending.pop_front() {
+                if joined(stretch, raw.start.clone()) >= *from {
+                    let reader = self.readers.get(stretch)?.as_ref()?;
+                    return Some(reader.hit(stretch, raw, self.path.clone()));
                 }
             }
             let (stretch, mut stream) = self.stream.take()?;
-            let path = self.path.clone();
             let reader = self.readers.get_mut(stretch).and_then(Option::as_mut)?;
             let mut decided = VecDeque::new();
             let more = stream.pump(reader, &mut decided);
-            for raw in decided {
-                self.pending
-                    .push_back(reader.hit(stretch, raw, path.clone()));
-            }
+            let decided = decided.into_iter().map(|raw| (stretch, raw));
+            self.pending.extend(decided);
             self.stream = if more {
                 Some((stretch, stream))
             } else {
@@ -1065,12 +1088,12 @@ impl Stretch {
 
 /// One string a source beside the page text holds, and where it is.
 struct Item {
-    text: String,
+    text: Arc<str>,
     place: ItemPlace,
 }
 
-/// Where an [`Item`] is: a [`HitPlace`] but for the range a hit covers.
-#[derive(Clone)]
+/// Where an [`Item`] is: a [`HitPlace`] but for the range a hit covers, and for
+/// what other items of the list say as well.
 enum ItemPlace {
     Annotation {
         page: u32,
@@ -1079,53 +1102,159 @@ enum ItemPlace {
         text: AnnotationText,
     },
     FormField {
-        name: String,
-        widgets: Vec<ObjRef>,
+        /// The field's name and its widgets.
+        field: Arc<(String, Vec<ObjRef>)>,
         value: usize,
     },
     Outline {
-        path: Vec<usize>,
-        titles: Vec<String>,
+        /// The entry's index among its siblings.
+        index: usize,
+        /// The item of the entry it is under, which is before it in the list.
+        above: Option<usize>,
     },
     Attachment {
-        name: String,
+        name: Arc<str>,
         text: AttachmentText,
     },
 }
 
-impl ItemPlace {
-    /// The place of a hit covering `range` of the item's string.
-    fn with(self, range: Range<usize>) -> HitPlace {
-        match self {
+impl Item {
+    /// The place of a hit that covers `range` of the string, the item being one
+    /// of `items`.
+    fn hit(&self, items: &[Item], range: Range<usize>) -> HitPlace {
+        match &self.place {
             ItemPlace::Annotation {
                 page,
                 index,
                 rect,
                 text,
             } => HitPlace::Annotation {
-                page,
-                index,
-                rect,
-                text,
+                page: *page,
+                index: *index,
+                rect: *rect,
+                text: *text,
                 range,
             },
-            ItemPlace::FormField {
-                name,
-                widgets,
-                value,
-            } => HitPlace::FormField {
-                name,
-                widgets,
-                value,
+            ItemPlace::FormField { field, value } => HitPlace::FormField {
+                name: field.0.clone(),
+                widgets: field.1.clone(),
+                value: *value,
                 range,
             },
-            ItemPlace::Outline { path, titles } => HitPlace::Outline {
-                path,
-                titles,
+            ItemPlace::Outline { .. } => {
+                let (mut path, mut titles) = (Vec::new(), Vec::new());
+                let mut at = Some(self);
+                while let Some(item) = at {
+                    let ItemPlace::Outline { index, above } = &item.place else {
+                        break;
+                    };
+                    path.push(*index);
+                    titles.push(String::from(&*item.text));
+                    at = above.and_then(|above| items.get(above));
+                }
+                path.reverse();
+                titles.reverse();
+                HitPlace::Outline {
+                    path,
+                    titles,
+                    range,
+                }
+            }
+            ItemPlace::Attachment { name, text } => HitPlace::Attachment {
+                name: String::from(&**name),
+                text: *text,
                 range,
             },
-            ItemPlace::Attachment { name, text } => HitPlace::Attachment { name, text, range },
         }
+    }
+}
+
+/// How many bytes a search reads of what a document's annotations say. Any
+/// number of pages may list one annotation, and any number of annotations have
+/// one text: a text counts each time that it is said, with the [`Item`] that it
+/// makes.
+const MOST_SAID: usize = 256 << 20;
+
+/// The annotations' strings, as [`annotation_items`] reads them.
+struct Said<'d> {
+    doc: &'d CosDocument,
+    copies: Copies,
+    /// What the streams of rich text read so far say, each decoded once.
+    streams: HashMap<ObjRef, Arc<str>>,
+    items: Vec<Item>,
+}
+
+impl Said<'_> {
+    /// Adds what the annotations say that page `page`, which `reference`
+    /// names, lists, and is whether [`MOST_SAID`] did for all of it.
+    fn page(&mut self, page: u32, reference: ObjRef) -> bool {
+        let list = Annots::of(self.doc, reference);
+        for (index, entry) in list.entries().iter().enumerate() {
+            let entry = Looked::at(self.doc, entry);
+            let annotation = entry.as_dict();
+            // What is gone through is paid for as what is copied is.
+            let keys = annotation.map_or(1, Dict::len);
+            self.copies.charge(keys.saturating_mul(size_of::<Name>()));
+            if let Some(annotation) = annotation {
+                self.annotation(page, index, annotation);
+            }
+            if self.copies.refused() > 0 {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Adds what `annotation` says, which is entry `index` of the list of page
+    /// `page`.
+    fn annotation(&mut self, page: u32, index: usize, annotation: &Dict) {
+        let kind = kind_of(self.doc, annotation);
+        if kind == AnnotationKind::Popup {
+            return;
+        }
+        let mut says = vec![(AnnotationText::Contents, self.text(annotation, b"Contents"))];
+        if kind.is_markup() {
+            says.extend([
+                (AnnotationText::RichText, self.rich_text(annotation)),
+                (AnnotationText::Subject, self.text(annotation, b"Subj")),
+                (AnnotationText::Author, self.text(annotation, b"T")),
+            ]);
+        }
+        let rect = rect_of(self.doc, annotation);
+        for (text, string) in says {
+            let Some(string) = string.filter(|_| self.copies.charge(size_of::<Item>())) else {
+                continue;
+            };
+            self.items.push(Item {
+                text: string,
+                place: ItemPlace::Annotation {
+                    page,
+                    index,
+                    rect,
+                    text,
+                },
+            });
+        }
+    }
+
+    fn text(&mut self, annotation: &Dict, key: &[u8]) -> Option<Arc<str>> {
+        self.copies.text(self.doc, annotation, key).map(Arc::from)
+    }
+
+    /// The text of `/RC`.
+    fn rich_text(&mut self, annotation: &Dict) -> Option<Arc<str>> {
+        let Some(stream) = rich_stream(self.doc, annotation) else {
+            let markup = self.copies.text(self.doc, annotation, b"RC")?;
+            return Some(plain_text(&markup).into());
+        };
+        if let Some(says) = self.streams.get(&stream) {
+            return Some(Arc::clone(says));
+        }
+        let markup = self.doc.stream_decoded(stream).unwrap_or_default();
+        self.copies.charge(markup.len()).then_some(())?;
+        let says: Arc<str> = plain_text(&decode_text_string(&markup)).into();
+        self.streams.insert(stream, Arc::clone(&says));
+        Some(says)
     }
 }
 
@@ -1134,50 +1263,25 @@ impl ItemPlace {
 /// markup annotation, its `/T`. A pop-up's text is its parent's, read there,
 /// so a pop-up is passed over; a widget's `/T` is its field's partial name,
 /// which no source searches.
-fn annotation_items(doc: &Document) -> Vec<Item> {
-    let mut items = Vec::new();
-    for index in 0..doc.page_count() {
-        let Some(page) = doc.page(index) else {
-            continue;
-        };
-        for (at, annotation) in page.annotations().into_iter().enumerate() {
-            if annotation.kind == crate::AnnotationKind::Popup {
-                continue;
-            }
-            let rich = annotation.rich_text.as_ref().map(|rich| match rich {
-                RichText::Text(markup) => plain_text(markup),
-                RichText::Stream(stream) => doc
-                    .cos()
-                    .stream_decoded(*stream)
-                    .map(|bytes| plain_text(&tinker_pdf_cos::decode_text_string(&bytes)))
-                    .unwrap_or_default(),
-            });
-            let author = annotation
-                .kind
-                .is_markup()
-                .then(|| annotation.title.clone())
-                .flatten();
-            for (text, string) in [
-                (AnnotationText::Contents, annotation.contents.clone()),
-                (AnnotationText::RichText, rich),
-                (AnnotationText::Subject, annotation.subject.clone()),
-                (AnnotationText::Author, author),
-            ] {
-                if let Some(string) = string {
-                    items.push(Item {
-                        text: string,
-                        place: ItemPlace::Annotation {
-                            page: index,
-                            index: at,
-                            rect: annotation.rect,
-                            text,
-                        },
-                    });
-                }
-            }
+///
+/// They are read to `most` bytes, a page whole or not at all: with them is the
+/// first page whose annotations were not read, where there is one.
+fn annotation_items(doc: &Document, most: usize) -> (Vec<Item>, Option<u32>) {
+    let doc = doc.cos();
+    let mut said = Said {
+        doc,
+        copies: Copies::new(most),
+        streams: HashMap::new(),
+        items: Vec::new(),
+    };
+    for (page, reference) in (0..).zip(tinker_pdf_cos::pages::references(doc)) {
+        let before = said.items.len();
+        if !said.page(page, reference) {
+            said.items.truncate(before);
+            return (said.items, Some(page));
         }
     }
-    items
+    (said.items, None)
 }
 
 /// The form fields' values, in `Document::form_fields` order: a field's text
@@ -1192,17 +1296,17 @@ fn field_items(doc: &Document) -> Vec<Item> {
         ) {
             continue;
         }
-        let values = match &field.value {
-            FieldValue::Text(text) => vec![text.clone()],
-            FieldValue::Many(values) => values.clone(),
+        let values = match field.value {
+            FieldValue::Text(text) => vec![text],
+            FieldValue::Many(values) => values,
             FieldValue::State(_) | FieldValue::None => Vec::new(),
         };
+        let field = Arc::new((field.name, field.widgets));
         for (value, text) in values.into_iter().enumerate() {
             items.push(Item {
-                text,
+                text: text.into(),
                 place: ItemPlace::FormField {
-                    name: field.name.clone(),
-                    widgets: field.widgets.clone(),
+                    field: Arc::clone(&field),
                     value,
                 },
             });
@@ -1213,29 +1317,18 @@ fn field_items(doc: &Document) -> Vec<Item> {
 
 /// Every outline item's title, depth first.
 fn outline_items(doc: &Document) -> Vec<Item> {
-    fn walk(
-        items: &[OutlineItem],
-        path: &mut Vec<usize>,
-        titles: &mut Vec<String>,
-        out: &mut Vec<Item>,
-    ) {
-        for (index, item) in items.iter().enumerate() {
-            path.push(index);
-            titles.push(item.title.clone());
+    fn walk(items: Vec<OutlineItem>, above: Option<usize>, out: &mut Vec<Item>) {
+        for (index, item) in items.into_iter().enumerate() {
+            let at = out.len();
             out.push(Item {
-                text: item.title.clone(),
-                place: ItemPlace::Outline {
-                    path: path.clone(),
-                    titles: titles.clone(),
-                },
+                text: item.title.into(),
+                place: ItemPlace::Outline { index, above },
             });
-            walk(&item.children, path, titles, out);
-            path.pop();
-            titles.pop();
+            walk(item.children, Some(at), out);
         }
     }
     let mut out = Vec::new();
-    walk(&doc.outline(), &mut Vec::new(), &mut Vec::new(), &mut out);
+    walk(doc.outline(), None, &mut out);
     out
 }
 
@@ -1244,18 +1337,21 @@ fn outline_items(doc: &Document) -> Vec<Item> {
 fn attachment_items(doc: &Document) -> Vec<Item> {
     let mut items = Vec::new();
     for attachment in doc.attachments() {
-        let file_name =
-            (attachment.filename != attachment.name).then(|| attachment.filename.clone());
+        let name: Arc<str> = attachment.name.into();
+        let file_name = Some(attachment.filename).filter(|file_name| **file_name != *name);
         for (text, string) in [
-            (AttachmentText::Name, Some(attachment.name.clone())),
-            (AttachmentText::FileName, file_name),
-            (AttachmentText::Description, attachment.description.clone()),
+            (AttachmentText::Name, Some(Arc::clone(&name))),
+            (AttachmentText::FileName, file_name.map(Arc::from)),
+            (
+                AttachmentText::Description,
+                attachment.description.map(Arc::from),
+            ),
         ] {
             if let Some(string) = string {
                 items.push(Item {
                     text: string,
                     place: ItemPlace::Attachment {
-                        name: attachment.name.clone(),
+                        name: Arc::clone(&name),
                         text,
                     },
                 });
@@ -1606,12 +1702,9 @@ impl Reader {
     /// string and the bytes of it the hit covers where it is not the page
     /// text's.
     fn hit(&self, stretch: usize, raw: RawHit, attachment_path: Vec<String>) -> SearchHit {
-        let item = self
-            .items
-            .as_ref()
-            .and_then(|items| items.get(raw.item as usize));
-        let place = match (item, raw.range) {
-            (Some(item), Some(range)) => item.place.clone().with(range),
+        let items = self.items.as_deref().unwrap_or_default();
+        let place = match (items.get(raw.item as usize), raw.range) {
+            (Some(item), Some(range)) => item.hit(items, range),
             _ => HitPlace::Pages(raw.pages),
         };
         SearchHit {
@@ -1633,9 +1726,7 @@ impl Reader {
         }
         let page = match self.items.as_ref() {
             Some(items) => Arc::new(PageText::of_item(
-                items
-                    .get(index as usize)
-                    .map_or("", |item| item.text.as_str()),
+                items.get(index as usize).map_or("", |item| &item.text),
             )),
             None => {
                 let text = match self.counted.as_mut() {
@@ -2769,6 +2860,104 @@ mod tests {
         search.readers[0]
             .as_ref()
             .map_or(0, |reader| reader.pages_read)
+    }
+
+    /// A document of a page for each of `pages`, which are the entries of its
+    /// `/Annots`, and of `objects`, which are numbered from 20.
+    fn annotated(pages: &[&str], objects: &[&str]) -> Document {
+        let kids: String = (3..)
+            .zip(pages)
+            .map(|(at, _)| format!("{at} 0 R "))
+            .collect();
+        let mut file = format!(
+            "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+             2 0 obj\n<< /Type /Pages /Kids [{kids}] /Count {} >>\nendobj\n",
+            pages.len()
+        );
+        for (at, annots) in (3..).zip(pages) {
+            file.push_str(&format!(
+                "{at} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] \
+                 /Annots [{annots}] >>\nendobj\n"
+            ));
+        }
+        for (at, object) in (20..).zip(objects) {
+            file.push_str(&format!("{at} 0 obj\n{object}\nendobj\n"));
+        }
+        file.push_str("trailer\n<< /Size 40 /Root 1 0 R >>\n%%EOF\n");
+        Document::open(file.into_bytes()).expect("it opens")
+    }
+
+    /// Any number of annotations may have one text. They are read up to a
+    /// bound, a page whole or not at all, and the search says at which page it
+    /// stopped, once, and goes on with what is after them.
+    #[test]
+    fn what_annotations_say_is_read_up_to_a_bound() {
+        let note = "<< /Subtype /Text /Rect [0 0 9 9] /Contents 20 0 R >> ";
+        let doc = annotated(&[&note.repeat(2), note, note], &["(the same words)"]);
+        // A note costs its entries, its words and what is kept of where it is.
+        let one = 3 * size_of::<Name>() + "the same words".len() + size_of::<Item>();
+        for (most, held, from) in [
+            (usize::MAX, 4, None),
+            (4 * one, 4, None),
+            (4 * one - 1, 3, Some(2)),
+            (3 * one - 1, 2, Some(1)),
+            (2 * one - 1, 0, Some(0)),
+            (0, 0, Some(0)),
+        ] {
+            let (items, unread) = annotation_items(&doc, most);
+            assert_eq!((items.len(), unread), (held, from), "{most} bytes");
+
+            let mut search = doc.search("same", &DocumentSearchOptions::default());
+            search.most = most;
+            assert_eq!(search.by_ref().count(), held, "{most} bytes");
+            assert_eq!(std::iter::from_fn(|| search.previous()).count(), held);
+            let unread = from.map(|from| Unsearched {
+                attachment_path: Vec::new(),
+                reason: UnsearchedReason::Annotations { from },
+            });
+            assert_eq!(search.unsearched(), unread.as_slice(), "{most} bytes");
+        }
+    }
+
+    /// A stream of rich text is decoded once and held once, however many
+    /// annotations name it.
+    #[test]
+    fn a_stream_of_rich_text_is_read_once() {
+        let note = "<< /Subtype /Text /Rect [0 0 9 9] /RC 20 0 R >> ";
+        let doc = annotated(
+            &[note, note],
+            &["<< /Length 29 >>\nstream\n<body><p>Rich text</p></body>\nendstream"],
+        );
+        let (items, unread) = annotation_items(&doc, usize::MAX);
+        assert_eq!(unread, None);
+        let [one, other] = items.as_slice() else {
+            panic!("a text for each of two notes, not {}", items.len())
+        };
+        assert_eq!(one.text.trim_end(), "Rich text");
+        assert!(Arc::ptr_eq(&one.text, &other.text));
+    }
+
+    /// Every entry of a page's `/Annots` is searched, past those that one call
+    /// for the page's listing hands back as well.
+    #[test]
+    fn the_annotations_past_a_listings_first_are_searched() {
+        let first = "<< /Subtype /Text /Contents (plain) >> ";
+        let mut annots = first.repeat(crate::annotations::MAX_ANNOTS);
+        annots.push_str("<< /Subtype /Text /Rect [1 2 3 4] /Contents (the last) >>");
+        let doc = annotated(&[&annots], &[]);
+        let mut search = doc.search("last", &DocumentSearchOptions::default());
+        let hit = search.next().expect("the last annotation's words");
+        assert_eq!(
+            hit.place,
+            HitPlace::Annotation {
+                page: 0,
+                index: crate::annotations::MAX_ANNOTS,
+                rect: (1.0, 2.0, 3.0, 4.0),
+                text: AnnotationText::Contents,
+                range: 4..8,
+            }
+        );
+        assert!(search.next().is_none() && search.unsearched().is_empty());
     }
 
     /// **A forward search extracts the pages up to its hit and no further**:

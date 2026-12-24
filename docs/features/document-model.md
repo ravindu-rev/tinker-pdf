@@ -665,7 +665,8 @@ page). Everything an `Annotation` carries is a copy of an object the parser
 already holds, and an indirect object is parsed once and may be named by
 every one of the 4 096 entries — so one 9 MB `/Contents` string, or one
 `/InkList` of a million numbers, named four thousand times would ask for tens
-of gigabytes. Each copy is charged before it is made; one the budget
+of gigabytes. An annotation is read where it lies, and nothing of it is copied
+but what is handed back. Each copy is charged before it is made; one the budget
 cannot pay for reads as absent, the annotation says `incomplete`, and the
 list counts them in `incomplete`. It has a `bounds_ledger.rs` row.
 

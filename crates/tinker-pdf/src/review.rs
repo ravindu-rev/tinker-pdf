@@ -43,10 +43,13 @@
 
 use std::collections::{HashMap, HashSet};
 
+use tinker_pdf_cos::resolve::Looked;
 use tinker_pdf_cos::{answers, parse_date, Date, DocumentEditor, ObjRef, Object, Resolve};
 
 use crate::annotate::{self, AnnotateError, Fault};
-use crate::annotations::{read_one, Annotation, AnnotationKind, AnnotationPayload, Read};
+use crate::annotations::{
+    kind_of, read_one, Annotation, AnnotationKind, AnnotationPayload, Annots, Read,
+};
 use crate::{Document, Page, MAX_ANNOTATION_BYTES};
 
 mod migrate;
@@ -415,8 +418,8 @@ pub fn set_state(
         return Err(invalid("T", Fault::Missing));
     }
 
-    let list = annotations_of(editor, on);
-    let entries = list.as_array().unwrap_or_default();
+    let list = Annots::of(editor, on);
+    let entries = list.entries();
     let threads = Threads::of(editor, entries);
     let named = editor.object_named(&Object::Ref(comment));
     let place = entries
@@ -510,8 +513,8 @@ fn read_page(
     reference: ObjRef,
     comments: &mut Vec<Comment>,
 ) -> Option<()> {
-    let list = annotations_of(read.doc, reference);
-    let entries = list.as_array().unwrap_or_default();
+    let list = Annots::of(read.doc, reference);
+    let entries = list.entries();
     read.charge(entries.len().saturating_mul(LISTED))
         .then_some(())?;
     let threads = Threads::of(read.doc, entries);
@@ -572,7 +575,7 @@ fn whole(read: &mut Read<'_>, entry: &Object) -> Option<Annotation> {
 /// What the note that is entry `index` of its page's list, `entry`, says of the change to
 /// `state`.
 fn change(read: &mut Read<'_>, index: usize, entry: &Object, state: State) -> StateChange {
-    let note = read.doc.resolve(entry);
+    let note = Looked::at(read.doc, entry);
     let mut text = |key: &[u8]| note.as_dict().and_then(|note| read.text(note, key));
     let user = text(b"T").filter(|user| !user.is_empty());
     let mut date = |key: &[u8]| text(key).as_deref().and_then(parse_date);
@@ -621,15 +624,6 @@ fn mark_the_latest(changes: &mut [StateChange]) {
     }
 }
 
-/// The value of the `/Annots` of the page `reference` names.
-fn annotations_of(doc: &dyn Resolve, reference: ObjRef) -> std::sync::Arc<Object> {
-    let page = doc.resolve(&Object::Ref(reference));
-    match page.as_dict() {
-        Some(page) => doc.resolve_key(page, doc.intern(b"Annots")),
-        None => std::sync::Arc::new(Object::Null),
-    }
-}
-
 /// What the annotations a page lists are to the comments of the page.
 struct Threads {
     /// Each, in the order of the list.
@@ -657,7 +651,7 @@ enum Kind {
 }
 
 impl Threads {
-    fn of<R: Resolve + ?Sized>(doc: &R, entries: &[Object]) -> Threads {
+    fn of(doc: &dyn Resolve, entries: &[Object]) -> Threads {
         let answers = answers(doc, entries);
         let mut met = HashSet::new();
         let kinds: Vec<Kind> = entries
@@ -757,13 +751,10 @@ impl Threads {
 
 /// Of a markup annotation, `entry` of a page's list, the state that it says where it is a
 /// text annotation with one of the two models. `None` for any other annotation.
-fn state_said<R: Resolve + ?Sized>(doc: &R, entry: &Object) -> Option<Option<State>> {
-    let object = doc.resolve(entry);
+fn state_said(doc: &dyn Resolve, entry: &Object) -> Option<Option<State>> {
+    let object = Looked::at(doc, entry);
     let annotation = object.as_dict()?;
-    let subtype = doc
-        .resolve_key(annotation, doc.intern(b"Subtype"))
-        .as_name()?;
-    let kind = AnnotationKind::from_name(&doc.name_bytes(subtype)?);
+    let kind = kind_of(doc, annotation);
     if !kind.is_markup() {
         return None;
     }
@@ -771,7 +762,7 @@ fn state_said<R: Resolve + ?Sized>(doc: &R, entry: &Object) -> Option<Option<Sta
         return Some(None);
     }
     let text = |key: &[u8]| {
-        let value = doc.resolve_key(annotation, doc.intern(key));
+        let value = Looked::key(doc, annotation, doc.intern(key));
         let string = value.as_string()?;
         // No name of the two models is as long.
         let named = string.bytes.get(..string.bytes.len().min(64));

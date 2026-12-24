@@ -12,7 +12,7 @@ use std::sync::Arc;
 use tinker_pdf_cos::{Dict, DocumentEditor, GraftMap, ObjRef, Object, Resolve};
 
 use super::anchor::Goes;
-use super::{annotations_of, is_window, Became, Copied, Listing, Migrated, Onto, Place, Plan};
+use super::{is_window, Became, Copied, Listing, Migrated, Onto, Place, Plan};
 use crate::annotate::{self, AnnotateError};
 use crate::annotations;
 use crate::Document;
@@ -238,8 +238,8 @@ impl<'w> Writer<'w> {
             let Some(reference) = self.editor.page_ref(*page) else {
                 continue;
             };
-            let list = annotations_of(&*self.editor, reference);
-            let entries = list.as_array().unwrap_or_default().iter().enumerate();
+            let list = annotations::Annots::of(&*self.editor, reference);
+            let entries = list.entries().iter().enumerate();
             let own = |entry: &Object| entry.as_objref().is_some_and(|own| refused.contains(&own));
             let of_page = entries.filter(|(_, entry)| own(entry)).map(|(at, _)| at);
             places.insert(*page, of_page.collect());

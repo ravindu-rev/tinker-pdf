@@ -1959,10 +1959,9 @@ default, `SearchSources::PAGES` the page text alone — and they are read in a
 fixed order, so the hits have one order and `previous` crosses from one to
 the one before: the page text, then each page's annotations in `/Annots`
 order, the form fields, the outline depth first, and the attachments in name
-order. Each source is read through what the facade lists, and each of its
-strings is a run of its own, its lines split at line ends and its characters
-folded one at a time as a page's glyphs are, the keep- options joining its
-lines as they join a page's:
+order. Each of a source's strings is a run of its own, its lines split at line
+ends and its characters folded one at a time as a page's glyphs are, the keep-
+options joining its lines as they join a page's:
 
 | Source | Strings | `HitPlace` |
 | --- | --- | --- |
@@ -1973,7 +1972,10 @@ lines as they join a page's:
 
 `range` is the bytes of the string the hit covers as the string states it —
 for `/RC`, in its character data — and `AnnotationText` and `AttachmentText`
-name which string.
+name which string. What a document's annotations say is read up to 256 MiB, a
+text counted for each annotation that has it: past that, `unsearched()` names the
+first page whose annotations are not searched, `UnsearchedReason::Annotations`,
+and the rest of the document is.
 
 **Attached documents.** With `SearchSources::attached_documents`, after the
 document's own sources, each attachment is read through the stream reference
@@ -3900,6 +3902,7 @@ the schema.
 | A command stream of a newer major version, or of this minor or older carrying a kind it does not define | `CommandError::NewerMajor { found, read }`, `CommandError::UnknownRecord { kind }` | a newer minor only adds kinds and appends fields, which a reader steps over; a newer major may change what any record means, and an unknown kind of a minor this build reads is damage | [design](../design/command-stream.md) |
 | More than 4 096 open marked-content scopes | `MAX_MARKED_CONTENT_DEPTH` | scopes past the cap go unreported, and unreported means *visible* — a runaway stream must not hide a page | 14.6.2 |
 | A document search reading an attached PDF more than 4 levels down, an attachment decoding to more than 32 MiB, or more than 256 attachments in one search | `UnsearchedReason::TooDeep`, `TooLarge` and `TooMany` beside `MAX_ATTACHMENT_DEPTH`, `MAX_ATTACHMENT_BYTES` and `MAX_SEARCHED_ATTACHMENTS` | each attachment past a cap is named in `DocumentSearch::unsearched` with its path, never counted as having no hit (ruling 10) | [design](../design/document-search.md) |
+| A document search of what a document's annotations say past 256 MiB | `UnsearchedReason::Annotations { from }` | any number of pages may list one annotation, and any number of annotations have one text; the annotations of page `from` and of the pages after it are not searched, and `unsearched` says so (ruling 10) | [design](../design/document-search.md) |
 | A document search reaching a document no password opens: the document searched, or an attached PDF the empty password does not open | `UnsearchedReason::PasswordRequired`, `UnsupportedEncryption` | the search has no password of its own to try but the empty one; the document is named in `unsearched` and nothing in it is read | [design](../design/document-search.md) |
 | A detected link whose target has a character no IRI has, written as a link annotation | `LinkOutcome::NotAscii` | it stands for no URI (RFC 3987 2.2), and 12.6.4.7 makes a `/URI` one; the link is reported by `create_links` and not written | 12.6.4.7 |
 | A document added to a text index that no password has opened, or encrypted with a handler this build does not implement | `IndexError::Unreadable(UnsearchedReason)` | the index reads no text it cannot read, and a document refused leaves it as it was, so an absent word is never one the index could not see (ruling 10) | [design](../design/text-index.md) |

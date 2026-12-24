@@ -195,6 +195,8 @@ pub(crate) fn place(hit: &SearchHit) -> String {
 
 /// What a line on standard error says of something the search did not read.
 fn unsearched(entry: &Unsearched) -> String {
+    let path = entry.attachment_path.iter();
+    let mut what: Vec<String> = path.map(|name| format!("attached {name}")).collect();
     let why = match entry.reason {
         UnsearchedReason::PasswordRequired => "a password is required".to_string(),
         UnsearchedReason::UnsupportedEncryption => {
@@ -210,17 +212,17 @@ fn unsearched(entry: &Unsearched) -> String {
             format!("it lies past {MAX_SEARCHED_ATTACHMENTS} attachments read in one search")
         }
         UnsearchedReason::Unreadable => "it cannot be read".to_string(),
+        UnsearchedReason::Annotations { from } => {
+            let from = from.saturating_add(1);
+            what.push(format!("the annotations from page {from} on"));
+            "they say more than a search reads".to_string()
+        }
         other => format!("{other:?}"),
     };
-    if entry.attachment_path.is_empty() {
+    if what.is_empty() {
         format!("not searched: {why}")
     } else {
-        let path: Vec<String> = entry
-            .attachment_path
-            .iter()
-            .map(|name| format!("attached {name}"))
-            .collect();
-        format!("{} not searched: {why}", path.join(" > "))
+        format!("{} not searched: {why}", what.join(" > "))
     }
 }
 
@@ -517,6 +519,13 @@ mod tests {
         assert!(
             unsearched(&entry(&["e"], UnsearchedReason::UnsupportedEncryption))
                 .contains("encryption")
+        );
+        let annotations = UnsearchedReason::Annotations { from: 2 };
+        let told = "the annotations from page 3 on not searched: they say more than a search reads";
+        assert_eq!(unsearched(&entry(&[], annotations)), told);
+        assert_eq!(
+            unsearched(&entry(&["a.pdf"], annotations)),
+            format!("attached a.pdf > {told}")
         );
     }
 }

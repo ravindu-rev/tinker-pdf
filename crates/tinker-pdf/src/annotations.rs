@@ -59,8 +59,11 @@
 //! would report a note's text as whatever its pop-up window happened to
 //! carry, usually nothing. Both directions have a test.
 
+use std::sync::Arc;
+
 use tinker_pdf_cos::appearance::{self, AppearanceKind};
-use tinker_pdf_cos::{parse_date, Date, Dict, ObjRef, Object, Resolve};
+use tinker_pdf_cos::resolve::Looked;
+use tinker_pdf_cos::{parse_date, Date, Dict, Name, ObjRef, Object, Resolve};
 
 mod change;
 mod create;
@@ -708,14 +711,8 @@ pub(crate) fn of_page(
         dropped: 0,
         incomplete: 0,
     };
-    let Ok(object) = doc.get(page) else {
-        return list;
-    };
-    let Some(dict) = object.as_dict() else {
-        return list;
-    };
-    let annots = doc.resolve_key(dict, doc.intern(b"Annots"));
-    let Some(entries) = annots.as_array().and_then(|all| all.get(first..)) else {
+    let annots = Annots::of(doc, page);
+    let Some(entries) = annots.entries().get(first..) else {
         return list;
     };
 
@@ -728,6 +725,35 @@ pub(crate) fn of_page(
     list.dropped = entries.len().saturating_sub(most);
     list.incomplete = list.annotations.iter().filter(|a| a.incomplete).count();
     list
+}
+
+/// The `/Annots` of a page, where it lies: any number of pages may have one, and it is not
+/// copied for each.
+pub(crate) struct Annots {
+    /// The array where it is an object of its own, or else the page.
+    holder: Arc<Object>,
+    key: Name,
+}
+
+impl Annots {
+    /// Those of the page that `page` names.
+    pub(crate) fn of(doc: &dyn Resolve, page: ObjRef) -> Annots {
+        let key = doc.intern(b"Annots");
+        let page = doc.resolve(&Object::Ref(page));
+        let apart = page.as_dict().and_then(|page| page.get(key));
+        let apart = apart.filter(|list| list.as_objref().is_some());
+        let apart = apart.map(|list| doc.resolve(list));
+        Annots {
+            holder: apart.unwrap_or(page),
+            key,
+        }
+    }
+
+    pub(crate) fn entries(&self) -> &[Object] {
+        let own = self.holder.as_dict().and_then(|page| page.get(self.key));
+        let list = own.unwrap_or(&self.holder);
+        list.as_array().unwrap_or_default()
+    }
 }
 
 /// The annotation `reference` names, read with a budget of its own, or `None` where
@@ -747,7 +773,8 @@ pub(crate) fn read_one(read: &mut Read<'_>, entry: &Object) -> Annotation {
     let doc = read.doc;
     read.cut = false;
     let reference = doc.object_named(entry);
-    let resolved = doc.resolve(entry);
+    // Read where it lies: any number of pages may list one annotation.
+    let resolved = Looked::at(doc, entry);
     let Some(dict) = resolved.as_dict() else {
         return Annotation {
             reference,
@@ -759,24 +786,20 @@ pub(crate) fn read_one(read: &mut Read<'_>, entry: &Object) -> Annotation {
         };
     };
 
-    let subtype = doc
-        .resolve_key(dict, doc.intern(b"Subtype"))
-        .as_name()
-        .and_then(|n| doc.name_bytes(n));
-    let kind = match &subtype {
-        Some(name) => AnnotationKind::from_name(name),
-        None => AnnotationKind::Unnamed,
-    };
+    let subtype = subtype_of(doc, dict);
+    let kind = kind_named(subtype.as_deref());
 
     // 12.5.6.14 Table 183: a pop-up takes /Contents, /M and /T from its
     // parent. **Only a pop-up, and only through /Parent.** The `/Popup` entry
     // below points the other way and is never followed for text.
-    let text_source = match kind {
-        AnnotationKind::Popup => parent_dict(doc, dict).unwrap_or_else(|| dict.clone()),
-        _ => dict.clone(),
+    let parent = match kind {
+        AnnotationKind::Popup => parent_of(doc, dict),
+        _ => None,
     };
+    let parent = parent.as_deref().and_then(Object::as_dict);
+    let text_source = parent.unwrap_or(dict);
 
-    let modified = read.text(&text_source, b"M");
+    let modified = read.text(text_source, b"M");
     let markup = kind.is_markup();
     let created = if markup {
         read.text(dict, b"CreationDate")
@@ -792,12 +815,12 @@ pub(crate) fn read_one(read: &mut Read<'_>, entry: &Object) -> Annotation {
         reference,
         rect: rect_of(doc, dict),
         turned: appearance::turned(doc, dict).as_ref().map(Turned::read),
-        contents: read.text(&text_source, b"Contents"),
-        title: read.text(&text_source, b"T"),
+        contents: read.text(text_source, b"Contents"),
+        title: read.text(text_source, b"T"),
         modified_date: modified.as_deref().and_then(parse_date),
         modified,
         flags: AnnotationFlags::from_raw(
-            doc.resolve_key(dict, doc.intern(b"F"))
+            Looked::key(doc, dict, doc.intern(b"F"))
                 .as_int()
                 .unwrap_or(0),
         ),
@@ -810,7 +833,7 @@ pub(crate) fn read_one(read: &mut Read<'_>, entry: &Object) -> Annotation {
         appearance_state: read.name(dict, b"AS"),
         unique_name: read.text(dict, b"NM"),
         // 12.5.6.14 names `/C` among the entries a parent overrides.
-        colour: read.colour(&text_source, b"C"),
+        colour: read.colour(text_source, b"C"),
         border: border_of(read, dict),
         opacity: finite(doc, dict, b"CA"),
         fill_opacity: finite(doc, dict, b"ca"),
@@ -818,7 +841,7 @@ pub(crate) fn read_one(read: &mut Read<'_>, entry: &Object) -> Annotation {
         optional_content: read.linked(dict, b"OC"),
         language: read.text(dict, b"Lang"),
         associated_files: read.links(dict, b"AF"),
-        struct_parent: doc.resolve_key(dict, doc.intern(b"StructParent")).as_int(),
+        struct_parent: Looked::key(doc, dict, doc.intern(b"StructParent")).as_int(),
         rich_text: if markup {
             rich_text_of(read, dict)
         } else {
@@ -851,6 +874,21 @@ pub(crate) fn read_one(read: &mut Read<'_>, entry: &Object) -> Annotation {
     annotation
 }
 
+/// The name of the subtype of an annotation, where it has one.
+fn subtype_of(doc: &dyn Resolve, dict: &Dict) -> Option<Arc<[u8]>> {
+    let name = Looked::key(doc, dict, doc.intern(b"Subtype")).as_name()?;
+    doc.name_bytes(name)
+}
+
+fn kind_named(subtype: Option<&[u8]>) -> AnnotationKind {
+    subtype.map_or(AnnotationKind::Unnamed, AnnotationKind::from_name)
+}
+
+/// What the annotation is that `dict` is.
+pub(crate) fn kind_of(doc: &dyn Resolve, dict: &Dict) -> AnnotationKind {
+    kind_named(subtype_of(doc, dict).as_deref())
+}
+
 /// The object an entry refers to. A reference to nothing is no entry (7.3.10): what
 /// answers an annotation that is gone is a comment of its own.
 fn referred(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Option<ObjRef> {
@@ -860,7 +898,7 @@ fn referred(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Option<ObjRef> {
 
 /// A number entry, where it is a finite one.
 fn finite(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Option<f64> {
-    doc.resolve_key(dict, doc.intern(key))
+    Looked::key(doc, dict, doc.intern(key))
         .as_number()
         .filter(|n| n.is_finite())
 }
@@ -868,11 +906,10 @@ fn finite(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Option<f64> {
 /// `/BS`, or `/Border` where there is no `/BS` (12.5.4).
 fn border_of(read: &mut Read<'_>, dict: &Dict) -> Option<Border> {
     let doc = read.doc;
-    let style = doc.resolve_key(dict, doc.intern(b"BS"));
+    let style = Looked::key(doc, dict, doc.intern(b"BS"));
     if let Some(bs) = style.as_dict() {
         return Some(Border {
-            width: doc
-                .resolve_key(bs, doc.intern(b"W"))
+            width: Looked::key(doc, bs, doc.intern(b"W"))
                 .as_number()
                 .filter(|w| w.is_finite())
                 .unwrap_or(1.0),
@@ -883,13 +920,12 @@ fn border_of(read: &mut Read<'_>, dict: &Dict) -> Option<Border> {
             corner_radii: None,
         });
     }
-    let border = dict.get(doc.intern(b"Border"))?.clone();
-    let resolved = doc.resolve(&border);
-    let items = resolved.as_array()?;
+    let border = Looked::key(doc, dict, doc.intern(b"Border"));
+    let items = border.as_array()?;
     let number = |i: usize| {
         items
             .get(i)
-            .and_then(|v| doc.resolve(v).as_number())
+            .and_then(|v| Looked::at(doc, v).as_number())
             .filter(|n| n.is_finite())
     };
     let (h, v, w) = (number(0)?, number(1)?, number(2)?);
@@ -907,20 +943,24 @@ fn border_of(read: &mut Read<'_>, dict: &Dict) -> Option<Border> {
 
 /// `/RC`: a text string, decoded, or a stream, named (Table 170).
 fn rich_text_of(read: &mut Read<'_>, dict: &Dict) -> Option<RichText> {
-    let doc = read.doc;
-    let entry = dict.get(doc.intern(b"RC"))?;
-    if doc.stream_named(entry).is_some() {
-        return entry.as_objref().map(RichText::Stream);
+    match rich_stream(read.doc, dict) {
+        Some(stream) => Some(RichText::Stream(stream)),
+        None => read.text(dict, b"RC").map(RichText::Text),
     }
-    read.text(dict, b"RC").map(RichText::Text)
 }
 
-/// The dictionary a pop-up's `/Parent` names, if it names one.
+/// What `/RC` refers to where that is a stream.
+pub(crate) fn rich_stream(doc: &dyn Resolve, dict: &Dict) -> Option<ObjRef> {
+    let entry = dict.get(doc.intern(b"RC"))?;
+    doc.stream_named(entry).and_then(|_| entry.as_objref())
+}
+
+/// The annotation a pop-up's `/Parent` names, a dictionary, if it names one.
 ///
 /// Bounded and cycle-guarded: a file whose pop-up is its own parent, or whose
 /// parent chain runs in a circle, costs a few hops and then falls back to the
 /// pop-up's own entries.
-fn parent_dict(doc: &dyn Resolve, popup: &Dict) -> Option<Dict> {
+fn parent_of(doc: &dyn Resolve, popup: &Dict) -> Option<Arc<Object>> {
     let mut seen: Vec<ObjRef> = Vec::new();
     let mut at = popup.get_ref(doc.intern(b"Parent"))?;
     for _ in 0..MAX_PARENT_HOPS {
@@ -933,15 +973,11 @@ fn parent_dict(doc: &dyn Resolve, popup: &Dict) -> Option<Dict> {
         // The parent of a pop-up is a markup annotation, which is not itself
         // a pop-up. A chain of pop-ups is a malformation; following it to the
         // end is the lenient reading and it terminates either way.
-        let is_popup = doc
-            .resolve_key(dict, doc.intern(b"Subtype"))
-            .as_name()
-            .and_then(|n| doc.name_bytes(n))
-            .is_some_and(|n| n.as_ref() == b"Popup");
-        if !is_popup {
-            return Some(dict.clone());
+        let above = dict.get_ref(doc.intern(b"Parent"));
+        if kind_of(doc, dict) != AnnotationKind::Popup {
+            return Some(object);
         }
-        at = dict.get_ref(doc.intern(b"Parent"))?;
+        at = above?;
     }
     None
 }
@@ -953,7 +989,7 @@ fn parent_dict(doc: &dyn Resolve, popup: &Dict) -> Option<Dict> {
 /// is the same instruction 7.9.5 gives for every rectangle. Producers do get
 /// it backwards.
 pub(crate) fn rect_of(doc: &dyn Resolve, dict: &Dict) -> (f64, f64, f64, f64) {
-    let value = doc.resolve_key(dict, doc.intern(b"Rect"));
+    let value = Looked::key(doc, dict, doc.intern(b"Rect"));
     // Four or it is not a rectangle, and checked before anything is copied:
     // a `/Rect` of a million numbers shared by every annotation on the page
     // would otherwise be copied once per annotation.
@@ -962,7 +998,7 @@ pub(crate) fn rect_of(doc: &dyn Resolve, dict: &Dict) -> (f64, f64, f64, f64) {
     };
     let numbers: Vec<f64> = items
         .iter()
-        .map(|item| doc.resolve(item).as_number().unwrap_or(f64::NAN))
+        .map(|item| Looked::at(doc, item).as_number().unwrap_or(f64::NAN))
         .collect();
     match numbers.as_slice() {
         [a, b, c, d] if numbers.iter().all(|n| n.is_finite()) => {

@@ -18,8 +18,8 @@
 mod guard_support;
 mod render_support;
 
-use guard_support::{allocations, allocations_of, Counting, A2_PAGES};
-use tinker_pdf::{Document, RenderOptions};
+use guard_support::{allocations, allocations_of, object, Counting, A2_PAGES};
+use tinker_pdf::{review, Document, RenderOptions};
 use tinker_pdf_cos::{font, Dict, Object};
 
 #[global_allocator]
@@ -128,6 +128,42 @@ fn a_standard_faces_width_allocates_nothing() {
         });
         assert_eq!(allocated, 0, "{face}: allocations over 256 codes");
     }
+}
+
+/// An annotation is read where it lies: what a listing of a page's annotations
+/// allocates, or a review of them, does not grow with what an annotation holds
+/// that is not handed back, however often the page lists it (Table 164).
+#[test]
+fn a_listing_copies_nothing_that_it_does_not_hand_back() {
+    let allocated = |held: usize| {
+        let entries = format!("/Private [{}]", "(kept) ".repeat(held));
+        let document = guard_support::pdf(&[
+            object("<< /Type /Catalog /Pages 2 0 R >>"),
+            object("<< /Type /Pages /Count 1 /Kids [3 0 R] >>"),
+            object(&format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Annots [{}] >>",
+                "4 0 R 5 0 R ".repeat(50)
+            )),
+            object(&format!(
+                "<< /Type /Annot /Subtype /Text /Rect [0 0 20 20] /Contents (A note)\n\
+                 /Popup 5 0 R {entries} >>"
+            )),
+            object(&format!(
+                "<< /Type /Annot /Subtype /Popup /Rect [0 0 90 90] /Parent 4 0 R {entries} >>"
+            )),
+        ]);
+        let document = Document::open(document).expect("the document opens");
+        let page = document.page(0).expect("a page");
+        // What the document keeps of its objects is made once. A review has a
+        // comment once, however often it is listed.
+        assert_eq!(page.annotations().len(), 100);
+        assert_eq!(review::of(&document).comments.len(), 1);
+        [
+            allocations_of(|| drop(std::hint::black_box(page.annotations()))),
+            allocations_of(|| drop(std::hint::black_box(review::of(&document)))),
+        ]
+    };
+    assert_eq!(allocated(1), allocated(1_000));
 }
 
 /// Prints each operation's allocations per page at 1 000 and 4 000 pages,

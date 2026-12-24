@@ -24,6 +24,7 @@
 use tinker_pdf_content::PathSegment;
 use tinker_pdf_cos::appearance::AppearanceKind;
 use tinker_pdf_cos::embedded::{embedded_stream, FILE_KEYS};
+use tinker_pdf_cos::resolve::Looked;
 use tinker_pdf_cos::{decode_text_string, Dict, ObjRef, Object, Resolve};
 
 use super::{AnnotationAppearance, AnnotationKind};
@@ -482,8 +483,10 @@ impl<'d> Read<'d> {
         true
     }
 
-    fn key(&self, dict: &Dict, key: &[u8]) -> std::sync::Arc<Object> {
-        self.doc.resolve_key(dict, self.doc.intern(key))
+    /// What `dict` has under `key`, read where it lies: any number of annotations may be the
+    /// one dictionary, and what it holds is copied for none that the budget does not pay for.
+    fn key<'v>(&self, dict: &'v Dict, key: &[u8]) -> Looked<'v> {
+        Looked::key(self.doc, dict, self.doc.intern(key))
     }
 
     /// A text string entry, decoded (7.9.2.2).
@@ -528,7 +531,7 @@ impl<'d> Read<'d> {
                 continue;
             }
             // A dictionary of substates: a checkbox's on and off appearances.
-            let states = self.doc.resolve(value);
+            let states = Looked::at(self.doc, value);
             for (state, value) in states.as_dict().into_iter().flat_map(Dict::iter) {
                 let name = self.doc.name_bytes(*state);
                 let name = name.as_deref().unwrap_or_default();
@@ -570,14 +573,14 @@ impl<'d> Read<'d> {
     /// entry is not an array, when any element is not a finite number, or
     /// when the budget cannot pay for it.
     pub(super) fn numbers_of(&mut self, value: &Object) -> Option<Vec<f64>> {
-        let resolved = self.doc.resolve(value);
+        let resolved = Looked::at(self.doc, value);
         let items = resolved.as_array()?;
         if !self.charge(items.len().saturating_mul(8)) {
             return None;
         }
         let mut out = Vec::with_capacity(items.len());
         for item in items {
-            let n = self.doc.resolve(item).as_number()?;
+            let n = Looked::at(self.doc, item).as_number()?;
             if !n.is_finite() {
                 return None;
             }
@@ -587,8 +590,7 @@ impl<'d> Read<'d> {
     }
 
     pub(super) fn numbers(&mut self, dict: &Dict, key: &[u8]) -> Option<Vec<f64>> {
-        let value = dict.get(self.doc.intern(key))?.clone();
-        self.numbers_of(&value)
+        self.numbers_of(dict.get(self.doc.intern(key))?)
     }
 
     /// A colour array (Table 164 `/C`, and every `/IC`): zero, one, three or
@@ -618,8 +620,8 @@ impl<'d> Read<'d> {
     }
 
     fn points(&mut self, dict: &Dict, key: &[u8]) -> Vec<Point> {
-        match dict.get(self.doc.intern(key)).cloned() {
-            Some(value) => self.points_of(&value),
+        match dict.get(self.doc.intern(key)) {
+            Some(value) => self.points_of(value),
             None => Vec::new(),
         }
     }
@@ -669,7 +671,7 @@ impl<'d> Read<'d> {
                 items
                     .iter()
                     .take(2)
-                    .filter_map(|i| self.doc.resolve(i).as_name())
+                    .filter_map(|i| Looked::at(self.doc, i).as_name())
                     .filter_map(|n| self.doc.name_bytes(n))
                     .map(|b| String::from_utf8_lossy(&b).into_owned())
                     .collect()
@@ -726,7 +728,7 @@ impl<'d> Read<'d> {
     /// A file specification (7.11): a string, or a dictionary.
     fn file_spec(&mut self, dict: &Dict, key: &[u8]) -> Option<FileSpec> {
         let value = self.key(dict, key);
-        match value.as_ref() {
+        match &*value {
             Object::String(text) => {
                 if !self.charge(text.bytes.len()) {
                     return None;

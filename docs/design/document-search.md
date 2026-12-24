@@ -225,8 +225,10 @@ document searched, and its reason, an `UnsearchedReason` — once however often
 the cursor passes it. The document searched is listed with
 `PasswordRequired` where it is encrypted and no password has opened it, or
 `UnsupportedEncryption` where its handler is one this build does not
-implement (`Document::readable`), and then nothing of it is read; FT-21.4
-adds the reasons an attachment is not searched.
+implement (`Document::readable`), and then nothing of it is read. A document
+of whose annotations only the first pages' were read is listed with
+`Annotations` and the page they were read up to, and the rest of it is
+searched; FT-21.4 adds the reasons an attachment is not searched.
 
 ### A hit
 
@@ -264,17 +266,17 @@ way round.
 
 ### The sources
 
-Each source is read through what the facade already lists, so nothing
-re-parses the file, and each **item** — one string — is its own run: a hit
-never crosses from one item to the next. An item's lines are its own,
-split at `\r\n`, `\r` and `\n`, one block; its units are its characters,
-each folded alone as a page's glyphs are; the keep- options join its lines
-as they join a page's. A hit names its item and the byte range it covers in
-the item's string as stated — for `/RC`, in its character data.
+Each source is read by the readers the facade's own listings are made with, so
+nothing re-parses the file, and each **item** — one string — is its own run: a
+hit never crosses from one item to the next. An item's lines are its own,
+split at `\r\n`, `\r` and `\n`, one block; its units are its characters, each
+folded alone as a page's glyphs are; the keep- options join its lines as they
+join a page's. A hit names its item and the byte range it covers in the item's
+string as stated — for `/RC`, in its character data.
 
 | Source | `SearchSources` | Items, in order | `HitPlace` |
 | --- | --- | --- | --- |
-| Annotations | `annotations` | each page's `Page::annotations`, in `/Annots` order: `/Contents`, then the text of `/RC`, then `/Subj`, then a markup annotation's `/T` (its author); a pop-up's text is its parent's, so a pop-up is passed over | `Annotation { page, index, rect, text, range }`, `text` an `AnnotationText` naming which string |
+| Annotations | `annotations` | each entry of each page's `/Annots`, in its order: `/Contents`, then the text of `/RC`, then `/Subj`, then a markup annotation's `/T` (its author); a pop-up's text is its parent's, so a pop-up is passed over | `Annotation { page, index, rect, text, range }`, `text` an `AnnotationText` naming which string |
 | Form fields | `form_fields` | each of `Document::form_fields`, in its order: a field's text value, or each value a list box holds, one item each; a check box's, a radio button's or a push button's state and a signature are no text | `FormField { name, widgets, value, range }`, `value` the item's index among the field's values |
 | Outline | `outline` | every outline item's title, depth first | `Outline { path, titles, range }`, `path` the item's index among its siblings at each depth and `titles` the titles from the top to it |
 | Attachments | `attachments` | each of `Document::attachments`, in name order: its name, its file name where it is not the name, then its description | `Attachment { name, text, range }`, `text` an `AttachmentText` naming which string |
@@ -288,6 +290,17 @@ names by reference rather than decoding, is decoded by
 document's warning as any decode's is, and is read as the text string that it
 is (7.9.3); text that does not parse as XML is searched as it stands. A widget's `/T` is its field's partial name, which the
 form-field source does not search; field names are not a source.
+
+**What is read of the annotations is bounded.** Any number of pages may list
+one annotation, and any number of annotations have one text, so a file of
+kilobytes can say gigabytes. Each text counts each time it is said, with what
+is kept of where it is, against one budget of 256 MiB for the document; a
+stream of rich text is decoded once, whatever names it. A page's annotations
+are read whole or not at all, and where the budget ends the search says at
+which page (*What is not searched*) and goes on with the other sources, which
+are read under bounds of their own: the form's by `MAX_FIELD_BYTES`, the
+outline's titles by `MAX_OUTLINE_BYTES` and what is said of the attachments by
+`MAX_ATTACHMENT_TEXT`.
 
 **The order of the sources.** One document's text is read as its stretches
 in a fixed order — its pages, its annotations, its form fields, its outline,

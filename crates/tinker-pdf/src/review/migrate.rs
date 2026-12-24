@@ -9,17 +9,17 @@
 
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap};
-use std::sync::Arc;
 
+use tinker_pdf_cos::resolve::Looked;
 use tinker_pdf_cos::{
     answers, marks_a_view, pages, Answer, Dict, DocumentEditor, ObjRef, Object, OpenError, Resolve,
 };
 
 use self::anchor::{fate, Anchored, Fate, Goes};
 use self::known::{said, told, Known, Same};
-use super::{annotations_of, Comment, Review};
+use super::{Comment, Review};
 use crate::annotate::AnnotateError;
-use crate::annotations::Annotation;
+use crate::annotations::{kind_of, Annotation, AnnotationKind, Annots};
 use crate::compare::follow::{Followed, Motion, Sides};
 use crate::compare::{both_readable, CompareError, CompareWarning};
 use crate::Document;
@@ -243,7 +243,7 @@ struct Plan<'r> {
 
 /// What a page of the old version lists.
 struct Listing {
-    entries: Arc<Object>,
+    list: Annots,
     answers: Vec<Option<Answer>>,
     /// The windows that say whose they are, by that.
     windows: HashMap<ObjRef, ObjRef>,
@@ -487,28 +487,27 @@ fn annotations_in(comment: &Comment) -> impl Iterator<Item = Place> + '_ {
 impl Listing {
     fn of(old: &Document, page: ObjRef) -> Listing {
         let old = old.cos();
-        let entries = annotations_of(old, page);
-        let list = entries.as_array().unwrap_or_default();
-        let windows = list.iter().filter_map(|entry| {
-            let window = old.resolve(entry);
+        let list = Annots::of(old, page);
+        let entries = list.entries();
+        let windows = entries.iter().filter_map(|entry| {
+            let window = Looked::at(old, entry);
             let window = window.as_dict().filter(|window| is_window(old, window))?;
             let of = old.object_named(window.get(old.intern(b"Parent"))?)?;
             Some((of, old.object_named(entry)?))
         });
         Listing {
             windows: windows.collect(),
-            answers: answers(old, list),
-            entries: Arc::clone(&entries),
+            answers: answers(old, entries),
+            list,
         }
     }
 
     fn entry(&self, index: usize) -> Option<&Object> {
-        self.entries.as_array()?.get(index)
+        self.list.entries().get(index)
     }
 }
 
 /// Whether `annotation` is a pop-up window.
 fn is_window(doc: &dyn Resolve, annotation: &Dict) -> bool {
-    let subtype = doc.resolve_key(annotation, doc.intern(b"Subtype"));
-    subtype.as_name() == Some(doc.intern(b"Popup"))
+    kind_of(doc, annotation) == AnnotationKind::Popup
 }
