@@ -1,6 +1,7 @@
 use super::*;
 use crate::appearance::{ButtonFace, FieldBorder, FieldBorderStyle, FieldLook};
 use crate::build::DocumentBuilder;
+use crate::dest::{ActionTarget, FieldSelection};
 use crate::form;
 use crate::pages::{self, Rect};
 use crate::resolve::Resolve;
@@ -1818,6 +1819,27 @@ fn resetting_removes_a_value_that_has_no_default() {
     let saved = reopen(&editor, WriteMode::Incremental);
     assert_eq!(field_named(&saved, "name").value, form::FieldValue::None);
     assert!(!field_named(&saved, "agree").value.is_on());
+}
+
+/// 12.7.5.3 Table 238: a reset may be of some of the fields, or of all but some.
+#[test]
+fn only_the_fields_listed_are_reset() {
+    let doc = form_document();
+    let left = |fields: &FieldSelection| {
+        let mut editor = DocumentEditor::new(Arc::clone(&doc));
+        assert!(editor.set_field_value("name", "Ada"));
+        assert!(editor.set_checkbox("agree", true));
+        assert_eq!(editor.reset_fields(fields), []);
+        let saved = reopen(&editor, WriteMode::Incremental);
+        let name = field_named(&saved, "name").value != form::FieldValue::None;
+        [name, field_named(&saved, "agree").value.is_on()]
+    };
+    let named = |name: &str| ActionTarget::Field(name.to_owned());
+    let listed = vec![named("name"), named("nobody")];
+    assert_eq!(left(&FieldSelection::Only(listed.clone())), [false, true]);
+    assert_eq!(left(&FieldSelection::AllBut(listed)), [true, false]);
+    assert_eq!(left(&FieldSelection::All), [false, false]);
+    assert_eq!(left(&FieldSelection::Only(Vec::new())), [true, true]);
 }
 
 /// The look a field is created with is read back as it was given, off each widget, before

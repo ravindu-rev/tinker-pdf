@@ -302,7 +302,7 @@ FJ-18's coverage check counts it as open work, not as done.
 | FJ-06.2 | build | The whole `event` object, every property the row lists, built for each trigger. | `crates/tinker-pdf/src/script_host/event.rs` (new), `crates/tinker-pdf/src/script_host/mod.rs` (new), `crates/tinker-pdf/tests/script_events.rs` (new) | `script_events.rs` (new) `the_event_object_holds_its_properties`: each trigger's properties hold to the expectations a person wrote under H-70. | FJ-06.1, H-70 |
 | FJ-06.3 | build | Document and page triggers: application init, document open, the catalog actions `WC`, `WS`, `DS`, `WP` and `DP`, `/OpenAction` scripts, and page open, close, visible and invisible. | `crates/tinker-pdf/src/script_host/triggers.rs` (new), `crates/tinker-pdf/tests/script_events.rs` (new) | `document_and_page_triggers_fire_in_order`: each fires in the reference's order, held to the expectations. | FJ-06.2 |
 | FJ-06.4 | build | Field triggers: keystroke, format, validate, calculate, mouse up, down, enter and exit, focus and blur, with `event.rc = false` rejecting the change wherever the trigger honours it. | `crates/tinker-pdf/src/script_host/triggers.rs` (new), `crates/tinker-pdf/tests/script_events.rs` (new) | `field_triggers_fire_and_rc_rejects`: each fires in order, and a false `rc` rejects the change in every trigger that honours it. | FJ-06.3 |
-| FJ-06.5 | build | Bookmark, link and screen actions, console, batch, menu and external events, and action chains. | `crates/tinker-pdf/src/script_host/triggers.rs` (new), `crates/tinker-pdf/tests/script_events.rs` (new), `docs/features/forms.md` | `the_remaining_triggers_fire_in_order`: each holds to the expectations; chains run in order. | FJ-06.4, AN-20 |
+| FJ-06.5 | build | Bookmark, link and screen actions, console, batch, menu and external events, and action chains. | `crates/tinker-pdf/src/script_host/triggers.rs` (new), `crates/tinker-pdf/tests/script_events.rs` (new), `docs/features/forms.md` | `the_remaining_triggers_fire_in_order`: each holds to the expectations; chains run in order. | FJ-06.4 |
 
 ## FJ-07 — Calculation order and automatic recalculation
 
@@ -439,11 +439,11 @@ FJ-18's coverage check counts it as open work, not as done.
 
 **Exit criterion.** each authored script re-read and run; extraction lists every script in a fixture that plants them in each place; `tpdf js` runs it on `testdata/` fixtures
 
-**Doc:** — · **Depends on:** AN-20
+**Doc:** — · **Depends on:** —
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FJ-15.1 | build | Scripts and actions authored: document-level scripts added, removed and listed, `/OpenAction`, page and field additional actions, and annotation actions. | `crates/tinker-pdf-cos/src/edit/docops.rs`, `crates/tinker-pdf-cos/src/edit/annotations.rs`, `crates/tinker-pdf/tests/script_authoring.rs` (new), `docs/features/forms.md` | `script_authoring.rs` (new) `authored_scripts_re_read_and_run`: each authored script re-reads and runs. | AN-20 |
+| FJ-15.1 | build | Scripts and actions authored: document-level scripts added, removed and listed, `/OpenAction`, page and field additional actions, and annotation actions. | `crates/tinker-pdf-cos/src/edit/docops.rs`, `crates/tinker-pdf-cos/src/edit/annotations.rs`, `crates/tinker-pdf/tests/script_authoring.rs` (new), `docs/features/forms.md` | `script_authoring.rs` (new) `authored_scripts_re_read_and_run`: each authored script re-reads and runs. | — |
 | FJ-15.2 | build | Every script extracted for review, wherever a document plants one, and `tpdf js`. | `crates/tinker-pdf/src/lib.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/script_authoring.rs` (new) | `extraction_lists_every_script`: a fixture planting scripts in each place lists every one; `tpdf js` runs over `testdata/` fixtures. | FJ-15.1 |
 
 ## FJ-16 — Speed rows for scripts and appearances

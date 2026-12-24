@@ -5,8 +5,12 @@
 //! and [`Document::actions_of`](crate::Document::actions_of) has all that activating a link
 //! or another annotation sets off, in the order in which it is performed.
 //!
+//! Those that are on the document alone, which hide annotations, turn layers and reset the
+//! form, an editor performs ([`DocumentEditor::perform`](crate::DocumentEditor::perform));
+//! any other it hands back, for the host to do or to leave.
+//!
 //! ```
-//! use tinker_pdf::form_actions::FieldSelection;
+//! use tinker_pdf::form_actions::{FieldSelection, Performed};
 //! use tinker_pdf::{Action, Document};
 //!
 //! # let file: &[u8] = b"%PDF-1.7
@@ -27,13 +31,17 @@
 //! # << /Size 5 /Root 1 0 R >>
 //! # %%EOF";
 //! let document = Document::open(file)?;
-//! let page = document.page(0).expect("a page");
-//! for link in page.links() {
-//!     for action in link.reference.map_or(Vec::new(), |link| document.actions_of(link)) {
-//!         match action {
-//!             Action::ResetForm(FieldSelection::All) => println!("clears the form"),
-//!             other => println!("does what {:?} says", other.subtype()),
-//!         }
+//! let link = document.page(0).expect("a page").links()[0].reference.expect("an object");
+//! let actions = document.actions_of(link);
+//! assert_eq!(actions[0], Action::ResetForm(FieldSelection::All));
+//!
+//! let mut editor = document.editor();
+//! for action in actions {
+//!     match editor.perform(action) {
+//!         Performed::Applied(applied) => assert!(applied.missing.is_empty()),
+//!         Performed::Request(Action::Named(place)) => assert_eq!(place, b"FirstPage"),
+//!         Performed::Request(other) => println!("{:?} is not done", other.subtype()),
+//!         _ => {}
 //!     }
 //! }
 //! # Ok::<(), tinker_pdf::OpenError>(())
@@ -47,6 +55,7 @@ pub use tinker_pdf_cos::dest::{
     MovieTarget, MovieTime, RenditionAction, RenditionOperation, SentAnnotations, SentFile,
     SubmitForm, SubmitFormat, SubmitMethod, ThreadTarget,
 };
+pub use tinker_pdf_cos::edit::{Applied, Performed};
 pub use tinker_pdf_cos::filespec::{FilePath, NamedFile};
 
 use tinker_pdf_cos::{Action, ObjRef, Object, Resolver};

@@ -3,12 +3,13 @@
 
 use std::collections::HashSet;
 
-use super::{without, DocumentEditor};
+use super::{without, Applied, DocumentEditor};
 use crate::appearance::{
     self, operator, ButtonFace, ButtonStyle, FieldBorderStyle, FieldBox, FieldLook, Icon, Rows,
     FILLING,
 };
 use crate::build::{number, FormXObject};
+use crate::dest::FieldSelection;
 use crate::form::flags;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object, PdfString};
@@ -789,7 +790,15 @@ impl DocumentEditor {
         .is_ok()
     }
 
-    /// Restores every field to its default value (12.7.5.3).
+    /// Restores every field to its default value (12.7.5.3): [`DocumentEditor::reset_fields`]
+    /// for all of them.
+    pub fn reset_form(&mut self) -> Vec<SkippedWidget> {
+        self.reset_fields(&FieldSelection::All)
+    }
+
+    /// Restores the fields that `fields` is of to their default values (12.7.5.3), with
+    /// those beneath the ones it lists. What it lists that is no field is passed over:
+    /// [`DocumentEditor::perform`] says which that is.
     ///
     /// A field with no `/DV` loses its `/V` entirely rather than gaining an
     /// empty one, because "never filled" and "filled with nothing" are
@@ -806,9 +815,22 @@ impl DocumentEditor {
     /// button never has one, a signature field has none until it is signed,
     /// and of a field whose `/FT` is no type of 12.7.4 there is no telling. A
     /// signature that is there goes, and what shows it goes with it.
-    pub fn reset_form(&mut self) -> Vec<SkippedWidget> {
-        let mut skipped = Vec::new();
-        for mut field in self.fields() {
+    pub fn reset_fields(&mut self, fields: &FieldSelection) -> Vec<SkippedWidget> {
+        self.reset(fields).skipped
+    }
+
+    /// [`DocumentEditor::reset_fields`], and what it has done.
+    pub(super) fn reset(&mut self, fields: &FieldSelection) -> Applied {
+        let all = self.fields();
+        let selected = fields.among(self, &all);
+        let mut applied = Applied {
+            missing: selected.missing,
+            ..Applied::default()
+        };
+        let skipped = &mut applied.skipped;
+        let mut is_reset = false;
+        let selected = all.into_iter().zip(selected.fields);
+        for (mut field, _) in selected.filter(|(_, is_selected)| *is_selected) {
             let v = self.intern(b"V");
             let dv = self.intern(b"DV");
             let is_there = |value: &Object| !value.is_null();
@@ -823,6 +845,9 @@ impl DocumentEditor {
             else {
                 continue;
             };
+            is_reset = true;
+            let rv = self.intern(b"RV");
+            let before = (field.selected.clone(), dict.get(rv).cloned());
 
             match form::inherited_in(self, field.reference, dv, is_there) {
                 Some(default) => {
@@ -842,6 +867,11 @@ impl DocumentEditor {
             if field.kind.is_choice() {
                 field.selected = form::places_of(&field, &field.default, Vec::new());
                 self.say_places(&mut dict, &field.selected, field.flags);
+            }
+            let is_as_it_was = field.value == field.default
+                && before == (field.selected.clone(), dict.get(rv).cloned());
+            if !is_as_it_was {
+                applied.changed.push(field.reference);
             }
             self.put(field.reference, Object::Dict(dict));
 
@@ -886,8 +916,10 @@ impl DocumentEditor {
                 }
             }
         }
-        self.clear_need_appearances();
-        skipped
+        if is_reset {
+            self.clear_need_appearances();
+        }
+        applied
     }
 
     /// Rewrites a text field's appearance for a value already stored,

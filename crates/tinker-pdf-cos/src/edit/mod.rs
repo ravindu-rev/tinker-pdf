@@ -26,6 +26,7 @@ use crate::object::{Dict, ObjRef, Object};
 use crate::work::Work;
 use crate::write::{self, StreamData, Written};
 
+mod actions;
 pub mod annot;
 mod annotations;
 mod articles;
@@ -72,6 +73,7 @@ pub use forms::{
     SkippedWidget, WidgetDefect,
 };
 
+pub use actions::{Applied, Performed};
 pub use articles::ArticleError;
 pub use collection::PortfolioError;
 pub use docops::{byte_file_name, pdf_date, PageLabelError, PageLabelRange};

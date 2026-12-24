@@ -2,13 +2,15 @@
 //! the default configuration shows, and the layers this editor makes for what it
 //! draws.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
-use super::{without, DocumentEditor};
+use super::{without, Applied, DocumentEditor};
+use crate::dest::{ActionTarget, LayerChange, LayerState};
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object, PdfString};
 use crate::resolve::{behind, Resolve};
 use crate::text_string::encode_text_string;
+use crate::warn::WarningKind;
 
 /// What a layer is for: the entries of its group's usage dictionary (8.11.4.4,
 /// Table 102) that say on which occasions it is shown, whatever a reader has
@@ -141,9 +143,130 @@ impl DocumentEditor {
         if !listed.contains(&group) {
             return false;
         }
-        self.show(&mut content.configuration, group, visible);
-        // A configuration with a number of its own is replaced there, and then
-        // nothing above it has changed and nothing above it is written.
+        self.show(&mut content.configuration, &[(group, visible)]);
+        self.put_configuration(content)
+    }
+
+    /// Sets the states of layers as a set-OCG-state action does (12.6.4.12): `changes` one
+    /// after the other, each from what those before it left, and written as
+    /// [`DocumentEditor::set_layer_visible`] writes one, to the default configuration.
+    ///
+    /// With `preserve_radio` a layer that is shown hides the others of each collection of
+    /// `/RBGroups` that it is in (8.11.4.3 Table 101): "if a group is set to ON (either by ON
+    /// or Toggle) during processing of the State array, any other groups belonging to the same
+    /// radio-button group shall be turned OFF". One that is hidden has no effect on the rest,
+    /// and neither has one that `/OCGs` does not list, which is missing. `/Locked` is no
+    /// matter here: it is what a user cannot change by the interface.
+    pub(super) fn set_layer_states(
+        &mut self,
+        changes: &[LayerChange],
+        preserve_radio: bool,
+    ) -> Applied {
+        let mut applied = Applied::default();
+        let mut content = self.optional_content();
+        let groups = content.as_ref().map(|content| {
+            let groups = content.properties.get(self.intern(b"OCGs"));
+            (self.refs_in(groups), &content.configuration)
+        });
+        let (listed, before) = groups.map_or_else(Default::default, |(listed, configuration)| {
+            let states = self.states_in(configuration, &listed);
+            (listed, states)
+        });
+        let mut states = before.clone();
+        let mut radio = RadioGroups::default();
+        if let Some(content) = content.as_ref().filter(|_| preserve_radio) {
+            radio = self.radio_groups(&content.configuration, &before);
+        }
+        let mut unknown = HashSet::new();
+        for change in changes {
+            let Some(is_shown) = states.get(&change.layer).copied() else {
+                if unknown.insert(change.layer) {
+                    applied.missing.push(ActionTarget::Object(change.layer));
+                }
+                continue;
+            };
+            let shows = match change.to {
+                LayerState::On => true,
+                LayerState::Off => false,
+                LayerState::Toggle => !is_shown,
+            };
+            if shows && !radio.hide_others(change.layer, &mut states) {
+                self.doc.warn_once(None, WarningKind::ActionsTruncated);
+                break;
+            }
+            states.insert(change.layer, shows);
+        }
+
+        // Each once, though `/OCGs` lists it again.
+        let mut before = before;
+        let is_other = |group: &ObjRef| {
+            let was = before.remove(group);
+            was.is_some() && was.as_ref() != states.get(group)
+        };
+        applied.changed = listed.into_iter().filter(is_other).collect();
+        let states: Vec<_> = applied
+            .changed
+            .iter()
+            .map(|group| (*group, states[group]))
+            .collect();
+        if let Some(mut content) = content.take().filter(|_| !states.is_empty()) {
+            self.show(&mut content.configuration, &states);
+            self.put_configuration(content);
+        }
+        applied
+    }
+
+    /// Whether each of the groups `listed` is shown by `configuration`, the default one,
+    /// as the document is opened: by `/BaseState`, then `/ON` and then `/OFF` (Table 101).
+    /// There is nothing before it that `/Unchanged` could leave, so that is `/ON`.
+    fn states_in(&self, configuration: &Dict, listed: &[ObjRef]) -> HashMap<ObjRef, bool> {
+        let base = Resolve::resolve_key(self, configuration, self.intern(b"BaseState"));
+        let is_shown = base.as_name() != Some(self.intern(b"OFF"));
+        let mut states: HashMap<_, _> = listed.iter().map(|group| (*group, is_shown)).collect();
+        for (key, is_shown) in [(&b"ON"[..], true), (b"OFF", false)] {
+            for group in self.refs_in(configuration.get(self.intern(key))) {
+                if let Some(state) = states.get_mut(&group) {
+                    *state = is_shown;
+                }
+            }
+        }
+        states
+    }
+
+    /// The collections of `/RBGroups` that `configuration` has (Table 101), of groups that
+    /// are as `states` has them. An entry that is no array is none.
+    fn radio_groups(&self, configuration: &Dict, states: &HashMap<ObjRef, bool>) -> RadioGroups {
+        let mut radio = RadioGroups {
+            turns: MAX_RADIO_TURNS,
+            ..RadioGroups::default()
+        };
+        let mut room = MAX_RADIO_GROUPED;
+        let entries = Resolve::resolve_key(self, configuration, self.intern(b"RBGroups"));
+        for entry in entries.as_array().unwrap_or_default() {
+            let Some(left) = room.checked_sub(1) else {
+                break;
+            };
+            let entry = Resolve::resolve(self, entry);
+            let groups = entry.as_array().unwrap_or_default();
+            let groups = &groups[..groups.len().min(left)];
+            room = left - groups.len();
+            let at = radio.shown.len();
+            let mut shown = Vec::new();
+            for group in groups.iter().filter_map(Object::as_objref) {
+                radio.of.entry(group).or_default().push(at);
+                if states.get(&group) == Some(&true) {
+                    shown.push(group);
+                }
+            }
+            radio.shown.push(shown);
+        }
+        radio
+    }
+
+    /// Writes `content` back where its default configuration alone is another: one with a
+    /// number of its own is replaced there, and then nothing above it has changed and
+    /// nothing above it is written.
+    fn put_configuration(&mut self, content: OptionalContent) -> bool {
         if let Some(reference) = content.configuration_ref {
             self.put(reference, Object::Dict(content.configuration));
             return true;
@@ -195,9 +318,7 @@ impl DocumentEditor {
                 .configuration
                 .insert(order_key, Object::Array(order));
         }
-        for (group, visible) in groups {
-            self.show(&mut content.configuration, *group, *visible);
-        }
+        self.show(&mut content.configuration, groups);
         self.put_optional_content(content);
     }
 
@@ -476,9 +597,9 @@ impl DocumentEditor {
         (!left.is_empty()).then_some(Object::Array(left))
     }
 
-    /// Makes `configuration` show `group` or hide it, by `/BaseState` and the
-    /// exceptions to it.
-    fn show(&self, configuration: &mut Dict, group: ObjRef, visible: bool) {
+    /// Makes `configuration` show each group of `states` or hide it, as its flag
+    /// says, by `/BaseState` and the exceptions to it.
+    fn show(&self, configuration: &mut Dict, states: &[(ObjRef, bool)]) {
         let base = Resolve::resolve_key(self, configuration, self.intern(b"BaseState"));
         let base_off = base.as_name() == Some(self.intern(b"OFF"));
 
@@ -486,12 +607,15 @@ impl DocumentEditor {
         let off_key = self.intern(b"OFF");
         let mut on: Vec<ObjRef> = self.refs_in(configuration.get(on_key));
         let mut off: Vec<ObjRef> = self.refs_in(configuration.get(off_key));
-        on.retain(|r| *r != group);
-        off.retain(|r| *r != group);
-        match (visible, base_off) {
-            (true, true) => on.push(group),
-            (false, false) => off.push(group),
-            _ => {}
+        let set: HashSet<ObjRef> = states.iter().map(|(group, _)| *group).collect();
+        on.retain(|r| !set.contains(r));
+        off.retain(|r| !set.contains(r));
+        for (group, visible) in states {
+            match (visible, base_off) {
+                (true, true) => on.push(*group),
+                (false, false) => off.push(*group),
+                _ => {}
+            }
         }
         for (key, list) in [(on_key, on), (off_key, off)] {
             if list.is_empty() {
@@ -776,6 +900,50 @@ impl DocumentEditor {
 /// is left as it is.
 const MAX_NESTED: u32 = 16;
 
+/// How many entries of `/RBGroups` and of the collections in it are read in all: any
+/// number of entries may name one array. A layer in one past them is turned by itself.
+const MAX_RADIO_GROUPED: usize = 1 << 16;
+
+/// How often, in all, the changes of one action look at a collection of `/RBGroups`: each
+/// that shows a layer looks at every one that the layer is in. The changes past that are
+/// not made, which [`WarningKind::ActionsTruncated`] says.
+const MAX_RADIO_TURNS: usize = 1 << 24;
+
+/// The collections of `/RBGroups`, of which one layer is shown at a time (Table 101).
+#[derive(Default)]
+struct RadioGroups {
+    /// Of each collection, all of its groups that may be shown: once one is shown through
+    /// it, that one alone.
+    shown: Vec<Vec<ObjRef>>,
+    /// Which of the collections each group is in.
+    of: HashMap<ObjRef, Vec<usize>>,
+    /// How often one may still be looked at.
+    turns: usize,
+}
+
+impl RadioGroups {
+    /// Turns off, in `states`, the others of each collection that `group` is in, as `group`
+    /// is turned on. False, turning none, where the collections have been looked at as often
+    /// as they may be.
+    fn hide_others(&mut self, group: ObjRef, states: &mut HashMap<ObjRef, bool>) -> bool {
+        let Some(collections) = self.of.get(&group) else {
+            return true;
+        };
+        let Some(left) = self.turns.checked_sub(collections.len()) else {
+            return false;
+        };
+        self.turns = left;
+        for collection in collections {
+            let shown = &mut self.shown[*collection];
+            for other in shown.drain(..).filter(|other| *other != group) {
+                states.insert(other, false);
+            }
+            shown.push(group);
+        }
+        true
+    }
+}
+
 /// A group being taken out of the lists of a document's configurations.
 struct Unlisting {
     group: ObjRef,
@@ -851,6 +1019,136 @@ trailer\n<< /Size 30 /Root 1 0 R >>\n%%EOF\n"
         assert_eq!(lists(&editor), (vec![], vec![11, 10]));
         assert!(editor.set_layer_visible(ObjRef::new(11, 0), true));
         assert_eq!(lists(&editor), (vec![], vec![10]));
+    }
+
+    /// What an action makes of the layers: which it changes, which it names that are none,
+    /// and the default configuration's `/ON` and `/OFF` after it.
+    fn set(editor: &mut DocumentEditor, changes: &[(u32, LayerState)], radio: bool) -> Told {
+        let changes = changes.iter().map(|(layer, to)| LayerChange {
+            layer: ObjRef::new(*layer, 0),
+            to: *to,
+        });
+        let applied = editor.set_layer_states(&changes.collect::<Vec<_>>(), radio);
+        assert!(applied.skipped.is_empty());
+        let changed = applied.changed.iter().map(|group| group.num).collect();
+        let missing = applied.missing.into_iter().map(|target| match target {
+            ActionTarget::Object(group) => group.num,
+            ActionTarget::Field(name) => panic!("{name} is no layer"),
+        });
+        (changed, missing.collect(), lists(editor))
+    }
+
+    type Told = (Vec<u32>, Vec<u32>, (Vec<u32>, Vec<u32>));
+
+    /// 12.6.4.12: the states are set one after the other, a toggle from what those before it
+    /// left, whatever `/BaseState` the exceptions are to.
+    #[test]
+    fn layers_are_set_one_after_the_other() {
+        use LayerState::{Off, On, Toggle};
+
+        let groups = "/OCGs [10 0 R 11 0 R 12 0 R 11 0 R]";
+        let more = "12 0 obj\n<< /Type /OCG /Name (C) >>\nendobj\n";
+        let mut shown = editor(
+            &format!("/OCProperties << {groups} /D << /ON [11 0 R] /OFF [11 0 R 12 0 R] >> >>"),
+            more,
+        );
+        let changes = [
+            (11, Toggle),
+            (12, Toggle),
+            (12, Toggle),
+            (10, Off),
+            (3, On),
+            (3, Off),
+        ];
+        let told = set(&mut shown, &changes, true);
+        assert_eq!(told, (vec![10, 11], vec![3], (vec![], vec![12, 10])));
+
+        let mut hidden = editor(
+            &format!("/OCProperties << {groups} /D 13 0 R >>"),
+            &format!("{more}13 0 obj\n<< /BaseState /OFF /ON [11 0 R] >>\nendobj\n"),
+        );
+        let told = set(&mut hidden, &[(10, Toggle), (11, Off), (12, Off)], true);
+        assert_eq!(told, (vec![10, 11], vec![], (vec![10], vec![])));
+
+        // What is set as it is changes nothing, and a document without layers has none.
+        let mut as_it_is = editor(&format!("/OCProperties << {groups} >>"), more);
+        let told = as_it_is.set_layer_states(&[], true);
+        assert_eq!(told, Applied::default());
+        let on = [LayerChange {
+            layer: ObjRef::new(10, 0),
+            to: On,
+        }];
+        assert_eq!(as_it_is.set_layer_states(&on, true), Applied::default());
+        assert!(!as_it_is.is_dirty());
+        let mut none = editor("", "");
+        let told = none.set_layer_states(&[on[0], on[0]], true);
+        assert_eq!(told.missing, [ActionTarget::Object(ObjRef::new(10, 0))]);
+        assert!(!none.is_dirty());
+    }
+
+    /// 12.6.4.12 Table 213, `/PreserveRB`: one that is shown hides the others of each
+    /// collection that it is in, whether they are listed there directly or by reference, and
+    /// one that is hidden shows none.
+    #[test]
+    fn a_layer_that_is_shown_hides_the_others_of_its_radio_groups() {
+        use LayerState::{Off, On, Toggle};
+
+        let new = || {
+            editor(
+                "/OCProperties << /OCGs [10 0 R 11 0 R 12 0 R 13 0 R] /D << /OFF [12 0 R 13 0 R] \
+                 /RBGroups [[10 0 R 11 0 R 12 0 R 9 0 R] 14 0 R /None [11 0 R] ] >> >>",
+                "12 0 obj\n<< /Type /OCG /Name (C) >>\nendobj\n\
+                 13 0 obj\n<< /Type /OCG /Name (D) >>\nendobj\n\
+                 14 0 obj\n[13 0 R 10 0 R]\nendobj\n",
+            )
+        };
+        let off = |changes: &[(u32, LayerState)], radio| set(&mut new(), changes, radio).2 .1;
+        assert_eq!(off(&[(12, On)], true), [13, 10, 11]);
+        assert_eq!(off(&[(12, On)], false), [13]);
+        // Both that `/D` shows of one collection, until one of them is set.
+        assert_eq!(off(&[(10, On)], true), [12, 13, 11]);
+        assert_eq!(off(&[(13, Toggle)], true), [12, 10]);
+        assert_eq!(off(&[(13, On), (12, On)], true), [10, 11]);
+        assert_eq!(off(&[(13, On), (12, On), (10, Toggle)], true), [12, 13, 11]);
+        assert_eq!(off(&[(10, Off), (11, Off)], true), [12, 13, 10, 11]);
+        assert_eq!(
+            off(&[(9, On)], true),
+            [12, 13],
+            "one that is no layer hides none"
+        );
+    }
+
+    /// Any number of changes may show a layer that is in any number of collections.
+    #[test]
+    fn the_radio_groups_are_looked_at_so_often() {
+        let group = |number| ObjRef::new(number, 0);
+        let mut states = HashMap::from([(group(10), true), (group(11), true)]);
+        let mut radio = RadioGroups {
+            shown: vec![vec![group(10), group(11)]; 3],
+            of: HashMap::from([(group(10), vec![0, 1, 2]), (group(11), vec![0, 1, 2])]),
+            turns: 7,
+        };
+        assert!(radio.hide_others(group(10), &mut states));
+        assert!(!states[&group(11)]);
+        states.insert(group(11), true);
+        assert!(radio.hide_others(group(11), &mut states));
+        assert!(!states[&group(10)]);
+        assert!(radio.hide_others(group(12), &mut states), "it is in none");
+        assert!(!radio.hide_others(group(10), &mut states));
+        assert!(states[&group(11)], "nothing is done by halves");
+
+        let entries = "14 0 R ".repeat(3);
+        let editor = editor(
+            &format!("/OCProperties << /OCGs [10 0 R 11 0 R] /D << /RBGroups [{entries}] >> >>"),
+            "14 0 obj\n[10 0 R 11 0 R]\nendobj\n",
+        );
+        let content = editor.optional_content().expect("layers");
+        let listed = [group(10), group(11)];
+        let states = editor.states_in(&content.configuration, &listed);
+        let radio = editor.radio_groups(&content.configuration, &states);
+        assert_eq!(radio.shown, vec![listed.to_vec(); 3]);
+        assert_eq!(radio.of[&group(11)], [0, 1, 2]);
+        assert_eq!(radio.turns, MAX_RADIO_TURNS);
     }
 
     /// Under `/BaseState /OFF` showing a group is naming it in `/ON`.

@@ -279,6 +279,28 @@ says so of it (`chains_walk_and_cycles_stop`). Actions that follow one another i
 than `MAX_KIDS_FOLLOWED_AGAIN` has room for are listed as far as that, with
 `WarningKind::ActionsTruncated`.
 
+`DocumentEditor::perform(action)` performs an action that is on the document alone, and hands
+any other back as `Performed::Request`, for the host to do or to leave: the engine opens no
+file, asks no network, starts no program, plays nothing and runs no script
+(`engine_actions_apply`). Three types are on the document, and `Performed::Applied` says of
+each what it has changed, what it names that the document has not, and which widgets could not
+be drawn again:
+
+- `Hide` (12.6.4.10) sets the Hidden flag of annotations or clears it, and leaves their other
+  flags. A field stands for all of its widgets, and one that groups others for those of all
+  beneath it.
+- `SetOcgState` (12.6.4.12) sets the states of layers in the order it has them, a toggle from
+  what those before it left, in the default configuration: what the document shows as it is
+  opened. Unless `/PreserveRB` is false, a layer that is shown hides the others of each
+  collection of `/RBGroups` it is in. `/Locked` does not hold an action back, since it is what
+  a user cannot change by the interface (Table 101). An action whose layers are in so many
+  collections that they would be looked at more than 2^24 times is done as far as that, with
+  `WarningKind::ActionsTruncated`.
+- `ResetForm` (12.7.5.3) restores the fields it is of ([forms](forms.md)).
+
+What follows an action is not performed with it: a host performs those that `actions_of` lists
+one after the other.
+
 `Page::links()` reads
 `/Subtype /Link` annotations only (12.5.6.5), in `/Annots` order, each with
 its ordered `/Rect` and resolved target — and a link carrying neither
@@ -724,7 +746,7 @@ a question about targets rather than about annotations (ruling 6).
 | A name/number tree cycle, cap breach, or odd-length leaf | `WarningKind::TreeCycle`, `TreeTruncated`, `TreeOddEntries` | the last key of an odd `/Names` array has no value | [ruling 10](../rulings.md) |
 | An embedded file whose bytes are not those its `/CheckSum` is of, or not as many as its `/Size` | `FileChecksum::Differs` and `WarningKind::EmbeddedFileChecksum`; `WarningKind::EmbeddedFileSize` | the bytes there are are handed over; a file damaged or changed since it was embedded is on the record | [ruling 10](../rulings.md); 7.11.4 |
 | No readable version in header or catalog | `WarningKind::HeaderMissing` | the 1.7 baseline is reported and the guess stays on the record | [ruling 10](../rulings.md) |
-| Performing an action | each is read into its arm of `Action`, `/Launch` with the rest | reported, never executed — running a program because a document asked is not a service; what the engine performs itself, and the rest handed to the host as a request, is a roadmap row, and the engine launches nothing | [architecture](../architecture.md); [ROADMAP](../ROADMAP.md) AN-20 |
+| Performing an action that needs more than the document: a place turned to, a file, an address, a program, a sound, a script | `Performed::Request`, with the action as it is read | reported, never executed — running a program because a document asked is not a service, and the engine has no view, no network and no files of its own | [architecture](../architecture.md) |
 | An embedded go-to action whose target dictionaries come round, or one of which names nothing | `Action::Other`, and `WarningKind::ActionCycle` for the first | 12.6.4.4 has an endless way be an error for which the action is not performed | 12.6.4.4 |
 | What the actions and the destinations' names of a page say past `limits::MAX_ACTION_BYTES` | `Action::Other` and no destination, `WarningKind::ActionsTruncated` | any number of annotations may name one action of any length, and each has a copy | [ruling 1](../rulings.md) |
 | An action that its own `/Next` comes round to, and those that follow one another in more ways than are walked | not performed again, `WarningKind::ActionCycle`; `WarningKind::ActionsTruncated` | a chain that goes round never ends, and a few actions that all name one another have more orders than there is time for | 12.6.2; [ruling 1](../rulings.md) |
@@ -773,8 +795,10 @@ a question about targets rather than about annotations (ruling 6).
   action, an unwritable target is refused leaving nothing behind, and an
   outline round-trips its shape, destinations and open flags.
 - `crates/tinker-pdf/tests/actions.rs` — an action of every type, with all that its table
-  lists and with as little as there may be, reads into its arm; and chains of them, one
-  after the other and side by side, shared and going round, are listed in their order.
+  lists and with as little as there may be, reads into its arm; chains of them, one
+  after the other and side by side, shared and going round, are listed in their order; and
+  each that hides, turns layers or resets leaves the flags, the layers and the values that
+  its clause has it leave, read back from the saved file, while every other changes nothing.
 - `crates/tinker-pdf/tests/page_geometry.rs` — rendered assertions that
   `/Rotate` moves ink to the right corner at every quarter turn, a shifted
   `/CropBox` origin lands content where it should, and a page with a

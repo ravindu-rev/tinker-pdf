@@ -145,25 +145,13 @@ rows. Form JavaScript has its own tier, next.
 
 **Exit criterion.** each flag combination's payload equals the bytes computed in the test from 12.7.6.2's rules
 
-**Doc:** — · **Depends on:** AN-20
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| AN-19.1 | build | Submit payloads: field selection (include and exclude lists, empty fields) in HTML-form, FDF, XFDF or PDF format, by GET or POST, handed to the host as bytes, URL and method. | `crates/tinker-pdf/src/form_actions.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/submit.rs` (new), `docs/features/forms.md` | `submit.rs` (new) `payloads_equal_their_computation`: each combination's bytes, URL and method equal those computed in the test from 12.7.6.2's rules. | AN-20 |
-| AN-19.2 | build | The rest of the submit flags: coordinates, incremental appends, annotations and canonical dates. | `crates/tinker-pdf/src/form_actions.rs` (new), `crates/tinker-pdf/tests/submit.rs` (new) | `every_flag_shapes_the_payload`: each flag's payload equals the test's computation. | AN-19.1, AN-08.3 |
-| AN-19.3 | build | Reset with field lists, and import data applied from an FDF the host supplies. | `crates/tinker-pdf/src/form_actions.rs` (new), `crates/tinker-pdf/tests/submit.rs` (new) | `reset_and_import`: values after reset and import equal the test's computation. | AN-19.1 |
-
-## AN-20 — Every action typed
-
-**Every action typed**: `/JavaScript`, `/SubmitForm`, `/ResetForm`, `/ImportData`, `/Hide`, `/SetOCGState`, `/Rendition`, `/Trans`, `/GoTo3DView`, `/GoToE`, `/GoToDp`, `/Thread`, `/Sound`, `/Movie`, `/RichMediaExecute`; chains through `/Next` with cycle detection; each handed to the host as a typed request, the engine executing none that needs the outside world
-
-**Exit criterion.** a fixture per action type read into its arm; `Hide`, `SetOCGState` and `ResetForm` applied by the engine and held to their results
-
 **Doc:** — · **Depends on:** —
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-20.3 | build | `Hide`, `SetOCGState` and `ResetForm` applied by the engine; every action needing the outside world handed to the host as a typed request. | `crates/tinker-pdf/src/form_actions.rs` (new), `crates/tinker-pdf/tests/actions.rs` (new) | `engine_actions_apply`: hidden flags, layer states and field values after each action equal the expected results; the others yield their typed requests and change nothing. | — |
+| AN-19.1 | build | Submit payloads: field selection (include and exclude lists, empty fields) in HTML-form, FDF, XFDF or PDF format, by GET or POST, handed to the host as bytes, URL and method. | `crates/tinker-pdf/src/form_actions.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/submit.rs` (new), `docs/features/forms.md` | `submit.rs` (new) `payloads_equal_their_computation`: each combination's bytes, URL and method equal those computed in the test from 12.7.6.2's rules. | — |
+| AN-19.2 | build | The rest of the submit flags: coordinates, incremental appends, annotations and canonical dates. | `crates/tinker-pdf/src/form_actions.rs` (new), `crates/tinker-pdf/tests/submit.rs` (new) | `every_flag_shapes_the_payload`: each flag's payload equals the test's computation. | AN-19.1, AN-08.3 |
+| AN-19.3 | build | Reset with field lists, and import data applied from an FDF the host supplies. | `crates/tinker-pdf/src/form_actions.rs` (new), `crates/tinker-pdf/tests/submit.rs` (new) | `reset_and_import`: values after reset and import equal the test's computation. | AN-19.1 |
 
 ## AN-21 — Batch filling and forms from data
 

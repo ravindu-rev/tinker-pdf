@@ -112,7 +112,8 @@ names what would move it.
   answer through `FontProvider` ([features/epub.md](../features/epub.md)).
   Native transport is not a limit: every capability that needs it is a
   host-seam row that works on every target alike — FT-13, SG-10, SG-27,
-  SG-28, FI-27, AN-20, FJ-12.
+  SG-28, FI-27, FJ-12 — and an action of a document that asks for it is
+  handed to the host ([features/document-model.md](../features/document-model.md)).
 - **NG-09 — Shaping while reading a PDF.** `TJ` arrays are honoured as
   written ([features/fonts.md](../features/fonts.md)): the producer
   positioned every glyph, and re-shaping would draw a different document.

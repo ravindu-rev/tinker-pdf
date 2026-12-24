@@ -18,7 +18,7 @@ use crate::write::write_name;
 /// Bits of `/F` (12.5.3 Table 165) that say where an annotation is seen, or how it
 /// stands there.
 const INVISIBLE: i64 = 1;
-const HIDDEN: i64 = 1 << 1;
+pub(crate) const HIDDEN: i64 = 1 << 1;
 const PRINT: i64 = 1 << 2;
 const NO_ROTATE: i64 = 1 << 4;
 const NO_VIEW: i64 = 1 << 5;

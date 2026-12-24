@@ -280,7 +280,10 @@ filled" and "filled with nothing" are different states. A field that has no
 value is left as it is, its look with it: a push button, a signature field that
 is not signed and a field whose `/FT` is none of 12.7.4's. A signature is a
 value like another, and goes with what shows it
-(`a_reset_leaves_a_field_without_a_value_alone`).
+(`a_reset_leaves_a_field_without_a_value_alone`). `reset_fields` does so for the fields that a
+`FieldSelection` is of, as a reset-form action lists them: these alone, or all but these, each
+by its object or by its name, and with one that groups others all that are beneath it
+(`only_the_fields_listed_are_reset`).
 
 **Page templates.** A document may have pages under a name, for others to be made of
 them (12.7.7; 12.7.6 in ISO 32000-1): its names dictionary has the ones it shows under
@@ -583,7 +586,7 @@ more than one surface under one total. `page_templates()` lists the document's
 Mutation goes through `Document::editor()`, a `DocumentEditor`:
 `add_field`, `unique_field_name`, `spawn_page`, which answers a `SpawnedPage`
 or a `SpawnError`, `fill_field`, `set_field_values`, `set_field_value`,
-`set_checkbox`, `select_radio`, `reset_form`, `transaction`, `recalculate`,
+`set_checkbox`, `select_radio`, `reset_form`, `reset_fields`, `transaction`, `recalculate`,
 and `set_calculated_values` for a host that computes values itself.
 `add_field` takes a `NewField` — a fully qualified name, a `NewFieldKind`
 (`Text`, `Checkbox`, `Radio` with its `RadioButton`s, `Choice`, `ListBox` and

@@ -1044,6 +1044,17 @@ const EDITS: &[Edit] = &[
         done.join("\n")
     }),
     ("reset the form", |_, editor| told(&editor.reset_form())),
+    ("do what the actions say", |document, editor| {
+        let pages = (0..document.page_count()).filter_map(|page| document.page(page));
+        let annotations: Vec<_> = pages.flat_map(|page| page.annotations()).collect();
+        let mut done = Vec::new();
+        for annotation in annotations.iter().filter_map(|of| of.reference) {
+            for action in document.actions_of(annotation) {
+                done.push(told(&editor.perform(action)));
+            }
+        }
+        done.join("\n")
+    }),
     ("choose from a list", |document, editor| {
         let chosen = editor.select_options("tongues", &[0, 2]);
         let data = FormData::from_fields(&document.form_fields());

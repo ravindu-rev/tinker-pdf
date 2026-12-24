@@ -10,6 +10,9 @@
 //! Filling lives in [`crate::edit`]; this module only reads.
 
 pub mod flags;
+mod selection;
+
+pub use selection::Selected;
 
 use std::collections::HashMap;
 use std::mem::size_of;

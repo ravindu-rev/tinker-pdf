@@ -1,18 +1,21 @@
 //! The actions of a document (12.6, 12.7.5): that each type of them is read with all that
-//! its table has, and those that follow one another in their order.
+//! its table has, those that follow one another in their order, and that the ones on the
+//! document alone are performed as they say and no other is.
 
 mod render_support;
+mod written_support;
 
 use render_support::{raw_pdf, raw_stream};
 use tinker_pdf::form_actions::{
-    ActionTarget, ArtworkView, AttachedBy, AttachedTo, BeadTarget, CommandArgument, EmbeddedStep,
-    FieldSelection, FilePath, LayerChange, LayerState, MovieAction, MovieMode, MovieOperation,
-    MoviePlaying, MovieTarget, MovieTime, NamedFile, RenditionAction, RenditionOperation,
-    SentAnnotations, SentFile, SubmitForm, SubmitFormat, SubmitMethod, ThreadTarget,
+    ActionTarget, Applied, ArtworkView, AttachedBy, AttachedTo, BeadTarget, CommandArgument,
+    EmbeddedStep, FieldSelection, FilePath, LayerChange, LayerState, MovieAction, MovieMode,
+    MovieOperation, MoviePlaying, MovieTarget, MovieTime, NamedFile, Performed, RenditionAction,
+    RenditionOperation, SentAnnotations, SentFile, SubmitForm, SubmitFormat, SubmitMethod,
+    ThreadTarget,
 };
 use tinker_pdf::{
-    Action, DestKind, Destination, Document, ObjRef, Object, PageTransition, Script,
-    TransitionLines, TransitionStyle, WarningKind,
+    Action, DestKind, Destination, Document, FieldValue, ObjRef, Object, PageTransition, Script,
+    TransitionLines, TransitionStyle, WarningKind, WriteOptions,
 };
 
 fn object(number: u32) -> ObjRef {
@@ -542,4 +545,241 @@ fn chains_walk_and_cycles_stop() {
     assert_eq!(of(7), "self");
     assert_eq!(of(6), "one two three four five");
     assert_eq!(cycles(&document), [Some(object(17)), Some(object(18))]);
+}
+
+/// A form of five fields, three annotations and four layers, whose page has a link that does
+/// what `action` says.
+fn acted_on(action: &str) -> Vec<u8> {
+    let button = |on: &str| format!("/AP << /N << /{on} 20 0 R /Off 20 0 R >> >>");
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [10 0 R 13 0 R 14 0 R 15 0 R] \
+         /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 19 0 R >> >> >> \
+         /OCProperties << /OCGs [6 0 R 7 0 R 8 0 R 9 0 R] \
+         /D << /OFF [7 0 R 8 0 R] /RBGroups [[6 0 R 7 0 R 8 0 R]] >> >> >>"
+            .to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 200 200] >>".to_owned(),
+        format!(
+            "<< /Type /Page /Parent 2 0 R /Resources << >> /Annots [4 0 R 5 0 R 11 0 R 13 0 R \
+             14 0 R 15 0 R 16 0 R 17 0 R << /Type /Annot /Subtype /Link /Rect [0 0 9 9] \
+             /A << {action} >> >>] >>"
+        ),
+        "<< /Type /Annot /Subtype /Square /Rect [10 10 30 30] /F 4 /C [1 0 0] >>".to_owned(),
+        "<< /Type /Annot /Subtype /Circle /Rect [40 10 60 30] /F 6 /C [1 0 0] >>".to_owned(),
+        "<< /Type /OCG /Name (Winter) >>".to_owned(),
+        "<< /Type /OCG /Name (Spring) >>".to_owned(),
+        "<< /Type /OCG /Name (Summer) >>".to_owned(),
+        "<< /Type /OCG /Name (Roads) >>".to_owned(),
+        "<< /T (person) /FT /Tx /Kids [11 0 R 12 0 R] >>".to_owned(),
+        "<< /Type /Annot /Subtype /Widget /Rect [10 40 90 60] /F 4 /Parent 10 0 R /T (name) \
+         /V (Ada) /DV (Nobody) >>"
+            .to_owned(),
+        "<< /Parent 10 0 R /T (notes) /V (tall) /Kids [16 0 R 17 0 R] >>".to_owned(),
+        format!(
+            "<< /Type /Annot /Subtype /Widget /Rect [10 70 20 80] /F 4 /FT /Btn /T (agree) \
+             /V /Yes /DV /Off /AS /Yes {} >>",
+            button("Yes")
+        ),
+        "<< /Type /Annot /Subtype /Widget /Rect [10 90 90 130] /F 4 /FT /Ch /T (colour) \
+         /Opt [(Red) (Green) (Blue)] /V (Green) /DV (Blue) >>"
+            .to_owned(),
+        "<< /Type /Annot /Subtype /Widget /Rect [10 140 90 160] /F 4 /FT /Btn /Ff 65536 \
+         /T (go) /MK << /CA (Go) >> >>"
+            .to_owned(),
+        "<< /Type /Annot /Subtype /Widget /Rect [100 40 190 60] /F 4 /Parent 12 0 R >>".to_owned(),
+        "<< /Type /Annot /Subtype /Widget /Rect [100 70 190 90] /F 4 /Parent 12 0 R >>".to_owned(),
+        "null".to_owned(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+            .to_owned(),
+    ];
+    let mut objects = objects.map(String::into_bytes).to_vec();
+    let entries = "/Type /XObject /Subtype /Form /BBox [0 0 10 10] /Resources << >>";
+    objects.push(raw_stream(entries, b"0 0 10 10 re f"));
+    raw_pdf(&objects)
+}
+
+/// How a document stands: the annotations that are hidden, the layers that are shown and what
+/// each field has for a value.
+#[derive(Clone, Debug, PartialEq)]
+struct Standing {
+    hidden: Vec<u32>,
+    shown: Vec<u32>,
+    values: [&'static str; 5],
+}
+
+/// How the document of [`acted_on`] stands as it is.
+fn as_it_was() -> Standing {
+    Standing {
+        hidden: vec![5],
+        shown: vec![6, 9],
+        values: ["Ada", "tall", "Yes", "Green", "-"],
+    }
+}
+
+fn assert_stands(document: &Document, expected: &Standing, label: &str) {
+    let cos = document.cos();
+    let annotations = document.page(0).expect("a page").annotations();
+    let annotations = annotations
+        .iter()
+        .filter_map(|annotation| annotation.reference);
+    let is_hidden = |annotation: &ObjRef| {
+        let object = cos.get(*annotation).expect("an annotation");
+        let flags = object
+            .as_dict()
+            .and_then(|dict| dict.get_int(cos.intern(b"F")));
+        flags.unwrap_or(0) & 2 != 0
+    };
+    let hidden: Vec<_> = annotations.filter(is_hidden).map(|it| it.num).collect();
+    assert_eq!(hidden, expected.hidden, "{label}: what is hidden");
+    let shown = document.layers().into_iter().filter(|layer| layer.visible);
+    let shown: Vec<_> = shown.map(|layer| layer.reference.num).collect();
+    assert_eq!(shown, expected.shown, "{label}: what is shown");
+    let values = document
+        .form_fields()
+        .into_iter()
+        .map(|field| match field.value {
+            FieldValue::Text(value) | FieldValue::State(value) => value,
+            FieldValue::Many(values) => values.join("+"),
+            FieldValue::None => "-".to_owned(),
+        });
+    let values: Vec<_> = values.collect();
+    assert_eq!(values, expected.values, "{label}: what the fields have");
+}
+
+/// Hide, set-OCG-state and reset-form actions are on the document alone, and are done as
+/// 12.6.4.10, 12.6.4.12 and 12.7.5.3 have them; any other is handed back, and changes nothing.
+#[test]
+fn engine_actions_apply() {
+    let named = |name: &str| ActionTarget::Field(name.to_owned());
+    let numbered = |number| ActionTarget::Object(object(number));
+    let was = as_it_was;
+    let hidden = |hidden: &[u32]| Standing {
+        hidden: hidden.to_vec(),
+        ..was()
+    };
+    let shown = |shown: &[u32]| Standing {
+        shown: shown.to_vec(),
+        ..was()
+    };
+    let values = |values| Standing { values, ..was() };
+    let cases: [(&str, Standing, &[u32], Vec<ActionTarget>); 14] = [
+        ("/S /Hide /T 4 0 R", hidden(&[4, 5]), &[4], vec![]),
+        // The Hidden flag of one that has it is not set again.
+        (
+            "/S /Hide /T [5 0 R 4 0 R 4 0 R]",
+            hidden(&[4, 5]),
+            &[4],
+            vec![],
+        ),
+        (
+            "/S /Hide /T [4 0 R (person) 5 0 R] /H false",
+            hidden(&[]),
+            &[5],
+            vec![],
+        ),
+        // A field is hidden by its widgets, one that groups others by theirs, and what is
+        // neither an annotation nor a field is missing.
+        (
+            "/S /Hide /T [(person) (nobody) 3 0 R 12 0 R]",
+            hidden(&[5, 11, 16, 17]),
+            &[11, 16, 17],
+            vec![named("nobody"), numbered(3)],
+        ),
+        // Of the first three layers one is shown at a time.
+        (
+            "/S /SetOCGState /State [/ON 7 0 R]",
+            shown(&[7, 9]),
+            &[6, 7],
+            vec![],
+        ),
+        (
+            "/S /SetOCGState /State [/ON 7 0 R] /PreserveRB false",
+            shown(&[6, 7, 9]),
+            &[7],
+            vec![],
+        ),
+        (
+            "/S /SetOCGState /State [/OFF 6 0 R 9 0 R]",
+            shown(&[]),
+            &[6, 9],
+            vec![],
+        ),
+        // One after the other: 6 is off, 8 is on, 9 is off; 8 is off again and 7 is on.
+        (
+            "/S /SetOCGState /State [/Toggle 6 0 R 8 0 R 9 0 R /OFF 4 0 R /Toggle 8 0 R 7 0 R]",
+            shown(&[7]),
+            &[6, 7, 9],
+            vec![numbered(4)],
+        ),
+        (
+            "/S /SetOCGState /State [/Toggle 9 0 R 9 0 R]",
+            was(),
+            &[],
+            vec![],
+        ),
+        (
+            "/S /ResetForm",
+            values(["Nobody", "-", "Off", "Blue", "-"]),
+            &[11, 12, 13, 14],
+            vec![],
+        ),
+        (
+            "/S /ResetForm /Fields [(person) (nobody) 14 0 R 15 0 R]",
+            values(["Nobody", "-", "Yes", "Blue", "-"]),
+            &[11, 12, 14],
+            vec![named("nobody")],
+        ),
+        (
+            "/S /ResetForm /Fields [10 0 R (agree)] /Flags 1",
+            values(["Ada", "tall", "Yes", "Blue", "-"]),
+            &[14],
+            vec![],
+        ),
+        (
+            "/S /ResetForm /Fields [(person.notes)]",
+            values(["Ada", "-", "Yes", "Green", "-"]),
+            &[12],
+            vec![],
+        ),
+        ("/S /ResetForm /Fields []", was(), &[], vec![]),
+    ];
+    for (action, expected, changed, missing) in cases {
+        let bytes = acted_on(action);
+        let document = Document::open(bytes.clone()).expect("the document opens");
+        assert_stands(&document, &was(), "as it was");
+        let link = document.page(0).expect("a page").links().remove(0);
+        let mut editor = document.editor();
+        let done = editor.perform(link.target.expect("an action"));
+        let expected_of_it = Applied {
+            changed: changed.iter().copied().map(object).collect(),
+            missing,
+            skipped: Vec::new(),
+        };
+        assert_eq!(done, Performed::Applied(expected_of_it), "{action}");
+        assert_eq!(editor.is_dirty(), !changed.is_empty(), "{action}");
+        let saved = editor.save(&WriteOptions::default());
+        let saved = written_support::rewritten(action, &bytes, &saved);
+        assert_stands(&saved, &expected, action);
+    }
+
+    let fixtures = every_type();
+    let entries: Vec<String> = fixtures
+        .iter()
+        .map(|(subtype, entries, _)| format!("/S /{subtype} {entries}"))
+        .collect();
+    let document = document(&entries.iter().map(String::as_str).collect::<Vec<_>>());
+    let actions = read(&document);
+    assert_eq!(actions.len(), fixtures.len());
+    for (action, (subtype, ..)) in actions.into_iter().zip(fixtures) {
+        let mut editor = document.editor();
+        let is_done = match editor.perform(action.clone()) {
+            Performed::Request(request) => {
+                assert_eq!(request, action, "it is asked for as it is");
+                assert!(!editor.is_dirty(), "{subtype} is not done");
+                false
+            }
+            _ => true,
+        };
+        let is_of_the_document = ["Hide", "SetOCGState", "ResetForm"].contains(&subtype);
+        assert_eq!(is_done, is_of_the_document, "{subtype}");
+    }
 }
