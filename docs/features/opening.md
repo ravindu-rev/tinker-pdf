@@ -453,7 +453,10 @@ does the one time it fetches the file. See
 [design/streaming-open.md](../design/streaming-open.md).
 
 **Encryption at open.** An encrypted document opens perfectly well; the
-`/Encrypt` scalars are extracted and everything else waits. `readable()` is
+`/Encrypt` scalars are extracted and everything else waits. Where one is opened on the
+ladder's last rung, that is what its object streams hold too: a scan finds the streams,
+and what is in them is found when a password has opened them
+(`a_password_finds_what_is_in_the_object_streams_of_a_damaged_document`). `readable()` is
 what separates "not a PDF" from "wants a password", and
 `authenticate` reports which password matched. 7.6.2's exemptions —
 cross-reference streams, the metadata stream under `/EncryptMetadata false`,

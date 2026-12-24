@@ -14,9 +14,10 @@ mod written_support;
 
 use std::sync::Arc;
 
+use tinker_pdf_cos::write::write_object;
 use tinker_pdf_cos::{
-    pages, AuthLevel, CosDocument, Dict, DocumentBuilder, DocumentEditor, Encryption, Object,
-    Parallelism, PdfString, StreamData, Work, WriteMode, WriteOptions,
+    pages, AuthLevel, CosDocument, Dict, DocumentBuilder, DocumentEditor, Encryption, LadderLevel,
+    ObjRef, Object, Parallelism, PdfString, StreamData, WarningKind, Work, WriteMode, WriteOptions,
 };
 
 /// Forty-eight deterministic bytes. Real callers pass real randomness; a test
@@ -898,6 +899,80 @@ fn built(label: &str, builder: tinker_pdf_cos::DocumentBuilder) -> Vec<u8> {
     let bytes = builder.finish();
     written_support::authored(label, &bytes);
     bytes
+}
+
+/// What the object streams of an encrypted document hold is found once a password reads
+/// them, where the document has lost its tables too, and it is one to edit then: nothing
+/// that is added to it has the number of something it holds.
+#[test]
+fn a_password_finds_what_is_in_the_object_streams_of_a_damaged_document() {
+    let bytes = held_save(
+        "sealed object streams",
+        &DocumentEditor::new(source()),
+        &WriteOptions {
+            object_streams: true,
+            encryption: Some(Encryption {
+                user_password: "open-me".to_string(),
+                owner_password: "owner-me".to_string(),
+                permissions: -1,
+                entropy: entropy(),
+            }),
+            ..WriteOptions::default()
+        },
+    );
+    let table = bytes.windows(9).rposition(|at| at == b"startxref");
+    let cut = &bytes[..table.expect("it says where its table is")];
+    let whole = CosDocument::open(bytes.clone()).expect("it opens");
+    let damaged = CosDocument::open(cut).expect("it opens");
+    assert_eq!(damaged.ladder_level(), LadderLevel::Rescan);
+    let told: Vec<WarningKind> = damaged.warnings().iter().map(|one| one.kind).collect();
+    assert_eq!(
+        told,
+        [
+            WarningKind::StartxrefMissing,
+            WarningKind::DocumentRescanned,
+            WarningKind::TrailerSynthesized,
+        ],
+        "a stream that is not to be read yet is not said to be broken"
+    );
+    assert!(
+        pages::collect(&damaged).is_empty(),
+        "what it holds is not known yet"
+    );
+
+    let said = |doc: &CosDocument, num: u32| {
+        let mut bytes = Vec::new();
+        if let Ok(object) = doc.get(ObjRef::new(num, 0)) {
+            write_object(&mut bytes, &object, doc.names_table());
+        }
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
+    for password in ["open-me", "owner-me"] {
+        let level = whole.authenticate(password);
+        assert_eq!(damaged.authenticate(password), level, "{password}");
+        assert_eq!(pages::collect(&damaged).len(), 1, "{password}");
+        assert_eq!(damaged.max_object_number(), whole.max_object_number());
+        for num in 1..=whole.max_object_number() {
+            assert_eq!(said(&damaged, num), said(&whole, num), "{num}, {password}");
+        }
+    }
+
+    let mut editor = DocumentEditor::new(Arc::new(damaged));
+    let added = editor.allocate();
+    assert_eq!(added.num, whole.max_object_number() + 1);
+    editor.put(added, Object::Int(7));
+    let update = WriteOptions {
+        mode: WriteMode::Incremental,
+        ..WriteOptions::default()
+    };
+    let saved = held_save_opened("an update of it", &editor, &update, "open-me");
+    let saved = CosDocument::open(saved).expect("it opens");
+    assert_eq!(saved.ladder_level(), LadderLevel::Trust);
+    assert_eq!(saved.authenticate("open-me"), Ok(AuthLevel::User));
+    let page = pages::collect(&saved).swap_remove(0);
+    let content = pages::content_bytes(&saved, &page);
+    assert!(String::from_utf8_lossy(&content).contains("CONFIDENTIAL CONTENT"));
+    assert_eq!(saved.get(added).ok().as_deref(), Some(&Object::Int(7)));
 }
 
 /// `editor` saved with `options`, held to the validate-on-save helper as a

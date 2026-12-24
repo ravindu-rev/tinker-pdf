@@ -107,6 +107,12 @@ pub(crate) fn method_for(params: &EncryptParams, filter_name: Option<&[u8]>) -> 
     }
 }
 
+/// Whether the streams of a document that `params` encrypt are encrypted, its object
+/// streams among them.
+pub(crate) fn encrypts_streams(params: &EncryptParams) -> bool {
+    to_handler_params(params).stream_method != CryptMethod::Identity
+}
+
 /// Flattens `/Encrypt` into the handler's inputs.
 fn to_handler_params(params: &EncryptParams) -> HandlerParams {
     let v = params.v.unwrap_or(0);

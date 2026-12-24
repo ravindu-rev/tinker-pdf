@@ -334,6 +334,9 @@ pub struct CosDocument {
     /// The first-page table merged with the main one, once a read has left
     /// page one and paid for it.
     completed: OnceLock<XrefTable>,
+    /// The table of a document that was scanned for its objects, with what its object
+    /// streams hold, where they are encrypted and a password has opened them.
+    unsealed: OnceLock<XrefTable>,
     trailer: Dict,
     revisions: Vec<Revision>,
     /// How many cross-reference sections the chain has, which a revision may
@@ -467,7 +470,7 @@ impl fmt::Debug for CosDocument {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("CosDocument")
             .field("bytes", &self.buffer.len())
-            .field("objects", &self.xref.len())
+            .field("objects", &self.own_xref().len())
             .field("revisions", &self.revisions.len())
             .field("ladder", &self.ladder)
             .finish()
@@ -683,6 +686,7 @@ impl CosDocument {
             misses: AtomicU64::new(0),
             hinted: RwLock::new(HashMap::new()),
             completed: OnceLock::new(),
+            unsealed: OnceLock::new(),
             store: SlotStore::new(),
             objstm: ObjStmCache::new(),
             scan: RwLock::new(None),
@@ -1021,6 +1025,7 @@ impl CosDocument {
             misses: AtomicU64::new(0),
             hinted: RwLock::new(HashMap::new()),
             completed: OnceLock::new(),
+            unsealed: OnceLock::new(),
             store: SlotStore::new(),
             objstm: ObjStmCache::new(),
             scan: RwLock::new(scan),
@@ -1043,13 +1048,21 @@ impl CosDocument {
             sink.steps().tally(work);
         }
         doc.absorb(core::mem::take(sink));
-        if ladder == LadderLevel::Rescan {
+        doc.extract_encrypt(work);
+        if ladder == LadderLevel::Rescan && !doc.waits_for_its_security() {
             // The scanner sees `N G obj` headers, which objects inside an
             // object stream do not have. Their containers do, so the streams
             // found by the scan are expanded into type-2 entries (7.5.7).
-            doc.expand_object_streams(work);
+            for (num, entry) in doc.in_object_streams(work) {
+                doc.xref.replace(num, entry);
+            }
+            // What was read for that was read by the table before.
+            doc.store.clear();
+            // One that says in an object stream how it is encrypted, where 7.5.7 has it not.
+            if doc.encrypt.is_none() {
+                doc.extract_encrypt(work);
+            }
         }
-        doc.extract_encrypt(work);
         Ok(doc)
     }
 
@@ -1067,6 +1080,9 @@ impl CosDocument {
     /// nothing else never calls this, which is why a page-one render still
     /// touches no byte of the tail.
     pub fn xref(&self) -> &XrefTable {
+        if let Some(table) = self.unsealed.get() {
+            return table;
+        }
         if self.linearized.is_some() {
             return self.merged_xref();
         }
@@ -1083,6 +1099,12 @@ impl CosDocument {
             });
         }
         &self.xref
+    }
+
+    /// The table this document has read for itself, without its base's and Annex F's
+    /// main one.
+    fn own_xref(&self) -> &XrefTable {
+        self.unsealed.get().unwrap_or(&self.xref)
     }
 
     /// The incremental-update revisions (7.5.6), newest first.
@@ -1491,6 +1513,7 @@ impl CosDocument {
         // outstanding `Arc`s keep the values they were given.
         self.store.clear();
         self.objstm.clear();
+        self.unseal_object_streams();
         // Annex F's hint tables with them, and for the same reason: the hint
         // stream is encrypted like any other, so a refusal recorded before a
         // password arrived was a refusal to read ciphertext. Nothing in
@@ -1500,6 +1523,33 @@ impl CosDocument {
         // The page index with them: an index read over ciphertext holds
         // inherited `/Resources` whose strings were never decrypted.
         *self.page_index.lock_safe() = crate::pages::IndexSlot::default();
+    }
+
+    /// Enters what is in the object streams of a document that was scanned for its
+    /// objects, which its open could not read ([`CosDocument::waits_for_its_security`]),
+    /// by the security that is installed.
+    fn unseal_object_streams(&self) {
+        if !self.waits_for_its_security() || self.unsealed.get().is_some() {
+            return;
+        }
+        let found = self.in_object_streams(None);
+        if found.is_empty() {
+            return;
+        }
+        let mut table = self.xref().clone();
+        for (num, entry) in found {
+            table.replace(num, entry);
+        }
+        let _ = self.unsealed.set(table);
+        // What was read for that was read by the table before.
+        self.store.clear();
+    }
+
+    /// Whether what the object streams of this document hold is found by reading them,
+    /// since it was scanned for its objects, and they are encrypted.
+    fn waits_for_its_security(&self) -> bool {
+        let encrypt = self.encrypt.as_ref();
+        self.ladder == LadderLevel::Rescan && encrypt.is_some_and(crate::security::encrypts_streams)
     }
 
     /// The page index's slot (`crate::pages`).
@@ -1632,7 +1682,7 @@ impl CosDocument {
     /// New objects start above it, so an edit cannot collide with something
     /// the document already uses.
     pub fn max_object_number(&self) -> u32 {
-        let own = self.xref.max_number();
+        let own = self.own_xref().max_number();
         match &self.base {
             Some(reopen) => own.max(reopen.doc.max_object_number()),
             None => own,
@@ -1874,7 +1924,7 @@ impl CosDocument {
     /// is what makes "not one read touches the tail" true of a page-one render
     /// and false of anything more.
     fn entry(&self, num: u32) -> Option<XrefEntry> {
-        if let Some(entry) = self.xref.get(num) {
+        if let Some(entry) = self.own_xref().get(num) {
             return Some(entry);
         }
         // A reopened document's own table is its update's; every other
@@ -2856,16 +2906,16 @@ impl CosDocument {
         }
     }
 
-    /// Enters what is in the object streams that the scan found (7.5.7).
+    /// What is in the object streams that the scan found (7.5.7), and where.
     ///
     /// Of two definitions of an object the one later in the file is the newer
     /// (7.5.6), and one in an object stream is as late as that. An object of a higher
     /// generation than none is in no object stream, so it is newer than any that is;
     /// and no stream is in one either, so what has the number of an object stream does
     /// not take its place.
-    fn expand_object_streams(&mut self, work: Option<&Work>) {
+    fn in_object_streams(&self, work: Option<&Work>) -> Vec<(u32, XrefEntry)> {
         let Some(scan) = self.scan.read_lock().clone() else {
-            return;
+            return Vec::new();
         };
         let mut sink = WarningSink::new();
         let streams: HashSet<u32> = scan.object_streams().iter().copied().collect();
@@ -2890,13 +2940,12 @@ impl CosDocument {
                 }
             }
         }
-        for (num, (_, entry)) in newest {
-            self.xref.replace(num, entry);
-        }
         if let Some(work) = work {
             sink.steps().tally(work);
         }
         self.absorb(sink);
+        let newest = newest.into_iter();
+        newest.map(|(num, (_, entry))| (num, entry)).collect()
     }
 }
 
