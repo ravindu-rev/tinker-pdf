@@ -241,6 +241,8 @@ with each thing that style goes by, and how many seconds it takes.
 comes unasked. An entry of a transition that is not there, or not what the table has for
 it, is read as the default the table states, and a style it does not have as the new page
 put in the place of the old (`a_transition_is_read_as_the_table_has_it`).
+`transitions::frame` makes what a host shows of the two pages meanwhile
+([rendering](rendering.md), "Transitions").
 
 **Actions and links.** `/GoTo`, `/GoToR`, `/URI`, `/Named` and `/Launch`
 (12.6.4) are read as data; anything else is preserved as `Action::Other`

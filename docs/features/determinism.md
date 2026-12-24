@@ -648,6 +648,15 @@ and holds the SHA-256 of the file and the pixels to a committed value
 paper and of the pages, and how the marks are drawn. Before it hashes, it holds
 the sheet to have its four pages and every kind of mark.
 
+**The frames of a transition are pinned as pixels.**
+`the_frames_of_a_transition_are_the_same_on_every_target` renders two pages with an
+alpha, at a byte a component and at two, and makes three frames of every style of
+12.4.4 between them, with each thing a style goes by
+([rendering](rendering.md), "Transitions"). It holds the SHA-256 of all of them to a
+committed value (`TRANSITION_FRAMES`): which pixel is which page's at a step, and how two
+colours are mixed. Before it hashes, it holds each frame to be neither page, but for the
+style that puts the one in the place of the other.
+
 **Merged documents are pinned as files and as pictures.**
 `merged_documents_are_the_same_bytes_on_every_target` puts two documents into a
 third through `Merge`, one after its pages and one between them, and saves it
@@ -1146,6 +1155,7 @@ a paginated document and one page's pixels, two numbered documents and a
 page's pixels of each, a watermarked page's document and its pixels for paper
 and for a screen, a document with pages laid on its pages and their pixels,
 a sheet with pages and marks on it and its pixels,
+the frames of every transition between two pages,
 a page whose 3D annotations show their artwork,
 every annotation's text, the
 inferred reading order with its regions, a document's tables in their four

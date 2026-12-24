@@ -782,6 +782,11 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "an_imposed_sheet_is_the_same_on_every_target",
     },
+    // ED-19.3: the frames of every style of a transition between two pages.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "the_frames_of_a_transition_are_the_same_on_every_target",
+    },
     // The pixels of a page whose 3D annotations show their artwork, by views
     // that state everything a view can (AN-11b.6).
     Fingerprint {

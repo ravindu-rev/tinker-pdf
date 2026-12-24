@@ -91,18 +91,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-12.4 | build | Split by barcode separator pages: pages whose decoded barcode (ED-50) matches a value start a piece. | `crates/tinker-pdf/src/split.rs`, `crates/tinker-pdf/tests/split.rs` | `barcode_separators_split`: generated documents with barcode separator pages split into the expected pieces. | ED-12.1, ED-50 |
 | ED-12.5b | build | `tpdf split --by barcode`, with the value a separator page's barcode has, beside `count`, `outline`, `size` and `blank`. | `tools/tpdf/src/writing/assembly.rs`, `tools/tpdf/src/main.rs` | A CLI test runs it over a generated document to the facade's pieces. | ED-12.4 |
 
-## ED-19 — Article threads and page transitions
-
-**Article threads and page transitions**: `/Threads` and beads read, followed and written; `/Trans` and `/Dur` read and written, and transition frames generated for a presenting host
-
-**Exit criterion.** fixtures read back to what was written; transition frames equal the 12.4.4 effect computed in the test
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-19.3 | build | Transition frames for a presenting host: frame n of a transition between two rendered pages, computed as 12.4.4 describes each effect. | `crates/tinker-pdf/src/transitions.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/threads.rs` (new), `docs/features/rendering.md` | `frames_equal_the_effect`: each style's frames equal the effect the test computes from the two renders. | — |
-
 ## ED-21 — Portfolios
 
 **Portfolios**: the `/Collection` schema, item metadata, folders, sort, initial document and view mode read, created, edited and extracted

@@ -3734,6 +3734,47 @@ which nothing converts into either, and for a result whose bytes cannot be
 allocated. `to_png`'s straightened, red-first and RGBA copies are this
 conversion.
 
+**Transitions.** `transitions::frame(&style, &old, &new, at, of)` is what a host that
+shows a document as a presentation has on its screen when `at` of the `of` steps are over
+in which a page comes to it (12.4.4). `old` is the page before and `new` the page, each
+as the host has rendered it for that screen, and `style` is how it comes, of the page's
+`Page::transition()`. The host has as many steps as it shows frames in the seconds the
+transition takes, and may leave any of them out: a frame is made of what the call has and
+of no frame before it, in integers from the two pictures on (ruling 4). At step 0 it is
+the old page, from the last step on the new one, and between them each pixel is what
+this has it be. W and H are the width and the height in pixels, x and y a pixel's column
+and row from the top left, both from 0; `part(n)` is ⌊n · at / of⌋; and what goes from a
+to b is at a + part(b − a), or at a − part(a − b) where b is less.
+
+| Style | What a pixel is |
+|---|---|
+| `/R` | The new page's, from the first step on. |
+| `/Wipe` | The new page's where d < part(w). d is how far the pixel is along `/Di` and w how long that way is: x of W at 0, y of H at 270, W − 1 − x of W at 180, H − 1 − y of H at 90, and x·H + y·W of 2·W·H at 315. |
+| `/Split` | With lines that lie, r = part(H) rows are the new page's: the first ⌈r/2⌉ and the last ⌊r/2⌋ where the lines go in, and the r from row ⌊(H − r)/2⌋ on where they go out. With lines that stand, columns of W. |
+| `/Box` | Going in, the new page's where either `/Split` that goes in has it be; going out, where both that go out do. |
+| `/Blinds` | There are eight, from row ⌊k·H/8⌋ to row ⌊(k + 1)·H/8⌋ for k from 0 to 7, and in one h rows high the first part(h) rows are the new page's. With lines that stand, columns of W. |
+| `/Dissolve` | The new page's where p < part(4096). p is the pixel's number in its square of 64 by 64: 0 in a square of one pixel, and in one twice as wide four times the number in the quarter the pixel is in and the quarter's own, 0 and 2 over 3 and 1. |
+| `/Glitter` | The new page's where p · b < 4096 · (f − d), with p of `/Dissolve` and d and w of `/Wipe`: the band that dissolves is b = ⌈w/4⌉ wide, and its front is at f = part(w + b). |
+| `/Push` | Of the page that is there. The new one comes from off the screen to its place and the old one goes from its place off it, both along `/Di`: at 0 the left edge of the one goes from −W to 0 and that of the other from 0 to W. |
+| `/Cover` | The new page's where that is by then, coming as for `/Push`, and the old one's at its place elsewhere. |
+| `/Uncover` | The old page's where that is by then, going as for `/Push`, and the new one's at its place elsewhere. |
+| `/Fly` | Of what flies, or of the page it flies over: with `/M /I` the new page's pixels that are not those of the old one come in over the old page, and with `/M /O` the old page's go out over the new one. With `/B true` it is every pixel of the smallest rectangle that has them. |
+| `/Fade` | Of both: each component is (o · (of − at) + n · at) / of, to the nearest number and up from half way, for o on the old page and n on the new. A colour that is not multiplied by its alpha counts for as much as it is opaque, (o·α·(of − at) + n·β·at) / (α·(of − at) + β·at), and is 0 where nothing of either shows. |
+
+What flies is drawn about the middle of its rectangle and moved from there by a whole
+number of pixels: a pixel of the frame has the pixel of it that the frame pixel's middle
+is in, if any. Its size goes from s to 4096 as it comes in and from 4096 to s as it goes
+out, in 4096ths of its own, for s = 4096 · `/SS` to the nearest number. It comes along
+`/Di` from the fewest pixels away that have it off the screen, drawn as large as it is
+there, to its place, and goes from its place to where it is off the screen; with `/Di
+/None` it stays where it is.
+
+A direction that Table 162 keeps for other styles is gone in all the same where a
+document says it; at 315 what slides goes both ways at once, and what neither page is on
+by then is the new page's. The rows of a frame are packed and its warnings are those of
+the pages it shows. Two bitmaps that are not of one size, one format and one `space` make
+none (`frames_equal_the_effect`, `a_frame_is_of_two_pages_that_are_alike`).
+
 **Forced colours** draw a page in two colours for high contrast:
 `RenderOptions::forced_colours` takes a `ForcedColours` — a `background`, a
 `foreground` and `fill_to_stroke` — and is `None` by default. The renderer
@@ -3829,6 +3870,7 @@ walk as it stops a replay, and a host may stop stepping and drop the render
 
 | What | Typed variant | Why (one line) | See |
 |---|---|---|---|
+| A frame of a transition between two bitmaps of unlike size, format or `space` | `transitions::frame` → `None` | Which of the two the screen is of is the host's to say, and it renders both | 12.4.4 |
 | An image codec not built in | `RenderWarning::UnsupportedImage` | A neutral placeholder is drawn and the codec named | [filters](filters.md) |
 | An image decoded with damage tolerated | `RenderWarning::DamagedImage` | Drawn *and* named, so a damaged scan is distinguishable from a blank one (ruling 10) | [rulings](../rulings.md) |
 | A JPEG or JPEG 2000 image whose decode at the size it is drawn would not fit the document's cache budget | `RenderWarning::ReducedImage { name, factor }` | Drawn from the least reduction past that size the budget holds — a JPEG at a half, a quarter or an eighth, a codestream with levels dropped — rather than refused, and named so a coarser picture is never taken for the image (ruling 10). Only under a stated budget; an image no reduction fits is drawn as with none | [opening](opening.md) |
@@ -4223,6 +4265,14 @@ walk as it stops a replay, and a host may stop stepping and drop the render
   arithmetic. `determinism.rs`'s
   `a_page_rendered_in_bands_to_png_is_the_same_bytes_on_every_target` pins
   the `text` page's PNG at 300 dpi in 37-row bands (`BANDED_PNG`).
+- Transitions: `crates/tinker-pdf/tests/threads.rs`'s `frames_equal_the_effect` works
+  out every frame of every style, in every direction, from what *Transitions* says of
+  it, pixel by pixel from two rendered pages that have a part in common, on a screen
+  that is no number of blinds high or wide and on one lower than there are blinds; the
+  fade in light and in grey, straight and premultiplied, at a byte and at two a
+  component. `determinism.rs`'s
+  `the_frames_of_a_transition_are_the_same_on_every_target` pins them
+  (`TRANSITION_FRAMES`).
 - The bitmap toolbox: `crates/tinker-pdf/tests/bitmap_toolbox.rs` holds every
   map and every reduction to its closed form over every reviewed raster
   golden, read through `golden_support`'s PPM reader, in each of the eight

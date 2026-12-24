@@ -142,6 +142,7 @@ mod text_order;
 pub mod three_d;
 pub mod thumbnails;
 pub mod toc;
+pub mod transitions;
 pub mod trim;
 pub mod typeset;
 mod vector;
@@ -4713,6 +4714,7 @@ impl Page {
 
     /// How the page comes to the screen in a presentation, its `/Trans` (12.4.4), or
     /// `None` where it states nothing: it is there in the place of the one before.
+    /// [`transitions::frame`] makes what is seen of the two meanwhile.
     ///
     /// What a transition says that Table 162 does not have is read as the default
     /// that table has for it.

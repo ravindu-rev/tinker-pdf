@@ -14523,3 +14523,98 @@ fn a_trimmed_page_is_the_same_bytes_on_every_target() {
          const TRIMMED_DOCUMENT: &str = \"{hash}\";\n"
     );
 }
+
+/// What `the_frames_of_a_transition_are_the_same_on_every_target` hashes: the frames,
+/// one after another, recorded from the first target it runs on, which prints the line
+/// to paste, and held on every other.
+const TRANSITION_FRAMES: &str = "43e45b57afcd152fea1b08685a638fc478a60da1bcd9e2c3a1d1ad1610ac79c6";
+
+/// **The frames of a transition are the same pixels on every target** (ED-19.3): two
+/// pages of shapes, which have one of them in common, and every style of 12.4.4 between
+/// them with each thing it goes by, three frames of each, over a page with an alpha at
+/// a byte a component and at two. What it holds is which pixel changes when, which is
+/// worked out of the size of the screen and the step, and how two colours are mixed.
+/// Before it hashes, it holds each frame but a cut's to be neither page.
+#[test]
+fn the_frames_of_a_transition_are_the_same_on_every_target() {
+    use tinker_pdf::{
+        transitions, PixelFormat, TransitionDirection, TransitionLines, TransitionMotion,
+        TransitionStyle,
+    };
+
+    let mut builder = tinker_pdf::DocumentBuilder::new();
+    for own in [
+        "0 0.3 0.7 RG 5 w 20 45 m 40 5 60 60 90 12 c S",
+        "0.1 0.6 0.3 rg 45 8 m 92 15 l 60 50 l f",
+    ] {
+        let content = format!("0.9 0.4 0.1 rg 5 5 30 35 re f {own}");
+        builder.add_page(97.0, 55.0, |page| page.raw(content.as_bytes()));
+    }
+    let input = built("the transition fingerprint's document", builder);
+    let document = Document::open(input).expect("it opens");
+
+    let mut styles = vec![
+        TransitionStyle::Replace,
+        TransitionStyle::Dissolve,
+        TransitionStyle::Fade,
+    ];
+    let motions = [TransitionMotion::Inward, TransitionMotion::Outward];
+    for lines in [TransitionLines::Horizontal, TransitionLines::Vertical] {
+        styles.push(TransitionStyle::Blinds { lines });
+        styles.extend(motions.map(|motion| TransitionStyle::Split { lines, motion }));
+    }
+    styles.extend(motions.map(|motion| TransitionStyle::Box { motion }));
+    for direction in TransitionDirection::ALL {
+        styles.extend([
+            TransitionStyle::Wipe { direction },
+            TransitionStyle::Glitter { direction },
+            TransitionStyle::Push { direction },
+            TransitionStyle::Cover { direction },
+            TransitionStyle::Uncover { direction },
+        ]);
+    }
+    for motion in motions {
+        for (direction, scale, opaque) in [
+            (None, 0.3, false),
+            (Some(TransitionDirection::LeftToRight), 1.0, true),
+            (Some(TransitionDirection::TopToBottom), 1.7, false),
+        ] {
+            styles.push(TransitionStyle::Fly {
+                motion,
+                direction,
+                scale,
+                opaque,
+            });
+        }
+    }
+
+    let mut hashed = Vec::new();
+    for format in [PixelFormat::Rgba8, PixelFormat::Rgba16] {
+        let options = RenderOptions {
+            format,
+            transparent: true,
+            ..RenderOptions::default()
+        };
+        let [old, new] = [0, 1].map(|page| {
+            let page = document.page(page).expect("it is there");
+            page.render(&options)
+        });
+        for style in &styles {
+            for at in [2, 3, 5] {
+                let frame = transitions::frame(style, &old, &new, at, 7).expect("they are alike");
+                let is_cut = *style == TransitionStyle::Replace;
+                assert!(frame.data != old.data, "{style:?} at {at}");
+                assert_eq!(frame.data == new.data, is_cut, "{style:?} at {at}");
+                hashed.extend_from_slice(&frame.data);
+            }
+        }
+    }
+    let hash = sha(&hashed);
+    assert_eq!(
+        hash, TRANSITION_FRAMES,
+        "the frames are not what they were. If two targets disagree, this is a \
+         determinism bug; if what a frame has changed on purpose, look at the frames \
+         first, then paste:\n\n\
+         const TRANSITION_FRAMES: &str = \"{hash}\";\n"
+    );
+}
