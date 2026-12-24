@@ -3012,6 +3012,36 @@ colour, and one an opaque grey paints over, are not counted.
 answer is known, `analysis.rs` holds the box to its own walk of the recorded
 events, and `determinism.rs` pins every fingerprinted page's box.
 
+**Two pages compared by their pictures** (`compare/visual.rs`).
+`Page::compare_visually(&new, &VisualOptions)` draws a page and `new`, a page of
+the same document or of another, and says where they look different; what
+differs in their words is `Document::compare_text`'s to say
+([content and text](content-and-text.md), "Comparing two documents"). Both are
+drawn by `Page::render` under `VisualOptions::render`, whole, opaque and in
+`Rgb8` whatever the options ask of a bitmap, at one scale, and laid on each other
+with their upper left corners together. The scale is the one asked for, two
+pixels a point by default, or less where a sheet as wide as the wider page and as
+high as the higher one would pass the pixel cap; `VisualPage::scale` is the one
+used. Past the sides of a page there is white paper: pages of two sizes are
+compared over all that either of them covers, and their sizes, which
+`VisualPage::old` and `new` state with what could not be drawn, are a difference
+of their own (`VisualPage::is_same`).
+
+A pixel differs where its red, its green or its blue is further from that of the
+other picture than `threshold`, 8 of 255 by default. Two pixels that differ are
+linked where no more than `gap` lies between them, across and down, 4 points by
+default, and a `VisualRegion` is all that hangs together by such links: the
+rectangle round it, in pixels of the two pictures and in the default user space
+of each page, how many of its pixels differ, and by how much the one that differs
+most does. The regions come from the top down and then from the left. One pass
+over the rows finds them, which keeps for each column the last pixel in it that
+differs and the region that is of, so the cost is a small multiple of the pixels
+whatever is on the pages. No more than 4096 are reported: where there would be
+more the reach of a link is doubled until there are not, and `VisualPage::gap` is
+the one used. Everything worked out from pixels is worked out in integers
+(ruling 4), and two renders of one content are the same to the last bit, so they
+differ nowhere at a threshold of 0.
+
 ## API
 
 The facade is the whole public surface (ruling 11): `Page::render` takes a
@@ -3054,6 +3084,12 @@ that carries every named degradation, `premultiplied`, which says whether
 `data` is, `stats`, what the render counted when it was asked to, and
 `space`, what its components are (`BitmapSpace`: sRGB light, ink, or an ICC
 destination's device values). Rendering never fails; it degrades and reports.
+
+`Page::compare_visually` compares two pages by their pictures as `VisualOptions`
+says — `render`, the `RenderOptions` both are drawn with; `threshold`; and `gap` —
+and returns a `VisualPage`: `old` and `new`, each a `VisualSide` of a page, its
+picture's size and its `RenderWarning`s, the `scale` and `gap` used, and the
+`regions`, each a `VisualRegion`.
 
 **Counted work.** With `RenderOptions::stats` on, a render counts the steps it
 takes and hands them back as `Bitmap::stats`, an `Option<Stats>` that is
@@ -3983,6 +4019,16 @@ walk as it stops a replay, and a host may stop stepping and drop the render
   `text_render_modes.rs`, `images.rs`, `inline_images.rs`,
   `stroke_parameters.rs`, `form_xobjects.rs`, `page_geometry.rs`,
   `annotation_appearances.rs` — each asserting pixels, not absence of error.
+- Pages compared by their pictures: `crates/tinker-pdf/tests/compare_visual.rs`'s
+  `known_differences_are_the_regions_reported` puts areas on the pixels of one of
+  two pages, takes others off and paints others in another colour, on pages that
+  lie every way and at several scales, and holds the regions to those areas and to
+  no more, on either page; a page beside itself, and each page of the fixtures
+  beside the same page of the file written again, differ nowhere. The threshold,
+  the gap, pages of two sizes, the pixel cap and the most regions are held each by
+  a test of its own, and `compare/visual/regions.rs`'s
+  `regions_are_what_hangs_together` holds the grouping to the rule applied to every
+  two pixels, over pictures of every density.
 - Page walks: `crates/tinker-pdf/tests/guards.rs`'s
   `a9_page_walks_are_the_serial_walk_at_2_3_4_and_7_threads` holds every page
   of a text, an image and an annotated document walked on 2, 3, 4 and 7

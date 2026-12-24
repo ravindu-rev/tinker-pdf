@@ -485,8 +485,8 @@ pub use command_stream::{
 /// ([`Comparison::annotate`]).
 pub use compare::{
     ChangeClass, ChangeFormat, ChangeMark, ChangeRegion, ChangeSide, CompareError, CompareWarning,
-    ComparedDocument, Comparison, ComparisonChange, ComparisonFormat, COMPARISON_FORMAT_VERSION,
-    MAX_COMPARED_WORDS, MAX_EDITS_SEARCHED,
+    ComparedDocument, Comparison, ComparisonChange, ComparisonFormat, VisualOptions, VisualPage,
+    VisualRegion, VisualSide, COMPARISON_FORMAT_VERSION, MAX_COMPARED_WORDS, MAX_EDITS_SEARCHED,
 };
 /// A page rendered in bands into a sink ([`Page::render_into`]), and the
 /// sink that writes a PNG as the bands arrive.
@@ -4947,7 +4947,17 @@ impl Page {
     /// resolution that is not a finite positive number is 72.
     #[must_use]
     pub fn view_to_user(&self, x: f64, y: f64, resolution: f64) -> (f64, f64) {
-        let view = self.view_transform(resolution);
+        Page::taken_back(&self.view_transform(resolution), (x, y))
+    }
+
+    /// The point of default user space that a render which draws at `applied` pixels a point
+    /// puts at `at`: [`Page::base_at`] undone.
+    pub(crate) fn placed_from(&self, applied: f64, at: (f64, f64)) -> (f64, f64) {
+        Page::taken_back(&self.base_at(applied), at)
+    }
+
+    /// The point that `view`, which places a page on a picture, carries to `(x, y)`.
+    fn taken_back(view: &Matrix, (x, y): (f64, f64)) -> (f64, f64) {
         let determinant = view.a * view.d - view.b * view.c;
         let (dx, dy) = (x - view.e, y - view.f);
         (

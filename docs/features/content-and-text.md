@@ -2126,7 +2126,9 @@ prefix an error-tolerant term's walk entered (`Stats::fuzzy_prefixes`).
 ### Comparing two documents
 
 `Document::compare_text(&new)` says what changed in the text from one document
-to another. It answers with a `Comparison`: its `changes`, each a
+to another; where two pages look different is `Page::compare_visually`'s to say
+([rendering](rendering.md), "Two pages compared by their pictures"). It answers
+with a `Comparison`: its `changes`, each a
 `ComparisonChange` of a `ChangeClass` — `Insert`, `Delete`, `Replace`, `Move` or
 `Format` — with its two sides, `old` and `new`. A `ChangeSide` has the words as
 its document reads them, and the `regions` they are drawn in, each a

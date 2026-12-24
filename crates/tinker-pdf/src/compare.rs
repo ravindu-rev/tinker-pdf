@@ -4,7 +4,8 @@
 //!
 //! [`read`] reads each document into words, in three flows, [`text`] compares
 //! them, and what they answer with is made here. [`report`] writes that out,
-//! and [`marks`] puts it on the pages of one of the two.
+//! and [`marks`] puts it on the pages of one of the two. [`visual`] compares
+//! pages by their pictures.
 
 use tinker_pdf_content::Quad;
 
@@ -20,9 +21,11 @@ mod moves;
 pub(crate) mod read;
 mod report;
 mod text;
+mod visual;
 
 pub use marks::ChangeMark;
 pub use report::{ComparisonFormat, COMPARISON_FORMAT_VERSION};
+pub use visual::{VisualOptions, VisualPage, VisualRegion, VisualSide};
 
 /// The most words deleted and inserted that the search for the fewest goes
 /// through at once ([`Document::compare_text`]).
