@@ -166,6 +166,21 @@ of its cell inside the table runs through the middle of is counted
 (`TextCrossesRule`). Rows read top to bottom, cells left to right, a cell's
 lines top first; the permutation gives every character's stream position.
 
+**A line of the text is no rule.** An underline and a line through a word
+end where their letters do, which in a cell of a pixel's padding is near
+enough to the cell's borders to join them, and its row would be two. So a
+rule that the text model would call an underline or a strike-out
+([structured-text.md](structured-text.md), *Underline, strike-out and
+highlight*) of a line's letters, and that runs past them by no more than
+rounding does (a twentieth of an em, where a border runs on over the
+padding), is left out of the lattice; pieces that abut are asked about as
+one. It stays a rule where one across it bounds it at both ends or meets it
+on its way, as the side of a cell that is full of text is, and where it is
+shorter than `RULE_MIN_EMS`, as a border's dash is. `InferredTables::rules`
+tells every rule of the page, these among them
+(`a_line_of_a_cells_text_is_no_rule_of_the_table`,
+`a_side_of_a_cell_that_its_text_fills_is_a_rule_of_the_table`).
+
 Refused rather than guessed: a lattice of one cell (a box); one with text in
 fewer than two cells or fewer than one in `LATTICE_TEXT_SHARE` (four) — a
 form, or hatching, checked before any cell is made, so a lattice of forty

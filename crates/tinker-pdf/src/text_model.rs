@@ -198,11 +198,11 @@ use crate::{Document, Page, Parallelism, TextOptions};
 pub const MAX_VECTOR_BLOCKS: usize = 1 << 14;
 
 /// How far along two rules' ends may stand apart and still abut, in points.
-const RULE_JOIN: f64 = 1.0;
+pub(crate) const RULE_JOIN: f64 = 1.0;
 
 /// The least distance across two rules' centre lines may be and still lie on
 /// one line, in points: what lets two hairlines a hair apart join.
-const RULE_ACROSS: f64 = 0.25;
+pub(crate) const RULE_ACROSS: f64 = 0.25;
 
 /// How far a corner may stand from where a rectangle puts it, and a point
 /// from a straight segment's line, and still be one, in points.
@@ -1703,6 +1703,39 @@ fn along(line: &TextLine, frame: &Baseline) -> Vec<Along> {
         .collect()
 }
 
+/// The flags of a mark along `a0..a1` of a line's baseline, from `b0` to `b1` across it,
+/// that is under the line's letters or through them, and past those that it meets by no
+/// more than `overrun` ems at either end; `None` for any other mark.
+fn drawn_with(
+    (a0, a1): (f64, f64),
+    (b0, b1): (f64, f64),
+    frame: &Baseline,
+    chars: &[Along],
+    overrun: f64,
+) -> Option<(VectorFlags, CharFlags)> {
+    let thickness = b1 - b0;
+    if !(thickness <= DECORATION_THICKNESS * frame.em && a1 - a0 > thickness) {
+        return None;
+    }
+    let centre = (b0 + b1) / 2.0;
+    let flags = if frame.holds(UNDERLINE_BAND, centre) {
+        (VectorFlags::UNDERLINE, CharFlags::UNDERLINE)
+    } else if frame.holds(STRIKE_OUT_BAND, centre) {
+        (VectorFlags::STRIKE_OUT, CharFlags::STRIKE_OUT)
+    } else {
+        return None;
+    };
+    // The characters it overlaps along, and how far it runs past them.
+    let (c0, c1) = chars
+        .iter()
+        .filter(|c| c.start <= a1 && c.end >= a0)
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(c0, c1), c| {
+            (c0.min(c.start), c1.max(c.end))
+        });
+    let reach = overrun * frame.em;
+    (a0 >= c0 - reach && a1 <= c1 + reach).then_some(flags)
+}
+
 /// What a block is to a line it meets.
 #[derive(Clone, Debug, PartialEq)]
 enum Decoration {
@@ -1719,7 +1752,7 @@ enum Decoration {
 fn classify(block: &Drawn, frame: &Baseline, chars: &[Along]) -> Option<Decoration> {
     let ((a0, a1), (b0, b1)) = frame.extent(&block.corners());
     let em = frame.em;
-    let (thickness, length, centre) = (b1 - b0, a1 - a0, (b0 + b1) / 2.0);
+    let (thickness, length) = (b1 - b0, a1 - a0);
     let flags = block.flags;
     let boxed = flags.contains(VectorFlags::RECTANGLE)
         && flags.contains(VectorFlags::STROKED)
@@ -1728,24 +1761,8 @@ fn classify(block: &Drawn, frame: &Baseline, chars: &[Along]) -> Option<Decorati
         if boxed {
             return None;
         }
-        let (block_flag, char_flag) = if frame.holds(UNDERLINE_BAND, centre) {
-            (VectorFlags::UNDERLINE, CharFlags::UNDERLINE)
-        } else if frame.holds(STRIKE_OUT_BAND, centre) {
-            (VectorFlags::STRIKE_OUT, CharFlags::STRIKE_OUT)
-        } else {
-            return None;
-        };
-        // The characters it overlaps along, and how far it runs past them.
-        let (c0, c1) = chars
-            .iter()
-            .filter(|c| c.start <= a1 && c.end >= a0)
-            .fold((f64::INFINITY, f64::NEG_INFINITY), |(c0, c1), c| {
-                (c0.min(c.start), c1.max(c.end))
-            });
-        let reach = DECORATION_OVERRUN * em;
-        if !(a0 >= c0 - reach && a1 <= c1 + reach) {
-            return None;
-        }
+        let (block_flag, char_flag) =
+            drawn_with((a0, a1), (b0, b1), frame, chars, DECORATION_OVERRUN)?;
         let covered: Vec<usize> = chars
             .iter()
             .enumerate()
@@ -1782,25 +1799,63 @@ fn classify(block: &Drawn, frame: &Baseline, chars: &[Along]) -> Option<Decorati
     (block.shown <= first).then_some(Decoration::Highlight)
 }
 
-/// Classifies each of `blocks` against each horizontal line of `text` it
-/// meets, flagging the blocks underline, strike-out or highlight and the
-/// characters an underline or a strike-out covers.
-fn decorate(blocks: &mut [Drawn], text: &mut TextPage) {
-    // Each horizontal line with a frame: its block, its place in the block,
-    // the frame, and its box grown by two of its ems — each box grown by an
-    // em of the line, for the sweep.
+/// Each horizontal line of `text` with a frame: its block, its place in the
+/// block, the frame, and its box grown by two of its ems — its own and that
+/// of what is drawn beside it grown by one each, for the sweep.
+#[allow(clippy::type_complexity)]
+fn framed(text: &TextPage) -> (Vec<(usize, usize, Baseline)>, Vec<(f64, f64, f64, f64)>) {
     let mut lines: Vec<(usize, usize, Baseline)> = Vec::new();
-    let mut line_boxes: Vec<(f64, f64, f64, f64)> = Vec::new();
+    let mut boxes: Vec<(f64, f64, f64, f64)> = Vec::new();
     for (block_at, block) in text.blocks().iter().enumerate() {
         for (line_at, line) in block.lines.iter().enumerate() {
             if let Some(frame) = Baseline::of(line) {
                 let (x0, y0, x1, y1) = line.quad.bounds();
                 let grow = 2.0 * frame.em;
                 lines.push((block_at, line_at, frame));
-                line_boxes.push((x0 - grow, y0 - grow, x1 + grow, y1 + grow));
+                boxes.push((x0 - grow, y0 - grow, x1 + grow, y1 + grow));
             }
         }
     }
+    (lines, boxes)
+}
+
+/// Which of `marks`, each the box `(x0, y0, x1, y1)` of a straight one along
+/// an axis, are lines of the text itself: under the letters of one of its
+/// lines or through them as an underline and a strike-out are, and past them
+/// by no more than `overrun` ems at either end.
+pub(crate) fn drawn_with_text(
+    marks: &[(f64, f64, f64, f64)],
+    text: &TextPage,
+    overrun: f64,
+) -> Vec<bool> {
+    let mut found = vec![false; marks.len()];
+    let (lines, line_boxes) = framed(text);
+    let mut alongs: Vec<Option<Vec<Along>>> = vec![None; lines.len()];
+    for (line, mark) in meeting(&line_boxes, marks) {
+        let (Some(&(block_at, line_at, frame)), Some(&(x0, y0, x1, y1)), Some(found)) =
+            (lines.get(line), marks.get(mark), found.get_mut(mark))
+        else {
+            continue;
+        };
+        let text_line = text.blocks().get(block_at);
+        let Some(text_line) = text_line.and_then(|b| b.lines.get(line_at)) else {
+            continue;
+        };
+        let Some(slot) = alongs.get_mut(line).filter(|_| !*found) else {
+            continue;
+        };
+        let chars = slot.get_or_insert_with(|| along(text_line, &frame));
+        let (a, b) = frame.extent(&[(x0, y0), (x1, y0), (x1, y1), (x0, y1)]);
+        *found = drawn_with(a, b, &frame, chars, overrun).is_some();
+    }
+    found
+}
+
+/// Classifies each of `blocks` against each horizontal line of `text` it
+/// meets, flagging the blocks underline, strike-out or highlight and the
+/// characters an underline or a strike-out covers.
+fn decorate(blocks: &mut [Drawn], text: &mut TextPage) {
+    let (lines, line_boxes) = framed(text);
     if lines.is_empty() || blocks.is_empty() {
         return;
     }

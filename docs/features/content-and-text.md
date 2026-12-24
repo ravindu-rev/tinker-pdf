@@ -3097,20 +3097,22 @@ structure join claims for it on the page; a span that does not add up is
 `TableWarning::SpanInconsistent` and a row of the wrong width
 `TableWarning::RaggedRows`, never a repair
 ([design/table-reconstruction.md](../design/table-reconstruction.md)).
-`Page::inferred_tables(&TableOptions)` — opt-in, labelled by its evidence,
-never a structure element — builds tables from the rules a page draws
-(`Page::table_rules()`), `TableEvidence::Ruled`, and where no rule stands
-from columns of text whose edges three rows share, `TableEvidence::Aligned`
-with `TableWarning::NoRules`, never averaged with the ruled ones; each
-character is in the cell holding its centre, spans are read where an
-interior rule is missing, `HeaderEvidence` says what the ink shows about the
-first row, and the permutation back to stream order is beside them. A ruled grid
-inside one cell of another is a table of that cell's, `InferredCell::tables`,
-and the table around it is what it is without it: the cell's characters hold the
-inner table's, standing together where the table does. One that crosses a
-border of the cell it starts in is not read, nor is one with `MAX_TABLE_DEPTH`,
-eight, frames around it, and `TableWarning::NestedLattice` says so
+`Page::inferred_tables(&TableOptions)` — opt-in, labelled by its evidence, never
+a structure element — builds tables from the rules a page draws
+(`Page::table_rules()`), `TableEvidence::Ruled`, an underline or a line through
+a word in a cell being none of them, and where no rule stands from columns of
+text whose edges three rows share, `TableEvidence::Aligned` with
+`TableWarning::NoRules`, never averaged with the ruled ones; each character is
+in the cell holding its centre, spans are read where an interior rule is
+missing, `HeaderEvidence` says what the ink shows about the first row, and the
+permutation back to stream order is beside them. A ruled grid inside one cell of
+another is a table of that cell's, `InferredCell::tables`, and the table around
+it is what it is without it: the cell's characters hold the inner table's,
+standing together where the table does. One that crosses a border of the cell it
+starts in is not read, nor is one with `MAX_TABLE_DEPTH`, eight, frames around
+it, and `TableWarning::NestedLattice` says so
 (`crates/tinker-pdf/tests/tables.rs`'s
+`a_line_of_a_cells_text_is_no_rule_of_the_table`,
 `a_nested_table_recovers_as_its_tagged_twin`,
 `a_nested_tables_text_stands_where_the_table_does` and
 `tables_inside_one_another_are_read_to_the_cap`). On a page whose tree states a

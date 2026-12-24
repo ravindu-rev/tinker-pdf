@@ -1476,6 +1476,174 @@ fn rules_that_stop_short_still_meet() {
     assert_eq!(shapes, [(3, 4)]);
 }
 
+/// The width of "Weight" in Helvetica at ten points, by the font's own metrics: W 944,
+/// e 556, i 222, g 556, h 556, t 278.
+const WEIGHT: f64 = 31.12;
+
+/// Three rows of `columns` cells of "Weight", `padding` points of paper between a cell's
+/// sides and its text, over the text and under it, with `extra` drawn after them and all of
+/// it turned as `turn` says. The first cell's text starts at (72 + `padding`, 590).
+fn cells_of_weight(columns: usize, padding: f64, extra: &str, turn: &str) -> Document {
+    let (wide, high) = (WEIGHT + 2.0 * padding, 10.0 + 2.0 * padding);
+    // A tenth of the ten points is under where the letters end, and a fifth is their descent.
+    let top = 590.0 + 7.5 + padding;
+    let mut content = format!("{turn} 0.5 w\n");
+    for row in 0..=3 {
+        let y = top - row as f64 * high;
+        let end = 72.0 + columns as f64 * wide;
+        content.push_str(&format!("72 {y} m {end} {y} l S\n"));
+    }
+    for column in 0..=columns {
+        let x = 72.0 + column as f64 * wide;
+        content.push_str(&format!("{x} {} m {x} {top} l S\n", top - 3.0 * high));
+    }
+    for row in 0..3 {
+        for column in 0..columns {
+            let x = 72.0 + column as f64 * wide + padding;
+            let y = 590.0 - row as f64 * high;
+            content.push_str(&format!("BT /F1 10 Tf {x} {y} Td (Weight) Tj ET\n"));
+        }
+    }
+    content.push_str(extra);
+    drawn(&content)
+}
+
+/// Holds `document` to be read as one table of `shape`'s rows and columns, "Weight" in each
+/// cell, on a page of `rules` rules.
+fn is_a_table_of_weights(what: &str, document: &Document, shape: (usize, usize), rules: usize) {
+    let found = document
+        .page(0)
+        .expect("a page")
+        .inferred_tables(&TableOptions::default());
+    assert_eq!(found.tables.len(), 1, "{what}");
+    let table = &found.tables[0];
+    assert_eq!((table.rows, table.columns), shape, "{what}");
+    assert!(table.warnings.is_empty(), "{what}: {:?}", table.warnings);
+    assert_eq!(table.cells.len(), shape.0 * shape.1, "{what}");
+    for cell in &table.cells {
+        assert_eq!(cell.text, "Weight", "{what}");
+        assert_eq!((cell.row_span, cell.col_span), (1, 1), "{what}");
+    }
+    assert_eq!(table.header, HeaderEvidence::FirstRow, "{what}");
+    assert_eq!(
+        found.rules.len(),
+        rules,
+        "{what}: the page's rules are all told"
+    );
+}
+
+/// **An underline in a cell is no rule of its table**, nor is a line through a word: it ends
+/// where its letters do, which in a cell of a pixel's padding is near enough to the cell's
+/// sides to meet them, and the row that it is in is one row. Neither is one drawn a letter at
+/// a time, two under one word, or one of a table that is turned.
+#[test]
+fn a_line_of_a_cells_text_is_no_rule_of_the_table() {
+    let padding = 0.75;
+    let x = 72.0 + padding;
+    let under = format!("{x} 588.6 {WEIGHT} 0.5 re f\n");
+    // Under "We" and under "ight", and through the word.
+    let first = 15.0;
+    let parts = format!(
+        "{x} 588.6 {first} 0.5 re f {} 588.6 {} 0.5 re f\n",
+        x + first,
+        WEIGHT - first
+    );
+    let begins = format!("{x} 588.6 {first} 0.5 re f\n");
+    let ends = format!("{} 588.6 {} 0.5 re f\n", x + first, WEIGHT - first);
+    let through = format!("0.5 w {x} 592.8 m {} 592.8 l S\n", x + WEIGHT);
+    let double = format!("{x} 588.9 {WEIGHT} 0.4 re f {x} 587.9 {WEIGHT} 0.4 re f\n");
+    let whole = "";
+    let turned = "0 1 -1 0 700 300 cm";
+    for (what, extra, more, turn) in [
+        ("no line", "", 0, whole),
+        ("under the word", under.as_str(), 1, whole),
+        ("in two parts", parts.as_str(), 2, whole),
+        ("under its first letters", begins.as_str(), 1, whole),
+        ("under its last letters", ends.as_str(), 1, whole),
+        ("through it", through.as_str(), 1, whole),
+        ("two under it", double.as_str(), 2, whole),
+        ("under a turned word", under.as_str(), 1, turned),
+        ("through a turned word", through.as_str(), 1, turned),
+    ] {
+        let document = cells_of_weight(2, padding, extra, turn);
+        // The rows of a table on its side are the page's columns.
+        let shape = if turn.is_empty() { (3, 2) } else { (2, 3) };
+        is_a_table_of_weights(what, &document, shape, 7 + more);
+    }
+}
+
+/// **A side of a cell that is full of text is a rule of the table**, though it is as near
+/// under the letters as an underline and as long as they are: a rule across it ends it at
+/// both ends or meets it on its way.
+#[test]
+fn a_side_of_a_cell_that_its_text_fills_is_a_rule_of_the_table() {
+    // The rules are two and a half points under the letters' feet, and end where they do.
+    for columns in [1, 2] {
+        let document = cells_of_weight(columns, 0.0, "", "");
+        is_a_table_of_weights("full cells", &document, (3, columns), 5 + columns);
+    }
+    // Each cell's own sides, drawn a side at a time and in dashes.
+    let mut sides = String::new();
+    let mut dashes = String::new();
+    let mut texts = String::new();
+    for row in 0..3 {
+        for column in 0..2 {
+            let (x0, y0) = (72.0 + column as f64 * WEIGHT, 587.5 - row as f64 * 10.0);
+            let (x1, y1) = (x0 + WEIGHT, y0 + 10.0);
+            for y in [y0, y1] {
+                sides.push_str(&format!("{x0} {y} m {x1} {y} l S\n"));
+                for dash in 0..6 {
+                    let x = x0 + 0.5 + dash as f64 * 5.0;
+                    dashes.push_str(&format!("{x} {} 3 0.75 re f\n", y - 0.375));
+                }
+            }
+            for x in [x0, x1] {
+                sides.push_str(&format!("{x} {y0} m {x} {y1} l S\n"));
+                dashes.push_str(&format!("{x} {y0} m {x} {y1} l S\n"));
+            }
+            let y = 590.0 - row as f64 * 10.0;
+            texts.push_str(&format!("BT /F1 10 Tf {x0} {y} Td (Weight) Tj ET\n"));
+        }
+    }
+    let sides = drawn(&format!("0.5 w {sides}{texts}"));
+    is_a_table_of_weights("each cell's sides", &sides, (3, 2), 24);
+    let dashes = drawn(&format!("0.5 w {dashes}{texts}"));
+    is_a_table_of_weights("dashes", &dashes, (3, 2), 6 * (2 * 6 + 2));
+}
+
+/// **A book's table of links is recovered exactly** in both of CSS 2.2 §17.6's border models,
+/// with a pixel's padding and with none: the underlines are where the layout drew them.
+#[test]
+fn a_books_table_of_links_is_recovered_exactly() {
+    let mut body = String::from("<table>");
+    for (name, price) in [("Apple", "1.20"), ("Banana", "0.80"), ("Fig", "0.10")] {
+        body.push_str(&format!(
+            "<tr><td><a href=\"#x\">{name}</a></td><td>{price} <a href=\"#x\">each</a></td></tr>"
+        ));
+    }
+    body.push_str("</table>");
+    for model in ["collapse", "separate"] {
+        for padding in [0, 1, 4] {
+            let what = format!("{model}, padding {padding}");
+            let doc = open(styled_book(
+                "en",
+                &format!(
+                    "table {{ border-collapse: {model} }} a {{ text-decoration: underline }} \
+                     td {{ border: 1px solid black; padding: {padding}px }}"
+                ),
+                &body,
+            ));
+            let page = doc.page(0).expect("a page");
+            let stated = page.stated_tables();
+            assert_eq!(stated.len(), 1, "{what}");
+            let inferred = page.inferred_tables(&hidden());
+            let (found, grid, agreeing, total) = score(&stated[0], &inferred.tables);
+            assert!(found && grid, "{what}: {} tables", inferred.tables.len());
+            assert_eq!(agreeing, total, "{what}");
+        }
+    }
+}
+
 // ---- spans, header evidence, direction --------------------------------------------
 
 /// **A book's spanned table is recovered with its spans**: [`FRUIT`] —

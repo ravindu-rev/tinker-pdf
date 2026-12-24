@@ -37,14 +37,16 @@
 //! [`crate::Page::inferred_tables`] — opt-in, never the default, and never a
 //! structure element — builds tables from the page's rules. Rules along one
 //! axis within [`LATTICE_MERGE_EMS`] of each other are one lattice line (the
-//! two halves of a collapsed CSS border, the two borders of cells with spacing
-//! between), and collinear pieces whose gaps are no wider are one segment; a
-//! segment shorter than [`RULE_MIN_EMS`] is not a rule. A horizontal and a
-//! vertical line meet when each reaches the other to within the same
-//! distance, and a lattice is a maximal set of lines joined by meetings. Its
-//! row lines and column lines bound the cells; every character goes to the
-//! cell holding the centre of its box, so a line the text device joined across
-//! two cells is split at the rule, and a glyph straddling a rule is counted
+//! two halves of a collapsed CSS border, the two borders of cells with
+//! spacing between), and collinear pieces whose gaps are no wider are one
+//! segment; a segment shorter than [`RULE_MIN_EMS`] is not a rule. Nor is a
+//! line of the text in a cell, an underline or one through a word, however
+//! near the cell's borders it ends. A horizontal and a vertical line meet
+//! when each reaches the other to within the same distance, and a lattice is
+//! a maximal set of lines joined by meetings. Its row lines and column lines
+//! bound the cells; every character goes to the cell holding the centre of
+//! its box, so a line the text device joined across two cells is split at the
+//! rule, and a glyph straddling a rule is counted
 //! ([`TableWarning::TextCrossesRule`]). Rows are read top to bottom and cells
 //! left to right, and [`InferredTable::permutation`] gives every character's
 //! stream position, so the caller can undo the table character for character.
@@ -102,6 +104,7 @@ use tinker_pdf_cos::{ObjRef, TableScope};
 use crate::observe::{Fill, Observed};
 use crate::reading_order::ordered;
 use crate::structure::{self, ElementRun, StructElement, StructKid, StructureTree, TextSource};
+use crate::text_model::{RULE_ACROSS, RULE_JOIN};
 use crate::Page;
 
 mod across;
@@ -162,9 +165,15 @@ pub const LATTICE_MERGE_EMS: f64 = 0.5;
 /// **One, not the design's two**: a single-line row with CSS's ordinary
 /// padding is about one and three quarter ems tall, so at two a one-row
 /// table's verticals — and every row's, before they are merged — were not
-/// rules. An underline is long and has no vertical to meet, so it is not a
-/// table at any length.
+/// rules. An underline is as long as a word or a line is, and no rule at any
+/// length: it is told by the letters over it.
 pub const RULE_MIN_EMS: f64 = 1.0;
+
+/// How far past the letters that it is under or through a rule may run and be
+/// a line of theirs, in ems: what the rounding of their widths comes to. The
+/// border of a cell runs on over the cell's padding, which is a pixel where a
+/// sheet states none, a sixteenth of an em.
+const TEXT_LINE_OVERRUN_EMS: f64 = 0.05;
 
 /// A lattice whose cells hold text in fewer than one in this many is not a
 /// table: a form's empty boxes, or a page of hatching. It also bounds what is
@@ -1349,7 +1358,7 @@ fn tables_of(observed: &Observed, aligned: bool) -> Inference {
             line.chars.iter().map(move |_| LineOf { at, top, rtl })
         })
         .collect();
-    let lines = lattice_lines(&read.rules, em);
+    let lines = lattice_lines(&without_text_lines(&read.rules, page, em), em);
     let centres = Centres::of(&flat);
     let lattices = Lattices::of(
         components(&lines, em),
@@ -1818,6 +1827,104 @@ struct Line {
     /// How many distinct strokes, a point or more apart, were merged into it:
     /// two for a doubled rule.
     strands: usize,
+}
+
+/// `rules` along one axis on one line that abut, as one rule each, with their
+/// places in `rules`: an underline is drawn a word at a time, and a row's rule
+/// a cell at a time.
+fn abutting(rules: &[TableRule], horizontal: bool) -> Vec<(TableRule, Vec<usize>)> {
+    let mut axis: Vec<(TableRule, usize)> = rules
+        .iter()
+        .copied()
+        .zip(0..)
+        .filter(|(rule, _)| rule.horizontal == horizontal)
+        .collect();
+    crate::sort::by(&mut axis, |(a, _), (b, _)| a.at.total_cmp(&b.at));
+    let mut out: Vec<(TableRule, Vec<usize>)> = Vec::new();
+    let mut rest = axis.as_mut_slice();
+    while let Some(first) = rest.first().map(|(rule, _)| rule.at) {
+        let end = rest.partition_point(|(rule, _)| rule.at <= first + RULE_ACROSS);
+        let (line, further) = rest.split_at_mut(end.max(1));
+        rest = further;
+        crate::sort::by(line, |(a, _), (b, _)| a.from.total_cmp(&b.from));
+        let mut open = false;
+        for (rule, at) in line.iter() {
+            match out.last_mut().filter(|_| open) {
+                Some((whole, places)) if rule.from <= whole.to + RULE_JOIN => {
+                    whole.to = whole.to.max(rule.to);
+                    whole.width = whole.width.max(rule.width);
+                    places.push(*at);
+                }
+                _ => out.push((*rule, vec![*at])),
+            }
+            open = true;
+        }
+    }
+    out
+}
+
+/// `rules` without the lines of the text itself: an underline and a line
+/// through a word end where letters do, and in a cell of little padding that
+/// is near enough to its borders to meet them.
+///
+/// A rule as short as a dash is left: it may be one of a border's. So is one
+/// that a rule across it bounds at both ends, or meets on its way, which is a
+/// side of cells whose text fills them.
+fn without_text_lines(rules: &[TableRule], text: &TextPage, em: f64) -> Vec<TableRule> {
+    let mut of_the_text: BTreeSet<usize> = BTreeSet::new();
+    for horizontal in [true, false] {
+        let mut lines = abutting(rules, horizontal);
+        lines.retain(|(line, _)| line.to - line.from >= RULE_MIN_EMS * em);
+        let boxes: Vec<(f64, f64, f64, f64)> = lines
+            .iter()
+            .map(|(line, _)| {
+                let (low, high) = (line.at - line.width / 2.0, line.at + line.width / 2.0);
+                if horizontal {
+                    (line.from, low, line.to, high)
+                } else {
+                    (low, line.from, high, line.to)
+                }
+            })
+            .collect();
+        let with_text = crate::text_model::drawn_with_text(&boxes, text, TEXT_LINE_OVERRUN_EMS);
+        if !with_text.contains(&true) {
+            continue;
+        }
+        let mut across: Vec<&TableRule> = rules
+            .iter()
+            .filter(|rule| rule.horizontal != horizontal)
+            .collect();
+        crate::sort::by(&mut across, |a, b| a.at.total_cmp(&b.at));
+        // A side ends at the middle of the rule that ends it, or at an edge.
+        let ends = |rule: &TableRule| rule.width / 2.0 + RULE_ACROSS;
+        let widest = across.iter().map(|rule| ends(rule)).fold(0.0, f64::max);
+        let is_bounded = |line: &TableRule| {
+            let from = across.partition_point(|rule| rule.at < line.from - widest);
+            let to = across.partition_point(|rule| rule.at <= line.to + widest);
+            let (mut before, mut after) = (false, false);
+            for rule in across.get(from..to).unwrap_or_default() {
+                let (near, aside) = (ends(rule), ends(line));
+                if line.from - near <= rule.at
+                    && rule.at <= line.to + near
+                    && rule.from - aside <= line.at
+                    && line.at <= rule.to + aside
+                {
+                    before |= rule.at < line.to - near;
+                    after |= rule.at > line.from + near;
+                }
+            }
+            before && after
+        };
+        for ((line, places), with_text) in lines.into_iter().zip(with_text) {
+            if with_text && !is_bounded(&line) {
+                of_the_text.extend(places);
+            }
+        }
+    }
+    let kept = rules.iter().zip(0..);
+    kept.filter(|(_, at)| !of_the_text.contains(at))
+        .map(|(rule, _)| *rule)
+        .collect()
 }
 
 /// The page's rules as lattice lines: rules along one axis within
