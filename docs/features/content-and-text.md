@@ -244,11 +244,14 @@ level — `EI` is accepted only where what follows looks like a content stream
 again — and handed to the device as dictionary bytes plus data bytes. One the
 stream ends inside, with no `EI`, has every byte there is of its data
 (`an_inline_image_the_stream_ends_inside_keeps_its_last_samples`). The
-facade expands Table 93's abbreviations *name by name* (`/F` →
-`/Filter`, `/AHx` → `/ASCIIHexDecode`, `/Fl` → `/FlateDecode`, `/CCF` →
-`/CCITTFaxDecode`, `/DCT` → `/DCTDecode`, and the rest of Tables 93 and 6),
-because a text substitution misses `/F/Fl` written without a space — 7.2.2
-makes `/` its own delimiter. The rewritten dictionary then runs the same
+facade expands the abbreviations of Tables 93 and 94 *name by name*, because a
+text substitution misses `/F/Fl` written without a space (7.2.2 makes `/` its own
+delimiter), and each only where what it is short for stands: a key's as a key
+(`/F` is `/Filter`), a colour space's where a space does, a filter's in the value of
+`/Filter` (`/Fl` is `/FlateDecode`). A space that the page's resources name `/L` or
+`/W` is found (`a_space_named_like_an_abbreviation_is_the_resource`), and `/G`,
+`/RGB` and `/CMYK` are the device spaces whatever the resources hold (8.9.7,
+NOTE 1). The dictionary in full then runs the same
 COS filter chain every stream uses: predictors, LZW with `/EarlyChange`,
 DCT (progressive included), CCITT — one image path, not two.
 

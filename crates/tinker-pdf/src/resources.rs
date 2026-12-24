@@ -58,6 +58,7 @@ use tinker_pdf_shape::unicode::LetterCase;
 mod glyph_text;
 mod held;
 mod image_mask;
+mod inline_names;
 mod jpx_colour;
 pub(crate) use glyph_text::{drawn_otherwise, read_font};
 
@@ -3466,150 +3467,6 @@ impl JpegInto<'_, '_> {
 fn jbig2_work_ceiling(width: u32, height: u32) -> u64 {
     let globals = 2 * MAX_JBIG2_SYMBOL_PIXELS / MAX_JBIG2_WORK_MULTIPLE;
     (u64::from(width) * u64::from(height)).saturating_add(globals)
-}
-
-/// Rewrites an inline image's dictionary into the long spellings the shared
-/// image path reads (8.9.7, Table 93).
-///
-/// Name by name rather than by text substitution. A search for `"/Fl "` finds
-/// neither `/F/Fl` nor `[/AHx/Fl]`, and both are ordinary PDF — 7.2.2 makes
-/// the `/` its own delimiter, so no producer is obliged to write the space
-/// that search depends on. The consequence was silent and total: the whole
-/// `/Filter` entry stayed a two-letter name nothing matched, so a compressed
-/// inline image was sampled straight out of its compressed bytes, and `/DP`
-/// written tight against its dictionary took the predictor down with it.
-///
-/// **A name is read where it stands.** `/I` is the one abbreviation both of
-/// 8.9.7's tables use: Table 93's key `/Interpolate` and Table 94's family
-/// `/Indexed`, which only begins an array — `/CS [/I /RGB 1 <…>]`. Every `/I`
-/// was the key until October 2026, so that space became `[/Interpolate …]`,
-/// painted its indices as grey and was listed as a space nobody could read.
-/// And a string is not names: a palette written as a literal string carries
-/// whatever bytes its colours are, `(/I…)` among them, and is copied as it
-/// stands rather than rewritten into a different palette.
-fn expand_inline_abbreviations(dict: &[u8]) -> Vec<u8> {
-    // Every abbreviation of Table 93 and of Table 94, keys and values both:
-    // `/CS /G` is a colour space named the short way, and `/F /AHx` a filter.
-    // `/I` is read by where it stands, below, and so is not here.
-    const ABBREVIATIONS: &[(&[u8], &[u8])] = &[
-        (b"BPC", b"BitsPerComponent"),
-        (b"CS", b"ColorSpace"),
-        (b"D", b"Decode"),
-        (b"DP", b"DecodeParms"),
-        (b"F", b"Filter"),
-        (b"H", b"Height"),
-        (b"IM", b"ImageMask"),
-        (b"L", b"Length"),
-        (b"W", b"Width"),
-        (b"G", b"DeviceGray"),
-        (b"RGB", b"DeviceRGB"),
-        (b"CMYK", b"DeviceCMYK"),
-        (b"AHx", b"ASCIIHexDecode"),
-        (b"A85", b"ASCII85Decode"),
-        (b"LZW", b"LZWDecode"),
-        (b"Fl", b"FlateDecode"),
-        (b"RL", b"RunLengthDecode"),
-        (b"CCF", b"CCITTFaxDecode"),
-        (b"DCT", b"DCTDecode"),
-    ];
-    // 7.2.2: everything that ends a name. A regular character is anything
-    // else — `#` included, so an escaped name is read whole, matches no
-    // abbreviation and comes back out exactly as it went in.
-    const DELIMITERS: &[u8] = b"()<>[]{}/%";
-    let is_regular = |b: u8| !b.is_ascii_whitespace() && b != 0 && !DELIMITERS.contains(&b);
-
-    let mut out: Vec<u8> = Vec::with_capacity(dict.len() + 32);
-    out.extend_from_slice(b"<< ");
-    let mut i = 0usize;
-    // Whether the next object is an array's first element, where `/I` is the
-    // family `/Indexed` rather than the key `/Interpolate`.
-    let mut array_start = false;
-    while let Some(&byte) = dict.get(i) {
-        let copied = match byte {
-            // 7.3.4: a string, copied whole — a literal one to its balancing
-            // parenthesis, a hexadecimal one to its `>`.
-            b'(' => literal_string_end(dict, i),
-            b'<' if dict.get(i + 1) == Some(&b'<') => i + 2,
-            b'<' => dict
-                .iter()
-                .skip(i)
-                .position(|&b| b == b'>')
-                .map_or(dict.len(), |at| i + at + 1),
-            // 7.2.4: a comment runs to the end of its line, and is no object.
-            b'%' => {
-                let end = dict
-                    .iter()
-                    .skip(i)
-                    .position(|&b| b == b'\r' || b == b'\n')
-                    .map_or(dict.len(), |at| i + at);
-                out.extend_from_slice(dict.get(i..end).unwrap_or_default());
-                i = end;
-                continue;
-            }
-            b'/' => {
-                let start = i + 1;
-                let mut end = start;
-                while dict.get(end).copied().is_some_and(is_regular) {
-                    end += 1;
-                }
-                let name = dict.get(start..end).unwrap_or_default();
-                let long = if name == b"I" {
-                    if array_start {
-                        b"Indexed".as_slice()
-                    } else {
-                        b"Interpolate".as_slice()
-                    }
-                } else {
-                    ABBREVIATIONS
-                        .iter()
-                        .find(|(short, _)| *short == name)
-                        .map_or(name, |(_, long)| *long)
-                };
-                out.push(b'/');
-                out.extend_from_slice(long);
-                // No separator is added: whatever ended the short name —
-                // white space, a delimiter or the end of the dictionary —
-                // ends the long one too.
-                i = end;
-                array_start = false;
-                continue;
-            }
-            _ => i + 1,
-        };
-        out.extend_from_slice(dict.get(i..copied).unwrap_or_default());
-        if !byte.is_ascii_whitespace() && byte != 0 {
-            array_start = byte == b'[';
-        }
-        i = copied;
-    }
-    out.extend_from_slice(b" >>");
-    out
-}
-
-/// Where the literal string opening at `start` ends (7.3.4.2): one past the
-/// parenthesis that balances it, a backslash taking the byte after it with
-/// it, or the end of `bytes` for a string that never closes.
-fn literal_string_end(bytes: &[u8], start: usize) -> usize {
-    let mut depth = 0usize;
-    let mut i = start;
-    while let Some(&byte) = bytes.get(i) {
-        match byte {
-            b'\\' => {
-                i += 2;
-                continue;
-            }
-            b'(' => depth += 1,
-            b')' => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    return i + 1;
-                }
-            }
-            _ => {}
-        }
-        i += 1;
-    }
-    bytes.len()
 }
 
 /// What a form's `/Group` says of the transparency group it makes the form (11.6.6).
@@ -7410,11 +7267,7 @@ impl GlyphSource for PageResources {
         request: &ImageRequest,
         intent: RenderingIntent,
     ) -> Result<Option<DecodedImage>, String> {
-        let text = expand_inline_abbreviations(dict);
-
-        let mut sink = tinker_pdf_cos::WarningSink::new();
-        let parsed = tinker_pdf_cos::parse_object_at(&text, 0, self.doc.names_table(), &mut sink);
-        let Some(dict) = parsed.object.as_dict() else {
+        let Some(dict) = &self.inline_dict(dict) else {
             return Ok(None);
         };
 
@@ -7436,10 +7289,7 @@ impl GlyphSource for PageResources {
         intent: RenderingIntent,
         plan: &Arc<PlatePlan>,
     ) -> Result<Option<DecodedImage>, String> {
-        let text = expand_inline_abbreviations(dict);
-        let mut sink = tinker_pdf_cos::WarningSink::new();
-        let parsed = tinker_pdf_cos::parse_object_at(&text, 0, self.doc.names_table(), &mut sink);
-        let Some(dict) = parsed.object.as_dict() else {
+        let Some(dict) = &self.inline_dict(dict) else {
             return Ok(None);
         };
         let conversion = self.own_intent(dict).unwrap_or(intent).conversion();
@@ -7748,10 +7598,7 @@ impl PageResources {
         data: &[u8],
         intent: RenderingIntent,
     ) -> Option<Frame> {
-        let text = expand_inline_abbreviations(dict);
-        let mut sink = tinker_pdf_cos::WarningSink::new();
-        let parsed = tinker_pdf_cos::parse_object_at(&text, 0, self.doc.names_table(), &mut sink);
-        let dict = parsed.object.as_dict()?;
+        let dict = &self.inline_dict(dict)?;
         let conversion = self.own_intent(dict).unwrap_or(intent).conversion();
         self.decode_inline(dict, data, &ImageRequest::FULL, conversion, None)
             .ok()
@@ -13049,13 +12896,16 @@ impl PageResources {
     }
 
     /// An inline image's dictionary, the bytes between `BI` and `ID` with
-    /// 8.9.7's abbreviations expanded, as the listing and a file read it, or
-    /// `None` where they are no dictionary.
+    /// 8.9.7's abbreviations expanded, as a draw, the listing and a file read
+    /// it, or `None` where they are no dictionary.
     pub(crate) fn inline_dict(&self, dict: &[u8]) -> Option<Dict> {
-        let text = expand_inline_abbreviations(dict);
+        let text = inline_names::in_full(dict);
         let mut sink = tinker_pdf_cos::WarningSink::new();
         let parsed = tinker_pdf_cos::parse_object_at(&text, 0, self.doc.names_table(), &mut sink);
-        parsed.object.as_dict().cloned()
+        match parsed.object {
+            Object::Dict(dict) => Some(dict),
+            _ => None,
+        }
     }
 
     /// `/SMaskInData` as `dict` writes it (Table 89), read as the renderer's
@@ -14750,10 +14600,9 @@ mod spot_function_tests {
 #[cfg(test)]
 mod tests {
     use super::{
-        colorant_tints, component, design_coordinates, expand_inline_abbreviations, jpeg_scale,
-        jpeg_scale_within, jpx_discard, jpx_skip, tint_byte, Answer, Asked, Contents, Frame,
-        ImagePlating, JpxFrame, PageResources, PlatePlan, Remembered, Room, SourceWindow,
-        REMEMBERED_COLOURS,
+        colorant_tints, component, design_coordinates, jpeg_scale, jpeg_scale_within, jpx_discard,
+        jpx_skip, tint_byte, Answer, Asked, Contents, Frame, ImagePlating, JpxFrame, PageResources,
+        PlatePlan, Remembered, Room, SourceWindow, REMEMBERED_COLOURS,
     };
     use tinker_pdf_color::{ColorSpace, Colorant, Colorants};
     use tinker_pdf_content::{ColorantKind, FontSource};
@@ -16308,79 +16157,6 @@ mod tests {
             Some(codecs[0].clone()),
             "the same raster again"
         );
-    }
-
-    fn expand(dict: &str) -> String {
-        String::from_utf8(expand_inline_abbreviations(dict.as_bytes()))
-            .expect("ascii in, ascii out")
-    }
-
-    /// Table 93's short keys expand whatever follows them.
-    ///
-    /// 7.2.2 makes `/` a delimiter in its own right, so a producer is free to
-    /// write `/F/Fl` with nothing between the two names — and the substitution
-    /// this replaced searched for `"/Fl "`, which is not in that string. The
-    /// whole `/Filter` entry then stayed the name `/F`, matched no branch, and
-    /// the compressed bytes were sampled as though they were pixels.
-    #[test]
-    fn an_abbreviation_expands_against_a_delimiter_as_well_as_a_space() {
-        assert_eq!(
-            expand("/W 4/H 4/CS/RGB/BPC 8/F/Fl"),
-            "<< /Width 4/Height 4/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/FlateDecode >>"
-        );
-        assert_eq!(
-            expand("/F[/AHx/Fl]/DP[null<</Predictor 15>>]/L 96"),
-            "<< /Filter[/ASCIIHexDecode/FlateDecode]/DecodeParms[null<</Predictor 15>>]/Length 96 >>"
-        );
-    }
-
-    /// A name that is not an abbreviation comes back exactly as it went in,
-    /// including one carrying a `#` escape — which is a regular character in a
-    /// name (7.3.5) and must not end it.
-    #[test]
-    fn a_name_that_is_not_an_abbreviation_is_untouched() {
-        assert_eq!(expand("/Whirlpool"), "<< /Whirlpool >>");
-        assert_eq!(expand("/CS /Sep#20A"), "<< /ColorSpace /Sep#20A >>");
-        // `/D` is `/Decode` and `/DP` is `/DecodeParms`: the longer name is
-        // read whole rather than as the shorter one plus a stray `P`.
-        assert_eq!(
-            expand("/D[1 0]/DP<<>>"),
-            "<< /Decode[1 0]/DecodeParms<<>> >>"
-        );
-    }
-
-    /// 8.9.7's `/I` is read by where it stands: Table 94's `/Indexed` where
-    /// it begins an array, the one place a family name stands, and Table
-    /// 93's `/Interpolate` everywhere else. Every `/I` was the key until
-    /// October 2026.
-    #[test]
-    fn an_i_is_indexed_where_it_begins_an_array_and_interpolate_elsewhere() {
-        assert_eq!(
-            expand("/I true/CS[/I/RGB 1<FF00>]"),
-            "<< /Interpolate true/ColorSpace[/Indexed/DeviceRGB 1<FF00>] >>"
-        );
-        // White space and a comment between the bracket and the name.
-        assert_eq!(
-            expand("/CS [ %c\n/I /G 1 <00FF>] /I false"),
-            "<< /ColorSpace [ %c\n/Indexed /DeviceGray 1 <00FF>] /Interpolate false >>"
-        );
-        // Not an array's first element, so not a family.
-        assert_eq!(expand("/D [/X /I]"), "<< /Decode [/X /Interpolate] >>");
-    }
-
-    /// A string is copied as it stands: a palette's bytes may spell a name,
-    /// an escaped parenthesis or a balanced one, and none of them is a name.
-    /// Until October 2026 `(/I…)` became `(/Interpolate…)`, a longer palette
-    /// of other colours.
-    #[test]
-    fn a_string_in_an_inline_dictionary_is_copied_as_it_stands() {
-        assert_eq!(
-            expand(r"/CS[/I/RGB 1(/I/G\)(/Fl))]/F/AHx"),
-            r"<< /ColorSpace[/Indexed/DeviceRGB 1(/I/G\)(/Fl))]/Filter/ASCIIHexDecode >>"
-        );
-        assert_eq!(expand("/CS<</G>>"), "<< /ColorSpace<</DeviceGray>> >>");
-        // One that never closes runs to the end of the dictionary.
-        assert_eq!(expand("/D (/F"), "<< /Decode (/F >>");
     }
 
     /// 11.6.6: a form group's `/CS` is remapped by the defaults of the scope

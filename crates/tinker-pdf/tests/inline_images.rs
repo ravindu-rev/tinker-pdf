@@ -33,13 +33,21 @@ fn pixel(bitmap: &tinker_pdf::Bitmap, x: u32, y: u32) -> (u8, u8, u8) {
 
 /// A one-page document whose content is `content`, verbatim.
 fn page_with_content(content: &[u8]) -> Vec<u8> {
+    page_with_resources("", content)
+}
+
+/// The same, with the entries `resources` in its page's `/Resources`.
+fn page_with_resources(resources: &str, content: &[u8]) -> Vec<u8> {
     let mut bytes = Vec::new();
     bytes.extend_from_slice(b"%PDF-1.7\n");
     bytes.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
     bytes.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n");
     bytes.extend_from_slice(
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 20 20]\n\
-          /Resources << >> /Contents 4 0 R >>\nendobj\n",
+        format!(
+            "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 20 20]\n\
+             /Resources << {resources} >> /Contents 4 0 R >>\nendobj\n"
+        )
+        .as_bytes(),
     );
     bytes.extend_from_slice(
         format!("4 0 obj\n<< /Length {} >>\nstream\n", content.len()).as_bytes(),
@@ -212,6 +220,32 @@ fn a_compact_inline_dictionary_still_finds_its_filter_and_parameters() {
         "and no excuses: {:?}",
         bitmap.warnings
     );
+}
+
+/// A colour space that the page's resources give the name of a key or a filter is
+/// that one: a name is short for another only where that one stands (8.9.7, Tables
+/// 93 and 94). A device space's short name is the device space's whatever the
+/// resources hold (NOTE 1).
+#[test]
+fn a_space_named_like_an_abbreviation_is_the_resource() {
+    let shown = |name: &str| {
+        let spot = "[/Separation /Ink /DeviceRGB \
+                    << /FunctionType 2 /Domain [0 1] /C0 [1 1 1] /C1 [0 0 1] /N 1 >>]";
+        let bitmap = render(page_with_resources(
+            &format!("/ColorSpace << /{name} {spot} >>"),
+            format!("q 20 0 0 20 0 0 cm BI /W 1 /H 1 /BPC 8 /CS /{name} /F /AHx ID FF> EI Q")
+                .as_bytes(),
+        ));
+        assert!(bitmap.warnings.is_empty(), "{name}: {:?}", bitmap.warnings);
+        pixel(&bitmap, 10, 10)
+    };
+    for name in [
+        "BPC", "CS", "D", "DP", "F", "H", "I", "IM", "L", "W", "AHx", "A85", "LZW", "Fl", "RL",
+        "CCF", "DCT",
+    ] {
+        assert_eq!(shown(name), (0, 0, 255), "/{name}");
+    }
+    assert_eq!(shown("G"), (255, 255, 255));
 }
 
 /// Encodes bytes as one LZW literal code each, growing the code width where
