@@ -1401,6 +1401,12 @@ fn read_markup<R: read::Resources + ?Sized>(
             sheets: document.unresolved_sheets,
         });
     }
+    if document.refused_sheets > 0 {
+        pass.warnings.push(ArchiveWarning::StylesheetRefused {
+            item: name.to_owned(),
+            sheets: document.refused_sheets,
+        });
+    }
     pass.census.absorb(&document.census);
     // Deduplicated across the spine, because a book's chapters share one
     // stylesheet: thirteen chapters that all `<link>` the same sheet declare the

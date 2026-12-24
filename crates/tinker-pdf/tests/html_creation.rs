@@ -371,6 +371,45 @@ fn a_stylesheet_past_a_cascade_cap_is_refused_by_name() {
     );
 }
 
+/// **A sheet of the markup's own that is refused at a bound is told of**, and
+/// the document is laid out without it: unlike the caller's, its author is not
+/// there to be told. So is one that a sheet imports and nothing answers for.
+#[test]
+fn a_sheet_of_the_markup_that_is_not_applied_is_told_of() {
+    use tinker_pdf_css::limits::MAX_CSS_RULES;
+    let rules: String = (0..=MAX_CSS_RULES)
+        .map(|n| format!(".c{n}{{color:red}}"))
+        .collect();
+    let told = |style: &str| {
+        let markup = format!(
+            "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><style>{style}</style></head>\
+             <body><p>x</p></body></html>"
+        );
+        let page = PageBox::new(300.0, 300.0);
+        let (_, laid) = DocumentBuilder::from_html(markup, "", page).expect("it lays out");
+        laid.warnings().to_vec()
+    };
+    let item = String::new;
+    assert_eq!(
+        told(&rules),
+        [ArchiveWarning::StylesheetRefused {
+            item: item(),
+            sheets: 1
+        }]
+    );
+    // One for another medium is not asked for.
+    let imports = "@import \"one.css\"; @import url(two.css) screen; \
+                   @import url(three.css) print; p { color: #00ff00 }";
+    assert_eq!(
+        told(imports),
+        [ArchiveWarning::StylesheetUnresolved {
+            item: item(),
+            sheets: 2
+        }]
+    );
+    assert_eq!(told("p { color: #00ff00 }"), []);
+}
+
 /// **What the markup names that nothing answers is named**, and a provider
 /// handed to `from_html_with` answers it — through the same seam a book's
 /// container does.

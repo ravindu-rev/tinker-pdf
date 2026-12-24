@@ -897,9 +897,9 @@ pub enum ArchiveWarning {
         /// that way.
         elements: usize,
     },
-    /// A `<link rel="stylesheet">` whose `href` produced no sheet, so the
-    /// document was set **without rules its author wrote** (tier 5's formats
-    /// row).
+    /// A `<link rel="stylesheet">`, or an `@import` of one of the document's
+    /// sheets, that produced no sheet, so the document was set **without rules
+    /// its author wrote** (tier 5's formats row).
     ///
     /// The companion to [`ArchiveWarning::ImageNotDrawn`] for the other
     /// reference a content document makes, and invisible in the same way: the
@@ -910,7 +910,20 @@ pub enum ArchiveWarning {
     StylesheetUnresolved {
         /// The content document that links the sheets.
         item: String,
-        /// How many of its `<link>` elements did not resolve.
+        /// How many of its `<link>` elements and `@import`s did not resolve.
+        sheets: usize,
+    },
+    /// A stylesheet of the document, linked or a `<style>` element's, past one
+    /// of the style reader's bounds: longer than one sheet may be, or one that
+    /// spends what is left of the rules, declarations or tokens a document may
+    /// have. None of its rules apply.
+    ///
+    /// [`ArchiveWarning::StylesheetUnresolved`] is the sheet that was not
+    /// there; this one was, and the page looks as finished without it.
+    StylesheetRefused {
+        /// The content document whose sheets they are.
+        item: String,
+        /// How many of them were refused.
         sheets: usize,
     },
     /// A resource the document named outside itself was not taken from the

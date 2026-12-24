@@ -49,6 +49,7 @@ use tinker_pdf_css::property::{
 use tinker_pdf_css::selector::PseudoElement;
 use tinker_pdf_css::{
     Budget as CssBudget, ImportResolver, Limits as CssLimits, Refusal as CssRefusal,
+    Warning as CssWarning,
 };
 use tinker_pdf_filters::{picture_shown, ImageOrientation, Limits as FilterLimits};
 use tinker_pdf_layout::{BoxNode, CellSpan, Content, Intrinsic};
@@ -384,7 +385,8 @@ pub struct Reading {
     /// that became replaced boxes, with their bytes, and the ones that did not,
     /// with the reason.
     pub pictures: Pictures,
-    /// `<link rel="stylesheet">` elements whose `href` produced no sheet.
+    /// `<link rel="stylesheet">` elements whose `href` produced no sheet, and
+    /// `@import`s of the document's sheets that did not.
     ///
     /// Counted because the document is then set without rules its author
     /// wrote, and nothing on the page says so: a loose XHTML file opened from
@@ -392,6 +394,10 @@ pub struct Reading {
     /// here, and a book that names an entry its container does not hold is the
     /// same sentence about a smaller mistake.
     pub unresolved_sheets: usize,
+    /// The document's sheets, linked or its own, that were refused at one of
+    /// the style reader's bounds ([`tinker_pdf_css::limits`]), so that none of
+    /// their rules apply.
+    pub refused_sheets: usize,
 }
 
 /// Reads one content document: markup, stylesheets, cascade, box tree.
@@ -479,21 +485,11 @@ pub fn read_dom<R: Resources + ?Sized>(
         _ => media,
     };
 
-    let mut unresolved_sheets = 0;
-    let own = author_sheets(
-        book,
-        path,
-        &dom,
-        limits,
-        css_limits,
-        budget,
-        media,
-        &mut unresolved_sheets,
-    );
+    let own = author_sheets(book, path, &dom, limits, css_limits, budget, media);
     // A caller's sheets come first, as a `<link>` at the top of `<head>` would:
     // §6.1's order of appearance then lets the document's own rules win a tie,
     // which is what an author who wrote a `<style>` element meant by it.
-    let author: Vec<&Stylesheet> = given.iter().chain(own.iter()).collect();
+    let author: Vec<&Stylesheet> = given.iter().chain(own.sheets.iter()).collect();
     let mut sheets: Vec<(Origin, &Stylesheet)> =
         ua.iter().map(|sheet| (Origin::UserAgent, sheet)).collect();
     for sheet in &author {
@@ -546,8 +542,37 @@ pub fn read_dom<R: Resources + ?Sized>(
         viewport,
         font_faces,
         pictures,
-        unresolved_sheets,
+        unresolved_sheets: own.unresolved,
+        refused_sheets: own.refused,
     })
+}
+
+/// The stylesheets of a content document, and how many it is set without.
+#[derive(Default)]
+struct AuthorSheets {
+    /// Those that apply, in document order.
+    sheets: Vec<Stylesheet>,
+    /// The references, a link's or an `@import`'s, that gave no sheet
+    /// ([`Reading::unresolved_sheets`]).
+    unresolved: usize,
+    /// Those that the CSS crate refuses ([`Reading::refused_sheets`]).
+    refused: usize,
+}
+
+impl AuthorSheets {
+    /// Takes a sheet that was read, or notes that it was refused.
+    fn take(&mut self, read: Result<Stylesheet, CssRefusal>) {
+        let Ok(sheet) = read else {
+            self.refused += 1;
+            return;
+        };
+        for (warning, count) in &sheet.report.warnings {
+            if *warning == CssWarning::ImportUnresolved {
+                self.unresolved += count;
+            }
+        }
+        self.sheets.push(sheet);
+    }
 }
 
 /// Every stylesheet a content document pulls in, in document order.
@@ -557,12 +582,6 @@ pub fn read_dom<R: Resources + ?Sized>(
 /// property at the same specificity are decided by which came later, and a
 /// build that read every `<link>` before every `<style>` would get that
 /// backwards for calibre's books, which write both.
-///
-/// `unresolved` counts the `<link rel="stylesheet" href>` elements whose
-/// reference produced no bytes — the one sheet a document names that this build
-/// can tell it did not apply, where a sheet that would not parse is the CSS
-/// crate's to report.
-#[allow(clippy::too_many_arguments)]
 fn author_sheets<R: Resources + ?Sized>(
     book: &mut R,
     path: &str,
@@ -571,9 +590,8 @@ fn author_sheets<R: Resources + ?Sized>(
     css_limits: &CssLimits,
     budget: &mut CssBudget,
     media: &MediaContext,
-    unresolved: &mut usize,
-) -> Vec<Stylesheet> {
-    let mut out = Vec::new();
+) -> AuthorSheets {
+    let mut own = AuthorSheets::default();
     for node in &dom.nodes {
         if !node.is_html() {
             continue;
@@ -587,20 +605,18 @@ fn author_sheets<R: Resources + ?Sized>(
                     continue;
                 };
                 let Ok((target, bytes)) = book.fetch(path, href, limits) else {
-                    *unresolved += 1;
+                    own.unresolved += 1;
                     continue;
                 };
                 let resolver = Imports::new(&mut *book, *limits);
-                if let Ok(sheet) = tinker_pdf_css::parser::parse(
+                own.take(tinker_pdf_css::parser::parse(
                     &bytes,
                     Some(&target),
                     &resolver,
                     media,
                     css_limits,
                     budget,
-                ) {
-                    out.push(sheet);
-                }
+                ));
             }
             "style" => {
                 let mut source = String::new();
@@ -617,21 +633,19 @@ fn author_sheets<R: Resources + ?Sized>(
                 // has no address of its own and HTML resolves a relative URL in
                 // it against the document. Passing `None` would drop every
                 // `@import` in an inline sheet.
-                if let Ok(sheet) = tinker_pdf_css::parser::parse(
+                own.take(tinker_pdf_css::parser::parse(
                     source.as_bytes(),
                     Some(path),
                     &resolver,
                     media,
                     css_limits,
                     budget,
-                ) {
-                    out.push(sheet);
-                }
+                ));
             }
             _ => {}
         }
     }
-    out
+    own
 }
 
 /// Whether a `<link rel>` names a stylesheet this build applies.

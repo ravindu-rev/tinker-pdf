@@ -127,10 +127,10 @@ each iteration of the adoption agency's inner loop — both readings' steps when
 §13.2.3.4 parses the bytes again. What a file names outside itself is asked of
 its host ("What a document names outside itself", below); with none, a
 stylesheet, a picture or a face it names is **missing and named**
-(`StylesheetUnresolved`, `ImageNotDrawn`, `SvgImageUnresolved`,
-`BackgroundImageNotDrawn`, `FontFace`, and an SVG `<style>` element's `@import`
-as `Svg { warning: ImportUnresolved }`); RFC 2397's `data:` URL carries its own
-bytes and resolves. A streamed open of one is whole-file, as a container's is, and
+(`StylesheetUnresolved`, which counts the `@import`s of its sheets too,
+`ImageNotDrawn`, `SvgImageUnresolved`, `BackgroundImageNotDrawn`, `FontFace`, and
+an SVG `<style>` element's `@import` as `Svg { warning: ImportUnresolved }`);
+RFC 2397's `data:` URL carries its own bytes and resolves. A streamed open of one is whole-file, as a container's is, and
 its wider sniff is read only when the first kilobyte holds no PDF header, so
 a streamed PDF whose header is in that kilobyte costs no extra read; one with
 more junk in front costs one read of the 4 096-byte head the
