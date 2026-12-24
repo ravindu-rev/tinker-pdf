@@ -584,7 +584,8 @@ run into one another where a filter asks for that (`Edits::tighten`). A
 page's content may be several streams read as one (7.8.2), so `Edits::in_parts` is told where each begins: a piece ends
 at a boundary, and an operation written across one goes into the stream its first
 token stands in. A list may write `MAX_REPLACED_BYTES` beyond what it takes the
-place of. Redaction's alone is not
+place of, and tell `MAX_PLACES` places of the stream apart, with those a filter holds
+itself to take back later (`Edits::hold`). Redaction's alone is not
 bounded so (`Edits::unbounded`): it removes, and a redaction refused is one not
 made.
 
@@ -615,7 +616,8 @@ a form or a group that is named and that nothing drew.
 - *All or nothing.* A page, or a stream that runs by itself, is rewritten with all it
   draws or stays with all of it. A form left as it was inside a page that was not would
   otherwise be drawn as another page has it. It stays where the filter declines it,
-  where one stream would grow past `MAX_REPLACED_BYTES` or all of them past
+  where one stream would grow past `MAX_REPLACED_BYTES`, or be changed in more than
+  `MAX_PLACES` places, or all of them would grow past
   `MAX_DRAWN_BYTES`, and where what is written is so much longer that the interpreter
   would stop inside it (`NestedSpending`). It is run again then with nothing said, so
   that it names what it did wherever a form it draws has come to something else.
@@ -691,10 +693,16 @@ a form or a group that is named and that nothing drew.
   content stream as it likes, each under resources that make another thing of it. A
   page past it stays as it was, and is said to. The copies of what brings no resources are
   counted before anything is written, and where they alone are past it nothing is.
+- **`MAX_PLACES`** (4 194 304): how many places of one stream a filter tells apart: the
+  spans it has something else stand in, the operators it takes back, and those it holds
+  itself. What is held of one is many times as long as the shortest operator, and a file
+  of kilobytes may hold millions of those. Operators beside one another that all give way
+  are one place, so a stream of any length may be written anew. Past it the stream stays
+  as it was.
 - **The interpreter's own**: a `q` past 64 deep is ignored by it, and a form past
   16 deep passed over, so an edit that would need one is refused as `TooDeep`.
 
-`bounds_ledger.rs` holds a row for each of the first three, with the test that crosses
+`bounds_ledger.rs` holds a row for each of the first four, with the test that crosses
 it.
 
 ### Counted work and determinism

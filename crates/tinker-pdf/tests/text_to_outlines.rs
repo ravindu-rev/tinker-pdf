@@ -918,6 +918,19 @@ fn leaves(what: &str, input: &[u8], left: &[(u32, WhyLeft)]) -> (Document, Outli
     (after, report)
 }
 
+/// A stream of more operators in text objects than are told apart stays as it is, and is
+/// named: what is held of one of them is many times as long as it is (ruling 1).
+#[test]
+fn a_stream_of_more_text_operators_than_are_held_stays() {
+    use tinker_pdf_content::filter::MAX_PLACES;
+
+    let lines = "T* ".repeat(MAX_PLACES / 4);
+    let content = format!("BT /F0 32 Tf 10 100 Td (AB) Tj {lines}ET");
+    let input = document(&curvy_font_objects(), FONT, &content, &[]);
+    let (_, report) = leaves("a page of lines", &input, &[(3, WhyLeft::TooLarge)]);
+    assert_eq!((report.outlined, report.written), (0, Vec::new()));
+}
+
 /// **A form is converted as each thing that draws it has it drawn.** It takes the
 /// font, the size and the rendering mode of what draws it (8.10.1), at any remove:
 /// its object holds the first thing it comes to, each other is a copy, and two

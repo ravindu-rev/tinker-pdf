@@ -101,7 +101,8 @@ pub struct CleanReport {
     /// not among [`CleanReport::restores_added`].
     pub wrapped: usize,
     /// The pages and the streams left as they were, because they would be more
-    /// than 64 MiB longer.
+    /// than 64 MiB longer, or changed in more places than are told apart
+    /// ([`tinker_pdf_content::filter::MAX_PLACES`]).
     pub left: Vec<ObjRef>,
 }
 
@@ -186,7 +187,7 @@ impl CleanReport {
                 self.written.extend(applied.written);
                 self.count(by);
             }
-            Err(FilterError::TooLarge { .. }) => self.left.push(of),
+            Err(FilterError::TooLarge { .. } | FilterError::TooMany) => self.left.push(of),
             // A stream that does not decode draws nothing.
             Err(_) => {}
         }

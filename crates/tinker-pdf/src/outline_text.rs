@@ -133,7 +133,9 @@ pub enum WhyLeft {
     Unread,
     /// The page or the stream, with what it draws, would come out larger than it
     /// may: [`tinker_pdf_content::splice::MAX_REPLACED_BYTES`] more in one stream,
-    /// or [`crate::content_filter::MAX_DRAWN_BYTES`] in all. Or a text object asks
+    /// or [`crate::content_filter::MAX_DRAWN_BYTES`] in all. Or a stream has more text
+    /// than places of it are told apart, [`tinker_pdf_content::filter::MAX_PLACES`], four
+    /// of them for each of its operators; or a text object asks
     /// for a path of more than [`tinker_pdf_content::MAX_PATH_SEGMENTS`], or shows
     /// more glyphs at once than are held of one, which is a million.
     TooLarge,
@@ -680,6 +682,11 @@ struct Mark {
     after: Option<Place>,
 }
 
+impl Mark {
+    /// How many places one holds.
+    const PLACES: usize = 4;
+}
+
 /// What a conversion came to, of one stream and those it draws.
 #[derive(Default)]
 struct Tally {
@@ -727,6 +734,8 @@ struct Held {
     object: TextObject,
     objects: Vec<TextObject>,
     marks: Vec<Mark>,
+    /// Whether there were more marks than may be held, and the stream stays as it is.
+    is_over: bool,
     /// The operator at hand, what it ends, and whether it is one that does nothing
     /// inside a text object, and is written in one of its own to do nothing where its
     /// object goes.
@@ -1053,7 +1062,9 @@ impl Held {
             self.follows = true;
         }
         object.boxes = Vec::new();
-        self.objects.push(object);
+        if !self.is_over {
+            self.objects.push(object);
+        }
     }
 
     /// Whether text is left that something set here is read by.
@@ -1409,7 +1420,10 @@ impl DrawnFilter for Outlines {
                 mark.after = Some(edits.place().since(&before));
             }
             if mark.kind != Kind::Other || mark.written != nothing {
-                held.marks.push(mark);
+                held.is_over |= !edits.hold(Mark::PLACES);
+                if !held.is_over {
+                    held.marks.push(mark);
+                }
             }
         }
         let ends = held.ends.take();

@@ -355,6 +355,9 @@ pub enum FilterError {
         /// How many bytes it writes beyond that.
         bytes: usize,
     },
+    /// The filter changes one stream in more places than are told apart
+    /// ([`tinker_pdf_content::filter::MAX_PLACES`]).
+    TooMany,
     /// What is to be kept of the pages, or taken out of them, has no area.
     NoArea,
 }
@@ -373,6 +376,9 @@ impl fmt::Display for FilterError {
             }
             FilterError::TooLarge { bytes } => {
                 write!(f, "the filter adds {bytes} bytes, more than it may")
+            }
+            FilterError::TooMany => {
+                f.write_str("the filter changes a stream in more places than it may")
             }
             FilterError::NoArea => f.write_str("the part of the pages that is meant has no area"),
         }
@@ -519,12 +525,12 @@ impl Filter for Handed<'_> {
 }
 
 fn refused(error: SpliceError) -> FilterError {
-    let bytes = match error {
-        SpliceError::TooLarge { bytes } => bytes,
+    match error {
+        SpliceError::TooMany => FilterError::TooMany,
+        SpliceError::TooLarge { bytes } => FilterError::TooLarge { bytes },
         // The spans of one reading, in order, are not refused otherwise.
-        _ => 0,
-    };
-    FilterError::TooLarge { bytes }
+        _ => FilterError::TooLarge { bytes: 0 },
+    }
 }
 
 impl<'e> Pass<'e> {

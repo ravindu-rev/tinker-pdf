@@ -125,7 +125,8 @@ pub enum WhyLeft {
     Unread,
     /// The page or the stream, with what it draws, would come out larger than it
     /// may: [`tinker_pdf_content::splice::MAX_REPLACED_BYTES`] more in one stream, or
-    /// [`crate::content_filter::MAX_DRAWN_BYTES`] in all; or it is an image with more samples
+    /// [`crate::content_filter::MAX_DRAWN_BYTES`] in all; or changed in more places than are
+    /// told apart ([`tinker_pdf_content::filter::MAX_PLACES`]); or it is an image with more samples
     /// than are converted, or a shading, or names a colorant, that would take more of them to
     /// state.
     TooLarge,

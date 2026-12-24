@@ -66,6 +66,9 @@ pub enum SpliceError {
         /// How many bytes they write beyond it.
         bytes: usize,
     },
+    /// The edits tell more than [`crate::filter::MAX_PLACES`] places of the stream
+    /// apart.
+    TooMany,
 }
 
 impl fmt::Display for SpliceError {
@@ -84,6 +87,11 @@ impl fmt::Display for SpliceError {
             SpliceError::TooLarge { bytes } => write!(
                 f,
                 "the replacements add {bytes} bytes, more than {MAX_REPLACED_BYTES}"
+            ),
+            SpliceError::TooMany => write!(
+                f,
+                "the edits are of more than {} places of the stream",
+                crate::filter::MAX_PLACES
             ),
         }
     }

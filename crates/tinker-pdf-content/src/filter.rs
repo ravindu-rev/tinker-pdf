@@ -275,9 +275,34 @@ pub struct Edits {
     is_tight: bool,
     /// Whether as much may be written as is asked.
     unbounded: bool,
-    /// Whether more was asked than may be written.
-    is_over: bool,
+    /// How many places the filter holds itself ([`Edits::hold`]).
+    held: usize,
+    /// Why no more is held of the stream, where more was asked than may be.
+    refused: Option<SpliceError>,
 }
+
+/// How many places of a stream are told apart at the most: spans that something else
+/// stands in, or nothing; operations that are taken back; and what a filter holds of the
+/// stream itself ([`Edits::hold`]).
+///
+/// What is held of a place is many times as long as the shortest operator, and a stream of
+/// millions of those is a file of kilobytes. Past this what is said of the stream is
+/// refused ([`SpliceError::TooMany`]) and no more of it is held. Operations beside one
+/// another that all give way are one place, so a filter that writes a stream anew
+/// may do it to one of any length.
+///
+/// | | Places |
+/// | --- | --- |
+/// | The most any fixture in this repository tells apart | 4 194 304 |
+/// | A 200-page comic, whose pages draw one image by four operators | 4 |
+/// | A dense 200-page fixed document, 2 000 elements and 40 000 segments a page | 80 000 |
+/// | A 300-page reflowable book, 2 500 glyphs a page, each by three operators | 30 000 |
+/// | **This cap** | **4 194 304** |
+///
+/// An element is five operators that show text, of each of which four places are held where
+/// text becomes outlines, and a segment is one that is taken back. The fixtures' figure is
+/// the cap itself: the test that fires it goes to that and past it.
+pub const MAX_PLACES: usize = 1 << 22;
 
 /// The operation at hand.
 #[derive(Clone, Debug, Default)]
@@ -389,9 +414,10 @@ impl Edits {
         }
     }
 
-    /// The same, writing as much as is asked. Otherwise a filter that writes
-    /// [`MAX_REPLACED_BYTES`] more than was read is refused at the end, and what
-    /// it goes on to write is not held.
+    /// The same, writing as much as is asked in as many places. Otherwise a filter that
+    /// writes [`MAX_REPLACED_BYTES`] more than was read, or tells more than
+    /// [`MAX_PLACES`] places apart, is refused at the end, and what it goes on to write
+    /// is not held.
     #[must_use]
     pub fn unbounded(mut self) -> Edits {
         self.unbounded = true;
@@ -568,7 +594,7 @@ impl Edits {
 
     fn write_after(&mut self, goes_on: bool, write: impl FnOnce(&mut Vec<u8>)) {
         self.remove();
-        if self.is_over {
+        if self.refused.is_some() {
             return;
         }
         let (place, is_apart) = match self.here.said {
@@ -587,8 +613,27 @@ impl Edits {
         if let Some(piece) = self.pieces.last_mut() {
             piece.written.end = self.written.len();
         }
-        let most = self.here.span.end.saturating_add(MAX_REPLACED_BYTES);
-        self.is_over = !self.unbounded && self.written.len() > most;
+        let beyond = self.written.len().saturating_sub(self.here.span.end);
+        if !self.unbounded && beyond > MAX_REPLACED_BYTES {
+            self.refused = Some(SpliceError::TooLarge { bytes: beyond });
+        }
+    }
+
+    /// Says that the filter itself holds `places` more of the stream, to take back
+    /// later, and answers whether it may: with those held here they are bounded by
+    /// [`MAX_PLACES`], past which the stream is refused at the end.
+    pub fn hold(&mut self, places: usize) -> bool {
+        self.held = self.held.saturating_add(places);
+        self.has_room(0)
+    }
+
+    /// Whether `more` places may be told apart.
+    fn has_room(&mut self, more: usize) -> bool {
+        let made = self.pieces.len() + self.taken_back.len() + more;
+        if !self.unbounded && made.saturating_add(self.held) > MAX_PLACES {
+            self.refused.get_or_insert(SpliceError::TooMany);
+        }
+        self.refused.is_none()
     }
 
     /// Writes an operation before the first of the stream, after what was
@@ -611,8 +656,10 @@ impl Edits {
     /// filter often knows only from what follows that an operation does nothing.
     /// Several places of one operation go each.
     pub fn take_back(&mut self, place: Place) {
-        let at = (place.span.start, place.written.start);
-        self.taken_back.insert(at, place);
+        if self.has_room(1) {
+            let at = (place.span.start, place.written.start);
+            self.taken_back.insert(at, place);
+        }
     }
 
     /// Puts white space before what was written from `begun` on, where it would run on
@@ -654,7 +701,8 @@ impl Edits {
         let is_written = last.is_some_and(|piece| !piece.written.is_empty());
         // One that was put here for this very operation is gone on with too.
         let own = last.is_some_and(|piece| piece.span.is_empty());
-        if last.is_none() || !(own || !crosses && !begins_a_part) {
+        let is_new = last.is_none() || !(own || !crosses && !begins_a_part);
+        if is_new && self.has_room(1) {
             self.pieces.push(Piece {
                 span: place..place,
                 written: self.written.len()..self.written.len(),
@@ -718,13 +766,12 @@ impl Edits {
     ///
     /// # Errors
     ///
-    /// [`SpliceError::TooLarge`] where they write more than they may.
+    /// [`SpliceError::TooLarge`] where they write more than they may, and
+    /// [`SpliceError::TooMany`] where they are of more places.
     pub fn finish(mut self) -> Result<Vec<Replacement>, SpliceError> {
         self.close();
-        if self.is_over {
-            return Err(SpliceError::TooLarge {
-                bytes: self.written.len().saturating_sub(self.here.span.end),
-            });
+        if let Some(refused) = self.refused {
+            return Err(refused);
         }
         let mut made = Vec::with_capacity(self.pieces.len() + self.taken_back.len() + 1);
         if !self.first.is_empty() {
@@ -1482,6 +1529,59 @@ mod tests {
         let unbounded = writing(Edits::new().unbounded(), 4);
         let made = unbounded.stream(content).expect("as much as is asked");
         assert!(made.len() >= 4 * much.len());
+    }
+
+    /// No more places of a stream are told apart than are bounded, whether something is
+    /// written there, what stood there is taken back or the filter holds them itself; a
+    /// stream that is changed in more is refused, unless as much is written as is asked.
+    #[test]
+    fn a_filter_that_tells_too_many_places_apart_is_refused() {
+        let piece = Piece {
+            span: 0..0,
+            written: 0..0,
+            is_apart: true,
+            crosses: false,
+        };
+        // An edit with room for `room` more, of a stream whose every second operator goes,
+        // `goes` of them.
+        let edited = |edits: Edits, room: usize, goes: usize| {
+            let mut edits = edits;
+            edits.pieces = vec![piece.clone(); MAX_PLACES / 2];
+            assert!(edits.hold(MAX_PLACES / 2 - room));
+            let content = b"f f ".repeat(goes);
+            let removes = |index: usize, _: &Operation<'_>, edits: &mut Edits| {
+                if index % 2 == 1 {
+                    edits.remove();
+                }
+            };
+            read(
+                Operations::new(&content),
+                &mut edits,
+                &mut Ordered(0, &removes),
+            );
+            edits.close();
+            edits
+        };
+        let within = edited(Edits::new(), 3, 3);
+        assert_eq!(within.refused, None);
+        assert_eq!(within.pieces.len(), MAX_PLACES / 2 + 3);
+        let over = edited(Edits::new(), 3, 5);
+        assert_eq!(over.pieces.len(), MAX_PLACES / 2 + 3, "no more is held");
+        assert_eq!(over.finish(), Err(SpliceError::TooMany));
+        let unbounded = edited(Edits::new().unbounded(), 3, 5);
+        assert_eq!(unbounded.pieces.len(), MAX_PLACES / 2 + 5);
+
+        let place = |at: usize| Place {
+            span: at..at + 1,
+            written: 0..0,
+            stands: true,
+        };
+        let mut edits = Edits::new();
+        assert!(edits.hold(MAX_PLACES - 2));
+        (0..4).for_each(|at| edits.take_back(place(at)));
+        assert_eq!(edits.taken_back.len(), 2);
+        assert!(!edits.hold(0));
+        assert_eq!(edits.stream(b"f f f f"), Err(SpliceError::TooMany));
     }
 
     /// What a form or a glyph procedure runs is of another stream, and the state

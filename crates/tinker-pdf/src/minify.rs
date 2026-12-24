@@ -35,7 +35,9 @@ pub struct ContentReport {
     pub minified: Vec<MinifiedStream>,
     /// The streams that stay as they were: they would take no fewer bytes, or are more
     /// than their pages say. A filter does not read them whole, they are something else
-    /// besides, or they come out as different things for different pages.
+    /// besides, or they come out as different things for different pages; or they would be
+    /// changed in more places than are told apart
+    /// ([`tinker_pdf_content::filter::MAX_PLACES`]).
     pub kept: Vec<ObjRef>,
 }
 

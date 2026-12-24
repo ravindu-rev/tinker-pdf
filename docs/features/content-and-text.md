@@ -1350,7 +1350,10 @@ back once what follows it shows it is not wanted (`an_operation_is_taken_back`),
 operation kept among it may be let go of alone
 (`an_operation_is_withdrawn_from_where_it_was_to_stand`),
 and an operation written across two streams of a page goes into the one it begins
-in (`an_operation_is_written_in_the_part_it_begins_in`). `clean.rs` is a filter that
+in (`an_operation_is_written_in_the_part_it_begins_in`). No more than `MAX_PLACES`
+(4 194 304) places of a stream are told apart, with those a filter says it holds itself
+(`Edits::hold`), and one changed in more is refused as `SpliceError::TooMany`
+(`a_filter_that_tells_too_many_places_apart_is_refused`). `clean.rs` is a filter that
 writes a stream plainly, balances its `q`s, and takes out the colours nothing is painted
 in and the state it leaves set ([editing](editing.md), "Cleaning"). Over arbitrary
 streams `any_stream_reads_as_it_did` holds the operators written plainly, and

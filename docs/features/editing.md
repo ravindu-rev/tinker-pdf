@@ -1497,7 +1497,8 @@ stream that is no page's own — a form, a soft mask's group, a tiling cell, a g
 procedure, an appearance — where it is, for everything that draws it, its other
 entries as the file states them (`a_form_is_filtered_where_it_is`); the state it
 hands over is the one that stream makes for itself. A filter that writes more than
-64 MiB beyond what it takes the place of is refused as `FilterError::TooLarge`, and
+64 MiB beyond what it takes the place of is refused as `FilterError::TooLarge`, one that
+changes a stream in more than 4 194 304 places as `FilterError::TooMany`, and
 nothing of it is written (`what_cannot_be_filtered_is_refused`). The design is
 [page-objects](../design/page-objects.md), "The filter"; redaction runs on the same
 pipeline.
@@ -1964,7 +1965,8 @@ written across it and the stream after it
 says is `written`, the objects that changed; how many operators were added and taken
 out, each page's content counted as the page draws it; and `left`, the pages and
 streams that stay as they were because they would be more than 64 MiB longer
-(`a_stream_too_long_to_write_plainly_is_left`). A save that writes content in fewer
+(`a_stream_too_long_to_write_plainly_is_left`) or changed in more places than they may
+be. A save that writes content in fewer
 bytes reaches the same streams ([writing](writing.md), "Content in fewer bytes").
 
 **Text to outlines.** `outline_text::apply(&mut editor, &OutlineOptions::default())`
@@ -2042,7 +2044,9 @@ that makes an appearance anew writes text (`a_form_keeps_the_fonts_of_its_fields
   first once more (`DrawsItself`, `what_draws_itself_through_a_glyph_is_drawn_once`).
   A page or a stream that would come out longer than it may be stays as it was with what
   it draws (`TooLarge`), 64 MiB longer for one stream and
-  `content_filter::MAX_DRAWN_BYTES` for all of them, and so does a text object that would need a path of more segments than
+  `content_filter::MAX_DRAWN_BYTES` for all of them. So does one of more than a million
+  text operators (`a_stream_of_more_text_operators_than_are_held_stays`), and a text
+  object that would need a path of more segments than
   the interpreter reads of one or shows more than a million glyphs together; and what
   does not decode is said not to have been read (`Unread`).
 

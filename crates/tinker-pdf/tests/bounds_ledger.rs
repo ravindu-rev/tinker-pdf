@@ -8,6 +8,15 @@
 //! sample fewer than a picture takes; the `fixtures` is the picture of the
 //! crate's tests that takes the most.
 //!
+//! *Amended, a filter over a page's operators (ED-04.1).* **One more row,
+//! `MAX_PLACES`, how many places of one stream it tells apart.** What is held of a
+//! span that is replaced, or of an operator that may be taken back, is many times as
+//! long as the shortest operator, and a stream of millions of those deflates to
+//! kilobytes. Past the cap the stream is refused, `SpliceError::TooMany`, and stays as
+//! it was. Its `fixtures` is the cap — the firing test goes to it and past it — and its
+//! yardsticks are four places for each operator that shows text, which the conversion
+//! of text to outlines holds of it.
+//!
 //! *Amended, a filter over what a document draws (ED-05.1).* **One more row,
 //! `MAX_DRAWN_BYTES`, what a run over a document writes in all.** What
 //! `MAX_REPLACED_BYTES` lets one stream grow by, a file may ask for once a page,
@@ -797,7 +806,7 @@ use tinker_pdf_color::icc::{
     MAX_CLUT_ENTRIES, MAX_ICC_BYTES, MAX_ICC_TAGS, MAX_MPE_ELEMENTS, MAX_NAMED_COLOURS,
     MAX_SPECTRAL_STEPS,
 };
-use tinker_pdf_content::{objects, splice};
+use tinker_pdf_content::{filter, objects, splice};
 use tinker_pdf_css::limits as css_limits;
 use tinker_pdf_filters::{
     MAX_BMP_SAMPLES, MAX_GIF_SAMPLES, MAX_JBIG2_SYMBOLS, MAX_JBIG2_SYMBOL_PAGE_MULTIPLE,
@@ -892,6 +901,7 @@ const RENDER_DISPLAY: &str = include_str!("../../tinker-pdf-render/src/display.r
 /// that spends it.
 const CONTENT_OBJECTS: &str = include_str!("../../tinker-pdf-content/src/objects.rs");
 const CONTENT_SPLICE: &str = include_str!("../../tinker-pdf-content/src/splice.rs");
+const CONTENT_FILTER: &str = include_str!("../../tinker-pdf-content/src/filter.rs");
 const CONTENT_DRAWN: &str = include_str!("../src/content_filter/drawn.rs");
 const DISPLAY_LIST_TESTS: &str = include_str!("display_list.rs");
 const MARKDOWN: &str = include_str!("../src/markdown.rs");
@@ -3757,6 +3767,29 @@ fn ledger() -> Vec<Bound> {
             fires_in: ("overlapping_replacements_are_refused", CONTENT_SPLICE),
         },
         Bound {
+            name: "MAX_PLACES",
+            cap: filter::MAX_PLACES as u128,
+            published: "4 194 304",
+            // The firing test goes to the cap, which is an edit, and past it, which is
+            // refused.
+            fixtures: filter::MAX_PLACES as u128,
+            // A synthesised comic page is `q`, the image's `cm` and `Do`, `Q`.
+            comic: 4,
+            // Gap 30's two thousand drawable elements, each text of five operators,
+            // and forty thousand path segments, each an operator that is taken back.
+            document: 2_000 * 5 * PLACES_OF_TEXT + 40_000,
+            // A 6 x 9 page of text: 2 500 glyphs, each a `Tf`, a `Tm` and a `Tj`.
+            book: 2_500 * 3 * PLACES_OF_TEXT,
+            reachable: tinker_pdf_cos::limits::MAX_DECODED_STREAM as u128 / 3 * PLACES_OF_TEXT,
+            reachable_because: "a `MAX_DECODED_STREAM` content stream of `T* `, each an operator \
+                                that text is shown by",
+            declared_in: CONTENT_FILTER,
+            fires_in: (
+                "a_filter_that_tells_too_many_places_apart_is_refused",
+                CONTENT_FILTER,
+            ),
+        },
+        Bound {
             name: "MAX_DRAWN_BYTES",
             cap: MAX_DRAWN_BYTES as u128,
             published: "1 GiB",
@@ -3900,6 +3933,10 @@ fn ledger() -> Vec<Bound> {
 /// operators, what sets it apart, and what is put back after it.
 const REPLACED_OBJECT: u128 = 256;
 
+/// What the conversion of text to outlines holds of an operator that text is shown by,
+/// against `MAX_PLACES`.
+const PLACES_OF_TEXT: u128 = 4;
+
 /// What a glyph drawn as its outline writes against `MAX_DRAWN_BYTES`: twenty
 /// segments, most of them curves of three points, and what sets it in place.
 const OUTLINED_GLYPH: u128 = 640;
@@ -3961,20 +3998,20 @@ fn segment_size() -> u128 {
 /// 6 adds three; gap 31's milestone 3 adds one, its milestone 4 adds three,
 /// its milestone 6 adds eight, its milestone 7 adds four and its milestone 10
 /// adds the one milestone 7 argued would arrive with the multi-pass layout;
-/// tier 4's W-ARCHIVE milestone 1 adds the one `ComicInfo.xml` needs; tier 1's
-/// two ledger rows add the five that were fired but unrecorded — ICC's two and
-/// JBIG2's three; and tier 0's memory row adds the two largest **runtime**
-/// bounds, `MAX_PAGE_PIXELS` and `MAX_DECODED_STREAM`; and Tier 2's custom
-/// code tables add `MAX_JBIG2_TABLE_LINES`; and the `jbig2` fuzz row adds
-/// `MAX_JBIG2_SYMBOL_PAGE_MULTIPLE`; and the annotation payloads row adds
-/// `MAX_ANNOTATION_BYTES`; and the review of the form data exchange row adds
-/// `MAX_FORM_DATA_BYTES`; and the review of the redaction row adds
+/// tier 4's W-ARCHIVE milestone 1 adds the one `ComicInfo.xml` needs; tier
+/// 1's two ledger rows add the five that were fired but unrecorded — ICC's
+/// two and JBIG2's three; and tier 0's memory row adds the two largest
+/// **runtime** bounds, `MAX_PAGE_PIXELS` and `MAX_DECODED_STREAM`; and Tier
+/// 2's custom code tables add `MAX_JBIG2_TABLE_LINES`; and the `jbig2` fuzz
+/// row adds `MAX_JBIG2_SYMBOL_PAGE_MULTIPLE`; and the annotation payloads row
+/// adds `MAX_ANNOTATION_BYTES`; and the review of the form data exchange row
+/// adds `MAX_FORM_DATA_BYTES`; and the review of the redaction row adds
 /// `MAX_FORM_COPY_BYTES`; and the tier-4 archive row's BMP decoder adds
 /// `MAX_BMP_SAMPLES`; and the archive row's GIF decoder adds
 /// `MAX_GIF_SAMPLES`; and the archive row's WebP decoder adds
 /// `MAX_WEBP_SAMPLES`; and the review of the SVG writer adds `MAX_SVG_BYTES`;
-/// and the review of the retained page adds `MAX_DISPLAY_LIST_BYTES`; and tier
-/// 5's Markdown row adds `MAX_MARKDOWN_NESTING` and
+/// and the review of the retained page adds `MAX_DISPLAY_LIST_BYTES`; and
+/// tier 5's Markdown row adds `MAX_MARKDOWN_NESTING` and
 /// `MAX_MARKDOWN_REFERENCE_BYTES`; and the EPUB CSS row's shadows add
 /// `MAX_CSS_SHADOWS`; and the review of the tagged-writing lane adds
 /// `MAX_STRUCTURE_VALUES`, `MAX_STRUCTURE_BYTES`, `MAX_ASSOCIATED_FILE_BYTES`
@@ -4004,12 +4041,13 @@ fn segment_size() -> u128 {
 /// a page's viewports add `MAX_MEASURE_BYTES` and its 3D annotations
 /// `MAX_ARTWORK_BYTES`; and the tables written out add `MAX_TABLE_SLOTS`, and
 /// those inside one another `MAX_TABLE_DEPTH`; and page objects add
-/// `MAX_OBJECT_BYTES` and `MAX_REPLACED_BYTES`, and a filter over all they are
-/// drawn from `MAX_DRAWN_BYTES`; and 3D artwork adds `MAX_INSTANCES`,
-/// `MAX_DECODED_BYTES` and `MAX_DECODE_STEPS`, and pictures of it
-/// `MAX_DRAWN_SAMPLES`; and the mathematics read off a page adds
-/// `MAX_MATH_GLYPHS` and `MAX_MATH_DEPTH`. All **one hundred and five** are
-/// here, and a bound added without a row fails this.
+/// `MAX_OBJECT_BYTES` and `MAX_REPLACED_BYTES`, a filter over their operators
+/// `MAX_PLACES`, and one over all they are drawn from `MAX_DRAWN_BYTES`; and
+/// 3D artwork adds `MAX_INSTANCES`, `MAX_DECODED_BYTES` and
+/// `MAX_DECODE_STEPS`, and pictures of it `MAX_DRAWN_SAMPLES`; and the
+/// mathematics read off a page adds `MAX_MATH_GLYPHS` and `MAX_MATH_DEPTH`.
+/// All **one hundred and six** are here, and a bound added without a row
+/// fails this.
 #[test]
 fn the_sweep_covers_every_bound_these_three_gaps_added() {
     let names: Vec<&str> = ledger().iter().map(|b| b.name).collect();
@@ -4114,6 +4152,7 @@ fn the_sweep_covers_every_bound_these_three_gaps_added() {
             "MAX_TABLE_DEPTH",
             "MAX_OBJECT_BYTES",
             "MAX_REPLACED_BYTES",
+            "MAX_PLACES",
             "MAX_DRAWN_BYTES",
             "MAX_INSTANCES",
             "MAX_DECODED_BYTES",
@@ -4226,7 +4265,7 @@ fn no_bound_refuses_a_dense_fixed_document() {
         "gap 30's yardstick covers {measured} rows and the ledger has {}",
         ledger().len(),
     );
-    assert_eq!(measured, 105, "the ledger is one hundred and five rows");
+    assert_eq!(measured, 106, "the ledger is one hundred and six rows");
 }
 
 /// Gap 31's yardstick: **a 300-page reflowable book**, on every row.
@@ -4260,8 +4299,8 @@ fn no_bound_refuses_a_real_book() {
     // A sweep that found nothing to sweep is a sweep that does not run.
     assert_eq!(
         ledger().len(),
-        105,
-        "the ledger is one hundred and five rows"
+        106,
+        "the ledger is one hundred and six rows"
     );
 }
 
@@ -4591,6 +4630,7 @@ fn every_bound_names_a_test_that_exists() {
         THREE_D_PICTURE_TESTS,
         MATH_EXTRACTION_TESTS,
         CONTENT_DRAWN,
+        CONTENT_FILTER,
     ] {
         assert!(
             !source.contains("Instant::now"),

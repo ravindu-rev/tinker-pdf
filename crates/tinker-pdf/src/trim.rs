@@ -225,7 +225,8 @@ pub enum WhyLeft {
     /// stream: the page stays as it was.
     DrawsItself,
     /// The page would come out larger than it may
-    /// ([`tinker_pdf_content::splice::MAX_REPLACED_BYTES`]), and stays as it was.
+    /// ([`tinker_pdf_content::splice::MAX_REPLACED_BYTES`]) or changed in more places than
+    /// are told apart ([`tinker_pdf_content::filter::MAX_PLACES`]), and stays as it was.
     TooLarge,
     /// The part of the page that is meant has no area, as a box has none whose margins are
     /// as far into it as it is wide, and what a page draws that draws nothing: the page stays
