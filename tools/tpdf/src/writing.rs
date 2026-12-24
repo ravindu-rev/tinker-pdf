@@ -1341,7 +1341,7 @@ pub(crate) fn save_to(
 
 /// What a command saves with: `write`, and the font and image policies asked
 /// for.
-fn save_options(options: &Options, write: WriteOptions) -> Result<SaveOptions, String> {
+pub(crate) fn save_options(options: &Options, write: WriteOptions) -> Result<SaveOptions, String> {
     Ok(SaveOptions {
         write,
         fonts: options.font_policy,
@@ -1363,7 +1363,7 @@ fn save_by(
 
 /// Writes a document of so many pages that a save by `asked` has made as `out`, and says
 /// what was written and what each pass did.
-fn write_saved(
+pub(crate) fn write_saved(
     asked: &SaveOptions,
     out: &str,
     count: usize,

@@ -4939,6 +4939,20 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
   is changed beside a packet, or a packet beside `/Info`, it says that the other is as
   it was (`metadata_is_set_printed_and_cleared`, `metadata_that_is_none_is_refused`).
 
+`tpdf layers` (`tools/tpdf/src/layers.rs`) changes the layers of a file, which it knows
+by their numbers as `layers list` prints them ([document-model](document-model.md)), or by
+a name, which is every layer that has it. `layers add` is `add_layer`, a layer of the name
+that `--name` gives, hidden with `--hidden`, or with `--when view|print` one whose usage
+has it on a screen alone or in a print alone, and `set_layer_of` for each of the
+annotations that the flags of `annots` name (`add_writes_what_the_facade_does`).
+`layers set` is `set_layer_visible_in` for what `--hide` names and then for what `--show`
+does, in the configuration the document opens in or in that of `--configuration`
+(`set_writes_what_the_facade_does`), and `layers choose` is `choose_layer_configuration`
+(`choose_writes_what_the_facade_does`). Both read what they are to write before they write
+it, and say of each layer that is another than it was; one that would not be as it was
+asked for, as the second of a collection of which one is shown at a time, is refused, and
+no file is written (`what_cannot_be_told_is_refused`).
+
 ## Refused by name
 
 | What | How it shows | Why | See |

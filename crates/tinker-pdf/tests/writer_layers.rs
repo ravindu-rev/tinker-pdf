@@ -3,7 +3,7 @@
 //!
 //! The reader half landed first and is the adjudicator here: `layers()` lists
 //! the catalog's `/OCGs` with the visibility the renderer acts on, from the
-//! one `OptionalContent::bind` both of them call. So a layer written, listed
+//! one `OptionalContent::bind_with` both of them call. So a layer written, listed
 //! and drawn is three views of one statement, and a writer that got the
 //! configuration wrong would be caught by the list and the page together.
 

@@ -547,10 +547,14 @@ carrying the group's reference, its `/Name` decoded as a text string, and
 whether the default configuration `/D` shows it. `/BaseState` then `/ON` then
 `/OFF`, exactly 8.11.4.3 Table 101's order, and `/D`'s `/Intent` over them: a
 group none of whose intents `/D` holds has no effect (8.11.2.3) and is
-visible.
+visible. `locked` says whether `/D` keeps a reader's user from turning the group
+(`/Locked`), as it keeps a render's overrides from it.
+`Document::layers_in(configuration)` is the same list as another configuration has
+it, `Some(i)` the `i`th entry of `/Configs`, which locks what it names itself and
+nothing else (`the_layers_are_listed_as_a_configuration_has_them`).
 
 The visibility comes **from the reader the renderer uses**, not from a second
-read of the dictionary: both call the one `OptionalContent::bind`, so the list
+read of the dictionary: both call the one `OptionalContent::bind_with`, so the list
 and the painted page cannot disagree about the same file. A group with no
 `/Name` is listed with an empty one rather than dropped, because a caller
 toggling layers still has to see it. Most documents declare no optional
@@ -594,6 +598,13 @@ by a reference while it is being read is not read a second time, so an
 the tree is handed back whole, for a caller showing some pages to filter
 (`layers.rs`'s `the_order_tree_is_the_configurations_own`, `facade_read.rs`'s
 `a_built_documents_layer_tree_is_the_order_it_was_written_in`).
+
+`tpdf layers list` prints all three: a line for each layer, with its number, its name,
+its object and whether it is hidden, locked, or in no list a reader's user is shown;
+that list, as it is nested; and the configurations, which `--configuration N` has the
+layers and the list printed of (`tools/tpdf/src/layers.rs`,
+`list_prints_the_facades_layers`). `layers add`, `layers set` and `layers choose` write
+([editing](editing.md)).
 
 **Layers are written too.** `DocumentBuilder::add_layer(name, visible)`
 writes an `/OCG` and returns a `LayerId`; `PageBuilder::optional(layer, |page|

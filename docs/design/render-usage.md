@@ -136,7 +136,7 @@ value where it lies.
 
 **One binding a render.** The render's operation (`resources::Operation`)
 carries its usage, and binds the states at the first scope that asks:
-`OptionalContent::bind_for(doc, usage)`. Every scope the render opens reads
+`OptionalContent::bind_with(doc, usage, …)`. Every scope the render opens reads
 them through the operation — the page's, each form's, each tiling cell's and
 each appearance's two — where each scope binds `/D` again today
 (`PageResources::over`). A form's scope the caches keep is served bound to

@@ -36,7 +36,10 @@ use crate::writing::{
 };
 use crate::Options;
 
-/// The flags that say which annotations are meant.
+/// The flags that say which annotations are meant, but for the one that is every one.
+pub(crate) const PICKED: [&str; 4] = ["--page", "--pages", "--number", "--subtype"];
+
+/// The flags of `annots remove` that say which it takes out.
 const WHICH: [&str; 5] = ["--page", "--pages", "--number", "--subtype", "--all"];
 
 /// `tpdf annots list <file.pdf>...`: a line for each annotation of the pages
@@ -276,12 +279,7 @@ pub(crate) fn remove(options: &Options) -> Result<Vec<String>, String> {
         "taking annotations out of it",
     )?;
     let of = write_pages(options, doc.page_count(), path)?;
-    if options.annotations_asked.is_some() && of.len() != 1 {
-        return Err(format!(
-            "{path} has {}, and --number counts those of one: say which with --page",
-            pages(doc.page_count())
-        ));
-    }
+    numbers_are_of_one(options, path, &of, doc.page_count())?;
 
     let mut taken = Taken {
         unseen: options.subtypes.clone().unwrap_or_default(),
@@ -292,12 +290,7 @@ pub(crate) fn remove(options: &Options) -> Result<Vec<String>, String> {
             .ask(options, &editor, page)
             .map_err(|refused| format!("{path}: {refused}"))?;
     }
-    let undefined = |name: &&String| !AnnotationKind::from_name(name.as_bytes()).is_covered();
-    if let Some(name) = taken.unseen.iter().find(undefined) {
-        return Err(format!(
-            "{path} has no {name} annotation, and ISO 32000 defines none"
-        ));
-    }
+    subtypes_are_known(path, &taken.unseen)?;
     taken
         .take(&mut editor)
         .map_err(|refused| format!("{path}: {refused}"))?;
@@ -315,6 +308,50 @@ pub(crate) fn remove(options: &Options) -> Result<Vec<String>, String> {
     }
     lines.extend(save_to(options, &mut editor, out, write)?);
     Ok(lines)
+}
+
+/// Refuses `--number` where the annotations asked for are those of any number of pages but one,
+/// of the document at `path`, which has `count`: a number is one's on its page.
+pub(crate) fn numbers_are_of_one(
+    options: &Options,
+    path: &str,
+    of: &[u32],
+    count: u32,
+) -> Result<(), String> {
+    match options.annotations_asked.is_some() && of.len() != 1 {
+        true => Err(format!(
+            "{path} has {}, and --number counts those of one: say which with --page",
+            pages(count)
+        )),
+        false => Ok(()),
+    }
+}
+
+/// Refuses a number that `--number` has and no annotation of page `page`, which lists `listed`.
+pub(crate) fn numbers_are_there(options: &Options, page: u32, listed: usize) -> Result<(), String> {
+    let numbers = options.annotations_asked.iter().flatten();
+    match numbers.max_by_key(|(_, last)| last) {
+        Some((_, last)) if *last as usize >= listed => {
+            let has = plural(listed, "annotation", "annotations");
+            let (page, number) = (page + 1, last + 1);
+            Err(format!(
+                "page {page} has {has}, so there is no annotation {number}"
+            ))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Refuses a subtype that no annotation asked for in the document at `path` is of, those being
+/// `unseen`, and that no edition of ISO 32000 defines.
+pub(crate) fn subtypes_are_known(path: &str, unseen: &[String]) -> Result<(), String> {
+    let undefined = |name: &&String| !AnnotationKind::from_name(name.as_bytes()).is_covered();
+    match unseen.iter().find(undefined) {
+        Some(name) => Err(format!(
+            "{path} has no {name} annotation, and ISO 32000 defines none"
+        )),
+        None => Ok(()),
+    }
 }
 
 pub(crate) fn is_given(options: &Options, flag: &str) -> bool {
@@ -368,17 +405,7 @@ impl Taken {
             names.push(named);
             Ok(())
         })?;
-        let numbers = options.annotations_asked.iter().flatten();
-        if let Some((_, last)) = numbers.max_by_key(|(_, last)| last) {
-            if *last as usize >= listed {
-                let has = plural(listed, "annotation", "annotations");
-                let (page, number) = (page + 1, last + 1);
-                return Err(format!(
-                    "page {page} has {has}, so there is no annotation {number}"
-                ));
-            }
-        }
-
+        numbers_are_there(options, page, listed)?;
         self.asked += which.len();
         if !which.is_empty() {
             self.which.insert(page, which);

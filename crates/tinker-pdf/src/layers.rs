@@ -55,7 +55,8 @@ pub struct OptionalGroup {
     /// only where groups share a name of great length.
     pub name: String,
     /// Whether the document's default configuration shows this group
-    /// (8.11.4.3 Table 101).
+    /// (8.11.4.3 Table 101), or the one it was listed for
+    /// ([`crate::Document::layers_in`]).
     ///
     /// This is `/BaseState` as modified by `/ON` and `/OFF`, in that order,
     /// and `/D`'s `/Intent` (8.11.2.3): a group none of whose intents `/D`
@@ -63,9 +64,15 @@ pub struct OptionalGroup {
     /// renderer acts on, from the same reader, so a caller cannot be told one
     /// thing here and shown another on the page.
     pub visible: bool,
+    /// Whether that configuration keeps a reader's user from turning it on or
+    /// off (`/Locked`), as it keeps a render's overrides from it. An editor
+    /// turns it all the same.
+    pub locked: bool,
 }
 
-/// The document's optional content groups, in `/OCProperties /OCGs` order.
+/// The document's optional content groups, in `/OCProperties /OCGs` order,
+/// each as configuration `configuration` has it: `None` for `/D`, `Some(i)`
+/// for the `i`th entry of `/Configs`, and `/D` where that names none.
 ///
 /// Empty for the great majority of documents, which carry no `/OCProperties`
 /// at all — an ordinary answer, not an error.
@@ -76,13 +83,18 @@ pub struct OptionalGroup {
 /// order a producer wrote its layers in and it is what a layer panel shows.
 /// Ruling 4 wants iteration order to be a decision rather than an accident,
 /// and this is the decision.
-pub(crate) fn of_document(doc: &CosDocument) -> Vec<OptionalGroup> {
-    named_within(doc, Copies::new(MAX_NAME_BYTES))
+pub(crate) fn of_document(doc: &CosDocument, configuration: Option<usize>) -> Vec<OptionalGroup> {
+    named_within(doc, configuration, Copies::new(MAX_NAME_BYTES))
 }
 
 /// [`of_document`], the names copied within `names`.
-fn named_within(doc: &CosDocument, mut names: Copies) -> Vec<OptionalGroup> {
-    let content = OptionalContent::bind(doc);
+fn named_within(
+    doc: &CosDocument,
+    configuration: Option<usize>,
+    mut names: Copies,
+) -> Vec<OptionalGroup> {
+    let content = states_in(doc, configuration);
+    let locked = crate::optional::locked(doc, configuration);
     let mut out = Vec::new();
     for reference in content.listed() {
         let Ok(object) = doc.get(reference) else {
@@ -100,9 +112,19 @@ fn named_within(doc: &CosDocument, mut names: Copies) -> Vec<OptionalGroup> {
             // to be sure the list and the page agree is for both to ask the
             // same object.
             visible: content.is_visible(reference),
+            locked: locked.contains(&reference),
         });
     }
     out
+}
+
+/// The states of a configuration, with no usage and no override.
+fn states_in(doc: &CosDocument, configuration: Option<usize>) -> OptionalContent {
+    let options = LayerOptions {
+        configuration,
+        ..LayerOptions::default()
+    };
+    OptionalContent::bind_with(doc, None, &options, 1.0)
 }
 
 /// One alternate optional-content configuration, an entry of
@@ -220,15 +242,7 @@ pub(crate) fn tree_of(doc: &CosDocument, configuration: Option<usize>) -> LayerT
 /// [`tree_of`], its names and labels copied within `names`.
 fn tree_within(doc: &CosDocument, configuration: Option<usize>, names: Copies) -> LayerTree {
     let order = crate::optional::order(doc, configuration);
-    let states = OptionalContent::bind_with(
-        doc,
-        None,
-        &LayerOptions {
-            configuration,
-            ..LayerOptions::default()
-        },
-        1.0,
-    );
+    let states = states_in(doc, configuration);
     let mut reader = OrderReader {
         doc,
         states: &states,
@@ -437,7 +451,7 @@ trailer\n<< /Size 30 /Root 1 0 R >>\n%%EOF\n"
         );
         let doc = &doc.inner;
         let listed = |names| {
-            named_within(doc, Copies::new(names))
+            named_within(doc, None, Copies::new(names))
                 .into_iter()
                 .map(|group| group.name)
                 .collect::<Vec<_>>()
@@ -501,6 +515,34 @@ trailer\n<< /Size 30 /Root 1 0 R >>\n%%EOF\n"
         assert!(layers[0].visible, "a group /OFF does not name is on");
         assert_eq!(layers[1].name, "Beta");
         assert!(!layers[1].visible, "a group named by /OFF is off");
+    }
+
+    /// A list is of the configuration it is asked for, and says which groups
+    /// that one locks: an entry of `/Configs` locks none that it does not
+    /// name (Table 99), and an index past them lists `/D`'s.
+    #[test]
+    fn the_layers_are_listed_as_a_configuration_has_them() {
+        let doc = document(
+            "/OCProperties << /OCGs [10 0 R 11 0 R] /D << /OFF [11 0 R] /Locked [10 0 R] >> \
+             /Configs [<< /BaseState /OFF /ON [11 0 R] /Locked 12 0 R >> << /OFF [10 0 R] >> 7 \
+             << /BaseState /Unchanged >>] >>",
+            "12 0 obj\n[11 0 R 13 0 R]\nendobj\n",
+        );
+        let listed = |configuration: Option<usize>| {
+            let layers = doc.layers_in(configuration).into_iter();
+            layers
+                .map(|layer| (layer.visible, layer.locked))
+                .collect::<Vec<_>>()
+        };
+        let opened = [(true, true), (false, false)];
+        assert_eq!(listed(None), opened);
+        assert_eq!(doc.layers(), doc.layers_in(None));
+        assert_eq!(listed(Some(0)), [(false, false), (true, true)]);
+        assert_eq!(listed(Some(1)), [(false, false), (true, false)]);
+        for none in [2, 4] {
+            assert_eq!(listed(Some(none)), opened, "{none}");
+        }
+        assert_eq!(listed(Some(3)), [(true, false), (false, false)]);
     }
 
     /// `/BaseState /OFF` turns every listed group off, and `/ON` names the
@@ -588,7 +630,7 @@ trailer\n<< /Size 30 /Root 1 0 R >>\n%%EOF\n"
 
     /// The listing and the renderer read the same configuration.
     ///
-    /// Not a round trip: both sides are the one `OptionalContent::bind`, and
+    /// Not a round trip: both sides are the one `OptionalContent::bind_with`, and
     /// this test's job is to keep it that way — the failure it guards against
     /// is a later change that recomputes visibility here from the raw
     /// dictionary, which is how a list and a page come to disagree.

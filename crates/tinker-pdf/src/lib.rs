@@ -4194,7 +4194,19 @@ impl Document {
     /// configuration's states by [`RenderOptions::layers`].
     #[must_use]
     pub fn layers(&self) -> Vec<OptionalGroup> {
-        layers::of_document(&self.inner)
+        layers::of_document(&self.inner, None)
+    }
+
+    /// The document's layers as one of its configurations has them: [`Document::layers`], each
+    /// shown and locked as `/D` says for `None`, and for `Some(i)` as the `i`th entry of
+    /// `/Configs` does, the index [`LayerOptions::configuration`] takes. An index naming no
+    /// configuration reads `/D`'s, as a render naming it draws `/D`'s.
+    ///
+    /// [`Document::layer_tree`] says of them which that configuration lists for a reader's user,
+    /// and in which order.
+    #[must_use]
+    pub fn layers_in(&self, configuration: Option<usize>) -> Vec<OptionalGroup> {
+        layers::of_document(&self.inner, configuration)
     }
 
     /// The document's alternate optional-content configurations, the entries

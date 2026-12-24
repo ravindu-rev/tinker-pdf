@@ -31,6 +31,7 @@ mod flatten;
 mod forms;
 mod grep;
 mod images;
+mod layers;
 mod redact;
 mod revisions;
 #[cfg(test)]
@@ -107,6 +108,7 @@ usage:
   tpdf forms list <file.pdf>... [--password P]
   tpdf forms list <file.pdf> --csv | --json | --xml [--password P]
   tpdf forms export <copy.pdf>... [--json] [--password P]
+  tpdf layers list <file.pdf>... [--configuration N] [--password P]
   tpdf objects <file.pdf> [--object N [--stream [--raw]]] [--password P]
   tpdf revisions <file.pdf>... [--diff M,N] [--password P]
   tpdf revisions <file.pdf> --extract N | --roll-back N --out FILE
@@ -244,6 +246,13 @@ takes the image flags too):
   tpdf attachments add <file.pdf> --attach FILE --out FILE [--name NAME]
                            [--mime TYPE] [--description TEXT] [--replace]
   tpdf attachments remove <file.pdf> --out FILE [--name NAME] [--all]
+  tpdf layers add <file.pdf> --name NAME --out FILE
+                           [--hidden | --when always|view|print]
+                           [--page N | --pages LIST] [--number LIST]
+                           [--subtype LIST]
+  tpdf layers set <file.pdf> --out FILE [--show LAYERS]... [--hide LAYERS]...
+                           [--configuration N]
+  tpdf layers choose <file.pdf> --configuration N --out FILE
   tpdf bookmarks set <file.pdf> --out FILE
                            --bookmarks FILE | --headings [--levels N] | --remove
   tpdf labels set <file.pdf> --out FILE --label PAGE=LABEL... | --remove
@@ -532,7 +541,8 @@ writing options:
   --attach FILE, --name NAME, --mime TYPE, --description TEXT
                with attach and attachments add, the file, the name it is filed
                under (default its own), its MIME type and its description; the
-               other attachments commands' --name is the file they are of
+               other attachments commands' --name is the file they are of, and
+               that of layers add what the layer is called
   --replace    with attachments add, the file takes the place of the one of
                its name, whose type and description it has where no flag gives
                it others
@@ -557,7 +567,9 @@ writing options:
                with annots, only the annotations of those numbers on their
                page, as `annots list` counts them, `1-3,5`; and only those of
                those subtypes, spelled as it prints them, `Highlight,Text`;
-               with attachments, --number is whose files they are of
+               with attachments, --number is whose files they are of; with
+               layers add, the annotations that are put in the layer, which
+               are none where no flag names any
   --usage all|print|screen
                with annots flatten, forms flatten and bake, the annotations
                that are seen on a screen or in a print (the default), only
@@ -635,8 +647,21 @@ writing options:
   --layer NAME with watermark and overlay, the layer it is in, which a reader can
                hide; an empty name is no layer
   --when always|view|print
-               with watermark, when it is seen: always (the default), on a
-               screen alone, or on paper alone
+               with watermark and layers add, when it is seen: always (the
+               default), on a screen alone, or on paper alone
+  --hidden     with layers add, the layer is not shown until somebody who
+               reads the file turns it on
+  --show LAYERS, --hide LAYERS
+               with layers set, the layers that are shown and those that are
+               not, by their numbers, `1-3,5`, as `layers list` counts them, or
+               by a name, which is every layer that is called so; each flag may
+               be given again
+  --configuration N
+               with layers, one of the ways to show the layers that a file has
+               beside the one it opens in, by its number, as `layers list`
+               counts them: the one that is listed or changed in the place of
+               the one it opens in, and with layers choose the one that it is
+               to open in
   --odd, --even
                the pages at odd or at even places alone
   --update     with header-footer and watermark, change what that command has
@@ -905,6 +930,20 @@ cannot be made a part of them so stays, and is named with why, by the number
 it has in the file that is written: a link, the widget of a signature, an
 annotation that nobody sees, one that has no appearance, and one that lies
 over an annotation that stays.
+
+`layers list` prints a line for each layer of a file: its number, its name, its
+object, whether it is hidden as the file is opened, whether the file keeps its
+readers from turning it, and whether it is unlisted, in no list that a reader is
+shown. Then it prints that list as it is nested, and the other configurations of
+the file, each a way to show the same layers. `layers add` writes the file with
+one more, after the others, and puts the annotations in it that `--page`,
+`--pages`, `--number` and `--subtype` name, if one of them is given. `layers set`
+writes it with the layers shown and hidden that `--show` and `--hide` name: from
+the opening of the file on, or in the configuration that `--configuration` names.
+Of a collection of layers of which one at most is shown at a time, showing one
+hides the others, which are printed too. `layers choose` writes it to open in
+another configuration, whose place the one it opened in takes. What a layer hides
+is still in the file.
 
 `--strict` adds the validator of ruling 13: the file is read again with the
 leniency ladder off and held to the structures a tolerant read never consults
@@ -1260,6 +1299,7 @@ fn main() -> ExitCode {
         "forms export" => forms::export(&options),
         "bookmarks get" => settings::bookmarks(&options),
         "labels get" => run(&options, settings::labels),
+        "layers list" => run(&options, layers::list),
         "metadata get" => settings::metadata(&options),
         "objects" => run_whole(&options, objects),
         "revisions" => revisions::revisions(&options),
@@ -1299,6 +1339,9 @@ fn main() -> ExitCode {
         "attachments remove" => writing::print(&options, attachments::remove(&options)),
         "bookmarks set" => writing::print(&options, settings::set_bookmarks(&options)),
         "labels set" => writing::print(&options, settings::set_labels(&options)),
+        "layers add" => writing::print(&options, layers::add(&options)),
+        "layers set" => writing::print(&options, layers::set(&options)),
+        "layers choose" => writing::print(&options, layers::choose(&options)),
         "metadata set" => writing::print(&options, settings::set_metadata(&options)),
         other => Err(format!("unknown command `{other}`; try --help")),
     };
@@ -1313,12 +1356,13 @@ fn main() -> ExitCode {
 }
 
 /// The commands whose second word says what is done, each with those words.
-const FAMILIES: [(&str, &[&str]); 6] = [
+const FAMILIES: [(&str, &[&str]); 7] = [
     ("annots", &["list", "remove", "flatten"]),
     ("attachments", &["list", "add", "remove", "extract"]),
     ("bookmarks", &["get", "set"]),
     ("forms", &["list", "export", "fill", "reset", "flatten"]),
     ("labels", &["get", "set"]),
+    ("layers", &["list", "add", "set", "choose"]),
     ("metadata", &["get", "set"]),
 ];
 
@@ -1484,7 +1528,7 @@ struct Options {
     /// `--attach FILE`, for `attach`.
     attach: Option<String>,
     /// `--name NAME`, for `attach` and `attachments`: the key a file is filed
-    /// under.
+    /// under; and for `layers add` what the layer is called.
     name: Option<String>,
     /// `--replace`, for `attachments add`: in the place of the file that is
     /// filed under the name.
@@ -1571,6 +1615,8 @@ struct Options {
     redaction: redact::Redaction,
     /// The flags of the commands of `forms`: what the fields of a form are given.
     forms: forms::Forms,
+    /// The flags of `layers`: which are shown, and in which configuration.
+    layers: layers::Flags,
     /// `--files`, with `images --out`: each image written as the file the
     /// facade hands back (`Page::image_files`) rather than its samples;
     /// `--out` alone writes the samples.
@@ -1789,6 +1835,7 @@ impl Options {
             settings: settings::Settings::default(),
             redaction: redact::Redaction::default(),
             forms: forms::Forms::default(),
+            layers: layers::Flags::default(),
             as_files: false,
             given: Vec::new(),
             extract: None,
@@ -2317,6 +2364,7 @@ impl Options {
                         || options.furniture.take(arg, &mut value)?
                         || options.assembly.take(arg, &mut value)?
                         || options.saving.take(arg, &mut value)?
+                        || options.layers.take(arg, &mut value)?
                         || options.settings.take(command, arg, &mut value)?
                         || options.forms.take(arg, &mut value)?;
                     if !known {

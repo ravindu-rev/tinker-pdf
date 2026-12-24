@@ -113,34 +113,20 @@ impl PartialEq for OptionalContent {
 impl Eq for OptionalContent {}
 
 impl OptionalContent {
-    /// Reads the catalog's `/OCProperties` `/D` configuration (8.11.4.3): the
-    /// initial state of every group, which a render naming no usage draws.
+    /// Reads the catalog's `/OCProperties` (8.11.4) under the layer options a
+    /// render names (`docs/design/optional-content-config.md`), for its usage
+    /// (`docs/design/render-usage.md`) and at its magnification. A document
+    /// without one — which is nearly all of them — yields an empty set, and an
+    /// empty set says every layer is visible.
     ///
-    /// A document without `/OCProperties` — which is nearly all of them —
-    /// yields an empty set, and an empty set says every layer is visible.
-    pub(crate) fn bind(doc: &CosDocument) -> OptionalContent {
-        OptionalContent::bind_for(doc, None)
-    }
-
-    /// [`OptionalContent::bind`] for a render naming `usage`: the initial
-    /// states, and over them the configuration's `/AS` entries whose
-    /// `/Event` is the usage's (ISO 32000-2 8.11.4.4,
-    /// `docs/design/render-usage.md`). With no usage, the initial states.
-    pub(crate) fn bind_for(doc: &CosDocument, usage: Option<Usage>) -> OptionalContent {
-        OptionalContent::bind_with(doc, usage, &LayerOptions::default(), 1.0)
-    }
-
-    /// [`OptionalContent::bind_for`] under the layer options a render names
-    /// (`docs/design/optional-content-config.md`), at its magnification: its
-    /// configuration — `None` for `/D`, `Some(i)` for the `i`th entry of
-    /// `/Configs`, an index past them, or an entry that is no dictionary,
-    /// binding `/D`'s — its overrides, and its language and user, which with
-    /// the magnification are what the `/Zoom`, `/Language` and `/User`
-    /// categories read. The states are built in one order: `/D`'s initial
-    /// states —
-    /// `/BaseState` over every group `/OCGs` lists, then its `/ON`, then its
-    /// `/OFF` (8.11.4.5) — then the chosen configuration over them, its
-    /// `/BaseState` `/ON` or `/OFF` setting every listed group and
+    /// The options are its configuration — `None` for `/D`, `Some(i)` for the
+    /// `i`th entry of `/Configs`, an index past them, or an entry that is no
+    /// dictionary, binding `/D`'s — its overrides, and its language and user,
+    /// which with the magnification are what the `/Zoom`, `/Language` and
+    /// `/User` categories read. The states are built in one order: `/D`'s
+    /// initial states — `/BaseState` over every group `/OCGs` lists, then its
+    /// `/ON`, then its `/OFF` (8.11.4.5) — then the chosen configuration over
+    /// them, its `/BaseState` `/ON` or `/OFF` setting every listed group and
     /// `/Unchanged` leaving each as `/D` set it, then its own `/ON` and `/OFF`
     /// (Table 99); then the chosen configuration's own `/AS` entries for
     /// `usage` — a configuration with none adjusts nothing, as Table 99 gives
@@ -660,6 +646,25 @@ pub(crate) fn order(doc: &CosDocument, configuration: Option<usize>) -> Object {
         }
     }
     read_key(doc, properties, b"D", |d| d.as_dict().and_then(own)).unwrap_or(Object::Null)
+}
+
+/// The groups that configuration `configuration` locks (Table 99): `/D`'s for
+/// `None` and for an index naming no configuration, as a render naming it
+/// draws `/D`'s states. One of `/Configs` says for itself which it locks, and
+/// locks none where it says nothing.
+pub(crate) fn locked(doc: &CosDocument, configuration: Option<usize>) -> BTreeSet<ObjRef> {
+    let Some(catalog) = doc.catalog() else {
+        return BTreeSet::new();
+    };
+    let entry = doc.resolve_key(&catalog, doc.intern(b"OCProperties"));
+    let Some(properties) = entry.as_dict() else {
+        return BTreeSet::new();
+    };
+    let locked = |dict: &Dict| crate::sort::set(refs_of(doc, dict, b"Locked"));
+    match configuration.and_then(|index| configuration_at(doc, properties, index)) {
+        Some(chosen) => locked(&chosen),
+        None => read_key(doc, properties, b"D", |d| d.as_dict().map(locked)).unwrap_or_default(),
+    }
 }
 
 /// Whether a render naming configuration `index` finds it: an entry of
@@ -1249,6 +1254,20 @@ pub(crate) mod binds {
     /// count again from zero.
     pub(crate) fn take() -> u64 {
         BINDS.with(|binds| binds.replace(0))
+    }
+}
+
+/// What a render that names no layer options reads, as the tests here ask it.
+#[cfg(test)]
+impl OptionalContent {
+    /// The initial states, which a render naming no usage draws.
+    pub(crate) fn bind(doc: &CosDocument) -> OptionalContent {
+        OptionalContent::bind_for(doc, None)
+    }
+
+    /// The initial states, and over them the `/AS` entries for `usage`.
+    fn bind_for(doc: &CosDocument, usage: Option<Usage>) -> OptionalContent {
+        OptionalContent::bind_with(doc, usage, &LayerOptions::default(), 1.0)
     }
 }
 

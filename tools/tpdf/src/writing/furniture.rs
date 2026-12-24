@@ -72,7 +72,7 @@ pub(crate) struct Furniture {
     /// `--layer NAME`, an empty one for no layer.
     pub(super) layer: Option<String>,
     /// `--when always|view|print`.
-    when: Option<Occasion>,
+    pub(crate) when: Option<Occasion>,
     /// `--update` or `--remove`.
     update: bool,
     remove: bool,

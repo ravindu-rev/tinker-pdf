@@ -1239,14 +1239,15 @@ so the caps are properties of inputs, not of machines.
 - **`tpdf`** (`tools/tpdf`): the CLI over the facade. Its read commands are
   `info`, `text`, `grep`, `render`, `fields`, `fonts`, `images`, `outline`,
   `bookmarks get`, `labels get`, `metadata get`, `annots list`, `attachments list`,
-  `attachments extract`, `forms list`, `forms export`, `objects`, `revisions`,
-  `compare`, `check` and `probe`,
+  `attachments extract`, `forms list`, `forms export`, `layers list`, `objects`,
+  `revisions`, `compare`, `check` and `probe`,
   and its write commands `create`, `merge`, `convert`, `split`, `collate`, `rotate`,
   `encrypt`, `decrypt`, `attach`, `stamp`, `overlay`, `impose`, `sanitise`, `clean`,
   `linearize`, `repair`, `outline-text`, `recolour`, `trim`, `optimise`, `redact`,
   `header-footer`, `bates`, `watermark`, `annots remove`, `annots flatten`,
   `forms fill`, `forms reset`, `forms flatten`, `bake`, `attachments add`,
-  `attachments remove`, `bookmarks set`, `labels set`, `metadata set` and `barcode`.
+  `attachments remove`, `layers add`, `layers set`, `layers choose`, `bookmarks set`,
+  `labels set`, `metadata set` and `barcode`.
   `check --strict` runs the validator and exits by its verdict; `probe` is what the
   corpus runner spawns, and its record carries the strict pass.
   `render` writes `<stem>-NNNN.png` through `Bitmap::to_png`, or the portable
