@@ -3534,7 +3534,11 @@ inline image the rectangles do not touch is written back byte for byte
 `an_inline_image_under_a_redaction_is_scrubbed`). One a **form** or an
 appearance draws is scrubbed the same way
 (`an_inline_image_a_form_draws_under_a_redaction_is_scrubbed`).
-An image already blank is not counted again.
+An image already blank is not counted again. What an image names beside its samples goes
+with them where nothing else names it: the mask, which has its outline, its other sizes,
+the shapes that its coder keeps apart, and what another writer has said of it
+(`what_a_scrubbed_image_was_drawn_with_goes_too`). One that was masked hides nothing of
+what is behind it once it is scrubbed (`a_scrubbed_image_that_was_masked_hides_nothing`).
 
 *A caller can ask for less.* `redact::apply_with` takes `RedactionOptions`, whose every
 mode removes unless something is asked to stay by its name. With `TextMode::Keep` all of

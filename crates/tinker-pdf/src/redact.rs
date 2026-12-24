@@ -157,6 +157,7 @@ use crate::annotations::AnnotationFlags;
 use crate::annots::{flags_of, Placement};
 use crate::content_filter::{bounds_of, corners, meet, Bounds, EVERYWHERE};
 use crate::drawers::{Drawers, Way};
+use crate::patch::references_in;
 use cells::resolve_tiling_cell;
 use line_art::{nib_of_state, shading_box, Drawing, Nib, Paths};
 use overlay::marks;
@@ -967,6 +968,9 @@ fn apply_reading(
         dict.insert(Name::RESOURCES, Object::Dict(scope));
     }
     editor.put_stated(reference, Object::Dict(dict));
+
+    // A save writes every object there is, named or not.
+    editor.delete_unreached(&walk.beside);
 
     shares.update(editor, reference, &existing, &written);
     editor.leave_note(shares);
@@ -2386,8 +2390,13 @@ fn resolve_xobject(
 /// re-encoding through a codec this build may have no encoder for, and leaving
 /// the rest is not a redaction.
 fn scrub_image(editor: &mut DocumentEditor, reference: ObjRef, dict: &Dict) {
-    let is_mask = editor.resolve_key(dict, editor.intern(b"ImageMask"));
-    let is_mask = is_mask.as_bool() == Some(true);
+    // 8.9.6.2, and 8.9.6.3, 8.9.6.4, 11.6.5.3 and 11.6.5.2: a stencil, and an image that is
+    // masked, by another or by its own.
+    let value = |key: &[u8]| editor.resolve_key(dict, editor.intern(key));
+    let is_masked = |key: &&[u8]| !matches!(*value(key), Object::Null | Object::Name(_));
+    let is_seen_through = value(b"ImageMask").as_bool() == Some(true)
+        || [b"SMask".as_slice(), b"Mask"].iter().any(is_masked)
+        || value(b"SMaskInData").as_int().is_some_and(|own| own > 0);
 
     let mut replacement = Dict::new();
     replacement.insert(Name::TYPE, Object::Name(editor.intern(b"XObject")));
@@ -2400,9 +2409,9 @@ fn scrub_image(editor: &mut DocumentEditor, reference: ObjRef, dict: &Dict) {
 
     // Nothing else carries over — no /Filter, no /DecodeParms, no /SMask, no
     // /Decode. Every one of them describes bytes that no longer exist.
-    if is_mask {
-        // A stencil keeps its flag: one carrying a colour space is malformed,
-        // and a viewer may reject the page over it.
+    if is_seen_through {
+        // A blank sample would hide what is behind it. And a stencil keeps its flag: one
+        // carrying a colour space is malformed, and a viewer may reject the page over it.
         replacement.insert(editor.intern(b"ImageMask"), Object::Bool(true));
         replacement.insert(editor.intern(b"BitsPerComponent"), Object::Int(1));
         editor.put_stream(
@@ -2428,6 +2437,22 @@ fn scrub_image(editor: &mut DocumentEditor, reference: ObjRef, dict: &Dict) {
             data: vec![0xFF],
         },
     );
+}
+
+/// What the dictionary of an image names that says something of the picture beside its
+/// samples: a mask, which has its outline (8.9.6.3, 11.6.5.3), the same picture in another
+/// size (`/Alternates`), the shapes that a coder keeps apart (`/JBIG2Globals`), and what
+/// other writers have put with it. The space its colours are in and the layer it is on say
+/// nothing of it.
+///
+/// A scrubbed image names none of it, and what nothing else does goes with the samples.
+fn named_beside(editor: &DocumentEditor, dict: &Dict) -> Vec<ObjRef> {
+    let of_all = [Name::COLOR_SPACE, editor.intern(b"OC")];
+    let mut named = Vec::new();
+    for (_, value) in dict.iter().filter(|(key, _)| !of_all.contains(key)) {
+        references_in(value, &mut named);
+    }
+    named
 }
 
 /// The inline image that replaces one a redaction covered: a single blank

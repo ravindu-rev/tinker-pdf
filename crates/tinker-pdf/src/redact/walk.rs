@@ -16,11 +16,11 @@ use tinker_pdf_render::MAX_PATTERN_DEPTH;
 
 use super::cells::{resolve_tiling_cell, Lattice};
 use super::{
-    carries, cut_stream, fonts_in, form_box, form_matrix, note, placement_key, quad_meets_rect,
-    resolve_mask_group, resolve_xobject, scrub_image, state_key, AppearanceAt, GoneBy, LineArtMode,
-    Matrix, Named, Parts, Pen, PlacementKey, Redaction, RedactionOptions, RedactionReport,
-    RedactionWarning, StateKey, StreamPass, XObjectUse, MAX_FORM_COPY_BYTES, MAX_FORM_DEPTH,
-    MAX_PLACEMENTS,
+    carries, cut_stream, fonts_in, form_box, form_matrix, named_beside, note, placement_key,
+    quad_meets_rect, resolve_mask_group, resolve_xobject, scrub_image, state_key, AppearanceAt,
+    GoneBy, LineArtMode, Matrix, Named, Parts, Pen, PlacementKey, Redaction, RedactionOptions,
+    RedactionReport, RedactionWarning, StateKey, StreamPass, XObjectUse, MAX_FORM_COPY_BYTES,
+    MAX_FORM_DEPTH, MAX_PLACEMENTS,
 };
 use crate::content_filter::{bounds_of, corners, inverse, Bounds, EVERYWHERE};
 use crate::drawers::Way;
@@ -337,6 +337,8 @@ pub(super) struct Walk {
     /// Images already scrubbed, so one image is reported once however many
     /// placements asked for it.
     scrubbed: HashSet<u32>,
+    /// What those named beside their samples ([`named_beside`]).
+    pub(super) beside: Vec<ObjRef>,
     /// The memory every cut held in [`Drawn::cuts`] takes, against
     /// [`MAX_FORM_COPY_BYTES`].
     held: usize,
@@ -366,6 +368,7 @@ impl Walk {
             ],
             by_views: HashMap::from([((vec![placement_key(Matrix::IDENTITY)], None), PAGE)]),
             scrubbed: HashSet::new(),
+            beside: Vec::new(),
             held: 0,
         }
     }
@@ -441,6 +444,7 @@ impl Walk {
                     // Tested at **every** placement, and scrubbed once.
                     let covered = self.frames[within.frame].covers_unit_square(used.pen.ctm);
                     if covered && self.scrubbed.insert(reference.num) {
+                        self.beside.extend(named_beside(editor, &dict));
                         scrub_image(editor, reference, &dict);
                         report.images += 1;
                     }

@@ -220,7 +220,7 @@ fn entries_drawn(doc: &CosDocument, dict: &Dict) -> Vec<(Vec<u8>, Vec<u8>)> {
 
 /// Every reference `object` holds, through its arrays, dictionaries and a
 /// stream's dictionary, onto `out`.
-fn references_in(object: &Object, out: &mut Vec<ObjRef>) {
+pub(crate) fn references_in(object: &Object, out: &mut Vec<ObjRef>) {
     let mut pending = vec![object];
     while let Some(object) = pending.pop() {
         match object {
