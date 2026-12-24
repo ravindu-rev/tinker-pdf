@@ -2141,6 +2141,7 @@ fn a_look_reads_back_as_it_was_given() {
             style,
         }),
         text: vec![1.0],
+        rotation: 270,
     };
     let looks = [
         FieldLook::default(),
@@ -2150,6 +2151,10 @@ fn a_look_reads_back_as_it_was_given() {
         },
         FieldLook {
             border: Some(FieldBorder::new(vec![1.0, 0.0, 0.0])),
+            ..FieldLook::default()
+        },
+        FieldLook {
+            rotation: 90,
             ..FieldLook::default()
         },
         bordered(0.0, FieldBorderStyle::Solid),
@@ -2183,7 +2188,8 @@ fn a_look_reads_back_as_it_was_given() {
                 dict.contains_key(saved.intern(b"MK")) || dict.contains_key(saved.intern(b"BS"));
             let is_push = name.ends_with("kind3");
             let has_box = look.background.is_some() || look.border.is_some();
-            assert_eq!(says, has_box || is_push, "{name}");
+            let is_turned = look.rotation != 0;
+            assert_eq!(says, has_box || is_turned || is_push, "{name}");
         }
     }
     assert_eq!(editor.field_look(ObjRef::new(9999, 0)), None);
@@ -2258,6 +2264,13 @@ fn a_look_that_cannot_be_written_is_refused() {
             ..FieldLook::default()
         };
         assert_eq!(refused(look), Err(AddFieldError::BorderUnusable));
+    }
+    for rotation in [1, 45, 360] {
+        let look = FieldLook {
+            rotation,
+            ..FieldLook::default()
+        };
+        assert_eq!(refused(look), Err(AddFieldError::RotationUnusable));
     }
     for num in [1, 3, 9999] {
         let icon = ObjRef::new(num, 0);

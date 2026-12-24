@@ -1519,7 +1519,9 @@ pub struct NewField {
     /// caption; `0` auto-sizes (12.7.4.3).
     pub font_size: f64,
     /// How each of its widgets looks. A check box or a radio button that is
-    /// given neither a background nor a border is drawn in a black frame.
+    /// given neither a background nor a border is drawn in a black frame; one
+    /// that is given a border of no width is drawn in none, as one that is to
+    /// stand in a box the page has.
     pub look: FieldLook,
 }
 
@@ -1615,6 +1617,9 @@ pub enum AddFieldError {
     /// A border with a width that is negative or not a number, or with dashes
     /// that are none, or negative, or all of no length (8.4.3.6).
     BorderUnusable,
+    /// A look that is turned by what is not 0, 90, 180 or 270 degrees
+    /// (12.5.6.19 Table 189).
+    RotationUnusable,
     /// A push button's icon that is no form XObject with a box of some size,
     /// and no image XObject.
     IconUnusable(ObjRef),
@@ -1649,6 +1654,9 @@ impl core::fmt::Display for AddFieldError {
             }
             AddFieldError::BorderUnusable => {
                 f.write_str("the border's width or dash is not usable")
+            }
+            AddFieldError::RotationUnusable => {
+                f.write_str("a field is turned by 0, 90, 180 or 270 degrees")
             }
             AddFieldError::IconUnusable(icon) => {
                 write!(
@@ -1761,6 +1769,9 @@ fn usable_look(look: &FieldLook) -> Result<(), AddFieldError> {
     let colours = [Some(&look.text), look.background.as_ref(), edge];
     if !colours.into_iter().flatten().all(is_colour) {
         return Err(AddFieldError::ColourUnusable);
+    }
+    if !matches!(look.rotation, 0 | 90 | 180 | 270) {
+        return Err(AddFieldError::RotationUnusable);
     }
     let Some(border) = border else {
         return Ok(());
@@ -2009,6 +2020,16 @@ impl DocumentEditor {
         // Among one number more than there are names, one is free.
         let free = (1..=names.len() + 1).find(|n| !names.contains(&format!("{last}{n}")));
         Ok(format!("{prefix}{}", free.unwrap_or(names.len() + 1)))
+    }
+
+    /// The partial names in use directly beneath `group`, a name with the full stop after it,
+    /// or at the root of the form where that is empty, for a caller that names many fields.
+    /// None where `group` is no name of one, or a field's.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn names_in_use(&self, group: &str) -> HashSet<String> {
+        let ancestors: Vec<&str> = group.split_terminator('.').collect();
+        self.names_beneath(&ancestors).unwrap_or_default()
     }
 
     /// The partial names in use directly beneath the group that `ancestors` name, or at the
@@ -2356,6 +2377,9 @@ impl DocumentEditor {
         }
         if let Some(background) = &look.background {
             looks.insert(self.intern(b"BG"), numbers(background));
+        }
+        if look.rotation != 0 {
+            looks.insert(self.intern(b"R"), Object::Int(i64::from(look.rotation)));
         }
         if !looks.is_empty() {
             dict.insert(self.intern(b"MK"), Object::Dict(looks));

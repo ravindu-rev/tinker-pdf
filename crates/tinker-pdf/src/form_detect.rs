@@ -7,7 +7,7 @@
 //!
 //! [`Page::detected_fields`] reads a page and changes nothing. Everything it answers is
 //! inferred from ink: nothing in the file says that a rectangle is there to be written
-//! in.
+//! in. [`create_fields`] makes form fields of what a caller takes of it.
 //!
 //! # How a page is read
 //!
@@ -21,13 +21,14 @@
 //! written on where the page says so beside them (`lines`). Some forms draw the same lines
 //! and squares with characters, which are read as what they draw (`text`). The text beside
 //! a place, over it or in it says what it is for (`labels`), and makes a name for a field
-//! there (`names`).
+//! there (`names`), which `create` makes of it.
 //!
 //! No two things are compared but those an index finds near each other (`sweep`), and
 //! no arithmetic is done that a target may round otherwise, so a page gives the same
 //! fields everywhere (ruling 4).
 
 mod boxes;
+mod create;
 mod frame;
 mod grounds;
 mod ink;
@@ -42,7 +43,9 @@ use tinker_pdf_content::WritingMode;
 
 use crate::observe::Observed;
 use crate::tables::MAX_TABLE_RULES;
-use crate::{annots, Page, VectorOptions};
+use crate::{annots, DocumentEditor, Page, VectorOptions};
+
+pub use create::{create_fields, CreatedField};
 
 use boxes::Holds;
 use frame::Frame;
@@ -97,7 +100,8 @@ pub struct DetectedField {
     pub label: Option<String>,
     /// A name for a field made of it, from its label: the letters and digits of that in lower
     /// case, each run of anything else between them one `_`. `text` or `check` without a
-    /// label. No field of the document has it, and no other place of the page.
+    /// label. No field of the document has it, and no other place of the page. A caller may
+    /// have it be any other before [`create_fields`] makes the field.
     pub name: String,
 }
 
@@ -153,23 +157,27 @@ impl Page {
             return out;
         }
         // The names in use at the root of the form, where those of the places go.
-        let fields = tinker_pdf_cos::fields(&self.doc).into_iter();
-        let roots = fields.filter_map(|field| Some(field.name.split('.').next()?.to_owned()));
-        let mut names = Names::beside(crate::sort::set(roots));
+        let in_use = DocumentEditor::new(self.doc.clone()).names_in_use("");
+        let mut names = Names::beside(in_use);
         for (spot, label) in spots {
-            let without = match spot.kind {
-                Kind::Square => "check",
-                Kind::Text | Kind::Comb(_) => "text",
-            };
+            let kind = sheet.kind(&spot);
             out.fields.push(DetectedField {
-                kind: sheet.kind(&spot),
+                kind,
                 rect: sheet.frame.rect_back(spot.rect),
                 rotation: u16::from(sheet.frame.quarters) * 90,
-                name: names.give(label.as_deref(), without),
+                name: names.give(label.as_deref(), without_label(kind)),
                 label,
             });
         }
         out
+    }
+}
+
+/// The name of a place that nothing on the page names.
+fn without_label(kind: DetectedKind) -> &'static str {
+    match kind {
+        DetectedKind::CheckBox => "check",
+        DetectedKind::Text { .. } | DetectedKind::Comb { .. } => "text",
     }
 }
 

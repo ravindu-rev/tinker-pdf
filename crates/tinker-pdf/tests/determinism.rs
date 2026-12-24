@@ -15339,6 +15339,7 @@ fn every_type_of_field_is_the_same_on_every_target() {
                 style: borders[at % borders.len()].clone(),
             }),
             text: vec![0.1, 0.1, 0.6],
+            ..FieldLook::default()
         };
         editor.add_field(&field).expect("a field is made");
     }

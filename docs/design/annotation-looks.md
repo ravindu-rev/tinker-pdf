@@ -580,8 +580,9 @@ other look is then not drawn.
 **What is in it.** Text stands two units in from the edges, or twice as far as the
 border and its bands go where that is more, and is clipped there. A mark, a check
 box's tick or a radio button's dot, is anywhere inside the border, in the colour of
-the field's `/DA`; a check box or a radio button that has neither a ground nor a
-border has a black frame, so that one that is off still shows where it is.
+the field's `/DA`; a check box or a radio button whose widget says neither a ground
+nor a border has a black frame, so that one that is off still shows where it is. One
+whose border is said to have no width has none: it stands in a box the page has.
 
 **A push button's face** is `/MK`'s `/CA`, set as the field's `/DA` says, and its
 `/I`, as `/TP` has the one beside the other. An icon is drawn as `/IF` fits it, as a

@@ -60,7 +60,9 @@ const TICKED: &str = "Yes";
 ///   the text or the mark; `background`; and `border`, an object of `color`, `width`, which is 1
 ///   where it is not said, and `style`: `solid`, `dashed`, `beveled`, `inset` or `underline`. A
 ///   dashed one may have `dash`, the lengths of the dashes and the gaps in turn. A colour is a
-///   list of numbers from 0 to 1: one of a grey, three of an RGB colour or four of a CMYK one.
+///   list of numbers from 0 to 1: one of a grey, three of an RGB colour or four of a CMYK one;
+/// - `rotation`, how far what is in the box is turned, counter-clockwise, in degrees: 90, 180
+///   or 270, or 0 where it is not said.
 ///
 /// Where a number or a switch is given for a text, it is the text it is written as.
 ///
@@ -317,6 +319,16 @@ fn look_of(kind: FieldKind, field: &mut Members) -> Result<FieldLook, ImportErro
         }
     }
     look.background = field.take("background").map(Member::numbers).transpose()?;
+    if let Some(rotation) = field.take("rotation") {
+        let refused = rotation.refused();
+        look.rotation = match rotation.whole()? {
+            0 => 0,
+            90 => 90,
+            180 => 180,
+            270 => 270,
+            _ => return Err(refused),
+        };
+    }
     let Some(border) = field.take("border") else {
         return Ok(look);
     };
@@ -558,6 +570,8 @@ mod tests {
                 "\"type\": \"text\", \"border\": {\"color\": [0], \"dash\": [1]}",
                 unknown("dash"),
             ),
+            ("\"type\": \"text\", \"rotation\": 45", value("rotation")),
+            ("\"type\": \"text\", \"rotation\": -90", value("rotation")),
             ("\"type\": \"checkbox\", \"value\": \"On\"", value("value")),
             (
                 "\"type\": \"checkbox\", \"fontSize\": 9",

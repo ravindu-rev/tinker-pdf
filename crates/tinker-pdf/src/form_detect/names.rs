@@ -1,7 +1,7 @@
 //! The names that fields are given for the labels of their places
 //! (`docs/design/form-detection.md`, "Names").
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{HashMap, HashSet};
 
 use tinker_pdf_shape::unicode::{default_ignorable, mark_category};
 
@@ -11,25 +11,44 @@ const LONGEST: usize = 40;
 /// The names in use, and those that are given out.
 #[derive(Debug, Default)]
 pub(super) struct Names {
-    taken: BTreeSet<String>,
+    taken: HashSet<String>,
     /// The last number each name was given out with.
-    numbers: BTreeMap<String, usize>,
+    numbers: HashMap<String, usize>,
 }
 
 impl Names {
-    /// Those of a form that has `taken` in use at its root.
-    pub fn beside(taken: BTreeSet<String>) -> Names {
+    /// Those of a form, or of a group of its fields, that has `taken` in use.
+    pub fn beside(taken: HashSet<String>) -> Names {
         Names {
             taken,
-            numbers: BTreeMap::new(),
+            numbers: HashMap::new(),
         }
     }
 
     /// The name that `label` makes, or `without` where it makes none, followed by the first
     /// number from 2 on with which nothing has it where something does.
     pub fn give(&mut self, label: Option<&str>, without: &str) -> String {
-        let name = label.map(name_of).filter(|name| !name.is_empty());
-        let name = name.unwrap_or_else(|| without.to_owned());
+        self.once(named(label, without))
+    }
+
+    /// `name`, which was given to a place of `label` beside other names, or by a caller: as it
+    /// is where nothing has it, and otherwise with another number.
+    pub fn again(&mut self, name: &str, label: Option<&str>, without: &str) -> String {
+        if self.taken.insert(name.to_owned()) {
+            return name.to_owned();
+        }
+        let of_label = named(label, without);
+        let number = name.strip_prefix(&of_label);
+        let number = number.and_then(|rest| rest.strip_prefix('_'));
+        let is_numbered = number.is_some_and(|number| number.parse::<u64>().is_ok());
+        self.once(if is_numbered {
+            of_label
+        } else {
+            name.to_owned()
+        })
+    }
+
+    fn once(&mut self, name: String) -> String {
         let last = self.numbers.entry(name.clone()).or_insert(0);
         loop {
             *last += 1;
@@ -42,6 +61,12 @@ impl Names {
             }
         }
     }
+}
+
+/// The name that `label` makes, or `without` where it makes none.
+fn named(label: Option<&str>, without: &str) -> String {
+    let name = label.map(name_of).filter(|name| !name.is_empty());
+    name.unwrap_or_else(|| without.to_owned())
 }
 
 /// `label` in lower case, each run of what is no letter, digit or mark on one as a low line,
@@ -142,7 +167,7 @@ mod tests {
     #[test]
     fn a_name_is_given_once() {
         let taken = ["name", "date_2"].map(str::to_owned);
-        let mut names = Names::beside(crate::sort::set(taken));
+        let mut names = Names::beside(HashSet::from(taken));
         let mut give = |label: Option<&str>| names.give(label, "text");
         assert_eq!(give(Some("Name")), "name_2");
         assert_eq!(give(Some("Name:")), "name_3");
@@ -152,5 +177,24 @@ mod tests {
         assert_eq!(give(Some("name")), "name_5");
         assert_eq!(give(None), "text");
         assert_eq!(give(Some("***")), "text_2");
+    }
+
+    /// A name that was given before stays what it is while nothing has it, and is numbered
+    /// again as its label's where something does, not with a number after the one it has.
+    #[test]
+    fn a_name_that_was_given_is_numbered_again() {
+        let taken = ["name", "name_2", "of_mine", "name_4"].map(str::to_owned);
+        let mut names = Names::beside(HashSet::from(taken));
+        let mut again = |name: &str, label: Option<&str>| names.again(name, label, "text");
+        assert_eq!(again("name", Some("Name")), "name_3");
+        assert_eq!(again("name_2", Some("Name:")), "name_5");
+        assert_eq!(again("name_7", Some("Name")), "name_7");
+        assert_eq!(again("name_7", Some("Name")), "name_6");
+        assert_eq!(again("name_3", Some("Name")), "name_8");
+        assert_eq!(again("name_4", Some("Name 4")), "name_4_2");
+        assert_eq!(again("of_mine", Some("Name")), "of_mine_2");
+        assert_eq!(again("text", None), "text");
+        assert_eq!(again("text", None), "text_2");
+        assert_eq!(again("text_2", None), "text_3");
     }
 }

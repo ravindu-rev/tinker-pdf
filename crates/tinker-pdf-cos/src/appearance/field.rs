@@ -29,6 +29,10 @@ pub struct FieldLook {
     /// The colour of the field's text, or of the mark of a check box or a radio button,
     /// which its `/DA` sets (12.7.3.3): black where it sets none.
     pub text: Vec<f64>,
+    /// How far what is in the box is turned on the page, counter-clockwise, in degrees,
+    /// `/MK`'s `/R`: 0, 90, 180 or 270. A box that is turned by a quarter is as wide as its
+    /// rectangle is high.
+    pub rotation: u16,
 }
 
 impl Default for FieldLook {
@@ -37,6 +41,7 @@ impl Default for FieldLook {
             background: None,
             border: None,
             text: vec![0.0],
+            rotation: 0,
         }
     }
 }
@@ -114,6 +119,7 @@ impl FieldLook {
             background: colour_in(doc, &looks, b"BG"),
             border,
             text: text.unwrap_or_else(|| FieldLook::default().text),
+            rotation: u16::from(quarters_in(doc, &looks, b"R").unwrap_or(0)) * 90,
         })
     }
 }
@@ -130,6 +136,8 @@ pub(crate) struct FieldBox {
     edge: Option<Vec<f64>>,
     /// Its border, of no width where none is drawn.
     border: Border,
+    /// Whether its widget says neither a ground nor a border, not even one of no width.
+    is_unsaid: bool,
 }
 
 impl FieldBox {
@@ -140,6 +148,7 @@ impl FieldBox {
             ground: None,
             edge: None,
             border: Border::none(),
+            is_unsaid: true,
         }
     }
 
@@ -155,9 +164,11 @@ impl FieldBox {
             None => Border::none(),
         };
         let quarters = quarters_in(doc, &looks, b"R").unwrap_or(0);
+        let ground = colour_in(doc, &looks, b"BG");
         FieldBox {
             turned: Turned::of(at_the_origin(rect), quarters),
-            ground: colour_in(doc, &looks, b"BG"),
+            is_unsaid: ground.is_none() && edge.is_none(),
+            ground,
             edge: edge.filter(|_| border.width > 0.0),
             border,
         }
@@ -184,9 +195,10 @@ impl FieldBox {
         }
     }
 
-    /// Whether it has no ground and no border.
-    pub(super) fn is_plain(&self) -> bool {
-        self.ground.is_none() && self.edge.is_none()
+    /// Whether its widget says neither a ground nor a border: a button that is off is then
+    /// drawn in a frame, which one that is given a border of no width does without.
+    pub(super) fn is_unsaid(&self) -> bool {
+        self.is_unsaid
     }
 
     /// What is inside its border.
@@ -209,7 +221,7 @@ impl FieldBox {
     /// Draws its ground and its border, to the edges of the box or, `round`, as the largest
     /// circle there is in it.
     pub(crate) fn draw(&self, out: &mut Vec<u8>, round: bool) {
-        if self.is_plain() {
+        if self.ground.is_none() && self.edge.is_none() {
             return;
         }
         let whole = self.whole();

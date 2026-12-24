@@ -28,8 +28,8 @@ pub(crate) enum ButtonStyle {
 /// the widget's own size at the origin — the convention
 /// [`crate::fill::text_appearance`] uses for a text field, and the one every
 /// producer writes for a widget. Both states draw the box, so an unticked one
-/// still shows where it is; only the on state draws the mark. A box with
-/// neither a ground nor a border of its own is drawn in a black frame.
+/// still shows where it is; only the on state draws the mark. A box whose
+/// widget says neither a ground nor a border is drawn in a black frame.
 ///
 /// Drawn with paths rather than a ZapfDingbats glyph, which is the other
 /// convention: a glyph needs a font in the form's `/DR` and a reader that can
@@ -43,7 +43,7 @@ pub(crate) fn button(
 ) -> StreamData {
     let is_round = style == ButtonStyle::Radio;
     let mut content = Vec::new();
-    let room = if place.is_plain() {
+    let room = if place.is_unsaid() {
         frame(&mut content, place.whole(), is_round)
     } else {
         place.draw(&mut content, is_round);
@@ -53,7 +53,7 @@ pub(crate) fn button(
         let (w, h) = (room.x1 - room.x0, room.y1 - room.y0);
         let side = w.min(h);
         // The frame is stroked in black before it.
-        let is_set = place.is_plain() && *colour == [0.0];
+        let is_set = place.is_unsaid() && *colour == [0.0];
         match style {
             ButtonStyle::Check => {
                 // A tick: down to a foot a third of the way along, then up to
@@ -249,5 +249,40 @@ pub(crate) fn signature(
     StreamData {
         dict,
         data: content,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{helvetica_form, parsed};
+    use super::*;
+
+    /// A button whose widget says nothing of its box has a frame, so that it is seen while it
+    /// is off; one whose border is said to have no width has none, and its mark all of the box.
+    #[test]
+    fn a_button_is_framed_where_its_widget_does_not_say_how_it_is_bordered() {
+        let doc = helvetica_form();
+        let drawn = |entries: &str, style: ButtonStyle, on: bool| {
+            let widget = parsed(&doc, &format!("<< {entries} >>"));
+            let rect = Rect {
+                x0: 10.0,
+                y0: 10.0,
+                x1: 30.0,
+                y1: 30.0,
+            };
+            let place = FieldBox::of(&doc, &widget, rect);
+            let drawn = button(&doc, &place, style, &[0.0], on);
+            String::from_utf8(drawn.data).expect("operators")
+        };
+        let bare = "/MK << /BC [0] >> /BS << /W 0 >>";
+        for style in [ButtonStyle::Check, ButtonStyle::Radio] {
+            assert!(drawn("/MK << /R 90 >>", style, false).starts_with("0 G\n1.2 w\n"));
+            assert_eq!(drawn(bare, style, false), "");
+            assert!(!drawn(bare, style, true).is_empty());
+        }
+        assert_eq!(
+            drawn(bare, ButtonStyle::Check, true),
+            "0 G\n2.4 w\n1 J\n1 j\n4.4 10.4 m\n8.4 5.2 l\n15.6 15.2 l\nS\n"
+        );
     }
 }

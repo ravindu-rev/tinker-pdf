@@ -125,10 +125,13 @@ signature is not to be seen. The form says that it has such a field in bit 1 of 
 `/SigFlags` (12.7.2 Table 219).
 
 **The look of a field** is `NewField::look`: a ground (`/MK /BG`), a border in its own
-colour, width and style (`/MK /BC` and `/BS`), and the colour of its text or its mark
-(`/DA`), for a field of any type. `Document::field_look`, and the editor's, read it off
-a widget. A look that says nothing is not written. How the box, what is in it and a push
-button's face are drawn is
+colour, width and style (`/MK /BC` and `/BS`), the colour of its text or its mark
+(`/DA`), and the quarter turns that what is in it stands at (`/MK /R`), for a field of
+any type. `Document::field_look`, and the editor's, read it off a widget. A look that
+says nothing is not written. A check box or a radio button that is given neither a
+ground nor a border has a black frame, and one that is given a border of no width has
+none, which is for a box that the page has printed. How the box, what is in it and a
+push button's face are drawn is
 [the design of the looks](../design/annotation-looks.md#a-fields-widget).
 
 **The `/DA` font is found through the editor.** `text_appearance` reads the
@@ -766,6 +769,14 @@ widget stands on already is not found again. Nothing is changed by looking, and 
 here is inferred: a page that leaves a box for its looks alone may have it taken for a
 place, and the design states how often it has to be right.
 
+`form_detect::create_fields` makes form fields of the places that a caller has looked
+through, all of them or none, as `DocumentEditor::add_fields` does: a text field, of several
+lines where a place has room for them, a comb of as many characters as it has cells, or a
+check box that draws its mark alone. What is filled in runs the way its place is written in,
+a comb's characters each in its own printed cell. A name that something has by then, as a
+field of another page that asks for the same may, is followed by the next number that is
+free, and the answer says what each field was named.
+
 ## API
 
 On `Document`: `form_fields()` returns the typed `Field` model —
@@ -846,11 +857,17 @@ for copy in fill_each(&template, &table) {
 The places of a flat form are found by `Page::detected_fields()`, which answers with
 `form_detect::DetectedFields`: each `DetectedField` has its `DetectedKind` (`Text`, `Comb` or
 `CheckBox`), its rectangle, its turn, its label where the page has one, and a name. A
-`DetectionWarning` says what was not read.
+`DetectionWarning` says what was not read. `form_detect::create_fields` makes the fields and
+answers with a `CreatedField` for each, or with the `AddFieldRejection` of the first that is
+refused.
 
 ```rust
-for field in page.detected_fields().fields {
-    println!("{}: {:?} at {:?}", field.name, field.kind, field.rect);
+let mut editor = document.editor();
+for index in 0..document.page_count() {
+    let Some(page) = document.page(index) else { continue };
+    for made in create_fields(&mut editor, index, &page.detected_fields().fields)? {
+        println!("{}", made.name);
+    }
 }
 ```
 
@@ -947,6 +964,7 @@ let bytes = editor.save(&WriteOptions::default());
 | A submission with the markup annotations of the document, flag 8, where it has any | `SubmitError::Flag(8)` | a server that asked for them would take the payload for one that has them | [ROADMAP](../ROADMAP.md) AN-19 |
 | The places of a flat form whose page draws more lines, filled rectangles, other shapes or images than `MAX_TABLE_RULES` of each, or more paths than `MAX_VECTOR_BYTES` | `form_detect::DetectionWarning::TooMuchDrawn`; none is found on the page | part of a page's lines close in other boxes than all of them do | [design](../design/form-detection.md) |
 | The boxes of a flat form that lines make which divide the page more finely than millimetre paper | `form_detect::DetectionWarning::TooManySlots`; the page's other places are found | the slots of a net are the square of its lines, so a small file can ask for any number | [design](../design/form-detection.md) |
+| The characters of a value upright in a field that is made of a place on a form written down the page | they lie on their sides, and the value runs down the place | a field is made in Helvetica, which has no vertical writing, and a comb's cells run across its box (12.7.4.3) | [design](../design/form-detection.md) |
 | The places of a scanned form, a box to tick that is round, and what a value should be, such as a date | not found: a scan and a circle leave no place, and a place for a date is a text | a scan is an image; that only one of several boxes may be ticked, or how a date is written, is said in words | [design](../design/form-detection.md) |
 | A widget missing 12.5.2 Table 164's `/Rect` | `SkippedWidget` with `WidgetDefect::RectMissing` | the value is written and drawable widgets drawn; the damage is named, never silent (rulings 2, 10) | [rulings](../rulings.md) |
 | Shaping a value against a symbolic or non-TrueType simple `/DA` font, a vertical CMap over a CFF, a CFF with no `/ToUnicode`, or in a vertical comb field | `WarningKind::FieldCharacterUnrepresentable { character }` per character; the single-byte path draws `?` | a symbolic font's codes name glyphs rather than characters; the wrapper reads codes from `/ToUnicode` and a column from an sfnt; 12.7.4.3 lays comb cells across the box | [design/shaping.md](../design/shaping.md) |
@@ -1102,15 +1120,18 @@ each asserted.
 
 `crates/tinker-pdf/tests/form_detection.rs` generates flat forms and knows what it put on
 them: sheets of boxes and combs, of lines and squares, of grids, and of what is no place,
-each drawn in every way a box can be drawn, turned every way a page can be, and in a script
-that runs from the left, from the right and down the page, with crop boxes and `/UserUnit`s
-of several sorts. The places it finds are held to the floor of
-[the design](../design/form-detection.md), over all the forms, over each group of them, over
-each kind of place, on each form by itself and for each sort of thing that is no place; and
-so are their labels, each to the text that the generator put there for its place. Each name
-is the one its label makes, once on a page, and never one that the document's form has. The
-units beside the code hold what lines close in, what lies over a point and what stands next
-to a box to a search of every rectangle there is.
+each drawn in every way a box can be drawn, turned every way a page can be, and in a
+script that runs from the left, from the right and down the page, with crop boxes and
+`/UserUnit`s of several sorts. The places it finds are held to the floor of
+[the design](../design/form-detection.md), over all the forms, over each group of them,
+over each kind of place, on each form by itself and for each sort of thing that is no
+place; and so are their labels, each to the text that the generator put there for its
+place. Each name is the one its label makes, once on a page, and never one that the
+document's form has. The fields that are made of them are held to the same floor as the
+saved file has them, each is filled, and what it shows stands in its place and runs along
+it, a comb's characters each in its cell; and nothing is found again where a field stands.
+The units beside the code hold what lines close in, what lies over a point and what stands
+next to a box to a search of every rectangle there is.
 
 `crates/tinker-pdf/tests/shaped_forms.rs`, run in the default build and in a
 `--no-default-features` build (where the registry pair swap places), holds up

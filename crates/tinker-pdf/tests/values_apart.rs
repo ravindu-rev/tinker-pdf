@@ -22,6 +22,7 @@ use tinker_pdf::form_actions::{
 };
 use tinker_pdf::form_batch::{export, ExportFormat};
 use tinker_pdf::form_data::{self, FormData};
+use tinker_pdf::form_detect::create_fields;
 use tinker_pdf::geometry::{self, Insets, PaperSize, Resize};
 use tinker_pdf::page_objects::{self, ObjectKind};
 use tinker_pdf::portfolio::{PortfolioDetail, PortfolioValue, PortfolioView};
@@ -907,7 +908,7 @@ fn of_everything() -> Vec<u8> {
             "",
             "/H1 << /MCID 0 >> BDC BT /F1 18 Tf 10 270 Td (ABC) Tj ET EMC\n\
              /P << /MCID 1 >> BDC BT /F1 10 Tf 10 250 Td (CAB) Tj ET EMC\n\
-             BT /F2 12 Tf 10 230 Td <000100020005> Tj ET",
+             BT /F2 12 Tf 10 230 Td <000100020005> Tj ET 10 70 100 20 re S",
         ),
         (
             71,
@@ -1163,6 +1164,15 @@ const EDITS: &[Edit] = &[
         let fields = [("group.more", text), ("group.sign", sign)];
         let made = fields.map(|(name, kind)| editor.add_field(&NewField::new(name, kind)).is_ok());
         told(&made)
+    }),
+    ("make fields of its boxes", |document, editor| {
+        let pages = (0..document.page_count()).filter_map(|page| document.page(page));
+        let places = pages.map(|page| page.detected_fields().fields);
+        let made = (0..).zip(places).map(|(page, places)| {
+            let made = create_fields(editor, page, &places);
+            made.map(|made| made.into_iter().map(|made| made.name).collect::<Vec<_>>())
+        });
+        told(&made.collect::<Vec<_>>())
     }),
     ("flatten", |document, editor| {
         let pages: Vec<u32> = (0..document.page_count()).collect();

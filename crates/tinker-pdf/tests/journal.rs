@@ -17,6 +17,7 @@ use pagination_support::{band, pages, report, style, DATE};
 use tinker_pdf::content_filter::{self, ContentEdits, ContentFilter, ContentOperation};
 use tinker_pdf::form_actions;
 use tinker_pdf::form_data::{self, FormData};
+use tinker_pdf::form_detect;
 use tinker_pdf::geometry::{self, Bleed, BoxExtent, Insets, PaperSize, Resize};
 use tinker_pdf::overlay::{Overlay, PageMap};
 use tinker_pdf::page_objects::{self, Edit};
@@ -127,6 +128,14 @@ fn whole_face() -> Document {
     assert!(set.is_some());
     builder.push_page(page);
     written_support::authored("a face embedded whole", builder.finish())
+}
+
+/// A document whose one page has an empty box and no form.
+fn flat() -> Document {
+    let mut builder = DocumentBuilder::new();
+    builder.set_language("en");
+    builder.add_page(200.0, 100.0, |page| page.raw(b"20 40 160 20 re S"));
+    written_support::authored("a flat form", builder.finish())
 }
 
 /// Takes every `re` out of what it reads.
@@ -274,6 +283,14 @@ fn passes() -> Vec<Row> {
             ..row("outline_text::apply", |_, editor| {
                 let options = outline_text::OutlineOptions::default();
                 outline_text::apply(editor, &options).expect("outlines");
+            })
+        },
+        Row {
+            document: flat,
+            ..row("form_detect::create_fields", |document, editor| {
+                let places = document.page(0).expect("a page").detected_fields().fields;
+                let made = form_detect::create_fields(editor, 0, &places).expect("a field");
+                assert_eq!(made.len(), 1);
             })
         },
         row("thumbnails::embed", |document, editor| {

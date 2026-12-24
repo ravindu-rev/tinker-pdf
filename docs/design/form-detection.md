@@ -329,7 +329,10 @@ hyphen, is left out. So it holds no full stop, which would make a group of it
 as its own, and the letters of whatever script the form is in. A place without a
 label is `text` or `check`. A name that is taken, by another place of the page
 or by a field or a group of fields at the root of the document's form, is
-followed by `_2`, `_3` and so on.
+followed by `_2`, `_3` and so on. When the field is made something else may have
+the name by then, as a field of another page that asks the same: it has the next
+number that is free, and not a number after the one it has. A caller may give a
+place any other name, in a group as well, and that is numbered in the group.
 
 ### Fields
 
@@ -340,10 +343,12 @@ followed by `_2`, `_3` and so on.
 | --- | --- |
 | for text | a text field, multiline where the box is two and a half ems high or higher |
 | a comb | a text field with `COMB` and a `/MaxLen` of its cells, its rectangle set so that each cell's part of it is the cell |
-| a square | a check box, its ground the colour that is there, so that no second frame is drawn in the printed one |
+| a square | a check box whose border has no width, so that no second frame is drawn in the printed one |
 
 What is written in a field runs the way the page is read: its widget has that turn
-in its `/MK` `/R` (12.5.6.19 Table 189).
+in its `/MK` `/R` (12.5.6.19 Table 189). On a form that is written down the page the
+characters lie on their sides, since a field is made in Helvetica, which has no
+vertical writing.
 
 ### How it is measured, and the floor
 

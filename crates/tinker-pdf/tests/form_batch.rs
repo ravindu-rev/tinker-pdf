@@ -515,7 +515,7 @@ fn described() -> Vec<(&'static str, Has)> {
                 "value": "Ada \u00dc \"L\"", "maxLength": 40, "flags": ["Required"],
                 "fontSize": 11.5, "color": [0.25, 0.5, 1], "background": [0.875],
                 "border": {"color": [0, 1, 1, 0.5], "width": 2, "style": "dashed",
-                           "dash": [4, 1.5]}}"#,
+                           "dash": [4, 1.5]}, "rotation": 0}"#,
             Has {
                 flags: field_flags::REQUIRED,
                 value: text("Ada \u{dc} \"L\""),
@@ -529,6 +529,7 @@ fn described() -> Vec<(&'static str, Has)> {
                         FieldBorderStyle::Dashed(vec![4.0, 1.5]),
                     ),
                     text: vec![0.25, 0.5, 1.0],
+                    rotation: 0,
                 },
                 da: Some("/Helv 11.5 Tf 0.25 0.5 1 rg"),
                 ..plain("person.name", FieldKind::Text)
@@ -555,7 +556,8 @@ fn described() -> Vec<(&'static str, Has)> {
         (
             r#"{"name": "agree", "type": "checkbox", "page": 1, "rect": [20, 170, 40, 190],
                 "value": true, "export": "agreed", "color": [1, 0, 0],
-                "flags": ["ReadOnly"], "border": {"color": [0], "style": "inset"}}"#,
+                "flags": ["ReadOnly"], "border": {"color": [0], "style": "inset"},
+                "rotation": 270}"#,
             Has {
                 flags: field_flags::READ_ONLY,
                 value: FieldValue::State("agreed".to_owned()),
@@ -564,6 +566,7 @@ fn described() -> Vec<(&'static str, Has)> {
                     border: border(vec![0.0], 1.0, FieldBorderStyle::Inset),
                     text: vec![1.0, 0.0, 0.0],
                     background: None,
+                    rotation: 270,
                 },
                 da: Some("/Helv 0 Tf 1 0 0 rg"),
                 ..plain("agree", FieldKind::Checkbox)

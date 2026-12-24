@@ -1,19 +1,23 @@
-//! The places flat forms leave to be filled in, found (`Page::detected_fields`,
-//! `docs/design/form-detection.md`).
+//! The places flat forms leave to be filled in, found and made fields of
+//! (`Page::detected_fields`, `form_detect::create_fields`, `docs/design/form-detection.md`).
 //!
 //! The forms are generated (`flat_form_support`): each knows what was put on it, and
 //! that is what is asked for (ruling 13). The floor is the design's.
 
 mod flat_form_support;
+mod written_support;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-mod written_support;
-
 use flat_form_support::{form, forms, page_of, Construction, Form, Kind, Place, Script, Sort};
-use tinker_pdf::form_detect::{DetectedField, DetectedFields, DetectedKind, DetectionWarning};
+use tinker_pdf::form_detect::{
+    create_fields, CreatedField, DetectedField, DetectedFields, DetectedKind, DetectionWarning,
+};
 use tinker_pdf::tables::MAX_TABLE_RULES;
-use tinker_pdf::{Document, NewField, NewFieldKind, Rect, WriteOptions};
+use tinker_pdf::{
+    field_flags, AddFieldError, Document, Field, FieldKind, FieldValue, NewField, NewFieldKind,
+    Rect, WriteOptions,
+};
 use written_support::rewritten;
 
 /// The floor, in a hundred, over any set of the forms, on every form by itself, and the most
@@ -43,26 +47,40 @@ impl Tally {
     }
 }
 
-/// Whether `field`, on the sheet of `form`, is where `place` is and what it is.
-fn is_at(form: &Form, field: &DetectedField, place: &Place) -> bool {
-    let kind = match field.kind {
-        DetectedKind::Text { .. } => Kind::Text,
-        DetectedKind::Comb { cells } => Kind::Comb(cells),
-        DetectedKind::CheckBox => Kind::Check,
-        _ => return false,
-    };
-    let (r, p) = (form.rect_on_sheet(field.rect), place.rect);
+/// What was found on a form: what it is of the generator's kinds, and where.
+#[derive(Clone, Copy, Debug)]
+struct Found {
+    kind: Kind,
+    rect: (f64, f64, f64, f64),
+}
+
+impl Found {
+    fn of(field: &DetectedField) -> Found {
+        let kind = match field.kind {
+            DetectedKind::Text { .. } => Kind::Text,
+            DetectedKind::Comb { cells } => Kind::Comb(cells),
+            DetectedKind::CheckBox => Kind::Check,
+            other => panic!("{other:?}"),
+        };
+        let rect = field.rect;
+        Found { kind, rect }
+    }
+}
+
+/// Whether `found`, on the sheet of `form`, is where `place` is and what it is.
+fn is_at(form: &Form, found: &Found, place: &Place) -> bool {
+    let (r, p) = (form.rect_on_sheet(found.rect), place.rect);
     let near = |a: f64, b: f64| (a - b).abs() <= EDGE;
     let top = match place.under {
         Some(under) => p.1 + 0.8 * form.em <= r.3 + 0.01 && r.3 <= under + 0.01,
         None => near(r.3, p.3),
     };
-    kind == place.kind && near(r.0, p.0) && near(r.1, p.1) && near(r.2, p.2) && top
+    found.kind == place.kind && near(r.0, p.0) && near(r.1, p.1) && near(r.2, p.2) && top
 }
 
-/// What a detection of `form` found: for each place the field on it, and the fields that
-/// are on none.
-fn matched(form: &Form, fields: &[DetectedField]) -> (Vec<Option<usize>>, Vec<usize>) {
+/// Which of `fields` are on the places of `form`: for each place the one on it, and those
+/// that are on none.
+fn matched(form: &Form, fields: &[Found]) -> (Vec<Option<usize>>, Vec<usize>) {
     let mut free: Vec<usize> = (0..fields.len()).collect();
     let mut found = Vec::with_capacity(form.places.len());
     for place in &form.places {
@@ -70,6 +88,63 @@ fn matched(form: &Form, fields: &[DetectedField]) -> (Vec<Option<usize>>, Vec<us
         found.push(at.map(|at| free.remove(at)));
     }
     (found, free)
+}
+
+/// How many of the places are found, and how many of what is found is a place, over each
+/// group of forms and each kind of place.
+#[derive(Default)]
+struct Counted {
+    recall: BTreeMap<String, Tally>,
+    precision: BTreeMap<String, Tally>,
+    /// What is not right.
+    wrong: Vec<String>,
+}
+
+impl Counted {
+    fn add(&mut self, form: &Form, fields: &[Found]) {
+        let of_form = form.name();
+        let (found, extra) = matched(form, fields);
+        for group in groups(form) {
+            let recall = self.recall.entry(group.clone()).or_default();
+            let precision = self.precision.entry(group).or_default();
+            for found in &found {
+                recall.add(found.is_some());
+                if found.is_some() {
+                    precision.add(true);
+                }
+            }
+            extra.iter().for_each(|_| precision.add(false));
+        }
+        for (place, found) in form.places.iter().zip(&found) {
+            let kind = sort_of(place.kind).to_owned();
+            if found.is_some() {
+                self.precision.entry(kind.clone()).or_default().add(true);
+            } else {
+                self.wrong.push(format!("{of_form}: not found: {place:?}"));
+            }
+            self.recall.entry(kind).or_default().add(found.is_some());
+        }
+        for at in extra {
+            let Found { kind, rect } = fields[at];
+            let rect = form.rect_on_sheet(rect);
+            self.wrong
+                .push(format!("{of_form}: no place: {kind:?} {rect:?}"));
+            let kind = sort_of(kind).to_owned();
+            self.precision.entry(kind).or_default().add(false);
+        }
+    }
+
+    /// Fails with what is below the floor, or in `short` already.
+    fn hold(self, mut short: Vec<String>) {
+        short.extend(below("recall", &self.recall));
+        short.extend(below("precision", &self.precision));
+        assert!(
+            short.is_empty(),
+            "below the floor:\n{}\n\nof these:\n{}",
+            short.join("\n"),
+            self.wrong.join("\n")
+        );
+    }
 }
 
 /// What is found on the first page of `bytes`.
@@ -121,49 +196,20 @@ fn below(share: &str, tallies: &BTreeMap<String, Tally>) -> Vec<String> {
 /// taken for one.
 #[test]
 fn candidates_are_found() {
-    let mut recall: BTreeMap<String, Tally> = BTreeMap::new();
-    let mut precision: BTreeMap<String, Tally> = BTreeMap::new();
+    let mut counted = Counted::default();
     let mut traps: BTreeMap<&str, Tally> = BTreeMap::new();
-    let mut wrong: Vec<String> = Vec::new();
     for form in forms() {
         let detected = detected(form.bytes.clone());
         assert!(detected.warnings.is_empty(), "{:?}", detected.warnings);
-        let (found, extra) = matched(&form, &detected.fields);
-
-        let of_form = form.name();
-        for group in groups(&form) {
-            let (recall, precision) = (
-                recall.entry(group.clone()).or_default(),
-                precision.entry(group).or_default(),
-            );
-            for found in &found {
-                recall.add(found.is_some());
-                if found.is_some() {
-                    precision.add(true);
-                }
-            }
-            extra.iter().for_each(|_| precision.add(false));
-        }
-        for (place, found) in form.places.iter().zip(&found) {
-            let kind = sort_of(place.kind).to_owned();
-            recall.entry(kind).or_default().add(found.is_some());
-            if found.is_none() {
-                wrong.push(format!("{of_form}: not found: {place:?}"));
-            }
-        }
-        for at in &extra {
-            let field = &detected.fields[*at];
-            let rect = form.rect_on_sheet(field.rect);
-            wrong.push(format!("{of_form}: no place: {:?} {rect:?}", field.kind));
-            let kind = match field.kind {
-                DetectedKind::Text { .. } => "places for text",
-                DetectedKind::Comb { .. } => "combs",
-                _ => "squares",
-            };
-            precision.entry(kind.to_owned()).or_default().add(false);
-        }
+        let found: Vec<Found> = detected.fields.iter().map(Found::of).collect();
+        counted.add(&form, &found);
         for field in &detected.fields {
-            assert_eq!(field.rotation, form.rotation(), "{of_form}: {field:?}");
+            assert_eq!(
+                field.rotation,
+                form.rotation(),
+                "{}: {field:?}",
+                form.name()
+            );
         }
         for trap in &form.traps {
             let taken = detected.fields.iter().any(|field| {
@@ -175,20 +221,11 @@ fn candidates_are_found() {
             traps.entry(trap.sort).or_default().add(taken);
         }
     }
-
-    let mut short = below("recall", &recall);
-    short.extend(below("precision", &precision));
-    for (sort, tally) in &traps {
-        if tally.right * 100 > tally.all * TRAPS {
-            short.push(format!("{sort} taken for a place: {tally:?}"));
-        }
-    }
-    assert!(
-        short.is_empty(),
-        "below the floor:\n{}\n\nof these:\n{}",
-        short.join("\n"),
-        wrong.join("\n")
-    );
+    let taken = traps
+        .iter()
+        .filter(|(_, tally)| tally.right * 100 > tally.all * TRAPS);
+    let taken = taken.map(|(sort, tally)| format!("{sort} taken for a place: {tally:?}"));
+    counted.hold(taken.collect());
 }
 
 /// The name `label` makes, by the design's own words for it: its letters and digits in lower
@@ -227,7 +264,8 @@ fn labels_name_their_fields() {
     let mut wrong: Vec<String> = Vec::new();
     for form in forms() {
         let fields = detected(form.bytes.clone()).fields;
-        let (found, _) = matched(&form, &fields);
+        let on: Vec<Found> = fields.iter().map(Found::of).collect();
+        let (found, _) = matched(&form, &on);
         let of_form = form.name();
         for (place, at) in form.places.iter().zip(found) {
             let label = at.map(|at| fields[at].label.as_deref());
@@ -310,6 +348,222 @@ fn a_name_in_use_is_given_to_no_place() {
         name.push_str("_2");
     }
     assert_eq!(names(saved), expected);
+}
+
+/// What a field of a place is filled with: a character for each cell, a text, or the tick.
+fn value_for(kind: DetectedKind) -> String {
+    match kind {
+        DetectedKind::Comb { cells } => {
+            let digits = "3141592653".chars().cycle();
+            digits.take(cells as usize).collect()
+        }
+        DetectedKind::CheckBox => "Yes".to_owned(),
+        _ => "Ada36".to_owned(),
+    }
+}
+
+/// What the field that was `made` of `place` is in the file, filled with `value`: what
+/// `document` says of it and of its widget.
+fn read_back(document: &Document, fields: &[Field], made: &CreatedField, value: &str) -> Found {
+    let mut of_name = fields.iter().filter(|field| field.name == made.name);
+    let field = of_name.next().expect("the field is in the file");
+    assert!(of_name.next().is_none(), "{} is one field", made.name);
+    assert_eq!(field.reference, made.reference);
+    let is_comb = field.flags & field_flags::COMB != 0;
+    let kind = match (field.kind, field.max_len) {
+        (FieldKind::Text, Some(cells)) if is_comb => {
+            Kind::Comb(u32::try_from(cells).expect("so many cells"))
+        }
+        (FieldKind::Text, None) if !is_comb => Kind::Text,
+        (FieldKind::Checkbox, None) => Kind::Check,
+        other => panic!("{}: {other:?}", made.name),
+    };
+    let value = match kind {
+        Kind::Check => FieldValue::State(value.to_owned()),
+        _ => FieldValue::Text(value.to_owned()),
+    };
+    assert_eq!(field.value, value, "{}", made.name);
+    let widgets = document.page(0).expect("a page").annotations().into_iter();
+    let mut widgets = widgets.filter(|on_page| on_page.reference == Some(field.widgets[0]));
+    let rect = widgets.next().expect("its widget is on the page").rect;
+    Found { kind, rect }
+}
+
+/// The characters printed on the first page of `document`, each with the middle of its box.
+fn printed(document: &Document) -> Vec<(String, (f64, f64))> {
+    let text = document.page(0).expect("a page").text();
+    let lines = text.blocks().iter().flat_map(|block| &block.lines);
+    let characters = lines.flat_map(|line| &line.chars).map(|c| {
+        let (x0, y0, x1, y1) = c.quad.bounds();
+        (c.text.clone(), ((x0 + x1) / 2.0, (y0 + y1) / 2.0))
+    });
+    characters.collect()
+}
+
+/// **The fields made of what is detected meet the design's floor, and each of them fills**:
+/// recall and precision are those of the fields that the saved file has. What is filled in
+/// stands in its place and runs the way that is written in, a comb's characters each in its
+/// own cell; and nothing is found where a field stands.
+#[test]
+fn detected_fields_meet_the_floor() {
+    let mut counted = Counted::default();
+    for form in forms() {
+        let of_form = form.name();
+        let flat = Document::open(form.bytes.clone()).expect("the form opens");
+        let places = flat.page(0).expect("a page").detected_fields().fields;
+        let mut editor = flat.editor();
+        let made = create_fields(&mut editor, 0, &places).expect("a field of each place");
+        assert_eq!(made.len(), places.len(), "{of_form}");
+        for (place, made) in places.iter().zip(&made) {
+            assert_eq!(made.name, place.name, "{of_form}");
+            let filled = editor.fill_field(&made.name, &value_for(place.kind));
+            assert_eq!(filled, Ok(vec![]), "{of_form}: {}", made.name);
+        }
+
+        let saved = editor.save(&WriteOptions::default());
+        let filled = rewritten(&of_form, &form.bytes, &saved);
+        let fields = filled.form_fields();
+        let found = places.iter().zip(&made).map(|(place, made)| {
+            let found = read_back(&filled, &fields, made, &value_for(place.kind));
+            let look = filled.field_look(made.reference).expect("a widget");
+            assert_eq!(look.rotation, form.rotation(), "{of_form}: {}", made.name);
+            found
+        });
+        counted.add(&form, &found.collect::<Vec<_>>());
+        let again = filled.page(0).expect("a page").detected_fields().fields;
+        assert!(again.is_empty(), "{of_form}: found again: {again:?}");
+
+        // What the widgets show, as a part of the page.
+        let mut editor = filled.editor();
+        editor.flatten_annotations(0).expect("a page");
+        let flattened = editor.save(&WriteOptions::default());
+        let flattened = Document::open(flattened).expect("the flattened form opens");
+        // Some lines to write on are characters themselves.
+        let bits = |(x, y): (f64, f64)| (x.to_bits(), y.to_bits());
+        let before = printed(&flat).into_iter().map(|(c, at)| (c, bits(at)));
+        let before: BTreeSet<(String, (u64, u64))> = before.collect();
+        let mut characters = printed(&flattened);
+        characters.retain(|(c, at)| !before.contains(&(c.clone(), bits(*at))));
+        for place in places.iter().filter(|p| p.kind != DetectedKind::CheckBox) {
+            let (x0, y0, x1, y1) = place.rect;
+            // How far along the place a point of it is.
+            let along = |x: f64, y: f64| match place.rotation {
+                0 => (x - x0) / (x1 - x0),
+                90 => (y - y0) / (y1 - y0),
+                180 => (x1 - x) / (x1 - x0),
+                _ => (y1 - y) / (y1 - y0),
+            };
+            let within = characters
+                .iter()
+                .filter(|(_, (x, y))| (x0..=x1).contains(x) && (y0..=y1).contains(y));
+            let within = within.map(|(c, (x, y))| (along(*x, *y), c.as_str()));
+            let mut within: Vec<(f64, &str)> = within.collect();
+            within.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let text: String = within.iter().map(|(_, c)| *c).collect();
+            assert_eq!(text, value_for(place.kind), "{of_form}: {place:?}");
+            if let DetectedKind::Comb { cells } = place.kind {
+                for (cell, (at, _)) in within.iter().enumerate() {
+                    let cell = cell as f64 / f64::from(cells);
+                    let within = cell..cell + 1.0 / f64::from(cells);
+                    assert!(within.contains(at), "{of_form}: {at} in {within:?}");
+                }
+            }
+        }
+    }
+    counted.hold(Vec::new());
+}
+
+/// **The fields of two pages that ask for the same things each have a name of their own**, and
+/// where one place is none that a field can be made of, none is made of any.
+#[test]
+fn fields_are_made_all_or_none_and_each_is_named_once() {
+    let form = form(
+        Sort::BoxesAndCombs,
+        Construction::Stroked,
+        0,
+        Script::LeftToRight,
+        1,
+    );
+    let one = Document::open(form.bytes.clone()).expect("the form opens");
+    let mut editor = one.editor();
+    editor.import_page(one.cos(), 0, 1).expect("the page again");
+    let twice = editor.save(&WriteOptions::default());
+    let document = Document::open(twice.clone()).expect("a form twice");
+    let places = |page: u32| {
+        let page = document.page(page).expect("a page");
+        let mut places = page.detected_fields().fields;
+        // One in a group, as a caller may have it.
+        places[0].name = "person.first".to_owned();
+        places
+    };
+
+    let mut editor = document.editor();
+    let mut given: Vec<Vec<String>> = Vec::new();
+    for page in 0..2 {
+        let made = create_fields(&mut editor, page, &places(page)).expect("fields");
+        given.push(made.into_iter().map(|made| made.name).collect());
+    }
+    let first: Vec<String> = places(0).into_iter().map(|place| place.name).collect();
+    assert_eq!(given[0], first);
+    // Each is that of its label, with the next number that is free.
+    let mut times: BTreeMap<String, usize> = BTreeMap::new();
+    let mut expected = Vec::new();
+    for (place, name) in places(0).iter().zip(&first) {
+        let own = match place.name.as_str() {
+            "person.first" => "person.first".to_owned(),
+            _ => made(place.label.as_deref(), place.kind),
+        };
+        let of_label = |name: &&String| {
+            let rest = name.strip_prefix(own.as_str());
+            rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('_'))
+        };
+        let next = times
+            .entry(own.clone())
+            .or_insert_with(|| first.iter().filter(of_label).count());
+        *next += 1;
+        expected.push(format!("{own}_{next}"));
+        assert!(name.starts_with(&own));
+    }
+    assert_eq!(given[1], expected);
+    let saved = editor.save(&WriteOptions::default());
+    let saved = rewritten("a form twice, with its fields", &twice, &saved);
+    let there = saved.form_fields().into_iter().map(|field| field.name);
+    let there: BTreeSet<String> = there.collect();
+    assert_eq!(there.len(), given[0].len() + given[1].len());
+
+    let refused = |page: u32, change: fn(&mut DetectedField)| {
+        let mut places = places(0);
+        places.iter_mut().skip(3).take(1).for_each(change);
+        let mut editor = document.editor();
+        let refused = create_fields(&mut editor, page, &places).map_err(|refused| refused.reason);
+        assert!(!editor.is_dirty(), "nothing is written");
+        refused
+    };
+    for (page, change, reason) in [
+        (
+            2,
+            (|_| {}) as fn(&mut DetectedField),
+            AddFieldError::NoSuchPage(2),
+        ),
+        (
+            0,
+            |place| place.rect.2 = place.rect.0,
+            AddFieldError::RectUnusable,
+        ),
+        (
+            0,
+            |place| place.rotation = 45,
+            AddFieldError::RotationUnusable,
+        ),
+        (0, |place| place.name.clear(), AddFieldError::NameMalformed),
+        (
+            0,
+            |place| place.kind = DetectedKind::Comb { cells: 0 },
+            AddFieldError::FlagsContradictKind,
+        ),
+    ] {
+        assert_eq!(refused(page, change), Err(reason));
+    }
 }
 
 /// A box to write in, drawn in the page's lower left corner, and where it is.

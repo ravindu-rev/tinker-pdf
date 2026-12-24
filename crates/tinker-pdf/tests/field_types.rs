@@ -112,6 +112,7 @@ fn coloured() -> FieldLook {
             style: FieldBorderStyle::Solid,
         }),
         text: vec![0.0, 0.0, 1.0],
+        ..FieldLook::default()
     }
 }
 
@@ -318,6 +319,88 @@ fn every_field_has_a_ground_and_a_border() {
                 assert_eq!(blue.is_some(), *shows, "{kind:?}: {blue:?}");
             }
         }
+    }
+}
+
+/// AN-25.4: what is filled in a field runs the way its look is turned (12.5.6.19 Table 189's
+/// `/R`), from the side of its box where that begins and in the middle across it; and a check
+/// box that is given a border of no width draws its mark and no frame.
+#[test]
+fn a_field_is_filled_the_way_it_is_turned() {
+    let mut editor = blank().editor();
+    let turns: [u16; 4] = [0, 90, 180, 270];
+    let place = |at: usize| {
+        let x = 10.0 + 70.0 * at as f64;
+        rect(x, 100.0, x + 60.0, 160.0)
+    };
+    let look = |rotation: u16| FieldLook {
+        text: vec![0.0, 0.0, 1.0],
+        rotation,
+        ..FieldLook::default()
+    };
+    for (at, rotation) in turns.into_iter().enumerate() {
+        let kind = NewFieldKind::Text {
+            page: 0,
+            rect: place(at),
+            value: None,
+            max_len: None,
+        };
+        let mut text = NewField::new(format!("turned {rotation}"), kind);
+        text.look = look(rotation);
+        text.font_size = 10.0;
+        editor.add_field(&text).expect("a text field is made");
+        assert_eq!(editor.fill_field(&text.name, "AAAA"), Ok(vec![]));
+    }
+    // One that is off, and one that is on.
+    let square = |at: usize| {
+        let x = 10.0 + 30.0 * at as f64;
+        rect(x, 20.0, x + 20.0, 40.0)
+    };
+    let no_line = FieldLook {
+        border: Some(FieldBorder {
+            width: 0.0,
+            ..FieldBorder::new(vec![0.0])
+        }),
+        ..look(90)
+    };
+    for (at, checked) in [false, true].into_iter().enumerate() {
+        let kind = NewFieldKind::Checkbox {
+            page: 0,
+            rect: square(at),
+            export: "Yes".to_owned(),
+            checked,
+        };
+        let mut check = NewField::new(format!("check {at}"), kind);
+        check.look = no_line.clone();
+        editor.add_field(&check).expect("a check box is made");
+    }
+
+    for document in saved("turned fields", &editor) {
+        for rotation in turns {
+            let widget = field(&document, &format!("turned {rotation}")).widgets[0];
+            assert_eq!(document.field_look(widget), Some(look(rotation)));
+        }
+        let widget = field(&document, "check 0").widgets[0];
+        assert_eq!(document.field_look(widget), Some(no_line.clone()));
+        let drawn = Drawn::of(document);
+        for (at, rotation) in turns.into_iter().enumerate() {
+            let place = place(at);
+            let ink = drawn.find(place, is_blue).expect("a text");
+            let (left, right) = (ink.x0 - place.x0, place.x1 - ink.x1);
+            let (foot, top) = (ink.y0 - place.y0, place.y1 - ink.y1);
+            let (begins, ends, over, under) = match rotation {
+                0 => (left, right, top, foot),
+                90 => (foot, top, left, right),
+                180 => (right, left, foot, top),
+                _ => (top, foot, right, left),
+            };
+            let told = format!("{rotation}: {ink:?} in {place:?}");
+            assert!((1.0..5.0).contains(&begins) && ends > 10.0, "{told}");
+            assert!((over - under).abs() < 5.0 && over > 15.0, "{told}");
+        }
+        let is_ink = |colour: (u8, u8, u8)| colour != (255, 255, 255);
+        assert_eq!(drawn.find(square(0), is_ink), None);
+        assert!(drawn.find(square(1), is_blue).is_some());
     }
 }
 
