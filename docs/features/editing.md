@@ -4264,11 +4264,12 @@ for it in the file that is written (`each_command_writes_what_the_facade_does`,
 `what_stays_is_said_with_why`). `redact` (`tools/tpdf/src/redact.rs`) is
 `redact::apply_with` page by page, of the rectangles that `--area` has for the pages asked
 for and of those that `--areas` names a file of, each line the pages of one, as `--pages`
-has them, and then its corners. `--text remove|none` and `--line-art
-covered|touched|none` are the modes, and each rectangle is marked unless `--no-marks`
-says not. It prints how much went, how many paths stay because they reach past the
-rectangles, and each `RedactionWarning` as it displays itself, with its page
-(`redact_writes_the_bytes_the_facade_does`, `areas_are_on_the_pages_they_name`,
+has them, and then its corners. `--text remove|none`, `--images
+remove|blank|unless-invisible|none` and `--line-art covered|touched|none` are the modes, and
+each rectangle is marked unless `--no-marks` says not. It prints how much went, how many
+paths stay because they reach past the rectangles, and each `RedactionWarning` as it displays
+itself, with its page (`redact_writes_the_bytes_the_facade_does`,
+`redact_does_with_images_what_the_facade_does`, `areas_are_on_the_pages_they_name`,
 `what_is_left_is_said_with_why`); a rectangle nothing can be under is refused, and so is
 every flag it would ignore (`what_cannot_be_asked_of_it_is_refused`). `attachments add` is `attach`, and with
 `--replace` it is `replace_attached_file`, the type and the description left as

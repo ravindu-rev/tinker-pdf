@@ -193,6 +193,7 @@ takes the image flags too):
                            [--within P] [--drop-standard-14]
   tpdf redact   <file.pdf> --out FILE [--area X0,Y0,X1,Y1]... [--areas FILE]
                            [--page N | --pages LIST] [--text remove|none]
+                           [--images remove|blank|unless-invisible|none]
                            [--line-art covered|touched|none] [--no-marks]
   tpdf annots remove <file.pdf> --out FILE [--page N | --pages LIST]
                            [--number LIST] [--subtype LIST] [--all]
@@ -643,6 +644,11 @@ redact options:
                what becomes of the text under them: every glyph goes that one of
                them covers any of (default), or none does, and the words are still
                there to be searched for and copied, under the marks
+  --images remove|blank|unless-invisible|none
+               what becomes of the images: one that a rectangle touches goes whole
+               (default); or its samples under them are blanked, and it is written
+               without loss; or it goes whole where what is under them can be seen,
+               and stays where a clip hides that; or none does
   --line-art covered|touched|none
                what becomes of the paths: those go that the rectangles cover as far
                as they are seen (default), those that one of them touches, or none
@@ -982,10 +988,10 @@ the same thing. It prints how large the file was and is, and what each pass did.
 `redact` takes what stands under rectangles of the pages out of the file, and not
 only out of sight: the text, the images and the paths, in the page's own content and
 in what it draws, and it draws a black mark over each rectangle. An image that one
-touches goes whole. It takes the areas from its flags, from a file, or from both, and
-prints how much went, how many paths stay that reach past the rectangles, and with the
-page and the reason what it could not judge. It recodes no image as it saves, so the
-flags for that are not among its own.
+touches goes whole, or as `--images` says. It takes the areas from its flags, from a
+file, or from both, and prints how much went, how many paths stay that reach past the
+rectangles, and with the page and the reason what it could not judge. It recodes no
+image as it saves, so the flags for that are not among its own.
 
 `collate` puts the two sides of a stack of sheets together that a scanner read
 one side at a time: every front, and after them every back, in one file, or the

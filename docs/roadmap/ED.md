@@ -185,18 +185,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-35.3 | build | What a procedure draws under a rectangle cut: a form it invokes and a soft mask group it sets rewritten per use, so the namings `PatternOrMask` and `UnboundedProcedure` remain only where the measurement is genuinely cut short. *Note:* Only if H-11 requires procedures rewritten. | `crates/tinker-pdf/src/redact.rs`, `crates/tinker-pdf/tests/redact_type3.rs` (new) | `what_a_procedure_draws_is_cut`: a procedure's form and mask group under a rectangle lose the covered content; the existing namings tests still pass where the budget runs out. | ED-35.2 |
 | ED-35.4 | test | The row's fixtures in the redaction suite and a fingerprint of one rewritten Type 3 page. *Note:* Only if H-11 requires procedures rewritten. | `crates/tinker-pdf/tests/redact_type3.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | Every glyph-procedure fixture of the refusal table passes with the procedure rewritten; the fingerprint holds on every K-07 target. | ED-35.3, K-07 |
 
-## ED-36a — Image redaction modes
-
-**Image redaction modes**: none; the whole image removed; the pixels under a rectangle blanked and the image recoded losslessly; and removed unless invisible, by a clip-aware estimate of whether the covered part is drawn
-
-**Exit criterion.** the blanked region's samples are the fill and every other sample is unchanged; each mode's survivors match fixtures with known clips; `tpdf redact --images <mode>` runs it on `testdata/` fixtures
-
-**Doc:** — · **Depends on:** H-20
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-36a.3 | build | `tpdf redact --images <mode>`. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | `tpdf redact --images` runs each mode over `testdata/` fixtures to the facade's output. | ED-36a.2, ED-36b |
-
 ## ED-36c — A flatten-to-image redaction mode
 
 **A flatten-to-image redaction mode** that leaves no vector or text residue

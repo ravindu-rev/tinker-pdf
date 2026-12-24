@@ -11,14 +11,17 @@
 //! [`WriteOptions::garbage_collect`]: a form that was cut in a copy may have no use left,
 //! and what nothing draws any more would still say what was under the rectangle. The flags
 //! that recode the images of a file as it is saved are not among its own, since an image
-//! that stays is written with every sample as it was.
+//! that stays is written with every sample as it was, and one that is blanked in part with
+//! every other.
 //!
 //! What could not be judged is named with the page it is on and the facade's reason.
 
 use std::collections::BTreeMap;
 
 use tinker_pdf::page_ranges::PageRanges;
-use tinker_pdf::redact::{self, LineArtMode, RedactionOptions, RedactionReport, TextMode};
+use tinker_pdf::redact::{
+    self, ImageMode, LineArtMode, RedactionOptions, RedactionReport, TextMode,
+};
 use tinker_pdf::{Rect, WriteOptions};
 
 use crate::writing::{
@@ -28,7 +31,7 @@ use crate::writing::{
 use crate::{finite_numbers, page_list, Options};
 
 /// The flags `redact` takes.
-const FLAGS: [&str; 11] = [
+const FLAGS: [&str; 12] = [
     "--out",
     "--quiet",
     "--password",
@@ -38,6 +41,7 @@ const FLAGS: [&str; 11] = [
     "--area",
     "--areas",
     "--text",
+    "--images",
     "--line-art",
     "--no-marks",
 ];
@@ -52,7 +56,7 @@ pub(crate) struct Redaction {
     areas: Vec<Rect>,
     /// `--areas FILE`.
     from: Option<String>,
-    /// `--text` and `--line-art`.
+    /// `--text`, `--images` and `--line-art`.
     options: RedactionOptions,
     /// `--no-marks`.
     is_unmarked: bool,
@@ -78,6 +82,17 @@ impl Redaction {
                     _ => None,
                 };
                 self.options.text = read(flag, &value()?, "`remove` or `none`", mode)?;
+            }
+            "--images" => {
+                let mode = |raw: &str| match raw {
+                    "remove" => Some(ImageMode::Remove),
+                    "blank" => Some(ImageMode::Blank),
+                    "unless-invisible" => Some(ImageMode::RemoveUnlessInvisible),
+                    "none" => Some(ImageMode::Keep),
+                    _ => None,
+                };
+                let what = "`remove`, `blank`, `unless-invisible` or `none`";
+                self.options.images = read(flag, &value()?, what, mode)?;
             }
             "--line-art" => {
                 let mode = |raw: &str| match raw {
@@ -166,8 +181,9 @@ fn areas_of(path: &str) -> Result<Vec<(Option<PageRanges>, Rect)>, String> {
 }
 
 /// `tpdf redact <file.pdf> --out FILE [--area X0,Y0,X1,Y1]... [--areas FILE] [--page N |
-/// --pages LIST] [--text remove|none] [--line-art covered|touched|none] [--no-marks]`: what
-/// stands under each rectangle taken out of the file, and a black mark over it.
+/// --pages LIST] [--text remove|none] [--images remove|blank|unless-invisible|none]
+/// [--line-art covered|touched|none] [--no-marks]`: what stands under each rectangle taken out
+/// of the file, and a black mark over it.
 pub(crate) fn redact(options: &Options) -> Result<Vec<String>, String> {
     const COMMAND: &str = "redact";
     takes_only(options, COMMAND, &FLAGS)?;
@@ -232,7 +248,7 @@ mod tests {
     use crate::written_support::authored;
     use std::path::Path;
     use tinker_pdf::write::{save, SaveOptions};
-    use tinker_pdf::{Document, DocumentBuilder, DocumentEditor};
+    use tinker_pdf::{Document, DocumentBuilder, DocumentEditor, ImageData};
 
     /// The options of `redact` given `args`.
     fn parse(args: &[&str]) -> Result<Options, String> {
@@ -258,24 +274,87 @@ mod tests {
         save(editor, &options).bytes
     }
 
-    /// Two pages, each with a word, a square no wider than it, and a line across the page.
+    /// Two pages, each with a word, a square no wider than it, a line across the page, and an
+    /// image of its own above them, of which the first page shows the left half alone.
     fn drawn(dir: &str) -> String {
         let mut builder = DocumentBuilder::new();
         builder.add_base_font(b"F0", b"Helvetica");
-        for word in ["first", "second"] {
+        let pages = [(&b"Im0"[..], "first", 19), (b"Im1", "second", 40)];
+        for (name, word, seen) in pages {
+            let data: Vec<u8> = (0..64).map(|at| at * 2 + word.len() as u8).collect();
+            let (width, height) = (8, 8);
+            let gray = ImageData::Gray8 {
+                width,
+                height,
+                data: &data,
+            };
+            assert!(builder.add_image(name, &gray));
             builder.add_page(200.0, 200.0, |page| {
                 page.text(b"F0", 12.0, 60.0, 120.0, word);
                 page.raw(b"65 90 20 20 re f 10 100 m 190 100 l S");
+                page.raw(format!("q 40 140 {seen} 40 re W n").as_bytes());
+                page.image(name, 40.0, 140.0, 40.0, 40.0);
+                page.raw(b"Q");
             });
         }
         let bytes = builder.finish();
-        authored("words, squares and lines", &bytes);
+        authored("words, squares, lines and images", &bytes);
         write(dir, "drawn.pdf", &bytes)
     }
 
     fn area([x0, y0, x1, y1]: [f64; 4], mark: bool) -> redact::Redaction {
         let area = Rect { x0, y0, x1, y1 };
         redact::Redaction { area, mark }
+    }
+
+    /// The fixtures of the repository, and a page that draws one of each kind of thing.
+    fn sources(dir: &str) -> Vec<String> {
+        let every = ["simple-text.pdf", "annotations.pdf", "form-fields.pdf"];
+        let mut sources: Vec<String> = every.map(fixture).to_vec();
+        sources.extend([fixture("outline-3level.pdf"), drawn(dir)]);
+        sources
+    }
+
+    /// Holds what the command writes to `out` for `source` and `flags` to what the facade
+    /// does with `options`, byte for byte, where the rectangle has a `mark` or none, and what
+    /// it prints to what the facade reports, which is returned.
+    fn agree(
+        (source, out): (&str, &str),
+        flags: &[&str],
+        options: &RedactionOptions,
+        mark: bool,
+    ) -> RedactionReport {
+        let what = format!("{source}, {flags:?}, marked: {mark}");
+        let mut args = vec![source, "--out", out, "--area", "60,85,240,730"];
+        args.extend(flags);
+        if !mark {
+            args.push("--no-marks");
+        }
+        let lines = run(&args).expect(&what);
+
+        let before = reopen(source, None);
+        let mut editor = before.editor();
+        let areas = [area([60.0, 85.0, 240.0, 730.0], mark)];
+        let mut done = RedactionReport::default();
+        for index in 0..before.page_count() {
+            let report = redact::apply_with(&mut editor, index, &areas, options);
+            let report = report.expect("the page is there");
+            done.glyphs += report.glyphs;
+            done.images += report.images;
+            done.paths += report.paths;
+            assert_eq!(report.warnings, [], "{what}");
+        }
+        let written = std::fs::read(out).expect("the output");
+        assert!(written == saved(&mut editor), "{what}");
+        held(&what, (source, None), out, None);
+        let content = format!(
+            "  content: {}, {} and {} taken out",
+            plural(done.glyphs, "glyph", "glyphs"),
+            plural(done.images, "image", "images"),
+            plural(done.paths, "path", "paths")
+        );
+        assert!(lines[1].starts_with(&content), "{what}: {lines:?}");
+        done
     }
 
     /// **`redact` writes what the facade does**, byte for byte: each mode of what becomes of
@@ -285,9 +364,6 @@ mod tests {
     fn redact_writes_the_bytes_the_facade_does() {
         let dir = scratch("redact");
         let out = format!("{dir}/out.pdf");
-        let every = ["simple-text.pdf", "annotations.pdf", "form-fields.pdf"];
-        let mut sources: Vec<String> = every.map(fixture).to_vec();
-        sources.extend([fixture("outline-3level.pdf"), drawn(&dir)]);
         let texts = [("remove", TextMode::Remove), ("none", TextMode::Keep)];
         let arts = [
             ("covered", LineArtMode::Covered),
@@ -295,8 +371,7 @@ mod tests {
             ("none", LineArtMode::Keep),
         ];
         let mut taken = (0, 0);
-        for source in &sources {
-            let before = reopen(source, None);
+        for source in sources(&dir) {
             for (text, text_mode) in texts {
                 for (art, line_art) in arts {
                     let options = RedactionOptions {
@@ -304,39 +379,38 @@ mod tests {
                         line_art,
                         ..RedactionOptions::default()
                     };
-                    let what = format!("{source}, --text {text} --line-art {art}");
-                    let mut args = vec![source.as_str(), "--out", &out, "--area"];
-                    args.extend(["60,85,240,730", "--text", text, "--line-art", art]);
+                    let flags = ["--text", text, "--line-art", art];
                     let mark = text_mode == TextMode::Keep;
-                    if !mark {
-                        args.push("--no-marks");
-                    }
-                    let lines = run(&args).expect(&what);
-
-                    let mut editor = before.editor();
-                    let areas = [area([60.0, 85.0, 240.0, 730.0], mark)];
-                    let mut done = RedactionReport::default();
-                    for index in 0..before.page_count() {
-                        let report = redact::apply_with(&mut editor, index, &areas, &options);
-                        let report = report.expect("the page is there");
-                        done.glyphs += report.glyphs;
-                        done.paths += report.paths;
-                        assert_eq!(report.warnings, [], "{what}");
-                    }
-                    let written = std::fs::read(&out).expect("the output");
-                    assert!(written == saved(&mut editor), "{what}");
-                    held(&what, (source, None), &out, None);
-                    let content = format!(
-                        "  content: {}, 0 images and {} taken out",
-                        plural(done.glyphs, "glyph", "glyphs"),
-                        plural(done.paths, "path", "paths")
-                    );
-                    assert!(lines[1].starts_with(&content), "{what}: {lines:?}");
+                    let done = agree((&source, &out), &flags, &options, mark);
                     taken = (taken.0 + done.glyphs, taken.1 + done.paths);
                 }
             }
         }
         assert!(taken.0 > 50 && taken.1 > 5, "{taken:?}");
+    }
+
+    /// **`redact --images` does with each mode what the facade does**, over every fixture and
+    /// over pages that show an image and hide the part of one that is under the rectangle.
+    #[test]
+    fn redact_does_with_images_what_the_facade_does() {
+        let dir = scratch("redact-images");
+        let out = format!("{dir}/out.pdf");
+        for (mode, images, taken) in [
+            ("remove", ImageMode::Remove, 2),
+            ("blank", ImageMode::Blank, 2),
+            ("unless-invisible", ImageMode::RemoveUnlessInvisible, 1),
+            ("none", ImageMode::Keep, 0),
+        ] {
+            let options = RedactionOptions {
+                images,
+                ..RedactionOptions::default()
+            };
+            let files = sources(&dir);
+            let done = files
+                .iter()
+                .map(|source| agree((source, &out), &["--images", mode], &options, true).images);
+            assert_eq!(done.collect::<Vec<_>>(), [0, 0, 0, 0, taken], "{mode}");
+        }
     }
 
     /// Rectangles from the flags are on the pages that are named, those of a file on the
@@ -482,6 +556,11 @@ mod tests {
             (
                 &[&source, "--out", &out, area[0], area[1], "--text", "keep"],
                 "`--text keep` is not `remove` or `none`".to_string(),
+            ),
+            (
+                &[&source, "--out", &out, area[0], area[1], "--images", "keep"],
+                "`--images keep` is not `remove`, `blank`, `unless-invisible` or `none`"
+                    .to_string(),
             ),
             (
                 &[
