@@ -809,6 +809,11 @@ pub struct JpxHeader {
     /// composed, a colour that is transparent — and a reader of the whole of
     /// JPX would show another picture.
     pub plain: bool,
+    /// Whether the file says once what its samples are: their colour in one
+    /// specification, where a file may have several for a reader to choose from
+    /// (I.5.3.3), and how deep they are for all components together, not for each
+    /// (I.5.3.2). A bare codestream does not, which says nothing of their colour.
+    pub said_once: bool,
     /// Where the image area starts on the reference grid, `XOsiz` and
     /// `YOsiz` (T.800 A.5.1). A decode dropping `d` levels puts its first
     /// sample at `ceil(XOsiz / 2^d)` of the grid reduced by `2^d` (B.5),
@@ -882,6 +887,7 @@ pub fn jpx_header(input: &[u8], limits: &Limits) -> Result<JpxHeader, Refusal> {
         colour: header.map_or(JpxColour::Unstated, |h| h.colour),
         opacity: plan.opacity.is_some(),
         plain: container.plain,
+        said_once: header.is_some_and(|h| h.said_once),
         origin: (stream.siz.xosiz, stream.siz.yosiz),
         // `decode_inner`'s clamp, read off the headers rather than the tiles.
         levels: if header.is_some_and(|h| h.palette.is_some()) {

@@ -14625,3 +14625,170 @@ fn the_frames_of_a_transition_are_the_same_on_every_target() {
          const TRANSITION_FRAMES: &str = \"{hash}\";\n"
     );
 }
+
+// ---- pictures made an archival document (ED-41) ----------------------------------------
+
+/// What `archived_pictures_are_the_same_on_every_target` hashes: the document and
+/// the pixels of its pages, recorded from the first target it runs on, which prints
+/// the line to paste, and held on every other.
+const ARCHIVED_PICTURES: &str = "4040c6d8d30f7ef56e0e0565d7b461fbcfa1af5b07dac2e08f4fd09a73a9d612";
+
+/// **Picture files made a document of PDF/A-2B are the same bytes and the same
+/// pixels on every target** (ED-41.4): a fax whose rows are closer together than
+/// its columns, a photograph that says it is on its side and how large it is, a
+/// drawing with an alpha channel, and a JPEG 2000 codestream, each on a page of its
+/// size. What it holds is how large each page is, which is worked out of the
+/// resolution its file states, how the picture is turned on it, and what of the
+/// file is the image's. Before it hashes, it holds the document to its claim and
+/// each page to its size and its image.
+#[test]
+fn archived_pictures_are_the_same_on_every_target() {
+    use tinker_pdf::{
+        ArchivalLevel, ArchivalPart, ArchivalProfile, DeviceSpace, ImagePages, PictureFile,
+    };
+    use tinker_pdf_filters::{
+        ccitt_g4_encode, jpeg_encode, jpx_encode, png_encode_samples, tiff_fax, CcittParams,
+        CcittSource, JpegOptions, JpegSource, JpegSourceColour, JpxColour, JpxContainer,
+        JpxOptions, JpxSource, PngFormat, TiffFax,
+    };
+
+    let (columns, rows) = JBIG2_PRINT;
+    let print = jbig2_print();
+    let coded = ccitt_g4_encode(&CcittSource {
+        columns,
+        rows,
+        black_is_1: true,
+        stride: print.len() / rows as usize,
+        end_of_block: false,
+        data: &print,
+    });
+    let fax = tiff_fax(&TiffFax {
+        data: &coded.expect("the print encodes"),
+        params: CcittParams {
+            k: -1,
+            columns,
+            rows,
+            end_of_block: false,
+            ..CcittParams::default()
+        },
+        width: columns,
+        height: rows,
+        resolution: Some([204.0, 196.0]),
+    });
+
+    let (width, height) = JPEG_PICTURE;
+    let photograph = jpeg_encode(
+        &JpegSource {
+            width,
+            height,
+            colour: JpegSourceColour::Rgb,
+            stride: width as usize * 3,
+            data: &jpeg_picture(3),
+        },
+        &JpegOptions::default(),
+    );
+    let mut photograph = photograph.expect("the picture encodes");
+    // An Exif segment, big-endian: turned a quarter to the right (`Orientation` 6)
+    // and 230 samples to an inch across and 110 down.
+    let exif = [
+        &b"\xFF\xE1\0\x4AExif\0\0MM\0\x2A\0\0\0\x08\0\x03"[..],
+        b"\x01\x12\0\x03\0\0\0\x01\0\x06\0\0",
+        b"\x01\x1A\0\x05\0\0\0\x01\0\0\0\x32",
+        b"\x01\x1B\0\x05\0\0\0\x01\0\0\0\x3A",
+        b"\0\0\0\0",
+        b"\0\0\0\xE6\0\0\0\x01\0\0\0\x6E\0\0\0\x01",
+    ]
+    .concat();
+    photograph.splice(2..2, exif);
+
+    let samples = jpeg_picture(4);
+    let format = PngFormat {
+        width,
+        height,
+        colour_type: 6,
+        bit_depth: 8,
+        palette: &[],
+        transparency: None,
+        profile: None,
+    };
+    let drawing = png_encode_samples(&format, width as usize * 4, &samples);
+
+    let (across, down) = JPX_PICTURE;
+    let samples: Vec<u8> = jpx_picture(3, 8).into_iter().map(|n| n as u8).collect();
+    let codestream = jpx_encode(
+        &JpxSource {
+            width: across,
+            height: down,
+            components: 3,
+            precision: 8,
+            signed: false,
+            colour: JpxColour::Unstated,
+            stride: across as usize * 3,
+            data: &samples,
+        },
+        &JpxOptions {
+            container: JpxContainer::Codestream,
+            ..JpxOptions::default()
+        },
+    );
+
+    let mut builder = DocumentBuilder::archival(ArchivalProfile {
+        part: ArchivalPart::Two,
+        level: Some(ArchivalLevel::B),
+        destination_profile: tinker_pdf::SRGB_PROFILE.to_vec(),
+        destination_space: DeviceSpace::Rgb,
+        output_condition: "sRGB IEC 61966-2-1".to_owned(),
+        language: None,
+    });
+    let pages = ImagePages {
+        dpi: 130.0,
+        ..ImagePages::default()
+    };
+    for file in [
+        fax.expect("a TIFF holds it"),
+        photograph,
+        drawing.expect("the drawing encodes"),
+        codestream.expect("the picture encodes"),
+    ] {
+        let file = PictureFile::read(&file).expect("it opens");
+        assert_eq!(builder.add_image_pages(&file, &pages), Ok(1));
+    }
+    let bytes = builder.finish_archival().expect("its profile is met");
+    let document = written_support::authored("the archived pictures", &bytes);
+    let flavour = document.validate_pdfa().flavour;
+    assert_eq!(
+        flavour.map(|flavour| flavour.to_string()).as_deref(),
+        Some("PDF/A-2B")
+    );
+
+    // 72 units to an inch, to six places.
+    let sizes = [
+        (142.235294, 110.204082),
+        (48.436364, 33.495652),
+        (59.261538, 40.984615),
+        (41.538462, 32.123077),
+    ];
+    let mut hashed = bytes;
+    for (index, size) in (0u32..).zip(sizes) {
+        let page = document.page(index).expect("the page");
+        assert_eq!(page.size(), size, "page {index}");
+        assert_eq!(page.images().len(), 1, "page {index}");
+        let bitmap = page.render(&RenderOptions {
+            scale: 1.5,
+            ..RenderOptions::default()
+        });
+        hashed.extend_from_slice(&bitmap.width.to_be_bytes());
+        hashed.extend_from_slice(&bitmap.height.to_be_bytes());
+        hashed.extend_from_slice(&bitmap.data);
+    }
+    assert_eq!(document.page_count(), 4);
+
+    let hash = sha(&hashed);
+    assert_eq!(
+        hash, ARCHIVED_PICTURES,
+        "the pictures are not what they were. If two targets disagree, this is a \
+         determinism bug; if how a picture is taken in, sized, written or drawn \
+         changed on purpose, read the pages first, then paste:\n\n\
+         const ARCHIVED_PICTURES: &str = \"{hash}\";\n"
+    );
+}

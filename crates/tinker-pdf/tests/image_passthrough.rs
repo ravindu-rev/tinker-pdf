@@ -7,12 +7,15 @@
 //! decodes to with those samples (ruling 13).
 
 mod cbz_support;
+mod pdfa_support;
 mod written_support;
 
 use cbz_support::{distinct_pixels, rgb_png};
 use tinker_pdf::{
-    Document, DocumentBuilder, ImageData, ImagePages, ImagePagesError, ImagePagesProblem, ObjRef,
-    PictureError, PictureFile, PictureFormat, RenderOptions, SampleCodec, WriteOptions,
+    ArchivalLevel, ArchivalPart, ArchivalProfile, ArchivalRefusal, DeviceSpace, Document,
+    DocumentBuilder, ImageData, ImagePages, ImagePagesError, ImagePagesProblem, ImageSamples,
+    ObjRef, PictureError, PictureFile, PictureFormat, RenderOptions, SampleCodec, Tag,
+    WriteOptions,
 };
 use tinker_pdf_filters::{
     ccitt_g4_encode, crc32, jbig2_file, jbig2_page, jpeg_decode, jpeg_encode, jpx_encode,
@@ -1195,4 +1198,301 @@ fn the_image_of_a_page_is_of_no_other_page() {
         .map(|index| document.page(index).expect("a page").images()[0].reference)
         .collect();
     assert!(references[0] == references[2] && references[0] != references[1]);
+}
+
+// ---- PDF/A ---------------------------------------------------------------------
+
+/// `rows` behind a TIFF's `Compression` 5 (TIFF 6.0 p.57), each byte a code of its
+/// own and the table cleared before a code is of more than nine bits.
+fn lzw(rows: &[u8]) -> Vec<u8> {
+    let codes = rows.chunks(200).flat_map(|run| {
+        let run = run.iter().map(|&byte| u32::from(byte));
+        [256].into_iter().chain(run)
+    });
+    let nine = |code: u32| (0..9).rev().map(move |bit| ((code >> bit) & 1) as u8);
+    let mut bits: Vec<u8> = codes.chain([257]).flat_map(nine).collect();
+    bits.resize(bits.len().next_multiple_of(8), 0);
+    let byte = |bits: &[u8]| bits.iter().fold(0, |held, bit| (held << 1) | bit);
+    bits.chunks(8).map(byte).collect()
+}
+
+fn profile(part: ArchivalPart, level: Option<ArchivalLevel>) -> ArchivalProfile {
+    ArchivalProfile {
+        part,
+        level,
+        destination_profile: tinker_pdf::SRGB_PROFILE.to_vec(),
+        destination_space: DeviceSpace::Rgb,
+        output_condition: "sRGB IEC 61966-2-1".to_owned(),
+        language: Some("en".to_owned()),
+    }
+}
+
+/// The image of each page of a document of pictures and the soft mask it has, by
+/// their samples.
+fn images_of(document: &Document) -> Vec<(ImageSamples, Option<ImageSamples>)> {
+    let samples = |image| document.image_samples(image).expect("its samples");
+    let pages = 0..document.page_count();
+    pages
+        .map(|index| {
+            let images = document.page(index).expect("a page").images();
+            assert_eq!(images.len(), 1, "page {index}");
+            let image = images[0].reference.expect("an XObject");
+            let mask = beside(document, image, b"SMask");
+            (samples(image), mask.map(samples))
+        })
+        .collect()
+}
+
+/// **A document of pictures is the PDF/A its profile says, whatever they were
+/// coded in**: the validator finds nothing of it under any part, no image of it is
+/// behind a filter or of a depth that the part has not, and every sample is the
+/// one that the same file has in a document of no profile. A picture that a part
+/// cannot have is refused by the clause, and nothing of its file is in the
+/// document.
+#[test]
+fn images_to_pdf_a_validate() {
+    let (width, height) = (29, 17);
+    let pixels = distinct_pixels(width, height);
+    let palette: Vec<u8> = (0..48).map(|at| (at * 5) as u8).collect();
+    let keyed = PngTransparency::Palette(vec![255, 0]);
+    let looked_up = PngTransparency::Palette(vec![0, 90, 255]);
+
+    // Three pages: a fax, colours behind LZW and what undoes them, and grey.
+    let source = CcittSource {
+        columns: 24,
+        rows: 7,
+        black_is_1: true,
+        stride: 3,
+        end_of_block: false,
+        data: ROWS.as_flattened(),
+    };
+    let fax = [ccitt_g4_encode(&source).expect("it encodes")];
+    let row = |row: &[u8]| {
+        let before = |at: usize| at.checked_sub(3).map_or(0, |at| row[at]);
+        let less = row.iter().enumerate();
+        let less = less.map(|(at, byte)| byte.wrapping_sub(before(at)));
+        less.collect::<Vec<u8>>()
+    };
+    let colours: Vec<u8> = pixels.chunks(width as usize * 3).flat_map(row).collect();
+    let colours = [lzw(&colours)];
+    let grey = [lzw(&pixels[..width as usize * height as usize])];
+    let (wide, high) = ([width], [height]);
+    let pages = tiff(&[
+        (
+            &[
+                (256, &[24]),
+                (257, &[7]),
+                (258, &[1]),
+                (259, &[4]),
+                (262, &[0]),
+                (277, &[1]),
+                (278, &[7]),
+            ],
+            &fax,
+        ),
+        (
+            &[
+                (256, &wide),
+                (257, &high),
+                (258, &[8, 8, 8]),
+                (259, &[5]),
+                (262, &[2]),
+                (274, &[6]),
+                (277, &[3]),
+                (278, &high),
+                (317, &[2]),
+            ],
+            &colours,
+        ),
+        (
+            &[
+                (256, &wide),
+                (257, &high),
+                (258, &[8]),
+                (259, &[5]),
+                (262, &[1]),
+                (277, &[1]),
+                (278, &high),
+            ],
+            &grey,
+        ),
+    ]);
+    let raster = Jbig2Raster {
+        width: 24,
+        height: 7,
+        stride: 3,
+        data: ROWS.as_flattened(),
+    };
+    let page = jbig2_page(&raster, Jbig2PageCoding::Generic).expect("it encodes");
+
+    // Each with what part 1 refuses it by.
+    let depth = ArchivalRefusal::SampleDepth { bits: 16 };
+    let opacity = ArchivalRefusal::Transparency { feature: "SMask" };
+    let palette = |transparency| Samples::of(3, 4).png(3, &palette, transparency, false);
+    let files: [(&str, Vec<u8>, Option<&ArchivalRefusal>); 12] = [
+        ("a PNG", rgb_png(width, height, &pixels), None),
+        ("a palette", palette(None), None),
+        ("a palette with a colour key", palette(Some(&keyed)), None),
+        (
+            "a palette with an alpha",
+            palette(Some(&looked_up)),
+            Some(&opacity),
+        ),
+        (
+            "a PNG with an alpha channel",
+            Samples::of(6, 8).png(6, &[], None, true),
+            Some(&opacity),
+        ),
+        (
+            "a PNG of sixteen bits",
+            Samples::of(2, 16).png(2, &[], None, false),
+            Some(&depth),
+        ),
+        (
+            "a JPEG",
+            jpeg(width, height, &pixels, JpegProcess::Progressive),
+            None,
+        ),
+        (
+            "a JPEG 2000 file",
+            jpeg_2000(width, height, &pixels, JpxContainer::Jp2),
+            None,
+        ),
+        (
+            "a JPEG 2000 codestream",
+            jpeg_2000(width, height, &pixels, JpxContainer::Codestream),
+            None,
+        ),
+        ("a TIFF of three pages", pages, None),
+        (
+            "a JBIG2 file",
+            jbig2_file(&page.stream, &page.globals).expect("it frames"),
+            None,
+        ),
+        (
+            "a bitmap",
+            bitmap((width, height), &pixels, (4000, 4000)),
+            None,
+        ),
+    ];
+    for (part, level, flavour) in [
+        (ArchivalPart::One, Some(ArchivalLevel::B), "PDF/A-1B"),
+        (ArchivalPart::Two, Some(ArchivalLevel::B), "PDF/A-2B"),
+        (ArchivalPart::Two, Some(ArchivalLevel::U), "PDF/A-2U"),
+        (ArchivalPart::Three, Some(ArchivalLevel::B), "PDF/A-3B"),
+        (ArchivalPart::Four, None, "PDF/A-4"),
+    ] {
+        let first = part == ArchivalPart::One;
+        let mut builder = DocumentBuilder::archival(profile(part, level));
+        let mut expected = Vec::new();
+        for (what, file, refusal) in &files {
+            let label = format!("{what}, {flavour}");
+            let opened = PictureFile::read(file).expect("it opens");
+            let added = builder.add_image_pages(&opened, &ImagePages::default());
+            if let Some(refusal) = refusal.filter(|_| first) {
+                let problem = ImagePagesProblem::Refused(refusal.clone());
+                let error = ImagePagesError {
+                    picture: 0,
+                    problem,
+                };
+                assert_eq!(added, Err(error), "{label}");
+                assert_eq!(builder.refusals().last(), Some(refusal), "{label}");
+                continue;
+            }
+            assert_eq!(added, Ok(opened.pictures()), "{label}");
+            let plain = images_of(&paged(&label, file, &ImagePages::default()));
+            expected.extend(plain.into_iter().map(|image| (label.clone(), image)));
+        }
+        assert_eq!(builder.refusals().len(), if first { 3 } else { 0 });
+
+        let bytes = builder.finish_archival().expect("its profile is met");
+        let document = authored(flavour, bytes);
+        let verdict = document.validate_pdfa();
+        assert!(verdict.findings.is_empty(), "{:?}", verdict.findings);
+        assert!(verdict.coverage.is_complete(), "{flavour}");
+        let claimed = verdict.flavour.map(|flavour| flavour.to_string());
+        assert_eq!(claimed.as_deref(), Some(flavour));
+
+        let images = images_of(&document);
+        assert_eq!(images.len(), expected.len(), "{flavour}");
+        for ((image, mask), (label, (plain, plain_mask))) in images.iter().zip(&expected) {
+            assert_eq!(mask.is_some(), plain_mask.is_some(), "{label}");
+            let masks = mask.iter().zip(plain_mask);
+            for (image, plain) in masks.chain([(image, plain)]) {
+                assert_eq!(
+                    (image.width, image.height, image.components),
+                    (plain.width, plain.height, plain.components),
+                    "{label}"
+                );
+                assert_eq!(image.bits_per_component, plain.bits_per_component);
+                assert_eq!(image.samples, plain.samples, "{label}");
+                assert_eq!(image.opacity, plain.opacity, "{label}");
+                // PDF 1.4, which part 1 is of, has neither.
+                let later = image.codec == SampleCodec::Jpx || image.bits_per_component > 8;
+                assert!(!(first && later), "{label}");
+            }
+        }
+    }
+
+    // The device that a document is for has the colours of its pictures.
+    let inks = [distinct_pixels(4, 4)];
+    let inks = tiff(&[(
+        &[
+            (256, &[4]),
+            (257, &[3]),
+            (258, &[8, 8, 8, 8]),
+            (259, &[1]),
+            (262, &[5]),
+            (277, &[4]),
+            (278, &[3]),
+        ],
+        &inks,
+    )]);
+    let photograph = jpeg(width, height, &pixels, JpegProcess::Baseline);
+    let print = ArchivalProfile {
+        destination_profile: pdfa_support::cmyk_like(),
+        destination_space: DeviceSpace::Cmyk,
+        output_condition: "Custom".to_owned(),
+        ..profile(ArchivalPart::Two, Some(ArchivalLevel::B))
+    };
+    let screen = profile(ArchivalPart::Two, Some(ArchivalLevel::B));
+    for (profile, held, refused, space) in [
+        (print, &inks, &photograph, DeviceSpace::Rgb),
+        (screen, &photograph, &inks, DeviceSpace::Cmyk),
+    ] {
+        let mut builder = DocumentBuilder::archival(profile);
+        let mut add = |file: &[u8]| {
+            let file = PictureFile::read(file).expect("it opens");
+            builder.add_image_pages(&file, &ImagePages::default())
+        };
+        assert_eq!(add(held), Ok(1));
+        let refusal = ArchivalRefusal::DeviceColour { space };
+        assert_eq!(
+            add(refused).map_err(|error| error.problem),
+            Err(ImagePagesProblem::Refused(refusal))
+        );
+        let bytes = builder.finish_archival().expect("its profile is met");
+        let document = authored("pictures for one device", bytes);
+        assert_eq!(document.page_count(), 1);
+    }
+
+    // Level A asks for what a picture shows, which no file says: its page is one
+    // that the caller tags.
+    let archive = profile(ArchivalPart::Two, Some(ArchivalLevel::A));
+    let mut builder = DocumentBuilder::archival(archive);
+    let picture = PictureFile::read(&photograph).and_then(|file| file.picture(0));
+    let picture = picture.expect("it reads");
+    assert!(builder.add_image(b"Im0", &picture.image()));
+    let size = (f64::from(width), f64::from(height));
+    builder.add_page(size.0, size.1, |page| {
+        let figure = Tag::new(b"Figure").alt("Every colour there is a name for");
+        page.tagged_with(&figure, |page| {
+            page.image(b"Im0", 0.0, 0.0, size.0, size.1);
+        });
+    });
+    let bytes = builder.finish_archival().expect("its profile is met");
+    let document = authored("a picture that is told of", bytes);
+    let claimed = document.validate_pdfa().flavour;
+    let claimed = claimed.map(|flavour| flavour.to_string());
+    assert_eq!(claimed.as_deref(), Some("PDF/A-2A"));
 }

@@ -126,6 +126,8 @@ pub(crate) struct Jp2Header {
     pub(crate) resolution: Option<crate::ImageResolution>,
     /// Whether every child was read, or is one that says nothing of the samples.
     pub(crate) plain: bool,
+    /// [`super::JpxHeader::said_once`].
+    pub(crate) said_once: bool,
 }
 
 /// `pclr` (I.5.3.4): a lookup table from one component's sample value to
@@ -312,7 +314,17 @@ fn jp2_header(body: &[u8], budget: &mut u32) -> Result<Jp2Header, Refusal> {
         return Err(Refusal::Structure("jp2h with no ihdr image header box"));
     }
     header.plain = seen_colr && !foreign;
+    header.said_once = said_once(body);
     Ok(header)
+}
+
+/// Whether a `jp2h` holds one `colr` (I.5.3.3) and no `bpcc` (I.5.3.2).
+fn said_once(body: &[u8]) -> bool {
+    // As many of its children as were read are read again.
+    let mut budget = MAX_BOXES;
+    let children = level(body, &mut budget).unwrap_or_default();
+    let of = |wanted: u32| children.iter().filter(|(kind, _)| *kind == wanted).count();
+    of(ty::COLOUR) == 1 && of(ty::BITS_PER_COMPONENT) == 0
 }
 
 /// `res ` (I.5.3.7): the resolution the picture is to be shown at, or where there

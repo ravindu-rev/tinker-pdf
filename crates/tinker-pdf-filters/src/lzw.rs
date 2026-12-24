@@ -175,9 +175,43 @@ pub(crate) fn lzw_bytes(
     tail: Tail,
     w: &mut Warnings,
 ) -> (Vec<u8>, bool) {
+    expand::<false>(input, limits, early_change, tail, w, &mut |_| {})
+}
+
+/// The most bytes that [`lzw_pieces`] holds before a string is added to them.
+const PIECE: usize = 1 << 16;
+
+/// What [`lzw_bytes`] returns, handed to `take` a piece at a time and never held
+/// whole, and whether it is complete.
+pub(crate) fn lzw_pieces(
+    input: &[u8],
+    limits: &Limits,
+    early_change: bool,
+    tail: Tail,
+    w: &mut Warnings,
+    take: &mut dyn FnMut(&[u8]),
+) -> bool {
+    let (rest, complete) = expand::<true>(input, limits, early_change, tail, w, take);
+    take(&rest);
+    complete
+}
+
+/// The strings of `input`'s codes, one after another. With `PIECES`, what there is
+/// of them goes to `take` whenever it is longer than [`PIECE`], and what is
+/// returned is the rest: a string is written from the table, never from the output.
+fn expand<const PIECES: bool>(
+    input: &[u8],
+    limits: &Limits,
+    early_change: bool,
+    tail: Tail,
+    w: &mut Warnings,
+    take: &mut dyn FnMut(&[u8]),
+) -> (Vec<u8>, bool) {
     let mut table = Table::new();
     let mut codes = Codes::new(input);
     let mut out = Vec::new();
+    // How much of the output `take` has had.
+    let mut taken = 0usize;
 
     // 7.4.4.2: with /EarlyChange 1 (the default) the code width grows one
     // code before the table would otherwise require it.
@@ -228,7 +262,7 @@ pub(crate) fn lzw_bytes(
         let len = usize::from(table.get(base).len) + usize::from(then.is_some());
         w.step_len(len);
         let start = out.len();
-        let n = len.min(limits.max_output.saturating_sub(start));
+        let n = len.min(limits.max_output.saturating_sub(taken + start));
         out.resize(start + n, 0);
         if let Some(room) = out.get_mut(start..) {
             table.place(base, then, room);
@@ -258,6 +292,12 @@ pub(crate) fn lzw_bytes(
             }
         }
         prev = Some((code, first));
+
+        if PIECES && out.len() > PIECE {
+            taken += out.len();
+            take(&out);
+            out.clear();
+        }
     }
 }
 
@@ -656,6 +696,42 @@ mod tests {
             &mut w,
         );
         (decoded, WRITES.with(std::cell::Cell::get))
+    }
+
+    /// **What is handed over in pieces is what is decoded whole**: the same bytes,
+    /// outcome, warnings and steps, with a ceiling inside the first piece, inside the
+    /// second and past them all, and no piece is longer than what is held and one
+    /// string.
+    #[test]
+    fn the_pieces_of_a_stream_are_the_stream() {
+        for clears in [true, false] {
+            let stream = pack_lzw(&random_codes(11, 200_000, clears), true, true);
+            let ceilings = [
+                (1 << 26, 3..=usize::MAX),
+                (PIECE + PIECE / 2, 2..=2),
+                (1000, 1..=1),
+            ];
+            for (cap, pieces_of_it) in ceilings {
+                let limits = Limits::new(cap);
+                let mut w = Warnings::default();
+                let whole = lzw_bytes(&stream, &limits, true, Tail::WhiteSpace, &mut w);
+                let whole = (whole, w.steps(), w.into_vec());
+
+                let (mut pieces, mut longest) = (Vec::new(), 0);
+                let mut count = 0;
+                let mut take = |piece: &[u8]| {
+                    longest = longest.max(piece.len());
+                    count += 1;
+                    pieces.extend_from_slice(piece);
+                };
+                let mut w = Warnings::default();
+                let complete =
+                    lzw_pieces(&stream, &limits, true, Tail::WhiteSpace, &mut w, &mut take);
+                assert!(pieces_of_it.contains(&count), "{count} under {cap}");
+                assert!(longest <= PIECE + MAX_ENTRIES, "{longest}");
+                assert_eq!(((pieces, complete), w.steps(), w.into_vec()), whole);
+            }
+        }
     }
 
     /// **The buffer reads a code wherever the input ends.** A stream whose

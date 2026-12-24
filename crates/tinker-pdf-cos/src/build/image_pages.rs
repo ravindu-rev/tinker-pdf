@@ -131,7 +131,8 @@ impl DocumentBuilder {
     /// picture over all of it, the way up it is shown.
     ///
     /// A picture is held as [`Picture::image`] has it, its own coded bytes where a
-    /// PDF filter reads them. The page has the resources that a page begun now has
+    /// PDF filter reads them, and in a document under an archival profile where the
+    /// part has that filter. The page has the resources that a page begun now has
     /// but for its images and its forms, of which it has the one it draws; and no
     /// page added after it has that one.
     ///
@@ -158,12 +159,13 @@ impl DocumentBuilder {
             if !(SIDE.contains(&width) && SIDE.contains(&height)) {
                 return Err(fault(ImagePagesProblem::PageSize { width, height }));
             }
-            if let Some(refusal) = self.image_refusal(&picture.image()) {
-                self.refuse(refusal.clone());
-                return Err(fault(ImagePagesProblem::Refused(refusal)));
-            }
-            let written = self.image_object(&picture.image());
-            let written = written.ok_or_else(|| refused(PictureError::Damaged))?;
+            let written = match self.image_object(&picture.image()) {
+                Ok(written) => written.ok_or_else(|| refused(PictureError::Damaged))?,
+                Err(refusal) => {
+                    self.refuse(refusal.clone());
+                    return Err(fault(ImagePagesProblem::Refused(refusal)));
+                }
+            };
             bytes = bytes.saturating_add(held(&written));
             if bytes > pages.most {
                 let most = pages.most;

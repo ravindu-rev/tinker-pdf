@@ -66,7 +66,8 @@ both `/EarlyChange` values. Its table keeps each code's prefix code, last
 byte and string length, so a code's string is written from its last byte to
 its first straight into room made for it at the output's end, each output
 byte written once, and codes come out of a 64-bit buffer refilled eight
-bytes at a time. ASCIIHexDecode (7.4.2), ASCII85Decode (7.4.3) and
+bytes at a time. `lzw_to_zlib` makes the zlib stream of the same bytes and holds a
+piece of 64 KiB of them at a time. ASCIIHexDecode (7.4.2), ASCII85Decode (7.4.3) and
 RunLengthDecode (7.4.5) round out the set, and the Table 10 predictors
 (7.4.4.4) implement `/Predictor 2` (TIFF horizontal) and the five PNG row
 filters. `apply_chain` runs a `/Filter` chain in order; an image codec
@@ -790,7 +791,9 @@ apart is refused by name (`Jbig2PagesError`).
 one component, or of three, into the four boxes a file has to have (T.800 I.2.2),
 as grey or as sRGB; one that no such file can say the colour of is `None`.
 `JpxHeader::plain` says of a file that it has one picture to show, where a JPX
-file (T.801 Annex M) may have more than a decode makes of it.
+file (T.801 Annex M) may have more than a decode makes of it, and
+`JpxHeader::said_once` that it says its colours in one `colr` box and the depth of
+its samples in its image header alone, which PDF/A asks of one.
 
 **What adjudicates them is third-party data in both directions.** A round trip
 through this crate's own decoder proves the two halves of one misunderstanding

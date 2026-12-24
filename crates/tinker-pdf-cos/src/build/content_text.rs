@@ -24,7 +24,7 @@ use crate::build_text::{
 };
 use crate::font::CharacterCollection;
 use crate::limits::MAX_DICT_ENTRIES;
-use crate::picture_file::{Picture, PictureFile};
+use crate::picture_file::{Picture, PictureError, PictureFile};
 
 /// The caller's files, by the names a text has for them.
 type Files<'a> = dyn FnMut(&str) -> Result<Vec<u8>, String> + 'a;
@@ -101,9 +101,16 @@ impl DocumentBuilder {
                 }
                 Directive::Image(_, file) if !images.contains_key(file.as_str()) => {
                     let image = image_of(file, files).map_err(|problem| (*at, problem))?;
-                    let refused = self.image_refusal(&image.image());
-                    images.insert(file.as_str(), image);
-                    refused
+                    match self.image_object(&image.image()) {
+                        Ok(Some(image)) => {
+                            images.insert(file.as_str(), image);
+                            None
+                        }
+                        Ok(None) => {
+                            return Err((*at, unread_image(file, &PictureError::Damaged)));
+                        }
+                        Err(refusal) => Some(refusal),
+                    }
                 }
                 _ => None,
             };
@@ -157,10 +164,10 @@ impl DocumentBuilder {
                             continue;
                         };
                         if let Some(image) = images.remove(file) {
-                            let image = self.embed_image(&image.image());
+                            let image = self.hold_image(image);
                             held_images.insert(*file, image);
                         }
-                        if let Some(Some(image)) = held_images.get(file) {
+                        if let Some(image) = held_images.get(file) {
                             // A form's name wins over an image's.
                             page.resources.forms.retain(|(name, _)| name != resource);
                             page.resources.images.push((resource.clone(), *image));
@@ -341,10 +348,14 @@ fn program_of(bytes: Vec<u8>, face: u32, glyphs: bool) -> Result<FontRead, Strin
 fn image_of(file: &str, files: &mut Files<'_>) -> Result<Picture, ContentTextProblem> {
     let bytes = file_of(file, files)?;
     let picture = PictureFile::read(&bytes).and_then(|held| held.picture(0));
-    picture.map_err(|error| ContentTextProblem::Image {
+    picture.map_err(|error| unread_image(file, &error))
+}
+
+fn unread_image(file: &str, error: &PictureError) -> ContentTextProblem {
+    ContentTextProblem::Image {
         file: file.to_owned(),
         reason: error.to_string(),
-    })
+    }
 }
 
 fn file_of(file: &str, files: &mut Files<'_>) -> Result<Vec<u8>, ContentTextProblem> {

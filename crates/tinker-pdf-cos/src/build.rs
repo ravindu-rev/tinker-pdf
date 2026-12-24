@@ -22,6 +22,7 @@ use crate::outline::OutlineStyle;
 use crate::text_string::encode_text_string;
 use crate::write::{rewrite, ObjectSet, StreamData, WriteOptions};
 
+mod archival_image;
 mod cjk;
 mod content_text;
 mod draw;
@@ -492,6 +493,7 @@ pub struct Jbig2Image<'a> {
 ///
 /// Its colour space is not a field: `/SMask` *is* `/DeviceGray`, and a mask in
 /// any other space is not a mask.
+#[derive(Clone, Copy)]
 pub struct SoftMask<'a> {
     /// Width in samples. Need not match the image's; a reader scales it.
     pub width: u32,
@@ -506,6 +508,7 @@ pub struct SoftMask<'a> {
 }
 
 /// An image whose bytes are already encoded — see [`ImageData::Compressed`].
+#[derive(Clone, Copy)]
 pub struct CompressedImage<'a> {
     /// Width in samples.
     pub width: u32,
@@ -6065,6 +6068,18 @@ pub enum ArchivalRefusal {
     /// requires an `/EmbeddedFiles` name tree (6.9-5) this writer does not
     /// keep. Part 3 admits them, and they are written.
     AssociatedFile,
+    /// An image of more than eight bits a sample in a part 1 document: its
+    /// `/BitsPerComponent` may be 1, 2, 4 or 8 (ISO 19005-1 6.2.4), PDF 1.4
+    /// having no other.
+    SampleDepth {
+        /// How many bits its samples are of.
+        bits: u8,
+    },
+    /// A JPEG 2000 image whose colours its own file alone can state, where the part
+    /// does not take the file: one that has to go in by its samples, which the file
+    /// says are luminance and colour differences (sYCC), say, and one of another
+    /// number of colours than one, three or four (ISO 19005-2 6.2.8.3).
+    ImageColour,
 }
 
 impl ArchivalRefusal {
@@ -6091,6 +6106,7 @@ impl ArchivalRefusal {
             ArchivalRefusal::UndescribedColorant { .. }
             | ArchivalRefusal::InconsistentSeparation { .. } => "6.2.4.4",
             ArchivalRefusal::AssociatedFile => "6.1.11",
+            ArchivalRefusal::SampleDepth { .. } | ArchivalRefusal::ImageColour => "6.2.4",
         }
     }
 }
@@ -6154,6 +6170,14 @@ impl core::fmt::Display for ArchivalRefusal {
             ArchivalRefusal::AssociatedFile => f.write_str(
                 "this part admits no embedded file this writer can vouch for, and an \
                  associated file is one",
+            ),
+            ArchivalRefusal::SampleDepth { bits } => write!(
+                f,
+                "part 1 admits no image of more than 8 bits a sample, and this is of {bits}"
+            ),
+            ArchivalRefusal::ImageColour => f.write_str(
+                "a JPEG 2000 image is in colours that its own file alone can state, and this \
+                 part does not take the file",
             ),
         }
     }
@@ -9623,39 +9647,35 @@ impl DocumentBuilder {
         self.resources.placing(resource, [x, y, w, h])
     }
 
-    /// What of the document's profile has it refuse `image`.
-    fn image_refusal(&self, image: &ImageData<'_>) -> Option<ArchivalRefusal> {
-        // ISO 19005-1 6.4: part 1 has no transparency, and a soft mask of the
-        // image's own (11.6.5.3) is some.
-        let masked = matches!(image, ImageData::Compressed(image) if image.soft_mask.is_some());
-        if masked && self.forbids_transparency() {
-            return Some(ArchivalRefusal::Transparency { feature: "SMask" });
-        }
-        // 6.2.3.3 again, on the other surface a device colour reaches a page
-        // through: an image's samples are values in a colour space just as an
-        // `rg` operator's operands are.
-        let space = image_device_space(image)?;
-        let admitted = DocumentBuilder::admits_device_space(self.profile.as_ref(), space);
-        (!admitted).then_some(ArchivalRefusal::DeviceColour { space })
-    }
-
     /// [`DocumentBuilder::add_image`]'s image, which no name stands for yet.
     fn embed_image(&mut self, image: &ImageData<'_>) -> Option<ObjRef> {
-        if let Some(refusal) = self.image_refusal(image) {
-            self.refuse(refusal);
-            return None;
-        }
         // Written before it has a number, which one that is refused would
         // leave with no object under it.
-        let written = self.image_object(image)?;
-        Some(self.hold_image(written))
+        match self.image_object(image) {
+            Ok(written) => written.map(|written| self.hold_image(written)),
+            Err(refusal) => {
+                self.refuse(refusal);
+                None
+            }
+        }
     }
 
     /// What `image` is in the file, or `None` where what it holds is not an image
     /// of the size it claims.
-    fn image_object(&self, image: &ImageData<'_>) -> Option<image::ImageXObject> {
+    ///
+    /// # Errors
+    ///
+    /// What of the document's profile has it refused.
+    fn image_object(
+        &self,
+        image: &ImageData<'_>,
+    ) -> Result<Option<image::ImageXObject>, ArchivalRefusal> {
         let registered = |space: ImageColorSpace<'_>| self.registered_space(space);
-        image::image_xobject(&self.names, image, &registered)
+        let write = |image: &ImageData<'_>| image::image_xobject(&self.names, image, &registered);
+        match &self.profile {
+            Some(profile) => archival_image::admitted(profile, image, write),
+            None => Ok(write(image)),
+        }
     }
 
     /// Gives an image, and what it refers to, a number each.
@@ -11467,12 +11487,6 @@ impl DocumentBuilder {
             .is_some_and(|profile| profile.part == ArchivalPart::One)
     }
 
-    /// Whether the destination profile admits `space`.
-    ///
-    /// The same reading the validator's 6.2.3.3 rule makes, and it has to be:
-    /// `DeviceGray` is admitted under any destination — a grey value is a
-    /// value on the neutral axis of whatever device the intent names — and
-    /// `DeviceRGB` and `DeviceCMYK` need their own kind.
     /// Whether ISO 19005-2 6.2.4.4's spot-colour rules bind this document:
     /// parts 2 to 4 share the clause, and part 1 has no counterpart.
     fn binds_spot_rules(&self) -> bool {
@@ -11481,6 +11495,12 @@ impl DocumentBuilder {
             .is_some_and(|profile| profile.part != ArchivalPart::One)
     }
 
+    /// Whether the destination profile admits `space`.
+    ///
+    /// The same reading the validator's 6.2.3.3 rule makes, and it has to be:
+    /// `DeviceGray` is admitted under any destination — a grey value is a
+    /// value on the neutral axis of whatever device the intent names — and
+    /// `DeviceRGB` and `DeviceCMYK` need their own kind.
     fn admits_device_space(profile: Option<&ArchivalProfile>, space: DeviceSpace) -> bool {
         let Some(profile) = profile else {
             return true;
@@ -11499,43 +11519,6 @@ fn win_ansi_char(code: u8) -> char {
     tinker_pdf_font::base_char(tinker_pdf_font::BaseEncoding::WinAnsi, code)
         .filter(|c| code <= b' ' || !c.is_control())
         .unwrap_or('\u{2022}')
-}
-
-/// The device colour space an image's samples are in, where it has one.
-///
-/// An `/Indexed` image's samples are indices and its *table* is in the base
-/// space, which is the space the page ends up painting in — so the base is
-/// what the archival rule is about, and 8.6.6.3 is why.
-fn image_device_space(image: &ImageData<'_>) -> Option<DeviceSpace> {
-    match image {
-        ImageData::Gray8 { .. } => Some(DeviceSpace::Gray),
-        ImageData::Rgb8 { .. } => Some(DeviceSpace::Rgb),
-        // A JPEG's colour space follows from its own component count, which
-        // `add_image` reads out of the SOF marker further down. Judged there
-        // would mean reading the marker twice; judged here would mean reading
-        // it before the call that owns it. It is left to the validator, and
-        // `super::STAGED`'s neighbour in the writer is this comment.
-        ImageData::Jpeg(_) => None,
-        ImageData::Jbig2(_) => Some(DeviceSpace::Gray),
-        // A JPEG 2000 image's colour is its codestream's, exactly as a JPEG's
-        // is its SOF marker's, and the dictionary names no space to judge.
-        ImageData::Compressed(image) if image.filter == Some(ImageFilter::Jpx) => None,
-        ImageData::Compressed(image) => match image.color_space {
-            ImageColorSpace::DeviceGray => Some(DeviceSpace::Gray),
-            ImageColorSpace::DeviceRgb => Some(DeviceSpace::Rgb),
-            ImageColorSpace::DeviceCmyk => Some(DeviceSpace::Cmyk),
-            ImageColorSpace::Indexed { base, .. } => Some(base),
-            // Not a device colour at all: an `/ICCBased` space says which
-            // device its values are for, which is exactly what 6.2.3.3 asks a
-            // device space to have an output intent for. Nothing to refuse.
-            ImageColorSpace::Icc { .. } => None,
-            // A tint space's alternate was judged when the space was
-            // registered, which is the one place its device colour is named.
-            ImageColorSpace::Tint { .. } => None,
-            // CIE-based: device-independent, so not 6.2.3.3's question.
-            ImageColorSpace::Cie { .. } | ImageColorSpace::Lab => None,
-        },
-    }
 }
 
 /// Escapes the five characters XML gives meaning to.

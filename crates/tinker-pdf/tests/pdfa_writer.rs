@@ -886,6 +886,8 @@ fn every_refusal_names_the_clause_it_refuses_under() {
         ArchivalRefusal::LanguageMissing,
         ArchivalRefusal::DestinationProfileMissing,
         ArchivalRefusal::OptionalContent,
+        ArchivalRefusal::SampleDepth { bits: 16 },
+        ArchivalRefusal::ImageColour,
         ArchivalRefusal::UndescribedColorant {
             colorant: b"Spot".to_vec(),
         },

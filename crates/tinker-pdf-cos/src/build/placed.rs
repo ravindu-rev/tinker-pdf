@@ -306,6 +306,15 @@ impl Judge<'_> {
         }
     }
 
+    /// ISO 19005-1 6.2.4: nor an image of more than eight bits a sample.
+    fn sampled(&mut self, bits: Option<i64>) {
+        let deep = bits.filter(|bits| *bits > 8);
+        if let Some(bits) = deep.filter(|_| self.profile.part == ArchivalPart::One) {
+            let bits = u8::try_from(bits).unwrap_or(u8::MAX);
+            self.refuse(ArchivalRefusal::SampleDepth { bits });
+        }
+    }
+
     /// A transparency group's own dictionary entry, `holder`'s `/Group`.
     fn group(&mut self, holder: &Dict, resources: &Dict, depth: u32) {
         let group = self.entry(holder, b"Group");
@@ -461,21 +470,31 @@ impl Judge<'_> {
         if self.entry(dict, b"SMask").as_stream().is_some() {
             self.transparency("SMask");
         }
+        self.sampled(self.entry(dict, b"BitsPerComponent").as_int());
         if let Some(space) = dict.get(self.source.intern(b"ColorSpace")) {
             self.space(space, resources, depth + 1);
         }
     }
 
-    /// The colour space an inline image's dictionary gives it (8.9.7).
+    /// The colour space an inline image's dictionary gives it (8.9.7), and how
+    /// deep it says that its samples are.
     fn inline_image(&mut self, image: &[u8], resources: &Dict, depth: u32) {
         let mut lexer = Lexer::new(image);
         let mut sink = WarningSink::new();
-        // Whether what comes next is the space, or in the array it is.
+        // Whether what comes next is the space, or in the array it is; and
+        // whether it is the depth.
         let mut space = false;
+        let mut depth_next = false;
         for _ in 0..image.len() {
             let token = lexer.next_token(&mut sink);
+            let is_depth = std::mem::take(&mut depth_next);
             match token.kind {
                 TokenKind::Eof => return,
+                TokenKind::Int(bits) if is_depth => self.sampled(Some(bits)),
+                TokenKind::Name(name) if name == b"BPC" || name == b"BitsPerComponent" => {
+                    depth_next = true;
+                    space = false;
+                }
                 TokenKind::Unknown => {
                     let from = usize::try_from(token.start).unwrap_or(usize::MAX);
                     if image
@@ -783,6 +802,35 @@ mod tests {
             ("/OC /L BDC f EMC", vec![ArchivalRefusal::OptionalContent]),
         ] {
             let source = page(content, resources, &objects);
+            assert_eq!(refused(ArchivalPart::One, &source), expected, "{content}");
+            assert_eq!(refused(ArchivalPart::Two, &source), [], "{content}");
+        }
+    }
+
+    /// An image of sixteen bits a sample, which PDF 1.5 brought, is none of part
+    /// 1's: as an object, in a form, and in the content.
+    #[test]
+    fn part_one_has_no_image_of_sixteen_bits() {
+        let image = |bits: u32| {
+            let space = "/Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray";
+            stream(&format!("{space} /BitsPerComponent {bits}"), "ab")
+        };
+        let form = stream(
+            "/Subtype /Form /BBox [0 0 1 1] /Resources << /XObject << /Im 5 0 R >> >>",
+            "/Im Do",
+        );
+        let resources = "/XObject << /Im 5 0 R /Fm 6 0 R >>";
+        for (content, bits) in [
+            ("/Im Do", 16),
+            ("/Fm Do", 16),
+            ("/Im Do", 8),
+            ("BI /W 1 /H 1 /CS /G /BPC 16 ID ab EI", 16),
+            ("BI /BitsPerComponent 16 /W 1 /H 1 /CS /G ID ab EI", 16),
+            ("BI /W 16 /H 1 /CS /G /BPC 8 ID abcdefghijklmnop EI", 8),
+        ] {
+            let source = page(content, resources, &[&image(bits), &form]);
+            let deep = vec![ArchivalRefusal::SampleDepth { bits: 16 }];
+            let expected = if bits > 8 { deep } else { Vec::new() };
             assert_eq!(refused(ArchivalPart::One, &source), expected, "{content}");
             assert_eq!(refused(ArchivalPart::Two, &source), [], "{content}");
         }

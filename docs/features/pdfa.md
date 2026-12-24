@@ -125,12 +125,31 @@ the document gains an output intent naming an embedded ICC profile, an XMP
 packet generated from the same table that wrote `/Info`, and the `/Lang` level
 A asks for — and the header version follows the part.
 
+**An image is written as its part has it.** It keeps its coded bytes where the
+part reads them. One behind `/LZWDecode`, which every part forbids, has the same
+rows behind `/FlateDecode` and the predictor they had, and so has its soft mask. A
+JPEG 2000 image is its file under parts 2 to 4, where that is a JP2 file which
+states its colour in one specification and one depth for all its components (ISO
+19005-2 6.2.8.3); from any other file, and always under part 1, whose PDF 1.4 has
+no `/JPXDecode`, it is its samples, deflated. What no other writing would mend is
+refused: more than eight bits a sample and a soft mask under part 1; a device
+colour that is not the destination profile's, which a JPEG's frame header and a
+JPEG 2000 file's colour specification say of them; and samples that would have to
+go in as a device's where that specification says they are luminance and colour
+differences.
+
+So a PDF/A is made of picture files of any format with `add_image_pages`
+([creation](creation.md), *Pages from pictures*). At level A a picture's page has
+to say what it shows, which no file does: the caller draws it, with
+`PageBuilder::tagged_with` and a `Figure` tag of that alternate text around
+`PageBuilder::image`.
+
 ## API
 
 ```rust
 use tinker_pdf::{
     ArchivalLevel, ArchivalPart, ArchivalProfile, DeviceSpace, Document,
-    DocumentBuilder, PdfACoverage,
+    DocumentBuilder, ImagePages, PdfACoverage, PictureFile,
 };
 
 // Reading.
@@ -156,6 +175,8 @@ let mut builder = DocumentBuilder::archival(ArchivalProfile {
     language: None,                        // required at level A
 });
 assert!(builder.add_embedded_font(b"F1", b"Face", &program));
+// A page for each picture of a file, a TIFF of scans for one.
+builder.add_image_pages(&PictureFile::read(&scans)?, &ImagePages::default())?;
 let bytes = builder.finish_archival()?;
 ```
 
@@ -185,13 +206,15 @@ parse; and the output intents' and the colour spaces' ICC profiles.
 | `add_base_font` / `add_named_font` under a profile | `ArchivalRefusal::UnembeddedFont` | ISO 19005 has no standard-14 exception: a file whose appearance depends on a face the reader happens to own is what the standard exists to prevent | 6.3.4 |
 | A transparent `/ExtGState`, a form `/Group` or an image's own soft mask under part 1 | `ArchivalRefusal::Transparency` | part 1 admits no transparency at all, so the alpha, the blend mode, the soft mask of either and the group are each refused | 6.4 |
 | A device colour the destination profile cannot reproduce | `ArchivalRefusal::DeviceColour` | `DeviceRGB` under a CMYK output intent is a colour nobody can reproduce; grey is admitted under any, being a value on the neutral axis | 6.2.3.3 |
+| An image of more than eight bits a sample, under part 1 | `ArchivalRefusal::SampleDepth` | its `/BitsPerComponent` is 1, 2, 4 or 8, PDF 1.4 having no other, and in fewer bits its samples would be others | 6.2.4 |
+| A JPEG 2000 image that is not taken as its file and whose file says that its samples are of no device, sYCC for one; and one of another number of colours than one, three or four | `ArchivalRefusal::ImageColour` | an image dictionary has no name for such samples, and as a device's they would be drawn in other colours | 6.2.4 |
 | An `/Info` entry other than `/ModDate`, under part 4 | `ArchivalRefusal::InfoEntry` | ISO 19005-4 leaves the document information dictionary one entry | 6.1.3 |
 | An `/Info` date this crate's own parser cannot read | `ArchivalRefusal::InfoEntry` | 6.7.3 requires the dictionary and the packet to agree, and a date nobody can parse has nothing to agree with | 6.7.3 |
 | A conformance level the part does not define, or none where the part requires one | `ArchivalRefusal::LevelNotInPart`, `LevelMissing` | part 4 is the only part where declaring no level is correct | 6.7.11 |
 | Level A with an untagged page or no natural language | `ArchivalRefusal::UntaggedPage`, `LanguageMissing` | level A *is* a tagged structure tree with a stated language; claiming it without one would be the claim this profile exists to make honest | 6.8.2, 6.8.4 |
 | A profile with no destination profile bytes | `ArchivalRefusal::DestinationProfileMissing` | the device a document is for is the caller's statement, with no default and no `Option`; `tinker_pdf::SRGB_PROFILE`, computed from IEC 61966-2-1 ([icc](../design/icc.md), RC-19), is the one to state for sRGB, and the ICC's own files stay out ([THIRDPARTY.md](../../THIRDPARTY.md), NG-03) | 6.2.2 |
 | `add_layer` under part 1 | `ArchivalRefusal::OptionalContent` | part 1 forbids `/OCProperties` outright; parts 2 to 4 admit layers, and the builder writes the `/Name` on the default configuration ISO 19005-2 6.9 asks of every configuration | 6.1.13 |
-| A placed page ([creation](creation.md)) that draws text in a font with no embedded program, in a device colour the destination profile cannot reproduce, or under part 1 with transparency or in a layer | `add_placed_page` returns `None`, nothing is registered, and each reason is the refusal the rows above give it | the page is read through every form, tile, glyph procedure and graphics state it draws with. What else its part asks of it, of its embedded fonts' metrics for one, is its own document's to meet: a page of a document that conforms does | 6.2.3, 6.3.4, 6.4, 6.1.13 |
+| A placed page ([creation](creation.md)) that draws text in a font with no embedded program, in a device colour the destination profile cannot reproduce, or under part 1 with transparency, in a layer or in an image of more than eight bits a sample | `add_placed_page` returns `None`, nothing is registered, and each reason is the refusal the rows above give it | the page is read through every form, tile, glyph procedure and graphics state it draws with. What else its part asks of it, of its embedded fonts' metrics for one, is its own document's to meet: a page of a document that conforms does | 6.2.3, 6.2.4, 6.3.4, 6.4, 6.1.13 |
 | A `/DeviceN` naming a spot colour its `/Colorants` does not describe, under parts 2 to 4 | `ArchivalRefusal::UndescribedColorant` | ISO 19005-2 6.2.4.4 asks an entry of every spot colour — every colorant but `/None` and DeviceCMYK's four process names — so a reader rendering one ink alone knows what it looks like | 6.2.4.4 (parts 2 to 4; part 1 has none) |
 | An associated file (`associate_file`, `Tag::associated_file`) under parts 1, 2 or 4 | `ArchivalRefusal::AssociatedFile` | part 1 forbids embedded files; part 2, and part 4 without level F, require the embedded file itself to conform (veraPDF's rules 6.8-5, 6.9-3), which nothing here checks of a caller's bytes; part 4 level F asks for an `/EmbeddedFiles` tree (6.9-5) this writer does not keep. Part 3 admits them, and they are written | 6.1.11 (part 3 admits them) |
 | A second `/Separation` of one colorant with another alternate or tint transform, under parts 2 to 4 | `ArchivalRefusal::InconsistentSeparation` | 6.2.4.4 makes every `/Separation` array of one name agree on both, compared as the objects written; the builder remembers each colorant's first spelling, since a page begun earlier still draws with it | 6.2.4.4 (parts 2 to 4) |

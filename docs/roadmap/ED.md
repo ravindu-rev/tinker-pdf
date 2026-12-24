@@ -330,18 +330,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-40.2 | build | Optional content put on annotations, images and existing content (its objects wrapped in marked content naming the group). | `crates/tinker-pdf-cos/src/edit/layers.rs`, `crates/tinker-pdf/tests/layer_authoring.rs` (new) | `layers_on_annotations_images_and_content`: each authored structure renders under each configuration as RC-14 decides. | ED-40.1, RC-14, ED-01.7, ED-01.17, ED-01.18 |
 | ED-40.3 | build | `tpdf layers`: list, add, set visibility and choose a configuration. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | CLI tests run each subcommand over `testdata/` fixtures to the facade's output. | ED-40.2 |
 
-## ED-41 — Images to PDF without re-encoding
-
-**Images to PDF without re-encoding**: JPEG, JPEG 2000, CCITT and JBIG2 passed through; PNG through Flate with predictors (16-bit, palette, alpha to soft mask); multi-page TIFF to pages; resolution to page size; EXIF orientation; PDF/A output
-
-**Exit criterion.** the image stream bytes equal the input's coded bytes; decoded samples equal the source's
-
-**Doc:** — · **Depends on:** FI-14
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-41.4 | build | PDF/A output for images to PDF, and a fingerprint of one converted document. | `crates/tinker-pdf-cos/src/build.rs`, `crates/tinker-pdf/tests/image_passthrough.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | `images_to_pdf_a_validate`: outputs pass the engine's PDF/A validation for the chosen part; the fingerprint holds on every K-07 target. | ED-41.2, ED-41.3, K-07 |
-
 ## ED-43 — HTML into a rectangle of an existing page
 
 **HTML into a rectangle of an existing page**, with scaling to fit, rotation, layer and opacity, a positions callback and overflow reporting; a DOM API to change the HTML before layout — create, find, insert, remove and clone elements and text, and set attributes

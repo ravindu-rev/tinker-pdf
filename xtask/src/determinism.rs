@@ -815,6 +815,13 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "a_trimmed_page_is_the_same_bytes_on_every_target",
     },
+    // ED-41.4: a fax, a photograph on its side, a drawing with an alpha channel and a
+    // JPEG 2000 codestream made a document of PDF/A-2B, its file and the pixels of its
+    // pages.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "archived_pictures_are_the_same_on_every_target",
+    },
 ];
 
 /// `cargo xtask determinism`: the roster against its files.

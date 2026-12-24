@@ -922,6 +922,21 @@ pub fn lzw_decode_counted(
     finish_counted(data, complete, predictor, limits, w)
 }
 
+/// What an LZWDecode stream holds, `limits` bytes of it at the most, as the zlib
+/// stream that FlateDecode reads it from. A piece of it is held at a time, however
+/// long it is, and what does not read ends it, as it ends [`lzw_decode`]'s.
+#[must_use]
+pub fn lzw_to_zlib(input: &[u8], limits: &Limits, early_change: bool) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut zlib = ZlibDeflater::new(DeflateLevel::Ratio);
+    let mut w = Warnings::default();
+    let mut take = |piece: &[u8]| zlib.write(piece, &mut out);
+    let tail = Tail::WhiteSpace;
+    lzw::lzw_pieces(input, limits, early_change, tail, &mut w, &mut take);
+    zlib.finish(&mut out);
+    out
+}
+
 /// ASCIIHexDecode (7.4.2).
 #[must_use]
 pub fn ascii_hex_decode(input: &[u8], limits: &Limits) -> Decoded {

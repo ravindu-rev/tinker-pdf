@@ -359,13 +359,13 @@ matrix that draws it turns it, its data being the file's all the same.
 The page has the document's resources as a page begun then has them, but for images
 and forms, of which it has the one it draws; and no page after it has that one. A
 page's sides are of 3 to 14 400 units (ISO 32000-1 C.2): a picture that would have
-one shorter or longer is refused, as is one a document does not hold, one the
-document's [archival profile](pdfa.md) does not admit, and one with which the images
-come to more than `ImagePages::most` bytes, 512 MiB unless it is said. An
-`ImagePagesError` says which picture and which `ImagePagesProblem`, and nothing of
-the file is then in the document. A page of another size, a picture placed on part
-of one, or one tagged with what it shows, is `begin_page`, `add_image`,
-`orient_image` and `PageBuilder::image`.
+one shorter or longer is refused, as is one a document does not hold, one that no
+way of writing an image makes the document's [archival profile](pdfa.md) admit, and
+one with which the images come to more than `ImagePages::most` bytes, 512 MiB unless
+it is said. An `ImagePagesError` says which picture and which `ImagePagesProblem`,
+and nothing of the file is then in the document. A page of another size, a picture
+placed on part of one, or one tagged with what it shows, is `begin_page`,
+`add_image`, `orient_image` and `PageBuilder::image`.
 
 **CIE-based spaces.** `add_cie_color_space(resource, &CieSpace)` registers a
 `/CalGray`, `/CalRGB` or `/Lab` array (ISO 32000-1 8.6.5.2–8.6.5.4) as an
