@@ -1090,11 +1090,13 @@ fn the_scripts_book_is_drawn_in_the_fallback_faces() {
     assert!(samples.len() > 150, "{} scripts", samples.len());
     for (code, sample) in &samples {
         let letters = sample.chars().count();
+        let name = String::from_utf8_lossy(code);
         assert!(
             (1..=inputs::SCRIPT_LETTERS).contains(&letters),
-            "{}: {letters} letters",
-            String::from_utf8_lossy(code)
+            "{name}: {letters} letters"
         );
+        let cjk = inputs::CJK_SCRIPTS.contains(code);
+        assert!(!cjk, "{name}: another group's faces draw it");
     }
     let doc = Document::open_with(inputs::scripts_book(), &OpenOptions::at_page(432.0, 648.0))
         .expect("the book opens");

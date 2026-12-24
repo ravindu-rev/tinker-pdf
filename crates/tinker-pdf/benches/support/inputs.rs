@@ -3076,11 +3076,18 @@ pub fn hyphenated_book(chapters: usize) -> Vec<u8> {
 /// How many of a script's letters its sample in [`scripts_book`] holds.
 pub const SCRIPT_LETTERS: usize = 16;
 
-/// A sample of every script a fallback face the build carries serves: the
-/// first [`SCRIPT_LETTERS`] letters of the script, in code point order, that
-/// one of the script groups' faces maps — of its characters but marks, for a
-/// script with no letter, SignWriting — each past U+00FF, where the standard
-/// 14's encoding draws none. By the scripts' ISO 15924 codes, in order.
+/// The scripts that `cjk-fonts`' faces draw and no other group's does, by their
+/// ISO 15924 codes (`docs/design/fallback-faces.md`, "The lookup").
+#[cfg(feature = "fallback-fonts")]
+pub const CJK_SCRIPTS: [[u8; 4]; 5] = [*b"Bopo", *b"Hang", *b"Hani", *b"Hira", *b"Kana"];
+
+/// A sample of every script the script groups' faces serve: the first
+/// [`SCRIPT_LETTERS`] letters of the script, in code point order, that one of
+/// them maps — of its characters but marks, for a script with no letter,
+/// SignWriting — each past U+00FF, where the standard 14's encoding draws
+/// none. By the scripts' ISO 15924 codes, in order. None is of the
+/// [`CJK_SCRIPTS`], a few of whose characters these faces map too: the lookup
+/// asks `cjk-fonts`' faces for those, and no other.
 #[cfg(feature = "fallback-fonts")]
 pub fn script_samples() -> Vec<([u8; 4], String)> {
     use std::collections::{BTreeMap, BTreeSet};
@@ -3097,7 +3104,8 @@ pub fn script_samples() -> Vec<([u8; 4], String)> {
         for (c, glyph) in face.char_map() {
             let of = script(c);
             let drawn = glyph != 0 && u32::from(c) > 0xFF && mark_category(c).is_none();
-            if !drawn || matches!(of, Script::Common | Script::Inherited | Script::Unknown) {
+            let none = matches!(of, Script::Common | Script::Inherited | Script::Unknown);
+            if !drawn || none || CJK_SCRIPTS.contains(&of.iso15924()) {
                 continue;
             }
             let letter = letter_case(c).is_some() || general_class(c) == Some(GeneralClass::Lo);
