@@ -75,9 +75,8 @@
 //!   operator selects either. A `d1` glyph's colours and an uncoloured tiling
 //!   cell's are ignored (9.6.5, 8.7.3.3), and a group's `/CS` and a soft
 //!   mask's `/BC` paint nothing.
-//! - **Counted as the standard reads them, where the engine does not.** A
-//!   Type 3 font's or a soft-mask group's own `/Resources`, which the
-//!   engine's scopes do not read.
+//! - **Read in the scope the standard gives them.** A Type 3 font's glyphs
+//!   and a soft mask's group select from their own `/Resources`.
 //! - **A Type 3 font is read whole**: every `/CharProcs` entry, not only the
 //!   codes the text shows.
 //! - **A default is an entry**, whatever its value; a `null` one is absent

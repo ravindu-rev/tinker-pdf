@@ -277,7 +277,7 @@ public enum WidgetDefect
 /// <summary>Which shape of output a save produces (7.5.6).</summary>
 public enum WriteMode
 {
-    /// <summary>Emit every object afresh, renumbering from one.</summary>
+    /// <summary>Emit every object afresh, each under the number it has.</summary>
     Rewrite = 0,
 
     /// <summary>

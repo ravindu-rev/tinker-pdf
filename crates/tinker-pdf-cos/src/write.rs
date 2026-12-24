@@ -78,7 +78,7 @@ use xref::{write_classic_xref, write_xref_stream, ClassicRow, Rows, FURTHEST_IN_
 /// How a document should be written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WriteMode {
-    /// Emit every object afresh, renumbering from one.
+    /// Emit every object afresh, each under the number it has.
     Rewrite,
     /// Append changed objects to the original bytes.
     Incremental,
@@ -740,11 +740,8 @@ pub(crate) fn rewrite_sealed(
         // A document with no catalog or no pages has no first page to put
         // first, and one with a page at two places no run of objects for
         // each; the ordinary layout is then the only honest one, rather than
-        // a file claiming /Linearized and not being.
-        //
-        // Encryption used to be a second reason to fall through here, and the
-        // caller was told nothing: they asked for both and got an encrypted
-        // file with an ordinary layout. `linearize` owns the cipher now.
+        // a file claiming /Linearized and not being. Encryption is no such
+        // reason: `linearize` seals what it lays out.
         if let Some(bytes) =
             crate::linearize::linearize_sealed(objects, trailer, options, names, sealing, passes)
         {

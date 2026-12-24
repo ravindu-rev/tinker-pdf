@@ -424,7 +424,7 @@ typedef enum TpdfPixelFormat {
 
 // Which shape of output a save produces (7.5.6).
 typedef enum TpdfWriteMode {
-  // Emit every object afresh, renumbering from one.
+  // Emit every object afresh, each under the number it has.
   TPDF_WRITE_MODE_REWRITE = 0,
   // Append changed objects to the original bytes, so the original survives
   // as a prefix and a signature over it still covers what it covered

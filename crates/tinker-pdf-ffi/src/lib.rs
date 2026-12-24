@@ -2158,7 +2158,7 @@ impl TpdfWidgetDefect {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TpdfWriteMode {
-    /// Emit every object afresh, renumbering from one.
+    /// Emit every object afresh, each under the number it has.
     Rewrite = 0,
     /// Append changed objects to the original bytes, so the original survives
     /// as a prefix and a signature over it still covers what it covered
