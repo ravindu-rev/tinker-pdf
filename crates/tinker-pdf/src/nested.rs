@@ -89,7 +89,6 @@ impl Nested {
 
     /// The streams `page` reaches that no page asked about before it reached so.
     pub(crate) fn reached(&mut self, editor: &DocumentEditor, page: ObjRef) -> Vec<Reached> {
-        let mut found = Vec::new();
         let mut todo = Vec::new();
         if let Some((holder, resources)) = self.resources_of(editor, page) {
             // One that is no object of its own is known by the node it is in.
@@ -107,6 +106,29 @@ impl Nested {
                 appearances(editor, annotation, &mut todo);
             }
         }
+        self.follow(editor, todo)
+    }
+
+    /// The streams that `from` reaches by the resources it brings, and it before them,
+    /// that nothing asked about before reached so.
+    pub(crate) fn reached_from(&mut self, editor: &DocumentEditor, from: Reached) -> Vec<Reached> {
+        let Reached {
+            way,
+            stream,
+            around,
+        } = from;
+        let met = Met {
+            role: Role::Content(way),
+            object: Object::Ref(stream),
+            around,
+        };
+        self.follow(editor, vec![met])
+    }
+
+    /// The streams among `todo`, and what they and the rest of it name, that were not
+    /// reached so before.
+    fn follow(&mut self, editor: &DocumentEditor, mut todo: Vec<Met>) -> Vec<Reached> {
+        let mut found = Vec::new();
         while let Some(Met {
             role,
             object,

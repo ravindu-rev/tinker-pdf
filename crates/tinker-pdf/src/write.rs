@@ -337,6 +337,20 @@ pub enum ContentPolicy {
     /// follows the operators themselves finds others ([`crate::page_objects`],
     /// [`crate::ModelOptions::unmerged_spans`]).
     Minify,
+    /// [`ContentPolicy::Minify`], and coordinates with fewer decimals besides: the points
+    /// of paths, where lines of text begin and what adjusts the places of glyphs, each
+    /// with as few as leave it within this many points on the page of where it was, the
+    /// corners of the pen that strokes a path among them. A hundredth is a hundredth of a
+    /// pixel at 72 dots an inch, and a twelfth of one at 600.
+    ///
+    /// Nothing else is rounded: not a matrix, a size, a spacing or a width, by which what
+    /// follows is scaled, nor a path that is dashed. A stream that several places draw is
+    /// held to the largest it is drawn at, and one whose size on the page is not known —
+    /// the cell of a pattern, an appearance, and what those may draw — keeps its numbers
+    /// ([`MinifiedStream::is_rounded`]).
+    ///
+    /// What is no positive number is no distance, and rounds nothing.
+    MinifyWithin(f64),
 }
 
 /// Options for [`save`].
@@ -778,15 +792,17 @@ pub fn save(editor: &mut DocumentEditor, options: &SaveOptions) -> Saved {
         }
     };
     // Content before what reads it: no pass after this one writes any.
+    let minify = |editor: &mut DocumentEditor, within: Option<f64>| {
+        let report = crate::minify::apply(editor, within, &options.write, work.as_ref());
+        match options.write.mode {
+            WriteMode::Rewrite => ContentOutcome::Minified(report),
+            WriteMode::Incremental => ContentOutcome::MinifiedButTheOriginalsRemain(report),
+        }
+    };
     let content = match options.content {
         ContentPolicy::Keep => ContentOutcome::Kept,
-        ContentPolicy::Minify => {
-            let report = crate::minify::apply(editor, &options.write, work.as_ref());
-            match options.write.mode {
-                WriteMode::Rewrite => ContentOutcome::Minified(report),
-                WriteMode::Incremental => ContentOutcome::MinifiedButTheOriginalsRemain(report),
-            }
-        }
+        ContentPolicy::Minify => minify(editor, None),
+        ContentPolicy::MinifyWithin(distance) => minify(editor, Some(distance)),
     };
     // Then the images: the font pass reads content streams, and nothing this
     // pass writes is one, so the order is free — and this way a later reader

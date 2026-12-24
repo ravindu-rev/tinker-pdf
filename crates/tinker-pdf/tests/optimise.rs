@@ -12,8 +12,9 @@
 //!
 //! The passes a preset is a bundle of are asked by themselves too: programs cut
 //! from one face are made one, whatever form they are embedded in, and content is
-//! written in fewer bytes. So is the one no preset asks for, which takes out the
-//! programs of the standard fonts.
+//! written in fewer bytes. So are the two no preset asks for: one takes out the
+//! programs of the standard fonts, the other rounds what content draws by a
+//! distance on the page.
 
 use std::collections::BTreeMap;
 
@@ -24,8 +25,8 @@ use tinker_pdf::write::{
 };
 use tinker_pdf::{
     BilevelCodec, Bitmap, ContinuousCodec, Document, FontEmbedding, FontPolicy, ImageCoding,
-    ImageMask, ImageOutcome, ImagePolicy, MeasuredAt, Page, PageImage, RenderOptions, Resampling,
-    SubsetOutcome, WriteMode, WriteOptions,
+    ImageMask, ImageOutcome, ImagePolicy, MeasuredAt, Page, PageImage, PathItem, PathSegment,
+    RenderOptions, Resampling, SubsetOutcome, VectorOptions, WriteMode, WriteOptions,
 };
 use tinker_pdf_cos::{CosDocument, Name, ObjRef};
 use tinker_pdf_font::{Type1CffRefusal, UnionRefusal};
@@ -1672,9 +1673,11 @@ fn minified_content_draws_the_same() {
             stream,
             before,
             after,
+            is_rounded,
         } in &report.minified
         {
             let label = format!("{name}, {stream:?}");
+            assert!(!is_rounded, "{label}: nobody asked for it");
             assert_eq!(stored(&had, *stream), *before, "{label}");
             assert_eq!(stored(&has, *stream), *after, "{label}");
             assert!(after < before, "{label}: {after} of {before}");
@@ -1846,4 +1849,253 @@ fn each_stream_of_content_is_minified_where_it_is() {
     assert_eq!(report.minified.len(), shorter.len());
     let after = rewritten("an update", input, saved.bytes);
     assert!(shown(&after) == before, "an update: what is drawn");
+}
+
+/// What a save asks for that rounds content by `distance` and does nothing else but
+/// `compress`.
+fn rounding(distance: f64, compress: bool) -> SaveOptions {
+    SaveOptions {
+        content: ContentPolicy::MinifyWithin(distance),
+        ..minifying(compress)
+    }
+}
+
+/// The paths of a page, those of its annotations too, with no point in them; and those
+/// points, where each path has its space and where each character is, in order.
+fn places(page: &Page) -> (Vec<PathItem>, Vec<(f64, f64)>) {
+    let mut places = Vec::new();
+    let mut take = |x: &mut f64, y: &mut f64| {
+        places.push((std::mem::take(x), std::mem::take(y)));
+    };
+    let options = VectorOptions {
+        annotations: true,
+        ..VectorOptions::default()
+    };
+    let mut items = page.vector_data(&options).items;
+    for item in &mut items {
+        for segment in &mut item.segments {
+            match segment {
+                PathSegment::MoveTo { x, y } | PathSegment::LineTo { x, y } => take(x, y),
+                PathSegment::CurveTo {
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    x3,
+                    y3,
+                } => {
+                    take(x1, y1);
+                    take(x2, y2);
+                    take(x3, y3);
+                }
+                PathSegment::Close => {}
+            }
+        }
+        let [_, _, _, _, x, y] = &mut item.ctm;
+        take(x, y);
+        (item.bbox, item.visible) = (None, None);
+    }
+    let text = page.text();
+    let lines = text.blocks().iter().flat_map(|block| &block.lines);
+    places.extend(lines.flat_map(|line| &line.chars).map(|char| char.origin));
+    (items, places)
+}
+
+/// Holds a page to what it was but for where its points are, each of which is within
+/// `distance` of its own, in the units of the page. How far the furthest is.
+#[track_caller]
+fn points_held(label: &str, was: &Page, is: &Page, distance: f64) -> f64 {
+    let (text, had) = (is.text().plain_text(), was.text().plain_text());
+    assert_eq!(text, had, "{label}: its text");
+    let ((had, was), (has, is)) = (places(was), places(is));
+    assert!(had == has, "{label}: its paths");
+    assert_eq!(was.len(), is.len(), "{label}: its points");
+    let far = was.iter().zip(&is).map(|(was, is)| {
+        let (x, y) = (was.0 - is.0, was.1 - is.1);
+        (x * x + y * y).sqrt()
+    });
+    let most = far.fold(0.0, f64::max);
+    assert!(most <= distance * (1.0 + 1e-9), "{label}: {most}");
+    most
+}
+
+/// **Content rounded by a distance draws every point within it of where it was**, in
+/// every document the tree commits, and so a pixel changes by no more than the edges that
+/// cross it may: each crosses the part of it that the distance is, and one more of the
+/// sixteen heights it is sampled at. That takes fewer bytes than the same without a
+/// distance, and in no stream more.
+#[test]
+fn minified_content_renders_within_tolerance() {
+    // Dots an inch, a point each. A stem of a letter that is no wider has both its edges
+    // in one.
+    const DPI: f64 = 72.0;
+    const EDGES: f64 = 2.0;
+    let mut fewer = [0; 2];
+    for name in committed() {
+        let source = Source::open(&name);
+        let exact = save(&mut source.doc.editor(), &minifying(true));
+        let report = exact.content.report().expect("the pass ran");
+        let exact: BTreeMap<ObjRef, usize> = report
+            .minified
+            .iter()
+            .map(|one| (one.stream, one.after))
+            .collect();
+        for (distance, fewer) in [0.01, 0.05].into_iter().zip(&mut fewer) {
+            let label = format!("{name}, within {distance}");
+            let saved = save(&mut source.doc.editor(), &rounding(distance, true));
+            let report = saved.content.report().expect("the pass ran").clone();
+            let after = source.written(&label, saved.bytes);
+            for one in &report.minified {
+                let exact = exact.get(&one.stream).unwrap_or(&one.before);
+                assert_eq!(stored(&after, one.stream), one.after, "{label}");
+                assert_eq!(one.is_rounded, one.after < *exact, "{label}: {one:?}");
+                assert!(one.after <= *exact, "{label}: {one:?} for {exact}");
+                *fewer += exact - one.after;
+            }
+            for page in 0..source.doc.page_count() {
+                let label = format!("{label}, page {page}");
+                let page = |document: &Document| document.page(page).expect("a page");
+                let (was, is) = (page(&source.doc), page(&after));
+                let most = points_held(&label, &was, &is, distance);
+                let options = RenderOptions::at_dpi(DPI);
+                let (was, is) = (was.render(&options), is.render(&options));
+                let levels = was.data.iter().zip(&is.data);
+                let levels = levels.map(|(was, is)| was.abs_diff(*is)).max();
+                let an_edge = 255.0 * (most + 1.0 / 16.0);
+                let levels = f64::from(levels.unwrap_or(0));
+                assert!(levels <= (EDGES * an_edge).ceil(), "{label}: {levels}");
+            }
+        }
+    }
+    let [least, most] = fewer;
+    assert!(0 < least && least < most, "{fewer:?}");
+}
+
+/// **A stream is rounded by how large it is drawn on the page, at the most**, by all that
+/// draws it: with the unit of the page, in the largest space of several, and through
+/// fonts and soft masks. One keeps its numbers whose size nothing says, and is minified
+/// all the same: what a cell or an appearance draws or may draw, what comes to other
+/// things for the pages it is the content of, and what sets a pen by a name it has from
+/// what draws it.
+#[test]
+fn a_stream_is_rounded_by_the_largest_it_is_drawn_at() {
+    let path = "1.23456  2.34567 m 9 9 l 0.50 3 l f";
+    let own = "/Path Do q 10 0 0 10 0 0 cm /Large Do Q /Large Do q .1 0 0 .1 0 0 cm /Small Do \
+               /Bare Do Q /Both Do /Pattern cs /Cell scn 9 9 9 9 re f /Drawn Do \
+               BT /Glyphs 10 Tf (A) Tj ET /Masked gs 1 1 5 5 re f ";
+    // The cell with what it brings, and the content of the form that is drawn large.
+    let document = |cell: &str, large: &str| {
+        let boxed = "/Type /XObject /Subtype /Form /BBox [0 0 99 99]";
+        let form = |entries: &str, content: &str| {
+            stream(&format!("{boxed} {entries}"), content.as_bytes())
+        };
+        pdf(&[
+            object("<< /Type /Catalog /Pages 2 0 R >>"),
+            object("<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] /MediaBox [0 0 99 99] >>"),
+            object(
+                "<< /Type /Page /Parent 2 0 R /Contents [5 0 R 7 0 R] /Resources << \
+                 /XObject << /Path 8 0 R /Large 9 0 R /Small 10 0 R /Bare 11 0 R /Both 12 0 R \
+                 /Drawn 13 0 R >> /Pattern << /Cell 14 0 R >> /Font << /Glyphs 15 0 R >> \
+                 /ExtGState << /Wide << /LW 9 >> \
+                 /Masked << /SMask << /S /Luminosity /G 17 0 R >> >> >> >> \
+                 /Annots [<< /Type /Annot /Subtype /Stamp /Rect [50 50 90 90] /F 4 \
+                 /AP << /N 18 0 R >> >>] >>",
+            ),
+            object("<< /Type /Page /Parent 2 0 R /Contents [6 0 R 7 0 R] /UserUnit 10 >>"),
+            stream("", own.as_bytes()),
+            stream("", path.as_bytes()),
+            stream("", path.as_bytes()),
+            form("", path),
+            form("/Resources << /XObject << /Again 9 0 R >> >>", large),
+            form("/Resources << >>", path),
+            form("", &format!("/Wide gs {path} S")),
+            form("", path),
+            form("", path),
+            stream(
+                &format!(
+                    "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 9 9] \
+                     /XStep 9 /YStep 9 {cell}"
+                ),
+                path.as_bytes(),
+            ),
+            object(
+                "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1000 1000] \
+                 /FontMatrix [0.001 0 0 0.001 0 0] /Encoding << /Differences [65 /a] >> \
+                 /FirstChar 65 /LastChar 65 /Widths [1000] /CharProcs << /a 16 0 R >> \
+                 /Resources << >> >>",
+            ),
+            stream("", format!("1000 0 d0 {path}").as_bytes()),
+            form("/Group << /S /Transparency /CS /DeviceGray >>", path),
+            form(
+                "/Resources << /XObject << /Drawn 13 0 R >> >>",
+                &format!("/Drawn Do {path}"),
+            ),
+        ])
+    };
+    let is = |x: f64, y: f64| format!("{x} {y} m\n9 9 l\n.5 3 l\nf");
+    let (as_it_was, at_one, at_ten) = (is(1.23456, 2.34567), is(1.23, 2.35), is(1.235, 2.346));
+    // Each stream, what it is drawn at, and what it comes to there.
+    let drawn = |cell: &str, large: &str| {
+        let input = document(cell, large);
+        let opened = Document::open(input.clone()).expect("the pages");
+        let saved = save(&mut opened.editor(), &rounding(0.01, false));
+        let report = saved.content.report().expect("the pass ran").clone();
+        let label = format!("{cell}, {large}");
+        let after = rewritten(&label, input, saved.bytes);
+        for (page, unit) in [(0, 1.0), (1, 10.0)] {
+            let page = |document: &Document| document.page(page).expect("a page");
+            points_held(&label, &page(&opened), &page(&after), 0.01 / unit);
+        }
+        let mut each = BTreeMap::new();
+        for one in &report.minified {
+            let content = after.cos().stream_decoded(one.stream).expect("content");
+            let content = String::from_utf8(content.to_vec()).expect("text");
+            each.insert(one.stream.num, (one.is_rounded, content));
+        }
+        each
+    };
+    let cell = "/Resources << /XObject << /Both 12 0 R >> >>";
+    let mut each = drawn(cell, path);
+    each.remove(&5);
+    let kept = |before: &str, after: &str| (false, format!("{before}{as_it_was}{after}"));
+    let rounded = |content: &str| (true, content.to_string());
+    let expected = BTreeMap::from([
+        (6, rounded(&at_ten)),
+        (7, kept("", "")),
+        (8, rounded(&at_one)),
+        (9, rounded(&at_ten)),
+        (10, rounded(&is(1.2, 2.3))),
+        (11, kept("/Wide gs\n", "\nS")),
+        (12, kept("", "")),
+        (13, kept("", "")),
+        (14, kept("", "")),
+        (16, rounded("1000 0 d0\n1 2 m\n9 9 l\n1 3 l\nf")),
+        (17, rounded(&at_one)),
+        (18, kept("/Drawn Do\n", "")),
+    ]);
+    assert_eq!(each, expected);
+
+    // A cell that brings no names may draw anything, and nothing says how large what
+    // draws itself is in the end.
+    for (cell, large) in [
+        ("", path),
+        (cell, "/Again Do 1.23456 2.34567 m 9 9 l 0.50 3 l f"),
+    ] {
+        for (stream, (is_rounded, content)) in drawn(cell, large) {
+            let is_content = matches!(stream, 5 | 6);
+            assert!(is_rounded == (stream == 6), "{cell}, {stream}: {content}");
+            assert!(
+                is_content || content.contains("1.23456 2.34567 m"),
+                "{content}"
+            );
+        }
+    }
+
+    // What is no distance rounds nothing.
+    let opened = Document::open(document(cell, path)).expect("the pages");
+    let exact = save(&mut opened.editor(), &minifying(false));
+    for distance in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        let saved = save(&mut opened.editor(), &rounding(distance, false));
+        assert!(saved.bytes == exact.bytes, "{distance}");
+    }
 }

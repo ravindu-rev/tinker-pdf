@@ -571,7 +571,9 @@ whether a colour was used before the next replaced it, whether a path is painted
 at all — is made by saying what stands now, asking for its `Place`, and taking
 that back if it comes to that. Places that adjoin are one (`Place::goes_on`), and go with
 the operation they lead up to (`Edits::remove_with`), so that a path that goes is one
-piece, however many operators make it.
+piece, however many operators make it. One that leans on what stands further on
+throughout is made beforehand: a filter is shown the whole stream before its first
+operation (`Filter::begins`).
 
 **What comes out** is a list of `Replacement`s, one for each run of adjoining
 operations something was said of. White space and comments go with the operation

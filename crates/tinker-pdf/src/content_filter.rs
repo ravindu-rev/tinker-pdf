@@ -53,7 +53,7 @@ use std::sync::Arc;
 
 use tinker_pdf_content::filter::{self, Edits, Filter, Operations};
 use tinker_pdf_content::splice::SpliceError;
-use tinker_pdf_content::{GraphicsState, Matrix, Operation};
+use tinker_pdf_content::{interpret, interpret_counted, Device, GraphicsState, Matrix, Operation};
 use tinker_pdf_cos::pages::{self as cos_pages, Contents};
 use tinker_pdf_cos::{CosDocument, Dict, Name, ObjRef, Object, OpenError, Resolve, StreamData};
 use tinker_pdf_crypto::sha2::sha256;
@@ -716,34 +716,64 @@ impl<'e> Pass<'e> {
         reads_state: bool,
         filter: &mut dyn Filter,
     ) -> Result<(ObjRef, Contents, PartsWritten), FilterError> {
-        let none = FilterError::NoSuchPage {
-            page: index,
-            pages: self.editor.page_count(),
-        };
-        let Some(page) = self.editor.page_ref(index) else {
-            return Err(none);
-        };
-        let streams = self.editor.page_contents(page);
-        let content = joined(streams, |stream| self.read(stream));
+        let page = self.page_at(index)?;
+        let content = self.content(page);
         // The parts that decode stand apart by the line feed that joins them.
         let begun = content.parts.iter().filter_map(|(_, span)| span.as_ref());
         let joints = begun.skip(1).map(|span| span.start).collect();
         let mut edits = Edits::in_parts(joints);
         if reads_state {
-            let view = self.view()?;
-            let work = self.work.clone();
-            let page = cos_pages::at_counted(&view, index, work.as_deref());
-            let reading = Reading::new(work.clone()).reporting_no_glyphs();
-            let names = page.map(|page| PageResources::new_in(&view, &page, None, reading));
-            let names = names.ok_or(none)?;
-            let (bytes, space) = (&content.bytes, Matrix::IDENTITY);
-            filter::run(bytes, space, &names, work.as_deref(), &mut edits, filter);
+            let names = self.names_on(index)?;
+            let (work, space) = (self.work.as_deref(), Matrix::IDENTITY);
+            filter::run(&content.bytes, space, &names, work, &mut edits, filter);
         } else {
             filter::read(Operations::new(&content.bytes), &mut edits, filter);
         }
         let replacements = edits.finish().map_err(refused)?;
         let parts = PartsWritten::of(&content, &replacements).map_err(refused)?;
         Ok((page, content, parts))
+    }
+
+    /// Has `device` told what the content of page `index` draws, as it stands, and what
+    /// the streams that it runs do.
+    pub(crate) fn run(&mut self, index: u32, device: &mut impl Device) -> Result<(), FilterError> {
+        let page = self.page_at(index)?;
+        let names = self.names_on(index)?;
+        let content = self.content(page).bytes;
+        let space = Matrix::IDENTITY;
+        match self.work.as_deref() {
+            Some(work) => interpret_counted(&content, space, device, &names, work),
+            None => interpret(&content, space, device, &names),
+        }
+        Ok(())
+    }
+
+    fn page_at(&self, index: u32) -> Result<ObjRef, FilterError> {
+        let page = self.editor.page_ref(index);
+        page.ok_or_else(|| self.no_page(index))
+    }
+
+    fn no_page(&self, page: u32) -> FilterError {
+        FilterError::NoSuchPage {
+            page,
+            pages: self.editor.page_count(),
+        }
+    }
+
+    /// The content of `page`: its streams joined, and where each stands.
+    fn content(&mut self, page: ObjRef) -> Contents {
+        let streams = self.editor.page_contents(page);
+        joined(streams, |stream| self.read(stream))
+    }
+
+    /// The names of page `index`, as the document has them before the pass writes
+    /// anything.
+    fn names_on(&mut self, index: u32) -> Result<PageResources, FilterError> {
+        let view = self.view()?;
+        let page = cos_pages::at_counted(&view, index, self.work.as_deref());
+        let reading = Reading::new(self.work.clone()).reporting_no_glyphs();
+        let names = page.map(|page| PageResources::new_in(&view, &page, None, reading));
+        names.ok_or_else(|| self.no_page(index))
     }
 
     /// Runs `filter` over a content stream that is no page's own — a form, the

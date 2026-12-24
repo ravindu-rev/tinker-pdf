@@ -811,6 +811,21 @@ closed by its painter; what sets the state to what it is goes, and so does what
 is set or saved for nothing ([the design](../design/optimisation.md), *Content*,
 has the rules, and [content and text](content-and-text.md) the filter).
 
+`ContentPolicy::MinifyWithin` does that and rounds coordinates besides, by a
+distance in points on the page: the points of paths, where lines of text begin
+and what adjusts the places of glyphs each have as few decimals as leave them
+within that distance of where they were, and the corners of the pen that strokes
+a path with them. Nothing drifts, and what abuts still does; the text of a page
+is the same, and a pixel changes by no more than the edges in it, each moved by
+so much, can change it (`minified_content_renders_within_tolerance`, over the
+same documents). A matrix, a size, a spacing, a width and a dashed path stay as
+they are. A stream that several places draw is held to the largest it is drawn
+at. One whose size a run of the pages does not tell, such as a tiling cell, an
+appearance and what those may draw, keeps its numbers
+(`a_stream_is_rounded_by_the_largest_it_is_drawn_at`), and so does one that
+rounding makes no smaller; `MinifiedStream::is_rounded` says which were rounded.
+No preset rounds, and what is no positive number rounds nothing.
+
 A stream is written anew only where the file then has fewer bytes of it: what
 the save's own coding leaves of the one, against what was stored under a filter,
 or against what the save would have left of the other. One that had a filter has

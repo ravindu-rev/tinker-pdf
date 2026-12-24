@@ -17,10 +17,12 @@ use crate::tokenizer::{Token, Tokenizer};
 
 mod parameters;
 mod path;
+mod rounding;
 mod text;
 
 use parameters::Parameters;
 use path::Path;
+pub use rounding::{Drawn, Rounding};
 use text::{Item, Text};
 
 /// What a [`Minifier`] is told of the fonts that text is shown in.
@@ -29,6 +31,10 @@ pub trait Codes {
     /// (9.7.6.2), so that what comes after it in one string is read as it is in a
     /// string of its own. `false` where that is not known.
     fn are_whole(&self, font: &[u8], shown: &[u8]) -> bool;
+
+    /// Whether the text shown in the font that the stream names `font` goes from the top
+    /// down (9.7.4.3); `None` where that is not known.
+    fn is_vertical(&self, font: &[u8]) -> Option<bool>;
 }
 
 /// Writes a content stream in fewer bytes.
@@ -56,6 +62,7 @@ pub trait Codes {
 /// ```
 pub struct Minifier<'c> {
     codes: Option<&'c dyn Codes>,
+    rounding: Option<Rounding>,
     /// Whether what the stream sets ends with it.
     is_nested: bool,
     colours: Colours,
@@ -94,6 +101,7 @@ impl<'c> Minifier<'c> {
     pub fn new(codes: Option<&'c dyn Codes>) -> Minifier<'c> {
         Minifier {
             codes,
+            rounding: None,
             is_nested: false,
             colours: Colours::default(),
             parameters: Parameters::default(),
@@ -112,6 +120,16 @@ impl<'c> Minifier<'c> {
         Minifier {
             is_nested: true,
             ..Minifier::new(codes)
+        }
+    }
+
+    /// The same, which has its coordinates rounded too, where it is handed the state
+    /// ([`crate::filter::run`]): a device is told of each within a distance of where it was.
+    #[must_use]
+    pub fn rounding(self, rounding: Rounding) -> Minifier<'c> {
+        Minifier {
+            rounding: Some(rounding),
+            ..self
         }
     }
 
@@ -344,17 +362,38 @@ impl<'c> Minifier<'c> {
 }
 
 impl Filter for Minifier<'_> {
+    fn begins(&mut self, content: &[u8], edits: &mut Edits) {
+        edits.tighten();
+        if let Some(rounding) = &mut self.rounding {
+            rounding.begins(content, edits);
+        }
+    }
+
     fn operation(
         &mut self,
         operation: &Operation<'_>,
-        _: Option<&GraphicsState>,
+        state: Option<&GraphicsState>,
         edits: &mut Edits,
     ) {
-        edits.tighten();
         let goes_on = edits.crosses_a_joint();
         if goes_on || edits.begins_a_part() || !operation.complete {
             self.forget(edits);
         }
+        let rounded = self.rounding.as_mut().zip(state);
+        let rounded = rounded.and_then(|(rounding, state)| {
+            if edits.begins_a_part() {
+                rounding.forget();
+            }
+            let is_kept = goes_on || !operation.complete;
+            rounding.rounded(operation, state, self.codes, is_kept)
+        });
+        let rounded = rounded.as_ref().map(|(operands, operator)| Operation {
+            span: operation.span.clone(),
+            operator: operator.unwrap_or(operation.operator),
+            operands,
+            ..*operation
+        });
+        let operation = rounded.as_ref().unwrap_or(operation);
         let operator = operation.operator;
         if operator.is_empty() {
             return self.ends(operation, edits);
@@ -385,7 +424,8 @@ impl Filter for Minifier<'_> {
             b"Tj" | b"TJ" | b"'" | b"\"" => self.shows(operation, edits),
             b"m" | b"l" | b"c" | b"v" | b"y" | b"h" | b"re" => {
                 self.text.part();
-                let change = self.path.constructs(operation, edits);
+                let is_rounded = self.rounding.is_some();
+                let change = self.path.constructs(operation, is_rounded, edits);
                 self.count(change);
             }
             b"S" | b"s" | b"f" | b"F" | b"f*" | b"B" | b"B*" | b"b" | b"b*" | b"n" => {

@@ -257,20 +257,45 @@ after something else. A stream several pages draw is written where it is if it c
 to one thing for all of them, and stays where the fonts they show its text in have it
 come to another.
 
-**Rounding is the caller's to ask for, as a distance on the page.** Then the
-coordinates of a path, where a line of text begins and what adjusts the
-places of its glyphs are written with as few decimals as leave every point
-within that distance of where it was, by the matrix in force. An error is
-carried on to the next place that is stated relative to it, so that none adds
-up along a line. Nothing else is rounded: a matrix, a colour, a size, a
-spacing or a width scales what follows, and no distance bounds what that does.
-What is drawn at several sizes is held to the largest; what is drawn at none
-that is known keeps its numbers. The tolerance is that distance, so that an
-edge crosses at most the part of a pixel that it is wide and one more of the
-sixteen heights a pixel is sampled at.
+**Rounding is the caller's to ask for, as a distance on the page**
+(`ContentPolicy::MinifyWithin`, in points). Then the coordinates of a path, where a
+line of text begins and what adjusts the places of its glyphs are written with as few
+decimals as leave every point within that distance of where it was, by the matrix in
+force and the page's `/UserUnit`. The tolerance is that distance, so that an edge
+crosses at most the part of a pixel that it is wide and one more of the sixteen
+heights a pixel is sampled at.
+
+- **A coordinate is written one way.** Each has half of the distance to itself, whatever
+  the other of its point does, so that it comes to one number wherever a path has it in
+  one space, and what abuts still does. Two points in a row that were apart stay so, and
+  a rectangle that has a side keeps one.
+- **No error adds to another.** What is stated relative to something, a side of a
+  rectangle, a move of the text line or an adjustment, is written relative to where that
+  is written. An adjustment that is less than what is left of the distance goes, and the
+  strings it stood between are one. A `Tm` that moves the line and does nothing else is a
+  `Td`, where that is shorter.
+- **A pen is not turned by more.** A side of a path that is stroked is turned by no more
+  than leaves the corners of the pen at its ends within the distance too, so that one
+  much shorter than the pen is wide keeps more decimals. What reaches further than those
+  goes further, the more the sharper it is: the tip of a mitre, and the outline of a
+  curve about a cusp.
+- **What no distance bounds stays.** A matrix, a colour, a size, a spacing or a width
+  scales what follows. How long the sides of a path are says where its dashes are, and
+  there errors do add up. A path that something else interrupts, or text outside a text
+  object (8.2), may be drawn in another space than it is stated in; a path that is
+  stroked and written across two parts of a page's content is known whole in neither; and
+  an adjustment in a font that cannot be read goes one of two ways.
+- **A stream is held to the largest it is drawn at**, which a run of the content of every
+  page says before anything is written: a form, the group of a soft mask or the procedure
+  of a glyph, at any remove, with the pen, the dashes and the stretch of text it begins
+  in. Where that is not known the numbers stay: in the cell of a tiling pattern, in an
+  appearance and in what either may draw; in a stream that sets a state by a name that
+  what draws it brings; and in all but the pages' own content, where a bound of the
+  interpreter ends the run early or a cell brings no resources and may so draw anything.
 
 A stream is written anew only where that is smaller as the file stores it, so
-that no preset makes one longer for a producer's better compressor.
+that no preset makes one longer for a producer's better compressor, and rounded only
+where that is smaller still.
 
 ### The order of the passes
 
@@ -309,9 +334,10 @@ holds the table to what a save makes (ruling 16).
    `minified_content_draws_the_same`: each committed document with its content
    minified draws the same bytes, smaller by the bytes the test counts; and over
    arbitrary content the device is told the same.
-   *b, rounding by a distance.* Exit: `minified_content_renders_within_tolerance`:
-   rounded, each draws each point within the distance asked for, and is smaller
-   again.
+   *b, rounding by a distance* (`minify/rounding.rs`). Exit:
+   `minified_content_renders_within_tolerance`: rounded, each draws every point within
+   the distance asked for and every pixel within what that has an edge do, with fewer
+   bytes in all and more in no stream.
 5. **ED-24.6, `tpdf optimise --preset`.** Exit: the command writes, over the
    `testdata/` fixtures and under every preset, the bytes the facade does;
    `optimise_savings.tsv` holds what each saves; and `determinism.rs` gains the
@@ -327,3 +353,4 @@ holds the table to what a save makes (ruling 16).
 | A program that is dropped was the only thing that said which glyph a code is | The encoding is written out, and a code no name is found for keeps the program |
 | Shorter content is read otherwise by another reader | Only spellings and operators ISO 32000 defines alike are exchanged, none that leans on an initial value or on what draws the stream |
 | Rounded content drifts along a line of text | The error is carried to the next number that is stated relative to it, and the distance is held for every point |
+| Rounded shapes no longer meet, or a wide line turns with a short side | A coordinate comes to one number wherever a path has it, and the corners of the pen are held as the points are |

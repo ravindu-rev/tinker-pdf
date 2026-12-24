@@ -117,7 +117,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-24.5b | build | Coordinates in minified content rounded by a distance on the page that the caller names. | `crates/tinker-pdf-content/src/minify/rounding.rs` (new), `crates/tinker-pdf/src/minify.rs`, `crates/tinker-pdf/tests/optimise.rs` | `minified_content_renders_within_tolerance`: fixtures minified by a distance render within the design's tolerance and are smaller by the bytes the test counts than minified without one. | ED-24.1 |
 | ED-24.6 | measure | `tpdf optimise --preset`, the savings on the committed fixtures recorded in the feature doc, and a fingerprint of one preset's output. | `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs`, `docs/features/writing.md`, `crates/tinker-pdf/tests/determinism.rs` | `tpdf optimise` runs every preset over `testdata/` fixtures; the feature doc quotes each preset's measured savings; the fingerprint holds on every K-07 target. | ED-24.2, ED-24.3, ED-24.4, ED-24.5b, K-07 |
 
 ## ED-25 — Image recompression remainder

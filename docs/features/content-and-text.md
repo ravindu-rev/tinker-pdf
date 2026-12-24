@@ -1365,6 +1365,13 @@ in the first, which `Codes` answers (`CMap::are_whole`, 9.7.6.2). What it asks o
 into one another (`Edits::tighten`), that one goes on where another ends
 (`write_on`), and whether the one at hand begins a part of the stream or goes on into
 the next, where it knows nothing of what came before.
+`minify/rounding.rs` has it round coordinates too, where a caller names a distance
+(`Minifier::rounding`) and the stream is run with its state: all that a device is told of
+is then within that distance on the page of where it was, over arbitrary streams
+(`what_is_drawn_stays_within_the_distance`), by how large the stream is drawn, which
+`Drawn` says. What it has to know before the first operator, which paths are stroked and
+whether any stands where none may, it reads as the stream is shown to it
+(`Filter::begins`).
 A rewriting that has nested streams come out longer than they are asks
 `NestedSpending` whether the interpreter would still run them all, by the budget it
 runs them under (`other_lengths_spend_what_they_would_be_found_to`).

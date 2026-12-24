@@ -35,6 +35,12 @@ use crate::tokenizer::{is_delimiter, Token, Tokenizer};
 /// stream's end, an [`Operation`] with no operator ([`Operation::operator`]),
 /// where something may be written after all the others.
 pub trait Filter {
+    /// `content` is about to be read, in the parts that `edits` has it in: for a filter
+    /// that has to know of a stream what stands further on in it.
+    fn begins(&mut self, content: &[u8], edits: &mut Edits) {
+        let _ = (content, edits);
+    }
+
     /// Says with `edits` what stands in the place of `operation`. Where it says
     /// nothing the operation stands as it is written.
     ///
@@ -51,6 +57,7 @@ pub trait Filter {
 /// Hands `filter` each of `operations`, none of them run: a filter that needs
 /// no graphics state pays for no more than the reading.
 pub fn read(mut operations: Operations<'_>, edits: &mut Edits, filter: &mut dyn Filter) {
+    filter.begins(operations.content, edits);
     while let Some(operation) = operations.next_operation() {
         edits.at(&operation);
         filter.operation(&operation, None, edits);
@@ -73,6 +80,7 @@ pub fn run<F: FontSource>(
     edits: &mut Edits,
     filter: &mut dyn Filter,
 ) {
+    filter.begins(content, edits);
     let mut device = Hearing { filter, edits };
     match work {
         Some(work) => interpret_counted(content, initial, &mut device, fonts, work),
@@ -408,9 +416,15 @@ impl Edits {
     /// another.
     #[must_use]
     pub fn crosses_a_joint(&self) -> bool {
-        let next = self.joints.partition_point(|joint| *joint <= self.here.own);
+        self.is_parted(&(self.here.own..self.here.span.end))
+    }
+
+    /// Whether what stands at `span` is of more than one part of the stream.
+    #[must_use]
+    pub fn is_parted(&self, span: &Range<usize>) -> bool {
+        let next = self.joints.partition_point(|joint| *joint <= span.start);
         let joint = self.joints.get(next);
-        joint.is_some_and(|joint| *joint < self.here.span.end)
+        joint.is_some_and(|joint| *joint < span.end)
     }
 
     /// Goes on to `operation`, which follows the one before it in the stream:

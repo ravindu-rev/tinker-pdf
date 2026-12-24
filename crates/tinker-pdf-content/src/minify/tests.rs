@@ -1,5 +1,7 @@
 //! What a device is told of a stream that was written shorter, and how short that is.
 
+mod rounding;
+
 use std::sync::Arc;
 
 use proptest::prelude::*;
@@ -95,10 +97,20 @@ impl Codes for Names {
     fn are_whole(&self, font: &[u8], shown: &[u8]) -> bool {
         font != b"T" || shown.len() % 2 == 0
     }
+    fn is_vertical(&self, _: &[u8]) -> Option<bool> {
+        Some(false)
+    }
 }
 
 /// `parts`, the streams of a page's content or one stream alone, each as it comes out.
 fn minified(parts: &[&[u8]], mut by: Minifier<'_>) -> Vec<Vec<u8>> {
+    made(parts, |content, edits| {
+        read(Operations::new(content), edits, &mut by);
+    })
+}
+
+/// `parts`, each with what `filter` says of them, joined.
+fn made(parts: &[&[u8]], filter: impl FnOnce(&[u8], &mut Edits)) -> Vec<Vec<u8>> {
     let content = parts.join(&b"\n"[..]);
     let mut spans = Vec::new();
     let mut begun = 0;
@@ -108,7 +120,7 @@ fn minified(parts: &[&[u8]], mut by: Minifier<'_>) -> Vec<Vec<u8>> {
     }
     let joints = spans.iter().skip(1).map(|span| span.start).collect();
     let mut edits = Edits::in_parts(joints);
-    read(Operations::new(&content), &mut edits, &mut by);
+    filter(&content, &mut edits);
     let mut own = vec![Vec::new(); parts.len()];
     for Replacement { span, mut with } in edits.finish().expect("not too large") {
         let holding = |place: usize| spans.partition_point(|part| part.end < place);
@@ -139,8 +151,13 @@ fn becomes(content: &str, shorter: &str) {
 fn told(content: &[u8]) -> Vec<Event> {
     let mut device = RecordingDevice::new();
     interpret(content, Matrix::IDENTITY, &mut device, &Names);
+    without_idle_saves(device.into_events())
+}
+
+/// `events`, but for what [`told`] says.
+fn without_idle_saves(events: Vec<Event>) -> Vec<Event> {
     let mut told = Vec::new();
-    for mut event in device.into_events() {
+    for mut event in events {
         if let Event::ClipPath { state, .. } = &mut event {
             *state = None;
         }

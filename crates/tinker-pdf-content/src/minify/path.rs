@@ -72,8 +72,9 @@ impl Sides {
     }
 
     /// The `re` that they are with an `h` after them, where that is shorter.
-    fn closed(self) -> Option<(Vec<u8>, Place)> {
+    fn closed(self, is_rounded: bool) -> Option<(Vec<u8>, Place)> {
         let (x, y) = self.from;
+        let extent = |from, to| extent(from, to, is_rounded);
         let sides = [extent(x, self.to.0)?, extent(y, self.to.1)?];
         let rectangle = spelled(&[x, y, sides[0], sides[1]], b"re");
         let is_shorter = self.count == 3 && rectangle.len() < self.cost + 1;
@@ -81,12 +82,17 @@ impl Sides {
     }
 }
 
-/// What is to be added to `from` for `to`, to the last bit and in the fewest
-/// decimals.
-fn extent(from: f64, to: f64) -> Option<f64> {
+/// What is to be added to `from` for `to`, in the fewest decimals: to the last bit, or
+/// where the two are rounded by as much as decimals that add up are off in their last
+/// bits.
+fn extent(from: f64, to: f64, is_rounded: bool) -> Option<f64> {
     let by = to - from;
+    let off = match is_rounded {
+        true => 2.0 * f64::EPSILON * (from.abs() + to.abs()),
+        false => 0.0,
+    };
     let mut tried = by_decimals(by).chain([by]);
-    tried.find(|by| from + by == to)
+    tried.find(|by| (from + by - to).abs() <= off)
 }
 
 impl Path {
@@ -117,8 +123,14 @@ impl Path {
         }
     }
 
-    /// Writes an operator that constructs the path (8.5.2.1). How many more stand.
-    pub(super) fn constructs(&mut self, operation: &Operation<'_>, edits: &mut Edits) -> isize {
+    /// Writes an operator that constructs the path (8.5.2.1), whose points may be rounded.
+    /// How many more stand.
+    pub(super) fn constructs(
+        &mut self,
+        operation: &Operation<'_>,
+        is_rounded: bool,
+        edits: &mut Edits,
+    ) -> isize {
         let operands = operation.operands;
         let sides = self.sides.take();
         self.closed = None;
@@ -144,7 +156,8 @@ impl Path {
             b"h" if operands.is_empty() => {
                 self.settle(true, edits);
                 self.current = self.start;
-                if let Some((rectangle, place)) = sides.and_then(Sides::closed) {
+                let rectangle = sides.and_then(|sides| sides.closed(is_rounded));
+                if let Some((rectangle, place)) = rectangle {
                     edits.take_back(place);
                     edits.write_with(|out| out.extend_from_slice(&rectangle));
                     // For the four operators there were.

@@ -319,6 +319,19 @@ impl Shared {
     }
 }
 
+/// The `/UserUnit` that `page`, a page's dictionary, states (Table 30): how many
+/// seventy-seconds of an inch a unit of its default user space is. `None` where it states
+/// none, or none that is a finite number above zero. It is the page's own: Table 30 has no
+/// node above it hand one down.
+pub fn user_unit(doc: &CosDocument, page: &Dict) -> Option<f64> {
+    // Looked up and not interned: a page that states one had its key interned as it was
+    // read, and the names of every other document keep the numbers they have without the
+    // question.
+    let key = doc.names_table().lookup(b"UserUnit")?;
+    let unit = doc.resolve_key(page, key).as_number()?;
+    (unit.is_finite() && unit > 0.0).then_some(unit)
+}
+
 impl Inherited {
     /// Overlays whatever `dict`, the node `node`, defines onto what it inherited, wherever
     /// that is: each of these, and each corner of a box, may be an object of its own
@@ -344,14 +357,7 @@ impl Inherited {
                 PageBoundary::ArtBox,
             ]
             .map(|boundary| rect(doc.intern(boundary.key()))),
-            // Looked up and not interned: a page that states one had its key
-            // interned as it was read, and the names of every other document
-            // keep the numbers they have without the question.
-            own_unit: doc
-                .names_table()
-                .lookup(b"UserUnit")
-                .and_then(|key| doc.resolve_key(dict, key).as_number())
-                .filter(|unit| unit.is_finite() && *unit > 0.0),
+            own_unit: user_unit(doc, dict),
         }
     }
 }

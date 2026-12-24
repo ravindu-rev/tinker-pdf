@@ -3,23 +3,29 @@
 //!
 //! Every stream of content that a page reaches goes through [`Minifier`], by the
 //! pass that every rewriting of content runs on ([`crate::content_filter`]), and is
-//! written anew where the file then has fewer bytes of it.
+//! written anew where the file then has fewer bytes of it. Where a caller names a
+//! distance on the page, coordinates are rounded by it first, as far as it is known how
+//! large the stream is drawn ([`Sizes`]).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use tinker_pdf_content::minify::{Codes, Minifier};
+use tinker_pdf_content::minify::{Codes, Drawn, Minifier, Rounding};
 use tinker_pdf_cos::write::StreamCoding;
 use tinker_pdf_cos::{
-    font as cos_font, Dict, DocumentEditor, Name, ObjRef, Object, Resolve, StreamData, WriteMode,
-    WriteOptions,
+    font as cos_font, pages, CosDocument, Dict, DocumentEditor, Name, ObjRef, Object, Resolve,
+    StreamData, WriteMode, WriteOptions,
 };
 
 use crate::content_filter::Pass;
 use crate::nested::Nested;
-use crate::page_objects::write::{is_drawn_too, named_streams};
+use crate::page_objects::write::{is_drawn_too, named_streams, PartsWritten};
 use crate::redact::plain_stream_dict;
 use crate::stats::Work;
+
+mod sizes;
+
+use sizes::Sizes;
 
 /// What a save did with the content of a document
 /// ([`crate::write::SaveOptions::content`]).
@@ -43,12 +49,19 @@ pub struct MinifiedStream {
     pub before: usize,
     /// How many it has now.
     pub after: usize,
+    /// Whether its coordinates were rounded
+    /// ([`MinifyWithin`](crate::write::ContentPolicy::MinifyWithin)): not where nothing
+    /// says how large the stream is drawn, nor where that takes no fewer bytes than it
+    /// does with every number as it was.
+    pub is_rounded: bool,
 }
 
 /// Writes in fewer bytes the content of every page and of every stream the pages
-/// name ([`Nested`]), each once and where it is, for a save that writes by `options`.
+/// name ([`Nested`]), each once and where it is, for a save that writes by `options`;
+/// its coordinates rounded by the distance `within`, where that is one.
 pub(crate) fn apply(
     editor: &mut DocumentEditor,
+    within: Option<f64>,
     options: &WriteOptions,
     work: Option<&Arc<Work>>,
 ) -> ContentReport {
@@ -57,10 +70,15 @@ pub(crate) fn apply(
         // An update is written with no extension's.
         WriteMode::Incremental => StreamCoding::Flate,
     };
+    let mut pass = Pass::counting(editor, work.cloned());
+    let within = within.filter(|within| *within > 0.0 && within.is_finite());
+    // Before anything is written.
+    let rounding = within.and_then(|within| Some((within, Sizes::of(&mut pass)?)));
     let mut minifying = Minifying {
-        pass: Pass::counting(editor, work.cloned()),
+        pass,
         coding: options.compress.then_some(coding),
         fonts: HashMap::new(),
+        rounding,
         report: ContentReport::default(),
     };
     let named = named_streams(minifying.pass.editor());
@@ -76,6 +94,9 @@ struct Minifying<'e> {
     coding: Option<StreamCoding>,
     /// The fonts met that are objects of their own, by number.
     fonts: HashMap<u32, Option<Font>>,
+    /// How far on the page a coordinate may go, and how large each stream is drawn
+    /// there; where the caller names a distance.
+    rounding: Option<(f64, Sizes)>,
     report: ContentReport,
 }
 
@@ -90,13 +111,26 @@ impl Codes for Named {
         let font = self.0.get(font);
         font.is_some_and(|font| font.as_ref().is_none_or(|font| font.are_whole(shown)))
     }
+
+    fn is_vertical(&self, font: &[u8]) -> Option<bool> {
+        let font = self.0.get(font)?.as_ref();
+        Some(font.is_some_and(|font| font.is_vertical()))
+    }
 }
 
-/// What a stream that several pages draw comes to.
+/// What a stream comes to, each `None` where that is what it was.
+#[derive(Clone, Default)]
+struct Made {
+    /// With every number as it was.
+    exact: Option<Vec<u8>>,
+    /// With its coordinates rounded, where they are.
+    rounded: Option<Vec<u8>>,
+}
+
+/// What a stream that several pages draw comes to: only what it does for all of them.
 struct Shared {
     stream: ObjRef,
-    /// `None` where it stays as it was, for one of them or for all.
-    data: Option<Vec<u8>>,
+    made: Made,
 }
 
 impl Minifying<'_> {
@@ -112,32 +146,49 @@ impl Minifying<'_> {
                 continue;
             };
             let codes = self.codes(self.pass.editor().page_resources(page));
-            let by = &mut Minifier::new(codes.as_ref().map(|codes| codes as &dyn Codes));
-            // A page that is refused stays whole.
-            let mut parts = match self.pass.filtered(index, false, by) {
-                Ok((_, _, parts)) => parts,
-                Err(_) => Default::default(),
+            let codes = codes.as_ref().map(|codes| codes as &dyn Codes);
+            let mut exact = self.written(index, false, Minifier::new(codes));
+            let mut rounded = match self.rounding_on(page) {
+                Some(by) => self.written(index, true, Minifier::new(codes).rounding(by)),
+                None => PartsWritten::default(),
             };
             let streams = self.pass.editor().page_contents(page);
             for (place, stream) in streams.into_iter().enumerate() {
-                let data = parts.take(place);
+                let made = Made {
+                    exact: exact.take(place),
+                    rounded: rounded.take(place),
+                };
                 if named.get(&stream.num) == Some(&1) {
-                    self.put_content(stream, data);
+                    self.put_content(stream, made);
                     continue;
                 }
                 let known = shared.entry(stream.num).or_insert_with(|| Shared {
                     stream,
-                    data: data.clone(),
+                    made: made.clone(),
                 });
                 // Another page may have it end what a stream before it began, or name
                 // another font by the same name.
-                if known.data != data {
-                    known.data = None;
-                }
+                known
+                    .made
+                    .exact
+                    .take_if(|known| made.exact.as_ref() != Some(known));
+                known
+                    .made
+                    .rounded
+                    .take_if(|known| made.rounded.as_ref() != Some(known));
             }
         }
-        for Shared { stream, data } in shared.into_values() {
-            self.put_content(stream, data);
+        for Shared { stream, made } in shared.into_values() {
+            self.put_content(stream, made);
+        }
+    }
+
+    /// What the streams of page `index` come to by `by`, which `reads_state`. A page that
+    /// is refused stays whole.
+    fn written(&mut self, index: u32, reads_state: bool, mut by: Minifier<'_>) -> PartsWritten {
+        match self.pass.filtered(index, reads_state, &mut by) {
+            Ok((_, _, parts)) => parts,
+            Err(_) => PartsWritten::default(),
         }
     }
 
@@ -155,12 +206,33 @@ impl Minifying<'_> {
                 }
                 let codes = self.codes(self.pass.brings(stream).as_deref().cloned());
                 let codes = codes.as_ref().map(|codes| codes as &dyn Codes);
-                let made = self
-                    .pass
-                    .filtered_stream(stream, false, &mut Minifier::nested(codes));
-                self.put(stream, made.unwrap_or_default());
+                let mut by = Minifier::nested(codes);
+                let exact = self.pass.filtered_stream(stream, false, &mut by);
+                let rounded = self.rounding_of(stream).map(|by| {
+                    let mut by = Minifier::nested(codes).rounding(by);
+                    self.pass.filtered_stream(stream, true, &mut by)
+                });
+                let made = Made {
+                    exact: exact.unwrap_or_default(),
+                    rounded: rounded.and_then(Result::unwrap_or_default),
+                };
+                self.put(stream, made);
             }
         }
+    }
+
+    /// How the content of `page` is rounded.
+    fn rounding_on(&mut self, page: ObjRef) -> Option<Rounding> {
+        let (within, _) = self.rounding.as_ref()?;
+        let view = self.pass.view().ok()?;
+        let unit = unit_of(&view, page);
+        Some(Rounding::new(*within, Drawn::on_a_page(unit)))
+    }
+
+    /// How `stream` is, which is no page's own; `None` where its numbers stay.
+    fn rounding_of(&self, stream: ObjRef) -> Option<Rounding> {
+        let (within, sizes) = self.rounding.as_ref()?;
+        Some(Rounding::new(*within, sizes.get(stream)?))
     }
 
     /// The fonts of `resources`, for a minifier to ask.
@@ -184,40 +256,38 @@ impl Minifying<'_> {
     }
 
     /// [`Minifying::put`] for a stream that is the content of a page.
-    fn put_content(&mut self, stream: ObjRef, data: Option<Vec<u8>>) {
+    fn put_content(&mut self, stream: ObjRef, made: Made) {
         // One that says it is something else besides may be read as that.
-        let data = data.filter(|_| !is_drawn_too(self.pass.editor(), stream));
-        self.put(stream, data);
+        match is_drawn_too(self.pass.editor(), stream) {
+            true => self.report.kept.push(stream),
+            false => self.put(stream, made),
+        }
     }
 
-    /// Has `data` stand for what `stream` holds, where the file then has fewer bytes.
-    fn put(&mut self, stream: ObjRef, data: Option<Vec<u8>>) {
-        let data = data.filter(|_| self.pass.has_read_whole(stream));
+    /// Has what was `made` of `stream` stand for what it holds, where the file then has
+    /// fewer bytes.
+    fn put(&mut self, stream: ObjRef, made: Made) {
+        let made = self.pass.has_read_whole(stream).then_some(made);
         let editor = self.pass.editor();
-        let made = data.and_then(|data| in_fewer_bytes(editor, stream, data, self.coding));
-        match made {
-            Some((made, before, after)) => {
-                self.pass.editor_mut().put_stream_stated(stream, made);
-                self.report.minified.push(MinifiedStream {
-                    stream,
-                    before,
-                    after,
-                });
+        match made.and_then(|made| in_fewer_bytes(editor, stream, made, self.coding)) {
+            Some((data, minified)) => {
+                self.pass.editor_mut().put_stream_stated(stream, data);
+                self.report.minified.push(minified);
             }
             None => self.report.kept.push(stream),
         }
     }
 }
 
-/// The stream that has `data` in the place of what `stream` holds, for a save that
-/// compresses with `coding`; how many bytes the file would have of the one, and of the
-/// other. `None` where that is no fewer.
+/// The stream that has what was `made` in the place of what `stream` holds, for a save
+/// that compresses with `coding`, and how many bytes the file has of it. `None` where that
+/// is no fewer than it would have of the stream as it is.
 fn in_fewer_bytes(
     editor: &DocumentEditor,
     stream: ObjRef,
-    data: Vec<u8>,
+    made: Made,
     coding: Option<StreamCoding>,
-) -> Option<(StreamData, usize, usize)> {
+) -> Option<(StreamData, MinifiedStream)> {
     let object = editor.get(stream)?;
     let dict = object.as_dict()?;
     let was_coded = dict.contains_key(Name::FILTER);
@@ -226,6 +296,17 @@ fn in_fewer_bytes(
         let (coded, _) = coding.code(data);
         (coded.len() < data.len()).then_some(coded)
     };
+    // One that was coded is so again in a save that compresses nothing.
+    let anew = coding.or(was_coded.then_some(StreamCoding::Flate));
+    let each = [(made.exact, false), (made.rounded, true)].into_iter();
+    let each = each.filter_map(|(data, is_rounded)| {
+        let data = data?;
+        let made = anew.and_then(|coding| coded(&data, coding));
+        let after = made.as_ref().unwrap_or(&data).len();
+        Some((after, is_rounded, data, made))
+    });
+    // Of two that are as long the one whose numbers are as they were.
+    let (after, is_rounded, data, made) = each.min_by_key(|(after, ..)| *after)?;
     let before = match coding {
         Some(coding) if !was_coded => {
             let was = editor.stream_bytes(stream)?;
@@ -233,15 +314,11 @@ fn in_fewer_bytes(
         }
         _ => editor.stored_len(stream)?,
     };
-    // One that was coded is so again in a save that compresses nothing.
-    let coding = coding.or(was_coded.then_some(StreamCoding::Flate));
-    let made = coding.and_then(|coding| coded(&data, coding));
-    let after = made.as_ref().unwrap_or(&data).len();
     if after >= before {
         return None;
     }
     let mut dict = plain_stream_dict(editor, dict);
-    let data = match (coding, made) {
+    let data = match (anew, made) {
         (Some(StreamCoding::Flate), Some(made)) => {
             dict.insert(Name::FILTER, Object::Name(editor.intern(b"FlateDecode")));
             made
@@ -249,7 +326,22 @@ fn in_fewer_bytes(
         // An extension's is the writer's to declare, which codes it as this did.
         _ => data,
     };
-    Some((StreamData { dict, data }, before, after))
+    let minified = MinifiedStream {
+        stream,
+        before,
+        after,
+        is_rounded,
+    };
+    Some((StreamData { dict, data }, minified))
+}
+
+/// How many points a unit of `page` is ([`crate::Page::user_unit`]), 1 where it states
+/// none.
+fn unit_of(view: &CosDocument, page: ObjRef) -> f64 {
+    let page = view.get(page).ok();
+    let page = page.as_deref().and_then(Object::as_dict);
+    page.and_then(|page| pages::user_unit(view, page))
+        .unwrap_or(1.0)
 }
 
 /// The font that `value` is, where it is one.
