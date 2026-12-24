@@ -272,6 +272,41 @@ pub fn symbol_cmap(codes: &BTreeMap<u8, u16>) -> Vec<u8> {
 /// follow it, and the glyph of the first.
 type Run = (u32, u32, u16);
 
+/// The runs that `codes` are.
+fn runs_of(codes: &BTreeMap<u32, u16>) -> Vec<Run> {
+    let mut runs: Vec<Run> = Vec::new();
+    for (&code, &glyph) in codes {
+        match runs.last_mut() {
+            Some((first, more, of))
+                if code == *first + *more + 1 && u32::from(glyph) == u32::from(*of) + *more + 1 =>
+            {
+                *more += 1;
+            }
+            _ => runs.push((code, 0, glyph)),
+        }
+    }
+    runs
+}
+
+/// A `cmap` of the characters `codes` are and the glyphs they find: platform 3
+/// encoding 1 for those of the basic plane, in segments, and encoding 10 for all
+/// of them, in groups, where some are past it or are more than segments can say.
+/// `None` for more than those can.
+pub(crate) fn character_map(codes: &BTreeMap<u32, u16>) -> Option<Vec<u8>> {
+    let past = codes.range(0x1_0000..).next().is_some();
+    let plane: BTreeMap<u32, u16> = codes.range(..0x1_0000).map(|(c, g)| (*c, *g)).collect();
+    let segments = format_4(&runs_of(&plane));
+    let mut subtables = Vec::new();
+    let groups = past || segments.is_none();
+    if let Some(segments) = segments {
+        subtables.push((3, 1, segments));
+    }
+    if groups {
+        subtables.push((3, 10, format_12(&runs_of(codes))?));
+    }
+    Some(cmap_table(&subtables))
+}
+
 /// A `cmap` of `subtables`, each of the platform and the encoding it is given
 /// with, in the order of those.
 fn cmap_table(subtables: &[(u16, u16, Vec<u8>)]) -> Vec<u8> {

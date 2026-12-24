@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
     assemble, be16, close_over_components, cmap_table, component_records, format_12, format_4,
-    format_6, glyph_range, Run, KEEP, TAG_GLYF, TAG_HEAD, TAG_LOCA,
+    format_6, glyph_range, runs_of, KEEP, TAG_GLYF, TAG_HEAD, TAG_LOCA,
 };
 use crate::sfnt::Sfnt;
 use crate::unite::{Part, UnionRefusal};
@@ -477,19 +477,7 @@ impl<'a> Numbers<'a> {
 fn written(codes: &Codes) -> Option<Vec<u8>> {
     let mut subtables = Vec::new();
     for (&(platform, encoding), codes) in codes {
-        // The codes that follow one another and whose glyphs do.
-        let mut runs: Vec<Run> = Vec::new();
-        for (&code, &glyph) in codes {
-            match runs.last_mut() {
-                Some((first, more, of))
-                    if code == *first + *more + 1
-                        && u32::from(glyph) == u32::from(*of) + *more + 1 =>
-                {
-                    *more += 1;
-                }
-                _ => runs.push((code, 0, glyph)),
-            }
-        }
+        let runs = runs_of(codes);
         let is_past = runs
             .last()
             .is_some_and(|(first, more, _)| first + more > 0xFFFF);

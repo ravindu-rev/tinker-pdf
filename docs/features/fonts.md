@@ -605,6 +605,17 @@ CIDs or codes finds another glyph than it did. A Type 1 program is joined as the
 CFF it converts to. A save makes one program of a face so where
 `SaveOptions::unify_fonts` asks ([writing](writing.md)).
 
+**A program of a document's as a face.** `tinker_pdf_font::face_of(program,
+characters, reach)` writes an OpenType font of what a font dictionary embeds, whose
+`cmap` finds each of `characters` at the glyph it is given with: text is laid out by
+its characters, and which code draws one is in the dictionary and not in the program.
+An sfnt keeps its tables. A CFF by itself becomes the `CFF ` table of a font of its
+own, beside the units that its matrix goes by, the advances of its charstrings, how
+many glyphs it has, and how far a line of its letters reaches, which is `reach`; a Type
+1 program is handed over as the CFF it converts to. There is no answer for what is
+neither, for a `glyf` face without the tables that ISO 32000-2 Table 124 has it keep,
+and where no character has a glyph in the program.
+
 **A multiple-master program** (the Type 1 Font Format Supplement's section 3;
 [design](../design/type42-and-multiple-master.md)) is read with its
 `/WeightVector` — two to sixteen numbers, its default instance — and its blend
@@ -3284,6 +3295,10 @@ corpora already vendored here. So every name stays on the list.
 
 ## Verified
 
+- `crates/tinker-pdf-font/src/face.rs` — a CFF of a thousand units to the em and one of
+  2048, and an OpenType font of outlines alone, each written as a font and read again: its
+  characters, one past the first plane among them, its units, its advances and its reach;
+  and an sfnt that keeps every table but its `cmap` and its signature.
 - `crates/tinker-pdf-font/tests/complexity.rs` — the parsers held to
   [resource exhaustion](../design/resource-exhaustion.md)'s size-scaling law
   through their counted siblings, in both feature builds: the work of a font

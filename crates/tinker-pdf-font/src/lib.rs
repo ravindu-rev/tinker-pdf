@@ -37,6 +37,7 @@ pub mod colr;
 pub mod container;
 pub mod cpal;
 pub mod encoding;
+pub mod face;
 pub mod facts;
 pub mod glyf;
 pub mod hint;
@@ -75,6 +76,7 @@ pub use encoding::{
     base_char, base_glyph_name, glyph_name_for_char, glyph_name_reading, glyph_name_text,
     glyph_name_to_char, mac_os_roman_char, BaseEncoding, BuiltInCode, BuiltInEncoding,
 };
+pub use face::face_of;
 pub use facts::{face_facts, FaceFacts};
 pub use instance::{instantiate, InstanceError};
 pub use math_table::{

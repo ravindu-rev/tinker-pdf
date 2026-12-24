@@ -107,8 +107,8 @@ rows. Form JavaScript has its own tier, next.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-16.2 | build | Free text given an `/AP` from `/RC` and `/DS`, laid out by the layout engine in the annotation's box. | `crates/tinker-pdf/src/rich_text.rs` (new), `crates/tinker-pdf-cos/src/appearance.rs`, `crates/tinker-pdf/tests/rich_text.rs` (new), `docs/features/editing.md` | `rich_free_text_renders_as_its_xhtml`: each fixture renders as the same XHTML laid out by the EPUB path at that box, and extracts as written, in both builds. | AN-16.1 |
-| AN-16.3 | build | Rich-text fields: a field with the rich-text flag drawn from `/RV` and `/DS` the same way. | `crates/tinker-pdf/src/rich_text.rs` (new), `crates/tinker-pdf-cos/src/fill.rs`, `crates/tinker-pdf/tests/rich_text.rs` (new), `docs/features/forms.md` | `rich_fields_render_as_their_xhtml`: each fixture renders as the same XHTML laid out at the widget's box. | AN-16.2 |
+| AN-16.2b | build | Free text given an `/AP` from `/RC` and `/DS`, laid out by the layout engine in the annotation's box. | `crates/tinker-pdf/src/rich_text.rs` (new), `crates/tinker-pdf-cos/src/appearance.rs`, `crates/tinker-pdf/tests/rich_text.rs` (new), `docs/features/editing.md` | `rich_free_text_renders_as_its_xhtml`: each fixture renders as the same XHTML laid out by the EPUB path at that box, and extracts as written, in both builds. | AN-16.1, AN-16.2a |
+| AN-16.3 | build | Rich-text fields: a field with the rich-text flag drawn from `/RV` and `/DS` the same way. | `crates/tinker-pdf/src/rich_text.rs` (new), `crates/tinker-pdf-cos/src/fill.rs`, `crates/tinker-pdf/tests/rich_text.rs` (new), `docs/features/forms.md` | `rich_fields_render_as_their_xhtml`: each fixture renders as the same XHTML laid out at the widget's box. | AN-16.2b |
 
 ## AN-17 — Signature fields through the form layer
 
