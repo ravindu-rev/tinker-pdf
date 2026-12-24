@@ -14,9 +14,12 @@
 //! into and never read for what changed.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use tinker_pdf_cos::write::write_object;
-use tinker_pdf_cos::{marks_a_view, CosDocument, Dict, Name, ObjRef, Object, Rect};
+use tinker_pdf_cos::{
+    marks_a_view, CosDocument, Dict, Listed, Name, ObjRef, Object, Rect, Replies,
+};
 use tinker_pdf_render::{PixelRegion, RunReach};
 
 use crate::annots::{self, Drawn};
@@ -263,17 +266,68 @@ struct Entry {
     dict: Option<Dict>,
 }
 
-/// A page's `/Annots`, entry by entry, and the reference of the array when it
-/// is an object of its own.
-fn entries(doc: &CosDocument, page: ObjRef) -> (Vec<Entry>, Option<ObjRef>) {
+impl Entry {
+    /// Which annotation it is, on the page before an update and after it, where it is at
+    /// `place` of the array.
+    fn which(&self, place: usize) -> Which {
+        match self.reference {
+            Some(reference) => Which::Object(reference),
+            None => Which::Place(place),
+        }
+    }
+}
+
+/// Which annotation of a page one is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Which {
+    /// The object the array names.
+    Object(ObjRef),
+    /// The one the array holds in place there.
+    Place(usize),
+}
+
+/// A page's `/Annots`.
+#[derive(Default)]
+struct Listing {
+    /// Its value, an array where the page has annotations.
+    list: Option<Arc<Object>>,
+    /// The reference of the array where it is an object of its own.
+    named: Option<ObjRef>,
+    entries: Vec<Entry>,
+}
+
+impl Listing {
+    /// Which of its annotations are replies.
+    fn replies(&self) -> Replies<'_> {
+        let list = self.list.as_deref().and_then(Object::as_array);
+        Replies::among(list.unwrap_or_default())
+    }
+
+    /// Those of its annotations that are.
+    fn those_that_reply(&self, doc: &CosDocument) -> BTreeSet<Which> {
+        let replies = self.replies();
+        let entries = self.entries.iter().enumerate();
+        crate::sort::set(entries.filter_map(|(place, entry)| {
+            let listed = Listed {
+                dict: entry.dict.as_ref()?,
+                place,
+                replies: &replies,
+            };
+            listed.is_reply(doc).then(|| entry.which(place))
+        }))
+    }
+}
+
+/// A page's `/Annots`, entry by entry.
+fn listing(doc: &CosDocument, page: ObjRef) -> Listing {
     let Ok(object) = doc.get(page) else {
-        return (Vec::new(), None);
+        return Listing::default();
     };
     let Some(dict) = object.as_dict() else {
-        return (Vec::new(), None);
+        return Listing::default();
     };
     let key = doc.intern(b"Annots");
-    let list = dict.get(key).and_then(Object::as_objref);
+    let named = dict.get(key).and_then(Object::as_objref);
     let array = doc.resolve_key(dict, key);
     let entries = array
         .as_array()
@@ -294,7 +348,11 @@ fn entries(doc: &CosDocument, page: ObjRef) -> (Vec<Entry>, Option<ObjRef>) {
             },
         })
         .collect();
-    (entries, list)
+    Listing {
+        list: Some(array),
+        named,
+        entries,
+    }
 }
 
 /// The entries of its dictionary any annotation is drawn by ([`annots::prepare`]):
@@ -315,7 +373,9 @@ const DRAWN_BY: [&[u8]; 7] = [b"AP", b"AS", b"BM", b"F", b"OC", b"Rect", b"Subty
 /// artwork of a 3D annotation, what that is reached by is looked at too, and
 /// each of them changed when there are more or fewer on the page, since they
 /// share the work a page's may take. A markup made for a view of one
-/// ([`marks_a_view`]) changed with any of them.
+/// ([`marks_a_view`]) changed with any of them. And one changed that is a reply on one
+/// side and not on the other ([`Listed::is_reply`]), whatever the update wrote for that:
+/// what it answers left the page, or came.
 fn changed_annotations(
     before: &Page,
     after: &Page,
@@ -328,18 +388,21 @@ fn changed_annotations(
     let placement = annots::Placement::new(options.magnification, after.inner.rotation);
     let (old_doc, new_doc) = (&*before.doc, &*after.doc);
     let page = after.inner.reference.num;
-    let (old, old_list) = entries(old_doc, before.inner.reference);
-    let (new, new_list) = entries(new_doc, after.inner.reference);
+    let was = listing(old_doc, before.inner.reference);
+    let is = listing(new_doc, after.inner.reference);
+    let (old, new) = (&was.entries, &is.entries);
     let relisted = changed.contains(&page)
-        || [old_list, new_list]
+        || [was.named, is.named]
             .into_iter()
             .flatten()
             .any(|list| changed.contains(&list.num));
+    let (answering, answers) = (was.those_that_reply(old_doc), is.those_that_reply(new_doc));
+    let shown_anew = |which: Which| answering.contains(&which) != answers.contains(&which);
     let artworks = |doc: &CosDocument, entries: &[Entry]| {
         let dicts = entries.iter().filter_map(|entry| entry.dict.as_ref());
         dicts.filter(|dict| is_3d(doc, dict)).count()
     };
-    let recounted = artworks(old_doc, &old) != artworks(new_doc, &new);
+    let recounted = artworks(old_doc, old) != artworks(new_doc, new);
     let any_artwork = options.artwork != ArtworkRendering::Never;
     let redrawn = |doc: &CosDocument, dict: &Dict| {
         let artwork = any_artwork && is_3d(doc, dict);
@@ -366,7 +429,7 @@ fn changed_annotations(
         })
     };
     let shows_another =
-        any_artwork && (recounted || any_redrawn(old_doc, &old) || any_redrawn(new_doc, &new));
+        any_artwork && (recounted || any_redrawn(old_doc, old) || any_redrawn(new_doc, new));
     let drawing_changed = |doc: &CosDocument, dict: &Option<Dict>| {
         let dict = dict.as_ref();
         dict.is_some_and(|dict| redrawn(doc, dict) || shows_another && marks_a_view(doc, dict))
@@ -380,7 +443,9 @@ fn changed_annotations(
             .filter_map(|entry| entry.reference.map(|r| (r, entry)))
             .filter(|(r, entry)| {
                 old_refs.contains(r)
-                    && (changed.contains(&r.num) || drawing_changed(new_doc, &entry.dict))
+                    && (changed.contains(&r.num)
+                        || drawing_changed(new_doc, &entry.dict)
+                        || shown_anew(Which::Object(*r)))
             })
             .map(|(r, _)| r),
     );
@@ -393,27 +458,31 @@ fn changed_annotations(
             .filter(|r| other.contains(r) && !altered.contains(r))
             .collect()
     };
-    if kept(&old[..], &new_refs) != kept(&new[..], &old_refs) {
+    if kept(old, &new_refs) != kept(new, &old_refs) {
         return Err(PatchFallback::Reordered);
     }
 
     // Each changed, added or removed annotation where it is drawn, on the
     // side it is drawn on.
-    let sides = [(old_doc, &old, &new_refs), (new_doc, &new, &old_refs)];
-    for (doc, entries, other) in sides {
-        for entry in entries {
+    let sides = [(old_doc, &was, &new_refs), (new_doc, &is, &old_refs)];
+    for (doc, listing, other) in sides {
+        let replies = listing.replies();
+        for (place, entry) in listing.entries.iter().enumerate() {
             let differs = match entry.reference {
                 Some(r) => !other.contains(&r) || altered.contains(&r),
-                None => relisted || drawing_changed(doc, &entry.dict),
+                None => {
+                    relisted || drawing_changed(doc, &entry.dict) || shown_anew(Which::Place(place))
+                }
             };
             if !differs {
                 continue;
             }
-            match entry
-                .dict
-                .as_ref()
-                .map(|dict| annots::drawn(doc, dict, options, placement))
-            {
+            let listed = entry.dict.as_ref().map(|dict| Listed {
+                dict,
+                place,
+                replies: &replies,
+            });
+            match listed.map(|listed| annots::drawn(doc, &listed, options, placement)) {
                 Some(Drawn::Within(rect)) => drawn.push(rect),
                 Some(Drawn::Unbounded) => return Err(PatchFallback::Unbounded),
                 Some(Drawn::Nothing) | None => {}

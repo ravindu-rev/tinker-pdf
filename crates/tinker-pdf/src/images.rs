@@ -329,7 +329,7 @@ pub enum ImagePath {
     /// the stream `/AS` selects, fitted onto `/Rect` by 12.5.5's algorithm,
     /// its names resolved in its own `/Resources`. The placement is where the
     /// appearance draws the image, in default user space. An annotation the
-    /// render does not draw — its flags (12.5.3), a pop-up, its `/OC` under
+    /// render does not draw — its flags (12.5.3), a pop-up, a reply, its `/OC` under
     /// the default configuration, no normal appearance — draws nothing here.
     Annotation {
         /// Its position in the page's `/Annots`, as

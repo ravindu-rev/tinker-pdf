@@ -2975,19 +2975,20 @@ whatever is asked of its layers (`each_policy_keeps_its_survivors`):
 `Flattened` says how many annotations were `painted`, how many went with them (`taken`),
 and which of those the policy asks for stay (`kept`), each with its page, its place in
 that page's `/Annots` and the reason: `Signature`, `Link`, `Covers`, `Unseen`, which is
-one that its `/F` hides, whose rectangle or box encloses nothing, or that is made for a
-view of a 3D annotation (13.6.6), `Unread`, which is on a page with more content than is
-read ([document model](document-model.md)), and `NoAppearance`, which nothing says the
-look of; `redraw_annotation` gives it one. One in a state that has no picture, as a box
-that is not ticked can be, is flattened to nothing. Where nothing is painted nothing is
-changed.
+one that its `/F` hides, whose rectangle or box encloses nothing, that is a reply to one
+that stays, or that is made for a view of a 3D annotation (13.6.6), `Unread`, which is on
+a page with more content than is read ([document model](document-model.md)), and
+`NoAppearance`, which nothing says the look of; `redraw_annotation` gives it one. One in a
+state that has no picture, as a box that is not ticked can be, is flattened to nothing.
+Where nothing is painted nothing is changed.
 
 With an annotation goes what is there only for it
 (`what_is_only_there_for_an_annotation_goes_with_it`): its window; what is made for a view
 of it, where it is a 3D annotation, since its page has no view of it any more
 (`what_is_made_for_a_view_goes_with_the_picture`); and what answers it and is not seen,
-with its windows. An answer that is seen, and a subordinate of its group, is painted for
-itself or stays, answering nothing. A widget leaves the form: its field goes when no page
+with its windows: every reply, whatever look it has (below), and what its `/F` hides of
+its group. A subordinate of its group that is seen is painted for itself or stays,
+answering nothing. A widget leaves the form: its field goes when no page
 has a widget of it any more, and so does a field above that has nothing under it any
 more; none of them stays in the `/CO`; an `/XFA`, which describes the whole form anew
 (12.7.8), goes with the first; and a form without a field goes, but for the fonts a free
@@ -3183,8 +3184,8 @@ shown, each of itself (Tables 172 and 183).
 `Group` makes one a subordinate of the group another is the primary of (12.5.6.2). A
 reply is shown with what it answers and not by itself, so it needs no rectangle: it is
 written with one of no width and no height at the upper left corner of what it answers,
-which has no appearance, and is an icon where it is given one. What an annotation
-answers is on its page and is neither itself nor below it, and the primary of a group
+which has no appearance. One that is given a rectangle has the look of a note, which no
+page shows either (below). What an annotation answers is on its page and is neither itself nor below it, and the primary of a group
 answers nothing (`what_cannot_be_tied_is_refused`).
 
 `annotate::remove(&mut editor, reference)` takes an annotation off its page and out of
@@ -3209,6 +3210,67 @@ that collects garbage. A form's widget is its field's, and is refused.
 page or of many at once, each by its place in its page's list, so that one a page holds in
 place goes too, and a page of thousands and the document are read once; it answers with the
 places of each list that are gone (`several_annotations_of_a_page_are_removed`).
+
+**Threads and states.** `review::of(&document)` reads what is said of a document: a
+`Comment` for each of its markup annotations (12.5.6.2), with its page, its place in that
+page's list and the `Annotation` it is. They come thread after thread. A comment that
+answers none begins a thread, in the order the pages list those, and is followed by the
+replies to it, each with the replies to that before the next, in the order of the list;
+`Comment::answers` is the place of the one it is a reply to, and `Comment::depth` how many
+are above it. `Review::threads` has them apart, and `Review::replies` those to one comment.
+`review::of_page` reads one page, and `review::over(&editor)` and `review::over_page` a
+document as it is being edited (`threads_and_states_round_trip`).
+
+What is a part of a comment is not one by itself:
+
+- The subordinates of a group (`/RT /Group`) are its primary's, in `Comment::group`, since
+  the text, the author, the dates and the subject of the primary are those of the whole
+  group. What is said in reply to one of them is a reply to the comment.
+- A text annotation that answers a comment and has a `/State` of one of the two models
+  (Table 171: `Marked` and `Unmarked`; `None`, `Accepted`, `Rejected`, `Cancelled` and
+  `Completed`) says that a user set the comment to that state: a `StateChange`, in
+  `Comment::changes`. One that answers another such note, as 12.5.6.3 has a user's next
+  change written, is of the comment that one is of, and a reply to a note is a reply to its
+  comment. A state named without its model is of the model that has it, and a model without
+  a state is at its default. A note whose state neither model has is a reply
+  (`a_note_that_changes_nothing_is_a_comment`).
+
+**A user's latest state** is the one that `Comment::states` and `Comment::state_of(user,
+model)` have. The notes of one user and one model are gone through in the order their page
+lists them, and each takes the place of the one before, unless it has a date and that is
+earlier than one already come by: so the latest date decides, and the order in the file
+where dates are the same or one is missing
+(`the_latest_change_is_by_date_and_then_by_place`). A note's date is its `/M`, or its
+`/CreationDate` where that is no date, and dates are compared as moments: with the offset
+each states, and one that states none as Universal Time (7.9.4; `Date::unix_seconds`). A
+user who has set none has the comment in the default state of either model.
+
+`review::set_state(&mut editor, comment, user, state, date)` has a user set one: it adds a
+text annotation without a look that answers the user's last note of that model, or else the
+comment, and says the state, who and when. A date before one of that user's by the same
+model is refused, since the state would not be the latest, and so is a state of a link, a
+widget, a window or such a note (`a_state_that_cannot_be_set_is_refused`).
+
+**What answers what** is read once for whatever draws a page and whatever reads its
+comments (`tinker_pdf_cos::answers`), so that every comment is either drawn by itself or in
+the thread of one that is. An `/IRT` has to name a markup annotation that the same page
+lists: one that names nothing there, a link or a widget is a comment that begins its own
+thread, and of annotations that answer each other in a ring the first in the list does.
+
+**A page draws no reply** (Table 170: "Conforming readers shall not display replies to an
+annotation individually but together in the form of threaded comments"), whatever its `/F`
+and its look are, state notes among them: not a render, a display list or `to_svg`, not
+`Page::images` or a page placed on another; `Page::render_annotation` and
+`Page::annotation_text` say `NotDrawn::Reply`; and a flattening takes it with what it
+answers. A subordinate of a group is drawn as any annotation is, and so is what answers
+nothing on its page (`a_reply_is_drawn_in_its_thread_alone`). A redaction still cuts the
+look of a reply, as it does that of a hidden annotation: the file has it.
+
+What the comments of one review take is bounded by `MAX_ANNOTATION_BYTES`: their text, a
+kilobyte for each annotation read and 32 bytes for each that is listed. A page the rest
+does not do for is not read, nor any after it, and `Review::unread` names it;
+`review::of_page` reads each by itself
+(`a_page_that_the_budget_does_not_do_for_is_not_read`).
 
 A link is `Annotation::link(rect)`, which draws no border and is live over its
 quadrilaterals where it is given some (`quads_mut`). `annotate::add_link` adds one that
@@ -4130,6 +4192,14 @@ its optional content is — `remove_annotation_appearance()`, `annotation_object
 `tie()` has the other ends say what one now does, and `leave_files()` deletes the files
 that nothing has once one does not attach them any more.
 
+`review::{of, of_page, over, over_page, set_state, Review, Comment, Subordinate,
+StateChange, State, StateModel}` are on the facade: the comments of a document or a page,
+as it is or as an editor has it, in their threads, and the state each user has them in.
+`Review`'s `threads()`, `replies()` and `find()` go through them, and `Comment`'s
+`author()`, `date()`, `states()` and `state_of()` read one; over
+`tinker_pdf_cos::{answers, Answer}`, which says which annotations of a page answer others,
+and `Date::unix_seconds()`.
+
 `measure::{Viewport, Measure, RectilinearMeasure, NumberFormat, FractionStyle,
 UnitPlace, Measured, MeasureError, Fault, add_viewport, set_viewport,
 remove_viewport, set_measured, MAX_MEASURE_BYTES, Scale, Axes, Measurement,
@@ -4922,6 +4992,16 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
   `/Aspect`, a screen's icon under each icon fit and turn, a 3D artwork's ground
   for each way a view is named and its view box, each medium's mark, and a
   registration target on every plate its page has.
+- `crates/tinker-pdf/tests/review.rs` — a file of known threads, groups and states, each
+  comment told in one line with who says it, how deep it is and the state every user has it
+  in, is read as those lines, page by page and over an editor too; and so it is once replies,
+  a subordinate and states are added to it, in an update and in a rewrite. A page of
+  annotations that each have a look of one colour, a comment, replies to it, a subordinate
+  of its group, a reply to that, a state note, and what answers nothing or a link, has the
+  colours of those that are drawn, and of no reply, in a render of each usage, a display
+  list, SVG and a patch that takes the comment off the page, placed on another page and
+  flattened. In `review/tests.rs`, tables: the states of Table 171, the latest of a user's
+  states over orders of dates, what answers what, and the pages a budget does for.
 - `crates/tinker-pdf/tests/annotation_editing.rs` — annotations made through
   `annotate`, each said three ways: as the model has it, as the dictionary its
   tables give it, and as colours at points of the page worked out by hand.

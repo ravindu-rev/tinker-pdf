@@ -585,10 +585,11 @@ fn what_lies_over_a_survivor_goes_when_it_is_asked_to() {
     assert_ne!(before[1], after[1], "the field is over the stamp now");
 }
 
-/// **With an annotation goes what is there only for it**: its window, and what answers it
-/// and nobody sees, with its window. An answer that is seen is painted for itself, or
-/// stays where the flattening is not for it, and then answers nothing. A save that collects
-/// garbage has nothing of what went.
+/// **With an annotation goes what is there only for it**: its window, and what replies to
+/// it, with its windows, whatever the `/F` and the look of a reply are: it is shown in the
+/// thread it is in and not by itself (Table 170). A subordinate of its group is seen, and
+/// is painted for itself or stays, answering nothing. A save that collects garbage has
+/// nothing of what went.
 #[test]
 fn what_is_only_there_for_an_annotation_goes_with_it() {
     let object = |text: &str| text.as_bytes().to_vec();
@@ -607,11 +608,11 @@ fn what_is_only_there_for_an_annotation_goes_with_it() {
         ),
         object("<< /Type /Annot /Subtype /Popup /NM (window) /Rect [40 10 90 50] /Parent 5 0 R >>"),
         object(
-            "<< /Type /Annot /Subtype /Text /NM (answer) /Contents (Not seen) /F 30              /Rect [10 10 30 30] /IRT 5 0 R /Popup 8 0 R /AP << /N 4 0 R >> >>",
+            "<< /Type /Annot /Subtype /Text /NM (answer) /Contents (Hidden by its flags) /F 30              /Rect [10 10 30 30] /IRT 5 0 R /Popup 8 0 R /AP << /N 4 0 R >> >>",
         ),
         object("<< /Type /Annot /Subtype /Popup /NM (its) /Rect [40 50 90 90] /Parent 7 0 R >>"),
         object(
-            "<< /Type /Annot /Subtype /Text /NM (seen) /Contents (Seen) /F 0              /Rect [10 60 30 80] /IRT 7 0 R /RT /R /AP << /N 4 0 R >> >>",
+            "<< /Type /Annot /Subtype /Text /NM (looks) /Contents (With a look) /F 0              /Rect [10 60 30 80] /IRT 7 0 R /RT /R /AP << /N 4 0 R >> >>",
         ),
         object(
             "<< /Type /Annot /Subtype /Square /NM (grouped) /F 0 /Rect [60 60 80 80]              /IRT 5 0 R /RT /Group >>",
@@ -619,9 +620,9 @@ fn what_is_only_there_for_an_annotation_goes_with_it() {
     ]);
     // The square of the group is part of it and is seen, though nothing says how.
     for (usage, painted, taken, left) in [
-        (FlattenUsage::All, 2, 3, &["grouped"][..]),
-        (FlattenUsage::Print, 1, 3, &["seen", "grouped"]),
-        (FlattenUsage::Screen, 2, 3, &["grouped"]),
+        (FlattenUsage::All, 1, 4, &["grouped"][..]),
+        (FlattenUsage::Print, 1, 4, &["grouped"]),
+        (FlattenUsage::Screen, 1, 4, &["grouped"]),
     ] {
         let policy = FlattenPolicy {
             usage,
@@ -658,8 +659,8 @@ fn what_is_only_there_for_an_annotation_goes_with_it() {
                         said.is_some_and(|said| said.bytes == text)
                     })
                 };
-                assert!(!says(b"A question") && !says(b"Not seen"), "{what}");
-                assert_eq!(says(b"Seen"), usage == FlattenUsage::Print, "{what}");
+                let said = [&b"A question"[..], b"Hidden by its flags", b"With a look"];
+                assert!(!said.into_iter().any(says), "{what}");
             }
             let draw = |document: &Document| {
                 let page = document.page(0).expect("the page");

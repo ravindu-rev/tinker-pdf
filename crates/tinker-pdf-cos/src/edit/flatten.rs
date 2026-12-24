@@ -18,6 +18,7 @@ use crate::appearance::{box_and_matrix, covering, is_blank, normal_form, subtype
 use crate::object::{Dict, ObjRef, Object};
 use crate::on_page::{self, Appearance, Seen};
 use crate::pages::{normalize_rotation, Rect};
+use crate::replies::{Listed, Replies};
 use crate::resolve::Resolve;
 use crate::text_string::decode_text_string;
 use crate::write::write_name;
@@ -96,8 +97,8 @@ pub enum WhyKept {
     /// It is a link.
     Link,
     /// Nobody sees it on its page: its `/F` hides it on a screen and in a print, its `/Rect`
-    /// or its form's box encloses nothing, or it is made for a view of a 3D annotation,
-    /// which stays too.
+    /// or its form's box encloses nothing, or it is a reply to an annotation or made for a
+    /// view of a 3D one, which stays too.
     Unseen,
     /// It has no normal appearance, or a number of them and no `/AS` that chooses one
     /// (Table 164), so nothing says what it looks like.
@@ -256,14 +257,15 @@ impl DocumentEditor {
     ///
     /// With a flattened annotation goes what is there only for it: its window, what is made
     /// for a view of it, where it is a 3D annotation and its page has no view of it any
-    /// more (13.6.6), and what answers it and is not seen itself; an answer that is seen
-    /// stays, and answers nothing any more. A widget leaves the form: its field goes where
-    /// no page has another of it, with the fields above that have none, out of the `/CO`
-    /// too, and an `/XFA` goes, which describes the form anew (12.7.2). A form that is left
-    /// without a field goes, but for the fonts that a free text annotation is set in. What
-    /// it had beside what it looks like — the file it attached, the sound it played, what
-    /// was said in it — is no longer reached by anything, and a save that collects garbage
-    /// leaves it out ([`crate::WriteOptions::garbage_collect`]).
+    /// more (13.6.6), and what answers it and is not seen itself, as no reply is (Table
+    /// 170); a subordinate of its group that is seen stays, and answers nothing any more.
+    /// A widget leaves the form: its field goes where no page has another of it, with the
+    /// fields above that have none, out of the `/CO` too, and an `/XFA` goes, which
+    /// describes the form anew (12.7.2). A form that is left without a field goes, but for
+    /// the fonts that a free text annotation is set in. What it had beside what it looks
+    /// like — the file it attached, the sound it played, what was said in it — is no longer
+    /// reached by anything, and a save that collects garbage leaves it out
+    /// ([`crate::WriteOptions::garbage_collect`]).
     ///
     /// In a tagged document (14.8) the element that had an annotation has the content in
     /// its place, where that was. A `Form` says by its attributes what the field was that
@@ -370,7 +372,8 @@ impl DocumentEditor {
             let mut bracket = None;
             // Those that show something of their own, and the subordinates of a group.
             let mut alone = HashSet::new();
-            for (entry, (id, ties)) in list.iter().zip(&plan.members) {
+            let replies = Replies::among(&list);
+            for (place, (entry, (id, ties))) in list.iter().zip(&plan.members).enumerate() {
                 let annotation = Resolve::resolve(self, entry);
                 let Some(annotation) = annotation.as_dict() else {
                     plan.fates.push(Fate::Stays(None));
@@ -380,7 +383,12 @@ impl DocumentEditor {
                     plan.fates.push(Fate::Stays(None));
                     continue;
                 }
-                let seen = on_page::seen(self, annotation);
+                let listed = Listed {
+                    dict: annotation,
+                    place,
+                    replies: &replies,
+                };
+                let seen = on_page::seen(self, &listed);
                 let appearance = self.appearance_on(annotation, (plan.region, rotation));
                 if seen.anywhere() && (appearance.is_some() || ties.in_group) {
                     alone.insert(*id);

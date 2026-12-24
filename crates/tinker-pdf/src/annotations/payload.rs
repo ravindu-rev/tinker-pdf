@@ -453,17 +453,17 @@ pub(super) fn movie_file(doc: &dyn Resolve, movie: ObjRef) -> Option<FileSpec> {
     Read::new(doc, MAX_ANNOTATION_BYTES).file_spec(movie.as_dict()?, b"F")
 }
 
-/// One page's copy budget, and whether the annotation being read has been
-/// cut by it.
-pub(super) struct Read<'d> {
-    pub(super) doc: &'d dyn Resolve,
+/// The copy budget of one listing, a page's or a review's, and whether the annotation
+/// being read has been cut by it.
+pub(crate) struct Read<'d> {
+    pub(crate) doc: &'d dyn Resolve,
     left: usize,
     /// Whether the annotation being read lost an entry to the budget.
-    pub(super) cut: bool,
+    pub(crate) cut: bool,
 }
 
 impl<'d> Read<'d> {
-    pub(super) fn new(doc: &'d dyn Resolve, budget: usize) -> Read<'d> {
+    pub(crate) fn new(doc: &'d dyn Resolve, budget: usize) -> Read<'d> {
         Read {
             doc,
             left: budget,
@@ -472,7 +472,7 @@ impl<'d> Read<'d> {
     }
 
     /// Takes `bytes` from the budget, or refuses and takes nothing.
-    fn charge(&mut self, bytes: usize) -> bool {
+    pub(crate) fn charge(&mut self, bytes: usize) -> bool {
         if bytes > self.left {
             self.cut = true;
             return false;
@@ -486,7 +486,7 @@ impl<'d> Read<'d> {
     }
 
     /// A text string entry, decoded (7.9.2.2).
-    pub(super) fn text(&mut self, dict: &Dict, key: &[u8]) -> Option<String> {
+    pub(crate) fn text(&mut self, dict: &Dict, key: &[u8]) -> Option<String> {
         let value = self.key(dict, key);
         let string = value.as_string()?;
         if !self.charge(string.bytes.len()) {

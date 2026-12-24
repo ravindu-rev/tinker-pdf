@@ -170,7 +170,8 @@ pub struct SvgOptions {
     /// subtype ISO 32000 does not define, and not one whose `/OC`, or whose
     /// appearance's, the default configuration's initial states turn off,
     /// which is named as `SvgWarning::Render` of
-    /// `RenderWarning::HiddenOptionalContent`. A 3D
+    /// `RenderWarning::HiddenOptionalContent`; nor a reply to another
+    /// annotation of the page (Table 170). A 3D
     /// annotation is written as its normal appearance
     /// ([`ArtworkRendering::Never`](crate::three_d::ArtworkRendering::Never)).
     pub annotations: bool,

@@ -127,6 +127,7 @@ pub mod redact;
 mod render_part;
 mod resample;
 mod resources;
+pub mod review;
 mod samples;
 mod separations;
 pub mod shaping;
@@ -1095,6 +1096,9 @@ pub struct RenderOptions {
     /// or whose appearance's, the render's optional-content states turn off is
     /// not drawn either, and is reported as
     /// [`RenderWarning::HiddenOptionalContent`] as content in that layer is.
+    /// Nor is a reply to another markup annotation of the page (12.5.6.2 Table
+    /// 170), which is shown in the thread that one begins ([`crate::review`]) and
+    /// not by itself; a subordinate of a group is.
     ///
     /// Off, no annotation of any kind is drawn, whatever
     /// [`RenderOptions::widgets`] and [`RenderOptions::other_annotations`]

@@ -1,0 +1,742 @@
+//! The comments of a document: the threads they stand in, the groups that are one comment,
+//! and the state each reviewer has given one (ISO 32000-1 12.5.6.2 and 12.5.6.3).
+//!
+//! Feature documentation: `docs/features/editing.md`, "Threads and states".
+//!
+//! A comment is a markup annotation. [`of`] reads those of a document and [`of_page`] those
+//! of a page; [`over`] and [`over_page`] read them in a document that is being edited, with
+//! what was changed there. A thread is a comment that answers no other, with the replies to
+//! it, the replies to those and so on. A subordinate of a group is a part of the comment
+//! that the group's primary is, and a note that says that a user accepted a comment, or
+//! marked it, is a [`StateChange`] of that comment: neither is one of its own.
+//!
+//! A reply is an annotation as others are: [`Annotation::reply`] makes one and
+//! [`annotate::add`] writes it. [`set_state`] has a user set the state of a comment.
+//!
+//! ```
+//! use tinker_pdf::review::{self, State, StateModel};
+//! use tinker_pdf::{annotate, Annotation, Date, Document, DocumentBuilder, WriteOptions};
+//!
+//! let mut builder = DocumentBuilder::new();
+//! builder.add_page(612.0, 792.0, |_| {});
+//! let mut editor = Document::open(builder.finish())?.editor();
+//!
+//! let note = Annotation::text((72.0, 700.0, 92.0, 720.0), "Check this figure.");
+//! let note = annotate::add(&mut editor, 0, &note)?;
+//! annotate::add(&mut editor, 0, &Annotation::reply(note, "It is 42."))?;
+//! let today = Date { year: 2026, month: 9, day: 14, ..Date::default() };
+//! review::set_state(&mut editor, note, "Reviewer", State::Completed, today)?;
+//!
+//! let document = Document::open(editor.save(&WriteOptions::default()))?;
+//! let review = review::of(&document);
+//! let [note, reply] = &review.comments[..] else {
+//!     panic!("a comment and the reply to it");
+//! };
+//! assert_eq!(reply.answers, Some(0));
+//! assert_eq!(reply.annotation.contents.as_deref(), Some("It is 42."));
+//! assert_eq!(note.state_of("Reviewer", StateModel::Review), State::Completed);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+
+use std::collections::{HashMap, HashSet};
+
+use tinker_pdf_cos::{answers, parse_date, Date, DocumentEditor, ObjRef, Object, Resolve};
+
+use crate::annotate::{self, AnnotateError, Fault};
+use crate::annotations::{read_one, Annotation, AnnotationKind, AnnotationPayload, Read};
+use crate::{Document, Page, MAX_ANNOTATION_BYTES};
+
+/// The comments of a document, or of a page of one.
+#[derive(Clone, Debug, Default, PartialEq)]
+#[non_exhaustive]
+pub struct Review {
+    /// The comments: page after page, and on each page thread after thread, in the order the
+    /// page lists what begins each. In a thread a comment is followed by the replies to it,
+    /// each with those to it before the next, in the order the page lists them.
+    pub comments: Vec<Comment>,
+    /// The first page that is not read, where the comments of a document are more than one
+    /// review has room for: neither its comments nor those of any page after it are here.
+    /// [`of_page`] reads them page by page.
+    ///
+    /// What the annotations of one review take is at most [`MAX_ANNOTATION_BYTES`]: the text
+    /// they have, a kilobyte for each that is read and 32 bytes for each that a page lists.
+    /// One page may have more than that, and is then not read by itself either.
+    pub unread: Option<u32>,
+}
+
+/// A comment: a markup annotation, with what else on its page is a part of it.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct Comment {
+    /// The page it is on, counted from zero.
+    pub page: u32,
+    /// Which of the page's annotations it is, counted as [`crate::Page::annotations`] and
+    /// [`annotate::on_page`] have them.
+    pub index: usize,
+    /// What it says and where. Of a group it is the primary annotation, whose text, author,
+    /// dates, subject and window are the whole group's (12.5.6.2).
+    pub annotation: Annotation,
+    /// The comment it is a reply to: its place in [`Review::comments`], which is before this
+    /// one's. `None` for one that begins a thread.
+    pub answers: Option<usize>,
+    /// How many comments are above it in its thread, none for the one that begins it.
+    pub depth: usize,
+    /// The subordinates of the group it is the primary of, in the order the page lists them.
+    pub group: Vec<Subordinate>,
+    /// Every state a user has set it to, in the order the page lists the notes that say so.
+    /// [`Comment::states`] has those that hold.
+    pub changes: Vec<StateChange>,
+}
+
+/// An annotation of a group that is not its primary (12.5.6.2).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct Subordinate {
+    /// Which of the page's annotations it is, counted as [`Comment::index`] is.
+    pub index: usize,
+    /// Where it is and how it looks. What it says for itself of what a group has from its
+    /// primary ([`Comment::annotation`]) is of no account.
+    pub annotation: Annotation,
+}
+
+/// A state that a user has set a comment to, which a text annotation of the page says
+/// (12.5.6.3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct StateChange {
+    /// Who set it (`/T`): `None` where the note names nobody, who is then one user among
+    /// the others.
+    pub user: Option<String>,
+    /// What to, of the model it is of ([`State::model`]).
+    pub state: State,
+    /// When: the note's `/M`, or its `/CreationDate` where that is no date.
+    pub date: Option<Date>,
+    /// Whether it is the state that this user has the comment in, by this model: the latest.
+    ///
+    /// The latest is found by going through the notes of a user and a model in the order
+    /// their page lists them. Each takes the place of the one before, unless it has a date
+    /// and that is earlier than one already come by. So the latest date decides, and the
+    /// order in the file between dates that are the same and wherever one is missing.
+    pub is_latest: bool,
+    /// Which of the page's annotations the note is, counted as [`Comment::index`] is.
+    pub index: usize,
+    /// The note itself, or `None` where its page holds it in place.
+    pub note: Option<ObjRef>,
+}
+
+/// A state of a comment, of one of the two models there are (12.5.6.3, Table 171).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum State {
+    /// The user has not marked the comment, as every comment is to begin with.
+    Unmarked,
+    /// The user has marked the comment.
+    Marked,
+    /// The user has said nothing of the change, as is so of every comment to begin with.
+    None,
+    /// The user agrees with the change.
+    Accepted,
+    /// The user disagrees with the change.
+    Rejected,
+    /// The change has been cancelled.
+    Cancelled,
+    /// The change has been completed.
+    Completed,
+}
+
+/// A model of the states a comment can be in (12.5.6.3): a comment is in one state of each,
+/// for each user.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum StateModel {
+    /// Whether a user has marked the comment: [`State::Marked`] or [`State::Unmarked`].
+    Marked,
+    /// What a user says of the change the comment asks for: every other state.
+    Review,
+}
+
+impl StateModel {
+    /// The state every comment is in to begin with.
+    #[must_use]
+    pub fn default_state(self) -> State {
+        match self {
+            StateModel::Marked => State::Unmarked,
+            StateModel::Review => State::None,
+        }
+    }
+
+    /// The name of the model, as `/StateModel` has it.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            StateModel::Marked => "Marked",
+            StateModel::Review => "Review",
+        }
+    }
+}
+
+impl State {
+    /// Every state there is.
+    pub const ALL: [State; 7] = [
+        State::Unmarked,
+        State::Marked,
+        State::None,
+        State::Accepted,
+        State::Rejected,
+        State::Cancelled,
+        State::Completed,
+    ];
+
+    /// The model it is of.
+    #[must_use]
+    pub fn model(self) -> StateModel {
+        match self {
+            State::Unmarked | State::Marked => StateModel::Marked,
+            _ => StateModel::Review,
+        }
+    }
+
+    /// The name of the state, as `/State` has it.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            State::Unmarked => "Unmarked",
+            State::Marked => "Marked",
+            State::None => "None",
+            State::Accepted => "Accepted",
+            State::Rejected => "Rejected",
+            State::Cancelled => "Cancelled",
+            State::Completed => "Completed",
+        }
+    }
+
+    /// The state that a text annotation with these entries sets (Table 172): the model's
+    /// first where it names no state, and the state of whichever model has it where it names
+    /// no model. `None` where there is neither, and for what the two models do not have.
+    #[must_use]
+    pub fn from_entries(state: Option<&str>, model: Option<&str>) -> Option<State> {
+        let of = |name: &str| State::ALL.into_iter().find(|state| state.name() == name);
+        let model = match model {
+            Some(name) => Some(
+                [StateModel::Marked, StateModel::Review]
+                    .into_iter()
+                    .find(|model| model.name() == name)?,
+            ),
+            None => None,
+        };
+        match state {
+            Some(name) => of(name).filter(|state| model.is_none_or(|model| state.model() == model)),
+            None => model.map(StateModel::default_state),
+        }
+    }
+}
+
+impl Comment {
+    /// Who made it (`/T`), where it says.
+    #[must_use]
+    pub fn author(&self) -> Option<&str> {
+        self.annotation.title.as_deref()
+    }
+
+    /// When it was last changed (`/M`), or made (`/CreationDate`) where that is no date.
+    #[must_use]
+    pub fn date(&self) -> Option<Date> {
+        self.annotation
+            .modified_date
+            .or(self.annotation.created_date)
+    }
+
+    /// The state each user has it in who has set one: for every user and model the latest of
+    /// [`Comment::changes`], which may be the one it was in to begin with.
+    pub fn states(&self) -> impl Iterator<Item = &StateChange> {
+        self.changes.iter().filter(|change| change.is_latest)
+    }
+
+    /// The state `user` has it in, by `model`: the one every comment begins in where this
+    /// user has set none (12.5.6.3).
+    #[must_use]
+    pub fn state_of(&self, user: &str, model: StateModel) -> State {
+        self.states()
+            .find(|change| change.user.as_deref() == Some(user) && change.state.model() == model)
+            .map_or(model.default_state(), |change| change.state)
+    }
+}
+
+impl Review {
+    /// The threads, each the comment that begins it and then the replies in it. The places
+    /// that [`Comment::answers`] has are those of [`Review::comments`].
+    pub fn threads(&self) -> impl Iterator<Item = &[Comment]> {
+        let mut rest = &self.comments[..];
+        std::iter::from_fn(move || {
+            let (_, replies) = rest.split_first()?;
+            let begins = replies.iter().position(|comment| comment.depth == 0);
+            let (thread, after) = rest.split_at_checked(begins.map_or(rest.len(), |at| at + 1))?;
+            rest = after;
+            Some(thread)
+        })
+    }
+
+    /// The replies to the comment at `place` of [`Review::comments`], without those to them.
+    pub fn replies(&self, place: usize) -> impl Iterator<Item = &Comment> {
+        let depth = self.comments.get(place).map_or(0, |comment| comment.depth);
+        let after = self.comments.get(place.saturating_add(1)..);
+        let below = after.unwrap_or_default().iter();
+        below
+            .take_while(move |comment| comment.depth > depth)
+            .filter(move |comment| comment.answers == Some(place))
+    }
+
+    /// Where in [`Review::comments`] the comment is that `annotation` is, or that it is a part
+    /// of: a subordinate of its group, or a note that says a state of it.
+    #[must_use]
+    pub fn find(&self, annotation: ObjRef) -> Option<usize> {
+        let named = Some(annotation);
+        self.comments.iter().position(|comment| {
+            comment.annotation.reference == named
+                || (comment.group.iter()).any(|one| one.annotation.reference == named)
+                || comment.changes.iter().any(|change| change.note == named)
+        })
+    }
+}
+
+/// The comments of `document`.
+///
+/// Every markup annotation of a page is a comment, the hidden ones too, but for what is a
+/// part of one:
+///
+/// - A subordinate of a group (`/RT /Group`) is a part of the comment its primary is, and
+///   what is said in reply to it is a reply to that.
+/// - A text annotation that answers a comment and has a state of the two models (`/State`,
+///   `/StateModel`) says the state that a user set that comment to. One that answers another
+///   note of the kind says it of what that one is about, since that is how the next change
+///   of a user is written (12.5.6.3); so does a reply to one. A note with a state that
+///   neither model has is a reply.
+///
+/// What an annotation answers is another markup annotation of its page: one whose `/IRT`
+/// names nothing there begins a thread of its own, and so, of those that answer each other
+/// in a ring, does the first the page lists. A page draws the comments that begin a thread
+/// and the subordinates of groups, and no reply (Table 170, [`crate::NotDrawn::Reply`]).
+#[must_use]
+pub fn of(document: &Document) -> Review {
+    let cos = document.cos();
+    read_from(cos, 0, tinker_pdf_cos::pages::references(cos))
+}
+
+/// The comments of one page, as [`of`] has them.
+#[must_use]
+pub fn of_page(page: &Page) -> Review {
+    read_from(&*page.doc, page.index(), [page.inner.reference])
+}
+
+/// The comments of the document that `editor` has, as it has them now.
+#[must_use]
+pub fn over(editor: &DocumentEditor) -> Review {
+    read_from(editor, 0, editor.page_refs())
+}
+
+/// The comments of page `page` as `editor` has it, or `None` where there is no such page.
+#[must_use]
+pub fn over_page(editor: &DocumentEditor, page: u32) -> Option<Review> {
+    let reference = editor.page_ref(page)?;
+    Some(read_from(editor, page, [reference]))
+}
+
+/// Has `user` set the comment `comment` to `state` on `date`, by a text annotation that says
+/// so (12.5.6.3), and returns that note.
+///
+/// The note answers the one this user last changed the comment's state with, by the same
+/// model, or else the comment itself; for a subordinate of a group that is its primary. It
+/// has no look and no place of its own, and is a part of the comment ([`Comment::changes`]).
+/// The state it says is the user's latest from then on.
+///
+/// # Errors
+///
+/// [`AnnotateError::NoAnnotation`] where no page has the annotation; and by its entry a
+/// `comment` that is none, but a link, a widget, a window or itself a note that says a state
+/// (`/IRT`, [`Fault::NotAllowed`]), a `user` without a name (`/T`, [`Fault::Missing`]), a
+/// `date` that 7.9.4 cannot spell (`/M`, [`Fault::NotAllowed`]) or that is earlier than one
+/// this user has set the state of the comment on, which would then still be the latest
+/// (`/M`, [`Fault::OutOfRange`]). Then nothing was written.
+pub fn set_state(
+    editor: &mut DocumentEditor,
+    comment: ObjRef,
+    user: &str,
+    state: State,
+    date: Date,
+) -> Result<ObjRef, AnnotateError> {
+    let invalid = |key, fault| AnnotateError::Invalid { key, fault };
+    let on = editor.page_of_annotation(comment);
+    let on = on.ok_or(AnnotateError::NoAnnotation)?;
+    let page = editor.page_refs().iter().position(|page| *page == on);
+    let page = page.and_then(|page| u32::try_from(page).ok());
+    let page = page.ok_or(AnnotateError::NoPage)?;
+    if user.is_empty() {
+        return Err(invalid("T", Fault::Missing));
+    }
+
+    let list = annotations_of(editor, on);
+    let entries = list.as_array().unwrap_or_default();
+    let threads = Threads::of(editor, entries);
+    let named = editor.object_named(&Object::Ref(comment));
+    let place = entries
+        .iter()
+        .position(|entry| editor.object_named(entry) == named);
+    let home = place.and_then(|place| match threads.parts.get(place)?.kind {
+        Kind::Comment | Kind::Subordinate => threads.parts.get(place)?.home,
+        Kind::Change(_) | Kind::Other => None,
+    });
+    let home = home.ok_or(invalid("IRT", Fault::NotAllowed))?;
+
+    let mut read = Read::new(editor, MAX_ANNOTATION_BYTES);
+    let mut changes = Vec::new();
+    for (index, part) in threads.parts.iter().enumerate() {
+        if let (Kind::Change(state), Some(entry)) = (part.kind, entries.get(index)) {
+            if part.home == Some(home) {
+                changes.push(change(&mut read, index, entry, state));
+            }
+        }
+    }
+    let same = |change: &&StateChange| {
+        change.user.as_deref() == Some(user) && change.state.model() == state.model()
+    };
+    mark_the_latest(&mut changes);
+    let earlier = |change: &StateChange| {
+        let known = change.date.map(|known| known.unix_seconds());
+        known.is_some_and(|known| date.unix_seconds() < known)
+    };
+    if changes.iter().filter(same).any(earlier) {
+        return Err(invalid("M", Fault::OutOfRange));
+    }
+    let last = changes.iter().filter(same).find(|change| change.is_latest);
+    let answered = last.map_or(home, |last| last.index);
+
+    // The page may hold what is answered in place, which `reference_of` changes: so what
+    // the note says is found good before.
+    let mut note = Annotation::reply(comment, state.name());
+    note.title = Some(user.into());
+    if !(note.set_modified(date) && note.set_created(date)) {
+        return Err(invalid("M", Fault::NotAllowed));
+    }
+    if let AnnotationPayload::Text {
+        state: name,
+        state_model,
+        ..
+    } = &mut note.payload
+    {
+        *name = Some(state.name().into());
+        *state_model = Some(state.model().name().into());
+    }
+    note.in_reply_to = annotate::reference_of(editor, page, answered);
+    annotate::add(editor, page, &note)
+}
+
+/// What each annotation that is read takes of [`MAX_ANNOTATION_BYTES`] beside its text: more
+/// than a [`Comment`] does.
+const EACH: usize = 1 << 10;
+
+/// What each entry of a page's list takes of it, whatever it is.
+const LISTED: usize = 1 << 5;
+
+/// The comments of `pages`, the first of which is page `first`.
+fn read_from(doc: &dyn Resolve, first: u32, pages: impl IntoIterator<Item = ObjRef>) -> Review {
+    read_within(doc, first, pages, MAX_ANNOTATION_BYTES)
+}
+
+fn read_within(
+    doc: &dyn Resolve,
+    first: u32,
+    pages: impl IntoIterator<Item = ObjRef>,
+    budget: usize,
+) -> Review {
+    let mut review = Review::default();
+    let mut read = Read::new(doc, budget);
+    for (page, reference) in (first..=u32::MAX).zip(pages) {
+        let before = review.comments.len();
+        if read_page(&mut read, page, reference, &mut review.comments).is_none() {
+            review.comments.truncate(before);
+            review.unread = Some(page);
+            break;
+        }
+    }
+    review
+}
+
+/// Adds the comments of the page `reference` names, which is page `page`, to `comments`.
+/// `None` where what is left of the budget does not do for all of them.
+fn read_page(
+    read: &mut Read<'_>,
+    page: u32,
+    reference: ObjRef,
+    comments: &mut Vec<Comment>,
+) -> Option<()> {
+    let list = annotations_of(read.doc, reference);
+    let entries = list.as_array().unwrap_or_default();
+    read.charge(entries.len().saturating_mul(LISTED))
+        .then_some(())?;
+    let threads = Threads::of(read.doc, entries);
+
+    // Where in `comments` the comment at each place of the page's list is.
+    let mut at: Vec<Option<usize>> = vec![None; entries.len()];
+    for (index, depth) in threads.in_order() {
+        let above = threads.parts.get(index).and_then(|part| part.answers);
+        let annotation = whole(read, entries.get(index)?)?;
+        *at.get_mut(index)? = Some(comments.len());
+        comments.push(Comment {
+            page,
+            index,
+            annotation,
+            answers: above.and_then(|above| at.get(above).copied().flatten()),
+            depth,
+            group: Vec::new(),
+            changes: Vec::new(),
+        });
+    }
+    for (index, part) in threads.parts.iter().enumerate() {
+        let home = part.home.filter(|home| *home != index);
+        let home = home.and_then(|home| at.get(home).copied().flatten());
+        let Some(home) = home.and_then(|home| comments.get_mut(home)) else {
+            continue;
+        };
+        let entry = entries.get(index)?;
+        match part.kind {
+            Kind::Subordinate => home.group.push(Subordinate {
+                index,
+                annotation: whole(read, entry)?,
+            }),
+            Kind::Change(state) => {
+                read.charge(EACH).then_some(())?;
+                read.cut = false;
+                let change = change(read, index, entry, state);
+                (!read.cut).then_some(())?;
+                home.changes.push(change);
+            }
+            Kind::Comment | Kind::Other => {}
+        }
+    }
+    for place in at.into_iter().flatten() {
+        if let Some(comment) = comments.get_mut(place) {
+            mark_the_latest(&mut comment.changes);
+        }
+    }
+    Some(())
+}
+
+/// The annotation that `entry` of a page's list is, or `None` where what is left of the
+/// budget does not do for all of it.
+fn whole(read: &mut Read<'_>, entry: &Object) -> Option<Annotation> {
+    read.charge(EACH).then_some(())?;
+    Some(read_one(read, entry)).filter(|annotation| !annotation.incomplete)
+}
+
+/// What the note that is entry `index` of its page's list, `entry`, says of the change to
+/// `state`.
+fn change(read: &mut Read<'_>, index: usize, entry: &Object, state: State) -> StateChange {
+    let note = read.doc.resolve(entry);
+    let mut text = |key: &[u8]| note.as_dict().and_then(|note| read.text(note, key));
+    let user = text(b"T").filter(|user| !user.is_empty());
+    let mut date = |key: &[u8]| text(key).as_deref().and_then(parse_date);
+    let date = date(b"M").or_else(|| date(b"CreationDate"));
+    StateChange {
+        user,
+        state,
+        date,
+        is_latest: false,
+        index,
+        note: read.doc.object_named(entry),
+    }
+}
+
+/// The latest of some changes, by the rule that [`StateChange::is_latest`] states, as far as
+/// they were gone through.
+#[derive(Default)]
+struct Latest {
+    /// Its place among them.
+    at: Option<usize>,
+    /// The latest date come by.
+    date: Option<i64>,
+}
+
+impl Latest {
+    /// Goes on past `change`, which is at `place`.
+    fn pass(&mut self, place: usize, change: &StateChange) {
+        let date = change.date.map(|date| date.unix_seconds());
+        if date.is_none() || date >= self.date {
+            self.at = Some(place);
+            self.date = date.or(self.date);
+        }
+    }
+}
+
+/// Marks the latest of each user's `changes` by each model.
+fn mark_the_latest(changes: &mut [StateChange]) {
+    let mut latest: HashMap<(Option<&str>, StateModel), Latest> = HashMap::new();
+    for (place, change) in changes.iter().enumerate() {
+        let of = (change.user.as_deref(), change.state.model());
+        latest.entry(of).or_default().pass(place, change);
+    }
+    let latest: HashSet<usize> = latest.into_values().filter_map(|one| one.at).collect();
+    for (place, change) in changes.iter_mut().enumerate() {
+        change.is_latest = latest.contains(&place);
+    }
+}
+
+/// The value of the `/Annots` of the page `reference` names.
+fn annotations_of(doc: &dyn Resolve, reference: ObjRef) -> std::sync::Arc<Object> {
+    let page = doc.resolve(&Object::Ref(reference));
+    match page.as_dict() {
+        Some(page) => doc.resolve_key(page, doc.intern(b"Annots")),
+        None => std::sync::Arc::new(Object::Null),
+    }
+}
+
+/// What the annotations a page lists are to the comments of the page.
+struct Threads {
+    /// Each, in the order of the list.
+    parts: Vec<Part>,
+}
+
+/// What one annotation of a page is to its comments.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Part {
+    kind: Kind,
+    /// The comment it is or is a part of: its place in the list.
+    home: Option<usize>,
+    /// Of a comment that is a reply, the comment it is one to.
+    answers: Option<usize>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Comment,
+    Subordinate,
+    /// A note that says a user set the comment to this state.
+    Change(State),
+    /// No markup annotation, or one that the list had before.
+    Other,
+}
+
+impl Threads {
+    fn of<R: Resolve + ?Sized>(doc: &R, entries: &[Object]) -> Threads {
+        let answers = answers(doc, entries);
+        let mut met = HashSet::new();
+        let kinds: Vec<Kind> = entries
+            .iter()
+            .zip(&answers)
+            .map(|(entry, answer)| {
+                let again = doc.object_named(entry).is_some_and(|own| !met.insert(own));
+                if again {
+                    return Kind::Other;
+                }
+                match (state_said(doc, entry), answer) {
+                    (None, _) => Kind::Other,
+                    (Some(Some(state)), Some(_)) => Kind::Change(state),
+                    (_, Some(answer)) if answer.in_group => Kind::Subordinate,
+                    _ => Kind::Comment,
+                }
+            })
+            .collect();
+
+        // What is a part of a comment leads to it over what it answers, and none of those is
+        // gone over again.
+        let mut homes: Vec<Option<usize>> = vec![None; entries.len()];
+        let mut way = Vec::new();
+        for start in 0..entries.len() {
+            let mut place = start;
+            let home = loop {
+                if let Some(home) = homes.get(place).copied().flatten() {
+                    break Some(home);
+                }
+                match kinds.get(place) {
+                    Some(Kind::Comment) => {
+                        way.push(place);
+                        break Some(place);
+                    }
+                    Some(Kind::Subordinate | Kind::Change(_)) => way.push(place),
+                    Some(Kind::Other) | None => break None,
+                }
+                match answers.get(place).copied().flatten() {
+                    Some(answer) => place = answer.to,
+                    None => break None,
+                }
+            };
+            for place in way.drain(..) {
+                if let Some(slot) = homes.get_mut(place) {
+                    *slot = home;
+                }
+            }
+        }
+
+        let above = |place: usize| {
+            let answer = answers.get(place).copied().flatten()?;
+            homes.get(answer.to).copied().flatten()
+        };
+        let parts = kinds.iter().enumerate().map(|(place, kind)| Part {
+            kind: *kind,
+            home: homes.get(place).copied().flatten(),
+            answers: above(place).filter(|_| *kind == Kind::Comment),
+        });
+        Threads {
+            parts: parts.collect(),
+        }
+    }
+
+    /// The comments, each by its place in the list and with how many are above it, in the
+    /// order of [`Review::comments`].
+    fn in_order(&self) -> Vec<(usize, usize)> {
+        // Of each comment the first reply to it and the reply after it, to what it answers.
+        let mut first: Vec<Option<usize>> = vec![None; self.parts.len()];
+        let mut next: Vec<Option<usize>> = vec![None; self.parts.len()];
+        let comments = || {
+            let parts = self.parts.iter().enumerate();
+            parts.filter(|(_, part)| part.kind == Kind::Comment)
+        };
+        for (place, part) in comments().rev() {
+            if let Some(first) = part.answers.and_then(|above| first.get_mut(above)) {
+                if let Some(next) = next.get_mut(place) {
+                    *next = *first;
+                }
+                *first = Some(place);
+            }
+        }
+        let mut order = Vec::new();
+        let mut below = Vec::new();
+        for (begins, _) in comments().filter(|(_, part)| part.answers.is_none()) {
+            below.push((begins, 0));
+            while let Some((place, depth)) = below.pop() {
+                order.push((place, depth));
+                let after = next.get(place).copied().flatten();
+                below.extend(after.map(|after| (after, depth)));
+                let reply = first.get(place).copied().flatten();
+                below.extend(reply.map(|reply| (reply, depth + 1)));
+            }
+        }
+        order
+    }
+}
+
+/// Of a markup annotation, `entry` of a page's list, the state that it says where it is a
+/// text annotation with one of the two models. `None` for any other annotation.
+fn state_said<R: Resolve + ?Sized>(doc: &R, entry: &Object) -> Option<Option<State>> {
+    let object = doc.resolve(entry);
+    let annotation = object.as_dict()?;
+    let subtype = doc
+        .resolve_key(annotation, doc.intern(b"Subtype"))
+        .as_name()?;
+    let kind = AnnotationKind::from_name(&doc.name_bytes(subtype)?);
+    if !kind.is_markup() {
+        return None;
+    }
+    if kind != AnnotationKind::Text {
+        return Some(None);
+    }
+    let text = |key: &[u8]| {
+        let value = doc.resolve_key(annotation, doc.intern(key));
+        let string = value.as_string()?;
+        // No name of the two models is as long.
+        let named = string.bytes.get(..string.bytes.len().min(64));
+        named.map(tinker_pdf_cos::decode_text_string)
+    };
+    let (state, model) = (text(b"State"), text(b"StateModel"));
+    Some(State::from_entries(state.as_deref(), model.as_deref()))
+}
+
+#[cfg(test)]
+mod tests;

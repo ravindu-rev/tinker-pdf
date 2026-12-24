@@ -19,6 +19,7 @@ use crate::on_page;
 use crate::operators::{Next, Operators};
 use crate::page_content::{upright, PageContent};
 use crate::pages::{self, Page};
+use crate::replies::{Listed, Replies};
 use crate::warn::WarningSink;
 use crate::write::{StreamData, Written};
 
@@ -246,13 +247,20 @@ impl Judge<'_> {
         if let Some(own) = own.as_deref().and_then(Object::as_dict) {
             judge.group(own, &resources, 0);
             let annotations = judge.entry(own, b"Annots");
-            for entry in annotations.as_array().unwrap_or_default() {
+            let annotations = annotations.as_array().unwrap_or_default();
+            let replies = Replies::among(annotations);
+            for (place, entry) in annotations.iter().enumerate() {
                 let annotation = source.resolve(entry);
-                let shown = annotation
-                    .as_dict()
-                    .and_then(|annotation| on_page::appearance(source, annotation, 0));
-                if let (Some(shown), Some(annotation)) = (shown, annotation.as_dict()) {
-                    judge.layered(annotation);
+                let Some(dict) = annotation.as_dict() else {
+                    continue;
+                };
+                let listed = Listed {
+                    dict,
+                    place,
+                    replies: &replies,
+                };
+                if let Some(shown) = on_page::appearance(source, &listed, 0) {
+                    judge.layered(dict);
                     if shown.mode != BlendMode::Normal {
                         judge.transparency("BM");
                     }

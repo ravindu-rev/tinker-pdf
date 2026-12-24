@@ -115,10 +115,11 @@ impl Annotation {
     /// A reply that says `contents` to the annotation `to` (12.5.6.2): `/IRT`, and `/RT`
     /// at its default, `/R`.
     ///
-    /// A reply is shown with what it answers and not by itself, so this one has no
-    /// rectangle, and no look: [`crate::annotate::add`] puts it, with no width and no
-    /// height, at the upper left corner of the annotation it answers. One that is given a
-    /// [`Annotation::rect`] is an icon there.
+    /// A reply is shown with what it answers and not by itself ([`crate::review`]), so this
+    /// one has no rectangle, and no look: [`crate::annotate::add`] puts it, with no width and
+    /// no height, at the upper left corner of the annotation it answers. One that is given a
+    /// [`Annotation::rect`] has the look of a note there, which no render of the page shows
+    /// either ([`crate::NotDrawn::Reply`]).
     #[must_use]
     pub fn reply(to: ObjRef, contents: &str) -> Annotation {
         Annotation {

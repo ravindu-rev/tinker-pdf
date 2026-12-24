@@ -210,6 +210,30 @@ pub struct Date {
     pub utc_offset_minutes: Option<i32>,
 }
 
+impl Date {
+    /// The moment this is, in seconds from the beginning of 1970 in Universal Time and
+    /// negative before that: of two dates the earlier has the smaller number, whatever zone
+    /// each is told in. A date that names no zone is taken to be told in Universal Time
+    /// (7.9.4).
+    ///
+    /// The calendar is the Gregorian one throughout, and the arithmetic is of integers.
+    #[must_use]
+    pub fn unix_seconds(&self) -> i64 {
+        // Days from the civil epoch, of a year that begins in March: the leap day is its
+        // last, and the days before each month are then an arithmetic progression.
+        let year = i64::from(self.year) - i64::from(self.month <= 2);
+        let era = year.div_euclid(400);
+        let of_era = year - era * 400;
+        let month = i64::from(self.month);
+        let since_march = month + if month > 2 { -3 } else { 9 };
+        let day = (153 * since_march + 2) / 5 + i64::from(self.day) - 1;
+        let days = era * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + day - 719_468;
+        let minutes = days * 1440 + i64::from(self.hour) * 60 + i64::from(self.minute);
+        let minutes = minutes - i64::from(self.utc_offset_minutes.unwrap_or(0));
+        minutes * 60 + i64::from(self.second)
+    }
+}
+
 /// Parses a PDF date string (7.9.4).
 ///
 /// Leniency, all of it seen in real files: the `D:` prefix is optional, any
@@ -402,6 +426,68 @@ mod tests {
             parse_date("20260809120000").and_then(|d| d.utc_offset_minutes),
             None
         );
+    }
+
+    /// A date is one moment, whatever zone it is told in, and one that names none is told in
+    /// Universal Time (7.9.4).
+    #[test]
+    fn a_date_is_a_moment() {
+        let at = |text: &str| parse_date(text).expect("a date").unix_seconds();
+        assert_eq!(at("D:19700101000000Z"), 0);
+        assert_eq!(at("D:19691231235959Z"), -1);
+        assert_eq!(at("D:20000229120000Z"), 951_825_600);
+        assert_eq!(at("D:20260809143000+05'30'"), at("D:20260809090000Z"));
+        assert_eq!(at("D:20260809010000-0800"), at("D:20260809090000"));
+    }
+
+    /// Days-from-civil, against dates whose answers are fixed points, and every day one
+    /// after the day before it through four centuries.
+    #[test]
+    fn the_civil_calendar_is_integer_arithmetic() {
+        const DAY: i64 = 86_400;
+        let at = |year, month, day| {
+            let date = Date {
+                year,
+                month,
+                day,
+                ..Date::default()
+            };
+            date.unix_seconds()
+        };
+        assert_eq!(at(1970, 1, 1), 0);
+        assert_eq!(at(1970, 1, 2), DAY);
+        assert_eq!(at(1969, 12, 31), -DAY);
+        // 2000 was a leap year and 1900 was not, which is the whole of the
+        // Gregorian correction and the part a naive formula gets wrong.
+        assert_eq!(at(2000, 3, 1) - at(2000, 2, 28), 2 * DAY);
+        assert_eq!(at(1900, 3, 1) - at(1900, 2, 28), DAY);
+        let mut before = at(1899, 12, 31);
+        for year in 1900..2300 {
+            for month in 1..=12u8 {
+                let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+                let last = match month {
+                    2 => 28 + u8::from(leap),
+                    4 | 6 | 9 | 11 => 30,
+                    _ => 31,
+                };
+                for day in 1..=last {
+                    let next = at(year, month, day);
+                    assert_eq!(next, before + DAY, "{year}-{month}-{day}");
+                    before = next;
+                }
+            }
+        }
+        // What no calendar has is some number.
+        for year in [i32::MIN, i32::MAX] {
+            let odd = Date {
+                year,
+                month: 255,
+                day: 255,
+                hour: 255,
+                ..Date::default()
+            };
+            assert_ne!(odd.unix_seconds(), 0);
+        }
     }
 
     #[test]

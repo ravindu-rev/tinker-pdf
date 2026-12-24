@@ -12,6 +12,7 @@ use crate::build::BlendMode;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::pages::Rect;
+use crate::replies::Listed;
 use crate::resolve::Resolve;
 use crate::write::write_name;
 
@@ -35,15 +36,19 @@ pub(crate) struct Seen {
 /// Where `annotation` is seen, by its `/F` and, where that has `Invisible`, by whether
 /// its subtype is one the standard has (Table 165). One made for a view of a 3D
 /// annotation is seen nowhere: what a page has of that one is its normal appearance, and
-/// not the view ([`marks_a_view`]).
-pub(crate) fn seen(on: &impl Resolve, annotation: &Dict) -> Seen {
-    let flags = flags_of(on, annotation);
+/// not the view ([`marks_a_view`]). Nor is a reply to another annotation of the page
+/// ([`Listed::is_reply`]), which is shown in the thread that one begins and not by itself
+/// (Table 170).
+pub(crate) fn seen(on: &impl Resolve, annotation: &Listed<'_>) -> Seen {
+    let flags = flags_of(on, annotation.dict);
     let known = || {
-        let subtype = subtype_of(on, annotation);
+        let subtype = subtype_of(on, annotation.dict);
         subtype.is_some_and(|subtype| is_standard_annotation(&subtype))
     };
-    let hidden =
-        flags & HIDDEN != 0 || flags & INVISIBLE != 0 && !known() || marks_a_view(on, annotation);
+    let hidden = flags & HIDDEN != 0
+        || flags & INVISIBLE != 0 && !known()
+        || marks_a_view(on, annotation.dict)
+        || annotation.is_reply(on);
     Seen {
         printed: !hidden && flags & PRINT != 0,
         shown: !hidden && flags & NO_VIEW == 0,
@@ -103,12 +108,16 @@ pub(crate) struct Appearance {
 /// What `annotation` shows on a page turned clockwise by `turn` degrees when
 /// the page is viewed, or `None` where it shows nothing: it is not seen on a
 /// screen ([`seen`]), a pop-up, or has no appearance a rectangle has room for.
-pub(crate) fn appearance(on: &impl Resolve, annotation: &Dict, turn: u16) -> Option<Appearance> {
-    let is_window = subtype_of(on, annotation).as_deref() == Some(b"Popup");
+pub(crate) fn appearance(
+    on: &impl Resolve,
+    annotation: &Listed<'_>,
+    turn: u16,
+) -> Option<Appearance> {
+    let is_window = subtype_of(on, annotation.dict).as_deref() == Some(b"Popup");
     if is_window || !seen(on, annotation).shown {
         return None;
     }
-    shown(on, annotation, turn)
+    shown(on, annotation.dict, turn)
 }
 
 fn flags_of(on: &impl Resolve, annotation: &Dict) -> i64 {
@@ -208,6 +217,21 @@ fn upright(matrix: Matrix, rect: Rect, turn: u16) -> Matrix {
 mod tests {
     use super::*;
     use crate::doc::CosDocument;
+    use crate::replies::Replies;
+
+    /// `annotation` as the first of its page, after which it lists object 3 and one that
+    /// answers nothing.
+    fn listed<T>(annotation: &Dict, read: impl FnOnce(&Listed<'_>) -> T) -> T {
+        let entries = [
+            Object::Dict(annotation.clone()),
+            Object::Ref(ObjRef::new(3, 0)),
+        ];
+        read(&Listed {
+            dict: annotation,
+            place: 0,
+            replies: &Replies::among(&entries),
+        })
+    }
 
     /// A document whose object 3 is an annotation with `entries`, and those from 4 on
     /// forms: of a unit square, of one that is turned, without a box, and of a box that
@@ -239,7 +263,7 @@ mod tests {
     /// the form drawn and where its unit square lands.
     fn shown(entries: &str, turn: u16) -> Option<(u32, [f64; 6])> {
         let (doc, annotation) = annotated(entries);
-        let shown = appearance(&doc, &annotation, turn)?;
+        let shown = listed(&annotation, |annotation| appearance(&doc, annotation, turn))?;
         Some((shown.form.num, shown.matrix))
     }
 
@@ -259,18 +283,29 @@ mod tests {
         ] {
             let (doc, of) = annotated(&format!("/Subtype /{subtype} /F {flags}"));
             assert_eq!(
-                seen(&doc, &of),
+                listed(&of, |of| seen(&doc, of)),
                 Seen { printed, shown },
                 "{subtype} {flags}"
             );
         }
+        // Table 170: a reply is seen in the thread it is in and not by itself, and a
+        // subordinate of a group is.
         let view = "/ExData << /Subtype /Markup3D /3DA (the part) /3DV << >> >>";
-        let (doc, of) = annotated(&format!("/Subtype /Text /F 4 {view}"));
-        let nowhere = Seen {
-            printed: false,
-            shown: false,
-        };
-        assert_eq!(seen(&doc, &of), nowhere);
+        for (more, is_seen) in [
+            (view, false),
+            ("/IRT 3 0 R", false),
+            ("/IRT 3 0 R /RT /R", false),
+            ("/IRT 3 0 R /RT /Group", true),
+            // What it names is not on its page.
+            ("/IRT 1 0 R", true),
+        ] {
+            let (doc, of) = annotated(&format!("/Subtype /Text /F 4 {more}"));
+            let expected = Seen {
+                printed: is_seen,
+                shown: is_seen,
+            };
+            assert_eq!(listed(&of, |of| seen(&doc, of)), expected, "{more}");
+        }
     }
 
     /// What an annotation shows is inside its rectangle, which turns with it where it
@@ -280,7 +315,7 @@ mod tests {
     fn what_an_annotation_shows_is_in_its_rectangle_and_its_layer() {
         let of = |entries: &str, turn: u16| {
             let (doc, of) = annotated(&format!("/Subtype /Square /Rect [10 20 40 30] {entries}"));
-            let shown = appearance(&doc, &of, turn).expect("it is seen");
+            let shown = listed(&of, |of| appearance(&doc, of, turn)).expect("it is seen");
             let within = shown.within;
             let within = within.map(|within| [within.x0, within.y0, within.x1, within.y1]);
             (within, shown.layer.is_some())

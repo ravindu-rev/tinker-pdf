@@ -370,7 +370,7 @@ walked through each annotation's normal appearance by the code `Page::render`
 draws annotations with (`annots::draw`, the collector an
 `annots::AppearanceDevice`): each annotation `annots::prepare` draws for a
 render with the default options — its flags read with no usage (12.5.3), a
-pop-up passed over, its `/OC` read under the default configuration — its
+pop-up and a reply passed over, its `/OC` read under the default configuration — its
 appearance the stream `/AS` selects, fitted onto `/Rect` by 12.5.5's
 algorithm, its `/BBox` clip in front, at magnification 1 and the page's
 `/Rotate` for `/NoZoom` and `/NoRotate`, and its names resolved in its own
@@ -382,7 +382,7 @@ path `ImagePath::Annotation { index }`, the annotation's position in
 `AppearanceDevice::annotation` before each annotation is drawn; where a
 tiling cell or a soft mask's group the appearance runs draws the image, the
 innermost of them names the placement, as on the page. An annotation a render
-does not draw — hidden, a pop-up, one its `/OC` or its appearance's hides, one
+does not draw — hidden, a pop-up, a reply, one its `/OC` or its appearance's hides, one
 with no normal appearance or an `/AS` naming no state — lists nothing, and an
 image the content and an appearance both draw in one space is one entry with
 both placements, each with its path.
@@ -1623,7 +1623,7 @@ is in that stream (`TextChar::stream`, 14.7.4.2) and a form it runs that is
 the appearance again is not run. The errors are the render's:
 `RenderPartError::NoSuchAnnotation` past the list, and
 `AnnotationNotDrawn` with its `NotDrawn` for an entry that draws nothing — a
-pop-up, a hidden annotation, one with no appearance. `Page::text` reads no
+pop-up, a reply, a hidden annotation, one with no appearance. `Page::text` reads no
 annotation (`annotation_text.rs`'s
 `each_subtype_reads_the_text_its_appearance_draws` and
 `the_writers_own_appearances_read_back`).

@@ -17,6 +17,7 @@ use crate::object::{Dict, Object};
 use crate::on_page;
 use crate::operators::contained;
 use crate::pages::{self, Page};
+use crate::replies::{Listed, Replies};
 
 /// The graphics state a page's content starts in (8.4.1 Table 52), said: a
 /// form starts in the state it is drawn in (8.10.1), whose colour and text
@@ -84,11 +85,19 @@ impl PageContent {
         // that select the modes they are painted in.
         let mut painted: BTreeMap<PaintedBy, Object> = BTreeMap::new();
         let mut states: Vec<(BlendMode, Vec<u8>)> = Vec::new();
-        for entry in annotations.iter().filter_map(|a| a.as_array()).flatten() {
+        let annotations = annotations.as_deref().and_then(Object::as_array);
+        let annotations = annotations.unwrap_or_default();
+        let replies = Replies::among(annotations);
+        for (place, entry) in annotations.iter().enumerate() {
             let entry = source.resolve(entry);
-            let shown = entry
-                .as_dict()
-                .and_then(|annotation| on_page::appearance(source, annotation, page.rotation));
+            let shown = entry.as_dict().and_then(|dict| {
+                let annotation = Listed {
+                    dict,
+                    place,
+                    replies: &replies,
+                };
+                on_page::appearance(source, &annotation, page.rotation)
+            });
             let Some(shown) = shown else {
                 continue;
             };

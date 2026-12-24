@@ -357,36 +357,14 @@ fn normalise_iso8601(text: &str) -> String {
 /// defect. Where either omits its zone there is nothing to reconcile with, so
 /// the fields are compared as written.
 fn same_instant(a: Date, b: Date) -> bool {
-    match (a.utc_offset_minutes, b.utc_offset_minutes) {
-        (Some(oa), Some(ob)) => {
-            minutes(a) - i64::from(oa) == minutes(b) - i64::from(ob) && a.second == b.second
-        }
-        _ => {
-            a.year == b.year
-                && a.month == b.month
-                && a.day == b.day
-                && a.hour == b.hour
-                && a.minute == b.minute
-                && a.second == b.second
-        }
+    if a.utc_offset_minutes.is_some() && b.utc_offset_minutes.is_some() {
+        return a.unix_seconds() == b.unix_seconds();
     }
-}
-
-/// Minutes since the civil epoch, by the proleptic Gregorian calendar.
-///
-/// Integer arithmetic only, so the answer is the same on every target
-/// (ruling 4). Days-from-civil is the standard shift-the-year-to-March form:
-/// with March as month zero the leap day lands at the end of the year and the
-/// month-length pattern becomes an arithmetic progression.
-fn minutes(date: Date) -> i64 {
-    let y = i64::from(date.year) - i64::from(date.month <= 2);
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let m = i64::from(date.month);
-    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + i64::from(date.day) - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe - 719_468;
-    days * 1440 + i64::from(date.hour) * 60 + i64::from(date.minute)
+    let as_written = |date: Date| Date {
+        utc_offset_minutes: None,
+        ..date
+    };
+    as_written(a) == as_written(b)
 }
 
 // ---- reading the packet ---------------------------------------------------
@@ -1334,24 +1312,6 @@ mod tests {
     fn an_absent_property_does_not_agree_with_a_present_info_entry() {
         assert!(!agrees("A book", None, Compare::Array));
         assert!(!agrees("Acme", None, Compare::Text));
-    }
-
-    /// Days-from-civil, against dates whose answers are fixed points.
-    #[test]
-    fn the_civil_calendar_is_integer_arithmetic() {
-        let at = |year, month, day| Date {
-            year,
-            month,
-            day,
-            ..Date::default()
-        };
-        assert_eq!(minutes(at(1970, 1, 1)), 0);
-        assert_eq!(minutes(at(1970, 1, 2)), 1440);
-        assert_eq!(minutes(at(1969, 12, 31)), -1440);
-        // 2000 was a leap year and 1900 was not, which is the whole of the
-        // Gregorian correction and the part a naive formula gets wrong.
-        assert_eq!(minutes(at(2000, 3, 1)) - minutes(at(2000, 2, 28)), 2 * 1440);
-        assert_eq!(minutes(at(1900, 3, 1)) - minutes(at(1900, 2, 28)), 1440);
     }
 
     // ---- the predefined schemas' value types ------------------------------

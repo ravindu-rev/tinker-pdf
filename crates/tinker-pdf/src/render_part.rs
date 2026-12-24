@@ -38,12 +38,12 @@
 //! whatever it can because a reader wants the page (ruling 2); a caller asking
 //! for one part asked a question about that part, and a white rectangle is a
 //! wrong answer that looks like a right one. Every reason `Page::render` has
-//! for silently drawing nothing — a hidden flag, a pop-up, no appearance, a
-//! collapsed box — is a named [`NotDrawn`] here.
+//! for silently drawing nothing — a hidden flag, a pop-up, a reply, no
+//! appearance, a collapsed box — is a named [`NotDrawn`] here.
 
 use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage, TextWarning};
 use tinker_pdf_cos::appearance::AppearanceKind;
-use tinker_pdf_cos::{marks_a_view, Dict, Object};
+use tinker_pdf_cos::{marks_a_view, Dict, Listed, Object, Replies};
 
 use crate::annotations::MAX_ANNOTS;
 use crate::three_d::on_page::{is_3d, Artworks, Scenes, Sitting};
@@ -118,6 +118,10 @@ pub enum NotDrawn {
     OptionalContentOff,
     /// A `/Popup`: the window its parent opens, not a mark on the page.
     Popup,
+    /// A reply to another markup annotation of the page (12.5.6.2 Table 170, `/IRT`),
+    /// which a reader does not show by itself but in the thread that one begins
+    /// ([`crate::review`]). A subordinate of a group (`/RT /Group`) is none.
+    Reply,
     /// No `/Rect` that is four finite numbers enclosing some area.
     NoRect,
     /// No normal appearance: no `/AP /N`, or an `/AS` naming a state the
@@ -148,6 +152,7 @@ impl core::fmt::Display for NotDrawn {
             NotDrawn::NotPrinted => "its Print flag is clear and the render is for print",
             NotDrawn::OptionalContentOff => "its optional content is off",
             NotDrawn::Popup => "it is a pop-up window",
+            NotDrawn::Reply => "it is a reply, shown with what it answers",
             NotDrawn::NoRect => "it has no usable /Rect",
             NotDrawn::NoAppearance => "it has no normal appearance",
             NotDrawn::UnreadableAppearance => "its appearance stream cannot be read",
@@ -316,21 +321,27 @@ impl Page {
         kind: AppearanceKind,
         options: &RenderOptions,
     ) -> Result<Bitmap, RenderPartError> {
-        let dict = self.annotation_dict(index)?;
+        let entries = self.annots_entries();
+        let dict = self.annotation_dict(&entries, index)?;
+        let annotation = Listed {
+            dict: &dict,
+            place: index,
+            replies: &Replies::among(&entries),
+        };
         let not_drawn = |why| RenderPartError::AnnotationNotDrawn { index, why };
 
         // The operation is made before the appearance is decoded, so the
         // decode counts too.
         let op = self.render_operation(options, options.usage);
         let doc = &self.doc;
-        let prepared = annots::prepare(doc, self.inner.resources.as_ref(), &dict, kind, &op);
+        let scope = self.inner.resources.as_ref();
+        let prepared = annots::prepare(doc, scope, &annotation, kind, &op);
         let (mut artwork, mut markup) = (None, None);
         if is_3d(doc, &dict) && options.artwork != ArtworkRendering::Never {
-            let entries = self.annots_entries();
             let mut artworks = Artworks::of(doc, &self.inner, &entries);
-            artwork = annots::artwork_of(doc, index, &dict, &op, &prepared, &mut artworks);
+            artwork = annots::artwork_of(doc, &annotation, &op, &prepared, &mut artworks);
         } else if let (Ok(appearance), true) = (&prepared, marks_a_view(&**doc, &dict)) {
-            let (entries, asked) = (self.annots_entries(), options.artwork);
+            let asked = options.artwork;
             let mut artworks = Artworks::of(doc, &self.inner, &entries);
             markup = annots::markup_of(doc, &dict, appearance, &op, asked, &mut artworks);
             if markup.is_none() {
@@ -409,12 +420,18 @@ impl Page {
     /// for an index past the list, and [`RenderPartError::AnnotationNotDrawn`]
     /// with the [`NotDrawn`] reason for an entry that draws nothing.
     pub fn annotation_text(&self, index: usize) -> Result<TextPage, RenderPartError> {
-        let dict = self.annotation_dict(index)?;
+        let entries = self.annots_entries();
+        let annotation = Listed {
+            dict: &self.annotation_dict(&entries, index)?,
+            place: index,
+            replies: &Replies::among(&entries),
+        };
         // A text extraction's operation, as `Page::text`'s: no glyph a font
         // does not carry is reported, and no provider is consulted.
         let op = resources::Operation::new(None).reporting_no_glyphs();
         let scope = self.inner.resources.as_ref();
-        let appearance = annots::prepare(&self.doc, scope, &dict, AppearanceKind::Normal, &op)
+        let kind = AppearanceKind::Normal;
+        let appearance = annots::prepare(&self.doc, scope, &annotation, kind, &op)
             .map_err(|why| RenderPartError::AnnotationNotDrawn { index, why })?;
         let placement = annots::Placement::new(1.0, self.inner.rotation);
         let mut device = self.ending_lines_with_cells(TextDevice::new());
@@ -428,10 +445,9 @@ impl Page {
         Ok(page)
     }
 
-    /// The annotation dictionary at `index` of `/Annots`, as
+    /// The annotation dictionary at `index` of `entries`, the page's `/Annots`, as
     /// [`Page::render_annotation`] and [`Page::annotation_text`] look it up.
-    fn annotation_dict(&self, index: usize) -> Result<Dict, RenderPartError> {
-        let entries = self.annots_entries();
+    fn annotation_dict(&self, entries: &[Object], index: usize) -> Result<Dict, RenderPartError> {
         let count = entries.len().min(MAX_ANNOTS);
         let entry = entries
             .get(index)

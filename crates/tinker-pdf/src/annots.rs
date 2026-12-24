@@ -23,6 +23,15 @@
 //! in which the XObject is invoked" (8.11.3.3), which for an appearance is whether its
 //! annotation is shown.
 //!
+//! # What answers another annotation
+//!
+//! A reply is not drawn by itself, whatever its flags say: "Conforming readers shall not
+//! display replies to an annotation individually but together in the form of threaded
+//! comments" (Table 170). [`tinker_pdf_cos::answers`] says which markup annotations of a page
+//! are replies to others there, and `crate::review` reads their threads. A subordinate of a
+//! group (`/RT /Group`), of which the standard says no such thing, is drawn as any annotation
+//! is.
+//!
 //! # The group it is, and the mode it is painted in
 //!
 //! The appearance is one transparency group, composited with the page and the
@@ -51,7 +60,8 @@ use tinker_pdf_content::{
 };
 use tinker_pdf_cos::appearance::{form_space, is_standard_annotation, AppearanceKind};
 use tinker_pdf_cos::{
-    marks_a_view, pages as cos_pages, CosDocument, Dict, ObjRef, Object, Rect, Resolve,
+    marks_a_view, pages as cos_pages, CosDocument, Dict, Listed, ObjRef, Object, Rect, Replies,
+    Resolve,
 };
 use tinker_pdf_render::{DisplayRecorder, PixelFrame, RenderWarning, Renderer};
 
@@ -502,6 +512,7 @@ fn each_appearance(
     };
     // What the page's artworks are read with, once there is one.
     let mut artworks = None;
+    let replies = Replies::among(entries);
 
     for (index, annotation) in dictionaries(doc, entries) {
         let widget = is_widget(doc, &annotation);
@@ -509,12 +520,17 @@ fn each_appearance(
             continue;
         }
         let scope = page.resources.as_ref();
-        let prepared = prepare(doc, scope, &annotation, AppearanceKind::Normal, op);
+        let listed = Listed {
+            dict: &annotation,
+            place: index,
+            replies: &replies,
+        };
+        let prepared = prepare(doc, scope, &listed, AppearanceKind::Normal, op);
         let read = || Artworks::of(doc, page, entries);
         let artwork = kinds.artwork != ArtworkRendering::Never && is_3d(doc, &annotation);
         let artwork = artwork.then(|| {
             let artworks = artworks.get_or_insert_with(read);
-            artwork_of(doc, index, &annotation, op, &prepared, artworks)
+            artwork_of(doc, &listed, op, &prepared, artworks)
         });
         let artwork = artwork.flatten();
         let markup = prepared.as_ref().ok().and_then(|appearance| {
@@ -589,9 +605,16 @@ fn dictionaries<'a>(
 /// annotation (13.6.6), which is not shown over that one's normal appearance.
 pub(crate) fn shown(doc: &CosDocument, page: &cos_pages::Page, op: &Operation) -> Vec<usize> {
     let list = annots_of(doc, page);
-    dictionaries(doc, list.as_array().unwrap_or_default())
-        .filter(|(_, annotation)| {
-            let refused = refusal(doc, annotation, AppearanceKind::Normal, op);
+    let entries = list.as_array().unwrap_or_default();
+    let replies = Replies::among(entries);
+    dictionaries(doc, entries)
+        .filter(|(index, annotation)| {
+            let listed = Listed {
+                dict: annotation,
+                place: *index,
+                replies: &replies,
+            };
+            let refused = refusal(doc, &listed, AppearanceKind::Normal, op);
             refused.is_none() && !marks_a_view(doc, annotation)
         })
         .map(|(index, _)| index)
@@ -604,13 +627,12 @@ pub(crate) fn shown(doc: &CosDocument, page: &cos_pages::Page, op: &Operation) -
 /// appearance alone, or hides that alone, does not.
 pub(crate) fn artwork_of(
     doc: &Arc<CosDocument>,
-    index: usize,
-    annotation: &Dict,
+    annotation: &Listed<'_>,
     op: &Operation,
     prepared: &Result<Appearance, NotDrawn>,
     artworks: &mut Artworks<'_>,
 ) -> Option<Arc<OnPage>> {
-    if let Some(known) = artworks.known(index) {
+    if let Some(known) = artworks.known(annotation.place) {
         return known;
     }
     let normal = match prepared {
@@ -621,8 +643,8 @@ pub(crate) fn artwork_of(
     if kept_off(doc, annotation, op).is_some() {
         return None;
     }
-    let place = place_of(doc, annotation).ok()?;
-    artworks.read(doc, index, annotation, place, normal)
+    let place = place_of(doc, annotation.dict).ok()?;
+    artworks.read(doc, annotation.place, annotation.dict, place, normal)
 }
 
 /// A markup made for a view of a 3D annotation ([`marks_a_view`]) as a render that
@@ -645,10 +667,15 @@ pub(crate) fn markup_of(
         Some(known) => known,
         None => {
             let mut held = None;
-            let annotation = followed(&**doc, artworks.entries.get(index)?, &mut held).as_dict()?;
+            let entries = artworks.entries;
+            let listed = Listed {
+                dict: followed(&**doc, entries.get(index)?, &mut held).as_dict()?,
+                place: index,
+                replies: &Replies::among(entries),
+            };
             let scope = artworks.resources.as_ref();
-            let prepared = prepare(doc, scope, annotation, AppearanceKind::Normal, op);
-            artwork_of(doc, index, annotation, op, &prepared, artworks)
+            let prepared = prepare(doc, scope, &listed, AppearanceKind::Normal, op);
+            artwork_of(doc, &listed, op, &prepared, artworks)
         }
     };
     let within = appearance.bbox.map(|_| appearance.rect);
@@ -942,39 +969,48 @@ impl Appearance {
 /// layer that appearance is in under those states ([`hidden_by`]).
 fn refusal(
     doc: &CosDocument,
-    annotation: &Dict,
+    annotation: &Listed<'_>,
     kind: AppearanceKind,
     op: &Operation,
 ) -> Option<NotDrawn> {
-    let hidden = || hidden_by(doc, annotation, kind, op).map(|_| NotDrawn::OptionalContentOff);
+    let hidden = || hidden_by(doc, annotation.dict, kind, op).map(|_| NotDrawn::OptionalContentOff);
     kept_off(doc, annotation, op).or_else(hidden)
 }
 
-/// Why `annotation` is not shown in the render `op` is of, whatever shows it: its flags for
-/// that usage ([`flag_refusal`]), that it is a window, or the layer its own `/OC` names
-/// under those states.
-fn kept_off(doc: &CosDocument, annotation: &Dict, op: &Operation) -> Option<NotDrawn> {
-    if let Some(why) = flag_refusal(doc, annotation, op.usage()) {
-        return Some(why);
-    }
-
-    // A pop-up is the window that opens when its parent is clicked, not
-    // something drawn on the page.
-    if subtype(doc, annotation).is_some_and(|name| name.as_ref() == b"Popup") {
-        return Some(NotDrawn::Popup);
-    }
-
+/// Why `annotation` is not shown in the render `op` is of, whatever shows it: what keeps it
+/// off every render of that usage ([`never_shown`]), or the layer its own `/OC` names under
+/// those states.
+fn kept_off(doc: &CosDocument, annotation: &Listed<'_>, op: &Operation) -> Option<NotDrawn> {
     // 8.11.3.3: "it shall be visible for screen or print only if the flags
     // have the appropriate settings and the group or membership dictionary
     // indicates it shall be visible".
-    layer_hiding(doc, annotation, op).map(|_| NotDrawn::OptionalContentOff)
+    let hidden = || layer_hiding(doc, annotation.dict, op).map(|_| NotDrawn::OptionalContentOff);
+    never_shown(doc, annotation, op.usage()).or_else(hidden)
 }
 
-/// Whether `annotation` is one that whoever has the page before them under `op`'s
-/// states can follow or open: a reader neither shows a hidden one nor lets it be
-/// clicked (12.5.3).
-pub(crate) fn is_live(doc: &CosDocument, annotation: &Dict, op: &Operation) -> bool {
-    kept_off(doc, annotation, op).is_none()
+/// Why `annotation` is shown in no render naming `usage`, whatever its layers: its flags
+/// ([`flag_refusal`]), that it is a window, or that it is a reply.
+fn never_shown(
+    doc: &CosDocument,
+    annotation: &Listed<'_>,
+    usage: Option<Usage>,
+) -> Option<NotDrawn> {
+    if let Some(why) = flag_refusal(doc, annotation.dict, usage) {
+        return Some(why);
+    }
+    // A pop-up is the window that opens when its parent is clicked, not
+    // something drawn on the page.
+    if subtype(doc, annotation.dict).is_some_and(|name| name.as_ref() == b"Popup") {
+        return Some(NotDrawn::Popup);
+    }
+    annotation.is_reply(doc).then_some(NotDrawn::Reply)
+}
+
+/// Whether `link`, a link annotation, is one that whoever has the page before them under
+/// `op`'s states can follow: a reader neither shows a hidden one nor lets it be clicked
+/// (12.5.3).
+pub(crate) fn is_live(doc: &CosDocument, link: &Dict, op: &Operation) -> bool {
+    flag_refusal(doc, link, op.usage()).is_none() && layer_hiding(doc, link, op).is_none()
 }
 
 /// Where an annotation is on its page and what its flags say, or that it is nowhere: it
@@ -996,13 +1032,14 @@ fn place_of(doc: &CosDocument, annotation: &Dict) -> Result<(Rect, AnnotationFla
 pub(crate) fn prepare(
     doc: &Arc<CosDocument>,
     scope: Option<&Arc<Dict>>,
-    annotation: &Dict,
+    annotation: &Listed<'_>,
     kind: AppearanceKind,
     op: &Operation,
 ) -> Result<Appearance, NotDrawn> {
     if let Some(why) = refusal(doc, annotation, kind, op) {
         return Err(why);
     }
+    let annotation = annotation.dict;
     let (rect, flags) = place_of(doc, annotation)?;
     let form = appearance_stream(doc, annotation, kind).ok_or(NotDrawn::NoAppearance)?;
     let content = op
@@ -1079,8 +1116,8 @@ pub(crate) fn flags_of<R: Resolve + ?Sized>(doc: &R, annotation: &Dict) -> Annot
 /// (`docs/design/performance.md`, P-17).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Drawn {
-    /// Nowhere: kept off the render's usage by its `/F` (12.5.3,
-    /// [`flag_refusal`]), a pop-up, no `/Rect` with an area, no normal
+    /// Nowhere: kept off the render's usage by its `/F` (12.5.3), a pop-up or a
+    /// reply ([`never_shown`]), no `/Rect` with an area, no normal
     /// appearance, an appearance that is not a form, or one 12.5.5's fit
     /// cannot place — each a reason [`prepare`] gives for drawing nothing.
     Nothing,
@@ -1104,16 +1141,14 @@ pub(crate) enum Drawn {
 /// ([`Appearance::placed_rect`]).
 pub(crate) fn drawn(
     doc: &CosDocument,
-    annotation: &Dict,
+    annotation: &Listed<'_>,
     options: &RenderOptions,
     placement: Placement,
 ) -> Drawn {
-    if flag_refusal(doc, annotation, options.usage).is_some() {
+    if never_shown(doc, annotation, options.usage).is_some() {
         return Drawn::Nothing;
     }
-    if subtype(doc, annotation).is_some_and(|name| name.as_ref() == b"Popup") {
-        return Drawn::Nothing;
-    }
+    let annotation = annotation.dict;
     let rect = Rect::read(doc, annotation, doc.intern(b"Rect"));
     let Some(rect) = rect.filter(|rect| !rect.is_empty()) else {
         return Drawn::Nothing;
@@ -1344,7 +1379,59 @@ mod tests {
             usage,
             ..RenderOptions::default()
         };
-        drawn(doc, dict, &options, Placement::new(1.0, 0))
+        listed(dict, |listed| {
+            drawn(doc, listed, &options, Placement::new(1.0, 0))
+        })
+    }
+
+    /// `dict` as the one annotation of its page.
+    fn listed<T>(dict: &Dict, read: impl FnOnce(&Listed<'_>) -> T) -> T {
+        let entries = [Object::Dict(dict.clone())];
+        read(&Listed {
+            dict,
+            place: 0,
+            replies: &Replies::among(&entries),
+        })
+    }
+
+    /// A reply is shown in no usage (Table 170), after what its flags say of it; a
+    /// subordinate of a group and what answers nothing are shown as their flags say.
+    #[test]
+    fn a_reply_is_shown_in_no_usage() {
+        let mut file = String::from("%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+        let answering = [
+            ("/F 4", None),
+            ("/F 4 /IRT 2 0 R", Some(NotDrawn::Reply)),
+            ("/F 4 /IRT 2 0 R /RT /R", Some(NotDrawn::Reply)),
+            ("/F 4 /IRT 2 0 R /RT /Group", None),
+            ("/F 4 /IRT 9 0 R", None),
+            ("/F 6 /IRT 2 0 R", Some(NotDrawn::Hidden)),
+        ];
+        for (num, (entries, _)) in (2..).zip(&answering) {
+            file.push_str(&format!(
+                "{num} 0 obj\n<< /Subtype /Square /Rect [0 0 9 9] {entries} >>\nendobj\n"
+            ));
+        }
+        file.push_str("trailer\n<< /Root 1 0 R >>\n%%EOF\n");
+        let doc = CosDocument::open(file.into_bytes()).expect("it opens");
+        let entries = [2, 3, 4, 5, 6, 7].map(|num| Object::Ref(ObjRef { num, gen: 0 }));
+        let replies = Replies::among(&entries);
+        for (place, dict) in dictionaries(&doc, &entries) {
+            let listed = Listed {
+                dict: &dict,
+                place,
+                replies: &replies,
+            };
+            let (said, why) = &answering[place];
+            for usage in [
+                None,
+                Some(Usage::View),
+                Some(Usage::Print),
+                Some(Usage::Export),
+            ] {
+                assert_eq!(never_shown(&doc, &listed, usage), *why, "{said}, {usage:?}");
+            }
+        }
     }
 
     /// **The flags, by usage** (12.5.3 as `docs/design/render-usage.md` reads
@@ -1554,7 +1641,9 @@ trailer\n<< /Root 1 0 R >>\n%%EOF\n";
             let annotation = annotation.as_dict().expect("a dictionary");
             let named = hidden_by(&doc, annotation, kind, &Operation::none());
             assert_eq!(named.as_deref(), want, "{entries}, {kind:?}");
-            let refused = refusal(&doc, annotation, kind, &Operation::none());
+            let refused = listed(annotation, |annotation| {
+                refusal(&doc, annotation, kind, &Operation::none())
+            });
             let hidden = want.map(|_| NotDrawn::OptionalContentOff);
             assert_eq!(refused, hidden, "{entries}, {kind:?}");
         }
@@ -1840,9 +1929,13 @@ trailer\n<< /Root 1 0 R >>\n%%EOF\n";
         // each annotation drawn nowhere is one `prepare` declines.
         let normal = AppearanceKind::Normal;
         let annotated = annotation(Some(5), &|_| {});
-        let prepared = prepare(&doc, None, &annotated, normal, &Operation::none())
-            .expect("a bounded appearance is prepared");
-        let placed = prepared.placed_rect(Placement::new(1.0, 0));
+        let prepared = |annotation: &Dict| {
+            listed(annotation, |annotation| {
+                prepare(&doc, None, annotation, normal, &Operation::none())
+            })
+        };
+        let bounded = prepared(&annotated).expect("a bounded appearance is prepared");
+        let placed = bounded.placed_rect(Placement::new(1.0, 0));
         assert_eq!(placed, (20.0, 30.0, 60.0, 50.0));
         for nowhere in [
             annotation(Some(7), &|_| {}),
@@ -1852,7 +1945,7 @@ trailer\n<< /Root 1 0 R >>\n%%EOF\n";
             unplaced,
             stateless,
         ] {
-            assert!(prepare(&doc, None, &nowhere, normal, &Operation::none()).is_err());
+            assert!(prepared(&nowhere).is_err());
         }
     }
 

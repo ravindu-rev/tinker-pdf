@@ -72,7 +72,7 @@ pub use change::Turned;
 pub(crate) use entries::{entries, remove, restated};
 pub use payload::{AnnotationPayload, BorderEffect, FileSpec, Linked, MAX_ANNOTATION_BYTES};
 
-use payload::Read;
+pub(crate) use payload::Read;
 
 /// How many `/Annots` entries one page reports.
 ///
@@ -742,7 +742,8 @@ pub(crate) fn of_entry(doc: &dyn Resolve, entry: &Object) -> Annotation {
     read_one(&mut Read::new(doc, MAX_ANNOTATION_BYTES), entry)
 }
 
-fn read_one(read: &mut Read<'_>, entry: &Object) -> Annotation {
+/// The annotation that `entry` of a page's `/Annots` is, out of the budget of `read`.
+pub(crate) fn read_one(read: &mut Read<'_>, entry: &Object) -> Annotation {
     let doc = read.doc;
     read.cut = false;
     let reference = doc.object_named(entry);

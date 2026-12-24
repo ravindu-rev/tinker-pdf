@@ -20,11 +20,12 @@ use tinker_pdf::form_data::{self, FormData};
 use tinker_pdf::geometry::{self, Insets, PaperSize, Resize};
 use tinker_pdf::portfolio::{PortfolioDetail, PortfolioValue, PortfolioView};
 use tinker_pdf::recolour::{self, DeviceSpace, RecolourOptions};
+use tinker_pdf::review::{self, State};
 use tinker_pdf::thumbnails::{self, ThumbnailOptions};
 use tinker_pdf::write::{ContentPolicy, Standard14Programs};
 use tinker_pdf::{
-    clean, impose, outline_text, redact, structure, trim, write, BilevelCodec, Bitmap,
-    ContinuousCodec, Dict, Document, DocumentEditor, ExportOptions, FieldKind, FlattenPolicy,
+    annotate, clean, impose, outline_text, redact, structure, trim, write, BilevelCodec, Bitmap,
+    ContinuousCodec, Date, Dict, Document, DocumentEditor, ExportOptions, FieldKind, FlattenPolicy,
     HtmlBox, ImagePolicy, ImageRecoding, InferenceOptions, MarkInfo, MathOptions, Merge,
     MergeOptions, Name, NewField, NewFieldKind, ObjRef, Object, OpenOptions, PageArrangement,
     PageMode, PageTransition, Rect, RenderOptions, Sanitise, SaveOptions, SvgOptions, TableOptions,
@@ -211,6 +212,7 @@ fn readings(document: &Document) -> Readings {
     say("portfolio", told(&document.portfolio()));
     say("its files", told(&document.portfolio_files()));
     say("templates", told(&document.page_templates()));
+    say("review", told(&review::of(document)));
     let editor = document.editor();
     let elsewhere = editor.external_streams(true).into_iter();
     let elsewhere = elsewhere.map(|stream| editor.check_internalise(stream));
@@ -1083,6 +1085,19 @@ const EDITS: &[Edit] = &[
         let pages = 0..document.page_count();
         let redrawn = pages.map(|page| editor.refresh_annotations(page).map(|drawn| drawn.len()));
         told(&redrawn.collect::<Vec<_>>())
+    }),
+    ("review its comments", |document, editor| {
+        let date = Date {
+            year: 2027,
+            ..Date::default()
+        };
+        let mut done = Vec::new();
+        for comment in review::of(document).comments {
+            let comment = annotate::reference_of(editor, comment.page, comment.index);
+            let comment = comment.expect("the comment is there");
+            done.push(review::set_state(editor, comment, "Ada", State::Completed, date).is_ok());
+        }
+        told(&done)
     }),
     ("take the first page out", |_, editor| {
         told(&editor.delete_page(0))

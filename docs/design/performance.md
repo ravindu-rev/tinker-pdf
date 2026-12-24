@@ -4469,13 +4469,14 @@ rendered whole and the patch says why (`PatchFallback`):
   layers the page draws, changed or reaches a number the update changed
   (`ContentChanged`).
 - **The annotations**: an annotation changed when the update changed its
-  dictionary or a number its `/AP` reaches; one is added or removed when one
-  page's `/Annots` holds it and the other's does not. Those neither changed,
+  dictionary or a number its `/AP` reaches, or when it is a reply on one of the
+  two pages alone, since what it answers left the page or came; one is added or
+  removed when one page's `/Annots` holds it and the other's does not. Those neither changed,
   added nor removed are in the same order on both pages, or the page is
   rendered whole (`Reordered`).
 - **Each changed, added or removed annotation's drawn bounds**, on the base's
   page and on the reopened one: none for one that draws nothing — hidden or
-  `NoView` by its `/F`, a pop-up, no normal appearance; its `/Rect` for an
+  `NoView` by its `/F`, a pop-up, a reply, no normal appearance; its `/Rect` for an
   appearance with a `/BBox`, which 12.5.5's fit places on the rectangle and the
   `/BBox` clip confines (`annots::prepare`); and no bound at all for an
   appearance without one, which is drawn where its own `/Matrix` puts it

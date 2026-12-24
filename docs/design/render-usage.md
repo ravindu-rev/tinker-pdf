@@ -190,6 +190,13 @@ is asked, as every render naming none does.
   flags, its `/OC` and its form's all let it. Read the same way, of the form
   that would be drawn: the one for the annotation's state, and, where another
   than the normal appearance is asked for, that one's.
+- **`/IRT`**: "Conforming readers shall not display replies to an annotation
+  individually but together in the form of threaded comments" (Table 170). A
+  markup annotation whose `/IRT` names another markup annotation of its page is
+  drawn in no usage, unless its `/RT` is `Group`: a subordinate of a group is part
+  of what is seen of it. `tinker_pdf_cos::answers` reads which are which for a page
+  as a whole: one that names no markup annotation there is no reply, and is drawn,
+  and of those that answer each other in a ring the first that the page lists is.
 
 | The annotation | No usage | View | Print | Export |
 | --- | --- | --- | --- | --- |
@@ -197,6 +204,7 @@ is asked, as every render naming none does.
 | `NoView` set | hidden | hidden | as `Print` says | hidden |
 | `Print` clear | drawn | drawn | hidden | drawn |
 | `Invisible` set, a subtype Table 171 does not name | hidden | hidden | hidden | hidden |
+| `/IRT` names another markup annotation of the page, `/RT` not `Group` | hidden | hidden | hidden | hidden |
 | `/OC` off under the render's states, its own or its appearance's | hidden | hidden | hidden | hidden |
 
 **Export draws what a view draws.** The flags speak of the screen and of
