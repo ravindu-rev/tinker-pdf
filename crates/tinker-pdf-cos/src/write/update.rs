@@ -7,7 +7,10 @@ use super::chain::{Enclosing, Lookup};
 use super::ready::{write_entries, Making, Passes, Serialising};
 use super::syntax::ObjectSyntax;
 use super::xref::{write_classic_rows, write_classic_xref, ClassicRow};
-use super::{with_identifier, Codings, ObjectCipher, ObjectSet, Roles, WriteOptions, Written};
+use super::{
+    with_identifier, Codings, FileIdentifier, Metadata, ObjectCipher, ObjectSet, Roles,
+    WriteOptions, Written,
+};
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, Object};
 
@@ -133,6 +136,10 @@ pub(crate) struct UpdatePlan<'a> {
     pub(crate) codings: Codings,
     /// Which of them that is for, where it is not for all.
     pub(crate) roles: Option<&'a Roles>,
+    /// What of the document's metadata it leaves as it is.
+    pub(crate) metadata: Option<Metadata<'a>>,
+    /// What becomes of the file's identifier.
+    pub(crate) identifier: FileIdentifier,
     /// How it spells its objects.
     pub(crate) syntax: ObjectSyntax,
     pub(crate) crypt: Option<&'a dyn ObjectCipher>,
@@ -172,6 +179,8 @@ impl<'a> UpdatePlan<'a> {
             names,
             codings: Codings::of_an_update(&options, names),
             roles: None,
+            metadata: None,
+            identifier: options.identifier,
             syntax: options.syntax,
             crypt,
             enclosing: Enclosing {
@@ -194,6 +203,7 @@ impl<'a> UpdatePlan<'a> {
             names: self.names,
             codings: self.codings,
             roles: self.roles,
+            metadata: self.metadata,
             syntax: self.syntax,
             plainly: None,
             enclosing: self.enclosing,
@@ -356,7 +366,11 @@ pub(crate) fn update_section_reserving(
     // second string, so a reader can tell two revisions of one document from
     // two documents. Derived from the objects this revision actually writes,
     // which is what makes it move at all.
-    let mut trailer = with_identifier(trailer, changed, names, None, plan.lookup);
+    let choice = match plan.identifier {
+        FileIdentifier::Kept => FileIdentifier::Kept,
+        FileIdentifier::Revised | FileIdentifier::Regenerated => FileIdentifier::Revised,
+    };
+    let mut trailer = with_identifier(trailer, changed, names, None, plan.lookup, choice);
     // The *changed* set's highest number is not the file's. Writing it
     // unqualified clobbered the correct value the caller passes in, and a
     // conforming reader must then ignore every object above it — including

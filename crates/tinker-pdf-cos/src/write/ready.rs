@@ -9,6 +9,7 @@ use tinker_pdf_pool::Parallelism;
 
 use super::chain::{restated, Clear, Enclosing, Lookup, Stage, Treatment};
 use super::coding::{Coder, Codings};
+use super::metadata::Metadata;
 use super::roles::Roles;
 use super::syntax::{is_text, ObjectSyntax, Speller, Spelling};
 use super::undo::{Undoing, Undone};
@@ -82,7 +83,7 @@ pub(crate) fn maybe_compress<'d>(
 
 /// Whether `dict` is a metadata stream's, which a write gives no filter that
 /// has none.
-fn is_metadata(dict: &Dict, names: &NameTable) -> bool {
+pub(super) fn is_metadata(dict: &Dict, names: &NameTable) -> bool {
     dict.get_name(Name::TYPE) == Some(names.intern(b"Metadata"))
 }
 
@@ -165,6 +166,8 @@ pub(crate) struct Making<'a> {
     pub(crate) codings: Codings,
     /// Which of them that is for, where it is not for all.
     pub(crate) roles: Option<&'a Roles>,
+    /// What of the document's metadata it leaves as it is.
+    pub(crate) metadata: Option<Metadata<'a>>,
     /// How the file spells its objects.
     pub(crate) syntax: ObjectSyntax,
     /// The containers of a file whose objects are to take no more than they
@@ -207,6 +210,7 @@ impl<'a> Making<'a> {
                 syntax: self.syntax,
                 ascii: self.armours(),
             },
+            stated: self.metadata.map(|metadata| metadata.stated),
         }
     }
 }
@@ -230,15 +234,21 @@ impl Making<'_> {
     /// ([`Making::anew`]), and put in digits where the write is to be text.
     ///
     /// One whose role the write is not for ([`Roles`]) keeps the filters it
-    /// came with, and is given none but for the digits.
+    /// came with, and is given none but for the digits. Metadata that is left
+    /// as it is ([`Metadata`]) is not put in those either.
     pub(crate) fn ready<'e>(&self, num: u32, entry: &'e Written) -> Ready<'e> {
         match entry {
             Written::Object(object) => Ready::Object(object),
             Written::Stream(stream) => {
-                let takes = |roles: &Roles| roles.take(num, &stream.dict, self.names, self.lookup);
-                let codings = match self.roles.is_none_or(takes) {
-                    true => self.codings,
-                    false => self.codings.leaving_streams(),
+                let (dict, names) = (&stream.dict, self.names);
+                let is_left = |metadata: Metadata<'_>| metadata.takes(num, dict, names);
+                let takes = |roles: &Roles| roles.take(num, dict, names, self.lookup);
+                let codings = if self.metadata.is_some_and(is_left) {
+                    self.codings.leaving_all()
+                } else if self.roles.is_none_or(takes) {
+                    self.codings
+                } else {
+                    self.codings.leaving_streams()
                 };
                 let how = Making { codings, ..*self };
                 let made = |stream: &StreamData| how.made(num, stream, Treatment::of(stream, &how));
@@ -728,7 +738,7 @@ pub(crate) fn write_ready(
             // annotation contents in plain sight inside a file that claims to
             // be encrypted.
             Some(cipher) => speller.object(out, &cipher.encrypt_strings(object, num)),
-            None => speller.object(out, object),
+            None => speller.numbered(out, num, object),
         },
         Ready::Stream(ReadyStream {
             mut dict,
@@ -760,7 +770,7 @@ pub(crate) fn write_ready(
                 Some(cipher) => {
                     speller.object(out, &cipher.encrypt_strings(&Object::Dict(dict), num));
                 }
-                None => speller.dict(out, &dict),
+                None => speller.numbered(out, num, &Object::Dict(dict)),
             }
             out.extend_from_slice(b"\nstream\n");
             out.extend_from_slice(&data);
@@ -931,6 +941,7 @@ mod tests {
             names: table,
             codings: Codings::of_a_stream(options, table),
             roles: None,
+            metadata: None,
             syntax: ObjectSyntax::Plain,
             plainly: None,
             enclosing: Enclosing::of_a_rewrite(is_sealed),
@@ -1407,6 +1418,7 @@ mod tests {
             names: &table,
             codings: Codings::of_an_update(&options, &table),
             roles: None,
+            metadata: None,
             syntax: ObjectSyntax::Plain,
             plainly: None,
             enclosing: Enclosing::of_a_rewrite(false),

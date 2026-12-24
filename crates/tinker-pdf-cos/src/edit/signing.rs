@@ -144,6 +144,8 @@ impl DocumentEditor {
             names: self.doc.names_table(),
             codings: write::Codings::of_an_update(options, self.doc.names_table()),
             roles: parts.roles.as_ref(),
+            metadata: parts.metadata(options, self.doc.names_table()),
+            identifier: options.identifier,
             syntax: options.syntax,
             crypt: cipher.as_ref().map(|c| c as &dyn write::ObjectCipher),
             enclosing: write::Enclosing::of_an_update(&self.doc),

@@ -35,6 +35,7 @@ use tinker_pdf_crypto::Permissions;
 use tinker_pdf_filters::FilterError;
 
 use crate::decrypt::{self, Decryptor, EncryptParams, IdentityDecryptor};
+use crate::lexer::Lexer;
 use crate::limits;
 use crate::name::{Name, NameTable};
 use crate::objstm::{self, ObjStm, ObjStmCache};
@@ -48,6 +49,7 @@ use crate::streams::ChainNames;
 use crate::validate::hints;
 use crate::warn::{Warning, WarningKind, WarningSink};
 use crate::work::Work;
+use crate::write::Stated;
 use crate::xref::{self, Revision, XrefBuild, XrefEntry, XrefTable};
 use crate::Dict;
 use crate::ObjRef;
@@ -2507,6 +2509,58 @@ impl CosDocument {
         }
         // 7.3.10: a reference to a non-existent object is a reference to null.
         (Object::Null, 0)
+    }
+
+    /// The dictionary that object `num` is, or that stream `num` has, as the
+    /// file spells it: what it says, and the text that says it.
+    ///
+    /// `None` where a writer that repeats the text would not say the same:
+    /// where it takes a repair to read, where it is not where the table has
+    /// it, and where its strings are sealed, as those of an encrypted file are
+    /// but in an object stream (7.6.2).
+    pub(crate) fn stated(&self, num: u32) -> Option<Stated> {
+        let (mut ctx, mut sink) = (ResolveCtx::new(), WarningSink::new());
+        match self.entry(num)? {
+            XrefEntry::InStream { stream_num, idx } => {
+                let members = self.object_stream(stream_num, &mut ctx, &mut sink)?;
+                let at = members.locate(num, idx, 0, &mut sink)?;
+                self.stated_at(&members.data, at)
+            }
+            XrefEntry::Offset { offset, .. } if !self.is_encrypted() => {
+                let (parsed, _) = self.parse_windowed(offset, &mut ctx, &mut sink)?;
+                let end = match &parsed.object {
+                    Object::Stream(stream) => stream.data_start,
+                    _ => parsed.end_offset,
+                };
+                let view = self.buffer.view();
+                let window = view.window(offset, end.saturating_sub(offset))?;
+                let mut lexer = Lexer::new(window.bytes());
+                lexer.seek(window.local(offset)?);
+                for _header in ["num", "gen", "obj"] {
+                    lexer.next_token(&mut sink);
+                }
+                (parsed.reference.num == num)
+                    .then(|| self.stated_at(window.bytes(), lexer.offset()))
+                    .flatten()
+            }
+            _ => None,
+        }
+    }
+
+    /// The dictionary whose first token is the first of `data` from `at` on.
+    fn stated_at(&self, data: &[u8], at: u64) -> Option<Stated> {
+        let mut sink = WarningSink::new();
+        let mut lexer = Lexer::new(data);
+        lexer.seek(at);
+        let start = lexer.next_token(&mut sink).start;
+        let parsed = parse_object_at(data, start, &self.names.table, &mut sink);
+        let [start, end] = [start, parsed.end_offset].map(|at| usize::try_from(at).ok());
+        let text = data.get(start?..end?)?;
+        let is_sound = sink.take().is_empty() && matches!(parsed.object, Object::Dict(_));
+        is_sound.then(|| Stated {
+            object: parsed.object,
+            text: text.to_vec(),
+        })
     }
 
     /// How far a read that begins inside the first page may reach, on Annex

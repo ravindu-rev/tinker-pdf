@@ -13,10 +13,11 @@
 //!
 //! The parts both share are modules of their own: how an object is spelled
 //! (`syntax`), what a stream's filters say (`chain`) and how they are undone
-//! (`undo`), what a stream is for (`roles`), what it is coded with (`coding`),
-//! how it is made ready and serialised (`ready`), the streams that hold objects
-//! together (`container`), the encryption an object is sealed with (`sealing`)
-//! and the cross-reference information that places it (`xref`). The update is in
+//! (`undo`), what a stream is for (`roles`), what of the document's metadata is
+//! left as it is (`metadata`), what a stream is coded with (`coding`), how it is
+//! made ready and serialised (`ready`), the streams that hold objects together
+//! (`container`), the encryption an object is sealed with (`sealing`) and the
+//! cross-reference information that places it (`xref`). The update is in
 //! `update`; what a write is asked for, the set it writes and the rewrite are
 //! here.
 
@@ -31,6 +32,7 @@ use crate::object::{Dict, Object, PdfString};
 mod chain;
 pub(crate) mod coding;
 mod container;
+mod metadata;
 mod ready;
 mod roles;
 pub(crate) mod sealing;
@@ -43,6 +45,7 @@ use chain::Lookup;
 pub(crate) use chain::{Clear, Enclosing};
 pub(crate) use coding::Codings;
 pub use coding::{Coder, StreamCoding};
+pub(crate) use metadata::{holders, Metadata, Stated};
 pub(crate) use ready::{
     pooled, ready_all, ready_window, seal_window, window_len, write_entry, write_ready, Making,
     Passes, Ready, ReadyStream, Room, SEALED_TOGETHER,
@@ -109,11 +112,11 @@ pub struct Encryption {
 ///
 /// Every field is about **bytes on disk** — layout, declared version,
 /// containers, what is done with the filters of streams, compression and its
-/// coding, how objects are spelled, text alone, encryption, what is dropped on
-/// the way and what is written once instead of twice — but the one about the
-/// threads the writer may spend making them, which changes no byte. That is
-/// deliberate, and there is one absence worth naming, because it is the field
-/// the next person will reach for.
+/// coding, how objects are spelled, text alone, metadata and what the file is
+/// known by, encryption, what is dropped on the way and what is written once
+/// instead of twice — but the one about the threads the writer may spend making
+/// them, which changes no byte. That is deliberate, and there is one absence
+/// worth naming, because it is the field the next person will reach for.
 ///
 /// **There is no font-subsetting switch here, and there must not be.**
 /// Subsetting a rewrite's embedded font programs means walking every content
@@ -253,6 +256,27 @@ pub struct WriteOptions {
     /// Nothing is put in digits in an encrypted file. The cipher's bytes stand
     /// outside every filter there, and are not text whatever they are made of.
     pub armour: bool,
+    /// Write the document's metadata as it came: every metadata stream, the
+    /// catalog's and those of its other objects (14.3.2), with the filters and
+    /// the bytes it has, and the information dictionary (14.3.3) in the text
+    /// the document spells it with, as the dictionaries of those streams are.
+    ///
+    /// It goes before what any other field asks of streams and of the text of
+    /// objects: [`WriteOptions::compress`], [`WriteOptions::undo_filters`],
+    /// [`WriteOptions::syntax`], [`WriteOptions::deduplicate_streams`], which
+    /// then merges metadata with nothing but its own bytes over again, and
+    /// [`WriteOptions::armour`], whose file has whatever bytes the metadata has.
+    ///
+    /// A dictionary is spelled anew, to say the same, where its text would not
+    /// say it: one that was edited, one that refers to an object the file has
+    /// under another number, one of a stream whose length it states wrongly or
+    /// by reference, and one that takes a repair to read. So is one that is
+    /// sealed, here or in the document, for its strings are other bytes then;
+    /// and a stream is sealed with the rest of an encrypted file.
+    pub verbatim_metadata: bool,
+    /// What becomes of the file's identifier (14.4). By default
+    /// [`FileIdentifier::Revised`].
+    pub identifier: FileIdentifier,
     /// Encrypt on save. Requires an entropy source at the call site.
     pub encryption: Option<Encryption>,
     /// Drop objects nothing reaches from the trailer, on a rewrite.
@@ -317,12 +341,41 @@ impl Default for WriteOptions {
             roles: StreamRoles::ALL,
             syntax: ObjectSyntax::Plain,
             armour: false,
+            verbatim_metadata: false,
+            identifier: FileIdentifier::Revised,
             encryption: None,
             garbage_collect: false,
             deduplicate_streams: false,
             parallelism: Parallelism::Serial,
         }
     }
+}
+
+/// What a save does with the file's identifier, the two strings of the
+/// trailer's `/ID` (14.4). A string there is none of to keep is made in every
+/// case, so that every file has both.
+///
+/// One that is made is a hash of what the save writes, before any filter and
+/// any cipher, with the entropy an encrypted file is made with.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum FileIdentifier {
+    /// The first string, which is the document's through every revision of it,
+    /// stays, and the second is made anew.
+    ///
+    /// A rewrite that encrypts makes both, for a string that was derived from
+    /// the document in the clear says in the encrypted file which document it
+    /// is of.
+    #[default]
+    Revised,
+    /// Both stay as they were, in a file that is encrypted too.
+    Kept,
+    /// Both are made, and are the same, as those of a file first written are.
+    ///
+    /// In an incremental update the first stays, as 14.4 has it for every
+    /// update of a file: what the document is encrypted with may be made of
+    /// it (7.6.4.3).
+    Regenerated,
 }
 
 /// A stream ready to be written: a dictionary and its already-encoded bytes.
@@ -353,6 +406,9 @@ pub struct ObjectSet {
     /// Trailer entries a cross-reference stream must carry in its own
     /// dictionary, since such a file has no `trailer` keyword (7.5.8.2).
     trailer_hints: Dict,
+    /// The text that some of them came with, for a write that leaves metadata
+    /// as it is ([`WriteOptions::verbatim_metadata`]).
+    stated: metadata::StatedObjects,
 }
 
 impl ObjectSet {
@@ -401,6 +457,11 @@ impl ObjectSet {
         }
     }
 
+    /// Records the text that object `num` came with.
+    pub(crate) fn state(&mut self, num: u32, stated: Stated) {
+        self.stated.insert(num, stated);
+    }
+
     /// Records a trailer entry for a cross-reference stream to carry.
     pub fn set_trailer_hint(&mut self, key: Name, value: Object) {
         self.trailer_hints.insert(key, value);
@@ -442,6 +503,11 @@ impl ObjectSet {
     }
 }
 
+/// The catalog that `trailer` names among `objects`, where it is a dictionary.
+pub(crate) fn catalog<'d>(objects: &'d ObjectSet, trailer: &'d Dict) -> Option<&'d Dict> {
+    coding::Catalog::of(objects, trailer)?.dict(objects, trailer)
+}
+
 /// The trailer with the `/ID` 7.5.5 Table 15 asks for.
 ///
 /// **Required whenever `/Encrypt` is present**, and strongly recommended
@@ -474,6 +540,8 @@ impl ObjectSet {
 ///
 /// # `/ID[0]` survives, except where keeping it would leak
 ///
+/// This is [`FileIdentifier::Revised`]; the other two say what they do.
+///
 /// 14.4: the first string is the document's permanent identifier and the
 /// second changes with each revision. A trailer that already carries a usable
 /// first string keeps it, so a rewrite is recognisably the same document it
@@ -497,7 +565,41 @@ fn with_identifier(
     names: &NameTable,
     entropy: Option<&[u8; 48]>,
     lookup: &dyn Lookup,
+    choice: FileIdentifier,
 ) -> Dict {
+    let stated = trailer.get(Name::ID).map(|stated| lookup.look(stated));
+    let inherited = |at: usize| {
+        let string = lookup.look(stated.as_ref()?.as_array()?.get(at)?);
+        let string = string.as_string().filter(|string| !string.bytes.is_empty());
+        string.cloned()
+    };
+    let kept = match choice {
+        FileIdentifier::Revised if entropy.is_some() => [None, None],
+        FileIdentifier::Revised => [inherited(0), None],
+        FileIdentifier::Kept => [inherited(0), inherited(1)],
+        FileIdentifier::Regenerated => [None, None],
+    };
+    let is_made = kept.iter().any(Option::is_none);
+    let made = is_made.then(|| derived(trailer, objects, names, entropy));
+    let strings = kept
+        .into_iter()
+        .flat_map(|kept| kept.or_else(|| made.clone()));
+
+    let mut out = trailer.clone();
+    out.insert(
+        Name::ID,
+        Object::Array(strings.map(Object::String).collect()),
+    );
+    out
+}
+
+/// The string that identifies what is written ([`with_identifier`]).
+fn derived(
+    trailer: &Dict,
+    objects: &ObjectSet,
+    names: &NameTable,
+    entropy: Option<&[u8; 48]>,
+) -> PdfString {
     let mut hasher = tinker_pdf_crypto::sha2::Sha256::new();
     let mut scratch = Vec::new();
     let speller = Speller::plain(names);
@@ -515,26 +617,7 @@ fn with_identifier(
         hasher.update(entropy);
     }
     let digest = hasher.finish();
-    let derived = PdfString::hex(digest.get(..16).unwrap_or_default().to_vec());
-
-    let stated = trailer.get(Name::ID).map(|stated| lookup.look(stated));
-    let first = stated
-        .as_ref()
-        .and_then(|stated| stated.as_array()?.first());
-    let inherited = first
-        .and_then(|first| lookup.look(first).as_string().cloned())
-        .filter(|first| !first.bytes.is_empty());
-    let permanent = match (inherited, entropy) {
-        (Some(first), None) => first,
-        _ => derived.clone(),
-    };
-
-    let mut out = trailer.clone();
-    out.insert(
-        Name::ID,
-        Object::Array(vec![Object::String(permanent), Object::String(derived)]),
-    );
-    out
+    PdfString::hex(digest.get(..16).unwrap_or_default().to_vec())
 }
 
 /// Writes a whole document afresh.
@@ -573,6 +656,7 @@ pub(crate) fn rewrite_sealed(
         names,
         sealing.map(Sealing::identifier_entropy),
         objects,
+        options.identifier,
     );
     // 7.5.6: a rewrite is one revision, so it has no earlier section to chain
     // to. Both keys arrive from the *source* document's trailer — every file
@@ -621,10 +705,13 @@ pub(crate) fn rewrite_sealed(
     // container, which is coded itself: a reader without the filter would
     // then find no catalog rather than one that says what the file needs.
     let roles = Roles::of(options, objects, names);
+    let of_catalog = coding::Catalog::of(objects, trailer);
+    let given = of_catalog.and_then(|catalog| catalog.dict(objects, trailer));
     let making = Making {
         names,
         codings: Codings::of(options, objects, trailer, names),
         roles: roles.as_ref(),
+        metadata: Metadata::of(options, objects, given, names),
         syntax: options.syntax,
         plainly: None,
         enclosing: Enclosing::of_a_rewrite(crypt.is_some()),
@@ -632,11 +719,7 @@ pub(crate) fn rewrite_sealed(
         passes,
     };
     let speller = making.speller();
-    let catalog = making
-        .codings
-        .may_extend()
-        .then(|| coding::Catalog::of(objects, trailer))
-        .flatten();
+    let catalog = of_catalog.filter(|_| making.codings.may_extend());
     let last = match catalog {
         Some(coding::Catalog::Numbered(num)) => Some(num),
         _ => None,
@@ -726,15 +809,8 @@ pub(crate) fn rewrite_sealed(
     );
 
     let mut trailer = trailer.clone();
-    if let Some(catalog) = catalog {
+    if catalog.is_some() {
         let extends = making.codings.extends(extended);
-        let given = match catalog {
-            coding::Catalog::Numbered(num) => match objects.entries.get(&num) {
-                Some(Written::Object(Object::Dict(dict))) => Some(dict),
-                _ => None,
-            },
-            coding::Catalog::InTrailer => trailer.get(Name::ROOT).and_then(Object::as_dict),
-        };
         let stated = given.map(|given| match extends {
             true => coding::declared(given, objects, names),
             false => given.clone(),

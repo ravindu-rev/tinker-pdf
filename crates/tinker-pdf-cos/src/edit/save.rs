@@ -330,8 +330,9 @@ impl DocumentEditor {
     /// objects, the same trailer and the same inherited encryption, with
     /// [`WriteOptions::compress`], [`WriteOptions::undo_filters`],
     /// [`WriteOptions::roles`], [`WriteOptions::syntax`],
-    /// [`WriteOptions::armour`] and [`WriteOptions::parallelism`] read as that
-    /// save reads them.
+    /// [`WriteOptions::armour`], [`WriteOptions::verbatim_metadata`],
+    /// [`WriteOptions::identifier`] and [`WriteOptions::parallelism`] read as
+    /// that save reads them.
     ///
     /// Every offset in it counts from the document's start, so the document's
     /// bytes followed by these are that save, byte for byte; and nothing of
@@ -370,6 +371,8 @@ impl DocumentEditor {
                 names: self.doc.names_table(),
                 codings: write::Codings::of_an_update(options, self.doc.names_table()),
                 roles: parts.roles.as_ref(),
+                metadata: parts.metadata(options, self.doc.names_table()),
+                identifier: options.identifier,
                 syntax: options.syntax,
                 crypt: cipher.as_ref().map(|c| c as &dyn write::ObjectCipher),
                 enclosing: write::Enclosing::of_an_update(&self.doc),
@@ -401,6 +404,7 @@ impl DocumentEditor {
             names,
             codings: write::Codings::of_a_stream(options, names),
             roles: None,
+            metadata: None,
             syntax: options.syntax,
             plainly: None,
             enclosing,
@@ -526,6 +530,8 @@ impl DocumentEditor {
                         names: self.doc.names_table(),
                         codings: write::Codings::of_an_update(options, self.doc.names_table()),
                         roles: parts.roles.as_ref(),
+                        metadata: parts.metadata(options, self.doc.names_table()),
+                        identifier: options.identifier,
                         syntax: options.syntax,
                         crypt: cipher.as_ref().map(|c| c as &dyn write::ObjectCipher),
                         enclosing: write::Enclosing::of_an_update(&self.doc),
@@ -653,8 +659,17 @@ impl DocumentEditor {
                     all = self.reachable(&all, &trailer);
                 }
                 if options.deduplicate_streams {
+                    let names = self.doc.names_table();
+                    let catalog = write::catalog(&all, &trailer);
+                    let metadata = write::Metadata::of(options, &all, catalog, names);
                     let content = |num: u32, stream: &StreamData| {
-                        self.dedup_content(num, stream, passes.work)
+                        let is_left = |metadata: write::Metadata<'_>| {
+                            metadata.takes(num, &stream.dict, names)
+                        };
+                        match metadata.is_some_and(is_left) {
+                            true => crate::dedup::Content::Stored(stream.data.clone()),
+                            false => self.dedup_content(num, stream, passes.work),
+                        }
                     };
                     let (merged, redirected, _) = crate::dedup::deduplicate(
                         &all,
@@ -666,6 +681,8 @@ impl DocumentEditor {
                     all = merged;
                     trailer = redirected;
                 }
+                let catalog = write::catalog(&all, &trailer).cloned();
+                self.state_metadata(&mut all, &trailer, catalog.as_ref(), options);
                 write::rewrite_sealed(
                     &all,
                     &trailer,
@@ -731,6 +748,7 @@ impl DocumentEditor {
                 previous: self.doc.last_startxref(),
                 trailer,
                 roles: None,
+                catalog: None,
             };
         }
         let mut standing = Vec::new();
@@ -759,6 +777,7 @@ impl DocumentEditor {
             previous: 0,
             trailer,
             roles: None,
+            catalog: None,
         }
     }
 
@@ -770,7 +789,37 @@ impl DocumentEditor {
         let mut parts = self.update_parts();
         self.without_extension(&mut parts.set, options.effort);
         parts.roles = self.roles_in(&parts.set, options);
+        if options.verbatim_metadata {
+            parts.catalog = self.catalog();
+            let UpdateParts {
+                set,
+                trailer,
+                catalog,
+                ..
+            } = &mut parts;
+            self.state_metadata(set, trailer, catalog.as_ref(), options);
+        }
         parts
+    }
+
+    /// Has `set`, what a save by `options` writes under `trailer`, keep the
+    /// text that the dictionaries of the document's metadata came with, where
+    /// the save leaves metadata as it is ([`WriteOptions::verbatim_metadata`]).
+    fn state_metadata(
+        &self,
+        set: &mut ObjectSet,
+        trailer: &Dict,
+        catalog: Option<&Dict>,
+        options: &WriteOptions,
+    ) {
+        let names = self.doc.names_table();
+        let holders = write::Metadata::of(options, set, catalog, names)
+            .map(|metadata| write::holders(set, trailer, &metadata, names));
+        for num in holders.into_iter().flatten() {
+            if let Some(stated) = self.doc.stated(num) {
+                set.state(num, stated);
+            }
+        }
     }
 
     /// What the streams of `set` are for, objects of this document as an update
@@ -946,6 +995,19 @@ pub(super) struct UpdateParts {
     pub(super) trailer: Dict,
     /// What the streams among them are for, where the save asks.
     pub(super) roles: Option<write::Roles>,
+    /// The document's catalog, where the save asks which of them are metadata.
+    catalog: Option<Dict>,
+}
+
+impl UpdateParts {
+    /// What of the document's metadata a save by `options` leaves as it is.
+    pub(super) fn metadata<'a>(
+        &'a self,
+        options: &WriteOptions,
+        names: &crate::NameTable,
+    ) -> Option<write::Metadata<'a>> {
+        write::Metadata::of(options, &self.set, self.catalog.as_ref(), names)
+    }
 }
 
 #[cfg(test)]

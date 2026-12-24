@@ -284,6 +284,36 @@ and lays the file out both ways where the one could be the greater
 (`a_compact_file_is_not_longer_for_its_hint_tables`). `/ID` is made of the
 objects as the default spells them, so it is the same in all three.
 
+**Metadata as it came, where it is asked for.** `WriteOptions::verbatim_metadata`
+leaves the document's metadata as it is, for a file whose metadata is evidence
+of something, or has a digest elsewhere. Every metadata stream (14.3.2), the one
+the catalog names and those of pages, images and fonts, has the filters and the
+bytes it came with whatever the save asks of streams, and deduplication merges
+one with nothing but its own bytes over again. The information dictionary
+(14.3.3) is written in the text that the document spells it with, comments and
+white space and all, and so are the dictionaries of those streams, in an object
+of their own or in a container. It goes before `armour`: a file that is text has
+the bytes of its metadata in it.
+
+The text stands as long as what is written is what it says. A dictionary is
+spelled as the rest are where that is not so: one that was edited, one whose
+references the file numbers otherwise, one of a stream that states its length
+wrongly or by reference, one with a string that is sealed, in the document or in
+the file, and one that takes a repair to read. An encrypted file seals its
+metadata with everything else (`metadata_untouched_and_id_choices`).
+
+**What the file is known by.** The trailer's `/ID` is two strings, the first the
+document's through all its revisions and the second each revision's own (14.4).
+`WriteOptions::identifier` says what a save makes of them.
+`FileIdentifier::Revised`, the default, keeps the first and makes the second, a
+hash of what is written; `Kept` keeps both, for a file that is to pass for the
+one it was made from; and `Regenerated` makes both, as 14.4 has a file first
+written, which is a document that owes nothing to the one it came from. An
+update leaves the first in every case, since the document's encryption may be
+made of it, and a string there is none of is made in every case. An encrypted
+rewrite makes both by default, for [the reason encryption gives](encryption.md);
+`Kept` keeps them there too.
+
 **Compression on the pool, when asked.** `WriteOptions::parallelism` is
 `Parallelism::Serial` by default, and each object is compressed and written in
 turn. With `Threads(n)` and `compress` on, the writer compresses the streams
@@ -429,7 +459,8 @@ traits in the core, because `wasm32-unknown-unknown` has no files.
 `WriteMode::Incremental`), `linearize`, `version`, `object_streams`,
 `compress`, `coding` (`StreamCoding::Flate`), `effort` (`DeflateLevel::Ratio`),
 `undo_filters`, `roles` (`StreamRoles::ALL`), `syntax`
-(`ObjectSyntax::Plain`), `armour`, `encryption` (`Option<Encryption>`),
+(`ObjectSyntax::Plain`), `armour`, `verbatim_metadata`, `identifier`
+(`FileIdentifier::Revised`), `encryption` (`Option<Encryption>`),
 `garbage_collect`, `deduplicate_streams` and `parallelism`
 (`Parallelism::Serial`); the default is a plain rewrite on the calling thread
 that compresses nothing and undoes nothing.

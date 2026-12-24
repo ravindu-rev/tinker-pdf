@@ -756,6 +756,28 @@ fn an_update_leaves_metadata_in_the_clear_where_its_file_does() {
     let content = pages::content_bytes(&doc, &page);
     assert!(String::from_utf8_lossy(&content).contains("CONFIDENTIAL CONTENT"));
 
+    // One that came with a filter has it still, and is in the clear, where the
+    // save is to leave metadata as it is.
+    let coded = tinker_pdf_filters::zlib_compress(&packet.repeat(3));
+    let mut dict = editor.get(r).and_then(|object| object.as_dict().cloned());
+    let dict = dict.as_mut().expect("its dictionary");
+    dict.insert(Name::FILTER, Object::Name(editor.intern(b"FlateDecode")));
+    let (dict, data) = (dict.clone(), coded.clone());
+    editor.put_stream(r, StreamData { dict, data });
+    for verbatim_metadata in [false, true] {
+        let update = WriteOptions {
+            undo_filters: true,
+            compress: false,
+            verbatim_metadata,
+            ..update.clone()
+        };
+        let updated = held_save_opened("metadata left", &editor, &update, "open-me");
+        assert_eq!(in_the_clear(&updated, &coded), verbatim_metadata);
+        assert_eq!(in_the_clear(&updated, packet), !verbatim_metadata);
+        let xmp = tinker_pdf_cos::xmp_metadata(&opened(updated));
+        assert_eq!(xmp, Some(packet.repeat(3)));
+    }
+
     for (how, options) in sealed_rewrites() {
         let editor = DocumentEditor::new(Arc::clone(&doc));
         let rewritten = held_save_opened(how, &editor, &options, "open-me");

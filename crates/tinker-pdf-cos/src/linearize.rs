@@ -125,7 +125,7 @@ use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object};
 use crate::write::coding;
 use crate::write::{
-    write_entry, write_ready, Clear, Codings, Enclosing, Making, ObjectCipher, ObjectSet,
+    write_entry, write_ready, Clear, Codings, Enclosing, Making, Metadata, ObjectCipher, ObjectSet,
     ObjectSyntax, Passes, Ready, ReadyStream, Roles, Room, Speller, Spelling, StreamCipher,
     WriteOptions, Written,
 };
@@ -171,6 +171,7 @@ pub(crate) fn linearize_sealed(
     passes: Passes<'_>,
 ) -> Option<Vec<u8>> {
     let roles = Roles::of(options, objects, names);
+    let catalog = crate::write::catalog(objects, trailer);
     let laid_out = |syntax: ObjectSyntax| -> Option<(Vec<u8>, bool)> {
         // The cipher is built before a single object is serialised, because every
         // length this layout depends on is a length of encrypted bytes.
@@ -182,6 +183,7 @@ pub(crate) fn linearize_sealed(
             names,
             codings: Codings::of(options, objects, trailer, names),
             roles: roles.as_ref(),
+            metadata: Metadata::of(options, objects, catalog, names),
             syntax,
             plainly: None,
             enclosing: Enclosing::of_a_rewrite(encryption.is_some()),
@@ -304,6 +306,7 @@ impl Plan {
             names,
             codings: Codings::of(&WriteOptions::default(), objects, trailer, names),
             roles: None,
+            metadata: None,
             syntax: ObjectSyntax::Plain,
             plainly: None,
             enclosing: Enclosing::of_a_rewrite(encryption.is_some()),
@@ -538,7 +541,13 @@ impl Plan {
         let first_page_object = *mapping.get(pages.first()?)?;
 
         let crypt = encryption.as_ref().map(|(_, cipher)| cipher);
-        let speller = making.speller();
+        let stated = making
+            .metadata
+            .map(|metadata| metadata.renumbered(&mapping));
+        let speller = Speller {
+            stated: stated.as_ref(),
+            ..making.speller()
+        };
 
         let mut ordered = Vec::with_capacity(order.len() + 1);
         // 7.6.1: the `/Encrypt` dictionary is the one object never encrypted,
@@ -617,11 +626,15 @@ impl Plan {
                         let object = renumber(object, &mapping, 0);
                         let made = Ready::Object(&object);
                         write_ready(&mut bytes, number, made, speller, cipher, None);
-                        speller.spared(|speller, out| speller.object(out, &object))
+                        speller.spared(|speller, out| speller.numbered(out, number, &object))
                     }
                     Ready::Stream(mut stream) => {
                         stream.dict = renumber_dict(&stream.dict, &mapping);
-                        let spared = speller.spared(|speller, out| speller.dict(out, &stream.dict));
+                        let mut dict = stream.dict.clone();
+                        dict.insert(Name::LENGTH, Object::Int(stream.data.len() as i64));
+                        let dict = Object::Dict(dict);
+                        let spared =
+                            speller.spared(|speller, out| speller.numbered(out, number, &dict));
                         let made = Ready::Stream(stream);
                         write_ready(&mut bytes, number, made, speller, cipher, sealed);
                         spared
@@ -764,8 +777,8 @@ impl Plan {
     fn emit(&self, version: (u8, u8), names: &NameTable) -> Vec<u8> {
         let header = crate::write::header(version);
         let speller = Speller {
-            names,
             spelling: self.spelling,
+            ..Speller::plain(names)
         };
 
         // The hint stream carries two file offsets, and neither can be known
@@ -1775,6 +1788,7 @@ mod tests {
             names: &names,
             codings: Codings::of(&WriteOptions::default(), &objects, &trailer, &names),
             roles: None,
+            metadata: None,
             syntax: ObjectSyntax::Compact,
             plainly: None,
             enclosing: Enclosing::of_a_rewrite(false),

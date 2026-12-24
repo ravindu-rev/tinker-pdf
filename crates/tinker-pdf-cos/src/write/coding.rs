@@ -196,6 +196,15 @@ impl Codings {
         }
     }
 
+    /// The same for a stream that is written as it came, in a file that is
+    /// text too.
+    pub(super) fn leaving_all(self) -> Codings {
+        Codings {
+            armours: false,
+            ..self.leaving_streams()
+        }
+    }
+
     /// Whether the document may come to use the extension, which only its
     /// streams once coded can settle.
     pub(super) fn may_extend(self) -> bool {
@@ -258,6 +267,17 @@ pub(super) enum Catalog {
 }
 
 impl Catalog {
+    /// The dictionary, where `trailer` and `objects` are those it was found in.
+    pub(super) fn dict<'d>(self, objects: &'d ObjectSet, trailer: &'d Dict) -> Option<&'d Dict> {
+        match self {
+            Catalog::InTrailer => trailer.get(Name::ROOT)?.as_dict(),
+            Catalog::Numbered(num) => match objects.get(num)? {
+                Written::Object(object) => object.as_dict(),
+                Written::Stream(_) => None,
+            },
+        }
+    }
+
     /// The catalog `trailer` names among `objects`, where it is a dictionary.
     pub(super) fn of(objects: &ObjectSet, trailer: &Dict) -> Option<Catalog> {
         match trailer.get(Name::ROOT)? {

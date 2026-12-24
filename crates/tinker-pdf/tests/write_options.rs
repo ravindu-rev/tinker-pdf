@@ -10,11 +10,11 @@ use std::collections::BTreeMap;
 use tinker_pdf::write::{save, ContentPolicy, FontPolicy, SaveOptions};
 use tinker_pdf::{
     BilevelCodec, BrotliLevel, ContinuousCodec, DeflateLevel, Document, DocumentEditor, Encryption,
-    ImagePolicy, ImageRecoding, ObjRef, Object, ObjectSyntax, Parallelism, StreamCoding,
-    StreamRoles, WriteMode, WriteOptions,
+    FileIdentifier, ImagePolicy, ImageRecoding, ObjRef, Object, ObjectSyntax, Parallelism,
+    StreamCoding, StreamRoles, WriteMode, WriteOptions,
 };
 use tinker_pdf_cos::write::write_object;
-use tinker_pdf_cos::Name;
+use tinker_pdf_cos::{Dict, Name, PdfString};
 use tinker_pdf_filters::{
     ascii_hex_encode, jpeg_encode, zlib_compress_at, JpegOptions, JpegSource, JpegSourceColour,
 };
@@ -327,6 +327,11 @@ fn deflated_with(label: &str, effort: DeflateLevel, was: &Document, written: &Do
 
 /// `objects` as a file, the first of them its catalog.
 fn file_of(objects: &[Vec<u8>]) -> Vec<u8> {
+    file_under("", objects)
+}
+
+/// `objects` as a file whose trailer has `entries` beside those it needs.
+fn file_under(entries: &str, objects: &[Vec<u8>]) -> Vec<u8> {
     let mut out = b"%PDF-1.7\n%\xE2\xE3\xCF\xD3\n".to_vec();
     let mut table = format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1);
     for (num, object) in (1..).zip(objects) {
@@ -337,8 +342,8 @@ fn file_of(objects: &[Vec<u8>]) -> Vec<u8> {
     }
     let at = out.len();
     let size = objects.len() + 1;
-    let trailer = format!("trailer\n<</Size {size}/Root 1 0 R>>\nstartxref\n{at}\n%%EOF\n");
-    out.extend((table + &trailer).into_bytes());
+    let trailer = format!("<</Size {size}/Root 1 0 R{entries}>>\nstartxref\n{at}\n%%EOF\n");
+    out.extend((table + "trailer\n" + &trailer).into_bytes());
     out
 }
 
@@ -930,6 +935,279 @@ fn pretty_and_compact_syntax() {
     let text = String::from_utf8_lossy(&bytes);
     for has in [" 0 obj\n<<\n  /Type /Catalog\n", "\ntrailer\n<<\n  /"] {
         assert!(text.contains(has), "{has:?}");
+    }
+}
+
+/// The two strings of the identifier that the file [`described`] makes has.
+const IDENTIFIER: [&[u8]; 2] = [b"\x01\x02\x03\x04", b"the second"];
+
+/// The information dictionary of the file [`described`] makes, spelled as no
+/// writer here spells one, with bytes in it that are no text.
+const INFORMATION: &[u8] = b"<< /Title (Of \\\n two lines\\051) % and a comment\n\
+    /Author (\xFE\xFF\x00A)\r\n   /Subject <FEFF 0042>/CreationDate (D:20240102) >>";
+
+/// A page whose document says who made it, in as many ways as one may: in an
+/// information dictionary; in a packet the catalog names, coded otherwise than
+/// a save codes one; and in the same packet as it is, which the page names.
+fn described(entries: &str) -> (Source, [Vec<u8>; 3]) {
+    let packet = "<?xpacket begin=\"\u{feff}\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n\
+        <x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF \
+        xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"/></x:xmpmeta>\n"
+        .to_string()
+        + &" ".repeat(300)
+        + "<?xpacket end=\"w\"?>";
+    let spelled = |dict: String, data: &[u8]| {
+        let mut out = dict.into_bytes();
+        out.extend(b"\nstream\n");
+        out.extend(data);
+        out.extend(b"\nendstream");
+        out
+    };
+    let coded = zlib_compress_at(packet.as_bytes(), DeflateLevel::Fast);
+    let of_catalog = spelled(
+        format!(
+            "<< /Subtype /XML  /Filter [ /FlateDecode ]\n /Length {}   /Type /Metadata >>",
+            coded.len()
+        ),
+        &coded,
+    );
+    let of_page = spelled(
+        format!("<</Subtype/XML /Length {} /Type/Metadata >>", packet.len()),
+        packet.as_bytes(),
+    );
+    let text = |text: &str| text.as_bytes().to_vec();
+    let file = file_under(
+        &format!("/Info 7 0 R{entries}"),
+        &[
+            text("<</Type/Catalog/Pages 2 0 R/Metadata 5 0 R>>"),
+            text("<</Type/Pages/Kids[3 0 R]/Count 1>>"),
+            text(
+                "<</Type/Page/Parent 2 0 R/MediaBox[0 0 72 72]/Resources<<>>\
+                 /Contents 4 0 R/Metadata 6 0 R>>",
+            ),
+            stream("", b"0.5 g 9 9 54 54 re f"),
+            of_catalog.clone(),
+            of_page.clone(),
+            INFORMATION.to_vec(),
+        ],
+    );
+    let held = [of_catalog, of_page, INFORMATION.to_vec()];
+    (Source::of("a page that says who made it", file), held)
+}
+
+/// The entries of `dict`, a dictionary of `doc`, by what their keys are called; a
+/// string is its bytes, however it was written.
+fn by_name(doc: &Document, dict: &Dict) -> Vec<(Vec<u8>, Object)> {
+    let called = |key: &Name| doc.cos().name_bytes(*key).expect("a name").to_vec();
+    let said = |value: &Object| match value {
+        Object::String(string) => Object::String(PdfString::literal(string.bytes.clone())),
+        other => other.clone(),
+    };
+    let entries = dict.iter().map(|(key, value)| (called(key), said(value)));
+    entries.collect()
+}
+
+/// The information dictionary of `doc`, as [`by_name`] has it.
+fn information(doc: &Document) -> Vec<(Vec<u8>, Object)> {
+    let info = doc.cos().trailer().get_ref(Name::INFO).expect("/Info");
+    let held = doc.cos().get(info).expect("the object");
+    by_name(doc, held.as_dict().expect("a dictionary"))
+}
+
+/// How often `text` stands in `bytes`, which `doc` was read from: in the file,
+/// or in what a coded container of it holds.
+fn times(text: &[u8], bytes: &[u8], doc: &Document) -> usize {
+    let within = |bytes: &[u8]| bytes.windows(text.len()).filter(|at| *at == text).count();
+    let is_coded_container =
+        |stream: &Stored| stream.kind.as_deref() == Some("ObjStm") && !stream.filters.is_empty();
+    let containers = streams(doc).into_iter();
+    let containers = containers.filter(|(_, stream)| is_coded_container(stream));
+    let packed = containers.map(|(num, _)| {
+        let data = doc.cos().stream_decoded(ObjRef::new(num, 0));
+        within(&data.expect("a container's objects"))
+    });
+    within(bytes) + packed.sum::<usize>()
+}
+
+/// What the file of `doc` is known by: the two strings of its `/ID`.
+fn identifier_of(doc: &Document) -> [Vec<u8>; 2] {
+    let stated = doc.cos().trailer().get_array(Name::ID).expect("an /ID");
+    let strings = stated.iter().filter_map(Object::as_string);
+    let strings: Vec<Vec<u8>> = strings.map(|string| string.bytes.clone()).collect();
+    strings.try_into().expect("two strings")
+}
+
+/// **Metadata that is asked to stay as it came is written byte for byte**
+/// ([`WriteOptions::verbatim_metadata`]): the packets with their filters and
+/// the information dictionary with its spelling, whatever else the save does
+/// to streams and to the text of objects, and in every layout; where a cipher
+/// or an edit has them say it otherwise, they say the same. Without it a save
+/// does to them what it does to the rest.
+///
+/// **And the file is known by what it is asked to be**
+/// ([`WriteOptions::identifier`]).
+#[test]
+fn metadata_untouched_and_id_choices() {
+    let second = String::from_utf8_lossy(IDENTIFIER[1]);
+    let (source, held) = described(&format!("/ID[<01020304>({second})]"));
+    let was = streams(&source.doc);
+    let asked = |options: WriteOptions| {
+        let everything = WriteOptions {
+            undo_filters: true,
+            ..compressed(options.clone())
+        };
+        [
+            ("as it is", options.clone()),
+            (
+                "undone, pretty and as text",
+                WriteOptions {
+                    undo_filters: true,
+                    syntax: ObjectSyntax::Pretty,
+                    ..armoured(options)
+                },
+            ),
+            (
+                "anew and compact",
+                WriteOptions {
+                    syntax: ObjectSyntax::Compact,
+                    effort: DeflateLevel::Dense,
+                    ..everything.clone()
+                },
+            ),
+            (
+                "anew in Brotli",
+                WriteOptions {
+                    coding: StreamCoding::Brotli(BrotliLevel::Fast),
+                    ..everything
+                },
+            ),
+        ]
+    };
+    for (layout, options) in layouts() {
+        for (how, options) in asked(options) {
+            let how = format!("{layout}, {how}");
+            let left = WriteOptions {
+                verbatim_metadata: true,
+                ..options.clone()
+            };
+            let (bytes, written) = source.saved(&format!("{how}, metadata left"), &left);
+            let is = streams(&written);
+            if options.encryption.is_some() {
+                for num in [5, 6] {
+                    let label = format!("{how}: object {num}");
+                    assert!(is[&num].raw == was[&num].raw, "{label}");
+                    assert_eq!(is[&num].filters, was[&num].filters, "{label}");
+                }
+            } else {
+                let found = held.each_ref().map(|text| times(text, &bytes, &written));
+                assert_eq!(found, [1, 1, 1], "{how}: all of it");
+            }
+            assert_eq!(information(&written), information(&source.doc), "{how}");
+
+            // Again of what has it in a container, or came sealed.
+            let again = source.rewritten(
+                &format!("saved {how}"),
+                bytes,
+                options.encryption.is_some().then_some(PASSWORD),
+            );
+            let anew = WriteOptions {
+                verbatim_metadata: true,
+                // The container that had it is not carried along.
+                garbage_collect: true,
+                ..anew(DeflateLevel::Ratio)
+            };
+            let (bytes, written) = again.saved("again", &anew);
+            let found = held.each_ref().map(|text| times(text, &bytes, &written));
+            let is_sealed = options.encryption.is_some();
+            assert_eq!(found[2], usize::from(!is_sealed), "{how}, again");
+            assert_eq!(information(&written), information(&source.doc), "{how}");
+            let raw = |doc: &Document| {
+                let metadata = streams(doc).into_values();
+                let metadata = metadata.filter(|stream| stream.kind.as_deref() == Some("Metadata"));
+                let mut raw: Vec<Vec<u8>> = metadata.map(|stream| stream.raw).collect();
+                raw.sort();
+                raw
+            };
+            assert!(
+                raw(&written) == raw(&source.doc),
+                "{how}, again: the packets"
+            );
+
+            // Without it a save that changes the rest changes these.
+            let (bytes, written) = source.saved(&how, &options);
+            let found = held.each_ref().map(|text| times(text, &bytes, &written));
+            assert_ne!(found, [1, 1, 1], "{how}: metadata is as the rest");
+        }
+    }
+
+    // One that was edited is what the editor has, and the rest of it as it was.
+    let mut editor = source.doc.editor();
+    let info = source.doc.cos().trailer().get_ref(Name::INFO);
+    let info = info.expect("/Info");
+    let edited = editor.get(info).expect("the object");
+    let mut edited = edited.as_dict().cloned().expect("a dictionary");
+    edited.insert(editor.intern(b"Title"), Object::Name(Name::ROOT));
+    assert!(editor.put_dict_stated(info, edited.clone()));
+    let left = WriteOptions {
+        verbatim_metadata: true,
+        ..anew(DeflateLevel::Ratio)
+    };
+    let (bytes, written) = source.saved_from(&mut editor, "edited, metadata left", &left);
+    assert_eq!(information(&written), by_name(&source.doc, &edited));
+    let found = held.each_ref().map(|text| times(text, &bytes, &written));
+    assert_eq!(found, [1, 1, 0]);
+
+    identified_as_asked(&source);
+}
+
+/// Holds that `source`, whose identifier is [`IDENTIFIER`], is known by what
+/// each choice of one says, in each layout and in an update; and a document
+/// that has none by one that is made.
+fn identified_as_asked(source: &Source) {
+    let [first, second] = IDENTIFIER.map(<[u8]>::to_vec);
+    let choices = [
+        FileIdentifier::Revised,
+        FileIdentifier::Kept,
+        FileIdentifier::Regenerated,
+    ];
+    let known_by = |of: &Source, how: &str, options: &WriteOptions| {
+        choices.map(|identifier| {
+            let options = WriteOptions {
+                identifier,
+                ..options.clone()
+            };
+            let (_, written) = of.saved(&format!("{how}, {identifier:?}"), &options);
+            identifier_of(&written)
+        })
+    };
+    let update = WriteOptions {
+        mode: WriteMode::Incremental,
+        ..WriteOptions::default()
+    };
+    for (how, options) in layouts().into_iter().chain([("an update", update.clone())]) {
+        let [revised, kept, regenerated] = known_by(source, how, &options);
+        assert_eq!(kept, [first.clone(), second.clone()], "{how}");
+        let made = &revised[1];
+        assert!(made.len() == 16 && *made != second, "{how}");
+        if options.encryption.is_some() {
+            // Neither tells whose it was.
+            assert_eq!(revised, [made.clone(), made.clone()], "{how}");
+        } else {
+            assert_eq!(revised[0], first, "{how}");
+        }
+        let anew = match options.mode {
+            WriteMode::Rewrite => [made.clone(), made.clone()],
+            // 14.4: an update of a file leaves it the first.
+            WriteMode::Incremental => revised.clone(),
+        };
+        assert_eq!(regenerated, anew, "{how}");
+    }
+
+    let (unknown, _) = described("");
+    for (how, options) in [("plain", WriteOptions::default()), ("an update", update)] {
+        for [one, other] in known_by(&unknown, how, &options) {
+            assert!(one.len() == 16 && one == other, "{how}");
+        }
     }
 }
 

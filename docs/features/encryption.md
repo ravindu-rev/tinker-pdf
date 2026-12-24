@@ -459,7 +459,9 @@ bans a clock), and on an encrypted write the caller's entropy goes into the
 hash. Without it the identifier would be a confirmation oracle: anybody
 holding a candidate document could hash it and check the `/ID`, which is in
 the clear, with no password. For the same reason an encrypted write derives
-*both* halves instead of inheriting 14.4's permanent one from its source.
+*both* halves instead of inheriting 14.4's permanent one from its source,
+unless it is asked to keep them (`FileIdentifier::Kept`,
+[writing](writing.md)).
 
 Two fuzz targets are this feature's: `crypt` drives
 authentication with input-chosen field widths and both decrypt paths over

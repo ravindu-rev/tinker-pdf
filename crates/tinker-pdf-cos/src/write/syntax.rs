@@ -2,6 +2,7 @@
 //! dictionaries, how closely a real is stated, and the white space between
 //! one token and the next.
 
+use super::metadata::StatedObjects;
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, Object, PdfString};
 
@@ -40,6 +41,8 @@ pub(crate) struct Spelling {
 pub(crate) struct Speller<'a> {
     pub(crate) names: &'a NameTable,
     pub(crate) spelling: Spelling,
+    /// The dictionaries that are spelled as they were, by number.
+    pub(crate) stated: Option<&'a StatedObjects>,
 }
 
 impl<'a> Speller<'a> {
@@ -48,12 +51,23 @@ impl<'a> Speller<'a> {
         Speller {
             names,
             spelling: Spelling::default(),
+            stated: None,
         }
     }
 
     /// Writes one object.
     pub(crate) fn object(self, out: &mut Vec<u8>, object: &Object) {
         self.object_at(out, object, 0);
+    }
+
+    /// Writes object `num`, or the dictionary of stream `num`: in the text it
+    /// came with, where the write is to and that says `object` to the letter,
+    /// and spelled as the rest are where not.
+    pub(crate) fn numbered(self, out: &mut Vec<u8>, num: u32, object: &Object) {
+        match self.stated.and_then(|stated| stated.get(&num)) {
+            Some(stated) if stated.object == *object => out.extend_from_slice(&stated.text),
+            _ => self.object(out, object),
+        }
     }
 
     /// Writes one dictionary.
@@ -84,12 +98,12 @@ impl<'a> Speller<'a> {
         out.extend_from_slice(b">>");
     }
 
-    /// Writes one object after those that `out` holds, which are read by where
-    /// they begin and end with nothing said between them (7.5.7), and answers
-    /// where this one does.
-    pub(crate) fn next(self, out: &mut Vec<u8>, object: &Object) -> usize {
+    /// Writes object `num` after those that `out` holds, which are read by
+    /// where they begin and end with nothing said between them (7.5.7), and
+    /// answers where this one does.
+    pub(crate) fn next(self, out: &mut Vec<u8>, num: u32, object: &Object) -> usize {
         let at = out.len();
-        self.object(out, object);
+        self.numbered(out, num, object);
         match self.spelling.syntax {
             ObjectSyntax::Plain => out.push(b' '),
             ObjectSyntax::Pretty => out.push(b'\n'),

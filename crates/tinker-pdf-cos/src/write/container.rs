@@ -99,7 +99,7 @@ impl Packed {
         let mut open = Filling::default();
         for (num, object) in objects {
             let before = open.body.len();
-            let mut at = speller.next(&mut open.body, object);
+            let mut at = speller.next(&mut open.body, num, object);
             if open.body.len() - at > full.bytes {
                 open.body.truncate(before);
                 continue;
@@ -138,7 +138,7 @@ impl Packed {
         for (num, place) in &self.places {
             let open = filled.get_mut(place.container);
             if let (Some(open), Some(Written::Object(object))) = (open, objects.get(*num)) {
-                let at = speller.next(&mut open.body, object);
+                let at = speller.next(&mut open.body, *num, object);
                 open.state(*num, at, speller);
             }
         }
