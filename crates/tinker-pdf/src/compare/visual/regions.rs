@@ -328,7 +328,8 @@ mod tests {
                 .collect()
         };
         let specks: Vec<Vec<u8>> = (0..204).map(row).collect();
-        assert!(68 * 68 > MOST);
+        let count = specks.iter().flatten().filter(|speck| **speck > 0).count();
+        assert!(count == 68 * 68 && count > MOST);
         let (regions, reach) = of(&specks, 1);
         assert_eq!(reach, 4);
         let all = Region {
