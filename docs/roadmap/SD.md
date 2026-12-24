@@ -85,7 +85,6 @@ e-invoices.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| SD-04.2 | build | The attribute reader in `structure.rs`: `/A`, `/ID`, `/Headers`, `/Scope`, `/RowSpan`, `/ColSpan` and `/ListNumbering`, shared with FT-31's table reconstruction. | `crates/tinker-pdf/src/structure.rs`, `crates/tinker-pdf/tests/tagged_pdf.rs` | Each attribute reads as written on the committed tagged fixtures; `tagged.elements` in `corpus/ratchet.json` is unchanged. | — |
 | SD-04.3 | build | Milestone 3's other half, the table grid: intersecting cells, rows and columns across spans, and header association. | `crates/tinker-pdf/src/pdfua/structure.rs`, `crates/tinker-pdf/tests/pdfua_rules.rs` | Each rule has a fixture and twin; no false alarm on the conforming fixtures. | SD-04.2 |
 | SD-04.4 | build | Milestone 4's rest: part 2's annotations (8.9, 8.10, 8.14) and 7.18's residue, `Form` roles, media clips and `Popup`. | `crates/tinker-pdf/src/pdfua/annotations.rs`, `crates/tinker-pdf/tests/pdfua_rules.rs` | Each rule has a fixture and twin, every pass-twin exemption asserted by name; the `FREETEXT` fixtures stay silent. | SD-04.2, AN-12.1 |
 | SD-04.5 | build | Milestone 5: the real-content group over the recording device, for 7.1-t01 to t03, 8.2.2 and 7.20-t02. | `crates/tinker-pdf/src/pdfua.rs`, `crates/tinker-pdf-content/src/record.rs`, `crates/tinker-pdf/tests/pdfua_rules.rs` | Each has a fixture and twin with the two `-pass-` exemptions asserted. | — |
