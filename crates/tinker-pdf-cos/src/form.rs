@@ -438,6 +438,7 @@ fn read_fields<R: Resolve + ?Sized>(doc: &R, budget: &mut ScriptBudget, room: Ro
     let mut reading = Reading {
         walked: Walked::default(),
         room,
+        streams: TextStreams::default(),
         scripts: Scripts::new(budget),
         fields: Vec::new(),
     };
@@ -469,6 +470,7 @@ struct Inherited<'n> {
 struct Reading<'b> {
     walked: Walked,
     room: Room,
+    streams: TextStreams,
     scripts: Scripts<'b>,
     fields: Vec<Field>,
 }
@@ -656,21 +658,21 @@ fn read_field<R: Resolve + ?Sized>(
     };
 
     let kind = classify(doc, kind, inherited.flags);
-    let room = &mut reading.room;
+    let (room, streams) = (&mut reading.room, &mut reading.streams);
     let appearance = |room: &mut Room, value: &Object| {
         behind(doc, value, |value| {
             let bytes = &value.as_string()?.bytes;
             room.takes(bytes.len()).then(|| bytes.clone())
         })
     };
-    let value = read_value(doc, inherited.value, kind, room);
+    let value = read_value(doc, inherited.value, kind, streams, room);
     let (options, exports) = options(doc, dict, room);
     let mut field = Field {
         reference,
         name,
         kind,
         value,
-        default: read_value(doc, inherited.default, kind, room),
+        default: read_value(doc, inherited.default, kind, streams, room),
         flags: inherited.flags,
         widgets,
         options,
@@ -744,19 +746,49 @@ pub(crate) fn classify<R: Resolve + ?Sized>(doc: &R, kind: Name, flags: i64) -> 
 /// answer to give.
 #[must_use]
 pub fn field_value(doc: &CosDocument, value: Option<&Object>, kind: FieldKind) -> FieldValue {
-    read_value(doc, value, kind, &mut Room::default())
+    let mut streams = TextStreams::default();
+    read_value(doc, value, kind, &mut streams, &mut Room::default())
 }
 
-/// What `value` says, as far as there is `room` for it.
+/// The text streams (7.9.3) that fields name, each decoded for the first of
+/// them: any number may name one.
+#[derive(Default)]
+struct TextStreams(HashMap<u32, Option<String>>);
+
+impl TextStreams {
+    /// The text that `stream` holds, where there is `room` for it.
+    fn text<R: Resolve + ?Sized>(
+        &mut self,
+        doc: &R,
+        stream: ObjRef,
+        room: &mut Room,
+    ) -> Option<String> {
+        let held = self.0.entry(stream.num).or_insert_with(|| {
+            let text = doc.stream_decoded(stream).ok()?;
+            Some(decode_text_string(&text))
+        });
+        let text = held.as_ref()?;
+        room.takes(text.len()).then(|| text.clone())
+    }
+}
+
+/// What `value` says, as far as there is `room` for it. A text field's may be a
+/// text stream (12.7.4.3).
 fn read_value<R: Resolve + ?Sized>(
     doc: &R,
     value: Option<&Object>,
     kind: FieldKind,
+    streams: &mut TextStreams,
     room: &mut Room,
 ) -> FieldValue {
     let Some(value) = value else {
         return FieldValue::None;
     };
+    let stream = doc.stream_named(value);
+    if let Some(stream) = stream.filter(|_| kind == FieldKind::Text) {
+        let text = streams.text(doc, stream, room);
+        return text.map_or(FieldValue::None, FieldValue::Text);
+    }
     behind(doc, value, |value| match value {
         Object::String(text) => FieldValue::Text(room.text(text).unwrap_or_default()),
         Object::Name(name) => FieldValue::State(room.state(doc, *name).unwrap_or_default()),
@@ -1633,6 +1665,46 @@ trailer\n<< /Size 12 /Root 1 0 R >>\n%%EOF\n";
                 );
             }
         }
+    }
+
+    /// 12.7.4.3: a text field's value may be a text stream, which is decoded once for all
+    /// the fields that name it, each of which has a text of its own as far as there is room.
+    /// No other field's value is one.
+    #[test]
+    fn the_value_of_a_text_field_may_be_a_stream() {
+        use crate::resolve::Counting;
+        use crate::work::Work;
+
+        let long = "x".repeat(1000);
+        let mut objects = vec![
+            format!("<< /Length 1000 >>\nstream\n{long}\nendstream"),
+            "<< /Length 6 >>\nstream\n\u{FEFF}a\nb\nendstream".to_owned(),
+            "4 0 R".to_owned(),
+            "<< /FT /Tx /T (short) /V 4 0 R /DV 5 0 R >>".to_owned(),
+            "<< /FT /Ch /T (choice) /V 4 0 R >>".to_owned(),
+        ];
+        objects.extend((0..50).map(|at| format!("<< /FT /Tx /T (f{at}) /V 3 0 R >>")));
+        let roots: Vec<String> = (6..58).map(|field| format!("{field} 0 R")).collect();
+        let doc = a_form(&roots.join(" "), &objects);
+        let work = Work::new();
+        let found = fields_in(&Counting::new(&doc, &work), &mut ScriptBudget::new());
+        assert_eq!((found.len(), told(&doc)), (52, 0));
+        assert_eq!(work.stats().most_decodes_of_one_stream, 1);
+        let text = |text: &str| FieldValue::Text(text.to_owned());
+        assert_eq!(
+            (&found[0].value, &found[0].default),
+            (&text("a\nb"), &text("a\nb"))
+        );
+        assert_eq!(found[1].value, FieldValue::None);
+        assert!(found[2..].iter().all(|field| field.value == text(&long)));
+
+        let read = read_fields(&doc, &mut ScriptBudget::new(), Room(20_000));
+        assert!((20..23).contains(&read.len()), "{}", read.len());
+        assert_eq!(told(&doc), 1);
+
+        let stream = Object::Ref(ObjRef::new(4, 0));
+        let value = field_value(&doc, Some(&stream), FieldKind::Text);
+        assert_eq!(value, text("a\nb"));
     }
 
     /// A script in a stream is decoded once, however many fields name it, and

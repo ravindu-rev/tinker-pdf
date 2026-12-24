@@ -2065,6 +2065,40 @@ fn a_reset_selects_the_options_of_the_default() {
     assert_eq!(one.selected, [0]);
 }
 
+/// A default that is a text stream (12.7.4.3) is what a reset brings back, and what it draws.
+#[test]
+fn a_reset_to_a_text_stream_draws_its_text() {
+    let doc = form_document();
+    let mut editor = DocumentEditor::new(Arc::clone(&doc));
+    let stream = editor.allocate();
+    editor.put_stream(
+        stream,
+        StreamData {
+            dict: Dict::new(),
+            data: b"Grace".to_vec(),
+        },
+    );
+    let at = field_named(&doc, "name").reference;
+    let Some(Object::Dict(mut dict)) = editor.get(at) else {
+        panic!("a field");
+    };
+    dict.insert(editor.intern(b"DV"), Object::Ref(stream));
+    editor.put(at, Object::Dict(dict));
+    assert!(editor.reset_form().is_empty());
+    let saved = reopen(&editor, WriteMode::Incremental);
+    let field = field_named(&saved, "name");
+    assert_eq!(field.value, form::FieldValue::Text("Grace".to_owned()));
+    assert_eq!(field.default, field.value);
+    let object = saved.get(field.widgets[0]).expect("the widget");
+    let looks = object.as_dict().expect("one").get_dict(saved.intern(b"AP"));
+    let look = looks.and_then(|looks| looks.get_ref(saved.intern(b"N")));
+    let drawn = saved
+        .stream_decoded(look.expect("a look"))
+        .expect("it is drawn");
+    let drawn = String::from_utf8_lossy(&drawn).into_owned();
+    assert!(drawn.contains("(Grace) Tj"), "{drawn}");
+}
+
 /// A field that is filled keeps the box its widget says it has, and its text the way round
 /// that `/R` has it.
 #[test]

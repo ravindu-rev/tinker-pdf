@@ -815,18 +815,10 @@ impl DocumentEditor {
                     skipped.extend(self.regenerate_text(&field, ""));
                 }
                 _ => {
-                    let value = self
-                        .get(field.reference)
-                        .map(|o| {
-                            o.as_dict()
-                                .map(|d| self.resolve_key(d, v))
-                                .map_or(String::new(), |v| {
-                                    v.as_string()
-                                        .map(|s| crate::text_string::decode_text_string(&s.bytes))
-                                        .unwrap_or_default()
-                                })
-                        })
-                        .unwrap_or_default();
+                    let value = match &field.default {
+                        form::FieldValue::Text(text) => text.clone(),
+                        _ => String::new(),
+                    };
                     // A default that is an option's export value shows as the option.
                     let is_typed = field.flags & flags::EDIT != 0;
                     let chosen = field.selected.first().filter(|_| !is_typed);

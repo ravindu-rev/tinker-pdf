@@ -35,15 +35,18 @@ reading one is [signatures](signatures.md) — and `Unknown` for an `/FT` this
 build does not know. A button's on state is discovered from its `/AP` `/N`
 dictionary, never assumed to be `/Yes`. Values decode per type
 (`Text`/`State`/`Many`/`None` — a button with no `/V` is `Off`, which is a
-state rather than an absence). A choice field's options come from `/Opt` in both
-its string and `[export, display]` forms (12.7.4.4 Table 231): `Field::options`
-has the text of each, `Field::export_of` says what one is exported as (its
-export value, or its text where it has none), `Field::selected` has the places
-of those that the value names, by their texts or else by their export values,
-and `Field::top_index` is the place of the one a list box shows first. `/I`
-tells options of one name apart, and is not heeded where the value is not of the
-options it lists (`the_options_of_a_choice_field_and_which_are_selected`). The
-flags a field has are named in `field_flags`.
+state rather than an absence). A text field's may be a text stream (12.7.4.3),
+decoded once for all the fields that name it
+(`the_value_of_a_text_field_may_be_a_stream`). A choice field's options come
+from `/Opt` in both its string and `[export, display]` forms (12.7.4.4 Table
+231): `Field::options` has the text of each, `Field::export_of` says what one is
+exported as (its export value, or its text where it has none), `Field::selected`
+has the places of those that the value names, by their texts or else by their
+export values, and `Field::top_index` is the place of the one a list box shows
+first. `/I` tells options of one name apart, and is not heeded where the value is
+not of the options it lists
+(`the_options_of_a_choice_field_and_which_are_selected`). The flags a field has
+are named in `field_flags`.
 
 **Creating.** `DocumentEditor::add_field(&NewField)` makes a text field, a
 check box, a radio group, a choice field (a combo box or a list box) or a push
