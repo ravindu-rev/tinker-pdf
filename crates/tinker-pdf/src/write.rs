@@ -161,6 +161,16 @@
 //! [`SubsetReport::unconverted`]. [`FontPolicy::Keep`] runs no font pass, so
 //! it converts nothing.
 //!
+//! # One face, one program, when asked
+//!
+//! [`SaveOptions::unify_fonts`] has the font pass make one program of those that
+//! were cut from one face, which is what a merge of documents holds, wherever no
+//! glyph and no code a page shows is another in it (`crate::subset`, *Several
+//! programs of one face made one, when asked*). Each stream that went is in
+//! [`SubsetReport::joined`], and each program that is one with no other of its
+//! name in [`SubsetReport::apart`], with its reason. [`FontPolicy::Keep`] joins
+//! none, as it cuts none.
+//!
 //! # Presets
 //!
 //! A [`Preset`] is a bundle of these options under the name of what a document
@@ -287,6 +297,13 @@ pub struct SaveOptions {
     /// [`Type1Programs::Keep`] — the default — keeps every Type 1 program a
     /// Type 1 program.
     pub type1: Type1Programs,
+    /// Whether the font pass makes one program of those whose fonts go by one
+    /// name but for the subset tag, where none that a page shows is drawn
+    /// otherwise by it: what several documents cut from one face and then merged
+    /// hold. A Type 1 program becomes a CFF for it, whatever
+    /// [`SaveOptions::type1`] says of one that stands alone. Off by default, and
+    /// nothing under [`FontPolicy::Keep`].
+    pub unify_fonts: bool,
     /// What happens to the image XObjects, before the fonts. [`ImagePolicy::Keep`]
     /// — the default — leaves every image stream as the file stored it.
     pub images: ImagePolicy,
@@ -421,9 +438,9 @@ impl Preset {
             Preset::Print => (left_at(300.0, 450.0, BilevelCodec::CcittG4), false),
             Preset::Prepress => (ImagePolicy::Keep, false),
         };
-        let (fonts, type1) = match self {
-            Preset::Prepress => (FontPolicy::Keep, Type1Programs::Keep),
-            _ => (FontPolicy::Subset, Type1Programs::Convert),
+        let (fonts, type1, unify_fonts) = match self {
+            Preset::Prepress => (FontPolicy::Keep, Type1Programs::Keep, false),
+            _ => (FontPolicy::Subset, Type1Programs::Convert, true),
         };
         SaveOptions {
             write: WriteOptions {
@@ -435,6 +452,7 @@ impl Preset {
             },
             fonts,
             type1,
+            unify_fonts,
             images,
             ..SaveOptions::default()
         }
@@ -666,7 +684,11 @@ pub fn save(editor: &mut DocumentEditor, options: &SaveOptions) -> Saved {
                 work.as_ref(),
                 options.parallelism,
                 &written,
-                options.type1 == Type1Programs::Convert,
+                subset::Asked {
+                    convert: options.type1 == Type1Programs::Convert,
+                    unify: options.unify_fonts,
+                    compress: options.write.compress,
+                },
             );
             match options.write.mode {
                 WriteMode::Rewrite => SubsetOutcome::Cut(report),

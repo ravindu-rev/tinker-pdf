@@ -10,22 +10,34 @@
 //! tree commits and of pages built for it, and the third of the samples of
 //! every image and, on the pages built, of the pixels they come to.
 
+//!
+//! The passes a preset is a bundle of are asked by themselves too: programs cut
+//! from one face are made one, whatever form they are embedded in.
+
 use std::collections::BTreeMap;
 
-use tinker_pdf::write::{save, Preset, Saved, Type1Programs};
+use tinker_pdf::subset::ApartReason;
+use tinker_pdf::write::{save, Preset, SaveOptions, Saved, Type1Programs};
 use tinker_pdf::{
     BilevelCodec, Bitmap, ContinuousCodec, Document, FontEmbedding, FontPolicy, ImageCoding,
     ImageMask, ImageOutcome, ImagePolicy, MeasuredAt, Page, PageImage, RenderOptions, Resampling,
     SubsetOutcome, WriteMode,
 };
+use tinker_pdf_cos::{CosDocument, ObjRef};
+use tinker_pdf_font::{Type1CffRefusal, UnionRefusal};
 
 mod written_support;
 
 mod committed_support;
 use committed_support::{committed, Source};
 
+mod embed_support;
+use embed_support::{object, pdf, stream, widths_of, Face};
+
 mod render_support;
 use render_support::{curvy_font_objects, raw_pdf, raw_stream};
+
+mod type1_support;
 
 /// The resolution a preset leaves an image at, where it names one.
 fn cap(preset: Preset) -> Option<f64> {
@@ -51,7 +63,7 @@ fn a_preset_is_options_that_lose_nothing_but_resolution() {
             assert_eq!(options.images, ImagePolicy::Keep);
             assert_eq!(options.fonts, FontPolicy::Keep);
             assert_eq!(options.type1, Type1Programs::Keep);
-            assert!(!write.object_streams);
+            assert!(!options.unify_fonts && !write.object_streams);
             continue;
         }
         let ImagePolicy::Recode(recoding) = &options.images else {
@@ -70,6 +82,7 @@ fn a_preset_is_options_that_lose_nothing_but_resolution() {
         assert_eq!(recoding.bilevel, bilevel, "{preset:?}");
         assert_eq!(options.fonts, FontPolicy::Subset, "{preset:?}");
         assert_eq!(options.type1, Type1Programs::Convert, "{preset:?}");
+        assert!(options.unify_fonts, "{preset:?}");
         assert_eq!(write.object_streams, packed, "{preset:?}");
     }
     assert_eq!(Preset::named("Screen"), None);
@@ -636,4 +649,492 @@ fn document_held(source: &Source, after: &Document, preset: Preset, dpi: f64) ->
             page_held(&label, &was, &is, dpi, cap(preset))
         })
         .sum()
+}
+
+// ---------------------------------------------------------------------------
+// One face, one program.
+// ---------------------------------------------------------------------------
+
+/// How a document embeds a face, and what a font finds its glyphs there by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Form {
+    /// A TrueType program, by the numbers of its glyphs.
+    Number,
+    /// One whose glyphs a subsetter numbered anew, by those numbers.
+    OwnNumber,
+    /// A TrueType program, by a `/CIDToGIDMap` of the CIDs from this one on.
+    Told(u16),
+    /// A TrueType program, by its `cmap`.
+    Code,
+    /// One whose glyphs a subsetter numbered anew, by its `cmap`.
+    OwnCode,
+    /// A CFF, by the names that the font dictionary gives the codes.
+    Name,
+    /// A CFF, by its own encoding.
+    Encoding,
+    /// A CFF in an `OpenType` face, by name.
+    WrappedName,
+    /// A CFF in an `OpenType` face, by the numbers of its glyphs (9.7.4.2).
+    WrappedNumber,
+    /// A CFF whose glyphs a subsetter numbered anew, by those numbers.
+    OwnCffNumber,
+    /// A CID-keyed CFF, by CID.
+    Cid,
+    /// A Type 1 program, by its own encoding.
+    Type1,
+    /// One that sets a side bearing down the page, for which a CFF has no place.
+    VerticalType1,
+}
+
+impl Form {
+    /// The forms in which two subsets of a face make one program.
+    const JOINED: [Form; 11] = [
+        Form::Number,
+        Form::OwnNumber,
+        Form::Told(0x100),
+        Form::Code,
+        Form::OwnCode,
+        Form::Name,
+        Form::Encoding,
+        Form::WrappedName,
+        Form::WrappedNumber,
+        Form::Cid,
+        Form::Type1,
+    ];
+
+    /// The `/BaseFont` of a face embedded so, without a tag.
+    fn name(self) -> String {
+        match self {
+            Form::Told(_) => "Told".to_string(),
+            form => format!("{form:?}"),
+        }
+    }
+
+    /// Whether a composite font shows it.
+    fn is_composite(self) -> bool {
+        use Form::{Cid, Number, OwnCffNumber, OwnNumber, Told, WrappedNumber};
+        matches!(
+            self,
+            Number | OwnNumber | Told(_) | WrappedNumber | OwnCffNumber | Cid
+        )
+    }
+
+    /// The CID of the first glyph of a face: the number of the glyph, or `A`'s in
+    /// the Japan1 collection.
+    fn first_cid(self) -> u16 {
+        match self {
+            Form::Told(from) => from,
+            Form::Cid => 34,
+            _ => 1,
+        }
+    }
+
+    /// The font that shows `text` in `face` so, added to `objects`: its number,
+    /// and the string that shows the text.
+    fn font(self, face: &Face, text: &str, objects: &mut Vec<Vec<u8>>) -> (u32, String) {
+        let mut add = |object: Vec<u8>| {
+            objects.push(object);
+            objects.len() as u32
+        };
+        let mut face = face.clone();
+        let mut name = self.name();
+        if matches!(self, Form::OwnNumber | Form::OwnCode | Form::OwnCffNumber) {
+            face.glyphs.retain(|glyph| text.contains(glyph.ch));
+            // As that subsetter tagged it.
+            name = format!("{text}{text}+{name}");
+        }
+        let cids: Vec<u16> = (self.first_cid()..).take(face.glyphs.len()).collect();
+
+        let of = |kind: &str, program: &[u8]| stream(&format!("/Subtype /{kind}"), program);
+        let (key, program) = match self {
+            Form::Type1 | Form::VerticalType1 => {
+                let program = type1(&face, self == Form::VerticalType1);
+                ("FontFile", type1_support::font_file(&program))
+            }
+            Form::Name | Form::Encoding | Form::OwnCffNumber => {
+                ("FontFile3", of("Type1C", &face.cff()))
+            }
+            Form::WrappedName | Form::WrappedNumber => {
+                ("FontFile3", of("OpenType", &face.opentype_cff()))
+            }
+            Form::Cid => {
+                let program = face.cid_cff("Adobe", "Japan1", 6, &cids);
+                ("FontFile3", of("CIDFontType0C", &program))
+            }
+            _ => {
+                let program = face.truetype();
+                let length = format!("/Length1 {}", program.len());
+                ("FontFile2", stream(&length, &program))
+            }
+        };
+        let program = add(program);
+
+        let has_own_codes = matches!(self, Form::Encoding | Form::Type1 | Form::VerticalType1);
+        let states = if self.is_composite() {
+            let mut bits = vec![0x80u8; 1];
+            for cid in &cids {
+                let at = usize::from(cid / 8);
+                bits.resize(bits.len().max(at + 1), 0);
+                bits[at] |= 0x80 >> (cid % 8);
+            }
+            format!("/CIDSet {} 0 R", add(stream("", &bits)))
+        } else {
+            let names = face.glyphs.iter().map(|glyph| format!("/{}", glyph.ch));
+            format!("/CharSet ({})", String::from_iter(names))
+        };
+        let flags = if self.is_composite() || has_own_codes {
+            4
+        } else {
+            32
+        };
+        let descriptor = add(object(&format!(
+            "<< /Type /FontDescriptor /FontName /{name} /Flags {flags} \
+             /FontBBox [0 0 1000 1000] /ItalicAngle 0 /Ascent 800 /Descent -200 \
+             /CapHeight 700 /StemV 80 /{key} {program} 0 R {states} >>"
+        )));
+
+        if !self.is_composite() {
+            let kind = if key == "FontFile2" {
+                "TrueType"
+            } else {
+                "Type1"
+            };
+            let encoding = if has_own_codes {
+                ""
+            } else {
+                "/Encoding /WinAnsiEncoding"
+            };
+            let widths = widths_of(&face, b'A', b'E');
+            let font = add(object(&format!(
+                "<< /Type /Font /Subtype /{kind} /BaseFont /{name} {widths} {encoding} \
+                 /FontDescriptor {descriptor} 0 R >>"
+            )));
+            return (font, format!("({text})"));
+        }
+
+        let map = match self {
+            Form::Told(from) => {
+                let mut map = vec![0u8; usize::from(from) * 2];
+                map.extend((1..=face.glyphs.len() as u16).flat_map(u16::to_be_bytes));
+                format!("/CIDToGIDMap {} 0 R", add(stream("", &map)))
+            }
+            _ if key == "FontFile2" => "/CIDToGIDMap /Identity".to_string(),
+            _ => String::new(),
+        };
+        let ordering = match self {
+            Form::Cid => "(Japan1) /Supplement 6",
+            _ => "(Identity) /Supplement 0",
+        };
+        // Over a CIDFontType0 a font's name says its CMap too (9.7.6.2).
+        let (kind, by) = match key {
+            "FontFile2" => (2, ""),
+            _ => (0, "-Identity-H"),
+        };
+        let cid_font = add(object(&format!(
+            "<< /Type /Font /Subtype /CIDFontType{kind} /BaseFont /{name} /CIDSystemInfo \
+             << /Registry (Adobe) /Ordering {ordering} >> /FontDescriptor {descriptor} 0 R \
+             /DW 600 {map} >>"
+        )));
+        let font = add(object(&format!(
+            "<< /Type /Font /Subtype /Type0 /BaseFont /{name}{by} /Encoding /Identity-H \
+             /DescendantFonts [{cid_font} 0 R] >>"
+        )));
+        let codes = text.chars().map(|ch| {
+            let glyph = face.glyph_of(ch).expect("the face has it");
+            format!("{:04X}", self.first_cid() + glyph - 1)
+        });
+        (font, format!("<{}>", String::from_iter(codes)))
+    }
+}
+
+/// `face` as a Type 1 program whose encoding has the codes of its characters.
+/// Where `is_vertical` its first letter sets its side bearing with `sbw`, and one
+/// down the page with it.
+fn type1(face: &Face, is_vertical: bool) -> type1_support::Program {
+    use type1_support::{n, rect, ENDCHAR, HSBW, SBW};
+
+    let names: Vec<String> = face
+        .glyphs
+        .iter()
+        .map(|glyph| glyph.ch.to_string())
+        .collect();
+    let (hsbw, endchar) = (vec![HSBW], vec![ENDCHAR]);
+    let mut glyphs = vec![(".notdef", [n(&[0, 600]), hsbw, endchar].concat())];
+    for (name, glyph) in names.iter().zip(&face.glyphs) {
+        let (width, height) = (glyph.width.into(), glyph.height.into());
+        glyphs.push((name, rect(glyph.advance.into(), 0, 0, width, height)));
+    }
+    if is_vertical {
+        let own = glyphs[1].1.split_off(n(&[0, 600]).len() + 1);
+        glyphs[1].1 = [n(&[0, 10, 600, 0]), SBW.to_vec(), own].concat();
+    }
+    let codes: Vec<(u8, &str)> = names
+        .iter()
+        .map(|name| (name.as_bytes()[0], &**name))
+        .collect();
+    type1_support::program(&glyphs, &[], &codes)
+}
+
+/// A document of one page, a line of `text` in each of `fonts`, whose programs
+/// this engine has cut to what the page shows.
+fn document_of(fonts: &[(Form, Face)], text: &str) -> Vec<u8> {
+    let mut objects = vec![
+        object("<< /Type /Catalog /Pages 2 0 R >>"),
+        object("<< /Type /Pages /Count 1 /Kids [3 0 R] >>"),
+        Vec::new(),
+        Vec::new(),
+    ];
+    let (mut names, mut content) = (String::new(), String::new());
+    for (line, (form, face)) in fonts.iter().enumerate() {
+        let (font, shown) = form.font(face, text, &mut objects);
+        names += &format!("/F{line} {font} 0 R ");
+        content += &format!(
+            "BT /F{line} 20 Tf 10 {} Td {shown} Tj ET\n",
+            10 + LINE * line
+        );
+    }
+    objects[2] = object(&format!(
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 60 {}] \
+         /Resources << /Font << {names}>> >> /Contents 4 0 R >>",
+        10 + LINE * fonts.len()
+    ));
+    objects[3] = stream("", content.as_bytes());
+    let bytes = pdf(&objects);
+    let mut editor = Document::open(bytes.clone()).expect("it opens").editor();
+    let saved = save(&mut editor, &SaveOptions::default());
+    written_support::rewritten("a document of a merge", &bytes[..], &saved.bytes);
+    saved.bytes
+}
+
+/// How far apart the lines of [`document_of`] are, in points.
+const LINE: usize = 24;
+
+/// The page of the second document after that of the first.
+fn merged(documents: &[Vec<u8>; 2], options: &SaveOptions) -> Saved {
+    let [first, second] = documents;
+    let mut editor = Document::open(first.clone()).expect("it opens").editor();
+    let other = CosDocument::open(second.clone()).expect("it opens");
+    let page = editor.import_page(&other, 0, 1);
+    page.expect("the page is brought in");
+    let saved = save(&mut editor, options);
+    written_support::authored("a merge", &saved.bytes);
+    saved
+}
+
+/// What the pages of a document show, at 144 dots an inch, and read as; each of
+/// the lines of [`document_of`] shows something.
+fn pages_of(bytes: &[u8]) -> Vec<(Vec<u8>, String)> {
+    let doc = Document::open(bytes.to_vec()).expect("it opens");
+    let page = |at| {
+        let page = doc.page(at).expect("a page");
+        let bitmap = page.render(&RenderOptions::at_dpi(144.0));
+        let line = bitmap.data.len() / bitmap.height as usize * LINE * 2;
+        for (at, line) in bitmap.data.chunks_exact(line).enumerate() {
+            assert!(
+                line.iter().any(|value| *value < 128),
+                "line {at} from the top"
+            );
+        }
+        (bitmap.data, page.text().plain_text())
+    };
+    (0..doc.page_count()).map(page).collect()
+}
+
+/// A descriptor that names a program: the name it states, its tag apart, and
+/// what it says the program has.
+#[derive(Debug)]
+struct Embedded {
+    tag: String,
+    name: String,
+    program: ObjRef,
+    /// The glyph names of `/CharSet`, or the CIDs of `/CIDSet`.
+    has: String,
+}
+
+/// The descriptors of a document that name a program.
+fn embedded(bytes: &[u8]) -> Vec<Embedded> {
+    let doc = CosDocument::open(bytes.to_vec()).expect("it opens");
+    let mut out = Vec::new();
+    for (number, _) in doc.xref().iter() {
+        let object = doc.get(ObjRef::new(number, 0));
+        let dict = object.ok().and_then(|object| object.as_dict().cloned());
+        let Some(dict) = dict.filter(|dict| dict.contains_key(doc.intern(b"FontName"))) else {
+            continue;
+        };
+        let name = dict.get_name(doc.intern(b"FontName"));
+        let name = doc.name_bytes(name.expect("a name")).expect("its bytes");
+        let name = String::from_utf8(name.to_vec()).expect("a name");
+        let (tag, name) = name.split_once('+').unwrap_or(("", &name));
+        let keys = [&b"FontFile"[..], b"FontFile2", b"FontFile3"];
+        let program = keys.iter().find_map(|key| dict.get_ref(doc.intern(key)));
+        let names = dict.get(doc.intern(b"CharSet"));
+        let cids = dict.get_ref(doc.intern(b"CIDSet"));
+        let has = match (names.and_then(|names| names.as_string()), cids) {
+            (Some(names), _) => String::from_utf8(names.bytes.to_vec()).expect("names"),
+            (_, Some(cids)) => {
+                let bits = doc.stream_decoded(cids).expect("it decodes");
+                let has = |cid: &usize| bits[cid / 8] & 0x80 >> (cid % 8) != 0;
+                let cids = (0..bits.len() * 8).filter(has);
+                cids.map(|cid| format!("{cid} ")).collect()
+            }
+            _ => String::new(),
+        };
+        out.push(Embedded {
+            tag: tag.to_string(),
+            name: name.to_string(),
+            program: program.expect("a program"),
+            has,
+        });
+    }
+    out
+}
+
+/// A save that makes one program of the subsets of a face.
+fn unified() -> SaveOptions {
+    SaveOptions {
+        unify_fonts: true,
+        ..SaveOptions::default()
+    }
+}
+
+/// **A merge of documents that cut one face differently holds one program a
+/// face**, whatever form the face is embedded in, and each page draws and reads
+/// as it did in the document it is from. Every font of the face states one name
+/// under one tag, and its descriptor says of the glyphs what the one program has.
+#[test]
+fn unification_leaves_one_program_per_face() {
+    let face = Face::covering("TinkerSans-Regular", "ABCDE", 600);
+    let fonts = Form::JOINED.map(|form| (form, face.clone()));
+    let documents = ["ABC", "CDE"].map(|text| document_of(&fonts, text));
+    let was = [pages_of(&documents[0]), pages_of(&documents[1])].concat();
+    assert_ne!(was[0].0, was[1].0, "they show another text each");
+
+    let presets = Preset::ALL.map(|preset| preset.options());
+    let apart = merged(&documents, &SaveOptions::default());
+    for options in [unified()].into_iter().chain(presets) {
+        let saved = merged(&documents, &options);
+        let label = format!("{options:?}");
+        assert!(pages_of(&saved.bytes) == was, "{label}: the pages");
+        let mut one: BTreeMap<String, Vec<(String, ObjRef)>> = BTreeMap::new();
+        for font in embedded(&saved.bytes) {
+            one.entry(font.name)
+                .or_default()
+                .push((font.tag, font.program));
+        }
+        assert_eq!(one.len(), Form::JOINED.len(), "{label}");
+        let is_one = options.unify_fonts;
+        for (name, programs) in one {
+            assert_eq!(
+                programs.len(),
+                2,
+                "{label}: a descriptor a document, {name}"
+            );
+            assert_eq!(programs[0] == programs[1], is_one, "{label}: {name}");
+        }
+        if !is_one {
+            assert_eq!(saved.fonts, SubsetOutcome::Kept, "{label}");
+            continue;
+        }
+        let report = saved.fonts.report().expect("the programs were cut");
+        assert_eq!(report.apart, [], "{label}");
+        assert_eq!(report.untouched, [], "{label}");
+        assert_eq!(report.subsetted.len(), Form::JOINED.len(), "{label}");
+        assert_eq!(report.joined.len(), Form::JOINED.len(), "{label}");
+        for joined in &report.joined {
+            let mut there = report.subsetted.iter();
+            assert!(
+                there.any(|cut| cut.program == joined.into),
+                "{label}: {joined:?}"
+            );
+        }
+        if !options.write.compress {
+            assert!(saved.bytes.len() < apart.bytes.len(), "{label}");
+        }
+    }
+
+    // What a descriptor says its program has.
+    let (names, numbers) = ("/A/B/C/D/E", "0 1 2 3 4 5 ");
+    for font in embedded(&merged(&documents, &unified()).bytes) {
+        let has = match &*font.name {
+            "Name" | "Encoding" | "WrappedName" | "Type1" => names,
+            "Number" | "WrappedNumber" => numbers,
+            "Told" => "0 256 257 258 259 260 ",
+            "Cid" => "0 34 35 36 37 38 ",
+            // The second document's three are told where theirs are.
+            "OwnNumber" if font.has.len() < numbers.len() => "0 1 2 3 ",
+            "OwnNumber" => numbers,
+            _ => &font.has,
+        };
+        assert_eq!(font.has, has, "{}", font.name);
+    }
+}
+
+/// **A program that is one with no other of its name says why**: one of another
+/// face, and one of the same whose glyphs would not be found or that would be no
+/// smaller. Each is cut by itself, and the pages draw what they drew.
+#[test]
+fn a_program_that_is_one_with_no_other_is_named_with_its_reason() {
+    let face = Face::covering("TinkerSans-Regular", "ABCDE", 600);
+    // The same characters, every glyph of them another box.
+    let mut other = face.clone();
+    other.glyphs.iter_mut().for_each(|glyph| glyph.height += 40);
+    let refused = ApartReason::Refused;
+    let vertical = ApartReason::Unconverted(Type1CffRefusal::VerticalMetrics);
+    let cases = [
+        (
+            Form::Number,
+            &face.clone().at_units(1200),
+            refused(UnionRefusal::Unlike),
+        ),
+        (Form::Code, &other, refused(UnionRefusal::Code)),
+        (Form::Name, &other, refused(UnionRefusal::Glyph)),
+        (Form::WrappedName, &other, refused(UnionRefusal::Unlike)),
+        (Form::Cid, &other, refused(UnionRefusal::Glyph)),
+        (Form::Type1, &other, refused(UnionRefusal::Glyph)),
+        (Form::VerticalType1, &face, vertical),
+        (Form::OwnCffNumber, &face, ApartReason::DrawsAnotherGlyph),
+        // Its glyphs get other numbers, and the map of that is long.
+        (Form::Told(0xF000), &other, ApartReason::NotSmaller),
+    ];
+    for (form, second, reason) in cases {
+        let first = document_of(&[(form, face.clone())], "ABC");
+        let documents = [first, document_of(&[(form, second.clone())], "CDE")];
+        let was = [pages_of(&documents[0]), pages_of(&documents[1])].concat();
+        let saved = merged(&documents, &unified());
+        assert!(pages_of(&saved.bytes) == was, "{form:?}: the pages");
+        let report = saved.fonts.report().expect("the programs were cut");
+        let reasons: Vec<_> = report.apart.iter().map(|apart| apart.reason).collect();
+        assert_eq!(report.joined, [], "{form:?}");
+        let fonts = embedded(&saved.bytes);
+        assert_eq!(fonts.len(), 2, "{form:?}");
+        assert_ne!(fonts[0].program, fonts[1].program, "{form:?}");
+        let programs: Vec<_> = report.apart.iter().map(|apart| apart.program).collect();
+        let is_named = |font: &Embedded| programs.contains(&font.program);
+        if form == Form::VerticalType1 {
+            // The first shows the letter, and the second has nothing left to be
+            // tried with.
+            assert_eq!(reasons, [reason]);
+            assert_eq!(fonts.iter().filter(|font| is_named(font)).count(), 1);
+        } else {
+            assert_eq!(reasons, [reason; 2], "{form:?}");
+            assert!(fonts.iter().all(is_named), "{form:?}");
+        }
+
+        // Deflated that map is short, and nothing asks that a face be one.
+        let mut options = unified();
+        options.write.compress = true;
+        let saved = merged(&documents, &options);
+        assert!(
+            pages_of(&saved.bytes) == was,
+            "{form:?}: deflated, the pages"
+        );
+        let report = saved.fonts.report().expect("the programs were cut");
+        let is_long = reason == ApartReason::NotSmaller;
+        assert_eq!(
+            report.joined.len(),
+            usize::from(is_long),
+            "{form:?}: deflated"
+        );
+        assert_eq!(report.apart.is_empty(), is_long, "{form:?}: deflated");
+    }
 }

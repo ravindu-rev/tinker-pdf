@@ -3464,8 +3464,10 @@ font's own `/Resources` does, or it has no object — and one left whole makes
 dropped glyph becomes a zero-length `loca` entry rather than a gap the later
 glyphs shuffle into — so `/FirstChar`, `/LastChar`, `/Widths`, `/W`, `/DW`,
 `/Encoding`, `/Differences`, `/CIDToGIDMap` and `/ToUnicode` are all still
-correct **because they are unchanged**, and this pass changes none of them
-(`font_dictionaries_are_untouched_except_for_the_subset_tag`). Three names do
+correct **because they are unchanged**, and the cut changes none of them
+(`font_dictionaries_are_untouched_except_for_the_subset_tag`); only one program
+made of several, which `SaveOptions::unify_fonts` asks for, may give a CIDFont
+another `/CIDToGIDMap` ([writing](writing.md)). Three names do
 move, all under one tag, 9.6.4's six letters from the same `subset_tag` the
 *builder* names its subsets with: `/BaseFont` on the font dictionary,
 `/BaseFont` on a composite font's descendant and `/FontName` in the
@@ -3854,7 +3856,7 @@ Playing, Units, Unit, ArtworkRendering, MAX_ARTWORK_BYTES}` are on the facade, w
 `Page::artworks()` and `Document::artwork()`, and what an artwork holds is
 `three_d::scene`.
 
-`subset::{SubsetReport, Subsetted, Joined, Type3Subsetted, Untouched, UntouchedReason, apply}`
+`subset::{SubsetReport, Subsetted, Joined, Apart, ApartReason, Type3Subsetted, Untouched, UntouchedReason, apply}`
 are on the facade too. `apply(&mut editor) -> SubsetReport` takes no page: it is
 whole-document by construction. `SubsetReport::subsetted` carries each
 program's object, its new `/BaseFont`, the bytes before and after, and how many
@@ -3863,8 +3865,10 @@ with its `UntouchedReason`; `type3` carries each Type 3 font measured — its
 object, its name, its procedures' bytes before and after, and how many it
 kept and emptied — and `type3_untouched` each one left whole, with the font
 dictionary as `Untouched::program`; `joined` names each stream that is gone
-because another holds the same program, with the one its fonts name now;
-`bytes_before()`/`bytes_after()` total all five.
+because another holds the same program, or one that its glyphs are part of now
+(`SaveOptions::unify_fonts`, [writing](writing.md)), with the one its fonts name;
+`bytes_before()`/`bytes_after()` total all five. `apart` names each program that
+`unify_fonts` made one with no other, and why.
 An empty `untouched` is the answer a caller wants; a non-empty one is not an
 error list, since a document whose every face is already a tight subset reports
 all of them and is right to.

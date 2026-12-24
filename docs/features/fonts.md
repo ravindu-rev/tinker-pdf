@@ -592,6 +592,19 @@ added as in the file's; which codes reach the new glyphs — `/Encoding`,
 [editing](editing.md)), and a later save cuts glyphs nothing draws, so the text
 that draws them comes first.
 
+**One program of several** ([design](../design/subsetting.md), *One program of
+several*). `tinker_pdf_font::Union` makes one program of those that were cut
+from one face, each a `Part`: a program, the glyphs drawn through it, and
+whether a font finds glyphs by the program's own codes. `join` answers where
+each glyph of a part is — at its own number in a TrueType face unless another
+glyph has that, and where its name or its CID is in a CFF — and `finish` writes
+the program and outlines every glyph once more. It refuses by name
+(`UnionRefusal`) a program whose glyphs lean on other units, line metrics,
+hinting programs, matrices or private values, and one of whose numbers, names,
+CIDs or codes finds another glyph than it did. A Type 1 program is joined as the
+CFF it converts to. A save makes one program of a face so where
+`SaveOptions::unify_fonts` asks ([writing](writing.md)).
+
 **A multiple-master program** (the Type 1 Font Format Supplement's section 3;
 [design](../design/type42-and-multiple-master.md)) is read with its
 `/WeightVector` — two to sixteen numbers, its default instance — and its blend

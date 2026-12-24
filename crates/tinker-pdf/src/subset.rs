@@ -212,6 +212,19 @@
 //! names the first of the streams, the others go, and
 //! [`SubsetReport::joined`] names them ([`join_equal`]).
 //!
+//! # Several programs of one face made one, when asked
+//!
+//! Documents that were each cut from one face and then merged hold a program
+//! for each of them, and no two of those are the same.
+//! [`crate::write::SaveOptions::unify_fonts`] has the pass make one of them
+//! (`docs/design/optimisation.md`, *One face, several programs*): programs in
+//! one format whose fonts state one name but for the subset tag are tried
+//! together ([`tinker_pdf_font::Union`]), and are one where every glyph that is
+//! drawn is described the same and every code a page shows finds the glyph it
+//! found. The codes are those the walk records. What stays apart is cut by
+//! itself, as every program is without the option, and
+//! [`SubsetReport::apart`] says why.
+//!
 //! # The recording device, and the one thing it did not give this walk
 //!
 //! [`tinker_pdf_content::record`] was promoted out of the interpreter's test
@@ -276,6 +289,8 @@
 //!   whole face is 395 534 bytes with the redaction alone and **30 301** with
 //!   this pass after it, the program itself 393 576 down to 28 332, and the
 //!   six redacted letters' outlines are not among what is left.
+
+mod unify;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -504,8 +519,9 @@ pub struct Type3Subsetted {
     pub emptied: usize,
 }
 
-/// One stream that held a program another stream holds, and is gone: the fonts
-/// that named it name the other.
+/// One stream that held a program another stream holds, or one that is part of
+/// the program another holds now ([`crate::write::SaveOptions::unify_fonts`]),
+/// and is gone: the fonts that named it name the other.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Joined {
     /// The stream there was.
@@ -517,6 +533,60 @@ pub struct Joined {
     pub base_font: String,
     /// How many bytes it carried.
     pub bytes: usize,
+}
+
+/// A program whose fonts go by the name of others', and that
+/// [`crate::write::SaveOptions::unify_fonts`] made one with none of them. It is
+/// cut by itself.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Apart {
+    /// The stream the program is in.
+    pub program: ObjRef,
+    /// The `/BaseFont` of the first font dictionary that names it, as written.
+    pub base_font: String,
+    /// Why, by the first reason that was met.
+    pub reason: ApartReason,
+}
+
+/// Why a program is one with no other of its face's name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ApartReason {
+    /// [`tinker_pdf_font::Union`] refused it, by name.
+    Refused(tinker_pdf_font::UnionRefusal),
+    /// It is a Type 1 program, which is made one with others as a CFF, and
+    /// [`tinker_pdf_font::type1_to_cff`] refused it, by name.
+    Unconverted(tinker_pdf_font::Type1CffRefusal),
+    /// A code that a page shows would find another glyph in the one program.
+    DrawsAnotherGlyph,
+    /// One of its fonts was shown more distinct codes than the walk records, or
+    /// a code finds no glyph the font states, so not every code could be asked
+    /// of the one program.
+    CodesUnchecked,
+    /// The one program is no smaller than the programs cut each by itself.
+    NotSmaller,
+}
+
+impl core::fmt::Display for ApartReason {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            ApartReason::Refused(why) => write!(f, "{why}"),
+            ApartReason::Unconverted(why) => write!(f, "the converter refused it: {why}"),
+            ApartReason::DrawsAnotherGlyph => {
+                f.write_str("a code shown through it would find another glyph in one program")
+            }
+            ApartReason::CodesUnchecked => {
+                f.write_str("not every code shown through it could be asked of one program")
+            }
+            ApartReason::NotSmaller => f.write_str("one program would be no smaller"),
+        }
+    }
+}
+
+impl core::fmt::Display for Apart {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "/{} stays apart: {}", self.base_font, self.reason)
+    }
 }
 
 /// What a subsetting pass did.
@@ -550,9 +620,16 @@ pub struct SubsetReport {
     /// [`crate::write::Type1Programs::Convert`] asked; a program left whole is
     /// in [`SubsetReport::untouched`] and is not converted either.
     pub unconverted: Vec<Unconverted>,
-    /// Every stream whose program another holds too and whose fonts name that
-    /// one now, in object order. It is in no other list, and not in the file.
+    /// Every stream whose program another holds too, or holds as a part of its
+    /// own, and whose fonts name that one now, in object order. It is in no other
+    /// list, and not in the file.
     pub joined: Vec<Joined>,
+    /// Every program that was tried with others of its face's name and is one
+    /// with none of them, or that could not be tried, in object order. One that
+    /// those left with nothing to be tried with is not named. Empty unless
+    /// [`crate::write::SaveOptions::unify_fonts`] asked; such a program is in
+    /// [`SubsetReport::subsetted`] or [`SubsetReport::untouched`] as well.
+    pub apart: Vec<Apart>,
 }
 
 impl SubsetReport {
@@ -633,8 +710,32 @@ pub fn apply(editor: &mut DocumentEditor) -> SubsetReport {
         work.as_ref(),
         Parallelism::Serial,
         &BTreeSet::new(),
-        false,
+        Asked::default(),
     )
+}
+
+/// What a save asks of the pass beside the cut.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Asked {
+    /// [`crate::write::Type1Programs::Convert`]: each Type 1 program cut is
+    /// rewritten as CFF where its every shown code reaches the same glyph that
+    /// way (*A Type 1 program converted, when asked*).
+    pub(crate) convert: bool,
+    /// [`crate::write::SaveOptions::unify_fonts`].
+    pub(crate) unify: bool,
+    /// Whether the file's streams are compressed, for which the pass measures
+    /// what is smaller.
+    pub(crate) compress: bool,
+}
+
+impl Asked {
+    /// How many bytes the file has of a stream of `bytes`.
+    fn stored(self, bytes: &[u8]) -> usize {
+        match self.compress {
+            true => tinker_pdf_filters::zlib_compress(bytes).len(),
+            false => bytes.len(),
+        }
+    }
 }
 
 /// [`apply`], counting into `work` when the operation is counting — the save
@@ -649,16 +750,14 @@ pub fn apply(editor: &mut DocumentEditor) -> SubsetReport {
 /// [`UntouchedReason::SubsetNotSmaller`] in a report on the document's own
 /// programs. Every other caller hands an empty set.
 ///
-/// `convert` is [`crate::write::Type1Programs::Convert`]: each Type 1 program
-/// cut is rewritten as CFF where its every shown code reaches the same glyph
-/// that way (*A Type 1 program converted, when asked*), and the walk records
-/// the codes it reads them by.
+/// The walk records the codes a page shows where what is `asked` is checked by
+/// them: the conversion of a Type 1 program and the joining of several.
 pub(crate) fn apply_counting(
     editor: &mut DocumentEditor,
     work: Option<&Arc<Work>>,
     parallelism: Parallelism,
     written: &BTreeSet<ObjRef>,
-    convert: bool,
+    asked: Asked,
 ) -> SubsetReport {
     let op = Operation::new(work.cloned());
     // Everything the walk reads, it reads from the view and nothing else: the
@@ -670,11 +769,11 @@ pub(crate) fn apply_counting(
     // shares with the editor by construction — and so are the streams the
     // walk decoded, which the view keys by the editor's numbers.
     let usage = match editor.view() {
-        Ok(view) => collect(&view, &op, parallelism, convert),
+        Ok(view) => collect(&view, &op, parallelism, asked.convert || asked.unify),
         Err(_) => Usage::default(),
     };
     let doc = editor.shared_document();
-    rewrite(editor, &doc, &usage, &op, written, convert)
+    rewrite(editor, &doc, &usage, &op, written, asked)
 }
 
 /// A stream's bytes as the editor now has them, read once the pass: one the
@@ -1667,6 +1766,8 @@ struct Job {
     refused: Option<UntouchedReason>,
     /// The program, once it has been read ([`Job::read`]).
     bytes: Option<Arc<Vec<u8>>>,
+    /// What a cut makes of it, where that has been asked already.
+    reduced: Option<Reduced>,
 }
 
 fn rewrite(
@@ -1675,7 +1776,7 @@ fn rewrite(
     usage: &Usage,
     op: &Operation,
     written: &BTreeSet<ObjRef>,
-    convert: bool,
+    asked: Asked,
 ) -> SubsetReport {
     let numbers = objects(editor);
     let mut jobs: BTreeMap<ObjRef, Job> = BTreeMap::new();
@@ -1724,6 +1825,9 @@ fn rewrite(
         joined: join_equal(editor, &mut jobs, usage, op),
         ..SubsetReport::default()
     };
+    if asked.unify {
+        unify::apply(editor, doc, &mut jobs, usage, asked, op, &mut report);
+    }
     for (program, mut job) in jobs {
         let Some(bytes) = job.read(editor, program, op) else {
             continue;
@@ -1753,21 +1857,18 @@ fn rewrite(
             leave(UntouchedReason::ProgramNotRebuildable, &mut report);
             continue;
         }
-        // Asked for, a Type 1 program is converted and cut as a CFF, and one
-        // that cannot be is cut as a Type 1 program and named.
-        let mut converted = None;
-        if convert && matches!(job.key(), Some(cos_font::ProgramKey::FontFile)) {
-            match convert_type1(editor, &bytes, &job, usage) {
-                Some(Ok(reduced)) => converted = Some(reduced),
-                Some(Err(reason)) => report.unconverted.push(Unconverted {
-                    program,
-                    base_font: base_font.clone(),
-                    reason,
-                }),
-                None => {}
-            }
+        let (cut, unconverted) = match job.reduced.take() {
+            Some(reduced) => reduced,
+            None => reduced(editor, &bytes, &job, usage, asked.convert),
+        };
+        if let Some(reason) = unconverted {
+            report.unconverted.push(Unconverted {
+                program,
+                base_font: base_font.clone(),
+                reason,
+            });
         }
-        let Some(reduced) = converted.or_else(|| cut(&bytes, &job)) else {
+        let Some(reduced) = cut else {
             leave(UntouchedReason::ProgramNotRebuildable, &mut report);
             continue;
         };
@@ -1811,6 +1912,7 @@ fn rewrite(
     crate::sort::by_key(&mut report.type3_untouched, |u| u.program.num);
     crate::sort::by_key(&mut report.unconverted, |u| u.program.num);
     crate::sort::by_key(&mut report.joined, |j| j.program.num);
+    crate::sort::by_key(&mut report.apart, |a| a.program.num);
     report
 }
 
@@ -2236,12 +2338,9 @@ fn join_equal(
             let Some(bytes) = job.read(editor, program, op) else {
                 continue;
             };
-            let kind = editor.get(program).and_then(|stream| {
-                let dict = stream.as_dict()?;
-                editor.resolve_key(dict, Name::SUBTYPE).as_name()
-            });
             let length = bytes.len();
-            let into = *first.entry((kind, length, bytes)).or_insert(program);
+            let held = (subtype_of(editor, program), length, bytes);
+            let into = *first.entry(held).or_insert(program);
             if into == program || fixed.contains(&program) {
                 continue;
             }
@@ -2264,6 +2363,39 @@ fn join_equal(
         }
     }
     joined
+}
+
+/// The `/Subtype` of a program's stream, which says what a `/FontFile3` holds.
+fn subtype_of(editor: &DocumentEditor, program: ObjRef) -> Option<Name> {
+    let stream = editor.get(program)?;
+    let dict = stream.as_dict()?;
+    editor.resolve_key(dict, Name::SUBTYPE).as_name()
+}
+
+/// What a cut makes of a program, `None` where it cannot be rebuilt, and why a
+/// Type 1 program that was to be converted is not.
+type Reduced = (Option<Cut>, Option<UnconvertedReason>);
+
+/// One job's program cut down to its glyphs. Where `convert` asks for it a Type
+/// 1 program is converted and cut as a CFF, and one that cannot be is cut as a
+/// Type 1 program, with the reason.
+fn reduced(
+    editor: &DocumentEditor,
+    bytes: &[u8],
+    job: &Job,
+    usage: &Usage,
+    convert: bool,
+) -> Reduced {
+    let is_type1 = matches!(job.key(), Some(cos_font::ProgramKey::FontFile));
+    let converted = match convert && is_type1 {
+        true => convert_type1(editor, bytes, job, usage),
+        false => None,
+    };
+    match converted {
+        Some(Ok(cut)) => (Some(cut), None),
+        Some(Err(reason)) => (cut(bytes, job), Some(reason)),
+        None => (cut(bytes, job), None),
+    }
 }
 
 /// A program cut down, and what its stream and its descriptors state of it.
@@ -2843,34 +2975,45 @@ fn listed_cids(
         };
         let cff = table.and_then(tinker_pdf_font::Cff::parse);
         let held = tinker_pdf_font::glyphs_kept(program, face).unwrap_or_default();
-        // 9.7.4.2: by the program's own CIDs, by its glyphs' numbers, or by the map from
-        // one to the other, which has glyph 0 for a CID it says nothing of.
-        let cids: Vec<u16> = match &cff {
-            Some(cff) if cff.is_cid() => {
-                let cids = held.iter().filter_map(|glyph| cff.cid_for_gid(*glyph));
-                cids.collect()
-            }
-            Some(_) => held.into_iter().collect(),
-            None => {
-                let glyph = |cid: u16| font.gid_for_cid(u32::from(cid));
-                let cids = (0..=u16::MAX).filter(|cid| match glyph(*cid) {
-                    0 => *cid == 0,
-                    glyph => held.contains(&glyph),
-                });
-                cids.collect()
-            }
-        };
-        let mut bits: Vec<u8> = Vec::new();
-        for cid in cids {
-            let at = usize::from(cid / 8);
-            if bits.len() <= at {
-                bits.resize(at + 1, 0);
-            }
-            bits[at] |= 0x80 >> (cid % 8);
-        }
-        listed.push((set, bits));
+        listed.push((set, cid_set(&font, cff.as_ref(), &held)));
     }
     listed
+}
+
+/// The `/CIDSet` of a font whose program holds the glyphs `held` (ISO 32000-2 Table
+/// 122): a bit for each CID that one of them is drawn for, the first the highest of its
+/// byte. `cff` is the program, where it is one.
+fn cid_set(
+    font: &cos_font::Font,
+    cff: Option<&tinker_pdf_font::Cff<'_>>,
+    held: &BTreeSet<u16>,
+) -> Vec<u8> {
+    // 9.7.4.2: by the program's own CIDs, by its glyphs' numbers, or by the map from
+    // one to the other, which has glyph 0 for a CID it says nothing of.
+    let cids: Vec<u16> = match cff {
+        Some(cff) if cff.is_cid() => {
+            let cids = held.iter().filter_map(|glyph| cff.cid_for_gid(*glyph));
+            cids.collect()
+        }
+        Some(_) => held.iter().copied().collect(),
+        None => {
+            let glyph = |cid: u16| font.gid_for_cid(u32::from(cid));
+            let cids = (0..=u16::MAX).filter(|cid| match glyph(*cid) {
+                0 => *cid == 0,
+                glyph => held.contains(&glyph),
+            });
+            cids.collect()
+        }
+    };
+    let mut bits: Vec<u8> = Vec::new();
+    for cid in cids {
+        let at = usize::from(cid / 8);
+        if bits.len() <= at {
+            bits.resize(at + 1, 0);
+        }
+        bits[at] |= 0x80 >> (cid % 8);
+    }
+    bits
 }
 
 // ---------------------------------------------------------------------------

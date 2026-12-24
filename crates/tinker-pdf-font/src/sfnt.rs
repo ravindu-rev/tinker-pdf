@@ -516,8 +516,6 @@ impl<'a> Sfnt<'a> {
         let cmap = self.table_with(TAG_CMAP, steps)?;
         let count = be16(cmap, 2)? as usize;
 
-        // 9.6.6.4 prefers (3,1) Windows Unicode BMP, then (3,0) symbol, then
-        // (1,0) Macintosh Roman. (3,10) covers characters beyond the BMP.
         let mut best: Option<(u32, u16, u16, usize)> = None;
         for i in 0..count.min(64) {
             *steps = steps.saturating_add(1);
@@ -527,14 +525,7 @@ impl<'a> Sfnt<'a> {
             else {
                 break;
             };
-            let score = match (platform, encoding) {
-                (3, 10) => 5,
-                (3, 1) => 4,
-                (0, _) => 3,
-                (3, 0) => 2,
-                (1, 0) => 1,
-                _ => 0,
-            };
+            let score = text_score(platform, encoding);
             if score > 0 && best.is_none_or(|(b, _, _, _)| score > b) {
                 best = Some((score, platform, encoding, offset as usize));
             }
@@ -559,6 +550,31 @@ impl<'a> Sfnt<'a> {
     pub fn text_subtable(&self) -> Option<(u16, u16)> {
         let choice = (*self.cmap.get_or_init(|| self.choose_cmap(&mut 0)))?;
         Some((choice.platform, choice.encoding))
+    }
+
+    /// The subtables [`Sfnt::glyph_for_char`] would choose from, each by its
+    /// platform and its encoding: the first of those it takes for equals.
+    pub(crate) fn text_subtables(&self) -> Vec<((u16, u16), &'a [u8])> {
+        let mut out: Vec<((u16, u16), &'a [u8])> = Vec::new();
+        let Some(cmap) = self.table(TAG_CMAP) else {
+            return out;
+        };
+        let mut met = [false; 6];
+        for i in 0..usize::from(be16(cmap, 2).unwrap_or(0)).min(64) {
+            let at = 4 + i * 8;
+            let (Some(platform), Some(encoding), Some(offset)) =
+                (be16(cmap, at), be16(cmap, at + 2), be32(cmap, at + 4))
+            else {
+                break;
+            };
+            let score = text_score(platform, encoding);
+            let is_met = met.get_mut(score as usize).filter(|_| score > 0);
+            if is_met.is_some_and(|met| !core::mem::replace(met, true)) {
+                let subtable = cmap.get(offset as usize..).unwrap_or_default();
+                out.push(((platform, encoding), subtable));
+            }
+        }
+        out
     }
 
     /// Every scalar value [`Sfnt::glyph_for_char`] answers with a glyph
@@ -1321,6 +1337,26 @@ fn claim(decided: &mut BTreeMap<u32, u32>, start: u32, end: u32, mut each: impl 
         decided.remove(&at);
     }
     decided.insert(first, last);
+}
+
+/// Every code of a `cmap` subtable that finds a glyph other than glyph 0, and
+/// the glyph, in an order of their own ([`subtable_codes`]).
+pub(crate) fn codes_of(subtable: &[u8]) -> Vec<(u32, u16)> {
+    subtable_codes(subtable, in_order(subtable, &mut 0))
+}
+
+/// How [`Sfnt::glyph_for_char`] scores a subtable: 9.6.5.4 prefers (3,1),
+/// Windows Unicode BMP, then (3,0), symbol, then (1,0), Macintosh Roman;
+/// (3,10) covers the characters beyond the BMP.
+fn text_score(platform: u16, encoding: u16) -> u32 {
+    match (platform, encoding) {
+        (3, 10) => 5,
+        (3, 1) => 4,
+        (0, _) => 3,
+        (3, 0) => 2,
+        (1, 0) => 1,
+        _ => 0,
+    }
 }
 
 /// How [`Sfnt::glyph_for_unicode`] scores a subtable: (3,10) over (3,1) over a

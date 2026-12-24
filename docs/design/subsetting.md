@@ -8,12 +8,12 @@ Type 1 program always, and a CFF whose subroutine numbers it would have to
 guess. This document fixes four mechanisms that lift those refusals — a Type
 1 subsetter, a CFF subset written with its subroutines inlined, a Type 1
 program converted to a CFF, and a subset extended with glyphs it lacks — and
-the edge cases each meets, once. One rule holds all four: **a glyph a page
-needs never leaves the program.** The sources are the Adobe Type 1 Font
-Format (version 1.1, the chapters cited by number), Adobe's Technical Note
-5177, *The Type 2 Charstring Format* (16 March 2000, its sections cited as
-5177 §n), Technical Note 5176, *The Compact Font Format Specification*, and
-ISO 32000-2.
+one that makes a program of several, and the edge cases each meets, once. One
+rule holds all of them: **a glyph a page needs never leaves the program.** The
+sources are the Adobe Type 1 Font Format (version 1.1, the chapters cited by
+number), Adobe's Technical Note 5177, *The Type 2 Charstring Format* (16 March
+2000, its sections cited as 5177 §n), Technical Note 5176, *The Compact Font
+Format Specification*, and ISO 32000-2.
 
 ## Scope
 
@@ -34,6 +34,8 @@ ISO 32000-2.
   save converts.
 - **Extension** (FT-11.9): the call ED-02 makes, and how it proves a face is a
   subset's source.
+- **One program of several** (ED-24.3): what two subsets of one face have to
+  have in common, and where each glyph goes.
 - **What is measured** (FT-11.10, FT-11.11).
 
 ## Non-goals
@@ -530,6 +532,52 @@ declines.
 of the face that the subset keeps, or the same refusal, with nothing cut. An
 editor asks it which face a font's program was cut from, and which glyphs there
 are to ask for, before it writes anything.
+
+### One program of several
+
+Documents that were each cut from one face and then merged hold a program for
+each of them, and there is no face to extend one from. `tinker_pdf_font::Union`
+makes one program of those there are: `Union::of` begins with one, `join` takes
+another and answers where each of its glyphs is, and `finish` writes the
+program. A `Part` is a program, the glyphs drawn through it, and whether a font
+finds glyphs by the codes of the program itself (`by_code`: a simple TrueType
+font by its `cmap`, a CFF by its built-in encoding). When a save makes one is
+[optimisation](optimisation.md), *One face, several programs*.
+
+What goes in are the glyphs asked for, what those are made of, and the first
+part's `.notdef`, which a reader draws for whatever a font has no glyph for.
+
+- **TrueType.** A glyph is its `glyf` entry, less the zeros it is padded with,
+  and its two metrics. Every glyph of a part goes to the number it has where
+  none of those is another glyph's, which is so of any two parts this engine
+  cut. Else the part is moved: each of its glyphs goes where the union has the
+  same one, or past the last number, a composite after what it is made of,
+  since its entry names the numbers of that; `.notdef` stays or is refused. The
+  tables are the first part's, with a `glyf`, a long `loca` and an `hmtx` of
+  all, `maxp`'s limits, `head`'s box and `hhea`'s extremes the widest of any,
+  and a `cmap` that has the codes of the parts read by code: the one they all
+  have, where no glyph moved, else one written in the kinds of subtable that
+  each of them has.
+- **CFF.** A glyph is its charstring with every call inlined (*Flattening*),
+  its width taken out, since two programs may take another one for granted, and
+  stated again under the Private DICT it comes to. It goes where the union has
+  its name or its CID, else past the last glyph, under a Font DICT that leans
+  on the same. In an `OpenType` face, whose other tables go by the numbers and
+  have to be equal, it goes to the number it has or nowhere. The built-in
+  encoding is the first part's where that finds what the parts read by code
+  find, else one supplement for each of their codes.
+- **Type 1.** Two programs are joined as the CFFs they convert to.
+
+A `UnionRefusal` names why a program does not join: another format, or a glyph
+asked for that it has not whole (`Format`); units, line metrics, hinting
+programs, matrix, collection or private values that are not the same
+(`Unlike`); one name or CID, or `.notdef`, that is another glyph (`Glyph`); one
+code that finds another, or a kind of `cmap` subtable that not both have
+(`Code`); a number its `OpenType` tables hold it to (`Moved`); and more than a
+program holds (`TooLarge`). The union is then what it was. `finish` outlines
+every glyph of every part once more in what it made and refuses that where one
+differs (`NotRebuildable`), so a union of the cuts of one TrueType face is, byte
+for byte, the cut to the glyphs of all.
 
 ### What is measured
 

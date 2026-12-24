@@ -2059,21 +2059,24 @@ fn charset(sids: &[u16]) -> Option<Vec<u8>> {
             .iter()
             .enumerate()
             .all(|(at, sid)| usize::from(*sid) == at + 1);
-    if iso {
-        return None;
-    }
+    (!iso).then(|| charset_table(sids))
+}
+
+/// A charset of the SIDs, or of the CIDs, of glyphs 1 on, in the smallest of
+/// 5176's three formats.
+pub(crate) fn charset_table(ids: &[u16]) -> Vec<u8> {
     let mut zero = vec![0u8];
-    for sid in sids {
-        zero.extend_from_slice(&sid.to_be_bytes());
+    for id in ids {
+        zero.extend_from_slice(&id.to_be_bytes());
     }
     let ranges = |wide: bool| {
         let mut out = vec![if wide { 2u8 } else { 1u8 }];
         let limit = if wide { u16::MAX } else { 255 };
         let mut at = 0usize;
-        while let Some(&first) = sids.get(at) {
+        while let Some(&first) = ids.get(at) {
             let mut left = 0u16;
             while left < limit
-                && sids
+                && ids
                     .get(at + usize::from(left) + 1)
                     .is_some_and(|next| u32::from(*next) == u32::from(first) + u32::from(left) + 1)
             {
@@ -2089,9 +2092,13 @@ fn charset(sids: &[u16]) -> Option<Vec<u8>> {
         }
         out
     };
-    [zero, ranges(false), ranges(true)]
-        .into_iter()
-        .min_by_key(Vec::len)
+    let mut smallest = zero;
+    for table in [ranges(false), ranges(true)] {
+        if table.len() < smallest.len() {
+            smallest = table;
+        }
+    }
+    smallest
 }
 
 /// An encoding giving each of glyphs 1 to `encoded` its lowest code, in

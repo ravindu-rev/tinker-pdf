@@ -336,9 +336,9 @@ cutting every embedded program down to the glyphs the document still draws
 ([fonts](fonts.md), [editing](editing.md)). `SaveOptions` is `WriteOptions`
 verbatim plus `fonts: FontPolicy`, whose default is `FontPolicy::Subset` —
 `FontPolicy::Keep` is the other value and there is no third — `type1`,
-`images` and `embed`, below, `stats`, which counts the save's work, and
-`parallelism`, the threads the font pass's walk may spend, handed to the
-writer in place of `WriteOptions::parallelism` where it asks for any.
+`unify_fonts`, `images` and `embed`, below, `stats`, which counts the save's
+work, and `parallelism`, the threads the font pass's walk may spend, handed to
+the writer in place of `WriteOptions::parallelism` where it asks for any.
 
 ```rust
 use tinker_pdf::write::{save, SaveOptions};
@@ -450,6 +450,32 @@ nothing, and an incremental save converts as a rewrite does and says the
 originals remain. Opt-in because a default that rewrote every Type 1
 program's format would change what other readers are handed without being
 asked.
+
+**One program a face, on the same door, off by default.**
+`SaveOptions::unify_fonts` has the font pass make one program of those that were
+cut from one face: documents that were cut each by itself and then merged hold
+one for each of them ([the design](../design/optimisation.md), *One face,
+several programs*). Programs in one format whose fonts state one name, but for
+the subset tag, are tried together (`tinker_pdf_font::Union`,
+[fonts](fonts.md)), and are one where every glyph that is drawn is described the
+same in each and every code a page shows, asked of the one program by the
+functions a render asks, finds the glyph it found. A TrueType glyph whose number
+another one has gets one of its own, which a CIDFont is told by a new
+`/CIDToGIDMap`. A Type 1 program becomes a CFF for it, whatever `type1` says of
+one that stands alone. The first of the streams, in object order, holds the
+program; every font of the face names it, under one new tag; a `/CharSet` and a
+`/CIDSet` say what it has; and the other streams go, each named in
+`SubsetReport::joined`. A program that is one with no other of its name is cut by
+itself, and `SubsetReport::apart` says why by an `ApartReason`: the union refused
+it (`Refused`) or the converter did (`Unconverted`), a code would find another
+glyph (`DrawsAnotherGlyph`), not every code could be asked (`CodesUnchecked`),
+or one program would take no less room, as the file stores it, than the cuts do
+(`NotSmaller`). A program that the pass leaves whole is joined with none,
+`FontPolicy::Keep` joins none, and an incremental save joins as a rewrite does
+and says that the originals remain. `optimise.rs`'s
+`unification_leaves_one_program_per_face` holds the merge of two documents to it
+in each form a face is embedded in, and
+`a_program_that_is_one_with_no_other_is_named_with_its_reason` the refusals.
 
 **Streams in other files, on the same door, off by default.** A stream may
 leave its bytes in another file, which its `/F` names (7.3.8.2), and this
@@ -775,7 +801,7 @@ differ in this:
 | --- | --- | --- | --- | --- |
 | `images`: `max_ppi`, past `threshold_ppi` | 96, past 144 | 150, past 225 | 300, past 450 | `Keep` |
 | … continuous, bilevel | `Flate`, `Jbig2Symbols` | the same | `Flate`, `CcittG4` | |
-| `fonts`, `type1` | `Subset`, `Convert` | the same | the same | `Keep`, `Keep` |
+| `fonts`, `type1`, `unify_fonts` | `Subset`, `Convert`, on | the same | the same | `Keep`, `Keep`, off |
 | `object_streams` | on | on | off | off |
 | what an image shows moves by | 1/32 inch at the most | 1/50 | 1/100 | nothing |
 

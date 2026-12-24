@@ -38,6 +38,8 @@ use crate::cff::Cff;
 use crate::outline::{Outline, Segment};
 use crate::sfnt::Sfnt;
 
+pub(crate) mod join;
+
 /// How deep a composite may nest while the closure follows it.
 const MAX_DEPTH: u32 = 8;
 
@@ -68,7 +70,7 @@ const KEEP: &[u32] = &[
 /// Private DICTs, which [`crate::cff_subset`] copies through — and `VORG` is
 /// here because it is where such a face states vertical origins, which
 /// nothing else in the file repeats.
-const KEEP_CFF: &[u32] = &[
+pub(crate) const KEEP_CFF: &[u32] = &[
     0x4346_4620, // CFF
     0x636D_6170, // cmap
     0x6865_6164, // head
@@ -80,10 +82,10 @@ const KEEP_CFF: &[u32] = &[
 ];
 
 /// The tags that decide which subsetter a face needs.
-const TAG_GLYF: u32 = 0x676C_7966;
+pub(crate) const TAG_GLYF: u32 = 0x676C_7966;
 const TAG_LOCA: u32 = 0x6C6F_6361;
-const TAG_CFF: u32 = 0x4346_4620;
-const TAG_HEAD: u32 = 0x6865_6164;
+pub(crate) const TAG_CFF: u32 = 0x4346_4620;
+pub(crate) const TAG_HEAD: u32 = 0x6865_6164;
 
 fn be16(data: &[u8], at: usize) -> Option<u16> {
     let b = data.get(at..at + 2)?;
@@ -123,33 +125,32 @@ fn glyph_range(sfnt: &Sfnt, glyph: u16) -> Option<(usize, usize)> {
 /// about drawing.
 #[must_use]
 pub fn components(sfnt: &Sfnt, glyph: u16) -> Vec<u16> {
+    let entry = || {
+        let (start, end) = glyph_range(sfnt, glyph)?;
+        sfnt.table(TAG_GLYF)?.get(start..end)
+    };
+    let entry = entry().unwrap_or_default();
+    let records = component_records(entry).0.into_iter();
+    records.filter_map(|at| be16(entry, at)).collect()
+}
+
+/// Where in a `glyf` entry each record of a composite glyph names its
+/// component, as many as are drawn, and whether the last of those is the last
+/// there is. A simple glyph and an empty one have none.
+fn component_records(entry: &[u8]) -> (Vec<usize>, bool) {
     let mut out = Vec::new();
-    let Some(glyf) = sfnt.table(0x676C_7966) else {
-        return out;
-    };
-    let Some((start, end)) = glyph_range(sfnt, glyph) else {
-        return out;
-    };
-    let Some(data) = glyf.get(start..end) else {
-        return out;
-    };
     // A non-negative contour count is a simple glyph, which has none.
-    if be16(data, 0).map(|v| v as i16).unwrap_or(0) >= 0 {
-        return out;
+    if be16(entry, 0).map(|v| v as i16).unwrap_or(0) >= 0 {
+        return (out, true);
     }
 
     let mut at = 10usize;
-    let mut guard = 0u32;
-    loop {
-        guard += 1;
-        if guard > 64 {
-            return out;
-        }
-        let (Some(flags), Some(index)) = (be16(data, at), be16(data, at + 2)) else {
-            return out;
+    while out.len() < 64 {
+        let (Some(flags), Some(_)) = (be16(entry, at), be16(entry, at + 2)) else {
+            return (out, false);
         };
+        out.push(at + 2);
         at += 4;
-        out.push(index);
 
         // The argument and transform sizes decide where the next record
         // begins; getting this wrong walks off into the middle of a glyph
@@ -164,9 +165,10 @@ pub fn components(sfnt: &Sfnt, glyph: u16) -> Vec<u16> {
         }
 
         if flags & 0x0020 == 0 {
-            return out; // no MORE_COMPONENTS
+            return (out, true); // no MORE_COMPONENTS
         }
     }
+    (out, false)
 }
 
 /// Adds every glyph the requested ones depend on.
@@ -257,51 +259,117 @@ impl Reshape {
 /// with. A code mapped to glyph 0 is no mapping, and is left out.
 #[must_use]
 pub fn symbol_cmap(codes: &BTreeMap<u8, u16>) -> Vec<u8> {
-    let pairs: Vec<(u16, u16)> = codes
+    let runs: Vec<Run> = codes
         .iter()
         .filter(|(_, glyph)| **glyph != 0)
-        .map(|(code, glyph)| (0xF000 | u16::from(*code), *glyph))
+        .map(|(code, glyph)| (0xF000 | u32::from(*code), 0, *glyph))
         .collect();
-    let segments = pairs.len() + 1;
-    let mut selector = 0u16;
-    while (1usize << (selector + 1)) <= segments {
-        selector += 1;
-    }
-    let search = 2 * (1u16 << selector);
-    let doubled = (segments * 2) as u16;
+    // A byte has too few codes for a segment each to be too many.
+    cmap_table(&[(3, 0, format_4(&runs).unwrap_or_default())])
+}
 
-    let mut sub = Vec::with_capacity(16 + segments * 8);
-    // format, length (filled in below), language, segCountX2, searchRange,
-    // entrySelector, rangeShift.
-    for value in [4u16, 0, 0, doubled, search, selector, doubled - search] {
-        sub.extend_from_slice(&value.to_be_bytes());
-    }
-    for (point, _) in &pairs {
-        sub.extend_from_slice(&point.to_be_bytes());
-    }
-    sub.extend_from_slice(&0xFFFFu16.to_be_bytes());
-    sub.extend_from_slice(&0u16.to_be_bytes()); // reservedPad
-    for (point, _) in &pairs {
-        sub.extend_from_slice(&point.to_be_bytes());
-    }
-    sub.extend_from_slice(&0xFFFFu16.to_be_bytes());
-    for (point, glyph) in &pairs {
-        sub.extend_from_slice(&glyph.wrapping_sub(*point).to_be_bytes());
-    }
-    sub.extend_from_slice(&1u16.to_be_bytes());
-    // Every idRangeOffset zero: each glyph is its code plus its delta.
-    sub.extend(core::iter::repeat_n(0u8, segments * 2));
-    let length = sub.len() as u16;
-    sub[2..4].copy_from_slice(&length.to_be_bytes());
+/// Codes that follow one another and whose glyphs do: the first, how many
+/// follow it, and the glyph of the first.
+type Run = (u32, u32, u16);
 
-    let mut table = Vec::with_capacity(12 + sub.len());
-    // version, one encoding record: platform 3, encoding 0, at offset 12.
-    for value in [0u16, 1, 3, 0] {
+/// A `cmap` of `subtables`, each of the platform and the encoding it is given
+/// with, in the order of those.
+fn cmap_table(subtables: &[(u16, u16, Vec<u8>)]) -> Vec<u8> {
+    let mut table = Vec::new();
+    for value in [0u16, subtables.len() as u16] {
         table.extend_from_slice(&value.to_be_bytes());
     }
-    table.extend_from_slice(&12u32.to_be_bytes());
-    table.extend(sub);
+    let mut at = 4 + subtables.len() * 8;
+    for (platform, encoding, subtable) in subtables {
+        table.extend_from_slice(&platform.to_be_bytes());
+        table.extend_from_slice(&encoding.to_be_bytes());
+        table.extend_from_slice(&(at as u32).to_be_bytes());
+        at += subtable.len();
+    }
+    for (_, _, subtable) in subtables {
+        table.extend_from_slice(subtable);
+    }
     table
+}
+
+/// A subtable of format 4, a segment for each of the runs, which ascend:
+/// `None` where a code is past the basic plane or the segments are more than
+/// its length can say. 0xFFFF is no character, and the last segment, which the
+/// format asks for, has it find no glyph.
+fn format_4(runs: &[Run]) -> Option<Vec<u8>> {
+    let mut segments: Vec<(u16, u16, u16)> = Vec::with_capacity(runs.len() + 1);
+    for &(first, more, glyph) in runs {
+        let (first, last) = (u16::try_from(first).ok()?, first.checked_add(more)?);
+        let last = u16::try_from(last).ok()?.min(0xFFFE);
+        if first <= last {
+            segments.push((first, last, glyph.wrapping_sub(first)));
+        }
+    }
+    segments.push((0xFFFF, 0xFFFF, 1));
+    let mut selector = 0u16;
+    while (1usize << (selector + 1)) <= segments.len() {
+        selector += 1;
+    }
+    let length = u16::try_from(16 + segments.len() * 8).ok()?;
+    let search = 2 * (1u16 << selector);
+    let doubled = (segments.len() * 2) as u16;
+
+    let mut sub = Vec::with_capacity(usize::from(length));
+    // format, length, language, segCountX2, searchRange, entrySelector,
+    // rangeShift.
+    for value in [4u16, length, 0, doubled, search, selector, doubled - search] {
+        sub.extend_from_slice(&value.to_be_bytes());
+    }
+    for (_, last, _) in &segments {
+        sub.extend_from_slice(&last.to_be_bytes());
+    }
+    sub.extend_from_slice(&0u16.to_be_bytes()); // reservedPad
+    for (first, _, _) in &segments {
+        sub.extend_from_slice(&first.to_be_bytes());
+    }
+    for (_, _, delta) in &segments {
+        sub.extend_from_slice(&delta.to_be_bytes());
+    }
+    // Every idRangeOffset zero: each glyph is its code plus its delta.
+    sub.extend(core::iter::repeat_n(0u8, segments.len() * 2));
+    Some(sub)
+}
+
+/// A subtable of format 6: a glyph for each code from the first to the last,
+/// glyph 0 where there is none. `None` where that is more than its length can
+/// say, or no code at all.
+fn format_6(codes: &BTreeMap<u32, u16>) -> Option<Vec<u8>> {
+    let (first, last) = (*codes.keys().next()?, *codes.keys().next_back()?);
+    let count = u16::try_from(last - first + 1).ok()?;
+    let length = u16::try_from(10 + usize::from(count) * 2).ok()?;
+    let mut sub = Vec::with_capacity(usize::from(length));
+    // format, length, language, firstCode, entryCount.
+    for value in [6, length, 0, u16::try_from(first).ok()?, count] {
+        sub.extend_from_slice(&value.to_be_bytes());
+    }
+    for code in first..=last {
+        let glyph = codes.get(&code).copied().unwrap_or(0);
+        sub.extend_from_slice(&glyph.to_be_bytes());
+    }
+    Some(sub)
+}
+
+/// A subtable of format 12, a group for each of the runs, which ascend.
+fn format_12(runs: &[Run]) -> Option<Vec<u8>> {
+    let length = u32::try_from(16 + runs.len() * 12).ok()?;
+    let mut sub = Vec::with_capacity(16 + runs.len() * 12);
+    for value in [12u16, 0] {
+        sub.extend_from_slice(&value.to_be_bytes());
+    }
+    for value in [length, 0, runs.len() as u32] {
+        sub.extend_from_slice(&value.to_be_bytes());
+    }
+    for &(first, more, glyph) in runs {
+        for value in [first, first.checked_add(more)?, u32::from(glyph)] {
+            sub.extend_from_slice(&value.to_be_bytes());
+        }
+    }
+    Some(sub)
 }
 
 /// [`subset`], with the cut's advances and outlines set as `reshape` says.
@@ -1196,6 +1264,8 @@ fn type1_kept(subset: &[u8], face: &[u8], budget: &mut u64) -> Result<Kept, Exte
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod join;
 
     /// A font with `count` glyphs, each a square of a different size, and a
     /// format-4 `cmap` mapping 'A'.. onto them.

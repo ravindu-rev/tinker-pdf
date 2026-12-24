@@ -10,6 +10,8 @@
 
 use super::*;
 
+mod join;
+
 // ---------------------------------------------------------------------------
 // Building a CFF font program.
 // ---------------------------------------------------------------------------
@@ -96,9 +98,30 @@ fn line_subr(dx: i32, dy: i32) -> Vec<u8> {
     out
 }
 
+/// What a Private DICT states beside its subroutines: the width a glyph that
+/// states none has, the one the others state theirs from, and any entries
+/// more.
+#[derive(Clone)]
+struct Values {
+    widths: (i32, i32),
+    more: Vec<u8>,
+}
+
+impl Default for Values {
+    fn default() -> Values {
+        Values {
+            widths: (600, 600),
+            more: Vec::new(),
+        }
+    }
+}
+
 /// One member of an FDArray.
 #[derive(Default, Clone)]
 struct Fd {
+    /// The SID of its `FontName`.
+    name: Option<i32>,
+    values: Values,
     subrs: Vec<Vec<u8>>,
 }
 
@@ -115,7 +138,10 @@ struct Font {
     encoding: Option<Vec<u8>>,
     /// The global subroutine INDEX, which every glyph shares.
     gsubrs: Vec<Vec<u8>>,
-    /// The top-level Private DICT's local subroutines.
+    /// Entries of the Top DICT beside those that say where a table is.
+    top: Vec<u8>,
+    /// The top-level Private DICT's values, and its local subroutines.
+    values: Values,
     subrs: Vec<Vec<u8>>,
     /// `ROS`, an FDArray and an FDSelect: a CID-keyed program.
     cid: bool,
@@ -140,10 +166,11 @@ struct At {
     fd_select: i32,
 }
 
-/// A Private DICT declaring both widths, and `Subrs` when there are any.
-fn private_dict(has_subrs: bool) -> Vec<u8> {
-    let mut out = entry(20, &[600]);
-    out.extend(entry(21, &[600]));
+/// A Private DICT of `values`, and `Subrs` when there are any.
+fn private_dict(has_subrs: bool, values: &Values) -> Vec<u8> {
+    let mut out = values.more.clone();
+    out.extend(entry(20, &[values.widths.0]));
+    out.extend(entry(21, &[values.widths.1]));
     if has_subrs {
         // The INDEX follows the DICT immediately, six bytes on.
         out.extend(entry(19, &[out.len() as i32 + 6]));
@@ -160,6 +187,7 @@ impl Font {
         if let Some(kind) = self.charstring_type {
             out.extend(entry(0x0C06, &[kind]));
         }
+        out.extend_from_slice(&self.top);
         out.extend(entry(15, &[at.charset]));
         if !self.cid {
             out.extend(entry(16, &[at.encoding]));
@@ -211,7 +239,7 @@ impl Font {
             charset.extend_from_slice(&sid.to_be_bytes());
         }
 
-        let top_private = private_dict(!self.subrs.is_empty());
+        let top_private = private_dict(!self.subrs.is_empty(), &self.values);
         let top_subrs = if self.subrs.is_empty() {
             Vec::new()
         } else {
@@ -220,7 +248,7 @@ impl Font {
         let fd_privates: Vec<Vec<u8>> = self
             .fds
             .iter()
-            .map(|fd| private_dict(!fd.subrs.is_empty()))
+            .map(|fd| private_dict(!fd.subrs.is_empty(), &fd.values))
             .collect();
         let fd_subrs: Vec<Vec<u8>> = self
             .fds
@@ -294,7 +322,13 @@ impl Font {
         if !self.fds.is_empty() {
             assert_eq!(out.len(), fd_array_at);
             let dicts: Vec<Vec<u8>> = (0..self.fds.len())
-                .map(|i| entry(18, &[fd_privates[i].len() as i32, fd_private_at[i] as i32]))
+                .map(|i| {
+                    let name = self.fds[i].name;
+                    let mut dict = name.map_or_else(Vec::new, |sid| entry(0x0C26, &[sid]));
+                    let private = [fd_privates[i].len() as i32, fd_private_at[i] as i32];
+                    dict.extend(entry(18, &private));
+                    dict
+                })
                 .collect();
             out.extend_from_slice(&index(&dicts));
         }
@@ -743,6 +777,7 @@ fn a_cid_keyed_font_renumbers_each_font_dicts_subroutines() {
         fds: vec![
             Fd {
                 subrs: vec![line_subr(10, 0), line_subr(20, 0), line_subr(30, 0)],
+                ..Fd::default()
             },
             Fd {
                 subrs: vec![
@@ -751,6 +786,7 @@ fn a_cid_keyed_font_renumbers_each_font_dicts_subroutines() {
                     line_subr(60, 0),
                     line_subr(70, 0),
                 ],
+                ..Fd::default()
             },
         ],
         // Glyphs 0 and 1 in Font DICT 0; glyphs 2 and 3 in Font DICT 1.
@@ -813,9 +849,11 @@ fn a_global_subroutine_reached_from_two_font_dicts_is_written_twice() {
         fds: vec![
             Fd {
                 subrs: vec![line_subr(11, 0), line_subr(22, 0)],
+                ..Fd::default()
             },
             Fd {
                 subrs: vec![line_subr(33, 0), line_subr(44, 0)],
+                ..Fd::default()
             },
         ],
         fd_of: vec![0, 0, 1],

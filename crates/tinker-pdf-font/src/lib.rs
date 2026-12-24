@@ -56,6 +56,7 @@ pub mod type1;
 pub mod type1_subset;
 pub mod type1_to_cff;
 pub mod type42;
+pub mod unite;
 pub mod variation;
 pub mod woff;
 
@@ -93,4 +94,5 @@ pub use type1::{Blend, Instance, InstanceRefusal, Type1};
 pub use type1_subset::{subset_type1, Type1Refusal, Type1Subset};
 pub use type1_to_cff::{type1_to_cff, Type1Cff, Type1CffRefusal};
 pub use type42::{Type42, Type42Refusal};
+pub use unite::{Part, Union, UnionRefusal};
 pub use woff::{packaging, Packaging, WoffError};

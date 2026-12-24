@@ -367,7 +367,7 @@ pub(crate) fn read_font(
 /// Those of `codes` that select a glyph of another drawing in `after` than in
 /// the font object `font` of `doc`, which `after` is but for the text it
 /// states: the route to a simple font's glyph may ask its code's text
-/// ([`super::simple_glyph_by_cmap`], [`type1_selection`]). Once `steps` are
+/// ([`super::simple_sfnt_glyph`], [`type1_selection`]). Once `steps` are
 /// spent no code after is compared. `None` as [`read_font`]'s, and `op` its.
 pub(crate) fn drawn_otherwise(
     doc: &Arc<CosDocument>,

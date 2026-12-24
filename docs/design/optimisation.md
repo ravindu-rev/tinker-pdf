@@ -188,10 +188,12 @@ of those that stand alone: a Type 1 program numbers its subroutines, and those
 of two subsets under one number are not the same.
 
 The fonts, which stay as many as they were, then all name that program under
-one tag, and the streams it takes the place of go. A program that the font pass
-would not cut, because no walk can say what it draws (a field's font, a stream
-that does not decode), is not unified either. Programs that stay apart, and the
-reason for it, are in the report.
+one tag, and the streams it takes the place of go. It is made only where that is
+smaller, as the file stores it, than the programs cut each by itself: two that
+have little in common, with a map for the glyphs that move, may be no smaller.
+A program that the font pass would not cut, because no walk can say what it
+draws (a field's font, a stream that does not decode), is not unified either.
+Programs that stay apart, and the reason for it, are in the report.
 
 ### A standard font's program
 

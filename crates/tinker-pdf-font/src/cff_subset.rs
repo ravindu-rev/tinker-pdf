@@ -83,6 +83,8 @@ use crate::cff::{
 };
 use crate::outline::{Outline, Segment};
 
+pub(crate) mod join;
+
 /// The operands the Type 2 stack holds (5177, appendix B), as the reader's.
 const MAX_OPERANDS: usize = 48;
 
@@ -1066,6 +1068,7 @@ fn subset_reshaped(
             if !decline.flattens() {
                 return None;
             }
+            // Flattened, the glyphs kept are to be shorter than the whole program.
             match flatten(&cff, program.len(), glyphs) {
                 Ok(flat) => Some(flat),
                 Err(refusal) => {
@@ -1229,9 +1232,9 @@ fn subset_reshaped(
         .and_then(<[f64]>::first)
         .copied()
         .unwrap_or(0.0);
-    let charset_source = match usize_from(charset_operand)? {
-        0..=2 => None,
-        at => Some(program.get(at..at + charset_span(program, at, glyph_count)?)?),
+    let charset = match usize_from(charset_operand)? {
+        at @ 0..=2 => Placed::Predefined(at as i32),
+        at => Placed::Table(program.get(at..at + charset_span(program, at, glyph_count)?)?),
     };
 
     // 16 Encoding, which a CID-keyed font does not have. 0 and 1 are the two
@@ -1244,9 +1247,9 @@ fn subset_reshaped(
             .copied()
             .unwrap_or(0.0)
     };
-    let encoding_source = match usize_from(encoding_operand)? {
-        0 | 1 => None,
-        at => Some(program.get(at..at + encoding_span(program, at)?)?),
+    let encoding = match usize_from(encoding_operand)? {
+        at @ (0 | 1) => Placed::Predefined(at as i32),
+        at => Placed::Table(program.get(at..at + encoding_span(program, at)?)?),
     };
 
     let fd_select_source = match dict_get(&top, 0x0C25).and_then(<[f64]>::first) {
@@ -1259,140 +1262,31 @@ fn subset_reshaped(
 
     // ---- the Private DICTs, whose Subrs offset moves ---------------------
 
-    let mut private_bodies: Vec<Option<Vec<u8>>> = Vec::with_capacity(top_context + 1);
-    for (ctx, private) in privates.iter().enumerate() {
-        let has_subrs = kept_local.get(ctx).is_some_and(|slot| !slot.is_empty());
+    let mut private_bodies: Vec<Option<(Vec<u8>, Vec<u8>)>> = Vec::with_capacity(top_context + 1);
+    for (private, (slot, subrs)) in privates.iter().zip(kept_local.iter().zip(locals_bytes)) {
+        let has_subrs = !slot.is_empty();
         private_bodies.push(match private {
-            Some(private) => Some(write_private(&private.dict, has_subrs)?),
+            Some(private) => {
+                let subrs = if has_subrs { subrs } else { Vec::new() };
+                Some((write_private(&private.dict, has_subrs)?, subrs))
+            }
             None => None,
         });
     }
 
-    // ---- layout ----------------------------------------------------------
-
-    // The *shape* of the Top DICT is known before any of its offsets are: which
-    // of the six pointer operators the subset will carry. Measuring the DICT
-    // with that shape and zero for every offset gives its length, and because
-    // every offset takes the fixed five-byte form the length does not move when
-    // the real numbers go in.
-    let mut at = Offsets {
-        charset: 0,
-        encoding: 0,
-        charstrings: 0,
-        private: private_bodies.get(top_context)?.as_ref().map(|_| (0, 0)),
-        fd_array: (!font_dicts.is_empty()).then_some(0),
-        fd_select: fd_select_source.map(|_| 0),
-    };
-    let top_len = write_top(&top, &at, is_cid)?.len();
-    let top_index_len = write_index(&[vec![0u8; top_len]])?.len();
-
-    let mut cursor = 4usize; // the header this writes
-    cursor = cursor.checked_add(names_bytes.len())?;
-    cursor = cursor.checked_add(top_index_len)?;
-    cursor = cursor.checked_add(strings_bytes.len())?;
-    cursor = cursor.checked_add(gsubrs_bytes.len())?;
-
-    at.charset = match charset_source {
-        Some(bytes) => {
-            let here = cursor;
-            cursor = cursor.checked_add(bytes.len())?;
-            i32::try_from(here).ok()?
-        }
-        None => i32::try_from(usize_from(charset_operand)?).ok()?,
-    };
-    at.encoding = match encoding_source {
-        Some(bytes) => {
-            let here = cursor;
-            cursor = cursor.checked_add(bytes.len())?;
-            i32::try_from(here).ok()?
-        }
-        None => i32::try_from(usize_from(encoding_operand)?).ok()?,
-    };
-    if let Some(bytes) = fd_select_source {
-        at.fd_select = Some(i32::try_from(cursor).ok()?);
-        cursor = cursor.checked_add(bytes.len())?;
-    }
-    at.charstrings = i32::try_from(cursor).ok()?;
-    cursor = cursor.checked_add(charstrings_bytes.len())?;
-
-    let mut private_at: Vec<Option<(i32, i32)>> = Vec::with_capacity(top_context + 1);
-    for (ctx, body) in private_bodies.iter().enumerate() {
-        match body {
-            Some(body) => {
-                private_at.push(Some((
-                    i32::try_from(body.len()).ok()?,
-                    i32::try_from(cursor).ok()?,
-                )));
-                cursor = cursor.checked_add(body.len())?;
-                if kept_local.get(ctx).is_some_and(|slot| !slot.is_empty()) {
-                    cursor = cursor.checked_add(locals_bytes.get(ctx)?.len())?;
-                }
-            }
-            None => private_at.push(None),
-        }
-    }
-    at.private = private_at.get(top_context).copied().flatten();
-    if !font_dicts.is_empty() {
-        at.fd_array = Some(i32::try_from(cursor).ok()?);
-    }
-    let body_end = cursor;
-
-    // ---- write -----------------------------------------------------------
-
-    let top_bytes = write_top(&top, &at, is_cid)?;
-    // The fixed five-byte operand form is what makes this hold; if it ever
-    // does not, the offsets in the DICT point at the wrong bytes and every
-    // glyph is wrong. Refusing beats writing that.
-    if top_bytes.len() != top_len {
-        return None;
-    }
-    let top_index = write_index(&[top_bytes])?;
-    if top_index.len() != top_index_len {
-        return None;
-    }
-
-    let mut out: Vec<u8> = Vec::with_capacity(cursor + 64);
-    // A four-byte header: major 1, minor 0, its own size, and the offset size
-    // a Top DICT operand takes — which this writes as four throughout.
-    out.extend_from_slice(&[1, 0, 4, 4]);
-    out.extend_from_slice(names_bytes);
-    out.extend_from_slice(&top_index);
-    out.extend_from_slice(strings_bytes);
-    out.extend_from_slice(&gsubrs_bytes);
-    if let Some(bytes) = charset_source {
-        out.extend_from_slice(bytes);
-    }
-    if let Some(bytes) = encoding_source {
-        out.extend_from_slice(bytes);
-    }
-    if let Some(bytes) = fd_select_source {
-        out.extend_from_slice(bytes);
-    }
-    out.extend_from_slice(&charstrings_bytes);
-    for (ctx, body) in private_bodies.iter().enumerate() {
-        if let Some(body) = body {
-            out.extend_from_slice(body);
-            if kept_local.get(ctx).is_some_and(|slot| !slot.is_empty()) {
-                out.extend_from_slice(locals_bytes.get(ctx)?);
-            }
-        }
-    }
-    // Everything above was placed by the cursor that computed the offsets now
-    // in the Top DICT. A disagreement here means one of them points at the
-    // wrong byte, which is a font whose every glyph is wrong.
-    if out.len() != body_end {
-        return None;
-    }
-    if !font_dicts.is_empty() {
-        let mut items: Vec<Vec<u8>> = Vec::with_capacity(font_dicts.len());
-        for (ctx, dict) in font_dicts.iter().enumerate() {
-            items.push(write_font_dict(
-                dict,
-                private_at.get(ctx).copied().flatten(),
-            )?);
-        }
-        out.extend_from_slice(&write_index(&items)?);
-    }
+    let out = lay_out(&Laid {
+        names: names_bytes,
+        top: &top,
+        is_cid,
+        strings: strings_bytes,
+        gsubrs: &gsubrs_bytes,
+        charset,
+        encoding,
+        fd_select: fd_select_source,
+        charstrings: &charstrings_bytes,
+        privates: &private_bodies,
+        font_dicts: &font_dicts,
+    })?;
 
     let keep = match &flat {
         Some(flat) => &flat.keep,
@@ -1412,6 +1306,151 @@ fn subset_reshaped(
             })
     };
     (verify(program, &out, keep, flat.is_some(), widths, outlines) && widths_hold()).then_some(out)
+}
+
+/// A table that the Top DICT points at, or the predefined one it names by a
+/// small number in place of where one is.
+#[derive(Clone, Copy)]
+enum Placed<'b> {
+    Predefined(i32),
+    Table(&'b [u8]),
+}
+
+impl<'b> Placed<'b> {
+    fn table(self) -> &'b [u8] {
+        match self {
+            Placed::Predefined(_) => &[],
+            Placed::Table(bytes) => bytes,
+        }
+    }
+}
+
+/// The parts of a CFF that [`lay_out`] places.
+struct Laid<'b> {
+    /// The Name INDEX.
+    names: &'b [u8],
+    top: &'b [(u16, Vec<f64>)],
+    is_cid: bool,
+    /// The String INDEX.
+    strings: &'b [u8],
+    /// The Global Subr INDEX.
+    gsubrs: &'b [u8],
+    charset: Placed<'b>,
+    encoding: Placed<'b>,
+    fd_select: Option<&'b [u8]>,
+    /// The CharStrings INDEX.
+    charstrings: &'b [u8],
+    /// The Private DICT of each of `font_dicts` and, last, the one the Top DICT
+    /// points at itself, and behind each its Local Subr INDEX, empty where it
+    /// has none.
+    privates: &'b [Option<(Vec<u8>, Vec<u8>)>],
+    font_dicts: &'b [Vec<(u16, Vec<f64>)>],
+}
+
+/// Lays the parts of a CFF out one behind another, and has each DICT say where
+/// what it points at is.
+fn lay_out(laid: &Laid<'_>) -> Option<Vec<u8>> {
+    // The *shape* of the Top DICT is known before any of its offsets are: which
+    // of the six pointer operators the subset will carry. Measuring the DICT
+    // with that shape and zero for every offset gives its length, and because
+    // every offset takes the fixed five-byte form the length does not move when
+    // the real numbers go in.
+    let mut at = Offsets {
+        charset: 0,
+        encoding: 0,
+        charstrings: 0,
+        private: laid.privates.last()?.as_ref().map(|_| (0, 0)),
+        fd_array: (!laid.font_dicts.is_empty()).then_some(0),
+        fd_select: laid.fd_select.map(|_| 0),
+    };
+    let top_len = write_top(laid.top, &at, laid.is_cid)?.len();
+    let top_index_len = write_index(&[vec![0u8; top_len]])?.len();
+
+    let mut cursor = 4usize; // the header this writes
+    cursor = cursor.checked_add(laid.names.len())?;
+    cursor = cursor.checked_add(top_index_len)?;
+    cursor = cursor.checked_add(laid.strings.len())?;
+    cursor = cursor.checked_add(laid.gsubrs.len())?;
+
+    for (offset, table) in [
+        (&mut at.charset, laid.charset),
+        (&mut at.encoding, laid.encoding),
+    ] {
+        *offset = match table {
+            Placed::Predefined(name) => name,
+            Placed::Table(_) => i32::try_from(cursor).ok()?,
+        };
+        cursor = cursor.checked_add(table.table().len())?;
+    }
+    if let Some(bytes) = laid.fd_select {
+        at.fd_select = Some(i32::try_from(cursor).ok()?);
+        cursor = cursor.checked_add(bytes.len())?;
+    }
+    at.charstrings = i32::try_from(cursor).ok()?;
+    cursor = cursor.checked_add(laid.charstrings.len())?;
+
+    let mut private_at: Vec<Option<(i32, i32)>> = Vec::with_capacity(laid.privates.len());
+    for private in laid.privates {
+        let Some((body, subrs)) = private else {
+            private_at.push(None);
+            continue;
+        };
+        private_at.push(Some((
+            i32::try_from(body.len()).ok()?,
+            i32::try_from(cursor).ok()?,
+        )));
+        cursor = cursor.checked_add(body.len())?.checked_add(subrs.len())?;
+    }
+    at.private = private_at.last().copied().flatten();
+    if !laid.font_dicts.is_empty() {
+        at.fd_array = Some(i32::try_from(cursor).ok()?);
+    }
+    let body_end = cursor;
+
+    // ---- write -----------------------------------------------------------
+
+    let top_bytes = write_top(laid.top, &at, laid.is_cid)?;
+    // The fixed five-byte operand form is what makes this hold; if it ever
+    // does not, the offsets in the DICT point at the wrong bytes and every
+    // glyph is wrong. Refusing beats writing that.
+    if top_bytes.len() != top_len {
+        return None;
+    }
+    let top_index = write_index(&[top_bytes])?;
+    if top_index.len() != top_index_len {
+        return None;
+    }
+
+    let mut out: Vec<u8> = Vec::with_capacity(cursor + 64);
+    // A four-byte header: major 1, minor 0, its own size, and the offset size
+    // a Top DICT operand takes — which this writes as four throughout.
+    out.extend_from_slice(&[1, 0, 4, 4]);
+    out.extend_from_slice(laid.names);
+    out.extend_from_slice(&top_index);
+    out.extend_from_slice(laid.strings);
+    out.extend_from_slice(laid.gsubrs);
+    out.extend_from_slice(laid.charset.table());
+    out.extend_from_slice(laid.encoding.table());
+    out.extend_from_slice(laid.fd_select.unwrap_or_default());
+    out.extend_from_slice(laid.charstrings);
+    for (body, subrs) in laid.privates.iter().flatten() {
+        out.extend_from_slice(body);
+        out.extend_from_slice(subrs);
+    }
+    // Everything above was placed by the cursor that computed the offsets now
+    // in the Top DICT. A disagreement here means one of them points at the
+    // wrong byte, which is a font whose every glyph is wrong.
+    if out.len() != body_end {
+        return None;
+    }
+    if !laid.font_dicts.is_empty() {
+        let mut items: Vec<Vec<u8>> = Vec::with_capacity(laid.font_dicts.len());
+        for (dict, private) in laid.font_dicts.iter().zip(private_at) {
+            items.push(write_font_dict(dict, private)?);
+        }
+        out.extend_from_slice(&write_index(&items)?);
+    }
+    Some(out)
 }
 
 /// A coordinate at the 16.16 precision a Type 2 operand carries.
@@ -1617,9 +1656,9 @@ struct Flat {
 ///
 /// The reader runs each glyph with its stack, transient array, depth and
 /// budget bounds, so every glyph's work is bounded by its own, and the bytes
-/// held are bounded by the program: flattened charstrings that together pass
-/// its length are refused before the next is run.
-fn flatten(cff: &Cff<'_>, program_len: usize, glyphs: &BTreeSet<u16>) -> Result<Flat, Unflattened> {
+/// held are bounded by the caller: flattened charstrings that together pass
+/// `most` are refused before the next is run.
+fn flatten(cff: &Cff<'_>, most: usize, glyphs: &BTreeSet<u16>) -> Result<Flat, Unflattened> {
     /// Keeps `glyph`, once, where the font has it.
     fn want(glyph: u16, count: usize, keep: &mut BTreeSet<u16>, pending: &mut Vec<u16>) {
         if usize::from(glyph) < count && keep.insert(glyph) {
@@ -1650,7 +1689,7 @@ fn flatten(cff: &Cff<'_>, program_len: usize, glyphs: &BTreeSet<u16>) -> Result<
             return Err(Unflattened::NoEndchar);
         }
         total = total.saturating_add(tape.bytes.len());
-        if total > program_len {
+        if total > most {
             return Err(Unflattened::NotSmaller);
         }
         // The components are named by StandardEncoding codes, and a reader

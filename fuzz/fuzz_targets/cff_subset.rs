@@ -33,7 +33,15 @@
 //! parses, and that every glyph asked for is still there — because a subset
 //! that silently dropped the glyphs a page draws is the defect that reaches a
 //! reader as a blank page.
-
+//!
+//! The second writer over the same input is `tinker_pdf_font::Union`, which
+//! makes one program of several. Here it is handed one program twice, each time
+//! for other glyphs, once by its glyphs' names or CIDs alone and once by its
+//! built-in codes as well. It refuses by name or writes a program the reader
+//! takes, with a glyph at every place it told of, and the same bytes each time.
+//! Which glyph is where is not asked: a hostile charset may name two alike,
+//! and the union compares what it wrote with its parts itself.
+//!
 //! # What this target cannot find, and what covers it instead
 //!
 //! Every assertion above is **structural**: whatever the subsetter emits
@@ -56,7 +64,32 @@ use libfuzzer_sys::fuzz_target;
 
 use std::collections::BTreeSet;
 
-use tinker_pdf_font::Cff;
+use tinker_pdf_font::{Cff, Part, Union, UnionRefusal};
+
+/// One program made of `data` twice, for the glyphs of each selection.
+fn united(
+    data: &[u8],
+    selections: [&BTreeSet<u16>; 2],
+    by_code: bool,
+) -> Result<Vec<u8>, UnionRefusal> {
+    let part = |glyphs| Part {
+        program: data,
+        glyphs,
+        by_code,
+    };
+    let mut union = Union::of(part(selections[0]))?;
+    union.join(part(selections[1]))?;
+    let out = union.finish()?;
+    let Some(made) = Cff::parse(&out) else {
+        panic!("the union wrote {} bytes its own reader refuses", out.len());
+    };
+    let mut places = union.places().flat_map(|places| places.values());
+    assert!(
+        places.all(|place| usize::from(*place) < made.glyph_count()),
+        "a glyph was told to be past the end of the union"
+    );
+    Ok(out)
+}
 
 fuzz_target!(|data: &[u8]| {
     let Some(original) = Cff::parse(data) else {
@@ -79,6 +112,12 @@ fuzz_target!(|data: &[u8]| {
         (0..count.min(64) as u16).filter(|g| g % 3 == 0).collect(),
         (0..count.min(256) as u16).collect(),
     ];
+
+    for by_code in [false, true] {
+        let made = united(data, [&selections[1], &selections[2]], by_code);
+        let again = united(data, [&selections[1], &selections[2]], by_code);
+        assert!(made == again, "the same union twice came to something else");
+    }
 
     for glyphs in selections {
         let Some(out) = tinker_pdf_font::subset(data, &glyphs) else {

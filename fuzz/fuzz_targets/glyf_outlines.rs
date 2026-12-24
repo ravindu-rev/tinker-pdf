@@ -37,6 +37,9 @@
 //!   the same outline, segment for segment, with the same advance — glyph id
 //!   for glyph id, since the subset keeps every id, and with every component
 //!   of a kept composite kept too.
+//! - **Two subsets of a face are one of it.** `tinker_pdf_font::Union` of the
+//!   cut to the glyphs the input chose and the cut to the others is, byte for
+//!   byte, the cut to all of them.
 //!
 //! # What this target cannot find, and what covers it instead
 //!
@@ -52,7 +55,7 @@ use libfuzzer_sys::fuzz_target;
 
 use std::collections::BTreeSet;
 
-use tinker_pdf_font::{glyf, Segment, Sfnt};
+use tinker_pdf_font::{glyf, Part, Segment, Sfnt, Union};
 use tinker_pdf_fuzz::glyf::generate;
 use tinker_pdf_fuzz::Choices;
 
@@ -118,7 +121,27 @@ fuzz_target!(|data: &[u8]| {
     }
 
     // Every glyph, and a selection the input chooses.
-    let chosen: BTreeSet<u16> = (0..glyphs as u16).filter(|_| c.flag()).collect();
+    let (chosen, others): (BTreeSet<u16>, BTreeSet<u16>) =
+        (0..glyphs as u16).partition(|_| c.flag());
+    let cuts = [&chosen, &others].map(|cut| (tinker_pdf_font::subset(&face.bytes, cut), cut));
+    if let [(Some(first), chosen), (Some(second), others)] = &cuts {
+        let part = |program, glyphs| Part {
+            program,
+            glyphs,
+            by_code: false,
+        };
+        let mut union = Union::of(part(first, chosen))
+            .unwrap_or_else(|why| panic!("a subset is no part of a union: {why}"));
+        union
+            .join(part(second, others))
+            .unwrap_or_else(|why| panic!("two subsets of one face stay apart: {why}"));
+        let made = union.finish().ok();
+        let all = (0..glyphs as u16).collect();
+        assert!(
+            made.is_some() && made == tinker_pdf_font::subset(&face.bytes, &all),
+            "two subsets of a face are not the subset to the glyphs of both"
+        );
+    }
     let selections: [BTreeSet<u16>; 2] = [(0..glyphs as u16).collect(), chosen];
     for selection in &selections {
         let Some(out) = tinker_pdf_font::subset(&face.bytes, selection) else {
