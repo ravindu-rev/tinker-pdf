@@ -126,7 +126,7 @@ pub(super) struct DrawnImage {
     pub(super) at: super::ImagePlacement,
     line: u32,
     quad: Quad,
-    /// Where the link goes that is round it, in [`Links::targets`].
+    /// The link that is round it, by the number of where that goes ([`Links::goes`]).
     pub(super) link: Option<u32>,
 }
 
@@ -1356,7 +1356,13 @@ impl Joined {
                 None => stretches.push(next),
             }
         }
-        let content = marks::marked(&self.text, self.marks, drawn.links.targets());
+        let goes = |link: u32, at: usize| {
+            let after = self.spans.partition_point(|(range, _)| range.end <= at);
+            let span = self.spans.get(after).or(self.spans.last());
+            let page = span.and_then(|(_, mark)| drawn.page_of(mark.line));
+            drawn.links.goes(link, page)
+        };
+        let content = marks::marked(&self.text, self.marks, goes);
         let provenance = Provenance {
             inferred,
             page,

@@ -415,9 +415,13 @@ drawn over.
   inside it.
 - **What it costs.** The areas of a page are sorted by their feet, so a
   character asks only those beside it. A page's links are read to 4,096, as its
-  annotations are, and the areas asked of within a budget that only links heaped
-  on one another reach; a page past either is named,
-  `ExportWarning::LinksUnread`.
+  annotations are, and to 65,536 quadrilaterals, and the areas are asked of
+  within a budget that only links heaped on one another reach. A file states a
+  place once, for all the links that go there and all the parts of a text that
+  each is round, and an export has a copy for each of those: past their first 256
+  bytes, which are more than most have, the copies of an export are within
+  64 MiB. What is past any of these marks nothing, the text it is round staying
+  as it is, and its page is named, `ExportWarning::LinksUnread`.
 
 ### Writing CommonMark
 
@@ -523,6 +527,9 @@ the blocks are joined by a paragraph separator (SB4).
   header, are repeated in each piece where they take no more than half of the
   budget: with a longer head the pieces would say that over and over and little
   of what it heads, and what is written would grow with the head times the rows.
+  So it is with a link that a cut is in the middle of: it is round what goes on
+  after the cut too, but where its destination takes more than half of the budget
+  it is round what it has before the first cut alone.
 - **What is longer than the budget by itself**, a sentence, an image or a
   formula with its words, or rows that a span joins, is a chunk of its own,
   whole, flagged `oversize`; nothing is split inside a sentence.

@@ -467,7 +467,7 @@ fn percent(out: &mut String, c: char) {
 /// Where a link goes as it stands between a link's parentheses (§6.3): a page of the
 /// document by its name, and anything else in angle brackets, which leave a reader only
 /// themselves, a backslash and a character reference to find.
-fn destination(target: &LinkTarget) -> String {
+pub(in super::super) fn destination(target: &LinkTarget) -> String {
     let uri = reference(target);
     if matches!(target, LinkTarget::Page { .. }) {
         return uri;

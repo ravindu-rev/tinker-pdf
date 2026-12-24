@@ -3360,6 +3360,35 @@ fn a_link_is_an_element_s_or_else_what_it_is_over() {
     exports_with(&doc, &hidden(), &read, &warnings);
 }
 
+/// The quadrilaterals that a page's links state are read up to a number of them, the ones
+/// that no reader can use among them, and a link that has more than are left is not read:
+/// the page says so.
+#[test]
+fn a_page_s_links_are_read_over_so_many_quadrilaterals() {
+    let page = "/Span << /MCID 0 >> BDC BT /C0 10 Tf 40 200 Td (Here or there) Tj ET EMC";
+    let round = |quads: usize| {
+        let far = format!("/QuadPoints 80 0 R {}", to("https://example.com/far"));
+        let or = "/QuadPoints [70 208 82 208 70 198 82 198]";
+        let or = format!("{or} {}", to("https://example.com/or"));
+        let objects = [
+            (60, "[70 0 R 71 0 R]".to_string()),
+            (70, link([200, 198, 220, 208], &far)),
+            (71, link([40, 198, 118, 208], &or)),
+            // None of them is inside the link that has them.
+            (80, format!("[{}]", "0 0 0 0 0 0 0 0 ".repeat(quads))),
+        ];
+        tagged(&[page], &element("P", 0, "0", ""), &objects)
+    };
+    let named = [
+        ExportWarning::LinksUnread { page: 0 },
+        ExportWarning::LinkHoldsNoText { page: 0, index: 0 },
+    ];
+    let marked = "page 0\np Here [or](https://example.com/or) there";
+    exports_with(&round((1 << 16) - 1), &hidden(), marked, &named[1..]);
+    let bare = "page 0\np Here or there";
+    exports_with(&round(1 << 16), &hidden(), bare, &named);
+}
+
 /// The links of a converted document are the ones its source has, round what they are
 /// round there: an emphasis, a part of a heading, and a text that a line's end cuts,
 /// which the page has a link on each line for; and a page of more links than are read
@@ -3400,6 +3429,64 @@ A [*long* one](https://example.com/long), of which there is so much that the lin
         wanted,
         &[ExportWarning::LinksUnread { page: 0 }],
     );
+}
+
+/// A file states where a link goes once, and an export says it for each part of a text
+/// that the link is round: where that takes much to say, as often as there is room for,
+/// and the page with the rest is named. What takes little is always said.
+#[test]
+fn where_a_link_goes_is_said_as_often_as_there_is_room_for() {
+    // Each time costs a mebibyte, and there is room for 64 of them.
+    let long = format!("https://example.com/{}", "a".repeat((1 << 20) + 256 - 20));
+    let action = format!("<< /S /URI /URI ({long}) >>");
+    let page = format!(
+        "/Span << /MCID 0 >> BDC BT /C0 2 Tf 20 200 Td ({}) Tj ET EMC",
+        "ab".repeat(70)
+    );
+    // The first letter of each pair is the link's, and the last of all another's.
+    let left = |pair: u32| 20.0 + 2.4 * f64::from(pair);
+    let short = "<< /Type /Annot /Subtype /Link /Rect [187.3 198 188.4 204] \
+                 /A << /S /URI /URI (https://example.com/) >> >>";
+    let part = |target: &str, text: &str| leads(target, vec![plain(text)]);
+    let exported = |annotations: &str| {
+        let objects = [
+            (60, format!("[{annotations} {short}]")),
+            (70, action.clone()),
+        ];
+        let doc = tagged(&[&page], &element("P", 0, "0", ""), &objects);
+        let export = doc.export(&ExportOptions::default());
+        assert_eq!(export.warnings, [ExportWarning::LinksUnread { page: 0 }]);
+        match &export.blocks[..] {
+            [ExportBlock::PageStart { page: 0 }, ExportBlock::Paragraph { content, .. }] => {
+                content.clone()
+            }
+            other => panic!("{} blocks", other.len()),
+        }
+    };
+
+    // One link, read once and said 63 times.
+    let quads = (0..70).map(|pair| {
+        let (x0, x1) = (left(pair), left(pair) + 1.2);
+        format!("{x0:.1} 204 {x1:.1} 204 {x0:.1} 198 {x1:.1} 198 ")
+    });
+    let one = format!(
+        "<< /Type /Annot /Subtype /Link /Rect [0 190 300 210] /QuadPoints [{}] /A 70 0 R >>",
+        quads.collect::<String>()
+    );
+    let said = (0..63).flat_map(|_| [part(&long, "a"), plain("b")]);
+    let mut wanted: Vec<Inline> = said.collect();
+    wanted.pop();
+    let rest = format!("b{}a", "ab".repeat(6));
+    wanted.extend([plain(&rest), part("https://example.com/", "b")]);
+    assert!(exported(&one) == wanted, "as many as there is room for");
+
+    // A link for each, which are read 64 times and never said.
+    let each = (0..70).map(|pair| {
+        let (x0, x1) = (left(pair), left(pair) + 1.2);
+        format!("<< /Type /Annot /Subtype /Link /Rect [{x0:.1} 198 {x1:.1} 204] /A 70 0 R >> ")
+    });
+    let each: String = each.collect();
+    assert!(exported(&each) == [plain(&"ab".repeat(70))], "none is said");
 }
 
 /// A book's Markdown is CommonMark that reads back to the headings, the lists and the
@@ -4297,6 +4384,53 @@ After it.";
     }
 }
 
+/// A link that a cut is in the middle of is round what comes after it too, unless saying
+/// where it goes takes more than half of what there is room for: then it is round the
+/// first part of its text alone.
+#[test]
+fn a_link_goes_on_after_a_cut_where_there_is_room_to_say_it() {
+    let to = format!("https://example.com/{}", "far/".repeat(5));
+    let goes = format!("(<{to}>)");
+    assert_eq!(goes.len(), 44);
+    let export = of(vec![paragraph(vec![
+        leads(
+            &to,
+            vec![
+                plain("The first of it is this. The second is that. "),
+                stressed(2, vec![plain("A third is here. And")]),
+                plain(" the last."),
+            ],
+        ),
+        plain(" It goes on."),
+    ])]);
+    let cut_at = |budget| cut(&cut_well(&export, budget).chunks);
+    assert_eq!(
+        cut_at(84),
+        format!(
+            "[]\n[The first of it is this.]{goes}\n\
+             []\n[The second is that. *A third is here.*]{goes}\n\
+             []\n[*And* the last.]{goes} It goes on.\n"
+        )
+    );
+    assert_eq!(
+        cut_at(83),
+        format!(
+            "[]\n[The first of it is this.]{goes}\n\
+             []\nThe second is that. *A third is here. And* the last. It goes on.\n"
+        )
+    );
+
+    // It starts with what it says, and not with the white space before that.
+    let export = of(vec![paragraph(vec![
+        plain("Before it."),
+        leads(&to, vec![plain(" One. Two.")]),
+    ])]);
+    assert_eq!(
+        cut(&cut_well(&export, 10).chunks),
+        format!("[]\nBefore it.\n[] over\n[One.]{goes}\n[]\nTwo.\n")
+    );
+}
+
 /// The characters of what `written` says, a formula's among them, but white space.
 fn characters(written: &str) -> String {
     let html = tinker_pdf::markdown::to_html(written);
@@ -4429,8 +4563,9 @@ fn any_export_is_cut_between_its_sentences() {
 }
 
 /// A cut costs what is cut: a table whose head is long is not said again for each of its
-/// rows, a title no reader would take for one is not in the path of all that is under it,
-/// and a chunk is found in few tries of its own length.
+/// rows, nor where a link goes for each of its sentences where that is long, a title no
+/// reader would take for one is not in the path of all that is under it, and a chunk is
+/// found in few tries of its own length.
 #[test]
 fn chunks_have_no_more_than_the_export_a_few_times_over() {
     let row = |row: usize, text: &str| ExportCell {
@@ -4453,7 +4588,11 @@ fn chunks_have_no_more_than_the_export_a_few_times_over() {
     };
     let lines = (0..rows).map(|_| paragraph(vec![plain("One. Two.")]));
     let title = heading(1, vec![plain(&"title ".repeat(4_000))]);
-    let blocks: Vec<ExportBlock> = [title, table].into_iter().chain(lines).collect();
+    let link = leads(&"far/".repeat(500), vec![plain(&"One. ".repeat(rows / 2))]);
+    let blocks: Vec<ExportBlock> = [title, table, paragraph(vec![link])]
+        .into_iter()
+        .chain(lines)
+        .collect();
     let export = of(blocks);
     let whole = export.markdown().len();
     for budget in [1, 100, 2_100, 5_000] {

@@ -16,6 +16,8 @@ use super::{Export, ExportBlock, ExportItem, Inline};
 mod html;
 mod inline;
 
+pub(super) use inline::destination;
+
 /// The greatest number an item of a list is written with: the nine digits a marker may
 /// have (CommonMark §5.2), and it has no sign.
 const MAX_NUMBER: i32 = 999_999_999;

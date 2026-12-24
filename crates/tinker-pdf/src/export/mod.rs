@@ -359,8 +359,10 @@ pub enum ExportWarning {
         /// Its place among [`crate::Page::links`].
         index: usize,
     },
-    /// A page has more links than are read of one, or more of them on one another:
-    /// what is left of them marks nothing.
+    /// A page has more links than are read of one, or more quadrilaterals or more links
+    /// on one another than are read for those; or the places they go to take more to say,
+    /// for each part of a text that they are round, than an export has room for. What is
+    /// left of them marks nothing.
     LinksUnread {
         /// The page, from 0.
         page: u32,

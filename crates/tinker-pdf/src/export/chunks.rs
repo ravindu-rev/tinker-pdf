@@ -74,7 +74,9 @@ impl Export {
     /// the document does, with no sentence cut and none left out. What a cut is in the
     /// middle of goes on in the next chunk as what it is, an item of a list with its
     /// number. A table is cut between rows that no cell spans, and has the rows that head
-    /// it again in each part, unless they take more than half of the budget.
+    /// it again in each part, unless they take more than half of the budget. A link goes
+    /// on so too, unless where it goes takes that much to say: it is then round the first
+    /// part of its text alone.
     ///
     /// ```no_run
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -225,10 +227,20 @@ struct Text<'e> {
     /// Its characters, with an [`OBJECT`] for each image and each formula.
     said: String,
     parts: Vec<Part>,
-    targets: Vec<LinkTarget>,
+    /// Its links, by the numbers `parts` has for them.
+    links: Vec<Link<'e>>,
     /// Where its sentences start, and where the last of them ends.
     bounds: Vec<usize>,
     provenance: &'e Provenance,
+}
+
+/// A link of a text.
+struct Link<'e> {
+    target: &'e LinkTarget,
+    /// Where in the text the first thing it is round starts.
+    from: usize,
+    /// Whether it is round what goes on after a cut too.
+    again: bool,
 }
 
 struct Table<'e> {
@@ -262,12 +274,13 @@ impl<'e> Laid<'e> {
                     provenance,
                 } => {
                     let heading = Some(((*level).clamp(1, 6), named(content)));
-                    self.text(heading, content, provenance, item);
+                    let text = Text::of(heading, content, provenance, budget);
+                    self.text(text, item);
                 }
                 ExportBlock::Paragraph {
                     content,
                     provenance,
-                } => self.text(None, content, provenance, item),
+                } => self.text(Text::of(None, content, provenance, budget), item),
                 ExportBlock::Image { .. } | ExportBlock::Formula { .. } => {
                     self.unit(item, What::Alone(block));
                 }
@@ -325,23 +338,7 @@ impl<'e> Laid<'e> {
         self.units.push(Unit { item, what });
     }
 
-    fn text(
-        &mut self,
-        heading: Option<(u8, String)>,
-        content: &[Inline],
-        provenance: &'e Provenance,
-        item: Option<usize>,
-    ) {
-        let mut text = Text {
-            heading,
-            said: String::new(),
-            parts: Vec::new(),
-            targets: Vec::new(),
-            bounds: Vec::new(),
-            provenance,
-        };
-        text.read(content, Marks::default());
-        text.bounds = sentence_boundaries(&text.said);
+    fn text(&mut self, text: Text<'e>, item: Option<usize>) {
         // A heading that says nothing is one all the same.
         let sentences = text.bounds.len().saturating_sub(1).max(1);
         let number = self.texts.len();
@@ -484,9 +481,34 @@ fn parted(cells: &[ExportCell], rows: usize) -> (usize, Vec<Range<usize>>) {
     (head, parts)
 }
 
-impl Text<'_> {
+impl<'e> Text<'e> {
+    /// The text that `content` is, to be cut into chunks of `budget` characters.
+    fn of(
+        heading: Option<(u8, String)>,
+        content: &'e [Inline],
+        provenance: &'e Provenance,
+        budget: usize,
+    ) -> Text<'e> {
+        let mut text = Text {
+            heading,
+            said: String::new(),
+            parts: Vec::new(),
+            links: Vec::new(),
+            bounds: Vec::new(),
+            provenance,
+        };
+        text.read(content, Marks::default());
+        text.bounds = sentence_boundaries(&text.said);
+        // Where one goes would be said over and over where that took most of a chunk, and
+        // little of what the link is round.
+        for link in &mut text.links {
+            link.again = fits(&markdown::destination(link.target), budget / 2);
+        }
+        text
+    }
+
     /// Reads `content`, which stands in `marks`, at the end of what is read.
-    fn read(&mut self, content: &[Inline], marks: Marks) {
+    fn read(&mut self, content: &'e [Inline], marks: Marks) {
         for part in content {
             let start = self.said.len();
             let object = match part {
@@ -514,14 +536,28 @@ impl Text<'_> {
                     self.read(content, marks.with(own));
                     continue;
                 }
+                // A link in a link is none, as it is written.
+                Inline::Link { content, .. } if marks.link.is_some() => {
+                    self.read(content, marks);
+                    continue;
+                }
                 Inline::Link { target, content } => {
-                    let mut own = marks;
-                    // A link in a link is none, as it is written.
-                    if own.link.is_none() {
-                        own.link = u32::try_from(self.targets.len()).ok();
-                        self.targets.push(target.clone());
-                    }
+                    let place = self.links.len();
+                    let own = Marks {
+                        link: u32::try_from(place).ok(),
+                        ..marks
+                    };
+                    self.links.push(Link {
+                        target,
+                        from: start,
+                        again: false,
+                    });
                     self.read(content, own);
+                    let said = self.said.get(start..).unwrap_or_default();
+                    let white = said.len() - said.trim_start().len();
+                    if let Some(link) = self.links.get_mut(place) {
+                        link.from += white;
+                    }
                     continue;
                 }
             };
@@ -546,7 +582,11 @@ impl Text<'_> {
             object: part.object.clone(),
         });
         let said = self.said.get(from..to).unwrap_or_default();
-        let content = marks::marked(said, parts.collect(), &self.targets);
+        let goes = |link: u32, _| {
+            let link = self.links.get(usize::try_from(link).ok()?)?;
+            (link.again || link.from >= from).then(|| link.target.clone())
+        };
+        let content = marks::marked(said, parts.collect(), goes);
         let provenance = Provenance::default();
         match &self.heading {
             Some((level, _)) => ExportBlock::Heading {

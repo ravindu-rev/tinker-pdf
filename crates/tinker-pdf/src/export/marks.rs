@@ -25,7 +25,8 @@ use crate::{fontlist, fonts, Page};
 pub(super) struct Marks {
     pub(super) strong: bool,
     pub(super) emphasis: bool,
-    /// Where the link goes that it is of, in [`super::links::Links::targets`].
+    /// The link that it is of, by the number of where that goes
+    /// ([`super::links::Links::goes`]).
     pub(super) link: Option<u32>,
 }
 
@@ -136,9 +137,14 @@ struct Run {
     marks: Marks,
 }
 
-/// `text` as what a block says, with the marks of its `parts` round them, and each
-/// link going where `targets` has it going.
-pub(super) fn marked(text: &str, parts: Vec<Part>, targets: &[LinkTarget]) -> Vec<Inline> {
+/// `text` as what a block says, with the marks of its `parts` round them. Where a link
+/// goes, `goes` says once for all of the text that the link is round, by its number and
+/// where in the text that starts; one it says nothing of marks nothing.
+pub(super) fn marked(
+    text: &str,
+    parts: Vec<Part>,
+    mut goes: impl FnMut(u32, usize) -> Option<LinkTarget>,
+) -> Vec<Inline> {
     let mut runs: Vec<Run> = Vec::with_capacity(2 * parts.len() + 1);
     let mut objects = Vec::new();
     let mut end = 0usize;
@@ -201,6 +207,22 @@ pub(super) fn marked(text: &str, parts: Vec<Part>, targets: &[LinkTarget]) -> Ve
         };
         side = run.marks;
     }
+
+    // A link is known by its place among those of the text from here on, and one that
+    // marks nothing is none.
+    let mut targets: Vec<Option<LinkTarget>> = Vec::new();
+    let (mut before, mut place) = (None, None);
+    for run in &mut runs {
+        if run.marks.link != before {
+            before = run.marks.link;
+            let target = before.and_then(|link| goes(link, run.range.start));
+            place = target.and_then(|target| {
+                targets.push(Some(target));
+                u32::try_from(targets.len() - 1).ok()
+            });
+        }
+        run.marks.link = place;
+    }
     let mut writer = Writer {
         text,
         targets,
@@ -211,7 +233,8 @@ pub(super) fn marked(text: &str, parts: Vec<Part>, targets: &[LinkTarget]) -> Ve
 
 struct Writer<'t> {
     text: &'t str,
-    targets: &'t [LinkTarget],
+    /// Where the links go that have yet to be met, by their numbers.
+    targets: Vec<Option<LinkTarget>>,
     /// The images and the formulas that have yet to be met.
     objects: std::vec::IntoIter<Inline>,
 }
@@ -242,21 +265,19 @@ impl Writer<'_> {
                 0
             };
             let around = link.filter(|_| linked >= strong.max(emphasis));
-            let target = around.and_then(|link| self.targets.get(link as usize));
-            let (part, rest) = if let Some(target) = target {
+            let (part, rest) = if let Some(own) = around {
                 let (within, rest) = runs.split_at(linked);
                 let inside = Marks {
                     link,
                     ..Marks::default()
                 };
                 let content = self.nest(within, open.with(inside));
-                (
-                    Some(Inline::Link {
-                        target: target.clone(),
-                        content,
-                    }),
-                    rest,
-                )
+                let target = self.targets.get_mut(own as usize);
+                match target.and_then(Option::take) {
+                    Some(target) => out.push(Inline::Link { target, content }),
+                    None => out.extend(content),
+                }
+                (None, rest)
             } else if strong.max(emphasis) > 0 {
                 let (within, rest) = runs.split_at(strong.max(emphasis));
                 let inside = Marks {
@@ -408,9 +429,11 @@ mod tests {
     /// the link whose number, of one figure, and a colon are before those, and `!` an
     /// image.
     fn read(words: &str) -> Vec<Inline> {
-        let targets: Vec<LinkTarget> = (0..9)
-            .map(|page| LinkTarget::Page { page, named: None })
-            .collect();
+        read_but(words, None)
+    }
+
+    /// As [`read`], where there is no room to say where the link `unsaid` goes.
+    fn read_but(words: &str, unsaid: Option<u32>) -> Vec<Inline> {
         let (mut text, mut parts) = (String::new(), Vec::new());
         for word in words.split(' ') {
             if !text.is_empty() {
@@ -435,7 +458,13 @@ mod tests {
                 object: image,
             });
         }
-        marked(&text, parts, &targets)
+        marked(&text, parts, |link, _| {
+            let target = LinkTarget::Page {
+                page: link,
+                named: None,
+            };
+            (Some(link) != unsaid).then_some(target)
+        })
     }
 
     #[test]
@@ -459,7 +488,7 @@ mod tests {
         // Nor is a space at an end of it that no line is broken at.
         as_read("*\u{A0}one\u{A0} two", "\u{A0}*one*\u{A0} two");
         as_read("one *\u{A0} two", "one \u{A0} two");
-        assert!(marked("", Vec::new(), &[]).is_empty());
+        assert!(marked("", Vec::new(), |_, _| None).is_empty());
     }
 
     #[test]
@@ -494,6 +523,20 @@ mod tests {
         as_read("1:one ! 1:two", "[one](1) ! [two](1)");
         as_read("1:one 1:! 1:two", "[one ! two](1)");
         as_read("*one 1:! *two", "*one [!](1) two*");
+    }
+
+    /// A link that there is no room to say is none: it is round nothing, and no emphasis
+    /// is cut for it.
+    #[test]
+    fn a_link_that_is_not_said_marks_nothing() {
+        let without = |words: &str, wanted: &str| {
+            assert_eq!(written(&read_but(words, Some(2))), wanted, "{words}");
+        };
+        without("2:one 2:two three", "one two three");
+        without("1:one 2:two 1:three", "[one](1) two [three](1)");
+        without("*one 2:*two 2:three", "*one two* three");
+        without("2:one 2:**two 1:**three", "one **two [three](1)**");
+        without("2:! 1:one 2:! 3:two", "! [one](1) ! [two](3)");
     }
 
     #[test]

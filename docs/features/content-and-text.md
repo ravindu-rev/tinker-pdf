@@ -3779,9 +3779,9 @@ one. What a link is round is what its `Link` element claims, where it has one
 that claims anything, and else the characters whose middle lies in its
 `/QuadPoints` or its `/Rect`. One that is round nothing the export has, one that
 goes nowhere — to a destination the document does not have, or to run a script —
-and a page of more links than are read are each named
-(`ExportWarning::LinkHoldsNoText`, `ExportWarning::LinkGoesNowhere`,
-`ExportWarning::LinksUnread`).
+and a page of more links than are read, or of ones to places that take more to
+say than there is room for, are each named (`ExportWarning::LinkHoldsNoText`,
+`ExportWarning::LinkGoesNowhere`, `ExportWarning::LinksUnread`).
 
 **Each block says where it is drawn.** `Provenance::boxes()` is a page and a quad
 for each line its characters are on, the smallest along the line that encloses
@@ -3826,9 +3826,11 @@ say what the document does, with no sentence cut and none left out. Each is
 Markdown by itself: an emphasis that a cut is in the middle of is closed and
 opened again, and a list goes on with the item's own number. A table is cut
 between rows that no cell spans, with the rows that head it in each piece,
-unless those take more than half of the budget. A sentence, an image or rows
-that a cell joins with more characters than the budget has are a chunk of their
-own that says so (`oversize`). `Chunks::to_json()` writes them as RFC 8259 JSON:
+unless those take more than half of the budget; and a link that a cut is in the
+middle of goes on after it, unless where it goes takes that much to say. A
+sentence, an image or rows that a cell joins with more characters than the
+budget has are a chunk of their own that says so (`oversize`).
+`Chunks::to_json()` writes them as RFC 8259 JSON:
 `{"format":"tinker-pdf/chunks","version":1,"chunks":[…]}`, a chunk a line, its
 `version` `CHUNK_FORMAT_VERSION`; the [design](../design/markdown-export.md) has
 the schema.
@@ -3870,7 +3872,7 @@ the schema.
 | Reading order on a page whose lines are mostly vertical or turned, in an export | `ExportWarning::OrderDeclined { page, reason }` | the inferred order is of lines that run across the page ([design](../design/reading-order.md)); the page's lines are exported as its content draws them, in paragraphs, rather than as an empty page or in an order nothing supports | [design](../design/markdown-export.md) |
 | A formula that `Page::math` gives no elements of, that the tree gives to two blocks, or a part of which is in a running head, in an export | `ExportWarning::FormulaUnread { page }` | it is exported as its characters, where they stand: a formula whose elements would be a guess, or whose halves the document says are apart, is none | [design](../design/markdown-export.md) |
 | A figure that claims no image drawn on its page, in an export | `ExportWarning::FigureUnplaced { page }` | a chart drawn as paths is no image `Page::images()` lists; the figure stands with its alternate text and names none | [design](../design/markdown-export.md) |
-| A link that is round nothing an export has; one that goes nowhere, to a destination the document does not have or to run a script; and what a page has past 4 096 links, or past 2²⁶ questions of whether one of them holds a character | `ExportWarning::LinkHoldsNoText { page, index }`, `ExportWarning::LinkGoesNowhere { page, index }`, `ExportWarning::LinksUnread { page }` | a link stands in a text round some of it, and one that no reader of the text could follow is not marked: each is named by its place in `Page::links` rather than dropped (ruling 10), and annotations, and their heaping on one another, are a hostile file's to make many | [design](../design/markdown-export.md), 12.5.6.5, 12.6 |
+| A link that is round nothing an export has; one that goes nowhere, to a destination the document does not have or to run a script; and what a page has past 4 096 links, 2¹⁶ quadrilaterals of them or 2²⁶ questions of whether one of them holds a character, or an export past 64 MiB of where its links go, each time it says that costing the bytes the file states it in but for the first 256 | `ExportWarning::LinkHoldsNoText { page, index }`, `ExportWarning::LinkGoesNowhere { page, index }`, `ExportWarning::LinksUnread { page }` | a link stands in a text round some of it, and one that no reader of the text could follow is not marked: each is named by its place in `Page::links` rather than dropped (ruling 10); annotations, their heaping on one another and a long URI that many of them share are a hostile file's to make many, and the text is all there without them | [design](../design/markdown-export.md), 12.5.6.5, 12.6 |
 | An `/MCR` whose `/Stm` does not name a content stream | `StructureWarning::ContentStreamNotAStream { element, stream }` | a stream is always indirect (7.3.8), so the value names nothing that could hold a sequence; read as though `/Stm` were absent rather than keyed on an object with no content, which would make the sequence findable nowhere | 14.7.4.2 |
 | An `/MCR` carrying `/StmOwn` without the `/Stm` it qualifies | `StructureWarning::StreamOwnerWithoutStream { element, owner }` | Table 324 permits the owner only beside a stream; an owner alone names the owner of a stream nobody named, so it is dropped | 14.7.4.2 |
 | An `/MCR` with no `/Stm` whose `/MCID` is in no page-stream sequence but in exactly one other stream on the page | `StructureWarning::ContentStreamAssumed { page, mcid }` | a producer that tags content inside a form and omits `/Stm` writes something 14.7.4.2 does not define; where one reading exists it is taken and named, and where two streams share the identifier it is refused, because that is the collision `/Stm` exists to resolve | 14.7.4.2 |
@@ -4473,7 +4475,12 @@ on both readings, with one that is round nothing and one that goes nowhere named
 (`links_mark_exactly_their_characters`); what an element claims is held against
 where its annotation is, and one link against another over it, a `/Rect` its
 quadrilaterals leave and a picture
-(`a_link_is_an_element_s_or_else_what_it_is_over`).
+(`a_link_is_an_element_s_or_else_what_it_is_over`); and a page of more
+quadrilaterals than are read is named
+(`a_page_s_links_are_read_over_so_many_quadrilaterals`), as is one whose links go
+to a place that takes too much to say for each part of a text, which have it as
+often as there is room for
+(`where_a_link_goes_is_said_as_often_as_there_is_room_for`).
 
 Every one of these documents is written as Markdown too, and that is read again,
 by `to_html` and `tinker_pdf_xml::html::parse`, to the blocks of its export:
@@ -4497,13 +4504,17 @@ their Markdown (`no_chunk_boundary_splits_a_sentence`); each has as many as
 there is room for, and only one alone has more and says so
 (`every_chunk_is_within_the_budget_but_a_lone_long_sentence`); a table is cut
 between rows, with its head (`a_table_is_cut_between_rows_that_no_cell_spans`);
-the characters of the document's pages whose middle is in a chunk's boxes are
-its text, on its pages, where another's are on the same line
+a link goes on after a cut where there is room to say where it goes, and not in
+a budget of one less
+(`a_link_goes_on_after_a_cut_where_there_is_room_to_say_it`); the characters of
+the document's pages whose middle is in a chunk's boxes are its text, on its
+pages, where another's are on the same line
 (`provenance_boxes_cover_exactly_the_chunk_s_characters`); a reader of JSON
 written in the test has every key and value of them back
 (`the_chunks_are_well_formed_json`); exports built at random are cut so for each
 of several budgets (`any_export_is_cut_between_its_sentences`); and what is
-written stays a few times what is cut, for a long head over many rows too
+written stays a few times what is cut, for a long head over many rows and a long
+URI under many sentences too
 (`chunks_have_no_more_than_the_export_a_few_times_over`). `hostile_input.rs`
 holds the first page of each damaged document to both, its Markdown read back
 and its chunks whole, by its structure tree and without it. So is every document

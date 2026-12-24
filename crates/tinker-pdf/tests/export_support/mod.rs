@@ -9,7 +9,8 @@
 use std::collections::BTreeSet;
 
 use tinker_pdf::export::{
-    Chunk, ChunkOptions, Chunks, ExportCell, ExportImage, Inline, LinkTarget, CHUNK_FORMAT_VERSION,
+    Chunk, ChunkOptions, Chunks, ExportCell, ExportImage, Inline, LinkTarget, Provenance,
+    CHUNK_FORMAT_VERSION,
 };
 use tinker_pdf::{markdown, Export, ExportBlock, Quad};
 use tinker_pdf_content::sentence_boundaries;
@@ -58,9 +59,16 @@ impl std::fmt::Debug for Run {
         let emphasis = if *emphasis { " emphasised" } else { "" };
         write!(out, "{:?}{strong}{emphasis}", self.says)?;
         match link {
-            Some(link) => write!(out, " to {link:?}"),
+            Some(link) => write!(out, " to {:?}", link.to),
             None => Ok(()),
         }
+    }
+}
+
+impl Run {
+    /// Whether it says nothing but white space.
+    fn is_white(&self) -> bool {
+        matches!(&self.says, Says::Text(text) if text.chars().all(char::is_whitespace))
     }
 }
 
@@ -78,10 +86,31 @@ struct Marks {
     strong: bool,
     emphasis: bool,
     /// Where the link goes that it is in.
-    link: Option<String>,
+    link: Option<Goes>,
+}
+
+/// Where a link goes: nowhere else than another that goes to the same place.
+#[derive(Clone, Debug)]
+struct Goes {
+    to: String,
+    /// What the link is known by among all those of what is read.
+    own: usize,
+    /// How many characters Markdown says it in, where an export has the link.
+    takes: usize,
+}
+
+impl PartialEq for Goes {
+    fn eq(&self, other: &Goes) -> bool {
+        self.to == other.to
+    }
 }
 
 impl Marks {
+    /// What the link is known by that this is of.
+    fn own(&self) -> Option<usize> {
+        self.link.as_ref().map(|link| link.own)
+    }
+
     /// What this has and `other` has too.
     fn shared(&self, other: &Marks) -> Marks {
         Marks {
@@ -122,7 +151,8 @@ impl Line {
     }
 
     fn push(&mut self, says: Says, marks: Marks) {
-        let last = self.runs.last_mut().filter(|last| last.marks == marks);
+        let alike = |last: &Marks| *last == marks && last.own() == marks.own();
+        let last = self.runs.last_mut().filter(|last| alike(&last.marks));
         match (last.map(|last| &mut last.says), &says) {
             (Some(Says::Text(last)), Says::Text(more)) => last.push_str(more),
             _ => self.runs.push(Run { says, marks }),
@@ -254,8 +284,13 @@ fn say(content: &[Inline], marks: &Marks, line: &mut Line) {
                 say(content, &inside, line);
             }
             Inline::Link { target, content } => {
+                let own = || Goes {
+                    to: goes(target),
+                    own: std::ptr::from_ref(target).addr(),
+                    takes: takes(target),
+                };
                 let inside = Marks {
-                    link: marks.link.clone().or_else(|| Some(goes(target))),
+                    link: marks.link.clone().or_else(|| Some(own())),
                     ..marks.clone()
                 };
                 say(content, &inside, line);
@@ -320,6 +355,22 @@ fn goes(target: &LinkTarget) -> String {
         },
         other => panic!("{other:?} is nowhere this reads"),
     }
+}
+
+/// How many characters a link of Markdown has between its parentheses that goes to
+/// `target`.
+fn takes(target: &LinkTarget) -> usize {
+    let link = Inline::Link {
+        target: target.clone(),
+        content: vec![Inline::Text("a".into())],
+    };
+    let blocks = vec![ExportBlock::Paragraph {
+        content: vec![link],
+        provenance: Provenance::default(),
+    }];
+    let warnings = Vec::new();
+    let written = Export { blocks, warnings }.markdown();
+    written.chars().count() - "[a]()\n".len()
 }
 
 /// `uri` with each `%` and its two digits as the byte they are.
@@ -468,7 +519,11 @@ fn spoken(document: &Document, at: usize, marks: &Marks, line: &mut Line) {
     match element.name.as_str() {
         "strong" => inside.strong = true,
         "em" => inside.emphasis = true,
-        "a" => inside.link = Some(decoded(says("href"))),
+        "a" => {
+            let to = decoded(says("href"));
+            let (own, takes) = (at, 0);
+            inside.link = Some(Goes { to, own, takes });
+        }
         "img" => {
             let image = Says::Image(says("src").to_string(), says("alt").to_string());
             return line.add(image, marks);
@@ -625,21 +680,29 @@ fn sections(export: &Export) -> Vec<(Vec<String>, String)> {
 ///
 /// They say one after another what the export does under each of its headings, to the
 /// character and its marks, but for the white space where they are cut, which is between
-/// two sentences of it, and the head of a table that one goes on with, said again; each
-/// has the headings it is under; each has no more characters than there is room for, or is
-/// one sentence or one table and says that it has more; and as JSON they are the same.
+/// two sentences of it, the head of a table that one goes on with, said again, and a link
+/// that one goes on with, which is none there where saying it takes more than half of the
+/// budget; each has the headings it is under; each has no more characters than there is
+/// room for, or is one sentence or one table and says that it has more; and as JSON they
+/// are the same.
 #[track_caller]
 pub fn cut_well(export: &Export, budget: usize) -> Chunks {
     let chunks = export.chunks(&ChunkOptions { budget });
+    let whole = parts(&of_export(export));
+    // What of that the chunks are to say, and what they do.
+    let mut wanted: Vec<Run> = Vec::new();
     let mut got: Vec<Run> = Vec::new();
     // An item with nothing in it may be a chunk, and says nothing.
-    let says_some = |chunk: &&Chunk| !texts(&of_markdown(&chunk.text)).is_empty();
-    let mut left = chunks.chunks.iter().filter(says_some);
+    let read = chunks.chunks.iter();
+    let read = read.map(|chunk| (chunk, of_markdown(&chunk.text)));
+    let mut left = read
+        .filter(|(_, blocks)| !texts(blocks).is_empty())
+        .peekable();
     for (path, said) in sections(export) {
         let ends = sentence_boundaries(&said);
-        let mut at = 0;
-        while at < said.len() || said.is_empty() {
-            let chunk = left
+        let mut at = said.len() - said.trim_start_matches(is_white).len();
+        loop {
+            let (chunk, mut blocks) = left
                 .next()
                 .unwrap_or_else(|| panic!("no chunk has {:?}", &said[at..]));
             for (named, text) in chunk.headings.iter().zip(&path) {
@@ -648,9 +711,10 @@ pub fn cut_well(export: &Export, budget: usize) -> Chunks {
             }
             assert_eq!(chunk.headings.len(), path.len(), "{chunk:#?}");
 
-            let mut blocks = of_markdown(&chunk.text);
-            let says =
-                |blocks: &[Block]| joined(texts(blocks).iter().map(|(_, text)| text.as_str()));
+            let says = |blocks: &[Block]| {
+                let said = joined(texts(blocks).iter().map(|(_, text)| text.as_str()));
+                said.trim_start_matches(is_white).to_string()
+            };
             let mut own = says(&blocks);
             if !said[at..].starts_with(&own) {
                 // The head of the table that it goes on with: the rows before the first
@@ -671,7 +735,20 @@ pub fn cut_well(export: &Export, budget: usize) -> Chunks {
                 "{own:?} is not what comes next in {:?}",
                 &said[at..]
             );
-            got.extend(parts(&blocks));
+            let runs = parts(&blocks);
+            let from = got.len().min(whole.len());
+            let to = whole.len().min(from + runs.len());
+            let mut next = whole[from..to].to_vec();
+            // The link that is round what stands before the cut may go on after it.
+            let before = whole[..from].iter().rfind(|run| !run.is_white());
+            let link = before.and_then(|run| run.marks.link.as_ref());
+            if let Some(link) = link.filter(|link| link.takes > budget / 2) {
+                let on = |run: &&mut Run| run.is_white() || run.marks.own() == Some(link.own);
+                let on = next.iter_mut().take_while(on);
+                on.for_each(|run| run.marks.link = None);
+            }
+            wanted.append(&mut next);
+            got.extend(runs);
             let rest = said[at + own.len()..].trim_start_matches(is_white);
             at = said.len() - rest.len();
             let cut = ends.binary_search(&at).is_ok() || said.is_empty();
@@ -689,18 +766,20 @@ pub fn cut_well(export: &Export, budget: usize) -> Chunks {
                 !chunk.oversize || one || table,
                 "{own:?} has several sentences"
             );
-            if said.is_empty() {
+            // What says nothing may come last, and what has a heading first is of the next.
+            let on = left.peek().map(|(_, blocks)| texts(blocks));
+            if at == said.len() && on.is_none_or(|texts| texts[0].0.is_some()) {
                 break;
             }
         }
     }
     assert_eq!(left.next(), None, "there is nothing more to say");
-    let whole = parts(&of_export(export));
-    let at = (0..whole.len().max(got.len())).find(|at| whole.get(*at) != got.get(*at));
+    wanted.extend_from_slice(&whole[wanted.len()..]);
+    let at = (0..wanted.len().max(got.len())).find(|at| wanted.get(*at) != got.get(*at));
     if let Some(at) = at {
         let from = at.saturating_sub(9);
         let around = |runs: &[Run]| runs[from.min(runs.len())..runs.len().min(at + 9)].to_vec();
-        panic!("{:#?}\nis cut as\n{:#?}", around(&whole), around(&got));
+        panic!("{:#?}\nis cut as\n{:#?}", around(&wanted), around(&got));
     }
     assert_eq!(Json::of(&chunks.to_json()), as_json(&chunks));
     chunks

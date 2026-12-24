@@ -6,11 +6,12 @@
 //! of the structure tree holds beside a text, by an `/OBJR` (14.7.4.3), is that
 //! element's: what the element claims is the link's and nothing else is.
 
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 
 use tinker_pdf_content::Quad;
 use tinker_pdf_cos::dest::{each_link, link_areas};
-use tinker_pdf_cos::{decode_text_string, Action, Destination, ObjRef, Object, Resolver};
+use tinker_pdf_cos::{decode_text_string, Action, Destination, Dict, ObjRef, Object, Resolver};
 
 use super::{ExportWarning, LinkTarget};
 use crate::annotations::MAX_ANNOTS;
@@ -19,15 +20,24 @@ use crate::resources::Operation;
 use crate::structure::{StructElement, StructKid};
 use crate::{annots, Page};
 
-/// The most areas that the links of a page are read over: one that has more
-/// quadrilaterals than are left of them is live over its `/Rect`, as one whose
-/// quadrilaterals no reader can use is.
+/// The most quadrilaterals that are read for the links of a page, those that no reader
+/// can use among them.
 const MAX_AREAS: usize = 1 << 16;
 
 /// How many times it is asked, for all that a page draws, whether an area holds it.
 /// Links lie beside one another, so a character asks a few times; only a page whose
 /// links are heaped on one another comes near it.
 const MAX_ASKED: usize = 1 << 26;
+
+/// The most bytes that are copied of where links go, as a document states them, past the
+/// first [`FREE`] of each copy. A file states a place once, for all the links that go
+/// there and for all the parts of a text that each of those is round, and a copy for each
+/// would turn a file of kilobytes into gigabytes.
+const MAX_COPIED: usize = 64 << 20;
+
+/// What a copy of where a link goes has for nothing: more than most have, so that no
+/// document is out of room for the number of its links.
+const FREE: usize = 256;
 
 /// A link of a page that was read.
 #[derive(Clone, Copy, Debug)]
@@ -37,18 +47,27 @@ struct Link {
     index: usize,
     /// The annotation it is, where an element holds that beside a text.
     of_element: Option<ObjRef>,
-    /// Where it goes, in [`Links::targets`]; `None` where that is nowhere an export
+    /// Where it goes, in [`Links::places`]; `None` where that is nowhere an export
     /// can say.
     target: Option<u32>,
     /// Whether it is round anything the export has.
     held: bool,
 }
 
+/// A place that links go to.
+struct Place {
+    target: LinkTarget,
+    /// How many bytes the document states it in.
+    bytes: usize,
+    /// The page of the first link that goes there.
+    page: u32,
+}
+
 /// The links of the pages read.
 #[derive(Default)]
 pub(super) struct Links {
     /// Where they go, each place once, and the number each is known by.
-    targets: Vec<LinkTarget>,
+    places: Vec<Place>,
     numbers: BTreeMap<LinkTarget, u32>,
     links: Vec<Link>,
     /// The annotations that elements hold beside a text.
@@ -60,8 +79,10 @@ pub(super) struct Links {
     /// What the links of the page turned to are live over, but for those an element
     /// has.
     here: Here,
-    /// The pages not all of whose links were read.
-    past: BTreeSet<u32>,
+    /// How many bytes of [`MAX_COPIED`] were asked for.
+    copied: Cell<usize>,
+    /// The pages not all of whose links were read, or mark what they are round.
+    past: RefCell<BTreeSet<u32>>,
 }
 
 /// The areas that links of a page are live over, in the order of their feet.
@@ -105,11 +126,13 @@ impl Links {
         };
         let mut with: Option<(Resolver, Operation)> = None;
         let mut count = 0usize;
+        let points = doc.intern(b"QuadPoints");
+        let mut left = MAX_AREAS;
         each_link(doc, page.inner.reference, &mut |own, annotation, rect| {
             let index = count;
             count += 1;
             if index >= MAX_ANNOTS {
-                self.past.insert(number);
+                self.past.get_mut().insert(number);
                 return;
             }
             let (resolver, op) =
@@ -118,14 +141,28 @@ impl Links {
                 return;
             }
             let known = own.and_then(|own| self.read.get(&own).copied());
-            let target = known.unwrap_or_else(|| {
-                let action = resolver.link_target(annotation);
-                let target = action.and_then(|action| self.target(resolver, &action));
-                target.map(|target| self.number(target))
-            });
+            let Some(target) = known.or_else(|| self.follow(resolver, annotation)) else {
+                return;
+            };
             self.read.extend(own.map(|own| (own, target)));
-            let link = self.links.len();
             let of_element = own.filter(|own| self.claimed.contains(own));
+            let mut areas = Vec::new();
+            if of_element.is_none() {
+                // Links share them, and an annotation is on a page many times over, so
+                // they are counted before there is a copy of them.
+                let stated = match annotation.get(points) {
+                    Some(Object::Array(points)) => points.len(),
+                    Some(points) => doc.resolve(points).as_array().map_or(0, <[Object]>::len),
+                    None => 0,
+                };
+                let Some(rest) = left.checked_sub(stated / 8) else {
+                    self.past.get_mut().insert(number);
+                    return;
+                };
+                left = rest;
+                areas = link_areas(doc.as_ref(), annotation, rect, MAX_AREAS);
+            }
+            let link = self.links.len();
             self.links.push(Link {
                 page: number,
                 index,
@@ -133,14 +170,9 @@ impl Links {
                 target,
                 held: false,
             });
-            if of_element.is_some() {
-                return;
-            }
-            let areas = &mut self.here.areas;
-            let left = MAX_AREAS.saturating_sub(areas.len());
-            for corners in link_areas(doc.as_ref(), annotation, rect, left) {
+            for corners in areas {
                 let bounds = bounds_of(corners);
-                areas.push(Area {
+                self.here.areas.push(Area {
                     link,
                     corners,
                     bounds,
@@ -156,6 +188,39 @@ impl Links {
             reach = reach.max(area.reach);
             area.reach = reach;
         }
+    }
+
+    /// Where the link `annotation` of the page turned to goes: the number of that, or
+    /// nothing where it is nowhere an export can say. `None` where the link is not read,
+    /// [`MAX_COPIED`] being spent.
+    fn follow(&mut self, resolver: &Resolver, annotation: &Dict) -> Option<Option<u32>> {
+        let page = self.here.page;
+        if self.copied.get() > MAX_COPIED {
+            self.past.get_mut().insert(page);
+            return None;
+        }
+        let Some(action) = resolver.link_target(annotation) else {
+            return Some(None);
+        };
+        let bytes = length(&action);
+        if !self.copies(bytes, page) {
+            return None;
+        }
+        let target = self.target(resolver, &action);
+        Some(target.map(|target| self.number(target, bytes)))
+    }
+
+    /// Whether there is room for a copy of the `bytes` that state where a link goes, for
+    /// `page`, which is said to have links unread where there is not.
+    fn copies(&self, bytes: usize, page: u32) -> bool {
+        let cost = bytes.saturating_sub(FREE);
+        let copied = self.copied.get().saturating_add(cost);
+        self.copied.set(copied);
+        let within = cost == 0 || copied <= MAX_COPIED;
+        if !within {
+            self.past.borrow_mut().insert(page);
+        }
+        within
     }
 
     /// Where `action` goes, where that is a URI, a page of the document or another
@@ -206,23 +271,30 @@ impl Links {
         }
     }
 
-    /// The number that `target` is known by.
-    fn number(&mut self, target: LinkTarget) -> u32 {
-        let targets = &mut self.targets;
+    /// The number that `target` is known by, which the document states in `bytes`.
+    fn number(&mut self, target: LinkTarget, bytes: usize) -> u32 {
+        let (places, page) = (&mut self.places, self.here.page);
         let number = self.numbers.entry(target);
         *number.or_insert_with_key(|target| {
-            targets.push(target.clone());
-            u32::try_from(targets.len() - 1).unwrap_or(u32::MAX)
+            places.push(Place {
+                target: target.clone(),
+                bytes,
+                page,
+            });
+            u32::try_from(places.len() - 1).unwrap_or(u32::MAX)
         })
     }
 
-    /// Where the links go, by their numbers.
-    pub(super) fn targets(&self) -> &[LinkTarget] {
-        &self.targets
+    /// Where the links of the number `link` go, for one part of a text to say, which is on
+    /// `page`; `None` where there is no room for that ([`MAX_COPIED`]).
+    pub(super) fn goes(&self, link: u32, page: Option<u32>) -> Option<LinkTarget> {
+        let place = self.places.get(usize::try_from(link).ok()?)?;
+        let within = self.copies(place.bytes, page.unwrap_or(place.page));
+        within.then(|| place.target.clone())
     }
 
     /// Where the link goes that a character is of which the export has and which the
-    /// page turned to draws in the em box `quad`.
+    /// page turned to draws in the em box `quad`: the number of that ([`Links::goes`]).
     pub(super) fn round(&mut self, quad: &Quad) -> Option<u32> {
         let (x0, y0, x1, y1) = quad.bounds();
         let middle = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
@@ -252,7 +324,7 @@ impl Links {
                 break;
             }
             if *asked >= MAX_ASKED {
-                self.past.insert(*page);
+                self.past.get_mut().insert(*page);
                 break;
             }
             *asked += 1;
@@ -283,7 +355,8 @@ impl Links {
     /// What is wrong with the links of the pages that `read` says were read for
     /// good.
     pub(super) fn warnings(&self, read: impl Fn(u32) -> bool) -> Vec<ExportWarning> {
-        let past = self.past.iter().copied().filter(|page| read(*page));
+        let past = self.past.borrow();
+        let past = past.iter().copied().filter(|page| read(*page));
         let mut out: Vec<ExportWarning> = past
             .map(|page| ExportWarning::LinksUnread { page })
             .collect();
@@ -320,6 +393,21 @@ fn bounds_of(corners: [(f64, f64); 4]) -> (f64, f64, f64, f64) {
     corners.into_iter().fold(none, |(x0, y0, x1, y1), (x, y)| {
         (x0.min(x), y0.min(y), x1.max(x), y1.max(y))
     })
+}
+
+/// How many bytes of the document `action` has a copy of.
+fn length(action: &Action) -> usize {
+    let name = |to: &Destination| match to {
+        Destination::Named(name) | Destination::Uri(name) => name.len(),
+        Destination::Explicit { .. } => 0,
+    };
+    let of = |file: &Option<Vec<u8>>| file.as_ref().map_or(0, Vec::len);
+    match action {
+        Action::GoTo(to) => name(to),
+        Action::GoToR { file, dest } => of(file) + dest.as_ref().map_or(0, name),
+        Action::Launch { file } => of(file),
+        Action::Uri(said) | Action::Named(said) | Action::Other { subtype: said } => said.len(),
+    }
 }
 
 /// The URI `bytes` are, which 12.6.4.7 has in UTF-8: a byte that is no part of a
