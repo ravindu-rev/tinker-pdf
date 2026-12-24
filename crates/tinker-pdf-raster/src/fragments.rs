@@ -193,7 +193,7 @@ impl Fragments {
     ///
     /// Abutment is not overlap, and the difference is a rounding term: two
     /// strips meeting exactly contribute 128 and 128, which is 256 rather than
-    /// 255 because each was rounded up independently. [`SLACK`] is what
+    /// 255 because each was rounded up independently. `SLACK` is what
     /// separates that from an image genuinely drawn over another, which must
     /// end the run — adding it would show both pictures at once.
     ///

@@ -53,8 +53,8 @@ pub enum MediaType {
 ///
 /// A plain struct with no interior state, so the same context gives the same
 /// answer for every sheet in a book — which is what makes the cascade a
-/// function of the file and the [`crate::OpenBox`] rather than of the order the
-/// sheets happened to arrive in.
+/// function of the file and of the page it is laid out for rather than of the
+/// order the sheets happened to arrive in.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MediaContext {
     /// The page box's width in CSS pixels.

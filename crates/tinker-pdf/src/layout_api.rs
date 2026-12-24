@@ -217,9 +217,9 @@ macro_rules! elements {
                 self
             }
 
-            /// The name that this one has and no other: a [`Span::link`] to `#` and the
+            /// The name that this one has and no other: a [`Span::link`](crate::layout_api::Span::link) to `#` and the
             /// name goes to it, a style sheet has rules for it as `#` and the name, and
-            /// [`LaidHtml::elements`] tells where it is.
+            /// [`LaidHtml::elements`](crate::LaidHtml::elements) tells where it is.
             #[must_use]
             pub fn id(mut self, id: &str) -> $name {
                 self.element.head.set("id", id.to_owned());

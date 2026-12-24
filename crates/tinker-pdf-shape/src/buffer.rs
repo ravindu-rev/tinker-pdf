@@ -140,7 +140,7 @@ pub enum Insertion {
     /// by the width of the all the insertions", as a kashida's is.
     KashidaLike,
     /// Appended to a glyph and selected "with some other glyph" — a split
-    /// vowel's piece, which "do[es] not select with that glyph".
+    /// vowel's piece, which "do\[es\] not select with that glyph".
     SplitVowelLike,
 }
 

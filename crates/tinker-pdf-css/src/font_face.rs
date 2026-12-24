@@ -4,7 +4,7 @@
 //! # A descriptor is not a property
 //!
 //! Everything else this crate parses is a **property**: it has an initial
-//! value, it cascades, it inherits, and [`crate::property::apply`] folds it
+//! value, it cascades, it inherits, and [`crate::cascade::apply`] folds it
 //! into a [`crate::cascade::ComputedStyle`]. A descriptor does none of those
 //! things. `src` inside `@font-face` is not `src` on an element, `font-weight`
 //! there names *which faces this file is* rather than which weight an element

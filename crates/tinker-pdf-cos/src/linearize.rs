@@ -83,7 +83,7 @@
 //! object alone.
 //!
 //! It is only a breakage if the measuring happens first. Every object is
-//! serialised *and encrypted* in one pass, in [`Plan::build`], and the layout
+//! serialised *and encrypted* in one pass, in `Plan::build`, and the layout
 //! is computed from the lengths of the encrypted bytes. Nothing else changes
 //! and the no-patching property survives. The opposite order is the failure
 //! this arrangement exists to prevent: every offset after the first stream

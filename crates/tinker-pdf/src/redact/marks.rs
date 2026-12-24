@@ -115,7 +115,7 @@ impl Annotation {
     }
 }
 
-/// Applies the marks on page `page`: what each covers is redacted as [`apply_with`] does with
+/// Applies the marks on page `page`: what each covers is redacted as [`apply_with`](super::apply_with) does with
 /// `options`, what it says is to stand there then is drawn over it (12.5.6.23), and the mark is
 /// gone. A page that has none stays as it is. `None` where [`apply`](super::apply) is that.
 ///

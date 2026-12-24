@@ -16,7 +16,7 @@
 //! the exception, below: `/ICCBased` cannot carry them, and the alternate a
 //! `/DeviceN` needs is the profile evaluated.
 //!
-//! That distinction matters more than it looks: [`Profile::parse`] refuses a
+//! That distinction matters more than it looks: [`Profile::parse`](tinker_pdf_color::icc::Profile::parse) refuses a
 //! profile it cannot build a transform out of, and a perfectly ordinary CMYK
 //! press profile with no `A2B*` LUT is one of those. Embedding must not depend
 //! on transforming, so [`icc::data_space`] reads §7.2's header and stops.

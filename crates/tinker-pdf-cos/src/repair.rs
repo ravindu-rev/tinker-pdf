@@ -507,7 +507,7 @@ impl std::error::Error for RepairError {}
 
 impl CosDocument {
     /// This document repaired before it is worked on: its bytes opened again on the
-    /// last rung of the ladder ([`LadderLevel::Rescan`]), whatever their
+    /// last rung of the ladder ([`LadderLevel::Rescan`](crate::doc::LadderLevel::Rescan)), whatever their
     /// cross-reference says, with every object where the file has it.
     ///
     /// Every object is read, so that nothing is left to be repaired by a later read

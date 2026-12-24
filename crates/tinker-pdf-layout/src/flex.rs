@@ -201,7 +201,7 @@ const EPSILON: f64 = 0.001;
 ///   matrix proved it wrong twice: deleting the freeze changes nothing in an
 ///   ordinary arrangement, because a zero factor divides to a zero share and
 ///   step 4's loop clamps by the same minimum step 2's hypothetical size
-///   already encodes. What it *does* change is [`initial_free`], which step 3
+///   already encodes. What it *does* change is `initial_free`, which step 3
 ///   computes **once** out of the split as it then stood: a frozen item
 ///   contributes its hypothetical size and an unfrozen one contributes its base
 ///   size, and those differ exactly when a minimum bit. Step 4b then multiplies

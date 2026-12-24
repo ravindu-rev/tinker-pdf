@@ -17,7 +17,7 @@
 //!
 //! So the whole mesh is rasterized once, into two things:
 //!
-//! - **coverage**, from a single [`fill`] over one path holding every
+//! - **coverage**, from a single [`fill`](crate::fill::fill) over one path holding every
 //!   triangle, under the non-zero rule. The fill accumulates *signed* area, so
 //!   two triangles meeting along an edge contribute half a pixel each and the
 //!   pixel comes out whole. That is what removes the seam. [`draw_mesh`] also
@@ -112,7 +112,7 @@ pub struct MeshDraw<'a> {
     /// every function worth having.
     pub color: &'a dyn Fn(&[f64]) -> Color,
     /// Asked at each triangle and every sixteenth of its rows, which is the
-    /// same scanline-band granularity [`fill`] promises.
+    /// same scanline-band granularity [`fill`](crate::fill::fill) promises.
     pub stop: Option<&'a dyn Fn() -> bool>,
     /// Device pixels to one unit of the space the mesh is drawn from, along
     /// each axis: the render's scale. [`MAX_MESH_WORK`] is counted in that

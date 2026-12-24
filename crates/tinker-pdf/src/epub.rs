@@ -586,12 +586,10 @@ impl BookLayout {
 
 // ---- What one spine item became ---------------------------------------------
 
-/// Why a page is the neutral placeholder rather than the chapter it stands for.
-///
-/// **Every page carries one at this milestone**, which is the point: a page
-/// that draws nothing and says nothing is a book of blank paper reported as a
-/// success. [`SpineDefect::NotLaidOut`] is the one milestone 8 removes; the
-/// rest are what a book can be wrong about.
+/// Why a page is the neutral placeholder rather than the chapter it stands for:
+/// what the book is wrong about, or which of this build's bounds the chapter
+/// passed. A page that draws nothing and says nothing would be a blank one
+/// reported as a success.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum SpineDefect {

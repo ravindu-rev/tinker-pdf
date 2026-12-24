@@ -9,7 +9,7 @@
 //! reversible by them: if the consumers below never arrive, this module has no
 //! other justification and should go.
 //!
-//! Six rows of [`docs/ROADMAP.md`] each need a recording device, and each of
+//! Six rows of `docs/ROADMAP.md` each need a recording device, and each of
 //! them states the capability rather than the prerequisite:
 //!
 //! 1. **A retained page — a display list replayed at any scale.** The one row

@@ -40,7 +40,7 @@
 //!   produces a public-key-encrypted PDF, and the corpus has none.
 //!
 //! So a document this code opens is a document this code agrees with itself
-//! about. [`docs/features/encryption.md`] says so where a caller will see it.
+//! about. `docs/features/encryption.md` says so where a caller will see it.
 
 use std::sync::Arc;
 

@@ -21,7 +21,7 @@
 //! [`MAX_CSS_TOKENS`], [`MAX_CSS_RULES`], [`MAX_CSS_DECLARATIONS`] and
 //! [`MAX_SELECTOR_MATCHES`]. A stylesheet count is chosen by the file — an
 //! EPUB's manifest may name four thousand of them — so a per-sheet cap times a
-//! file-chosen sheet count is not a bound on anything. They live in [`Budget`],
+//! file-chosen sheet count is not a bound on anything. They live in [`Budget`](crate::Budget),
 //! which is threaded through parsing and through the cascade, so that the total
 //! is one object rather than a convention.
 //!

@@ -11,7 +11,7 @@
 //!
 //! So each of the nine is written below as its own named step, each one is the
 //! only place its rule is decided, and each has a fixture in
-//! [`crate::tests`] that fails when that step alone is broken. The numbering
+//! `crate::tests` that fails when that step alone is broken. The numbering
 //! here is §9.5.1's own:
 //!
 //! 1. a left float's left outer edge is not left of its containing block's
@@ -31,7 +31,7 @@
 //!    **not** rule 1 and **not** rule 3: it is the rule that sends the second
 //!    of two floats down a line, and the rule whose over-application sends a
 //!    *single* float wider than its container down a line it should not go
-//!    down — [`Fit::stacked`];
+//!    down — `Fit::stacked`;
 //! 8. a float is placed as high as possible — [`FloatContext::place`]'s
 //!    candidate scan, lowest first;
 //! 9. and then as far to the left (or right) as possible — [`Fit::extreme`].

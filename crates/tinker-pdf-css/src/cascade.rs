@@ -42,7 +42,7 @@
 //! The alternative — resolving an inherited property on demand by walking up
 //! until somebody specifies it — gives the **same answer** and is quadratic in
 //! tree depth, and giving the same answer is exactly why it is worth deciding
-//! here rather than discovering later. [`resolve_lazily`] is that
+//! here rather than discovering later. `resolve_lazily` is that
 //! implementation, written so `a_lazy_resolution_and_the_single_pass_agree` can
 //! compare the two; it is not the shipped route and its doc comment says so.
 

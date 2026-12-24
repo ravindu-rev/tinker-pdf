@@ -11,7 +11,7 @@
 //! and then ignored is the same failure with no pixels at all.
 //!
 //! So [`Property`] is not a string-keyed map. Adding a variant to it without
-//! adding an arm to [`apply`] and to [`Property::name`] **does not compile** —
+//! adding an arm to [`apply`](crate::cascade::apply) and to [`Property::name`] **does not compile** —
 //! `error[E0004]`, at the two `match`es below. That is gap 29's `const`-block
 //! device one level up, and it is the strongest rung available: a test can be
 //! forgotten and a `match` cannot.
@@ -1965,7 +1965,7 @@ pub enum FontFamily {
 
 /// A property this build implements, at a value it implements.
 ///
-/// **Every variant here has a consumer.** Two of them, in fact — [`apply`] and
+/// **Every variant here has a consumer.** Two of them, in fact — [`apply`](crate::cascade::apply) and
 /// [`Property::name`] — and both `match` exhaustively with no `_` arm, so
 /// adding a variant without adding both arms is `error[E0004]` rather than a
 /// property that is parsed and ignored.
@@ -2190,7 +2190,7 @@ pub enum Property {
 impl Property {
     /// The property's name, for a warning or a census to carry.
     ///
-    /// **The second exhaustive consumer.** It exists as well as [`apply`]
+    /// **The second exhaustive consumer.** It exists as well as [`apply`](crate::cascade::apply)
     /// because one `match` is one consequence: a variant added with an `apply`
     /// arm and no name would be applied and then anonymous everywhere it was
     /// reported. `tests/unimplemented_property_does_not_build.rs` injects both

@@ -25,7 +25,7 @@
 //! implementation note, and the parser's 4 096 is the leniency this build
 //! already extends, so it is the one a sniff in front of it must not undercut.)
 //! Past that, an image is told by its magic at offset zero, exactly as
-//! [`cbz::image_format`] tells a page, and a markup document by the name of its
+//! [`crate::cbz::image_format`] tells a page, and a markup document by the name of its
 //! root element once the prolog is skipped: the byte-order mark, white space,
 //! the XML declaration and any processing instruction, comments, and the
 //! document type declaration with its internal subset — in UTF-8, or in the
@@ -36,7 +36,7 @@
 //! scans is one that finds `<svg` inside a PDF's stream.
 //!
 //! A BMP is not sniffed. Its signature is two bytes, `BM`, which is also how a
-//! text file about a car starts, and [`cbz::image_format`] can afford it only
+//! text file about a car starts, and [`crate::cbz::image_format`] can afford it only
 //! because a comic's entries are already known to be pictures.
 //!
 //! # What each one becomes

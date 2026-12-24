@@ -1492,7 +1492,7 @@ pub enum NewFieldKind {
         value: Option<String>,
     },
     /// A signature field (12.7.4.5), merged with its one widget and not signed:
-    /// a place for [`SigningTarget::Field`](super::SigningTarget::Field) to sign.
+    /// a place for [`SigningTarget::Field`](crate::sign::SigningTarget::Field) to sign.
     Signature {
         /// The zero-based page the widget is drawn on.
         page: u32,

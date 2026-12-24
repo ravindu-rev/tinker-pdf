@@ -683,7 +683,7 @@ impl DocumentEditor {
     }
 
     /// Runs `edit`, one operation or several, over a document of which something may not
-    /// have arrived ([`CosDocument::open_streaming`]), and answers what it does; or, where
+    /// have arrived ([`CosDocument::open_source`]), and answers what it does; or, where
     /// it read something that had not, puts this editor back to its state before and
     /// answers what was missing.
     ///

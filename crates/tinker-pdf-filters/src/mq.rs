@@ -589,9 +589,9 @@ impl Drop for MqRun<'_, '_> {
 ///
 /// **It is pinned against published data itself**, on both sides: Annex H.2's
 /// 256 decisions encode to Annex H.2's thirty bytes
-/// ([`tests::annex_h2_re_encodes_to_the_published_bytes`]), and the decisions
+/// (`tests::annex_h2_re_encodes_to_the_published_bytes`), and the decisions
 /// T.800 prints in Tables J.22 and J.23 to J.10.4's nine
-/// ([`tests::tables_j22_and_j23_terminate_to_j10_4s_bytes`]). Without that, a
+/// (`tests::tables_j22_and_j23_terminate_to_j10_4s_bytes`). Without that, a
 /// round-trip would only prove the two halves of one misunderstanding agree.
 pub mod encoder {
     use super::QE;

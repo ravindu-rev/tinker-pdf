@@ -5883,7 +5883,7 @@ impl NewAssociatedFile {
 /// Which part of ISO 19005 a document is written under.
 ///
 /// The vocabulary is deliberately this crate's own and not the facade's
-/// [`tinker_pdf::Part`]. `tinker-pdf-cos` is a leaf and the validator lives in
+/// `tinker_pdf::Part`. `tinker-pdf-cos` is a leaf and the validator lives in
 /// the facade, so the two cannot share a type without an edge that ruling 8
 /// refuses. They are checked against each other in
 /// `crates/tinker-pdf/tests/pdfa_writer.rs`, which builds under this profile

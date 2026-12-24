@@ -86,7 +86,7 @@
 //! present and is not — a coordinate array holding something other than
 //! finite numbers or the wrong count of them, an `/RD` Table 177 forbids, a
 //! dash 8.4.3.6 refuses, an `/LE` name Table 176 does not list — declines the
-//! appearance ([`Malformed`]) rather than being read past, because what is
+//! appearance ([`entries::Malformed`]) rather than being read past, because what is
 //! drawn from what is left is a shape the producer never wrote.
 //!
 //! Every other subtype is declined. [`UNDETERMINED_SUBTYPES`] names those
