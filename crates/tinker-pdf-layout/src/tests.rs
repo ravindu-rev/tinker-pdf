@@ -8687,6 +8687,122 @@ fn a_max_width_clamps_a_column_containers_cross_size() {
     );
 }
 
+/// §9.4 step 8 and §9.2: a container is no lower than its `min-height`, so what is over
+/// is there to align its lines in where it is a row, and to share among its items or to
+/// put round them where it is a column.
+#[test]
+fn a_containers_least_height_is_there_for_its_items() {
+    let laid_out = |direction, wrap, state: &dyn Fn(&mut ComputedStyle)| {
+        let mut container = flex_container(direction, wrap);
+        container.min_height = min_px(100.0);
+        container.align_items = AlignItems::FlexStart;
+        container.align_content = AlignContent::FlexStart;
+        state(&mut container);
+        let mut first = flex_item("a", 0.0, 0.0, Size::Auto);
+        first.style = tinted(first.style);
+        let items = vec![first, flex_item("b", 0.0, 0.0, Size::Auto)];
+        let container = BoxNode::element(container, items);
+        let tree = BoxNode::element(block(), vec![container, para("z")]);
+        let laid = run(&tree, 200.0, 400.0);
+        assert!(laid.warnings.is_empty(), "{:?}", laid.warnings);
+        let [a, b, z] = ["a", "b", "z"].map(|line| placed(&laid, line).1);
+        assert_eq!(z, 100.0);
+        (a, b, laid.pages[0].boxes[0].height)
+    };
+    let row = |wrap, state: &dyn Fn(&mut ComputedStyle)| laid_out(FlexDirection::Row, wrap, state);
+    let one = FlexWrap::NoWrap;
+    assert_eq!(row(one, &|_| {}), (0.0, 0.0, 12.0));
+    let centred = |style: &mut ComputedStyle| style.align_items = AlignItems::Center;
+    assert_eq!(row(one, &centred), (44.0, 44.0, 12.0));
+    let stretched = |style: &mut ComputedStyle| style.align_items = AlignItems::Stretch;
+    assert_eq!(row(one, &stretched), (0.0, 0.0, 100.0));
+    let at_the_end = |style: &mut ComputedStyle| style.align_content = AlignContent::FlexEnd;
+    let narrow = |style: &mut ComputedStyle| {
+        at_the_end(style);
+        style.width = basis(10.0);
+    };
+    assert_eq!(row(FlexWrap::Wrap, &narrow), (76.0, 88.0, 12.0));
+
+    let column = |state: &dyn Fn(&mut ComputedStyle)| {
+        laid_out(FlexDirection::Column, FlexWrap::NoWrap, state)
+    };
+    assert_eq!(column(&|_| {}), (0.0, 12.0, 12.0));
+    let centred = |style: &mut ComputedStyle| style.justify_content = JustifyContent::Center;
+    assert_eq!(column(&centred), (38.0, 50.0, 12.0));
+
+    let mut grown = flex_container(FlexDirection::Column, FlexWrap::NoWrap);
+    grown.min_height = min_px(100.0);
+    let items = vec![
+        flex_item("a", 0.0, 0.0, Size::Auto),
+        flex_item("b", 1.0, 0.0, Size::Auto),
+        flex_item("c", 0.0, 0.0, Size::Auto),
+    ];
+    let laid = run(&BoxNode::element(grown, items), 200.0, 400.0);
+    assert_eq!(placed(&laid, "c").1, 88.0);
+}
+
+/// §9.2 and §9.3: `max-height` is the most a column container has for its items, which
+/// wrap at it where it says that they may, and give way to it where they can. What does
+/// not fit has the container as high as it needs, which is said.
+#[test]
+fn a_column_containers_greatest_height_is_what_its_items_have() {
+    let laid_out = |direction, wrap, least: Option<f64>| {
+        let mut container = flex_container(direction, wrap);
+        container.max_height = max_px(60.0);
+        let items = ["a", "b", "c"].map(|body| {
+            let mut item = para(body);
+            item.style.height = basis(30.0);
+            item.style.min_height = least.map_or(MinSize::Auto, min_px);
+            item
+        });
+        let container = BoxNode::element(container, items.to_vec());
+        let tree = BoxNode::element(block(), vec![para("T"), container, para("z")]);
+        run(&tree, 200.0, 400.0)
+    };
+    let tops = |laid: &Layout| ["a", "b", "c", "z"].map(|line| placed(laid, line).1);
+
+    let wrapped = laid_out(FlexDirection::Column, FlexWrap::Wrap, None);
+    assert_eq!(tops(&wrapped), [12.0, 42.0, 12.0, 72.0]);
+    assert!(wrapped.warnings.is_empty(), "{:?}", wrapped.warnings);
+    let given_way = laid_out(FlexDirection::Column, FlexWrap::NoWrap, None);
+    assert_eq!(tops(&given_way), [12.0, 32.0, 52.0, 72.0]);
+    assert!(given_way.warnings.is_empty(), "{:?}", given_way.warnings);
+    for (direction, expected) in [
+        (FlexDirection::Column, [12.0, 42.0, 72.0, 102.0]),
+        (FlexDirection::ColumnReverse, [72.0, 42.0, 12.0, 102.0]),
+    ] {
+        let laid = laid_out(direction, FlexWrap::NoWrap, Some(30.0));
+        assert_eq!(tops(&laid), expected, "{direction:?}");
+        assert_eq!(laid.warnings, [(Warning::MaxHeightAsAuto, 1)]);
+    }
+}
+
+/// CSS 2.2 §10.5: a percentage of a height that is not known is `auto`, on a flex
+/// container and a table's row as on any other box: it is not one of the width round it.
+#[test]
+fn a_percentage_height_is_none_of_the_width() {
+    for direction in [FlexDirection::Row, FlexDirection::Column] {
+        let mut container = flex_container(direction, FlexWrap::NoWrap);
+        container.height = Size::Length(LengthPercentage::Percent(100.0));
+        container.justify_content = JustifyContent::FlexEnd;
+        let mut item = flex_item("a", 0.0, 0.0, Size::Auto);
+        item.style = tinted(item.style);
+        let container = BoxNode::element(container, vec![item]);
+        let laid = run(
+            &BoxNode::element(block(), vec![container, para("z")]),
+            200.0,
+            400.0,
+        );
+        assert_eq!(laid.pages[0].boxes[0].height, 12.0, "{direction:?}");
+        assert_eq!(placed(&laid, "a").1, 0.0, "{direction:?}");
+        assert_eq!(placed(&laid, "z").1, 12.0, "{direction:?}");
+    }
+    let mut row = row_of(vec![cell_of("a")]);
+    row.style.height = Size::Length(LengthPercentage::Percent(100.0));
+    let tree = BoxNode::element(block(), vec![table_of(vec![row]), para("z")]);
+    assert_eq!(placed(&run(&tree, 200.0, 400.0), "z").1, 12.0);
+}
+
 // ---- `css-align-3` §8.1, the gap between flex items ------------------------
 
 /// A flex container with the two gaps stated.
@@ -8738,6 +8854,30 @@ fn a_column_containers_items_are_separated_by_the_row_gap() {
     // Twelve-point lines: the second item's baseline is twelve plus twenty of
     // gap below the first's.
     assert!(close(ys[1] - ys[0], 32.0), "{ys:?}");
+}
+
+/// A column container that states no height is as high as its items and the gaps between
+/// them, so none of them gives way to a gap, `column-reverse` has them in that height,
+/// and nothing is said to overflow.
+#[test]
+fn a_column_container_of_no_stated_height_holds_its_gaps() {
+    let tall = |body| {
+        let mut item = para(body);
+        item.style.height = basis(50.0);
+        item
+    };
+    for (direction, tops) in [
+        (FlexDirection::Column, [12.0, 82.0, 132.0]),
+        (FlexDirection::ColumnReverse, [82.0, 12.0, 132.0]),
+    ] {
+        let container = gapped(direction, FlexWrap::NoWrap, 0.0, 20.0);
+        let container = BoxNode::element(container, vec![tall("a"), tall("b")]);
+        let tree = BoxNode::element(block(), vec![para("T"), container, para("z")]);
+        let laid = run(&tree, 200.0, 400.0);
+        let found = ["a", "b", "z"].map(|line| placed(&laid, line).1);
+        assert_eq!(found, tops, "{direction:?}");
+        assert!(laid.warnings.is_empty(), "{:?}", laid.warnings);
+    }
 }
 
 /// §9.3 step 5: the gap is part of what a line has to **fit**, so it decides

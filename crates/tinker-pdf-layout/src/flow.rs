@@ -3843,9 +3843,7 @@ impl<M: Metrics> Builder<'_, M> {
         let mut heights = vec![0.0f64; grid.rows];
         for (grid_row, (group, row)) in rows_of.iter().enumerate() {
             if let Some(row_node) = tree.groups[*group].rows[*row].node {
-                if let Size::Length(length) = consume(&row_node.style).height {
-                    heights[grid_row] = resolve_length(length, content_width).max(0.0);
-                }
+                heights[grid_row] = definite_height(&consume(&row_node.style)).unwrap_or(0.0);
             }
         }
         for (at, slot) in grid.slots.iter().enumerate() {
@@ -4556,11 +4554,12 @@ impl<M: Metrics> Builder<'_, M> {
 
         // A column container's cross axis is the inline one, so its cross size
         // is the measure and is always definite; a row container's is the block
-        // one, and is definite only where the container states a height.
-        let stated_height = match style.height {
-            Size::Length(length) => Some(resolve_length(length, content_width).max(0.0)),
-            Size::Auto => None,
-        };
+        // one, and is definite only where the container states a height. What it
+        // states is held to its `min-height` and `max-height` (CSS 2.2 §10.7), as
+        // what its items come to is.
+        let least = crate::style::min_length(style.min_height, None);
+        let most = crate::style::max_length(style.max_height, None);
+        let stated_height = definite_height(style).map(|height| clamp_size(height, least, most));
         let (container_main_definite, container_cross_definite) = if row {
             (Some(content_width), stated_height)
         } else {
@@ -4813,9 +4812,16 @@ impl<M: Metrics> Builder<'_, M> {
         let sizes: Vec<flex::Item> = placement.iter().map(|at| items[*at].sizes).collect();
         // An indefinite main size has no free space in it: §9.7 against a
         // container sized to its own content distributes nothing, which is what
-        // using the sum of the hypothetical sizes as the measure produces.
-        let total_hypothetical: f64 = sizes.iter().map(flex::Item::outer_hypothetical).sum();
-        let available_main = container_main_definite.unwrap_or(total_hypothetical);
+        // using the sum of the hypothetical sizes as the measure produces, with the
+        // gaps between them, which are no room to give way to. Its `min-height`
+        // makes some, and its `max-height` leaves less.
+        let own_main = sizes
+            .iter()
+            .map(flex::Item::outer_hypothetical)
+            .sum::<f64>()
+            + gaps_between(sizes.len(), main_gap);
+        let mut available_main =
+            container_main_definite.unwrap_or_else(|| clamp_size(own_main, least, most));
         let ranges = flex::lines(&sizes, available_main, wrap, main_gap);
         let mut used_main = vec![0.0f64; sizes.len()];
         for &(from, to) in &ranges {
@@ -4828,6 +4834,21 @@ impl<M: Metrics> Builder<'_, M> {
             {
                 used_main[from + offset] = size;
             }
+        }
+        // How long each line comes to. One that is longer than a `max-height` has the
+        // container as high as it is, as any box that its content does not fit
+        // ([`Builder::fill_height`]).
+        let used: Vec<f64> = ranges
+            .iter()
+            .map(|&(from, to)| {
+                (from..to)
+                    .map(|position| used_main[position] + sizes[position].extra)
+                    .sum::<f64>()
+                    + gaps_between(to - from, main_gap)
+            })
+            .collect();
+        if container_main_definite.is_none() {
+            available_main = used.iter().copied().fold(available_main, f64::max);
         }
         // Position in `placement` for each item, so the two loops below can
         // walk the same items in their two different orders.
@@ -4890,9 +4911,11 @@ impl<M: Metrics> Builder<'_, M> {
             // definite cross size gives its line that size, whatever the items
             // came to. A build without it makes `align-items: center` in a
             // `height: 300px` container centre nothing, because the line is
-            // exactly as tall as its tallest item.
+            // exactly as tall as its tallest item. One with a `min-height` alone
+            // gives it no less than that.
             let cross = match (single, container_cross_definite) {
                 (true, Some(definite)) => definite,
+                (true, None) => clamp_size(content, least, None),
                 _ => content,
             };
             line_cross.push(cross);
@@ -4900,9 +4923,9 @@ impl<M: Metrics> Builder<'_, M> {
         }
 
         // §8.4: the lines in the cross axis. `free` is zero unless the
-        // container's cross size is definite, which is §8.4's *"has no effect
-        // on a single-line flex container"* arriving as arithmetic rather than
-        // as a special case.
+        // container's cross size is definite or its `min-height` more than they
+        // come to, which is §8.4's *"has no effect on a single-line flex
+        // container"* arriving as arithmetic rather than as a special case.
         let lines_total: f64 =
             line_cross.iter().sum::<f64>() + gaps_between(ranges.len(), cross_gap);
         if let Some(measured) = &mut self.measured {
@@ -4920,7 +4943,8 @@ impl<M: Metrics> Builder<'_, M> {
                     },
             );
         }
-        let container_cross = container_cross_definite.unwrap_or(lines_total);
+        let container_cross =
+            container_cross_definite.unwrap_or_else(|| clamp_size(lines_total, least, None));
         let (lead, gap, extra) = flex::align_content(
             style.align_content,
             container_cross - lines_total,
@@ -4980,13 +5004,10 @@ impl<M: Metrics> Builder<'_, M> {
         let mut line_top = vec![0.0f64; ranges.len()];
         let mut logical = lead;
         for (line, &(from, to)) in ranges.iter().enumerate() {
-            let used: f64 = (from..to)
-                .map(|position| used_main[position] + sizes[position].extra)
-                .sum::<f64>()
-                + gaps_between(to - from, main_gap);
             // §9 has no `overflow` in it: a line whose items do not fit is
             // drawn where they were put. Saying so is the difference between a
             // known gap and a figure that quietly runs off the page.
+            let used = used[line];
             if used > available_main + EPSILON {
                 self.warn(Warning::ContentOverflowedPage);
             }

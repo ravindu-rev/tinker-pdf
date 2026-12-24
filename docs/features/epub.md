@@ -186,6 +186,13 @@ to, so its margins have what those leave. What is left on a line of flex items i
 the `auto` margins' of the items, in equal parts, before `justify-content` or
 `align-self` has any of it (`css-flexbox-1` §8.1).
 
+**A flex container is held to its `min-height` and `max-height`** (§9.2 and §9.4). A
+row's one line is no lower than the first, and its items are aligned in that; a
+column's items share what the first leaves over, or stand in it as `justify-content`
+says, and wrap at the second or give way to it where they can. One that states no
+height is as high as its items and the gaps between them, and a percentage of a height
+that nothing states is no height (CSS 2.2 §10.5).
+
 **A `<br>` is a forced line break** — HTML §15.3.4's `br { display-outside:
 newline; }`, from the XML reader's tree and HTML's parser's alike.
 `epub::read` lays it out as the line feed CSS 2.1's own sample sheet made it
