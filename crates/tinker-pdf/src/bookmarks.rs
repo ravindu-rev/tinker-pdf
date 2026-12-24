@@ -36,6 +36,7 @@ use tinker_pdf_cos::{limits, outline, Dict, Name, Object};
 
 use crate::{Destination, Document, OutlineEntry, OutlineItem, Target};
 
+pub(crate) use forms::percent_decoded;
 pub use forms::{export, import, ImportDefect, ImportError, OutlineFormat, OUTLINE_FORMAT_VERSION};
 pub use headings::{generate, GenerateOptions, Generated, Heading, HeadingSource};
 

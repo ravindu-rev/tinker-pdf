@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use tinker_pdf::three_d::scene::Budget;
 use tinker_pdf::three_d::ArtworkRendering;
-use tinker_pdf::{Document, RenderOptions, RenderWarning, ShreddedSource, SliceSource};
+use tinker_pdf::{Action, Document, RenderOptions, RenderWarning, ShreddedSource, SliceSource};
 
 /// The run `fuzz/fuzz_targets/content_text.rs` makes of an input.
 #[path = "../../../fuzz/src/content_text.rs"]
@@ -317,6 +317,11 @@ fn exercise(bytes: Vec<u8>) {
         let _ = signature.covers_whole_file();
         let _ = signature.validation_key();
     }
+    // The renditions that the document has by name, as deep in one another as the
+    // file has them.
+    for named in doc.renditions() {
+        let _ = named.rendition.choose(&mut |_| true);
+    }
     // The security store's arrays and `/VRI` are shaped by the file.
     if let Some(store) = doc.security_store() {
         let _ = store.entries.len();
@@ -352,6 +357,19 @@ fn exercise(bytes: Vec<u8>) {
         let _ = page.viewport_at(1.0, 1.0);
         for annotation in page.annotations() {
             let _ = annotation.reference.and_then(|r| doc.measured(r));
+        }
+        // 13.2: what the page's annotations have for a host to play, each by itself
+        // too, and the renditions that their actions name, with the medium of each that
+        // a host is to play that can play them all.
+        for media in page.media() {
+            let _ = media.annotation.and_then(|r| doc.media(r));
+            for action in media.annotation.map_or(Vec::new(), |r| doc.actions_of(r)) {
+                let Action::Rendition(action) = action else {
+                    continue;
+                };
+                let rendition = action.rendition.and_then(|of| doc.rendition(&of));
+                let _ = rendition.is_some_and(|of| of.choose(&mut |_| true).is_some());
+            }
         }
         // 13.6: what the page's 3D annotations show, and their artwork decoded
         // within a budget that a small file does not need.

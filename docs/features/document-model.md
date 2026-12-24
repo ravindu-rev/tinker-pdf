@@ -263,6 +263,9 @@ what its table lists (`every_action_type_reads_into_its_arm`), in the types that
   names put into the form by `import_data` ([forms](forms.md));
 - `JavaScript` has a script, read within the bounds of the form's ([forms](forms.md)).
 
+What a rendition action plays is read by `Document::rendition`
+([editing](editing.md), "Multimedia").
+
 An entry that is not there, or is not what its table has it be, is the default the table
 states, and `None` where it states none. An action of another type is `Action::Other` with
 its `/S`, which `Action::subtype` gives for any. So is one that cannot be performed as it
@@ -718,7 +721,8 @@ the file orders the corners), `Caret` (180), `Stamp` (181), `Ink` (182:
 32000-2 lets stand in for its points, a list of `PathSegment`s; `Popup` (183),
 `FileAttachment` (184: `/FS`
 as a `FileSpec` — `/UF` before `/F`, `/Desc`, the embedded stream), `Sound`
-(185), `Movie` (186), `Screen` (187), `Widget` (188), `PrinterMark`,
+(185), `Movie` (186), `Screen` (187, whose title and actions are
+`Page::media()`'s, [editing](editing.md)), `Widget` (188), `PrinterMark`,
 `TrapNet`, `Watermark` (190), `Redact` (191), `ThreeD` (13.6.2), and ISO
 32000-2's `Projection` and `RichMedia`. What is referenced rather than read —
 a sound, a movie, 3D artwork (`Page::artworks()` reads it,

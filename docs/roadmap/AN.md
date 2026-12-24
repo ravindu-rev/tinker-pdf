@@ -73,9 +73,8 @@ rows. Form JavaScript has its own tier, next.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-12.1 | build | Screen annotations, rendition actions and media clips with their permissions parsed into a typed model for a host. | `crates/tinker-pdf/src/media.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/media.rs` (new), `docs/features/editing.md` | `media.rs` (new) `renditions_and_clips_parse`: fixtures parse to the model; clip data extracts byte-equal. | — |
-| AN-12.2 | build | Sound annotations and objects decoded to PCM from raw, signed, µ-law and A-law samples at their rate, size and channel count. | `crates/tinker-pdf/src/media.rs` (new), `crates/tinker-pdf/tests/media.rs` (new) | `sounds_decode_by_the_codec_formulas`: each encoding's samples equal the codec formulas computed in the test. | AN-12.1 |
-| AN-12.3 | build | Movie annotations and 2.0 RichMedia assets, configurations and instances extracted. | `crates/tinker-pdf/src/media.rs` (new), `crates/tinker-pdf/tests/media.rs` (new) | `movies_and_rich_media_extract`: every asset extracts byte-equal; configurations read as written. | AN-12.1 |
+| AN-12.2 | build | Sound annotations and objects decoded to PCM from raw, signed, µ-law and A-law samples at their rate, size and channel count. | `crates/tinker-pdf/src/media.rs`, `crates/tinker-pdf/tests/media.rs` | `sounds_decode_by_the_codec_formulas`: each encoding's samples equal the codec formulas computed in the test. | — |
+| AN-12.3 | build | Movie annotations and 2.0 RichMedia assets, configurations and instances extracted. | `crates/tinker-pdf/src/media.rs`, `crates/tinker-pdf/tests/media.rs` | `movies_and_rich_media_extract`: every asset extracts byte-equal; configurations read as written. | — |
 | AN-12.4 | build | `tpdf media list` and `extract`. | `tools/tpdf/src/main.rs` | CLI tests list and extract every media fixture's assets byte-equal. | AN-12.2, AN-12.3 |
 
 ## AN-15 — An interactive form-filling session

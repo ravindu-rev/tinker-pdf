@@ -106,6 +106,13 @@ fuzz_target!(|data: &[u8]| {
             }
         }
     }
+    // 13.2's media: what the page's annotations have for a host to play, and the
+    // renditions the document names, copied within a budget of the listing's, as
+    // deep in one another as the input has them.
+    let _ = page.media();
+    for named in doc.renditions() {
+        let _ = named.rendition.choose(&mut |_| true);
+    }
     // 13.6's 3D annotations: the views of their artwork, copied within a budget
     // of the listing's, and the artwork itself, which the `u3d` target has for
     // its own.

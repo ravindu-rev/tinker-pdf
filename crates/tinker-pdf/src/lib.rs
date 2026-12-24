@@ -100,6 +100,7 @@ mod matching;
 pub mod math;
 pub mod mdp;
 pub mod measure;
+pub mod media;
 mod merge;
 mod minify;
 mod nested;

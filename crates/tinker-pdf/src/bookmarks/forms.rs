@@ -326,7 +326,7 @@ fn percent_encoded(name: &[u8]) -> String {
 /// The bytes that `text` is of: a `%` and two digits is one, and every other
 /// character those of its UTF-8. `None` for a `%` without the two, and for no
 /// bytes.
-fn percent_decoded(text: &str) -> Option<Vec<u8>> {
+pub(crate) fn percent_decoded(text: &str) -> Option<Vec<u8>> {
     let mut parts = text.split('%');
     let mut name = parts.next()?.as_bytes().to_vec();
     for part in parts {

@@ -2879,6 +2879,43 @@ how opaque they are, where they stand and in which mode they are drawn, the firs
 two for all that hangs from them too. `Scene::posed` gives the places in the world
 the nodes then have.
 
+**Multimedia** (13.2). Nothing here plays, opens or fetches anything: the engine reads
+what a document has for its host to play, and how it asks for that to be played.
+`Page::media()` has the annotations of a page that media play on, and
+`Document::media(reference)` one of them, each a `media::MediaAnnotation` with its
+rectangle and what it has. A screen annotation (12.5.6.18) has a title and the actions
+that each thing that happens at it sets off, those of its `/A` and then those of its
+`/AA` in the order of Table 194 (`a_screen_says_what_its_events_set_off`). A rendition
+action names the rendition it plays, which `Document::rendition` reads, and
+`Document::renditions()` has those that the document has by name for its scripts.
+
+A `Rendition` is a medium or a choice of several, with its name and the `Criteria` that
+its host has to meet (13.2.3). `Rendition::choose` asks the host of one after another
+whether it can play it, of a choice before the renditions in it, and answers with the
+first medium that it can (`the_first_medium_that_can_be_played_is_chosen`). A medium is
+a clip, with how it is played, its `PlayParameters`, and where, its `ScreenParameters`.
+A clip is its `ClipData`, with the sections that cut a part out of them where it has
+any: a file or a form XObject; its MIME type; what is said in its place, in several
+languages; the players that may play it, which `MediaRendition::admits` judges by the
+algorithm of 13.2.7.2 (`players_are_admitted_by_the_algorithm`); and when a host may
+write it into a file of its own, which `TemporaryFiles::allowed` answers by the
+permissions of the document. The bytes of a file that is in the document are
+`Document::embedded_file_data`'s, as they were embedded
+(`renditions_and_clips_parse`). One that is not is a path or a URL, for the host to
+find or to leave.
+
+What an `/MH` asks has to be honoured, and what a `/BE` asks is honoured as well as can
+be (13.2.2). An `Asked` value says which of the two it is, an entry of `/MH` before one
+of `/BE`, and what neither states is its table's default
+(`what_is_not_stated_is_its_tables_default`). `Rendition::non_viable` says why a
+rendition is not to be played whatever its host has: an `/MH` that asks something no
+table has, a kind there is not, a clip that comes to no data, permissions that are not
+known. What such a rendition states is read all the same
+(`what_has_to_be_honoured_has_to_be_known`). A listing, and a rendition by itself,
+copies at most `MAX_ANNOTATION_BYTES`, follows renditions and clips in one another as
+deep as `MAX_RESOLVE_DEPTH` and none into itself, and marks what it cut `incomplete`
+(`what_leads_back_is_cut_and_what_is_copied_is_bounded`).
+
 **A font's text** (9.10.3). `add_to_unicode(font, texts)` has a font state the
 text of codes it states none of. The font is given a `/ToUnicode` CMap of its
 own, since another may name the one it had, in the codespace of its encoding;
@@ -4681,6 +4718,15 @@ Playing, Units, Unit, ArtworkRendering, MAX_ARTWORK_BYTES}` are on the facade, w
 `Page::artworks()` and `Document::artwork()`, and what an artwork holds is
 `three_d::scene`.
 
+`media::{MediaAnnotation, MediaContent, Screen, EventActions, AnnotationEvent, Asked,
+NamedRendition, MediaFile, LanguageTexts, Rendition, RenditionKind, MediaRendition,
+NonViable, Criteria, MinimumDepth, MinimumSize, Monitor, MediaClip, ClipSection,
+MediaOffset, ClipData, MediaSource, TemporaryFiles, Players, Software,
+SoftwareIdentifier, PlayParameters, Fit, PlayDuration, ScreenParameters, PlayWindow,
+FloatingWindow, WindowAnchor, WindowPosition, Offscreen, Resizing}` are on the facade,
+with `Page::media()`, `Document::media()`, `Document::rendition()` and
+`Document::renditions()`.
+
 `subset::{SubsetReport, Subsetted, Joined, Apart, ApartReason, Type3Subsetted, Untouched, UntouchedReason, apply}`
 are on the facade too, and with them
 `subset::{Standard14Report, DroppedProgram, KeptProgram, KeptReason}`, what a
@@ -5034,6 +5080,8 @@ no file is written (`what_cannot_be_told_is_refused`).
 | Scaling or turning a **stroked** run that cannot leave its text object: one in marked content opened inside the object, or in an object that clips by its outlines | `EditError::SplitsSequence` and `ClippingText`, and nothing written (`a_run_that_cannot_be_set_apart_is_placed_or_refused`) | a text matrix scales no stroke (9.3.6 has its width in user space), and the CTM cannot be changed inside `BT`; ending the object there would cut the sequence in two, or clip what follows by less. Permanent | 8.2, 9.3.6, 14.6.1 |
 | Giving a run, by `apply`, a character its font cannot show: one no code of it stands for, or one its own program has no glyph for, left out of a subset or never in the face | `EditError::NoCode` and `NoGlyph`, each naming the character and the font, and nothing written (`a_character_the_font_cannot_draw_is_refused_by_name`) | the run would draw `.notdef`, or a glyph that says something else, and `apply` writes no font and changes none. `apply_with_faces` shows the character | 9.10.2, 9.6.6.4 |
 | The scene of 3D artwork in another format than U3D | `ArtworkError::Format`, naming it (`an_artwork_that_is_not_read_says_why`); the annotation and its views are read all the same | PRC is read by its standard, ISO 14739-1, and the `/STEP` of ISO/TS 24064 by that one. **Not permanent** for PRC: [ROADMAP](../ROADMAP.md) AN-11a | 13.6.3 |
+| Playing a medium, opening a player or a window for it, fetching a file that it names outside the document, or writing one for a player | never done: `Page::media` and `Document::rendition` say what is asked, and `Document::embedded_file_data` has the bytes of a file that is in the document | which players there are, whose windows and whose network they are, and what a person wants to see and hear, are the host's to know. Permanent | 13.2 |
+| A rendition that is not to be played whatever its host has | `Rendition::non_viable` says why, the first reason there is, and `Rendition::choose` passes it by; what it states is read all the same (`what_has_to_be_honoured_has_to_be_known`) | what an `/MH` asks has to be honoured, and nothing says how to honour what no table has. Permanent | 13.2.2 |
 | The square of a cross-section as wide as the artwork gets while its motions play | it is as wide as the diagonal of the box round the artwork at rest (`a_square_is_as_wide_as_all_there_is`) | a scene's motions are read, and nothing lays them on its nodes yet. **Not permanent**: [ROADMAP](../ROADMAP.md) AN-11c | 13.6.4.6 |
 | A text down a column, a run's or a placeholder's value, with a character neither the run's font nor any face at hand shows | `EditError::NoCode` and `NoGlyph`, and nothing written (`a_value_nothing_shows_changes_nothing`) | along a line it would go in a standard font under its name, and a simple font writes down no column. A face that has it, handed over, shows it | 9.7.4.3 |
 | Embedding a face for a value from a program that is no `sfnt`, a bare CFF or a Type 1, or one whose licence keeps it out of a document | the face is passed over for the next at hand, and `FaceWarning` names the one that was used | the shaper reads an `sfnt`'s tables; what the licence of a face forbids is not this engine's to do | 9.9.1 |
@@ -5707,6 +5755,14 @@ no file is written (`what_cannot_be_told_is_refused`).
   strict validator, which must find nothing. Replacement deletes the old
   structure; every refusal leaves the editor as it was; every setter on one
   editor composes through the catalog.
+- `crates/tinker-pdf/tests/media.rs` — multimedia, in files that are written out in the
+  test: a screen annotation whose click plays a choice of media, with every entry of
+  every table of 13.2 that these have at another value than its default, and its clip a
+  section of a section of an embedded file, whose bytes are the ones that were written;
+  the defaults; every value and entry of an `/MH` that is not known, and the same in a
+  `/BE`; the order in which a choice asks its host; players by lists, versions, systems
+  and names; languages and permissions; and renditions and clips that are in themselves,
+  lie too deep, or copy one text too often.
 - `crates/tinker-pdf/tests/portfolio.rs` — a portfolio with a field of every kind,
   folders in folders and files in them reads back as it was handed over by both save
   modes, every file byte for byte, and one handed back as it reads is the same; files

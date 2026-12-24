@@ -224,6 +224,7 @@ fn readings(document: &Document) -> Readings {
     say("its files", told(&document.portfolio_files()));
     say("templates", told(&document.page_templates()));
     say("review", told(&review::of(document)));
+    say("renditions", told(&document.renditions()));
     let editor = document.editor();
     let elsewhere = editor.external_streams(true).into_iter();
     let elsewhere = elsewhere.map(|stream| editor.check_internalise(stream));
@@ -330,6 +331,7 @@ fn readings(document: &Document) -> Readings {
         let listed = page.annotation_list();
         say("annotation list", told(&listed));
         say("artworks", told(&page.artworks()));
+        say("media", told(&page.media()));
         say("viewports", told(&page.viewports()));
         say("scale", told(&page.scale_at(20.0, 20.0)));
         let measured = (0..listed.annotations.len()).map(|index| page.scale_of(index));
@@ -529,6 +531,7 @@ fn of_everything() -> Vec<u8> {
              /Names << /Dests << /Names [(here) [4 0 R /XYZ 10 200 1.5]] >> \
              /EmbeddedFiles << /Names [(<1>plan.txt) 6 0 R (notes.txt) 40 0 R] >> \
              /Pages << /Names [(FIRST) 3 0 R] >> /Templates << /Names [(SLIP) 9 0 R] >> \
+             /Renditions << /Names [(Harbour) 67 0 R] >> \
              /JavaScript << /Names [(open) << /S /JavaScript /JS (app.beep\\(0\\)) >>] >> >> \
              /Collection << /Type /Collection /View /T /D (<1>plan.txt) /Folders 5 0 R \
              /Sort << /S [/Topic /Size] /A [false true] >> /Schema << /Type /CollectionSchema \
@@ -567,7 +570,7 @@ fn of_everything() -> Vec<u8> {
              /ArtBox [20 20 280 280] \
              /Group << /Type /Group /S /Transparency /CS /DeviceRGB /I true /K false >> \
              /Annots [80 0 R 81 0 R 82 0 R 83 0 R 84 0 R 85 0 R 86 0 R 87 0 R 88 0 R 92 0 R \
-             93 0 R 94 0 R 95 0 R 96 0 R 54 0 R] /B [47 0 R] \
+             93 0 R 94 0 R 95 0 R 96 0 R 54 0 R 63 0 R] /B [47 0 R] \
              /Resources << /Font << /F1 60 0 R /F2 62 0 R /T3 64 0 R >> \
              /ExtGState << /G1 72 0 R >> /Properties << /L0 50 0 R /L1 51 0 R >> \
              /ColorSpace << /Lab [/Lab << /WhitePoint [0.9505 1 1.089] /Range [-100 100 -100 \
@@ -784,6 +787,42 @@ fn of_everything() -> Vec<u8> {
              << /Type /FontDescriptor /FontName /Curvy /FontFamily (Curvy) /FontStretch /Normal \
              /FontWeight 400 /Flags 32 /FontBBox [-500 -300 1500 1000] /ItalicAngle 0 \
              /Ascent 750 /Descent -250 /CapHeight 700 /StemV 80 /FontFile2 56 0 R >> >>",
+        ),
+        // A choice of media: a part of a file, with all that is asked of its host.
+        (
+            63,
+            "<< /Type /Annot /Subtype /Screen /Rect [200 275 220 285] /F 4 /T (Harbour) \
+             /A << /S /Rendition /OP 0 /AN 63 0 R /R 67 0 R >> \
+             /AA << /E << /S /Rendition /OP 2 /AN 63 0 R >> \
+             /PC << /S /Rendition /OP 1 /AN 63 0 R >> >> >>",
+        ),
+        (
+            67,
+            "<< /Type /Rendition /S /SR /N (Harbour) /R [68 0 R] /MH << /C << /C true \
+             /R 500000 /D << /V 8 /M 1 >> /Z << /V [320 200] /M 2 >> /P [/1.5 /1.7] \
+             /L [(en) (nb)] /V [<< /U (vnd.adobe.swname:ADBE_Acrobat) /L [6 0] /H [9] \
+             /LI false /HI false /OS [(win32)] >>] >> >> >>",
+        ),
+        (
+            68,
+            "<< /Type /Rendition /S /MR /N (Film) /C 69 0 R /P << /PL << /MU [<< /PID \
+             << /U (vnd.adobe.swname:One) >> >>] >> /MH << /V 40 /C true /F 1 \
+             /D << /S /T /T << /S /S /V 8 >> >> /A false /RC 2 >> >> /SP << /BE << /W 0 \
+             /B [1 0 0] /O 0.5 /M 3 /F << /D [320 200] /RT 1 /P 2 /O 0 /T false \
+             /UC false /R 1 /TT [(en) (Harbour)] >> >> >> >>",
+        ),
+        (
+            69,
+            "<< /Type /MediaClip /S /MCS /N (Part) /D 79 0 R /Alt [(en) (A part) () (Else)] \
+             /MH << /B << /S /T /T << /S /S /V 3 >> >> >> \
+             /BE << /E << /S /M /M (End) >> >> >>",
+        ),
+        (
+            79,
+            "<< /Type /MediaClip /S /MCD /N (Whole) /D 40 0 R /CT (text/plain) \
+             /P << /TF (TEMPALWAYS) >> /Alt [(en) (All of it)] /PL << /A [<< /PID \
+             << /U (vnd.adobe.swname:Two) >> >>] /NU [<< /PID << /L [2] >> >>] >> \
+             /BE << /BU (http://example.org/) >> >>",
         ),
         (
             60,

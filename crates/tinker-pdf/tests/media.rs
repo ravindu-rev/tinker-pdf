@@ -1,0 +1,834 @@
+//! Multimedia (ISO 32000-1 13.2): what a document has for its host to play. Every document here
+//! is written out in its test, and what is expected of it is what the test wrote.
+
+use tinker_pdf::form_actions::{NamedFile, RenditionOperation};
+use tinker_pdf::media::{
+    AnnotationEvent, Asked, ClipData, Fit, MediaAnnotation, MediaContent, MediaOffset,
+    MediaRendition, MediaSource, Monitor, NonViable, Offscreen, PlayDuration, PlayWindow,
+    Rendition, RenditionKind, Resizing, Screen, Software, SoftwareIdentifier, TemporaryFiles,
+    WindowAnchor, WindowPosition,
+};
+use tinker_pdf::{Action, Document, ObjRef, Object, Permissions};
+
+/// An object of a file.
+fn object(text: &str) -> Vec<u8> {
+    text.as_bytes().to_vec()
+}
+
+/// A stream whose dictionary has `entries` beside its length.
+fn stream(entries: &str, data: &[u8]) -> Vec<u8> {
+    let mut out = format!("<< {entries} /Length {} >>\nstream\n", data.len()).into_bytes();
+    out.extend(data);
+    out.extend(b"\nendstream");
+    out
+}
+
+/// A document of one page that has `annots` for its `/Annots` and whose catalog has `entries`,
+/// its other objects from the fifth on.
+fn opened(entries: &str, annots: &str, objects: &[Vec<u8>]) -> Document {
+    let mut out = format!(
+        "%PDF-1.7\n\
+1 0 obj\n<< /Type /Catalog /Pages 2 0 R {entries} >>\nendobj\n\
+2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n\
+3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 300] /Annots {annots} >>\nendobj\n"
+    )
+    .into_bytes();
+    for (index, object) in objects.iter().enumerate() {
+        out.extend(format!("{} 0 obj\n", index + 5).bytes());
+        out.extend(object);
+        out.extend(b"\nendobj\n");
+    }
+    let size = objects.len() + 5;
+    out.extend(format!("trailer\n<< /Size {size} /Root 1 0 R >>\n%%EOF\n").bytes());
+    Document::open(out).expect("opens")
+}
+
+fn named(num: u32) -> ObjRef {
+    ObjRef { num, gen: 0 }
+}
+
+/// The rendition that object 5 is, among these.
+#[track_caller]
+fn rendition(objects: &[&str]) -> Rendition {
+    let objects: Vec<_> = objects.iter().map(|text| object(text)).collect();
+    let doc = opened("", "[]", &objects);
+    doc.rendition(&Object::Ref(named(5))).expect("a rendition")
+}
+
+#[track_caller]
+fn medium(rendition: &Rendition) -> &MediaRendition {
+    let RenditionKind::Media(medium) = &rendition.kind else {
+        panic!("{:?}", rendition.kind);
+    };
+    medium
+}
+
+#[track_caller]
+fn data(medium: &MediaRendition) -> &ClipData {
+    let clip = medium.clip.as_ref().expect("a clip");
+    clip.data.as_ref().expect("its data")
+}
+
+#[track_caller]
+fn screen(annotation: &MediaAnnotation) -> &Screen {
+    let MediaContent::Screen(screen) = &annotation.content else {
+        panic!("{:?}", annotation.content);
+    };
+    screen
+}
+
+/// What has to be honoured, and what is as well as can be.
+fn must<T>(value: T) -> Asked<T> {
+    Asked { value, must: true }
+}
+fn best<T>(value: T) -> Asked<T> {
+    Asked { value, must: false }
+}
+
+/// AN-12.1: a screen annotation, the action that plays a choice of media on it, and each entry of
+/// each table of 13.2 that these have, all of them with another value than their tables' defaults;
+/// and the file of a clip, byte for byte.
+#[test]
+fn renditions_and_clips_parse() {
+    let film: Vec<u8> = (0..=255).rev().chain([0x0D, 0x0A, 0x00]).collect();
+    let annotation = "<< /Type /Annot /Subtype /Screen /Rect [180 140 20 30] /T (Trailer) \
+        /A 6 0 R /AA << /PI << /S /Rendition /OP 1 /AN 5 0 R >> \
+        /E << /S /Rendition /OP 2 /AN 5 0 R /Next << /S /Rendition /OP 3 /AN 5 0 R >> >> >> >>";
+    let choice = "<< /Type /Rendition /S /SR /N (Choice) /R [8 0 R 9 0 R] \
+        /MH << /C << /Type /MediaCriteria /C true /R 1000000 /A false /P [/1.5 /1.7] \
+            /V [<< /U (vnd.adobe.swname:ADBE_Acrobat) /L [6] /H [9 0 5] /LI false /HI false \
+                /OS [(win32) (macos)] >>] >> >> \
+        /BE << /C << /C false /O true /S false /L [(de) (fr-CA)] /New 1 \
+            /D << /V 24 /M 3 >> /Z << /Type /MinScreenSize /V [800 600] /M 2 >> >> >> >>";
+    let large = "<< /S /MR /N (Large) /C 10 0 R /P 11 0 R /SP 12 0 R >>";
+    let small = "<< /S /MR /C << /S /MCD /D 17 0 R >> >>";
+    let part = "<< /Type /MediaClip /S /MCS /N (A part) /Alt [(en) (A part of it) () (Etwas)] \
+        /D 13 0 R /MH << /B << /Type /MediaOffset /S /T /T << /S /S /V 10.5 >> >> >> \
+        /BE << /E << /S /M /M (Chapter two) >> >> >>";
+    let play =
+        "<< /Type /MediaPlayParams /PL << /NU [<< /PID << /U (vnd.adobe.swname:Bad) >> >>] >> \
+        /MH << /V 80 /C true /D << /Type /MediaDuration /S /T /T << /S /S /V 42 >> >> >> \
+        /BE << /V 10 /F 2 /A false /RC 2.5 >> >>";
+    let place = "<< /Type /MediaScreenParams /MH << /W 0 /M 4 /F << /D [320 200] /RT 3 /P 8 >> >> \
+        /BE << /B [0.25 0.5 1] /O 0.75 /F << /Type /FWParams /D [1 1] /O 2 /T false /UC false \
+            /R 2 /TT [(en) (A film)] >> >> >>";
+    let inner = "<< /S /MCS /D 14 0 R /BE << /B << /S /F /F 20 >> /E << /S /F /F 900 >> >> >>";
+    let clip = "<< /S /MCD /N (Film) /CT (video/mp4) /D 15 0 R /Alt [(en) (A film)] \
+        /P << /Type /MediaPermissions /TF (TEMPACCESS) >> \
+        /PL << /Type /MediaPlayers \
+            /MU [<< /Type /MediaPlayerInfo /PID << /U (vnd.adobe.swname:One) >> >>] \
+            /A [<< /PID << /U (vnd.adobe.swname:Two) >> >> \
+                << /PID << /U (vnd.adobe.swname:Three) /L [2] >> >>] \
+            /NU [<< /PID << /U (vnd.adobe.swname:Four) >> >>] >> \
+        /MH << /BU (http://media.example/films/) >> >>";
+    let file = "<< /Type /Filespec /F (film.mp4) /UF (Film.mp4) /Desc (The film) \
+        /EF << /F 16 0 R >> >>";
+    let doc = opened(
+        "/Names << /Renditions << /Names [(Choice) 7 0 R (Large) 8 0 R] >> >>",
+        "[5 0 R << /Subtype /Text /Rect [0 0 9 9] >>]",
+        &[
+            object(annotation),
+            object("<< /S /Rendition /OP 4 /AN 5 0 R /R 7 0 R /JS (stop\\(\\)) >>"),
+            object(choice),
+            object(large),
+            object(small),
+            object(part),
+            object(play),
+            object(place),
+            object(inner),
+            object(clip),
+            object(file),
+            stream("/Type /EmbeddedFile /Subtype /text#2Fplain", &film),
+            stream(
+                "/Type /XObject /Subtype /Form /BBox [0 0 1 1]",
+                b"0 0 1 1 re f",
+            ),
+        ],
+    );
+
+    // The annotation, and what its events set off.
+    let listed = doc.page(0).expect("a page").media();
+    let [annotation] = &listed[..] else {
+        panic!("{listed:?}");
+    };
+    assert_eq!(doc.media(named(5)).as_ref(), Some(annotation));
+    assert_eq!(doc.media(named(7)), None);
+    assert_eq!(annotation.annotation, Some(named(5)));
+    assert_eq!(annotation.rect, (20.0, 30.0, 180.0, 140.0));
+    assert!(!annotation.incomplete);
+    let screen = screen(annotation);
+    assert_eq!(screen.title.as_deref(), Some("Trailer"));
+    let operations = screen.actions.iter().map(|set_off| {
+        let operations = set_off.actions.iter().map(|action| {
+            let Action::Rendition(action) = action else {
+                panic!("{action:?}");
+            };
+            assert_eq!(action.annotation, Some(named(5)));
+            action.operation
+        });
+        (set_off.event, operations.collect::<Vec<_>>())
+    });
+    assert_eq!(
+        operations.collect::<Vec<_>>(),
+        [
+            (
+                AnnotationEvent::Activated,
+                vec![Some(RenditionOperation::PlayOrResume)]
+            ),
+            (
+                AnnotationEvent::CursorEntered,
+                vec![
+                    Some(RenditionOperation::Pause),
+                    Some(RenditionOperation::Resume)
+                ]
+            ),
+            (
+                AnnotationEvent::PageHidden,
+                vec![Some(RenditionOperation::Stop)]
+            ),
+        ]
+    );
+    let Action::Rendition(action) = &screen.actions[0].actions[0] else {
+        unreachable!("read above");
+    };
+
+    // The choice, and what it asks of its host.
+    let named_ones = doc.renditions();
+    let names = named_ones.iter().map(|one| &*one.name);
+    assert_eq!(names.collect::<Vec<_>>(), ["Choice", "Large"]);
+    let choice = doc.rendition(action.rendition.as_ref().expect("a rendition"));
+    let choice = choice.expect("a rendition");
+    assert_eq!(choice, named_ones[0].rendition);
+    assert_eq!(
+        (choice.reference, &choice.non_viable),
+        (Some(named(7)), &None)
+    );
+    assert_eq!(choice.name.as_deref(), Some("Choice"));
+    assert!(!choice.incomplete);
+    let criteria = &choice.criteria;
+    assert_eq!(criteria.captions, Some(true));
+    assert_eq!(criteria.audio_descriptions, Some(false));
+    assert_eq!(criteria.overdubs, Some(true));
+    assert_eq!(criteria.subtitles, Some(false));
+    assert_eq!(criteria.bandwidth, Some(1_000_000));
+    assert_eq!(
+        (criteria.version, criteria.last_version),
+        (Some((1, 5)), Some((1, 7)))
+    );
+    let depth = criteria.depth.expect("a depth");
+    assert_eq!((depth.bits, depth.monitor), (24, Monitor::Deepest));
+    let size = criteria.size.expect("a size");
+    assert_eq!((size.pixels, size.monitor), ([800, 600], Monitor::Primary));
+    assert_eq!(criteria.languages, ["de", "fr-CA"]);
+    let [reader] = &criteria.software[..] else {
+        panic!("{:?}", criteria.software);
+    };
+    assert_eq!(reader.uri.as_deref(), Some("vnd.adobe.swname:ADBE_Acrobat"));
+    assert_eq!(reader.name().as_deref(), Some("ADBE_Acrobat"));
+    assert_eq!((&reader.first[..], reader.with_first), (&[6][..], false));
+    assert_eq!(
+        (&reader.last[..], reader.with_last),
+        (&[9, 0, 5][..], false)
+    );
+    assert_eq!(reader.systems, ["win32", "macos"]);
+
+    // The media it chooses between.
+    let RenditionKind::Selector(media) = &choice.kind else {
+        panic!("{:?}", choice.kind);
+    };
+    let [large, small] = &media[..] else {
+        panic!("{media:?}");
+    };
+    assert_eq!(*large, named_ones[1].rendition);
+    assert!(large.criteria.is_empty() && large.non_viable.is_none());
+    let medium_of = medium(large);
+    let clip = medium_of.clip.as_ref().expect("a clip");
+    let [part, inner] = &clip.sections[..] else {
+        panic!("{:?}", clip.sections);
+    };
+    assert_eq!(
+        (part.reference, part.name.as_deref()),
+        (Some(named(10)), Some("A part"))
+    );
+    let said = ["en-GB", "en", "de"].map(|language| part.alternate.text(language));
+    assert_eq!(said, [Some("Etwas"), Some("A part of it"), Some("Etwas")]);
+    assert_eq!(part.begin, Some(must(MediaOffset::Seconds(10.5))));
+    let chapter = MediaOffset::Marker("Chapter two".to_owned());
+    assert_eq!(part.end, Some(best(chapter)));
+    // Where the outer section has to honour where it begins, so has the inner one.
+    assert_eq!(inner.reference, Some(named(13)));
+    assert_eq!(inner.begin, Some(must(MediaOffset::Frame(20))));
+    assert_eq!(inner.end, Some(best(MediaOffset::Frame(900))));
+
+    // The film itself.
+    let film_of = data(medium_of);
+    assert_eq!(film_of.reference, Some(named(14)));
+    assert_eq!(film_of.name.as_deref(), Some("Film"));
+    assert_eq!(film_of.content_type.as_deref(), Some("video/mp4"));
+    assert_eq!(film_of.temporary_files, TemporaryFiles::Accessibility);
+    assert_eq!(
+        film_of.alternate.texts,
+        [("en".to_owned(), "A film".to_owned())]
+    );
+    let base = "http://media.example/films/".to_owned();
+    assert_eq!(film_of.base_url, Some(must(base)));
+    let names = |list: &[SoftwareIdentifier]| -> Vec<Option<String>> {
+        list.iter().map(SoftwareIdentifier::name).collect()
+    };
+    let players = &film_of.players;
+    let one = |name: &str| Some(name.to_owned());
+    assert_eq!(names(&players.required), [one("One")]);
+    assert_eq!(names(&players.allowed), [one("Two"), one("Three")]);
+    assert_eq!(names(&players.barred), [one("Four")]);
+    let Some(MediaSource::File(file)) = &film_of.source else {
+        panic!("{:?}", film_of.source);
+    };
+    assert_eq!(file.specification, Some(named(15)));
+    assert_eq!(file.filename.as_deref(), Some("Film.mp4"));
+    assert_eq!(file.description.as_deref(), Some("The film"));
+    let Some(NamedFile::Path(path)) = &file.outside else {
+        panic!("{:?}", file.outside);
+    };
+    assert_eq!(
+        (path.absolute, &path.names[..]),
+        (false, &["Film.mp4".to_owned()][..])
+    );
+    let embedded = file.stream.expect("it is embedded");
+    let held = doc.embedded_file_data(embedded).expect("it decodes");
+    assert_eq!(held.data, film);
+
+    // How it is played.
+    let play = &medium_of.play;
+    assert_eq!(names(&play.players.barred), [one("Bad")]);
+    assert_eq!((play.volume, play.controls), (must(80), must(true)));
+    assert_eq!(play.fit, best(Fit::Fill));
+    assert_eq!(play.duration, must(PlayDuration::Seconds(42.0)));
+    assert_eq!((play.autoplay, play.repeat), (best(false), best(Some(2.5))));
+
+    // And where.
+    let place = &medium_of.screen;
+    assert_eq!(place.window, must(PlayWindow::Floating));
+    assert_eq!(place.monitor, must(Monitor::Largest));
+    assert_eq!(place.background, Some(best([0.25, 0.5, 1.0])));
+    assert_eq!(place.opacity, best(0.75));
+    let window = place.floating.as_ref().expect("a window");
+    assert_eq!(window.size, Some(must([320, 200])));
+    assert_eq!(window.against, must(WindowAnchor::Monitor));
+    assert_eq!(window.position, must(WindowPosition::LowerRight));
+    assert_eq!(window.offscreen, best(Offscreen::NotViable));
+    assert_eq!(
+        (window.title_bar, window.closable),
+        (best(false), best(false))
+    );
+    assert_eq!(window.resizing, best(Resizing::Free));
+    let title = window.title.as_ref().expect("a title");
+    assert_eq!(
+        (title.value.text("en"), title.must),
+        (Some("A film"), false)
+    );
+
+    // The other one is a drawing of the document's own.
+    let drawn = data(medium(small));
+    assert_eq!(drawn.source, Some(MediaSource::Form(named(17))));
+    assert_eq!(small.non_viable, None);
+}
+
+/// Of what nothing is stated its table's default holds, as well as can be; and a window that floats
+/// has all of Table 284's.
+#[test]
+fn what_is_not_stated_is_its_tables_default() {
+    let clip = "/C << /S /MCD /D << /Type /Filespec /F (a.mp4) >> >>";
+    for given in [
+        String::new(),
+        "/P << >> /SP << /MH << >> >>".to_owned(),
+        "/P << /BE << /V null >> >> /SP << /BE << /W 3 >> >>".to_owned(),
+    ] {
+        let rendition = rendition(&[&format!("<< /S /MR {clip} {given} >>")]);
+        assert_eq!((&rendition.name, &rendition.non_viable), (&None, &None));
+        assert!(rendition.criteria.is_empty());
+        let medium = medium(&rendition);
+        assert!(medium
+            .clip
+            .as_ref()
+            .is_some_and(|clip| clip.sections.is_empty()));
+        let data = data(medium);
+        assert_eq!(
+            (&data.name, &data.content_type, &data.base_url),
+            (&None, &None, &None)
+        );
+        assert_eq!(data.temporary_files, TemporaryFiles::Never);
+        assert!(data.alternate.texts.is_empty());
+        let play = &medium.play;
+        assert_eq!((play.volume, play.controls), (best(100), best(false)));
+        assert_eq!((play.fit, play.autoplay), (best(Fit::Player), best(true)));
+        assert_eq!(play.duration, best(PlayDuration::Intrinsic));
+        assert_eq!(play.repeat, best(Some(1.0)));
+        for players in [&play.players, &data.players] {
+            let lists = [&players.required, &players.allowed, &players.barred];
+            assert!(lists.iter().all(|list| list.is_empty()));
+        }
+        let place = &medium.screen;
+        assert_eq!(place.window, best(PlayWindow::Annotation));
+        assert_eq!((place.background, place.opacity), (None, best(1.0)));
+        assert_eq!(
+            (place.monitor, &place.floating),
+            (best(Monitor::Document), &None)
+        );
+    }
+
+    let place = "/SP << /BE << /W 0 >> >>";
+    let rendition = rendition(&[&format!("<< /S /MR {clip} {place} >>")]);
+    let window = medium(&rendition).screen.floating.as_ref();
+    let window = window.expect("a window");
+    assert_eq!((window.size, &window.title), (None, &None));
+    assert_eq!(window.against, best(WindowAnchor::Document));
+    assert_eq!(window.position, best(WindowPosition::Centre));
+    assert_eq!(window.offscreen, best(Offscreen::Moved));
+    assert_eq!(
+        (window.title_bar, window.closable),
+        (best(true), best(true))
+    );
+    assert_eq!(window.resizing, best(Resizing::None));
+}
+
+/// 13.2.2: what an `/MH` asks that no table has, or as no table does, keeps the rendition from being
+/// played, and in a `/BE` it is passed over; the kinds that there are not, a clip that comes to
+/// nothing and permissions that nobody knows do so wherever they are.
+#[test]
+fn what_has_to_be_honoured_has_to_be_known() {
+    let of = |clip: &str, rest: &str| {
+        let data = "/S /MCD /D << /Type /Filespec /F (a.mp4) >>";
+        rendition(&[&format!("<< /S /MR /C << {data} {clip} >> {rest} >>")])
+    };
+    let requirement = |key: &str| Some(NonViable::Requirement(key.to_owned()));
+    // Each of them, where it is stated, with the key that is named of it.
+    let clips = [("/BU 1", "BU"), ("/New true", "New")];
+    let plays = [
+        ("/V -1", "V"),
+        ("/V 1.5", "V"),
+        ("/C 1", "C"),
+        ("/F 6", "F"),
+        ("/F -1", "F"),
+        ("/D /I", "D"),
+        ("/D << /S /X >>", "D"),
+        ("/D << /S /T >>", "D"),
+        ("/D << /S /T /T << /S /S /V -1 >> >>", "D"),
+        ("/A 0", "A"),
+        ("/RC -0.5", "RC"),
+        ("/New 1", "New"),
+    ];
+    let places = [
+        ("/W 4", "W"),
+        ("/B [0 0]", "B"),
+        ("/B [0 0 1.5]", "B"),
+        ("/O 1.01", "O"),
+        ("/M 7", "M"),
+        ("/W 0 /F 1", "F"),
+        ("/W 0 /F << /D [1 -1] >>", "D"),
+        ("/W 0 /F << /D [1 1] /RT 4 >>", "RT"),
+        ("/W 0 /F << /D [1 1] /P 9 >>", "P"),
+        ("/W 0 /F << /D [1 1] /O 3 >>", "O"),
+        ("/W 0 /F << /D [1 1] /T 1 >>", "T"),
+        ("/W 0 /F << /D [1 1] /UC 1 >>", "UC"),
+        ("/W 0 /F << /D [1 1] /R 3 >>", "R"),
+        ("/W 0 /F << /D [1 1] /TT (x) >>", "TT"),
+        ("/W 0 /F << /D [1 1] /New 3 >>", "New"),
+    ];
+    for (wanted, key) in clips {
+        assert_eq!(
+            of(&format!("/MH << {wanted} >>"), "").non_viable,
+            requirement(key)
+        );
+        assert_eq!(of(&format!("/BE << {wanted} >>"), "").non_viable, None);
+    }
+    let plain = of("", "");
+    for (at, wanted) in [("P", &plays[..]), ("SP", &places[..])] {
+        for (wanted, key) in wanted {
+            let says = of("", &format!("/{at} << /MH << {wanted} >> >>"));
+            assert_eq!(says.non_viable, requirement(key), "{wanted}");
+            let says = of("", &format!("/{at} << /BE << {wanted} >> >>"));
+            assert_eq!(says.non_viable, None, "{wanted}");
+            // The default is what is left of it.
+            if !wanted.contains("/W 0") {
+                assert_eq!(says, plain, "{wanted}");
+            }
+        }
+    }
+    let criteria = [
+        ("/C 1", "C"),
+        ("/R -1", "R"),
+        ("/D << /V -1 >>", "D"),
+        ("/D 24", "D"),
+        ("/Z << /V [1] >>", "Z"),
+        ("/V [1]", "V"),
+        ("/P [/1.5 /1.6 /1.7]", "P"),
+        ("/P [(1.5)]", "P"),
+        ("/L [/de]", "L"),
+        ("/New 1", "New"),
+    ];
+    for (wanted, key) in criteria {
+        let says = of("", &format!("/MH << /C << {wanted} >> >>"));
+        assert_eq!(says.non_viable, requirement(key), "{wanted}");
+        let says = of("", &format!("/BE << /C << {wanted} >> >>"));
+        assert_eq!(says, plain, "{wanted}");
+    }
+    // All of a dictionary in an `/MH` has to be honoured, and so has all of one in that.
+    for (wanted, key) in [
+        ("/D << /S /I /New 1 >>", "New"),
+        ("/D << /S /T /T << /S /S /V 1 /Newer 1 >> >>", "Newer"),
+    ] {
+        let says = of("", &format!("/P << /MH << {wanted} >> >>"));
+        assert_eq!(says.non_viable, requirement(key), "{wanted}");
+        let says = of("", &format!("/P << /BE << {wanted} >> >>"));
+        assert_eq!(says.non_viable, None, "{wanted}");
+    }
+
+    // Wherever they are.
+    let kind = |kind: &str| Some(NonViable::Kind(kind.to_owned()));
+    let section = |at: &str| {
+        let next = "<< /S /MCD /D << /Type /Filespec /F (a) >> >>";
+        let part = format!("<< /S /MCS /D {next} /BE << /B << {at} >> >> >>");
+        rendition(&[&format!("<< /S /MR /C {part} >>")]).non_viable
+    };
+    assert_eq!(section("/S /T /T << /S /S /V 1 >>"), None);
+    assert_eq!(section("/S /F /F -1"), None);
+    assert_eq!(section("/S /Q"), kind("Q"));
+    assert_eq!(section(""), kind(""));
+    assert_eq!(section("/S /T /T << /S /Q >>"), kind("Q"));
+    for (at, why) in [
+        ("<< /S /ZR >>", kind("ZR")),
+        ("<< >>", kind("")),
+        ("<< /S /MR /C << /S /MCX >> >>", kind("MCX")),
+        ("<< /S /MR >>", Some(NonViable::NoClip)),
+        ("<< /S /MR /C << /S /MCD >> >>", Some(NonViable::NoData)),
+        ("<< /S /MR /C << /S /MCS >> >>", Some(NonViable::NoData)),
+        ("<< /S /MR /C << /S /MCD /D << /Type /Filespec >> >> >>", Some(NonViable::NoData)),
+        ("<< /S /MR /C << /S /MCD /D (a.mp4) >> >>", Some(NonViable::Untyped)),
+        ("<< /S /MR /C << /S /MCD /D << /F (a.mp4) >> >> >>", Some(NonViable::Untyped)),
+        ("<< /S /MR /BE << /C << /D << /V 8 /M 9 >> >> >> /C << /S /MCD /D << /Type /Filespec /F (a) >> >> >>", Some(NonViable::Monitor)),
+        ("<< /S /SR /R [] >>", None),
+    ] {
+        assert_eq!(rendition(&[at]).non_viable, why, "{at}");
+    }
+    for (permissions, files, is_known) in [
+        ("/TF (TEMPNEVER)", TemporaryFiles::Never, true),
+        ("/TF (TEMPEXTRACT)", TemporaryFiles::Extraction, true),
+        ("/TF (TEMPALWAYS)", TemporaryFiles::Always, true),
+        ("", TemporaryFiles::Never, true),
+        ("/TF (TEMPSOMETIMES)", TemporaryFiles::Never, false),
+        ("/TF /TEMPALWAYS", TemporaryFiles::Never, false),
+        ("/TF (TEMPALWAYS) /Copies 3", TemporaryFiles::Always, false),
+    ] {
+        let read = of(&format!("/P << {permissions} >>"), "");
+        assert_eq!(data(medium(&read)).temporary_files, files, "{permissions}");
+        let why = (!is_known).then_some(NonViable::Permissions);
+        assert_eq!(read.non_viable, why, "{permissions}");
+    }
+
+    // A player that needs nothing to play may be all there is.
+    for (list, why) in [("MU", None), ("A", None), ("NU", Some(NonViable::NoClip))] {
+        let player = "[<< /PID << /U (vnd.adobe.swname:Dice) >> >>]";
+        let says = rendition(&[&format!("<< /S /MR /P << /PL << /{list} {player} >> >> >>")]);
+        assert_eq!(says.non_viable, why, "{list}");
+        assert!(medium(&says).clip.is_none());
+    }
+}
+
+/// 13.2.3.3: the first medium that a host can play is the one, a choice searched before what comes
+/// after it, and all of one that is not viable passed by.
+#[test]
+fn the_first_medium_that_can_be_played_is_chosen() {
+    let of = |name: &str| {
+        format!("<< /S /MR /N ({name}) /C << /S /MCD /D << /Type /Filespec /F ({name}) >> >> >>")
+    };
+    let [a, b, c, d] = ["a", "b", "c", "d"].map(of);
+    let barred = format!("<< /S /SR /N (barred) /MH << /New 1 >> /R [{a}] >>");
+    let inner = format!("<< /S /SR /N (inner) /R [{b} {c}] >>");
+    let nothing = "<< /S /SR /N (nothing) /R [] >>";
+    let all = rendition(&[&format!(
+        "<< /S /SR /N (all) /R [{barred} {nothing} {inner} {d}] >>"
+    )]);
+    for (played, chosen, asked) in [
+        ("abcd", Some("b"), "all nothing inner b"),
+        ("acd", Some("c"), "all nothing inner b c"),
+        ("ad", Some("d"), "all nothing inner b c d"),
+        ("a", None, "all nothing inner b c d"),
+    ] {
+        let mut order = Vec::new();
+        let medium = all.choose(&mut |rendition| {
+            let name = rendition.name.clone().expect("a name");
+            order.push(name.clone());
+            name.len() > 1 || played.contains(&name)
+        });
+        let file = medium.map(|medium| match &data(medium).source {
+            Some(MediaSource::File(file)) => file.filename.clone().expect("a name"),
+            source => panic!("{source:?}"),
+        });
+        assert_eq!(file.as_deref(), chosen, "{played}");
+        assert_eq!(order.join(" "), asked, "{played}");
+    }
+    // A choice whose own criteria do not hold is passed by whole.
+    let medium = all.choose(&mut |rendition| rendition.name.as_deref() != Some("inner"));
+    let Some(MediaSource::File(file)) = &data(medium.expect("a medium")).source else {
+        panic!("a file");
+    };
+    assert_eq!(file.filename.as_deref(), Some("d"));
+    assert_eq!(all.choose(&mut |_| false), None);
+}
+
+/// 13.2.7.2 and 13.2.7.4: which players may be used, by the algorithm of the two lists of players
+/// that a medium may have, and what names a player with which versions on which systems.
+#[test]
+fn players_are_admitted_by_the_algorithm() {
+    let player =
+        |name: &str, rest: &str| format!("<< /PID << /U (vnd.adobe.swname:{name}) {rest} >> >>");
+    let is_admitted = |of_clip: &str, of_play: &str, plays: Option<bool>| {
+        let clip = format!("<< /S /MCD /PL << {of_clip} >> /D << /Type /Filespec /F (a) >> >>");
+        let read = rendition(&[&format!(
+            "<< /S /MR /C {clip} /P << /PL << {of_play} >> >> >>"
+        )]);
+        assert_eq!(read.non_viable, None);
+        let player = Software {
+            name: "One",
+            version: &[5, 1],
+            system: "linux",
+        };
+        medium(&read).admits(&player, plays)
+    };
+    let (one, two) = (player("One", ""), player("Two", ""));
+    let list = |key: &str, players: &[&str]| format!("/{key} [{}]", players.join(" "));
+    // a) What it is written in is known, and the player does not play that.
+    assert!(is_admitted("", "", Some(true)));
+    assert!(!is_admitted(&list("MU", &[&one]), "", Some(false)));
+    // b) It is barred by either.
+    assert!(!is_admitted(&list("NU", &[&two, &one]), "", Some(true)));
+    let both = list("MU", &[&one]) + &list("NU", &[&one]);
+    assert!(!is_admitted("", &both, Some(true)));
+    // c) It is not in each list of those one of which has to be used.
+    let (required, other) = (list("MU", &[&two, &one]), list("MU", &[&two]));
+    for plays in [None, Some(true)] {
+        assert!(is_admitted(&required, "", plays));
+        assert!(is_admitted(&required, &required, plays));
+        assert!(!is_admitted(&required, &other, plays));
+        assert!(!is_admitted("", &other, plays));
+        // And the others do not count then.
+        let allowed = list("MU", &[&two]) + &list("A", &[&one]);
+        assert!(!is_admitted(&allowed, "", plays));
+    }
+    // d) Nothing says what it is written in, and it is in neither list of those that may be.
+    assert!(!is_admitted("", "", None));
+    assert!(!is_admitted(&list("A", &[&two]), "", None));
+    assert!(is_admitted(&list("A", &[&two]), &list("A", &[&one]), None));
+
+    // A player of which more is said than is known is barred, wherever it is.
+    for unknown in ["/New 1", "/L 5", "/H [(5)]", "/LI 1", "/OS (linux)"] {
+        let unsure = player("One", unknown);
+        assert!(
+            !is_admitted(&list("A", &[&unsure, &one]), "", None),
+            "{unknown}"
+        );
+        assert!(
+            !is_admitted(&list("MU", &[&unsure, &one]), "", None),
+            "{unknown}"
+        );
+    }
+    let info = "<< /PID << /U (vnd.adobe.swname:One) >> /MH << /New 1 >> >>";
+    assert!(!is_admitted(&list("MU", &[info, &one]), "", None));
+    let info = "<< /PID << /U (vnd.adobe.swname:One) >> /BE << /New 1 >> >>";
+    assert!(is_admitted(&list("MU", &[info]), "", None));
+
+    // The versions, by 13.2.7.4.3's comparison.
+    for (of, holds) in [
+        ("/L [5 1]", true),
+        ("/L [5 1] /LI false", false),
+        ("/L [5 1 0 0]", true),
+        ("/L [5 1 0 0] /LI false", false),
+        ("/L [5 1 0 1]", false),
+        ("/L [5]", true),
+        ("/L [6]", false),
+        ("/L [0] /H []", true),
+        ("/L []", false),
+        ("/H [5 1]", true),
+        ("/H [5 1] /HI false", false),
+        ("/H [5 1 1]", true),
+        ("/H [5]", false),
+        ("/L [5 0 9] /H [5 2]", true),
+        ("/L [-1]", false),
+        ("/H [6 -1]", false),
+        ("/OS []", true),
+        ("/OS [(win32) (linux)]", true),
+        ("/OS [(win32) (Linux)]", false),
+    ] {
+        let players = list("A", &[&player("One", of)]);
+        assert_eq!(is_admitted(&players, "", None), holds, "{of}");
+    }
+    // The names: the scheme in capitals or not, the name as it is, and escaped once.
+    for (uri, holds) in [
+        ("VND.Adobe.SwName:One", true),
+        ("vnd.adobe.swname:one", false),
+        ("vnd.adobe.swname:O%6ee", true),
+        ("vnd.adobe.swname:O%256ee", false),
+        ("vnd.adobe.swname:One%", false),
+        ("urn:One", false),
+        ("One", false),
+    ] {
+        let players = format!("/A [<< /PID << /U ({uri}) >> >>]");
+        assert_eq!(is_admitted(&players, "", None), holds, "{uri}");
+    }
+    let players = "/A [<< /PID << /L [1] >> >> 5 << /PID 5 >>]";
+    assert!(!is_admitted(players, "", None));
+}
+
+/// Table 268's `/L`, 14.9.2.4 and Table 275: which languages are asked for, which text is in one,
+/// and when a file may be written.
+#[test]
+fn languages_and_permissions_are_matched() {
+    let clip = "/C << /S /MCD /D << /Type /Filespec /F (a) >> \
+        /Alt [(EN-gb) (Lorry) (en-US) (Truck) (x) 5 (fr) (Camion) (fr-CA) (Truque) (de)] >>";
+    let read = rendition(&[&format!(
+        "<< /S /MR {clip} /MH << /C << /L [(en-US) (fr)] >> >> >>"
+    )]);
+    for (language, holds) in [
+        ("en-US", true),
+        ("EN-us", true),
+        ("en-GB", false),
+        ("en", true),
+        ("fr", true),
+        ("fr-CA", false),
+        ("de", false),
+        ("e", false),
+        ("", false),
+    ] {
+        assert_eq!(read.criteria.admits_language(language), holds, "{language}");
+    }
+    let texts = &data(medium(&read)).alternate;
+    assert_eq!(texts.texts.len(), 4);
+    for (language, text) in [
+        ("en-us", Some("Truck")),
+        ("en", Some("Lorry")),
+        ("en-AU", None),
+        ("FR", Some("Camion")),
+        ("fr-CA", Some("Truque")),
+        ("f", None),
+        ("", None),
+    ] {
+        assert_eq!(texts.text(language), text, "{language}");
+    }
+    let nobody = rendition(&["<< /S /SR /R [] >>"]);
+    assert!(nobody.criteria.admits_language("de"));
+
+    // Bits 5 and 10 of the permissions, counted from 1.
+    let [neither, copy, access] = [0, 1 << 4, 1 << 9].map(Permissions::from_raw);
+    for (files, may) in [
+        (TemporaryFiles::Never, [false; 3]),
+        (TemporaryFiles::Extraction, [false, true, false]),
+        (TemporaryFiles::Accessibility, [false, true, true]),
+        (TemporaryFiles::Always, [true; 3]),
+    ] {
+        let read = [neither, copy, access].map(|of| files.allowed(of));
+        assert_eq!(read, may, "{files:?}");
+    }
+}
+
+/// Table 194: `/A` stands before `/AA`'s `/U`, and each event that sets nothing off is not there; an
+/// annotation that is written into `/Annots` itself is read all the same.
+#[test]
+fn a_screen_says_what_its_events_set_off() {
+    let next = "<< /S /Rendition /OP 0 >>";
+    let events = "/U << /S /Rendition /OP 1 >> /D 5 /X << >> /PO 5 0 R /PV [3 0 R /Fit] \
+        /Fo << /S /Named >>";
+    let with = format!("<< /Subtype /Screen /Rect [0 0 9 9] /A {next} /AA << {events} >> >>");
+    let without = format!("<< /Subtype /Screen /Rect [0 0 9 9] /AA << {events} >> >>");
+    let doc = opened("", &format!("[{with} {without} null 7]"), &[object(next)]);
+    let listed = doc.page(0).expect("a page").media();
+    let events = listed.iter().map(|annotation| {
+        assert_eq!(annotation.annotation, None);
+        let events = screen(annotation).actions.iter();
+        events.map(|set_off| set_off.event).collect::<Vec<_>>()
+    });
+    assert_eq!(
+        events.collect::<Vec<_>>(),
+        [
+            [AnnotationEvent::Activated, AnnotationEvent::PageOpened],
+            [AnnotationEvent::ButtonReleased, AnnotationEvent::PageOpened],
+        ]
+    );
+}
+
+/// A choice that is in itself has not itself among its renditions, and a clip that is a section of
+/// itself has no data. What lies in more than 32 others is cut, and what a reading may copy is spent
+/// once: what is short of either says so.
+#[test]
+fn what_leads_back_is_cut_and_what_is_copied_is_bounded() {
+    let read = rendition(&[
+        "<< /S /SR /R [5 0 R 6 0 R 5 0 R] >>",
+        "<< /S /SR /R [5 0 R 7 0 R] >>",
+        "<< /S /MR /C 8 0 R >>",
+        "<< /S /MCS /D 9 0 R >>",
+        "<< /S /MCS /D 8 0 R >>",
+    ]);
+    assert!(!read.incomplete);
+    let RenditionKind::Selector(outer) = &read.kind else {
+        panic!("{:?}", read.kind);
+    };
+    let [inner] = &outer[..] else {
+        panic!("{outer:?}");
+    };
+    let RenditionKind::Selector(inner) = &inner.kind else {
+        panic!("{:?}", inner.kind);
+    };
+    let [looped] = &inner[..] else {
+        panic!("{inner:?}");
+    };
+    assert_eq!(looped.non_viable, Some(NonViable::NoData));
+    let clip = medium(looped).clip.as_ref().expect("a clip");
+    assert_eq!((clip.sections.len(), &clip.data), (2, &None));
+
+    // As deep as is followed, and one deeper.
+    let deep = |depth: usize| {
+        let of = |n: usize| match n {
+            0 => "<< /S /SR /R [] >>".to_owned(),
+            _ => format!("<< /S /SR /R [{} 0 R] >>", 4 + n),
+        };
+        let objects: Vec<_> = (0..depth).map(|n| object(&of(n))).collect();
+        let doc = opened("", "[]", &objects);
+        let read = doc.rendition(&Object::Ref(named(4 + depth as u32)));
+        let read = read.expect("a rendition");
+        let mut count = 1;
+        let mut at = &read;
+        while let RenditionKind::Selector(within) = &at.kind {
+            let Some(next) = within.first() else { break };
+            at = next;
+            count += 1;
+        }
+        (count, read.incomplete)
+    };
+    assert_eq!(deep(32), (32, false));
+    assert_eq!(deep(33), (32, true));
+
+    // A mebibyte of a name, and as many annotations as say it a hundred times.
+    let name = "a".repeat(1 << 20);
+    let screen = "<< /Subtype /Screen /Rect [0 0 9 9] /T 6 0 R >>";
+    let annots = format!("[{}]", "5 0 R ".repeat(100));
+    let doc = opened("", &annots, &[object(screen), object(&format!("({name})"))]);
+    let listed = doc.page(0).expect("a page").media();
+    let whole = listed
+        .iter()
+        .take_while(|annotation| !annotation.incomplete);
+    let whole = whole.count();
+    assert!((60..64).contains(&whole), "{whole}");
+    for (at, annotation) in listed.iter().enumerate() {
+        let is_whole = at < whole;
+        assert_eq!(annotation.incomplete, !is_whole, "{at}");
+        let title = self::screen(annotation).title.as_deref();
+        assert_eq!(title, is_whole.then_some(name.as_str()), "{at}");
+    }
+    let choice = format!("<< /S /SR /R [{}] >>", "6 0 R ".repeat(100));
+    let one = format!("<< /S /SR /R [] /N ({name}) >>");
+    let read = rendition(&[&choice, &one]);
+    let RenditionKind::Selector(renditions) = &read.kind else {
+        panic!("a choice");
+    };
+    let whole = renditions.iter().filter(|rendition| !rendition.incomplete);
+    assert!(read.incomplete && (60..64).contains(&whole.count()));
+}
