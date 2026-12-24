@@ -333,12 +333,13 @@ out, and a report that names nothing would say that all was: `redact::apply`,
 `apply_marks` and `flatten_to_image`, which leaves of a page only what was
 drawn of it, change nothing where anything they read is not there.
 
-**Any other edit works from what is there**, as a read does, and a host that
-edits a document before all of it has come runs it in
-`DocumentEditor::if_arrived`, one operation or several: that is the same rule,
-with the range as its error. An operation does not do so by itself because
-most have no way to say it, a number or a `bool` being their answer, and one
-that quietly did nothing would be worse than one that did what it could.
+**Any other edit works from what is there**, as a read does, and so does a
+save, and a host that edits a document before all of it has come runs it in
+`DocumentEditor::if_arrived`, one operation or several, the save among them:
+that is the same rule, with the range as its error. An operation does not do
+so by itself because most have no way to say it, a number or a `bool` being
+their answer, and one that quietly did nothing would be worse than one that
+did what it could.
 
 A miss on another thread meanwhile refuses an edit that had all it asked for.
 That costs asking again. A merge, a journal's file, an update and what submits

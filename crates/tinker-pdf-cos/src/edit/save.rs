@@ -285,7 +285,9 @@ impl DocumentEditor {
     /// was if it is put back.
     ///
     /// It writes what it is asked to: [`DocumentEditor::check_save`] is the
-    /// question of whether that undoes an encryption.
+    /// question of whether that undoes an encryption. And it writes what there
+    /// is: a document whose bytes have not all come is saved whole or not at
+    /// all in [`DocumentEditor::if_arrived`].
     ///
     /// On an editor asked to count, the streams the serializer decodes count
     /// into its tally.

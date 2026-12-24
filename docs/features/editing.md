@@ -2614,10 +2614,12 @@ with `OpenError::SourceUnavailable` and the range. Asked again when that has
 come, it does all of it (`a_copy_is_whole_or_is_not_made`,
 `a_copy_that_is_not_made_changes_nothing`,
 `a_redaction_is_of_all_there_is_or_is_not_made`). Any other edit works from what
-is there. `if_arrived(|editor| ...)` runs one or several on the same terms and
-answers the range, `SourceMiss`, where one was missing
-(`an_edit_is_made_of_all_there_is_or_not_at_all`). It costs nothing over a
-document whose bytes are in hand.
+is there, and so does a save, which has no error to answer with.
+`if_arrived(|editor| ...)` runs an edit, several, or the save itself on the same
+terms and answers the range, `SourceMiss`, where one was missing
+(`an_edit_is_made_of_all_there_is_or_not_at_all`,
+`a_save_is_of_the_whole_file_or_is_not_made`). It costs nothing over a document
+whose bytes are in hand.
 
 **Undoing and doing again.** `keep_journal()` has an editor keep a journal: from then on
 each public operation that changes it, the editor's or a pass of the engine's over it, is an

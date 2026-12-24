@@ -3,7 +3,8 @@
 //! of a page whose font has not arrived would be without it for good, so a copy that comes
 //! upon a part of a file that has not come is not made, leaves the document it was for as
 //! that was, and is made when it is asked for again and the part is there. So is what a
-//! redaction takes out, and whatever a host does in `DocumentEditor::if_arrived`.
+//! redaction takes out, and whatever a host does in `DocumentEditor::if_arrived`, a save
+//! too.
 //!
 //! The document here has each thing a page is drawn with, and each thing that is copied
 //! beside its pages, in a part of the file of its own.
@@ -26,7 +27,7 @@ use tinker_pdf::watermark::{Watermark, WatermarkError, WatermarkSource};
 use tinker_pdf::{
     annotate, Annotation, AppearanceKind, ArchivalLevel, ArchivalPart, ArchivalProfile,
     ArchivalRefusal, Artwork, DefectKind, Document, DocumentBuilder, DocumentEditor, ObjRef,
-    Object, OpenError, OpenOptions, Rect, SourceMiss, WriteOptions,
+    Object, OpenError, OpenOptions, Rect, SourceMiss, WriteMode, WriteOptions,
 };
 use tinker_pdf_cos::{Date, Dict, GraftMap, PageForm};
 use written_support::{rewritten, Expected};
@@ -566,6 +567,38 @@ fn a_redaction_is_of_all_there_is_or_is_not_made() {
         )
     });
     assert_eq!(words(&flat), "");
+}
+
+/// A save is of the whole file where it is asked for so: a rewrite of one that lacks a part
+/// would say null for what is in it, and an update would follow nothing.
+#[test]
+fn a_save_is_of_the_whole_file_or_is_not_made() {
+    let bytes = a_file_of_parts();
+    for mode in [WriteMode::Rewrite, WriteMode::Incremental] {
+        let options = WriteOptions {
+            mode,
+            ..WriteOptions::default()
+        };
+        let edited = |document: &Document| {
+            let mut editor = document.editor();
+            assert!(editor.rotate_page(0, 90));
+            editor
+        };
+        let made = edited(&open(&bytes)).save(&options);
+        rewritten("turned", bytes.as_slice(), made.as_slice());
+        let mut short = 0;
+        without_each_part(&bytes, &OpenOptions::default(), |document, source| {
+            let mut editor = edited(document);
+            let mut save = || editor.if_arrived(|editor| editor.save(&options));
+            let saved = save().unwrap_or_else(|_| {
+                short += 1;
+                source.come();
+                save().expect("it has come")
+            });
+            assert!(saved == made, "{mode:?}, without {:?}", source.lacks);
+        });
+        assert!(short > 0, "{mode:?}");
+    }
 }
 
 /// Any other edit is made of what is there, which is not what it makes of the whole file; a

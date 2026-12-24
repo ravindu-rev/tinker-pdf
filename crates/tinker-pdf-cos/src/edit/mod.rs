@@ -689,9 +689,10 @@ impl DocumentEditor {
     /// What has not arrived reads as if it were not in the document, so an edit made then
     /// is made of what was there: a page's number leaves out what another one says, and a
     /// page that is trimmed keeps what a form of it draws beside it. Made again once that
-    /// has come, it is made of all there is. The operations that copy out of a document, and
-    /// those whose whole point is that nothing is left, see to it themselves
-    /// ([`DocumentEditor::graft`]).
+    /// has come, it is made of all there is. A save is no edit and is asked for in here all
+    /// the same: [`DocumentEditor::save`] has no other way to say that it lacked something.
+    /// The operations that copy out of a document, and those whose whole point is that
+    /// nothing is left, see to it themselves ([`DocumentEditor::graft`]).
     ///
     /// ```
     /// # use tinker_pdf_cos::{DocumentBuilder, DocumentEditor, CosDocument, SourceMiss};
