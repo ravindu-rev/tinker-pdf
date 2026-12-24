@@ -716,12 +716,18 @@ pub const STAGED: &[StagedRule] = &[
     },
     StagedRule {
         clause: "6.2.4",
-        rule: "images: the /Interpolate prohibition, /Alternates, /OPI, and \
-               the JPEG2000 constraints parts 2 to 4 add",
+        rule: "images: the /Interpolate prohibition, /Alternates, /OPI, the \
+               JPEG2000 constraints parts 2 to 4 add, and under part 1 an \
+               image that PDF 1.4 does not have: one behind /JPXDecode, or of \
+               sixteen bits a component",
         because: "an image's colour space is judged with every other colour \
                   space. These are separate prohibitions on the image \
                   dictionary, and the JPEG2000 half needs the codestream's \
-                  own header rather than the PDF's",
+                  own header rather than the PDF's. Part 1 takes its images \
+                  from the PDF Reference it is written over, whose version \
+                  has neither the filter nor the depth, and how it means a \
+                  file that uses something later than that version is not \
+                  established from the clause text available",
     },
     StagedRule {
         clause: "6.2.5",
