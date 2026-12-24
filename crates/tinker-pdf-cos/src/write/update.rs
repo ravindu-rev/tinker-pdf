@@ -180,6 +180,26 @@ impl<'a> UpdatePlan<'a> {
             standing: &[],
         }
     }
+
+    /// What the update makes its streams ready with.
+    fn making(&self) -> Making<'a> {
+        Making {
+            names: self.names,
+            codings: self.codings,
+            enclosing: self.enclosing,
+            lookup: self.lookup,
+            passes: self.passes,
+        }
+    }
+
+    /// How the update spells its objects, whoever serialises one of them.
+    pub(crate) fn speller(&self) -> Speller<'a> {
+        let ascii = self.making().armours();
+        Speller {
+            names: self.names,
+            spelling: Spelling { ascii },
+        }
+    }
 }
 
 /// An object an incremental update states where it already lies: a row of
@@ -206,8 +226,9 @@ pub(crate) struct Standing {
 /// be patched after the file is finished, so its two reserved fields need
 /// absolute offsets, and no writer that formats a dictionary can report where
 /// inside its output a particular value landed. And 7.6.2 exempts a signature
-/// dictionary's `/Contents` from encryption, so it must not go through
-/// `crypt` — writing it by hand makes that a decision rather than an omission.
+/// dictionary's `/Contents` from encryption and nothing else of it, so it does
+/// not go through `crypt` here: its text has been sealed already
+/// ([`crate::sign::Writing`]).
 ///
 /// Returns the file and, when an object was appended, where its two reserved
 /// fields ended up.
@@ -241,19 +262,7 @@ pub(crate) fn update_section_reserving(
     plan: &UpdatePlan<'_>,
 ) -> (Vec<u8>, Option<SignaturePlaceholder>) {
     let (names, crypt, reserved) = (plan.names, plan.crypt, plan.reserved);
-    let making = Making {
-        names,
-        codings: plan.codings,
-        enclosing: plan.enclosing,
-        lookup: plan.lookup,
-        passes: plan.passes,
-    };
-    let speller = Speller {
-        names,
-        spelling: Spelling {
-            ascii: making.armours(),
-        },
-    };
+    let (making, speller) = (plan.making(), plan.speller());
     let mut out = Vec::new();
 
     // 7.5.6: an update begins on a new line so the appended section cannot be

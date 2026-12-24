@@ -82,7 +82,7 @@ impl DocumentEditor {
         self.seal_update(
             options,
             signature_ref,
-            |catalog| crate::sign::Reserved::build(request, catalog),
+            |catalog, writing| crate::sign::Reserved::build(request, catalog, writing),
             request.signer,
         )
     }
@@ -120,7 +120,7 @@ impl DocumentEditor {
         self.seal_update(
             options,
             timestamp_ref,
-            |_| crate::sign::Reserved::document_timestamp(reserve),
+            |_, _| crate::sign::Reserved::document_timestamp(reserve),
             &crate::sign::Stamp(request.timestamper),
         )
     }
@@ -132,7 +132,7 @@ impl DocumentEditor {
         &mut self,
         options: &WriteOptions,
         signature_ref: ObjRef,
-        reserved: impl FnOnce(Option<ObjRef>) -> crate::sign::Reserved,
+        reserved: impl FnOnce(Option<ObjRef>, &crate::sign::Writing<'_>) -> crate::sign::Reserved,
         producer: &dyn Signer,
     ) -> Result<Vec<u8>, SignError> {
         let settled = self.without_removed_pages();
@@ -140,23 +140,32 @@ impl DocumentEditor {
         let parts = settled.update_parts();
         let key = self.doc.file_key();
         let cipher = key.as_ref().map(|key| write::InheritedCipher { key });
-        let catalog = parts.trailer.get_ref(Name::ROOT);
-        let reserved = reserved(catalog);
+        let plan = write::UpdatePlan {
+            names: self.doc.names_table(),
+            codings: write::Codings::of_an_update(options, self.doc.names_table()),
+            crypt: cipher.as_ref().map(|c| c as &dyn write::ObjectCipher),
+            enclosing: write::Enclosing::of_an_update(&self.doc),
+            lookup: settled,
+            reserved: None,
+            parallelism: options.parallelism,
+            passes: write::Passes::counting(self.work.as_deref()),
+            standing: &parts.standing,
+        };
+        let writing = crate::sign::Writing {
+            num: signature_ref.num,
+            version: settled.text_version(),
+            crypt: plan.crypt,
+            speller: plan.speller(),
+        };
+        let reserved = reserved(parts.trailer.get_ref(Name::ROOT), &writing);
         let (mut out, placeholder) = write::incremental_update_reserving(
             self.doc.bytes(),
             &parts.set,
             &parts.trailer,
             parts.previous,
             &write::UpdatePlan {
-                names: self.doc.names_table(),
-                codings: write::Codings::of_an_update(options, self.doc.names_table()),
-                crypt: cipher.as_ref().map(|c| c as &dyn write::ObjectCipher),
-                enclosing: write::Enclosing::of_an_update(&self.doc),
-                lookup: settled,
                 reserved: Some((signature_ref.num, &reserved)),
-                parallelism: options.parallelism,
-                passes: write::Passes::counting(self.work.as_deref()),
-                standing: &parts.standing,
+                ..plan
             },
         );
         let placeholder = placeholder.ok_or(SignError::RangeDoesNotFit)?;

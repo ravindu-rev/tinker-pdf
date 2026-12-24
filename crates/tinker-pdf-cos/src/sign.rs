@@ -34,8 +34,9 @@ use std::ops::Range;
 use tinker_pdf_crypto::{sha1, sha2};
 
 use crate::edit::pdf_date;
-use crate::object::ObjRef;
-use crate::text_string::Date;
+use crate::object::{ObjRef, Object};
+use crate::text_string::{encode_text_string, Date};
+use crate::write::{ObjectCipher, Speller};
 
 /// Which digest reduces a signature's covered bytes.
 ///
@@ -651,9 +652,9 @@ pub(crate) fn display_date(date: Date) -> String {
 /// one. A signature dictionary is names, text strings, an integer array and a
 /// hexadecimal string — a shape small enough to own.
 ///
-/// It is also the object that must **not** be encrypted. 7.6.2 exempts a
-/// signature dictionary's `/Contents` from encryption, and writing it by hand
-/// is what makes skipping the cipher a decision rather than an omission.
+/// It is also the object only part of which is encrypted. 7.6.2 exempts a
+/// signature dictionary's `/Contents` and nothing else of it, so its text goes
+/// through the cipher here ([`Writing`]) and the reservation past it.
 pub(crate) struct Reserved {
     pub(crate) bytes: Vec<u8>,
     pub(crate) contents_at: usize,
@@ -671,20 +672,54 @@ pub(crate) struct Reserved {
 /// the cross-reference table just recorded.
 const BYTE_RANGE_TEMPLATE: &str = "[0000000000 0000000000 0000000000 0000000000]";
 
-/// A text string as `(...)`, escaped per 7.3.4.2.
-fn literal(out: &mut Vec<u8>, text: &str) {
-    out.push(b'(');
-    for byte in text.as_bytes() {
-        match byte {
-            b'(' | b')' | b'\\' => {
-                out.push(b'\\');
-                out.push(*byte);
-            }
-            b'\r' => out.extend_from_slice(b"\\r"),
-            other => out.push(*other),
-        }
+/// How the update that carries a signature writes the text of its dictionary.
+#[derive(Clone, Copy)]
+pub(crate) struct Writing<'a> {
+    /// The object the dictionary is.
+    pub(crate) num: u32,
+    /// The version its text is encoded for (7.9.2.2).
+    pub(crate) version: (u8, u8),
+    /// What the strings of the update are sealed with (7.6.2), and how they
+    /// are spelled.
+    pub(crate) crypt: Option<&'a dyn ObjectCipher>,
+    pub(crate) speller: Speller<'a>,
+}
+
+/// A signature's dictionary as it is put together: what of it is syntax, and
+/// each string at the place among that where it goes.
+#[derive(Default)]
+struct Draft {
+    bytes: Vec<u8>,
+    strings: Vec<(usize, Object)>,
+}
+
+impl Draft {
+    /// Adds a text string (7.9.2.2), encoded for `version`.
+    fn text(&mut self, text: &str, version: (u8, u8)) {
+        let text = Object::String(encode_text_string(text, version));
+        self.strings.push((self.bytes.len(), text));
     }
-    out.push(b')');
+
+    /// The dictionary as `writing` has it: its strings sealed as those of one
+    /// object are, all of them together so that no two are under one
+    /// initialisation vector, and spelled in their places.
+    fn written(self, writing: &Writing<'_>) -> Vec<u8> {
+        let (places, strings): (Vec<usize>, Vec<Object>) = self.strings.into_iter().unzip();
+        let strings = Object::Array(strings);
+        let strings = match writing.crypt {
+            Some(cipher) => cipher.encrypt_strings(&strings, writing.num),
+            None => strings,
+        };
+        let mut out = Vec::with_capacity(self.bytes.len());
+        let mut from = 0;
+        for (place, string) in places.into_iter().zip(strings.as_array().unwrap_or(&[])) {
+            out.extend_from_slice(self.bytes.get(from..place).unwrap_or_default());
+            writing.speller.object(&mut out, string);
+            from = place;
+        }
+        out.extend_from_slice(self.bytes.get(from..).unwrap_or_default());
+        out
+    }
 }
 
 /// A name as `/Foo`, with anything outside 7.3.5's regular characters written
@@ -711,7 +746,12 @@ fn name(out: &mut Vec<u8>, text: &str) {
 /// `/V /1.2` is the transform-parameters version both methods take. It is not
 /// a document version — it says which revision of the *transform* the
 /// parameters are written for.
-fn references(out: &mut Vec<u8>, request: &SigningRequest<'_>, catalog: Option<ObjRef>) {
+fn references(
+    draft: &mut Draft,
+    request: &SigningRequest<'_>,
+    catalog: Option<ObjRef>,
+    version: (u8, u8),
+) {
     let Some(catalog) = catalog else {
         return;
     };
@@ -719,9 +759,9 @@ fn references(out: &mut Vec<u8>, request: &SigningRequest<'_>, catalog: Option<O
         return;
     }
 
-    out.extend_from_slice(b" /Reference [");
+    draft.bytes.extend_from_slice(b" /Reference [");
     if let Some(certification) = request.certification {
-        out.extend_from_slice(
+        draft.bytes.extend_from_slice(
             format!(
                 " << /Type /SigRef /TransformMethod /DocMDP /TransformParams \
                  << /Type /TransformParams /P {} /V /1.2 >> /Data {} {} R >>",
@@ -733,46 +773,49 @@ fn references(out: &mut Vec<u8>, request: &SigningRequest<'_>, catalog: Option<O
         );
     }
     if let Some(lock) = &request.field_lock {
-        out.extend_from_slice(
+        draft.bytes.extend_from_slice(
             b" << /Type /SigRef /TransformMethod /FieldMDP /TransformParams \
               << /Type /TransformParams /V /1.2 /Action ",
         );
-        match lock {
-            FieldLock::All => out.extend_from_slice(b"/All"),
-            FieldLock::Include(fields) => {
-                out.extend_from_slice(b"/Include /Fields [");
-                for field in fields {
-                    out.push(b' ');
-                    literal(out, field);
-                }
-                out.extend_from_slice(b" ]");
+        let (action, fields): (&[u8], &[String]) = match lock {
+            FieldLock::All => (b"/All", &[]),
+            FieldLock::Include(fields) => (b"/Include", fields),
+            FieldLock::Exclude(fields) => (b"/Exclude", fields),
+        };
+        draft.bytes.extend_from_slice(action);
+        if *lock != FieldLock::All {
+            draft.bytes.extend_from_slice(b" /Fields [");
+            for field in fields {
+                draft.bytes.push(b' ');
+                draft.text(field, version);
             }
-            FieldLock::Exclude(fields) => {
-                out.extend_from_slice(b"/Exclude /Fields [");
-                for field in fields {
-                    out.push(b' ');
-                    literal(out, field);
-                }
-                out.extend_from_slice(b" ]");
-            }
+            draft.bytes.extend_from_slice(b" ]");
         }
-        out.extend_from_slice(format!(" >> /Data {} {} R >>", catalog.num, catalog.gen).as_bytes());
+        let data = format!(" >> /Data {} {} R >>", catalog.num, catalog.gen);
+        draft.bytes.extend_from_slice(data.as_bytes());
     }
-    out.extend_from_slice(b" ]");
+    draft.bytes.extend_from_slice(b" ]");
 }
 
 impl Reserved {
-    /// The dictionary for `request`, with both fields reserved.
+    /// The dictionary for `request`, its text as `writing` has it and both
+    /// fields reserved.
     ///
     /// `catalog` is the document catalog's reference, which 12.8.2.2 Table 254
     /// requires as a signature reference dictionary's `/Data` — the object the
     /// transform applies to. A document with no catalog gets no `/Reference`,
     /// because a transform that names nothing constrains nothing and writing
     /// one would be a claim with no subject.
-    pub(crate) fn build(request: &SigningRequest<'_>, catalog: Option<ObjRef>) -> Reserved {
-        let mut bytes = Vec::with_capacity(request.reserve * 2 + 512);
-        bytes.extend_from_slice(b"<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter ");
-        name(&mut bytes, &request.sub_filter);
+    pub(crate) fn build(
+        request: &SigningRequest<'_>,
+        catalog: Option<ObjRef>,
+        writing: &Writing<'_>,
+    ) -> Reserved {
+        let mut draft = Draft::default();
+        draft
+            .bytes
+            .extend_from_slice(b"<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter ");
+        name(&mut draft.bytes, &request.sub_filter);
 
         for (key, value) in [
             ("Reason", &request.reason),
@@ -781,16 +824,18 @@ impl Reserved {
             ("ContactInfo", &request.contact),
         ] {
             if let Some(value) = value {
-                bytes.extend_from_slice(format!(" /{key} ").as_bytes());
-                literal(&mut bytes, value);
+                draft
+                    .bytes
+                    .extend_from_slice(format!(" /{key} ").as_bytes());
+                draft.text(value, writing.version);
             }
         }
         if let Some(date) = request.signed_at.and_then(stated_date) {
-            bytes.extend_from_slice(b" /M ");
-            literal(&mut bytes, &date);
+            draft.bytes.extend_from_slice(b" /M ");
+            draft.text(&date, writing.version);
         }
-        references(&mut bytes, request, catalog);
-        Reserved::finish(bytes, request.reserve)
+        references(&mut draft, request, catalog, writing.version);
+        Reserved::finish(draft.written(writing), request.reserve)
     }
 
     /// A document timestamp dictionary (ISO 32000-2 12.8.5): `/Type
@@ -798,16 +843,14 @@ impl Reserved {
     /// claims — no `/M`, `/Name` or `/Reason`, because the token is the
     /// whole of the statement and its time is the authority's.
     pub(crate) fn document_timestamp(reserve: usize) -> Reserved {
-        let mut bytes = Vec::with_capacity(reserve * 2 + 256);
-        bytes.extend_from_slice(
-            b"<< /Type /DocTimeStamp /Filter /Adobe.PPKLite /SubFilter /ETSI.RFC3161",
-        );
-        Reserved::finish(bytes, reserve)
+        let dict = b"<< /Type /DocTimeStamp /Filter /Adobe.PPKLite /SubFilter /ETSI.RFC3161";
+        Reserved::finish(dict.to_vec(), reserve)
     }
 
     /// The `/ByteRange` and `/Contents` reservations both dictionaries end
     /// with, and the offsets of each.
     fn finish(mut bytes: Vec<u8>, reserve: usize) -> Reserved {
+        bytes.reserve(reserve * 2 + 256);
         bytes.extend_from_slice(b" /ByteRange ");
         let byte_range_at = bytes.len();
         bytes.extend_from_slice(BYTE_RANGE_TEMPLATE.as_bytes());
@@ -888,6 +931,17 @@ pub(crate) fn seal(
 mod tests {
     use super::*;
 
+    /// A signer that has nothing to say.
+    struct Nothing;
+    impl Signer for Nothing {
+        fn digest_algorithm(&self) -> DigestAlgorithm {
+            DigestAlgorithm::Sha256
+        }
+        fn sign(&self, _digest: &[u8]) -> Result<Vec<u8>, SignRefused> {
+            Ok(Vec::new())
+        }
+    }
+
     #[test]
     fn a_digest_over_two_spans_ignores_the_gap_between_them() {
         let bytes = b"abcdefghij".to_vec();
@@ -957,15 +1011,6 @@ mod tests {
     /// finished file is patched by offset and nothing searches it.
     #[test]
     fn the_reservation_reports_where_its_two_fields_are() {
-        struct Nothing;
-        impl Signer for Nothing {
-            fn digest_algorithm(&self) -> DigestAlgorithm {
-                DigestAlgorithm::Sha256
-            }
-            fn sign(&self, _digest: &[u8]) -> Result<Vec<u8>, SignRefused> {
-                Ok(Vec::new())
-            }
-        }
         let signer = Nothing;
         let mut request = SigningRequest::new(
             SigningTarget::Field("Signature1".into()),
@@ -974,7 +1019,14 @@ mod tests {
         request.reserve = 8;
         request.reason = Some("a (parenthesised) reason".into());
 
-        let reserved = Reserved::build(&request, None);
+        let names = crate::name::NameTable::new();
+        let writing = Writing {
+            num: 1,
+            version: (1, 7),
+            crypt: None,
+            speller: Speller::plain(&names),
+        };
+        let reserved = Reserved::build(&request, None, &writing);
         assert_eq!(
             &reserved.bytes
                 [reserved.byte_range_at..reserved.byte_range_at + reserved.byte_range_len],
@@ -994,6 +1046,90 @@ mod tests {
         assert!(
             text.contains(r"(a \(parenthesised\) reason)"),
             "7.3.4.2 escaping: {text}"
+        );
+    }
+
+    /// Every claim a request can make at its place in the dictionary, each
+    /// string of them spelled as the writer spells any other and numbered for
+    /// its seal with the rest of the object's.
+    #[test]
+    fn every_claim_is_written_at_its_place() {
+        /// Writes each string as its number and its length.
+        struct Counted;
+        impl ObjectCipher for Counted {
+            fn encrypt_stream(&self, data: &[u8], _: u32) -> Vec<u8> {
+                data.to_vec()
+            }
+            fn encrypt_strings(&self, object: &Object, num: u32) -> Object {
+                let strings = object.as_array().unwrap_or(&[]).iter().enumerate();
+                let counted = strings.map(|(at, string)| {
+                    let len = string.as_string().map_or(0, |text| text.bytes.len());
+                    let text = format!("{num}.{at}.{len}");
+                    Object::String(crate::object::PdfString::literal(text.into_bytes()))
+                });
+                Object::Array(counted.collect())
+            }
+        }
+
+        let signer = Nothing;
+        let target = SigningTarget::Field("Signature1".into());
+        let mut request = SigningRequest::new(target, &signer as &dyn Signer);
+        request.reserve = 2;
+        request.reason = Some("Approved".into());
+        request.location = Some("Athens (GR)".into());
+        request.name = Some("A. Signer".into());
+        request.contact = Some("a@example.org".into());
+        request.signed_at = Some(Date {
+            year: 2026,
+            month: 3,
+            day: 4,
+            hour: 5,
+            minute: 6,
+            second: 7,
+            utc_offset_minutes: Some(0),
+        });
+        request.certification = Some(Certification::FormFillAndSigning);
+        request.field_lock = Some(FieldLock::Include(vec!["One".into(), "Two".into()]));
+
+        let names = crate::name::NameTable::new();
+        let written = |crypt: Option<&dyn ObjectCipher>| {
+            let writing = Writing {
+                num: 7,
+                version: (1, 7),
+                crypt,
+                speller: Speller::plain(&names),
+            };
+            let reserved = Reserved::build(&request, Some(ObjRef::new(1, 0)), &writing);
+            String::from_utf8(reserved.bytes).expect("text")
+        };
+        let laid_out = |[reason, location, name, contact, date, one, two]: [&str; 7]| {
+            format!(
+                "<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached \
+                 /Reason ({reason}) /Location ({location}) /Name ({name}) \
+                 /ContactInfo ({contact}) /M ({date}) /Reference [ \
+                 << /Type /SigRef /TransformMethod /DocMDP /TransformParams \
+                 << /Type /TransformParams /P 2 /V /1.2 >> /Data 1 0 R >> \
+                 << /Type /SigRef /TransformMethod /FieldMDP /TransformParams \
+                 << /Type /TransformParams /V /1.2 /Action /Include \
+                 /Fields [ ({one}) ({two}) ] >> /Data 1 0 R >> ] \
+                 /ByteRange {BYTE_RANGE_TEMPLATE} /Contents <0000> >>"
+            )
+        };
+        assert_eq!(
+            written(None),
+            laid_out([
+                "Approved",
+                r"Athens \(GR\)",
+                "A. Signer",
+                "a@example.org",
+                "D:20260304050607Z",
+                "One",
+                "Two",
+            ]),
+        );
+        assert_eq!(
+            written(Some(&Counted)),
+            laid_out(["7.0.8", "7.1.11", "7.2.9", "7.3.13", "7.4.17", "7.5.3", "7.6.3"]),
         );
     }
 

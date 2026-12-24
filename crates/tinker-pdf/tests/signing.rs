@@ -14,14 +14,14 @@
 use std::cell::RefCell;
 
 use tinker_pdf::{
-    Coverage, Date, DigestAlgorithm, Document, SignError, SignRefused, Signer, SigningRequest,
-    SigningTarget, WriteMode, WriteOptions,
+    Coverage, Date, DigestAlgorithm, Document, FieldLock, SignError, SignRefused, Signer,
+    SigningRequest, SigningTarget, WriteMode, WriteOptions,
 };
 
 // Every signed save is held to the validate-on-save helper as an update of
 // the fixture, over the bytes a reader gets: after the signature is written.
 mod written_support;
-use written_support::rewritten;
+use written_support::{rewritten, Handed, Key, Locked};
 
 // ---- signers, none of which hold a key ------------------------------------
 
@@ -127,6 +127,120 @@ fn a_signed_save_leaves_the_original_bytes_alone() {
         "the signable prefix must survive signing"
     );
     assert!(signed.len() > original.len(), "and a revision is appended");
+}
+
+/// **What a signer says is read back as it was said**, in letters no byte of
+/// ASCII is and in a document of either version (7.9.2.2), and where the
+/// document is encrypted it is as sealed as any string in it (7.6.2), the
+/// signature itself alone in the clear. An update that is to be text is.
+#[test]
+fn what_a_signer_says_is_read_back_and_sealed_with_the_rest() {
+    let committed = |name: &str| {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/");
+        std::fs::read(format!("{root}{name}")).expect("a committed document")
+    };
+    let newer = Document::open(fixture()).expect("it opens");
+    let newer = newer.editor().save(&WriteOptions {
+        version: (2, 0),
+        ..WriteOptions::default()
+    });
+    let said = [
+        "Geprüft (Teil 1) \\ Ωμέγα",
+        "Athens, Αθήνα",
+        "Zoë ☂",
+        "+30 210 — ext. 5",
+    ];
+    let locked = ["Größe", "Σύνολο", "Total"].map(String::from).to_vec();
+    let signed_at = Date {
+        year: 2026,
+        month: 3,
+        day: 4,
+        hour: 5,
+        minute: 6,
+        second: 7,
+        utc_offset_minutes: Some(120),
+    };
+    for (name, bytes, password) in [
+        ("simple-text.pdf", fixture(), None),
+        ("a document of PDF 2.0", newer, None),
+        (
+            "encrypted-aes256.pdf",
+            committed("encrypted-aes256.pdf"),
+            Some("open-sesame"),
+        ),
+        (
+            "permissions-noprint.pdf",
+            committed("permissions-noprint.pdf"),
+            Some("user"),
+        ),
+    ] {
+        for armour in [false, true] {
+            let what = format!("{name}, as text: {armour}");
+            let open = |bytes: &[u8]| {
+                let doc = Document::open(bytes.to_vec()).expect("it opens");
+                if let Some(password) = password {
+                    doc.authenticate(password).expect("its password");
+                }
+                doc
+            };
+            let signer = Recorder::new(DigestAlgorithm::Sha256, 300);
+            let mut request = request(&signer, 512);
+            let [reason, location, signed_by, contact] = said.map(|text| Some(text.to_string()));
+            request.reason = reason;
+            request.location = location;
+            request.name = signed_by;
+            request.contact = contact;
+            request.signed_at = Some(signed_at);
+            request.field_lock = Some(FieldLock::Include(locked.clone()));
+            let options = WriteOptions {
+                armour,
+                ..incremental()
+            };
+            let signed = open(&bytes).editor().save_signed(&options, &request);
+            let signed = signed.expect("signing succeeds");
+
+            let handed = |bytes: &[u8]| -> Handed<'static> {
+                let bytes = bytes.to_vec();
+                match password {
+                    Some(password) => Locked {
+                        bytes,
+                        key: Key::Password(password),
+                    }
+                    .into(),
+                    None => bytes.into(),
+                }
+            };
+            let read = rewritten(&what, handed(&bytes), handed(&signed)).signatures();
+            let [signature] = read.as_slice() else {
+                panic!("{what}: {} signatures", read.len());
+            };
+            let is = [
+                &signature.reason,
+                &signature.location,
+                &signature.name,
+                &signature.contact,
+            ];
+            assert_eq!(is.map(|text| text.as_deref()), said.map(Some), "{what}");
+            assert_eq!(signature.signed_at, Some(signed_at), "{what}");
+            let lock = Some(FieldLock::Include(locked.clone()));
+            assert_eq!(signature.field_lock, lock, "{what}");
+
+            assert!(signature.covers_whole_file(), "{what}");
+            assert_eq!(signature.contents[2..34], signer.digest(), "{what}");
+            let digest = signature.digest(&open(&signed), DigestAlgorithm::Sha256);
+            assert_eq!(digest, Some(signer.digest()), "{what}: what was signed");
+
+            let update = &signed[bytes.len()..];
+            let holds = |text: &[u8]| update.windows(text.len()).any(|at| at == text);
+            let is_sealed = password.is_some();
+            for (word, of) in [(&b"Total"[..], "a field's name"), (b"D:2026", "the date")] {
+                assert_eq!(holds(word), !is_sealed, "{what}: {of} in the clear");
+            }
+            if armour {
+                assert!(update.is_ascii(), "{what}: the update");
+            }
+        }
+    }
 }
 
 /// The round trip milestone 8 exists for.

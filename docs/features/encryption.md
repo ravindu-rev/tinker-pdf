@@ -111,7 +111,8 @@ in an update of a file that says `/EncryptMetadata false`, a metadata stream. A
 rewrite's own `/Encrypt` has metadata sealed. A `/Crypt` filter that names any
 other crypt filter means one of its own file's `/CF`: a rewrite has no such
 filter, and an update seals a stream with the one every stream has that names
-none, so the filter is taken off and the stream is sealed as the others are.
+none, so the filter is taken off and the stream is sealed as the others are. Of
+the strings, a signature's `/Contents` alone is written in the clear.
 
 Encryption composes with object streams and with linearized output
 (Annex F) — the linearized writer encrypts each object as it serialises it

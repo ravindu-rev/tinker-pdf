@@ -146,7 +146,11 @@ the covered spans and hands the digest to a `Signer` that returns finished CMS
 bytes. It can certify the document at any of 12.8.2.2's three levels and lock
 fields per 12.8.2.4; a certifying save writes the catalog's `/Perms /DocMDP`
 (12.8.4). The writer and the reader share one `digest_spans`, so what is
-signed and what is checked cannot drift.
+signed and what is checked cannot drift. What the request says in words — its
+reason, place, name and contact, the date, and the names of the fields it locks
+— is written as text strings (7.9.2.2), and in an encrypted document sealed as
+every other string there is: 7.6.2 leaves a signature's `/Contents` in the
+clear, and nothing else of its dictionary.
 
 **A document timestamp.** `DocumentEditor::save_timestamped` adds ISO
 32000-2 12.8.5's `/Type /DocTimeStamp` with `/SubFilter /ETSI.RFC3161`, through
