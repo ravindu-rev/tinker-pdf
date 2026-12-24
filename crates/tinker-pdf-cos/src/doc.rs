@@ -1633,11 +1633,28 @@ impl CosDocument {
     ///
     /// New objects start above it, so an edit cannot collide with something
     /// the document already uses.
+    ///
+    /// On Annex F's fast path the first page's trailer has how many entries both
+    /// tables have together (F.3.4). Where that is what the first page's own table
+    /// comes to, as it is in a file numbered by F.3.1, the main one has no higher
+    /// number and is not fetched to be asked; else it is, and where it is not here
+    /// the count is believed.
     pub fn max_object_number(&self) -> u32 {
         let own = self.own_xref().max_number();
-        match &self.base {
-            Some(reopen) => own.max(reopen.doc.max_object_number()),
-            None => own,
+        if let Some(reopen) = &self.base {
+            return own.max(reopen.doc.max_object_number());
+        }
+        let Some(params) = &self.linearized else {
+            return own;
+        };
+        let stated = self.trailer.get_int(Name::SIZE).unwrap_or(0);
+        let stated = u32::try_from(stated.saturating_sub(1)).unwrap_or(0);
+        if stated == own || self.unsealed.get().is_some() {
+            return own;
+        }
+        match self.merged_xref(params) {
+            Ok(table) => table.max_number(),
+            Err(_) => own.max(stated),
         }
     }
 

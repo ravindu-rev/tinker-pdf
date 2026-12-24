@@ -1049,6 +1049,105 @@ fn nothing_is_said_of_what_has_not_arrived() {
     assert!(short >= 4, "each of the four parts was missed: {short}");
 }
 
+/// A linearized file whose second page has the numbers above the first's, where F.3.1 has
+/// them the other way round, and the chunks between the two.
+fn a_file_numbered_the_other_way() -> Vec<u8> {
+    let page = |contents: u32| {
+        let entries = format!("/Parent 3 0 R /MediaBox [0 0 9 9] /Contents {contents} 0 R");
+        format!("<< /Type /Page {entries} >>").into_bytes()
+    };
+    let head = [
+        b"<< /Type /Catalog /Pages 3 0 R >>".to_vec(),
+        b"<< /Type /Pages /Count 2 /Kids [4 0 R 6 0 R] >>".to_vec(),
+        page(5),
+        stream("", b"0 0 4 4 re f"),
+    ];
+    let tail = [page(7), stream("", b"5 5 4 4 re f"), filler(2)];
+    // What stands in the file of where its parts are is as long whatever it says, so it is
+    // written once to find them and once more to say them.
+    let mut at = [0; 8];
+    let mut said = [0; 4];
+    loop {
+        let [len, end, main, front] = said;
+        let mut bytes = b"%PDF-1.7\n".to_vec();
+        let mut found = [0; 8];
+        let mut object = |bytes: &mut Vec<u8>, number: usize, body: &[u8]| {
+            found[number - 1] = bytes.len();
+            bytes.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
+            bytes.extend_from_slice(body);
+            bytes.extend_from_slice(b"\nendobj\n");
+        };
+        let rows = |rows: &[usize]| -> String {
+            let row = |at: &usize| format!("{at:010} 00000 n \n");
+            rows.iter().map(row).collect()
+        };
+        let parameters =
+            format!("<< /Linearized 1 /L {len:010} /O 4 /E {end:010} /N 2 /T {main:010} >>");
+        object(&mut bytes, 1, parameters.as_bytes());
+        let first = bytes.len();
+        let table = format!(
+            "xref\n1 5\n{}trailer\n<< /Size 9 /Root 2 0 R /Prev {main:010} >>\n\
+             startxref\n0\n%%EOF\n",
+            rows(&at[..5])
+        );
+        bytes.extend_from_slice(table.as_bytes());
+        for (number, body) in (2..).zip(&head) {
+            object(&mut bytes, number, body);
+        }
+        let first_end = bytes.len();
+        for (number, body) in (6..).zip(&tail) {
+            object(&mut bytes, number, body);
+        }
+        let second = bytes.len();
+        let table = format!(
+            "xref\n0 1\n0000000000 65535 f \n6 3\n{}trailer\n<< /Size 9 >>\n\
+             startxref\n{front:010}\n%%EOF\n",
+            rows(&at[5..])
+        );
+        bytes.extend_from_slice(table.as_bytes());
+        let told = [bytes.len(), first_end, second, first];
+        if (at, said) == (found, told) {
+            return bytes;
+        }
+        (at, said) = (found, told);
+    }
+}
+
+/// A new object takes a number that no object of the file has: of a linearized one whose
+/// main table has not come that is by what the first page's trailer says of both, and the
+/// table is fetched only for a file where that is not what the first page's comes to.
+#[test]
+fn a_new_object_takes_no_number_of_a_table_that_is_not_here() {
+    let next = |doc: CosDocument| DocumentEditor::new(Arc::new(doc)).upcoming().num;
+    let bytes = a_file_numbered_the_other_way();
+    let len = bytes.len() as u64;
+    let whole = CosDocument::open(bytes.clone()).expect("it opens");
+    assert_eq!((whole.ladder_level(), next(whole)), (LadderLevel::Trust, 9));
+
+    let source = Arc::new(Fed::new(bytes.clone()));
+    source.feed(0..CHUNK_SIZE);
+    let doc = opened(&source).expect("its first page is there");
+    assert!(!doc.main_table_fetched());
+    assert_eq!(doc.max_object_number(), 8);
+    source.feed(CHUNK_SIZE..len);
+    assert_eq!(doc.max_object_number(), 8);
+    assert!(doc.main_table_fetched());
+    assert_eq!(next(doc), 9);
+
+    let linearized = WriteOptions {
+        linearize: true,
+        ..WriteOptions::default()
+    };
+    let bytes = saved("linearized", linearized, false);
+    let of_the_whole = next(CosDocument::open(bytes.clone()).expect("it opens"));
+    let source = Arc::new(Fed::new(bytes.clone()));
+    source.feed(0..bytes.len() as u64);
+    let doc = Arc::new(opened(&source).expect("it opens"));
+    let editor = DocumentEditor::new(Arc::clone(&doc));
+    assert_eq!(editor.upcoming().num, of_the_whole);
+    assert!(!doc.main_table_fetched());
+}
+
 /// Several edits that are to be made of all the document or not at all are, whatever has not
 /// arrived: without what one of them reads the range is the answer, and the editor, its
 /// journal and the numbers it gives out are as they were; with it, all of them are made.

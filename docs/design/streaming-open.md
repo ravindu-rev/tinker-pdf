@@ -386,6 +386,12 @@ and says so*, below).
   reader had checked nothing about.
 - `main_table_fetched()` reports whether that has happened, which is the
   observable the byte budgets for page *N* are written against.
+- A new object goes above every number in use (`max_object_number()`). The
+  first page's trailer has how many entries both tables have together (F.3.4),
+  and a file numbered by F.3.1 has the highest of them in the first page's
+  own; so the main table is fetched to be asked only where that table does not
+  come to what is stated, and where it is not here the statement is believed
+  (`a_new_object_takes_no_number_of_a_table_that_is_not_here`).
 
 ### Bytes before `%PDF-`
 
