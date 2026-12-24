@@ -1723,6 +1723,57 @@ fn resetting_removes_a_value_that_has_no_default() {
     assert!(!field_named(&saved, "agree").value.is_on());
 }
 
+/// A push button has no value to reset, a signature field none before it is signed, and a
+/// field of no known type none that is known: they stay, their looks with them. A signature
+/// goes with its seal, and one that is not to be seen has no box to redraw.
+#[test]
+fn a_reset_leaves_a_field_without_a_value_alone() {
+    let widget = |entries: &str, rect: &str| {
+        format!("<< /Type /Annot /Subtype /Widget /Rect [{rect}] {entries} >>")
+    };
+    let (seen, unseen) = ("0 0 40 20", "0 0 0 0");
+    let look = "/AP << /N 9 0 R >>";
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R \
+         /AcroForm << /Fields [3 0 R 4 0 R 5 0 R 6 0 R 7 0 R] >> >>"
+            .to_owned(),
+        "<< /Type /Pages /Count 0 /Kids [] >>".to_owned(),
+        widget(&format!("/FT /Btn /Ff 65536 /T (send) {look}"), seen),
+        widget(&format!("/FT /Sig /T (open) {look}"), seen),
+        widget(&format!("/FT /Sig /T (signed) /V 8 0 R {look}"), seen),
+        widget(&format!("/FT /Sig /T (unseen) /V 8 0 R {look}"), unseen),
+        widget(&format!("/FT /Own /T (own) /V (a) /DV (b) {look}"), seen),
+        "<< /Type /Sig /Filter /Adobe.PPKLite /Contents <00> >>".to_owned(),
+        "<< /Type /XObject /Subtype /Form /BBox [0 0 40 20] /Length 4 >>\n\
+         stream\nq Q\n\nendstream"
+            .to_owned(),
+    ];
+    let mut file = "%PDF-1.7\n".to_owned();
+    for (index, object) in objects.iter().enumerate() {
+        file += &format!("{} 0 obj\n{object}\nendobj\n", index + 1);
+    }
+    file += "trailer\n<< /Size 10 /Root 1 0 R >>\n%%EOF\n";
+    let doc = Arc::new(CosDocument::open(file.into_bytes()).expect("the form opens"));
+    let mut editor = DocumentEditor::new(Arc::clone(&doc));
+    let before = |num: u32| (*doc.get(ObjRef::new(num, 0)).expect("a field")).clone();
+
+    assert_eq!(editor.reset_form(), []);
+    for kept in [3, 4, 7] {
+        let after = editor.get(ObjRef::new(kept, 0));
+        assert_eq!(after, Some(before(kept)), "{kept} has no value to reset");
+    }
+    let look_of = |num: u32| {
+        let field = editor.get(ObjRef::new(num, 0)).expect("a field");
+        let dict = field.as_dict().expect("one").clone();
+        assert!(dict.get(editor.intern(b"V")).is_none(), "{num} is unsigned");
+        let looks = editor.resolve_key(&dict, editor.intern(b"AP"));
+        looks.as_dict()?.get_ref(editor.intern(b"N"))
+    };
+    let redrawn = look_of(5).expect("a look");
+    assert_ne!(redrawn, ObjRef::new(9, 0), "the seal is gone");
+    assert_eq!(look_of(6), Some(ObjRef::new(9, 0)));
+}
+
 /// A page, one object under a generation of its own and an object stream of
 /// two members, with no cross-reference table at all: a document only the
 /// repair scanner opens.

@@ -205,7 +205,11 @@ user's: `set_calculated_values` refuses a check box or radio group, since
 no calculation in this build computes a button state and a ReadOnly box is
 not one to tick on a script's word. `reset_form` restores `/DV`
 into `/V` and removes `/V` where there is no `/DV` (12.7.5.3) — "never
-filled" and "filled with nothing" are different states.
+filled" and "filled with nothing" are different states. A field that has no
+value is left as it is, its look with it: a push button, a signature field that
+is not signed and a field whose `/FT` is none of 12.7.4's. A signature is a
+value like another, and goes with what shows it
+(`a_reset_leaves_a_field_without_a_value_alone`).
 
 **Page templates.** A document may have pages under a name, for others to be made of
 them (12.7.7; 12.7.6 in ISO 32000-1): its names dictionary has the ones it shows under

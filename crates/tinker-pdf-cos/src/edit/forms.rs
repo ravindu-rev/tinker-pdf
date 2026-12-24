@@ -569,16 +569,30 @@ impl DocumentEditor {
     /// A reset is not all-or-nothing — it restores every field it can, which
     /// is what 12.7.5.3's action does — so wrap it in
     /// [`DocumentEditor::transaction`] if a partial one is unacceptable.
+    ///
+    /// A field that has no value is left as it is, its look with it: a push
+    /// button never has one, a signature field has none until it is signed,
+    /// and of a field whose `/FT` is no type of 12.7.4 there is no telling. A
+    /// signature that is there goes, and what shows it goes with it.
     pub fn reset_form(&mut self) -> Vec<SkippedWidget> {
         let mut skipped = Vec::new();
-        for field in self.fields() {
-            let Some(Object::Dict(mut dict)) = self.get(field.reference) else {
-                continue;
-            };
+        for mut field in self.fields() {
             let v = self.intern(b"V");
             let dv = self.intern(b"DV");
+            let is_there = |value: &Object| !value.is_null();
+            let has_a_value = match field.kind {
+                form::FieldKind::PushButton | form::FieldKind::Unknown => false,
+                form::FieldKind::Signature => {
+                    form::inherited_in(self, field.reference, v, is_there).is_some()
+                }
+                _ => true,
+            };
+            let Some(Object::Dict(mut dict)) = self.get(field.reference).filter(|_| has_a_value)
+            else {
+                continue;
+            };
 
-            match form::inherited_in(self, field.reference, dv, |v| !v.is_null()) {
+            match form::inherited_in(self, field.reference, dv, is_there) {
                 Some(default) => {
                     dict.insert(v, default);
                 }
@@ -603,6 +617,17 @@ impl DocumentEditor {
                         let state = state.filter(is_offered);
                         self.set_appearance_state(*widget, state.unwrap_or(off));
                     }
+                }
+                form::FieldKind::Signature => {
+                    // One that is not to be seen has a box of no size (12.7.4.5).
+                    let rect = self.intern(b"Rect");
+                    field.widgets.retain(|widget| {
+                        let object = self.get(*widget);
+                        let dict = object.as_ref().and_then(Object::as_dict);
+                        let place = dict.and_then(|dict| Rect::read(self, dict, rect));
+                        !place.is_some_and(|place| place.is_empty())
+                    });
+                    skipped.extend(self.regenerate_text(&field, ""));
                 }
                 _ => {
                     let value = self
