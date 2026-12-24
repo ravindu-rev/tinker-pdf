@@ -229,6 +229,7 @@
 //! fonts subsets, rewrites, reopens and signs that.
 
 use std::collections::BTreeSet;
+use std::convert::Infallible;
 use std::sync::Arc;
 
 use tinker_pdf_cos::{limits, Coder, DocumentEditor, FullOpen, WriteMode, WriteOptions};
@@ -934,6 +935,45 @@ pub fn save(editor: &mut DocumentEditor, options: &SaveOptions) -> Saved {
         embedded,
         filters,
         stats: work.filter(|_| options.stats).map(|work| work.stats()),
+    }
+}
+
+/// Writes what [`save`] would write of the document as it stands, and leaves the editor as
+/// it was: for saving in the middle of a session.
+///
+/// The passes of a save change the document they save, which an editor that goes on is left
+/// with: a font cut down to what the pages draw now has nothing for what is written next.
+/// This takes back what they did, so that what is edited after it, and what is undone
+/// ([`DocumentEditor::undo`]), is the document that was edited, and it is no entry of the
+/// journal. The bytes are those [`save`] returns.
+///
+/// ```
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// use tinker_pdf::write::{self, SaveOptions};
+///
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// let document = tinker_pdf::Document::open(builder.finish())?;
+/// let mut editor = document.editor();
+/// editor.keep_journal();
+/// editor.rotate_page(0, 90);
+/// let halfway = write::snapshot(&mut editor, &SaveOptions::default());
+/// editor.rotate_page(0, 180);
+/// let whole = write::save(&mut editor, &SaveOptions::default());
+/// assert!(halfway.bytes != whole.bytes);
+///
+/// // The way back is still the whole of it.
+/// while editor.undo().is_some() {}
+/// assert_eq!(editor.journal().map(|journal| journal.undone.len()), Some(2));
+/// # Ok(())
+/// # }
+/// ```
+pub fn snapshot(editor: &mut DocumentEditor, options: &SaveOptions) -> Saved {
+    let taken_back: Result<Infallible, Box<Saved>> =
+        editor.transaction(|editor| Err(Box::new(save(editor, options))));
+    match taken_back {
+        Ok(never) => match never {},
+        Err(saved) => *saved,
     }
 }
 

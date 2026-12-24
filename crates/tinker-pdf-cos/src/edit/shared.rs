@@ -399,6 +399,32 @@ impl<'a, V> Side<'a, V> {
     }
 }
 
+/// Tells `found` of each number under `bits` that `one` and `two` do not hold the same
+/// for, with what each holds.
+fn differ<'a, V: Part>(
+    one: Side<'a, V>,
+    two: Side<'a, V>,
+    (bits, level): (u32, u32),
+    found: &mut impl FnMut(u32, Option<&'a V>, Option<&'a V>),
+) {
+    if one.is_shared(two) {
+        return;
+    }
+    for at in 0..SLOTS {
+        let key = bits << BITS | u32::try_from(at).unwrap_or_default();
+        if level > 0 {
+            let below = (key, level - 1);
+            differ(one.below(at, level), two.below(at, level), below, found);
+            continue;
+        }
+        match (one.value(at), two.value(at)) {
+            (None, None) => {}
+            (Some(one), Some(two)) if one.is_same(two) => {}
+            (one, two) => found(key, one, two),
+        }
+    }
+}
+
 /// Whether `one` and `two` hold the same for every number.
 fn is_same<V: Part>(one: Side<'_, V>, two: Side<'_, V>, level: u32) -> bool {
     one.is_shared(two)
@@ -429,6 +455,20 @@ fn beyond<V: Part>(one: Side<'_, V>, two: Side<'_, V>, level: u32) -> usize {
         one.value(at).map_or(0, |value| value.beyond(two.value(at)))
     };
     (0..SLOTS).map(within).sum::<usize>() + own
+}
+
+impl<V: Part> Shared<V> {
+    /// Tells `found` of each number that this map and `other` do not hold the same for, by
+    /// ascending numbers, with what each of them holds. It costs what differs, and not
+    /// what they hold.
+    pub(super) fn differ<'a>(
+        &'a self,
+        other: &'a Self,
+        mut found: impl FnMut(u32, Option<&'a V>, Option<&'a V>),
+    ) {
+        let level = self.height.max(other.height);
+        differ(Side::of(self), Side::of(other), (0, level), &mut found);
+    }
 }
 
 impl<V: Part> Part for Shared<V> {
@@ -540,6 +580,11 @@ impl SharedSet {
     pub(super) fn iter(&self) -> impl Iterator<Item = u32> + '_ {
         self.0.keys()
     }
+
+    /// The map it is.
+    pub(super) fn map(&self) -> &Shared<()> {
+        &self.0
+    }
 }
 
 impl Extend<u32> for SharedSet {
@@ -622,10 +667,21 @@ mod tests {
             let last = plain.last_key_value();
             assert_eq!(map.last(), last.map(|(key, value)| (*key, value)));
         }
-        // Any two of them are the same where the plain ones are.
+        // Any two of them differ by what the plain ones do.
         for (one, first) in &copies {
             for (two, second) in &copies {
-                assert_eq!(one.is_same(two), first == second);
+                let mut found = Vec::new();
+                one.differ(two, |key, one, two| {
+                    found.push((key, one.copied(), two.copied()));
+                });
+                let mut keys: Vec<u32> = first.keys().chain(second.keys()).copied().collect();
+                keys.sort_unstable();
+                keys.dedup();
+                let expected = keys.into_iter().filter_map(|key| {
+                    let (one, two) = (first.get(&key).copied(), second.get(&key).copied());
+                    (one != two).then_some((key, one, two))
+                });
+                assert!(found.into_iter().eq(expected));
             }
         }
     }
@@ -680,6 +736,11 @@ mod tests {
         let mut deeper = copy.clone();
         deeper.insert(1 << 20, Arc::new(Vec::new()));
         assert!(copy.beyond(Some(&deeper)) == 0 && !copy.is_same(&deeper));
+        let mut found = Vec::new();
+        copy.differ(&deeper, |key, was, is| {
+            found.push((key, was.is_some(), is.is_some()));
+        });
+        assert_eq!(found, [(1 << 20, false, true)]);
         assert_eq!(copy.get(&(1 << 20)), None);
     }
 

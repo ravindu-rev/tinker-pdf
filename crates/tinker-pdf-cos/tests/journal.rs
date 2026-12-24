@@ -11,6 +11,7 @@ mod written_support;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::slice::from_ref;
 use std::sync::{Arc, OnceLock};
 
 use tinker_pdf_cos::appearance::{AppearanceKind, Drawn};
@@ -22,13 +23,13 @@ use tinker_pdf_cos::edit::{PageDrawing, Performed};
 use tinker_pdf_cos::form::flags;
 use tinker_pdf_cos::{
     limits, pages, parse_object_at, Action, ArticleThread, Bead, ChoiceOption, CosDocument, Date,
-    DestKind, DeveloperExtension, Dict, DigestAlgorithm, DocumentEditor, EmbeddedFile,
-    FlattenPolicy, FormXObject, Given, GraftMap, ImageData, LabelStyle, LayerUsage, MarkInfo,
-    Metadata, NewField, NewFieldKind, ObjRef, Object, OutlineEntry, PageArrangement, PageBoundary,
-    PageForm, PageLabelRange, PageLayout, PageMode, PageTransition, Rect, Sanitise, ScriptPolicy,
-    SignRefused, Signer, SigningRequest, SigningTarget, StampPlacement, StreamData, Target,
-    TimestampRequest, Timestamper, TransitionStyle, Trapped, ValidationData, ViewerPreferences,
-    WarningSink, WriteMode, WriteOptions,
+    DestKind, DeveloperExtension, Dict, DigestAlgorithm, DocumentEditor, EmbeddedFile, Encryption,
+    FlattenPolicy, FormXObject, Given, GraftMap, ImageData, JournalEntry, LabelStyle, LayerUsage,
+    MarkInfo, Metadata, NewField, NewFieldKind, ObjRef, Object, OutlineEntry, PageArrangement,
+    PageBoundary, PageForm, PageLabelRange, PageLayout, PageMode, PageTransition, Rect, Resolve,
+    Sanitise, ScriptPolicy, SignRefused, Signer, SigningRequest, SigningTarget, StampPlacement,
+    StreamData, Target, TimestampRequest, Timestamper, TransitionStyle, Trapped, ValidationData,
+    ViewerPreferences, WarningSink, WriteMode, WriteOptions,
 };
 
 // ---- the document ------------------------------------------------------------
@@ -1745,4 +1746,204 @@ fn every_operation_is_an_entry_and_has_a_row() {
         "in the table, or in `NO_OPERATION`, and nowhere else: {gone}"
     );
     assert_eq!(table.len(), rows.len(), "one row for each");
+}
+
+// ---- what a journal says is in it ------------------------------------------------
+
+/// What an editor has, read through it: each object by its number, with its data where it is
+/// a stream, the pages, and what it says of the trailer.
+struct Contents {
+    objects: BTreeMap<ObjRef, (Option<Object>, Option<Vec<u8>>)>,
+    pages: Vec<ObjRef>,
+    trailer: Dict,
+}
+
+impl Contents {
+    fn of(editor: &DocumentEditor) -> Contents {
+        let numbers = editor.object_numbers().into_iter().map(at);
+        let read = |r| {
+            let data = editor.stored_stream(r).map(|stream| stream.data);
+            (r, (editor.get(r), data))
+        };
+        Contents {
+            objects: numbers.map(read).collect(),
+            pages: editor.page_refs(),
+            trailer: Resolve::trailer(editor).into_owned(),
+        }
+    }
+
+    /// Holds `entry` to say what became of this once it was `is`. An object that was written
+    /// as it stood is one that changed, too.
+    #[track_caller]
+    fn became(&self, is: &Contents, entry: &JournalEntry) {
+        let name = &entry.name;
+        let only = |of: &Contents, other: &Contents| -> Vec<ObjRef> {
+            let there = of.objects.keys().copied();
+            there.filter(|r| !other.objects.contains_key(r)).collect()
+        };
+        assert_eq!(entry.added, only(is, self), "{name} added");
+        assert_eq!(entry.deleted, only(self, is), "{name} deleted");
+        for (r, now) in &is.objects {
+            let is_other = self.objects.get(r).is_some_and(|was| was != now);
+            assert!(!is_other || entry.changed.contains(r), "{name} changed {r}");
+        }
+        for r in &entry.changed {
+            let is_there = self.objects.contains_key(r) && is.objects.contains_key(r);
+            assert!(is_there, "{name} did not change {r}");
+        }
+        assert!(entry.changed.is_sorted(), "{name}: {:?}", entry.changed);
+        assert_eq!(entry.pages, self.pages != is.pages, "{name}, the pages");
+        assert_eq!(
+            entry.trailer,
+            self.trailer != is.trailer,
+            "{name}, the trailer"
+        );
+    }
+}
+
+/// Each operation is listed by its name, with the objects it added, changed and deleted,
+/// undone as it stands.
+#[test]
+fn an_entry_names_what_its_operation_touched() {
+    for row in operations() {
+        let Row {
+            name,
+            of,
+            before,
+            run,
+        } = row;
+        let mut editor = DocumentEditor::new(opened(of));
+        let made = before(&mut editor).expect("the document has something for it");
+        assert_eq!(editor.journal(), None, "{name}: none is kept yet");
+        editor.keep_journal();
+        let was = Contents::of(&editor);
+        assert!(run(&mut editor, &made), "{name} was not taken");
+
+        let journal = editor.journal().expect("one is kept");
+        assert_eq!((&journal.undone[..], journal.forgotten), (&[][..], 0));
+        let [entry] = &journal.done[..] else {
+            panic!("{name} is one entry: {journal:?}");
+        };
+        assert_eq!(entry.name, name);
+        was.became(&Contents::of(&editor), entry);
+
+        assert!(editor.undo().is_some());
+        let undone = editor.journal().expect("one is kept");
+        assert_eq!(undone.done, []);
+        assert_eq!(undone.undone, from_ref(entry), "it is the same, undone");
+        assert!(editor.redo().is_some());
+        assert_eq!(
+            editor.journal(),
+            Some(journal),
+            "it is the same, done again"
+        );
+    }
+}
+
+/// The doors a document is saved by that change nothing of it.
+fn snapshots(editor: &DocumentEditor) -> Vec<Vec<u8>> {
+    let rewrite = WriteOptions::default;
+    let encryption = Encryption {
+        user_password: "open".to_owned(),
+        owner_password: "own".to_owned(),
+        permissions: -4,
+        entropy: [7; 48],
+    };
+    let options = [
+        rewrite(),
+        update(),
+        WriteOptions {
+            linearize: true,
+            ..rewrite()
+        },
+        WriteOptions {
+            object_streams: true,
+            garbage_collect: true,
+            deduplicate_streams: true,
+            ..rewrite()
+        },
+        WriteOptions {
+            encryption: Some(encryption),
+            ..rewrite()
+        },
+    ];
+    let mut saved: Vec<Vec<u8>> = options.iter().map(|options| editor.save(options)).collect();
+    saved.push(editor.save_update(&update()));
+    saved
+}
+
+/// A session is listed operation by operation, in the order they were done, whatever was
+/// saved on the way, and is undone to where it began.
+#[test]
+fn the_journal_is_inspected_and_snapshots_keep_it() {
+    let mut rows: BTreeMap<&str, Row> = BTreeMap::new();
+    rows.extend(operations().into_iter().map(|row| (row.name, row)));
+    let mut editor = DocumentEditor::new(opened(furnished));
+    editor.keep_journal();
+    let steps = [
+        "add_annotation",
+        "set_title",
+        "insert_page",
+        "flatten",
+        "delete_page",
+    ];
+    let first = State::of(&editor);
+    let mut contents = vec![Contents::of(&editor)];
+    for (at, step) in steps.iter().enumerate() {
+        assert!((rows[step].run)(&mut editor, &[]), "{step} was not taken");
+        contents.push(Contents::of(&editor));
+        let journal = editor.journal().expect("one is kept");
+        let names: Vec<&str> = journal.done.iter().map(|entry| &*entry.name).collect();
+        assert_eq!(names, steps[..=at]);
+        for save in snapshots(&editor) {
+            assert!(!save.is_empty());
+            assert_eq!(editor.journal().as_ref(), Some(&journal), "a save left it");
+        }
+    }
+    let listed = editor.journal().expect("one is kept");
+    for (entry, states) in listed.done.iter().zip(contents.windows(2)) {
+        states[0].became(&states[1], entry);
+    }
+
+    // What is undone is listed as it would be done again, saved or not.
+    for left in (0..steps.len()).rev() {
+        assert_eq!(editor.undo().as_deref(), Some(steps[left]));
+        snapshots(&editor);
+        let journal = editor.journal().expect("one is kept");
+        assert_eq!(journal.done, listed.done[..left]);
+        assert_eq!(journal.undone, listed.done[left..]);
+    }
+    State::of(&editor).is(&first, "all of it undone");
+    assert_eq!(editor.undo(), None);
+
+    // Within an operation it lists what had ended before that.
+    let within = editor.operation("two", |editor| {
+        rotate(editor, 0);
+        editor.journal()
+    });
+    assert_eq!(within.map(|journal| journal.done.len()), Some(0));
+    let journal = editor.journal().expect("one is kept");
+    assert_eq!((journal.done.len(), journal.undone.len()), (1, 0));
+    assert_eq!(journal.done[0].name, "two");
+}
+
+/// What was let go for the journal to hold no more than it may is counted, and what it
+/// holds is told.
+#[test]
+fn a_journal_says_what_it_holds_and_what_it_let_go() {
+    let mut editor = DocumentEditor::new(opened(furnished));
+    editor.keep_journal();
+    for step in 0..4 {
+        let data = vec![step; 1 << 16];
+        let dict = Dict::new();
+        editor.put_stream(at(11), StreamData { dict, data });
+    }
+    let all = editor.journal().expect("one is kept");
+    assert_eq!((all.done.len(), all.forgotten), (4, 0));
+    assert!(all.bytes >= 3 << 16, "it holds what three of them replaced");
+    editor.limit_journal(all.bytes / 2);
+    let left = editor.journal().expect("one is kept");
+    assert!(left.bytes <= all.bytes / 2);
+    assert_eq!(left.done.len() as u64 + left.forgotten, 4);
+    assert_eq!(left.done, all.done[all.done.len() - left.done.len()..]);
 }

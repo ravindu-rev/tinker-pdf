@@ -21,6 +21,8 @@
 //! ([`limits::MAX_JOURNAL_BYTES`]), and what is furthest from where the editor stands is
 //! let go for it.
 
+mod listing;
+
 use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -30,7 +32,10 @@ use super::shared::Part;
 use super::{DocumentEditor, EditCheckpoint};
 use crate::limits;
 
+pub use listing::{Journal, JournalEntry};
+
 /// What an editor that keeps a journal holds of its operations.
+#[derive(Clone)]
 pub(super) struct Kept {
     /// Those that stand, the first of them first, each with the state before it.
     done: VecDeque<Entry>,
@@ -51,6 +56,7 @@ pub(super) struct Kept {
     forgotten: u64,
 }
 
+#[derive(Clone)]
 struct Entry {
     name: Cow<'static, str>,
     state: EditCheckpoint,

@@ -153,6 +153,7 @@ pub use edit::{
     annot, AddFieldError, AddFieldRejection, ChoiceOption, DocumentEditor, EditCheckpoint,
     FillError, FillRejection, NewField, NewFieldKind, RadioButton, SkippedWidget, WidgetDefect,
 };
+pub use edit::{Journal, JournalEntry};
 pub use edit::{SpawnError, SpawnedPage, ToUnicodeAdded, ToUnicodeError};
 
 pub use edit::{

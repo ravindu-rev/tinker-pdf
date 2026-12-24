@@ -2589,6 +2589,22 @@ itself cannot be undone, nor any before it (`a_journal_holds_no_more_than_it_may
 redacted or sanitised is in the journal like anything else that was replaced;
 `end_journal()` lets go of all of it.
 
+*What is in it is told.* `journal()` lists the operations that stand, in the order they were
+done, and those that are undone, in the order they would be done again: each by its name,
+with the objects it added, changed and deleted, by their numbers, and with whether it
+changed which pages there are, or their order, and whether it changed the trailer. It says
+how many were let go, and how many bytes the rest hold. That is read off the two states an
+operation stands between, by what they do not share, so listing one costs what it changed
+and not what the document has (`an_entry_names_what_its_operation_touched`, over every
+operation there is).
+
+*A save leaves it.* The editor's saves write the document as it stands and are no operation,
+so whatever was saved on the way, undoing goes back to where the journal begins
+(`the_journal_is_inspected_and_snapshots_keep_it`). `write::save` runs passes that change
+the document it saves, and is an entry where they do. `write::snapshot` writes the same
+bytes and takes back what its passes did, for saving in the middle of a session: an editor
+that goes on after one still has its fonts whole (`a_snapshot_leaves_the_editor_as_it_was`).
+
 **Copies.** `record_copy(copy, source)` records that an object the editor
 writes is a copy of one of the document's own, and `copies()` hands the
 records back by ascending number, in the editor's numbers, which every save
@@ -4195,7 +4211,8 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `set_trailer_entry()`, `set_info()`,
 `view()`,
 `transaction()`, `checkpoint()`, `restore()`, `keep_journal()`, `end_journal()`,
-`limit_journal()`, `undo()`, `redo()`, `operation()`, `page_refs()`, `page_count()`,
+`limit_journal()`, `undo()`, `redo()`, `operation()`, `journal()`, `page_refs()`,
+`page_count()`,
 `page_ref()`,
 `delete_page()`,
 `move_page()`, `rotate_page()`, `set_crop_box()`, `insert_page()`,

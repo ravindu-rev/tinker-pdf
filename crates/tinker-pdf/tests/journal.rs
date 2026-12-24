@@ -27,6 +27,7 @@ use tinker_pdf::thumbnails::{self, ThumbnailOptions};
 use tinker_pdf::toc::TableOfContents;
 use tinker_pdf::typeset::{SetText, TextStyle};
 use tinker_pdf::watermark::{Watermark, WatermarkSource};
+use tinker_pdf::write::ContentPolicy;
 use tinker_pdf::{
     annotate, bates, clean, outline_text, redact, trim, write, Annotation, DestKind, Document,
     DocumentBuilder, DocumentEditor, FieldKind, FieldValue, Merge, MergeOptions, OutlineEntry,
@@ -397,9 +398,43 @@ fn a_merge_that_is_dropped_is_no_entry() {
     assert_eq!(editor.undo(), None);
 }
 
+/// A snapshot writes what a save would and takes back what the passes of one do to the
+/// document: the editor saves what it did, what is undone can still be done again, and the
+/// journal has no entry of it. A save is an entry, and is undone as any other is.
+#[test]
+fn a_snapshot_leaves_the_editor_as_it_was() {
+    let options = SaveOptions {
+        content: ContentPolicy::Minify,
+        ..SaveOptions::default()
+    };
+    let mut editor = whole_face().editor();
+    editor.keep_journal();
+    assert!(editor.rotate_page(0, 90));
+    noted(&mut editor);
+    assert_eq!(editor.undo().as_deref(), Some("annotate::add"));
+
+    let (was, journal) = (saves(&editor), editor.journal());
+    let snapshot = write::snapshot(&mut editor, &options);
+    assert!(snapshot.content.report().is_some(), "the save has passes");
+    assert_eq!(editor.journal(), journal, "it is no entry");
+    assert!(saves(&editor) == was, "the editor is as it was");
+
+    let whole = write::save(&mut editor, &options);
+    assert!(snapshot.bytes == whole.bytes, "it wrote what the save does");
+    assert!(
+        saves(&editor) != was,
+        "the passes of a save change the document"
+    );
+    written_support::authored("a snapshot", snapshot.bytes);
+    assert_eq!(editor.undo().as_deref(), Some("write::save"));
+    assert!(saves(&editor) == was, "which undoing it takes back");
+}
+
 /// What is entered by the value that holds the editor: a merge and a pass, for as long as
 /// they last.
 const HOLDERS: [&str; 2] = ["content_filter::Pass::new", "merge::Merge::new"];
+/// What leaves the editor as it was, and is no entry.
+const SNAPSHOT: &str = "write::snapshot";
 
 /// The public functions in `source`, a file of the module `module`, that take an editor to
 /// change it, each with whether the first thing it does is to begin an entry of its name.
@@ -471,7 +506,7 @@ fn every_pass_begins_its_entry() {
             "{holder} is not there"
         );
     }
-    others.retain(|name| !HOLDERS.contains(&name.as_str()));
+    others.retain(|name| !HOLDERS.contains(&name.as_str()) && name != SNAPSHOT);
     let others = others.join(", ");
     assert!(
         others.is_empty(),

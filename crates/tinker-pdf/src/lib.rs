@@ -918,6 +918,9 @@ pub use tinker_pdf_cos::{
     ImagePages, ImagePagesError, ImagePagesProblem, Jbig2Image, Picture, PictureError, PictureFile,
     PictureFormat,
 };
+/// What is in the journal of an editor ([`DocumentEditor::journal`]): the operations done
+/// with it, each by its name and with the objects it touched.
+pub use tinker_pdf_cos::{Journal, JournalEntry};
 /// A place in a document's object graph, `/Root/Pages/Kids/0`, which
 /// [`DocumentEditor::object_at`], [`DocumentEditor::entry_at`],
 /// [`DocumentEditor::set_entry`] and [`DocumentEditor::remove_entry`] take as
