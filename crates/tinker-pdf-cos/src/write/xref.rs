@@ -49,6 +49,19 @@ fn fields<'a>(rows: impl Iterator<Item = &'a Row> + Clone) -> (Vec<u8>, [i64; 3]
     (data, [1, 8 - unused as i64, 2])
 }
 
+/// What a stream's dictionary says of its own data (7.3.8.2 Table 5), which a
+/// trailer read out of a cross-reference stream has of that stream.
+const OF_ITS_DATA: [&[u8]; 8] = [
+    b"Length",
+    b"Filter",
+    b"DecodeParms",
+    b"DP",
+    b"F",
+    b"FFilter",
+    b"FDecodeParms",
+    b"DL",
+];
+
 /// Writes a cross-reference stream (7.5.8).
 ///
 /// Needed rather than preferred once objects live in containers: a classic
@@ -139,7 +152,11 @@ pub(super) fn write_xref_stream(
     // /Size with the stale one, and a reader that trusts /Size then drops
     // every entry past it: the container became unreachable, every packed
     // object read as null, and the file opened with no pages at all.
-    for (key, value) in trailer.iter() {
+    //
+    // But for how that document stored its own: a stream that is written here
+    // under its filter, and is not coded by it, is one no reader decodes.
+    let stored = OF_ITS_DATA.map(|key| names.intern(key));
+    for (key, value) in trailer.iter().filter(|(key, _)| !stored.contains(key)) {
         dict.insert(*key, value.clone());
     }
     for (key, value) in objects.trailer_hints.iter() {
@@ -281,6 +298,69 @@ pub(super) fn write_classic_rows(out: &mut Vec<u8>, offsets: &[ClassicRow]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::object::ObjRef;
+    use crate::write::{rewrite, WriteOptions};
+
+    /// A document whose trailer is a coded cross-reference stream's dictionary,
+    /// as most files written since PDF 1.5 have it, is packed into a file whose
+    /// own such stream is read as it is stored: without the other's filter, its
+    /// parameters or its length.
+    #[test]
+    fn a_trailer_says_nothing_of_how_the_stream_it_is_written_in_is_stored() {
+        let names = crate::name::NameTable::new();
+        let named = |name: &[u8]| Object::Name(names.intern(name));
+        let dict = |entries: Vec<(&[u8], Object)>| {
+            let mut dict = Dict::new();
+            for (key, value) in entries {
+                dict.insert(names.intern(key), value);
+            }
+            dict
+        };
+        let (root, pages) = (ObjRef::new(1, 0), ObjRef::new(2, 0));
+        let mut objects = ObjectSet::new();
+        let catalog = dict(vec![
+            (b"Type", named(b"Catalog")),
+            (b"Pages", Object::Ref(pages)),
+        ]);
+        objects.insert(root.num, Object::Dict(catalog));
+        let tree = dict(vec![
+            (b"Type", named(b"Pages")),
+            (b"Kids", Object::Array(Vec::new())),
+            (b"Count", Object::Int(0)),
+        ]);
+        objects.insert(pages.num, Object::Dict(tree));
+        let predicted = dict(vec![
+            (b"Predictor", Object::Int(12)),
+            (b"Columns", Object::Int(5)),
+        ]);
+        let trailer = dict(vec![
+            (b"Type", named(b"XRef")),
+            (b"W", Object::Array([1, 3, 1].map(Object::Int).to_vec())),
+            (b"Size", Object::Int(9)),
+            (b"Length", Object::Int(31)),
+            (b"Filter", named(b"FlateDecode")),
+            (b"DecodeParms", Object::Dict(predicted)),
+            (b"Root", Object::Ref(root)),
+        ]);
+
+        for armour in [false, true] {
+            let options = WriteOptions {
+                object_streams: true,
+                armour,
+                ..WriteOptions::default()
+            };
+            let bytes = rewrite(&objects, &trailer, &options, &names);
+            let doc = crate::written_support::authored("packed anew", &bytes);
+            assert_eq!(
+                doc.catalog().and_then(|dict| dict.get_ref(Name::PAGES)),
+                Some(pages)
+            );
+            let filter = doc.trailer().get(Name::FILTER).and_then(Object::as_name);
+            let filter = filter.and_then(|name| doc.name_bytes(name));
+            assert_eq!(filter.as_deref(), armour.then_some(&b"ASCIIHexDecode"[..]));
+            assert!(!doc.trailer().contains_key(Name::DECODE_PARMS));
+        }
+    }
 
     #[test]
     fn the_cross_reference_table_always_has_its_free_head() {
