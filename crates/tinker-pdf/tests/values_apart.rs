@@ -590,7 +590,7 @@ fn of_everything() -> Vec<u8> {
              /ArtBox [20 20 280 280] \
              /Group << /Type /Group /S /Transparency /CS /DeviceRGB /I true /K false >> \
              /Annots [80 0 R 81 0 R 82 0 R 83 0 R 84 0 R 85 0 R 86 0 R 87 0 R 88 0 R 92 0 R \
-             93 0 R 94 0 R 95 0 R 96 0 R 54 0 R 63 0 R 18 0 R] /B [47 0 R] \
+             93 0 R 94 0 R 95 0 R 96 0 R 54 0 R 63 0 R 18 0 R 29 0 R 42 0 R] /B [47 0 R] \
              /Resources << /Font << /F1 60 0 R /F2 62 0 R /T3 64 0 R >> \
              /ExtGState << /G1 72 0 R >> /Properties << /L0 50 0 R /L1 51 0 R >> \
              /ColorSpace << /Lab [/Lab << /WhitePoint [0.9505 1 1.089] /Range [-100 100 -100 \
@@ -803,6 +803,50 @@ fn of_everything() -> Vec<u8> {
             18,
             "<< /Type /Annot /Subtype /Sound /Rect [230 275 250 285] /F 4 /Name /Mic \
              /Sound 19 0 R >>",
+        ),
+        (
+            29,
+            "<< /Type /Annot /Subtype /Movie /Rect [260 275 280 285] /F 4 /T (Harbour) \
+             /Movie << /F 40 0 R /Aspect [160 120] /Rotate 90 /Poster 97 0 R >> \
+             /A << /Start [90 600] /Duration <0000000100000000> /Rate 2 /Volume 0.5 \
+             /ShowControls true /Mode /Repeat /Synchronous true /FWScale [3 2] \
+             /FWPosition [0 1] >> >>",
+        ),
+        (
+            42,
+            "<< /Type /Annot /Subtype /RichMedia /Rect [260 260 280 270] /F 4 \
+             /RichMediaContent 98 0 R /RichMediaSettings << /Type /RichMediaSettings \
+             /Activation << /Condition /PV /Configuration 99 0 R /View 100 0 R \
+             /Scripts [40 0 R] /Animation << /Subtype /Linear /PlayCount 3 /Speed 2 >> \
+             /Presentation << /Style /Windowed /Window << /Width << /Default 300 /Max 600 \
+             /Min 100 >> /Height << /Default 200 /Max 400 /Min 90 >> /Position \
+             << /HAlign /Center /VAlign /Far /HOffset 4 /VOffset 6 >> >> /Transparent true \
+             /NavigationPane true /Toolbar true /PassContextClick true >> >> \
+             /Deactivation << /Condition /PI >> >> /3DU << /TSm 1 /TSn 1000 /TU (mm) >> >>",
+        ),
+        (
+            98,
+            "<< /Type /RichMediaContent /Assets << /Names [(notes.txt) 40 0 R] >> \
+             /Configurations [99 0 R] /Views [100 0 R] >>",
+        ),
+        (
+            99,
+            "<< /Type /RichMediaConfiguration /Subtype /Video /Name (Harbour) \
+             /Instances [101 0 R] >>",
+        ),
+        (
+            100,
+            "<< /Type /3DView /XN (Bow) /IN (bow) /MS /M \
+             /C2W [1 0 0 0 1 0 0 0 1 0 0 -9] /CO 9 /Snapshot 97 0 R \
+             /Params [<< /Instance 101 0 R /Data (lamp) >>] >>",
+        ),
+        (
+            101,
+            "<< /Type /RichMediaInstance /Subtype /Flash /Asset 40 0 R /Params \
+             << /Type /RichMediaParams /FlashVars (a=b) /Settings 41 0 R \
+             /Binding /Material /BindingMaterial (Sail) /CuePoints [<< /Type /CuePoint \
+             /Subtype /Event /Name (Bell) /Time 1.5 \
+             /A << /S /Named /N /NextPage >> >>] >> >>",
         ),
         // A font of the form's that has its program, which rich text is set in.
         (
@@ -1054,7 +1098,7 @@ fn of_everything() -> Vec<u8> {
         (90, "/BBox [0 0 16 16]"),
         (91, "/BBox [0 0 16 16]"),
     ];
-    let mut bodies = vec![b"null".to_vec(); 97];
+    let mut bodies = vec![b"null".to_vec(); 101];
     for (number, body) in objects {
         bodies[number - 1] = body.as_bytes().to_vec();
     }

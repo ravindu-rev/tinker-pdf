@@ -1,5 +1,5 @@
-//! Multimedia (ISO 32000-1 13.2 and 13.3): what a document has for its host to play,
-//! and how it asks for that to be played.
+//! Multimedia (ISO 32000-1 13.2 to 13.4, and the rich media of ISO 32000-2 13.7): what a
+//! document has for its host to play, and how it asks for that to be played.
 //!
 //! **Nothing here plays, opens or fetches anything.** What the document has is read
 //! into types, and the bytes of a file that it holds itself are handed over by
@@ -14,7 +14,8 @@
 //! a medium with how and where it is to be played, or a choice of several, of which
 //! [`Rendition::choose`] finds the one a host is to play. A [`Sound`] is samples, which
 //! [`Sound::samples`] decodes and [`Sound::wave`] makes a file of; [`Document::sound`]
-//! reads the one that the action of a sound names.
+//! reads the one that the action of a sound names. A [`Movie`] is a file with how it is
+//! played, and [`RichMedia`] are files that are played together.
 //!
 //! ```
 //! use tinker_pdf::media::{MediaContent, MediaSource};
@@ -98,8 +99,10 @@
 //!
 //! Feature documentation: `docs/features/editing.md`.
 
+mod movie;
 mod reader;
 mod rendition;
+mod rich;
 mod sound;
 
 use tinker_pdf_cos::{trees, Action, ObjRef, Object};
@@ -110,11 +113,17 @@ use crate::copies::{followed, value};
 use crate::form_actions::NamedFile;
 use crate::{Document, Page};
 
+pub use movie::{Movie, MovieAnnotation, MoviePoster};
 pub use rendition::{
     ClipData, ClipSection, Criteria, Fit, FloatingWindow, MediaClip, MediaOffset, MediaRendition,
     MediaSource, MinimumDepth, MinimumSize, Monitor, NonViable, Offscreen, PlayDuration,
     PlayParameters, PlayWindow, Players, Rendition, RenditionKind, Resizing, ScreenParameters,
     Software, SoftwareIdentifier, TemporaryFiles, WindowAnchor, WindowPosition,
+};
+pub use rich::{
+    Chosen, CuePoint, InstanceState, RichMedia, RichMediaActivation, RichMediaAsset,
+    RichMediaBinding, RichMediaConfiguration, RichMediaInstance, RichMediaKind,
+    RichMediaParameters, RichMediaView, TextOrStream,
 };
 pub use sound::{Samples, Sound, SoundEncoding, SoundError};
 
@@ -143,6 +152,11 @@ pub enum MediaContent {
     /// `/Sound` (12.5.6.16): the sound that its `/Sound` is, which activating it plays, or
     /// `None` where that names none.
     Sound(Option<Sound>),
+    /// `/Movie` (12.5.6.17).
+    Movie(Box<MovieAnnotation>),
+    /// `/RichMedia` (ISO 32000-2 13.7.2), whose tables Adobe's supplement to PDF 1.7 of
+    /// extension level 3 had before.
+    RichMedia(Box<RichMedia>),
 }
 
 /// A screen annotation (12.5.6.18 Table 187): a part of a page that media play on.

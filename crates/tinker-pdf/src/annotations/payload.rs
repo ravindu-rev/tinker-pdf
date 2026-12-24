@@ -14,7 +14,8 @@
 //! [`Linked`]: the object's reference, or [`Linked::Direct`] for one written
 //! inline. Decoding a stream here would add its warnings to
 //! `Document::warnings`, and a read must not change what the document reports
-//! about itself.
+//! about itself. [`Page::media`](crate::Page::media) and
+//! [`Page::artworks`](crate::Page::artworks) read what there is to be played.
 //!
 //! [`AnnotationPayload::carries_required`] is the per-family measure the
 //! census counts: whether the entries the family's table marks *required* are

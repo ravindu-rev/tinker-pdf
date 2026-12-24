@@ -40,6 +40,16 @@ impl Copies {
         true
     }
 
+    /// Takes `bytes` for what was gone through already, or all there is left
+    /// where that is less: nothing more is gone through then.
+    pub(crate) fn spend(&mut self, bytes: usize) -> bool {
+        let paid = self.charge(bytes);
+        if !paid {
+            self.left = 0;
+        }
+        paid
+    }
+
     /// How many copies the budget has refused so far. A reader compares this
     /// before and after an entry to say whether that entry lost anything.
     pub(crate) fn refused(&self) -> usize {

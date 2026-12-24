@@ -160,7 +160,7 @@ pub struct Activation {
     pub transparent: bool,
 }
 
-/// What activates a 3D annotation (Table 299's `/A`).
+/// What activates a 3D annotation (Table 299's `/A`), or a rich media one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ActivatedBy {
@@ -172,7 +172,7 @@ pub enum ActivatedBy {
     Request,
 }
 
-/// What deactivates a 3D annotation (Table 299's `/D`).
+/// What deactivates a 3D annotation (Table 299's `/D`), or a rich media one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DeactivatedBy {
@@ -196,7 +196,8 @@ pub enum ArtworkState {
     Live,
 }
 
-/// A window an artwork is shown in, apart from its page (PDF 2.0's `/Window`).
+/// A window an artwork or rich media are shown in, apart from the page (PDF 2.0's
+/// `/Window`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Window {
@@ -666,11 +667,7 @@ pub(crate) fn read(
         return None;
     }
     let refused = copies.refused();
-    let mut reader = Reader {
-        doc,
-        two: doc.declared_version() >= (2, 0),
-        copies,
-    };
+    let mut reader = Reader::new(doc, copies);
     let (stream, shared) = reader.source(dict);
     let object = stream.map(|stream| doc.resolve(&Object::Ref(stream)));
     let entries = object.as_deref().and_then(Object::as_dict);
@@ -714,12 +711,22 @@ struct Views {
     places: Vec<usize>,
 }
 
-/// Reads the dictionaries round an artwork.
-struct Reader<'r> {
+/// Reads the dictionaries round an artwork, some of which rich media have too.
+pub(crate) struct Reader<'r> {
     doc: &'r CosDocument,
     copies: &'r mut Copies,
     /// Whether the document declares PDF 2.0 or a later version.
     two: bool,
+}
+
+impl<'r> Reader<'r> {
+    pub(crate) fn new(doc: &'r CosDocument, copies: &'r mut Copies) -> Reader<'r> {
+        Reader {
+            doc,
+            copies,
+            two: doc.declared_version() >= (2, 0),
+        }
+    }
 }
 
 impl Reader<'_> {
@@ -819,7 +826,7 @@ impl Reader<'_> {
             .map(InitialView::Listed)
     }
 
-    fn view(&mut self, reference: Option<ObjRef>, dict: &Dict) -> View {
+    pub(crate) fn view(&mut self, reference: Option<ObjRef>, dict: &Dict) -> View {
         let doc = self.doc;
         let camera = self.camera(dict);
         let mut held = None;
@@ -1084,7 +1091,8 @@ impl Reader<'_> {
         }
     }
 
-    fn window(&self, activation: &Dict) -> Window {
+    /// `/Window` of an activation dictionary, or of the presentation of rich media.
+    pub(crate) fn window(&self, activation: &Dict) -> Window {
         let doc = self.doc;
         let none = Dict::default();
         let mut held = None;
@@ -1128,7 +1136,7 @@ impl Reader<'_> {
         }
     }
 
-    fn units(&mut self, annotation: &Dict) -> Option<Units> {
+    pub(crate) fn units(&mut self, annotation: &Dict) -> Option<Units> {
         let mut held = None;
         let dict = value(self.doc, annotation, b"3DU", &mut held)?.as_dict()?;
         let mut unit = |name: &[u8], scale: [&[u8]; 2]| Unit {
@@ -1143,16 +1151,28 @@ impl Reader<'_> {
     }
 
     fn animation(&self, stream: &Dict) -> AnimationStyle {
+        self.motions(stream, b"AN", [b"PC", b"TM"], 0)
+    }
+
+    /// How motions are played by the dictionary at `key`, which has how often and how fast at
+    /// `keys`, and is of `often` times where it does not say.
+    pub(crate) fn motions(
+        &self,
+        dict: &Dict,
+        key: &[u8],
+        keys: [&[u8]; 2],
+        often: i64,
+    ) -> AnimationStyle {
         let mut held = None;
-        let Some(style) = value(self.doc, stream, b"AN", &mut held).and_then(Object::as_dict)
-        else {
+        let Some(style) = value(self.doc, dict, key, &mut held).and_then(Object::as_dict) else {
             return AnimationStyle::None;
         };
+        let [times, speed] = keys;
         let mut held = None;
-        let times = value(self.doc, style, b"PC", &mut held).and_then(Object::as_int);
-        let speed = number(self.doc, style, b"TM").filter(|speed| *speed > 0.0);
+        let times = value(self.doc, style, times, &mut held).and_then(Object::as_int);
+        let speed = number(self.doc, style, speed).filter(|speed| *speed > 0.0);
         let playing = Playing {
-            times: u64::try_from(times.unwrap_or(0)).ok(),
+            times: u64::try_from(times.unwrap_or(often)).ok(),
             speed: speed.unwrap_or(1.0),
         };
         match name_of(self.doc, style, b"Subtype").as_deref() {

@@ -45,7 +45,19 @@ pub fn name_tree_in<R: Resolve + ?Sized>(doc: &R, root: ObjRef) -> Vec<(Vec<u8>,
 /// to its root, or the root itself, which need not be an object of its own.
 #[must_use]
 pub fn name_tree_of<R: Resolve + ?Sized>(doc: &R, tree: &Object) -> Vec<(Vec<u8>, Object)> {
-    names_of(Walk::over(doc, tree, Key::Names).out)
+    name_tree_walked(doc, tree).0
+}
+
+/// [`name_tree_of`], and how many keys, values and kids were gone through for it, which is
+/// what one pays for that reads many trees, any number of which may be the same one.
+#[doc(hidden)]
+#[must_use]
+pub fn name_tree_walked<R: Resolve + ?Sized>(
+    doc: &R,
+    tree: &Object,
+) -> (Vec<(Vec<u8>, Object)>, usize) {
+    let walk = Walk::over(doc, tree, Key::Names);
+    (names_of(walk.out), walk.steps)
 }
 
 /// [`name_tree_of`] for a tree that is to be written anew from what is read of it: `None`
@@ -326,6 +338,8 @@ struct Walk<'w, R: ?Sized> {
     lists: HashSet<u32>,
     /// How many bytes of keys it has copied.
     key_bytes: usize,
+    /// How many keys, values and kids it has gone through.
+    steps: usize,
     out: Vec<(KeyValue, Object)>,
     /// Whether the walk came to the end of what there is.
     whole: bool,
@@ -344,6 +358,7 @@ impl<'w, R: Resolve + ?Sized> Walk<'w, R> {
             met: HashMap::new(),
             lists: HashSet::new(),
             key_bytes: 0,
+            steps: 0,
             out: Vec::new(),
             whole: true,
         };
@@ -390,7 +405,9 @@ impl<'w, R: Resolve + ?Sized> Walk<'w, R> {
         // 7.9.6: an intermediate node has /Kids, a leaf has /Names or /Nums. A
         // node may legally have both when it is the root of a one-level tree.
         let mut held = None;
-        for pair in listed(doc, dict, self.leaf, &mut self.lists, &mut held).chunks(2) {
+        let entries = listed(doc, dict, self.leaf, &mut self.lists, &mut held);
+        self.steps = self.steps.saturating_add(entries.len());
+        for pair in entries.chunks(2) {
             let [key, value] = pair else {
                 // An odd-length array: the last key has no value.
                 doc.warn(WarningKind::TreeOddEntries);
@@ -414,6 +431,7 @@ impl<'w, R: Resolve + ?Sized> Walk<'w, R> {
 
         let mut held = None;
         let kids = listed(doc, dict, Name::KIDS, &mut self.lists, &mut held);
+        self.steps = self.steps.saturating_add(kids.len());
         for kid in kids.iter().filter_map(Object::as_objref) {
             self.object(kid, depth + 1);
         }
@@ -820,6 +838,19 @@ trailer\n<< /Size 18 /Root 1 0 R >>\n%%EOF\n";
         let warnings = doc.warnings();
         let kinds = warnings.iter().map(|warning| warning.kind);
         kinds.filter(|kind| of_a_tree.contains(kind)).collect()
+    }
+
+    /// What a walk says it has gone through is every key, value and kid that it came to,
+    /// those of a node that several name once.
+    #[test]
+    fn a_walk_says_how_much_it_goes_through() {
+        let doc = opened(&[
+            "<< /Kids [4 0 R 5 0 R 4 0 R 9 0 R] >>".to_owned(),
+            "<< /Names [(a) 1 (b) 2] >>".to_owned(),
+            "<< /Kids [4 0 R 3 0 R] /Names [(c)] >>".to_owned(),
+        ]);
+        let (entries, steps) = name_tree_walked(&doc, &Object::Ref(ObjRef::new(3, 0)));
+        assert_eq!((entries.len(), steps), (2, 4 + 4 + 1 + 2));
     }
 
     /// Every entry of a tree is read whatever of it stands behind a reference —

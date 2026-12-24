@@ -380,8 +380,12 @@ fn exercise(bytes: Vec<u8>) {
                     _ => {}
                 }
             }
-            if let MediaContent::Sound(sound) = media.content {
-                play(sound);
+            match media.content {
+                MediaContent::Sound(sound) => play(sound),
+                MediaContent::RichMedia(rich) => {
+                    let _ = (rich.configuration(), rich.view());
+                }
+                _ => {}
             }
         }
         // 13.6: what the page's 3D annotations show, and their artwork decoded

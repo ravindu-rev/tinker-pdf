@@ -73,7 +73,6 @@ rows. Form JavaScript has its own tier, next.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-12.3 | build | Movie annotations and 2.0 RichMedia assets, configurations and instances extracted. | `crates/tinker-pdf/src/media.rs`, `crates/tinker-pdf/tests/media.rs` | `movies_and_rich_media_extract`: every asset extracts byte-equal; configurations read as written. | AN-12.1 |
 | AN-12.4 | build | `tpdf media list` and `extract`. | `tools/tpdf/src/main.rs` | CLI tests list and extract every media fixture's assets byte-equal. | AN-12.2, AN-12.3 |
 
 ## AN-15 — An interactive form-filling session

@@ -23,7 +23,7 @@ use crate::form_actions::NamedFile;
 use crate::measure::name_of;
 
 /// What a followed value is held by while it is read.
-type Held = Option<Arc<Object>>;
+pub(super) type Held = Option<Arc<Object>>;
 
 const EVENTS: [(AnnotationEvent, &[u8]); 8] = [
     (AnnotationEvent::CursorEntered, b"E"),
@@ -99,7 +99,7 @@ pub(super) struct Reader<'r> {
     /// Why the rendition that is being read cannot be played, the first reason there was.
     fault: Option<NonViable>,
     /// Made once there is an annotation that sets something off.
-    actions: Option<Resolver<'r>>,
+    pub(super) actions: Option<Resolver<'r>>,
 }
 
 impl<'r> Reader<'r> {
@@ -132,7 +132,7 @@ impl<'r> Reader<'r> {
         paid.then(|| tinker_pdf_cos::decode_text_string(bytes))
     }
 
-    fn text(&mut self, dict: &Dict, key: &[u8]) -> Option<String> {
+    pub(super) fn text(&mut self, dict: &Dict, key: &[u8]) -> Option<String> {
         self.copies.text(self.doc, dict, key)
     }
 
@@ -150,6 +150,12 @@ impl<'r> Reader<'r> {
                     let sound = dict.get(reader.doc.intern(b"Sound"));
                     MediaContent::Sound(sound.and_then(|sound| reader.sound(sound)))
                 },
+                b"Movie" => {
+                    |reader, dict| MediaContent::Movie(Box::new(reader.movie_annotation(dict)))
+                }
+                b"RichMedia" => {
+                    |reader, dict| MediaContent::RichMedia(Box::new(reader.rich_media(dict)))
+                }
                 _ => return None,
             };
         if !self.pays(dict, size_of::<MediaAnnotation>()) {
@@ -328,7 +334,12 @@ impl Reader<'_> {
     }
 
     /// The dictionary at `key` of `dict`, where there is one that can be paid for.
-    fn dict_at<'v>(&mut self, dict: &'v Dict, key: &[u8], held: &'v mut Held) -> Option<&'v Dict> {
+    pub(super) fn dict_at<'v>(
+        &mut self,
+        dict: &'v Dict,
+        key: &[u8],
+        held: &'v mut Held,
+    ) -> Option<&'v Dict> {
         let dict = value(self.doc, dict, key, held).and_then(Object::as_dict)?;
         self.pays(dict, 0).then_some(dict)
     }

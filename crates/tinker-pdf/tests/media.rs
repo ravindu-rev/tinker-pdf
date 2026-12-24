@@ -1,16 +1,19 @@
-//! Multimedia (ISO 32000-1 13.2 and 13.3): what a document has for its host to play. Every
-//! document here is written out in its test, and what is expected of it is what the test wrote,
-//! or what a formula that the test writes out makes of that.
+//! Multimedia (ISO 32000-1 13.2 to 13.4, and the rich media of ISO 32000-2 13.7): what a
+//! document has for its host to play. Every document here is written out in its test, and what is
+//! expected of it is what the test wrote, or what a formula that the test writes out makes of
+//! that.
 
 use std::sync::Arc;
 
-use tinker_pdf::form_actions::{NamedFile, RenditionOperation};
+use tinker_pdf::form_actions::{MovieMode, MoviePlaying, MovieTime, NamedFile, RenditionOperation};
 use tinker_pdf::media::{
-    AnnotationEvent, Asked, ClipData, Fit, MediaAnnotation, MediaContent, MediaOffset,
-    MediaRendition, MediaSource, Monitor, NonViable, Offscreen, PlayDuration, PlayWindow,
-    Rendition, RenditionKind, Resizing, Screen, Software, SoftwareIdentifier, Sound, SoundEncoding,
-    SoundError, TemporaryFiles, WindowAnchor, WindowPosition,
+    AnnotationEvent, Asked, Chosen, ClipData, Fit, MediaAnnotation, MediaContent, MediaFile,
+    MediaOffset, MediaRendition, MediaSource, Monitor, MovieAnnotation, MoviePoster, NonViable,
+    Offscreen, PlayDuration, PlayWindow, Rendition, RenditionKind, Resizing, RichMedia,
+    RichMediaBinding, RichMediaKind, Screen, Software, SoftwareIdentifier, Sound, SoundEncoding,
+    SoundError, TemporaryFiles, TextOrStream, WindowAnchor, WindowPosition,
 };
+use tinker_pdf::three_d::{ActivatedBy, AnimationStyle, DeactivatedBy, WindowPlace, WindowSize};
 use tinker_pdf::write::{ExternalFiles, ExternalRefusal};
 use tinker_pdf::{Action, Document, ObjRef, Object, Permissions, ResourceName, ResourceProvider};
 
@@ -1224,4 +1227,468 @@ fn a_sound_in_another_file_is_the_file() {
         (file, samples, data),
         (None, Ok(()), Err(SoundError::Internal))
     );
+}
+
+/// The bytes that the document has of `file`.
+#[track_caller]
+fn bytes_of(doc: &Document, file: &MediaFile) -> Vec<u8> {
+    let stream = file.stream.expect("the document has it");
+    doc.embedded_file_data(stream).expect("its bytes").data
+}
+
+/// AN-12.3: a movie annotation with every entry of its tables, and a rich media one whose files are
+/// played in three configurations; each file byte for byte, and each entry as it was written.
+#[test]
+fn movies_and_rich_media_extract() {
+    let bytes = |seed: u8| -> Vec<u8> {
+        let bytes = (0..=255_u8).map(|byte| byte.wrapping_mul(seed) ^ seed);
+        bytes.chain(*b"\r\n\0endstream").collect()
+    };
+    let embedded = |name: &str, stream: u32| {
+        object(&format!(
+            "<< /Type /Filespec /F ({name}) /UF ({name}) /EF << /F {stream} 0 R >> >>"
+        ))
+    };
+    let movie = "<< /Type /Annot /Subtype /Movie /Rect [10 20 170 140] /T (Harbour) \
+        /Movie << /F 10 0 R /Aspect [160 120.5] /Rotate -90 /Poster 11 0 R >> \
+        /A << /Start [90 600] /Duration <0000000100000000> /Rate -1.5 /Volume 0.5 \
+            /ShowControls true /Mode /Palindrome /Synchronous true /FWScale [3 2] \
+            /FWPosition [0 1] >> >>";
+    let rich = "<< /Type /Annot /Subtype /RichMedia /Rect [200 20 380 140] \
+        /RichMediaContent 7 0 R /RichMediaSettings << /Type /RichMediaSettings \
+            /Activation << /Type /RichMediaActivation /Condition /PV /Configuration 9 0 R \
+                /View 20 0 R /Scripts [16 0 R] \
+                /Animation << /Type /RichMediaAnimation /Subtype /Oscillating /PlayCount 3 \
+                    /Speed 0.5 >> \
+                /Presentation << /Type /RichMediaPresentation /Style /Windowed \
+                    /Window << /Type /RichMediaWindow \
+                        /Width << /Default 300 /Max 600 /Min 100 >> \
+                        /Height << /Default 200 /Max 400 /Min 90 >> \
+                        /Position << /Type /RichMediaPosition /HAlign /Center /VAlign /Far \
+                            /HOffset 4.5 /VOffset -6 >> >> \
+                    /Transparent true /NavigationPane true /Toolbar true \
+                    /PassContextClick true >> >> \
+            /Deactivation << /Type /RichMediaDeactivation /Condition /PI >> >> \
+        /3DU << /TSm 1 /TSn 1000 /TU (mm) >> >>";
+    let content = "<< /Type /RichMediaContent /Assets << /Kids [24 0 R 25 0 R] >> \
+        /Configurations [8 0 R 9 0 R << /Subtype /Sound /Instances [<< /Subtype /Sound \
+            /Asset 12 0 R >>] >>] /Views [20 0 R << /XN (Bow) >>] >>";
+    let first = "<< /Limits [(bell.wav) (harbour.mp4)] \
+        /Names [(bell.wav) 12 0 R (harbour.mp4) 14 0 R] >>";
+    let second = "<< /Limits [(ship.u3d) (turn.js)] \
+        /Names [(ship.u3d) 18 0 R (turn.js) 16 0 R] >>";
+    let film = "<< /Type /RichMediaConfiguration /Subtype /Video /Name (Film) \
+        /Instances [<< /Type /RichMediaInstance /Subtype /Video /Asset 14 0 R >>] >>";
+    let ship = "<< /Type /RichMediaConfiguration /Subtype /3D /Name (Ship and bell) \
+        /Instances [22 0 R << /Subtype /Sound /Asset 12 0 R >>] >>";
+    let view = "<< /Type /3DView /XN (Stern) /IN (stern) /MS /M \
+        /C2W [1 0 0 0 1 0 0 0 1 0 0 -9] /CO 9 /Snapshot 11 0 R \
+        /Params [<< /Instance 22 0 R /Data (lamp=on) >> << /Instance 22 0 R /Data 21 0 R >>] >>";
+    let doc = opened(
+        "",
+        "[5 0 R << /Subtype /Text /Rect [0 0 9 9] >> 6 0 R]",
+        &[
+            object(movie),
+            object(rich),
+            object(content),
+            object(film),
+            object(ship),
+            embedded("harbour.mov", 13),
+            stream("/Type /XObject /Subtype /Image /Width 1 /Height 1", b"\x80"),
+            embedded("bell.wav", 15),
+            stream("/Type /EmbeddedFile", &bytes(3)),
+            embedded("harbour.mp4", 17),
+            stream("/Type /EmbeddedFile", &bytes(5)),
+            embedded("turn.js", 19),
+            stream("/Type /EmbeddedFile", &bytes(7)),
+            embedded("ship.u3d", 23),
+            stream("/Type /EmbeddedFile", &bytes(9)),
+            object(view),
+            stream("", b"lamp=off"),
+            object("<< /Type /RichMediaInstance /Subtype /3D /Asset 18 0 R >>"),
+            stream("/Type /EmbeddedFile", &bytes(11)),
+            object(first),
+            object(second),
+        ],
+    );
+    let listed = doc.page(0).expect("a page").media();
+    let [movie, rich] = &listed[..] else {
+        panic!("{listed:?}");
+    };
+    for (annotation, number) in [(movie, 5), (rich, 6)] {
+        assert_eq!(annotation.annotation, Some(named(number)));
+        assert_eq!(doc.media(named(number)).as_ref(), Some(annotation));
+        assert!(!annotation.incomplete);
+    }
+
+    // The movie.
+    let MediaContent::Movie(annotation) = &movie.content else {
+        panic!("{:?}", movie.content);
+    };
+    assert_eq!(annotation.title.as_deref(), Some("Harbour"));
+    let movie = annotation.movie.as_ref().expect("a movie");
+    let file = movie.file.as_ref().expect("a file");
+    assert_eq!(file.filename.as_deref(), Some("harbour.mov"));
+    assert_eq!(bytes_of(&doc, file), bytes(3));
+    assert_eq!((movie.size, movie.rotation), (Some((160.0, 120.5)), 270));
+    assert_eq!(movie.poster, MoviePoster::Image(named(11)));
+    let playing = annotation.playing.as_ref().expect("played on a click");
+    let time = |units, scale| Some(MovieTime { units, scale });
+    assert_eq!(playing.start, time(90, Some(600)));
+    assert_eq!(playing.duration, time(1 << 32, None));
+    assert_eq!((playing.rate, playing.volume), (Some(-1.5), Some(0.5)));
+    assert_eq!(
+        (playing.controls, playing.synchronous),
+        (Some(true), Some(true))
+    );
+    assert_eq!(playing.mode, Some(MovieMode::Palindrome));
+    assert_eq!(playing.window_scale, Some(1.5));
+    assert_eq!(playing.window_place, Some([0.0, 1.0]));
+
+    // The files of the rich media, by name.
+    let MediaContent::RichMedia(rich) = &rich.content else {
+        panic!("{:?}", rich.content);
+    };
+    assert_eq!(rich.content, Some(named(7)));
+    let assets = rich.assets.iter().map(|asset| {
+        assert_eq!(asset.file.filename.as_ref(), Some(&asset.name));
+        (
+            &*asset.name,
+            asset.file.specification,
+            bytes_of(&doc, &asset.file),
+        )
+    });
+    assert_eq!(
+        assets.collect::<Vec<_>>(),
+        [
+            ("bell.wav", Some(named(12)), bytes(5)),
+            ("harbour.mp4", Some(named(14)), bytes(7)),
+            ("ship.u3d", Some(named(18)), bytes(11)),
+            ("turn.js", Some(named(16)), bytes(9)),
+        ]
+    );
+
+    // How they are played together: each instance with the asset it is.
+    let configurations = rich.configurations.iter().map(|configuration| {
+        let instances = configuration.instances.iter().map(|instance| {
+            assert_eq!(instance.parameters, None);
+            let file = instance.asset.as_ref().expect("a file");
+            let asset = rich.assets.iter().find(|asset| asset.file == *file);
+            let name = &*asset.expect("one of the assets").name;
+            (instance.reference, instance.kind.clone(), name)
+        });
+        let kind = configuration.kind.clone().expect("a kind");
+        let name = configuration.name.as_deref();
+        (
+            configuration.reference,
+            kind,
+            name,
+            instances.collect::<Vec<_>>(),
+        )
+    });
+    let (artwork, sound) = (RichMediaKind::Artwork, RichMediaKind::Sound);
+    let video = RichMediaKind::Video;
+    let bell = (None, Some(sound.clone()), "bell.wav");
+    assert_eq!(
+        configurations.collect::<Vec<_>>(),
+        [
+            (
+                Some(named(8)),
+                video.clone(),
+                Some("Film"),
+                vec![(None, Some(video), "harbour.mp4")]
+            ),
+            (
+                Some(named(9)),
+                artwork.clone(),
+                Some("Ship and bell"),
+                vec![(Some(named(22)), Some(artwork), "ship.u3d"), bell.clone()]
+            ),
+            (None, sound, None, vec![bell]),
+        ]
+    );
+
+    // The views, and how the ship stands in the first of them.
+    let names = rich.views.iter().map(|view| view.view.name.as_deref());
+    assert_eq!(names.collect::<Vec<_>>(), [Some("Stern"), Some("Bow")]);
+    let stern = &rich.views[0];
+    assert_eq!(stern.view.reference, Some(named(20)));
+    assert_eq!(
+        (stern.view.orbit, stern.snapshot),
+        (Some(9.0), Some(named(11)))
+    );
+    let states = stern
+        .states
+        .iter()
+        .map(|state| (state.instance, state.data.clone()));
+    assert_eq!(
+        states.collect::<Vec<_>>(),
+        [
+            (
+                Some(named(22)),
+                Some(TextOrStream::Text("lamp=on".to_owned()))
+            ),
+            (Some(named(22)), Some(TextOrStream::Stream(named(21)))),
+        ]
+    );
+    let units = rich.units.as_ref().expect("units");
+    assert_eq!(
+        (units.t.name.as_deref(), units.t.scale),
+        (Some("mm"), [1.0, 1000.0])
+    );
+
+    // When it is played, and how.
+    let activation = &rich.activation;
+    assert_eq!(activation.activated, ActivatedBy::PageSeen);
+    assert_eq!(activation.configuration, Some(Chosen::Listed(1)));
+    assert_eq!(rich.configuration(), rich.configurations.get(1));
+    assert_eq!(activation.view, Some(Chosen::Listed(0)));
+    assert_eq!(rich.view(), Some(stern));
+    let AnimationStyle::Oscillating(played) = activation.animation else {
+        panic!("{:?}", activation.animation);
+    };
+    assert_eq!((played.times, played.speed), (Some(3), 0.5));
+    let window = activation.window.expect("a window");
+    let size = |size: WindowSize| [size.first, size.most, size.least];
+    assert_eq!(size(window.width), [300, 600, 100]);
+    assert_eq!(size(window.height), [200, 400, 90]);
+    assert_eq!(window.place, [WindowPlace::Centre, WindowPlace::Far]);
+    assert_eq!(window.offset, [4.5, -6.0]);
+    assert!(activation.transparent && activation.navigation);
+    assert!(activation.toolbar && activation.passes_context_click);
+    let [script] = &activation.scripts[..] else {
+        panic!("{:?}", activation.scripts);
+    };
+    assert_eq!(*script, rich.assets[3].file);
+    assert_eq!(rich.deactivated, DeactivatedBy::PageHidden);
+}
+
+/// The rich media of the one annotation of a document, which has these entries.
+#[track_caller]
+fn rich_media(entries: &str, objects: &[&str]) -> RichMedia {
+    let annotation = format!("[<< /Subtype /RichMedia /Rect [0 0 9 9] {entries} >>]");
+    let objects: Vec<_> = objects.iter().map(|text| object(text)).collect();
+    let doc = opened("", &annotation, &objects);
+    let listed = doc.page(0).expect("a page").media();
+    let [MediaAnnotation {
+        content: MediaContent::RichMedia(rich),
+        ..
+    }] = &listed[..]
+    else {
+        panic!("{listed:?}");
+    };
+    RichMedia::clone(rich)
+}
+
+/// What a movie, a rich media annotation and their dictionaries do not state is what their tables
+/// have for it, and so is what is stated as nothing that the tables have.
+#[test]
+fn what_movies_and_rich_media_do_not_state_is_their_tables_default() {
+    let movie = |entries: &str| {
+        let annotation = format!("[<< /Subtype /Movie /Rect [0 0 9 9] {entries} >>]");
+        let doc = opened("", &annotation, &[object("<< /F (a.mov) >>")]);
+        let listed = doc.page(0).expect("a page").media();
+        let [MediaAnnotation {
+            content: MediaContent::Movie(movie),
+            ..
+        }] = &listed[..]
+        else {
+            panic!("{listed:?}");
+        };
+        MovieAnnotation::clone(movie)
+    };
+    let played = Some(MoviePlaying::default());
+    let bare = movie("");
+    assert_eq!(
+        (&bare.title, &bare.movie, &bare.playing),
+        (&None, &None, &played)
+    );
+    for (entry, playing) in [
+        ("true", &played),
+        ("false", &None),
+        ("<< >>", &played),
+        ("(no)", &played),
+    ] {
+        assert_eq!(movie(&format!("/A {entry}")).playing, *playing, "{entry}");
+    }
+    let stated = [
+        "5 0 R",
+        "<< /F (a.mov) /Rotate 45 /Aspect [0 5] /Poster false >>",
+        "<< /F (a.mov) /Rotate (90) /Aspect [5] /Poster (yes) >>",
+        "<< /F (a.mov) /Rotate 720 /Aspect 5 /Poster << >> >>",
+    ];
+    for stated in stated {
+        let movie = movie(&format!("/Movie {stated}")).movie.expect("a movie");
+        let file = movie.file.expect("a file");
+        let NamedFile::Path(path) = file.outside.expect("a name") else {
+            panic!("it is a path");
+        };
+        assert_eq!(
+            (file.stream, &path.names[..]),
+            (None, &["a.mov".to_owned()][..])
+        );
+        assert_eq!((movie.size, movie.rotation), (None, 0), "{stated}");
+        assert_eq!(movie.poster, MoviePoster::None, "{stated}");
+    }
+    let shown = movie("/Movie << /Poster true /Rotate -270 >>").movie;
+    let shown = shown.expect("a movie");
+    assert_eq!((shown.file, shown.poster), (None, MoviePoster::Movie));
+    assert_eq!(shown.rotation, 90);
+
+    let nothing = "/RichMediaContent 5 /RichMediaSettings [] /3DU 7";
+    let unknown = "/RichMediaContent << /Assets 5 /Configurations 5 /Views << >> >> \
+        /RichMediaSettings << /Activation << /Condition /XX /Configuration 5 /View [] \
+            /Animation << /Subtype /Waving /PlayCount 5 /Speed 2 >> \
+            /Presentation << /Style /Framed /Window << >> /Toolbar /Yes >> /Scripts 5 >> \
+        /Deactivation << /Condition /XX >> >>";
+    for entries in ["", nothing, unknown] {
+        let rich = rich_media(entries, &[]);
+        assert_eq!((rich.content, rich.units.clone()), (None, None));
+        assert!(rich.assets.is_empty() && rich.configurations.is_empty());
+        assert!(rich.views.is_empty());
+        assert_eq!((rich.configuration(), rich.view()), (None, None));
+        assert_eq!(rich.deactivated, DeactivatedBy::Request);
+        let activation = &rich.activation;
+        assert_eq!(activation.activated, ActivatedBy::Request);
+        assert_eq!(
+            (&activation.configuration, &activation.view),
+            (&None, &None)
+        );
+        assert_eq!(activation.animation, AnimationStyle::None);
+        assert_eq!(activation.window, None);
+        assert!(!activation.transparent && !activation.navigation);
+        assert!(!activation.toolbar && !activation.passes_context_click);
+        assert!(activation.scripts.is_empty());
+    }
+
+    // The first of a list is what is begun with; motions are played without end; and a window is of
+    // the size and in the place that its tables have.
+    let rich = rich_media(
+        "/RichMediaContent << /Configurations [<< /Name (One) >> << /Name (Two) >>] \
+            /Views [<< /XN (One) >> << /XN (Two) >>] >> \
+        /RichMediaSettings << /Activation << /Animation << /Subtype /Linear >> \
+            /Presentation << /Style /Windowed >> >> >>",
+        &[],
+    );
+    let name = rich.configuration().and_then(|one| one.name.as_deref());
+    assert_eq!(name, Some("One"));
+    assert_eq!(rich.configurations[0].kind, None);
+    assert_eq!(rich.view(), rich.views.first());
+    let AnimationStyle::Linear(played) = rich.activation.animation else {
+        panic!("{:?}", rich.activation.animation);
+    };
+    assert_eq!((played.times, played.speed), (None, 1.0));
+    let window = rich.activation.window.expect("a window");
+    assert_eq!(
+        (window.width.first, window.width.most, window.width.least),
+        (288, 576, 72)
+    );
+    assert_eq!(
+        (window.height.first, window.height.most, window.height.least),
+        (216, 432, 72)
+    );
+    assert_eq!(window.place, [WindowPlace::Far, WindowPlace::Near]);
+    assert_eq!(window.offset, [18.0, 18.0]);
+}
+
+/// A configuration and a view that are named and in no list are read all the same, and so is what a
+/// Flash movie is given, which PDF 2.0 has no longer.
+#[test]
+fn what_is_named_and_not_listed_is_read_all_the_same() {
+    let rich = rich_media(
+        "/RichMediaContent << /Configurations [<< /Name (Listed) >>] \
+            /Views [<< /XN (Listed) >>] >> \
+        /RichMediaSettings << /Activation << /Configuration 5 0 R \
+            /View << /XN (Own) >> >> >>",
+        &[
+            "<< /Subtype /Flash /Name (Player) /Instances [<< /Subtype /Flash /Asset (player.swf) \
+                /Params << /Type /RichMediaParams /FlashVars (source=harbour.mp4&autoPlay=true) \
+                    /Binding /Material /BindingMaterial (Sail) /Settings 6 0 R \
+                    /CuePoints [<< /Type /CuePoint /Subtype /Navigation /Name (Start) /Time 0 >> \
+                        << /Subtype /Event /Name (Bell) /Time 1500.5 \
+                            /A << /S /Named /N /NextPage >> >> 7] >> >> \
+                << /Subtype /Hologram /Params << /Binding /Foreground >> >>] >>",
+            "<< /Length 0 >>\nstream\n\nendstream",
+        ],
+    );
+    let Some(Chosen::Unlisted(player)) = &rich.activation.configuration else {
+        panic!("{:?}", rich.activation.configuration);
+    };
+    assert_eq!(rich.configuration(), Some(&**player));
+    assert_eq!(player.reference, Some(named(5)));
+    assert_eq!(player.kind, Some(RichMediaKind::Flash));
+    let own = rich.view().and_then(|view| view.view.name.as_deref());
+    assert_eq!(own, Some("Own"));
+    let [flash, hologram] = &player.instances[..] else {
+        panic!("{:?}", player.instances);
+    };
+    let given = flash.parameters.as_ref().expect("parameters");
+    let variables = "source=harbour.mp4&autoPlay=true".to_owned();
+    assert_eq!(given.variables, Some(TextOrStream::Text(variables)));
+    assert_eq!(given.binding, RichMediaBinding::Material("Sail".to_owned()));
+    assert_eq!(given.settings, Some(TextOrStream::Stream(named(6))));
+    let points = given.cue_points.iter().map(|point| {
+        let actions = point.actions.iter().map(Action::subtype);
+        (
+            point.navigation,
+            point.name.as_deref(),
+            point.time,
+            actions.count(),
+        )
+    });
+    assert_eq!(
+        points.collect::<Vec<_>>(),
+        [
+            (Some(true), Some("Start"), Some(0.0), 0),
+            (Some(false), Some("Bell"), Some(1500.5), 1),
+        ]
+    );
+    let [Action::Named(_)] = &given.cue_points[1].actions[..] else {
+        panic!("{:?}", given.cue_points[1].actions);
+    };
+    assert_eq!(
+        hologram.kind,
+        Some(RichMediaKind::Other("Hologram".to_owned()))
+    );
+    assert_eq!(hologram.asset, None);
+    let given = hologram.parameters.as_ref().expect("parameters");
+    assert_eq!((&given.variables, &given.settings), (&None, &None));
+    assert_eq!(given.binding, RichMediaBinding::Foreground);
+}
+
+/// What rich media that many annotations have between them cost is paid for by each annotation: the
+/// texts, the entries of a list whatever they are, and a tree of names that has none.
+#[test]
+fn what_rich_media_share_is_paid_for_each_time() {
+    let listed = |content: &str, objects: &[&str]| {
+        let rich =
+            format!("<< /Subtype /RichMedia /Rect [0 0 9 9] /RichMediaContent << {content} >> >>");
+        let objects: Vec<_> = [&*rich]
+            .iter()
+            .chain(objects)
+            .map(|text| object(text))
+            .collect();
+        let doc = opened("", &format!("[{}]", "5 0 R ".repeat(200)), &objects);
+        let media = doc.page(0).expect("a page").media();
+        let whole = media.iter().filter(|annotation| !annotation.incomplete);
+        let whole = whole.count();
+        assert!(media[..whole]
+            .iter()
+            .all(|annotation| !annotation.incomplete));
+        (whole, media.len())
+    };
+    // A mebibyte of a name in each configuration, and two of those.
+    let name = format!("({})", "a".repeat(1 << 20));
+    let two = "/Configurations [<< /Name 6 0 R >> << /Name 6 0 R >>]";
+    let (whole, _) = listed(two, &[&name]);
+    assert!((30..32).contains(&whole), "{whole}");
+
+    // A hundred thousand numbers in the place of configurations, and as many kids without a name.
+    let numbers = format!("[{}]", "7 ".repeat(100_000));
+    let (whole, all) = listed("/Configurations 6 0 R", &[&numbers]);
+    assert!((1..20).contains(&whole) && all < 200, "{whole} of {all}");
+    let kids = format!("[{}]", "7 0 R ".repeat(100_000));
+    let (whole, all) = listed("/Assets << /Kids 6 0 R >>", &[&kids, "<< >>"]);
+    assert!((1..50).contains(&whole), "{whole}");
+    assert_eq!(all, whole + 1, "nothing is left to pay with");
 }

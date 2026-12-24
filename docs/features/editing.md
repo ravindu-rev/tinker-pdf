@@ -2879,7 +2879,7 @@ how opaque they are, where they stand and in which mode they are drawn, the firs
 two for all that hangs from them too. `Scene::posed` gives the places in the world
 the nodes then have.
 
-**Multimedia** (13.2). Nothing here plays, opens or fetches anything: the engine reads
+**Multimedia** (13.2 to 13.4). Nothing here plays, opens or fetches anything: it reads
 what a document has for its host to play, and how it asks for that to be played.
 `Page::media()` has the annotations of a page that media play on, and
 `Document::media(reference)` one of them, each a `media::MediaAnnotation` with its
@@ -2930,6 +2930,29 @@ says itself what it holds: `Sound::file_data` has the file, from the document wh
 that embeds it and from the host otherwise, asked as a save asks for the bytes of any
 stream that is in another file ([writing](writing.md))
 (`a_sound_in_another_file_is_the_file`).
+
+A movie annotation (13.4) has its title, by which an action may name it, and its
+`media::Movie`: the file, how large its box is in pixels, how it is turned, and what
+stands for it while it is not being played. `playing` is how it is played when it is
+activated, each entry of Table 296 that says so, and `None` where it is not played
+then.
+
+Rich media (ISO 32000-2 13.7, which Adobe's supplement to PDF 1.7 of extension level 3
+had before) are read in a document of any version. `media::RichMedia` has the files
+that are there, by the names that they ask for one another by; the configurations in
+which they are played together, each with its instances, each of which plays one file;
+the views of the 3D artworks among them, each a `three_d::View` with a picture of what
+is seen from it and how instances stand in it; and what begins and ends it, in which
+configuration and view it begins, how motions are played, and where it is shown.
+`RichMedia::configuration()` and `RichMedia::view()` are those it begins with: the
+first of each where none is named, and one that is named and in no list all the same
+(`what_is_named_and_not_listed_is_read_all_the_same`). What a Flash movie is given,
+which PDF 2.0 has no longer, is read too, since a file whose video such a movie plays
+names the video there. The bytes of each file are `Document::embedded_file_data`'s,
+as they were embedded (`movies_and_rich_media_extract`), and those of a U3D file
+`three_d::scene::Scene::parse` reads. What the tables of a movie or of rich media
+have a default for is that where nothing they have is stated
+(`what_movies_and_rich_media_do_not_state_is_their_tables_default`).
 
 **A font's text** (9.10.3). `add_to_unicode(font, texts)` has a font state the
 text of codes it states none of. The font is given a `/ToUnicode` CMap of its
@@ -4739,8 +4762,12 @@ NonViable, Criteria, MinimumDepth, MinimumSize, Monitor, MediaClip, ClipSection,
 MediaOffset, ClipData, MediaSource, TemporaryFiles, Players, Software,
 SoftwareIdentifier, PlayParameters, Fit, PlayDuration, ScreenParameters, PlayWindow,
 FloatingWindow, WindowAnchor, WindowPosition, Offscreen, Resizing, Sound, SoundEncoding,
-Samples, SoundError}` are on the facade, with `Page::media()`, `Document::media()`,
-`Document::rendition()`, `Document::renditions()` and `Document::sound()`.
+Samples, SoundError, MovieAnnotation, Movie, MoviePoster, RichMedia, RichMediaAsset,
+RichMediaConfiguration, RichMediaInstance, RichMediaKind, RichMediaParameters,
+RichMediaBinding, CuePoint, TextOrStream, RichMediaView, InstanceState,
+RichMediaActivation, Chosen}` are on the facade, with `Page::media()`,
+`Document::media()`, `Document::rendition()`, `Document::renditions()` and
+`Document::sound()`.
 
 `subset::{SubsetReport, Subsetted, Joined, Apart, ApartReason, Type3Subsetted, Untouched, UntouchedReason, apply}`
 are on the facade too, and with them
@@ -5783,7 +5810,10 @@ no file is written (`what_cannot_be_told_is_refused`).
   two laws of G.711 against the decision values of its tables, which are written out
   there, numbers of every size from 1 to 32 bits in up to nine channels, the WAVE file
   read by its header, sounds in files of a host's and of the document's own, and what
-  has no samples.
+  has no samples. A movie with every entry of its tables, and rich media whose files
+  are played in three configurations, each file byte for byte; their defaults, stated
+  by nothing and by what no table has; and a configuration, a view and a Flash movie's
+  parameters that PDF 2.0 would not have as they are.
 - `crates/tinker-pdf/tests/portfolio.rs` — a portfolio with a field of every kind,
   folders in folders and files in them reads back as it was handed over by both save
   modes, every file byte for byte, and one handed back as it reads is the same; files

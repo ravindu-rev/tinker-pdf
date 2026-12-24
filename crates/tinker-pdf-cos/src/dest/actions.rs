@@ -519,6 +519,20 @@ impl Resolver<'_> {
         action.map_or(Vec::new(), |action| self.chain(action))
     }
 
+    /// How a movie is played by the activation dictionary `dict`, a movie annotation's `/A`
+    /// (13.4 Table 296), whose entries a movie action has too.
+    ///
+    /// Plumbing, for what hands a movie annotation to a host.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn movie_playing(&self, dict: &Dict) -> MoviePlaying {
+        let says = Entries {
+            resolver: self,
+            dict,
+        };
+        says.playing()
+    }
+
     /// The actions that one sets off, in the order in which they are performed (12.6.2):
     /// `first` itself, and after each what its `/Next` has, one action or an array of them,
     /// with what follows each of those before the one beside it.
