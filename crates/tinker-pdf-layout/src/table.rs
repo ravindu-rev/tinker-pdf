@@ -71,7 +71,7 @@
 //! only the width gets four of the five right on every table anybody writes.
 
 use tinker_pdf_css::cascade::ComputedStyle;
-use tinker_pdf_css::property::{BorderStyle, Color, Display};
+use tinker_pdf_css::property::{BorderStyle, Color, Display, PageBreak, PageBreakInside};
 
 use crate::{BoxNode, CellSpan, Content};
 
@@ -314,6 +314,69 @@ impl<'a> TableBox<'a> {
             }
         }
         out
+    }
+
+    /// The `page-break-before` values that meet over a row: its own, and its
+    /// group's where it is the group's first (`css-break-3` §3.1.1).
+    #[must_use]
+    pub fn breaks_over(&self, (group, row): (usize, usize)) -> [PageBreak; 2] {
+        let group = &self.groups[group];
+        [group.rows[row].node, group.node.filter(|_| row == 0)]
+            .map(|node| node.map_or(PageBreak::Auto, |node| node.style.page_break_before))
+    }
+
+    /// The `page-break-after` values that meet under a row: its own, and its
+    /// group's where it is the group's last.
+    #[must_use]
+    pub fn breaks_under(&self, (group, row): (usize, usize)) -> [PageBreak; 2] {
+        let group = &self.groups[group];
+        let last = row + 1 == group.rows.len();
+        [group.rows[row].node, group.node.filter(|_| last)]
+            .map(|node| node.map_or(PageBreak::Auto, |node| node.style.page_break_after))
+    }
+}
+
+impl RowGroup<'_> {
+    /// Whether a page is not to break between its rows, `page-break-inside:
+    /// avoid`; of a header or a footer, what asks for it on each page the table
+    /// is on (`css-tables-3` §6.2).
+    #[must_use]
+    pub fn keeps_together(&self) -> bool {
+        self.node
+            .is_some_and(|node| node.style.page_break_inside == PageBreakInside::Avoid)
+    }
+}
+
+/// The break values of a table's rows that stand outside the table: with
+/// `after`, those under its last row, and without it those over its first.
+///
+/// `css-break-3` §3.1.1 has a break value of a first or a last child be its
+/// container's. There is no gap between a table's edge and its rows on that side
+/// for a page to break in, but where a caption is over the first row: there the
+/// caption's own break value and the row's meet, inside the table.
+#[must_use]
+pub fn breaks_outside(table: &BoxNode, after: bool) -> [PageBreak; 2] {
+    let states = |node: &BoxNode| {
+        node.style.page_break_before != PageBreak::Auto
+            || node.style.page_break_after != PageBreak::Auto
+    };
+    let none = [PageBreak::Auto; 2];
+    // Every table is asked, and nearly none has one.
+    let children = kids(table);
+    if !children
+        .iter()
+        .any(|child| states(child) || kids(child).iter().any(states))
+    {
+        return none;
+    }
+    let tree = generate(table);
+    let rows = tree.visual_rows();
+    match after {
+        true => rows.last().map_or(none, |row| tree.breaks_under(*row)),
+        false if tree.captions.is_empty() => {
+            rows.first().map_or(none, |row| tree.breaks_over(*row))
+        }
+        false => none,
     }
 }
 

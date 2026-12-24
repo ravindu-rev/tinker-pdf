@@ -70,7 +70,7 @@ the cascade applied to it as to any other, and so one box of the layout crate:
 | `Image` | `<img alt>` | a replaced box: in the line in a paragraph, and a block by itself anywhere else |
 | `Break` | an empty `<div>` whose style forces the break | a block of no height, through which margins collapse |
 | `List`, `Item` | `<ul>` or `<ol start>`, `<li value>` | a block container, and list items with their markers |
-| `Table`, `Row`, `Cell` | `<table>` with `<caption>`, `<colgroup>`, `<thead>`, `<tbody>`, `<tfoot>`, `<tr>`, and `<th scope>` or `<td>` with `colspan` and `rowspan` | CSS 2.2 §17.2's table boxes |
+| `Table`, `Column`, `RowGroup`, `Row`, `Cell` | `<table>` with `<caption>`, `<colgroup>`, `<thead>`, `<tbody>`, `<tfoot>`, `<tr>`, and `<th scope>` or `<td>` with `colspan` and `rowspan` | CSS 2.2 §17.2's table boxes |
 
 What an element may hold is in the types. A paragraph, a span and a heading hold
 `Inline`s, which text, a `Span` and an `Image` become; everything that holds
@@ -134,7 +134,8 @@ one below, and where one row group ends and another begins the two groups.
   it keeps the table's (Rule B); on a row it says what is so already.
 - The rules fall in the order §13.3.3 has them fall where nothing else fits.
 
-**Rows that a cell spans are one**, since a break between them would cut the cell.
+**Rows that a cell spans are one**, since a break between them would cut the cell; one
+that is forced there is not made, and is counted.
 Such rows, and a row by itself, are cut only where they are higher than a page has
 room for, at a line and at one height across every cell; a cut edge has no border
 (css-break-3 §5.4, `slice`).
@@ -174,11 +175,15 @@ footer with the bottom edge (`F`), and which items of the flow they are. Then:
   the footer is drawn right after the last row, the table's bottom edge under it;
 - a row that is cut has as much less room;
 - there is no break between the header and the first row, or between the last row
-  and the footer, so neither is ever alone on a page;
+  and the footer, so neither is alone on a page while anything else fits;
+- a row that holds a line or a picture too high for the room between the two has the
+  page without them;
 - the table's box, and each one that it is in, reaches over what is added. The
   table's has its border round it on every page, and the others are cut.
 
-**A copy is not content.** It is drawn as an artifact (ISO 32000-1 14.8.2.2) and is
+**A copy is not content.** The layout has it apart from what is the page's own, as a
+page of its own in the same coordinates (`Page::repeated`), and only the painter looks
+there: it is drawn as an artifact (ISO 32000-1 14.8.2.2) and is
 in no structure element, in no text the layout reports and in no destination: the
 document has the header once, where it is written, and an assistive reader reads it
 once, as the cells' own `/Headers` and `/Scope` have it. A copy is charged to the
@@ -268,6 +273,6 @@ the same rows and `table-layout: fixed`, which a pair holds.
 | The API and HTML come to differ | they meet in the reader's tree: the API writes elements and nothing after that asks where they came from; every step's exit is a pair |
 | A pair is equal and wrong on both sides | each step has values worked out by hand beside its pairs, and the layout crate its own tests |
 | A header that repeats changes documents that are laid out today | it repeats only under `break-inside: avoid`, which the user agent's sheet does not set |
-| A copy of the header is read as content, once a page | copies carry a mark from the page cutter on, and the painter, the tagger, the text and the destinations each leave a marked run out; the tagged pair compares structure trees and the text |
+| A copy of the header is read as content, once a page | copies are apart from the page's own content from the page cutter on, so that what reads a page does not meet them; the pairs compare structure trees and the text |
 | Header and footer leave no room for a row | each is at most a quarter of the page, so half of it is left; a row higher than that is cut, or overflows with the warning it has today |
 | A typed method for each property of CSS | the typed ones are those that documents use; `declare` has the rest, checked by the same parser |

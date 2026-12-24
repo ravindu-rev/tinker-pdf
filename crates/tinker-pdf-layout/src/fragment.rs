@@ -42,11 +42,13 @@
 //! first is blank. With it, the break happens and [`Warning::BreakForcedPastTheRules`]
 //! says where the rules had to be given up.
 
-use crate::flow::{Abreast, BlockRecord, FloatRecord, Flow, Item, ItemKind, LineBox};
+use crate::flow::{
+    Abreast, Again, BlockRecord, FloatRecord, Flow, Item, ItemKind, LineBox, Repeats,
+};
 use crate::style::BoxPaint;
 use crate::{
-    AtomicFragment, BoxFragment, ClipFragment, FrameFragment, FrameKind, Layout, Limits, Options,
-    Page, Refusal, ReplacedFragment, Warning,
+    AtomicFragment, BoxFragment, Budget, ClipFragment, FrameFragment, FrameKind, Layout, Limits,
+    Options, Page, Refusal, ReplacedFragment, Warning,
 };
 use tinker_pdf_css::property::{LengthPercentage, Sides};
 
@@ -156,31 +158,112 @@ impl Slice {
     }
 }
 
-/// The one item on a page a half-open **index** range cannot describe: a band
-/// cut across pages, and how much of it this page draws.
+/// What of a page a half-open **index** range cannot describe: the one band of it
+/// that is cut across pages, and what a table has on it again over the first item
+/// or under the last.
 #[derive(Clone, Copy, Debug)]
 struct Cutting {
-    /// Its index into the flow.
-    at: usize,
-    /// The part of it this page draws.
-    slice: Slice,
+    /// The band's index into the flow, and the part of it this page draws.
+    cut: (usize, Slice),
+    /// A table's header over the page's first item.
+    above: Option<Added>,
+    /// A table's footer under its last.
+    below: Option<Added>,
+}
+
+/// How much higher a table's box is on a page for the rows it has there again, and
+/// with it each box that the table is in.
+#[derive(Clone, Copy, Debug)]
+struct Added {
+    /// The table's record in the flow.
+    table: usize,
+    /// [`Again::height`].
+    height: f64,
 }
 
 impl Cutting {
     /// A page cut only between items, which is nearly all of them.
     const NONE: Cutting = Cutting {
-        at: usize::MAX,
-        slice: Slice::WHOLE,
+        cut: (usize::MAX, Slice::WHOLE),
+        above: None,
+        below: None,
     };
 
     /// What of the item at this index the page draws.
     fn of(self, index: usize) -> Slice {
-        if index == self.at {
-            self.slice
+        if index == self.cut.0 {
+            self.cut.1
         } else {
             Slice::WHOLE
         }
     }
+}
+
+/// Where one page ends, and what follows from it.
+#[derive(Clone, Copy, Debug)]
+struct Ending {
+    /// One past the last item on the page.
+    end: usize,
+    /// [`Cutting::cut`].
+    cut: (usize, Slice),
+    /// How far down the column the page's last item reaches.
+    bottom: f64,
+    /// How far the column has got.
+    column: Column,
+    /// Where the next page begins: its first item, and how much of that is on this
+    /// page or an earlier one.
+    next: (usize, f64),
+}
+
+/// The table of [`Flow::repeats`] that the item at `index` is in, at the first of
+/// the rows that are not its header's or further on.
+fn table_at(flow: &Flow, index: usize) -> Option<&Repeats> {
+    let after = flow
+        .repeats
+        .partition_point(|table| table.body.start <= index);
+    let table = flow.repeats.get(after.checked_sub(1)?)?;
+    (index < flow.blocks[table.table].last).then_some(table)
+}
+
+/// The room that a table's header or footer takes on a page that has it again.
+fn height(rows: &Option<Again>) -> Option<f64> {
+    rows.as_ref().map(|rows| rows.height)
+}
+
+/// What a fragment of a [`Page::repeated`] costs the layout budget, whose unit is
+/// about a table's slot; a run's text costs its length beside it.
+const FRAGMENT: usize = 64;
+
+/// Draws a table's header or footer on a page that has it again, each item `offset`
+/// from its place in the column: as a page of its own, since nothing on it is the
+/// document's a second time.
+fn again(
+    flow: &Flow,
+    rows: &Again,
+    offset: f64,
+    budget: &mut Budget,
+    out: &mut Page,
+) -> Result<(), Refusal> {
+    let mut copy = Page::default();
+    emit(
+        &flow.items,
+        std::slice::from_ref(&flow.blocks[rows.group]),
+        rows.items.start,
+        rows.items.end,
+        offset,
+        Cutting::NONE,
+        &mut copy,
+    );
+    order(&mut copy);
+    let fragments = copy.runs.len()
+        + copy.boxes.len()
+        + copy.replaced.len()
+        + copy.clips.len()
+        + copy.atomics.len();
+    let text: usize = copy.runs.iter().map(|run| run.text.len()).sum();
+    budget.spend_layout(FRAGMENT.saturating_mul(fragments).saturating_add(text))?;
+    out.repeated.push(copy);
+    Ok(())
 }
 
 /// Where this page's slice of a band ends, in band-local coordinates.
@@ -238,7 +321,14 @@ fn slice(band: &Abreast, from: f64, available: f64) -> (f64, bool) {
 }
 
 /// Cuts a flow into pages.
-pub(crate) fn paginate(flow: Flow, options: &Options, limits: &Limits) -> Result<Layout, Refusal> {
+///
+/// `budget` is charged for what a page has again of a table ([`again`]).
+pub(crate) fn paginate(
+    flow: Flow,
+    options: &Options,
+    limits: &Limits,
+    budget: &mut Budget,
+) -> Result<Layout, Refusal> {
     // The fragmentainer, which is the page box for a paginated flow and has no
     // bottom at all for one that is not. **A local rather than a branch**: with
     // an infinite height every comparison below answers the way an unpaginated
@@ -274,10 +364,23 @@ pub(crate) fn paginate(flow: Flow, options: &Options, limits: &Limits) -> Result
     // half drawn.
     let mut drawn = 0.0f64;
     let mut after = 0.0;
+    // Whether the table that goes on to this page has neither its header nor its
+    // footer on it again, what its first row here holds being too high to stand
+    // beside them.
+    let mut alone = false;
     while cursor < flow.items.len() {
         let top = flow.items[cursor].y + drawn;
-        after = top + fragmentainer;
-        let limit = top + fragmentainer;
+        // `css-tables-3` §6.2: a table that goes on to this page has its header
+        // over the first of its rows here, and the column begins under that.
+        let onto = table_at(&flow, cursor).filter(|table| cursor < table.end);
+        let without = onto.map(|table| table.table).filter(|_| alone);
+        let has_again = move |table: &&Repeats| Some(table.table) != without;
+        let header = onto
+            .filter(has_again)
+            .and_then(|table| Some((table, table.header.as_ref()?)));
+        let origin = top - header.map_or(0.0, |(_, rows)| rows.height);
+        let limit = origin + fragmentainer;
+        after = limit;
         let mut forced_at = None;
         let mut overflow_at = None;
         for index in cursor..flow.items.len() {
@@ -301,6 +404,21 @@ pub(crate) fn paginate(flow: Flow, options: &Options, limits: &Limits) -> Result
                 break;
             }
         }
+        // A page that ends among a table's rows has the table's footer under the
+        // last of them, so it ends earlier where the two do not fit.
+        if let Some(stop) = forced_at.or(overflow_at) {
+            let table = table_at(&flow, stop).filter(has_again);
+            if let Some((table, below)) =
+                table.and_then(|table| Some((table, height(&table.footer)?)))
+            {
+                let past = |item: &Item| item.y + item.height > limit - below + EPSILON;
+                let mut rows = table.body.start.max(cursor)..table.body.end.min(stop);
+                if let Some(at) = rows.find(|index| past(&flow.items[*index])) {
+                    forced_at = None;
+                    overflow_at = Some(at);
+                }
+            }
+        }
 
         // **Pushed, unless pushing it would not help.** This is the rule
         // [`beside`] already states for a float and it is `css-break-3` §4.3's:
@@ -321,20 +439,33 @@ pub(crate) fn paginate(flow: Flow, options: &Options, limits: &Limits) -> Result
             }
             ItemKind::Line(_) | ItemKind::Margin(_) | ItemKind::Edge => None,
         });
+        let mut ending = None;
         if let Some((at, band)) = overflowing {
+            // What a page has again beside a row of the table that this is one of.
+            let table = table_at(&flow, at)
+                .filter(|table| at < table.body.end)
+                .filter(has_again);
+            let above = table.and_then(|table| height(&table.header)).unwrap_or(0.0);
+            let below = table.and_then(|table| height(&table.footer)).unwrap_or(0.0);
             let from = if at == cursor { drawn } else { 0.0 };
-            let available = limit - flow.items[at].y - from;
+            let available = limit - below - flow.items[at].y - from;
             let (end, forced) = slice(band, from, available);
             // Cut it here if it begins this page -- there is nowhere left to
             // move it to -- or if a page of its own would not hold it either
             // and cutting it here costs no overflow. A cut that would overflow
             // is worse than a push, because the push gets a whole page to try
             // again with.
-            let hopeless = flow.items[at].height - from > fragmentainer + EPSILON;
+            let page = fragmentainer - above - below;
+            let hopeless = flow.items[at].height - from > page + EPSILON;
             // A later band is cut here only on a page that did not begin
             // partway through a band: that page is told about one slice, so
             // the band it began inside would be drawn whole again.
             if available > EPSILON && (at == cursor || (hopeless && !forced && drawn == 0.0)) {
+                if forced && above + below > 0.0 {
+                    // The room the two take is what it needs, or some of it.
+                    alone = true;
+                    continue;
+                }
                 if forced {
                     // **Narrowed, not gone.** What overflows a page now is one
                     // box *inside* the band that is itself taller than a page,
@@ -350,95 +481,119 @@ pub(crate) fn paginate(flow: Flow, options: &Options, limits: &Limits) -> Result
                         },
                     );
                 }
-                // **The first slice is unbounded above**, for the reason
-                // [`Slice::WHOLE`] is: a negative margin can pull an item above
-                // the band's own top, and a first slice that began at zero held
-                // it on no page at all. Each later slice begins where the one
-                // before it ended, so every item is drawn exactly once.
-                let window = Slice {
-                    from: if from > 0.0 { from } else { f64::NEG_INFINITY },
-                    to: end,
-                };
-                let mut built = blank(options);
-                let cutting = Cutting { at, slice: window };
-                page(&flow, cursor, at + 1, top, cutting, &mut built);
-                outside(
-                    &flow,
-                    &mut floats,
-                    &mut placed,
-                    &mut built,
-                    top,
-                    fragmentainer,
+                let bottom = flow.items[at].y + end;
+                ending = Some(Ending {
+                    end: at + 1,
+                    // **The first slice is unbounded above**, for the reason
+                    // [`Slice::WHOLE`] is: a negative margin can pull an item
+                    // above the band's own top, and a first slice that began at
+                    // zero held it on no page at all. Each later slice begins
+                    // where the one before it ended, so every item is drawn
+                    // exactly once.
+                    cut: (
+                        at,
+                        Slice {
+                            from: if from > 0.0 { from } else { f64::NEG_INFINITY },
+                            to: end,
+                        },
+                    ),
+                    bottom,
                     // The next page carries on inside this same band, so its
                     // column begins exactly where this slice ended, and every
                     // item before the band is done.
-                    Column {
-                        reach: flow.items[at].y + end,
+                    column: Column {
+                        reach: bottom,
                         done: at,
                     },
-                    &mut warnings,
-                );
-                order(&mut built);
-                pages.push(built);
-                if pages.len() > limits.max_pages {
-                    return Err(Refusal::TooManyPages { pages: pages.len() });
-                }
-                // `slice` never returns a cut that made no progress against a
-                // page with room on it; this is the assertion that says so
-                // rather than the hope that says so.
-                assert!(end > from, "a band slice made no progress");
-                cursor = at;
-                drawn = end;
-                continue;
+                    next: (at, end),
+                });
             }
         }
-
-        let cut = match (forced_at, overflow_at) {
-            (Some(at), _) => Cut {
-                end: at,
-                next: at + 1,
-            },
-            (None, None) => Cut {
-                end: flow.items.len(),
-                next: flow.items.len(),
-            },
-            (None, Some(at)) => choose(&flow, cursor, at, &mut warnings),
-        };
-
-        // The band at `cursor`, if there is one being cut, finishes on this
-        // page: `drawn` is where its remainder starts and there is nothing
-        // below it left to clip.
-        let rest = if drawn > 0.0 {
-            Cutting {
-                at: cursor,
-                slice: Slice {
-                    from: drawn,
-                    to: f64::INFINITY,
-                },
+        let ending = match ending {
+            Some(ending) => ending,
+            None => {
+                let cut = match (forced_at, overflow_at) {
+                    (Some(at), _) => Cut {
+                        end: at,
+                        next: at + 1,
+                    },
+                    (None, None) => Cut {
+                        end: flow.items.len(),
+                        next: flow.items.len(),
+                    },
+                    (None, Some(at)) => choose(&flow, cursor, at, &mut warnings),
+                };
+                let last = &flow.items[cut.end - 1];
+                Ending {
+                    end: cut.end,
+                    // The band at `cursor`, if there is one being cut, finishes
+                    // on this page: `drawn` is where its remainder starts and
+                    // there is nothing below it left to clip.
+                    cut: match drawn > 0.0 {
+                        true => (
+                            cursor,
+                            Slice {
+                                from: drawn,
+                                to: f64::INFINITY,
+                            },
+                        ),
+                        false => Cutting::NONE.cut,
+                    },
+                    bottom: last.y + last.height,
+                    // Where the next page's column begins -- and **infinity on
+                    // the last one**, because there is no next column for a float
+                    // to belong to and a float below the last line still belongs
+                    // to the book.
+                    column: Column {
+                        reach: flow
+                            .items
+                            .get(cut.next)
+                            .map_or(f64::INFINITY, |item| item.y),
+                        done: cut.next,
+                    },
+                    next: (cut.next, 0.0),
+                }
             }
-        } else {
-            Cutting::NONE
+        };
+        // The table whose rows go on to the next page, where it has a footer that
+        // is not on this one.
+        let footer = table_at(&flow, ending.end - 1)
+            .filter(|table| ending.end <= table.body.end)
+            .filter(has_again)
+            .and_then(|table| Some((table, table.footer.as_ref()?)));
+
+        let added = |(table, rows): (&Repeats, &Again)| Added {
+            table: table.table,
+            height: rows.height,
+        };
+        let cutting = Cutting {
+            cut: ending.cut,
+            above: header.map(added),
+            below: footer.map(added),
         };
         let mut built = blank(options);
-        page(&flow, cursor, cut.end, top, rest, &mut built);
-        // Where the next page's column begins -- and **infinity on the last
-        // one**, because there is no next column for a float to belong to and
-        // a float below the last line still belongs to the book.
-        let reach = flow
-            .items
-            .get(cut.next)
-            .map_or(f64::INFINITY, |item| item.y);
+        page(&flow, cursor, ending.end, origin, cutting, &mut built);
+        if let Some((table, rows)) = header {
+            // As its rows are over the first row under them.
+            let offset = rows.height - flow.items[table.body.start].y;
+            again(&flow, rows, offset, budget, &mut built)?;
+        }
+        if let Some((_, rows)) = footer {
+            let offset = ending.bottom - origin - flow.items[rows.items.start].y;
+            again(&flow, rows, offset, budget, &mut built)?;
+        }
+        if onto.is_some_and(|table| alone || table.refused) {
+            warn(&mut warnings, Warning::TableHeaderNotRepeated);
+        }
+        alone = false;
         outside(
             &flow,
             &mut floats,
             &mut placed,
             &mut built,
-            top,
+            origin,
             fragmentainer,
-            Column {
-                reach,
-                done: cut.next,
-            },
+            ending.column,
             &mut warnings,
         );
         order(&mut built);
@@ -446,12 +601,14 @@ pub(crate) fn paginate(flow: Flow, options: &Options, limits: &Limits) -> Result
         if pages.len() > limits.max_pages {
             return Err(Refusal::TooManyPages { pages: pages.len() });
         }
-        // A cut that made no progress would loop for ever; `choose` never
-        // returns one, and this is the assertion that says so rather than the
-        // hope that says so.
-        assert!(cut.next > cursor, "a page break made no progress");
-        cursor = cut.next;
-        drawn = 0.0;
+        // A cut that made no progress would loop for ever. Neither `slice`
+        // against a page with room on it nor `choose` returns one, and this is
+        // the assertion that says so rather than the hope that says so.
+        assert!(
+            ending.next > (cursor, drawn),
+            "a page break made no progress"
+        );
+        (cursor, drawn) = ending.next;
     }
 
     // **A float can outlive the column it was written in**, and this is the
@@ -705,9 +862,13 @@ fn permitted(flow: &Flow, index: usize, tier: Tier) -> Option<Cut> {
                 Tier::WithoutBd => margin.allowed_by_a,
                 Tier::WithoutAc => true,
             };
+            // The spacing under a table's last row and the margin after it are
+            // one place, and a break there takes both.
+            let after = flow.items.get(index + 1).map(|item| &item.kind);
+            let both = margin.ends_rows && matches!(after, Some(ItemKind::Margin(_)));
             ok.then_some(Cut {
                 end: index,
-                next: index + 1,
+                next: index + 1 + usize::from(both),
             })
         }
         ItemKind::Line(line) => {
@@ -761,8 +922,8 @@ fn blank(options: &Options) -> Page {
 
 /// Draws a half-open range of the column's items on one page.
 ///
-/// `cutting` names the one band this page draws only part of, if there is
-/// one, which is the only item a half-open **index** range cannot describe.
+/// `cutting` says what the range cannot: which band of it this page draws only
+/// part of, and how much of the page a table's header and footer take.
 fn page(flow: &Flow, start: usize, end: usize, top: f64, cutting: Cutting, out: &mut Page) {
     emit(&flow.items, &flow.blocks, start, end, -top, cutting, out);
 }
@@ -877,7 +1038,7 @@ fn emit(
 ) {
     // Decorations first and in tree order, so an ancestor's background is
     // under its descendants'.
-    for block in blocks {
+    for (record, block) in blocks.iter().enumerate() {
         if out.frames.is_none() && !draws(block) {
             continue;
         }
@@ -895,17 +1056,33 @@ fn emit(
         // no-op on every page that is cut between items rather than inside
         // one.
         let head_y = items[from].y;
-        let box_top = head_y.max(head_y + cutting.of(from).from);
+        let mut box_top = head_y.max(head_y + cutting.of(from).from);
         let tail = &items[to - 1];
-        let box_bottom = (tail.y + tail.height).min(tail.y + cutting.of(to - 1).to);
+        let mut box_bottom = (tail.y + tail.height).min(tail.y + cutting.of(to - 1).to);
         if box_bottom < box_top {
             continue;
         }
         // `box-decoration-break: slice`'s cut edges: the box began on an
         // earlier page, or was cut inside its first item; it ends on a later
         // one, or is cut inside its last.
-        let cut_top = from > head || box_top > head_y;
-        let cut_bottom = to < block.last || box_bottom < tail.y + tail.height;
+        let mut cut_top = from > head || box_top > head_y;
+        let mut cut_bottom = to < block.last || box_bottom < tail.y + tail.height;
+        // What a table has here again is in its box, and so in each box that the
+        // table is in: the records before its own that have the item at that end
+        // of the page. Its own edge is beyond it, `css-tables-3` §6.2, and
+        // theirs are on other pages.
+        if let Some(added) = cutting.above.filter(|_| from == start) {
+            if record <= added.table {
+                box_top -= added.height;
+                cut_top &= record < added.table;
+            }
+        }
+        if let Some(added) = cutting.below.filter(|_| to == end) {
+            if record <= added.table {
+                box_bottom += added.height;
+                cut_bottom &= record < added.table;
+            }
+        }
         draw_box(
             block,
             box_top + offset,

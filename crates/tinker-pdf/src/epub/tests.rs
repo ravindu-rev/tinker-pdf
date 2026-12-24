@@ -2554,6 +2554,7 @@ fn the_public_draw_page_still_tags_a_page_from_its_element_tree() {
         clips: Vec::new(),
         atomics: Vec::new(),
         frames: None,
+        repeated: Vec::new(),
     };
     // No element of this one asks for an effect, so the page is drawn under
     // none — the default the book path gives a chapter with no styles.
@@ -2649,6 +2650,7 @@ fn a_run_is_drawn_from_its_plan_by_its_place_in_the_page() {
         clips: Vec::new(),
         atomics: Vec::new(),
         frames: None,
+        repeated: Vec::new(),
     };
     let faces = super::typeface::FaceSet::new();
     let mut fonts = Fonts::new(&faces);

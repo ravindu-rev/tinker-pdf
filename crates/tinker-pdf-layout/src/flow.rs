@@ -61,6 +61,7 @@
 //! is what a book uses to pull a drop cap up.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -83,7 +84,7 @@ use crate::metrics::{
     FirstStrong, FontRequest, Metrics, Neighbour, Shaper, ShapingContext, CONTEXT_BYTES,
 };
 use crate::style::{clamp_size, consume, Consumed};
-use crate::table::{self, CellWidths, Edge, Grid, Origin, Slot, TableBox};
+use crate::table::{self, CellWidths, Edge, Grid, GroupKind, Origin, Slot, TableBox};
 use crate::text::{self, Collapser};
 use crate::uax14;
 use crate::unicode;
@@ -241,6 +242,35 @@ pub(crate) struct MarginBreak {
     /// Rule B: no common ancestor has `page-break-inside: avoid`, or one of
     /// them forces.
     pub allowed_by_b: bool,
+    /// Whether this is the spacing under a table's last row. A margin that
+    /// follows it with no edge between them is the same place to break, so it
+    /// has what rules A and B say of that ([`Builder::commit_margin`]), and a
+    /// break in it is in both.
+    pub ends_rows: bool,
+}
+
+impl MarginBreak {
+    /// What rules A and B say of a place where boxes with these
+    /// `page-break-before` and `page-break-after` values meet, `inside` being
+    /// whether a box round all of them has `page-break-inside: avoid`.
+    fn of(breaks: &[PageBreak], inside: bool) -> MarginBreak {
+        let forced = breaks
+            .iter()
+            .any(|b| matches!(b, PageBreak::Always | PageBreak::Left | PageBreak::Right));
+        let avoided = breaks.contains(&PageBreak::Avoid);
+        MarginBreak {
+            forced,
+            // Rule A: allowed when at least one value forces, or when all of them
+            // are `auto`. Written as the specification writes it rather than as
+            // "no avoid", because the two differ exactly when a forced break and an
+            // avoid meet — which is the case a book with `page-break-before: always`
+            // on a chapter inside a `page-break-after: avoid` heading produces.
+            allowed_by_a: forced || !avoided,
+            // Rule B bites only where every value is `auto`.
+            allowed_by_b: forced || avoided || !inside,
+            ends_rows: false,
+        }
+    }
 }
 
 /// One line box, and everything rules C and D need to decide whether a page
@@ -430,7 +460,143 @@ pub(crate) struct Flow {
     pub positioned: Vec<FloatRecord>,
     /// The `fixed` boxes, §9.6.1, which are drawn on **every** page.
     pub fixed: Vec<FloatRecord>,
+    /// The tables of the column whose header or footer is asked to be on each
+    /// page that they are on, in the order they are in it.
+    pub repeats: Vec<Repeats>,
     pub warnings: Vec<(Warning, usize)>,
+}
+
+/// A table in the column whose header or footer is asked to be on each page that
+/// it is on, `css-tables-3` §6.2, and which items its rows are.
+#[derive(Clone, Debug)]
+pub(crate) struct Repeats {
+    /// The table's record in [`Flow::blocks`].
+    pub table: usize,
+    /// Its header, where a page that the table goes on to has it again.
+    pub header: Option<Again>,
+    /// Its footer, where a page that the table goes on from has it again.
+    pub footer: Option<Again>,
+    /// The rows between the two: from the first of them to the spacing under the
+    /// last.
+    pub body: Range<usize>,
+    /// The spacing under the table's last row.
+    pub end: usize,
+    /// Whether one of the two is asked for and is higher than a quarter of the
+    /// page.
+    pub refused: bool,
+}
+
+/// The rows of a table that a page has again.
+#[derive(Clone, Debug)]
+pub(crate) struct Again {
+    /// Their group's record in [`Flow::blocks`].
+    pub group: usize,
+    /// Their items: each band with the spacing over it, and the spacing under a
+    /// footer's last.
+    pub items: Range<usize>,
+    /// The room they take: theirs with the spacing on both sides, and the table's
+    /// own edge beyond that.
+    pub height: f64,
+}
+
+/// A table's header and its footer, and the room each takes on a page that has it
+/// again.
+struct Ends {
+    /// How many of the table's rows are its header's.
+    header: usize,
+    /// Which row is its footer's first, or how many rows there are.
+    footer: usize,
+    /// The header's [`Again::height`], where a page has it again.
+    above: Option<f64>,
+    /// The footer's.
+    below: Option<f64>,
+    /// [`Repeats::refused`].
+    refused: bool,
+}
+
+impl Ends {
+    /// `css-tables-3` §6.2, on a table whose rows begin at `tops`: a header or a
+    /// footer is on each page the table is on where it has `break-inside: avoid`
+    /// and is no higher than a quarter of the `page`, with the `spacing` round its
+    /// rows and the table's own edge of `edges`, its top one and its bottom one.
+    fn of(
+        tree: &TableBox<'_>,
+        rows_of: &[(usize, usize)],
+        tops: &[f64],
+        spacing: f64,
+        edges: (f64, f64),
+        page: f64,
+    ) -> Ends {
+        let are = |kind: GroupKind| move |row: &&(usize, usize)| tree.groups[row.0].kind == kind;
+        let count = rows_of.len();
+        let header = rows_of.iter().take_while(are(GroupKind::Header)).count();
+        let footer = rows_of.iter().rev().take_while(are(GroupKind::Footer));
+        let footer = count - footer.count();
+        let mut ends = Ends {
+            header,
+            footer,
+            above: None,
+            below: None,
+            refused: false,
+        };
+        // With no row between the two there is none to have them on another page.
+        if header >= footer {
+            return ends;
+        }
+        let asked = |row: usize| tree.groups[rows_of[row].0].keeps_together();
+        if header > 0 && asked(0) {
+            ends.above = Some(edges.0 + spacing + tops[header]);
+        }
+        if footer < count && asked(footer) {
+            ends.below = Some(spacing + tops[count] - tops[footer] + edges.1);
+        }
+        for room in [&mut ends.above, &mut ends.below] {
+            if room.is_some_and(|room| room > page / 4.0 + EPSILON) {
+                *room = None;
+                ends.refused = true;
+            }
+        }
+        ends
+    }
+
+    /// Whether the place over the row `at` is between a header or a footer that
+    /// other pages have again and the rows it is of.
+    fn kept(&self, at: usize) -> bool {
+        (self.above.is_some() && at == self.header) || (self.below.is_some() && at == self.footer)
+    }
+
+    /// What [`crate::fragment`] is told of the table, whose record is `table` and
+    /// whose header's and footer's are `groups`, once its `bands` are items: the
+    /// spacing over the first is the item `first`, and each band has two.
+    fn placed(
+        &self,
+        table: usize,
+        groups: [Option<usize>; 2],
+        bands: &[(usize, usize)],
+        first: usize,
+    ) -> Option<Repeats> {
+        if self.above.is_none() && self.below.is_none() && !self.refused {
+            return None;
+        }
+        let over = |row: usize| first + 2 * bands.partition_point(|band| band.0 < row);
+        let (body, foot) = (over(self.header), over(self.footer));
+        let end = first + 2 * bands.len();
+        let again = |group: Option<usize>, items: Range<usize>, height: Option<f64>| {
+            Some(Again {
+                group: group?,
+                items,
+                height: height?,
+            })
+        };
+        Some(Repeats {
+            table,
+            header: again(groups[0], first..body, self.above),
+            footer: again(groups[1], foot..end + 1, self.below),
+            body: body + 1..foot,
+            end,
+            refused: self.refused,
+        })
+    }
 }
 
 /// The margins that are adjoining at the current position.
@@ -1247,34 +1413,23 @@ impl<M: Metrics> Builder<'_, M> {
             return;
         }
         let pending = std::mem::take(&mut self.pending);
-        let forced = pending
-            .breaks
-            .iter()
-            .any(|b| matches!(b, PageBreak::Always | PageBreak::Left | PageBreak::Right));
-        let avoided = pending.breaks.contains(&PageBreak::Avoid);
-        let avoid_inside = pending.avoided_inside();
-        // Rule A: allowed when at least one value forces, or when all of them
-        // are `auto`. Written as the specification writes it rather than as
-        // "no avoid", because the two differ exactly when a forced break and an
-        // avoid meet — which is the case a book with `page-break-before: always`
-        // on a chapter inside a `page-break-after: avoid` heading produces.
-        let allowed_by_a = forced || !avoided;
-        // Rule B bites only where every value is `auto`.
-        let allowed_by_b = forced || avoided || !avoid_inside;
+        let place = MarginBreak::of(&pending.breaks, pending.avoided_inside());
         let height = pending.value();
+        if let Some(Item {
+            kind: ItemKind::Margin(over),
+            ..
+        }) = self.flow.items.last_mut()
+        {
+            if over.ends_rows {
+                over.allowed_by_a = place.allowed_by_a;
+                over.allowed_by_b = place.allowed_by_b;
+            }
+        }
         let inside = self
             .open
             .last()
             .is_some_and(|block| self.flow.blocks[*block].first.is_some());
-        self.emit(
-            height,
-            ItemKind::Margin(MarginBreak {
-                forced,
-                allowed_by_a,
-                allowed_by_b,
-            }),
-            inside,
-        );
+        self.emit(height, ItemKind::Margin(place), inside);
     }
 
     /// One block-level box.
@@ -1385,6 +1540,9 @@ impl<M: Metrics> Builder<'_, M> {
         // avoid set is taken **before** this box is opened, because an element
         // is not its own ancestor.
         self.pending.breaks.push(style.page_break_before);
+        if style.is_table() {
+            self.break_with_rows(node, false);
+        }
         self.pending.meet(&self.open_avoid.clone());
         self.pending.add(margin_top);
         // §9.5.1's rule 5 counts this box from here on. The border-box top is
@@ -1453,7 +1611,17 @@ impl<M: Metrics> Builder<'_, M> {
             // properties -- is the ordinary block box a table also is, and
             // reusing it is what stops a table from being a second, quietly
             // different, box model.
-            self.table(node, &style, content_x, content_width, depth, avoid, block)?;
+            let edges = (top_edge, border.bottom + padding.bottom);
+            self.table(
+                node,
+                &style,
+                content_x,
+                content_width,
+                depth,
+                avoid,
+                block,
+                edges,
+            )?;
         } else if style.is_flex() {
             // `css-flexbox-1` §9, and the same sentence as the table above it:
             // a flex container is an ordinary block box on the outside. An
@@ -1522,6 +1690,9 @@ impl<M: Metrics> Builder<'_, M> {
         // still sitting in the same accumulator — which is case 3, collapsing
         // through, with no code of its own.
         self.pending.breaks.push(style.page_break_after);
+        if style.is_table() {
+            self.break_with_rows(node, true);
+        }
         self.pending.meet(&self.open_avoid.clone());
         self.pending.add(margin_bottom);
 
@@ -1534,6 +1705,18 @@ impl<M: Metrics> Builder<'_, M> {
             self.marker(node, &style, block, (content_x, content_width), ordinal);
         }
         Ok(())
+    }
+
+    /// Has the break values of a table's first row, or with `after` of its last,
+    /// meet with the table's own ([`table::breaks_outside`]).
+    ///
+    /// Never inlined, for [`Builder::disarm_marker`]'s reason: what it asks of the
+    /// table's rows is in a frame of its own rather than in `block`'s.
+    #[inline(never)]
+    fn break_with_rows(&mut self, table: &BoxNode, after: bool) {
+        self.pending
+            .breaks
+            .extend(table::breaks_outside(table, after));
     }
 
     /// A block box's used width and left edge: CSS 2.2 §10.3.3, §10.3.4 and
@@ -1712,6 +1895,16 @@ impl<M: Metrics> Builder<'_, M> {
         );
         if wanted > content_height {
             self.commit_margin();
+            if let Some(Item {
+                kind: ItemKind::Margin(over),
+                ..
+            }) = self.flow.items.last_mut()
+            {
+                // Between a table's last row and the gap under it, which goes on
+                // to the next page by itself as the one under a block's last
+                // child does.
+                over.allowed_by_a |= over.ends_rows;
+            }
             self.emit(wanted - content_height, ItemKind::Edge, true);
         } else if clip.y && content_height > wanted + EPSILON {
             let cut = self.y - content_height + wanted;
@@ -3243,6 +3436,9 @@ impl<M: Metrics> Builder<'_, M> {
         let items = std::mem::take(&mut self.flow.items);
         let blocks = std::mem::take(&mut self.flow.blocks);
         let floats = std::mem::take(&mut self.flow.floats);
+        // A table in here is no table of the page's, and is cut with the band, the
+        // float or the box that this flow is of: it has nothing on a page again.
+        let repeats = std::mem::take(&mut self.flow.repeats);
         let context = std::mem::take(&mut self.floats);
         let y = std::mem::replace(&mut self.y, 0.0);
         let pending = std::mem::take(&mut self.pending);
@@ -3284,6 +3480,7 @@ impl<M: Metrics> Builder<'_, M> {
         let inner = std::mem::replace(&mut self.flow.items, items);
         let inner_blocks = std::mem::replace(&mut self.flow.blocks, blocks);
         let inner_floats = std::mem::replace(&mut self.flow.floats, floats);
+        self.flow.repeats = repeats;
         let height = std::mem::replace(&mut self.y, y);
         self.floats = context;
         self.pending = pending;
@@ -3338,6 +3535,7 @@ impl<M: Metrics> Builder<'_, M> {
         depth: usize,
         avoid: bool,
         block: usize,
+        edges: (f64, f64),
     ) -> Result<(), Refusal> {
         let tree = table::generate(node);
         for step in table::Step::ALL {
@@ -3722,12 +3920,16 @@ impl<M: Metrics> Builder<'_, M> {
         // Step 8: emit, in visual order. The margins standing at this position
         // are committed first -- CSS 2.2 §8.3.1 does not collapse a table's
         // margins through it, and the first thing emitted here is not a margin.
+        //
+        // Under a caption, the break values over the first row meet the
+        // caption's ([`table::breaks_outside`]).
+        if let Some(first) = rows_of.first().filter(|_| !tree.captions.is_empty()) {
+            self.pending.breaks.extend(tree.breaks_over(*first));
+        }
         self.commit_margin();
-        let spacing_break = MarginBreak {
-            forced: false,
-            allowed_by_a: true,
-            allowed_by_b: !avoid,
-        };
+        let ends = Ends::of(&tree, &rows_of, &tops, vspacing, edges, self.page.1);
+        let first_item = self.flow.items.len();
+        let mut groups = [None; 2];
         let mut open_group: Option<usize> = None;
         for &(from, to) in &bands {
             let group_index = rows_of[from].0;
@@ -3741,13 +3943,24 @@ impl<M: Metrics> Builder<'_, M> {
                     let record = self.record(group_node, content_x, table_width);
                     self.open.push(record);
                     open_group = Some(group_index);
+                    match tree.groups[group_index].kind {
+                        GroupKind::Header => groups[0] = Some(record),
+                        GroupKind::Body => {}
+                        GroupKind::Footer => groups[1] = Some(record),
+                    }
                 }
             }
             // §17.6.1's vertical spacing, above every band including the
             // first. It is a `Margin` item and not an `Edge`, so it is
             // §13.3.3's case (1) -- the break position a table between two
             // pages needs.
-            self.emit(vspacing, ItemKind::Margin(spacing_break.clone()), true);
+            let place = self.row_break(&tree, &rows_of, from, avoid, &ends);
+            self.emit(vspacing, ItemKind::Margin(place), true);
+            for row in from + 1..to {
+                if self.row_break(&tree, &rows_of, row, avoid, &ends).forced {
+                    self.warn(Warning::BreakAcrossARowspan);
+                }
+            }
             let band = self.band(
                 &tree,
                 &grid,
@@ -3773,9 +3986,64 @@ impl<M: Metrics> Builder<'_, M> {
             self.open.pop();
         }
         // And below the last one, which is what makes the table's own content
-        // height include §17.6.1's last spacing.
-        self.emit(vspacing, ItemKind::Margin(spacing_break), true);
+        // height include §17.6.1's last spacing. A break in it is one after the
+        // table, so it is the margin there that says whether there may be one:
+        // over it with an edge between them, the edge would be left by itself.
+        let last = MarginBreak {
+            allowed_by_b: !avoid,
+            ends_rows: true,
+            ..MarginBreak::default()
+        };
+        self.emit(vspacing, ItemKind::Margin(last), true);
+        self.flow
+            .repeats
+            .extend(ends.placed(block, groups, &bands, first_item));
         Ok(())
+    }
+
+    /// What §13.3.3's rules say of a page break over the row `at` of a table.
+    ///
+    /// Between two rows, what meets there: rule A is over the break values of
+    /// both, and of their groups where one group ends and another begins, and rule
+    /// B over the group that both are in and over what the table is in. A header
+    /// that each page has is on the page of the first row under it, and a footer on
+    /// that of the last row over it, as `page-break-after: avoid` and `-before`
+    /// would have them: the page it is not on has it again.
+    #[inline(never)]
+    fn row_break(
+        &self,
+        tree: &TableBox<'_>,
+        rows_of: &[(usize, usize)],
+        at: usize,
+        avoid: bool,
+        ends: &Ends,
+    ) -> MarginBreak {
+        let Some(above) = at.checked_sub(1) else {
+            return self.break_before_first(avoid);
+        };
+        let (above, below) = (rows_of[above], rows_of[at]);
+        let together = above.0 == below.0 && tree.groups[below.0].keeps_together();
+        let ([a, b], [c, d]) = (tree.breaks_under(above), tree.breaks_over(below));
+        let mut place = MarginBreak::of(&[a, b, c, d], avoid || together);
+        if ends.kept(at) && !place.forced {
+            place.allowed_by_a = false;
+        }
+        place
+    }
+
+    /// What §13.3.3's rules say of a page break over the first row of a table, or
+    /// over the first line of a flex container: it is one over all of them, so it
+    /// is the margin there that says whether there may be one. An edge between the
+    /// two would be left by itself, and then there may be none.
+    fn break_before_first(&self, avoid: bool) -> MarginBreak {
+        MarginBreak {
+            allowed_by_a: match self.flow.items.last().map(|item| &item.kind) {
+                Some(ItemKind::Margin(over)) => over.allowed_by_a,
+                _ => false,
+            },
+            allowed_by_b: !avoid,
+            ..MarginBreak::default()
+        }
     }
 
     /// A multi-column container in a flow that is measured: what is in its columns is
@@ -4808,11 +5076,7 @@ impl<M: Metrics> Builder<'_, M> {
         let mut order: Vec<usize> = (0..ranges.len()).collect();
         crate::sort::by(&mut order, |a, b| line_top[*a].total_cmp(&line_top[*b]));
         self.commit_margin();
-        let separator = MarginBreak {
-            forced: false,
-            allowed_by_a: true,
-            allowed_by_b: !avoid,
-        };
+        let mut separator = self.break_before_first(avoid);
         let mut y = 0.0f64;
         for line in order {
             let (from, to) = ranges[line];
@@ -4823,6 +5087,7 @@ impl<M: Metrics> Builder<'_, M> {
             // one goes.
             let above = (line_top[line] - y).max(0.0);
             self.emit(above, ItemKind::Margin(separator.clone()), true);
+            separator.allowed_by_a = true;
             y = line_top[line] + line_cross[line];
             let mut band = Abreast {
                 items: Vec::new(),

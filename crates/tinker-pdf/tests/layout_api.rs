@@ -113,11 +113,12 @@ fn placed(laid: &LaidHtml) -> Vec<u8> {
 }
 
 /// Holds `layout` to `html` under `css`, a body that says nothing of its margin having
-/// none. The two are one document, to the byte: on pages of 220 by 260 points, none of
-/// which is blank, and in a box on a page that is there.
+/// none and a table's header and footer being on each page that it is on, where the
+/// markup says nothing of them. The two are one document, to the byte: on pages of 220 by
+/// 260 points, none of which is blank, and in a box on a page that is there.
 #[track_caller]
 fn pair(label: &str, layout: &Layout, html: &str, css: &str) -> Document {
-    let css = format!("body {{ margin: 0 }} {css}");
+    let css = format!("body {{ margin: 0 }} thead, tfoot {{ break-inside: avoid }} {css}");
     let page = PageBox::new(220.0, 260.0).with_margin(12.0);
 
     let (builder, report) = layout.pages_with(page, &mut Shelf).expect("it is laid out");
@@ -572,6 +573,240 @@ fn lists_and_tables_equal_their_html() {
         ),
     );
     pair("tables in others", &nested, &html, "");
+}
+
+/// The text of each page.
+fn texts(document: &Document) -> Vec<String> {
+    let text = |page| document.page(page).expect("a page").text().plain_text();
+    let words = |text: String| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    (0..document.page_count()).map(text).map(words).collect()
+}
+
+/// **Pages end where those of the markup end**: in a paragraph, between two boxes that are
+/// kept together or apart, and among the rows of a table, with its header over them on
+/// each page and its footer under them.
+#[test]
+fn pagination_equals_its_html() {
+    let text = "a line of it is as long as the page is wide, and there are many of them ";
+    let text = text.repeat(9);
+    let paragraphs = Layout::new()
+        .style(Style::new().font_size(11.0))
+        .add_all((1..=5).flat_map(|part| {
+            let heading = Paragraph::heading(2, format!("Part {part}"));
+            let body = Paragraph::new(text.clone());
+            [
+                heading.style(Style::new().keep_with_next()),
+                body.style(Style::new().orphans(3).widows(4)),
+            ]
+        }))
+        .add(
+            Division::new()
+                .style(Style::new().keep_together().border(Rule::solid(1.0)))
+                .add_all(["a", "b", "c", "d", "e"].map(Paragraph::new)),
+        )
+        .add(Paragraph::new("under them").style(Style::new().keep_with_previous()))
+        .add(Paragraph::new("by itself").style(Style::new().break_before().break_after()))
+        .add("the end");
+    let part = |part: usize| format!("<h2>Part {part}</h2><p class=\"long\">{text}</p>");
+    let html = markup(
+        "",
+        "",
+        &format!(
+            "{}<div><p>a</p><p>b</p><p>c</p><p>d</p><p>e</p></div><p class=\"under\">under them\
+             </p><p class=\"alone\">by itself</p>the end",
+            (1..=5).map(part).collect::<String>()
+        ),
+    );
+    let css = "body { font-size: 11pt } h2 { break-after: avoid } .long { orphans: 3; widows: 4 }
+        div { break-inside: avoid; border: 1pt solid } .under { break-before: avoid }
+        .alone { break-before: page; break-after: page }";
+    let made = pair("paragraphs over pages", &paragraphs, &html, css);
+    let pages = texts(&made);
+    assert_eq!(pages[pages.len() - 2..], ["by itself", "the end"]);
+    assert!(pages.len() > 6, "{pages:?}");
+    for page in &pages {
+        assert!(!page.ends_with(|c: char| c.is_ascii_digit()), "{page}");
+    }
+
+    // A cell over two rows at every fifth, one of the rows higher than a page, four that
+    // are together, one that begins a page and one that is with the next.
+    let row = |number: usize| {
+        let row = Row::new([number.to_string(), format!("row {number}")]);
+        match (number, number % 5) {
+            (17, _) => row.cell(Cell::new(text.repeat(2))),
+            (20, _) => row.style(Style::new().break_before()),
+            (28, _) => row.style(Style::new().keep_with_next()),
+            (_, 0) => row.cell(Cell::new("over two").span(1, 2)),
+            _ => row,
+        }
+    };
+    let table = Table::new()
+        .caption("Forty of them")
+        .header(Row::new(["Number", "Name", "Beside it"]))
+        .footer(Row::new([Cell::new("No more than these").span(3, 1)]))
+        .rows((1..=11).map(row))
+        .group(RowGroup::new((12..=15).map(row)).style(Style::new().keep_together()))
+        .rows((16..=40).map(row));
+    let lines = |numbers: std::ops::RangeInclusive<usize>| -> String {
+        let line = |number: usize| {
+            let (class, beside) = match (number, number % 5) {
+                (17, _) => ("", format!("<td>{}</td>", text.repeat(2))),
+                (20, _) => (" class=\"new\"", String::new()),
+                (28, _) => (" class=\"with\"", String::new()),
+                (_, 0) => ("", "<td rowspan=\"2\">over two</td>".to_owned()),
+                _ => ("", String::new()),
+            };
+            format!("<tr{class}><td>{number}</td><td>row {number}</td>{beside}</tr>")
+        };
+        numbers.map(line).collect()
+    };
+    let html = markup(
+        "",
+        "",
+        &format!(
+            "before it<div><table><caption>Forty of them</caption><thead><tr>\
+             <th scope=\"col\">Number</th><th scope=\"col\">Name</th><th scope=\"col\">Beside it\
+             </th></tr></thead><tbody>{}</tbody><tbody class=\"whole\">{}</tbody><tbody>{}\
+             </tbody><tfoot><tr><td colspan=\"3\">No more than these</td></tr></tfoot></table>\
+             </div>after it",
+            lines(1..=11),
+            lines(12..=15),
+            lines(16..=40)
+        ),
+    );
+    let rules = "td, th { border: 0.5pt solid; padding: 2pt } thead { background: #e0e0f0 }";
+    let kinds: [(&str, Table, &str, usize); 3] = [
+        (
+            "a table over pages",
+            table.clone().style(
+                Style::new()
+                    .cell_spacing(3.0)
+                    .border(Rule::of(Line::Double, 3.0)),
+            ),
+            "table { border: 3pt double; border-spacing: 3pt }",
+            2,
+        ),
+        (
+            "a table over pages, its borders as one",
+            table.clone().style(Style::new().collapsed_borders()),
+            "table { border-collapse: collapse }",
+            2,
+        ),
+        (
+            "a table over pages, its header on one of them",
+            table.repeat_header(false),
+            "thead { break-inside: auto }",
+            1,
+        ),
+    ];
+    for (label, table, css, copies) in kinds {
+        let around = Style::new()
+            .border(Rule::solid(2.0))
+            .padding(4.0)
+            .rounded(6.0)
+            .declare("overflow", "hidden");
+        let layout = Layout::new()
+            .stylesheet(rules)
+            .add("before it")
+            .add(Division::new().style(around).add(table))
+            .add("after it");
+        let css = format!(
+            "{rules} {css} .whole {{ break-inside: avoid }} .new {{ break-before: page }}
+             .with {{ break-after: avoid }} div {{ border: 2pt solid; padding: 4pt;
+             border-radius: 6pt; overflow: hidden }}"
+        );
+        let made = pair(label, &layout, &html, &css);
+        let pages = texts(&made);
+        let all = pages.concat();
+        assert_eq!(all.matches("Beside it").count(), 1, "{all}");
+        assert_eq!(all.matches("No more than these").count(), 1, "{all}");
+        let on = |with: &str| pages.iter().position(|page| page.contains(with));
+        assert_eq!(on("row 12"), on("row 15"), "{pages:?}");
+        assert_eq!(on("row 28"), on("row 29"), "{pages:?}");
+        assert!(on("row 19") < on("row 20"), "{pages:?}");
+        // What is there again is on every page that the table goes on to, and on from.
+        let further = on("No more than these").expect("the footer");
+        let artifact = "/Artifact <</Type /Pagination>> BDC";
+        let again = (0..made.page_count()).map(|page| content(&made, page));
+        let again: usize = again.map(|page| page.matches(artifact).count()).sum();
+        assert_eq!(again, copies * further, "{label}");
+    }
+}
+
+/// **A table that goes on to another page has its header and its footer there as they are
+/// on the first**, to the pixel, with everything that they are drawn in, and they are in
+/// the text of the document and in its structure once.
+///
+/// Rows of fifteen points on ninety, worked out by hand: the header, four of them and the
+/// footer.
+#[test]
+fn a_tables_header_is_drawn_again_on_each_page_and_read_once() {
+    // Ten points less wide than the table, which it cuts.
+    let around = Style::new()
+        .width(140.0)
+        .declare("overflow", "hidden")
+        .declare("transform", "translate(6pt, 0)")
+        .declare("opacity", "0.5");
+    let table = Table::new()
+        .style(Style::new().cell_spacing(0.0).width(150.0))
+        .header(Row::new(["Head", "of it"]).style(Style::new().declare(
+            "background-image",
+            "linear-gradient(90deg, #a02020, #2060c0)",
+        )))
+        .footer(
+            Row::new(["Foot", "of it"])
+                .style(Style::new().declare("text-shadow", "1pt 1pt #a02020")),
+        )
+        .rows((1..=12).map(|row| Row::new([format!("r{row}"), "x".to_owned()])));
+    let layout = Layout::new()
+        .font(Font::new("Plain", plain()))
+        .stylesheet("td, th { padding: 0 }")
+        .style(
+            Style::new()
+                .font_family("Plain")
+                .font_size(10.0)
+                .line_height(1.5),
+        )
+        .add(Division::new().style(around).add(table));
+    let page = PageBox::new(200.0, 100.0).with_margin(5.0);
+    let (builder, report) = layout.pages(page).expect("it is laid out");
+    let wide = ArchiveWarning::Layout {
+        warning: tinker_pdf_layout::Warning::ContentOverflowedPage,
+        count: 1,
+    };
+    assert_eq!(report.warnings(), [wide]);
+    let made = authored("a table over three pages", builder.finish());
+    assert_eq!(
+        texts(&made),
+        [
+            "Head of it r1 x r2 x r3 x r4 x",
+            "r5 x r6 x r7 x r8 x",
+            "r9 x r10 x r11 x r12 x Foot of it"
+        ]
+    );
+    let tree = made.structure().expect("a structure tree");
+    let rows = tree.elements();
+    let rows = rows.iter().filter(|of| of.standard_type == "TR");
+    assert_eq!(rows.count(), 14);
+
+    // The five points of the margin and a line, and the last line over the margin.
+    let strip = |page: u32, from: usize, to: usize| {
+        let mut drawn = drawn(&made, page);
+        let stride = drawn.stride;
+        drawn.data = drawn.data[from * stride..to * stride].to_vec();
+        drawn.height = (to - from) as u32;
+        assert!(ink(&drawn) > 0, "page {page}, {from} to {to}");
+        drawn.data
+    };
+    let (head, foot) = (strip(0, 5, 20), strip(2, 80, 95));
+    assert!(strip(1, 5, 20) == head && strip(2, 5, 20) == head);
+    assert!(strip(0, 80, 95) == foot && strip(1, 80, 95) == foot);
+    let first = chars(&made, 1).first().map(|letter| letter.origin.1);
+    let expected = 100.0 - 5.0 - 15.0 - 10.5;
+    assert!(
+        first.is_some_and(|baseline| (baseline - expected).abs() < 1e-6),
+        "{first:?}"
+    );
 }
 
 /// **A face, a language, a direction, a class and a sheet are those of the markup** that

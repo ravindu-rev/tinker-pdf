@@ -105,7 +105,11 @@ the cells that originate in them, and §17.6.2.1's five-rule border conflict
 resolution, `rowspan` clamped; `css-flexbox-1`'s line algorithm with
 grow/shrink freeze-and-redistribute and `order`, and `inline-flex` as an
 atomic inline-level box whose inside is that layout and whose baseline is its
-first (§8.5); §13.3 fragmentation rules A–D with the spec's own escape;
+first (§8.5); §13.3 fragmentation rules A–D with the spec's own escape, between
+two rows of a table as between two blocks — the values of both and of the groups
+that begin and end there, those over the first row and under the last meeting the
+table's own (`css-break-3` §3.1.1), and no break where a cell spans both, which
+`Warning::BreakAcrossARowspan` counts where one is forced;
 `page-break-*`, `orphans`, `widows`, and `css-break-3`'s `break-before`,
 `break-after` and `break-inside`, which §3.4 makes the same three properties
 under their modern names — `break-before: page` is `page-break-before:
@@ -223,6 +227,19 @@ number of each white-space-delimited word if it is lowercase, so `ǆ` becomes
 what text extraction returns, as in a browser's own PDF; so in a book that
 uses the property the conservation harness counts a transformed letter as one
 missing and one extra.
+
+**A table's header and footer are on each page that it is on**, where their row
+groups have `break-inside: avoid` and are no higher than a quarter of the page,
+with the spacing round them and the table's own edge (`css-tables-3` §6.2): the
+header over the first of its rows on a page that it goes on to, the footer under
+the last on one that it goes on from, and the table's box round both, whole on
+every page. The page is laid out round them, so a row moves to the next page or is
+cut with the room that they leave, and neither is on a page without a row of the
+table. What is there again is drawn as a pagination artifact (14.8.2.2.2): the
+text, the structure tree and the links have a header once, where it is written. The
+user agent's sheet does not set the property, so a table that says nothing of it has
+its header on its first page. One in a cell, a column, a float or a positioned box,
+which is cut with that, has it there once whatever it says.
 
 **Painting** (`paint`, `typeface`). An embedded face's run is shaped whole and
 written through `DocumentBuilder::glyph_run`, which states **every glyph's own
@@ -1444,6 +1461,7 @@ inside its `Link` element, with no `/Contents` and no `/Alt`, on a page with no
 | `quotes: auto`, the initial value, under a quote keyword | `ArchiveWarning::UnimplementedProperty { property: "quotes", .. }` | `css-content-3` §3.2 makes `auto` the marks *"appropriate for the content language"*, which is HTML §15.3.6's per-language table, and this build does not carry it. A quote keyword under `auto` still moves the depth and draws nothing, and each box that asked is counted: English marks in a French book are a plausible wrong page. A `<q>` is `q::before { content: open-quote }` in the user-agent sheet, so every `<q>` in a book that names no `quotes` is counted here. `match-parent` is refused by value | [ROADMAP.md](../ROADMAP.md) |
 | `<ol reversed>`, and `counter-reset: reversed(…)` | `ArchiveWarning::UnimplementedProperty { property: "counter-reset", .. }` | a reversed counter starts at the number of items it will count, which is a count of the list this build does not take before numbering it; the list numbers upwards from its `start` and the element is counted rather than the list silently counting the wrong way | [ROADMAP.md](../ROADMAP.md) |
 | A single box taller than a page **inside** a table band | `tinker_pdf_layout::Warning::TableRowTallerThanPage` | the band itself is cut across pages (`css-break-3` §3.1's class-3 break), so what is left is one atomic box — a line box, or a nested band — that no cut can halve. It is drawn where it starts and overflows | [ROADMAP.md](../ROADMAP.md) |
+| A table's header or footer that is not on each page the table is on, though it has `break-inside: avoid` | `tinker_pdf_layout::Warning::TableHeaderNotRepeated`, once for each page the table goes on to | `css-tables-3` §6.2 has it there where it is no higher than a quarter of the page. A higher one is where it is written and nowhere else, and a row with a line or a picture in it that is too high to stand between the two has a page without them | — |
 | The same inside a flex line | `tinker_pdf_layout::Warning::FlexLineTallerThanPage` | same, and two variants: a host with no table in its book must not be told a table row overflowed | [ROADMAP.md](../ROADMAP.md) |
 | A float whose **content-stream** order differs from its reading order | `tinker_pdf_layout::Warning::FloatBrokenAcrossPages`, and the content-order figure pinned in `epub_fetched.rs` | **A statement about two orders, both measured.** §9.5.1 places a float by geometry, so `clear` can push its box a page past the text it was written among — and a glyph is only on the page it is drawn on. So the *content stream* of `pg16328-beowulf.epub` reads characters out of source order, and `epub_fetched.rs` pins that figure because it is true of any extractor that ignores the structure tree, which is what §14.8 says to do when there is none. **In logical order the same book conserves exactly.** ISO 32000 §14.7.2 Table 323 lets a structure element's kids name different pages, so the gloss sits under its own element in source position while its marked content stays on the page its glyphs landed on, written as an `/MCR` with its own `/Pg` | [design/tagged-pdf.md](../design/tagged-pdf.md) |
 | `local()` sources | `ArchiveWarning::FontFace(FaceDefect::LocalUnavailable)` | names a face installed on the reading system, and this engine reads no font directories **by policy** — that is an operating-system dependency `wasm32-unknown-unknown` does not have ([fonts](fonts.md)). Permanent for the engine; a host with installed faces answers it through `FontProvider`. WOFF and WOFF2 are unpacked, and only a container that will not unpack is refused, by `FaceDefect::PackedContainer` carrying the decoder's own reason | [fonts](fonts.md) |

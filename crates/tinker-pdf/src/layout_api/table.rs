@@ -29,6 +29,12 @@ use super::{elements, holders, Block, Element, Head, Length, Step, Style};
 /// (CSS 2.2 §17.5.2). As HTML has it there are two CSS pixels between its cells and one
 /// round what is in each, and no lines: a border is of a style, of the table or of its
 /// cells, and [`Style::collapsed_borders`] has those of two that meet be one.
+///
+/// One that is higher than the page has room for goes on to the next between two of its
+/// rows, and has its header over them there again and its footer under them. A row is on
+/// two pages where it is higher than one, or where a cell over many rows is, and
+/// [`Style::keep_with_next`] and the others that say where a page ends are for a [`Row`] and
+/// a [`RowGroup`] as for any box.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Table {
     element: Element,
@@ -55,6 +61,8 @@ impl Table {
             rows: Element::new("tbody"),
             footer: Element::new("tfoot"),
         }
+        .repeat_header(true)
+        .repeat_footer(true)
     }
 
     /// The same under a caption, which says what the table shows.
@@ -92,6 +100,19 @@ impl Table {
         self
     }
 
+    /// Whether its header rows are over the first of its rows on each page that it goes on
+    /// to, which they are where nothing is said: `css-tables-3` has them there where they
+    /// are no higher than a quarter of the page. The report says of how many pages they are
+    /// not, being higher, or a row there being too high to stand under them.
+    ///
+    /// They are read once, on the first of the pages: on the others they are drawn and no
+    /// part of the text.
+    #[must_use]
+    pub fn repeat_header(mut self, repeat: bool) -> Table {
+        self.header.head.style = on_each_page(repeat);
+        self
+    }
+
     /// The same with `row` after the rows it has.
     #[must_use]
     pub fn row(mut self, row: Row) -> Table {
@@ -122,6 +143,14 @@ impl Table {
         self
     }
 
+    /// Whether its footer rows are under the last of its rows on each page that it goes on
+    /// from, as [`Table::repeat_header`] says of the header. They are read on the last.
+    #[must_use]
+    pub fn repeat_footer(mut self, repeat: bool) -> Table {
+        self.footer.head.style = on_each_page(repeat);
+        self
+    }
+
     /// Has the rows that are in no group be one.
     fn end_group(&mut self) {
         let rows = std::mem::replace(&mut self.rows, Element::new("tbody"));
@@ -132,6 +161,15 @@ impl Table {
 impl Default for Table {
     fn default() -> Table {
         Table::new()
+    }
+}
+
+/// What asks for a header or a footer on each page (`css-tables-3` §6.2): that no page is to
+/// break in it.
+fn on_each_page(repeat: bool) -> Style {
+    match repeat {
+        true => Style::new().keep_together(),
+        false => Style::new(),
     }
 }
 

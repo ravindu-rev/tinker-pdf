@@ -543,6 +543,20 @@ pub struct Page {
     /// drawn that is neither, where the caller asked for them
     /// ([`Options::framed`]); `None` where it did not.
     pub frames: Option<Vec<FrameFragment>>,
+    /// What this page has again of a table that is on more pages than one: the
+    /// table's header over the first of its rows here, and its footer under the
+    /// last, where those rows are on another page (`css-tables-3` §6.2).
+    ///
+    /// Each is a page of its own in this page's coordinates, drawn after it, for
+    /// none of it is the document's a second time: its text is not in
+    /// [`Layout::text`], and a caller that looks for an element, a link or a
+    /// heading finds it where the document has it, on this page's own lists. The
+    /// lists here say what is drawn, in the same order as those, and have
+    /// neither [`Page::frames`] nor another `repeated`.
+    ///
+    /// The room is made in the layout, so nothing of the page is under them, and
+    /// the table's own box on this page is round them.
+    pub repeated: Vec<Page>,
 }
 
 /// Where one box, or one line box, is on a page.
@@ -1349,6 +1363,15 @@ pub enum Warning {
     /// positioned against the column's whole box while painted only over its
     /// cells, which is a second geometry this build does not carry.
     ColumnBoxNotPainted,
+    /// A page that a table goes on to without its header, or one that it goes on
+    /// from without its footer, though `break-inside: avoid` on that row group
+    /// asks for it on each page (`css-tables-3` §6.2): it is higher than a quarter
+    /// of the page, or a row of the table holds a box too high to stand beside
+    /// the two. Counted per page that such a table goes on to.
+    TableHeaderNotRepeated,
+    /// A page break asked for between two rows of a table that a cell spans,
+    /// which was not made: the page would cut the cell. Counted per place.
+    BreakAcrossARowspan,
 }
 
 impl fmt::Display for Warning {
@@ -1396,6 +1419,12 @@ impl fmt::Display for Warning {
             Warning::FlexLineTallerThanPage => {
                 f.write_str("a flex line is taller than a page and overflows it")
             }
+            Warning::TableHeaderNotRepeated => f.write_str(
+                "a table goes on to a page without the header or the footer it is to have there",
+            ),
+            Warning::BreakAcrossARowspan => {
+                f.write_str("a page break between two rows that a cell spans was not made")
+            }
         }
     }
 }
@@ -1435,5 +1464,5 @@ pub fn layout_with<M: metrics::Metrics>(
         });
     }
     let flow = flow::build(root, metrics, options, limits, budget)?;
-    fragment::paginate(flow, options, limits)
+    fragment::paginate(flow, options, limits, budget)
 }

@@ -248,6 +248,53 @@ impl Style {
         self.with("border-collapse", "collapse")
     }
 
+    /// The whole box on one page, where a page has room for it: with less room left on
+    /// one, it is on the next. Of the rows of a [`RowGroup`](super::RowGroup) as well.
+    #[must_use]
+    pub fn keep_together(self) -> Style {
+        self.with("break-inside", "avoid")
+    }
+
+    /// The end of the box on one page with the beginning of what comes after it, as a
+    /// heading is over its text.
+    #[must_use]
+    pub fn keep_with_next(self) -> Style {
+        self.with("break-after", "avoid")
+    }
+
+    /// The beginning of the box on one page with the end of what comes before it.
+    #[must_use]
+    pub fn keep_with_previous(self) -> Style {
+        self.with("break-before", "avoid")
+    }
+
+    /// The box at the top of a page, whatever room is left on the one before.
+    #[must_use]
+    pub fn break_before(self) -> Style {
+        self.with("break-before", "page")
+    }
+
+    /// What comes after the box at the top of a page.
+    #[must_use]
+    pub fn break_after(self) -> Style {
+        self.with("break-after", "page")
+    }
+
+    /// How many lines of a paragraph that goes on to the next page are on this one at the
+    /// least, from 1: with less room the paragraph begins on the next. Two, where nothing
+    /// is said.
+    #[must_use]
+    pub fn orphans(self, lines: u16) -> Style {
+        self.with("orphans", lines)
+    }
+
+    /// How many lines of a paragraph that goes on to the next page are on that one at the
+    /// least, from 1. Two, where nothing is said.
+    #[must_use]
+    pub fn widows(self, lines: u16) -> Style {
+        self.with("widows", lines)
+    }
+
     rules! {
         /// The border round the box.
         border: "border";
@@ -657,6 +704,18 @@ mod tests {
             ),
             (
                 Style::new()
+                    .keep_together()
+                    .keep_with_next()
+                    .keep_with_previous(),
+                "break-inside: avoid; break-after: avoid; break-before: avoid",
+            ),
+            (
+                Style::new().break_before().break_after(),
+                "break-before: page; break-after: page",
+            ),
+            (Style::new().orphans(3).widows(1), "orphans: 3; widows: 1"),
+            (
+                Style::new()
                     .border(Rule::solid(0.5))
                     .border_top(Rule::of(Line::Double, 3.0).color(red)),
                 "border: 0.5pt solid; border-top: 3pt double #ff0010",
@@ -711,6 +770,7 @@ mod tests {
                 "border",
                 "-infpt solid",
             ),
+            (Style::new().widows(0), "widows", "0"),
             (Style::new().font_family(""), "font-family", ""),
             (Style::new().declare("colour", "red"), "colour", "red"),
             (Style::new().declare("color", "12pt"), "color", "12pt"),

@@ -1969,6 +1969,15 @@ fn lay_chapters(
                 for page in &mut chapter.pages {
                     paint::visual_lines(page, &atomics);
                 }
+                // What a page has again of a table is the same text drawn once
+                // more, each by itself: its lines are not the chapter's
+                // paragraphs' a second time.
+                for again in chapter.pages.iter_mut().flat_map(|page| &mut page.repeated) {
+                    paint::hyphenate(&mut again.runs);
+                    math_face::dress(&mut again.runs, faces);
+                    paint::split_at_levels(std::slice::from_mut(again), &metrics, &atomics);
+                    paint::visual_lines(again, &atomics);
+                }
             }
         }
     }

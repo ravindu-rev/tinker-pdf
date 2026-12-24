@@ -298,7 +298,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-44.4 | build | Pagination: repeating table headers and footers, keep-together and keep-with-next. | `crates/tinker-pdf/src/layout_api.rs` (new), `crates/tinker-pdf/tests/layout_api.rs` (new) | `pagination_equals_its_html`: reftest pairs breaking across pages render identically page by page. | ED-44.3 |
 | ED-44.5 | build | Floats and columns. | `crates/tinker-pdf/src/layout_api.rs` (new), `crates/tinker-pdf/tests/layout_api.rs` (new) | `floats_and_columns_equal_their_html`: each reftest pair renders identically. | ED-44.2 |
 | ED-44.6 | build | Justification and hyphenation, hyphenation through FT-15. | `crates/tinker-pdf/src/layout_api.rs` (new), `crates/tinker-pdf/tests/layout_api.rs` (new) | `justified_and_hyphenated_text_equals_its_html`: each reftest pair renders identically, in both builds. | ED-44.2, FT-15.7 |
 | ED-44.7 | measure | A 10 000-row table streamed through the layout API onto ED-38's streaming writer, its peak memory held in an MS-05 band. | `crates/tinker-pdf/src/layout_api.rs` (new), `crates/tinker-pdf/tests/layout_api.rs` (new) | The 10 000-row table's peak lies in the same committed MS-05 band as a 1 000-row table's. | ED-44.4, ED-38.3, MS-05 |

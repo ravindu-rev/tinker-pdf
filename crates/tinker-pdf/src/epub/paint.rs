@@ -3645,9 +3645,10 @@ pub struct Effects {
     /// box**; following it from there gives the whole chain.
     clipped_by: Vec<Option<u32>>,
     /// Per page of the chapter, each box fragment's background image as it
-    /// will be drawn, by the fragment's index in [`LayoutPage::boxes`]. See
+    /// will be drawn, by the fragment's index in [`LayoutPage::boxes`]: the
+    /// page's own, and after them those of each [`LayoutPage::repeated`]. See
     /// [`Effects::plan_backgrounds`].
-    backgrounds: Vec<Vec<(usize, Plan)>>,
+    backgrounds: Vec<Vec<Vec<(usize, Plan)>>>,
     /// Per element, its `text-shadow` list with each colour resolved and the
     /// offsets in CSS pixels, first on top; empty for nearly every element.
     text_shadows: Vec<Vec<(Color, f64, f64)>>,
@@ -4555,28 +4556,38 @@ impl Effects {
     /// non-replaced inline box has none, and `css-transforms-1` §3 does not
     /// transform it — and the reference box is that fragment, so a box cut
     /// across pages turns each page's slice about the slice's own origin.
-    fn locals(&self, laid: &LayoutPage, frame: &Frame) -> BTreeMap<u32, Option<[f64; 6]>> {
+    ///
+    /// `around` is the page that `laid` is on where `laid` is one of its
+    /// [`LayoutPage::repeated`]: what the table is in is there.
+    fn locals(
+        &self,
+        laid: &LayoutPage,
+        around: Option<&LayoutPage>,
+        frame: &Frame,
+    ) -> BTreeMap<u32, Option<[f64; 6]>> {
         let mut out = BTreeMap::new();
         if self.transforms.is_empty() {
             return out;
         }
-        let boxes = laid
-            .boxes
-            .iter()
-            .map(|b| (b.anchor, (b.x, b.y, b.width, b.height)));
-        let replaced = laid
-            .replaced
-            .iter()
-            .map(|r| (r.anchor, (r.x, r.y, r.width, r.height)));
-        for (anchor, rect) in boxes.chain(replaced) {
-            let Some(element) = anchor else {
-                continue;
-            };
-            if out.contains_key(&element) {
-                continue;
-            }
-            if let Some((list, origin)) = self.transforms.get(&element) {
-                out.insert(element, local_matrix(list, *origin, rect, frame));
+        for laid in std::iter::once(laid).chain(around) {
+            let boxes = laid
+                .boxes
+                .iter()
+                .map(|b| (b.anchor, (b.x, b.y, b.width, b.height)));
+            let replaced = laid
+                .replaced
+                .iter()
+                .map(|r| (r.anchor, (r.x, r.y, r.width, r.height)));
+            for (anchor, rect) in boxes.chain(replaced) {
+                let Some(element) = anchor else {
+                    continue;
+                };
+                if out.contains_key(&element) {
+                    continue;
+                }
+                if let Some((list, origin)) = self.transforms.get(&element) {
+                    out.insert(element, local_matrix(list, *origin, rect, frame));
+                }
             }
         }
         out
@@ -4641,105 +4652,106 @@ impl Effects {
         counter: &mut usize,
     ) {
         let mut refused = std::collections::BTreeSet::new();
-        let planned: Vec<Vec<(usize, Plan)>> = pages
+        let mut plan = |page: &LayoutPage, around: Option<&LayoutPage>| {
+            let mut plans = Vec::new();
+            let locals = self.locals(page, around, frame);
+            for (index, fragment) in page.boxes.iter().enumerate() {
+                let Some(layer) = &fragment.image else {
+                    continue;
+                };
+                let reference = match &layer.image {
+                    Image::Url(reference) => reference,
+                    Image::Gradient(gradient) => {
+                        let Some(geometry) = gradient_tiling(fragment, layer, frame) else {
+                            continue;
+                        };
+                        let Some(turned) = self.composed(&locals, fragment.anchor) else {
+                            continue;
+                        };
+                        match gradient_plan(builder, gradient, &geometry, turned, counter) {
+                            Some(plan) => plans.push((index, plan)),
+                            None => {
+                                refused.insert(fragment.anchor.unwrap_or(u32::MAX));
+                            }
+                        }
+                        continue;
+                    }
+                };
+                let Some((name, intrinsic)) = image(reference, layer.orientation) else {
+                    continue;
+                };
+                let Some(geometry) = tiling(fragment, layer, intrinsic, frame) else {
+                    continue;
+                };
+                let (width, height) = geometry.tile;
+                if !geometry.repeats.0 && !geometry.repeats.1 {
+                    plans.push((
+                        index,
+                        Plan::Once {
+                            image: name.to_vec(),
+                            rect: (geometry.origin.0, geometry.origin.1 - height, width, height),
+                        },
+                    ));
+                    continue;
+                }
+                // 8.7.2 maps a pattern onto the **default** space of the
+                // stream it is painted in, here the page's, which no `cm`
+                // reaches: a transformed box's pattern carries its
+                // transform itself. One that flattens the plane draws
+                // nothing, and needs no pattern.
+                let Some(turned) = self.composed(&locals, fragment.anchor) else {
+                    continue;
+                };
+                let pattern = format!("BgP{counter}").into_bytes();
+                *counter += 1;
+                let [a, b, c, d, e, f] = builder.image_matrix(name, 0.0, 0.0, width, height);
+                let mut content = format!("{a} {b} {c} {d} {e} {f} cm /").into_bytes();
+                content.extend_from_slice(name);
+                content.extend_from_slice(b" Do");
+                // 8.7.2: the pattern's matrix maps its cell, whose origin
+                // is the image's bottom-left corner, onto the default space
+                // of the stream it is painted in, the page's, which is the
+                // space this painter draws in.
+                let registered = builder.add_tiling_pattern(
+                    &pattern,
+                    &TilingPattern {
+                        bbox: [0.0, 0.0, width, height],
+                        x_step: geometry.step.0,
+                        y_step: geometry.step.1,
+                        matrix: Some(concat(
+                            [
+                                1.0,
+                                0.0,
+                                0.0,
+                                1.0,
+                                geometry.origin.0,
+                                geometry.origin.1 - height,
+                            ],
+                            turned,
+                        )),
+                        tiling_type: TilingType::ConstantSpacing,
+                        content: &content,
+                    },
+                );
+                if registered {
+                    plans.push((
+                        index,
+                        Plan::Tiled {
+                            pattern,
+                            fill: geometry.fill,
+                        },
+                    ));
+                }
+            }
+            plans
+        };
+        let planned: Vec<Vec<Vec<(usize, Plan)>>> = pages
             .iter()
             .map(|page| {
-                let mut plans = Vec::new();
-                let locals = self.locals(page, frame);
-                for (index, fragment) in page.boxes.iter().enumerate() {
-                    let Some(layer) = &fragment.image else {
-                        continue;
-                    };
-                    let reference = match &layer.image {
-                        Image::Url(reference) => reference,
-                        Image::Gradient(gradient) => {
-                            let Some(geometry) = gradient_tiling(fragment, layer, frame) else {
-                                continue;
-                            };
-                            let Some(turned) = self.composed(&locals, fragment.anchor) else {
-                                continue;
-                            };
-                            match gradient_plan(builder, gradient, &geometry, turned, counter) {
-                                Some(plan) => plans.push((index, plan)),
-                                None => {
-                                    refused.insert(fragment.anchor.unwrap_or(u32::MAX));
-                                }
-                            }
-                            continue;
-                        }
-                    };
-                    let Some((name, intrinsic)) = image(reference, layer.orientation) else {
-                        continue;
-                    };
-                    let Some(geometry) = tiling(fragment, layer, intrinsic, frame) else {
-                        continue;
-                    };
-                    let (width, height) = geometry.tile;
-                    if !geometry.repeats.0 && !geometry.repeats.1 {
-                        plans.push((
-                            index,
-                            Plan::Once {
-                                image: name.to_vec(),
-                                rect: (
-                                    geometry.origin.0,
-                                    geometry.origin.1 - height,
-                                    width,
-                                    height,
-                                ),
-                            },
-                        ));
-                        continue;
-                    }
-                    // 8.7.2 maps a pattern onto the **default** space of the
-                    // stream it is painted in, here the page's, which no `cm`
-                    // reaches: a transformed box's pattern carries its
-                    // transform itself. One that flattens the plane draws
-                    // nothing, and needs no pattern.
-                    let Some(turned) = self.composed(&locals, fragment.anchor) else {
-                        continue;
-                    };
-                    let pattern = format!("BgP{counter}").into_bytes();
-                    *counter += 1;
-                    let [a, b, c, d, e, f] = builder.image_matrix(name, 0.0, 0.0, width, height);
-                    let mut content = format!("{a} {b} {c} {d} {e} {f} cm /").into_bytes();
-                    content.extend_from_slice(name);
-                    content.extend_from_slice(b" Do");
-                    // 8.7.2: the pattern's matrix maps its cell, whose origin
-                    // is the image's bottom-left corner, onto the default space
-                    // of the stream it is painted in, the page's, which is the
-                    // space this painter draws in.
-                    let registered = builder.add_tiling_pattern(
-                        &pattern,
-                        &TilingPattern {
-                            bbox: [0.0, 0.0, width, height],
-                            x_step: geometry.step.0,
-                            y_step: geometry.step.1,
-                            matrix: Some(concat(
-                                [
-                                    1.0,
-                                    0.0,
-                                    0.0,
-                                    1.0,
-                                    geometry.origin.0,
-                                    geometry.origin.1 - height,
-                                ],
-                                turned,
-                            )),
-                            tiling_type: TilingType::ConstantSpacing,
-                            content: &content,
-                        },
-                    );
-                    if registered {
-                        plans.push((
-                            index,
-                            Plan::Tiled {
-                                pattern,
-                                fill: geometry.fill,
-                            },
-                        ));
-                    }
-                }
-                plans
+                let own = plan(page, None);
+                let again = page.repeated.iter();
+                let again = again.map(|again| plan(again, Some(page)));
+                std::iter::once(own).chain(again).collect()
             })
             .collect();
         self.backgrounds = planned;
@@ -4750,12 +4762,20 @@ impl Effects {
     /// chapter.
     #[must_use]
     pub fn on<'a>(&'a self, laid: &'a LayoutPage, frame: &'a Frame, offset: usize) -> OnPage<'a> {
-        OnPage {
+        let planned = self.backgrounds.get(offset).map_or(&[][..], Vec::as_slice);
+        let on = |sheet: &'a LayoutPage, around: Option<&'a LayoutPage>, at: usize| OnPage {
             effects: self,
-            clips: &laid.clips,
+            clips: [&sheet.clips, around.map_or(&[], |around| &around.clips)],
             frame,
-            backgrounds: self.backgrounds.get(offset).map_or(&[], Vec::as_slice),
-            locals: self.locals(laid, frame),
+            backgrounds: planned.get(at).map_or(&[], Vec::as_slice),
+            locals: self.locals(sheet, around, frame),
+            again: Vec::new(),
+        };
+        let again = laid.repeated.iter().enumerate();
+        let again = again.map(|(at, again)| on(again, Some(laid), at + 1));
+        OnPage {
+            again: again.collect(),
+            ..on(laid, None, 0)
         }
     }
 
@@ -4827,11 +4847,15 @@ impl Effects {
 #[derive(Clone, Debug)]
 pub struct OnPage<'a> {
     effects: &'a Effects,
-    clips: &'a [ClipFragment],
+    /// The page's, and those of the page it is on where it is one of that page's
+    /// [`LayoutPage::repeated`].
+    clips: [&'a [ClipFragment]; 2],
     frame: &'a Frame,
     backgrounds: &'a [(usize, Plan)],
     /// [`Effects::locals`] for this page.
     locals: BTreeMap<u32, Option<[f64; 6]>>,
+    /// The same for each of the page's [`LayoutPage::repeated`].
+    again: Vec<OnPage<'a>>,
 }
 
 impl OnPage<'_> {
@@ -4949,7 +4973,7 @@ impl OnPage<'_> {
                     f64::NEG_INFINITY,
                     f64::NEG_INFINITY,
                 ];
-                for clip in self.clips.iter().filter(|clip| clip.anchor == element) {
+                for clip in self.clips_of(element) {
                     let ends = |from: f64, extent: f64| (from, from + extent);
                     let across = ends(clip.x, clip.width);
                     let down = ends(clip.y, clip.height);
@@ -5067,6 +5091,12 @@ impl OnPage<'_> {
         chain
     }
 
+    /// One element's padding boxes on this page, where it clips.
+    fn clips_of(&self, element: u32) -> impl Iterator<Item = &ClipFragment> + '_ {
+        let clips = self.clips.iter().copied().flatten();
+        clips.filter(move |clip| clip.anchor == element)
+    }
+
     /// Intersects the clip with one element's padding boxes on this page —
     /// the union of them, for a box this page holds more than one fragment of
     /// — or with nothing at all where this page holds none: the element's
@@ -5074,7 +5104,7 @@ impl OnPage<'_> {
     /// its box removes.
     fn clip_to(&self, page: &mut PageBuilder, element: u32) {
         let mut path = String::new();
-        for clip in self.clips.iter().filter(|clip| clip.anchor == element) {
+        for clip in self.clips_of(element) {
             if !path.is_empty() {
                 path.push(' ');
             }
@@ -5348,8 +5378,36 @@ pub fn draw_page(
 /// [`draw_page`], for the book path: `tagging` is the structure the page is
 /// tagged into, when the caller has the element tree the runs came from
 /// ([`super::tagging`]).
+///
+/// What the page has again of a table ([`LayoutPage::repeated`]) is drawn over
+/// the rest of it and is 14.8.2.2.2's pagination artifact, in a tagged page and
+/// in any other: the table's header and its footer are the document's once, on
+/// the page that has their rows, and that is where they are read.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_page_tagged(
+    builder: &mut DocumentBuilder,
+    page: &mut PageBuilder,
+    laid: &LayoutPage,
+    frame: &Frame,
+    fonts: &Fonts<'_>,
+    pictures: &[(u32, Vec<u8>)],
+    tagging: Option<&Tagging<'_>>,
+    effects: &OnPage<'_>,
+) -> usize {
+    let mut refused = draw_sheet(
+        builder, page, laid, frame, fonts, pictures, tagging, effects,
+    );
+    for (again, effects) in laid.repeated.iter().zip(&effects.again) {
+        page.raw(b"/Artifact <</Type /Pagination>> BDC");
+        refused += draw_sheet(builder, page, again, frame, fonts, pictures, None, effects);
+        page.raw(b"EMC");
+    }
+    refused
+}
+
+/// Everything of a laid-out page but what it has again of a table.
+#[allow(clippy::too_many_arguments)]
+fn draw_sheet(
     builder: &mut DocumentBuilder,
     page: &mut PageBuilder,
     laid: &LayoutPage,

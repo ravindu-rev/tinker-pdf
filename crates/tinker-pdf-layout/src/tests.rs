@@ -4740,6 +4740,343 @@ fn a_box_a_page_cuts_has_no_border_at_the_cut() {
     }
 }
 
+// ---- css-tables-3 §6, a table on more pages than one -------------------------
+
+/// A box of a table that a page is not to break in: a row group of it, in these
+/// tests, whose rows are then on each page that the table is on.
+fn kept(display: Display) -> ComputedStyle {
+    let mut style = styled(display);
+    style.page_break_inside = PageBreakInside::Avoid;
+    style
+}
+
+/// A row of one cell for each of the words of `body`.
+fn rows_of(body: &str) -> Vec<BoxNode> {
+    let row = |word: &str| row_of(vec![cell_of(word)]);
+    body.split_whitespace().map(row).collect()
+}
+
+/// The words on each page from its top to its bottom, those of a header and a
+/// footer that it has again included.
+fn words(laid: &Layout) -> Vec<String> {
+    let on = |page: &crate::Page| {
+        let sheets = std::iter::once(page).chain(&page.repeated);
+        let mut runs: Vec<&crate::TextRun> = sheets.flat_map(|sheet| &sheet.runs).collect();
+        crate::sort::by(&mut runs, |a, b| a.y.total_cmp(&b.y));
+        let words: Vec<&str> = runs.iter().map(|run| run.text.as_str()).collect();
+        words.join(" ")
+    };
+    laid.pages.iter().map(on).collect()
+}
+
+/// **A table's header is over its rows on each page they are on, and its footer
+/// under them**, where the two are asked to be whole (`css-tables-3` §6.2), and
+/// the document's text has each once.
+///
+/// Rows of twelve points on pages of seventy-two: four of them, with the two.
+#[test]
+fn a_tables_header_and_footer_are_on_each_page_it_is_on() {
+    let table = |header: ComputedStyle, footer: ComputedStyle| {
+        table_of(vec![
+            BoxNode::element(header, rows_of("H")),
+            BoxNode::element(footer, rows_of("F")),
+            group_of(Display::TableRowGroup, rows_of("1 2 3 4 5 6 7 8 9")),
+        ])
+    };
+    let (header, footer) = (Display::TableHeaderGroup, Display::TableFooterGroup);
+    let laid = run(&table(kept(header), kept(footer)), 100.0, 72.0);
+    assert_eq!(words(&laid), ["H 1 2 3 4 F", "H 5 6 7 8 F", "H 9 F"]);
+    assert_eq!(laid.text(), "HF123456789");
+    assert_eq!(laid.warnings, []);
+    let own = |page: usize| page_text(&laid, page);
+    assert_eq!([own(0), own(1), own(2)], ["H1234", "5678", "F9"]);
+    for page in &laid.pages {
+        let of = std::iter::once(page).chain(&page.repeated);
+        let mut at: Vec<f64> = of.flat_map(|page| &page.runs).map(|run| run.y).collect();
+        crate::sort::by(&mut at, |a, b| a.total_cmp(b));
+        for (row, y) in at.iter().enumerate() {
+            assert!(close(*y, 9.0 + 12.0 * row as f64), "row {row} at {y}");
+        }
+    }
+
+    // One of the two, and neither of them.
+    let laid = run(&table(kept(header), styled(footer)), 100.0, 72.0);
+    assert_eq!(words(&laid), ["H 1 2 3 4 5", "H 6 7 8 9 F"]);
+    let laid = run(&table(styled(header), kept(footer)), 100.0, 72.0);
+    assert_eq!(words(&laid), ["H 1 2 3 4 F", "5 6 7 8 9 F"]);
+    let laid = run(&table(styled(header), styled(footer)), 100.0, 72.0);
+    assert_eq!(words(&laid), ["H 1 2 3 4 5", "6 7 8 9 F"]);
+}
+
+/// **The room a header takes is its rows', the spacing round them and the edge of
+/// the table over them**, which is drawn there again, and so is the footer's: the
+/// table's box is whole on each page, and that of what the table is in is cut.
+///
+/// A spacing of three, a border of two and a padding of one: a header of
+/// twenty-one points, and a footer as high.
+#[test]
+fn a_table_has_its_own_edges_on_each_page_with_its_header_and_footer() {
+    let mut table = styled(Display::Table);
+    table.border_width = Sides::all(2.0);
+    table.border_style = Sides::all(BorderStyle::Solid);
+    table.padding = Sides::all(LengthPercentage::Px(1.0));
+    table.border_spacing = tinker_pdf_css::property::BorderSpacing {
+        horizontal: 0.0,
+        vertical: 3.0,
+    };
+    let mut around = block();
+    around.border_width = Sides::all(1.0);
+    around.border_style = Sides::all(BorderStyle::Solid);
+    let groups = vec![
+        BoxNode::element(kept(Display::TableHeaderGroup), rows_of("H")),
+        group_of(Display::TableRowGroup, rows_of("1 2 3 4 5")),
+        BoxNode::element(kept(Display::TableFooterGroup), rows_of("F")),
+    ];
+    let tree = BoxNode::element(around, vec![BoxNode::element(table, groups)]);
+    let laid = run(&tree, 100.0, 90.0);
+    assert_eq!(words(&laid), ["H 1 2 3 F", "H 4 5 F"]);
+    let boxes: Vec<Vec<(f64, f64, f64, f64)>> = laid
+        .pages
+        .iter()
+        .map(|page| {
+            let of = page.boxes.iter();
+            of.map(|b| (b.y, b.height, b.border_width.top, b.border_width.bottom))
+                .collect()
+        })
+        .collect();
+    assert_eq!(
+        boxes,
+        [
+            [(0.0, 85.0, 1.0, 0.0), (1.0, 84.0, 2.0, 2.0)],
+            [(0.0, 70.0, 0.0, 1.0), (0.0, 69.0, 2.0, 2.0)],
+        ]
+    );
+    let at = |page: usize| -> Vec<f64> {
+        let page = &laid.pages[page];
+        let copies = page.repeated.iter().flat_map(|again| &again.runs);
+        copies.map(|run| run.y).collect()
+    };
+    // The footer's first line is over the last six points of the table's box, and
+    // the header's under the first six.
+    assert_eq!(at(0), [85.0 - 6.0 - 12.0 + 9.0]);
+    assert_eq!(at(1), [6.0 + 9.0]);
+}
+
+/// A header is not on the next page where it is higher than a quarter of one, and
+/// each page that the table goes on to is told of.
+#[test]
+fn a_header_higher_than_a_quarter_of_the_page_is_where_it_is_written() {
+    let tree = |header: ComputedStyle| {
+        table_of(vec![
+            BoxNode::element(header, rows_of("G H")),
+            group_of(
+                Display::TableRowGroup,
+                rows_of("1 2 3 4 5 6 7 8 9 10 11 12"),
+            ),
+        ])
+    };
+    let plain = ["G H 1 2 3 4", "5 6 7 8 9 10", "11 12"];
+    let laid = run(&tree(kept(Display::TableHeaderGroup)), 100.0, 72.0);
+    assert_eq!(words(&laid), plain);
+    assert_eq!(laid.warnings, [(Warning::TableHeaderNotRepeated, 2)]);
+    let laid = run(&tree(styled(Display::TableHeaderGroup)), 100.0, 72.0);
+    assert_eq!(words(&laid), plain);
+    assert_eq!(laid.warnings, []);
+}
+
+/// What does not fit between a header and a footer has the page to itself: a line
+/// of sixty points on a page of seventy-two. A row of many lines is cut there.
+#[test]
+fn a_row_too_high_for_the_header_and_the_footer_stands_without_them() {
+    let table = |middle: BoxNode| {
+        let mut rows = rows_of("1");
+        rows.push(row_of(vec![middle]));
+        rows.extend(rows_of("3"));
+        table_of(vec![
+            BoxNode::element(kept(Display::TableHeaderGroup), rows_of("H")),
+            group_of(Display::TableRowGroup, rows),
+            BoxNode::element(kept(Display::TableFooterGroup), rows_of("F")),
+        ])
+    };
+    let mut high = styled(Display::TableCell);
+    high.font_size = 50.0;
+    let mut line = base();
+    line.font_size = 50.0;
+    let high = BoxNode::element(high, vec![BoxNode::text(line, "2")]);
+    let laid = run(&table(high), 100.0, 72.0);
+    assert_eq!(words(&laid), ["H 1 F", "2", "H 3 F"]);
+    assert_eq!(laid.warnings, [(Warning::TableHeaderNotRepeated, 1)]);
+
+    let laid = run(&table(cell_of("a b c d e f g h i j")), 10.0, 72.0);
+    assert_eq!(words(&laid), ["H 1 a b c F", "H d e f g F", "H h i j 3 F"]);
+    assert_eq!(laid.warnings, []);
+}
+
+/// **Where a page breaks round a table and between its rows** is as CSS 2.2
+/// §13.3.3 has it of any two boxes: the values of both, of the groups that begin
+/// and end there, and of the table where the row is its first or its last
+/// (`css-break-3` §3.1.1). Four lines to a page.
+#[test]
+fn a_page_breaks_between_rows_as_their_break_values_say() {
+    let with = |mut node: BoxNode, set: &dyn Fn(&mut ComputedStyle)| {
+        set(&mut node.style);
+        node
+    };
+    let before =
+        |value: PageBreak| move |style: &mut ComputedStyle| style.page_break_before = value;
+    let after = |value: PageBreak| move |style: &mut ComputedStyle| style.page_break_after = value;
+    let (always, avoid) = (PageBreak::Always, PageBreak::Avoid);
+    // The rows of `body` in a table, the one at `at` with what `set` gives it.
+    let table = |body: &str, at: usize, set: &dyn Fn(&mut ComputedStyle)| {
+        let mut rows = rows_of(body);
+        set(&mut rows[at].style);
+        table_of(rows)
+    };
+    let group = |body: &str| group_of(Display::TableRowGroup, rows_of(body));
+    let whole = BoxNode::element(kept(Display::TableRowGroup), rows_of("3 4 5 6"));
+    let cases: Vec<(&str, Vec<BoxNode>, Vec<&str>)> = vec![
+        (
+            "a break before a row",
+            vec![table("1 2 3 4", 2, &before(always))],
+            vec!["1 2", "3 4"],
+        ),
+        (
+            "a break after a group",
+            vec![table_of(vec![
+                with(group("1 2"), &after(always)),
+                group("3"),
+            ])],
+            vec!["1 2", "3"],
+        ),
+        (
+            "none between two rows kept together",
+            vec![table("1 2 3 4 5 6 7 8", 3, &after(avoid))],
+            vec!["1 2 3", "4 5 6 7", "8"],
+        ),
+        (
+            "none in a group kept together",
+            vec![table_of(vec![group("1 2"), whole, group("7 8")])],
+            vec!["1 2", "3 4 5 6", "7 8"],
+        ),
+        (
+            "a break before the first row",
+            vec![para("P"), table("1 2", 0, &before(always))],
+            vec!["P", "1 2"],
+        ),
+        (
+            "a break after the last row",
+            vec![table("1 2", 1, &after(always)), para("Q")],
+            vec!["1 2", "Q"],
+        ),
+        (
+            "none after a heading",
+            vec![
+                para("a"),
+                para("b"),
+                para("c"),
+                with(para("T"), &after(avoid)),
+                table("1 2", 0, &|_| {}),
+            ],
+            vec!["a b c", "T 1 2"],
+        ),
+        (
+            "none between a table and what follows",
+            vec![with(table("1 2 3 4", 0, &|_| {}), &after(avoid)), para("Q")],
+            vec!["1 2 3", "4 Q"],
+        ),
+        (
+            "none between the last row and what follows",
+            vec![table("1 2 3 4", 3, &after(avoid)), para("Q")],
+            vec!["1 2 3", "4 Q"],
+        ),
+    ];
+    for (label, children, expected) in cases {
+        let laid = run(&BoxNode::element(block(), children), 100.0, 48.0);
+        assert_eq!(words(&laid), expected, "{label}");
+        assert_eq!(laid.warnings, [], "{label}");
+    }
+
+    // A cell in both rows is not cut between them.
+    let mut rows = rows_of("1 2 3");
+    let Content::Children(cells) = &mut rows[1].content else {
+        panic!("a row has cells");
+    };
+    cells.push(cell_of("s"));
+    cells[1].span.rows = 2;
+    rows[2].style.page_break_before = PageBreak::Always;
+    let laid = run(&table_of(rows), 100.0, 48.0);
+    assert_eq!(laid.pages.len(), 1);
+    assert_eq!(laid.warnings, [(Warning::BreakAcrossARowspan, 1)]);
+}
+
+/// Under a table's last row a page breaks as it does under a block's last child:
+/// not before the table's own edge, which would be there alone, and before what
+/// its height leaves empty.
+#[test]
+fn a_tables_last_row_keeps_the_edge_under_it() {
+    let table = |set: &dyn Fn(&mut ComputedStyle)| {
+        let mut style = styled(Display::Table);
+        set(&mut style);
+        BoxNode::element(style, rows_of("1 2 3 4"))
+    };
+    let edged = table(&|style| {
+        style.border_width.bottom = 2.0;
+        style.border_style.bottom = BorderStyle::Solid;
+    });
+    assert_eq!(words(&run(&edged, 100.0, 48.0)), ["1 2 3", "4"]);
+    let high = table(&|style| {
+        style.height = Size::Length(LengthPercentage::Px(80.0));
+    });
+    assert_eq!(words(&run(&high, 100.0, 48.0)), ["1 2 3 4", ""]);
+}
+
+/// A flex container's first line stays with the heading over it, as a table's
+/// first row does.
+#[test]
+fn a_flex_line_stays_with_the_heading_over_it() {
+    let mut heading = para("T");
+    heading.style.page_break_after = PageBreak::Avoid;
+    let mut flex = block();
+    flex.display = Display::Flex;
+    let children = vec![
+        para("a"),
+        para("b"),
+        para("c"),
+        heading,
+        BoxNode::element(flex, vec![para("1"), para("2")]),
+    ];
+    let laid = run(&BoxNode::element(block(), children), 100.0, 48.0);
+    assert_eq!(page_text(&laid, 0), "abc");
+    assert_eq!(page_text(&laid, 1), "T12");
+}
+
+/// What a page has again of a table is drawn and not in the document's text, so
+/// how much of it there is comes from no input: it is charged to the budget.
+#[test]
+fn a_header_on_every_page_is_charged_to_the_budget() {
+    let body = "r ".repeat(200);
+    let tree = |header: ComputedStyle| {
+        table_of(vec![
+            BoxNode::element(header, rows_of("H")),
+            group_of(Display::TableRowGroup, rows_of(&body)),
+        ])
+    };
+    let limits = Limits {
+        max_layout_work: 4_000,
+        ..Limits::DEFAULT
+    };
+    let laid = |header: ComputedStyle| {
+        let options = Options::new(100.0, 48.0);
+        layout(&tree(header), &METRICS, &options, &limits)
+    };
+    assert!(laid(styled(Display::TableHeaderGroup)).is_ok());
+    let refused = laid(kept(Display::TableHeaderGroup));
+    assert!(
+        matches!(refused, Err(Refusal::TooMuchLayoutWork { .. })),
+        "{refused:?}"
+    );
+}
+
 /// The narrowed warning: what overflows a page now is one box **inside** a
 /// band that is itself taller than a page, which no cut can avoid.
 ///
