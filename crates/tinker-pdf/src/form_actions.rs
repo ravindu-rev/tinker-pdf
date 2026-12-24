@@ -7,7 +7,8 @@
 //!
 //! Those that are on the document alone, which hide annotations, turn layers and reset the
 //! form, an editor performs ([`DocumentEditor::perform`](crate::DocumentEditor::perform));
-//! any other it hands back, for the host to do or to leave.
+//! any other it hands back, for the host to do or to leave. What a submit-form action is to
+//! send, [`submission`] makes for the host to send.
 //!
 //! ```
 //! use tinker_pdf::form_actions::{FieldSelection, Performed};
@@ -47,8 +48,13 @@
 //! # Ok::<(), tinker_pdf::OpenError>(())
 //! ```
 //!
-//! Feature documentation: `docs/features/document-model.md`.
+//! Feature documentation: `docs/features/document-model.md`, and `docs/features/forms.md` for
+//! what is sent.
 
+mod html;
+mod submit;
+
+pub use submit::{submission, ReadFile, Sender, Submission, SubmitError};
 pub use tinker_pdf_cos::dest::{
     ActionTarget, ArtworkView, AttachedBy, AttachedTo, BeadTarget, CommandArgument, EmbeddedStep,
     FieldSelection, LayerChange, LayerState, MovieAction, MovieMode, MovieOperation, MoviePlaying,

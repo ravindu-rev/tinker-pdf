@@ -334,7 +334,8 @@ exported as the export values of the options it has selected (12.7.4.4 Table
 several, and none for an empty list. FDF (12.7.8) is
 read by the same object reader every PDF is: the `/FDF` dictionary's
 `/Fields` tree, `/T` partial names joined as 12.7.3.2 joins them, `/V` as a
-text string, a name or an array of either, and `/F`; `/Kids` is walked with
+text string, a name, an array of either or a file specification, whose path a
+field for a file has for its value, and `/F`; `/Kids` is walked with
 a visited set holding every field, every `/Kids` array and every link of a
 reference chain to either — so a `/Kids` array two fields share, or one
 whose entries name it as their own `/Kids`, is walked once and the second
@@ -474,6 +475,43 @@ field, of those that `--field` names, or with `--exclude` of all but those. With
 that could not be drawn is named. Both save as every writing command does
 ([editing](editing.md)) and leave out what nothing names any more, so that what a field
 showed before is not in the file.
+
+**Submitting a form** (`form_actions::submission`). What a submit-form action sends
+(12.7.5.2) is made for the program that sends it: the engine opens no connection and reads
+no file. `submission(editor, action, sender)` gives the URL, the method, the MIME type and
+the body, whole, of the form as the editor has it, and what the action lists that no field
+is. What the document does not say, a `Sender` does: where its file is, and what the file
+at a path holds that a field has.
+
+Sent are the fields that the action's `FieldSelection` has, by their qualified names,
+without those whose flags say `NO_EXPORT` and those that have no name. One without a `/V` is
+left out or, where the action's `empty_fields` says so, sent by its name alone; a box that
+is not ticked and says so is sent as `Off`. Of a choice field go the export values of what is
+selected. A push button is sent where the action lists fields, and its value is the look
+of its widget, which FDF alone can have. A signature is no value that the data have: it is
+in the document.
+
+| `SubmitFormat` | What is sent, and as what |
+| --- | --- |
+| `Fdf`, where flags 3, 6 and 9 are clear | An FDF file, `application/vnd.fdf`: the values as `to_fdf` writes them, and of a push button its `/AP`, with a copy of all that this is drawn with but no page. `/F` is the document by the `Sender`'s name for it, all of it as it was opened (flag 14), or not there (flag 12); a path is written as a file specification, `C:\a.pdf` as `/C/a.pdf` (7.11.2.3), and a URL as one. `/ID` is the document's own. |
+| `Html`, flag 3 | The names and the values escaped, `application/x-www-form-urlencoded` (HTML 4.01, 17.13): in the body or, with flag 4, by GET in the query of the URL, after what it has there. A field is there once for each value, and a button by what `/Opt` calls its state (12.7.4.2.3). The characters are those of the encoding that `/CharSet` names, or of UTF-8, which stands for UTF-16 too, and one that the encoding has not is written as `&#N;`. |
+| `Xfdf`, flag 6 | The data as `to_xfdf` writes them, `application/vnd.adobe.xfdf`. |
+| `Pdf`, flag 9 | The document, `application/pdf`, whatever else the action says: its own bytes, and after them the incremental update that has what was changed. |
+
+Flag 4 asks for a GET, of an HTML form or of a document; all else goes by POST. A field for a
+file (`FILE_SELECT`, 12.7.4.3) is in FDF the specification of the file, which is embedded
+where the `Sender` gives its contents, and has no value in XFDF. In an HTML form it is the
+file itself: the whole is then a `multipart/form-data` body, by POST
+(`payloads_equal_their_computation`).
+
+```rust
+for action in document.actions_of(button) {
+    if let Performed::Request(Action::SubmitForm(action)) = editor.perform(action) {
+        let sent = submission(&editor, &action, &Sender { file: Some(path), ..Sender::default() })?;
+        http.request(sent.method, &sent.url, sent.content_type, sent.body);
+    }
+}
+```
 
 **Transactions.** `DocumentEditor::transaction` snapshots the editor's
 whole mutable state — overlay, deletions, page order, trailer entries and the
@@ -740,6 +778,10 @@ for copy in fill_each(&template, &table) {
 }
 ```
 
+What an action sends is in `tinker_pdf::form_actions`, beside what the actions of a document
+say ([document model](document-model.md)): `submission(&editor, &action, &sender)` with a
+`Sender`, the `Submission` it makes and a `SubmitError`.
+
 `recalculate_under` takes a `ScriptPolicy`; `formatted_value`, `keystroke`
 and `validate` take one too, and are the format event and the two event entry
 points. The free functions behind them are
@@ -822,6 +864,8 @@ let bytes = editor.save(&WriteOptions::default());
 | A table that is more than 2^28 bytes as JSON | `ExportError::TooLarge` from `FormTable::to_json` | each row has the names of its fields, so a small table can be terabytes; `to_csv` has them once | [ruling 1](../rulings.md) |
 | A form whose fields are more than 2^28 bytes of text, exported | `ExportError::TooLarge` | any number of widgets may share one caption or one state, so a small file can ask for terabytes; part of a form is another form | [ruling 1](../rulings.md) |
 | A row with a value that its field refuses, or for a field the form has not | `FillRejection`, naming the field, for that row alone | a copy with part of its row is another's, and the other rows are not the worse for it | — |
+| A submission for an action that does not say where to, or of an HTML form whose field is for a file that the program does not give | `SubmitError::NoUrl`, `SubmitError::FileUnread` with the field and the path | what is asked for is made whole or not at all: a server takes what it gets for all that there is | — |
+| What a flag of a submit-form action asks for that is not made: the coordinates of a click (5), the updates to the document (7), its markup annotations, where it has any (8), and dates in the form of 7.9.4 (10) | `SubmitError::Flag`, with the flag's position | a server that asked for them would take the payload for one that has them | [ROADMAP](../ROADMAP.md) AN-19 |
 | A widget missing 12.5.2 Table 164's `/Rect` | `SkippedWidget` with `WidgetDefect::RectMissing` | the value is written and drawable widgets drawn; the damage is named, never silent (rulings 2, 10) | [rulings](../rulings.md) |
 | Shaping a value against a symbolic or non-TrueType simple `/DA` font, a vertical CMap over a CFF, a CFF with no `/ToUnicode`, or in a vertical comb field | `WarningKind::FieldCharacterUnrepresentable { character }` per character; the single-byte path draws `?` | a symbolic font's codes name glyphs rather than characters; the wrapper reads codes from `/ToUnicode` and a column from an sfnt; 12.7.4.3 lays comb cells across the box | [design/shaping.md](../design/shaping.md) |
 | Shaping a value under a **registry CMap** in a build without `cmap-predefined` | `WarningKind::PredefinedCMapApproximate(name)` against the field, then the per-character warnings | the code-to-CID tables that would be inverted were never compiled in — a capability that depends on a feature has to say so | [fonts.md](fonts.md) |
@@ -942,6 +986,14 @@ saved, held clean and gathered into a table, which is the first, and again from 
 of it; a small table's two texts are written out whole. The tests of
 `tools/tpdf/src/forms.rs` hold what `forms list` and `forms export` print of
 `testdata/form-fields.pdf` to the facade's.
+
+`crates/tinker-pdf/tests/submit.rs` builds a form with a field of every kind and an action
+for every combination of the flags that say which fields are sent, how and with what file,
+over lists of fields by reference and by name; and holds the URL, the method, the type and
+each byte of what is sent to what the test computes of them by its own writers, with a file
+chosen in the form and without one. Encodings and refusals have tests beside it. The units
+hold the escapes of an HTML form, the parts of one with a file, file specifications, and
+that what is copied into an FDF file is there once.
 
 `crates/tinker-pdf/tests/page_templates.rs` lists the templates of a document from both
 trees, the hidden ones marked by the page tree, and of one whose pages an editor has moved.

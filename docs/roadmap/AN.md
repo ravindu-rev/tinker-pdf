@@ -138,7 +138,7 @@ rows. Form JavaScript has its own tier, next.
 
 ## AN-19 — Submit, reset and import as payloads
 
-**Submit, reset and import as payloads**: every submit flag (include/exclude, empty fields, HTML-form, FDF, XFDF or PDF format, GET, coordinates, incremental appends, annotations, canonical dates) producing the exact bytes, URL and method for the host to send; reset with field lists; import data
+**Submit, reset and import as payloads**: the submit flags for coordinates, incremental appends, annotations and canonical dates in what `form_actions::submission` makes for the host to send; reset with field lists; import data
 
 **Exit criterion.** each flag combination's payload equals the bytes computed in the test from 12.7.6.2's rules
 
@@ -146,9 +146,8 @@ rows. Form JavaScript has its own tier, next.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-19.1 | build | Submit payloads: field selection (include and exclude lists, empty fields) in HTML-form, FDF, XFDF or PDF format, by GET or POST, handed to the host as bytes, URL and method. | `crates/tinker-pdf/src/form_actions.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/submit.rs` (new), `docs/features/forms.md` | `submit.rs` (new) `payloads_equal_their_computation`: each combination's bytes, URL and method equal those computed in the test from 12.7.6.2's rules. | — |
-| AN-19.2 | build | The rest of the submit flags: coordinates, incremental appends, annotations and canonical dates. | `crates/tinker-pdf/src/form_actions.rs` (new), `crates/tinker-pdf/tests/submit.rs` (new) | `every_flag_shapes_the_payload`: each flag's payload equals the test's computation. | AN-19.1, AN-08.3 |
-| AN-19.3 | build | Reset with field lists, and import data applied from an FDF the host supplies. | `crates/tinker-pdf/src/form_actions.rs` (new), `crates/tinker-pdf/tests/submit.rs` (new) | `reset_and_import`: values after reset and import equal the test's computation. | AN-19.1 |
+| AN-19.2 | build | The rest of the submit flags: coordinates, incremental appends, annotations and canonical dates. | `crates/tinker-pdf/src/form_actions/submit.rs`, `crates/tinker-pdf/tests/submit.rs` | `every_flag_shapes_the_payload`: each flag's payload equals the test's computation. | AN-08.3 |
+| AN-19.3 | build | Reset with field lists, and import data applied from an FDF the host supplies. | `crates/tinker-pdf/src/form_actions.rs`, `crates/tinker-pdf/tests/submit.rs` | `reset_and_import`: values after reset and import equal the test's computation. | — |
 
 ## AN-23 — The rest of FDF and XFDF
 

@@ -220,11 +220,20 @@ impl TextEncoding {
         }
     }
 
+    /// Whether the encoding has `c`.
+    pub(crate) fn holds(self, c: char) -> bool {
+        match self {
+            TextEncoding::Utf8 | TextEncoding::Utf16Le | TextEncoding::Utf16Be => true,
+            TextEncoding::SingleByte(single) => single.encode(c).is_some(),
+            TextEncoding::MultiByte(multi) => multi.holds(c),
+        }
+    }
+
     /// `text` in this encoding, how many of its characters the encoding
     /// lacks and were written as the transliteration tables' replacement,
     /// tried where `transliterate` asks, and how many were written as `?`.
     /// An empty text is no bytes.
-    fn encode(self, text: &str, transliterate: bool) -> (Vec<u8>, usize, usize) {
+    pub(crate) fn encode(self, text: &str, transliterate: bool) -> (Vec<u8>, usize, usize) {
         if text.is_empty() {
             return (Vec::new(), 0, 0);
         }
@@ -241,8 +250,7 @@ impl TextEncoding {
             TextEncoding::Utf16Le => (utf16(u16::to_le_bytes), 0, 0),
             TextEncoding::Utf16Be => (utf16(u16::to_be_bytes), 0, 0),
             TextEncoding::SingleByte(single) => {
-                let holds = |c: char| single.encode(c).is_some();
-                let (text, replaced) = transliterated(text, transliterate, holds);
+                let (text, replaced) = transliterated(text, transliterate, |c| self.holds(c));
                 let mut lacked = 0;
                 let bytes = text
                     .chars()
@@ -256,8 +264,7 @@ impl TextEncoding {
                 (bytes, replaced, lacked)
             }
             TextEncoding::MultiByte(multi) => {
-                let holds = |c: char| multi.holds(c);
-                let (text, replaced) = transliterated(text, transliterate, holds);
+                let (text, replaced) = transliterated(text, transliterate, |c| self.holds(c));
                 let (bytes, lacked) = multi.encode(&text);
                 (bytes, replaced, lacked)
             }

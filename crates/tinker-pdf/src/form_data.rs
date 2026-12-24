@@ -23,8 +23,9 @@
 //! # What is read, and what is named rather than read
 //!
 //! FDF: the `/FDF` dictionary's `/Fields` and `/F`. A field's `/V` as a text
-//! string, a name (a button's state) or an array of either (a multiple
-//! selection). What an FDF may also carry — `/Annots`, `/Pages` templates,
+//! string, a name (a button's state), an array of either (a multiple
+//! selection) or a file specification (the path that a field for a file has).
+//! What an FDF may also carry — `/Annots`, `/Pages` templates,
 //! `/JavaScript`, a field's `/AP`, `/Ff`, `/SetFf`, `/Opt` and rich-text
 //! `/RV` — is not read, and each key met is named in
 //! [`FormData::warnings`] rather than skipped in silence (ruling 10). An
@@ -63,8 +64,10 @@
 //! the walk extends and truncates, not a string per level, so the walk itself
 //! holds one name however deep it goes.
 
+mod fdf;
+
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::mem::size_of;
 use std::sync::Arc;
 
@@ -74,6 +77,7 @@ use tinker_pdf_cos::{
 };
 // 7.3.5's one spelling of a name, for the content streams the colour glyphs
 // write as for the FDF values here.
+pub(crate) use fdf::{write_names, Beside};
 pub(crate) use tinker_pdf_cos::write::write_name;
 use tinker_pdf_xml::{Event, Limits, Source};
 
@@ -165,8 +169,9 @@ pub enum FormDataWarning {
         /// The field it was met in, or empty for the file itself.
         field: String,
     },
-    /// A field's `/V` that is neither a string, a name nor an array of them —
-    /// a number, a dictionary, a stream. The field is kept with no value.
+    /// A field's `/V` that is neither a string, a name, an array of them nor a
+    /// file specification — a number, another dictionary, a stream. The field is
+    /// kept with no value.
     ValueUnreadable {
         /// The field it belongs to.
         field: String,
@@ -283,9 +288,14 @@ impl FormData {
     /// it optional, so the file opens without a repair.
     #[must_use]
     pub fn to_fdf(&self) -> Vec<u8> {
-        let tree = Tree::of(&self.fields);
-        let mut body = Vec::new();
-        body.extend_from_slice(b"<< /FDF << /Fields [");
+        self.to_fdf_with(Beside::default())
+    }
+
+    /// [`FormData::to_fdf`] with what is said beside this data.
+    pub(crate) fn to_fdf_with(&self, mut beside: Beside) -> Vec<u8> {
+        let entries = std::mem::take(&mut beside.fields);
+        let tree = Tree::of(&self.fields, &entries);
+        let mut body = b"<< /Fields [".to_vec();
         for node in &tree.roots.nodes {
             body.push(b' ');
             write_fdf_node(&mut body, node);
@@ -295,22 +305,9 @@ impl FormData {
             body.extend_from_slice(b" /F ");
             write_string(&mut body, &encode_text_string(source, (1, 7)));
         }
-        body.extend_from_slice(b" >> >>");
-
-        let mut out = Vec::new();
-        // 12.7.8.2: the header names FDF, and the second line's four bytes
-        // above 127 are 7.5.2's advice to transfer software, as for a PDF.
-        out.extend_from_slice(b"%FDF-1.2\n%\xe2\xe3\xcf\xd3\n");
-        let offset = out.len();
-        out.extend_from_slice(b"1 0 obj\n");
-        out.extend_from_slice(&body);
-        out.extend_from_slice(b"\nendobj\n");
-        let xref = out.len();
-        out.extend_from_slice(b"xref\n0 2\n0000000000 65535 f \n");
-        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
-        out.extend_from_slice(b"trailer\n<< /Size 2 /Root 1 0 R >>\nstartxref\n");
-        out.extend_from_slice(format!("{xref}\n%%EOF\n").as_bytes());
-        out
+        body.append(&mut beside.entries);
+        body.extend_from_slice(b" >>");
+        beside.into_file(&body)
     }
 
     /// Writes this data as XFDF.
@@ -347,7 +344,8 @@ impl FormData {
             return Err(FormDataError::NotRepresentable(String::new()));
         }
 
-        let tree = Tree::of(&self.fields);
+        let entries = BTreeMap::new();
+        let tree = Tree::of(&self.fields, &entries);
         let mut out = String::new();
         out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
         out.push_str("<xfdf xmlns=\"");
@@ -636,7 +634,7 @@ impl Answer {
 /// What a value costs against the budget: its text, and for a selection
 /// each entry's `String` as well. The same for both readers, so a value read
 /// from one format costs what it costs read back from the other.
-fn value_cost(value: &FieldValue) -> usize {
+pub(crate) fn value_cost(value: &FieldValue) -> usize {
     match value {
         FieldValue::Text(text) | FieldValue::State(text) => text.len(),
         FieldValue::Many(values) => values.iter().fold(0usize, |sum, value| {
@@ -747,8 +745,16 @@ fn put_in(
 /// One node of the tree the qualified names describe.
 struct Node<'a> {
     partial: &'a str,
-    value: Option<&'a FieldValue>,
+    leaf: Option<Leaf<'a>>,
     kids: Level<'a>,
+}
+
+/// What a file says of a field beside its name.
+#[derive(Clone, Copy)]
+struct Leaf<'a> {
+    value: &'a FieldValue,
+    /// The entry that an FDF file has in the place of that ([`Beside::fields`]).
+    entry: Option<&'a [u8]>,
 }
 
 /// The nodes of one level, in first-seen order, and an index into them.
@@ -808,10 +814,10 @@ impl<'a> Tree<'a> {
     /// Each field is its own leaf: a name that repeats gets a second node
     /// beside the first rather than overwriting it, so what is written is
     /// everything that was given.
-    fn of(fields: &'a [FieldData]) -> Tree<'a> {
+    fn of(fields: &'a [FieldData], entries: &'a BTreeMap<usize, Vec<u8>>) -> Tree<'a> {
         let mut roots = Level::default();
         let mut compared = 0;
-        for field in fields {
+        for (at, field) in fields.iter().enumerate() {
             // A name with an empty partial name in it — a leading, trailing
             // or doubled period — is written whole. Split, the empty `/T`
             // would read back as no name at all, which is how a reader joins
@@ -822,7 +828,11 @@ impl<'a> Tree<'a> {
             } else {
                 field.name.splitn(WRITTEN_DEPTH, '.').collect()
             };
-            insert(&mut roots, &parts, &field.value, &mut compared);
+            let leaf = Leaf {
+                value: &field.value,
+                entry: entries.get(&at).map(Vec::as_slice),
+            };
+            insert(&mut roots, &parts, leaf, &mut compared);
         }
         Tree { roots, compared }
     }
@@ -835,15 +845,11 @@ impl<'a> Tree<'a> {
 /// same name instead, and both read back. Any other value can — `/V` beside
 /// `/Kids`, `<value>` beside `<field>` — and does.
 fn can_parent(node: &Node<'_>) -> bool {
-    !matches!(node.value, Some(FieldValue::None))
+    node.leaf
+        .is_none_or(|leaf| !matches!(leaf.value, FieldValue::None))
 }
 
-fn insert<'a>(
-    level: &mut Level<'a>,
-    parts: &[&'a str],
-    value: &'a FieldValue,
-    compared: &mut usize,
-) {
+fn insert<'a>(level: &mut Level<'a>, parts: &[&'a str], leaf: Leaf<'a>, compared: &mut usize) {
     let Some((first, rest)) = parts.split_first() else {
         return;
     };
@@ -856,18 +862,18 @@ fn insert<'a>(
         // it has none to give, see `can_parent` — or stands beside whatever
         // else carries the name. A group with no value is always its name's
         // parent, because one is only made where nothing else could be.
-        if !matches!(value, FieldValue::None) {
+        if !matches!(leaf.value, FieldValue::None) {
             if let Some(node) = parent
                 .and_then(|index| level.nodes.get_mut(index))
-                .filter(|node| node.value.is_none())
+                .filter(|node| node.leaf.is_none())
             {
-                node.value = Some(value);
+                node.leaf = Some(leaf);
                 return;
             }
         }
         level.push(Node {
             partial: first,
-            value: Some(value),
+            leaf: Some(leaf),
             kids: Level::default(),
         });
         return;
@@ -876,12 +882,12 @@ fn insert<'a>(
         Some(index) => index,
         None => level.push(Node {
             partial: first,
-            value: None,
+            leaf: None,
             kids: Level::default(),
         }),
     };
     if let Some(node) = level.nodes.get_mut(index) {
-        insert(&mut node.kids, rest, value, compared);
+        insert(&mut node.kids, rest, leaf, compared);
     }
 }
 
@@ -890,7 +896,13 @@ fn insert<'a>(
 fn write_fdf_node(out: &mut Vec<u8>, node: &Node<'_>) {
     out.extend_from_slice(b"<< /T ");
     write_string(out, &encode_text_string(node.partial, (1, 7)));
-    match node.value {
+    let entry = node.leaf.and_then(|leaf| leaf.entry);
+    if let Some(entry) = entry {
+        out.push(b' ');
+        out.extend_from_slice(entry);
+    }
+    let value = node.leaf.filter(|_| entry.is_none()).map(|leaf| leaf.value);
+    match value {
         Some(FieldValue::Text(text)) => {
             out.extend_from_slice(b" /V ");
             write_string(out, &encode_text_string(text, (1, 7)));
@@ -923,7 +935,7 @@ fn write_fdf_node(out: &mut Vec<u8>, node: &Node<'_>) {
 /// A string as 7.3.4 spells it: a literal for printable ASCII, escaped where
 /// 7.3.4.2 says; hex for anything else, which is what a marked text string
 /// is written as anyway.
-fn write_string(out: &mut Vec<u8>, string: &PdfString) {
+pub(crate) fn write_string(out: &mut Vec<u8>, string: &PdfString) {
     let printable = string.bytes.iter().all(|b| (0x20..0x7F).contains(b));
     if printable && !string.hex {
         out.push(b'(');
@@ -1115,9 +1127,9 @@ fn read_fdf_entries(
 }
 
 /// A `/V` as the field-tree reader types one (12.7.8.3.2): a text string, a
-/// name, or an array of either — each copy paid for before the next is made,
-/// so an array naming one shared string a million times stops at the budget
-/// rather than after the millionth copy.
+/// name, an array of either, or the path that a file specification has — each
+/// copy paid for before the next is made, so an array naming one shared string
+/// a million times stops at the budget rather than after the millionth copy.
 fn read_value(
     doc: &CosDocument,
     value: Option<&Object>,
@@ -1154,7 +1166,14 @@ fn read_value(
                 FieldValue::Many(values)
             }
         }
-        _ => FieldValue::None,
+        // The file that a field for one names (12.7.4.3).
+        file => match file_name(doc, file) {
+            Some(path) => {
+                answer.charge(path.len())?;
+                FieldValue::Text(path)
+            }
+            None => FieldValue::None,
+        },
     })
 }
 
@@ -1187,7 +1206,7 @@ fn write_xfdf_node(out: &mut String, node: &Node<'_>) {
     out.push_str("<field name=\"");
     escape_xml(out, node.partial, true);
     out.push_str("\">");
-    match node.value {
+    match node.leaf.map(|leaf| leaf.value) {
         Some(FieldValue::Text(text)) | Some(FieldValue::State(text)) => {
             out.push_str("<value>");
             escape_xml(out, text, false);
@@ -1234,7 +1253,8 @@ mod tests {
         // And every flat name again: a second leaf beside the first.
         fields.extend((0..5_000).map(|i| field(format!("f{i}"))));
 
-        let tree = Tree::of(&fields);
+        let entries = BTreeMap::new();
+        let tree = Tree::of(&fields, &entries);
         let partials: usize = fields.iter().map(|f| f.name.split('.').count()).sum();
         assert!(
             tree.compared <= partials,

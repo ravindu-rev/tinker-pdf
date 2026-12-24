@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 
 use render_support::{raw_pdf, raw_stream, SpotSpaces};
 use tinker_pdf::bookmarks::{self, GenerateOptions};
+use tinker_pdf::form_actions::{submission, Sender, SubmitForm, SubmitFormat, SubmitMethod};
 use tinker_pdf::form_batch::{export, ExportFormat};
 use tinker_pdf::form_data::{self, FormData};
 use tinker_pdf::geometry::{self, Insets, PaperSize, Resize};
@@ -239,6 +240,30 @@ fn readings(document: &Document) -> Readings {
     say("needs looks", told(&needs_appearances(document.cos())));
     for format in [ExportFormat::Csv, ExportFormat::Json, ExportFormat::Xml] {
         say("form as a text", told(&export(document, format)));
+    }
+    let method = SubmitMethod::Post;
+    let coordinates = false;
+    for format in [
+        SubmitFormat::default(),
+        SubmitFormat::Xfdf,
+        SubmitFormat::Html {
+            method,
+            coordinates,
+        },
+    ] {
+        let action = SubmitForm {
+            url: Some("https://example.org/".to_owned()),
+            empty_fields: true,
+            format,
+            ..SubmitForm::default()
+        };
+        let sent = submission(&document.editor(), &action, &Sender::default());
+        // An FDF file has the identifier of the document it is of, which its twin has not.
+        let sent = sent.map(|sent| match form_data::read_fdf(&sent.body) {
+            Ok(data) => told(&data),
+            Err(_) => String::from_utf8_lossy(&sent.body).into_owned(),
+        });
+        say("submission", told(&sent));
     }
     say("calculation order", told(&document.calculation_order()));
     say("scripts", told(&document.document_scripts()));

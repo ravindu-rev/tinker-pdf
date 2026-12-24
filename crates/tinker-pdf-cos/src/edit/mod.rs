@@ -801,7 +801,11 @@ impl DocumentEditor {
 
     /// The data of `r` as it stands, where `r` is a stream: this editor's own,
     /// or the file's as stored (decrypted, still encoded).
-    fn stored_data(&self, r: ObjRef) -> Result<Option<Vec<u8>>, CosError> {
+    ///
+    /// Plumbing, hidden as [`DocumentEditor::record_copy`] is and for its
+    /// reason.
+    #[doc(hidden)]
+    pub fn stored_data(&self, r: ObjRef) -> Result<Option<Vec<u8>>, CosError> {
         match self.overlay.get(&r.num) {
             Some(Written::Stream(stream)) => Ok(Some(stream.data.clone())),
             Some(Written::Object(_)) => Ok(None),

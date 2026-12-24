@@ -259,7 +259,7 @@ what its table lists (`every_action_type_reads_into_its_arm`), in the types that
   play something, and `Trans` says how what the others changed comes to the screen;
 - `Hide` and `SetOcgState` show and hide annotations and layers;
 - `SubmitForm`, `ResetForm` and `ImportData` are a form's, the flags of the first told as
-  the format they ask for;
+  the format they ask for, and what it sends made by `submission` ([forms](forms.md));
 - `JavaScript` has a script, read within the bounds of the form's ([forms](forms.md)).
 
 An entry that is not there, or is not what its table has it be, is the default the table

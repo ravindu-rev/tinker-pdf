@@ -251,17 +251,20 @@ fn every_type() -> Vec<(&'static str, &'static str, Action)> {
                 fields: FieldSelection::Only(vec![ActionTarget::Object(object(5)), field("other")]),
                 empty_fields: true,
                 canonical_dates: false,
+                char_set: None,
                 format: SubmitFormat::Xfdf,
             }),
         ),
         (
             "SubmitForm",
-            "/F << /FS /URL /F (https://example.org/form) >> /Fields [(name)] /Flags 541",
+            "/F << /FS /URL /F (https://example.org/form) >> /Fields [(name)] /Flags 541 \
+             /CharSet (Shift-JIS)",
             Action::SubmitForm(SubmitForm {
                 url: Some("https://example.org/form".to_owned()),
                 fields: FieldSelection::AllBut(vec![field("name")]),
                 empty_fields: false,
                 canonical_dates: true,
+                char_set: Some("Shift-JIS".to_owned()),
                 format: SubmitFormat::Html {
                     method: SubmitMethod::Get,
                     coordinates: true,
@@ -276,6 +279,7 @@ fn every_type() -> Vec<(&'static str, &'static str, Action)> {
                 fields: FieldSelection::All,
                 empty_fields: false,
                 canonical_dates: false,
+                char_set: None,
                 format: SubmitFormat::Fdf {
                     updates: false,
                     annotations: SentAnnotations::None,

@@ -846,6 +846,28 @@ trailer
     assert_eq!(all(&editor), before);
 }
 
+/// The value of a field for a file is a file specification, which is written as a dictionary
+/// where the file is with it (12.7.4.3): it is read as the path, which is what such a field
+/// holds. A dictionary that names no file is no value.
+#[test]
+fn a_file_that_a_field_names_is_read_as_its_path() {
+    let fields = "<< /T (a) /V (/C/docs/a.txt) >> \
+                  << /T (b) /V << /Type /Filespec /F (b.txt) >> >> \
+                  << /T (c) /V 2 0 R >> << /T (d) /V << /Size 3 >> >>";
+    let objects = "2 0 obj\n<< /F (c.txt) /UF <FEFF00E9002E007400780074> /EF << /F 3 0 R >> >>\n\
+                   endobj\n3 0 obj\n<< /Length 2 >>\nstream\nof\nendstream\nendobj\n";
+    let read = read_fdf(&fdf_of(fields, objects)).expect("reads");
+    let expected = [
+        entry("a", text("/C/docs/a.txt")),
+        entry("b", text("b.txt")),
+        entry("c", text("\u{e9}.txt")),
+        entry("d", FieldValue::None),
+    ];
+    assert_eq!(read.fields, expected);
+    let unread = FormDataWarning::ValueUnreadable { field: "d".into() };
+    assert_eq!(read.warnings, [unread]);
+}
+
 /// Each reader refuses what is not its format, by name.
 #[test]
 fn the_wrong_format_is_refused_by_name() {

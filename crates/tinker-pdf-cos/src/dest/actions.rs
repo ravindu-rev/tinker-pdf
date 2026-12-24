@@ -55,6 +55,9 @@ pub struct SubmitForm {
     pub empty_fields: bool,
     /// Whether a value that is a date is sent as 7.9.4 writes one (CanonicalFormat).
     pub canonical_dates: bool,
+    /// The character set that names and values are sent in, as `utf-8` or `Shift-JIS`, where
+    /// what they are sent as leaves that open (`/CharSet`, ISO 32000-2).
+    pub char_set: Option<String>,
     /// What it is all sent as.
     pub format: SubmitFormat,
 }
@@ -795,6 +798,7 @@ impl<'r> Entries<'r> {
             fields: self.fields(),
             empty_fields: has(2),
             canonical_dates: has(10),
+            char_set: self.text(b"CharSet"),
             format,
         }
     }
@@ -1175,6 +1179,7 @@ mod tests {
         assert_eq!(plain.url.as_deref(), Some("https://example.org"));
         assert_eq!(plain.format, SubmitFormat::default());
         assert!(!plain.empty_fields && !plain.canonical_dates);
+        assert_eq!(plain.char_set, None);
         // Without `/Fields` the first flag says nothing.
         assert_eq!(sent(&[1]), plain);
         assert!(sent(&[2]).empty_fields && sent(&[10]).canonical_dates);
