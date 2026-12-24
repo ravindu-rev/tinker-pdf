@@ -1332,7 +1332,7 @@ fn icc_spaces(
 /// 8.6.5.8 defines.
 ///
 /// Both spellings are gathered by the same walk — the `ri` operator and an
-/// `/ExtGState`'s `/RenderingIntent` — because they are the same statement
+/// `/ExtGState`'s `/RI` (Table 58) — because they are the same statement
 /// written in two places and a rule that knew only one would pass the other.
 fn rendering_intents(used: &Used, out: &mut Vec<Raw>) {
     for (intent, at) in &used.intents {
@@ -1781,7 +1781,7 @@ fn gather_state_intents(doc: &CosDocument, used: &mut Used) {
         ..
     } = used;
     ext_g_states.each(doc, |state, at| {
-        if let Some(intent) = name_of(doc, state, b"RenderingIntent") {
+        if let Some(intent) = name_of(doc, state, b"RI") {
             intents.entry(intent).or_insert(Some(at));
         }
     });

@@ -742,10 +742,7 @@ fn a_rendering_intent_outside_the_four_is_a_finding() {
     let mut state = conforming();
     state.resources = "<< /ExtGState << /Gs 7 0 R >> >>".to_string();
     state.content = "/Gs gs 1 0 0 rg 10 10 50 50 re f".to_string();
-    state.extra = vec![(
-        7,
-        b"<< /Type /ExtGState /RenderingIntent /Wrong >>".to_vec(),
-    )];
+    state.extra = vec![(7, b"<< /Type /ExtGState /RI /Wrong >>".to_vec())];
     assert_eq!(
         state.one_finding(),
         FindingKind::RenderingIntentUnknown {
@@ -756,7 +753,7 @@ fn a_rendering_intent_outside_the_four_is_a_finding() {
     let mut good_state = state;
     good_state.extra = vec![(
         7,
-        b"<< /Type /ExtGState /RenderingIntent /RelativeColorimetric >>".to_vec(),
+        b"<< /Type /ExtGState /RI /RelativeColorimetric >>".to_vec(),
     )];
     assert_eq!(good_state.findings(), Vec::<FindingKind>::new());
 }
@@ -1142,7 +1139,7 @@ fn a_graphics_state_that_stands_in_the_resources_is_judged_as_an_object_is() {
         ("1", "/ca 0.5"),
         ("1", "/BM /Multiply"),
         ("1", "/SMask << /S /Alpha >>"),
-        ("2", "/RenderingIntent /Wrong"),
+        ("2", "/RI /Wrong"),
     ] {
         let mut fixture = conforming();
         fixture.part = part.to_string();

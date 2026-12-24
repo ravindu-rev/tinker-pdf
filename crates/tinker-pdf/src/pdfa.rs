@@ -1750,7 +1750,7 @@ pub enum FindingKind {
         /// What was wrong, as the key it is about.
         key: String,
     },
-    /// A `/RenderingIntent` outside the four ISO 32000-1 8.6.5.8 defines
+    /// A rendering intent outside the four ISO 32000-1 8.6.5.8 defines
     /// (6.2.9 / 6.2.6).
     RenderingIntentUnknown {
         /// What the file said.
