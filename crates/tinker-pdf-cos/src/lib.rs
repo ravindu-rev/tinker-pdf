@@ -165,6 +165,9 @@ pub use edit::{
     PageLabelRange, PathStep, PortfolioError, Removal, RemovedEntry, Sanitise, SanitiseReport,
     SaveRefusal, WhyKept,
 };
+// What the redaction asks of the structure tree.
+#[doc(hidden)]
+pub use edit::{DrawnItem, Holders};
 // The object graph on the editor: by path, compared, and copied from one
 // document to another.
 pub use compare::{Difference, DifferenceKind};

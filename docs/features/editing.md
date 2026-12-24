@@ -3862,6 +3862,19 @@ string spells them, in its revisions and in what a viewer finds in it.
   well, is another under a name of its own from then on; one that is a layer (8.11.2) stays
   what it is, for it says nothing of what is in it
   (`what_lost_nothing_says_what_it_said`; `redact/marked.rs`).
+  In the structure tree (14.7) the elements that have what went say no words either, nor do
+  those they are in: `/ActualText`, `/Alt`, `/E` and `/Phoneme` go, and a `Figure` or a
+  `Formula`, which is told by its description, has `[…]` for one. What nothing is left of
+  is no element's any more: neither the element nor the tree of the parents (14.7.4.4) has it,
+  its marked content is an artifact (14.8.2.2), and an element with nothing left in it goes,
+  out of the tree of the identifiers as well. Three kinds stay with nothing in them, for
+  without them what is left would be read as something else: the cells and rows of a table
+  that something is left of, and the parts of a ruby or a warichu; a heading without which the
+  next one would stand more than a level below the one before; and the first element of a tree
+  that nothing is left in. So the page passes what it passed of PDF/UA
+  (`a_tagged_page_passes_what_it_passed`; `edit/emptied.rs`). What a form draws is an element's
+  by the form, so an element loses it only where the form itself is cut, and not where a copy
+  of it is drawn in its place, which is no element's.
 - **`private_data`**: what other programs keep beside the content, for that is made of it: the
   `/PieceInfo` of the page, of the document and of a form that something went of (14.5), the
   page's `/Thumb` (12.3.4), and the file that such a form stands for or is a proof of (`/Ref`

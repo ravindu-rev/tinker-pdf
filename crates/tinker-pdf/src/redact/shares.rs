@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use tinker_pdf_cos::{DocumentEditor, ObjRef};
+use tinker_pdf_cos::{DocumentEditor, DrawnItem, Holders, ObjRef};
 
 use crate::drawers::{Drawers, Way};
 use crate::page_objects::write::{is_drawn_too, named_streams};
@@ -21,6 +21,9 @@ pub(super) struct Shares {
     repeated: HashSet<u32>,
     /// What draws each form and each image, read the first time that is asked.
     drawers: Option<Drawers>,
+    /// The elements of its structure tree by what they have, read the first time that
+    /// anything went that one may.
+    pub(super) holders: Option<Holders>,
 }
 
 impl Shares {
@@ -33,7 +36,20 @@ impl Shares {
             named: named_streams(editor),
             repeated: pages.filter(|page| !met.insert(*page)).collect(),
             drawers: None,
+            holders: None,
         }
+    }
+
+    /// Reads which elements of the structure tree have what, where that is not known.
+    pub(super) fn read_holders(&mut self, editor: &DocumentEditor) {
+        self.holders.get_or_insert_with(|| editor.holders());
+    }
+
+    /// Whether an element is known to have `item`.
+    pub(super) fn holds(&self, item: DrawnItem) -> bool {
+        self.holders
+            .as_ref()
+            .is_some_and(|holders| holders.has(item))
     }
 
     /// Whether the document has `page` at more places than one.

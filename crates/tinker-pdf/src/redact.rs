@@ -113,9 +113,10 @@
 //! # What says it elsewhere
 //!
 //! What was under a rectangle may be said beside the content that drew it, where nothing
-//! has a place to compare with one: in the property lists of marked content ([`marked`]), and
-//! in what other programs and earlier states of the file keep of the page ([`residue`]). It
-//! goes with what it says, unless a caller has the place left as it is ([`Residue`]).
+//! has a place to compare with one: in the property lists of marked content ([`marked`]) and
+//! the elements of the structure tree that have it (`DocumentEditor::leave_items`), and in what
+//! other programs and earlier states of the file keep of the page ([`residue`]). It goes with
+//! what it says, unless a caller has the place left as it is ([`Residue`]).
 //!
 //! # What cannot be measured is named
 //!
@@ -155,7 +156,7 @@ mod walk;
 
 use std::borrow::Cow;
 use std::cell::OnceCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::ops::Range;
 use std::sync::{Arc, OnceLock};
@@ -1059,9 +1060,12 @@ fn apply_reading(
         report: &mut report,
         written: Vec::new(),
         picture: None,
+        items: BTreeMap::new(),
     };
     let (targets, fates) = settling.settle();
-    let Settling { written, .. } = settling;
+    let Settling {
+        written, mut items, ..
+    } = settling;
     let copies = appearances
         .into_iter()
         .zip(shown)
@@ -1084,17 +1088,25 @@ fn apply_reading(
         let fate = of.map(|(used, child)| fates.of(editor, &walk, &resources, &used.named, *child));
         fate.unwrap_or_default()
     };
-    let which = match options.leave.structure {
+    let became = match options.leave.structure {
         true => Vec::new(),
-        false => telling(
-            editor,
-            &resources,
-            (&data, &sequences),
-            &sequences.fates(drawn, false),
-        ),
+        false => sequences.fates(drawn, false),
     };
-    let quiet = quieted(editor, &resources, (&data, &sequences), &which);
-    report.scrubbed.marks += which.len();
+    let is_image_gone = walk.scrubbed().next().is_some();
+    let is_any_lost = is_image_gone || became.iter().any(|fate| fate.lost);
+    if is_any_lost && !options.leave.structure {
+        shares.read_holders(editor);
+    }
+    let is_held = |number| shares.holds((reference.num, Some(number)));
+    let marks_of = (&data[..], &sequences);
+    let told = telling(editor, &resources, marks_of, (&became, &is_held));
+    let quiet = quieted(editor, &resources, marks_of, &told);
+    report.scrubbed.marks += told.quiet.len();
+    let its = told.items.iter();
+    items.extend(its.map(|(number, is_gone)| ((reference.num, Some(*number)), *is_gone)));
+    if !options.leave.structure {
+        items.extend(walk.scrubbed().map(|image| ((image, None), true)));
+    }
     let (mut data, scope) = with_names(editor, data, &resources, &renames, quiet);
 
     // Painted last, so they cover whatever remains beneath them, and in the state the
@@ -1130,6 +1142,9 @@ fn apply_reading(
     }
     editor.put_stated(reference, Object::Dict(dict));
 
+    if let Some(holders) = shares.holders.as_mut().filter(|_| !items.is_empty()) {
+        report.scrubbed.elements += editor.leave_items(holders, &items);
+    }
     let is_shared_yet = !walk.gone.is_empty();
     if is_shared_yet {
         procedures::see_to(editor, &walk.gone, options, &mut report);

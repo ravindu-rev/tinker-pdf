@@ -15,7 +15,8 @@
 use std::collections::BTreeSet;
 
 use tinker_pdf::redact::{self, Redaction, RedactionOptions, Residue, Scrubbed, TextMode};
-use tinker_pdf::{Document, DocumentSearchOptions, WriteMode, WriteOptions};
+use tinker_pdf::{Document, DocumentBuilder, DocumentSearchOptions, PageBuilder};
+use tinker_pdf::{TableAttributes, TableScope, Tag, WriteMode, WriteOptions};
 use tinker_pdf_content::{Token, Tokenizer};
 use tinker_pdf_cos::{decode_text_string, CosDocument, Dict, ObjRef, Object};
 
@@ -24,7 +25,7 @@ mod render_support;
 mod written_support;
 use redact_support::{form, rect, redacted, sheet, streams, FIRST};
 use render_support::{curvy_font_objects, raw_pdf, raw_stream};
-use written_support::rewritten;
+use written_support::{authored, rewritten};
 
 /// The words, of which one has a letter that the encodings spell differently, and the text
 /// that shows them, under [`AREA`].
@@ -308,10 +309,126 @@ fn kept_beside() -> Vec<Case> {
     ]
 }
 
-/// `file` with `new` in the place of `old`, which it has once, and its cross-reference table
-/// for that.
-fn replaced(file: &[u8], old: &str, new: &str) -> Vec<u8> {
-    let find = |bytes: &[u8], what: &[u8]| bytes.windows(what.len()).position(|at| at == what);
+/// What the elements say that have the content (14.7, 14.9).
+fn structure() -> Vec<Case> {
+    let numbered = format!("/P << /MCID 0 >> BDC {SHOWN} EMC");
+    let of_a_form = |entries: &str, content: &str| {
+        let entries = format!("/Resources << /Font << /F0 5 0 R >> >> {entries}");
+        form(content, &entries)
+    };
+    let grey = "/Type /XObject /Subtype /Image /Width 2 /Height 2 /BitsPerComponent 8 \
+                /ColorSpace /DeviceGray /StructParent 0";
+    let picture = "q 100 0 0 20 20 142 cm /X Do Q";
+    let drawn = format!("/XObject << /X {OWN} 0 R >>");
+    let (first, kids) = (OWN + 1, OWN + 2);
+    vec![
+        case(
+            "the text an element is",
+            tagged(
+                &page(&numbered, "", "/StructParents 0", &[]),
+                &[&format!("/S /P /ActualText {PDF_DOC} /K 0")],
+                &format!("0 [{} 0 R]", OWN + 1),
+            ),
+        ),
+        case(
+            "the description of an element, and what it is short for",
+            tagged(
+                &page(&numbered, "", "/StructParents 0", &[]),
+                &[&format!("/S /Figure /Alt {UTF_16} /E {UTF_8} /K [0]")],
+                &format!("0 [{} 0 R]", OWN + 1),
+            ),
+        ),
+        case(
+            "the description of what an element is in",
+            tagged(
+                &page(&numbered, "", "/StructParents 0", &[]),
+                &[
+                    &format!("/S /Sect /Alt {PDF_DOC} /K {} 0 R", OWN + 2),
+                    "/S /P /K << /Type /MCR /Pg 3 0 R /MCID 0 >>",
+                ],
+                &format!("0 [{} 0 R]", OWN + 2),
+            ),
+        ),
+        case(
+            "the text an element is that has what a form shows",
+            tagged(
+                &page("/X Do", &drawn, "", &[of_a_form("/StructParents 0", &numbered)]),
+                &[&format!(
+                    "/S /P /ActualText {UTF_16} \
+                     /K << /Type /MCR /Pg 3 0 R /Stm {OWN} 0 R /MCID 0 >>"
+                )],
+                &format!("0 [{} 0 R]", OWN + 2),
+            ),
+        ),
+        case(
+            "the description of a form that an element has whole",
+            tagged(
+                &page("/X Do", &drawn, "", &[of_a_form("/StructParent 0", SHOWN)]),
+                &[&format!(
+                    "/S /Figure /Alt {PDF_DOC} /K << /Type /OBJR /Pg 3 0 R /Obj {OWN} 0 R >>"
+                )],
+                &format!("0 {} 0 R", OWN + 2),
+            ),
+        ),
+        case(
+            "the description of an image that an element has whole",
+            tagged(
+                &page(picture, &drawn, "", &[raw_stream(grey, &[9; 4])]),
+                &[&format!(
+                    "/S /Figure /Alt {PDF_DOC} /K [<< /Type /OBJR /Pg 3 0 R /Obj {OWN} 0 R >>]"
+                )],
+                &format!("0 {} 0 R", OWN + 2),
+            ),
+        ),
+        case(
+            "the text of an element around another, which has some of its own yet",
+            tagged(
+                &page(
+                    "/Span << /MCID 0 >> BDC BT /F0 10 Tf 112 150 Td (Zo\\353 Quill, a bay) Tj ET EMC",
+                    "",
+                    "/StructParents 0",
+                    &[],
+                ),
+                &[
+                    &format!("/S /P /ActualText {PDF_DOC} /K [{} 0 R]", kids),
+                    "/S /Span /K 0 /Pg 3 0 R",
+                ],
+                &format!("0 [{} 0 R]", first + 1),
+            ),
+        ),
+    ]
+}
+
+/// `file`, a [`page`], with a structure tree of `elements`, each in the root or, as it says
+/// itself, in another. The first is the object after those that `file` has and the root, and
+/// `parents` is what the tree of the parents has (14.7.4.4).
+fn tagged(file: &[u8], elements: &[&str], parents: &str) -> Vec<u8> {
+    let mut objects = objects_of(file);
+    let root = objects.len() + 1;
+    let tree = format!(
+        "<< /Type /Catalog /Pages 2 0 R /MarkInfo << /Marked true >> /StructTreeRoot {root} 0 R >>"
+    );
+    objects[0] = tree.into_bytes();
+    let first = root + 1;
+    objects.push(
+        format!("<< /Type /StructTreeRoot /K [{first} 0 R] /ParentTree << /Nums [{parents}] >> >>")
+            .into_bytes(),
+    );
+    for (at, element) in elements.iter().enumerate() {
+        let above = if at == 0 { root } else { first };
+        let element = format!("<< /Type /StructElem /P {above} 0 R /Pg 3 0 R {element} >>");
+        objects.push(element.into_bytes());
+    }
+    raw_pdf(&objects)
+}
+
+/// Where `bytes` have `what` first.
+fn find(bytes: &[u8], what: &[u8]) -> Option<usize> {
+    bytes.windows(what.len()).position(|at| at == what)
+}
+
+/// The objects of `file`, a [`page`], as they are written.
+fn objects_of(file: &[u8]) -> Vec<Vec<u8>> {
     let mut objects = Vec::new();
     let mut rest = file;
     while let Some(at) = find(rest, b" 0 obj\n") {
@@ -320,6 +437,13 @@ fn replaced(file: &[u8], old: &str, new: &str) -> Vec<u8> {
         objects.push(from[..end].to_vec());
         rest = &from[end..];
     }
+    objects
+}
+
+/// `file` with `new` in the place of `old`, which it has once, and its cross-reference table
+/// for that.
+fn replaced(file: &[u8], old: &str, new: &str) -> Vec<u8> {
+    let mut objects = objects_of(file);
     let mut holds = objects.iter_mut();
     let holds = holds.find(|object| find(object, old.as_bytes()).is_some());
     let holds = holds.expect("an object has it");
@@ -462,6 +586,7 @@ fn leaves_no_residue(cases: Vec<Case>) {
 fn no_residue_anywhere() {
     leaves_no_residue(marked_content());
     leaves_no_residue(kept_beside());
+    leaves_no_residue(structure());
 }
 
 /// What no reader comes to goes with what the redaction takes out, however that is asked
@@ -679,4 +804,130 @@ fn what_stays_in_another_mode_is_said_yet() {
     let (document, report) = redacted("the invisible words", &file, &[AREA], &options);
     assert_eq!((report.glyphs, report.scrubbed.marks), (9, 1));
     assert_eq!(places(&document, &WORDS), BTreeSet::new());
+}
+
+/// The lines of [`a_tagged_page`] from the top down, [`LINE`] points apart, each with the
+/// elements it is in from the outermost on. The last is what the line itself is.
+const LINES: [(&str, &str); 16] = [
+    ("H1", "Abacus"),
+    ("P", "Bramble"),
+    ("H2", "Cormorant"),
+    ("P Span", "Dapple"),
+    ("H3", "Elbow"),
+    ("P", "Fjord"),
+    ("Table TR TH", "Gondola"),
+    ("Table TR TD", "Hammock"),
+    ("L LI LBody", "Igloo"),
+    ("L LI LBody", "Jackdaw"),
+    ("Figure", "Kettle"),
+    ("Sect H2", "Lantern"),
+    ("Sect P", "Marzipan"),
+    ("Sect Sect H3", "Nutmeg"),
+    ("Sect Sect P", "Otter"),
+    ("P", "Pebble"),
+];
+const LINE: f64 = 20.0;
+
+/// A page of one line of each kind of element that PDF/UA has rules for, and more than one
+/// where a rule is of what is around it: the headings go down one level at a time, the parts
+/// of the table and of the list are in it, and a figure has a description.
+fn a_tagged_page() -> Vec<u8> {
+    let mut builder = DocumentBuilder::new();
+    builder.add_base_font(b"F1", b"Helvetica");
+    builder.set_language("en");
+    let height = LINE * (LINES.len() + 2) as f64;
+    builder.add_page(200.0, height, |page| {
+        // What two lines are in that stand side by side is one element.
+        fn draws(page: &mut PageBuilder, lines: &[(Vec<&str>, &str, f64)], depth: usize) {
+            let mut rest = lines;
+            while let Some((around, text, y)) = rest.first() {
+                let Some(kind) = around.get(depth) else {
+                    page.text(b"F1", 10.0, 20.0, *y, text);
+                    rest = &rest[1..];
+                    continue;
+                };
+                // A row, a cell, an item and a line are one each.
+                let is_one = around.len() == depth + 1 || matches!(*kind, "TR" | "LI");
+                let of = |line: &&(Vec<&str>, &str, f64)| line.0.get(depth) == Some(kind);
+                let its = if is_one {
+                    1
+                } else {
+                    rest.iter().take_while(of).count()
+                };
+                let tag = Tag::new(kind.as_bytes());
+                let tag = match *kind {
+                    "Figure" => tag.alt(text),
+                    "P" | "Table" | "Sect" => tag.alt(text).title("Part"),
+                    "Span" => tag.actual_text(text),
+                    "TH" => tag.id(b"head").table(scoped()),
+                    "H2" => tag.expansion(text),
+                    _ => tag,
+                };
+                page.tagged_with(&tag, |page| draws(page, &rest[..its], depth + 1));
+                rest = &rest[its..];
+            }
+        }
+        let lines = LINES.iter().zip(1..).map(|((around, text), at)| {
+            let y = height - LINE * f64::from(at);
+            (around.split(' ').collect(), *text, y)
+        });
+        draws(page, &lines.collect::<Vec<(Vec<&str>, &str, f64)>>(), 0);
+    });
+    builder.finish()
+}
+
+fn scoped() -> TableAttributes {
+    let mut attributes = TableAttributes::default();
+    attributes.scope = Some(TableScope::Column);
+    attributes
+}
+
+/// **What is left of a tagged page is tagged as well as it was**: whichever of its lines go,
+/// PDF/UA finds nothing in it that it did not find before, every line that stays is in the
+/// element it was in, and nothing is in one that is there no more.
+#[test]
+fn a_tagged_page_passes_what_it_passed() {
+    let kinds = |document: &Document| {
+        let findings = document.validate_pdfua().findings.into_iter();
+        let kinds = findings.map(|finding| format!("{:?}", finding.kind));
+        kinds.collect::<BTreeSet<String>>()
+    };
+    let read = |document: &Document| {
+        let tree = document.structure().expect("a tree");
+        assert!(tree.warnings.is_empty(), "{:?}", tree.warnings);
+        let page = document.page(0).expect("the page");
+        tree.text_for_page(0, &page.text())
+    };
+    let file = a_tagged_page();
+    let before = authored("a tagged page", file.clone());
+    let all = LINES.map(|(_, text)| text);
+    assert_eq!(read(&before).plain_text().trim(), all.join("\n"));
+
+    let count = LINES.len();
+    let one = (0..count).map(|at| at..at + 1);
+    let two = (1..count).map(|at| at - 1..at + 1);
+    let from = (1..count).map(|at| at..count);
+    let to = (1..=count).map(|at| 0..at);
+    for gone in one.chain(two).chain(from).chain(to) {
+        let what = format!("without {:?}", &all[gone.clone()]);
+        let height = LINE * (count + 2) as f64;
+        let above = |line: usize| height - LINE * line as f64 - 5.0;
+        let area = [10.0, above(gone.end), 190.0, above(gone.start)];
+        let options = RedactionOptions::default();
+        let (after, report) = redacted(&what, &file, &[area], &options);
+        assert_eq!(
+            report.glyphs,
+            gone.clone().map(|line| all[line].len()).sum(),
+            "{what}"
+        );
+
+        let stays = (0..count).filter(|line| !gone.contains(line));
+        let stays: Vec<&str> = stays.map(|line| all[line]).collect();
+        let text = read(&after);
+        assert_eq!(text.plain_text().trim(), stays.join("\n"), "{what}");
+        assert_eq!((text.orphans, text.unmarked), (0, 0), "{what}");
+        let new: Vec<String> = kinds(&after).difference(&kinds(&before)).cloned().collect();
+        assert_eq!(new, [""; 0], "{what}");
+        assert_eq!(places(&after, &all[gone]), BTreeSet::new(), "{what}");
+    }
 }

@@ -578,24 +578,37 @@ impl DocumentEditor {
                 self.put_kids(r, &node.dict, node.kids);
             }
         }
-        if let Some(tree) = tree.get(self.intern(b"IDTree")).filter(|_| !ids.is_empty()) {
-            let keys = ids.iter().map(|id| TreeKey::Name(id)).collect();
-            let values = self.tree_values(tree, &keys);
-            let its = values.into_iter().filter(|(_, element)| {
-                let element = element.as_objref();
-                element.is_some_and(|element| removed.contains(&element.num))
-            });
-            let changes = its.map(|(key, _)| (key, None)).collect();
-            if let Some(tree) = self.change_tree(tree, &changes) {
-                self.put_entry(root, self.intern(b"IDTree"), tree);
-            }
-        }
+        self.forget_ids((root, &tree), &removed, ids);
         let parents = self.intern(b"ParentTree");
         let changed = tree
             .get(parents)
             .and_then(|parents| self.change_tree(parents, &elements.keys));
         if let Some(parent_tree) = changed {
             self.put_entry(root, parents, parent_tree);
+        }
+    }
+
+    /// Has the tree of the elements by their identifiers (14.7.2), one of `tree` whose root is
+    /// `root`, have none of `removed` under `ids`, which are theirs.
+    pub(super) fn forget_ids(
+        &mut self,
+        (root, tree): (ObjRef, &Dict),
+        removed: &HashSet<u32>,
+        ids: Vec<Vec<u8>>,
+    ) {
+        let key = self.intern(b"IDTree");
+        let Some(tree) = tree.get(key).filter(|_| !ids.is_empty()) else {
+            return;
+        };
+        let keys = ids.iter().map(|id| TreeKey::Name(id)).collect();
+        let values = self.tree_values(tree, &keys);
+        let its = values.into_iter().filter(|(_, element)| {
+            let element = element.as_objref();
+            element.is_some_and(|element| removed.contains(&element.num))
+        });
+        let changes = its.map(|(key, _)| (key, None)).collect();
+        if let Some(tree) = self.change_tree(tree, &changes) {
+            self.put_entry(root, key, tree);
         }
     }
 
@@ -672,7 +685,7 @@ impl DocumentEditor {
     }
 
     /// The kids of an element or of the root: what its `/K` is, or what that array has.
-    fn kids_of(&self, element: &Dict) -> Vec<Object> {
+    pub(super) fn kids_of(&self, element: &Dict) -> Vec<Object> {
         let Some(kids) = element.get(self.intern(b"K")) else {
             return Vec::new();
         };
@@ -683,7 +696,7 @@ impl DocumentEditor {
         }
     }
 
-    fn put_kids(&mut self, r: ObjRef, element: &Dict, kids: Vec<Object>) {
+    pub(super) fn put_kids(&mut self, r: ObjRef, element: &Dict, kids: Vec<Object>) {
         let key = self.intern(b"K");
         let mut element = without(element, key);
         if !kids.is_empty() {
@@ -693,7 +706,7 @@ impl DocumentEditor {
     }
 
     /// Whether the `/Type` of `dict` is `kind`.
-    fn is_of_type(&self, dict: &Dict, kind: &[u8]) -> bool {
+    pub(super) fn is_of_type(&self, dict: &Dict, kind: &[u8]) -> bool {
         let own = Resolve::resolve_key(self, dict, Name::TYPE).as_name();
         own == Some(self.intern(kind))
     }
@@ -708,11 +721,22 @@ impl DocumentEditor {
             (b"Form", Role::Form),
         ]
         .map(|(name, role)| (self.intern(name), role));
+        self.type_among(&roles, element, &standing)
+    }
+
+    /// What `types` has for the type of `element`, by its own name or by what `roles`, a
+    /// `/RoleMap`, makes of it; `None` where that is none of them.
+    pub(super) fn type_among<T: Copy>(
+        &self,
+        roles: &Object,
+        element: &Dict,
+        types: &[(Name, T)],
+    ) -> Option<T> {
         let kind = |key: Name, of: &Dict| Resolve::resolve_key(self, of, key).as_name();
         let mut name = kind(self.intern(b"S"), element)?;
         for _ in 0..MAX_ROLES {
-            if let Some((_, role)) = standing.iter().find(|(own, _)| *own == name) {
-                return Some(*role);
+            if let Some((_, one)) = types.iter().find(|(own, _)| *own == name) {
+                return Some(*one);
             }
             name = kind(name, roles.as_dict()?)?;
         }

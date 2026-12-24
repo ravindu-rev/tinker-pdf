@@ -3,11 +3,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
-use tinker_pdf_cos::{Dict, DocumentEditor, Name, ObjRef, Object, Resolve, StreamData};
+use tinker_pdf_cos::{Dict, DocumentEditor, DrawnItem, Name, ObjRef, Object, Resolve, StreamData};
 
 use super::cells::resolve_tiling_cell;
 use super::images::{Covered, Picture};
-use super::marked::{quieted, telling, Fate, Quieted};
+use super::marked::{quieted, telling, Fate, Quieted, Told};
 use super::residue::{has_private_data, shed_form, Residue};
 use super::shares::Shares;
 use super::walk::{Drawn, Placement, StreamCut, Walk, PAGE};
@@ -33,8 +33,8 @@ struct Outcome {
     cut: usize,
     /// Which of the things it draws are copies.
     copies: Vec<(usize, ObjRef)>,
-    /// Which of its marked-content sequences are to have lists that say no words.
-    quiet: Vec<usize>,
+    /// What is to be said of its marked content.
+    told: Told,
     /// Whether its dictionary has something of what it draws as that was.
     is_told_of: bool,
 }
@@ -47,6 +47,11 @@ pub(super) struct Fates {
 }
 
 impl Fates {
+    /// Whether anything went of what any of them draws.
+    fn have_lost(&self) -> bool {
+        self.of.iter().any(|fate| fate.lost)
+    }
+
     /// Of the placements of `walk`, those of the streams `joined` cut together.
     fn read(editor: &DocumentEditor, walk: &Walk, joined: &BTreeMap<usize, Joined>) -> Fates {
         let cut_of = |node: &Placement| match joined.get(&node.stream) {
@@ -150,6 +155,9 @@ pub(super) struct Settling<'a> {
     /// The image that is being written, as it was before any of it was; `None` where it is
     /// not read or cannot be.
     pub(super) picture: Option<(ObjRef, Option<Picture>)>,
+    /// What elements of the structure tree may have of the streams that stay the objects
+    /// they were and that something went of, and whether that was all of it.
+    pub(super) items: BTreeMap<DrawnItem, bool>,
 }
 
 impl Settling<'_> {
@@ -217,6 +225,9 @@ impl Settling<'_> {
 
         let joined = self.joined(&together, &kids);
         let fates = Fates::read(self.editor, walk, &joined);
+        if !self.leave().structure && fates.have_lost() {
+            self.shares.read_holders(self.editor);
+        }
         let mut targets = vec![Target::Original; walk.nodes.len()];
         for (&stream, joined) in &joined {
             for &node in &walk.streams[stream].nodes {
@@ -237,16 +248,16 @@ impl Settling<'_> {
         self.walk.frames[PAGE].options.leave
     }
 
-    /// Which sequences of `cut`, one of `entry` at the places `nodes`, are to have lists that
-    /// say no words.
-    fn telling(&self, cut: &StreamCut, nodes: &[usize], fates: &Fates) -> Vec<usize> {
+    /// What is to be said of the marked content of `cut`, one of `entry` at the places
+    /// `nodes`.
+    fn telling(&self, entry: &Drawn, cut: &StreamCut, nodes: &[usize], fates: &Fates) -> Told {
         let walk = self.walk;
         let is_whole = nodes.iter().all(|&node| !fates.of[node].lost);
         let first = nodes
             .first()
             .filter(|_| !is_whole && !self.leave().structure);
         let Some(&first) = first else {
-            return Vec::new();
+            return Told::default();
         };
         let of = |used: usize| {
             let mut fate = Fate::default();
@@ -260,12 +271,32 @@ impl Settling<'_> {
         };
         let marks = (&cut.data[..], &cut.marks);
         let resources = &walk.nodes[first].resources;
-        telling(
-            self.editor,
-            resources,
-            marks,
-            &cut.marks.fates(of, fates.is_paint_lost),
-        )
+        let is_held = |number| self.shares.holds((entry.reference.num, Some(number)));
+        let became = (
+            &cut.marks.fates(of, fates.is_paint_lost)[..],
+            &is_held as &dyn Fn(i64) -> bool,
+        );
+        telling(self.editor, resources, marks, became)
+    }
+
+    /// Has what elements may have of `entry`, which stays the object it was, be what is left
+    /// of it at the places `nodes`.
+    fn leaves(&mut self, entry: &Drawn, nodes: &[usize], told: &Told, fates: &Fates) {
+        let mut all = Fate::default();
+        for node in nodes {
+            all.join(fates.of[*node]);
+        }
+        let number = entry.reference.num;
+        let whole = all.lost.then_some((None, !all.stays));
+        let items = told
+            .items
+            .iter()
+            .map(|(item, is_gone)| (Some(*item), *is_gone));
+        self.items.extend(
+            items
+                .chain(whole)
+                .map(|(item, is_gone)| ((number, item), is_gone)),
+        );
     }
 
     /// Whether the dictionary of `entry` has something of what that draws as it was, of which
@@ -295,7 +326,9 @@ impl Settling<'_> {
                 Outcome {
                     cut: node.cut,
                     copies: copies.collect(),
-                    quiet: cut.map_or(Vec::new(), |cut| self.telling(cut, &[at], fates)),
+                    told: cut.map_or(Told::default(), |cut| {
+                        self.telling(entry, cut, &[at], fates)
+                    }),
                     is_told_of: self.is_told_of(entry, &[at], fates),
                 }
             })
@@ -303,7 +336,7 @@ impl Settling<'_> {
 
         let unchanged = |outcome: &Outcome| {
             let is_cut = entry.cuts.get(outcome.cut).is_some_and(StreamCut::removed);
-            let is_said = outcome.is_told_of || !outcome.quiet.is_empty();
+            let is_said = outcome.is_told_of || !outcome.told.is_nothing();
             !is_cut && !is_said && outcome.copies.is_empty()
         };
         // The outcome the stream's own object holds, or `None` when it is left as
@@ -358,7 +391,10 @@ impl Settling<'_> {
                 .filter_map(|(drawn, copy)| Some((cut.uses.get(*drawn)?, *copy)))
                 .collect();
             let resources = &walk.nodes[n].resources;
-            self.write(at, entry, cut, resources, (&renames, &outcome.quiet));
+            if at == entry.reference {
+                self.leaves(entry, &[n], &outcome.told, fates);
+            }
+            self.write(at, entry, cut, resources, (&renames, &outcome.told));
             self.report.count(&cut.taken);
         }
         if let Some(tiles) = self.tiles_cut(entry) {
@@ -518,14 +554,17 @@ impl Settling<'_> {
                     Some((named, *copies.get(&drawn.num)?))
                 })
                 .collect();
-            let quiet = self.telling(&cut, &entry.nodes, fates);
-            let is_said = !quiet.is_empty() || self.is_told_of(entry, &entry.nodes, fates);
+            let told = self.telling(entry, &cut, &entry.nodes, fates);
+            let is_said = !told.is_nothing() || self.is_told_of(entry, &entry.nodes, fates);
             if cut.removed() || !renames.is_empty() || is_said {
                 let at = match target {
-                    Target::Original => entry.reference,
+                    Target::Original => {
+                        self.leaves(entry, &entry.nodes, &told, fates);
+                        entry.reference
+                    }
                     Target::Copy(copy) => copy,
                 };
-                self.write(at, entry, &cut, resources, (&renames, &quiet));
+                self.write(at, entry, &cut, resources, (&renames, &told));
                 self.report.count(&cut.taken);
             }
             let placements = entry.nodes.len();
@@ -544,14 +583,16 @@ impl Settling<'_> {
     }
 
     /// Writes at `at` what `cut` leaves of `entry`, each name in `renames` naming a copy in
-    /// it, and the lists of the sequences `quiet` saying no words.
+    /// it, and its marked content saying what `told` has.
+    ///
+    /// No element has content of a copy, whose marked content keeps its numbers.
     fn write(
         &mut self,
         at: ObjRef,
         entry: &Drawn,
         cut: &StreamCut,
         resources: &Dict,
-        (renames, quiet): (&[Rename<'_>], &[usize]),
+        (renames, told): (&[Rename<'_>], &Told),
     ) {
         self.written.push(at);
         if entry.is_image {
@@ -565,8 +606,12 @@ impl Settling<'_> {
             self.report.scrubbed.private_data += gone;
         }
         let marks = (&cut.data[..], &cut.marks);
-        let lists = quieted(self.editor, resources, marks, quiet);
-        self.report.scrubbed.marks += quiet.len();
+        let mut told = told.clone();
+        if at != entry.reference {
+            told.emptied.clear();
+        }
+        let lists = quieted(self.editor, resources, marks, &told);
+        self.report.scrubbed.marks += told.quiet.len();
         let data = cut.data.clone();
         let (data, scope) = with_names(self.editor, data, resources, renames, lists);
         if let Some(scope) = scope {
@@ -767,7 +812,19 @@ pub(super) fn with_names(
         let table = Resolve::resolve_key(editor, &resources, key);
         let mut table = table.as_dict().cloned().unwrap_or_default();
         for (name, list) in lists {
-            table.insert(editor.intern(&name), Object::Dict(list));
+            let name = editor.intern(&name);
+            match list {
+                Some(list) => {
+                    table.insert(name, Object::Dict(list));
+                }
+                None => {
+                    table = table
+                        .iter()
+                        .filter(|(held, _)| *held != name)
+                        .cloned()
+                        .collect()
+                }
+            }
         }
         resources.insert(key, Object::Dict(table));
     }

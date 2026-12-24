@@ -35,6 +35,7 @@ mod boxes;
 mod collection;
 mod dests;
 mod docops;
+mod emptied;
 mod external;
 mod fields;
 mod files;
@@ -77,6 +78,8 @@ pub use actions::{Applied, Performed};
 pub use articles::ArticleError;
 pub use collection::PortfolioError;
 pub use docops::{byte_file_name, pdf_date, PageLabelError, PageLabelRange};
+#[doc(hidden)]
+pub use emptied::{DrawnItem, Holders};
 pub use external::InternaliseError;
 pub use files::{AttachError, Detached, EmbeddedFile};
 pub use flatten::{FlattenPolicy, FlattenUsage, Flattened, KeptAnnotation, WhyKept};

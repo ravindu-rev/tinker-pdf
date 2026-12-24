@@ -965,6 +965,11 @@ impl Walk {
         Some(node)
     }
 
+    /// The images that went whole, by the numbers of their objects.
+    pub(super) fn scrubbed(&self) -> impl Iterator<Item = u32> + '_ {
+        self.scrubbed.iter().copied()
+    }
+
     /// Whether the image `image` went whole.
     pub(super) fn has_scrubbed(&self, image: ObjRef) -> bool {
         self.scrubbed.contains(&image.num)

@@ -50,8 +50,10 @@ struct Sequence {
     at: Range<usize>,
     /// The sequence it is in.
     within: Option<usize>,
-    /// Whether it is a point, which nothing is drawn in.
+    /// Whether it is a point, which nothing is drawn in, and whether it is in no other
+    /// sequence, be that one without a list.
     is_point: bool,
+    is_outermost: bool,
     /// What became of what the stream draws in it itself.
     own: Fate,
 }
@@ -113,6 +115,7 @@ impl Sequences {
                     at: 0..0,
                     within: self.innermost(),
                     is_point,
+                    is_outermost: self.open.is_empty(),
                     own: Fate::default(),
                 });
                 self.is_new = true;
@@ -389,24 +392,87 @@ fn says(editor: &DocumentEditor, value: &Object) -> bool {
     }
 }
 
-/// Which of the sequences of `data` that lost something, as `fates` has it, have lists that
-/// say words.
+/// What is to be said of a stream that something went of.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Told {
+    /// The sequences whose lists are to say no words, in order.
+    pub(super) quiet: Vec<usize>,
+    /// Those that nothing is left in and that are content of an element, in order: they are
+    /// to be none of its any more.
+    pub(super) emptied: Vec<usize>,
+    /// The content of elements that something went of, by its number in the stream
+    /// (14.7.4.2), and whether that was all of it.
+    pub(super) items: BTreeMap<i64, bool>,
+}
+
+impl Told {
+    /// Whether the stream stays as it is.
+    pub(super) fn is_nothing(&self) -> bool {
+        self.quiet.is_empty() && self.emptied.is_empty()
+    }
+}
+
+/// What is to be said of the stream `data`, `fates` having what became of what is drawn in
+/// each of its sequences. `is_held` says whether an element has the content of a number.
 pub(super) fn telling(
     editor: &DocumentEditor,
     resources: &Dict,
     (data, sequences): (&[u8], &Sequences),
-    fates: &[Fate],
-) -> Vec<usize> {
+    (fates, is_held): (&[Fate], &dyn Fn(i64) -> bool),
+) -> Told {
+    let mut told = Told::default();
     if !fates.iter().any(|fate| fate.lost) {
-        return Vec::new();
+        return told;
     }
     let table = lists_of(editor, resources);
-    let lost = (0..fates.len()).filter(|at| fates[*at].lost);
-    lost.filter(|at| {
-        let written = data.get(sequences.place(*at)).unwrap_or_default();
-        quiet_of(editor, &table, written).is_some()
-    })
-    .collect()
+    let mut numbered: BTreeMap<i64, (Fate, Vec<usize>)> = BTreeMap::new();
+    for (at, (sequence, fate)) in sequences.all.iter().zip(fates).enumerate() {
+        let written = data.get(sequence.at.clone()).unwrap_or_default();
+        if fate.lost && quiet_of(editor, &table, written).is_some() {
+            told.quiet.push(at);
+        }
+        let number = operation(written).and_then(|(list, _)| number_of(editor, &table, &list));
+        if let Some(number) = number.filter(|_| !sequence.is_point) {
+            let (all, places) = numbered.entry(number).or_default();
+            all.join(*fate);
+            places.push(at);
+        }
+    }
+    for (number, (fate, places)) in numbered {
+        if fate.lost && is_held(number) {
+            told.items.insert(number, !fate.stays);
+            told.emptied.extend(places.iter().filter(|_| !fate.stays));
+        }
+    }
+    told.emptied.sort_unstable();
+    told
+}
+
+/// The `/MCID` of the property list that `operands` end with (14.7.4.2).
+fn number_of(editor: &DocumentEditor, table: &Dict, operands: &[Token]) -> Option<i64> {
+    let key = b"MCID";
+    match operands.last()? {
+        Token::Name(name) => {
+            let list = Resolve::resolve_key(editor, table, editor.intern(name));
+            Resolve::resolve_key(editor, list.as_dict()?, editor.intern(key)).as_int()
+        }
+        Token::DictClose => {
+            let mut rest = operands.get(opening(operands)? + 1..operands.len() - 1)?;
+            while let Some((name, after)) = rest.split_first() {
+                let (value, after) = after.split_at(value_length(after));
+                if matches!(name, Token::Name(name) if name == key) {
+                    let [Token::Number(number)] = value else {
+                        return None;
+                    };
+                    let is_whole = number.fract() == 0.0 && number.abs() < 1e15;
+                    return is_whole.then_some(*number as i64);
+                }
+                rest = after;
+            }
+            None
+        }
+        _ => None,
+    }
 }
 
 /// What of a stream is to be written anew for its lists to say no words, and what they are
@@ -415,28 +481,44 @@ pub(super) fn telling(
 pub(super) struct Quieted {
     /// The operations, each with what is to stand for it.
     pub(super) edits: Vec<(Range<usize>, Vec<u8>)>,
-    /// The lists, by their names in the resources.
-    pub(super) lists: Vec<(Vec<u8>, Dict)>,
+    /// The lists, by their names in the resources: none where the name is to stand for
+    /// nothing.
+    pub(super) lists: Vec<(Vec<u8>, Option<Dict>)>,
 }
 
-/// Has the lists of the sequences `which` of the stream `data`, in order, say no words.
+/// Has the stream `data` say what `told` has.
 ///
 /// A list that the stream names in another sequence too, which goes on saying what it says,
-/// is another by another name where it does not.
+/// is another by another name where it does not. A sequence that is no content of an element
+/// any more has no list: it is an artifact (14.8.2.2), as what is left in it is, which is
+/// blank.
 pub(super) fn quieted(
     editor: &DocumentEditor,
     resources: &Dict,
     (data, sequences): (&[u8], &Sequences),
-    which: &[usize],
+    told: &Told,
 ) -> Quieted {
     let mut quieted = Quieted::default();
-    if which.is_empty() {
+    if told.is_nothing() {
         return quieted;
     }
     let table = lists_of(editor, resources);
     let written = |at: usize| data.get(sequences.place(at)).unwrap_or_default();
+    let is_emptied = |at: usize| told.emptied.binary_search(&at).is_ok();
+    let mut unnamed: BTreeSet<Vec<u8>> = BTreeSet::new();
+    for sequence in told.emptied.iter().filter_map(|at| sequences.all.get(*at)) {
+        let written = data.get(sequence.at.clone()).unwrap_or_default();
+        unnamed.extend(name_in(written));
+        let tag = match sequence.is_outermost {
+            true => Some(Token::Name(b"Artifact".to_vec())),
+            false => tag_of(written),
+        };
+        let mut with = Vec::new();
+        write_operation(&mut with, tag.as_slice(), b"BMC");
+        quieted.edits.push((sequence.at.clone(), with));
+    }
     let mut named: BTreeMap<Vec<u8>, (Dict, Vec<usize>)> = BTreeMap::new();
-    for &at in which {
+    for &at in told.quiet.iter().filter(|at| !is_emptied(**at)) {
         match quiet_of(editor, &table, written(at)) {
             Some(Quiet::InPlace(with)) => quieted.edits.push((sequences.place(at), with)),
             Some(Quiet::Named(name, list)) => {
@@ -446,15 +528,21 @@ pub(super) fn quieted(
             None => {}
         }
     }
-    if named.is_empty() {
+    if named.is_empty() && unnamed.is_empty() {
         return quieted;
     }
-    let others = (0..sequences.all.len()).filter(|at| which.binary_search(at).is_err());
+    let others = (0..sequences.all.len()).filter(|at| told.quiet.binary_search(at).is_err());
+    let others = others.filter(|at| !is_emptied(*at));
     let kept: BTreeSet<Vec<u8>> = others.filter_map(|at| name_in(written(at))).collect();
+    for name in unnamed {
+        if !kept.contains(&name) && !named.contains_key(&name) {
+            quieted.lists.push((name, None));
+        }
+    }
     let mut given: BTreeSet<Vec<u8>> = BTreeSet::new();
     for (name, (list, places)) in named {
         if !kept.contains(&name) {
-            quieted.lists.push((name, list));
+            quieted.lists.push((name, Some(list)));
             continue;
         }
         let mut new = name;
@@ -468,9 +556,20 @@ pub(super) fn quieted(
                 .push((sequences.place(at), renamed(written(at), &new)));
         }
         given.insert(new.clone());
-        quieted.lists.push((new, list));
+        quieted.lists.push((new, Some(list)));
     }
     quieted
+}
+
+/// The tag of the operation `written`, which stands before its list.
+fn tag_of(written: &[u8]) -> Option<Token> {
+    let (mut operands, _) = operation(written)?;
+    let list = match operands.last()? {
+        Token::DictClose => opening(&operands)?,
+        _ => operands.len() - 1,
+    };
+    operands.truncate(list);
+    operands.pop().filter(|tag| matches!(tag, Token::Name(_)))
 }
 
 /// The name of the list of the operation `written`, where it names one.

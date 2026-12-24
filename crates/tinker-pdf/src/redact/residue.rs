@@ -10,8 +10,9 @@ use tinker_pdf_cos::{Dict, DocumentEditor, Name, Object, Resolve};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Residue {
     /// What the content that something went of is said to be, for whoever does not see it
-    /// (14.9): `/ActualText`, `/Alt` and `/E`, and whatever else says words in the property
-    /// lists of marked content (14.6.2), but the language.
+    /// (14.9): `/ActualText`, `/Alt` and `/E` of the elements of the structure tree, and
+    /// whatever says words in the property lists of marked content (14.6.2), but the
+    /// language. And the elements whose content all went.
     pub structure: bool,
     /// What other programs keep beside the content: the `/PieceInfo` of the page, of the
     /// document and of a form that something went of (14.5), the picture of the page that is
@@ -40,6 +41,8 @@ impl Residue {
 pub struct Scrubbed {
     /// How many property lists of marked content say no words any more.
     pub marks: usize,
+    /// How many elements of the structure tree say none, or went.
+    pub elements: usize,
     /// How many entries went that other programs keep their own data by, a thumbnail among
     /// them.
     pub private_data: usize,
@@ -48,6 +51,7 @@ pub struct Scrubbed {
 impl Scrubbed {
     pub(super) fn count(&mut self, other: &Scrubbed) {
         self.marks += other.marks;
+        self.elements += other.elements;
         self.private_data += other.private_data;
     }
 }
