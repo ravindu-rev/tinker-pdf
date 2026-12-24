@@ -127,7 +127,7 @@ mod assembly;
 mod furniture;
 mod saving;
 pub(crate) use assembly::{collate, impose, overlay, Assembly};
-pub(crate) use furniture::{bates, date, header_footer, read, watermark, Furniture};
+pub(crate) use furniture::{bates, color, date, header_footer, read, watermark, Furniture};
 pub(crate) use saving::{linearize, Saving};
 
 /// Where `encrypt` reads its 48 bytes of randomness when `--entropy` names

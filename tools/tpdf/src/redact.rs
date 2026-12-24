@@ -1,40 +1,51 @@
 //! `tpdf redact`: what stands under rectangles of a document's pages, taken out of the
-//! file.
+//! file, or marked for someone to look over before it is.
 //!
 //! A wrapper over the facade (ruling 11), [`redact::apply_with`] of each page with the
 //! rectangles that are on it. They come from `--area`, each on every page that is named,
-//! and from the file `--areas` names, each line with the pages of its own rectangle. What
+//! from the file `--areas` names, each line with the pages of its own rectangle, and from
+//! `--search`: what covers each place that says what is looked for, in the text of a page as
+//! [`Document::search`] finds it and in what the page's annotations draw. What
 //! becomes of each kind of thing under them is its own flag's to say, and each removes
 //! where the flag is not given. With `--invisible-text` that alone goes which nobody sees of
 //! the text, from the whole of a page where no rectangle is given, and nothing is marked.
-//! What the document says elsewhere of what went is scrubbed with it, whatever the flags are,
-//! but for the places that `--leave` names.
+//!
+//! `--mark` takes nothing out. It puts a mark over each of those places (12.5.6.23), which any
+//! viewer shows and `annots` lists and takes off again, and `--apply` does what the marks of a
+//! file ask for, whoever put them there: [`redact::apply_marks`] of each page.
 //!
 //! It saves as every writing command does (`writing`'s documentation), with
-//! [`WriteOptions::garbage_collect`]: a form that was cut in a copy may have no use left,
+//! [`WriteOptions::garbage_collect`] where anything is taken out: a form that was cut in a copy
+//! may have no use left,
 //! and what nothing draws any more would still say what was under the rectangle. The flags
 //! that recode the images of a file as it is saved are not among its own, since an image
 //! that stays is written with every sample as it was, and one that is blanked in part with
 //! every other.
 //!
-//! What could not be judged is named with the page it is on and the facade's reason.
+//! What could not be judged is named with the page it is on and the facade's reason, and where
+//! something was searched for, what still says it with where that is.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+use tinker_pdf::annotate;
 use tinker_pdf::page_ranges::PageRanges;
 use tinker_pdf::redact::{
     self, ImageMode, LineArtMode, RedactionOptions, RedactionReport, Residue, Scrubbed, TextMode,
 };
-use tinker_pdf::{Rect, WriteOptions};
-
-use crate::writing::{
-    check, needs_out, only_input, open_input, pages, plural, read, rewrite, save_to, takes_only,
-    within, write_pages,
+use tinker_pdf::{
+    Annotation, AnnotationPayload, Document, DocumentEditor, DocumentSearchOptions, HitPlace, Quad,
+    Rect, RenderPartError, SearchSources, WriteOptions,
 };
-use crate::{finite_numbers, page_list, Options};
+
+use crate::grep::{place, search_options};
+use crate::writing::{
+    check, color, needs_out, only_input, open_input, pages, plural, read, rewrite, save_to,
+    takes_only, within, write_pages,
+};
+use crate::{finite_numbers, open, page_list, Options, Reads};
 
 /// The flags `redact` takes.
-const FLAGS: [&str; 14] = [
+const FLAGS: [&str; 27] = [
     "--out",
     "--quiet",
     "--password",
@@ -43,17 +54,74 @@ const FLAGS: [&str; 14] = [
     "--pages",
     "--area",
     "--areas",
+    "--search",
+    "--case-sensitive",
+    "--whole-word",
+    "--ignore-diacritics",
+    "--keep-lines",
+    "--keep-paragraphs",
+    "--keep-hyphens",
     "--text",
     "--images",
     "--line-art",
     "--no-marks",
     "--invisible-text",
     "--leave",
+    "--mark",
+    "--fill",
+    "--overlay",
+    "--code",
+    "--repeat",
+    "--apply",
 ];
 
-/// Those that say what becomes of what can be seen, of which `--invisible-text` leaves all as
-/// it is.
-const OF_WHAT_IS_SEEN: [&str; 4] = ["--text", "--images", "--line-art", "--no-marks"];
+/// Flags, and those that say nothing beside each: `--invisible-text` leaves all that is seen
+/// as it is, `--mark` takes nothing out, and with `--apply` the marks say where and what for.
+const APART: [(&str, &[&str]); 4] = [
+    (
+        "--invisible-text",
+        &["--text", "--images", "--line-art", "--no-marks"],
+    ),
+    (
+        "--mark",
+        &[
+            "--text",
+            "--images",
+            "--line-art",
+            "--no-marks",
+            "--invisible-text",
+            "--leave",
+            "--apply",
+        ],
+    ),
+    (
+        "--apply",
+        &[
+            "--area",
+            "--areas",
+            "--search",
+            "--no-marks",
+            "--invisible-text",
+        ],
+    ),
+    ("--overlay", &["--code"]),
+];
+
+/// Flags, and those that only say how each is meant.
+const WITH: [(&str, &[&str]); 2] = [
+    (
+        "--search",
+        &[
+            "--case-sensitive",
+            "--whole-word",
+            "--ignore-diacritics",
+            "--keep-lines",
+            "--keep-paragraphs",
+            "--keep-hyphens",
+        ],
+    ),
+    ("--mark", &["--fill", "--overlay", "--code", "--repeat"]),
+];
 
 /// What `--invisible-text` asks of the facade.
 const INVISIBLE: RedactionOptions = RedactionOptions {
@@ -130,6 +198,10 @@ const SCRUBBED: [(Count, &str, &str); 11] = [
 /// What a rectangle is, where one that was given is none.
 const RECTANGLE: &str = "a rectangle `x0,y0,x1,y1` in points";
 
+/// How many of the places are named that still say what was searched for; the others are
+/// counted.
+const NAMED: usize = 4;
+
 /// The flags of `redact` that are its own, as they were given.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Redaction {
@@ -137,12 +209,55 @@ pub(crate) struct Redaction {
     areas: Vec<Rect>,
     /// `--areas FILE`.
     from: Option<String>,
+    /// `--search TEXT`, once for each.
+    needles: Vec<String>,
     /// `--text`, `--images`, `--line-art` and `--leave`.
     options: RedactionOptions,
     /// `--no-marks`.
     is_unmarked: bool,
     /// `--invisible-text`.
     is_of_invisible_text: bool,
+    /// `--mark`.
+    is_marking: bool,
+    /// `--apply`.
+    is_applying: bool,
+    /// `--fill RRGGBB`, what a region is painted with once its mark is applied.
+    fill: Option<[f64; 3]>,
+    /// `--overlay TEXT`, or each `--code CODE`: what stands on that.
+    words: Vec<String>,
+    /// `--repeat`: over and over, for as long as there is room.
+    is_repeated: bool,
+}
+
+/// What is asked for on one page.
+#[derive(Debug, Default)]
+struct Places {
+    /// The rectangles.
+    areas: Vec<Rect>,
+    /// What covers each thing that was searched for and found.
+    found: Vec<Vec<[f64; 8]>>,
+}
+
+impl Places {
+    /// What the facade takes out, with a black mark over each where `mark` says so.
+    fn redactions(&self, mark: bool) -> Vec<redact::Redaction> {
+        let of_areas = self.areas.iter();
+        let of_areas = of_areas.map(|area| redact::Redaction { area: *area, mark });
+        let of_found = self.found.iter();
+        let of_found = of_found.flat_map(|quads| redact::Redaction::over(quads, mark));
+        of_areas.chain(of_found).collect()
+    }
+
+    /// The marks of it that the facade puts on a page.
+    fn marks(&self) -> impl Iterator<Item = Annotation> + '_ {
+        let of_areas = self.areas.iter().map(|area| {
+            let (x0, x1) = (area.x0.min(area.x1), area.x0.max(area.x1));
+            let (y0, y1) = (area.y0.min(area.y1), area.y0.max(area.y1));
+            Annotation::redact_rect((x0, y0, x1, y1))
+        });
+        let of_found = self.found.iter().map(|quads| Annotation::redact(quads));
+        of_areas.chain(of_found)
+    }
 }
 
 impl Redaction {
@@ -158,6 +273,11 @@ impl Redaction {
                 .areas
                 .push(read(flag, &value()?, RECTANGLE, rectangle)?),
             "--areas" => self.from = Some(value()?),
+            "--search" => {
+                let text = |raw: &str| (!raw.trim().is_empty()).then(|| raw.to_string());
+                let needle = read(flag, &value()?, "a text to look for", text)?;
+                self.needles.push(needle);
+            }
             "--text" => {
                 let mode = |raw: &str| match raw {
                     "remove" => Some(TextMode::Remove),
@@ -194,35 +314,35 @@ impl Redaction {
                 self.options = RedactionOptions { leave, ..INVISIBLE };
             }
             "--leave" => self.options.leave = read(flag, &value()?, LIST, places)?,
+            "--mark" => self.is_marking = true,
+            "--fill" => self.fill = Some(read(flag, &value()?, "a colour `RRGGBB`", color)?),
+            "--overlay" => self.words = vec![value()?],
+            "--code" => self.words.push(value()?),
+            "--repeat" => self.is_repeated = true,
+            "--apply" => self.is_applying = true,
             _ => return Ok(false),
         }
         Ok(true)
     }
 
-    /// Whether neither flag gives a rectangle.
-    fn has_no_area(&self) -> bool {
-        self.areas.is_empty() && self.from.is_none()
+    /// Whether no flag says where.
+    fn has_no_place(&self) -> bool {
+        self.areas.is_empty() && self.from.is_none() && self.needles.is_empty()
     }
 
-    /// The rectangles on each page of a document of `count` pages, those of `--area` on the
-    /// pages that are `named`: all there is on each of those, where invisible text is asked
-    /// for and no rectangle is given.
+    /// The rectangles on each page of the document at `path`, which has `count` of them: those
+    /// of `--area` on the pages that are `named`, and those of a file on the pages of their own
+    /// lines.
     fn on_pages(
         &self,
         named: &[u32],
         count: u32,
         path: &str,
-    ) -> Result<BTreeMap<u32, Vec<redact::Redaction>>, String> {
-        let mut on_pages: BTreeMap<u32, Vec<redact::Redaction>> = BTreeMap::new();
-        if self.has_no_area() {
-            let everywhere = |page: &u32| (*page, vec![redact::Redaction::everywhere()]);
-            return Ok(named.iter().map(everywhere).collect());
-        }
+    ) -> Result<BTreeMap<u32, Places>, String> {
+        let mut on_pages: BTreeMap<u32, Places> = BTreeMap::new();
         let mut put = |pages: &[u32], area: Rect| {
-            let mark = !self.is_unmarked && !self.is_of_invisible_text;
             for page in pages {
-                let areas = on_pages.entry(*page).or_default();
-                areas.push(redact::Redaction { area, mark });
+                on_pages.entry(*page).or_default().areas.push(area);
             }
         };
         for area in &self.areas {
@@ -240,6 +360,118 @@ impl Redaction {
             }
         }
         Ok(on_pages)
+    }
+
+    /// `mark` with what is to stand over what it covers once it is applied.
+    fn overlaid(&self, mut mark: Annotation) -> Annotation {
+        let words: Vec<&str> = self.words.iter().map(String::as_str).collect();
+        mark.set_redaction_codes(&words);
+        if let AnnotationPayload::Redact {
+            interior_colour,
+            repeat,
+            ..
+        } = &mut mark.payload
+        {
+            *interior_colour = self.fill.map(Vec::from);
+            *repeat = self.is_repeated;
+        }
+        mark
+    }
+
+    /// Puts a mark over each of the `places`. Returns how many those are.
+    fn mark(
+        &self,
+        editor: &mut DocumentEditor,
+        path: &str,
+        places: &BTreeMap<u32, Places>,
+    ) -> Result<usize, String> {
+        let mut count = 0;
+        for (index, places) in places {
+            for mark in places.marks() {
+                annotate::add(editor, *index, &self.overlaid(mark))
+                    .map_err(|refused| format!("{path}: page {}: {refused}", index + 1))?;
+                count += 1;
+            }
+        }
+        Ok(count)
+    }
+
+    /// Takes out what is under the `places`, or what the marks cover that are on the pages
+    /// that are `named`, or the text of those that nobody sees.
+    fn take_out(
+        &self,
+        editor: &mut DocumentEditor,
+        path: &str,
+        (named, places): (&[u32], &BTreeMap<u32, Places>),
+    ) -> Result<Done, String> {
+        let is_everywhere = self.has_no_place() && !self.is_applying;
+        let of_pages: Vec<u32> = match self.is_applying || is_everywhere {
+            true => named.to_vec(),
+            false => places.keys().copied().collect(),
+        };
+        let mark = !self.is_unmarked && !self.is_of_invisible_text;
+        let mut done = Done::default();
+        for index in of_pages {
+            let areas = match places.get(&index) {
+                Some(places) => places.redactions(mark),
+                None => vec![redact::Redaction::everywhere()],
+            };
+            let report = match self.is_applying {
+                true => redact::apply_marks(editor, index, &self.options),
+                false => redact::apply_with(editor, index, &areas, &self.options),
+            };
+            let page = index + 1;
+            let report = report.ok_or_else(|| format!("{path}: page {page} could not be read"))?;
+            if !self.is_applying || report.applied > 0 {
+                done.pages += 1;
+            }
+            done.add(page, report);
+        }
+        Ok(done)
+    }
+}
+
+/// What the facade did, over all the pages it was asked for.
+#[derive(Default)]
+struct Done {
+    pages: usize,
+    report: RedactionReport,
+    /// What it could not judge, with the page.
+    unjudged: Vec<String>,
+}
+
+impl Done {
+    fn add(&mut self, page: u32, mut report: RedactionReport) {
+        let sum = &mut self.report;
+        sum.glyphs += report.glyphs;
+        sum.images += report.images;
+        sum.paths += report.paths;
+        sum.paths_left += report.paths_left;
+        sum.applied += report.applied;
+        for (count, ..) in SCRUBBED {
+            *count(&mut sum.scrubbed) += *count(&mut report.scrubbed);
+        }
+        let warnings = report.warnings.iter();
+        self.unjudged
+            .extend(warnings.map(|warning| format!("  page {page}: {warning}")));
+    }
+
+    /// What it did, as one says it.
+    fn said(self) -> Vec<String> {
+        let sum = self.report;
+        let left = match sum.paths_left {
+            0 => String::new(),
+            left => format!(", and {left} left that reach past the rectangles"),
+        };
+        let mut lines = vec![format!(
+            "  content: {}, {} and {} taken out{left}",
+            plural(sum.glyphs, "glyph", "glyphs"),
+            plural(sum.images, "image", "images"),
+            plural(sum.paths, "path", "paths"),
+        )];
+        lines.extend(said_of(sum.scrubbed));
+        lines.extend(self.unjudged);
+        lines
     }
 }
 
@@ -307,76 +539,192 @@ fn areas_of(path: &str) -> Result<Vec<(Option<PageRanges>, Rect)>, String> {
     lines.map(read).collect()
 }
 
-/// `tpdf redact <file.pdf> --out FILE [--area X0,Y0,X1,Y1]... [--areas FILE] [--page N |
-/// --pages LIST] [--text remove|none] [--images remove|blank|unless-invisible|none]
-/// [--line-art covered|touched|none] [--no-marks] [--leave LIST]`: what stands under each
+/// Where the pages that are `named` say `needle`, in their text or in what one of their
+/// annotations draws: what covers each place, with its page.
+fn found(
+    doc: &Document,
+    needle: &str,
+    search: &DocumentSearchOptions,
+    named: &[u32],
+) -> Vec<(u32, Vec<[f64; 8]>)> {
+    let corners = |quad: &Quad| {
+        let [ul, ur, ll, lr] = [quad.ul, quad.ur, quad.ll, quad.lr];
+        [ul.0, ul.1, ur.0, ur.1, ll.0, ll.1, lr.0, lr.1]
+    };
+    let mut places = Vec::new();
+    let is_named: BTreeSet<u32> = named.iter().copied().collect();
+    for hit in doc.search(needle, search) {
+        let HitPlace::Pages(on_pages) = hit.place else {
+            continue;
+        };
+        let on_pages = on_pages.iter().filter(|on| is_named.contains(&on.page));
+        places.extend(on_pages.map(|on| (on.page, on.quads.iter().map(corners).collect())));
+    }
+    for index in is_named {
+        let Some(page) = doc.page(index) else {
+            continue;
+        };
+        for at in 0.. {
+            match page.annotation_text(at) {
+                Ok(text) => {
+                    let quads = text.search_with(needle, &search.search);
+                    places.extend(quads.iter().map(|quad| (index, vec![corners(quad)])));
+                }
+                // The rest draw nothing.
+                Err(RenderPartError::AnnotationNotDrawn { .. }) => {}
+                Err(_) => break,
+            }
+        }
+    }
+    places
+}
+
+/// What the file at `out` still says of what was searched for, wherever that is.
+fn said_yet(
+    needles: &[String],
+    out: &str,
+    search: &DocumentSearchOptions,
+    is_metric: bool,
+) -> Result<Vec<String>, String> {
+    let (doc, _) = open(out, Reads::Whole, None, None, is_metric)?;
+    let everywhere = DocumentSearchOptions {
+        sources: SearchSources::ALL,
+        ..search.clone()
+    };
+    let mut lines = Vec::new();
+    for needle in needles {
+        let hits: Vec<String> = doc
+            .search(needle, &everywhere)
+            .map(|hit| place(&hit))
+            .collect();
+        let (some, others) = hits.split_at(hits.len().min(NAMED));
+        let others = match others.len() {
+            0 => String::new(),
+            others => format!(" and {} more", plural(others, "place", "places")),
+        };
+        if !some.is_empty() {
+            let some = some.join(", ");
+            lines.push(format!("  `{needle}` is said yet: {some}{others}"));
+        }
+    }
+    Ok(lines)
+}
+
+/// Refuses a flag that says nothing beside the others that are given.
+fn go_together(options: &Options) -> Result<(), String> {
+    let is_given = |flag: &str| options.given.iter().any(|given| given == flag);
+    for (one, others) in APART {
+        let mut others = others.iter();
+        if let Some(other) = others.find(|other| is_given(one) && is_given(other)) {
+            return Err(format!("redact {one} takes no {other}"));
+        }
+    }
+    for (one, others) in WITH {
+        let mut others = others.iter();
+        if let Some(other) = others.find(|other| !is_given(one) && is_given(other)) {
+            return Err(format!("{other} is for {one}"));
+        }
+    }
+    let asked = &options.redaction;
+    if asked.is_repeated && asked.words.is_empty() {
+        return Err("--repeat is for --overlay and --code".to_string());
+    }
+    if asked.has_no_place() && !asked.is_of_invisible_text && !asked.is_applying {
+        return Err(
+            "redact needs --area X0,Y0,X1,Y1, --areas FILE or --search TEXT, or --apply".into(),
+        );
+    }
+    Ok(())
+}
+
+/// `tpdf redact <file.pdf> --out FILE [--area X0,Y0,X1,Y1]... [--areas FILE]
+/// [--search TEXT]... [--page N | --pages LIST] [--text remove|none]
+/// [--images remove|blank|unless-invisible|none] [--line-art covered|touched|none]
+/// [--no-marks] [--leave LIST]`: what stands under each
 /// rectangle taken out of the file, with what is said of it elsewhere, and a black mark over it.
 /// With `[--invisible-text]` in place of the flags from `--text` to `--no-marks`, the text that
 /// is there and is not seen, of the whole page where there is no rectangle.
+///
+/// With `--mark [--fill RRGGBB] [--overlay TEXT | --code CODE...] [--repeat]` in place of all
+/// of those, a mark over each rectangle and nothing taken out, and with `--apply` in place of
+/// the rectangles, what the marks of the pages ask for.
 pub(crate) fn redact(options: &Options) -> Result<Vec<String>, String> {
     const COMMAND: &str = "redact";
     takes_only(options, COMMAND, &FLAGS)?;
+    go_together(options)?;
     let asked = &options.redaction;
-    let is_given = |flag: &&&str| options.given.iter().any(|given| given == **flag);
-    match OF_WHAT_IS_SEEN.iter().find(is_given) {
-        Some(flag) if asked.is_of_invisible_text => {
-            return Err(format!("redact --invisible-text takes no {flag}"));
-        }
-        _ => {}
-    }
-    if asked.has_no_area() && !asked.is_of_invisible_text {
-        return Err("redact needs --area X0,Y0,X1,Y1 or --areas FILE".to_string());
-    }
     let out = needs_out(options, COMMAND, "FILE")?;
     let path = only_input(options, COMMAND)?;
     let doc = open_input(path, options)?;
     let count = doc.page_count();
     let named = write_pages(options, count, path)?;
-    let on_pages = asked.on_pages(&named, count, path)?;
+    let mut places = asked.on_pages(&named, count, path)?;
+    let search = DocumentSearchOptions {
+        sources: SearchSources::PAGES,
+        ..search_options(options)
+    };
+    let mut unfound = Vec::new();
+    for needle in &asked.needles {
+        let found = found(&doc, needle, &search, &named);
+        if found.is_empty() {
+            unfound.push(format!("  `{needle}` is on none of the pages asked for"));
+        }
+        for (page, quads) in found {
+            places.entry(page).or_default().found.push(quads);
+        }
+    }
     let mut editor = doc.editor();
     let write = WriteOptions {
-        garbage_collect: true,
+        // What is only marked is all there yet.
+        garbage_collect: !asked.is_marking,
         ..rewrite()
     };
     let inputs = [(path, doc.is_encrypted())];
-    check(&editor, &write, &inputs, "redacting it")?;
+    let doing = match asked.is_marking {
+        true => "marking it",
+        false => "redacting it",
+    };
+    check(&editor, &write, &inputs, doing)?;
 
-    let mut done = RedactionReport::default();
-    let mut unjudged = Vec::new();
-    for (index, areas) in &on_pages {
-        let report = redact::apply_with(&mut editor, *index, areas, &asked.options);
-        let page = index + 1;
-        let mut report = report.ok_or_else(|| format!("{path}: page {page} could not be read"))?;
-        done.glyphs += report.glyphs;
-        done.images += report.images;
-        done.paths += report.paths;
-        done.paths_left += report.paths_left;
-        for (count, ..) in SCRUBBED {
-            *count(&mut done.scrubbed) += *count(&mut report.scrubbed);
-        }
-        let warnings = report.warnings.iter();
-        unjudged.extend(warnings.map(|warning| format!("  page {page}: {warning}")));
-    }
-    let of = match asked.has_no_area() {
-        true => "the invisible text".to_string(),
-        false => plural(on_pages.values().map(Vec::len).sum(), "area", "areas"),
-    };
-    let left = match done.paths_left {
-        0 => String::new(),
-        left => format!(", and {left} left that reach past the rectangles"),
-    };
-    let mut lines = vec![
-        format!("  {path}: {of} redacted on {}", pages(on_pages.len())),
-        format!(
-            "  content: {}, {} and {} taken out{left}",
-            plural(done.glyphs, "glyph", "glyphs"),
-            plural(done.images, "image", "images"),
-            plural(done.paths, "path", "paths"),
+    let areas = places.values().map(|on_page| on_page.areas.len()).sum();
+    let hits = places.values().map(|on_page| on_page.found.len()).sum();
+    let of = match (areas, hits) {
+        _ if asked.has_no_place() => "the invisible text".to_string(),
+        (0, hits) if !asked.needles.is_empty() => plural(hits, "hit", "hits"),
+        (areas, 0) => plural(areas, "area", "areas"),
+        (areas, hits) => format!(
+            "{} and {}",
+            plural(areas, "area", "areas"),
+            plural(hits, "hit", "hits")
         ),
-    ];
-    lines.extend(said_of(done.scrubbed));
-    lines.extend(unjudged);
+    };
+    let mut lines = Vec::new();
+    if asked.is_marking {
+        asked.mark(&mut editor, path, &places)?;
+        lines.push(format!("  {path}: {of} marked on {}", pages(places.len())));
+        lines.append(&mut unfound);
+    } else {
+        let done = asked.take_out(&mut editor, path, (&named, &places))?;
+        let on = pages(done.pages);
+        lines.push(match asked.is_applying {
+            true => {
+                let marks = plural(done.report.applied, "mark", "marks");
+                format!("  {path}: {marks} applied on {on}")
+            }
+            false => format!("  {path}: {of} redacted on {on}"),
+        });
+        lines.append(&mut unfound);
+        lines.extend(done.said());
+    }
     lines.extend(save_to(options, &mut editor, out, write)?);
+    if !asked.is_marking && !asked.needles.is_empty() {
+        lines.extend(said_yet(
+            &asked.needles,
+            out,
+            &search,
+            options.metric_matching,
+        )?);
+    }
     Ok(lines)
 }
 
@@ -385,10 +733,9 @@ mod tests {
     use super::*;
     use crate::writing::tests::{fixture, held, objects, reopen, scratch, write};
     use crate::written_support::authored;
-    use std::collections::BTreeSet;
     use std::path::Path;
     use tinker_pdf::write::{save, SaveOptions};
-    use tinker_pdf::{Document, DocumentBuilder, DocumentEditor, ImageData, Object};
+    use tinker_pdf::{DocumentBuilder, ImageData, Object, OutlineEntry};
 
     /// The options of `redact` given `args`.
     fn parse(args: &[&str]) -> Result<Options, String> {
@@ -748,7 +1095,60 @@ mod tests {
         for (args, why) in [
             (
                 &[source.as_str(), "--out", &out][..],
-                "redact needs --area X0,Y0,X1,Y1 or --areas FILE".to_string(),
+                "redact needs --area X0,Y0,X1,Y1, --areas FILE or --search TEXT, or --apply"
+                    .to_string(),
+            ),
+            (
+                &[&source, "--out", &out, "--search", " "],
+                "`--search  ` is not a text to look for".to_string(),
+            ),
+            (
+                &[&source, "--out", &out, area[0], area[1], "--whole-word"],
+                "--whole-word is for --search".to_string(),
+            ),
+            (
+                &[&source, "--out", &out, area[0], area[1], "--fill", "ffffff"],
+                "--fill is for --mark".to_string(),
+            ),
+            (
+                &[&source, "--out", &out, "--mark"],
+                "redact needs --area X0,Y0,X1,Y1, --areas FILE or --search TEXT, or --apply"
+                    .to_string(),
+            ),
+            (
+                &[&source, "--out", &out, "--mark", "--fill", "red"],
+                "`--fill red` is not a colour `RRGGBB`".to_string(),
+            ),
+            (
+                &[
+                    &source, "--out", &out, "--mark", area[0], area[1], "--repeat",
+                ],
+                "--repeat is for --overlay and --code".to_string(),
+            ),
+            (
+                &[
+                    &source,
+                    "--out",
+                    &out,
+                    "--mark",
+                    "--overlay",
+                    "x",
+                    "--code",
+                    "y",
+                ],
+                "redact --overlay takes no --code".to_string(),
+            ),
+            (
+                &[&source, "--out", &out, "--mark", "--leave", "all"],
+                "redact --mark takes no --leave".to_string(),
+            ),
+            (
+                &[&source, "--out", &out, "--mark", "--apply"],
+                "redact --mark takes no --apply".to_string(),
+            ),
+            (
+                &[&source, "--out", &out, "--apply", area[0], area[1]],
+                "redact --apply takes no --area".to_string(),
             ),
             (
                 &[&source, area[0], area[1]],
@@ -1040,5 +1440,202 @@ mod tests {
             }
         }
         assert!(scrubbed > 1, "some say things elsewhere: {scrubbed}");
+    }
+
+    /// What each of the `needles` is at in the text of the pages of `doc`, as the facade's
+    /// search has it, with the page.
+    fn hits(doc: &Document, needles: &[&str]) -> Vec<(u32, Vec<[f64; 8]>)> {
+        let options = DocumentSearchOptions {
+            sources: SearchSources::PAGES,
+            ..DocumentSearchOptions::default()
+        };
+        let mut hits = Vec::new();
+        for hit in needles
+            .iter()
+            .flat_map(|needle| doc.search(needle, &options))
+        {
+            let HitPlace::Pages(pages) = hit.place else {
+                panic!("only pages were searched");
+            };
+            for on in pages {
+                let quads = on.quads.iter().map(|quad| {
+                    let [ul, ur, ll, lr] = [quad.ul, quad.ur, quad.ll, quad.lr];
+                    [ul.0, ul.1, ur.0, ur.1, ll.0, ll.1, lr.0, lr.1]
+                });
+                hits.push((on.page, quads.collect()));
+            }
+        }
+        hits
+    }
+
+    /// **`redact` searches, marks and applies as the facade does**, byte for byte over every
+    /// fixture: what a search finds taken out at once, or marked with a rectangle beside it,
+    /// and then what the marks ask for done.
+    #[test]
+    fn redact_searches_marks_and_applies_as_the_facade_does() {
+        const NEEDLES: [&str; 3] = ["FIXTURE", "river", "second"];
+        let dir = scratch("redact-marks");
+        let (marked, out) = (format!("{dir}/marked.pdf"), format!("{dir}/out.pdf"));
+        let searched = NEEDLES.map(|needle| ["--search", needle]).concat();
+        let written = |path: &str| std::fs::read(path).expect("the output");
+        for source in sources(&dir) {
+            let before = reopen(&source, None);
+            let hits = hits(&before, &NEEDLES);
+            assert!(!hits.is_empty(), "{source}");
+            let on_page = |index: u32| hits.iter().filter(move |(page, _)| *page == index);
+            let of_pages: BTreeSet<u32> = hits.iter().map(|(page, _)| *page).collect();
+
+            let args = [&[&source, "--out", &out][..], &searched].concat();
+            let lines = run(&args).expect("it is redacted");
+            let on = pages(of_pages.len());
+            let found = plural(hits.len(), "hit", "hits");
+            assert_eq!(lines[0], format!("  {source}: {found} redacted on {on}"));
+            let mut editor = before.editor();
+            let mut glyphs = 0;
+            for index in &of_pages {
+                let quads = on_page(*index).map(|(_, quads)| quads);
+                let areas = quads.flat_map(|quads| redact::Redaction::over(quads, true));
+                let areas: Vec<redact::Redaction> = areas.collect();
+                let options = RedactionOptions::default();
+                let done = redact::apply_with(&mut editor, *index, &areas, &options);
+                glyphs += done.expect("the page is there").glyphs;
+            }
+            assert!(written(&out) == saved(&mut editor), "{source}");
+            held("what was searched for", (&source, None), &out, None);
+            let after = reopen(&out, None);
+            for needle in NEEDLES {
+                let mut left = after.search(needle, &DocumentSearchOptions::default());
+                assert_eq!(left.next(), None, "{source}: {needle}");
+            }
+
+            let look = [
+                "--fill", "ffcc00", "--code", "(b)(6)", "--code", "own", "--repeat",
+            ];
+            let place = ["--area", "160,95,60,85"];
+            let args = [
+                &[&source, "--out", &marked, "--mark"][..],
+                &searched,
+                &place,
+                &look,
+            ];
+            let lines = run(&args.concat()).expect("it is marked");
+            let count = before.page_count() as usize;
+            let areas = plural(count, "area", "areas");
+            let on = pages(count);
+            assert_eq!(
+                lines[0],
+                format!("  {source}: {areas} and {found} marked on {on}")
+            );
+            let mut editor = before.editor();
+            for index in 0..before.page_count() {
+                let area = Annotation::redact_rect((60.0, 85.0, 160.0, 95.0));
+                let found = on_page(index).map(|(_, quads)| Annotation::redact(quads));
+                for mut mark in std::iter::once(area).chain(found) {
+                    mark.set_redaction_codes(&["(b)(6)", "own"]);
+                    if let AnnotationPayload::Redact {
+                        interior_colour,
+                        repeat,
+                        ..
+                    } = &mut mark.payload
+                    {
+                        *interior_colour = Some(vec![1.0, 0.8, 0.0]);
+                        *repeat = true;
+                    }
+                    annotate::add(&mut editor, index, &mark).expect("a mark");
+                }
+            }
+            let options = SaveOptions {
+                write: rewrite(),
+                ..SaveOptions::default()
+            };
+            assert!(
+                written(&marked) == save(&mut editor, &options).bytes,
+                "{source}"
+            );
+            held("a marked file", (&source, None), &marked, None);
+            let with_marks = reopen(&marked, None);
+            for index in 0..before.page_count() {
+                let text = |doc: &Document| doc.page(index).expect("a page").text().plain_text();
+                assert_eq!(text(&with_marks), text(&before), "{source}: nothing went");
+            }
+
+            let lines = run(&[&marked, "--out", &out, "--apply"]).expect("they are applied");
+            let marks = plural(count + hits.len(), "mark", "marks");
+            assert_eq!(lines[0], format!("  {marked}: {marks} applied on {on}"));
+            let mut editor = with_marks.editor();
+            let mut taken = 0;
+            for index in 0..before.page_count() {
+                let options = RedactionOptions::default();
+                let done = redact::apply_marks(&mut editor, index, &options);
+                taken += done.expect("the page is there").glyphs;
+            }
+            assert!(taken >= glyphs, "{source}: {taken} of {glyphs}");
+            assert!(written(&out) == saved(&mut editor), "{source}");
+            held("an applied file", (&marked, None), &out, None);
+            let after = reopen(&out, None);
+            for index in 0..after.page_count() {
+                let text = after.page(index).expect("a page").text().plain_text();
+                assert!(text.contains("(b)(6), own"), "{source}: {text:?}");
+                assert!(
+                    redact::marks(&after.editor(), index) == Some(Vec::new()),
+                    "{source}"
+                );
+            }
+        }
+    }
+
+    /// What is searched for is found as `grep` finds it, on the pages that are named, and in
+    /// what an annotation draws as well; what is on none of them is said, and what still says
+    /// it, wherever that is.
+    #[test]
+    fn what_a_search_finds_and_what_says_it_yet_is_said() {
+        let dir = scratch("redact-search");
+        let mut builder = DocumentBuilder::new();
+        builder.add_base_font(b"F0", b"Helvetica");
+        for line in ["Zoe Quill and quillwort", "Of Quill"] {
+            builder.add_page(200.0, 200.0, |page| {
+                page.text(b"F0", 12.0, 20.0, 150.0, line)
+            });
+        }
+        let mut editor = Document::open(builder.finish()).expect("it opens").editor();
+        let within = (20.0, 20.0, 180.0, 60.0);
+        let note = Annotation::free_text(within, "Ask Quill", "/Helv 9 Tf 0 g");
+        annotate::add(&mut editor, 0, &note).expect("a note");
+        assert!(editor.set_outline(&[OutlineEntry {
+            title: "On Quill".to_string(),
+            ..OutlineEntry::default()
+        }]));
+        let source = write(&dir, "said.pdf", &saved(&mut editor));
+        let out = format!("{dir}/out.pdf");
+        let search = |flags: &[&str]| {
+            let args = [&[&source, "--out", &out, "--search"][..], flags].concat();
+            run(&args).expect("it is redacted")
+        };
+        let text = |index: u32| {
+            let page = reopen(&out, None).page(index).expect("a page");
+            page.text().plain_text().trim().to_string()
+        };
+
+        let lines = search(&["quill", "--search", "nobody"]);
+        assert_eq!(
+            lines[..3],
+            [
+                format!("  {source}: 4 hits redacted on 2 pages"),
+                "  `nobody` is on none of the pages asked for".to_string(),
+                "  content: 20 glyphs, 0 images and 0 paths taken out".to_string(),
+            ]
+        );
+        assert_eq!([text(0), text(1)], ["Zoe  and wort", "Of"]);
+        let yet = |lines: &[String]| lines.iter().any(|line| line.contains(" is said yet"));
+        assert!(!yet(&lines), "{lines:?}");
+        assert!(!strings(&out)
+            .iter()
+            .any(|said| said.to_lowercase().contains("quill")));
+
+        let lines = search(&["Quill", "--page", "1", "--case-sensitive", "--whole-word"]);
+        assert_eq!(lines[0], format!("  {source}: 2 hits redacted on 1 page"));
+        assert_eq!([text(0), text(1)], ["Zoe  and quillwort", "Of Quill"]);
+        let yet = "  `Quill` is said yet: page 2, outline On Quill";
+        assert_eq!(lines.last().map(String::as_str), Some(yet));
     }
 }

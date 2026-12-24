@@ -77,7 +77,7 @@ pub(crate) fn sources(raw: &str) -> Result<SearchSources, String> {
 }
 
 /// The document search the flags ask for.
-fn search_options(options: &Options) -> DocumentSearchOptions {
+pub(crate) fn search_options(options: &Options) -> DocumentSearchOptions {
     DocumentSearchOptions {
         search: SearchOptions {
             case_sensitive: options.case_sensitive,
@@ -152,7 +152,7 @@ pub(crate) fn line(file: &str, hit: &SearchHit) -> String {
 }
 
 /// Where a hit is, as a line names it: its attachments, then its source.
-fn place(hit: &SearchHit) -> String {
+pub(crate) fn place(hit: &SearchHit) -> String {
     let mut out = String::new();
     for name in &hit.attachment_path {
         out.push_str(&format!("attached {name} > "));

@@ -824,7 +824,7 @@ fn when(raw: &str) -> Option<Occasion> {
 }
 
 /// Six hexadecimal digits, two each for red, green and blue.
-fn color(raw: &str) -> Option<[f64; 3]> {
+pub(crate) fn color(raw: &str) -> Option<[f64; 3]> {
     if raw.len() != 6 || !raw.bytes().all(|digit| digit.is_ascii_hexdigit()) {
         return None;
     }

@@ -208,12 +208,22 @@ takes the image flags too):
   tpdf optimise <file.pdf> --preset screen|ebook|print|prepress --out FILE
                            [--within P] [--drop-standard-14]
   tpdf redact   <file.pdf> --out FILE [--area X0,Y0,X1,Y1]... [--areas FILE]
-                           [--page N | --pages LIST] [--text remove|none]
+                           [--search TEXT]... [--page N | --pages LIST]
+                           [--text remove|none]
                            [--images remove|blank|unless-invisible|none]
                            [--line-art covered|touched|none] [--no-marks]
                            [--leave LIST]
   tpdf redact   <file.pdf> --out FILE --invisible-text [--page N | --pages LIST]
-                           [--area X0,Y0,X1,Y1]... [--areas FILE] [--leave LIST]
+                           [--area X0,Y0,X1,Y1]... [--areas FILE]
+                           [--search TEXT]... [--leave LIST]
+  tpdf redact   <file.pdf> --out FILE --mark [--area X0,Y0,X1,Y1]... [--areas FILE]
+                           [--search TEXT]... [--page N | --pages LIST]
+                           [--fill RRGGBB] [--overlay TEXT | --code CODE...]
+                           [--repeat]
+  tpdf redact   <file.pdf> --out FILE --apply [--page N | --pages LIST]
+                           [--text remove|none]
+                           [--images remove|blank|unless-invisible|none]
+                           [--line-art covered|touched|none] [--leave LIST]
   tpdf annots remove <file.pdf> --out FILE [--page N | --pages LIST]
                            [--number LIST] [--subtype LIST] [--all]
   tpdf annots flatten <file.pdf> --out FILE [--page N | --pages LIST]
@@ -740,6 +750,10 @@ redact options:
   --areas FILE more of them, one on a line: the pages it is on, as --pages has them,
                and then the rectangle, `2,5-7 72,500,300,520`; one alone is on the
                pages those of --area are on. What follows a # is a comment
+  --search TEXT
+               each place that says TEXT, in the text of those pages or in what an
+               annotation on them draws, as grep finds it by the same flags
+               (--whole-word and the others); given once for each
   --text remove|none
                what becomes of the text under them: every glyph goes that one of
                them covers any of (default), or none does, and the words are still
@@ -765,6 +779,19 @@ redact options:
                note says), `field-values`, `outline` (its titles), `destinations`
                (their names), `attachments`, `metadata` and `other-text` (scripts,
                addresses, the names of pages and of layers), or `all`
+  --mark       puts a mark over each place and takes nothing out, so that someone can
+               look it over, change it or take it off again before --apply
+  --fill RRGGBB
+               with --mark, the colour that is there once the mark is applied, two
+               hexadecimal digits each for red, green and blue. Without it the page
+               is left bare there
+  --overlay TEXT
+               with --mark, the words that stand there then
+  --code CODE  with --mark, the code of the reason for it, `(b)(6)` say, in the
+               place of those words; given once for each
+  --repeat     with --mark, the words over and over, for as long as there is room
+  --apply      does what the marks of the pages ask for, whoever put them there, and
+               takes the marks off
 
 impose options:
   --n-up N     that many pages on each side of the paper, as large as fits: as
@@ -1123,14 +1150,17 @@ the same thing. It prints how large the file was and is, and what each pass did.
 only out of sight: the text, the images and the paths, in the page's own content and
 in what it draws, and it draws a black mark over each rectangle. An image that one
 touches goes whole, or as `--images` says. It takes the areas from its flags, from a
-file, or from both, and prints how much went, how many paths stay that reach past the
-rectangles, and with the page and the reason what it could not judge. What the
+file and from a search for words, and prints how much went, how many paths stay that
+reach past them, and with the page and the reason what it could not judge. What the
 document says elsewhere of what went goes as well, unless `--leave` names the place:
 the notes and links under a rectangle, what a note or a field says, the title of a
 section, a file that is attached and has the words, and it prints how much of each
 did. It recodes no image as it saves, so the flags for that are not among its own.
 With `--invisible-text` it takes out the words that a page has and nobody sees, and
-the page looks as it did.
+the page looks as it did. Where it searched it says what still has the words, on
+another page or in the title of a section, say, and where. With `--mark` it takes out
+nothing and puts a mark over each place, which `annots list` lists and `annots remove`
+takes off; `--apply` then does what the marks of a file ask for.
 
 `collate` puts the two sides of a stack of sheets together that a scanner read
 one side at a time: every front, and after them every back, in one file, or the

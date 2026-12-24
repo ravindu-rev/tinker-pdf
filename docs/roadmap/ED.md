@@ -165,18 +165,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-36c.1 | build | Flatten to image: the redacted page rendered at a stated resolution and its content replaced by that one image. | `crates/tinker-pdf/src/redact.rs`, `crates/tinker-pdf/tests/redact_flatten.rs` (new), `docs/features/editing.md` | `redact_flatten.rs` (new) `a_flattened_page_is_one_image_and_no_text`: the page carries one image and no text or path, and renders equal to the redacted render at that resolution. | — |
 | ED-36c.2 | build | `tpdf redact --flatten` and a fingerprint of one flattened page. | `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/determinism.rs` | `tpdf redact --flatten` runs over `testdata/` fixtures to the facade's output; the fingerprint holds on every K-07 target. | ED-36c.1, ED-36b, K-07 |
 
-## ED-36d — Mark, review, apply
-
-**Mark, review, apply**: `/Redact` annotations created, listed and applied, with overlay text, codes, `/Repeat`, fill and cross-out
-
-**Exit criterion.** marks round-trip; application equals direct application with the same rectangles plus the overlay; `tpdf redact` by area and by search, marking and applying runs it on `testdata/` fixtures
-
-**Doc:** — · **Depends on:** AN-06
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-36d.3 | build | `tpdf redact` by area and by search, marking (writing `/Redact` annotations) and applying. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | CLI tests mark by area and by search, then apply, over `testdata/` fixtures to the facade's output. | ED-36d.2, ED-36b |
-
 ## ED-38 — Streaming write
 
 **Streaming write**: finished pages flushed to the sink; memory proportional to the largest object

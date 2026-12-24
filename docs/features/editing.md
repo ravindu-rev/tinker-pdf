@@ -4739,9 +4739,11 @@ each annotation that stays is named with why, by the number `annots list` has
 for it in the file that is written (`each_command_writes_what_the_facade_does`,
 `what_stays_is_said_with_why`). `redact` (`tools/tpdf/src/redact.rs`) is
 `redact::apply_with` page by page, of the rectangles that `--area` has for the pages asked
-for and of those that `--areas` names a file of, each line the pages of one, as `--pages`
-has them, and then its corners. `--text remove|none`, `--images
-remove|blank|unless-invisible|none` and `--line-art covered|touched|none` are the modes, and
+for, of those that `--areas` names a file of, each line the pages of one, as `--pages`
+has them, and then its corners, and of `Redaction::over` what `--search` finds, in the text of
+those pages as `grep` finds it by the same flags and in what their annotations draw.
+`--text remove|none`, `--images remove|blank|unless-invisible|none` and
+`--line-art covered|touched|none` are the modes, and
 each rectangle is marked unless `--no-marks` says not. What the document says elsewhere of what
 went goes with no flag to ask for it, and `--leave` lists the places that are left as they are,
 by the names of the members of `Residue`, or `all` of them
@@ -4750,8 +4752,13 @@ by the names of the members of `Residue`, or `all` of them
 and nothing marked, of `Redaction::everywhere()` on each page asked for where no rectangle is
 given (`redact_takes_out_the_invisible_text_as_the_facade_does`). It prints how much went, how
 many paths stay because they reach past the rectangles, how much was scrubbed of each place, and
-each `RedactionWarning` as it displays itself, with its page
-(`redact_writes_the_bytes_the_facade_does`, `redact_does_with_images_what_the_facade_does`,
+each `RedactionWarning` as it displays itself, with its page, and what still says a word that was
+searched for, in any place `grep` looks in (`what_a_search_finds_and_what_says_it_yet_is_said`).
+`--mark` puts a mark over each of those places instead and takes nothing out, with what `--fill`,
+`--overlay` or `--code` and `--repeat` say is to stand there, and `--apply` is
+`redact::apply_marks` of the pages asked for
+(`redact_searches_marks_and_applies_as_the_facade_does`;
+`redact_writes_the_bytes_the_facade_does`, `redact_does_with_images_what_the_facade_does`,
 `areas_are_on_the_pages_they_name`, `what_is_left_is_said_with_why`); a rectangle nothing can be
 under is refused, and so is every flag it would ignore (`what_cannot_be_asked_of_it_is_refused`).
 `attachments add` is `attach`, and with

@@ -203,6 +203,11 @@ fn described(annotation: &Annotation) -> String {
             line.push_str(&format!(", file {name:?}"));
         }
     }
+    // What stands where the mark of a redaction is, once that is applied.
+    if let AnnotationPayload::Redact { overlay_text, .. } = &annotation.payload {
+        let words = overlay_text.as_ref();
+        line.extend(words.map(|words| format!(", to say {words:?}")));
+    }
     if let Some(contents) = &annotation.contents {
         line.push_str(&format!(": {contents:?}"));
     }
@@ -556,6 +561,12 @@ mod tests {
                 "4 0 R".to_string(),
                 "Highlight (4 0 R) at 0,0,9,9, by \"A \\\"B\\\"\"",
             ),
+            (
+                "<< /Subtype /Redact /Rect [0 0 9 9] /T (A) /OverlayText (\\(b\\)\\(6\\)) \
+                 /DA (/Helv 0 Tf) >>"
+                    .to_string(),
+                "Redact (held in the page) at 0,0,9,9, by \"A\", to say \"(b)(6)\"",
+            ),
         ];
         let list: Vec<&str> = cases.iter().map(|(entry, _)| entry.as_str()).collect();
         let bodies = [
@@ -572,7 +583,7 @@ mod tests {
         let dir = scratch("annots-lines");
         let path = write(&dir, "every.pdf", &crate::tests::file_of(&bodies));
         let lines = listed(&[&path]);
-        assert_eq!(lines[0], format!("{path}: 13 annotations"));
+        assert_eq!(lines[0], format!("{path}: 14 annotations"));
         for (at, (line, (entry, says))) in lines[1..].iter().zip(&cases).enumerate() {
             let number = at + 1;
             assert_eq!(
