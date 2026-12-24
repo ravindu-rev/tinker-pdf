@@ -134,7 +134,9 @@ an indirect object is replaced at its own number, a direct one through
 group's state in the default configuration `/OCProperties /D` (8.11.4.3):
 the group leaves both `/ON` and `/OFF` and joins whichever disagrees with
 `/BaseState`, an emptied list is removed, and an indirect `/D` or
-`/OCProperties` is replaced at its own number. A group `/OCGs` does not list
+`/OCProperties` is replaced at its own number. Of a collection of which one
+layer at most is on at a time (`/RBGroups`) turning one on turns the others off,
+as a reader does. A group `/OCGs` does not list
 is refused. `group` is the reference `Document::layers()` reports.
 `add_layer(name, visible, &LayerUsage)` writes a group, lists it after the
 document's own in `/OCGs` and in `/Order`, and returns its reference, which the
@@ -146,6 +148,27 @@ configuration's `/AS`, without which a reader leaves the layer as it is.
 `remove_layer(group)` takes a layer out of the document's lists and out of
 every configuration, each changed where it lives, and `/OCProperties` out of
 the catalog with the last: what is drawn in it is shown from then on.
+
+`add_layer_membership(&LayerMembership)` writes what several layers decide about
+(8.11.2.2), as a builder does ([creation](creation.md)), and returns the reference
+that an `/OC` names. `add_layer_configuration(&NewLayerConfiguration)` adds another
+way to show the layers after those of `/Configs` and returns the index that a render
+chooses it by; `remove_layer_configuration(index)` takes one out, with the objects that
+nothing else names. A layer that `/D` locks and lists in no order is one that a reader's
+user is not to turn or to know of, as those are that flattening writes: a new
+configuration that does not name it has it as `/D` does, on or off, locked, and turned
+for a print where it is there. `set_layer_order`, `set_radio_layers`, `set_layer_locked`
+and `set_layer_visible_in` change one configuration where it lives, `None` being `/D` and
+`Some(index)` an entry of `/Configs`; an order or collections that are taken back leave
+such an entry those of `/D` (Table 101).
+
+`choose_layer_configuration(index)` has the document open in another configuration. It
+becomes `/D`, which says by `/OFF` alone what is hidden, since its `/BaseState` has to be
+`/ON`, and what was `/D` takes its place in `/Configs`. Each still shows, lists and
+collects what it did, whatever it had left to the other to say
+(`the_configuration_chosen_takes_the_place_of_the_first`). One that is for another
+intent than viewing is not chosen, as `/D` cannot be. What would not be read back as it
+is said is refused, as a builder refuses it; what changes nothing is written nowhere.
 
 **Trailer entries.** `set_trailer_entry(key, value)` lays an entry over the
 document's trailer (7.5.5), and every save writes the merged trailer —
@@ -4208,6 +4231,9 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `update_catalog()`,
 `add_name_tree()`, `add_number_tree()`, `add_named_destination()`,
 `set_layer_visible()`, `add_layer()`, `remove_layer()`,
+`set_layer_visible_in()`, `set_layer_locked()`, `set_layer_order()`,
+`set_radio_layers()`, `add_layer_membership()`, `add_layer_configuration()`,
+`remove_layer_configuration()`, `choose_layer_configuration()`,
 `set_trailer_entry()`, `set_info()`,
 `view()`,
 `transaction()`, `checkpoint()`, `restore()`, `keep_journal()`, `end_journal()`,
@@ -4250,7 +4276,8 @@ facade beside it: `PageLabelRange`, `PageLabelError`, `LabelStyle`, `ArticleThre
 `Bead`, `ArticleError`,
 `EmbeddedFile`, `AttachError`, `Detached`, `MetadataSync`, `ViewerPreferences` and its
 enums, `PageMode`, `PageArrangement`, `MarkInfo`, `PageBoundary`, `LayerUsage` with
-`PageElement` and `PrintElement`,
+`PageElement` and `PrintElement`, `LayerMembership` with `LayerPolicy` and
+`LayerExpression`, `NewLayerConfiguration` with `LayerBase` and `LayerEntry`,
 `TreeWriteError`, `ToUnicodeAdded`, `ToUnicodeError`, for flattening
 `FlattenPolicy`, `FlattenUsage`, `Flattened`, `KeptAnnotation` and `WhyKept`,
 for sanitising `Sanitise`, `SanitiseReport`, `RemovedEntry`,

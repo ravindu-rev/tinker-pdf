@@ -203,8 +203,7 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-40.1 | build | Authoring OCMDs with `/VE`, alternate `/Configs`, the UI `/Order` and `/RBGroups`, in the builder and the editor. | `crates/tinker-pdf-cos/src/build.rs`, `crates/tinker-pdf-cos/src/edit/layers.rs`, `crates/tinker-pdf/tests/layer_authoring.rs` (new), `docs/features/creation.md` | `layer_authoring.rs` (new) `layer_structures_re_read_as_written`: each structure re-reads as written and validates strictly. | — |
-| ED-40.2 | build | Optional content put on annotations, images and existing content (its objects wrapped in marked content naming the group). | `crates/tinker-pdf-cos/src/edit/layers.rs`, `crates/tinker-pdf/tests/layer_authoring.rs` (new) | `layers_on_annotations_images_and_content`: each authored structure renders under each configuration as RC-14 decides. | ED-40.1, RC-14, ED-01.7, ED-01.17, ED-01.18 |
+| ED-40.2 | build | Optional content put on annotations, images and existing content (its objects wrapped in marked content naming the group). | `crates/tinker-pdf-cos/src/edit/layers.rs`, `crates/tinker-pdf/tests/layer_authoring.rs` | `layers_on_annotations_images_and_content`: each authored structure renders under each configuration as RC-14 decides. | — |
 | ED-40.3 | build | `tpdf layers`: list, add, set visibility and choose a configuration. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | CLI tests run each subcommand over `testdata/` fixtures to the facade's output. | ED-40.2 |
 
 ## ED-44 — A programmatic layout API

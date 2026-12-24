@@ -603,10 +603,16 @@ a default configuration `/D` whose `/Order` is the order they were added and
 whose `/OFF` names the hidden ones. A layer opened inside a structure element
 splits the element's marked-content sequence around itself, so every `/MCID`
 sequence stays innermost and each `EMC` closes the scope it was written for.
+Everything else that is read here is written as well: what several layers decide
+about, the other configurations, the order, the collections and the locks. A builder
+([creation](creation.md)) and an editor ([editing](editing.md)) take one description of
+each — `LayerMembership`, `NewLayerConfiguration`, `LayerEntry` — in which the one names a
+layer by its `LayerId` and the other by its group's reference.
 `DocumentEditor::set_layer_visible(reference, visible)` changes a group's
 state in `/D` — out of both `/ON` and `/OFF`, then into whichever disagrees
 with `/BaseState` — replacing an indirect `/D` or `/OCProperties` at its own
-number. The reference is the one `layers()` reports, so a caller lists, picks
+number, and `choose_layer_configuration(index)` has the document open in another
+configuration. The reference is the one `layers()` reports, so a caller lists, picks
 and toggles through one vocabulary — in the file through the editor, or for
 one render through `LayerOptions::overrides` ([rendering](rendering.md)). An
 opened document's layers are added to and taken from with

@@ -757,10 +757,14 @@ pub use tinker_pdf_cos::{
 /// [`StampPlacement`] is the argument to [`DocumentEditor::stamp`],
 /// [`PageForm`] that to [`DocumentEditor::import_pages_as_forms`], and
 /// [`LayerUsage`], with its [`PageElement`] and [`PrintElement`], that to
-/// [`DocumentEditor::add_layer`], for the same reason.
+/// [`DocumentEditor::add_layer`], for the same reason. So are
+/// [`LayerMembership`], [`NewLayerConfiguration`] and [`LayerEntry`], which
+/// both the builder and the editor take: the one names a layer in them by its
+/// [`LayerId`], and the other by the [`ObjRef`] of its group.
 pub use tinker_pdf_cos::{
-    CalculatorOp, DeviceNAttributes, LayerId, LayerUsage, PageElement, PageForm, PrintElement,
-    StampPlacement,
+    CalculatorOp, DeviceNAttributes, LayerBase, LayerEntry, LayerExpression, LayerId,
+    LayerMembership, LayerPolicy, LayerUsage, NewLayerConfiguration, PageElement, PageForm,
+    PrintElement, StampPlacement,
 };
 /// Signing on an incremental save (12.8.1), behind
 /// [`DocumentEditor::save_signed`].
@@ -4181,9 +4185,10 @@ impl Document {
     /// configuration, that decides what [`Page::render`] paints. Empty for
     /// the great majority of documents, which declare no optional content.
     ///
-    /// Read only: groups are written by `DocumentBuilder::add_layer` and a
-    /// group's state in `/D` by `DocumentEditor::set_layer_visible`; a render
-    /// draws another configuration's states by [`RenderOptions::layers`].
+    /// Read only: groups are written by [`DocumentBuilder::add_layer`] and
+    /// [`DocumentEditor::add_layer`], and a group's state in `/D` by
+    /// [`DocumentEditor::set_layer_visible`]; a render draws another
+    /// configuration's states by [`RenderOptions::layers`].
     #[must_use]
     pub fn layers(&self) -> Vec<OptionalGroup> {
         layers::of_document(&self.inner)
@@ -4195,7 +4200,8 @@ impl Document {
     /// so the index a caller reads off the list is the index
     /// [`LayerOptions::configuration`] takes. Read 256 entries in, past which
     /// a render renders `/D`; empty for a document with no `/Configs`, which
-    /// is nearly every document.
+    /// is nearly every document. [`DocumentBuilder::add_layer_configuration`]
+    /// and [`DocumentEditor::add_layer_configuration`] write one.
     #[must_use]
     pub fn layer_configurations(&self) -> Vec<Option<LayerConfiguration>> {
         layers::configurations_of(&self.inner)
@@ -4220,8 +4226,8 @@ impl Document {
     /// configuration reads `/D`'s, as a render naming it draws `/D`'s; a
     /// document with no optional content has an empty tree.
     ///
-    /// Read only: `/Order` is written by `DocumentBuilder::add_layer`, in the
-    /// order the groups were added.
+    /// Read only: an order is written by [`DocumentBuilder::set_layer_order`]
+    /// and [`DocumentEditor::set_layer_order`], as [`LayerEntry`]s.
     #[must_use]
     pub fn layer_tree(&self, configuration: Option<usize>) -> LayerTree {
         layers::tree_of(&self.inner, configuration)

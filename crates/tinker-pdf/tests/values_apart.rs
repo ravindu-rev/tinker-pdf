@@ -32,10 +32,11 @@ use tinker_pdf::write::{ContentPolicy, Standard14Programs};
 use tinker_pdf::{
     annotate, clean, impose, outline_text, redact, structure, trim, write, BilevelCodec, Bitmap,
     ContinuousCodec, Date, Dict, Document, DocumentEditor, ExportOptions, FieldKind, FlattenPolicy,
-    HtmlBox, ImagePolicy, ImageRecoding, InferenceOptions, MarkInfo, MathOptions, Merge,
-    MergeOptions, Name, NewField, NewFieldKind, ObjRef, Object, OpenOptions, PageArrangement,
-    PageMode, PageTransition, Rect, RenderOptions, Sanitise, SaveOptions, SvgOptions, TableOptions,
-    TableSource, TransitionStyle, VisualOptions, WriteMode, WriteOptions,
+    HtmlBox, ImagePolicy, ImageRecoding, InferenceOptions, LayerBase, LayerEntry, LayerMembership,
+    LayerPolicy, MarkInfo, MathOptions, Merge, MergeOptions, Name, NewField, NewFieldKind,
+    NewLayerConfiguration, ObjRef, Object, OpenOptions, PageArrangement, PageMode, PageTransition,
+    Rect, RenderOptions, Sanitise, SaveOptions, SvgOptions, TableOptions, TableSource,
+    TransitionStyle, VisualOptions, WriteMode, WriteOptions,
 };
 use tinker_pdf_cos::form::needs_appearances;
 use written_support::Handed;
@@ -1250,6 +1251,48 @@ const EDITS: &[Edit] = &[
             .map(|layer| editor.set_layer_visible(layer.reference, !layer.visible));
         told(&shown.collect::<Vec<_>>())
     }),
+    (
+        "open in another configuration of the layers",
+        |document, editor| {
+            let configurations = document.layer_configurations().len();
+            let chosen = (0..configurations).map(|index| editor.choose_layer_configuration(index));
+            told(&chosen.collect::<Vec<_>>())
+        },
+    ),
+    ("say more of the layers", |document, editor| {
+        let layers = document.layers();
+        let layers: Vec<ObjRef> = layers.iter().map(|layer| layer.reference).collect();
+        let order: Vec<_> = layers
+            .iter()
+            .map(|layer| LayerEntry::Layer(*layer, Vec::new()))
+            .collect();
+        let of_all = LayerMembership::new(LayerPolicy::AllOn, &layers[..]);
+        let as_opened = NewLayerConfiguration {
+            base: LayerBase::Unchanged,
+            ..NewLayerConfiguration::new("As it opens")
+        };
+        let mut done = vec![
+            editor.add_layer_membership(&of_all).is_some(),
+            editor.add_layer_configuration(&as_opened).is_some(),
+        ];
+        for configuration in [None, Some(0)] {
+            done.push(editor.set_layer_order(configuration, Some(&order)));
+            done.push(editor.set_radio_layers(configuration, None));
+            for layer in &layers {
+                done.push(editor.set_layer_locked(configuration, *layer, true));
+                done.push(editor.set_layer_visible_in(configuration, *layer, true));
+            }
+        }
+        told(&done)
+    }),
+    (
+        "take the other configurations of the layers out",
+        |document, editor| {
+            let configurations = document.layer_configurations().len();
+            let gone = (0..configurations).map(|_| editor.remove_layer_configuration(0));
+            told(&gone.collect::<Vec<_>>())
+        },
+    ),
     ("take a layer out", |document, editor| {
         let layers = document.layers();
         told(

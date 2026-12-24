@@ -674,6 +674,36 @@ let another builder's first layer draw into this one's. The builder's number
 is never written, so the bytes do not depend on it. Part 1 of ISO 19005 forbids optional content, and the
 archival profile refuses a layer by that clause.
 
+What several layers decide about is drawn in a membership (8.11.2.2).
+`add_layer_membership(&LayerMembership)` writes one and returns a `LayerId` that
+`optional` draws into as it does into a layer, inside `/OC /OMn BDC … EMC`; it is no
+layer, and nothing that asks for one takes it. `LayerMembership::new(policy, layers)`
+has a `LayerPolicy` over some of them, `/P`: all on, any on, any off or all off.
+`LayerMembership::when(expression)` has whatever a `LayerExpression` says with
+`Layer`, `Not`, `And` and `Or`, `/VE`. Where a policy says the same it is written
+alone, since every reader of layers understands that. Where none does the expression
+is written, and beside it the most that a policy can say without hiding from a reader
+that knows no expression what the others see, which may be nothing.
+
+`set_layer_order(&[LayerEntry])` is the list that a reader shows the layers in where it
+opens the document, `/Order`: a layer with what stands under it, or a text that is none
+over what stands under that. `set_radio_layers(&[Vec<LayerId>])` is the collections of
+which one layer at most is on at a time, `/RBGroups`, and `lock_layer(layer)` keeps a
+reader's user from turning one, `/Locked`. `add_layer_configuration` adds another way to
+show the layers to `/Configs` and returns the index that `RenderOptions::layers` takes
+([rendering](rendering.md)). A `NewLayerConfiguration` is its name and its creator, the
+`LayerBase` that every layer is in which neither `on` nor `off` names, an order and
+collections of its own or those of the way the document opens in, and what it locks.
+
+What would not be read back as it is said is refused, and nothing is written of it: a
+layer of another builder, an expression or an order nested deeper than sixteen arrays, an
+operator with no operands or with more than 256, an order of more than 4080 entries, a
+257th configuration, one with no name or with a layer both on and off, and two layers on
+of one collection. ISO 19005-2 6.9 has every configuration have a name that no other has
+and every order name every layer: under an archival profile a name that is taken is
+`ArchivalRefusal::LayerConfigurationName`, and an order that leaves a layer out
+`ArchivalRefusal::LayerOrder`.
+
 **Navigation.** `link(x0, y0, x1, y1, &Target)` adds a link annotation
 (12.5.6.5); `set_outline(Vec<OutlineEntry>)` writes the document outline
 (12.3.3). `Target` is `Page { index, view: DestKind }`, `Named(bytes)` or
@@ -1160,6 +1190,16 @@ outside any `/AF` sequence, and the call answers `false`
   reads nested tagged and optional content in structure order with nothing
   orphaned, and holds a layered level A document to the PDF/A validator;
   `build.rs`'s `layer_tests` pin the split sequences byte for byte.
+- `crates/tinker-pdf/tests/layer_authoring.rs` says one thing of four layers to a builder
+  and to an editor — memberships by every policy and by expressions, an order, a
+  collection, a lock and three other configurations — and holds the files of both, written
+  anew and as an update, to one text of what is in them, to the facade's readers and to the
+  strict validator (`layer_structures_re_read_as_written`). It draws what is in each
+  membership under every state of the layers and compares that with the clause worked out by
+  the test, reads back an order and expressions that are as long and as deep as may be, and
+  opens a document in the configuration chosen for it. `layers.rs`'s tests in
+  `tinker-pdf-cos` hold the policy beside an expression to never hiding what the expression
+  shows, over random ones.
 - `crates/tinker-pdf/tests/writer_tints.rs` renders `/Separation` and
   `/DeviceN` fills, strokes and images and holds every sampled pixel to the
   tint transform's own arithmetic — `c0 + t (c1 − c0)` for a ramp, the

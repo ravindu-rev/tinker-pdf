@@ -66,6 +66,7 @@ pub mod jbig2_embed;
 pub mod jpeg_embed;
 pub mod jpx_embed;
 pub mod jxr_embed;
+pub mod layers;
 pub mod lexer;
 pub mod limits;
 pub mod linearize;
@@ -194,6 +195,9 @@ pub use jbig2_embed::{jbig2_image, Jbig2ImageData, Jbig2ImageError, Jbig2PageDat
 pub use jpeg_embed::{jpeg_image, JpegImageData, JpegRoute};
 pub use jpx_embed::{jpx_image, JpxImageData, JpxImageError, JpxRoute};
 pub use jxr_embed::{jxr_image, JxrImageData};
+pub use layers::{
+    LayerBase, LayerEntry, LayerExpression, LayerMembership, LayerPolicy, NewLayerConfiguration,
+};
 pub use lexer::{Keyword, Lexer, Token, TokenKind};
 pub use name::{Name, NameTable, NAMES};
 pub use object::{Dict, ObjRef, Object, PdfString, StreamObj};

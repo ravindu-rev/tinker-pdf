@@ -28,6 +28,7 @@ mod content_text;
 mod draw;
 pub(crate) mod image;
 mod image_pages;
+mod layers;
 mod placed;
 mod shown;
 mod text;
@@ -1172,7 +1173,10 @@ pub enum Shading {
 }
 
 /// An optional content group (8.11.2.1) a [`DocumentBuilder`] registered —
-/// a layer — for [`PageBuilder::optional`] to draw into.
+/// a layer — for [`PageBuilder::optional`] to draw into, or content that
+/// several layers decide about (8.11.2.2), which it draws into as well:
+/// what [`DocumentBuilder::add_layer_membership`] returned. That is no layer,
+/// and nothing that asks for one takes it.
 ///
 /// A handle rather than a name the caller picks, because the name an `/OC`
 /// sequence uses is a key in the page's `/Properties` that no caller has any
@@ -1187,14 +1191,17 @@ pub enum Shading {
 pub struct LayerId {
     /// The [`DocumentBuilder`] that registered it: see [`BuilderSerial`].
     builder: BuilderSerial,
-    /// Its position among that builder's layers.
+    /// Its position among that builder's layers, or among its memberships.
     index: u32,
+    /// Whether it is what several layers decide about, and no layer.
+    is_membership: bool,
 }
 
 impl LayerId {
-    /// The key this layer is registered under in `/Properties`.
+    /// The key it is registered under in `/Properties`.
     fn resource(self) -> Vec<u8> {
-        format!("OC{}", self.index).into_bytes()
+        let kind = if self.is_membership { "OM" } else { "OC" };
+        format!("{kind}{}", self.index).into_bytes()
     }
 }
 
@@ -4362,6 +4369,9 @@ impl PageBuilder {
     /// A layer whose closure drew nothing writes nothing, for the reason an
     /// empty `tagged` writes nothing.
     ///
+    /// What several layers decide about
+    /// ([`DocumentBuilder::add_layer_membership`]) is drawn into as a layer is.
+    ///
     /// Returns false, drawing **nothing**, for a layer this page cannot name —
     /// one registered after the page was begun, or on another builder — and
     /// past [`crate::limits::MAX_NEST_DEPTH`] nested layers. Nothing rather
@@ -6046,6 +6056,21 @@ pub enum ArchivalRefusal {
     /// Optional content in a part 1 document, which forbids it outright: the
     /// catalog of such a file may not carry `/OCProperties`.
     OptionalContent,
+    /// A way of showing the document's layers that is to have the name of
+    /// another ([`DocumentBuilder::add_layer_configuration`]), under parts 2
+    /// to 4: ISO 19005-2 6.9 requires each to have one that no other has.
+    LayerConfigurationName {
+        /// The name both would have.
+        name: String,
+    },
+    /// An order of the document's layers that leaves one of them out
+    /// ([`DocumentBuilder::set_layer_order`]), under parts 2 to 4: ISO
+    /// 19005-2 6.9 requires one that is there to name every layer.
+    LayerOrder {
+        /// Whose order it is: that of the way the document opens in, or that
+        /// of the configuration at this index.
+        configuration: Option<usize>,
+    },
     /// A `/DeviceN` naming a spot colour its `/Colorants` does not describe,
     /// under parts 2 to 4: ISO 19005-2 6.2.4.4 requires an entry for every
     /// spot colour a `/DeviceN` uses.
@@ -6090,7 +6115,8 @@ impl ArchivalRefusal {
     /// `tinker_pdf::StagedRule` makes and for the same reason: a refusal is
     /// about a rule, and the rule is one thing however many numbers the parts
     /// give it. The two spot-colour rules have no part 1 counterpart, and
-    /// are cited as parts 2 to 4 number them, 6.2.4.4.
+    /// are cited as parts 2 to 4 number them, 6.2.4.4; and neither have the
+    /// two of how layers are shown, which are cited as part 2 numbers them.
     #[must_use]
     pub const fn clause(&self) -> &'static str {
         match self {
@@ -6104,6 +6130,9 @@ impl ArchivalRefusal {
             ArchivalRefusal::UntaggedPage { .. } => "6.8.2",
             ArchivalRefusal::DestinationProfileMissing => "6.2.2",
             ArchivalRefusal::OptionalContent => "6.1.13",
+            ArchivalRefusal::LayerConfigurationName { .. } | ArchivalRefusal::LayerOrder { .. } => {
+                "6.9"
+            }
             ArchivalRefusal::UndescribedColorant { .. }
             | ArchivalRefusal::InconsistentSeparation { .. } => "6.2.4.4",
             ArchivalRefusal::AssociatedFile => "6.1.11",
@@ -6156,6 +6185,18 @@ impl core::fmt::Display for ArchivalRefusal {
                 "part 1 admits no optional content, and a layer is an optional \
                  content group",
             ),
+            ArchivalRefusal::LayerConfigurationName { name } => write!(
+                f,
+                "every configuration of a document's layers has a name of its own, and \
+                 {name:?} is another's"
+            ),
+            ArchivalRefusal::LayerOrder { configuration } => {
+                match configuration {
+                    None => f.write_str("the order of the document's layers")?,
+                    Some(index) => write!(f, "the order in the layer configuration {index}")?,
+                }
+                f.write_str(" leaves a layer out, and has to name every one")
+            }
             ArchivalRefusal::UndescribedColorant { colorant } => write!(
                 f,
                 "the DeviceN space names the spot colour /{} and its \
@@ -6267,6 +6308,8 @@ pub struct DocumentBuilder {
     /// the order `/OCGs` and `/Order` list them in — and whether the default
     /// configuration shows each.
     layers: Vec<(ObjRef, bool)>,
+    /// What else is said of them.
+    layering: layers::Layering,
     /// The version the header declares when no profile decides it. Fixed at
     /// construction, because text strings are encoded for it as they arrive
     /// (see [`DocumentBuilder::with_version`]).
@@ -6341,6 +6384,7 @@ impl DocumentBuilder {
             separations: BTreeMap::new(),
             inks: BTreeMap::new(),
             layers: Vec::new(),
+            layering: layers::Layering::default(),
             version: WriteOptions::default().version,
             profile: None,
             refusals: Vec::new(),
@@ -10020,9 +10064,13 @@ impl DocumentBuilder {
     /// writes the catalog's `/OCProperties` (8.11.4.2) — `/OCGs` listing every
     /// group, and a default configuration `/D` whose `/Order` lists them in the
     /// order they were added, which is the order a layer panel shows, and
-    /// whose `/OFF` names the hidden ones. `/D` carries a `/Name` too: ISO
-    /// 19005-2 6.9 requires one of every configuration, and a reader that
-    /// shows configurations by name has one to show.
+    /// whose `/OFF` names the hidden ones. [`Self::set_layer_order`] gives
+    /// them another order, [`Self::set_radio_layers`] and
+    /// [`Self::lock_layer`] say what a reader's user may turn, and
+    /// [`Self::add_layer_configuration`] adds other ways to show them. `/D`
+    /// carries a `/Name` too: ISO 19005-2 6.9 requires one of every
+    /// configuration, and a reader that shows configurations by name has one
+    /// to show.
     ///
     /// Pages begun after this call can draw into the layer with
     /// [`PageBuilder::optional`]; the group lands in their `/Properties` the
@@ -10046,6 +10094,7 @@ impl DocumentBuilder {
         let id = LayerId {
             builder: self.serial,
             index: u32::try_from(self.layers.len()).ok()?,
+            is_membership: false,
         };
         let reference = self.allocate();
         let mut group = Dict::new();
@@ -11199,30 +11248,8 @@ impl DocumentBuilder {
             catalog.insert(self.names.intern(b"Outlines"), Object::Ref(root));
         }
 
-        // 8.11.4.2: the optional content properties, when any layer was
-        // added. `/OCGs` lists every group; `/D` is the configuration a reader
-        // applies when it opens the file, and its `/BaseState` is left at the
-        // default `/ON` so that `/OFF` alone names what is hidden.
-        if !self.layers.is_empty() {
-            let every: Vec<Object> = self.layers.iter().map(|(r, _)| Object::Ref(*r)).collect();
-            let hidden: Vec<Object> = self
-                .layers
-                .iter()
-                .filter(|(_, visible)| !visible)
-                .map(|(r, _)| Object::Ref(*r))
-                .collect();
-            let mut configuration = Dict::new();
-            configuration.insert(
-                self.names.intern(b"Name"),
-                Object::String(encode_text_string("Default", self.declared_version())),
-            );
-            configuration.insert(self.names.intern(b"Order"), Object::Array(every.clone()));
-            if !hidden.is_empty() {
-                configuration.insert(self.names.intern(b"OFF"), Object::Array(hidden));
-            }
-            let mut properties = Dict::new();
-            properties.insert(self.names.intern(b"OCGs"), Object::Array(every));
-            properties.insert(self.names.intern(b"D"), Object::Dict(configuration));
+        // 8.11.4.2: the optional content properties, when any layer was added.
+        if let Some(properties) = self.layer_properties() {
             catalog.insert(self.names.intern(b"OCProperties"), Object::Dict(properties));
         }
 
@@ -11426,9 +11453,9 @@ impl DocumentBuilder {
     ///
     /// The conditions only a finished document has: a level the part does not
     /// define, a part 1-to-3 profile with no level, level A with no natural
-    /// language or with a page that tagged nothing, and a profile carrying no
-    /// destination profile bytes. Each is an [`ArchivalRefusal`] naming its
-    /// clause.
+    /// language or with a page that tagged nothing, a profile carrying no
+    /// destination profile bytes, and an order of its layers that leaves one
+    /// out. Each is an [`ArchivalRefusal`] naming its clause.
     ///
     /// A document with **no** profile is serialized unchanged rather than
     /// refused: `finish_archival` on an ordinary builder is a caller asking
@@ -11459,6 +11486,9 @@ impl DocumentBuilder {
                 if let Some(page) = self.pages.iter().position(|p| p.tag_roots.is_empty()) {
                     return Err(ArchivalRefusal::UntaggedPage { page });
                 }
+            }
+            if let Some(refusal) = self.refused_order() {
+                return Err(refusal);
             }
         }
         Ok(self.finish())

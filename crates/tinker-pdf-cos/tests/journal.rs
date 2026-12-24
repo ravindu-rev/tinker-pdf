@@ -24,12 +24,13 @@ use tinker_pdf_cos::form::flags;
 use tinker_pdf_cos::{
     limits, pages, parse_object_at, Action, ArticleThread, Bead, ChoiceOption, CosDocument, Date,
     DestKind, DeveloperExtension, Dict, DigestAlgorithm, DocumentEditor, EmbeddedFile, Encryption,
-    FlattenPolicy, FormXObject, Given, GraftMap, ImageData, JournalEntry, LabelStyle, LayerUsage,
-    MarkInfo, Metadata, NewField, NewFieldKind, ObjRef, Object, OutlineEntry, PageArrangement,
-    PageBoundary, PageForm, PageLabelRange, PageLayout, PageMode, PageTransition, Rect, Resolve,
-    Sanitise, ScriptPolicy, SignRefused, Signer, SigningRequest, SigningTarget, StampPlacement,
-    StreamData, Target, TimestampRequest, Timestamper, TransitionStyle, Trapped, ValidationData,
-    ViewerPreferences, WarningSink, WriteMode, WriteOptions,
+    FlattenPolicy, FormXObject, Given, GraftMap, ImageData, JournalEntry, LabelStyle,
+    LayerMembership, LayerPolicy, LayerUsage, MarkInfo, Metadata, NewField, NewFieldKind,
+    NewLayerConfiguration, ObjRef, Object, OutlineEntry, PageArrangement, PageBoundary, PageForm,
+    PageLabelRange, PageLayout, PageMode, PageTransition, Rect, Resolve, Sanitise, ScriptPolicy,
+    SignRefused, Signer, SigningRequest, SigningTarget, StampPlacement, StreamData, Target,
+    TimestampRequest, Timestamper, TransitionStyle, Trapped, ValidationData, ViewerPreferences,
+    WarningSink, WriteMode, WriteOptions,
 };
 
 // ---- the document ------------------------------------------------------------
@@ -558,6 +559,15 @@ fn one_form(editor: &mut DocumentEditor) -> Option<Vec<ObjRef>> {
     Some(vec![form(editor, b"1 0 0 rg 0 0 30 30 re f")?])
 }
 
+/// Another layer, and another configuration, which has it alone on.
+fn shown_otherwise(editor: &mut DocumentEditor) -> Option<Vec<ObjRef>> {
+    let more = editor.add_layer("More", true, &LayerUsage::default());
+    let mut alone = NewLayerConfiguration::new("Alone");
+    alone.off.push(LAYER);
+    let index = editor.add_layer_configuration(&alone)?;
+    (index == 0).then(|| vec![more])
+}
+
 /// A form that is stamped on the first page, as `Stamp0`, and another.
 fn stamped(editor: &mut DocumentEditor) -> Option<Vec<ObjRef>> {
     let red = form(editor, b"1 0 0 rg 0 0 30 30 re f")?;
@@ -838,6 +848,37 @@ fn on_the_document() -> Vec<Row> {
             true
         }),
         row("remove_layer", |editor, _| editor.remove_layer(LAYER)),
+        row("add_layer_membership", |editor, _| {
+            let membership = LayerMembership::new(LayerPolicy::AllOff, [LAYER]);
+            editor.add_layer_membership(&membership).is_some()
+        }),
+        row("add_layer_configuration", |editor, _| {
+            let more = NewLayerConfiguration::new("More");
+            editor.add_layer_configuration(&more).is_some()
+        }),
+        after(
+            "remove_layer_configuration",
+            shown_otherwise,
+            |editor, _| editor.remove_layer_configuration(0),
+        ),
+        after(
+            "choose_layer_configuration",
+            shown_otherwise,
+            |editor, _| editor.choose_layer_configuration(0),
+        ),
+        row("set_layer_order", |editor, _| {
+            editor.set_layer_order(None, None)
+        }),
+        after("set_radio_layers", shown_otherwise, |editor, made| {
+            let of_both = [vec![LAYER, made[0]]];
+            editor.set_radio_layers(Some(0), Some(&of_both))
+        }),
+        row("set_layer_locked", |editor, _| {
+            editor.set_layer_locked(None, LAYER, true)
+        }),
+        row("set_layer_visible_in", |editor, _| {
+            editor.set_layer_visible_in(None, LAYER, false)
+        }),
         row("set_title", |editor, _| {
             let _ = editor.set_title("After");
             true

@@ -1,17 +1,21 @@
 //! Optional content (8.11) on an existing document: which layers it has, which
 //! the default configuration shows, and the layers this editor makes for what it
-//! draws.
+//! draws. The other configurations, and what else one says, are
+//! [`configurations`]'s.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use super::{without, Applied, DocumentEditor};
 use crate::dest::{ActionTarget, LayerChange, LayerState};
+use crate::layers::{LayerBase, States};
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object, PdfString};
 use crate::resolve::{behind, Resolve};
 use crate::text_string::encode_text_string;
 use crate::warn::WarningKind;
+
+mod configurations;
 
 /// What a layer is for: the entries of its group's usage dictionary (8.11.4.4,
 /// Table 102) that say on which occasions it is shown, whatever a reader has
@@ -128,9 +132,16 @@ impl DocumentEditor {
     /// [`DocumentEditor::update_catalog`]. Nothing else in the document is
     /// touched, so an incremental save carries one or two objects.
     ///
+    /// Of a collection of layers of which one at most is on at a time
+    /// (`/RBGroups`, 8.11.4.3), turning one on turns the others off, as a
+    /// reader does; turning one off turns nothing on.
+    ///
     /// `/AS` (8.11.4.4), which asks a viewer to change states on events such
     /// as printing, is left as it is: it is a statement about those events,
     /// and not about the default this sets.
+    ///
+    /// [`DocumentEditor::set_layer_visible_in`] does the same in the other
+    /// configurations a document may have.
     ///
     /// Returns false, changing nothing, when the document declares no optional
     /// content or when `/OCGs` does not list `group` — a group the catalog
@@ -138,15 +149,7 @@ impl DocumentEditor {
     /// lists only mean anything for the ones it did.
     pub fn set_layer_visible(&mut self, group: ObjRef, visible: bool) -> bool {
         let _entry = self.enter("set_layer_visible");
-        let Some(mut content) = self.optional_content() else {
-            return false;
-        };
-        let listed = self.refs_in(content.properties.get(self.intern(b"OCGs")));
-        if !listed.contains(&group) {
-            return false;
-        }
-        self.show(&mut content.configuration, &[(group, visible)]);
-        self.put_configuration(content)
+        self.set_layer_visible_in(None, group, visible)
     }
 
     /// Sets the states of layers as a set-OCG-state action does (12.6.4.12): `changes` one
@@ -165,20 +168,22 @@ impl DocumentEditor {
         preserve_radio: bool,
     ) -> Applied {
         let mut applied = Applied::default();
-        let mut content = self.optional_content();
-        let groups = content.as_ref().map(|content| {
-            let groups = content.properties.get(self.intern(b"OCGs"));
-            (self.refs_in(groups), &content.configuration)
-        });
-        let (listed, before) = groups.map_or_else(Default::default, |(listed, configuration)| {
-            let states = self.states_in(configuration, &listed);
-            (listed, states)
-        });
-        let mut states = before.clone();
+        let (mut listed, mut before) = (Vec::new(), HashMap::new());
         let mut radio = RadioGroups::default();
-        if let Some(content) = content.as_ref().filter(|_| preserve_radio) {
-            radio = self.radio_groups(&content.configuration, &before);
+        if let Some(content) = self.optional_content() {
+            listed = self.refs_in(content.properties.get(self.intern(b"OCGs")));
+            // There is nothing before it that `/Unchanged` could leave.
+            let shown = self.states_in(&content.configuration).shown();
+            let shown = listed
+                .iter()
+                .map(|group| (*group, shown.has_on(*group, true)));
+            before = shown.collect();
+            if preserve_radio {
+                let collections = self.collections_in(&content.configuration);
+                radio = RadioGroups::of(collections.unwrap_or_default(), &before);
+            }
         }
+        let mut states = before.clone();
         let mut unknown = HashSet::new();
         for change in changes {
             let Some(is_shown) = states.get(&change.layer).copied() else {
@@ -200,7 +205,6 @@ impl DocumentEditor {
         }
 
         // Each once, though `/OCGs` lists it again.
-        let mut before = before;
         let is_other = |group: &ObjRef| {
             let was = before.remove(group);
             was.is_some() && was.as_ref() != states.get(group)
@@ -211,69 +215,13 @@ impl DocumentEditor {
             .iter()
             .map(|group| (*group, states[group]))
             .collect();
-        if let Some(mut content) = content.take().filter(|_| !states.is_empty()) {
-            self.show(&mut content.configuration, &states);
-            self.put_configuration(content);
+        if !states.is_empty() {
+            self.change_configuration(None, |editor, _, configuration| {
+                editor.show(configuration, &states);
+                true
+            });
         }
         applied
-    }
-
-    /// Whether each of the groups `listed` is shown by `configuration`, the default one,
-    /// as the document is opened: by `/BaseState`, then `/ON` and then `/OFF` (Table 101).
-    /// There is nothing before it that `/Unchanged` could leave, so that is `/ON`.
-    fn states_in(&self, configuration: &Dict, listed: &[ObjRef]) -> HashMap<ObjRef, bool> {
-        let base = Resolve::resolve_key(self, configuration, self.intern(b"BaseState"));
-        let is_shown = base.as_name() != Some(self.intern(b"OFF"));
-        let mut states: HashMap<_, _> = listed.iter().map(|group| (*group, is_shown)).collect();
-        for (key, is_shown) in [(&b"ON"[..], true), (b"OFF", false)] {
-            for group in self.refs_in(configuration.get(self.intern(key))) {
-                if let Some(state) = states.get_mut(&group) {
-                    *state = is_shown;
-                }
-            }
-        }
-        states
-    }
-
-    /// The collections of `/RBGroups` that `configuration` has (Table 101), of groups that
-    /// are as `states` has them. An entry that is no array is none.
-    fn radio_groups(&self, configuration: &Dict, states: &HashMap<ObjRef, bool>) -> RadioGroups {
-        let mut radio = RadioGroups {
-            turns: MAX_RADIO_TURNS,
-            ..RadioGroups::default()
-        };
-        let mut room = MAX_RADIO_GROUPED;
-        let entries = Resolve::resolve_key(self, configuration, self.intern(b"RBGroups"));
-        for entry in entries.as_array().unwrap_or_default() {
-            let Some(left) = room.checked_sub(1) else {
-                break;
-            };
-            let entry = Resolve::resolve(self, entry);
-            let groups = entry.as_array().unwrap_or_default();
-            let groups = &groups[..groups.len().min(left)];
-            room = left - groups.len();
-            let at = radio.shown.len();
-            let mut shown = Vec::new();
-            for group in groups.iter().filter_map(Object::as_objref) {
-                radio.of.entry(group).or_default().push(at);
-                if states.get(&group) == Some(&true) {
-                    shown.push(group);
-                }
-            }
-            radio.shown.push(shown);
-        }
-        radio
-    }
-
-    /// Writes `content` back where its default configuration alone is another: one with a
-    /// number of its own is replaced there, and then nothing above it has changed and
-    /// nothing above it is written.
-    fn put_configuration(&mut self, content: OptionalContent) -> bool {
-        if let Some(reference) = content.configuration_ref {
-            self.put(reference, Object::Dict(content.configuration));
-            return true;
-        }
-        self.put_optional_content(content)
     }
 
     /// Lists `groups`, optional content groups written here, among the
@@ -601,34 +549,30 @@ impl DocumentEditor {
         (!left.is_empty()).then_some(Object::Array(left))
     }
 
-    /// Makes `configuration` show each group of `states` or hide it, as its flag
+    /// Makes `configuration` show each of `groups` or hide it, as its flag
     /// says, by `/BaseState` and the exceptions to it.
-    fn show(&self, configuration: &mut Dict, states: &[(ObjRef, bool)]) {
-        let base = Resolve::resolve_key(self, configuration, self.intern(b"BaseState"));
-        let base_off = base.as_name() == Some(self.intern(b"OFF"));
-
-        let on_key = self.intern(b"ON");
-        let off_key = self.intern(b"OFF");
-        let mut on: Vec<ObjRef> = self.refs_in(configuration.get(on_key));
-        let mut off: Vec<ObjRef> = self.refs_in(configuration.get(off_key));
-        let set: HashSet<ObjRef> = states.iter().map(|(group, _)| *group).collect();
-        on.retain(|r| !set.contains(r));
-        off.retain(|r| !set.contains(r));
-        for (group, visible) in states {
-            match (visible, base_off) {
-                (true, true) => on.push(*group),
-                (false, false) => off.push(*group),
+    fn show(&self, configuration: &mut Dict, groups: &[(ObjRef, bool)]) {
+        let States {
+            base,
+            mut on,
+            mut off,
+        } = self.states_in(configuration);
+        let turned = crate::sort::set(groups.iter().map(|(group, _)| *group));
+        on.retain(|group| !turned.contains(group));
+        off.retain(|group| !turned.contains(group));
+        for (group, visible) in groups {
+            match visible {
+                true if base != LayerBase::On => on.push(*group),
+                false if base != LayerBase::Off => off.push(*group),
                 _ => {}
             }
         }
-        for (key, list) in [(on_key, on), (off_key, off)] {
-            if list.is_empty() {
+        for (key, groups) in [(&b"ON"[..], on), (b"OFF", off)] {
+            let key = self.intern(key);
+            if groups.is_empty() {
                 *configuration = without(configuration, key);
             } else {
-                configuration.insert(
-                    key,
-                    Object::Array(list.into_iter().map(Object::Ref).collect()),
-                );
+                configuration.insert(key, list(groups));
             }
         }
     }
@@ -664,7 +608,13 @@ impl DocumentEditor {
                 properties.insert(self.intern(b"D"), Object::Dict(configuration));
             }
         }
-        match properties_ref {
+        self.put_properties(properties_ref, properties)
+    }
+
+    /// Writes the catalog's `/OCProperties` back where it lives, at `at` where
+    /// that is an object of its own.
+    fn put_properties(&mut self, at: Option<ObjRef>, properties: Dict) -> bool {
+        match at {
             Some(reference) => {
                 self.put(reference, Object::Dict(properties));
                 true
@@ -904,10 +854,6 @@ impl DocumentEditor {
 /// is left as it is.
 const MAX_NESTED: u32 = 16;
 
-/// How many entries of `/RBGroups` and of the collections in it are read in all: any
-/// number of entries may name one array. A layer in one past them is turned by itself.
-const MAX_RADIO_GROUPED: usize = 1 << 16;
-
 /// How often, in all, the changes of one action look at a collection of `/RBGroups`: each
 /// that shows a layer looks at every one that the layer is in. The changes past that are
 /// not made, which [`WarningKind::ActionsTruncated`] says.
@@ -926,6 +872,23 @@ struct RadioGroups {
 }
 
 impl RadioGroups {
+    /// The `collections`, of layers that are as `states` has them.
+    fn of(collections: Vec<Vec<ObjRef>>, states: &HashMap<ObjRef, bool>) -> RadioGroups {
+        let mut radio = RadioGroups {
+            turns: MAX_RADIO_TURNS,
+            ..RadioGroups::default()
+        };
+        for mut collection in collections {
+            for group in &collection {
+                let within = radio.of.entry(*group).or_default();
+                within.push(radio.shown.len());
+            }
+            collection.retain(|group| states.get(group) == Some(&true));
+            radio.shown.push(collection);
+        }
+        radio
+    }
+
     /// Turns off, in `states`, the others of each collection that `group` is in, as `group`
     /// is turned on. False, turning none, where the collections have been looked at as often
     /// as they may be.
@@ -979,7 +942,7 @@ mod tests {
     use super::*;
     use crate::doc::CosDocument;
 
-    fn editor(properties: &str, extra: &str) -> DocumentEditor {
+    pub(super) fn editor(properties: &str, extra: &str) -> DocumentEditor {
         let bytes = format!(
             "%PDF-1.7\n\
 1 0 obj\n<< /Type /Catalog /Pages 2 0 R {properties} >>\nendobj\n\
@@ -1148,8 +1111,11 @@ trailer\n<< /Size 30 /Root 1 0 R >>\n%%EOF\n"
         );
         let content = editor.optional_content().expect("layers");
         let listed = [group(10), group(11)];
-        let states = editor.states_in(&content.configuration, &listed);
-        let radio = editor.radio_groups(&content.configuration, &states);
+        let collections = editor.collections_in(&content.configuration);
+        let radio = RadioGroups::of(
+            collections.unwrap(),
+            &listed.map(|group| (group, true)).into(),
+        );
         assert_eq!(radio.shown, vec![listed.to_vec(); 3]);
         assert_eq!(radio.of[&group(11)], [0, 1, 2]);
         assert_eq!(radio.turns, MAX_RADIO_TURNS);
@@ -1307,7 +1273,7 @@ trailer\n<< /Size 30 /Root 1 0 R >>\n%%EOF\n"
 
     /// The catalog's `/OCProperties` with everything it reaches written out in
     /// its place, but for the groups; and the objects the editor has.
-    fn stated(editor: &DocumentEditor) -> String {
+    pub(super) fn stated(editor: &DocumentEditor) -> String {
         fn direct(editor: &DocumentEditor, value: &Object, depth: u32) -> Object {
             if let Object::Ref(r) = value {
                 let object = editor.get(*r).unwrap_or(Object::Null);
@@ -1340,7 +1306,8 @@ trailer\n<< /Size 30 /Root 1 0 R >>\n%%EOF\n"
             let whole = direct(editor, properties, 0);
             crate::write::write_object(&mut out, &whole, editor.document().names_table());
         }
-        String::from_utf8(out).expect("text")
+        // A text string is in an encoding that has a character for each byte (7.9.2.2).
+        out.into_iter().map(char::from).collect()
     }
 
     /// A layer added is one of the document's with what its usage asks for,

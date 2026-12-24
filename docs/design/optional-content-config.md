@@ -38,7 +38,9 @@ numbers are ISO 32000-2's.
   draws no usage's states (RC-13), and an extraction reads the content a
   document has; neither chooses a configuration or takes overrides.
 - **Layer authoring** — writing `/OCProperties`, `/Configs`, `/RBGroups`,
-  `/Locked` or `/Order` — is ED-40's. Everything here is read.
+  `/Locked` or `/Order` — is the builder's ([creation](../features/creation.md),
+  "Layers") and the editor's ([editing](../features/editing.md), "Layers").
+  Everything here is read.
 - **`/ListMode`** (Table 99): which of `/Order`'s groups a user interface
   displays — `/AllPages` or `/VisiblePages`, "only those groups in the Order
   array that are referenced by one or more visible pages". A filter over a

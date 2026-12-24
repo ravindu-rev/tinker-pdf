@@ -17,10 +17,10 @@
 //! apart internally.
 //!
 //! **Nothing here is written**, and nothing needs to be: the write half is
-//! `DocumentBuilder::add_layer` with `PageBuilder::optional`, and
-//! `DocumentEditor::set_layer_visible`, which takes the
-//! [`OptionalGroup::reference`] this list hands out. `writer_layers.rs` holds
-//! the two halves to each other — a layer written, listed here and drawn.
+//! the builder's and the editor's (`tinker_pdf_cos::layers`), and the editor
+//! takes the [`OptionalGroup::reference`] this list hands out.
+//! `writer_layers.rs` and `layer_authoring.rs` hold the two halves to each
+//! other — a layer written, listed here and drawn.
 //!
 //! The list's companion is the tree a layer panel draws, a configuration's
 //! `/Order` ([`LayerTree`]): the same groups, nested and labelled as the file
@@ -149,8 +149,8 @@ const MAX_ORDER_NODES: usize = 4096;
 
 /// A configuration's `/Order` as a tree (8.11.4.3 Table 99): "the order for
 /// presentation of optional content groups in an interactive PDF processor's
-/// user interface", as [`crate::Document::layer_tree`] reads it. Read only;
-/// what is written is ED-40's.
+/// user interface", as [`crate::Document::layer_tree`] reads it. Read only:
+/// one is written as [`crate::LayerEntry`]s.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LayerTree {
     /// The top level, in the array's order. Empty for a configuration that
