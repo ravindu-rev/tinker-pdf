@@ -2161,7 +2161,7 @@ fn xps_package() -> Vec<u8> {
 ///   parser refused outright until milestone 2 gave it a mode;
 /// - the cascade — 276 qualified rules and 582 declarations out of pandoc's own
 ///   stylesheet, over the user-agent sheet milestone 8 wrote;
-/// - layout — 326 boxes, 3 845 charged break opportunities, UAX #14's line
+/// - layout — 386 boxes, 4 103 charged break opportunities, UAX #14's line
 ///   breaking over an em dash, an ellipsis, a non-breaking hyphen and a
 ///   Japanese line, and pagination into **seven** pages from five itemrefs;
 /// - the writer — eight `/Link` annotations and an outline, which is milestone
@@ -7198,7 +7198,7 @@ fn the_synthesised_book_is_the_same_bytes_on_every_target() {
             cost.layout_work,
             cost.pages,
         ],
-        [8, 5, 8_389, 282, 589, 1_240, 326, 3_845, 0, 7],
+        [8, 5, 8_389, 282, 589, 1_240, 386, 4_103, 39, 7],
         "the book did not cost what this hash was taken over"
     );
 
@@ -7273,20 +7273,20 @@ const fn book_digests() -> (&'static str, &'static str) {
         cfg!(feature = "fallback-scripts"),
     ) {
         (false, false) => (
-            "8970e80962865f217b1a72f2bfb624284ccd255569d252c9821f11a07bf85580",
-            "e259e9d6d2dba0466903d19c180504387b9c748816a6e0199f35cc730474d7af",
+            "786e9c6f6cc029cc20465e289e5b8bed3aad33bfd358993cff8484dfeb8195a8",
+            "a3b8846982c1d1788c323f902284fdaee7c1af033bd4a4f38162bf4689fc0989",
         ),
         (true, false) => (
-            "ee8e3cd314bd303a623e5cf898177562c6337f9122d39a08480ccdf8071087b1",
-            "3a9b31ce26c641e67438d3c9942a6ea3dd9d0f71dbbf5126ebe8c390dcce9dff",
+            "d999cd87c6ec64c09ab46d5b0e6157466cc03640ea1b9845f3f75668d798ade2",
+            "1692e2618eaf4454925a90bc7e6551978601ff14fafd3977bdd9e15ea010c7ce",
         ),
         (false, true) => (
-            "f8937d87f57e96b1783284d33ee10e16f512de145c25e73114356c57905032fd",
-            "2bad84a40c689414305b03d44008df2f187b94a5fc2e7009875a5a1db6f9f66d",
+            "31767131f69b72ec09d72c7c637d32b309af884381eacde6ad63c239e7f5e27b",
+            "5e6fdb75a92f7d576f9c0c5cff41d0e916685055e5f02678f47661780e042aeb",
         ),
         (true, true) => (
-            "4ea769a22246efa4f42e70910e0231015d1e63ed996b0bc1aa29bd53cb7bb8b7",
-            "b28603858458b17b4aebf26b1ee95d83f923aa4e60182dc914705f08e5304655",
+            "c39cf2480d21076fd26619de4dc326ccf93c7176fd7256aab7ea3469aaf167f2",
+            "61b85257bacff30c5cef9dbd3a9cb2930e5375760c99446b3bfa2ebb265613bc",
         ),
     }
 }
@@ -13684,7 +13684,7 @@ fn merged_documents_are_the_same_bytes_on_every_target() {
 /// What `pages_of_every_format_put_into_a_pdf_are_the_same_bytes_on_every_target`
 /// hashes: the saved file. Recorded from the first target it runs on, which prints
 /// what to paste, and held on every other.
-const INSERTED_FORMATS: &str = "a8807648328f1dbb10373f4cdb8c5558c7c535ba00d9f8efa96dd4f5299c6f67";
+const INSERTED_FORMATS: &str = "6b2ca6936f05ee0abdcc4fd1869b722acf8a42e3855953970b0bc842e07a9186";
 
 /// **A PDF with pages of every other format among its own is the same bytes on
 /// every target** (ED-42.2, `docs/design/merge.md`): the documents of
@@ -15753,7 +15753,7 @@ fn a_detected_form_is_stable_across_targets() {
 /// the pixels of its first chapter, recorded from the first target it runs on, which
 /// prints the line to paste, and held on every other.
 const LAYOUT_MADE_IN_CODE: &str =
-    "a405d1038bd8115d559b4d05240d305f5083bb7696086425993c016ba44dc310";
+    "130cfeadba3dddaf29d024c3051d56829a34f14c27c31851ad1d8908b76d9a54";
 
 /// **A layout made in code is the same bytes and the same pixels on every target**
 /// (ED-44.8): the report of twenty pages that the benchmark set lays out, in two embedded

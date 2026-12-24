@@ -516,7 +516,7 @@
 //! `sample-linear-algebra.epub` — 94 content documents of MathML — needs
 //! **993 349**; `MAX_LAYOUT_WORK` was 4 000 000 and `sample-epub30-spec.epub`,
 //! the EPUB 3.0 specification published as a book, spends **4 233 567**. The
-//! six books this repository commissioned spend 326 and 39. A yardstick
+//! six books this repository commissioned spend 386 and 39. A yardstick
 //! calibrated on our own corpus would have agreed with both wrong numbers and
 //! called the margin comfortable.
 //!
@@ -4319,7 +4319,7 @@ fn no_bound_refuses_a_real_book() {
 /// `TINKER_EPUB_CORPUS` names the directory `fetch-corpus.sh` filled — and the
 /// difference between the two is the finding rather than a detail. **The
 /// committed books are a hundred times smaller than the fetched twenty on every
-/// row that matters**: they spend 326 boxes against 993 349 and 39 float
+/// row that matters**: they spend 386 boxes against 993 349 and 39 float
 /// examinations against 4 233 567. A yardstick calibrated on the corpus this
 /// repository commissioned would have agreed with the caps that were wrong.
 ///

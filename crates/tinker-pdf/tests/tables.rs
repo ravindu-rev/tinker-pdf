@@ -1774,14 +1774,13 @@ fn a_right_to_left_table_reads_from_the_right() {
 // ---- aligned tables -------------------------------------------------------------
 
 /// **A committed book's unruled table is found by its alignment.** The two
-/// calibre books lay their twelve-cell table out as a grid with no border:
-/// the header row centred over its columns, the body rows starting at three
-/// recurring left edges. With the tree hidden it is found as an `Aligned`
-/// table — named `NoRules` — over the stated one, with the stated grid and
-/// every character in its stated cell. The three pandoc books set the same
-/// table as running text, which no reader of the page could call a grid, and
-/// nothing is found there: recall over the committed books' five stated
-/// tables is two, by alignment, and none by rules.
+/// calibre books and three of the pandoc ones lay their twelve-cell table out
+/// as a grid with no border round its cells: the header row over its columns,
+/// the body rows starting at three recurring left edges. With the tree hidden
+/// it is found as an `Aligned` table — named `NoRules` — over the stated one,
+/// with the stated grid and every character in its stated cell: recall over
+/// the committed books' five stated tables is five, by alignment, and none by
+/// rules.
 #[test]
 fn a_committed_books_unruled_table_is_found_by_its_alignment() {
     let books = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/epub");
@@ -1813,13 +1812,11 @@ fn a_committed_books_unruled_table_is_found_by_its_alignment() {
                 println!(
                     "{name}: found {found} ({evidence:?}) grid {grid} cells {agreeing}/{total}"
                 );
-                if name.starts_with("calibre-book") {
-                    assert!(found && grid, "{name}");
-                    assert_eq!(agreeing, total, "{name}");
-                    let t = &inferred.tables[0];
-                    assert_eq!(t.evidence, TableEvidence::Aligned);
-                    assert_eq!(t.warnings, [TableWarning::NoRules]);
-                }
+                assert!(found && grid, "{name}");
+                assert_eq!(agreeing, total, "{name}");
+                let t = &inferred.tables[0];
+                assert_eq!(t.evidence, TableEvidence::Aligned, "{name}");
+                assert_eq!(t.warnings, [TableWarning::NoRules], "{name}");
                 if found {
                     match evidence {
                         Some(TableEvidence::Aligned) => found_aligned += 1,
@@ -1830,7 +1827,7 @@ fn a_committed_books_unruled_table_is_found_by_its_alignment() {
         }
     }
     println!("{stated_count} stated tables: {found_aligned} found aligned, {found_ruled} ruled");
-    assert_eq!((stated_count, found_aligned, found_ruled), (5, 2, 0));
+    assert_eq!((stated_count, found_aligned, found_ruled), (5, 5, 0));
 }
 
 /// A line of words, deterministic in `seed`, at least `length` characters.
