@@ -617,6 +617,10 @@ fn scene_of(
 
 impl Page {
     /// What each of the page's 3D annotations shows, in the order of `/Annots`.
+    ///
+    /// Those among the annotations that [`Page::annotation_list`] lists, which says
+    /// how many the page has after them ([`crate::AnnotationList::dropped`]);
+    /// [`Document::artwork`] reads any one of them.
     #[must_use]
     pub fn artworks(&self) -> Vec<Artwork> {
         let doc = &*self.doc;
