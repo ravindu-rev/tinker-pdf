@@ -16,7 +16,7 @@ that it pins the *reader* to the format rather than to the writer beside it.
   the reader does not read, which it must name.
 
 **What they were written from, and what they were not.** The FDF pair
-follows the structure ISO 32000-1 12.7.8 describes — a `%FDF-1.2` header, one
+follows the structure ISO 32000-1 12.7.7 describes — a `%FDF-1.2` header, one
 indirect object whose `/FDF` dictionary holds `/Fields` and `/F`, a trailer
 naming it as `/Root`, and no cross-reference table, which the clause makes
 optional — from this author's knowledge of the clause and its example. **The

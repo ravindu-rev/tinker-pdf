@@ -3495,7 +3495,7 @@ enum TpdfStatus tpdf_editor_add_choice_field(struct TpdfEditor *editor,
 // `doc` must be a live handle and `out` a valid pointer.
 enum TpdfStatus tpdf_document_form_data(const struct TpdfDocument *doc, struct TpdfFormData **out);
 
-// Reads an FDF file (12.7.8): every field of it or, on
+// Reads an FDF file (12.7.7): every field of it or, on
 // [`TpdfStatus::FormDataRefused`], none.
 //
 // # Safety
@@ -3547,7 +3547,7 @@ enum TpdfStatus tpdf_form_data_add_field(struct TpdfFormData *handle,
 // UTF-8.
 enum TpdfStatus tpdf_form_data_set_source(struct TpdfFormData *handle, const char *source);
 
-// Writes the data as an FDF file (12.7.8), the names a tree again, freed
+// Writes the data as an FDF file (12.7.7), the names a tree again, freed
 // with [`crate::tpdf_buffer_free`].
 //
 // # Safety

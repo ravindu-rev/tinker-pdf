@@ -1,4 +1,4 @@
-//! FDF (ISO 32000-1 12.7.8) and XFDF, both directions (`tinker_pdf::form_data`).
+//! FDF (ISO 32000-1 12.7.7) and XFDF, both directions (`tinker_pdf::form_data`).
 //!
 //! The roadmap row's exit criterion: **export then import reproduces every
 //! terminal field's value**, for both formats — on `testdata/form-fields.pdf`
@@ -98,7 +98,7 @@ fn values(fields: &[tinker_pdf::Field]) -> Vec<(String, FieldValue)> {
 
 /// `form-fields.fdf`, written by hand for `testdata/form-fields.pdf`: a text
 /// string, two names and a UTF-16BE string with a byte-order mark (7.9.2.2),
-/// and no cross-reference table, which 12.7.8 makes optional.
+/// and no cross-reference table, which 12.7.7 makes optional.
 #[test]
 fn a_hand_written_fdf_is_read() {
     let data = read_fdf(&fixture("form-fields.fdf")).expect("the fixture reads");
@@ -285,7 +285,7 @@ fn a_round_trip_reproduces_every_value_of_the_form_fixture() {
 
         let fdf = read_fdf(&data.to_fdf()).expect("our FDF reads back");
         // Exactly, not merely as the document receives it: a button's state
-        // travels as a name (12.7.8.3.2), which is what a reader of FDF other
+        // travels as a name (12.7.7.3.2), which is what a reader of FDF other
         // than this one looks for, and a text value as a string.
         assert_eq!(fdf.fields, data.fields, "FDF keeps each value's type");
         let xfdf = read_xfdf(data.to_xfdf().expect("representable").as_bytes())
@@ -425,7 +425,7 @@ fn a_round_trip_reproduces_a_hierarchical_form() {
     let data = FormData::from_fields(&fields);
 
     let fdf_bytes = data.to_fdf();
-    // 12.7.8.3.2: `/T` is a partial name, so the qualified names went back
+    // 12.7.7.3.2: `/T` is a partial name, so the qualified names went back
     // into a tree rather than into single `/T` strings with periods in them.
     let fdf_text = String::from_utf8_lossy(&fdf_bytes);
     assert!(
@@ -447,7 +447,7 @@ fn a_round_trip_reproduces_a_hierarchical_form() {
 }
 
 /// Our own FDF opens without a repair: it carries the cross-reference table
-/// 12.7.8 makes optional, so a reader that insists on one reads it too.
+/// 12.7.7 makes optional, so a reader that insists on one reads it too.
 #[test]
 fn a_written_fdf_is_a_well_formed_file() {
     let data = FormData {

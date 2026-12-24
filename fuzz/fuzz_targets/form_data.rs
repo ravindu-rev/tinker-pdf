@@ -1,4 +1,4 @@
-//! Form data exchange: the FDF (12.7.8) and XFDF readers and writers, over
+//! Form data exchange: the FDF (12.7.7) and XFDF readers and writers, over
 //! arbitrary bytes.
 //!
 //! Every input goes to **both** readers, with no control byte: the two

@@ -1,5 +1,5 @@
 //! The forms surface as Python values: field rectangles, radio buttons, and
-//! `FormData` -- FDF and XFDF (12.7.8) read, written and applied.
+//! `FormData` -- FDF and XFDF (12.7.7) read, written and applied.
 //!
 //! Conversions only; the `Editor` and `Document` methods in `lib.rs` call the
 //! facade with what these build (ruling 11). A value's shape crosses as its
@@ -167,7 +167,7 @@ impl PyFormData {
             .collect()
     }
 
-    /// The data as an FDF file (12.7.8).
+    /// The data as an FDF file (12.7.7).
     fn to_fdf<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
         PyBytes::new(py, &self.inner.to_fdf())
     }

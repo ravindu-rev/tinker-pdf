@@ -6,7 +6,7 @@
 //! resources, an appearance, a file.
 //!
 //! A field is found by its name, so each gets one that no other has, by the scheme that
-//! an FDF file's template has for it (`/Rename`, 12.7.8.3.3): in front of what it is called
+//! an FDF file's template has for it (`/Rename`, 12.7.7.3.3): in front of what it is called
 //! on the template is `P5.REPEAT_0.`, for the page's number, the template's name, and how
 //! many of that template's were on a page of that number before.
 

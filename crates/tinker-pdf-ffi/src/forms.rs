@@ -1,4 +1,4 @@
-//! The forms surface: creating fields, and form data -- FDF and XFDF (12.7.8)
+//! The forms surface: creating fields, and form data -- FDF and XFDF (12.7.7)
 //! -- read, written and applied.
 //!
 //! Each function is one facade call (ruling 11). `DocumentEditor::add_field`
@@ -451,7 +451,7 @@ pub unsafe extern "C" fn tpdf_document_form_data(
     unsafe { hand_over(out, FormData::from_fields(&doc.inner.form_fields())) }
 }
 
-/// Reads an FDF file (12.7.8): every field of it or, on
+/// Reads an FDF file (12.7.7): every field of it or, on
 /// [`TpdfStatus::FormDataRefused`], none.
 ///
 /// # Safety
@@ -604,7 +604,7 @@ unsafe fn hand_over_buffer(out: *mut *mut TpdfBuffer, inner: Vec<u8>) -> TpdfSta
     }
 }
 
-/// Writes the data as an FDF file (12.7.8), the names a tree again, freed
+/// Writes the data as an FDF file (12.7.7), the names a tree again, freed
 /// with [`crate::tpdf_buffer_free`].
 ///
 /// # Safety

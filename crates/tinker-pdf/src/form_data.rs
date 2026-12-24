@@ -1,4 +1,4 @@
-//! Form data exchange: FDF (ISO 32000-1 12.7.8) and XFDF, both directions.
+//! Form data exchange: FDF (ISO 32000-1 12.7.7) and XFDF, both directions.
 //!
 //! Feature documentation: `docs/features/forms.md`.
 //!
@@ -147,7 +147,7 @@ pub struct FieldData {
 pub struct FormData {
     /// The fields, in the order the file's tree gives them.
     pub fields: Vec<FieldData>,
-    /// The document the data belongs to: FDF's `/F` (12.7.8.3.1 Table 243),
+    /// The document the data belongs to: FDF's `/F` (12.7.7.3.1 Table 243),
     /// XFDF's `<f href>`. Recorded and written, never opened.
     pub source: Option<String>,
     /// What the file carried and this reader did not read, or read leniently
@@ -215,7 +215,7 @@ impl core::fmt::Display for FormDataWarning {
 pub enum FormDataError {
     /// The bytes do not parse as a PDF-syntax file at all.
     NotFdf,
-    /// The file parses, but its root has no `/FDF` dictionary (12.7.8.3.1).
+    /// The file parses, but its root has no `/FDF` dictionary (12.7.7.3.1).
     NoFdfDictionary,
     /// The FDF is encrypted; reading one needs its key, and this reader does
     /// not take one.
@@ -279,10 +279,10 @@ impl FormData {
         }
     }
 
-    /// Writes this data as an FDF file (12.7.8).
+    /// Writes this data as an FDF file (12.7.7).
     ///
     /// The names become a tree again — `a.b` and `a.c` are two kids of one
-    /// `a` — because 12.7.8.3.2 makes `/T` a *partial* name. A text value is
+    /// `a` — because 12.7.7.3.2 makes `/T` a *partial* name. A text value is
     /// a text string (7.9.2.2), a state a name, several selections an array
     /// of text strings. A cross-reference table is written although FDF makes
     /// it optional, so the file opens without a repair.
@@ -365,7 +365,7 @@ impl FormData {
     }
 }
 
-/// Reads an FDF file (12.7.8).
+/// Reads an FDF file (12.7.7).
 ///
 /// # Errors
 ///
@@ -975,7 +975,7 @@ fn file_name(doc: &CosDocument, spec: &Object) -> Option<String> {
     }
 }
 
-/// The keys of an FDF field dictionary this reader reads (12.7.8.3.2 Table
+/// The keys of an FDF field dictionary this reader reads (12.7.7.3.2 Table
 /// 246): the rest are named in the warnings.
 const FIELD_KEYS_READ: [&[u8]; 3] = [b"T", b"V", b"Kids"];
 
@@ -1126,7 +1126,7 @@ fn read_fdf_entries(
     Ok(())
 }
 
-/// A `/V` as the field-tree reader types one (12.7.8.3.2): a text string, a
+/// A `/V` as the field-tree reader types one (12.7.7.3.2): a text string, a
 /// name, an array of either, or the path that a file specification has — each
 /// copy paid for before the next is made, so an array naming one shared string
 /// a million times stops at the budget rather than after the millionth copy.

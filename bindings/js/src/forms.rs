@@ -1,5 +1,5 @@
 //! The forms surface: creating fields, and form data -- FDF and XFDF
-//! (12.7.8) -- read, written and applied.
+//! (12.7.7) -- read, written and applied.
 //!
 //! One facade call each (ruling 11). `DocumentEditor::add_field` takes a
 //! `NewField` whose kind has four arms, so it crosses as four methods, one per
@@ -201,7 +201,7 @@ impl PdfFormData {
         Ok(out)
     }
 
-    /// The data as an FDF file (12.7.8): a copy, never a view into wasm.
+    /// The data as an FDF file (12.7.7): a copy, never a view into wasm.
     #[wasm_bindgen(js_name = toFdf)]
     pub fn to_fdf(&self) -> Vec<u8> {
         self.inner.to_fdf()

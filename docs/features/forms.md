@@ -303,7 +303,7 @@ goes to the template there, or is done to it, goes to the page and is done to it
 (`/TemplateInstantiated`), and is none itself.
 
 A field is found by its name, so each of the page's has one that no other has, by the
-scheme that a viewer renames the fields of an FDF file's template by (12.7.8.3.3,
+scheme that a viewer renames the fields of an FDF file's template by (12.7.7.3.3,
 `/Rename`): in front of what it is called on the template stands `P5.REPEAT_0.`, for a page
 that is the fifth and a template that is called `REPEAT`. The last number is the least that
 no field has yet, so **a second page of one template has fields of its own**, called
@@ -332,7 +332,7 @@ refusal rolls back every field before it. A check box or radio group takes
 the name of its state, as the filling paragraph above says. A choice field is
 exported as the export values of the options it has selected (12.7.4.4 Table
 231), and takes them, or the options' texts, with `select_options`: all of
-several, and none for an empty list. FDF (12.7.8) is
+several, and none for an empty list. FDF (12.7.7) is
 read by the same object reader every PDF is: the `/FDF` dictionary's
 `/Fields` tree, `/T` partial names joined as 12.7.3.2 joins them, `/V` as a
 text string, a name, an array of either or a file specification, whose path a
@@ -353,7 +353,7 @@ or an empty one, and no named ancestor — is not read but named
 built by hand: the field-tree walk gives `""` to every field with no `/T`
 up its tree, so it would land in whichever of those came first. Written, the qualified
 names go back into a tree — `/T` is a *partial* name — a state is a name,
-and a cross-reference table is included although 12.7.8 makes it optional.
+and a cross-reference table is included although 12.7.7 makes it optional.
 XFDF is the XML form, read by `tinker-pdf-xml` under its default bounds,
 which refuse a document type declaration outright. **What XFDF is read as is
 the commonly documented core** — `<xfdf>`, `<f href>`, `<fields>`, nested

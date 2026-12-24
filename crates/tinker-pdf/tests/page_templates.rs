@@ -209,7 +209,7 @@ fn drawn(document: &Document, index: u32) -> Vec<u8> {
 }
 
 /// A template that is made two pages of has its fields three times, each time under other
-/// names, by the scheme that 12.7.8.3.3 has for them, and what is filled into one is in no
+/// names, by the scheme that 12.7.7.3.3 has for them, and what is filled into one is in no
 /// other.
 #[test]
 fn spawned_fields_are_named_and_fill_independently() {
