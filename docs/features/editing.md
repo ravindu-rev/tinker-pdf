@@ -3312,6 +3312,58 @@ be PDF/A it is drawn as that allows or refused. `SummaryError` says why there is
 `InsertedSummary` which pages it is on, how many comments they have, the characters no font
 had, and the first page that a review had no room for.
 
+**Comments brought into a newer version**: `review::migrate(&old, &mut editor)` puts the
+comments of `old` into the document of the editor, a newer version of it, each where the
+text it is on is there (`comments_follow_their_text`). The two are compared as
+`Document::compare_text` compares them ([content-and-text](content-and-text.md),
+"Comparing two documents"), so a comment goes with its text down the page, to another page
+and to another place of the document.
+
+- **A text markup** is put over its words as the new version sets them, a quadrilateral for
+  each line, and over what was put in between two of them. A part of a word that is marked
+  stays that part (`a_part_of_a_word_and_a_word_put_right`).
+- **A square, a circle and a redaction of a rectangle** are drawn as far round the words
+  whose middles are in them as they were. Where the new version has those apart, they are
+  drawn round the most of them that are together on one page.
+- **Anything else** is moved with the nearest word that it is over, a text box with a
+  callout, and a line with an ending at one of its ends, with the one they point at. What is
+  over none is moved with the nearest word there still is of the block it is beside, and
+  stays as far from the side of that as it was; beside a paragraph that was written anew it
+  stays beside what is written there now
+  (`a_comment_beside_text_that_is_written_anew_stays_there`). An icon, a window, a stamp and
+  a text box that were all on their page are kept on it
+  (`comments_of_every_kind_go_with_their_text`).
+- **Where its lines run another way** in the new version a comment is turned with them, by
+  quarters. An icon and a window stand upright beside them (`a_comment_turns_with_its_text`).
+- **On a page that is a drawing** a comment goes with the page. That is the one with the
+  title that it alone had, which a running head or a page number says nothing of
+  (`a_drawing_is_known_by_its_title`). A page with no text at all is the one that is as far
+  among such pages between two that both versions are known to have; where the two do not
+  have as many of them there, the comment is `Migrated::NoText`, and is not put anywhere
+  (`a_comment_on_a_page_without_text_keeps_its_place`).
+
+A title, a label or another block of fewer than four words that each version has once is
+followed wherever it stands, though the comparison says no more than that others are in its
+place. A comment on words that others were put in the place of is on those, and `whole` in
+its `Migrated::Placed` says that not all of its text is there, as it does of one beside a
+block that half the words of are gone. One that the new version has nothing of the text of is
+`Migrated::Deleted`: reported, and not put anywhere. A thread stays
+together, on one page: the comment that begins it with its window, the subordinates of its
+group, the replies and the notes of its states. A subordinate that marks text which is gone
+is left behind, and what answered it answers the comment (`a_thread_is_brought_whole`). A
+comment on a view of a 3D annotation (13.6.6) is `Migrated::Artwork`, for a comparison of
+text says nothing of it, and one that cannot be written where it goes is
+`Migrated::Refused` with its thread; neither is put anywhere
+(`a_comment_that_cannot_be_brought_is_reported`).
+
+A comment is brought with all it has, but for where it is: who made it and when, what it
+says, how it looks, what is attached to it and its layer, which is the new version's of that
+name where there is one (`a_comment_stays_on_its_layer`). One that the new version has
+already is left as it is there, and is given the replies and the states that it has not, so
+the same comments brought again change nothing (`comments_that_are_there_are_left`). A
+comment is the same by its name (`/NM`), its kind, its author and its `/CreationDate`, and
+one without a name by all of what it says and its place.
+
 What the comments of one review take is bounded by `MAX_ANNOTATION_BYTES`: their text, a
 kilobyte for each annotation read and 32 bytes for each that is listed. A page the rest
 does not do for is not read, nor any after it, and `Review::unread` names it;
@@ -4275,10 +4327,12 @@ that nothing has once one does not attach them any more.
 
 `review::{of, of_page, over, over_page, set_state, Review, Comment, Subordinate,
 StateChange, State, StateModel, Filter, SortBy, SortKey, Summary, InsertedSummary,
-SummaryError}` are on the facade: the comments of a document or a page, as it is or as an
+SummaryError, migrate, Migration, MigratedComment, Migrated, MigrateError}` are on the
+facade: the comments of a document or a page, as it is or as an
 editor has it, in their threads, and the state each user has them in. `Review`'s
-`threads()`, `replies()` and `find()` go through them, its `select()` picks some in an order
-and `Summary::insert()` sets them on pages; `Comment`'s `author()`, `date()`, `states()`,
+`threads()`, `replies()` and `find()` go through them, its `select()` picks some in an order,
+`Summary::insert()` sets them on pages and `migrate()` brings them into a newer version;
+`Comment`'s `author()`, `date()`, `states()`,
 `state_of()`, `state()` and `is_in()` read one; over
 `tinker_pdf_cos::{answers, Answer}`, which says which annotations of a page answer others,
 and `Date::unix_seconds()`.
@@ -5090,7 +5144,12 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
   comment, to the corner of what begins the thread on the page the line names; one of a
   comment of fourteen hundred words has all of them over its pages, each page linked, and
   names every page by the number or the label it has in the saved file; and a tagged and an
-  archival document with one break no rule they kept. In `review/tests.rs`, tables: the
+  archival document with one break no rule they kept. Two versions of a text of paragraphs,
+  some moved, taken out, put in and edited in the second, set in three pairs of measures,
+  have each of seventy comments over the words the test finds by their spelling, on their
+  page and line by line, or reported and nowhere; and one of every kind, a turned line, a
+  part of a word, a thread with its states, a sheet known by its title and a page of a
+  drawing alone each have the place the test works out. In `review/tests.rs`, tables: the
   states of Table 171, the latest of a user's states over orders of dates, what answers
   what, and the pages a budget does for.
 - `crates/tinker-pdf/tests/annotation_editing.rs` — annotations made through

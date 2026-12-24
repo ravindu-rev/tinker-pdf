@@ -72,7 +72,7 @@ pub use change::Turned;
 pub(crate) use entries::{entries, remove, restated};
 pub use payload::{AnnotationPayload, BorderEffect, FileSpec, Linked, MAX_ANNOTATION_BYTES};
 
-pub(crate) use payload::Read;
+pub(crate) use payload::{Point, Read};
 
 /// How many `/Annots` entries one page reports.
 ///

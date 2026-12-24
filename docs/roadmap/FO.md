@@ -493,7 +493,7 @@ preflight — that the standards tier's conversions need.
 | --- | --- | --- | --- | --- | --- |
 | FO-21.1 | build | Print layout onto a target paper: scaling (none, fit, shrink, custom), auto-rotate and centre, ranges and reverse order. | `crates/tinker-pdf/src/print_layout.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/print_layout.rs` (new) | `print_layout.rs` (new): each setting's placement equals the test's computation. | ED-11 |
 | FO-21.2 | build | Tiling oversized pages, N-up and booklets through ED-08, and duplex and collation. | `crates/tinker-pdf/src/print_layout.rs` (new), `crates/tinker-pdf/tests/print_layout.rs` (new) | Each setting's placements and sheet order equal the test's computation. | FO-21.1, ED-08 |
-| FO-21.3 | build | Annotations and comment summaries included or not (AN-07), `/ViewerPreferences`' print keys honoured, and a print-as-image fallback. | `crates/tinker-pdf/src/print_layout.rs` (new), `crates/tinker-pdf/tests/print_layout.rs` (new), `docs/features/rendering.md` | Viewer-preference keys are read and applied; the image fallback places the rendered page as computed. | FO-21.1, AN-07 |
+| FO-21.3 | build | Annotations and comment summaries (`review::Summary`) included or not, `/ViewerPreferences`' print keys honoured, and a print-as-image fallback. | `crates/tinker-pdf/src/print_layout.rs` (new), `crates/tinker-pdf/tests/print_layout.rs` (new), `docs/features/rendering.md` | Viewer-preference keys are read and applied; the image fallback places the rendered page as computed. | FO-21.1 |
 
 ## FO-22 — Print-intent rendering and printer marks
 

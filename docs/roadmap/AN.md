@@ -20,18 +20,6 @@ rows. Form JavaScript has its own tier, next.
 | --- | --- | --- | --- | --- | --- |
 | AN-01.2 | measure | Hold the per-family counts as floors in the census, and record them in the roadmap row's place in the feature doc. | `crates/tinker-pdf/tests/annotation_census.rs`, `docs/features/editing.md` | The census fails when a family's count falls below its committed floor and passes at AN-01.1's figures; the feature doc quotes them with the run. | MS-13.5b |
 
-## AN-07 — The review model
-
-**The review model**: reply threads, per-user review states (accepted, rejected, cancelled, completed; marked, unmarked), filtering and sorting, a comment-summary document, migrating comments between versions
-
-**Exit criterion.** fixtures with known threads and states round-trip; the summary lists every comment once
-
-**Doc:** — · **Depends on:** AN-06
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| AN-07.4 | build | Comments migrated between versions: each re-anchored to its text in the new version through `Document::compare_text`. | `crates/tinker-pdf/src/review.rs`, `crates/tinker-pdf/tests/review.rs` | `comments_follow_their_text`: generated version pairs with known moves place each comment on its moved text; a comment whose text was deleted is reported, not placed. | — |
-
 ## AN-08 — Annotation exchange through XFDF and FDF
 
 **Annotation exchange through XFDF and FDF**: every markup subtype with appearance data, popups, replies, states, rich text, ink, attachments, page mapping, and delta export

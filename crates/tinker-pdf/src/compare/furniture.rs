@@ -79,6 +79,26 @@ impl Spans {
         out
     }
 
+    /// Has the pages of the two documents that share no other word share those of the lines
+    /// that are their page's own ([`OwnLines`]).
+    pub(super) fn with_own(mut spans: [Spans; 2], own: &OwnLines) -> [Spans; 2] {
+        for (at, spans) in spans.iter_mut().enumerate() {
+            let mut of_lines = Spans::default();
+            for (page, other) in &own.shared {
+                let [page, other] = if at == 0 {
+                    [page, other]
+                } else {
+                    [other, page]
+                };
+                of_lines.add(*page, *other);
+            }
+            for (page, span) in of_lines.0 {
+                spans.0.entry(page).or_insert(span);
+            }
+        }
+        spans
+    }
+
     fn add(&mut self, page: u32, other: u32) {
         let span = self.0.entry(page).or_insert((other, other));
         *span = (span.0.min(other), span.1.max(other));
@@ -103,6 +123,71 @@ impl Spans {
         let from = before.map_or(0, |(_, span)| span.1);
         let to = after.map_or(u32::MAX, |(_, span)| span.0);
         (from.min(to), from.max(to))
+    }
+
+    /// The one of those pages that `page` is where no other says better: the
+    /// first, and for a page that shares no word the one as far from the page
+    /// before that does.
+    fn paired(&self, page: u32) -> u32 {
+        let (from, to) = self.of(page);
+        if self.0.contains_key(&page) {
+            return from;
+        }
+        let before = self.0.range(..page).next_back();
+        let past = before.map_or(page, |(before, _)| page - before);
+        from.saturating_add(past).min(to)
+    }
+}
+
+/// The words by which a line that stands on a page is that page's own: those of it that no
+/// other page of its document has in such a line, a word with a letter in it and no numeral. A
+/// title under a drawing has such, and a running head has none.
+#[derive(Default)]
+pub(super) struct OwnLines {
+    /// The words of the old document that are so.
+    pub(super) words: BTreeSet<usize>,
+    /// The pages of the old document and of the new one that have any.
+    pub(super) pages: [BTreeSet<u32>; 2],
+    /// For each such word that both documents have, the page of the old one that has it and
+    /// that of the new one.
+    pub(super) shared: Vec<(u32, u32)>,
+}
+
+impl OwnLines {
+    pub(super) fn of(lexicon: &Lexicon, old: &Reading, new: &Reading) -> OwnLines {
+        // Each such word by what it is compared by, with its page and where it stands.
+        let of = |reading: &Reading| {
+            let mut on: BTreeMap<u32, Option<(u32, Vec<usize>)>> = BTreeMap::new();
+            for line in &reading.standing {
+                for at in line.words.clone() {
+                    let Some(word) = reading.words.get(at) else {
+                        continue;
+                    };
+                    let text = lexicon.text(word.text);
+                    if numeral(text).is_some() || !text.contains(char::is_alphabetic) {
+                        continue;
+                    }
+                    match on.entry(word.key).or_insert(Some((line.page, Vec::new()))) {
+                        Some((page, places)) if *page == line.page => places.push(at),
+                        slot => *slot = None,
+                    }
+                }
+            }
+            on.into_iter().filter_map(|(key, own)| Some((key, own?)))
+        };
+        let olds = crate::sort::map(of(old));
+        let news = crate::sort::map(of(new));
+        let pages = |own: &BTreeMap<u32, (u32, Vec<usize>)>| {
+            crate::sort::set(own.values().map(|(page, _)| *page))
+        };
+        let shared = olds
+            .iter()
+            .filter_map(|(key, (page, _))| news.get(key).map(|(other, _)| (*page, *other)));
+        OwnLines {
+            shared: shared.collect(),
+            pages: [pages(&olds), pages(&news)],
+            words: crate::sort::set(olds.values().flat_map(|(_, words)| words.iter().copied())),
+        }
     }
 }
 
@@ -184,9 +269,17 @@ pub(super) struct Furniture {
     /// The lines the two have set in two ways, the old document's and the new
     /// one's.
     reset: Vec<[Changed; 2]>,
+    /// The words of the lines of the old document that the new one has, each
+    /// with those of the line there that it is.
+    kept: Vec<[Range<usize>; 2]>,
     /// Which pages of the other document have the text of each page.
     spans: [Spans; 2],
 }
+
+/// What became of the words of the old document's lines: each that the new one
+/// has with the one that it is there, and the words that others are in the place
+/// of with those.
+type LineFates = (Vec<(usize, usize)>, Vec<(Vec<usize>, Vec<usize>)>);
 
 impl Furniture {
     /// Compares the lines of `old` and `new`, whose pages have each other's
@@ -216,6 +309,7 @@ impl Furniture {
             stands
         });
         let mut reset = Resets::default();
+        let mut like_lines: Vec<[Range<usize>; 2]> = Vec::new();
         let changed = [(0usize, 1usize), (1, 0)].map(|(here, there)| {
             let others = stands[there].iter().enumerate();
             let others = crate::sort::map(others.map(|(at, stands)| (*stands, at)));
@@ -229,6 +323,13 @@ impl Furniture {
                 let mut kept = others.range(kept).map(|(_, at)| *at).peekable();
                 if let Some(first) = kept.peek().copied() {
                     let other = |at: usize| lines[there].get(at);
+                    if here == 0 {
+                        let page = spans[here].paired(*page);
+                        let at = others.get(&(*number, *like, page)).copied();
+                        let there = other(at.unwrap_or(first));
+                        let there = there.map(|there| [line.words.clone(), there.words.clone()]);
+                        like_lines.extend(there);
+                    }
                     let alike = |at| other(at).is_some_and(|o| o.is_set_as(line, lexicon));
                     if !kept.take(PAGES_LOOKED_AT).any(alike) {
                         let mut pair = [(at, Some(line)), (first, other(first))];
@@ -254,6 +355,7 @@ impl Furniture {
         Furniture {
             changed,
             reset: reset.lines(&lines),
+            kept: like_lines,
             spans,
         }
     }
@@ -353,6 +455,77 @@ impl Furniture {
             out.extend(formats(lexicon, (olds, old, &a), (news, new, &b), kept));
         }
         out
+    }
+
+    /// What became of the words of the old document's lines that are left. A line
+    /// changed on several pages has each page's own words where the new one's is,
+    /// on the pages that have that page's text.
+    pub(super) fn fates(&self, [old, new]: [&Reading; 2], cuts: &mut usize) -> LineFates {
+        let kept = self.kept.iter();
+        let mut kept: Vec<(usize, usize)> = kept
+            .flat_map(|[was, is]| was.clone().zip(is.clone()))
+            .collect();
+        let mut instead = Vec::new();
+        let [olds, news] = &self.changed;
+        let (a, b) = (Words::of(olds, old), Words::of(news, new));
+        let runs = shared(a.side(), b.side(), cuts);
+        for run in &runs {
+            for by in 0..run.len {
+                let pair = a.at.get(run.old + by).zip(b.at.get(run.new + by));
+                let Some(((line, word), (other, there))) = pair else {
+                    continue;
+                };
+                for (was, is) in self.places(*line, *other) {
+                    kept.push((was.start + word, is.start + there));
+                }
+            }
+        }
+        for (gone, come) in gaps(&runs, &(0..a.at.len()), &(0..b.at.len())) {
+            let gone = a.at.get(gone).unwrap_or_default();
+            let come = b.at.get(come).unwrap_or_default();
+            // Words of one line that words of one line are in the place of.
+            let line = |words: &[(usize, usize)]| {
+                let (line, _) = words.first()?;
+                words.iter().all(|word| word.0 == *line).then_some(*line)
+            };
+            let Some((line, other)) = line(gone).zip(line(come)) else {
+                continue;
+            };
+            // A whole line is in the place of another where their pages are one for more than
+            // that both stand there.
+            let is_part = (olds.get(line)).is_some_and(|line| gone.len() < line.keys.len());
+            let is_known = |was: &Range<usize>| {
+                let page = old.page(was.start);
+                page.is_some_and(|page| self.spans[0].0.contains_key(&page))
+            };
+            for (was, is) in self.places(line, other) {
+                if !is_part && !is_known(was) {
+                    continue;
+                }
+                let on = |words: &[(usize, usize)], start: usize| {
+                    words.iter().map(|(_, at)| start + at).collect()
+                };
+                instead.push((on(gone, was.start), on(come, is.start)));
+            }
+        }
+        (kept, instead)
+    }
+
+    /// The words of the old document's changed line `line` on each page that it is
+    /// on, with those of the new one's line `other` on the first of the pages that
+    /// have that page's text.
+    fn places(&self, line: usize, other: usize) -> Vec<(&Range<usize>, &Range<usize>)> {
+        let [olds, news] = &self.changed;
+        let (Some(olds), Some(news)) = (olds.get(line), news.get(other)) else {
+            return Vec::new();
+        };
+        let pairs = olds.places.iter().filter_map(|(page, words)| {
+            let (from, to) = self.spans[0].of(*page);
+            let next = news.places.partition_point(|(page, _)| *page < from);
+            let there = news.places.get(next).filter(|(page, _)| *page <= to);
+            there.map(|(_, there)| (words, there))
+        });
+        pairs.collect()
     }
 
     /// Where the words `words`, which the document `side` alone has, would

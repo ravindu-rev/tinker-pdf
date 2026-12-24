@@ -68,6 +68,9 @@ use crate::reading_order::{InferenceOptions, InferredOrder, InferredPages, Role}
 use crate::structure::{streams_alone, Place, Places, Within};
 use crate::Document;
 
+/// All of a word, as a part of it.
+pub(super) const WHOLE: [f64; 2] = [0.0, 1.0];
+
 /// Which of the three texts of a document a block is in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Flow {
@@ -289,13 +292,67 @@ struct Piece {
     back: bool,
 }
 
+impl Piece {
+    /// What of it is from `from` to `to` along it as it is read, all of it being from 0 to 1;
+    /// `vertical` where its line is.
+    fn between(&self, [from, to]: [f64; 2], vertical: bool) -> Quad {
+        let (from, to) = if self.back {
+            (1.0 - to, 1.0 - from)
+        } else {
+            (from, to)
+        };
+        // The corners at its ends are the ones it has.
+        let on = |a: (f64, f64), b: (f64, f64), at: f64| match at {
+            0.0 => a,
+            1.0 => b,
+            _ => (a.0 + (b.0 - a.0) * at, a.1 + (b.1 - a.1) * at),
+        };
+        let q = self.quad;
+        if vertical {
+            Quad {
+                ul: on(q.ul, q.ll, from),
+                ur: on(q.ur, q.lr, from),
+                ll: on(q.ul, q.ll, to),
+                lr: on(q.ur, q.lr, to),
+            }
+        } else {
+            Quad {
+                ul: on(q.ul, q.ur, from),
+                ll: on(q.ll, q.lr, from),
+                ur: on(q.ul, q.ur, to),
+                lr: on(q.ll, q.lr, to),
+            }
+        }
+    }
+}
+
+/// A piece of a word where it is drawn, and the line it is on.
+#[derive(Clone, Copy)]
+pub(super) struct Spot<'r> {
+    pub(super) line: &'r Line,
+    pub(super) quad: &'r Quad,
+    /// Whether it is read from its far end along the line to its near one.
+    pub(super) back: bool,
+}
+
+impl Spot<'_> {
+    /// The corner that it is read from: the lower one, or of a vertical line the left one.
+    pub(super) fn start(&self) -> (f64, f64) {
+        match (self.line.vertical, self.back) {
+            (false, false) | (true, true) => self.quad.ll,
+            (false, true) => self.quad.lr,
+            (true, false) => self.quad.ul,
+        }
+    }
+}
+
 /// A line of a page.
 #[derive(Clone, Copy)]
 pub(crate) struct Line {
-    page: u32,
+    pub(super) page: u32,
     /// The direction its baseline runs in, or, for a vertical line, down it.
-    along: (f64, f64),
-    vertical: bool,
+    pub(super) along: (f64, f64),
+    pub(super) vertical: bool,
     rtl: bool,
 }
 
@@ -330,8 +387,14 @@ impl Line {
     }
 
     /// How far across it.
-    fn across(&self, point: (f64, f64)) -> f64 {
+    pub(super) fn across(&self, point: (f64, f64)) -> f64 {
         point.1 * self.along.0 - point.0 * self.along.1
+    }
+
+    /// The point that is `at` along it and `across` it.
+    pub(super) fn point(&self, at: f64, across: f64) -> (f64, f64) {
+        let (x, y) = self.along;
+        (at * x - across * y, at * y + across * x)
     }
 
     /// Where along the line the middle of `quad` is.
@@ -341,13 +404,13 @@ impl Line {
     }
 
     /// From where to where along the line `quad` is.
-    fn extent(&self, quad: &Quad) -> (f64, f64) {
-        [quad.ll, quad.lr, quad.ul, quad.ur]
-            .into_iter()
-            .map(|corner| self.at(corner))
-            .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), at| {
-                (low.min(at), high.max(at))
-            })
+    pub(super) fn extent(&self, quad: &Quad) -> (f64, f64) {
+        reach(quad, |corner| self.at(corner))
+    }
+
+    /// From where to where across it `quad` is.
+    pub(super) fn extent_across(&self, quad: &Quad) -> (f64, f64) {
+        reach(quad, |corner| self.across(corner))
     }
 
     /// Which line each of `chars`, of this line, is drawn on: 0, this one, but
@@ -381,6 +444,14 @@ impl Line {
         }
         out
     }
+}
+
+/// The least and the greatest that `of` makes of the corners of `quad`.
+fn reach(quad: &Quad, of: impl Fn((f64, f64)) -> f64) -> (f64, f64) {
+    let corners = [quad.ll, quad.lr, quad.ul, quad.ur].into_iter().map(of);
+    corners.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), at| {
+        (low.min(at), high.max(at))
+    })
 }
 
 /// One line of the lines that stand on a page and run through no text.
@@ -506,6 +577,17 @@ impl Reading {
         numbers.filter_map(|number| self.pieces.get(*number))
     }
 
+    /// Where the word at `at` is drawn, in reading order.
+    pub(super) fn spots(&self, at: usize) -> impl DoubleEndedIterator<Item = Spot<'_>> {
+        self.pieces(at).filter_map(|piece| {
+            Some(Spot {
+                line: self.lines.get(piece.line)?,
+                quad: &piece.quad,
+                back: piece.back,
+            })
+        })
+    }
+
     /// The page the word at `at` begins on, where it is drawn at all.
     pub(super) fn page(&self, at: usize) -> Option<u32> {
         let line = self.pieces(at).next()?.line;
@@ -515,20 +597,54 @@ impl Reading {
     /// Where the words at `words` are drawn: a quad for each stretch of them
     /// along a line with no other word between, line by line as they are read.
     pub(super) fn regions(&self, words: &[usize]) -> Vec<ChangeRegion> {
-        let mut pieces: Vec<&Piece> = words.iter().flat_map(|at| self.pieces(*at)).collect();
+        self.regions_of(words.iter().map(|at| (*at, WHOLE)))
+    }
+
+    /// [`Reading::regions`] of words of which a part may be meant: from where to where along
+    /// each as it is read, all of it being [`WHOLE`].
+    pub(super) fn regions_of(
+        &self,
+        words: impl Iterator<Item = (usize, [f64; 2])>,
+    ) -> Vec<ChangeRegion> {
+        let mut pieces: Vec<(&Piece, Quad)> = Vec::new();
+        for (at, part) in words {
+            self.parts(at, part, &mut pieces);
+        }
         let mut out = Vec::new();
-        for line in pieces.chunk_by_mut(|a, b| a.line == b.line) {
-            crate::sort::by_key(line, |piece| piece.place);
-            let number = line.first().map(|piece| piece.line);
+        for line in pieces.chunk_by_mut(|(a, _), (b, _)| a.line == b.line) {
+            crate::sort::by_key(line, |(piece, _)| piece.place);
+            let number = line.first().map(|(piece, _)| piece.line);
             let Some(page) = number.and_then(|at| self.lines.get(at)).map(|l| l.page) else {
                 continue;
             };
-            for beside in line.chunk_by(|a, b| a.place + 1 >= b.place) {
-                let quad = oriented_union(beside.iter().map(|piece| piece.quad));
+            for beside in line.chunk_by(|(a, _), (b, _)| a.place + 1 >= b.place) {
+                let quad = oriented_union(beside.iter().map(|(_, quad)| *quad));
                 out.extend(quad.map(|quad| ChangeRegion { page, quad }));
             }
         }
         out
+    }
+
+    /// Adds what the pieces of the word at `at` have of `part` of it.
+    fn parts<'r>(&'r self, at: usize, part: [f64; 2], out: &mut Vec<(&'r Piece, Quad)>) {
+        if part == WHOLE {
+            out.extend(self.pieces(at).map(|piece| (piece, piece.quad)));
+            return;
+        }
+        let length = |spot: &Spot<'_>| {
+            let (from, to) = spot.line.extent(spot.quad);
+            to - from
+        };
+        let all: f64 = self.spots(at).map(|spot| length(&spot)).sum();
+        let mut before = 0.0;
+        for (piece, spot) in self.pieces(at).zip(self.spots(at)) {
+            let own = length(&spot) / all;
+            let on_it = part.map(|at| ((at - before) / own).clamp(0.0, 1.0));
+            before += own;
+            if on_it[0] < on_it[1] {
+                out.push((piece, piece.between(on_it, spot.line.vertical)));
+            }
+        }
     }
 
     /// The end of the word at `at`, or its start, as a quad of no width.

@@ -35,10 +35,12 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use super::diff::{align, gaps, longest_chain, shared, Run, Side};
-use super::furniture::{Furniture, Spans};
+use super::furniture::{Furniture, OwnLines, Spans};
 use super::moves::{self, Part, Placed, Stretch};
 use super::read::{Flow, Lexicon, Reading};
-use super::{ChangeClass, ChangeRegion, ChangeSide, ComparisonChange};
+use super::{
+    ChangeClass, ChangeRegion, ChangeSide, CompareWarning, ComparedDocument, ComparisonChange,
+};
 
 /// The flows that run on from page to page.
 const FLOWS: [Flow; 2] = [Flow::Body, Flow::Notes];
@@ -147,6 +149,14 @@ impl Strand {
         (from.0..to.0, from.1..to.1)
     }
 
+    /// The word of the new document that the word `at` of the old one is.
+    fn there(&self, at: usize) -> Option<usize> {
+        let next = self.runs.partition_point(|run| run.old <= at);
+        let run = self.runs.get(next.checked_sub(1)?)?;
+        let by = at - run.old;
+        (by < run.len).then_some(run.new + by)
+    }
+
     /// What of it the two documents have in its place.
     fn in_place(&self, [old, new]: [&Reading; 2]) -> Placed {
         Placed::of((old, &self.old), (new, &self.new), &self.runs)
@@ -209,8 +219,35 @@ struct Compared<'a> {
     apart: Vec<Apart>,
     /// Which words of the old document and of the new one are in `apart`.
     taken: [Vec<bool>; 2],
+    /// Whether a short block that each document has once is one wherever it
+    /// stands ([`moves::known`]). To say that such a one moved is too much of
+    /// a title that another is in the place of; to follow what is on it is
+    /// not.
+    follows: bool,
     /// How many times a comparison was cut ([`super::diff::Aligned::cuts`]).
     cuts: usize,
+}
+
+/// Two documents read into words, compared: their text, and the lines that stand
+/// on their pages. To follow what is on the text of the old one, `own` says of
+/// pages that share no text which are one.
+fn compared<'a>(
+    lexicon: &'a Lexicon,
+    old: &'a Reading,
+    new: &'a Reading,
+    own: Option<&OwnLines>,
+) -> (Compared<'a>, Furniture) {
+    let mut compared = Compared::of(lexicon, old, new);
+    compared.follows = own.is_some();
+    let mut spans = compared.part_moved();
+    if let Some(own) = own {
+        spans = Spans::with_own(spans, own);
+    }
+    let mut furniture = Furniture::of(lexicon, old, new, spans);
+    compared.part_margins(&furniture);
+    compared.part_lines(&furniture);
+    furniture.leave(&compared.taken);
+    (compared, furniture)
 }
 
 /// The changes between two documents read into words, and how many times a
@@ -220,15 +257,116 @@ pub(super) fn changes(
     old: &Reading,
     new: &Reading,
 ) -> (Vec<ComparisonChange>, usize) {
-    let mut compared = Compared::of(lexicon, old, new);
-    let spans = compared.part_moved();
-    let mut furniture = Furniture::of(lexicon, old, new, spans);
-    compared.part_margins(&furniture);
-    compared.part_lines(&furniture);
-    furniture.leave(&compared.taken);
+    let (mut compared, furniture) = compared(lexicon, old, new, None);
     let mut out = compared.changes();
     out.extend(furniture.changes(lexicon, old, new, &mut compared.cuts));
     (out, compared.cuts)
+}
+
+/// Where a word of the old document is in the new one.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Found {
+    /// Its number there.
+    pub(super) word: usize,
+    /// The part of the comparison that it was found in: what one part has of
+    /// both documents is in one order in the two.
+    pub(super) part: u32,
+}
+
+/// Words of the old document that the new one has others in the place of.
+pub(super) struct Instead {
+    pub(super) old: Vec<usize>,
+    pub(super) new: Vec<usize>,
+    /// The part of the comparison they are of.
+    pub(super) part: u32,
+}
+
+/// What became of the words of the old document.
+pub(super) struct Fates {
+    /// For each, where the new one has it.
+    pub(super) to: Vec<Option<Found>>,
+    pub(super) instead: Vec<Instead>,
+    /// The part that is the lines which stand on the pages. Every one before it
+    /// is of the text.
+    pub(super) standing: u32,
+    /// What of those lines is their page's own.
+    pub(super) own: OwnLines,
+    /// How many times a comparison was cut.
+    pub(super) cuts: usize,
+}
+
+/// What became of each word of the old one of two documents read into words, as
+/// [`changes`] has it, but that a short block is known by its words
+/// ([`moves::known`]), and a page without text by a line of its own
+/// ([`OwnLines`]).
+pub(super) fn fates(lexicon: &Lexicon, old: &Reading, new: &Reading) -> Fates {
+    let own = OwnLines::of(lexicon, old, new);
+    let (mut compared, furniture) = compared(lexicon, old, new, Some(&own));
+    let mut out = Fates {
+        to: vec![None; old.words.len()],
+        instead: Vec::new(),
+        standing: 0,
+        own,
+        cuts: 0,
+    };
+    let flows = compared.flows.iter().map(|strand| (strand, false));
+    let apart = compared.apart.iter().map(|apart| (&apart.strand, true));
+    for (strand, apart) in flows.chain(apart) {
+        let part = out.standing;
+        for run in &strand.runs {
+            out.find((0..run.len).map(|by| (run.old + by, run.new + by)), part);
+        }
+        for (olds, news) in gaps(&strand.runs, &strand.old, &strand.new) {
+            // Where the two share nothing, nothing is in the place of anything.
+            if strand.runs.is_empty() {
+                break;
+            }
+            let [old, new] = compared.left([&olds, &news], apart);
+            out.replace(old, new, part);
+        }
+        out.standing += 1;
+    }
+    let part = out.standing;
+    let (kept, instead) = furniture.fates([old, new], &mut compared.cuts);
+    out.find(kept.into_iter(), part);
+    for (old, new) in instead {
+        out.replace(old, new, part);
+    }
+    out.cuts = compared.cuts;
+    out
+}
+
+impl Fates {
+    /// Notes that each pair of `words` is one word of the old document and of
+    /// the new, in the part `part`.
+    fn find(&mut self, words: impl Iterator<Item = (usize, usize)>, part: u32) {
+        for (old, word) in words {
+            if let Some(slot) = self.to.get_mut(old) {
+                *slot = Some(Found { word, part });
+            }
+        }
+    }
+
+    /// Notes that `new` are in the place of `old`, where there are any of both.
+    fn replace(&mut self, old: Vec<usize>, new: Vec<usize>, part: u32) {
+        if !old.is_empty() && !new.is_empty() {
+            self.instead.push(Instead { old, new, part });
+        }
+    }
+}
+
+/// What a comparison of `old` and `new` that was cut `cuts` times could not
+/// promise.
+pub(super) fn warnings([old, new]: [&Reading; 2], cuts: usize) -> Vec<CompareWarning> {
+    let mut warnings = Vec::new();
+    if cuts > 0 {
+        warnings.push(CompareWarning::NotTheFewest { cuts });
+    }
+    for (read, document) in [(old, ComparedDocument::Old), (new, ComparedDocument::New)] {
+        let page = read.unread;
+        warnings.extend(page.map(|page| CompareWarning::TooManyWords { document, page }));
+    }
+    warnings
 }
 
 impl<'a> Compared<'a> {
@@ -242,6 +380,7 @@ impl<'a> Compared<'a> {
             flows: flows(readings, &taken, &mut cuts),
             apart: Vec::new(),
             taken,
+            follows: false,
             cuts,
         }
     }
@@ -304,7 +443,28 @@ impl<'a> Compared<'a> {
             is_note_or_text(self.readings, stretch, spans)
                 || stretch.is_enough(old, new, self.lexicon)
         });
+        if self.follows {
+            let known = moves::known(self.readings, self.lexicon);
+            let known = known.into_iter().filter(|one| {
+                let mut found = found.iter();
+                !self.has_together(one) && !found.any(|other| one.meets(other))
+            });
+            let known: Vec<Stretch> = known.collect();
+            found.extend(known);
+            crate::sort::by_key(&mut found, |stretch| stretch.old.start);
+        }
         found
+    }
+
+    /// Whether the flows compared have more than half of the words of a
+    /// stretch where it says that they are.
+    fn has_together(&self, stretch: &Stretch) -> bool {
+        let there = |at: &usize| {
+            let mut strands = self.flows.iter();
+            let there = strands.find_map(|strand| strand.there(*at));
+            there.is_some_and(|there| stretch.new.contains(&there))
+        };
+        2 * stretch.old.clone().filter(there).count() > stretch.old.len()
     }
 
     /// The blocks that stand on one page of the old document or of the new one
@@ -475,17 +635,24 @@ impl<'a> Compared<'a> {
         found.into_iter().map(|(_, change)| change).collect()
     }
 
-    /// Adds what was deleted, inserted and replaced in `strand`: one compared
-    /// `apart` from the flows, or a flow, whose words are the ones not taken.
-    fn edits(&self, strand: &Strand, apart: bool, found: &mut Vec<(At, ComparisonChange)>) {
-        let [old, new] = self.readings;
-        let [gone, come] = &self.taken;
+    /// What of the words of the two documents at `words` a strand compares: all
+    /// of them in one compared `apart` from the flows, and in a flow the ones
+    /// not taken.
+    fn left(&self, words: [&Range<usize>; 2], apart: bool) -> [Vec<usize>; 2] {
         let left = |words: &Range<usize>, taken: &[bool]| -> Vec<usize> {
             let free = |at: &usize| apart || taken.get(*at) != Some(&true);
             words.clone().filter(free).collect()
         };
+        let ([olds, news], [gone, come]) = (words, &self.taken);
+        [left(olds, gone), left(news, come)]
+    }
+
+    /// Adds what was deleted, inserted and replaced in `strand`: one compared
+    /// `apart` from the flows, or a flow.
+    fn edits(&self, strand: &Strand, apart: bool, found: &mut Vec<(At, ComparisonChange)>) {
+        let [old, new] = self.readings;
         for (olds, news) in gaps(&strand.runs, &strand.old, &strand.new) {
-            let (a, b) = (left(&olds, gone), left(&news, come));
+            let [a, b] = self.left([&olds, &news], apart);
             let (class, stands) = match (a.first(), b.first()) {
                 (None, None) => continue,
                 (None, Some(_)) => (ChangeClass::Insert, Stands::Here),

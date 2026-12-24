@@ -11,18 +11,23 @@ mod pdfa_support;
 mod render_support;
 mod written_support;
 
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
+
 use look_support::{pdf_file, stream_object};
 use tinker_pdf::annotate::{self, AnnotateError, Fault};
 use tinker_pdf::review::{
-    self, Comment, Filter, Review, SortBy, SortKey, State, StateModel, Summary, SummaryError,
+    self, Comment, Filter, MigrateError, Migrated, MigratedComment, Review, SortBy, SortKey, State,
+    StateModel, Summary, SummaryError,
 };
 use tinker_pdf::typeset::{TextFont, TextStyle};
 use tinker_pdf::write::{append, AppendOptions};
 use tinker_pdf::{
     Action, Annotation, AnnotationKind, AnnotationPayload, ArchivalLevel, ArchivalPart,
-    ArchivalProfile, Date, DestKind, Destination, DeviceSpace, Document, DocumentBuilder,
-    FlattenPolicy, LabelStyle, NotDrawn, PageLabelRange, ReadingDirection, RenderOptions,
-    RenderPartError, StampPlacement, StructKid, SvgOptions, Usage, ViewerPreferences,
+    ArchivalProfile, CompareError, ComparedDocument, Date, DestKind, Destination, DeviceSpace,
+    Document, DocumentBuilder, DocumentError, Encryption, FlattenPolicy, LabelStyle, NotDrawn,
+    PageLabelRange, ReadingDirection, RenderOptions, RenderPartError, StampPlacement, StructKid,
+    SvgOptions, Usage, ViewerPreferences,
 };
 use tinker_pdf_cos::{DocumentEditor, ObjRef, Object, WriteMode, WriteOptions};
 
@@ -1125,4 +1130,1169 @@ fn a_summary_that_cannot_be_made_is_refused() {
             "{size:?}"
         );
     }
+}
+
+// ---- comments brought into a newer version ----------------------------------
+
+/// Four sides: the left one, the bottom, the right one and the top.
+type Sides = (f64, f64, f64, f64);
+
+/// A quadrilateral as `/QuadPoints` has it.
+type Corners = [f64; 8];
+
+/// Where the words of a document are, each word being there once: its page, which line of
+/// that it is on, and its sides.
+type Stands = BTreeMap<String, (u32, usize, Sides)>;
+
+fn round(a: Sides, b: Sides) -> Sides {
+    (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3))
+}
+
+fn stands(document: &Document) -> Stands {
+    let mut out = Stands::new();
+    for index in 0..document.page_count() {
+        let text = document.page(index).expect("the page").text();
+        for (number, line) in text.lines().into_iter().enumerate() {
+            let words = line.chars.split(|c| c.text.trim().is_empty());
+            for word in words.filter(|word| !word.is_empty()) {
+                let said: String = word.iter().map(|c| c.text.as_str()).collect();
+                let sides = word.iter().map(|c| c.quad.bounds()).reduce(round);
+                let sides = sides.expect("a word has a letter");
+                let twice = out.insert(said, (index, number, sides));
+                assert_eq!(twice, None, "a word is there once");
+            }
+        }
+    }
+    out
+}
+
+/// The sides of `words`, which follow one another, line by line.
+fn line_by_line<'w>(stands: &Stands, words: impl IntoIterator<Item = &'w String>) -> Vec<Sides> {
+    let mut out: Vec<((u32, usize), Sides)> = Vec::new();
+    for word in words {
+        let (page, line, sides) = stands[word];
+        match out.last_mut() {
+            Some((at, around)) if *at == (page, line) => *around = round(*around, sides),
+            _ => out.push(((page, line), sides)),
+        }
+    }
+    out.into_iter().map(|(_, sides)| sides).collect()
+}
+
+fn corners((x0, y0, x1, y1): Sides) -> Corners {
+    [x0, y1, x1, y1, x0, y0, x1, y0]
+}
+
+fn widened((x0, y0, x1, y1): Sides, by: f64) -> Sides {
+    (x0 - by, y0 - by, x1 + by, y1 + by)
+}
+
+fn by((x0, y0, x1, y1): Sides, (across, up): (f64, f64)) -> Sides {
+    (x0 + across, y0 + up, x1 + across, y1 + up)
+}
+
+fn middle((x0, y0, x1, y1): Sides) -> (f64, f64) {
+    ((x0 + x1) / 2.0, (y0 + y1) / 2.0)
+}
+
+/// Whether two are one, but for what a file's numbers and the text's are rounded to.
+fn alike(a: Sides, b: Sides) -> bool {
+    let near = |a: f64, b: f64| (a - b).abs() < 0.02;
+    near(a.0, b.0) && near(a.1, b.1) && near(a.2, b.2) && near(a.3, b.3)
+}
+
+/// The sides of the quadrilaterals `annotation` is over.
+fn over(annotation: &Annotation) -> Vec<Sides> {
+    let quads = match &annotation.payload {
+        AnnotationPayload::TextMarkup { quads, .. } => quads,
+        AnnotationPayload::Redact { quads, .. } => quads,
+        other => panic!("{other:?} is over no text"),
+    };
+    let sides = |quad: &Corners| {
+        let points = quad.chunks_exact(2).map(|p| (p[0], p[1], p[0], p[1]));
+        points.reduce(round).expect("four corners")
+    };
+    quads.iter().map(sides).collect()
+}
+
+/// A word of three syllables, another for each number below 125 000.
+fn word(number: usize) -> String {
+    let syllable = |n: usize| {
+        let (c, v) = (n % 10, n / 10 % 5);
+        ["b", "d", "f", "g", "k", "l", "m", "n", "r", "s"][c].to_owned()
+            + ["a", "e", "i", "o", "u"][v]
+    };
+    syllable(number % 50) + &syllable(number / 50 % 50) + &syllable(number / 2_500 % 50)
+}
+
+/// How a text is set: the most characters of a line and the most lines of a page, and how
+/// large it is.
+#[derive(Clone, Copy, Debug)]
+struct Setting {
+    width: usize,
+    lines: usize,
+    size: f64,
+}
+
+/// `paragraphs` set on pages.
+fn set(paragraphs: &[Vec<String>], setting: Setting) -> Vec<u8> {
+    const TOP: f64 = 720.0;
+    let leading = setting.size * 1.25;
+    let mut pages: Vec<Vec<(f64, String)>> = vec![Vec::new()];
+    let mut y = TOP;
+    for paragraph in paragraphs {
+        let mut lines: Vec<String> = Vec::new();
+        for word in paragraph {
+            match lines.last_mut() {
+                Some(line) if line.len() + word.len() < setting.width => {
+                    line.push(' ');
+                    line.push_str(word);
+                }
+                _ => lines.push(word.clone()),
+            }
+        }
+        for line in lines {
+            if pages.last().expect("a page").len() == setting.lines {
+                pages.push(Vec::new());
+                y = TOP;
+            }
+            pages.last_mut().expect("a page").push((y, line));
+            y -= leading;
+        }
+        y -= leading * 0.7;
+    }
+    let mut builder = DocumentBuilder::new();
+    builder.add_base_font(b"F1", b"Helvetica");
+    for lines in &pages {
+        builder.add_page(612.0, 792.0, |page| {
+            for (y, line) in lines {
+                page.text(b"F1", setting.size, 72.0, *y, line);
+            }
+        });
+    }
+    builder.finish()
+}
+
+/// A paragraph after what was done to it: at its ninth word nothing, a word put in the place
+/// of that, two put in after it, or it and the next taken out.
+fn edited(paragraph: &[String], number: usize) -> Vec<String> {
+    let new = |at: usize| word(50_000 + 10 * number + at);
+    let mut words = paragraph.to_vec();
+    match number % 4 {
+        0 => words[8] = new(0),
+        1 => drop(words.splice(9..9, [new(0), new(1)])),
+        2 => drop(words.drain(8..10)),
+        _ => {}
+    }
+    words
+}
+
+/// What `marked` of the words `old` are in `new`: those that are there, what was put in
+/// between two of them, and what is in the place of others; and whether all of them are
+/// there.
+fn kept(old: &[String], new: &[String], marked: &Range<usize>) -> (Vec<String>, bool) {
+    // The words that both have, counted from one in each, and an end at each side.
+    let both = old.iter().enumerate().filter_map(|(at, word)| {
+        let there = new.iter().position(|other| other == word)?;
+        Some((at + 1, there + 1))
+    });
+    let mut all = vec![(0, 0)];
+    all.extend(both);
+    all.push((old.len() + 1, new.len() + 1));
+
+    let is_marked = |at: usize| at > 0 && marked.contains(&(at - 1));
+    let mut places = BTreeSet::new();
+    for pair in all.windows(2) {
+        let [(was, is), (next, then)] = [pair[0], pair[1]];
+        places.extend(is_marked(was).then_some(is));
+        let mut gone = was + 1..next;
+        let of_it = match gone.is_empty() {
+            true => is_marked(was) && is_marked(next),
+            false => gone.all(is_marked),
+        };
+        if of_it {
+            places.extend(is + 1..then);
+        }
+    }
+    let whole = marked.clone().all(|at| new.contains(&old[at]));
+    let words = places.into_iter().map(|at| new[at - 1].clone());
+    (words.collect(), whole)
+}
+
+/// The comment that says `contents`.
+fn saying<'r>(review: &'r Review, contents: &str) -> Option<&'r Comment> {
+    let mut comments = review.comments.iter();
+    comments.find(|comment| comment.annotation.contents.as_deref() == Some(contents))
+}
+
+/// **Each comment is on its text in the new version, wherever that went, and one whose text
+/// is gone is said to be and is nowhere.** The versions are generated: paragraphs of a
+/// sentence each, its words nowhere else, of which the second version has some moved, some
+/// taken out, one put in and words of others changed, set in lines of the same width and of
+/// others, on as many pages and on more. Every paragraph has comments on some of its words, and where those are
+/// in the second version is told by its own text.
+#[test]
+fn comments_follow_their_text() {
+    let sentence = |from: usize, words: usize| -> Vec<String> {
+        let end = |at: usize| if at + 1 == words { "." } else { "" };
+        (0..words).map(|at| word(from + at) + end(at)).collect()
+    };
+    let text: Vec<Vec<String>> = (0..14).map(|at| sentence(30 * at, 30)).collect();
+    // The fifth and the thirteenth are taken out; the sixth, the eleventh and the ninth stand
+    // before some that they came after.
+    let order = [0, 1, 5, 2, 3, 6, 10, 7, 9, 11, 8, 13];
+    let mut new: Vec<Vec<String>> = order.map(|at| edited(&text[at], at)).to_vec();
+    new.insert(4, sentence(60_000, 25));
+
+    let setting = |width, lines, size| Setting { width, lines, size };
+    let pairs = [
+        [setting(62, 24, 11.0), setting(62, 24, 11.0)],
+        [setting(62, 24, 11.0), setting(41, 30, 11.0)],
+        [setting(48, 40, 10.0), setting(70, 17, 9.0)],
+    ];
+    for [was_set, is_set] in pairs {
+        let old = written_support::authored("the old version", set(&text, was_set));
+        let was = stands(&old);
+        let mut editor = old.editor();
+        let mut marks = Vec::new();
+        for (number, paragraph) in text.iter().enumerate() {
+            for marked in [3..6, 7..11, 8..9, 8..10, 20..28] {
+                // A comment is on one page.
+                let page = was[&paragraph[marked.start]].0;
+                let on_it = |at: &usize| was[&paragraph[*at]].0 == page;
+                let marked = marked.start..marked.clone().take_while(on_it).last().unwrap() + 1;
+                let quads = line_by_line(&was, &paragraph[marked.clone()]);
+                let quads: Vec<Corners> = quads.into_iter().map(corners).collect();
+                let mut markup = match marks.len() % 4 {
+                    0 => Annotation::highlight(&quads),
+                    1 => Annotation::underline(&quads),
+                    2 => Annotation::squiggly(&quads),
+                    _ => Annotation::strike_out(&quads),
+                };
+                let said = format!("{number}: {marked:?}");
+                markup.contents = Some(said.clone());
+                markup.title = Some("Ada".into());
+                markup.colour = Some(vec![1.0, 0.8, 0.0]);
+                markup.unique_name = (marks.len() % 2 == 0).then(|| format!("mark {said}"));
+                annotate::add(&mut editor, page, &markup).expect("it is added");
+                marks.push((number, marked, said, markup));
+            }
+        }
+        let [old, _] = saved("the old version", old.cos().bytes(), &editor);
+
+        let file = set(&new, is_set);
+        let version = written_support::authored("the new version", file.clone());
+        let is = stands(&version);
+        let mut editor = version.editor();
+        let migration = review::migrate(&old, &mut editor).expect("both can be read");
+        assert_eq!((migration.unread, &migration.warnings[..]), (None, &[][..]));
+        assert_eq!(migration.comments.len(), marks.len());
+        // Nothing asks for another look than it has.
+        for page in 0..editor.page_count() {
+            assert_eq!(annotate::refresh(&mut editor, page), Ok(Vec::new()));
+        }
+        let after =
+            saved("the comments in the new version", &file, &editor).map(|d| review::of(&d));
+
+        let mut placed = 0;
+        for (number, marked, said, markup) in &marks {
+            let context = format!("{was_set:?} to {is_set:?}, {said}");
+            let became = migration
+                .comments
+                .iter()
+                .find(|migrated| migrated.comment.annotation.contents.as_ref() == Some(said));
+            let became = &became.expect("every comment is reported").became;
+            let there = order.iter().position(|at| at == number);
+            let paragraph = there.map(|_| edited(&text[*number], *number));
+            let (words, whole) = kept(&text[*number], &paragraph.unwrap_or_default(), marked);
+            // The page that has the most of them, the first of those that have as many.
+            let page_of = |word: &String| is[word].0;
+            let on = |page: u32| words.iter().filter(move |word| page_of(word) == page);
+            let page = (0..editor.page_count())
+                .rev()
+                .max_by_key(|page| on(*page).count());
+            let page = page.filter(|page| on(*page).count() > 0);
+            let Some(page) = page else {
+                assert_eq!(*became, Migrated::Deleted, "{context}");
+                for review in &after {
+                    assert_eq!(saying(review, said), None, "{context}");
+                }
+                continue;
+            };
+            placed += 1;
+            let whole = whole && on(page).count() == words.len();
+            let Migrated::Placed {
+                page: there,
+                whole: all,
+                ..
+            } = became
+            else {
+                panic!("{context}: {became:?}");
+            };
+            assert_eq!((*there, *all), (page, whole), "{context}");
+            for review in &after {
+                let comment = saying(review, said).expect("the comment is there");
+                let annotation = &comment.annotation;
+                assert_eq!(comment.page, page, "{context}");
+                assert_eq!(annotation.kind, markup.kind, "{context}");
+                assert_eq!(annotation.title, markup.title, "{context}");
+                assert_eq!(annotation.colour, markup.colour, "{context}");
+                assert_eq!(annotation.unique_name, markup.unique_name, "{context}");
+                assert!(annotation.has_appearance, "{context}");
+                let (over, expected) = (over(annotation), line_by_line(&is, on(page)));
+                let mut pairs = over.iter().zip(&expected);
+                let are_one = over.len() == expected.len() && pairs.all(|(a, b)| alike(*a, *b));
+                assert!(are_one, "{context}: {over:?} is not {expected:?}");
+            }
+        }
+        // Two paragraphs are gone, and with the words of three others two comments each.
+        assert_eq!(marks.len() - placed, 2 * 5 + 3 * 2);
+        for review in &after {
+            assert_eq!(review.comments.len(), placed);
+        }
+    }
+}
+
+/// A page of lines of text, each where it starts.
+type Lines<'t> = &'t [(f64, f64, &'t str)];
+
+/// A document of pages of text, 11 points large, each with what else is drawn on it.
+fn typed(pages: &[(Lines<'_>, &str)]) -> Vec<u8> {
+    let mut builder = DocumentBuilder::new();
+    builder.add_base_font(b"F1", b"Helvetica");
+    for (lines, drawn) in pages {
+        builder.add_page(612.0, 792.0, |page| {
+            for (x, y, line) in *lines {
+                page.text(b"F1", 11.0, *x, *y, line);
+            }
+            page.raw(drawn.as_bytes());
+        });
+    }
+    builder.finish()
+}
+
+const DRAFT: Lines<'static> = &[
+    (72.0, 700.0, "alpha bravo charlie delta echo"),
+    (72.0, 686.0, "foxtrot golf hotel india juliet"),
+    (72.0, 672.0, "kilo lima mike november oscar"),
+    (72.0, 620.0, "papa quebec romeo sierra tango"),
+    (72.0, 606.0, "uniform victor whiskey xray yankee"),
+];
+
+/// [`DRAFT`] a page further on, in shorter lines elsewhere, the second paragraph gone.
+const NEXT: [Lines<'static>; 2] = [
+    &[
+        (72.0, 700.0, "amber beryl coral dolomite emerald"),
+        (72.0, 686.0, "feldspar garnet hematite iolite jasper"),
+    ],
+    &[
+        (120.0, 500.0, "alpha bravo charlie"),
+        (120.0, 486.0, "delta echo foxtrot golf"),
+        (120.0, 472.0, "hotel india juliet kilo"),
+        (120.0, 458.0, "lima mike november oscar"),
+    ],
+];
+
+/// How far the word `word` goes from the one version to the other.
+fn shift([was, is]: &[Stands; 2], word: &str) -> (f64, f64) {
+    let ((_, _, was), (_, _, is)) = (was[word], is[word]);
+    (is.0 - was.0, is.1 - was.1)
+}
+
+/// **Every kind of comment goes with the text it is on or by**: a shape is drawn round its
+/// words as it was, though they are set in other lines, and what else is on a word, points at
+/// one or stands beside its line goes as that does. What is on the paragraph that is gone, or
+/// beside it, is nowhere.
+#[test]
+fn comments_of_every_kind_go_with_their_text() {
+    let old = written_support::authored("a draft", typed(&[(DRAFT, "")]));
+    let new = typed(&[(NEXT[0], ""), (NEXT[1], "")]);
+    let version = written_support::authored("the next draft", new.clone());
+    let where_words = [stands(&old), stands(&version)];
+    let was = |word: &str| where_words[0][word].2;
+    let both = |a: &str, b: &str, version: usize| {
+        let words = &where_words[version];
+        round(words[a].2, words[b].2)
+    };
+    let shift = |word: &str| shift(&where_words, word);
+    let look = "0 0 0 rg /Helv 9 Tf";
+
+    let mut comments: Vec<(&str, Annotation, Sides)> = Vec::new();
+    let mut comment = |name: &'static str, annotation: Annotation, is: Sides| {
+        comments.push((name, annotation, is));
+    };
+    // Beside the second line, as far from the paragraph as before.
+    let line = was("foxtrot");
+    let beside = (line.0 - 40.0, line.1 - 4.0, line.0 - 20.0, line.1 + 16.0);
+    let along = (120.0 - 72.0, shift("foxtrot").1);
+    comment("beside", Annotation::text(beside, ""), by(beside, along));
+    // On a word, and as large as an icon is.
+    let (x, y) = middle(was("mike"));
+    let on = (x - 9.0, y - 9.0, x + 9.0, y + 9.0);
+    comment("on a word", Annotation::text(on, ""), by(on, shift("mike")));
+    // Round two words, which come to stand on two lines, and round one.
+    let two = widened(both("golf", "hotel", 0), 3.0);
+    let now = widened(both("golf", "hotel", 1), 3.0);
+    comment("round two", Annotation::square(two), now);
+    let two = widened(both("kilo", "lima", 0), 2.0);
+    let now = widened(both("kilo", "lima", 1), 2.0);
+    comment("round two others", Annotation::circle(two), now);
+    let one = widened(was("november"), 3.0);
+    comment(
+        "round one",
+        Annotation::square(one),
+        by(one, shift("november")),
+    );
+    let one = widened(was("juliet"), 1.0);
+    let cut = Annotation::redact_rect(one);
+    comment("to be cut", cut, by(one, shift("juliet")));
+    // Pointing at a word, from elsewhere.
+    let tip = middle(was("delta"));
+    let note = (400.0, 640.0, 500.0, 670.0);
+    let line = [tip, (380.0, 655.0), (400.0, 655.0)];
+    let callout = Annotation::callout(note, "Which?", look, &line);
+    let all = (tip.0 - 6.0, note.1, note.2, tip.1 + 6.0);
+    comment("a callout", callout, by(all, shift("delta")));
+    let tip = middle(was("oscar"));
+    let mut arrow = Annotation::line((300.0, 560.0), tip);
+    *arrow.endings_mut().expect("a line has endings") = ("None".into(), "OpenArrow".into());
+    let all = (tip.0, 560.0, 300.0, tip.1);
+    comment("an arrow", arrow, by(all, shift("oscar")));
+    // Drawn over and about words.
+    let ring = widened(was("bravo"), 2.0);
+    let (x0, y0, x1, y1) = ring;
+    let scrawl = Annotation::ink(&[vec![(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]]);
+    comment("a scrawl", scrawl, by(ring, shift("bravo")));
+    let ring = widened(was("alpha"), 2.0);
+    let (x0, y0, x1, y1) = ring;
+    let ring_of = Annotation::polygon(&[(x0, y0), (x1, y0), (x1, y1), (x0, y1)]);
+    comment("a ring", ring_of, by(ring, shift("alpha")));
+    let (x, y) = middle(was("india"));
+    let across = (x - 60.0, y - 20.0, x + 60.0, y + 20.0);
+    let stamp = Annotation::stamp(across, "Draft");
+    comment("a stamp", stamp, by(across, shift("india")));
+    let cut = Annotation::redact(&[corners(was("echo"))]);
+    comment("words to be cut", cut, by(was("echo"), shift("echo")));
+
+    // On the paragraph that the next draft has not, and beside it.
+    let gone = was("quebec");
+    let mark = Annotation::highlight(&[corners(gone)]);
+    comment("on what is gone", mark, gone);
+    let square = Annotation::square(widened(gone, 3.0));
+    comment("round what is gone", square, gone);
+    let beside = (30.0, gone.1, 50.0, gone.1 + 20.0);
+    comment("beside what is gone", Annotation::text(beside, ""), gone);
+
+    let mut editor = old.editor();
+    for (name, annotation, _) in &mut comments {
+        annotation.subject = Some((*name).to_owned());
+        if annotation.colour.is_none() {
+            annotation.colour = Some(vec![0.0, 0.0, 1.0]);
+        }
+        annotate::add(&mut editor, 0, annotation).expect(name);
+    }
+    let [old, _] = saved("a draft with comments", old.cos().bytes(), &editor);
+    let mut editor = version.editor();
+    let migration = review::migrate(&old, &mut editor).expect("both can be read");
+    let after = saved("the comments in the next draft", &new, &editor).map(|d| review::of(&d));
+
+    let mut placed = 0;
+    for (migrated, (name, annotation, expected)) in migration.comments.iter().zip(&comments) {
+        assert_eq!(migrated.comment.annotation.subject.as_deref(), Some(*name));
+        let there = |review: &Review| {
+            let mut comments = review.comments.iter();
+            let there = comments.find(|c| c.annotation.subject.as_deref() == Some(*name));
+            there.map(|comment| (comment.page, comment.annotation.clone()))
+        };
+        if name.ends_with("gone") {
+            assert_eq!(migrated.became, Migrated::Deleted, "{name}");
+            assert!(after.iter().all(|review| there(review).is_none()), "{name}");
+            continue;
+        }
+        placed += 1;
+        assert!(
+            matches!(
+                migrated.became,
+                Migrated::Placed {
+                    page: 1,
+                    whole: true,
+                    ..
+                }
+            ),
+            "{name}: {:?}",
+            migrated.became
+        );
+        for review in &after {
+            let (page, is) = there(review).expect(name);
+            assert_eq!((page, &is.kind), (1, &annotation.kind), "{name}");
+            // What its points place has a rectangle with some to spare round them.
+            let sides = match &is.payload {
+                AnnotationPayload::Line { line, .. } => {
+                    let ((x0, y0), (x1, y1)) = line.expect("two ends");
+                    round((x0, y0, x0, y0), (x1, y1, x1, y1))
+                }
+                AnnotationPayload::Polygon { vertices, .. } => points(vertices),
+                AnnotationPayload::Ink { strokes, .. } => points(&strokes[0]),
+                AnnotationPayload::Redact { quads, .. } if !quads.is_empty() => over(&is)[0],
+                AnnotationPayload::FreeText { callout, .. } => {
+                    let (x, y) = callout[0];
+                    let tip = middle(where_words[1]["delta"].2);
+                    assert!(alike((x, y, x, y), (tip.0, tip.1, tip.0, tip.1)), "{name}");
+                    let (across, up) = shift("delta");
+                    let was = migrated.comment.annotation.rect;
+                    assert!(
+                        alike(is.rect, by(was, (across, up))),
+                        "{name}: {:?}",
+                        is.rect
+                    );
+                    continue;
+                }
+                _ => is.rect,
+            };
+            assert!(
+                alike(sides, *expected),
+                "{name}: {sides:?} is not {expected:?}"
+            );
+        }
+    }
+    assert_eq!(placed, comments.len() - 3);
+    assert!(after.iter().all(|review| review.comments.len() == placed));
+}
+
+fn points(points: &[(f64, f64)]) -> Sides {
+    let points = points.iter().map(|(x, y)| (*x, *y, *x, *y));
+    points.reduce(round).expect("a point")
+}
+
+/// **A thread stays together**: a comment comes with the subordinates of its group, each
+/// markup of those over its own words, with its window, the replies to it, what answers
+/// those, and the states users have set it to, as [`threads_and_states_round_trip`] has them
+/// read. One of a group whose own words are gone is left behind, and what answered it
+/// answers the comment.
+#[test]
+fn a_thread_is_brought_whole() {
+    let old = written_support::authored("a draft", typed(&[(DRAFT, "")]));
+    let new = typed(&[(NEXT[0], ""), (NEXT[1], "")]);
+    let version = written_support::authored("the next draft", new.clone());
+    let where_words = [stands(&old), stands(&version)];
+    let was = |word: &str| where_words[0][word].2;
+    let is = |word: &str| where_words[1][word].2;
+
+    // "India" is to be another word: struck out, with a caret after it. And "romeo", which
+    // the next draft has not.
+    let mut editor = old.editor();
+    let (_, y0, x1, _) = was("india");
+    let place = (x1 - 2.0, y0 - 3.0, x1 + 4.0, y0 + 4.0);
+    let mut caret = Annotation::caret(place);
+    caret.contents = Some("indigo".into());
+    caret.title = Some("Ada".into());
+    caret.colour = Some(vec![0.0, 0.0, 1.0]);
+    let caret = annotate::add(&mut editor, 0, &caret).expect("the caret");
+    let mut parts = Vec::new();
+    for word in ["india", "romeo"] {
+        let mut strike = Annotation::strike_out(&[corners(was(word))]);
+        strike.in_reply_to = Some(caret);
+        strike.reply_type = Some("Group".into());
+        parts.push(annotate::add(&mut editor, 0, &strike).expect("one of its group"));
+    }
+    let window = (400.0, 600.0, 580.0, 700.0);
+    let window = Annotation::popup_window(caret, window);
+    annotate::add(&mut editor, 0, &window).expect("its window");
+    let mut reply = Annotation::reply(caret, "Why?");
+    reply.title = Some("Ben".into());
+    let reply = annotate::add(&mut editor, 0, &reply).expect("a reply");
+    let mut answer = Annotation::reply(reply, "It reads better.");
+    answer.title = Some("Ada".into());
+    annotate::add(&mut editor, 0, &answer).expect("a reply to that");
+    review::set_state(&mut editor, caret, "Ben", State::Accepted, day(4)).expect("a state");
+    review::set_state(&mut editor, caret, "Ben", State::Completed, day(5)).expect("another");
+    review::set_state(&mut editor, reply, "Ada", State::Marked, day(6)).expect("of the reply");
+    let mut last = Annotation::reply(parts[1], "And this one?");
+    last.title = Some("Cyd".into());
+    annotate::add(&mut editor, 0, &last).expect("a reply to one of the group");
+    let [old, _] = saved("a draft with a thread", old.cos().bytes(), &editor);
+    let said = [
+        "indigo (Ada) [Ben: Completed] +2",
+        "  Why? (Ben) [Ada: Marked]",
+        "    It reads better. (Ada)",
+        "  And this one? (Cyd)",
+    ];
+    assert_eq!(told(&review::of(&old)), said);
+
+    let mut editor = version.editor();
+    let migration = review::migrate(&old, &mut editor).expect("both can be read");
+    assert!(migration.comments.iter().all(|migrated| matches!(
+        migrated.became,
+        Migrated::Placed {
+            page: 1,
+            whole: false,
+            ..
+        }
+    )));
+    let shift = shift(&where_words, "india");
+    for document in saved("the thread in the next draft", &new, &editor) {
+        let review = review::of(&document);
+        let mut expected = said;
+        expected[0] = "indigo (Ada) [Ben: Completed] +1";
+        assert_eq!(told(&review), expected);
+        let comment = &review.comments[0];
+        assert!(alike(comment.annotation.rect, by(place, shift)));
+        let struck = over(&comment.group[0].annotation);
+        assert!(
+            struck.len() == 1 && alike(struck[0], is("india")),
+            "{struck:?}"
+        );
+        let page = document.page(1).expect("the page").annotations();
+        let window = page.iter().find(|one| one.kind == AnnotationKind::Popup);
+        let window = window.expect("the window came with it");
+        assert_eq!(window.parent, comment.annotation.reference);
+        assert_eq!(comment.annotation.popup, window.reference);
+        assert!(alike(window.rect, by((400.0, 600.0, 580.0, 700.0), shift)));
+        // Each with the notes of its states: what a page lists is the thread, and no more.
+        assert_eq!(page.len(), 2 + 1 + 3 + 3);
+        assert_eq!(comment.changes.len(), 2);
+    }
+}
+
+/// On a page without text a comment keeps its place, on the page that is as far among such
+/// pages between those whose text is known. Where the new version has more of them, or
+/// fewer, there is no saying which it is.
+#[test]
+fn a_comment_on_a_page_without_text_keeps_its_place() {
+    const FIRST: Lines<'static> = &[(72.0, 700.0, "alpha bravo charlie delta echo")];
+    const LAST: Lines<'static> = &[(72.0, 700.0, "foxtrot golf hotel india juliet")];
+    const MORE: Lines<'static> = &[(72.0, 700.0, "kilo lima mike november oscar")];
+    let drawn = ["1 0 0 rg 99 99 99 99 re f", "0 1 0 rg 99 99 99 99 re f"];
+    let place = (100.0, 100.0, 200.0, 160.0);
+    let versions = [
+        // As it was, and with a page of text before the drawings.
+        (
+            vec![(FIRST, ""), (&[], drawn[0]), (&[], drawn[1]), (LAST, "")],
+            Some(2),
+        ),
+        (
+            vec![
+                (FIRST, ""),
+                (MORE, ""),
+                (&[], drawn[0]),
+                (&[], drawn[1]),
+                (LAST, ""),
+            ],
+            Some(3),
+        ),
+        // The drawings moved behind the last page, and one of them gone.
+        (
+            vec![(FIRST, ""), (LAST, ""), (&[], drawn[0]), (&[], drawn[1])],
+            None,
+        ),
+        (vec![(FIRST, ""), (&[], drawn[1]), (LAST, "")], None),
+        // No text at all: as many drawings, and one more.
+        (vec![(&[] as Lines<'_>, drawn[0]), (&[], drawn[1])], Some(1)),
+        (
+            vec![
+                (&[] as Lines<'_>, drawn[0]),
+                (&[], drawn[1]),
+                (&[], drawn[0]),
+            ],
+            None,
+        ),
+    ];
+    let old = written_support::authored("drawings", typed(&versions[0].0));
+    let mut editor = old.editor();
+    let mut square = Annotation::square(place);
+    square.colour = Some(vec![0.0, 0.0, 1.0]);
+    annotate::add(&mut editor, 2, &square).expect("on the second drawing");
+    let [old, _] = saved("drawings with a comment", old.cos().bytes(), &editor);
+    for (pages, there) in &versions {
+        let file = typed(pages);
+        let mut editor = Document::open(file.clone()).expect("a version").editor();
+        let migration = review::migrate(&old, &mut editor).expect("both can be read");
+        let [migrated] = &migration.comments[..] else {
+            panic!("one comment");
+        };
+        let Some(there) = *there else {
+            assert_eq!(migrated.became, Migrated::NoText);
+            assert!(!editor.is_dirty());
+            continue;
+        };
+        assert!(
+            matches!(migrated.became, Migrated::Placed { page, whole: true, .. } if page == there),
+            "{:?}",
+            migrated.became
+        );
+        for document in saved("a drawing with its comment", &file, &editor) {
+            let review = review::of(&document);
+            assert_eq!(review.comments.len(), 1);
+            let comment = &review.comments[0];
+            assert_eq!((comment.page, comment.annotation.rect), (there, place));
+        }
+    }
+}
+
+/// A drawing is the one with the title that it alone has, wherever its page went and however
+/// many others were put in, and what every page has says nothing. A comment on one whose
+/// title is gone is nowhere; one on the title itself is on the one that is in its place, and is
+/// said not to have its text.
+#[test]
+fn a_drawing_is_known_by_its_title() {
+    let sheets = |titles: &[&str]| {
+        let head = (72.0, 750.0, "Harbour office, sheet one");
+        let lines: Vec<_> = titles.iter().map(|t| [head, (72.0, 60.0, *t)]).collect();
+        let drawn = "1 0 0 rg 99 99 99 99 re f";
+        let pages = lines.iter().map(|lines| (&lines[..], drawn));
+        typed(&pages.collect::<Vec<_>>())
+    };
+    let titles = ["Elevation north", "Elevation south", "Elevation west"];
+    let old = written_support::authored("three sheets", sheets(&titles));
+    let place = (300.0, 400.0, 360.0, 440.0);
+    let mut editor = old.editor();
+    for (page, title) in (0..).zip(titles) {
+        let mut square = Annotation::square(place);
+        square.contents = Some(title.into());
+        annotate::add(&mut editor, page, &square).expect("on a drawing");
+        let text = old.page(page).expect("a sheet").text();
+        let lines = text.lines();
+        let line = lines.iter().find(|line| line.text.trim() == title);
+        let line = line
+            .expect("its title")
+            .chars
+            .iter()
+            .map(|c| c.quad.bounds());
+        let quads = [corners(line.reduce(round).expect("a letter"))];
+        let mut mark = Annotation::highlight(&quads);
+        mark.contents = Some(format!("on {title}"));
+        annotate::add(&mut editor, page, &mark).expect("on a title");
+    }
+    let [old, _] = saved("three sheets with comments", old.cos().bytes(), &editor);
+
+    let new = ["Section east", "Elevation west", "Plan", "Elevation north"];
+    let new = sheets(&new);
+    let mut editor = Document::open(new.clone()).expect("a version").editor();
+    let migration = review::migrate(&old, &mut editor).expect("both can be read");
+    let became = |migrated: &MigratedComment| match migrated.became {
+        Migrated::Placed { page, whole, .. } => Some((page, whole)),
+        Migrated::Deleted => None,
+        ref other => panic!("{other:?}"),
+    };
+    let became: Vec<_> = migration.comments.iter().map(became).collect();
+    let (north, west) = (Some((3, true)), Some((1, true)));
+    let instead = Some((0, false));
+    assert_eq!(became, [north, north, None, instead, west, west]);
+    for document in saved("sheets with their comments", &new, &editor) {
+        let review = review::of(&document);
+        assert_eq!(review.comments.len(), 5);
+        assert!(saying(&review, "Elevation south").is_none());
+        for (title, page) in [("Elevation north", 3), ("Elevation west", 1)] {
+            let comment = saying(&review, title).expect("it is there");
+            assert_eq!((comment.page, comment.annotation.rect), (page, place));
+            let mark = saying(&review, &format!("on {title}")).expect("it is there");
+            assert_eq!((mark.page, over(&mark.annotation).len()), (page, 1));
+        }
+    }
+}
+
+/// What stands beside a paragraph that is written anew stands beside what is written there
+/// now, at the line that is as far into it, and is said not to have all of its text.
+#[test]
+fn a_comment_beside_text_that_is_written_anew_stays_there() {
+    let old = written_support::authored("a draft", typed(&[(DRAFT, "")]));
+    let was = &stands(&old)["uniform"].2;
+    let beside = (was.0 - 40.0, was.1 - 4.0, was.0 - 20.0, was.1 + 16.0);
+    let mut editor = old.editor();
+    let note = Annotation::text(beside, "Is this so?");
+    annotate::add(&mut editor, 0, &note).expect("beside the second paragraph");
+    let [old, _] = saved("a draft with a note", old.cos().bytes(), &editor);
+
+    let mut lines: Vec<(f64, f64, &str)> = DRAFT[..3].to_vec();
+    lines.push((72.0, 600.0, NEXT[0][0].2));
+    lines.push((72.0, 586.0, NEXT[0][1].2));
+    let new = typed(&[(&lines, "")]);
+    let version = written_support::authored("a paragraph written anew", new.clone());
+    let is = &stands(&version)["feldspar"].2;
+    let mut editor = version.editor();
+    let migration = review::migrate(&old, &mut editor).expect("both can be read");
+    let [migrated] = &migration.comments[..] else {
+        panic!("one comment");
+    };
+    let became = &migrated.became;
+    let is_there = matches!(became, Migrated::Placed { page: 0, whole, .. } if !whole);
+    assert!(is_there, "{became:?}");
+    for document in saved("a note beside a new paragraph", &new, &editor) {
+        let review = review::of(&document);
+        let place = review.comments[0].annotation.rect;
+        let expected = by(beside, (is.0 - was.0, is.1 - was.1));
+        assert!(alike(place, expected), "{place:?} {expected:?}");
+    }
+}
+
+/// Lines that run another way in the new version have what is on them turned with them: a
+/// markup, a shape, what is drawn. An icon stands upright beside them.
+#[test]
+fn a_comment_turns_with_its_text() {
+    let line = "alpha bravo charlie delta echo";
+    let old = written_support::authored("a draft", typed(&[(&[(72.0, 700.0, line)], "")]));
+    // Up the page, from (300, 100).
+    let turned = format!("BT /F1 11 Tf 0 1 -1 0 300 100 Tm ({line}) Tj ET");
+    let new = typed(&[(NEXT[0], ""), (&[(72.0, 700.0, "")], &turned)]);
+    let version = written_support::authored("a turned draft", new.clone());
+    let where_words = [stands(&old), stands(&version)];
+    let was = |word: &str| where_words[0][word].2;
+    // Where a point of the old page is now.
+    let (x, y) = (300.0, 100.0);
+    let now = |(px, py): (f64, f64)| (x - (py - 700.0), y + (px - 72.0));
+    let turned = |sides: Sides| {
+        let (a, b) = (now((sides.0, sides.1)), now((sides.2, sides.3)));
+        round((a.0, a.1, a.0, a.1), (b.0, b.1, b.0, b.1))
+    };
+    assert!(alike(turned(was("delta")), where_words[1]["delta"].2));
+
+    let mut editor = old.editor();
+    let ring = widened(was("delta"), 3.0);
+    let icon = (20.0, 695.0, 40.0, 715.0);
+    let arrow = Annotation::line((300.0, 650.0), middle(was("echo")));
+    let comments = [
+        Annotation::highlight(&[corners(was("bravo"))]),
+        Annotation::square(ring),
+        Annotation::text(icon, "Where?"),
+        arrow,
+    ];
+    for mut comment in comments {
+        comment.colour = Some(vec![0.0, 0.0, 1.0]);
+        if let Some(endings) = comment.endings_mut() {
+            endings.1 = "ClosedArrow".into();
+        }
+        annotate::add(&mut editor, 0, &comment).expect("it is added");
+    }
+    let [old, _] = saved("a draft with comments", old.cos().bytes(), &editor);
+    let mut editor = version.editor();
+    review::migrate(&old, &mut editor).expect("both can be read");
+    for document in saved("comments turned", &new, &editor) {
+        let review = review::of(&document);
+        let [mark, square, icon_now, arrow] = &review.comments[..] else {
+            panic!("four comments");
+        };
+        assert!(review.comments.iter().all(|comment| comment.page == 1));
+        assert!(alike(over(&mark.annotation)[0], turned(was("bravo"))));
+        assert!(alike(square.annotation.rect, turned(ring)));
+        let (x, y) = now(middle(icon));
+        assert!(alike(
+            icon_now.annotation.rect,
+            (x - 10.0, y - 10.0, x + 10.0, y + 10.0)
+        ));
+        let AnnotationPayload::Line {
+            line: Some((from, to)),
+            ..
+        } = &arrow.annotation.payload
+        else {
+            panic!("a line");
+        };
+        let (start, tip) = (now((300.0, 650.0)), middle(where_words[1]["echo"].2));
+        assert!(alike(
+            (from.0, from.1, to.0, to.1),
+            (start.0, start.1, tip.0, tip.1)
+        ));
+    }
+}
+
+/// A markup of a part of a word is over that part of it, however large the new version sets
+/// it, and one of a word in the place of which there is another is over that.
+#[test]
+fn a_part_of_a_word_and_a_word_put_right() {
+    let old = [(72.0, 700.0, "alpha november oscar recieve papa quebec")];
+    let old = written_support::authored("a draft", typed(&[(&old, "")]));
+    // The left sides of the letters of "november", the right side of the last of them, and
+    // how low and how high the word is.
+    let letters = |document: &Document| {
+        let text = document.page(0).expect("the page").text();
+        let lines = text.lines();
+        let line = lines.first().expect("a line");
+        let at = line.text.find("november").expect("the word");
+        let word = &line.chars[at..at + 8];
+        let (_, y0, right, y1) = word[7].quad.bounds();
+        let mut sides: Vec<f64> = word.iter().map(|c| c.quad.bounds().0).collect();
+        sides.push(right);
+        (sides, y0, y1)
+    };
+    let mut editor = old.editor();
+    let (sides, y0, y1) = letters(&old);
+    // The first five letters, and then all but a sliver of the last, which is the word.
+    let parts = [(0, 5, 0.0), (3, 8, 0.0), (0, 8, 1.0)];
+    for (from, to, short) in parts {
+        let mark = Annotation::highlight(&[corners((sides[from], y0, sides[to] - short, y1))]);
+        annotate::add(&mut editor, 0, &mark).expect("a part is marked");
+    }
+    let wrong = stands(&old)["recieve"].2;
+    let mark = Annotation::squiggly(&[corners(wrong)]);
+    annotate::add(&mut editor, 0, &mark).expect("the misspelt word is marked");
+    let [old, _] = saved("a draft with parts marked", old.cos().bytes(), &editor);
+
+    let mut builder = DocumentBuilder::new();
+    builder.add_base_font(b"F1", b"Helvetica");
+    builder.add_page(612.0, 792.0, |page| {
+        let line = "alpha november oscar receive papa quebec";
+        page.text(b"F1", 17.0, 90.0, 400.0, line);
+    });
+    let new = builder.finish();
+    let version = written_support::authored("a larger draft", new.clone());
+    let mut editor = version.editor();
+    let migration = review::migrate(&old, &mut editor).expect("both can be read");
+    let whole: Vec<bool> = migration
+        .comments
+        .iter()
+        .map(|migrated| matches!(migrated.became, Migrated::Placed { whole: true, .. }))
+        .collect();
+    assert_eq!(whole, [true, true, true, false]);
+    let (sides, y0, y1) = letters(&version);
+    for document in saved("parts of a larger word", &new, &editor) {
+        let review = review::of(&document);
+        let marked = review.comments.iter().zip(parts);
+        for (comment, (from, to, _)) in marked {
+            let over = over(&comment.annotation);
+            let expected = (sides[from], y0, sides[to], y1);
+            assert!(
+                over.len() == 1 && alike(over[0], expected),
+                "{over:?} {expected:?}"
+            );
+        }
+        let over = over(&review.comments[3].annotation);
+        assert!(alike(over[0], stands(&version)["receive"].2), "{over:?}");
+    }
+}
+
+/// **Comments that are there are not brought again**: a second time nothing is changed, for
+/// those with a name and for those without. A reply that was made since comes to the comment
+/// where it now is, and so does a state.
+#[test]
+fn comments_that_are_there_are_left() {
+    let old = written_support::authored("a draft", typed(&[(DRAFT, "")]));
+    let new = typed(&[(NEXT[0], ""), (NEXT[1], "")]);
+    let where_words = [
+        stands(&old),
+        stands(&Document::open(new.clone()).expect("it opens")),
+    ];
+    let was = |word: &str| corners(where_words[0][word].2);
+    let mut editor = old.editor();
+    let mut refs = Vec::new();
+    // Two that say the same, one with a name, and one on two lines.
+    for (words, name) in [
+        (&["golf"][..], None),
+        (&["kilo"], None),
+        (&["mike"], Some("one")),
+    ] {
+        let quads: Vec<Corners> = words.iter().map(|word| was(word)).collect();
+        let mut mark = Annotation::highlight(&quads);
+        mark.contents = Some("See above.".into());
+        mark.unique_name = name.map(str::to_owned);
+        refs.push(annotate::add(&mut editor, 0, &mark).expect("a mark"));
+    }
+    let two = [was("echo"), was("foxtrot")];
+    refs.push(annotate::add(&mut editor, 0, &Annotation::underline(&two)).expect("a mark"));
+    let mut reply = Annotation::reply(refs[0], "Above what?");
+    reply.title = Some("Ben".into());
+    annotate::add(&mut editor, 0, &reply).expect("a reply");
+    let before = saved("a draft with comments", old.cos().bytes(), &editor);
+
+    let mut version = Document::open(new.clone()).expect("it opens").editor();
+    let first = review::migrate(&before[0], &mut version).expect("both can be read");
+    let is_placed = |migrated: &review::MigratedComment| {
+        matches!(migrated.became, Migrated::Placed { whole: true, .. })
+    };
+    assert!(first.comments.len() == 5 && first.comments.iter().all(is_placed));
+    let [brought, _] = saved("the comments in the next draft", &new, &version);
+
+    // Again: into what they were brought into, and into the draft they are of.
+    for there in [&brought, &before[0]] {
+        let mut editor = there.editor();
+        let again = review::migrate(&before[0], &mut editor).expect("both can be read");
+        for migrated in &again.comments {
+            let Migrated::There { annotation, .. } = migrated.became else {
+                panic!("{migrated:?}");
+            };
+            let is = annotation
+                .and_then(|is| annotate::read(&editor, is))
+                .expect("it is there");
+            assert_eq!(is.contents, migrated.comment.annotation.contents);
+        }
+        assert!(!editor.is_dirty(), "nothing was changed");
+    }
+
+    // What was said since.
+    let mut editor = before[0].editor();
+    let marks = review::over(&editor);
+    let refs: Vec<ObjRef> = marks
+        .comments
+        .iter()
+        .filter_map(|c| c.annotation.reference)
+        .collect();
+    let mut since = Annotation::reply(refs[1], "The table.");
+    since.title = Some("Ada".into());
+    annotate::add(&mut editor, 0, &since).expect("a reply to the reply");
+    review::set_state(&mut editor, refs[0], "Ben", State::Completed, day(7)).expect("a state");
+    let [later, _] = saved("more is said", before[0].cos().bytes(), &editor);
+    assert_eq!(
+        told(&review::of(&later))[..3],
+        [
+            "See above. (-) [Ben: Completed]",
+            "  Above what? (Ben)",
+            "    The table. (Ada)"
+        ]
+    );
+    let mut editor = brought.editor();
+    let more = review::migrate(&later, &mut editor).expect("both can be read");
+    let placed: Vec<bool> = more.comments.iter().map(is_placed).collect();
+    assert_eq!(placed, [false, false, true, false, false, false]);
+    for document in saved("what was said since", brought.cos().bytes(), &editor) {
+        assert_eq!(told(&review::of(&document)), told(&review::of(&later)));
+    }
+}
+
+/// A comment on a layer is on the new version's layer of that name, and brings its own where
+/// there is none.
+#[test]
+fn a_comment_stays_on_its_layer() {
+    let draft = |layers: &[(&str, bool)]| {
+        let mut builder = DocumentBuilder::new();
+        builder.add_base_font(b"F1", b"Helvetica");
+        for (name, visible) in layers {
+            builder.add_layer(name, *visible).expect("a layer");
+        }
+        builder.add_page(300.0, 300.0, |page| {
+            page.text(b"F1", 11.0, 30.0, 200.0, "alpha bravo charlie delta");
+        });
+        builder.finish()
+    };
+    let old = written_support::authored("layers", draft(&[("Notes", true), ("Hidden", false)]));
+    let places = stands(&old);
+    let mut editor = old.editor();
+    for (layer, word) in old.layers().iter().zip(["bravo", "delta"]) {
+        let mut mark = Annotation::highlight(&[corners(places[word].2)]);
+        mark.optional_content = Some(tinker_pdf::Linked::Object(layer.reference));
+        mark.contents = Some(layer.name.clone());
+        annotate::add(&mut editor, 0, &mark).expect("a mark on a layer");
+    }
+    let [old, _] = saved("comments on layers", old.cos().bytes(), &editor);
+
+    let new = draft(&[("Other", true), ("Notes", false)]);
+    let mut editor = Document::open(new.clone()).expect("it opens").editor();
+    review::migrate(&old, &mut editor).expect("both can be read");
+    for document in saved("layers in the next draft", &new, &editor) {
+        let layers = document.layers();
+        let named: Vec<(&str, bool)> = layers.iter().map(|l| (&*l.name, l.visible)).collect();
+        assert_eq!(
+            named,
+            [("Other", true), ("Notes", false), ("Hidden", false)]
+        );
+        for comment in review::of(&document).comments {
+            let on = layers.iter().find(|layer| {
+                Some(tinker_pdf::Linked::Object(layer.reference))
+                    == comment.annotation.optional_content
+            });
+            let on = on.map(|layer| layer.name.clone());
+            assert_eq!(on, comment.annotation.contents);
+        }
+    }
+}
+
+/// What cannot be brought is reported, and nothing of it is left: a comment made for a view
+/// of a 3D annotation, and one with no look to turn where its text is turned.
+#[test]
+fn a_comment_that_cannot_be_brought_is_reported() {
+    let content = "BT /F1 11 Tf 30 200 Td (alpha bravo charlie delta) Tj ET";
+    let page = |annots: &str| {
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 4 0 R \
+             /Resources << /Font << /F1 5 0 R >> >> /Annots [{annots}] >>"
+        )
+    };
+    let font = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
+    let mut objects: Vec<Vec<u8>> = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_owned(),
+        page("6 0 R 7 0 R 8 0 R 9 0 R 10 0 R"),
+    ]
+    .map(String::into_bytes)
+    .to_vec();
+    objects.push(stream_object("", content.as_bytes()));
+    let rest = [
+        font,
+        // An artwork, a comment on a view of it and one on the text.
+        "<< /Type /Annot /Subtype /3D /Rect [100 20 200 90] /3DD 11 0 R /NM (artwork) >>",
+        "<< /Type /Annot /Subtype /Square /Rect [110 30 130 50] /C [0 0 1] /F 4 \
+         /ExData << /Type /ExData /Subtype /Markup3D /3DA 6 0 R /3DV << /Type /3DView \
+         /XN (front) >> >> >>",
+        // A shape whose colour is none, with a reply.
+        "<< /Type /Annot /Subtype /Square /Rect [28 195 60 215] /C /Blue /F 4 \
+         /Contents (Not blue) /RC 12 0 R >>",
+        "<< /Type /Annot /Subtype /Text /Rect [0 0 0 0] /IRT 8 0 R /Contents (Then what?) >>",
+        "<< /Type /Annot /Subtype /Highlight /Rect [28 195 60 215] /C [1 1 0] /F 4 \
+         /QuadPoints [30 210 57 210 30 198 57 198] /Contents (Good) >>",
+    ];
+    objects.extend(rest.map(|object| object.as_bytes().to_vec()));
+    objects.push(stream_object("/Type /3D /Subtype /U3D", b"no artwork"));
+    objects.push(stream_object("", b"<body><p>Not blue</p></body>"));
+    let old = Document::open(pdf_file(&objects)).expect("the fixture opens");
+
+    let turned = "BT /F1 11 Tf 0 1 -1 0 200 30 Tm (alpha bravo charlie delta) Tj ET";
+    objects[2] = page("").into_bytes();
+    objects[3] = stream_object("", turned.as_bytes());
+    objects.truncate(5);
+    let new = pdf_file(&objects);
+    let mut editor = Document::open(new.clone()).expect("it opens").editor();
+    let migration = review::migrate(&old, &mut editor).expect("both can be read");
+    let became: Vec<&Migrated> = migration.comments.iter().map(|m| &m.became).collect();
+    let no_look = AnnotateError::Invalid {
+        key: "AP",
+        fault: Fault::Missing,
+    };
+    let refused = Migrated::Refused(no_look);
+    let [artwork, square, reply, Migrated::Placed { whole: true, .. }] = became[..] else {
+        panic!("{became:?}");
+    };
+    assert_eq!(
+        [artwork, square, reply],
+        [&Migrated::Artwork, &refused, &refused]
+    );
+    for document in saved("what can be brought", &new, &editor) {
+        assert_eq!(told(&review::of(&document)), ["Good (-)"]);
+        // The highlight, and the look drawn for it: nothing of what was not brought.
+        let text = String::from_utf8_lossy(document.cos().bytes()).into_owned();
+        assert!(
+            !text.contains("Then what?") && !text.contains("<body>"),
+            "{text}"
+        );
+    }
+}
+
+/// Versions that cannot be read are not compared, and nothing is changed; and where there is
+/// no comment, there is nothing to compare.
+#[test]
+fn versions_that_cannot_be_read_are_refused() {
+    let open = typed(&[(DRAFT, "")]);
+    let document = Document::open(open.clone()).expect("it opens");
+    let options = WriteOptions {
+        encryption: Some(Encryption {
+            user_password: "one".to_owned(),
+            owner_password: "two".to_owned(),
+            permissions: -4,
+            entropy: [0x31; 48],
+        }),
+        ..WriteOptions::default()
+    };
+    let locked = Document::open(document.editor().save(&options)).expect("it opens");
+    let unreadable = |document| {
+        let error = DocumentError::PasswordRequired;
+        Err(MigrateError::Compare(CompareError::Unreadable {
+            document,
+            error,
+        }))
+    };
+    let mut editor = document.editor();
+    let refused = review::migrate(&locked, &mut editor);
+    assert_eq!(refused, unreadable(ComparedDocument::Old));
+    assert!(!editor.is_dirty());
+    let refused = review::migrate(&document, &mut locked.editor());
+    assert_eq!(refused, unreadable(ComparedDocument::New));
+
+    let nothing = review::migrate(&document, &mut editor).expect("both can be read");
+    assert_eq!(nothing, review::Migration::default());
 }

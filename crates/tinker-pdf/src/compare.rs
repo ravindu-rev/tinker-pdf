@@ -11,6 +11,7 @@ use tinker_pdf_content::Quad;
 use crate::{Document, DocumentError};
 
 mod diff;
+pub(crate) mod follow;
 mod formats;
 mod furniture;
 mod margins;
@@ -261,20 +262,19 @@ impl Document {
     /// [`CompareError::Unreadable`] when one of the two is encrypted and
     /// [`Document::readable`] refuses it.
     pub fn compare_text(&self, new: &Document) -> Result<Comparison, CompareError> {
-        for (read, document) in [(self, ComparedDocument::Old), (new, ComparedDocument::New)] {
-            read.readable()
-                .map_err(|error| CompareError::Unreadable { document, error })?;
-        }
+        both_readable(self, new)?;
         let (lexicon, old, new) = read::both(self, new);
         let (changes, cuts) = text::changes(&lexicon, &old, &new);
-        let mut warnings = Vec::new();
-        if cuts > 0 {
-            warnings.push(CompareWarning::NotTheFewest { cuts });
-        }
-        for (read, document) in [(&old, ComparedDocument::Old), (&new, ComparedDocument::New)] {
-            let page = read.unread;
-            warnings.extend(page.map(|page| CompareWarning::TooManyWords { document, page }));
-        }
+        let warnings = text::warnings([&old, &new], cuts);
         Ok(Comparison { changes, warnings })
     }
+}
+
+/// That both of two documents can be read.
+pub(crate) fn both_readable(old: &Document, new: &Document) -> Result<(), CompareError> {
+    for (read, document) in [(old, ComparedDocument::Old), (new, ComparedDocument::New)] {
+        read.readable()
+            .map_err(|error| CompareError::Unreadable { document, error })?;
+    }
+    Ok(())
 }

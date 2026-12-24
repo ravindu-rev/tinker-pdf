@@ -44,6 +44,31 @@ impl DocumentEditor {
     /// reason: the facade's comparison marks a page's changes with it.
     #[doc(hidden)]
     pub fn add_annotations(&mut self, page: u32, annotations: Vec<Dict>) -> Option<Vec<ObjRef>> {
+        self.added_together(page, annotations, Self::put)
+    }
+
+    /// [`DocumentEditor::add_annotations`] for dictionaries whose numbers are their
+    /// caller's own, each of which is written as it is given
+    /// ([`DocumentEditor::put_stated`]).
+    ///
+    /// Plumbing too: the facade brings the comments of one document into another with it.
+    #[doc(hidden)]
+    pub fn add_annotations_stated(
+        &mut self,
+        page: u32,
+        annotations: Vec<Dict>,
+    ) -> Option<Vec<ObjRef>> {
+        self.added_together(page, annotations, Self::put_stated)
+    }
+
+    /// Adds `annotations` to a page, each with the appearance it is given, written by
+    /// `put`.
+    fn added_together(
+        &mut self,
+        page: u32,
+        annotations: Vec<Dict>,
+        put: fn(&mut Self, ObjRef, Object),
+    ) -> Option<Vec<ObjRef>> {
         self.page_dict(page)?;
         let mut looks = Vec::with_capacity(annotations.len());
         for mut annotation in annotations {
@@ -53,7 +78,7 @@ impl DocumentEditor {
         if looks.is_empty() {
             return Some(Vec::new());
         }
-        self.append_annotations(page, looks, Self::put)
+        self.append_annotations(page, looks, put)
     }
 
     /// [`DocumentEditor::add_annotation`] for a dictionary whose numbers are its
@@ -352,6 +377,31 @@ mod tests {
         let mut builder = DocumentBuilder::new();
         builder.add_page(200.0, 100.0, |_| {});
         DocumentEditor::new(Arc::new(authored("a blank page", builder.finish())))
+    }
+
+    /// Annotations added with their numbers as they state them have every one of them, and
+    /// those added with the editor's own have them to six decimals.
+    #[test]
+    fn stated_annotations_keep_their_numbers() {
+        let mut editor = editor();
+        let [rect, subtype, square] = [&b"Rect"[..], b"Subtype", b"Square"];
+        let [rect, subtype, square] = [rect, subtype, square].map(|name| editor.intern(name));
+        let sides = [1.123_456_789, 2.0, 30.5, 40.000_000_1];
+        let mut annotation = Dict::new();
+        annotation.insert(subtype, Object::Name(square));
+        annotation.insert(rect, Object::Array(sides.map(Object::Real).to_vec()));
+        let stated = editor.add_annotations_stated(0, vec![annotation.clone()]);
+        let rounded = editor.add_annotations(0, vec![annotation.clone()]);
+        let sides_of = |added: Option<Vec<ObjRef>>| {
+            let added = added.expect("it is added").pop().expect("one annotation");
+            let written = editor.get(added).expect("it is there");
+            let sides = written.as_dict().and_then(|dict| dict.get_array(rect));
+            let sides = sides.expect("it has a rectangle").iter();
+            sides.filter_map(Object::as_number).collect::<Vec<_>>()
+        };
+        assert_eq!(sides_of(stated), sides);
+        assert_eq!(sides_of(rounded), [1.123_457, 2.0, 30.5, 40.0]);
+        assert_eq!(editor.add_annotations_stated(1, vec![annotation]), None);
     }
 
     /// Links that name one list of quadrilaterals are read as far as

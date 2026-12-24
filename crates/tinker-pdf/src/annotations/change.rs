@@ -154,6 +154,36 @@ impl Annotation {
         }
     }
 
+    /// The first point that its own entries have of where the annotation is, and where they
+    /// have none the lower left corner of its rectangle.
+    pub(crate) fn first_point(&self) -> Point {
+        let of_path = |path: &[PathSegment]| {
+            path.iter().find_map(|segment| match segment {
+                PathSegment::MoveTo { x, y } | PathSegment::LineTo { x, y } => Some((*x, *y)),
+                PathSegment::CurveTo { x1, y1, .. } => Some((*x1, *y1)),
+                PathSegment::Close => None,
+            })
+        };
+        let first = match &self.payload {
+            AnnotationPayload::Link { quads, .. }
+            | AnnotationPayload::TextMarkup { quads }
+            | AnnotationPayload::Redact { quads, .. } => quads.first().map(|[x, y, ..]| (*x, *y)),
+            AnnotationPayload::FreeText { callout, .. } => callout.first().copied(),
+            AnnotationPayload::Line { line, .. } => line.map(|(from, _)| from),
+            AnnotationPayload::Polygon { vertices, path, .. } => {
+                vertices.first().copied().or_else(|| of_path(path))
+            }
+            AnnotationPayload::Ink { strokes, path } => strokes
+                .iter()
+                .flatten()
+                .next()
+                .copied()
+                .or_else(|| of_path(path)),
+            _ => None,
+        };
+        first.unwrap_or((self.rect.0, self.rect.1))
+    }
+
     /// Calls `each` with every point the annotation's own entries have.
     fn each_point(&mut self, mut each: impl FnMut(&mut f64, &mut f64)) {
         match &mut self.payload {

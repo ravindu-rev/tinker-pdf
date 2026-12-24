@@ -39,16 +39,21 @@
 //! of a stretch, and the cost is the comparison's for each word however the
 //! parts lie.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use super::diff::{align, gaps, Edge, Run};
 use super::read::{Flow, Lexicon, Reading};
+use crate::reading_order::numeral;
 
 /// The fewest words with a letter or a digit in them that a stretch has for
 /// it to have moved, but for a whole block ([`Stretch::is_enough`]), and the
 /// fewest two sentences share that are one: fewer are said twice in a text by
 /// chance.
 const FEWEST_MOVED: usize = 4;
+
+/// What stands for every number where two blocks are compared but for theirs. No text has it.
+const ANY_NUMBER: u32 = u32::MAX;
 
 /// A part of a document that is none of the other's in its place.
 #[derive(Clone, Debug)]
@@ -91,6 +96,12 @@ pub(super) struct Stretch {
 }
 
 impl Stretch {
+    /// Whether some word of the one document or of the other is in both `self` and `other`.
+    pub(super) fn meets(&self, other: &Stretch) -> bool {
+        let meet = |a: &Range<usize>, b: &Range<usize>| a.start < b.end && b.start < a.end;
+        meet(&self.old, &other.old) || meet(&self.new, &other.new)
+    }
+
     /// Whether there is enough of it to say that it moved: [`FEWEST_MOVED`]
     /// words, or a whole block that is the same in both documents, however
     /// short, which took the place of nothing and left its own to nothing.
@@ -107,6 +118,55 @@ impl Stretch {
             && old.letters(self.old.clone(), lexicon)
             && old.keys(&self.old) == new.keys(&self.new)
     }
+}
+
+/// The blocks of the text and of the notes that each of two documents has once and that are one
+/// but for their numbers, too short to say of themselves that they moved: titles, labels. What
+/// differs from another block of its document in numbers alone is none.
+pub(super) fn known([old, new]: [&Reading; 2], lexicon: &Lexicon) -> Vec<Stretch> {
+    let blocks = |reading: &Reading| {
+        let mut blocks: BTreeMap<Vec<u32>, Option<(Flow, Range<usize>)>> = BTreeMap::new();
+        for flow in [Flow::Body, Flow::Notes] {
+            let words = reading.flow(flow);
+            let mut start = words.start;
+            let all = reading.words.get(words).unwrap_or_default();
+            for block in all.chunk_by(|a, b| a.block == b.block) {
+                let words = start..start + block.len();
+                start = words.end;
+                if reading.said(&words, lexicon) >= FEWEST_MOVED {
+                    continue;
+                }
+                let form = block.iter().map(|word| {
+                    let text = lexicon.text(word.text);
+                    let is_name = text.contains(char::is_alphabetic) && numeral(text).is_none();
+                    if is_name {
+                        word.key
+                    } else {
+                        ANY_NUMBER
+                    }
+                });
+                let form: Vec<u32> = form.collect();
+                if form.iter().any(|key| *key != ANY_NUMBER) {
+                    let block = blocks.entry(form);
+                    block
+                        .and_modify(|one| *one = None)
+                        .or_insert(Some((flow, words)));
+                }
+            }
+        }
+        blocks
+    };
+    let mut news = blocks(new);
+    let both = blocks(old).into_iter().filter_map(|(form, one)| {
+        let ((from, old), (to, new)) = one.zip(news.remove(&form).flatten())?;
+        Some(Stretch {
+            flows: (from, to),
+            old,
+            new,
+            alone: false,
+        })
+    });
+    both.collect()
 }
 
 /// The sentences of the words `words`, and the blocks of them that have no

@@ -11,6 +11,7 @@ mod region_support;
 mod render_support;
 mod written_support;
 
+use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::path::{Path, PathBuf};
 
@@ -1135,6 +1136,15 @@ const EDITS: &[Edit] = &[
         let face = TextFont::new(std::fs::read(face).expect("a committed face"));
         let style = TextStyle::new(&face.expect("a face"), 8.0);
         told(&Summary::new(&style).insert(editor, 1))
+    }),
+    ("bring its comments back", |document, editor| {
+        let mut places: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
+        for comment in review::over(editor).comments {
+            places.entry(comment.page).or_default().push(comment.index);
+        }
+        let gone = annotate::remove_from(editor, &places).is_ok();
+        let left = review::over(editor).comments.len();
+        told(&(gone, left, review::migrate(document, editor)))
     }),
     ("take the first page out", |_, editor| {
         told(&editor.delete_page(0))
