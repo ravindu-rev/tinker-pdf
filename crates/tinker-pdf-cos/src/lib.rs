@@ -242,7 +242,7 @@ pub use work::{Counter, Stats, Work};
 #[doc(hidden)]
 pub use write::Coder;
 pub use write::{
-    Encryption, ObjectSet, StreamCoding, StreamData, WriteMode, WriteOptions, Written,
+    Encryption, ObjectSet, StreamCoding, StreamData, StreamRoles, WriteMode, WriteOptions, Written,
 };
 pub use xref::{Revision, XrefEntry, XrefTable};
 

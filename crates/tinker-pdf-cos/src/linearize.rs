@@ -126,7 +126,7 @@ use crate::object::{Dict, ObjRef, Object};
 use crate::write::coding;
 use crate::write::{
     write_entry, write_ready, Clear, Codings, Enclosing, Making, ObjectCipher, ObjectSet, Passes,
-    Ready, ReadyStream, Room, Speller, Spelling, StreamCipher, WriteOptions, Written,
+    Ready, ReadyStream, Roles, Room, Speller, Spelling, StreamCipher, WriteOptions, Written,
 };
 
 /// How many digits every patchable integer in the parameter dictionary gets.
@@ -175,15 +175,16 @@ pub(crate) fn linearize_sealed(
         Some(sealing) => Some(crate::write::build_sealing(sealing, names)?),
         None => None,
     };
-    let plan = Plan::build_on(
-        objects,
-        trailer,
+    let roles = Roles::of(options, objects, names);
+    let making = Making {
         names,
-        Codings::of(options, objects, trailer, names),
-        options.parallelism,
-        encryption,
+        codings: Codings::of(options, objects, trailer, names),
+        roles: roles.as_ref(),
+        enclosing: Enclosing::of_a_rewrite(encryption.is_some()),
+        lookup: objects,
         passes,
-    )?;
+    };
+    let plan = Plan::build_on(objects, trailer, &making, options.parallelism, encryption)?;
     // A document one of whose streams an extension codes is of the version
     // the extension extends, whatever was asked.
     let version = if plan.extended {
@@ -278,29 +279,34 @@ impl Plan {
         names: &NameTable,
         encryption: Option<(Dict, StreamCipher)>,
     ) -> Option<Plan> {
-        Plan::build_on(
-            objects,
-            trailer,
+        let making = Making {
             names,
-            Codings::of(&WriteOptions::default(), objects, trailer, names),
-            tinker_pdf_pool::Parallelism::Serial,
-            encryption,
-            Passes::default(),
-        )
+            codings: Codings::of(&WriteOptions::default(), objects, trailer, names),
+            roles: None,
+            enclosing: Enclosing::of_a_rewrite(encryption.is_some()),
+            lookup: objects,
+            passes: Passes::default(),
+        };
+        let serial = tinker_pdf_pool::Parallelism::Serial;
+        Plan::build_on(objects, trailer, &making, serial, encryption)
     }
 
-    /// The layout of `objects`, every object serialised: its streams
-    /// compressed as `codings` say, on the threads `parallelism` names, and
-    /// sealed under `encryption`, after the `passes` of a save.
+    /// The layout of `objects`, every object serialised: its streams made
+    /// ready as `making` has them, on the threads `parallelism` names, and
+    /// sealed under `encryption`.
     fn build_on(
         objects: &ObjectSet,
         trailer: &Dict,
-        names: &NameTable,
-        codings: Codings,
+        making: &Making<'_>,
         parallelism: tinker_pdf_pool::Parallelism,
         encryption: Option<(Dict, StreamCipher)>,
-        passes: Passes<'_>,
     ) -> Option<Plan> {
+        let Making {
+            names,
+            codings,
+            passes,
+            ..
+        } = *making;
         let root = trailer.get_ref(Name::ROOT)?;
         let catalog = dict_of(objects, root.num)?;
         let pages_ref = catalog.get_ref(Name::PAGES)?;
@@ -509,13 +515,6 @@ impl Plan {
         let first_page_object = *mapping.get(pages.first()?)?;
 
         let crypt = encryption.as_ref().map(|(_, cipher)| cipher);
-        let making = Making {
-            names,
-            codings,
-            enclosing: Enclosing::of_a_rewrite(crypt.is_some()),
-            lookup: objects,
-            passes,
-        };
         let spelling = Spelling {
             ascii: making.armours(),
         };
@@ -554,7 +553,7 @@ impl Plan {
             entries.push((*old, objects.get(*old)?));
         }
         let mut pooled = if crate::write::pooled(codings.coder, parallelism) {
-            crate::write::ready_all(&entries, &making, parallelism)
+            crate::write::ready_all(&entries, making, parallelism)
         } else {
             Vec::new()
         }
@@ -571,13 +570,13 @@ impl Plan {
             );
             let now = rest.get(..len).unwrap_or(rest);
             let made: Vec<Ready<'_>> = if pooled.len() == 0 {
-                crate::write::ready_window(now, &making, &mut room)
+                crate::write::ready_window(now, making, &mut room)
             } else {
                 now.iter()
                     .zip(&mut pooled)
                     .map(|(&(old, entry), made)| {
                         let made = made.unwrap_or_else(|| making.ready(old, entry));
-                        room.admit((old, entry), made, &making)
+                        room.admit((old, entry), made, making)
                     })
                     .collect()
             };

@@ -8,6 +8,7 @@ use tinker_pdf_pool::Parallelism;
 
 use super::chain::{restated, Clear, Enclosing, Lookup, Stage, Treatment};
 use super::coding::{Coder, Codings};
+use super::roles::Roles;
 use super::syntax::{is_text, Speller};
 use super::undo::{Undoing, Undone};
 use super::{ObjectCipher, StreamData, Written};
@@ -161,6 +162,8 @@ pub(crate) struct Making<'a> {
     /// What it does to the filters they come with, and what it codes them
     /// with.
     pub(crate) codings: Codings,
+    /// Which of them that is for, where it is not for all.
+    pub(crate) roles: Option<&'a Roles>,
     /// What the file they go into says of their encryption.
     pub(crate) enclosing: Enclosing,
     /// Where a stream's dictionary finds what it refers to.
@@ -204,11 +207,20 @@ impl Making<'_> {
     /// Object `num` made ready to serialise: a stream rid of the filters the
     /// write undoes, compressed as [`maybe_compress`] compresses it or anew
     /// ([`Making::anew`]), and put in digits where the write is to be text.
+    ///
+    /// One whose role the write is not for ([`Roles`]) keeps the filters it
+    /// came with, and is given none but for the digits.
     pub(crate) fn ready<'e>(&self, num: u32, entry: &'e Written) -> Ready<'e> {
         match entry {
             Written::Object(object) => Ready::Object(object),
             Written::Stream(stream) => {
-                Ready::Stream(self.made(num, stream, Treatment::of(stream, self)))
+                let takes = |roles: &Roles| roles.take(num, &stream.dict, self.names, self.lookup);
+                let codings = match self.roles.is_none_or(takes) {
+                    true => self.codings,
+                    false => self.codings.leaving_streams(),
+                };
+                let how = Making { codings, ..*self };
+                Ready::Stream(how.made(num, stream, Treatment::of(stream, &how)))
             }
         }
     }
@@ -877,6 +889,7 @@ mod tests {
         let making = Making {
             names: table,
             codings: Codings::of_a_stream(options, table),
+            roles: None,
             enclosing: Enclosing::of_a_rewrite(is_sealed),
             lookup: &objects,
             passes: Passes::default(),
@@ -1350,6 +1363,7 @@ mod tests {
         let making = Making {
             names: &table,
             codings: Codings::of_an_update(&options, &table),
+            roles: None,
             enclosing: Enclosing::of_a_rewrite(false),
             lookup: &objects,
             passes: Passes::default(),

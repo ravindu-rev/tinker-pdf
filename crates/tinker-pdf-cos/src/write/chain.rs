@@ -280,7 +280,8 @@ impl Treatment {
         // the one that says how it is sealed.
         let crypt = names.lookup(b"Crypt");
         let is_filtered = stream.dict.contains_key(Name::FILTER);
-        if !is_filtered || (crypt.is_none() && !how.changes_filters()) {
+        let are_read = crypt.is_some() || how.changes_filters() || codings.counts;
+        if !is_filtered || !are_read {
             return treatment;
         }
         let Some(mut stages) = stages(&stream.dict, names, lookup) else {
@@ -510,6 +511,7 @@ mod tests {
             ] {
                 let making = Making {
                     names: &names,
+                    roles: None,
                     codings: Codings::of_an_update(&options, &names),
                     enclosing,
                     lookup: &objects,

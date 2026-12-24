@@ -13,11 +13,12 @@
 //!
 //! The parts both share are modules of their own: how an object is spelled
 //! (`syntax`), what a stream's filters say (`chain`) and how they are undone
-//! (`undo`), what it is coded with (`coding`), how it is made ready and
-//! serialised (`ready`), the streams that hold objects together (`container`),
-//! the encryption an object is sealed with (`sealing`) and the cross-reference
-//! information that places it (`xref`). The update is in `update`; what a write
-//! is asked for, the set it writes and the rewrite are here.
+//! (`undo`), what a stream is for (`roles`), what it is coded with (`coding`),
+//! how it is made ready and serialised (`ready`), the streams that hold objects
+//! together (`container`), the encryption an object is sealed with (`sealing`)
+//! and the cross-reference information that places it (`xref`). The update is in
+//! `update`; what a write is asked for, the set it writes and the rewrite are
+//! here.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -31,6 +32,7 @@ mod chain;
 pub(crate) mod coding;
 mod container;
 mod ready;
+mod roles;
 pub(crate) mod sealing;
 mod syntax;
 mod undo;
@@ -44,6 +46,8 @@ pub(crate) use ready::{
     pooled, ready_all, ready_window, seal_window, window_len, write_entry, write_ready, Making,
     Passes, Ready, ReadyStream, Room, SEALED_TOGETHER,
 };
+pub(crate) use roles::Roles;
+pub use roles::StreamRoles;
 pub(crate) use sealing::{build_sealing, Sealing, StreamCipher};
 pub use sealing::{InheritedCipher, ObjectCipher};
 pub(crate) use syntax::{
@@ -214,6 +218,17 @@ pub struct WriteOptions {
     ///
     /// [`limits::MAX_UNDONE_BYTES`]: crate::limits::MAX_UNDONE_BYTES
     pub undo_filters: bool,
+    /// Which streams [`WriteOptions::compress`] and
+    /// [`WriteOptions::undo_filters`] are of, by what they are for. By default
+    /// all of them, [`StreamRoles::ALL`]. One of another role is written with
+    /// the filters it came with, or with none: a container of the save's own
+    /// too, unless [`StreamRoles::others`] are among them.
+    ///
+    /// What names a stream for what it is may be anywhere in the document, and
+    /// an update reads all of it for that, where it writes a stream and is not
+    /// of every role. [`WriteOptions::armour`] is of the file, and puts every
+    /// stream in digits whatever this says.
+    pub roles: StreamRoles,
     /// Write the file as ASCII text: a stream that is not text as the
     /// hexadecimal digits of its bytes, behind `/ASCIIHexDecode` (7.4.2) ahead
     /// of the filters it has, and a string that is not text in digits too.
@@ -288,6 +303,7 @@ impl Default for WriteOptions {
             coding: StreamCoding::Flate,
             effort: DeflateLevel::Ratio,
             undo_filters: false,
+            roles: StreamRoles::ALL,
             armour: false,
             encryption: None,
             garbage_collect: false,
@@ -584,9 +600,11 @@ pub(crate) fn rewrite_sealed(
     // so and there is an extension to declare, and never inside the
     // container, which is coded itself: a reader without the filter would
     // then find no catalog rather than one that says what the file needs.
+    let roles = Roles::of(options, objects, names);
     let making = Making {
         names,
         codings: Codings::of(options, objects, trailer, names),
+        roles: roles.as_ref(),
         enclosing: Enclosing::of_a_rewrite(crypt.is_some()),
         lookup: objects,
         passes,

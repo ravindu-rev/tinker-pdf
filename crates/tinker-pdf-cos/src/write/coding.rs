@@ -131,6 +131,10 @@ pub(crate) struct Codings {
     pub(super) armours: bool,
     /// Whether a stream comes with the extension's filter on it already.
     carried: bool,
+    /// Whether the write undoes filters, of any stream: then those that still
+    /// have the extension's are counted, and otherwise each keeps the one it
+    /// came with.
+    pub(super) counts: bool,
 }
 
 impl Codings {
@@ -171,6 +175,7 @@ impl Codings {
             undoing: options.undo_filters.then(|| ChainNames::of(names)),
             armours: options.armour,
             carried: false,
+            counts: options.undo_filters,
         }
     }
 
@@ -179,6 +184,15 @@ impl Codings {
         Codings {
             undoing: None,
             ..self
+        }
+    }
+
+    /// The same for a stream whose filters the write does not change
+    /// ([`super::roles`]): with those it came with, or with none.
+    pub(super) fn leaving_streams(self) -> Codings {
+        Codings {
+            coder: None,
+            ..self.leaving_filters()
         }
     }
 
@@ -196,7 +210,7 @@ impl Codings {
             Some(stages) => names
                 .lookup(FILTER)
                 .is_some_and(|ours| stages.iter().any(|stage| stage.name == ours)),
-            None => self.undoing.is_some() && self.carried,
+            None => self.counts && self.carried,
         }
     }
 
@@ -204,7 +218,7 @@ impl Codings {
     /// stream made ready does. A write that undoes filters may have left none
     /// of those that came with it, so it counts what it made alone.
     pub(crate) fn extends(self, made: bool) -> bool {
-        made || (self.carried && self.undoing.is_none())
+        made || (self.carried && !self.counts)
     }
 }
 
@@ -439,7 +453,7 @@ fn resolved<'a>(object: Option<&'a Object>, objects: &'a ObjectSet) -> Option<&'
 mod tests {
     use super::*;
     use crate::object::ObjRef;
-    use crate::write::{rewrite, rewrite_sealed, Passes, StreamData};
+    use crate::write::{rewrite, rewrite_sealed, Passes, StreamData, StreamRoles};
     use crate::CosDocument;
 
     /// A dictionary of `entries`, their keys spelled out.
@@ -786,17 +800,23 @@ mod tests {
     }
 
     /// **A write that undoes filters declares the extension for a stream that
-    /// keeps its own** because there was no room to undo it, and for none where
-    /// each is undone.
+    /// keeps its own**, whether there was no room to undo it or it is of a role
+    /// the write is not of; and for none where each is undone.
     #[test]
-    fn a_stream_there_is_no_room_to_undo_is_declared() {
+    fn a_stream_that_keeps_its_filter_is_declared() {
         let data = b"0 0 m 100 100 l S ".repeat(40);
         let packed = tinker_pdf_filters::brotli_compress(&data, BrotliLevel::Ratio);
-        let options = WriteOptions {
-            undo_filters: true,
-            ..WriteOptions::default()
-        };
-        for (undone, stays) in [(0, false), (crate::limits::MAX_UNDONE_BYTES, true)] {
+        let none = crate::limits::MAX_UNDONE_BYTES;
+        for (roles, undone, stays) in [
+            (StreamRoles::ALL, 0, false),
+            (StreamRoles::ALL, none, true),
+            (StreamRoles::FONTS, 0, true),
+        ] {
+            let options = WriteOptions {
+                undo_filters: true,
+                roles,
+                ..WriteOptions::default()
+            };
             let names = NameTable::new();
             let (mut objects, trailer) = document(&names, Catalog::Numbered(1));
             let dict = dict(&names, &[("Filter", name(&names, "BrotliDecode"))]);
@@ -804,7 +824,7 @@ mod tests {
             objects.insert_stream(2, StreamData { dict, data });
             let passes = Passes { work: None, undone };
             let bytes = rewrite_sealed(&objects, &trailer, &options, &names, None, passes);
-            let label = format!("undone where there is room, {undone} bytes of it taken");
+            let label = format!("undone of {roles:?}, {undone} bytes of the room taken");
             let doc = crate::written_support::authored(&label, &bytes);
             assert_eq!(filter(&doc).is_some(), stays, "{label}");
             let is_declared = doc.names_table().lookup(b"Extensions").is_some();

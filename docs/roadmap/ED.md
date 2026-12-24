@@ -235,7 +235,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-37.4 | build | Compress only fonts or only images, by each stream's role. | `crates/tinker-pdf-cos/src/write.rs`, `crates/tinker-pdf/tests/write_options.rs` (new) | `compress_by_role`: only the chosen role's streams change filter, and outputs render identically. | ED-37.2 |
 | ED-37.5 | build | Pretty and compact object syntax. | `crates/tinker-pdf-cos/src/write.rs`, `crates/tinker-pdf/tests/write_options.rs` (new) | `pretty_and_compact_syntax`: both forms re-read to the same objects, validate strictly and render identically; compact is never larger than the default. | — |
 | ED-37.6 | build | Metadata kept untouched, and `/ID` regenerated or kept. | `crates/tinker-pdf-cos/src/write.rs`, `crates/tinker-pdf/tests/write_options.rs` (new) | `metadata_untouched_and_id_choices`: the XMP stream and Info dictionary are byte-identical when kept; `/ID` is kept or regenerated as asked. | — |
 | ED-37.7 | build | Continue on error: a stream that fails to decode is written as it was, with a typed warning, instead of failing the save. | `crates/tinker-pdf-cos/src/write.rs`, `crates/tinker-pdf/tests/write_options.rs` (new) | `a_bad_stream_is_kept_and_warned`: a fixture with an undecodable stream saves under decompression with that stream unchanged and the warning raised. | ED-37.1 |

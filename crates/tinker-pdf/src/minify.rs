@@ -69,6 +69,13 @@ pub(crate) fn apply(
     options: &WriteOptions,
     work: Option<&Arc<Work>>,
 ) -> ContentReport {
+    // Which is what of them content is for (`WriteOptions::roles`).
+    let changes_filters = options.roles.others;
+    let options = &WriteOptions {
+        compress: options.compress && changes_filters,
+        undo_filters: options.undo_filters && changes_filters,
+        ..options.clone()
+    };
     run(Pass::counting(editor, work.cloned()), within, options)
 }
 

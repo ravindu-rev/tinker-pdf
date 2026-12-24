@@ -7,7 +7,7 @@ use super::chain::{Enclosing, Lookup};
 use super::ready::{write_entries, Making, Passes, Serialising};
 use super::syntax::{Speller, Spelling};
 use super::xref::{write_classic_rows, write_classic_xref, ClassicRow};
-use super::{with_identifier, Codings, ObjectCipher, ObjectSet, WriteOptions, Written};
+use super::{with_identifier, Codings, ObjectCipher, ObjectSet, Roles, WriteOptions, Written};
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, Object};
 
@@ -131,6 +131,8 @@ pub(crate) struct UpdatePlan<'a> {
     /// What the update does to the filters of its streams, and what it codes
     /// them with ([`Codings::of_an_update`]).
     pub(crate) codings: Codings,
+    /// Which of them that is for, where it is not for all.
+    pub(crate) roles: Option<&'a Roles>,
     pub(crate) crypt: Option<&'a dyn ObjectCipher>,
     /// What the document says of the encryption of its streams.
     pub(crate) enclosing: Enclosing,
@@ -167,6 +169,7 @@ impl<'a> UpdatePlan<'a> {
         UpdatePlan {
             names,
             codings: Codings::of_an_update(&options, names),
+            roles: None,
             crypt,
             enclosing: Enclosing {
                 is_sealed: crypt.is_some(),
@@ -186,6 +189,7 @@ impl<'a> UpdatePlan<'a> {
         Making {
             names: self.names,
             codings: self.codings,
+            roles: self.roles,
             enclosing: self.enclosing,
             lookup: self.lookup,
             passes: self.passes,

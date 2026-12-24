@@ -329,16 +329,17 @@ impl DocumentEditor {
     /// [`WriteMode::Incremental`], whatever `options.mode` says — the same
     /// objects, the same trailer and the same inherited encryption, with
     /// [`WriteOptions::compress`], [`WriteOptions::undo_filters`],
-    /// [`WriteOptions::armour`] and [`WriteOptions::parallelism`] read as that
-    /// save reads them.
+    /// [`WriteOptions::roles`], [`WriteOptions::armour`] and
+    /// [`WriteOptions::parallelism`] read as that save reads them.
     ///
     /// Every offset in it counts from the document's start, so the document's
     /// bytes followed by these are that save, byte for byte; and nothing of
     /// the document's own bytes is read or copied to write it — its length
     /// and its last byte are all an update needs ([`CosDocument::prefix`]),
     /// so a streamed document is not fetched for it. One that pages were
-    /// taken out of is read for what names them, and an object whose bytes
-    /// there are none of is left as it is.
+    /// taken out of is read for what names them, and one whose streams are
+    /// changed by what they are for ([`WriteOptions::roles`]) for what does;
+    /// an object whose bytes there are none of is left as it is.
     /// [`CosDocument::open_appended`] opens the document's bytes and these
     /// together without joining them.
     ///
@@ -367,6 +368,7 @@ impl DocumentEditor {
             &write::UpdatePlan {
                 names: self.doc.names_table(),
                 codings: write::Codings::of_an_update(options, self.doc.names_table()),
+                roles: parts.roles.as_ref(),
                 crypt: cipher.as_ref().map(|c| c as &dyn write::ObjectCipher),
                 enclosing: write::Enclosing::of_an_update(&self.doc),
                 lookup: self,
@@ -380,7 +382,8 @@ impl DocumentEditor {
     }
 
     /// What a save by `options` makes of `stream` before its cipher seals it:
-    /// rid of its filters, coded and in digits, as they ask.
+    /// rid of its filters, coded and in digits, as they ask of a stream of a
+    /// role they are of ([`WriteOptions::roles`]).
     ///
     /// Plumbing, for a pass of a save that measures what the save will write. A
     /// save makes nothing more of what this made.
@@ -395,6 +398,7 @@ impl DocumentEditor {
         write::Making {
             names,
             codings: write::Codings::of_a_stream(options, names),
+            roles: None,
             enclosing,
             lookup: self,
             passes: write::Passes::counting(self.work.as_deref()),
@@ -507,6 +511,7 @@ impl DocumentEditor {
                     &write::UpdatePlan {
                         names: self.doc.names_table(),
                         codings: write::Codings::of_an_update(options, self.doc.names_table()),
+                        roles: parts.roles.as_ref(),
                         crypt: cipher.as_ref().map(|c| c as &dyn write::ObjectCipher),
                         enclosing: write::Enclosing::of_an_update(&self.doc),
                         lookup: self,
@@ -689,6 +694,7 @@ impl DocumentEditor {
                 standing: Vec::new(),
                 previous: self.doc.last_startxref(),
                 trailer,
+                roles: None,
             };
         }
         let mut standing = Vec::new();
@@ -716,16 +722,40 @@ impl DocumentEditor {
             standing,
             previous: 0,
             trailer,
+            roles: None,
         }
     }
 
     /// [`DocumentEditor::update_parts`], with no stream among them that the
     /// document would have to say more of itself for
-    /// ([`DocumentEditor::without_extension`]).
+    /// ([`DocumentEditor::without_extension`]), and what of them each stream is
+    /// for where `options` ask.
     pub(super) fn update_to_write(&self, options: &WriteOptions) -> UpdateParts {
         let mut parts = self.update_parts();
         self.without_extension(&mut parts.set, options.effort);
+        parts.roles = self.roles_in(&parts.set, options);
         parts
+    }
+
+    /// What the streams of `set` are for, objects of this document as an update
+    /// by `options` writes them, where that is not of every role: by what names
+    /// them, among them or among the rest of the document, which is read for it.
+    fn roles_in(&self, set: &ObjectSet, options: &WriteOptions) -> Option<write::Roles> {
+        let mut roles = write::Roles::unread(options)?;
+        let mut entries = set.iter();
+        if entries.any(|(_, entry)| matches!(entry, Written::Stream(_))) {
+            let names = self.doc.names_table();
+            roles.read_set(set, names);
+            for (num, _) in self.doc.xref().iter() {
+                if set.get(num).is_some() || self.deleted.contains(&num) {
+                    continue;
+                }
+                if let Ok(object) = self.doc.get(ObjRef::new(num, 0)) {
+                    roles.read(&object, names);
+                }
+            }
+        }
+        Some(roles)
     }
 
     /// Codes with Flate each stream of `set` that came with the filter of an extension
@@ -878,6 +908,8 @@ pub(super) struct UpdateParts {
     pub(super) previous: u64,
     /// Its trailer.
     pub(super) trailer: Dict,
+    /// What the streams among them are for, where the save asks.
+    pub(super) roles: Option<write::Roles>,
 }
 
 #[cfg(test)]

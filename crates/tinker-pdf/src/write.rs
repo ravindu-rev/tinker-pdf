@@ -826,7 +826,13 @@ pub fn save(editor: &mut DocumentEditor, options: &SaveOptions) -> Saved {
     };
     // The images' codecs, where the writer is to undo every filter and has no
     // reader of images: last of what an image is put through.
-    let undone = match options.write.undo_filters && !options.write.compress {
+    let WriteOptions {
+        undo_filters,
+        compress,
+        roles,
+        ..
+    } = options.write;
+    let undone = match undo_filters && !compress && roles.images {
         true => crate::recode::undo(
             editor,
             &options.write,
@@ -881,7 +887,7 @@ pub fn save(editor: &mut DocumentEditor, options: &SaveOptions) -> Saved {
                 subset::Asked {
                     convert: options.type1 == Type1Programs::Convert,
                     unify: options.unify_fonts,
-                    coder: Coder::of(&options.write),
+                    coder: Coder::of(&options.write).filter(|_| roles.fonts),
                 },
             );
             match options.write.mode {

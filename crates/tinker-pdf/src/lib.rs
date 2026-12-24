@@ -642,7 +642,8 @@ pub use tinker_pdf_cos::FullOpen;
 /// the editor's, and what `Document::extensions` reads back.
 ///
 /// `StreamCoding` is what [`WriteOptions::coding`] holds, `BrotliLevel` what
-/// its Brotli arm does, and `DeflateLevel` what [`WriteOptions::effort`] does.
+/// its Brotli arm does, and `DeflateLevel` what [`WriteOptions::effort`] does;
+/// `StreamRoles` is what [`WriteOptions::roles`] does.
 ///
 /// `ContentTextError` is what `DocumentBuilder::add_content_text` refuses a
 /// text with, which names the line, and `ContentTextProblem` what is wrong
@@ -653,8 +654,9 @@ pub use tinker_pdf_cos::{
     DeveloperExtension, DocumentBuilder, DocumentEditor, EditCheckpoint, EmbeddedWhole, Encryption,
     FileRelationship, FillError, FillRejection, ImageData, LayoutWritingMode, ListAttributes,
     ListNumbering, NamespaceId, NewAssociatedFile, NewOutputIntent, OutlineEntry, PageBuilder,
-    SkippedWidget, StreamCoding, SubsetRefusal, TableAttributes, TableScope, Tag, Target,
-    WidgetDefect, WriteMode, WriteOptions, MATHML_NAMESPACE, PDF_1_7_NAMESPACE, PDF_2_0_NAMESPACE,
+    SkippedWidget, StreamCoding, StreamRoles, SubsetRefusal, TableAttributes, TableScope, Tag,
+    Target, WidgetDefect, WriteMode, WriteOptions, MATHML_NAMESPACE, PDF_1_7_NAMESPACE,
+    PDF_2_0_NAMESPACE,
 };
 /// Creating form fields (12.7.3), behind [`DocumentEditor::add_field`] and
 /// [`DocumentEditor::add_fields`].

@@ -230,6 +230,16 @@ left stays as it came, and one after it that adds less is undone
 (`what_undoing_adds_to_a_file_is_bounded`,
 `images_are_undone_while_there_is_room_for_their_samples`).
 
+**By what a stream is for.** `WriteOptions::roles` names the streams that
+`compress` and `undo_filters` are of: the programs of fonts, images, and every
+other, all of them by default. One of another role is written with the filters
+it came with, or with none, the containers a save makes of its own among them.
+A font's program is what a font descriptor names (Table 126), wherever in the
+document that is, so an update of some roles alone reads all of it, where one of
+every role reads what it writes. An image says that it is one, but for a page's
+thumbnail and what JBIG2 images share, which are images too for what names them
+(`compress_by_role`, `an_update_compresses_by_role`).
+
 **A file that is text, where it is asked for.** `WriteOptions::armour` writes
 ASCII alone, for a channel that passes on nothing else: a stream that is not
 text as the hexadecimal digits of its bytes, sixty-four a line, behind
@@ -387,10 +397,10 @@ traits in the core, because `wasm32-unknown-unknown` has no files.
 `WriteOptions` carries `mode` (`WriteMode::Rewrite` or
 `WriteMode::Incremental`), `linearize`, `version`, `object_streams`,
 `compress`, `coding` (`StreamCoding::Flate`), `effort` (`DeflateLevel::Ratio`),
-`undo_filters`, `armour`, `encryption` (`Option<Encryption>`),
-`garbage_collect`, `deduplicate_streams` and `parallelism`
-(`Parallelism::Serial`); the default is a plain rewrite on the calling thread
-that compresses nothing and undoes nothing.
+`undo_filters`, `roles` (`StreamRoles::ALL`), `armour`, `encryption`
+(`Option<Encryption>`), `garbage_collect`, `deduplicate_streams` and
+`parallelism` (`Parallelism::Serial`); the default is a plain rewrite on the
+calling thread that compresses nothing and undoes nothing.
 
 ```rust
 let doc = Document::open(bytes.clone())?;
@@ -1109,7 +1119,9 @@ in the ways that none of them has one, is the document it was with no stream of
 it longer, and the test prints what each comes to (`recompression_and_effort`);
 and so it is in Brotli, of what a save deflated (`brotli_recompression`), at each
 level and in each layout, and in Flate again
-(`brotli_recompression_in_every_layout`).
+(`brotli_recompression_in_every_layout`). A save of one role does to the streams
+that have it what one of every role does, and leaves the rest the bytes they came
+as (`compress_by_role`).
 One level down, `crates/tinker-pdf-cos/tests/stream_filters.rs` compares each
 stream's data before and after, over one stream of every kind there is: under
 predictors, chains, a `/Crypt` filter, an image codec, a filter no reader has,

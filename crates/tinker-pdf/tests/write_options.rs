@@ -5,10 +5,13 @@
 //! Whatever is asked, what is written is held strictly valid, and each page of
 //! it draws the pixels and reads the text that the page drew and read before.
 
+use std::collections::BTreeMap;
+
 use tinker_pdf::write::{save, ContentPolicy, FontPolicy, SaveOptions};
 use tinker_pdf::{
     BilevelCodec, BrotliLevel, ContinuousCodec, DeflateLevel, Document, DocumentEditor, Encryption,
-    ImagePolicy, ImageRecoding, ObjRef, Parallelism, StreamCoding, WriteMode, WriteOptions,
+    ImagePolicy, ImageRecoding, ObjRef, Parallelism, StreamCoding, StreamRoles, WriteMode,
+    WriteOptions,
 };
 use tinker_pdf_filters::{
     ascii_hex_encode, jpeg_encode, zlib_compress_at, JpegOptions, JpegSource, JpegSourceColour,
@@ -629,6 +632,181 @@ fn brotli_recompression_in_every_layout() {
     }
 }
 
+/// What a stream is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Role {
+    Font,
+    Image,
+    Other,
+}
+
+/// Each role, and what asks a save to be of it alone.
+const ROLES: [(Role, StreamRoles); 3] = [
+    (Role::Font, StreamRoles::FONTS),
+    (Role::Image, StreamRoles::IMAGES),
+    (
+        Role::Other,
+        StreamRoles {
+            fonts: false,
+            images: false,
+            others: true,
+        },
+    ),
+];
+
+/// What each stream of `doc` is for, by number: a font descriptor names a
+/// font's program, and an image says that it is one.
+fn roles_of(doc: &Document) -> BTreeMap<u32, Role> {
+    let cos = doc.cos();
+    let streams = streams(doc).into_keys();
+    let mut roles: BTreeMap<u32, Role> = streams.map(|num| (num, Role::Other)).collect();
+    let programs = ["FontFile", "FontFile2", "FontFile3"].map(|key| cos.intern(key.as_bytes()));
+    for (num, _) in cos.xref().iter() {
+        let Ok(object) = cos.get(ObjRef::new(num, 0)) else {
+            continue;
+        };
+        let Some(dict) = object.as_dict() else {
+            continue;
+        };
+        for program in programs.iter().filter_map(|key| dict.get_ref(*key)) {
+            roles.insert(program.num, Role::Font);
+        }
+        let kind = dict.get_name(cos.intern(b"Subtype"));
+        if roles.contains_key(&num) && kind == Some(cos.intern(b"Image")) {
+            roles.insert(num, Role::Image);
+        }
+    }
+    roles
+}
+
+/// A stream as a save may leave it: what it is for, its filters and its bytes.
+type Left = (Role, Vec<String>, Vec<u8>);
+
+/// The streams of `doc`, in their order.
+fn left(doc: &Document) -> Vec<Left> {
+    let roles = roles_of(doc);
+    let streams = streams(doc).into_iter();
+    streams
+        .map(|(num, stream)| (roles[&num], stream.filters, stream.raw))
+        .collect()
+}
+
+/// Saves `source` by `options`, which are `how`, of every role and then of each
+/// alone, those in each of `layouts`; and holds that a save of one has of the
+/// streams with that role what the save of every role has of them, and of the
+/// rest what the file had: and beside them none but what a save makes of its
+/// own, behind no filter unless they are of its role. Answers the roles of the
+/// streams that the save of every role changed.
+#[track_caller]
+fn by_role(
+    source: &Source,
+    how: &str,
+    options: &WriteOptions,
+    layouts: &[(&str, WriteOptions)],
+) -> Vec<Role> {
+    let was = left(&source.doc);
+    let (_, all) = source.saved(how, options);
+    let all = left(&all);
+    for (one, roles) in ROLES {
+        for (layout, laid_out) in layouts {
+            let options = WriteOptions {
+                roles,
+                linearize: laid_out.linearize,
+                object_streams: laid_out.object_streams,
+                encryption: laid_out.encryption.clone(),
+                ..options.clone()
+            };
+            let how = format!("{how}, {layout}, of {one:?}");
+            let (_, written) = source.saved(&how, &options);
+            let label = format!("{}, {how}", source.name);
+
+            let mut written = left(&written);
+            let of_it = all.iter().filter(|(role, ..)| *role == one);
+            let of_the_rest = was.iter().filter(|(role, ..)| *role != one);
+            for wanted in of_it.chain(of_the_rest) {
+                let at = written.iter().position(|is| is == wanted);
+                let at = at.unwrap_or_else(|| panic!("{label}: {:?}, {:?}", wanted.0, wanted.1));
+                written.swap_remove(at);
+            }
+            for (role, filters, _) in written {
+                assert_eq!(role, Role::Other, "{label}: one that was not there");
+                assert!(filters.is_empty() || roles.others, "{label}: {filters:?}");
+            }
+        }
+    }
+    let changed = all.into_iter().filter(|is| !was.contains(is));
+    changed.map(|(role, ..)| role).collect()
+}
+
+/// **A save of one role changes the filters of the streams that have it, and
+/// of no other** ([`StreamRoles`]): it does to those what a save of every role
+/// does, and leaves the rest the bytes they came as. Every committed document
+/// compressed; and two with a font in them and one of images, as a save
+/// compressed them, undone and compressed anew, and in Flate in each layout.
+#[test]
+fn compress_by_role() {
+    let mut changed = Vec::new();
+    let layouts = layouts();
+    let compress = compressed(WriteOptions::default());
+    for source in everything() {
+        changed.extend(by_role(&source, "compressed", &compress, &layouts[..1]));
+    }
+    let compress = WriteOptions {
+        effort: DeflateLevel::Fast,
+        ..compress
+    };
+    for name in [
+        "crates/tinker-pdf/tests/epub/pandoc-embedded-font.epub",
+        "crates/tinker-pdf/tests/xps/gs-embedded-font.xps",
+        "crates/tinker-pdf/tests/xps/wpf-image-and-text.xps",
+    ] {
+        let source = Source::open(name);
+        let source = source.first_saved("compressed", &compress);
+        for (how, options, layouts) in [
+            ("undone", undone(), &layouts[..1]),
+            ("compressed anew", anew(DeflateLevel::Ratio), &layouts[..]),
+            (
+                "anew in Brotli",
+                anew_in_brotli(BrotliLevel::Fast),
+                &layouts[..1],
+            ),
+        ] {
+            changed.extend(by_role(&source, how, &options, layouts));
+        }
+    }
+    for (role, _) in ROLES {
+        assert!(changed.contains(&role), "{role:?}: a save changes some");
+    }
+}
+
+/// **An update of one role finds what a stream is for in the document it goes
+/// after**: a font's program is one, though nothing the update writes names it.
+#[test]
+fn an_update_compresses_by_role() {
+    let source = Source::open("crates/tinker-pdf/tests/epub/pandoc-embedded-font.epub");
+    let there = roles_of(&source.doc);
+    for (one, roles) in ROLES {
+        let mut editor = source.doc.editor();
+        for num in there.keys() {
+            let at = ObjRef::new(*num, 0);
+            let dict = editor.get(at).and_then(|object| object.as_dict().cloned());
+            assert!(editor.put_dict_stated(at, dict.expect("its dictionary")));
+        }
+        let update = WriteOptions {
+            mode: WriteMode::Incremental,
+            roles,
+            ..compressed(WriteOptions::default())
+        };
+        let how = format!("an update of {one:?}");
+        let (_, written) = source.saved_from(&mut editor, &how, &update);
+        let coded = filtered(&written, &[]).into_iter();
+        let coded: Vec<Role> = coded.map(|(num, _)| there[&num]).collect();
+        assert!(coded.iter().all(|role| *role == one), "{how}: {coded:?}");
+        let has_one = there.values().any(|role| *role == one);
+        assert_eq!(!coded.is_empty(), has_one, "{how}: some are coded");
+    }
+}
+
 /// **The effort is what every stream a save deflates is deflated with**: in
 /// each layout and its containers, in an update, and in the images a policy
 /// has coded anew.
@@ -782,6 +960,13 @@ fn content_is_measured_as_the_save_writes_it() {
             armoured(anew(DeflateLevel::Fast)),
         ),
         ("anew in Brotli", anew_in_brotli(BrotliLevel::Ratio)),
+        (
+            "fonts alone compressed anew",
+            WriteOptions {
+                roles: StreamRoles::FONTS,
+                ..anew(DeflateLevel::Ratio)
+            },
+        ),
     ];
     for (what, write) in ways {
         let mut found = 0;

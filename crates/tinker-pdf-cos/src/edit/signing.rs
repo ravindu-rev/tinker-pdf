@@ -143,6 +143,7 @@ impl DocumentEditor {
         let plan = write::UpdatePlan {
             names: self.doc.names_table(),
             codings: write::Codings::of_an_update(options, self.doc.names_table()),
+            roles: parts.roles.as_ref(),
             crypt: cipher.as_ref().map(|c| c as &dyn write::ObjectCipher),
             enclosing: write::Enclosing::of_an_update(&self.doc),
             lookup: settled,
