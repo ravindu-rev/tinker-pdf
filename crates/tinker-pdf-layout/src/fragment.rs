@@ -1419,7 +1419,10 @@ fn draw_line(line: &LineBox, baseline: f64, out: &mut Page) {
         // **Added, not assigned.** A run's `y` inside a line box is CSS 2.2
         // §10.8.1's shift from the baseline, which [`LineBox`] documents and
         // `vertical-align` is; this is where the two become one number on a
-        // page.
+        // page. A formula's are where its layout has them on the line.
+        if run.math.is_none() {
+            run.rise = 0.0 - run.y;
+        }
         run.y += baseline;
         out.runs.push(run);
     }

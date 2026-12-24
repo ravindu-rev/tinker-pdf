@@ -2099,6 +2099,7 @@ fn note_nodes(nodes: &[Node], fonts: &mut Fonts<'_>) {
         fonts.note(&TextRun {
             x: 0.0,
             y: 0.0,
+            rise: 0.0,
             width: 0.0,
             text: text.clone(),
             font_size: font.size,

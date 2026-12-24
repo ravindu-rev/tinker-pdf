@@ -7722,6 +7722,44 @@ fn an_inline_box_is_aligned_by_the_box_that_it_is_in() {
     }
 }
 
+/// A run says how far over its line it is, which all of the boxes that it is in have a part in:
+/// from where it is that is the line's baseline, whichever of the line's runs is asked.
+#[test]
+fn a_run_says_how_far_over_its_line_it_is() {
+    let lowered = span_at(
+        5.0,
+        VerticalAlign::Sub,
+        vec![inline_at("c", 5.0, VerticalAlign::Baseline)],
+    );
+    let raised = span_at(
+        20.0,
+        VerticalAlign::Super,
+        vec![inline_at("b", 20.0, VerticalAlign::Baseline), lowered],
+    );
+    let top = span_at(
+        5.0,
+        VerticalAlign::Top,
+        vec![inline_at("e", 5.0, VerticalAlign::Baseline)],
+    );
+    let tree = BoxNode::element(block(), vec![text("a"), raised, text("d"), top]);
+    let laid = run(&tree, 400.0, 400.0);
+    let runs = &laid.pages[0].runs;
+    let rises: Vec<f64> = runs.iter().map(|run| run.rise).collect();
+    let over = 10.0 / 3.0;
+    let expected = [0.0, over, over - 4.0, 0.0];
+    for (rise, expected) in rises.iter().zip(expected) {
+        assert!(close(*rise, expected), "{rises:?}");
+    }
+    assert!(rises[4] > over, "it is at the top of the line: {rises:?}");
+    for run in runs {
+        assert!(
+            close(run.y + run.rise, runs[0].y),
+            "{:?}: {rises:?}",
+            run.text
+        );
+    }
+}
+
 /// §10.8.1's aligned subtree: a box that is aligned with an edge of the line goes there with
 /// all that is in it, and the edge meets the highest or the lowest of that.
 ///

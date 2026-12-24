@@ -661,6 +661,59 @@ fn the_positioned_page_still_extracts_as_one_line() {
     assert_eq!(text.plain_text(), format!("{MARKED_LINE}\n"));
 }
 
+/// **Text that `vertical-align` moves off its line is on it all the same**, as text with a rise
+/// is: a reader has it in the line, between what is before it and after, though it is as far
+/// from the baseline as another line's letters are.
+///
+/// Half as large as its neighbours, `B` is nine points and is moved by six, which is more than
+/// half of its size. A face that has it further up by itself, by six tenths of its size, has
+/// both together.
+#[test]
+fn text_that_is_raised_is_read_in_its_line() {
+    let line = |family: &str, by: &str| {
+        format!(
+            "<span style=\"{family}\">A<span style=\"vertical-align:{by};font-size:50%\">B</span>C\
+             </span>"
+        )
+    };
+    for (what, face, family, by, over) in [
+        ("raised", 0, "", "8px", 6.0),
+        ("lowered", 0, "", "-8px", -6.0),
+        ("raised twice", Y_PLACEMENT, "", "8px", 11.4),
+        ("put back", Y_PLACEMENT, "", "-7.2px", 0.0),
+        (
+            "raised in a standard face",
+            0,
+            "font-family:serif",
+            "8px",
+            6.0,
+        ),
+        (
+            "lowered in a standard face",
+            0,
+            "font-family:serif",
+            "-8px",
+            -6.0,
+        ),
+    ] {
+        let face = placed_face(0, face).build();
+        let book = one_face_book("Fixture Marks", &face, 24, &line(family, by));
+        let doc = synthesised(what, Document::open(book).expect("a book"));
+        let text = doc.page(0).expect("a page").text();
+        assert_eq!(text.plain_text(), "ABC\n", "{what}");
+        let lines = text.lines();
+        let heights: Vec<f64> = lines[0].chars.iter().map(|c| c.origin.1).collect();
+        assert!(
+            (heights[1] - heights[0] - over).abs() < 1e-3,
+            "{what}: {heights:?}"
+        );
+        assert!(
+            (heights[2] - heights[0]).abs() < 1e-3,
+            "{what}: {heights:?}"
+        );
+    }
+}
+
 // ---- letter-spacing is in the positions, not in `Tc` ------------------------
 
 /// A book of [`MARKED_LINE`] in a face with no `GPOS`, at `spacing` CSS pixels

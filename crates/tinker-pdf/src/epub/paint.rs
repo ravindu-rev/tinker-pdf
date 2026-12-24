@@ -110,8 +110,8 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeMap;
 
 use tinker_pdf_cos::build::{
-    DeviceSpace, DocumentBuilder, ExtGState, Function, Glyph, PageBuilder, PieceText, Shading,
-    StatedGlyphs, Target, TextPiece, TilingPattern, TilingType,
+    written_number, DeviceSpace, DocumentBuilder, ExtGState, Function, Glyph, PageBuilder,
+    PieceText, Shading, StatedGlyphs, Target, TextPiece, TilingPattern, TilingType,
 };
 use tinker_pdf_css::cascade::{Language, StyleTree};
 
@@ -3129,7 +3129,8 @@ impl<'a> Fonts<'a> {
         frame: &Frame,
     ) {
         let size = run.font_size * PX_TO_PT;
-        let y = frame.y(run.y);
+        let (line, rise) = (line_baseline(run, frame), rise_of(run));
+        let y = line + rise;
         let letters = run.letter_spacing * PX_TO_PT;
         let words = run.word_spacing * PX_TO_PT;
         for object in objects {
@@ -3201,7 +3202,10 @@ impl<'a> Fonts<'a> {
                             f: y,
                         }
                         .then(&page),
-                        baseline: None,
+                        baseline: (rise != 0.0).then(|| {
+                            let at = tinker_pdf_content::Matrix::translate(pen, line).then(&page);
+                            (at.e, at.f)
+                        }),
                         advance,
                         word_spaced: word_spaced && spacing != 0.0,
                         size,
@@ -3247,7 +3251,7 @@ impl<'a> Fonts<'a> {
         let (before, after) = self.context_of(run);
         let (segments, elongated) = drawn_segments(self, run, &font, (&before, &after));
         let size = run.font_size * PX_TO_PT;
-        let y = frame.y(run.y);
+        let line = line_baseline(run, frame);
         let mut x = run.x;
         for (range, chosen, context) in segments {
             let slice = run.text.get(range.clone()).unwrap_or("");
@@ -3270,7 +3274,7 @@ impl<'a> Fonts<'a> {
                             (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
                         });
                     for (at, shaped) in &pieces {
-                        let origin = (frame.x(*at), y);
+                        let origin = (frame.x(*at), line);
                         feed_shaped(
                             device,
                             shaped,
@@ -3342,8 +3346,8 @@ impl<'a> Fonts<'a> {
     /// is the other's shaping context.
     ///
     /// **On one line of one paragraph, and touching**, which is what
-    /// [`visual_lines`] calls a line: baselines within the larger font size,
-    /// which a `vertical-align` may move them by, and `b` starting where `a`
+    /// [`visual_lines`] calls a line: lines whose baselines are within the larger
+    /// font size, whatever a `vertical-align` moves them by, and `b` starting where `a`
     /// ends — or ending where `a` starts, a right-to-left neighbour once
     /// [`visual_lines`] has laid the line out. The next table cell's text is no
     /// context, however near it stands, as it was none where the run was
@@ -3358,7 +3362,8 @@ impl<'a> Fonts<'a> {
     /// neighbours — have no glyph between them for a shaper to join or
     /// position against either.
     fn continues(&self, a: &TextRun, b: &TextRun) -> bool {
-        if a.generated || b.generated || (a.y - b.y).abs() > a.font_size.max(b.font_size) {
+        let apart = (line_of(a) - line_of(b)).abs();
+        if a.generated || b.generated || apart > a.font_size.max(b.font_size) {
             return false;
         }
         if a.paragraph != b.paragraph {
@@ -6350,7 +6355,7 @@ fn page_lines<'r>(
 ) -> Vec<Vec<&'r TextRun>> {
     let mut order: Vec<&TextRun> = painted.to_vec();
     crate::sort::by(&mut order, |a, b| {
-        a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x))
+        line_of(a).total_cmp(&line_of(b)).then(a.x.total_cmp(&b.x))
     });
     // Rows of one baseline, then each row by `x`. A run is on the row of the
     // run above it within half an em, as `TextDevice` asks each glyph of the
@@ -6362,7 +6367,8 @@ fn page_lines<'r>(
         match rows.last_mut() {
             Some(row)
                 if row.first().is_some_and(|first| {
-                    (first.y - run.y).abs() <= first.font_size.max(run.font_size) * 0.5
+                    (line_of(first) - line_of(run)).abs()
+                        <= first.font_size.max(run.font_size) * 0.5
                 }) =>
             {
                 row.push(run);
@@ -6667,7 +6673,6 @@ fn feed_shaped(
     page: tinker_pdf_content::Matrix,
 ) {
     use tinker_pdf_content::{Device, Matrix};
-    use tinker_pdf_cos::build::written_number;
     let (texts, spans) = crate::shaping::read_back(&shaped.glyphs);
     let mut spans = spans.iter().peekable();
     // What the reader's text state holds: the size `Tf` states, no `Tc` and
@@ -7107,14 +7112,13 @@ fn draw_run_against(
 ) -> usize {
     let font = request(run);
     let size = run.font_size * PX_TO_PT;
-    let baseline = frame.y(run.y);
     let mut x = run.x;
     let mut refused = 0usize;
 
     set_fill(page, run.color);
     if let Some(height) = rule_height(run) {
-        let width = run.width * PX_TO_PT;
-        fill(page, frame.x(run.x), baseline, width, height * PX_TO_PT);
+        let (width, height) = (run.width * PX_TO_PT, height * PX_TO_PT);
+        fill(page, frame.x(run.x), frame.y(run.y), width, height);
         return refused;
     }
     match grown(run, fonts.faces()) {
@@ -7132,7 +7136,7 @@ fn draw_run_against(
         None => {}
     }
     if super::math_face::is_symbol(run) {
-        draw_symbol(page, run, frame, fonts, size, baseline);
+        draw_symbol(page, run, frame, fonts, size);
         decorate(page, run, frame, run.x + run.width);
         return refused;
     }
@@ -7142,7 +7146,7 @@ fn draw_run_against(
     if let Some(place) = place {
         if let Some(Some((objects, end))) = fonts.plans.borrow().get(&(place, drawing)) {
             for object in objects {
-                flush(page, object, size, baseline, run, frame);
+                flush(page, object, size, run, frame);
             }
             decorate(page, run, frame, *end);
             return refused;
@@ -7166,14 +7170,13 @@ fn draw_run_against(
                     (slice, justified),
                     context,
                     size,
-                    baseline,
                     x,
                 );
                 x = drawn.0;
                 refused += drawn.1;
             }
             Chosen::Standard(_) => {
-                x = draw_coded(page, run, frame, fonts, slice, size, baseline, x, drawing);
+                x = draw_coded(page, run, frame, fonts, slice, size, x, drawing);
             }
         }
     }
@@ -7238,14 +7241,7 @@ fn draw_grown(
 
 /// A formula's run in Symbol, whose every character [`Fonts::note`] gave a
 /// code. A reader has its text from the names of Symbol's glyphs (9.10.2).
-fn draw_symbol(
-    page: &mut PageBuilder,
-    run: &TextRun,
-    frame: &Frame,
-    fonts: &Fonts<'_>,
-    size: f64,
-    baseline: f64,
-) {
+fn draw_symbol(page: &mut PageBuilder, run: &TextRun, frame: &Frame, fonts: &Fonts<'_>, size: f64) {
     let codes: Vec<(char, u8)> = run
         .text
         .chars()
@@ -7265,7 +7261,7 @@ fn draw_symbol(
         advances: Vec::new(),
         x: run.x,
     };
-    flush(page, &[segment], size, baseline, run, frame);
+    flush(page, &[segment], size, run, frame);
 }
 
 /// `run`'s face segments in the order [`draw_run_against`] draws them, each
@@ -9128,6 +9124,34 @@ fn near(p: f64, q: f64) -> bool {
     (p - q).abs() <= 1e-6 * p.abs().max(q.abs()).max(1.0)
 }
 
+/// Where the line that `run` is on has its baseline, in layout coordinates: `y`, but for a run
+/// that `vertical-align` raises or lowers.
+fn line_of(run: &TextRun) -> f64 {
+    run.y + run.rise
+}
+
+/// How far over the baseline of its line `run` is drawn, in points: the rise of its text (9.3.7),
+/// which leaves it on the line for whoever reads the page, where text that is put higher up is
+/// a line of its own to them. Nought too for one that is moved by more than a page's numbers say.
+fn rise_of(run: &TextRun) -> f64 {
+    let rise = written_number(run.rise * PX_TO_PT);
+    if rise.is_finite() {
+        rise
+    } else {
+        0.0
+    }
+}
+
+/// The baseline that `run`'s text is put at on the page, in points from its foot: its line's, which
+/// it has its rise over ([`rise_of`]), and so its own where it has none.
+fn line_baseline(run: &TextRun, frame: &Frame) -> f64 {
+    if rise_of(run) == 0.0 {
+        frame.y(run.y)
+    } else {
+        written_number(frame.y(line_of(run)))
+    }
+}
+
 /// Whether `b` continues the line `a` is on. See [`visual_lines`].
 fn same_line(a: &TextRun, b: &TextRun) -> bool {
     if beside_the_line(a) || beside_the_line(b) || a.math.is_some() || b.math.is_some() {
@@ -9138,7 +9162,8 @@ fn same_line(a: &TextRun, b: &TextRun) -> bool {
     }
     let end = a.x + a.width;
     let tolerance = 1e-6 * end.abs().max(1.0);
-    (end - b.x).abs() <= tolerance && (a.y - b.y).abs() <= a.font_size.max(b.font_size)
+    let apart = (line_of(a) - line_of(b)).abs();
+    (end - b.x).abs() <= tolerance && apart <= a.font_size.max(b.font_size)
 }
 
 /// Whether `run` stands beside its line rather than in it: generated text set
@@ -9306,12 +9331,12 @@ fn draw_shaped(
     (slice, elongated): (&str, Option<&Elongated>),
     context: (&str, &str),
     size: f64,
-    baseline: f64,
     x: f64,
 ) -> (f64, usize) {
     let Some(face) = fonts.faces().face(index) else {
         return (x, 0);
     };
+    let baseline = line_baseline(run, frame);
     let (pieces, end) = shaped_pieces(run, face, (slice, elongated), context, size, x);
     let mut refused = 0usize;
     for (at, shaped) in &pieces {
@@ -9351,7 +9376,8 @@ fn draw_shaped(
 
 /// The pieces [`draw_shaped`] draws `slice` of `run` in, in the order drawn,
 /// from `x`: each one's start, in the run's units, and its glyphs as
-/// [`shaped_glyphs`] places them, and where the pen ends. A piece the face
+/// [`shaped_glyphs`] places them over the baseline of the run's line
+/// ([`rise_of`]), and where the pen ends. A piece the face
 /// cannot shape ends the slice where it starts, as nothing more of it is
 /// drawn.
 fn shaped_pieces(
@@ -9437,6 +9463,9 @@ fn shaped_pieces(
         let Some(mut shaped) = shaped else {
             return (out, x);
         };
+        for glyph in &mut shaped.glyphs {
+            glyph.rise += rise_of(run);
+        }
         base_first(&mut shaped.glyphs);
         // Marks the slice opens with, their letter in the run or the face
         // segment drawn before it at its left: drawn inside that letter, as
@@ -9907,13 +9936,12 @@ fn draw_coded(
     fonts: &Fonts<'_>,
     slice: &str,
     size: f64,
-    baseline: f64,
     x: f64,
     drawing: Drawing,
 ) -> f64 {
     let (objects, x) = plan_coded(run, fonts, slice, x, drawing);
     for object in &objects {
-        flush(page, object, size, baseline, run, frame);
+        flush(page, object, size, run, frame);
     }
     x
 }
@@ -10553,14 +10581,7 @@ fn mark_clusters(slice: &str) -> Vec<&str> {
 /// Recorded rather than left to be found, because "one path was migrated and
 /// one was not" reads as an unfinished migration until someone works out that
 /// the two paths are not the same path.
-fn flush(
-    page: &mut PageBuilder,
-    object: &[Segment],
-    size: f64,
-    y: f64,
-    run: &TextRun,
-    frame: &Frame,
-) {
+fn flush(page: &mut PageBuilder, object: &[Segment], size: f64, run: &TextRun, frame: &Frame) {
     // A cluster drawn as its one equivalent character, inside a span stating
     // it as typed (14.9.4, [`composite_in`]).
     let stated = match object {
@@ -10570,7 +10591,15 @@ fn flush(
     if let Some(text) = stated {
         page.begin_stated(text);
     }
+    let (y, rise) = (line_baseline(run, frame), rise_of(run));
+    if rise != 0.0 {
+        page.raw(format!("{rise} Ts").as_bytes());
+    }
     flush_object(page, object, size, y, run, frame);
+    // It is graphics state, which a text object's end leaves as it is (9.3.1).
+    if rise != 0.0 {
+        page.raw(b"0 Ts");
+    }
     if stated.is_some() {
         page.end_stated();
     }

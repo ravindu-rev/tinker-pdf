@@ -1658,6 +1658,7 @@ fn an_unencodable_character_gets_one_stable_code() {
     let run = |text: &str| TextRun {
         x: 0.0,
         y: 0.0,
+        rise: 0.0,
         width: 0.0,
         text: text.to_owned(),
         font_size: 16.0,
@@ -1785,6 +1786,7 @@ fn characters_past_the_overflow_font_are_counted() {
     fonts.note(&TextRun {
         x: 0.0,
         y: 0.0,
+        rise: 0.0,
         width: 0.0,
         text,
         font_size: 16.0,
@@ -1894,6 +1896,7 @@ fn a_run_cut_in_a_piece_per_character_finds_each_glyphs_piece_by_search() {
     let mut run = TextRun {
         x: 7.0,
         y: 0.0,
+        rise: 0.0,
         width: 0.0,
         text,
         font_size: 10.0,
@@ -2533,6 +2536,7 @@ fn the_public_draw_page_still_tags_a_page_from_its_element_tree() {
     let run = TextRun {
         x: 0.0,
         y: 0.0,
+        rise: 0.0,
         width: 40.0,
         text: "Words".to_owned(),
         font_size: 16.0,
@@ -2634,6 +2638,7 @@ fn a_run_is_drawn_from_its_plan_by_its_place_in_the_page() {
     let run = |x: f64, width: f64, text: &str, order: usize| TextRun {
         x,
         y: 20.0,
+        rise: 0.0,
         width,
         text: text.to_owned(),
         font_size: 16.0,

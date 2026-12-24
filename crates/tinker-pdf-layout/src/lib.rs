@@ -763,6 +763,15 @@ pub struct TextRun {
     /// the caller draws from the baseline, so reporting the top would mean two
     /// places computing the same offset from different ascents.
     pub y: f64,
+    /// How far over the baseline of its line the run's own is, in CSS pixels:
+    /// what `vertical-align` moves the inline boxes that it is in by, together
+    /// (CSS 2.2 §10.8.1). Less than nought for one that is lowered; and nought
+    /// for a [formula's](Self::math), whose runs have places of their own.
+    ///
+    /// `y` has it already. It says what a caller that writes a line for others to
+    /// read cannot tell from that: that the text is on the line, however far from
+    /// its baseline.
+    pub rise: f64,
     /// The advance width the run was measured at.
     pub width: f64,
     /// The characters, after `css-text-3` §4.1's processing.

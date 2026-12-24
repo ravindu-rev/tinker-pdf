@@ -15388,7 +15388,7 @@ fn every_type_of_field_is_the_same_on_every_target() {
 }
 
 /// What [`a_rich_text_is_drawn_the_same_on_every_target`] hashes.
-const RICH_TEXT: &str = "7eb6639d5189f43b11273e82e06ac8b0b911abf45f79324ec6e3760240ca9e6a";
+const RICH_TEXT: &str = "189b46708de86966ca39623183a91682d5bc9f3f5c804445cc61e89f19600d8e";
 
 /// A page whose document has a form with one font, `/Se`, Liberation Serif whole.
 fn page_of_a_form_with_a_font() -> Vec<u8> {
@@ -15492,7 +15492,7 @@ fn a_rich_text_is_drawn_the_same_on_every_target() {
 }
 
 /// What [`rich_fields_are_drawn_the_same_on_every_target`] hashes.
-const RICH_FIELDS: &str = "95a757e41fc824448d18092d93574c234bfc8ed0038e5942ae8321f50a598176";
+const RICH_FIELDS: &str = "d2edd8d1d567ab04a80ec93a38f2de4d36421f648e5c4e2f64c6cc5ac0c94599";
 
 /// **Fields of rich text are drawn the same on every target** (AN-16.3): one of several lines
 /// in a bevelled box, as large as all of it fits, and one that is a line across its box, both
@@ -15579,10 +15579,7 @@ fn rich_fields_are_drawn_the_same_on_every_target() {
             0,
             ["Paid in full on the day", "AVAST: nothing is owed at all."],
         ),
-        (
-            1,
-            ["To We 12", ", of Wayward and Vavasour, for the whole of it"],
-        ),
+        (1, ["To We 120, of Wayward and", "for the whole of it"]),
     ] {
         let read = page.annotation_text(at).expect("it is drawn");
         let text = read.plain_text().replace('\n', " ");

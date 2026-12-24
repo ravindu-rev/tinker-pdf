@@ -6357,6 +6357,7 @@ impl<M: Metrics> Builder<'_, M> {
                             content_x - width - style.font_size * 0.5
                         },
                         y: 0.0,
+                        rise: 0.0,
                         width,
                         text,
                         font_size: style.font_size,
@@ -8972,6 +8973,7 @@ pub(crate) fn run_of(style: &Consumed, text: String, width: f64) -> TextRun {
     TextRun {
         x: 0.0,
         y: 0.0,
+        rise: 0.0,
         width,
         text,
         font_size: style.font_size,
