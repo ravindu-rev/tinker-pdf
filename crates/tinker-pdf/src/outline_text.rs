@@ -299,7 +299,7 @@ struct Shape {
 impl Shape {
     /// `None` of an outline that draws nothing.
     fn of(outline: Outline) -> Option<Shape> {
-        let segments = outline.segments;
+        let segments: Vec<Segment> = outline.drawn().collect();
         let mut contours: Vec<Vec<(f64, f64)>> = Vec::new();
         let mut raised = 1.0;
         for segment in &segments {

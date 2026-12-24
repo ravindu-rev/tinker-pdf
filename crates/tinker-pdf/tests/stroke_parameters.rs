@@ -130,6 +130,55 @@ fn caps_extend_the_line() {
     );
 }
 
+/// **8.5.3.2: a dash of no length is painted by its caps**: `[0 10]` is a row
+/// of dots under round ones and of squares under projecting ones, at both ends
+/// of the line and every ten units between them, and nothing under butt ones —
+/// the leader of a table of contents, and a dotted rule.
+#[test]
+fn a_dash_of_no_length_is_drawn_by_its_caps() {
+    let dotted = |cap: u8| columns(&stroked(&format!("4 w {cap} J [0 10] 0 d")));
+    for cap in [1, 2] {
+        let columns = dotted(cap);
+        for (column, is_ink) in columns.iter().enumerate() {
+            // A dot is four across, about 10, 20 and on to 90.
+            let off = (column as f64 + 0.5) - 10.0 * ((column as f64 + 0.5) / 10.0).round();
+            let is_on = off.abs() < 2.0 && (8..92).contains(&column);
+            assert_eq!(*is_ink, is_on, "cap {cap}, column {column}");
+        }
+    }
+    assert!(!dotted(0).contains(&true), "a butt cap paints none");
+}
+
+/// **8.5.3.2: a subpath of no length is a dot under a round cap alone**, the
+/// line's way being nowhere: closed at its one point, or a line to where it is.
+/// A move that nothing follows paints nothing under any cap, on its own or at
+/// the end of a path.
+#[test]
+fn a_subpath_of_no_length_is_a_dot_under_a_round_cap_alone() {
+    for path in [
+        "50 50 m h",
+        "50 50 m 50 50 l",
+        "50 50 m 50 50 l h",
+        "50 50 0 0 re",
+    ] {
+        for cap in 0..=2 {
+            let at = ink(100, &format!("20 w {cap} J 1 j {path} S"));
+            let wanted = if cap == 1 { 1.0 } else { 0.0 };
+            for (x, y) in [(50, 50), (57, 50), (50, 42)] {
+                assert_eq!(at(x, y), wanted, "`{path}`, cap {cap} at ({x}, {y})");
+            }
+            assert_eq!(at(59, 59), 0.0, "`{path}`, cap {cap}: past the dot");
+        }
+    }
+    for cap in 0..=2 {
+        let alone = ink(100, &format!("20 w {cap} J 50 50 m S"));
+        let after = ink(100, &format!("20 w {cap} J 10 90 m 90 90 l 50 50 m S"));
+        assert_eq!(alone(50, 50), 0.0, "a move alone, cap {cap}");
+        assert_eq!(after(50, 50), 0.0, "after a line, cap {cap}");
+        assert_eq!(after(50, 10), 1.0, "and the line is there");
+    }
+}
+
 /// A miter join spikes past the corner; a bevel cuts it off. The join operator
 /// has to reach the rasterizer for the two to differ at all.
 #[test]

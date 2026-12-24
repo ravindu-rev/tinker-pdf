@@ -551,8 +551,9 @@ pub enum HardEdge {
     /// row, its ends across to the nearest 1/256, reaches into the pixel's
     /// open interval of units, `(256·col, 256·col + 256)` — which is what a
     /// sliver lying wholly between two sub-scanlines is made of. A shape that
-    /// only touches a pixel's edge or corner leaves it empty, and a subpath of
-    /// one point paints the pixel under it.
+    /// only touches a pixel's edge or corner leaves it empty. A subpath whose
+    /// points are all one place paints the pixel under it, and one of a move
+    /// alone nothing (8.5.3.3.1).
     AnyPart,
 }
 
@@ -2369,8 +2370,8 @@ fn unit_of(x: f64) -> Option<i64> {
 ///
 /// The outline is each subpath of `points` — its points up to each of `ends`
 /// — closed on its first point, as [`build_edges`] closes it, with every
-/// segment kept, horizontal and short ones too; a subpath of one point is a
-/// segment of no length there. A segment's part inside the open row
+/// segment kept, horizontal and short ones too, and one of no length; a
+/// subpath of a move alone has none. A segment's part inside the open row
 /// `(r, r + 1)` — from where it crosses the row's top, or begins inside the
 /// row, to where it crosses the bottom or ends — has its two ends' `x` taken
 /// to the nearest 1/256, and that extent `[lo, hi]` paints each pixel of the
@@ -2404,11 +2405,9 @@ fn touch_edges(
             continue;
         };
         let closing = (first != last).then_some([last, first]);
-        let alone = (poly.len() == 1).then_some([first, first]);
         for pair in poly
             .windows(2)
             .chain(closing.as_ref().map(|pair| &pair[..]))
-            .chain(alone.as_ref().map(|pair| &pair[..]))
         {
             let [a, b] = pair else {
                 continue;
@@ -4919,9 +4918,10 @@ mod tests {
         slivers.close();
         shapes.push(("slivers", slivers, FillRule::NonZero));
         let mut points = Path::new();
-        points.move_to(3.4, 2.7);
-        points.move_to(7.0, 4.5);
-        points.move_to(9.6, 8.2);
+        for (x, y) in [(3.4, 2.7), (7.0, 4.5), (9.6, 8.2)] {
+            points.move_to(x, y);
+            points.close();
+        }
         shapes.push(("points", points, FillRule::NonZero));
 
         let bands = [(0, TALL), (3, 4), (TALL as i32 - 1, 1)];

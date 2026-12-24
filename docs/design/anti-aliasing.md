@@ -136,7 +136,8 @@ more, as its 8-bit coverage does. An outline of no area — a subpath of one
 point, or a line traced there and back — still meets the squares it passes
 through, which is 8.5.3.3.1's degenerate subpath enclosing "the single device
 pixel lying under that point"; a point exactly on a pixel's edge lies under
-none and paints none. The mechanism — each edge's extent over each row it
+none and paints none, and neither does a move that nothing follows, which the
+same clause has produce no output. The mechanism — each edge's extent over each row it
 crosses, beside the samples — is RC-11.4's, and its cost is RC-11.7a's to
 record. A circle is held to its flattened outline, the polygon the filler
 fills, so a test's geometry is the filler's.

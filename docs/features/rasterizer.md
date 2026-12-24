@@ -197,16 +197,38 @@ the pieces a pattern leaves without stroking them — one at a time, as each
 is cut, and stops cutting when the caller answers `false`: the 100 000-step
 bound is per segment, so forty segments under `[0.01 0.01]` are two million
 pieces, and a caller writing them somewhere bounded pays only for what it
-keeps. A pattern whose every dash has no length — `[0 0.01]` — leaves no
-piece, and the walk answers that without stepping along the path
-(`dashes_of_no_length_cut_nothing_without_walking_the_line`).
-A dash of no length among dashes with length is taken out before the walk
-and the gaps either side of it joined (`without_empty_dashes`; an odd pattern
-is written out twice first, as the walk reads it, and turned to start at its
-first dash with length, its phase moved to match), which leaves every piece
-where it was and costs the walk no step, so a pattern padded with dashes of
-no length writes what it writes without them, at the same cost
-(`a_dash_of_no_length_costs_no_step_of_the_walk`).
+keeps.
+
+**Lines of no length** are their caps, as 8.5.3.2 has them. A subpath whose
+points are all one place — closed where it begins, or a line, lines or a curve
+that go nowhere — is a dot under a round cap and nothing under any other, which
+has no way to face there; one of a move alone is no line, and draws nothing.
+`flatten` tells the two apart: the first is its point twice at the least, the
+second its point once
+(`a_subpath_of_no_length_is_a_dot_under_a_round_cap_alone`). A dash of no length
+lies on a line, so its caps are drawn whatever it is dashed with: `[0 10]` is a
+row of dots under a round cap, a row of squares that each face the way the line
+goes there under a projecting one, and nothing under a butt one
+(`a_dash_of_no_length_is_its_two_caps`). A line as many whole gaps long has one
+at both its ends: a gap that is over where the line ends to within a millionth
+of itself is followed by its dash there, and one that the phase has moved on by
+no more than that begins with it, so the dots do not come and go with the scale
+(`a_line_of_whole_gaps_has_a_dot_at_each_end`). Under a map the pen's caps are
+carried through it, and the floor's stand along the line as it is drawn
+(`a_dash_of_no_length_is_carried_with_the_pen`). A contour of a glyph that is one
+point, by which a TrueType glyph places its components, is no part of its shape,
+and what draws a glyph leaves it out (`Outline::drawn`,
+`what_a_glyph_draws_has_no_contour_of_one_point`).
+
+Under a butt cap a dash of no length costs nothing. A pattern that has no other
+— `[0 0.01]` — leaves no piece, and the walk answers that without stepping along
+the path (`dashes_of_no_length_cut_nothing_without_walking_the_line`). One among
+dashes with length is taken out before the walk and the gaps either side of it
+joined (`without_empty_dashes`; an odd pattern is written out twice first, as
+the walk reads it, and turned to start at its first dash with length, its phase
+moved to match), which leaves every piece where it was and costs the walk no
+step, so a pattern padded with dashes of no length writes what it writes without
+them, at the same cost (`a_dash_of_no_length_costs_no_step_of_the_walk`).
 
 **Stroke adjustment.** Two pieces of 10.7.5, without its vocabulary:
 `whole_pixel_width` makes a device line width whole — the nearest whole
@@ -263,14 +285,15 @@ its total of units inside is above zero — a pixel holding one to fifteen units
 has a coverage of 0 and still meets the shape — the walk compiled for the rule
 apart from the coverage's, so the coverage's costs what it did. The edges:
 each segment of the flattened outline, closed, horizontal and short ones
-included and a subpath of one point a segment of no length, over each open
+included and one of no length, where a subpath is one point, over each open
 row `(r, r + 1)` it reaches, paints the pixels whose open interval of units
 `(256·col, 256·col + 256)` the extent of its part in the row reaches, both
 ends across to the nearest 1/256 — which is what a sliver lying wholly
 between two sub-scanlines is made of, and what the samples cannot see. A
 shape that only touches a pixel's edge or corner leaves it empty, so a
 rectangle on whole pixels paints its own pixels and no more, and a point
-paints the pixel under it unless it lies on a pixel's edge. Both halves read
+paints the pixel under it unless it lies on a pixel's edge, where a move alone
+paints none (8.5.3.3.1). Both halves read
 device pixels, so a tile under the rule is the page under it; a stopped fill
 keeps the rows above the cut, both halves. A path's outline is the points
 the fill flattened; a stroke's is its pieces, which a scratch keeps beside

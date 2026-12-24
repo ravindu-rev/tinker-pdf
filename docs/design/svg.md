@@ -242,7 +242,10 @@ back through its inverse, the painting operator, `Q` — so 8.4.3.2 reads `w`
 and `d` in the element's space, anisotropically under a non-uniform matrix, as
 §11.4 strokes. A matrix with no inverse has no stroke
 (`a_stroke_is_as_wide_as_its_elements_user_space_says`). Text's stroke state
-is read under the run's own `cm`.
+is read under the run's own `cm`. A subpath of no length is a square under a
+square cap in §11.4 and nothing under one in 8.5.3.2, so it is written there
+as a line along `x` too short to be seen, whose caps are the square
+(`a_subpath_of_no_length_is_drawn_as_its_caps_say`).
 
 **§14.5's groups.** `Node::Group` is a list inside the list: a container's
 `opacity` and `clip-path`, a `<use>`'s, a nested `<svg>`'s, a `<text>`'s or a

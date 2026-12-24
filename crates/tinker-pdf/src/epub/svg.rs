@@ -458,13 +458,14 @@ impl Writer<'_, '_, '_> {
                     },
                 };
                 if filled || stroked {
+                    let pen = stroke.as_deref().filter(|_| stroked);
                     if let Some((m, local)) = &local {
                         out.extend_from_slice(b"q ");
                         matrix(out, *m);
                         out.extend_from_slice(b" cm\n");
-                        write_outline(out, local);
+                        write_painted(out, local, pen);
                     } else {
-                        write_outline(out, outline);
+                        write_painted(out, outline, pen);
                     }
                     out.extend_from_slice(operator(filled, stroked, *rule));
                     out.push(b'\n');
@@ -875,7 +876,6 @@ fn operator(filled: bool, stroked: bool, rule: FillRule) -> &'static [u8] {
     }
 }
 
-/// One outline, as `m`/`l`/`c`/`h`.
 /// Whether every point of an outline is a number a content stream can carry —
 /// which one taken back through a nearly singular matrix may not be.
 fn outline_finite(outline: &tinker_pdf_svg::path::Outline) -> bool {
@@ -886,8 +886,64 @@ fn outline_finite(outline: &tinker_pdf_svg::path::Outline) -> bool {
     })
 }
 
+/// How long a square cap's point is written, in parts of the pen's width: too
+/// short to be seen.
+const SPECK: f64 = 0.001;
+
+/// One outline as what paints it reads it: [`write_outline`]'s operators, but
+/// where `pen` strokes it with square caps.
+///
+/// §11.4 has a subpath of no length — closed where it begins, or a line that
+/// goes nowhere — drawn as a square then, its sides along the element's axes,
+/// and 8.5.3.2 draws nothing of one. So it is written as a line along `x` that
+/// is too short to be seen, whose caps are the square. A round cap draws the
+/// dot that §11.4 has under it as it is, and a butt cap nothing under either.
+fn write_painted(
+    out: &mut Vec<u8>,
+    outline: &tinker_pdf_svg::path::Outline,
+    pen: Option<&tinker_pdf_svg::Stroke>,
+) {
+    let Some(pen) = pen.filter(|pen| pen.cap == LineCap::Square) else {
+        write_outline(out, outline);
+        return;
+    };
+    let half = pen.width * SPECK / 2.0;
+    let subpaths = outline
+        .segments
+        .chunk_by(|_, next| !matches!(next, Segment::Move(_)));
+    for subpath in subpaths {
+        match point_of(subpath) {
+            Some([x, y]) => {
+                let ends = [Segment::Move([x - half, y]), Segment::Line([x + half, y])];
+                write_segments(out, &ends);
+            }
+            None => write_segments(out, subpath),
+        }
+    }
+}
+
+/// Where all of a subpath is, if that is one point. A move alone is no
+/// subpath to a stroke, in either format.
+fn point_of(subpath: &[Segment]) -> Option<[f64; 2]> {
+    let (Segment::Move(at), rest) = subpath.split_first()? else {
+        return None;
+    };
+    let is_there = |segment: &Segment| match segment {
+        Segment::Move(p) | Segment::Line(p) => p == at,
+        Segment::Cubic(a, b, c) => [a, b, c].iter().all(|p| *p == at),
+        _ => true,
+    };
+    (!rest.is_empty() && rest.iter().all(is_there)).then_some(*at)
+}
+
+/// One outline, as `m`/`l`/`c`/`h`.
 fn write_outline(out: &mut Vec<u8>, outline: &tinker_pdf_svg::path::Outline) {
-    for segment in &outline.segments {
+    write_segments(out, &outline.segments);
+}
+
+/// A run of an outline's segments, as `m`/`l`/`c`/`h`.
+fn write_segments(out: &mut Vec<u8>, segments: &[Segment]) {
+    for segment in segments {
         match *segment {
             Segment::Move(p) => {
                 out.extend_from_slice(format!("{} {} m\n", number(p[0]), number(p[1])).as_bytes());

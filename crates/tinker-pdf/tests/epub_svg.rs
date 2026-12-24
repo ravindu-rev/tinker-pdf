@@ -988,6 +988,47 @@ fn a_stroke_is_as_wide_as_its_elements_user_space_says() {
     assert_eq!(dark_rows_and_runs(&plain, 0.5, 0.5).0, 2);
 }
 
+/// **A subpath of no length is drawn as its caps say** (§11.4): a square under
+/// square ones, its sides along the element's axes, a circle under round ones
+/// and nothing under butt ones, whether it is closed where it begins or a line
+/// that goes nowhere. A move alone is nothing under any. 8.5.3.2 draws nothing
+/// of one under square caps, so the page has to say that square otherwise.
+#[test]
+fn a_subpath_of_no_length_is_drawn_as_its_caps_say() {
+    let doc = square(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200">
+              <g stroke="#000000" stroke-width="20" fill="none">
+                <path d="M40 40 z" stroke-linecap="square"/>
+                <path d="M100 40 h0" stroke-linecap="square"/>
+                <path d="M160 40" stroke-linecap="square"/>
+                <path d="M40 100 z" stroke-linecap="round"/>
+                <path d="M100 100 h0" stroke-linecap="round"/>
+                <path d="M160 100 z" stroke-linecap="butt"/>
+                <path d="M100 160 z" stroke-linecap="square"
+                      transform="rotate(45 100 160)"/>
+              </g>
+            </svg>"##,
+    );
+    let is_ink = |x: f64, y: f64| rgb_at(&doc, x / 200.0, y / 200.0) == [0, 0, 0];
+    for (what, (x, y), corner, side) in [
+        ("a point closed, square", (40.0, 40.0), true, true),
+        ("a line nowhere, square", (100.0, 40.0), true, true),
+        ("a move alone", (160.0, 40.0), false, false),
+        ("a point closed, round", (40.0, 100.0), false, true),
+        ("a line nowhere, round", (100.0, 100.0), false, true),
+        ("a point closed, butt", (160.0, 100.0), false, false),
+        ("a square turned", (100.0, 160.0), false, true),
+    ] {
+        assert_eq!(is_ink(x + 0.5, y + 0.5), side, "{what}: its middle");
+        assert_eq!(is_ink(x + 8.5, y + 8.5), corner, "{what}: a corner");
+        assert_eq!(is_ink(x + 8.5, y + 0.5), side, "{what}: a side");
+        for (dx, dy) in [(15.5, 0.5), (0.5, -15.5)] {
+            assert!(!is_ink(x + dx, y + dy), "{what}: outside it");
+        }
+    }
+    assert!(is_ink(100.5, 160.0 + 12.5), "the turned one's corner");
+}
+
 // ---- what travels out ------------------------------------------------------------
 
 /// Every subsystem the leaf crate declines reaches the caller as an

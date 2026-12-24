@@ -2697,7 +2697,11 @@ similarity, as the renderer scales them, and otherwise the path written in
 user space scaled by the map's largest stretch, where the pen is round,
 under a `transform` that takes it to the page, which is SVG 1.1 §11.4
 stroking in user space as 8.4.3.2 does (a zero-width dashed line there is
-written as its dashes, cut in user space); caps, joins, miter limit;
+written as its dashes, cut in user space); caps, joins, miter limit; a subpath
+of no length as a line from its point to itself under a round cap, which both
+formats draw as a dot, and not at all under another, where §11.4 has a square
+of one under a square cap and 8.5.3.2 nothing
+(`a_point_is_written_where_a_round_cap_draws_it`);
 a clip is a `<clipPath>` in page space, and a clip inside a clip names its
 parent with `clip-path` on the `<clipPath>`, which is §14.3.5's
 intersection; a clipped stroke under its pen's `transform` sits inside a

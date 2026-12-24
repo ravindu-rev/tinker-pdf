@@ -1154,8 +1154,8 @@ type Segment = ((f64, f64), (f64, f64));
 
 /// Every segment the any-part rule reads of `path`'s outline: each subpath
 /// flattened at the tolerance the fill is given, closed on its first point,
-/// every segment kept — horizontal ones and ones lying between two
-/// sub-scanlines too — and a subpath of one point a segment of no length.
+/// every segment kept — horizontal ones, ones lying between two sub-scanlines
+/// and ones of no length too. A subpath of a move alone has none.
 fn segments_of(path: &Path, tolerance: f64) -> Vec<Segment> {
     let mut segments = Vec::new();
     for poly in flatten(path, tolerance) {
@@ -1167,9 +1167,6 @@ fn segments_of(path: &Path, tolerance: f64) -> Vec<Segment> {
         }
         if first != last {
             segments.push(((last.x, last.y), (first.x, first.y)));
-        }
-        if poly.len() == 1 {
-            segments.push(((first.x, first.y), (first.x, first.y)));
         }
     }
     segments
@@ -1313,7 +1310,8 @@ fn assert_touched(path: &Path, rule: FillRule, name: &str) -> (u32, u32) {
 ///   sixteenths and whose sloped sides have odd denominators, so that no
 ///   crossing lands on half a unit, and **a line traced there and back**,
 ///   which encloses nothing and meets the pixels it passes through; a
-///   **point** paints the pixel under it, and a point on a pixel's edge none;
+///   **point** paints the pixel under it (8.5.3.3.1), a point on a pixel's
+///   edge none, and a move alone, which is no point of a path, none;
 /// - **a circle**, by its flattened outline, the polygon the fill fills.
 #[test]
 fn the_any_part_rule_paints_exactly_the_pixels_the_shape_touches() {
@@ -1412,9 +1410,12 @@ fn the_any_part_rule_paints_exactly_the_pixels_the_shape_touches() {
     assert!(held >= 6, "it passes through {held} pixels");
 
     let mut points = Path::new();
-    points.move_to(3.4, 2.7);
-    points.move_to(5.0, 4.5);
-    points.move_to(6.5, 6.0);
+    for (x, y) in [(3.4, 2.7), (5.0, 4.5), (6.5, 6.0)] {
+        points.move_to(x, y);
+        points.close();
+    }
+    points.move_to(1.5, 1.5);
+    points.move_to(6.5, 1.5);
     let mask = touched(&points, FillRule::NonZero);
     for row in 0..H {
         for column in 0..W {

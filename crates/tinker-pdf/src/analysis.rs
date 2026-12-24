@@ -590,8 +590,8 @@ pub(crate) fn raster_path(path: &[PathSegment]) -> Path {
 /// A glyph's outline as the rasterizer's path, through its transform.
 pub(crate) fn outline_path(outline: &Outline, map: &Matrix) -> Path {
     let mut out = Path::new();
-    for segment in &outline.segments {
-        match *segment {
+    for segment in outline.drawn() {
+        match segment {
             Segment::MoveTo { x, y } => {
                 let (x, y) = map.apply(x, y);
                 out.move_to(x, y);
@@ -720,15 +720,20 @@ pub(crate) fn pen_box(
         .then_some(Rect { x0, y0, x1, y1 })
 }
 
+/// A pen's ends in the rasterizer's spelling (8.4.3.3).
+pub(crate) fn raster_cap(cap: ContentCap) -> LineCap {
+    match cap {
+        ContentCap::Butt => LineCap::Butt,
+        ContentCap::Round => LineCap::Round,
+        ContentCap::Square => LineCap::Square,
+    }
+}
+
 /// A stroke's pen as the rasterizer takes it, from the state (8.4.3).
 pub(crate) fn stroke_style(state: &GraphicsState) -> StrokeStyle {
     StrokeStyle {
         width: state.line_width,
-        cap: match state.line_cap {
-            ContentCap::Butt => LineCap::Butt,
-            ContentCap::Round => LineCap::Round,
-            ContentCap::Square => LineCap::Square,
-        },
+        cap: raster_cap(state.line_cap),
         join: match state.line_join {
             ContentJoin::Miter => LineJoin::Miter,
             ContentJoin::Round => LineJoin::Round,

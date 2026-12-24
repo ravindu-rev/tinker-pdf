@@ -287,9 +287,6 @@ pub(crate) fn touches_reference(
             if first != last {
                 segments.push((last, first));
             }
-            if poly.len() == 1 {
-                segments.push((first, first));
-            }
             for (a, b) in segments {
                 if !a.is_finite() || !b.is_finite() {
                     continue;

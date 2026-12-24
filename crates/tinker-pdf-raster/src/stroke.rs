@@ -85,6 +85,11 @@ const ARC_STEPS: usize = 16;
 /// expansion continues.
 const STOP_EVERY: u32 = 1024;
 
+/// How much of a gap may be gone where a line begins, or left where it ends,
+/// for the dash of no length beside it to be on the line: far more than the
+/// roundings of a walk come to, and far less than shows.
+const ROUNDING: f64 = 1e-6;
+
 /// Expands a stroke into a path to fill with the non-zero rule.
 ///
 /// The outline is built per segment — a quad for the body, a shape for each
@@ -159,8 +164,8 @@ fn outline(
         if stop.is_some_and(|stop| stop()) {
             return;
         }
-        each_dash(&mut poly, style, stop, &mut held, &mut |piece| {
-            stroke_polyline(piece, radius, style, &mut sink);
+        each_dash(&mut poly, style, stop, &mut held, &mut |piece, way| {
+            stroke_polyline(piece, way, radius, style, &mut sink);
             gauge::released();
             true
         });
@@ -276,7 +281,7 @@ fn outline_mapped(
         if stop.is_some_and(|stop| stop()) {
             return;
         }
-        each_dash(&mut poly, style, stop, &mut held, &mut |piece| {
+        each_dash(&mut poly, style, stop, &mut held, &mut |piece, way| {
             // Carried before the pen strokes it: the pen drops repeated
             // points in place, and the floor reads the piece as it was cut.
             if floored {
@@ -295,14 +300,18 @@ fn outline_mapped(
                     out: &mut *out,
                     map: Some(map),
                 };
-                stroke_polyline(piece, width / 2.0, style, &mut sink);
+                stroke_polyline(piece, way, width / 2.0, style, &mut sink);
             }
             if floored {
+                let way = way.and_then(|(x, y)| {
+                    let there = Point::new(map.a * x + map.c * y, map.b * x + map.d * y);
+                    unit(Point::new(0.0, 0.0), there)
+                });
                 let mut sink = Sink {
                     out: &mut *out,
                     map: None,
                 };
-                stroke_polyline(&mut carried, floor / 2.0, style, &mut sink);
+                stroke_polyline(&mut carried, way, floor / 2.0, style, &mut sink);
             }
             gauge::released();
             true
@@ -315,7 +324,10 @@ fn outline_mapped(
 /// state a dashed line some other way than with a dash array.
 ///
 /// `dashes` and `phase` are in the path's units; an empty pattern, or one
-/// summing to zero, leaves each flattened subpath whole. The path is
+/// summing to zero, leaves each flattened subpath whole. `cap` is the pen's,
+/// which decides what is painted of a line of no length (8.5.3.2): a dash of
+/// none is handed over under a round cap and a square one, as its point twice,
+/// and a subpath of none under a round cap alone. The path is
 /// flattened at `tolerance`, in the path's units too and honoured however
 /// small, since a caller carrying the pieces through a large stretch divides
 /// a device tolerance by it; and the same 100 000-step bound per segment
@@ -328,28 +340,32 @@ fn outline_mapped(
 /// by answering `false`, having paid only for what it kept. Returns whether
 /// every piece was handed over.
 ///
-/// A pattern whose every dash has no length — `[0 0.01]` — leaves no piece,
-/// a dash of no length being a single point, and that is answered without
-/// walking the path: otherwise the walk spends its bound on every segment
-/// with nothing handed over that a caller could stop it on. A dash of no
-/// length among others is taken out before the walk, its gaps joined, so
-/// every dash the walk steps through has length and a piece is handed over
-/// every other step, besides the segments a dash or a gap crosses.
+/// Under a butt cap a pattern whose every dash has no length — `[0 0.01]` —
+/// leaves no piece, and that is answered without walking the path: otherwise
+/// the walk spends its bound on every segment with nothing handed over that a
+/// caller could stop it on. A dash of no length among others is taken out
+/// there before the walk, its gaps joined, so that whatever the cap a piece is
+/// handed over every other step, besides the segments a dash or a gap crosses.
 pub fn dash(
     path: &Path,
     dashes: &[f64],
     phase: f64,
+    cap: LineCap,
     tolerance: f64,
     piece: &mut dyn FnMut(&[Point]) -> bool,
 ) -> bool {
     let style = StrokeStyle {
+        cap,
         dashes: dashes.to_vec(),
         dash_phase: phase,
         ..StrokeStyle::default()
     };
     let mut held = Vec::new();
     for mut poly in flatten_mapped(path, tolerance) {
-        let whole = each_dash(&mut poly, &style, None, &mut held, &mut |cut| {
+        let whole = each_dash(&mut poly, &style, None, &mut held, &mut |cut, _| {
+            if let [alone] = cut[..] {
+                cut.push(alone);
+            }
             let more = piece(cut);
             gauge::released();
             more
@@ -446,6 +462,10 @@ pub fn adjusted_to_pixels(path: &Path, across: (f64, f64)) -> Path {
     out
 }
 
+/// What is done with each piece [`each_dash`] cuts, and whether it goes on: the
+/// piece's points, and, where it is a dash, the way its line went at its end.
+type EachPiece<'a> = dyn FnMut(&mut Vec<Point>, Option<(f64, f64)>) -> bool + 'a;
+
 /// Cuts a polyline into the pieces a dash pattern leaves visible, handing
 /// each to `piece` as soon as it is cut, in order along the line, and
 /// stopping as soon as `piece` answers `false` — which is what this returns —
@@ -458,14 +478,27 @@ pub fn adjusted_to_pixels(path: &Path, across: (f64, f64)) -> Path {
 /// change what it is handed — the outliner drops repeated points in place —
 /// since it is cleared after. A solid line is the polyline itself, handed over
 /// whole.
+///
+/// **A line of no length is its caps** (8.5.3.2). A subpath whose points are
+/// all one place is handed over under a round cap, which draws a dot there, and
+/// under no other, which has no way to face; one of a move alone, a single
+/// point ([`flatten`]), is no line and is never handed over. A dash of no
+/// length lies on a line that has a way, so it is handed over under a round cap
+/// and a square one, as its one point; a butt cap draws nothing of it. With
+/// each dash goes the way its line went where the dash ends, one long, which a
+/// subpath handed over whole has not.
 fn each_dash(
     poly: &mut Vec<Point>,
     style: &StrokeStyle,
     stop: Option<&dyn Fn() -> bool>,
     held: &mut Vec<Point>,
-    piece: &mut dyn FnMut(&mut Vec<Point>) -> bool,
+    piece: &mut EachPiece<'_>,
 ) -> bool {
     held.clear();
+    let is_dot = poly.iter().all(|p| Some(p) == poly.first());
+    if is_dot && (poly.len() < 2 || style.cap != LineCap::Round) {
+        return true;
+    }
     let pattern: Vec<f64> = style
         .dashes
         .iter()
@@ -475,17 +508,17 @@ fn each_dash(
     // 8.4.3.6: an empty array, or one summing to zero, is a solid line.
     if pattern.is_empty() || pattern.iter().sum::<f64>() <= 0.0 {
         gauge::cut();
-        return piece(poly);
+        return piece(poly, None);
     }
-    let poly: &[Point] = poly;
     // The entries the walk below ever treats as dashes are the even ones of
     // an even-length pattern, and every one of an odd-length pattern, whose
     // roles swap each time round. When none of them has length — `[0 0.01]`
-    // — every dash is a single point, which the walk drops (a piece needs two
-    // points), so it cuts nothing; but it took its 100 000 steps a segment to
-    // find that out, and a writer bounding the work by the pieces it is
-    // handed was never handed one to stop on. Nothing is cut either way.
-    if pattern.len() % 2 == 0 && !pattern.iter().step_by(2).any(|d| *d > 0.0) {
+    // — every dash is a single point, of which a butt cap draws nothing; but
+    // the walk would take its 100 000 steps a segment to find that out, and a
+    // writer bounding the work by the pieces it is handed would never be
+    // handed one to stop on.
+    let has_caps = style.cap != LineCap::Butt;
+    if !has_caps && pattern.len() % 2 == 0 && !pattern.iter().step_by(2).any(|d| *d > 0.0) {
         return true;
     }
 
@@ -496,27 +529,44 @@ fn each_dash(
     } else {
         0.0
     };
-    // A dash of no length among dashes with length: cut nothing, cost
-    // nothing. A pattern with none is walked exactly as it always was.
-    let (pattern, mut remaining_phase) =
-        without_empty_dashes(&pattern, phase).unwrap_or((pattern, phase));
+    // A dash of no length among dashes with length: where it draws nothing it
+    // costs nothing. A pattern with none is walked as it is.
+    let without = (!has_caps).then(|| without_empty_dashes(&pattern, phase));
+    let (pattern, mut remaining_phase) = without.flatten().unwrap_or((pattern, phase));
+    let entry = |index: usize| pattern.get(index % pattern.len()).copied().unwrap_or(0.0);
     let mut index = 0usize;
     while remaining_phase > 0.0 {
-        let step = pattern.get(index % pattern.len()).copied().unwrap_or(0.0);
+        let step = entry(index);
         if remaining_phase < step {
             break;
         }
         remaining_phase -= step;
         index += 1;
     }
-    let mut left = pattern.get(index % pattern.len()).copied().unwrap_or(0.0) - remaining_phase;
+    // A dash of no length that the line begins a rounding past begins it.
+    let is_past = |gap: usize| entry(gap - 1) <= 0.0 && remaining_phase <= entry(gap) * ROUNDING;
+    if has_caps && index % 2 == 1 && is_past(index) {
+        index -= 1;
+        remaining_phase = 0.0;
+    }
+    let mut left = entry(index) - remaining_phase;
     let mut on = index % 2 == 0;
 
+    if is_dot {
+        // The whole of it is where the pattern begins, with a dash or a gap.
+        if on {
+            gauge::cut();
+        }
+        return !on || piece(poly, None);
+    }
+    let poly: &[Point] = poly;
     if on {
         if let Some(first) = poly.first() {
             push(held, *first);
         }
     }
+    // The way of the segment the walk is on.
+    let mut way = None;
 
     // Counted across the whole polyline rather than per segment, so a path of
     // ten thousand short segments is asked as often as one long segment that
@@ -532,6 +582,7 @@ fn each_dash(
             continue;
         }
         let (dx, dy) = ((b.x - a.x) / segment_left, (b.y - a.y) / segment_left);
+        way = Some((dx, dy));
         let mut at = a;
 
         // Bound the number of dashes one segment can produce: a tiny pattern
@@ -543,7 +594,7 @@ fn each_dash(
                 // than nothing: the same partial answer `fill` gives.
                 if held.len() > 1 {
                     gauge::cut();
-                    piece(held);
+                    piece(held, way);
                 }
                 held.clear();
                 return true;
@@ -552,13 +603,13 @@ fn each_dash(
             guard += 1;
             if left <= 0.0 {
                 index += 1;
-                left = pattern.get(index % pattern.len()).copied().unwrap_or(0.0);
+                left = entry(index);
                 on = index % 2 == 0;
                 if on {
                     push(held, at);
-                } else if held.len() > 1 {
+                } else if held.len() > 1 || has_caps && !held.is_empty() {
                     gauge::cut();
-                    let more = piece(held);
+                    let more = piece(held, way);
                     held.clear();
                     if !more {
                         return false;
@@ -583,9 +634,18 @@ fn each_dash(
         }
     }
 
-    let whole = if held.len() > 1 {
+    // A gap that ends where the line does is followed there by a dash, which
+    // has room where it has no length. Whether it ends there or a rounding past
+    // it is not told apart: a line's dots do not come and go with its scale.
+    let is_over = !on && left <= entry(index) * ROUNDING;
+    if has_caps && is_over && entry(index + 1) <= 0.0 {
+        if let Some(last) = poly.last() {
+            push(held, *last);
+        }
+    }
+    let whole = if held.len() > 1 || has_caps && !held.is_empty() {
         gauge::cut();
-        piece(held)
+        piece(held, way)
     } else {
         true
     };
@@ -676,8 +736,8 @@ mod gauge {
 /// side of each joined, and `phase` moved to match — or `None` when every
 /// dash has length, and the pattern is walked as it is.
 ///
-/// A dash of no length is a single point, which [`each_dash`] drops (a
-/// piece needs two), so taking it out leaves every piece where it was.
+/// A dash of no length is a single point, of which a butt cap draws nothing,
+/// so under one taking it out leaves every piece where it was.
 /// What it saves is time: each entry is a step of the walk, so 250 dashes
 /// of no length padding one of 0.001 were 502 steps a piece, the
 /// 100 000-step bound per segment ran out a fifth of the way along a line
@@ -731,43 +791,51 @@ fn without_empty_dashes(pattern: &[f64], phase: f64) -> Option<(Vec<f64>, f64)> 
     ))
 }
 
-fn stroke_polyline(poly: &mut Vec<Point>, radius: f64, style: &StrokeStyle, out: &mut Sink<'_>) {
+/// Outlines a piece as [`each_dash`] hands it over, `way` included.
+fn stroke_polyline(
+    poly: &mut Vec<Point>,
+    way: Option<(f64, f64)>,
+    radius: f64,
+    style: &StrokeStyle,
+    out: &mut Sink<'_>,
+) {
+    let Some(&first) = poly.first() else {
+        return;
+    };
+    if poly.iter().all(|p| *p == first) {
+        // 8.5.3.2: its two caps, back to back.
+        match (style.cap, way) {
+            (LineCap::Round, _) => circle(first, radius, out),
+            (LineCap::Square, Some((dx, dy))) => {
+                let (nx, ny) = (-dy * radius, dx * radius);
+                let (ex, ey) = (dx * radius, dy * radius);
+                emit(
+                    [
+                        Point::new(first.x - ex + nx, first.y - ey + ny),
+                        Point::new(first.x + ex + nx, first.y + ey + ny),
+                        Point::new(first.x + ex - nx, first.y + ey - ny),
+                        Point::new(first.x - ex - nx, first.y - ey - ny),
+                    ],
+                    out,
+                );
+            }
+            (LineCap::Square, None) | (LineCap::Butt, _) => {}
+        }
+        return;
+    }
     // A point repeated has no direction between its copies, so a join or a
     // cap that reads one off them finds none and draws nothing. The commonest
     // repeat is the close: `flatten` ends a closed subpath on its start point
     // whether or not the last segment already returned there, so every circle
     // of four Béziers and an `h` — and every polygon that names its first
     // corner again before closing — lost the join at its start, a notch in
-    // the outline 8.4.3.4 says is joined. Repeats are dropped while two
-    // distinct points are left; a subpath of one point repeated is still the
-    // degenerate one 8.5.3.2 describes, and is handled as it was. Dropped in
-    // place, since the piece is the caller's to clear: two distinct points are
-    // left exactly when some point is not the first, a point being kept when
-    // it is not the last one kept.
-    if poly.windows(2).any(|pair| pair.first() == pair.get(1))
-        && poly.iter().any(|p| Some(p) != poly.first())
-    {
+    // the outline 8.4.3.4 says is joined. Dropped in place, since the piece is
+    // the caller's to clear; two distinct points are left, a point being kept
+    // when it is not the last one kept.
+    if poly.windows(2).any(|pair| pair.first() == pair.get(1)) {
         poly.dedup();
     }
     let poly: &[Point] = poly;
-    if poly.len() < 2 {
-        // 8.4.3.3: a degenerate subpath draws a dot under a round cap, and
-        // nothing at all under a butt cap.
-        if let (Some(&p), LineCap::Round) = (poly.first(), style.cap) {
-            circle(p, radius, out);
-        } else if let (Some(&p), LineCap::Square) = (poly.first(), style.cap) {
-            emit(
-                [
-                    Point::new(p.x - radius, p.y - radius),
-                    Point::new(p.x + radius, p.y - radius),
-                    Point::new(p.x + radius, p.y + radius),
-                    Point::new(p.x - radius, p.y + radius),
-                ],
-                out,
-            );
-        }
-        return;
-    }
 
     let closed = poly.first() == poly.last() && poly.len() > 2;
 
@@ -1250,22 +1318,6 @@ mod tests {
 
     #[test]
     fn degenerate_input_does_not_hang() {
-        let mut dot = Path::new();
-        dot.move_to(5.0, 5.0);
-
-        // A lone point is a dot under a round cap and nothing under a butt.
-        let round = stroke(
-            &dot,
-            &StrokeStyle {
-                width: 4.0,
-                cap: LineCap::Round,
-                ..StrokeStyle::default()
-            },
-            0.05,
-            None,
-        );
-        assert!(coverage(&round, 12, 12) > 8.0);
-
         // Pathological dash patterns must terminate.
         let mut line = Path::new();
         line.move_to(0.0, 0.0);
@@ -1282,6 +1334,217 @@ mod tests {
                 None,
             );
         }
+    }
+
+    // -----------------------------------------------------------------------
+    // Lines of no length (8.5.3.2).
+    // -----------------------------------------------------------------------
+
+    /// How much a pen `width` wide with `cap` paints of `path`, dashed by
+    /// `dashes`, on sixty pixels square.
+    fn painted(path: &Path, dashes: &[f64], width: f64, cap: LineCap) -> f64 {
+        let style = StrokeStyle {
+            width,
+            cap,
+            dashes: dashes.to_vec(),
+            ..StrokeStyle::default()
+        };
+        coverage(&stroke(path, &style, 0.01, None), 60, 60)
+    }
+
+    /// What a round cap paints of a dot of `across` by `up`: the corners an arc
+    /// is drawn with stand on it, so it is a fortieth short of the ellipse.
+    fn is_a_dot(ink: f64, across: f64, up: f64) -> bool {
+        let whole = std::f64::consts::PI / 4.0 * across * up;
+        (0.965 * whole..=whole).contains(&ink)
+    }
+
+    /// **A subpath of no length is a dot under a round cap, and nothing under
+    /// any other**: closed where it begins, or a line, lines or a curve that
+    /// go nowhere. A move alone is nothing under a round cap too. Dashed, it
+    /// is what the pattern begins with.
+    #[test]
+    fn a_subpath_of_no_length_is_a_dot_under_a_round_cap_alone() {
+        let at = |rest: &dyn Fn(&mut Path)| {
+            let mut path = Path::new();
+            path.move_to(20.0, 20.0);
+            rest(&mut path);
+            path
+        };
+        let dots = [
+            ("closed", at(&|path| path.close())),
+            ("a line", at(&|path| path.line_to(20.0, 20.0))),
+            (
+                "two lines",
+                at(&|path| {
+                    path.line_to(20.0, 20.0);
+                    path.line_to(20.0, 20.0);
+                }),
+            ),
+            (
+                "two lines, closed",
+                at(&|path| {
+                    path.line_to(20.0, 20.0);
+                    path.line_to(20.0, 20.0);
+                    path.close();
+                }),
+            ),
+            (
+                "a curve",
+                at(&|path| path.curve_to(20.0, 20.0, 20.0, 20.0, 20.0, 20.0)),
+            ),
+        ];
+        for (what, path) in &dots {
+            let ink = painted(path, &[], 6.0, LineCap::Round);
+            assert!(is_a_dot(ink, 6.0, 6.0), "{what}: {ink}");
+            let on = painted(path, &[5.0, 5.0], 6.0, LineCap::Round);
+            assert_eq!(on, ink, "{what}: the pattern begins with a dash");
+            for cap in [LineCap::Butt, LineCap::Square] {
+                assert_eq!(painted(path, &[], 6.0, cap), 0.0, "{what}: {cap:?}");
+                let dashed = painted(path, &[0.0, 5.0], 6.0, cap);
+                assert_eq!(dashed, 0.0, "{what}, dashed: {cap:?}");
+            }
+            let off = StrokeStyle {
+                width: 6.0,
+                cap: LineCap::Round,
+                dashes: vec![5.0, 5.0],
+                dash_phase: 7.0,
+                ..StrokeStyle::default()
+            };
+            let off = coverage(&stroke(path, &off, 0.01, None), 60, 60);
+            assert_eq!(off, 0.0, "{what}: the pattern begins in a gap");
+        }
+        for cap in [LineCap::Butt, LineCap::Round, LineCap::Square] {
+            let alone = painted(&at(&|_| {}), &[], 6.0, cap);
+            assert_eq!(alone, 0.0, "a move alone: {cap:?}");
+        }
+    }
+
+    /// **A dash of no length is its two caps**: `[0 10]` on a line forty long
+    /// is five of them, one at each end. They face the way the line goes there,
+    /// so a square on the diagonal stands on its corner to the page, and one
+    /// at a turn faces the way the line goes on.
+    #[test]
+    fn a_dash_of_no_length_is_its_two_caps() {
+        let line = segment(10.0, 20.0, 50.0, 20.0);
+        let ink = |cap| painted(&line, &[0.0, 10.0], 6.0, cap);
+        let round = ink(LineCap::Round);
+        assert!(is_a_dot(round / 5.0, 6.0, 6.0), "five dots: {round}");
+        assert_eq!(ink(LineCap::Square), 180.0, "five squares of six");
+        assert_eq!(ink(LineCap::Butt), 0.0, "a butt cap is no cap");
+
+        // One dash of no length among others that have some.
+        let mixed = painted(&line, &[4.0, 6.0, 0.0, 30.0], 2.0, LineCap::Square);
+        assert_eq!(mixed, 12.0 + 4.0, "one of four with its caps, one of none");
+
+        let style = StrokeStyle {
+            width: 6.0,
+            cap: LineCap::Square,
+            dashes: vec![0.0, 100.0],
+            ..StrokeStyle::default()
+        };
+        let first = |path: &Path| stroke(path, &style, 0.01, None).bounds();
+        let close = |found: Option<(f64, f64, f64, f64)>, reach: f64, what: &str| {
+            let (x0, y0, x1, y1) = found.expect(what);
+            for (found, wanted) in [
+                (x0, 20.0 - reach),
+                (y0, 20.0 - reach),
+                (x1, 20.0 + reach),
+                (y1, 20.0 + reach),
+            ] {
+                assert!((found - wanted).abs() < 1e-9, "{what}: {found}, {wanted}");
+            }
+        };
+        close(first(&segment(20.0, 20.0, 50.0, 20.0)), 3.0, "along x");
+        let across = 3.0 * std::f64::consts::SQRT_2;
+        close(first(&segment(20.0, 20.0, 50.0, 50.0)), across, "aslant");
+
+        // The second dash is where the line turns, and faces the slant.
+        let mut turned = segment(0.0, 20.0, 20.0, 20.0);
+        turned.line_to(30.0, 30.0);
+        let style = StrokeStyle {
+            dashes: vec![0.0, 20.0],
+            ..style.clone()
+        };
+        let outline = stroke(&turned, &style, 0.01, None);
+        let reach = outline.bounds().map(|(_, y0, _, _)| 20.0 - y0);
+        assert!(
+            reach.is_some_and(|reach| (reach - across).abs() < 1e-9),
+            "{reach:?} of {across}"
+        );
+    }
+
+    /// **The dots of a line do not come and go with its scale**: one that is as
+    /// many whole gaps long has a dot at each end and one between any two gaps,
+    /// where the gaps come to a rounding more than the line, or less, and where
+    /// a pattern moved on by whole gaps does not begin where it began to the bit.
+    #[test]
+    fn a_line_of_whole_gaps_has_a_dot_at_each_end() {
+        for gap in [0.1, 0.3, 0.7, 1.1, 1.0 / 3.0, 12.0 / 7.0] {
+            for count in 1..=120u32 {
+                let end = f64::from(count) * gap;
+                let line = segment(0.0, 0.0, end, 0.0);
+                for moved in [0.0, 1.0, 3.0, 6.0, 7.0, -2.0, -11.0] {
+                    let mut at = Vec::new();
+                    let mut piece = |piece: &[Point]| {
+                        assert_eq!(piece.first(), piece.last(), "a dot is its point twice");
+                        at.extend(piece.first().map(|p| p.x));
+                        piece.len() == 2
+                    };
+                    let round = LineCap::Round;
+                    let whole = dash(&line, &[0.0, gap], moved * gap, round, 0.05, &mut piece);
+                    let what = format!("{count} gaps of {gap}, moved by {moved}");
+                    assert!(whole, "{what}: two points a dot");
+                    assert_eq!(at.len(), count as usize + 1, "{what}: {at:?}");
+                    for (place, found) in (0..=count).zip(&at) {
+                        let wanted = f64::from(place) * gap;
+                        assert!((found - wanted).abs() < 1e-5 * gap, "{what}: {found}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// **The caps are carried as the pen is**: under a map that is no
+    /// similarity a dot is an ellipse and a square has the map's shape, and
+    /// where the pen is thinner than the thinnest line the device's dot or
+    /// square stands there too, the square facing the line as it is drawn.
+    #[test]
+    fn a_dash_of_no_length_is_carried_with_the_pen() {
+        let line = segment(10.0, 5.0, 50.0, 5.0);
+        let ink = |path: &Path, width: f64, cap: LineCap, to: &Transform, floor: f64| {
+            let style = StrokeStyle {
+                width,
+                cap,
+                dashes: vec![0.0, 10.0],
+                ..StrokeStyle::default()
+            };
+            stroke_mapped(path, &style, to, floor, 0.01, None)
+        };
+        let tall = map(1.0, 0.0, 0.0, 3.0, 0.0, 0.0);
+        let dots = ink(&line, 4.0, LineCap::Round, &tall, 1.0);
+        let area = coverage(&dots, 60, 60);
+        assert!(is_a_dot(area / 5.0, 4.0, 12.0), "five ellipses: {area}");
+        let squares = ink(&line, 4.0, LineCap::Square, &tall, 1.0);
+        assert_eq!(coverage(&squares, 60, 60), 5.0 * 4.0 * 12.0);
+
+        // The thinnest line's, in the page's own pixels.
+        let line = segment(10.5, 5.5, 50.5, 5.5);
+        let dots = ink(&line, 0.0, LineCap::Round, &tall, 2.0);
+        let area = coverage(&dots, 60, 60);
+        assert!(is_a_dot(area / 5.0, 2.0, 2.0), "five dots: {area}");
+        let squares = ink(&line, 0.0, LineCap::Square, &tall, 1.0);
+        assert_eq!(coverage(&squares, 60, 60), 5.0);
+
+        // Straight up is aslant under a shear, and so is the square there.
+        let shear = map(1.0, 0.0, 1.0, 1.0, 0.0, 0.0);
+        let up = segment(10.0, 10.0, 10.0, 15.0);
+        let square = ink(&up, 0.0, LineCap::Square, &shear, 2.0);
+        let reach = square.bounds().map(|(x0, _, x1, _)| (x1 - x0) / 2.0);
+        assert!(
+            reach.is_some_and(|reach| (reach - std::f64::consts::SQRT_2).abs() < 1e-9),
+            "{reach:?}"
+        );
     }
 
     // -----------------------------------------------------------------------
@@ -1640,6 +1903,7 @@ mod tests {
             &segment(0.0, 0.0, 30.0, 0.0),
             &[10.0, 5.0],
             0.0,
+            LineCap::Butt,
             0.05,
             &mut |piece| {
                 ends.push((piece[0].x, piece[piece.len() - 1].x));
@@ -1649,7 +1913,8 @@ mod tests {
         assert!(whole, "every piece was handed over");
         assert_eq!(ends, vec![(0.0, 10.0), (15.0, 25.0)]);
         let mut solid = 0;
-        dash(&segment(0.0, 0.0, 30.0, 0.0), &[], 0.0, 0.05, &mut |_| {
+        let line = segment(0.0, 0.0, 30.0, 0.0);
+        dash(&line, &[], 0.0, LineCap::Butt, 0.05, &mut |_| {
             solid += 1;
             true
         });
@@ -1666,6 +1931,7 @@ mod tests {
             &segment(0.0, 0.0, 30.0, 0.0),
             &[0.01, 0.01],
             0.0,
+            LineCap::Butt,
             0.05,
             &mut |_| {
                 handed += 1;
@@ -1676,9 +1942,9 @@ mod tests {
         assert_eq!(handed, 3);
     }
 
-    /// A pattern whose every dash has no length cuts nothing, and knows it
-    /// without walking: `[0 0.01]` along a line a thousand long was 100 000
-    /// steps of nothing, asking `stop` every [`STOP_EVERY`] of them and
+    /// A pattern whose every dash has no length cuts nothing for a butt cap,
+    /// and knows it without walking: `[0 0.01]` along a line a thousand long is
+    /// 100 000 steps of nothing, asking `stop` every [`STOP_EVERY`] of them and
     /// handing a caller no piece it could stop on. An odd-length pattern
     /// swaps its entries' roles each time round, so `[0 1 0]`, whose even
     /// entries have no length, still dashes: its `1` is a dash every other
@@ -1696,7 +1962,7 @@ mod tests {
             false
         };
         let pieces = apply_dashes(&line, &style(&[0.0, 0.01]), Some(&ask));
-        assert!(pieces.is_empty(), "a dash of no length is no piece");
+        assert!(pieces.is_empty(), "a butt cap draws nothing of them");
         assert_eq!(asked.get(), 0, "and the line was not walked to find that");
 
         let mut handed = 0;
@@ -1704,6 +1970,7 @@ mod tests {
             &segment(0.0, 0.0, 1000.0, 0.0),
             &[0.0, 0.01, 0.0, 5.0],
             0.0,
+            LineCap::Butt,
             0.05,
             &mut |_| {
                 handed += 1;
@@ -1733,7 +2000,7 @@ mod tests {
             style,
             stop,
             &mut Vec::new(),
-            &mut |piece| {
+            &mut |piece, _| {
                 pieces.push(piece.clone());
                 gauge::released();
                 true
@@ -1757,21 +2024,19 @@ mod tests {
         }
     }
 
-    /// **A dash of no length costs no step of the walk**, among dashes with
-    /// length as well as alone. It is a single point, which the walk drops,
-    /// so it cuts nothing — but each entry was a step, and the third review
-    /// of lane 8A padded one dash of 0.001 with 250 dashes of no length and
-    /// their gaps (502 entries, under the interpreter's 512-operand stack):
-    /// 502 steps a piece, so the 100 000-step bound per segment ran out a
-    /// fifth of the way along a line a thousand long, and a caller of
-    /// [`dash`] with no cancel hook, bounding its output by the pieces it
-    /// is handed, spent about 21 steps per byte it wrote.
+    /// **A dash of no length costs no step of the walk** under a butt cap,
+    /// among dashes with length as well as alone. It is a single point, of
+    /// which that cap draws nothing, and each entry is a step: a dash of 0.001
+    /// padded with 250 of no length and their gaps would take 502 a piece, run
+    /// out of the 100 000 of a segment a fifth of the way along a line a
+    /// thousand long, and have a caller of [`dash`] with no cancel hook, which
+    /// bounds its output by the pieces it is handed, pay for all of them.
     ///
     /// Taken out before the walk, with the gaps either side joined, every
     /// piece is where it was and the whole line is cut in a step per entry
     /// left: the padded pattern cuts exactly what `[0.001 2.51]` cuts at the
-    /// phase that puts its gap first, and asks `stop` once (the walk's
-    /// first step) where it asked 98 times. An odd pattern is read twice
+    /// phase that puts its gap first, and asks `stop` once, on the walk's
+    /// first step. An odd pattern is read twice
     /// round, so `[0 1 2]` is `[2 0 1 3]` turned to start one in, at every
     /// phase; and one in the middle, `[1 1 0 1]`, is `[1 2]`.
     #[test]
@@ -1927,9 +2192,9 @@ mod tests {
 
     /// Paths for the comparisons: open and closed, a sharp corner and a
     /// shallow one, both curve verbs, a circle closed on its start, a lone
-    /// point, points named twice, one point named twice and nothing else,
-    /// several subpaths, one a million pixels out and one reaching past any
-    /// page.
+    /// point, one closed, points named twice, one point named twice and
+    /// nothing else, several subpaths, one a million pixels out and one
+    /// reaching past any page.
     fn strokeable() -> Vec<(&'static str, Path)> {
         let mut out = Vec::new();
 
@@ -1963,7 +2228,9 @@ mod tests {
 
         let mut dot = Path::new();
         dot.move_to(18.5, 18.5);
-        out.push(("a lone point", dot));
+        out.push(("a lone point", dot.clone()));
+        dot.close();
+        out.push(("a point closed", dot));
 
         let mut repeats = Path::new();
         repeats.move_to(8.0, 8.0);
@@ -2450,6 +2717,7 @@ mod tests {
             &segment(0.0, 0.0, 300.0, 0.0),
             &[2.0, 1.0],
             0.0,
+            LineCap::Butt,
             0.1,
             &mut |_| {
                 handed += 1;

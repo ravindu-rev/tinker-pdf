@@ -51,6 +51,27 @@ pub enum Segment {
     Close,
 }
 
+/// Whether every point of `contour` is the one it begins at.
+fn is_a_point(contour: &[Segment]) -> bool {
+    let Some((&Segment::MoveTo { x, y }, rest)) = contour.split_first() else {
+        return false;
+    };
+    let is_there = |at: [f64; 2]| at == [x, y];
+    rest.iter().all(|segment| match *segment {
+        Segment::MoveTo { x, y } | Segment::LineTo { x, y } => is_there([x, y]),
+        Segment::QuadTo { cx, cy, x, y } => is_there([cx, cy]) && is_there([x, y]),
+        Segment::CurveTo {
+            c1x,
+            c1y,
+            c2x,
+            c2y,
+            x,
+            y,
+        } => is_there([c1x, c1y]) && is_there([c2x, c2y]) && is_there([x, y]),
+        Segment::Close => true,
+    })
+}
+
 /// A glyph's shape.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Outline {
@@ -63,6 +84,19 @@ impl Outline {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.segments.is_empty()
+    }
+
+    /// The segments of the contours that draw something, in order: a contour
+    /// whose points are all one place is left out. A TrueType glyph places its
+    /// components by such points, and a charstring leaves one where it moves
+    /// twice. They are no part of the shape, where a path closed at the point it
+    /// begins at is a dot to a pen with round ends.
+    pub fn drawn(&self) -> impl Iterator<Item = Segment> + '_ {
+        self.segments
+            .chunk_by(|_, next| !matches!(next, Segment::MoveTo { .. }))
+            .filter(|contour| !is_a_point(contour))
+            .flatten()
+            .copied()
     }
 
     /// Appends a segment, bounded so a hostile font cannot exhaust memory.
@@ -427,6 +461,44 @@ mod tests {
             y: 0.0,
         });
         assert_eq!(outline.bounds(), Some((0.0, 0.0, 100.0, 100.0)));
+    }
+
+    /// **What a glyph draws is its contours that are not one point**: a point
+    /// as each of the outlines' readers leaves one — a line to itself, a curve
+    /// that goes nowhere, a move closed at once and a move alone — is left out,
+    /// and the contours beside it are as they were.
+    #[test]
+    fn what_a_glyph_draws_has_no_contour_of_one_point() {
+        let (x, y) = (300.0, -40.0);
+        let points = [
+            vec![
+                Segment::MoveTo { x, y },
+                Segment::LineTo { x, y },
+                Segment::Close,
+            ],
+            vec![
+                Segment::MoveTo { x, y },
+                Segment::QuadTo { cx: x, cy: y, x, y },
+                Segment::Close,
+            ],
+            vec![Segment::MoveTo { x, y }, Segment::Close],
+            vec![Segment::MoveTo { x, y }],
+        ];
+        let mut whole = Outline::default();
+        polygon(&mut whole, &[(0.0, 0.0), (100.0, 0.0), (100.0, 100.0)]);
+        polygon(&mut whole, &[(x, y), (x, y), (x + 1.0, y)]);
+        for point in &points {
+            let alone = Outline {
+                segments: point.clone(),
+            };
+            assert_eq!(alone.drawn().next(), None, "{point:?}");
+            let (first, second) = whole.segments.split_at(4);
+            let beside = Outline {
+                segments: [point, first, point, second, point].concat(),
+            };
+            let drawn: Vec<Segment> = beside.drawn().collect();
+            assert_eq!(drawn, whole.segments, "{point:?}");
+        }
     }
 
     #[test]

@@ -465,9 +465,11 @@ pub(crate) const MAX_VERBS: usize = 1 << 20;
 
 /// Flattens a path into polylines, one per subpath.
 ///
-/// Single-point subpaths are **kept**: filling ignores them (a point has no
-/// edges) but stroking draws them as dots under a round or square cap, which
-/// 8.4.3.3 requires. Dropping them here would lose that information for good.
+/// A subpath of a move and nothing else is **kept**, as its one point, and one
+/// that is closed there is its point twice. Neither has an edge a fill's area
+/// goes by, but 8.5.3.2 tells them apart: a stroke under a round cap draws the
+/// second as a dot, and the first is no line. Dropping them here, or making
+/// one of the other, would lose that for good.
 ///
 /// `tolerance` is the greatest distance a chord may stray from the true curve,
 /// in device units. Subdivision is by a fixed count derived from the curve's
@@ -587,10 +589,8 @@ fn flatten_walk(
                 cursor = end;
             }
             Verb::Close => {
-                if points.len() - begin > 1 {
-                    points.push(start);
-                }
                 if points.len() > begin {
+                    points.push(start);
                     close(points, begin);
                     begin = points.len();
                 }
@@ -949,11 +949,13 @@ mod tests {
     fn degenerate_input_produces_nothing_rather_than_panicking() {
         assert!(flatten(&Path::new(), 0.1).is_empty());
 
-        // A single point is kept so stroking can draw it as a dot; filling
-        // ignores it, since a point has no edges.
+        // A move and nothing else is its point, and one closed there is it
+        // twice, so that stroking can draw the second as a dot (8.5.3.2).
         let mut lone = Path::new();
         lone.move_to(1.0, 1.0);
         assert_eq!(flatten(&lone, 0.1), vec![vec![Point::new(1.0, 1.0)]]);
+        lone.close();
+        assert_eq!(flatten(&lone, 0.1), vec![vec![Point::new(1.0, 1.0); 2]]);
 
         let mut closed_nothing = Path::new();
         closed_nothing.close();

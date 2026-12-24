@@ -16,21 +16,26 @@ use tinker_pdf::{CharFlags, Document, RenderOptions, SimpleFontProvider, SvgOpti
 use tinker_pdf_cos::DocumentBuilder;
 
 /// A face whose every glyph from 32 up is a filled 700-unit box, so "did this
-/// glyph paint, and in what colour" has an unambiguous answer.
-fn boxy_font() -> Vec<u8> {
+/// glyph paint, and in what colour" has an unambiguous answer. With `anchor`
+/// each has a second contour of one point, at (1000, 300), as a glyph that
+/// composite ones place an accent by has.
+fn boxy_font(anchor: bool) -> Vec<u8> {
+    let points = 4 + usize::from(anchor);
     let mut glyph = Vec::new();
-    glyph.extend_from_slice(&1i16.to_be_bytes());
+    glyph.extend_from_slice(&(1 + i16::from(anchor)).to_be_bytes());
     glyph.extend_from_slice(&0i16.to_be_bytes());
     glyph.extend_from_slice(&0i16.to_be_bytes());
     glyph.extend_from_slice(&700i16.to_be_bytes());
     glyph.extend_from_slice(&700i16.to_be_bytes());
-    glyph.extend_from_slice(&3u16.to_be_bytes());
+    for last in 3..points as u16 {
+        glyph.extend_from_slice(&last.to_be_bytes());
+    }
     glyph.extend_from_slice(&0u16.to_be_bytes());
-    glyph.extend_from_slice(&[0x01, 0x01, 0x01, 0x01]);
-    for dx in [0i16, 700, 0, -700] {
+    glyph.extend(std::iter::repeat_n(0x01, points));
+    for dx in [0i16, 700, 0, -700, 1000].into_iter().take(points) {
         glyph.extend_from_slice(&dx.to_be_bytes());
     }
-    for dy in [0i16, 0, 700, 0] {
+    for dy in [0i16, 0, 700, 0, -400].into_iter().take(points) {
         glyph.extend_from_slice(&dy.to_be_bytes());
     }
 
@@ -70,6 +75,14 @@ fn boxy_font() -> Vec<u8> {
 }
 
 fn render(content: &str) -> tinker_pdf::Bitmap {
+    open(content, boxy_font(false))
+        .page(0)
+        .expect("a page")
+        .render(&RenderOptions::default())
+}
+
+/// A page of `content`, its text in `face`.
+fn open(content: &str, face: Vec<u8>) -> Document {
     let mut builder = DocumentBuilder::new();
     builder.add_base_font(b"F0", b"Helvetica");
     builder.add_page(60.0, 60.0, |page| {
@@ -78,10 +91,7 @@ fn render(content: &str) -> tinker_pdf::Bitmap {
 
     Document::open(built("render", builder))
         .expect("it opens")
-        .with_fonts(Arc::new(SimpleFontProvider::new(boxy_font())))
-        .page(0)
-        .expect("a page")
-        .render(&RenderOptions::default())
+        .with_fonts(Arc::new(SimpleFontProvider::new(face)))
 }
 
 fn pixel(bitmap: &tinker_pdf::Bitmap, x: u32, y: u32) -> (u8, u8, u8) {
@@ -213,6 +223,35 @@ fn a_stroked_glyph_is_drawn_with_the_pen_in_force() {
     }
 }
 
+/// **A glyph's anchor is not drawn**: a contour of one point places the parts
+/// of a composite glyph and is no part of any shape, where a path's is a dot
+/// under a round cap (8.5.3.2). So a face with one in each glyph draws what the
+/// face without them does, however it is stroked, on a page and in its SVG.
+#[test]
+fn a_contour_of_one_point_is_no_dot() {
+    let page = |content: &str, anchor: bool| {
+        let document = open(content, boxy_font(anchor));
+        let page = document.page(0).expect("a page");
+        let svg = page.to_svg(&SvgOptions::default());
+        (page.render(&RenderOptions::default()).data, svg.markup)
+    };
+    for mode in 0..=2 {
+        for pen in ["0 J 1 j", "1 J 0 j", "1 J 1 j", "1 J [0 9] 0 d", "2 J 0 w"] {
+            let content = format!("4 w {pen} BT /F0 40 Tf 5 10 Td {mode} Tr (A) Tj ET");
+            assert!(
+                page(&content, true) == page(&content, false),
+                "mode {mode} under `{pen}`"
+            );
+        }
+    }
+    let dot = render("1 J 4 w 45 22 m h S");
+    assert_eq!(
+        pixel(&dot, 45, 38),
+        (0, 0, 0),
+        "a path's point there is one"
+    );
+}
+
 /// The clip takes effect at `ET`, not per glyph. Applying it glyph by glyph
 /// would leave the second clipped to the first, and the result empty.
 #[test]
@@ -325,7 +364,7 @@ fn drawn_among(content: &str) -> Document {
     ];
     Document::open(raw_pdf(&objects))
         .expect("it opens")
-        .with_fonts(Arc::new(SimpleFontProvider::new(boxy_font())))
+        .with_fonts(Arc::new(SimpleFontProvider::new(boxy_font(false))))
 }
 
 /// What clips the red fill that `document` ends with, as each reading of the page

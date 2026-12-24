@@ -531,14 +531,89 @@ fn a_zero_width_dashed_line_under_a_stretch_is_cut_in_user_space() {
     assert!(stroke.dashes.is_empty(), "the pieces are the dashes");
 }
 
-/// **Dashes of no length are no pieces**, written or drawn: `[0 0.01]` on a
-/// zero-width line under a stretch cuts nothing, so the SVG holds no path
-/// and the render paints nothing — the two agree. It is the page the second
-/// review of lane 8A timed: the cutter walked 100 000 steps a segment to
-/// find no piece, and with none handed over the markup budget had nothing
-/// to stop it on, so two hundred segments took most of a second to write
-/// 195 bytes. It now knows without walking (`tinker_pdf_raster::dash`); the
-/// cost is pinned where it lives, in the raster crate's
+/// **A point is written where the page's pen draws it.** 8.5.3.2 paints a
+/// subpath of no length as a dot under a round cap and not at all under
+/// another, and SVG 1.1 §11.4 has a square of one under a square cap. So a dot
+/// is written as a line from its point to where it is, however the page put it,
+/// and a point under another cap not at all, as a move that nothing follows is
+/// under any: neither format draws one of those.
+#[test]
+fn a_point_is_written_where_a_round_cap_draws_it() {
+    let points_of = |setup: &str, path: &str| {
+        let content = format!("0 0 0 RG {setup} {path} S");
+        let svg = svg_of(pdf(&content, 100, 100, "<< >>", &[]));
+        assert!(svg.warnings.is_empty(), "{:?}", svg.warnings);
+        let (scene, k) = read_back(&svg);
+        let written: Vec<_> = paths(&scene)
+            .into_iter()
+            .map(|node| match node {
+                Node::Path { outline, .. } => {
+                    (kinds(&outline.segments), points(&outline.segments, k))
+                }
+                _ => unreachable!(),
+            })
+            .collect();
+        written
+    };
+    let dots = "20 20 m h 40 20 m 40 20 l 60 20 m 60 20 60 20 60 20 c h";
+    for cap in 0..=2 {
+        let setup = format!("6 w {cap} J");
+        let among = points_of(&setup, &format!("{dots} 10 50 m 90 50 l 80 20 m"));
+        let [(kinds, at)] = &among[..] else {
+            panic!("one path: {among:?}")
+        };
+        let mut wanted = Vec::new();
+        if cap == 1 {
+            for x in [20.0, 40.0, 60.0] {
+                wanted.extend([vec![[x, 80.0]], vec![[x, 80.0]]]);
+            }
+        }
+        wanted.extend([vec![[10.0, 50.0]], vec![[90.0, 50.0]]]);
+        assert_eq!(*kinds, "ML".repeat(wanted.len() / 2), "cap {cap}");
+        close(at, &wanted, &format!("cap {cap}"));
+
+        let alone = points_of(&setup, dots);
+        let drawn = usize::from(cap == 1);
+        assert_eq!(
+            alone.len(),
+            drawn,
+            "nothing but points, cap {cap}: {alone:?}"
+        );
+        assert!(points_of(&setup, "80 20 m").is_empty(), "a move, cap {cap}");
+    }
+
+    // A dotted line's dots: in the dash array where one says them, and as
+    // points where the dashes are cut.
+    let svg = svg_of(pdf(
+        "0 0 0 RG 4 w 1 J [0 10] 0 d 10 50 m 90 50 l S",
+        100,
+        100,
+        "<< >>",
+        &[],
+    ));
+    let (scene, _) = read_back(&svg);
+    let Node::Path { stroke, .. } = paths(&scene)[0] else {
+        unreachable!()
+    };
+    let stroke = stroke.as_ref().expect("a stroke");
+    assert_eq!(stroke.dashes, vec![0.0, 10.0]);
+    assert_eq!(stroke.cap, tinker_pdf_svg::LineCap::Round);
+
+    let cut = points_of("1 0 0 3 0 0 cm 0 w 1 J [0 10] 0 d", "50 2 m 50 32 l");
+    let [(kinds, at)] = &cut[..] else {
+        panic!("one path: {cut:?}")
+    };
+    assert_eq!(kinds, "MLMLMLML");
+    let wanted = [94.0, 64.0, 34.0, 4.0].map(|y| [vec![[50.0, y]], vec![[50.0, y]]]);
+    close(at, &wanted.concat(), "four dots, thirty points apart");
+}
+
+/// **Dashes of no length are no pieces under a butt cap**, written or drawn:
+/// `[0 0.01]` on a zero-width line under a stretch cuts nothing, so the SVG
+/// holds no path and the render paints nothing — the two agree. The markup
+/// budget has nothing to stop the cutter on there, so it has to know without
+/// walking the line (`tinker_pdf_raster::dash`); the cost is pinned where it
+/// lives, in the raster crate's
 /// `dashes_of_no_length_cut_nothing_without_walking_the_line`.
 #[test]
 fn dashes_of_no_length_write_no_piece() {
@@ -565,18 +640,16 @@ fn dashes_of_no_length_write_no_piece() {
     );
 }
 
-/// **Dashes of no length among others write what the others cut.** The
-/// third review of lane 8A padded one dash of 0.001 with 250 dashes of no
-/// length and their gaps: each entry was a step of the cutter, so a piece
-/// cost 502 steps, the 100 000-step bound per segment ran out a fifth of
-/// the way along each thousand-long segment, and the markup budget — asked
-/// once a piece, with no cancel hook behind it — let 800 segment pairs run
-/// 3.7 s (debug) for 7.5 MB, about 21 steps a byte. The cutter now takes
-/// them out before it walks (`tinker_pdf_raster::dash`), so the page writes
-/// exactly what the same dash written plainly, `[0.001 2.51]` at the phase
-/// that puts its gap first, writes — every piece of every segment — at that
-/// pattern's cost per byte. The step count is pinned where it lives, in the
-/// raster crate's `a_dash_of_no_length_costs_no_step_of_the_walk`.
+/// **Dashes of no length among others write what the others cut** under a butt
+/// cap. One dash of 0.001 padded with 250 of no length and their gaps would
+/// cost the cutter 502 steps a piece, each entry being one, run out of the
+/// 100 000 steps of a segment a fifth of the way along it, and pass the markup
+/// budget, which is asked once a piece, by far. So the cutter takes them out
+/// before it walks (`tinker_pdf_raster::dash`), and the page writes exactly
+/// what the same dash written plainly, `[0.001 2.51]` at the phase that puts
+/// its gap first, writes — every piece of every segment — at that pattern's
+/// cost per byte. The step count is pinned where it lives, in the raster
+/// crate's `a_dash_of_no_length_costs_no_step_of_the_walk`.
 #[test]
 fn dashes_of_no_length_among_others_write_what_the_others_cut() {
     let page = |pattern: &str| {

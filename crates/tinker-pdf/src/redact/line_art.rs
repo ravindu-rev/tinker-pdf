@@ -683,17 +683,19 @@ impl Painted<'_> {
             near: [x0 - reach, y0 - reach, x1 + reach, y1 + reach],
         };
         let near = [area[0] - far, area[1] - far, area[2] + far, area[3] + far];
-        // The ways the first line of the subpath and the last one go.
+        // The ways the first line of the subpath and the last one go, and whether it has one.
         let mut ways: Option<(Point, Point)> = None;
+        let mut has_line = false;
         let mut ends = ((0.0, 0.0), (0.0, 0.0));
         walk(self.path, near, |step| match step {
             Step::Begins(at) => {
                 let at = back.apply(at.0, at.1);
-                (ends, ways) = ((at, at), None);
+                (ends, ways, has_line) = ((at, at), None, false);
                 false
             }
             Step::Line(from, to) => {
                 let (from, to) = (back.apply(from.0, from.1), back.apply(to.0, to.1));
+                has_line = true;
                 let Some(way) = unit(from, to) else {
                     return false;
                 };
@@ -707,8 +709,9 @@ impl Painted<'_> {
                 (Some(((x, y), last)), false) => {
                     held.ends(ends.0, (-x, -y)) || held.ends(ends.1, last)
                 }
-                // One point, which only a cap paints.
-                (None, _) => held.dot(ends.0),
+                // 8.5.3.2: one point, of a line that goes nowhere or is closed where it
+                // begins, which only a round cap paints. A move alone is no line.
+                (None, _) => (is_closed || has_line) && held.dot(ends.0),
             },
         })
     }
@@ -785,13 +788,7 @@ impl Held<'_> {
 
     /// Whether a line of no length at `at` is.
     fn dot(&self, at: Point) -> bool {
-        let (left, right) = ((at.0 - self.half, at.1), (at.0 + self.half, at.1));
-        self.is_near(at)
-            && match self.nib.cap {
-                LineCap::Butt => false,
-                LineCap::Round => self.disc(at),
-                LineCap::Square => self.body(left, right, (1.0, 0.0)),
-            }
+        self.nib.cap == LineCap::Round && self.is_near(at) && self.disc(at)
     }
 
     /// Whether the pen is in the area, held at `at`.
@@ -1330,13 +1327,13 @@ mod tests {
                 [54.0, 40.0, 60.0, 60.0],
                 Partly,
             ),
-            // The renderer has one that nothing follows as well.
+            // One that nothing follows is no line.
             (
                 "50 50 m",
                 nib(10.0, Round, Miter),
                 plain,
-                [54.0, 40.0, 60.0, 60.0],
-                Partly,
+                [40.0, 40.0, 60.0, 60.0],
+                Apart,
             ),
             // A frame about a rectangle does not reach it, and a pen as wide does.
             (

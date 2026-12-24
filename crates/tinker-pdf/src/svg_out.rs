@@ -138,6 +138,7 @@
 //! and written one by one — and its cutting stops where the budget has no
 //! room left, so it never holds more than the budget before it is refused.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -153,6 +154,7 @@ use tinker_pdf_render::{
     ImageRequest, PatternPaint, PixelRegion, Renderer, Shading,
 };
 
+use crate::analysis::raster_cap;
 use crate::annots::{self, AppearanceDevice};
 use crate::resources::PageResources;
 use crate::{DisplayList, LayerOptions, Page, PixelFormat, RenderWarning, Sheet};
@@ -861,6 +863,7 @@ impl<'a> Writer<'a> {
         }
         let dashed = state.dashes.iter().all(|d| d.is_finite() && *d >= 0.0)
             && state.dashes.iter().any(|d| *d > 0.0);
+        let path = &*with_dots(path, state.line_cap);
         // What is written: the path data, the width, the factor the dash
         // array is scaled by, the `transform` the path is under, and whether
         // the dashes are already cut.
@@ -885,15 +888,7 @@ impl<'a> Writer<'a> {
             // one dash array says them, so the dashes are cut here — in user
             // space, as the renderer cuts them — and written as the pieces.
             Some((k, back)) if dashed => (
-                dashed_pieces(
-                    path,
-                    &back,
-                    &to_page,
-                    &state.dashes,
-                    state.dash_phase,
-                    k,
-                    self.room_left(),
-                ),
+                dashed_pieces(path, &back, &to_page, state, k, self.room_left()),
                 THINNEST,
                 k,
                 None,
@@ -1812,6 +1807,46 @@ fn path_data(path: &[PathSegment], m: &Matrix) -> String {
     }
 }
 
+/// `path` for a stroke with `cap`, its subpaths of no length as that has them
+/// (8.5.3.2): under a round cap a line from the point to itself, which SVG
+/// draws as a dot too, and under any other nothing, where SVG draws a square
+/// under a square one. A move alone is no line, and SVG draws nothing of it.
+fn with_dots(path: &[PathSegment], cap: LineCap) -> Cow<'_, [PathSegment]> {
+    let is_dot = |subpath: &[PathSegment]| {
+        let Some(&PathSegment::MoveTo { x, y }) = subpath.first() else {
+            return false;
+        };
+        let is_there = |at: (f64, f64)| at == (x, y);
+        subpath.iter().all(|segment| match *segment {
+            PathSegment::MoveTo { x, y } | PathSegment::LineTo { x, y } => is_there((x, y)),
+            PathSegment::CurveTo {
+                x1,
+                y1,
+                x2,
+                y2,
+                x3,
+                y3,
+            } => is_there((x1, y1)) && is_there((x2, y2)) && is_there((x3, y3)),
+            PathSegment::Close => true,
+        })
+    };
+    let subpaths = || path.chunk_by(|_, next| !matches!(next, PathSegment::MoveTo { .. }));
+    if !subpaths().any(is_dot) {
+        return Cow::Borrowed(path);
+    }
+    let mut written = Vec::with_capacity(path.len());
+    for subpath in subpaths() {
+        match *subpath {
+            [PathSegment::MoveTo { x, y }, _, ..] if is_dot(subpath) && cap == LineCap::Round => {
+                written.extend([PathSegment::MoveTo { x, y }, PathSegment::LineTo { x, y }]);
+            }
+            _ if is_dot(subpath) => {}
+            _ => written.extend_from_slice(subpath),
+        }
+    }
+    Cow::Owned(written)
+}
+
 /// A stroke's dashes cut in user space and written as the pieces in page
 /// space: a zero-width line's, under a map no one dash array can state.
 ///
@@ -1829,22 +1864,17 @@ fn path_data(path: &[PathSegment], m: &Matrix) -> String {
 /// worth of markup rather than every piece.
 ///
 /// That bounds the *time* only while pieces keep coming, since this writer
-/// has no cancel hook and the budget is asked once a piece. A pattern whose
-/// every dash has no length — `[0 0.01]` — cuts no piece at all, and
-/// [`tinker_pdf_raster::dash`] says so without walking the path, where it
-/// used to take its 100 000 steps a segment to find nothing. Dashes of no
-/// length among others are taken out before the walk, so every dash it
-/// steps through has length and cuts a piece: the steps between one piece
+/// has no cancel hook and the budget is asked once a piece. They do: a dash of
+/// no length is a piece under a cap that draws it, and under a butt one
+/// [`tinker_pdf_raster::dash`] takes it out before the walk, or says without
+/// walking that a pattern of no other has none. So the steps between one piece
 /// and the next are two, besides the segments a dash or a gap crosses, and
-/// the budget stops the time with the markup. Until the third review of
-/// lane 8A they were a step each, and 250 of them padding one real dash made
-/// a piece cost 502 steps — about 21 a byte of markup.
+/// the budget stops the time with the markup.
 fn dashed_pieces(
     path: &[PathSegment],
     back: &Matrix,
     to_page: &Matrix,
-    dashes: &[f64],
-    phase: f64,
+    state: &GraphicsState,
     k: f64,
     room: usize,
 ) -> String {
@@ -1877,7 +1907,9 @@ fn dashed_pieces(
         }
     }
     let mut out = String::new();
-    tinker_pdf_raster::dash(&user, dashes, phase, 0.01 / k, &mut |piece| {
+    let (dashes, phase) = (&state.dashes, state.dash_phase);
+    let cap = raster_cap(state.line_cap);
+    tinker_pdf_raster::dash(&user, dashes, phase, cap, 0.01 / k, &mut |piece| {
         let mut verb = 'M';
         for point in piece {
             let (x, y) = to_page.apply(point.x, point.y);
@@ -2022,8 +2054,8 @@ fn glyph_path(outline: &tinker_pdf_font::Outline, transform: &Matrix) -> Vec<Pat
     use tinker_pdf_font::Segment;
     let mut out = Vec::with_capacity(outline.segments.len());
     let (mut pen, mut start) = ((0.0, 0.0), (0.0, 0.0));
-    for segment in &outline.segments {
-        match *segment {
+    for segment in outline.drawn() {
+        match segment {
             Segment::MoveTo { x, y } => {
                 pen = (x, y);
                 start = pen;

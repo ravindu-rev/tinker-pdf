@@ -455,8 +455,8 @@ fn local_shape(
 ) -> Option<(Path, Option<Region>)> {
     let local = placement.local();
     let mut path = Path::new();
-    for segment in &outline.segments {
-        match *segment {
+    for segment in outline.drawn() {
+        match segment {
             Segment::MoveTo { x, y } => {
                 let (x, y) = local.apply(x, y);
                 path.move_to(x, y);

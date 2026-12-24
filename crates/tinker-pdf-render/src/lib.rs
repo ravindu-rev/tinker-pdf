@@ -9039,9 +9039,9 @@ impl Renderer<'_> {
             None => combined,
         };
         let mut path = Path::new();
-        for segment in &drawn.segments {
+        for segment in drawn.drawn() {
             use tinker_pdf_font::Segment;
-            match *segment {
+            match segment {
                 Segment::MoveTo { x, y } => {
                     let (x, y) = map.apply(x, y);
                     path.move_to(x, y);
