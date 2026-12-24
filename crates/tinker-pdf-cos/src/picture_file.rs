@@ -241,6 +241,11 @@ impl<'a> PictureFile<'a> {
             (Pictures::One, PictureFormat::JpegXr) => {
                 let jxr = jxr_image(bytes, limits).map_err(of(format))?;
                 let complete = jxr.complete();
+                // Its samples are in the order they are shown in already.
+                shown = PictureShown {
+                    orientation: None,
+                    resolution: jxr.resolution(),
+                };
                 (Held::Jxr(jxr), complete)
             }
             (Pictures::One, PictureFormat::Gif) => {
@@ -338,6 +343,7 @@ impl Picture {
 
     /// What the file says of how the samples of [`Picture::image`] are shown: the
     /// way up, for [`crate::DocumentBuilder::orient_image`], and the resolution.
+    /// Those of a JPEG XR are the way up they are shown, whatever its file says.
     #[must_use]
     pub const fn shown(&self) -> PictureShown {
         self.shown

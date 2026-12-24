@@ -458,3 +458,207 @@ fn a_tiffs_tags_are_its_own() {
         assert_eq!(picture_shown(other), PictureShown::default());
     }
 }
+
+/// What a file says of its resolution, where it says nothing of its orientation.
+fn resolution_of(file: &[u8]) -> Option<ImageResolution> {
+    let shown = picture_shown(file);
+    assert_eq!(shown.orientation, None);
+    shown.resolution
+}
+
+const fn metre(x: (u32, u32), y: (u32, u32)) -> Option<ImageResolution> {
+    Some(ImageResolution {
+        x,
+        y,
+        per: LengthUnit::Metre,
+    })
+}
+
+#[test]
+fn a_bitmaps_header_counts_samples_to_a_metre() {
+    let bitmap = |header: u32, x: i32, y: i32| {
+        let mut out = b"BM".to_vec();
+        out.extend_from_slice(&[0; 12]);
+        out.extend_from_slice(&header.to_le_bytes());
+        out.resize(38, 0);
+        out.extend_from_slice(&x.to_le_bytes());
+        out.extend_from_slice(&y.to_le_bytes());
+        out.extend_from_slice(&[0; 8]);
+        out
+    };
+    for header in [40, 64, 108, 124] {
+        let file = bitmap(header, 3780, 7559);
+        assert_eq!(resolution_of(&file), metre((3780, 1), (7559, 1)));
+        assert_eq!(resolution_of(&file[..45]), None);
+    }
+    // Of nothing, of less, and a header that ends before it.
+    for (header, x, y) in [
+        (40, 0, 3780),
+        (40, 3780, 0),
+        (40, -3780, 3780),
+        (12, 3780, 3780),
+        (16, 3780, 3780),
+    ] {
+        assert_eq!(resolution_of(&bitmap(header, x, y)), None);
+    }
+}
+
+/// A box of a JPEG 2000 file (T.800 I.4).
+fn boxed(name: &[u8; 4], body: &[u8]) -> Vec<u8> {
+    let length = (body.len() + 8) as u32;
+    [&length.to_be_bytes()[..], name, body].concat()
+}
+
+#[test]
+fn a_jpeg_2000_files_own_box_says_how_large_it_is() {
+    let file = |resolution: &[u8]| {
+        let size = [0, 0, 0, 2, 0, 0, 0, 3, 0, 1, 7, 7, 0, 0];
+        let header = [
+            boxed(b"ihdr", &size),
+            boxed(b"colr", &[1, 0, 0, 0, 0, 0, 17]),
+            boxed(b"res ", resolution),
+        ];
+        [
+            boxed(b"jP  ", b"\r\n\x87\n"),
+            boxed(b"ftyp", b"jp2 \0\0\0\0jp2 "),
+            boxed(b"jp2h", &header.concat()),
+            boxed(b"jp2c", &[0xFF, 0x4F, 0xFF, 0x51]),
+        ]
+        .concat()
+    };
+    // Down and then across, each a numerator and a denominator, and then the power
+    // of ten that each is times (Tables I.20 and I.21).
+    let grid = |name: &[u8; 4], down: (u16, u16, i8), across: (u16, u16, i8)| {
+        let numbers = [down.0, down.1, across.0, across.1];
+        let mut body: Vec<u8> = numbers.into_iter().flat_map(u16::to_be_bytes).collect();
+        body.extend([down.2 as u8, across.2 as u8]);
+        boxed(name, &body)
+    };
+    let taken = grid(b"resc", (1, 1, 2), (3, 1, 2));
+    let shown = grid(b"resd", (25, 10, 3), (60_000, 3, -1));
+    let (as_taken, as_shown) = (metre((300, 1), (100, 1)), metre((2000, 1), (2500, 1)));
+    assert_eq!(resolution_of(&file(&taken)), as_taken);
+    assert_eq!(resolution_of(&file(&shown)), as_shown);
+    let both = [taken.clone(), shown.clone()].concat();
+    let other_way = [shown.clone(), taken.clone()].concat();
+    assert_eq!(resolution_of(&file(&both)), as_shown);
+    assert_eq!(resolution_of(&file(&other_way)), as_shown);
+    // One that says nothing is no reason not to believe the other.
+    let nothing = grid(b"resd", (0, 1, 0), (1, 1, 0));
+    let either = [nothing, taken.clone()].concat();
+    assert_eq!(resolution_of(&file(&either)), as_taken);
+
+    // Not to be had in two numbers of 32 bits, but near it.
+    let fine = grid(b"resd", (10_001, 9999, 6), (1, 7, -3));
+    let read = resolution_of(&file(&fine)).expect("a resolution");
+    let (across, down) = read.dpi().expect("one that is something");
+    let near = |one: f64, other: f64| (one / other - 1.0).abs() < 1e-3;
+    assert!(near(across, 0.0254 / 7000.0) && near(down, 10_001e6 / 9999.0 * 0.0254));
+
+    // More than such a number, divided by nothing, a power past any number, and a
+    // box that is not all there.
+    for broken in [
+        grid(b"resd", (10_001, 1, 6), (1, 1, 0)),
+        grid(b"resd", (300, 0, 0), (300, 1, 0)),
+        grid(b"resd", (1, 1, 127), (1, 1, 0)),
+        grid(b"resd", (1, 1, -128), (1, 1, 0)),
+        shown[..shown.len() - 1].to_vec(),
+        boxed(b"resd", &[0, 1, 0, 1]),
+        Vec::new(),
+    ] {
+        let read = file(&broken);
+        assert_eq!(resolution_of(&read), None, "{broken:?}");
+    }
+    // A codestream in no file says nothing.
+    assert_eq!(resolution_of(&[0xFF, 0x4F, 0xFF, 0x51]), None);
+}
+
+#[test]
+fn a_jpeg_xrs_container_says_how_it_is_shown() {
+    let float = |value: f32| value.to_le_bytes();
+    let file = |more: &[(u16, u16, [u8; 4])]| {
+        // Table A.6's 24bppRGB, and a picture of three by two whose codestream is
+        // of no bytes.
+        let mut out = b"II\xBC\x01\x18\0\0\0".to_vec();
+        out.extend_from_slice(&[0x24, 0xC3, 0xDD, 0x6F, 0x03, 0x4E, 0xFE, 0x4B]);
+        out.extend_from_slice(&[0xB1, 0x85, 0x3D, 0x77, 0x76, 0x8D, 0xC9, 0x0D]);
+        let mut fields = vec![
+            (0xBC01, 1, 16u32, 8u32.to_le_bytes()),
+            (0xBC80, 4, 1, 3u32.to_le_bytes()),
+            (0xBC81, 4, 1, 2u32.to_le_bytes()),
+            (0xBCC0, 4, 1, 8u32.to_le_bytes()),
+            (0xBCC1, 4, 1, 0u32.to_le_bytes()),
+        ];
+        fields.extend(more.iter().map(|&(tag, kind, value)| (tag, kind, 1, value)));
+        crate::sort::by_key(&mut fields, |&(tag, ..)| tag);
+        out.extend_from_slice(&(fields.len() as u16).to_le_bytes());
+        for (tag, kind, count, value) in fields {
+            out.extend_from_slice(&u16::to_le_bytes(tag));
+            out.extend_from_slice(&u16::to_le_bytes(kind));
+            out.extend_from_slice(&count.to_le_bytes());
+            out.extend_from_slice(&value);
+        }
+        out.extend_from_slice(&[0; 4]);
+        out
+    };
+    let (wide, high) = ((0xBC82, 11, float(300.0)), (0xBC83, 11, float(96.5)));
+    let turned = |value: u32| (0xBC02, 4, value.to_le_bytes());
+    let shown = picture_shown(&file(&[wide, high, turned(4)]));
+    assert_eq!(
+        shown,
+        PictureShown {
+            // Table 21's 4 is a quarter turn clockwise.
+            orientation: Some(ImageOrientation::RightTop),
+            resolution: inch((300, 1), (193, 2)),
+        }
+    );
+    // What it says of one side is of no picture, and nor is a turn there is not.
+    assert_eq!(resolution_of(&file(&[wide])), None);
+    for none in [0, 8] {
+        assert_eq!(resolution_of(&file(&[turned(none)])), None);
+    }
+    assert_eq!(
+        picture_shown(b"II\xBC\x01\x08\0\0\0"),
+        PictureShown::default()
+    );
+}
+
+/// Every number of 32 bits that has a quotient has its own, to the last bit.
+#[test]
+fn a_resolution_to_an_inch_is_the_number_it_was() {
+    for value in [
+        1.0,
+        72.0,
+        96.0,
+        300.0,
+        71.99,
+        0.1,
+        1200.5,
+        16_777_216.0,
+        4_278_190_080.0,
+        0.000_976_562_5,
+    ] {
+        let resolution = ImageResolution::per_inch(value, 72.0).expect("a resolution");
+        let (numerator, denominator) = resolution.x;
+        let stated = f64::from(numerator) / f64::from(denominator);
+        assert_eq!(stated, f64::from(value));
+        assert_eq!(resolution.dpi(), Some((f64::from(value), 72.0)));
+        let (down, per) = (resolution.y, resolution.per);
+        assert_eq!((down, per), ((72, 1), LengthUnit::Inch));
+    }
+    let none = [
+        0.0,
+        -72.0,
+        f32::NAN,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        f32::MIN_POSITIVE,
+        f32::MAX,
+        1e-12,
+        1e12,
+    ];
+    for value in none {
+        assert_eq!(ImageResolution::per_inch(value, 72.0), None, "{value}");
+        assert_eq!(ImageResolution::per_inch(72.0, value), None, "{value}");
+    }
+}

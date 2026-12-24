@@ -1300,7 +1300,10 @@ its resolution, as an `ImageResolution` of a numerator and a denominator each
 way over an inch, a centimetre or a metre. Exif (CIPA DC-008) says both in the
 first directory of a TIFF file, so the one directory reader is asked for a
 JPEG's `APP1` segment, a PNG's `eXIf` chunk, a WebP's `EXIF` chunk and a TIFF
-itself. A value that is none of the eight, a resolution of nothing and one
+itself. A Windows bitmap's header has a resolution, `biXPelsPerMeter` and
+`biYPelsPerMeter`, a JPEG 2000 file's `res ` box one or two, and a JPEG XR's
+container both that and which way up it is. A value that is none of the eight, a
+resolution of nothing and one
 whose unit is no length — the shape of a sample — read as not stated.
 
 Where a file states a thing twice, this is which is believed:
@@ -1311,6 +1314,8 @@ Where a file states a thing twice, this is which is believed:
 | PNG | `eXIf`, which alone states one | `pHYs`, then `eXIf`: the PNG specification has a decoder take an Exif profile's words for history unless it knows better |
 | WebP | Exif | Exif |
 | TIFF | the directory's own tag; a JPEG strip's Exif is not read | the directory's own tags |
+| BMP | none | its header's |
+| JPEG 2000 file | none | `resd`, the one it is to be shown at, then `resc`, the one it was taken at (T.800 I.5.3.7); a codestream in no file states none |
 | JPEG XR | the container's `SPATIAL_XFRM_PRIMARY`, upright where it has none; the codestream's `SPATIAL_XFRM_SUBORDINATE` is believed only of a codestream in no container (T.832 A.7.19) | the container's |
 
 **No decoder turns a raster.** A decoded image is in the order its file stores

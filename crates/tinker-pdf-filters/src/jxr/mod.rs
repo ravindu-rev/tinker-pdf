@@ -60,7 +60,7 @@ pub(crate) mod overlap;
 pub(crate) mod tables;
 pub(crate) mod transform;
 
-use crate::exif::ImageOrientation;
+use crate::exif::{ImageOrientation, ImageResolution, PictureShown};
 use crate::Limits;
 
 pub use container::{JxrChannels, JxrPixelFormat};
@@ -349,6 +349,20 @@ impl JxrImage {
     #[must_use]
     pub const fn bits_per_component(&self) -> u8 {
         self.format.bits_per_component
+    }
+}
+
+/// What an Annex A file says of how it is shown (A.7.19, A.7.25, A.7.26): nothing,
+/// for one that does not read.
+pub(crate) fn shown(file: &[u8]) -> PictureShown {
+    let Ok(container) = container::read(file) else {
+        return PictureShown::default();
+    };
+    let orientation = ImageOrientation::from_spatial_transform(container.spatial_transform);
+    let resolution = container.resolution;
+    PictureShown {
+        orientation: (orientation != ImageOrientation::TopLeft).then_some(orientation),
+        resolution: resolution.and_then(|(x, y)| ImageResolution::per_inch(x, y)),
     }
 }
 

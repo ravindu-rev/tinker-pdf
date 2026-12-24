@@ -345,6 +345,28 @@ JBIG2 page with something in it that this engine does not draw (`PictureError`).
 ICC profile that a file embeds is not carried: the image is in the device space of
 its components. A JPEG 2000 file keeps the colours it states.
 
+**Pages from pictures.** `add_image_pages(&file, &ImagePages)` adds a page for each
+picture of a `PictureFile`, in the file's order: a page as large as the picture is
+at its resolution, and the picture over all of it, the way up it is shown. A
+picture's resolution is what its file states — each directory of a TIFF for
+itself, and of a JPEG, a PNG, a JPEG 2000 file and every other format what
+[filters](filters.md) says is read — and where it states none `ImagePages::dpi`,
+72 unless it is said, at which a sample is a unit of the page; with
+`ImagePages::stated` off every picture is of `dpi`, whatever its file says. A
+picture whose rows are to be columns has a page as wide as they are many, and the
+matrix that draws it turns it, its data being the file's all the same.
+
+The page has the document's resources as a page begun then has them, but for images
+and forms, of which it has the one it draws; and no page after it has that one. A
+page's sides are of 3 to 14 400 units (ISO 32000-1 C.2): a picture that would have
+one shorter or longer is refused, as is one a document does not hold, one the
+document's [archival profile](pdfa.md) does not admit, and one with which the images
+come to more than `ImagePages::most` bytes, 512 MiB unless it is said. An
+`ImagePagesError` says which picture and which `ImagePagesProblem`, and nothing of
+the file is then in the document. A page of another size, a picture placed on part
+of one, or one tagged with what it shows, is `begin_page`, `add_image`,
+`orient_image` and `PageBuilder::image`.
+
 **CIE-based spaces.** `add_cie_color_space(resource, &CieSpace)` registers a
 `/CalGray`, `/CalRGB` or `/Lab` array (ISO 32000-1 8.6.5.2–8.6.5.4) as an
 indirect object: the family name and a dictionary carrying `/WhitePoint`

@@ -48,6 +48,8 @@ mod ty {
     pub const COMPONENT_MAP: u32 = 0x636D_6170; // "cmap"
     pub const CHANNEL_DEFINITION: u32 = 0x6364_6566; // "cdef"
     pub const RESOLUTION: u32 = 0x7265_7320; // "res "
+    pub const CAPTURE_RESOLUTION: u32 = 0x7265_7363; // "resc"
+    pub const DISPLAY_RESOLUTION: u32 = 0x7265_7364; // "resd"
     pub const CODESTREAM: u32 = 0x6A70_3263; // "jp2c"
     pub const SIGNATURE: u32 = 0x6A50_2020; // "jP  "
     pub const FILE_TYPE: u32 = 0x6674_7970; // "ftyp"
@@ -73,10 +75,11 @@ const SOC_SIZ: [u8; 4] = [0xFF, 0x4F, 0xFF, 0x51];
 /// refunded across the file box list and `jp2h`'s children together.
 ///
 /// There is no depth cap here because there is no recursion to cap: this
-/// walker descends into exactly one superbox, `jp2h`, and reads none of the
-/// superboxes inside it. JPX's `asoc` association trees, which do nest to
+/// walker descends into exactly one superbox, `jp2h`, and of the superboxes
+/// inside it into `res ` alone, whose two boxes are counted by themselves
+/// ([`resolution`]). JPX's `asoc` association trees, which do nest to
 /// any depth, are a non-goal and their contents are never entered. A cap on
-/// a depth that is fixed at two would be theatre — `5adf502`'s lesson said
+/// a depth that is fixed at three would be theatre — `5adf502`'s lesson said
 /// backwards.
 const MAX_BOXES: u32 = 4096;
 
@@ -119,6 +122,8 @@ pub(crate) struct Jp2Header {
     pub(crate) component_map: Vec<ChannelMap>,
     /// `cdef` (I.5.3.6), whatever order the file wrote them in.
     pub(crate) channel_definition: Vec<ChannelDef>,
+    /// `res ` (I.5.3.7): how large the picture is to be shown.
+    pub(crate) resolution: Option<crate::ImageResolution>,
     /// Whether every child was read, or is one that says nothing of the samples.
     pub(crate) plain: bool,
 }
@@ -225,11 +230,11 @@ pub(crate) fn parse(input: &[u8]) -> Result<Container<'_>, Refusal> {
 
 /// One level of boxes: each one's type and its *contents*.
 ///
-/// Flat rather than recursive on purpose. Exactly two levels are ever read —
-/// the file, and `jp2h` — so a recursive walker would be a general mechanism
-/// built for a fixed depth, and a general mechanism over attacker-controlled
-/// lengths is a thing that needs its own bound. `budget` is shared across
-/// both calls so the count is a total.
+/// Flat rather than recursive on purpose. Exactly three levels are ever read —
+/// the file, `jp2h` and its `res ` — so a recursive walker would be a general
+/// mechanism built for a fixed depth, and a general mechanism over
+/// attacker-controlled lengths is a thing that needs its own bound. `budget` is
+/// shared across the first two so the count is a total.
 fn level<'a>(data: &'a [u8], budget: &mut u32) -> Result<Vec<(u32, &'a [u8])>, Refusal> {
     let mut cursor = Cursor::new(data);
     let mut out = Vec::new();
@@ -297,10 +302,9 @@ fn jp2_header(body: &[u8], budget: &mut u32) -> Result<Jp2Header, Refusal> {
             ty::CHANNEL_DEFINITION if header.channel_definition.is_empty() => {
                 header.channel_definition = channel_definition(bytes)?;
             }
-            // I.5.3.7. A display resolution changes nothing about the
-            // samples, and PDF sizes an image from `/Width`, `/Height` and
-            // the CTM rather than from this.
-            ty::RESOLUTION => {}
+            // I.5.3.7. It changes nothing about the samples, so one that does
+            // not read is passed over.
+            ty::RESOLUTION => header.resolution = header.resolution.or_else(|| resolution(bytes)),
             _ => foreign = true,
         }
     }
@@ -309,6 +313,52 @@ fn jp2_header(body: &[u8], budget: &mut u32) -> Result<Jp2Header, Refusal> {
     }
     header.plain = seen_colr && !foreign;
     Ok(header)
+}
+
+/// `res ` (I.5.3.7): the resolution the picture is to be shown at, or where there
+/// is none the one it was taken at.
+fn resolution(body: &[u8]) -> Option<crate::ImageResolution> {
+    // I.5.3.7 has it hold one box or two.
+    let boxes = level(body, &mut 8).ok()?;
+    let of = |wanted: u32| {
+        let (_, bytes) = boxes.iter().find(|(kind, _)| *kind == wanted)?;
+        grid(bytes)
+    };
+    of(ty::DISPLAY_RESOLUTION).or_else(|| of(ty::CAPTURE_RESOLUTION))
+}
+
+/// `resc` or `resd` (Tables I.20 and I.21): points of the reference grid to a
+/// metre, down and then across, each a quotient and the power of ten it is times.
+fn grid(bytes: &[u8]) -> Option<crate::ImageResolution> {
+    let mut c = Cursor::new(bytes);
+    let (down, across) = ((c.u16()?, c.u16()?), (c.u16()?, c.u16()?));
+    let (down_power, across_power) = (c.u8()?, c.u8()?);
+    crate::exif::stated(crate::ImageResolution {
+        x: times_ten_to(across, across_power as i8)?,
+        y: times_ten_to(down, down_power as i8)?,
+        per: crate::LengthUnit::Metre,
+    })
+}
+
+/// A quotient times ten to `power`, in its lowest terms; where one of them is of
+/// more than 32 bits still, both without as many of their last.
+fn times_ten_to((numerator, denominator): (u16, u16), power: i8) -> Option<(u32, u32)> {
+    let ten = 10u64.checked_pow(u32::from(power.unsigned_abs()))?;
+    let (mut numerator, mut denominator) = (u64::from(numerator), u64::from(denominator));
+    if power < 0 {
+        denominator = denominator.checked_mul(ten)?;
+    } else {
+        numerator = numerator.checked_mul(ten)?;
+    }
+    let (mut divisor, mut rest) = (numerator, denominator);
+    while rest != 0 {
+        (divisor, rest) = (rest, divisor % rest);
+    }
+    let numerator = numerator.checked_div(divisor)?;
+    let denominator = denominator.checked_div(divisor)?;
+    let past = 32u32.saturating_sub(numerator.max(denominator).leading_zeros());
+    let within = |number: u64| u32::try_from(number >> past).ok();
+    Some((within(numerator)?, within(denominator)?))
 }
 
 /// `ihdr` (I.5.3.1): height, width, component count, precision, compression.

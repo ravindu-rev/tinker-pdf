@@ -851,6 +851,9 @@ pub use tinker_pdf_cos::{Fill, Path, PathStyle, Stroke, QUARTER_ARC};
 /// [`DocumentEditor::add_image`] — its own coded bytes where a PDF filter reads
 /// them, and its samples, deflated, where none does — with what the file says of
 /// how it is shown. [`Jbig2Image`] is what a page of a JBIG2 file goes in as.
+/// [`DocumentBuilder::add_image_pages`] makes a page of each picture, as large as
+/// its resolution has it and the way up it is shown, as [`ImagePages`] says, or an
+/// [`ImagePagesError`] with an [`ImagePagesProblem`].
 ///
 /// ```
 /// use tinker_pdf::{DocumentBuilder, PictureFile};
@@ -880,7 +883,10 @@ pub use tinker_pdf_cos::{Fill, Path, PathStyle, Stroke, QUARTER_ARC};
 /// # Ok(())
 /// # }
 /// ```
-pub use tinker_pdf_cos::{Jbig2Image, Picture, PictureError, PictureFile, PictureFormat};
+pub use tinker_pdf_cos::{
+    ImagePages, ImagePagesError, ImagePagesProblem, Jbig2Image, Picture, PictureError, PictureFile,
+    PictureFormat,
+};
 /// A place in a document's object graph, `/Root/Pages/Kids/0`, which
 /// [`DocumentEditor::object_at`], [`DocumentEditor::entry_at`],
 /// [`DocumentEditor::set_entry`] and [`DocumentEditor::remove_entry`] take as

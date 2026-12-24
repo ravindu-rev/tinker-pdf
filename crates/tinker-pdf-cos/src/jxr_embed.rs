@@ -40,7 +40,9 @@
 //! recognisable and wrong — blue where it should be red, or noise where a
 //! 16-bit gradient should be.
 
-use tinker_pdf_filters::{jxr_decode, ImageOrientation, JxrChannels, JxrError, JxrWarning, Limits};
+use tinker_pdf_filters::{
+    jxr_decode, ImageOrientation, ImageResolution, JxrChannels, JxrError, JxrWarning, Limits,
+};
 
 use crate::build::{CompressedImage, ImageColorSpace, ImageData, SoftMask};
 
@@ -56,7 +58,7 @@ pub struct JxrImageData {
     soft_mask: Option<Vec<u8>>,
     complete: bool,
     warnings: Vec<JxrWarning>,
-    resolution: Option<(f32, f32)>,
+    resolution: Option<ImageResolution>,
 }
 
 impl JxrImageData {
@@ -121,8 +123,13 @@ impl JxrImageData {
     /// of labour [`crate::tiff_embed::TiffImageData::dpi`] draws.
     #[must_use]
     pub fn dpi(&self) -> Option<(f64, f64)> {
-        let (x, y) = self.resolution?;
-        Some((f64::from(x), f64::from(y)))
+        self.resolution?.dpi()
+    }
+
+    /// [`JxrImageData::dpi`], as the file states it.
+    #[must_use]
+    pub const fn resolution(&self) -> Option<ImageResolution> {
+        self.resolution
     }
 
     /// Typed leniency records (ruling 10), straight from the decoder.
@@ -192,7 +199,10 @@ pub fn jxr_image(bytes: &[u8], limits: &Limits) -> Result<JxrImageData, JxrError
         soft_mask: mask,
         complete: decoded.complete,
         warnings: decoded.warnings,
-        resolution: decoded.resolution.map(|r| orientation.shown(r)),
+        resolution: decoded.resolution.and_then(|stated| {
+            let (x, y) = orientation.shown(stated);
+            ImageResolution::per_inch(x, y)
+        }),
     })
 }
 

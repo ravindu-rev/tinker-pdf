@@ -825,6 +825,12 @@ pub struct JpxHeader {
     pub levels: u8,
 }
 
+/// How many samples a JPEG 2000 file says there are to a metre (I.5.3.7), or `None`
+/// where it does not say, as a codestream in no file does not.
+pub(crate) fn resolution(file: &[u8]) -> Option<crate::ImageResolution> {
+    boxes::parse(file).ok()?.header?.resolution
+}
+
 /// Reads a [`JpxHeader`]: every stage of [`jpx_decode`] that runs before
 /// tier-2, and none after.
 ///

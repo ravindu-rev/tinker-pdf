@@ -354,7 +354,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-41.3 | build | Multi-page TIFF to pages, resolution to page size, and orientation applied as FI-14 reads it. | `crates/tinker-pdf-cos/src/tiff_embed.rs`, `crates/tinker-pdf/tests/image_passthrough.rs` (new) | `tiff_pages_sizes_and_orientation`: a three-page TIFF yields three pages sized from each page's resolution, each oriented as FI-14's tests expect. | ED-41.1, FI-14 |
 | ED-41.4 | build | PDF/A output for images to PDF, and a fingerprint of one converted document. | `crates/tinker-pdf-cos/src/build.rs`, `crates/tinker-pdf/tests/image_passthrough.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | `images_to_pdf_a_validate`: outputs pass the engine's PDF/A validation for the chosen part; the fingerprint holds on every K-07 target. | ED-41.2, ED-41.3, K-07 |
 
 ## ED-43 — HTML into a rectangle of an existing page

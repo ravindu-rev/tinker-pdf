@@ -11,8 +11,8 @@ mod written_support;
 
 use cbz_support::{distinct_pixels, rgb_png};
 use tinker_pdf::{
-    Document, DocumentBuilder, ImageData, ObjRef, PictureFile, PictureFormat, SampleCodec,
-    WriteOptions,
+    Document, DocumentBuilder, ImageData, ImagePages, ImagePagesError, ImagePagesProblem, ObjRef,
+    PictureError, PictureFile, PictureFormat, RenderOptions, SampleCodec, WriteOptions,
 };
 use tinker_pdf_filters::{
     ccitt_g4_encode, crc32, jbig2_file, jbig2_page, jpeg_decode, jpeg_encode, jpx_encode,
@@ -769,4 +769,430 @@ fn png_variants_embed() {
         }
     }
     assert_eq!(seen, 2 * (5 + 2 + 4 * 2 + 2 + 2));
+}
+
+// ---- pages ---------------------------------------------------------------------
+
+/// Where the sample `(column, row)` of a picture is when it is shown, in columns
+/// and rows of it as it is shown, which are `size`: the words of the tag's values
+/// 1 to 8 (TIFF 6.0 p.36), the side that row 0 is and the side column 0 is.
+fn shown_at(tag: u32, (column, row): (u32, u32), size: (u32, u32)) -> (u32, u32) {
+    let (right, bottom) = (size.0 - 1, size.1 - 1);
+    match tag {
+        1 => (column, row),
+        2 => (right - column, row),
+        3 => (right - column, bottom - row),
+        4 => (column, bottom - row),
+        5 => (row, column),
+        6 => (right - row, column),
+        7 => (right - row, bottom - column),
+        8 => (row, bottom - column),
+        _ => panic!("no orientation is {tag}"),
+    }
+}
+
+/// The document of a page for each picture of `file`.
+fn paged(label: &str, file: &[u8], pages: &ImagePages) -> Document {
+    let mut builder = DocumentBuilder::new();
+    let file = PictureFile::read(file).unwrap_or_else(|error| panic!("{label}: {error}"));
+    let added = builder.add_image_pages(&file, pages);
+    assert_eq!(added, Ok(file.pictures()), "{label}");
+    let document = authored(label, builder.finish());
+    assert_eq!(document.page_count() as usize, file.pictures(), "{label}");
+    document
+}
+
+/// **A TIFF of three pages is three pages, each as large as its own resolution has
+/// it and the way up its own tag has it**, which is as wide as it is shown: the
+/// copies a scanner writes beside its pages are none. A directory that says
+/// nothing of its resolution is of the one the caller gives.
+#[test]
+fn tiff_pages_sizes_and_orientation() {
+    let (across, down) = (13u32, 7u32);
+    let pixels = distinct_pixels(across, down);
+    let strips = [pixels.clone()];
+    let base: [(u16, &[u32]); 8] = [
+        (254, &[0]),
+        (256, &[13]),
+        (257, &[7]),
+        (258, &[8, 8, 8]),
+        (259, &[1]),
+        (262, &[2]),
+        (277, &[3]),
+        (278, &[7]),
+    ];
+    // What a directory says of its samples across and down, and how large 13 by 7
+    // of them are then: 144 to an inch and 36; 72 and 144, to a centimetre; and
+    // the caller's 36 both ways.
+    let resolutions: [(&Fields<'_>, (f64, f64)); 3] = [
+        (
+            &[(282, &[144, 1]), (283, &[36, 1]), (296, &[2])],
+            (6.5, 14.0),
+        ),
+        (
+            &[(282, &[7200, 254]), (283, &[7200, 127]), (296, &[3])],
+            (13.0, 3.5),
+        ),
+        (&[], (26.0, 14.0)),
+    ];
+    let pages = ImagePages {
+        dpi: 36.0,
+        ..ImagePages::default()
+    };
+    for tags in [[1u32, 6, 3], [2, 5, 8], [4, 7, 1]] {
+        let tag = tags.map(|tag| [tag]);
+        let mut directories: Vec<Vec<(u16, &[u32])>> = resolutions
+            .iter()
+            .zip(&tag)
+            .map(|((resolution, _), tag)| [&base[..], resolution, &[(274, &tag[..])]].concat())
+            .collect();
+        // A page's own copy of itself, which says so (`NewSubfileType` 1).
+        let mut copy = base.to_vec();
+        copy[0] = (254, &[1]);
+        directories.insert(1, copy);
+        let directories: Vec<(&Fields<'_>, &[Vec<u8>])> = directories
+            .iter()
+            .map(|fields| (&fields[..], &strips[..]))
+            .collect();
+        let label = format!("a TIFF of the orientations {tags:?}");
+        let document = paged(&label, &tiff(&directories), &pages);
+        assert_eq!(document.page_count(), 3, "{label}");
+        for ((index, tag), (_, stored)) in (0u32..).zip(tags).zip(&resolutions) {
+            let label = format!("{label}, page {index}");
+            let turned = tag >= 5;
+            let shown = |(one, other)| if turned { (other, one) } else { (one, other) };
+            let page = document.page(index).expect("a page");
+            assert_eq!(page.size(), shown(*stored), "{label}");
+
+            // Two pixels to a unit, at which each sample is a block of whole ones.
+            let drawn = page.render(&RenderOptions {
+                scale: 2.0,
+                ..RenderOptions::default()
+            });
+            let size = if turned {
+                (down, across)
+            } else {
+                (across, down)
+            };
+            let block = (drawn.width / size.0, drawn.height / size.1);
+            assert_eq!(
+                (drawn.width, drawn.height),
+                (block.0 * size.0, block.1 * size.1),
+                "{label}"
+            );
+            for (at, sample) in (0u32..).zip(pixels.chunks_exact(3)) {
+                let place = shown_at(tag, (at % across, at / across), size);
+                for corner in 0..block.0 * block.1 {
+                    let (x, y) = (corner % block.0, corner / block.0);
+                    let (x, y) = (place.0 * block.0 + x, place.1 * block.1 + y);
+                    let from = y as usize * drawn.stride + x as usize * drawn.components();
+                    let pixel = &drawn.data[from..from + 3];
+                    assert_eq!(pixel, sample, "{label}, sample {at}, pixel {x}, {y}");
+                }
+            }
+        }
+    }
+}
+
+/// A JPEG 2000 file with a `res ` box after the others of its header (T.800
+/// I.5.3.7), of the resolution it was taken at and the one it is to be shown at,
+/// down and then across, to a metre.
+fn with_a_resolution(file: &[u8], taken: Grid, shown: Grid) -> Vec<u8> {
+    let boxed = |name: &[u8; 4], body: &[u8]| {
+        let length = (body.len() + 8) as u32;
+        [&length.to_be_bytes()[..], name, body].concat()
+    };
+    let grid = |name: &[u8; 4], (down, across): Grid| {
+        let parts = [down.0, down.1, across.0, across.1];
+        let mut body: Vec<u8> = parts.into_iter().flat_map(u16::to_be_bytes).collect();
+        body.extend([down.2, across.2].map(|power| power as u8));
+        boxed(name, &body)
+    };
+    let both = [grid(b"resc", taken), grid(b"resd", shown)].concat();
+    let stated = boxed(b"res ", &both);
+    let named = file.windows(4).position(|four| four == b"jp2h");
+    let from = named.expect("its header") - 4;
+    let length = u32::from_be_bytes([file[from], file[from + 1], file[from + 2], file[from + 3]]);
+    let end = from + length as usize;
+    let mut out = file.to_vec();
+    out[from..from + 4].copy_from_slice(&(length + stated.len() as u32).to_be_bytes());
+    out.splice(end..end, stated);
+    out
+}
+
+/// A numerator, a denominator and a power of ten, down and across.
+type Grid = ((u16, u16, i8), (u16, u16, i8));
+
+/// A JPEG XR file with `fields` in its directory, each a tag, a type and four bytes
+/// (T.832 A.7): the directory is written again after everything else.
+fn with_fields(file: &[u8], fields: &[(u16, u16, [u8; 4])]) -> Vec<u8> {
+    let long = |at: usize| {
+        let four = [file[at], file[at + 1], file[at + 2], file[at + 3]];
+        u32::from_le_bytes(four) as usize
+    };
+    let directory = long(4);
+    let count = usize::from(u16::from_le_bytes([file[directory], file[directory + 1]]));
+    let mut entries: Vec<[u8; 12]> = file[directory + 2..directory + 2 + count * 12]
+        .chunks_exact(12)
+        .map(|entry| entry.try_into().expect("twelve bytes"))
+        .filter(|entry: &[u8; 12]| {
+            let tag = u16::from_le_bytes([entry[0], entry[1]]);
+            fields.iter().all(|(own, ..)| *own != tag)
+        })
+        .collect();
+    for (tag, kind, value) in fields {
+        let mut entry = [0; 12];
+        entry[..2].copy_from_slice(&tag.to_le_bytes());
+        entry[2..4].copy_from_slice(&kind.to_le_bytes());
+        entry[4..8].copy_from_slice(&1u32.to_le_bytes());
+        entry[8..].copy_from_slice(value);
+        entries.push(entry);
+    }
+    entries.sort_by_key(|entry| u16::from_le_bytes([entry[0], entry[1]]));
+    let mut out = file.to_vec();
+    out.resize(out.len().next_multiple_of(2), 0);
+    let at = out.len() as u32;
+    out[4..8].copy_from_slice(&at.to_le_bytes());
+    out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+    out.extend_from_slice(entries.as_flattened());
+    out.extend_from_slice(&[0; 4]);
+    out
+}
+
+/// A Windows bitmap of three bytes a pixel, its rows from the bottom, and
+/// `resolution` samples to a metre.
+fn bitmap((width, height): (u32, u32), pixels: &[u8], resolution: (i32, i32)) -> Vec<u8> {
+    let mut rows = Vec::new();
+    for row in pixels.chunks_exact(width as usize * 3).rev() {
+        rows.extend(row.chunks_exact(3).flat_map(|p| [p[2], p[1], p[0]]));
+        rows.resize(rows.len().next_multiple_of(4), 0);
+    }
+    let mut out = b"BM".to_vec();
+    for field in [54 + rows.len() as u32, 0, 54, 40, width, height] {
+        out.extend_from_slice(&field.to_le_bytes());
+    }
+    out.extend_from_slice(&[1, 0, 24, 0, 0, 0, 0, 0]);
+    out.extend_from_slice(&(rows.len() as u32).to_le_bytes());
+    out.extend_from_slice(&resolution.0.to_le_bytes());
+    out.extend_from_slice(&resolution.1.to_le_bytes());
+    out.extend_from_slice(&[0; 8]);
+    out.extend_from_slice(&rows);
+    out
+}
+
+/// A PNG of the samples with a `pHYs` chunk of so many to a metre (11.3.4.3).
+fn png_of(size: (u32, u32), pixels: &[u8], (x, y): (u32, u32)) -> Vec<u8> {
+    let mut file = rgb_png(size.0, size.1, pixels);
+    let named = [&b"pHYs"[..], &x.to_be_bytes(), &y.to_be_bytes(), &[1]].concat();
+    let check = crc32(&named).to_be_bytes();
+    let chunk = [&9u32.to_be_bytes()[..], &named, &check].concat();
+    file.splice(33..33, chunk);
+    file
+}
+
+/// **A page is as large as the resolution its picture's file states**, in the
+/// format's own way of stating one: a JFIF segment, a `pHYs` chunk, a bitmap's
+/// header, a JPEG 2000 file's `res ` box, a JPEG XR's container and a JBIG2 page's
+/// own information; and it is of the caller's where that is what the caller asks
+/// for.
+#[test]
+fn a_page_is_as_large_as_its_picture_says() {
+    let size = (13u32, 7u32);
+    let pixels = distinct_pixels(size.0, size.1);
+    let to_a_metre = |inch: f64| inch / 0.0254;
+
+    let mut jfif = jpeg(size.0, size.1, &pixels, JpegProcess::Baseline);
+    assert_eq!(&jfif[2..11], b"\xFF\xE0\0\x10JFIF\0", "the encoder's own");
+    jfif[13..18].copy_from_slice(&[1, 1, 44, 0, 150]);
+    let plain = jpeg_2000(size.0, size.1, &pixels, JpxContainer::Jp2);
+    // Taken at 100 to a metre, and to be shown at 5000 across and 2500 down.
+    let taken = ((1, 1, 2), (1, 1, 2));
+    let jpx = with_a_resolution(&plain, taken, ((25, 10, 3), (5, 1, 3)));
+    let jpx_taken = with_a_resolution(&plain, ((3, 1, 3), (60_000, 3, -1)), ((0, 1, 0), (1, 1, 0)));
+    let jxr = include_bytes!("../../tinker-pdf-filters/tests/jxr/rgb24.jxr");
+    let floats = [
+        (0xBC82, 11, 192f32.to_le_bytes()),
+        (0xBC83, 11, 96f32.to_le_bytes()),
+    ];
+    // T.832 Table 21: 4 is a quarter turn clockwise, TIFF's 6.
+    let turned = [&floats[..], &[(0xBC02, 4, 4u32.to_le_bytes())]].concat();
+    let raster = Jbig2Raster {
+        width: 24,
+        height: 7,
+        stride: 3,
+        data: ROWS.as_flattened(),
+    };
+    let page = jbig2_page(&raster, Jbig2PageCoding::Generic).expect("it encodes");
+    let mut stream = page.stream.clone();
+    let shape = [24u32.to_be_bytes(), 7u32.to_be_bytes()].concat();
+    let at = stream.windows(8).position(|eight| eight == shape);
+    let at = at.expect("its page information") + 8;
+    stream[at..at + 4].copy_from_slice(&4000u32.to_be_bytes());
+    stream[at + 4..at + 8].copy_from_slice(&2000u32.to_be_bytes());
+    let jbig2 = jbig2_file(&stream, &page.globals).expect("it frames");
+
+    // What each is, its samples across and down, and how many a metre has of them.
+    type Stated = (&'static str, Vec<u8>, (u32, u32), (f64, f64));
+    let files: [Stated; 9] = [
+        ("JFIF", jfif, size, (to_a_metre(300.0), to_a_metre(150.0))),
+        (
+            "pHYs",
+            png_of(size, &pixels, (5000, 2500)),
+            size,
+            (5000.0, 2500.0),
+        ),
+        (
+            "a bitmap",
+            bitmap(size, &pixels, (4000, 6000)),
+            size,
+            (4000.0, 6000.0),
+        ),
+        ("a JPEG 2000 file", jpx, size, (5000.0, 2500.0)),
+        (
+            "one that says how it was taken",
+            jpx_taken,
+            size,
+            (2000.0, 3000.0),
+        ),
+        (
+            "a JPEG XR",
+            with_fields(jxr, &floats),
+            (48, 32),
+            (to_a_metre(192.0), to_a_metre(96.0)),
+        ),
+        (
+            "one that is turned",
+            with_fields(jxr, &turned),
+            (32, 48),
+            (to_a_metre(96.0), to_a_metre(192.0)),
+        ),
+        ("a JBIG2 file", jbig2, (24, 7), (4000.0, 2000.0)),
+        // Less than nothing is no resolution, and the caller's is 72.
+        (
+            "a bitmap of none",
+            bitmap(size, &pixels, (-4000, 6000)),
+            size,
+            (to_a_metre(72.0), to_a_metre(72.0)),
+        ),
+    ];
+    for (what, file, samples, per_metre) in files {
+        let document = paged(what, &file, &ImagePages::default());
+        let (width, height) = document.page(0).expect("a page").size();
+        // Metres of it, in seventy-seconds of an inch.
+        let expected = (
+            f64::from(samples.0) / per_metre.0 / 0.0254 * 72.0,
+            f64::from(samples.1) / per_metre.1 / 0.0254 * 72.0,
+        );
+        let near = |one: f64, other: f64| (one - other).abs() < 1e-6;
+        assert!(
+            near(width, expected.0) && near(height, expected.1),
+            "{what}: {width} by {height}, not {expected:?}"
+        );
+
+        let own = ImagePages {
+            dpi: 36.0,
+            stated: false,
+            ..ImagePages::default()
+        };
+        let document = paged(what, &file, &own);
+        let size = document.page(0).expect("a page").size();
+        let twice = (f64::from(samples.0) * 2.0, f64::from(samples.1) * 2.0);
+        assert_eq!(size, twice, "{what}, at the caller's");
+    }
+}
+
+/// **A file goes in whole or not at all**: where one of its pictures is no page,
+/// the document is what it was, and the error says which picture and what of it.
+#[test]
+fn a_file_with_a_picture_that_is_no_page_adds_none() {
+    let pixels = distinct_pixels(13, 7);
+    let (whole, short) = ([pixels.clone()], [pixels[..100].to_vec()]);
+    let base: [(u16, &[u32]); 7] = [
+        (256, &[13]),
+        (257, &[7]),
+        (258, &[8, 8, 8]),
+        (259, &[1]),
+        (262, &[2]),
+        (277, &[3]),
+        (278, &[7]),
+    ];
+    let small = [&base[..], &[(282, &[400, 1]), (283, &[72, 1])]].concat();
+    let good = tiff(&[(&base, &whole), (&base, &whole)]);
+    let cut = tiff(&[(&base, &whole), (&base, &short)]);
+    let narrow = tiff(&[(&small, &whole)]);
+    let wide = rgb_png(13, 7, &pixels);
+    let some = ImagePages::default();
+    let at = |dpi: f64| ImagePages { dpi, ..some };
+    let within = |most: usize| ImagePages { most, ..some };
+
+    let untouched = |file: &[u8], pages: &ImagePages| -> (usize, ImagePagesProblem) {
+        let twin = |_: &mut DocumentBuilder| {};
+        let build = |add: &mut dyn FnMut(&mut DocumentBuilder)| {
+            let mut builder = DocumentBuilder::new();
+            builder.add_page(20.0, 20.0, |page| page.fill_rect(1.0, 1.0, 5.0, 5.0, 0.5));
+            add(&mut builder);
+            builder.add_page(30.0, 30.0, |_| {});
+            builder.finish()
+        };
+        let mut error = None;
+        let with = build(&mut |builder| {
+            let file = PictureFile::read(file).expect("it opens");
+            error = builder.add_image_pages(&file, pages).err();
+        });
+        assert_eq!(with, build(&mut { twin }), "{error:?}");
+        let ImagePagesError { picture, problem } = error.expect("an error");
+        (picture, problem)
+    };
+    assert_eq!(
+        untouched(&cut, &some),
+        (1, ImagePagesProblem::Picture(PictureError::Damaged))
+    );
+    let side = |width: f64, height: f64| ImagePagesProblem::PageSize { width, height };
+    assert_eq!(untouched(&narrow, &some), (0, side(2.34, 7.0)));
+    assert_eq!(untouched(&wide, &at(0.05)), (0, side(18_720.0, 10_080.0)));
+    for dpi in [0.0, -72.0, f64::NAN, f64::INFINITY] {
+        let (picture, problem) = untouched(&wide, &at(dpi));
+        let of_a_page = matches!(problem, ImagePagesProblem::PageSize { .. });
+        assert!(picture == 0 && of_a_page, "{dpi}: {problem:?}");
+    }
+    // Each picture is of 273 bytes as it stands.
+    assert_eq!(
+        untouched(&good, &within(400)),
+        (1, ImagePagesProblem::TooLarge { most: 400 })
+    );
+    let mut builder = DocumentBuilder::new();
+    let file = PictureFile::read(&good).expect("it opens");
+    assert_eq!(builder.add_image_pages(&file, &within(546)), Ok(2));
+}
+
+/// **A page of a picture has that one image and no other page has it**: a name of
+/// the document's own goes on naming what it named, before and after.
+#[test]
+fn the_image_of_a_page_is_of_no_other_page() {
+    let (red, blue) = ([200u8, 0, 0].repeat(64), [0u8, 0, 200].repeat(64));
+    let mut builder = DocumentBuilder::new();
+    let image = |pixels| ImageData::Rgb8 {
+        width: 8,
+        height: 8,
+        data: pixels,
+    };
+    assert!(builder.add_image(b"Im0", &image(&red)));
+    let own = |page: &mut tinker_pdf::PageBuilder| page.image(b"Im0", 0.0, 0.0, 8.0, 8.0);
+    builder.add_page(8.0, 8.0, own);
+    let png = rgb_png(8, 8, &blue);
+    let file = PictureFile::read(&png).expect("it opens");
+    let some = ImagePages::default();
+    assert_eq!(builder.add_image_pages(&file, &some), Ok(1));
+    builder.add_page(8.0, 8.0, own);
+    let document = authored("a page of a picture among others", builder.finish());
+    for (index, colour) in (0..).zip([&red, &blue, &red]) {
+        let page = document.page(index).expect("a page");
+        let drawn = page.render(&RenderOptions::default());
+        assert_eq!(drawn.data[..3], colour[..3], "page {index}");
+        assert_eq!(page.images().len(), 1, "page {index}");
+    }
+    let references: Vec<_> = (0..3)
+        .map(|index| document.page(index).expect("a page").images()[0].reference)
+        .collect();
+    assert!(references[0] == references[2] && references[0] != references[1]);
 }

@@ -26,12 +26,14 @@ mod cjk;
 mod content_text;
 mod draw;
 pub(crate) mod image;
+mod image_pages;
 mod placed;
 mod shown;
 mod text;
 
 pub use cjk::{CjkFont, CjkFontError};
 pub use draw::{Fill, LineCap, LineJoin, Path, PathStyle, Stroke, QUARTER_ARC};
+pub use image_pages::{ImagePages, ImagePagesError, ImagePagesProblem};
 use text::{text_width, Code, SimpleFont, TextRun};
 
 /// Image data to embed.
@@ -1651,6 +1653,18 @@ impl ResourceSet {
         let mut named = self.fonts.iter().rev();
         let (_, font) = named.find(|(name, _)| name == resource)?;
         Some(font.num)
+    }
+
+    /// Has these name one image and no form: `image`, as `resource`, whose first
+    /// row and column go where `orientation` has them.
+    fn draws_only(&mut self, resource: &[u8], image: ObjRef, orientation: ImageOrientation) {
+        self.images = vec![(resource.to_vec(), image)];
+        self.forms.clear();
+        self.placed.clear();
+        self.turned.clear();
+        if orientation != ImageOrientation::TopLeft {
+            self.turned.insert(resource.to_vec(), orientation);
+        }
     }
 
     /// The transform that draws the image or the placed page `resource` names in
@@ -9631,10 +9645,21 @@ impl DocumentBuilder {
             self.refuse(refusal);
             return None;
         }
-        let registered = |space: ImageColorSpace<'_>| self.registered_space(space);
         // Written before it has a number, which one that is refused would
         // leave with no object under it.
-        let written = image::image_xobject(&self.names, image, &registered)?;
+        let written = self.image_object(image)?;
+        Some(self.hold_image(written))
+    }
+
+    /// What `image` is in the file, or `None` where what it holds is not an image
+    /// of the size it claims.
+    fn image_object(&self, image: &ImageData<'_>) -> Option<image::ImageXObject> {
+        let registered = |space: ImageColorSpace<'_>| self.registered_space(space);
+        image::image_xobject(&self.names, image, &registered)
+    }
+
+    /// Gives an image, and what it refers to, a number each.
+    fn hold_image(&mut self, written: image::ImageXObject) -> ObjRef {
         let r = self.allocate();
         let StreamData { mut dict, data } = written.image;
         if let Some(mask) = written.mask {
@@ -9647,7 +9672,7 @@ impl DocumentBuilder {
             image::name_globals(&self.names, &mut dict, globals);
         }
         self.objects.insert_stream(r.num, StreamData { dict, data });
-        Some(r)
+        r
     }
 
     /// The object that holds `segments`, of which one document has one however

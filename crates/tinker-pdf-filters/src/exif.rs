@@ -5,7 +5,8 @@
 //! of a TIFF file with no picture in it, and other formats carry that file
 //! whole: a JPEG in an `APP1` segment, a PNG in its `eXIf` chunk, a WebP in its
 //! `EXIF` chunk. JFIF's `APP0` segment and PNG's `pHYs` chunk state a resolution
-//! of their own besides.
+//! of their own besides, as a Windows bitmap's header and a JPEG 2000 file's `res `
+//! box do, and a JPEG XR's container states both.
 //!
 //! # Which of two is believed
 //!
@@ -14,8 +15,10 @@
 //!   take what an Exif profile says for history unless it knows better, and the
 //!   chunk is what says how this picture is to be shown.
 //! - A TIFF's own tags. The Exif directory a TIFF points at has neither.
+//! - A JPEG 2000 file's `resd`, the resolution it is to be shown at, and then its
+//!   `resc`, the one it was taken at (T.800 I.5.3.7).
 //!
-//! Only Exif and TIFF state an orientation, so of that there are no two.
+//! No file states an orientation twice.
 //!
 //! Nothing here turns or scales a picture. A statement that is no statement —
 //! an orientation that is not one of the eight, a resolution of nothing, or one
@@ -193,6 +196,40 @@ impl ImageResolution {
         };
         Some((value(self.x)?, value(self.y)?))
     }
+
+    /// `x` and `y` samples to an inch, each the quotient of two whole numbers that
+    /// a number of 32 bits is; `None` where one is nothing, or less, or so large or
+    /// so small that the two are not of 32 bits themselves.
+    #[must_use]
+    pub fn per_inch(x: f32, y: f32) -> Option<ImageResolution> {
+        Some(ImageResolution {
+            x: quotient(x)?,
+            y: quotient(y)?,
+            per: LengthUnit::Inch,
+        })
+    }
+}
+
+/// `value` as a numerator and a denominator: its significant bits, and the power
+/// of two they are times (IEEE 754 3.4).
+fn quotient(value: f32) -> Option<(u32, u32)> {
+    // The power of two is what the exponent has over this: its bias, and a place
+    // for each bit after the point.
+    const NO_POWER: u32 = 127 + 23;
+    let bits = value.to_bits();
+    let (sign, exponent) = (bits >> 31, (bits >> 23) & 0xFF);
+    // Less than nothing; nothing, or all but that; and what is no number.
+    if sign == 1 || exponent == 0 || exponent == 0xFF {
+        return None;
+    }
+    let significant = (bits & 0x7F_FFFF) | 0x80_0000;
+    let zeros = significant.trailing_zeros();
+    let (significant, exponent) = (significant >> zeros, exponent + zeros);
+    if exponent >= NO_POWER {
+        let power = 1u32.checked_shl(exponent - NO_POWER)?;
+        return Some((significant.checked_mul(power)?, 1));
+    }
+    Some((significant, 1u32.checked_shl(NO_POWER - exponent)?))
 }
 
 /// What a picture file says of how it is shown.
@@ -217,8 +254,8 @@ impl PictureShown {
 }
 
 /// What the file `bytes` says of how it is shown, by the format its first bytes
-/// are: a JPEG, a PNG, a WebP, or a TIFF, whose first picture it is of. Nothing,
-/// for any other.
+/// are: a JPEG, a PNG, a WebP, a BMP, a JPEG 2000 or a JPEG XR file, or a TIFF,
+/// whose first picture it is of. Nothing, for any other.
 #[must_use]
 pub fn picture_shown(bytes: &[u8]) -> PictureShown {
     if bytes.starts_with(&[0xFF, 0xD8]) {
@@ -227,6 +264,18 @@ pub fn picture_shown(bytes: &[u8]) -> PictureShown {
         png(bytes)
     } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
         webp(bytes)
+    } else if bytes.starts_with(b"BM") {
+        PictureShown {
+            orientation: None,
+            resolution: bitmap(bytes),
+        }
+    } else if bytes.starts_with(b"\0\0\0\x0CjP  ") {
+        PictureShown {
+            orientation: None,
+            resolution: crate::jpx::resolution(bytes),
+        }
+    } else if bytes.starts_with(b"II\xBC") {
+        crate::jxr::shown(bytes)
     } else {
         directory_shown(bytes)
     }
@@ -372,8 +421,29 @@ fn webp(bytes: &[u8]) -> PictureShown {
     PictureShown::default()
 }
 
+/// What a Windows bitmap's header has in `biXPelsPerMeter` and `biYPelsPerMeter`,
+/// samples to a metre as whole numbers that may be less than nothing. OS/2 2.x's
+/// header has the same two in the same place, and 1.x's twelve bytes do not
+/// reach them.
+fn bitmap(bytes: &[u8]) -> Option<ImageResolution> {
+    let field = |at: usize| {
+        let four = bytes.get(at..)?.first_chunk::<4>()?;
+        u32::try_from(i32::from_le_bytes(*four)).ok()
+    };
+    // The file's own header is of fourteen bytes, and this one begins with its
+    // length.
+    if field(14)? < 32 {
+        return None;
+    }
+    stated(ImageResolution {
+        x: (field(38)?, 1),
+        y: (field(42)?, 1),
+        per: LengthUnit::Metre,
+    })
+}
+
 /// `resolution`, where it is one.
-fn stated(resolution: ImageResolution) -> Option<ImageResolution> {
+pub(crate) fn stated(resolution: ImageResolution) -> Option<ImageResolution> {
     resolution.dpi().is_some().then_some(resolution)
 }
 
