@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use tinker_pdf_content::OutlineMatch;
-use tinker_pdf_cos::{AuthLevel, CosDocument, ObjRef};
+use tinker_pdf_cos::{AuthLevel, CosDocument, ObjRef, ReadSince};
 use tinker_pdf_crypto::sha2::sha256;
 use tinker_pdf_font::outline_match::{nearest, FormMatch, FormSketch, GlyphForm, TOLERANCE};
 use tinker_pdf_font::{glyf, Cff, Cff2, Outline, Segment, Sfnt, Type1};
@@ -778,8 +778,9 @@ type Coded = (ObjRef, u32);
 pub(crate) struct OutlineMatching {
     /// The caller's faces, in the order given.
     faces: Vec<FontMetrics>,
-    /// The document's own fonts, read by the first look-up.
-    own: Arc<OnceLock<OwnGlyphs>>,
+    /// The document's own fonts, once a look-up has read them, all of their
+    /// bytes here.
+    own: Arc<Mutex<Option<Arc<OwnGlyphs>>>>,
     /// What each glyph of a font object was found to be, and the steps that
     /// took.
     answers: Answers<Coded, (Answer, u64)>,
@@ -804,19 +805,35 @@ impl OutlineMatching {
         }
     }
 
+    /// The glyphs of the document's own fonts: what another reading of it read
+    /// them as, or what `own` reads, which any that comes meanwhile waits for.
+    /// `read` is what this one has read of the document, and what it lacked some
+    /// of is kept for no other.
+    fn own(&self, read: &ReadSince, own: impl FnOnce() -> OwnGlyphs) -> Arc<OwnGlyphs> {
+        let mut kept = self.own.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(own) = &*kept {
+            return Arc::clone(own);
+        }
+        let own = Arc::new(own());
+        if read.is_whole() {
+            *kept = Some(Arc::clone(&own));
+        }
+        own
+    }
+
     /// What `form` is among the known glyphs, the first of these that draws
-    /// it saying: `own`, read once a document; the caller's faces; and those
-    /// this build carries for a font of `collection` ([`carried`]). `None`
-    /// where none does, and [`capped`] where `steps` ran out, or where one of
-    /// them was not read whole and so may have held it.
-    pub(crate) fn look_up(
+    /// it saying: the document's `own`; the caller's faces; and those this build
+    /// carries for a font of `collection` ([`carried`]). `None` where none
+    /// does, and [`capped`] where `steps` ran out, or where one of them was not
+    /// read whole and so may have held it.
+    fn look_up(
         &self,
+        own: &OwnGlyphs,
         form: &GlyphForm,
         collection: Option<(&str, &str)>,
-        own: impl FnOnce() -> OwnGlyphs,
         steps: &Steps,
     ) -> Answer {
-        let own = self.own.get_or_init(own).look_up(form, steps);
+        let own = own.look_up(form, steps);
         let given = self.faces.iter().map(|face| look_up_in(face, form, steps));
         let carried = carried(collection).map(|face| look_up_in(face, form, steps));
         let mut whole = true;
@@ -850,6 +867,11 @@ pub(crate) fn locked(doc: &CosDocument) -> bool {
 /// document had, so a page reads alike whatever was read before it.
 pub(crate) struct Lookups {
     among: Arc<OutlineMatching>,
+    /// The glyphs of the document's own fonts, as this reading was told them.
+    own: OnceLock<Arc<OwnGlyphs>>,
+    /// What it has read of the document, which what it was told of a glyph is
+    /// kept for another by.
+    read: ReadSince,
     /// What its look-ups have taken.
     steps: AtomicU64,
     /// What it was told of each glyph of a font object.
@@ -868,9 +890,24 @@ impl Lookups {
         };
         Lookups {
             among,
+            own: OnceLock::new(),
+            read: doc.misses().from_now(),
             steps: AtomicU64::new(0),
             answers: Answers::default(),
         }
+    }
+
+    /// What `form` is among the known glyphs ([`OutlineMatching::look_up`]),
+    /// those of the document's own fonts read by `own` where none has read them.
+    pub(crate) fn look_up(
+        &self,
+        form: &GlyphForm,
+        collection: Option<(&str, &str)>,
+        own: impl FnOnce() -> OwnGlyphs,
+        steps: &Steps,
+    ) -> Answer {
+        let own = self.own.get_or_init(|| self.among.own(&self.read, own));
+        self.among.look_up(own, form, collection, steps)
     }
 
     /// What the glyph `code` of the font `object` is, by `look_up` where
@@ -879,7 +916,7 @@ impl Lookups {
         &self,
         object: ObjRef,
         code: u32,
-        look_up: impl FnOnce(&OutlineMatching, &Steps) -> Answer,
+        look_up: impl FnOnce(&Lookups, &Steps) -> Answer,
     ) -> Answer {
         let shared = Some(&self.among.answers);
         self.ask((object, code), &self.answers, shared, look_up)
@@ -892,7 +929,7 @@ impl Lookups {
         &self,
         kept: &Answers<u32>,
         code: u32,
-        look_up: impl FnOnce(&OutlineMatching, &Steps) -> Answer,
+        look_up: impl FnOnce(&Lookups, &Steps) -> Answer,
     ) -> Answer {
         self.ask(code, kept, None, look_up)
     }
@@ -905,7 +942,7 @@ impl Lookups {
         glyph: K,
         kept: &Answers<K>,
         shared: Option<&Answers<K, (Answer, u64)>>,
-        look_up: impl FnOnce(&OutlineMatching, &Steps) -> Answer,
+        look_up: impl FnOnce(&Lookups, &Steps) -> Answer,
     ) -> Answer {
         if let Some(answer) = kept.get(&glyph) {
             return answer;
@@ -916,10 +953,10 @@ impl Lookups {
         let known = shared.and_then(|shared| shared.get(&glyph));
         let (answer, steps) = known.unwrap_or_else(|| {
             let steps = Steps::most(MAX_MATCH_STEPS);
-            let answer = look_up(&self.among, &steps);
+            let answer = look_up(self, &steps);
             let answer = if steps.spent() { capped() } else { answer };
             let found = (answer, steps.taken());
-            if let Some(shared) = shared {
+            if let Some(shared) = shared.filter(|_| self.read.is_whole()) {
                 shared.keep(glyph, found.clone());
             }
             found
@@ -1593,7 +1630,7 @@ mod tests {
             own.finish()
         };
         for whole in [true, false] {
-            let matching = OutlineMatching::default();
+            let matching = Lookups::of(&Arc::default(), &a_document());
             let look_up = |outline: &Outline| {
                 let form = GlyphForm::of(outline, 1.0).expect("it draws");
                 matching.look_up(&form, None, || own(whole), &Steps::most(MAX_MATCH_STEPS))
@@ -1620,7 +1657,7 @@ mod tests {
             own.finish()
         };
         let form = GlyphForm::of(&saw(0.7), 1.0).expect("it draws");
-        let matching = OutlineMatching::default();
+        let matching = Lookups::of(&Arc::default(), &a_document());
         let steps = Steps::most(MAX_MATCH_STEPS);
         assert_eq!(matching.look_up(&form, None, own, &steps), is("x"));
         let few = Steps::most(steps.taken() / 2);
@@ -1645,9 +1682,9 @@ mod tests {
     /// answers itself.
     #[test]
     fn a_reading_looks_up_until_its_steps_are_spent() {
-        type LookUp<'a> = &'a dyn Fn(&OutlineMatching, &Steps) -> Answer;
+        type LookUp<'a> = &'a dyn Fn(&Lookups, &Steps) -> Answer;
         let taking = |taken: u64, text: &'static str| {
-            move |_: &OutlineMatching, steps: &Steps| {
+            move |_: &Lookups, steps: &Steps| {
                 steps.take(taken);
                 is(text)
             }
@@ -1696,18 +1733,21 @@ mod tests {
         let among = Arc::new(OutlineMatching::default());
         let font = ObjRef::new(7, 0);
         let answer = |answer: Answer| {
-            move |among: &OutlineMatching, _: &Steps| {
-                among.own.get_or_init(|| OwnGathering::new(true).finish());
+            move |among: &Lookups, steps: &Steps| {
+                let form = GlyphForm::of(&saw(0.7), 1.0).expect("it draws");
+                let own = || OwnGathering::new(true).finish();
+                among.look_up(&form, None, own, steps);
                 answer
             }
         };
         let locked = Lookups::of(&among, &document);
         assert_eq!(locked.of_object(font, 1, answer(None)), None);
-        assert!(among.own.get().is_none(), "no index is kept");
+        let is_kept = || among.own.lock().expect("no panic here").is_some();
+        assert!(!is_kept(), "no index is kept");
         document.authenticate("open-sesame").expect("its password");
         let opened = Lookups::of(&among, &document);
         assert_eq!(opened.of_object(font, 1, answer(is("a"))), is("a"));
-        assert!(among.own.get().is_some());
+        assert!(is_kept());
         let again = Lookups::of(&among, &document);
         assert_eq!(again.of_object(font, 1, answer(None)), is("a"));
     }

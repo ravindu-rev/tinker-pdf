@@ -398,6 +398,15 @@ same engine and the same answers — `streaming_determinism.rs` renders every
 fixture from a buffer, from a slice source and from one that answers a single
 byte at a time, and compares the pixels and the warnings.
 
+A range the source has not got yet is a miss (`SourceMiss`). An open that cannot
+do without it is refused with its name (`OpenError::SourceUnavailable`); after
+the open, the call that needed it reads what is there as absent, and **nothing
+of that is remembered**: no value, table or cache entry made without the range is
+kept and no warning is given for want of it, so the next call asks the source
+again and answers as over the whole file. What a call has handed back holds what
+it read: a page that was looked up while some of it was missing is looked up
+again.
+
 **Opening over an original and its update.** `CosDocument::open_appended`
 opens a document whose bytes are an original and the incremental section
 appended to it — `DocumentEditor::save_update` writes one — without joining

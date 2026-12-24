@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use tinker_pdf_content::splice::{self, splice, Replacement, SpliceError};
 use tinker_pdf_cos::pages::Contents;
-use tinker_pdf_cos::{Dict, Name, ObjRef, Object, StreamData};
+use tinker_pdf_cos::{Dict, Name, ObjRef, Object, ReadSince, StreamData};
 use tinker_pdf_shape::bidi::BaseDirection;
 
 use super::carry::Known;
@@ -293,6 +293,8 @@ pub(super) struct Uses(Mutex<Counted>);
 #[derive(Default)]
 pub(super) struct Counted {
     revision: u64,
+    /// What has been read of the document since they were first counted.
+    read: ReadSince,
     /// Every page there is.
     pages: Option<HashSet<ObjRef>>,
     /// How often the pages' `/Contents` name each stream.
@@ -306,12 +308,14 @@ pub(super) struct Counted {
 }
 
 impl Counted {
-    /// Lets go of what is not of `editor` as it stands.
+    /// Lets go of what is not of `editor` as it stands, and of what was counted
+    /// without some of the document's bytes.
     fn settle(&mut self, editor: &DocumentEditor) {
         let revision = editor.revision();
-        if self.revision != revision {
+        if self.revision != revision || !self.read.is_whole() {
             *self = Counted {
                 revision,
+                read: editor.document().misses().from_now(),
                 ..Counted::default()
             };
         }

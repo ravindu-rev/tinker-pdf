@@ -42,12 +42,11 @@ use crate::objstm::{self, ObjStm, ObjStmCache};
 use crate::parse::{parse_indirect_at, parse_object_at, ParsedIndirect};
 use crate::repair::{find_from, next_object_header, rfind_from, ScanIndex};
 use crate::security::{AuthError, AuthLevel};
-use crate::source::SourceMiss;
-use crate::source::{Backing, ByteSource, Bytes};
+use crate::source::{Backing, ByteSource, Bytes, Missed, Misses, SourceMiss};
 use crate::store::{LockExt, MutexExt, ResolveCtx, SlotStore};
 use crate::streams::ChainNames;
 use crate::validate::hints;
-use crate::warn::{Warning, WarningKind, WarningSink};
+use crate::warn::{Mark, Warning, WarningKind, WarningSink};
 use crate::work::Work;
 use crate::write::Stated;
 use crate::xref::{self, Revision, XrefBuild, XrefEntry, XrefTable};
@@ -233,10 +232,6 @@ pub struct CosDocument {
     /// beside the object store so every clone of a `Document` shares it, and
     /// dropped with the store by `install_security`.
     page_index: Mutex<crate::pages::IndexSlot>,
-    /// How many loads have missed: read as null because their bytes were not
-    /// available, and so not published. What a walk built over loads is kept
-    /// only when this did not move under it (`crate::pages`).
-    misses: AtomicU64,
     /// Where the hint tables said an object was.
     ///
     /// Consulted after the first-page table and before the main one, so a page
@@ -248,6 +243,9 @@ pub struct CosDocument {
     /// The first-page table merged with the main one, once a read has left
     /// page one and paid for it.
     completed: OnceLock<XrefTable>,
+    /// What was not here when the main table was read last, which reading it
+    /// waits for.
+    awaited: Mutex<Option<SourceMiss>>,
     /// The table of a document that was scanned for its objects, with what its object
     /// streams hold, where they are encrypted and a password has opened them.
     unsealed: OnceLock<XrefTable>,
@@ -597,9 +595,9 @@ impl CosDocument {
             linearized: None,
             page_hints: Mutex::new(HintState::Untried),
             page_index: Mutex::new(crate::pages::IndexSlot::default()),
-            misses: AtomicU64::new(0),
             hinted: RwLock::new(HashMap::new()),
             completed: OnceLock::new(),
+            awaited: Mutex::new(None),
             unsealed: OnceLock::new(),
             store: SlotStore::new(),
             objstm: ObjStmCache::new(),
@@ -629,7 +627,7 @@ impl CosDocument {
         if let Some(reopen) = doc.base.as_mut() {
             reopen.own_epoch = own;
         }
-        doc.extract_encrypt(work);
+        doc.extract_encrypt(work).ok()?;
         Some(doc)
     }
 
@@ -647,7 +645,8 @@ impl CosDocument {
         let Backing::Segments(segments) = backing else {
             return None;
         };
-        let view = backing.view();
+        let missed = Missed::new();
+        let view = backing.view(&missed);
         let start = xref::startxref(&view, sink)?;
         if start < base.buffer.len() {
             return None;
@@ -802,17 +801,19 @@ impl CosDocument {
             Backing::Whole(bytes) => Some(Arc::clone(bytes)),
             Backing::Chunked(_) | Backing::Segments(_) => None,
         };
+        let missed = Missed::new();
         let view = match &held {
             Some(buffer) => Bytes::Whole(buffer),
-            None => backing.view(),
+            None => backing.view(&missed),
         };
         // Annex F's fast path first, and only for a streamed document: a
         // buffer already holds every byte, so there is nothing for a head-only
         // open to save and every reason not to take a second route through the
         // same clauses.
         let mut linearized = None;
+        let head_missed = Missed::new();
         let fast = if streamed {
-            linearized_open(&backing, &names, shift, sink)
+            linearized_open(&backing, &names, shift, sink, &head_missed)
         } else {
             None
         };
@@ -826,6 +827,14 @@ impl CosDocument {
                 None => XrefBuild::default(),
             },
         };
+        // What a table says that was read in part would be what the document
+        // says for as long as it is open: an object that an update has written
+        // again would be what it was before that. The head is what the open
+        // asked for first.
+        if let Some(miss) = missed.get() {
+            let first = head_missed.get().unwrap_or(miss);
+            return Err(OpenError::SourceUnavailable(first.clone()));
+        }
 
         let mut table = built.table;
         let mut trailer = built.trailer;
@@ -876,9 +885,7 @@ impl CosDocument {
             // One forward pass over everything, which is the point of it. A
             // streamed document therefore fetches the whole source, and says
             // so first (ruling 10).
-            let Some(buffer) = fetch_whole(&backing, sink) else {
-                return Err(OpenError::NoObjects);
-            };
+            let buffer = fetch_whole(&backing, sink).map_err(OpenError::SourceUnavailable)?;
             let index = ScanIndex::build(&buffer, &names);
             sink.add_steps(index.steps());
             if index.is_empty() {
@@ -907,9 +914,7 @@ impl CosDocument {
             scan = Some(Arc::new(index));
         } else if !failures.is_empty() {
             ladder = LadderLevel::Patch;
-            let Some(buffer) = fetch_whole(&backing, sink) else {
-                return Err(OpenError::NoObjects);
-            };
+            let buffer = fetch_whole(&backing, sink).map_err(OpenError::SourceUnavailable)?;
             let index = ScanIndex::build(&buffer, &names);
             sink.add_steps(index.steps());
             let index = Arc::new(index);
@@ -955,9 +960,9 @@ impl CosDocument {
             linearized,
             page_hints: Mutex::new(HintState::Untried),
             page_index: Mutex::new(crate::pages::IndexSlot::default()),
-            misses: AtomicU64::new(0),
             hinted: RwLock::new(HashMap::new()),
             completed: OnceLock::new(),
+            awaited: Mutex::new(None),
             unsealed: OnceLock::new(),
             store: SlotStore::new(),
             objstm: ObjStmCache::new(),
@@ -981,7 +986,8 @@ impl CosDocument {
             sink.steps().tally(work);
         }
         doc.absorb(core::mem::take(sink));
-        doc.extract_encrypt(work);
+        doc.extract_encrypt(work)
+            .map_err(OpenError::SourceUnavailable)?;
         if ladder == LadderLevel::Rescan && !doc.waits_for_its_security() {
             // The scanner sees `N G obj` headers, which objects inside an
             // object stream do not have. Their containers do, so the streams
@@ -993,7 +999,8 @@ impl CosDocument {
             doc.store.clear();
             // One that says in an object stream how it is encrypted, where 7.5.7 has it not.
             if doc.encrypt.is_none() {
-                doc.extract_encrypt(work);
+                doc.extract_encrypt(work)
+                    .map_err(OpenError::SourceUnavailable)?;
             }
         }
         Ok(doc)
@@ -1011,27 +1018,36 @@ impl CosDocument {
     /// asking about every object, so the main table at `/T` is fetched here if
     /// a read has not already paid for it. A caller that wants page one and
     /// nothing else never calls this, which is why a page-one render still
-    /// touches no byte of the tail.
+    /// touches no byte of the tail. Where the source cannot supply the main
+    /// table, this is the first page's for that call, and the next one asks
+    /// again.
     pub fn xref(&self) -> &XrefTable {
+        self.whole_xref().unwrap_or(&self.xref)
+    }
+
+    /// [`CosDocument::xref`], or the range the source could not supply to read
+    /// it from.
+    fn whole_xref(&self) -> Result<&XrefTable, SourceMiss> {
         if let Some(table) = self.unsealed.get() {
-            return table;
+            return Ok(table);
         }
-        if self.linearized.is_some() {
-            return self.merged_xref();
+        if let Some(params) = &self.linearized {
+            return self.merged_xref(params);
         }
         // A reopened document reads its base's entries where they lie, and
         // builds the merged table only for a caller that asks for all of it:
-        // the update's entries over the base's, newest first.
+        // the update's entries over the base's, newest first. Its base is in
+        // hand whole.
         if let Some(reopen) = &self.base {
-            return self.completed.get_or_init(|| {
+            return Ok(self.completed.get_or_init(|| {
                 let mut merged = self.xref.clone();
                 for (num, entry) in reopen.doc.xref().iter() {
                     merged.insert_new(num, entry);
                 }
                 merged
-            });
+            }));
         }
-        &self.xref
+        Ok(&self.xref)
     }
 
     /// The table this document has read for itself, without its base's and Annex F's
@@ -1237,7 +1253,7 @@ impl CosDocument {
         if let Some(level) = self.verdict.get() {
             return Ok(*level);
         }
-        let table = self.xref();
+        let table = self.whole_xref()?;
         let len = self.buffer.len();
         let mut nums = Vec::new();
         let mut probes: Vec<(u64, usize)> = Vec::new();
@@ -1490,9 +1506,12 @@ impl CosDocument {
         &self.page_index
     }
 
-    /// How many loads have missed so far, on every thread.
-    pub(crate) fn misses(&self) -> u64 {
-        self.misses.load(Ordering::Relaxed)
+    /// The count of the ranges that this document's source has not supplied, for
+    /// whoever keeps what it makes of the document.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn misses(&self) -> Misses {
+        self.buffer.misses()
     }
 
     /// The document catalog (7.7.2), resolved from the trailer's `/Root`.
@@ -1548,7 +1567,7 @@ impl CosDocument {
     pub fn bytes(&self) -> &[u8] {
         if self.buffer.is_streamed() && !self.buffer.whole_fetched() {
             let mut sink = WarningSink::new();
-            if fetch_whole(&self.buffer, &mut sink).is_some() {
+            if fetch_whole(&self.buffer, &mut sink).is_ok() {
                 self.absorb(sink);
             }
         }
@@ -1841,6 +1860,13 @@ impl CosDocument {
         self.warnings.lock_safe().extend(sink.take());
     }
 
+    /// Records what a read that is to leave no trace of itself was told of what it
+    /// met and what is kept, which nobody reads again, and so nobody else is told.
+    pub(crate) fn absorb_settled(&self, mut sink: WarningSink) {
+        sink.take_back(Mark::default());
+        self.absorb(sink);
+    }
+
     pub(crate) fn encrypted(&self) -> bool {
         self.security.read_lock().has_decryptor
     }
@@ -1855,17 +1881,22 @@ impl CosDocument {
     /// On Annex F's fast path the first-page table is consulted first and the
     /// main table at `/T` is fetched only when a read leaves page one -- which
     /// is what makes "not one read touches the tail" true of a page-one render
-    /// and false of anything more.
+    /// and false of anything more. `None` too while the main table is not here.
     fn entry(&self, num: u32) -> Option<XrefEntry> {
+        self.entry_noting(num, &Missed::new())
+    }
+
+    /// [`CosDocument::entry`], noting in `missed` what was not here to find it in.
+    fn entry_noting(&self, num: u32, missed: &Missed) -> Option<XrefEntry> {
         if let Some(entry) = self.own_xref().get(num) {
             return Some(entry);
         }
         // A reopened document's own table is its update's; every other
         // number's entry is its base's, where it lies.
         if let Some(reopen) = &self.base {
-            return reopen.doc.entry(num);
+            return reopen.doc.entry_noting(num, missed);
         }
-        self.linearized.as_ref()?;
+        let params = self.linearized.as_ref()?;
         // Annex F's hint tables, when a page other than the first has already
         // placed this object. Between the two tables rather than instead of
         // either: the first-page table is the file's own cross-reference
@@ -1874,7 +1905,13 @@ impl CosDocument {
         if let Some(entry) = self.hinted.read_lock().get(&num).copied() {
             return Some(entry);
         }
-        self.merged_xref().get(num)
+        match self.merged_xref(params) {
+            Ok(table) => table.get(num),
+            Err(miss) => {
+                let _ = missed.set(miss);
+                None
+            }
+        }
     }
 
     /// The generation that object `num` is at (7.3.10): what its header states where
@@ -1901,68 +1938,81 @@ impl CosDocument {
             HintState::Read(hints) => return Some(Arc::clone(hints)),
             HintState::Untried => {}
         }
+        let params = self.linearized.as_ref()?;
         // Decoded with no lock held: reading the hint stream loads an object,
         // which may load more, and a lock held across that is a lock held
         // across the whole store. Two threads arriving together both decode
         // the same bytes, so whichever publishes first wins and the other is
         // dropped -- the discipline the object store and the repair index
         // already resolve their races with.
-        let decoded = self.decode_page_hints().map(Arc::new);
+        let read = self.misses().from_now();
+        let decoded = self.decode_page_hints(params).map(Arc::new);
+        if decoded.is_err() && !read.is_whole() {
+            // They may be sound, and only not here yet: this request does
+            // without them, and the next one reads them again.
+            return None;
+        }
         let mut state = self.page_hints.lock_safe();
-        match (&*state, decoded) {
+        let refused = match (&*state, decoded) {
             // Authentication cleared the slot while this was decoding, which
             // means these tables came out of bytes that are no longer what the
             // document says they are.
-            (HintState::Read(hints), _) => Some(Arc::clone(hints)),
-            (_, Some(hints)) => {
+            (HintState::Read(hints), _) => return Some(Arc::clone(hints)),
+            (_, Ok(hints)) => {
                 *state = HintState::Read(Arc::clone(&hints));
-                Some(hints)
+                return Some(hints);
             }
-            (_, None) => {
-                *state = HintState::Refused;
-                None
+            (HintState::Refused, Err(_)) => return None,
+            (HintState::Untried, Err(refused)) => refused,
+        };
+        *state = HintState::Refused;
+        drop(state);
+        match refused {
+            RefusedHints::At(offset) => {
+                self.warn_offset(offset, WarningKind::LinearizedHintsUnusable);
+            }
+            RefusedHints::Of(stream) => {
+                self.warn_object(stream, WarningKind::LinearizedHintsUnusable);
             }
         }
+        None
     }
 
     /// Reads the primary hint stream and turns its two tables into byte
     /// ranges, or refuses the whole of it.
     ///
-    /// Refusing is a leniency and says so (ruling 10): every `None` below
+    /// Refusing is a leniency and says so (ruling 10): every refusal below
     /// leaves the page tree walk to find the page, which fetches the main
     /// table and costs the tail. That is slower and never wrong, which is the
     /// trade this whole path is allowed to make.
-    fn decode_page_hints(&self) -> Option<PageHints> {
-        let params = self.linearized.as_ref()?;
+    fn decode_page_hints(&self, params: &Linearized) -> Result<PageHints, RefusedHints> {
         let (Some(page_count), Some((hint_at, hint_len))) = (params.page_count, params.hint) else {
-            self.warn_offset(0, WarningKind::LinearizedHintsUnusable);
-            return None;
+            return Err(RefusedHints::At(0));
         };
         let len = self.buffer.len();
 
         // F.3.6: the hint stream is an indirect object that nothing in the
         // document references, so `/H` is the only route to it -- and the
         // first-page cross-reference table need not carry an entry for it.
-        let mut ctx = ResolveCtx::new();
+        let missed = Missed::new();
         let found = xref::offset_candidates(len, hint_at, params.shift)
             .into_iter()
             .find_map(|at| {
-                self.parse_windowed(at, &mut ctx, &mut WarningSink::new())
+                self.parse_windowed(at, &missed, &mut WarningSink::new())
                     .map(|(p, _)| (at, p))
             });
         let Some((at, parsed)) = found else {
-            self.warn_offset(hint_at, WarningKind::LinearizedHintsUnusable);
-            return None;
+            return Err(RefusedHints::At(hint_at));
         };
         let reference = parsed.reference;
+        let refused = Err(RefusedHints::Of(reference));
         let shared_at = parsed
             .object
             .as_stream()
             .and_then(|stream| stream.dict.get_int(self.names.table.intern(b"S")))
             .and_then(|v| usize::try_from(v).ok());
         let Some(shared_at) = shared_at else {
-            self.warn_object(reference, WarningKind::LinearizedHintsUnusable);
-            return None;
+            return refused;
         };
         // The stream is read through the ordinary object path -- one decoder
         // for filters, one for decryption -- so where it is has to be recorded
@@ -1979,12 +2029,10 @@ impl CosDocument {
                 gen: reference.gen,
             });
         let Ok(data) = self.stream_decoded(reference) else {
-            self.warn_object(reference, WarningKind::LinearizedHintsUnusable);
-            return None;
+            return refused;
         };
         let Some(tables) = hints::decode(&data, shared_at, page_count as usize) else {
-            self.warn_object(reference, WarningKind::LinearizedHintsUnusable);
-            return None;
+            return refused;
         };
 
         // F.4: "the resulting positions shall be interpreted as if the primary
@@ -2019,8 +2067,7 @@ impl CosDocument {
             _ => false,
         };
         if !agrees {
-            self.warn_object(reference, WarningKind::LinearizedHintsUnusable);
-            return None;
+            return refused;
         }
 
         // The runs, and the one plausibility test the tables are held to.
@@ -2061,8 +2108,7 @@ impl CosDocument {
                 None => true,
             };
             if !plausible {
-                self.warn_object(reference, WarningKind::LinearizedHintsUnusable);
-                return None;
+                return refused;
             }
             runs.push(start..end);
             absent = absent.saturating_add(u64::from(page.length));
@@ -2082,7 +2128,7 @@ impl CosDocument {
             absent = absent.saturating_add(u64::from(*length));
         }
 
-        Some(PageHints {
+        Ok(PageHints {
             runs,
             groups,
             first_page_groups,
@@ -2138,7 +2184,8 @@ impl CosDocument {
         if range.start >= range.end {
             return None;
         }
-        let view = self.buffer.view();
+        let missed = Missed::new();
+        let view = self.buffer.view(&missed);
         let want = range.end - range.start;
         let window = view.window(range.start, want)?;
         let from = window.local(range.start)?;
@@ -2174,7 +2221,10 @@ impl CosDocument {
         found.first().map(|(reference, _)| *reference)
     }
 
-    /// The first-page table merged with the main one, fetched once.
+    /// The first-page table merged with the main one, fetched once, or the
+    /// range the source could not supply to read the main one from: read in
+    /// part, it is neither kept nor gone by, for an object that is not in what
+    /// was read may be in what was not, or be there as it is now.
     ///
     /// `/T` names the byte before the main table's first *entry* (Table F.1)
     /// rather than the `xref` keyword, so the keyword is looked for just
@@ -2182,63 +2232,71 @@ impl CosDocument {
     /// instead, and both are offered to the same walker. A file whose `/T`
     /// leads nowhere falls back to `startxref`, which by then costs nothing
     /// it has not already decided to spend.
-    fn merged_xref(&self) -> &XrefTable {
+    fn merged_xref(&self, params: &Linearized) -> Result<&XrefTable, SourceMiss> {
         if let Some(table) = self.completed.get() {
-            return table;
+            return Ok(table);
         }
+        // What was not here the last time is asked for before anything is read
+        // again: every look-up of an object that no other table places comes
+        // here, and a main table may be long.
+        let awaited = self.awaited.lock_safe().clone();
+        if let Some(awaited) = awaited {
+            self.buffer.window(awaited.needed)?;
+        }
+        let missed = Missed::new();
         let mut sink = WarningSink::new();
+        let main = self.main_table(params, &missed, &mut sink);
+        if let Some(miss) = missed.into_inner() {
+            *self.awaited.lock_safe() = Some(miss.clone());
+            return Err(miss);
+        }
         let mut merged = self.xref.clone();
-        if let Some(params) = &self.linearized {
-            let view = self.buffer.view();
-            let back = params
-                .main_table_at
-                .saturating_sub(limits::XREF_SECTION_WINDOW);
-            let keyword = view
-                .window(back, params.main_table_at.saturating_sub(back) + 16)
-                .and_then(|w| rfind_from(w.bytes(), b"xref", 0).map(|at| w.abs(at as u64)));
-            let mut starts: Vec<u64> = keyword
-                .into_iter()
-                .chain(std::iter::once(params.main_table_at))
-                .collect();
-            let mut found = false;
-            for start in starts.drain(..) {
-                let built = xref::build(
-                    self.buffer.view(),
-                    start,
-                    params.shift,
-                    &self.names,
-                    &mut sink,
-                );
-                if built.sections > 0 {
-                    for (num, entry) in built.table.iter() {
-                        merged.insert_new(num, entry);
-                    }
-                    found = true;
-                    break;
-                }
+        for (num, entry) in main.iter() {
+            merged.insert_new(num, entry);
+        }
+        if self.completed.set(merged).is_ok() {
+            self.absorb(sink);
+        }
+        Ok(self.completed.get().unwrap_or(&self.xref))
+    }
+
+    /// The main table that `/T` or, where that leads nowhere, `startxref` finds,
+    /// and an empty one where neither does or something is noted in `missed`.
+    fn main_table(
+        &self,
+        params: &Linearized,
+        missed: &Missed,
+        sink: &mut WarningSink,
+    ) -> XrefTable {
+        let build = |start: u64, sink: &mut WarningSink| {
+            let view = self.buffer.view(missed);
+            xref::build(view, start, params.shift, &self.names, sink)
+        };
+        let view = self.buffer.view(missed);
+        let back = params
+            .main_table_at
+            .saturating_sub(limits::XREF_SECTION_WINDOW);
+        let keyword = view
+            .window(back, params.main_table_at.saturating_sub(back) + 16)
+            .and_then(|w| rfind_from(w.bytes(), b"xref", 0).map(|at| w.abs(at as u64)));
+        for start in keyword.into_iter().chain([params.main_table_at]) {
+            if missed.get().is_some() {
+                return XrefTable::new();
             }
-            // `startxref` is the last resort and is asked for only when the
-            // two candidates derived from `/T` came to nothing -- computing it
-            // eagerly would read the tail even on the path that did not need
-            // it, which is a byte budget telling a lie about itself.
-            if !found {
-                if let Some(start) = xref::startxref(&self.buffer.view(), &mut sink) {
-                    let built = xref::build(
-                        self.buffer.view(),
-                        start,
-                        params.shift,
-                        &self.names,
-                        &mut sink,
-                    );
-                    for (num, entry) in built.table.iter() {
-                        merged.insert_new(num, entry);
-                    }
-                }
+            let built = build(start, sink);
+            if built.sections > 0 {
+                return built.table;
             }
         }
-        self.absorb(sink);
-        let _ = self.completed.set(merged);
-        self.completed.get().unwrap_or(&self.xref)
+        // `startxref` is the last resort and is asked for only when the
+        // two candidates derived from `/T` came to nothing -- computing it
+        // eagerly would read the tail even on the path that did not need
+        // it, which is a byte budget telling a lie about itself.
+        if missed.get().is_some() {
+            return XrefTable::new();
+        }
+        let start = xref::startxref(&view, sink);
+        start.map_or_else(XrefTable::new, |start| build(start, sink).table)
     }
 
     /// The reference for an object number, taking the generation from the
@@ -2330,21 +2388,26 @@ impl CosDocument {
         }
         // No lock is held here: two threads racing on the same object both
         // parse it and one wins the swap.
-        let missed_before = ctx.missed();
-        let (object, extent) = ctx.enter(num, |ctx| self.load_uncached(num, ctx, sink));
-        if ctx.missed() && !missed_before {
+        let said = sink.mark();
+        let ((object, extent), missed) =
+            ctx.apart(|ctx| ctx.enter(num, |ctx| self.load_uncached(num, ctx, sink)));
+        if missed {
             // A miss never publishes. This load reads as null because the
             // bytes were absent, not because the object is; publishing it
             // would give every later read the miss's answer forever, and the
             // host that goes and fetches the range would never see it change.
-            self.misses.fetch_add(1, Ordering::Relaxed);
-            return Arc::new(object);
+            // Nor is anything said of an object that is only not here, or is
+            // here but for its length: the read that has it says what there is.
+            sink.take_back(said);
+            return Arc::new(Object::Null);
         }
-        self.store.publish(
+        let object = self.store.publish(
             num,
             Arc::new(object),
             extent.saturating_add(crate::accountant::ENTRY_BYTES),
-        )
+        );
+        sink.settle(said);
+        object
     }
 
     /// Charges this document's parsed objects to `accountant` from now on
@@ -2481,13 +2544,20 @@ impl CosDocument {
     /// Object `num` read from the bytes, and the extent of the tokens it was
     /// read from (`CosDocument::load`'s estimate); a null no bytes hold is of
     /// no extent.
+    ///
+    /// Where something is noted in `ctx` that was not here, the answer is not
+    /// the object: the load that asked throws it away.
     fn load_uncached(
         &self,
         num: u32,
         ctx: &mut ResolveCtx,
         sink: &mut WarningSink,
     ) -> (Object, u64) {
-        let entry = self.entry(num);
+        const NOTHING: (Object, u64) = (Object::Null, 0);
+        let entry = self.entry_noting(num, ctx.noted());
+        if ctx.missed() {
+            return NOTHING;
+        }
         if let Some(XrefEntry::InStream { stream_num, idx }) = entry {
             return self.load_from_objstm(num, stream_num, idx, ctx, sink);
         }
@@ -2495,15 +2565,23 @@ impl CosDocument {
             if let Some(object) = self.parse_at(num, offset, ctx, sink) {
                 return object;
             }
+            // An object that is not here is not one that the table misplaces,
+            // which only the whole file could tell where to look for.
+            if ctx.missed() {
+                return NOTHING;
+            }
             sink.warn(offset, WarningKind::ObjectHeaderMismatch);
         }
         // Level 2 at read time: an entry that was good at open but is not the
         // object it claimed, or a type-2 entry whose container fell over.
         let scan = if self.scanner_may_answer(entry, ctx) {
-            self.repair_index(sink)
+            self.repair_index(ctx, sink)
         } else {
             None
         };
+        if ctx.missed() {
+            return NOTHING;
+        }
         if let Some(hit) = scan.and_then(|scan| scan.get(num)) {
             if let Some(object) = self.parse_at(num, hit.offset, ctx, sink) {
                 sink.warn_at(
@@ -2518,7 +2596,7 @@ impl CosDocument {
             sink.warn(self.entry_offset(num), WarningKind::ObjectMissing);
         }
         // 7.3.10: a reference to a non-existent object is a reference to null.
-        (Object::Null, 0)
+        NOTHING
     }
 
     /// The dictionary that object `num` is, or that stream `num` has, as the
@@ -2529,20 +2607,23 @@ impl CosDocument {
     /// it, and where its strings are sealed, as those of an encrypted file are
     /// but in an object stream (7.6.2).
     pub(crate) fn stated(&self, num: u32) -> Option<Stated> {
-        let (mut ctx, mut sink) = (ResolveCtx::new(), WarningSink::new());
+        let mut sink = WarningSink::new();
         match self.entry(num)? {
             XrefEntry::InStream { stream_num, idx } => {
-                let members = self.object_stream(stream_num, &mut ctx, &mut sink)?;
+                let members = self.object_stream(stream_num, &mut ResolveCtx::new(), &mut sink);
+                self.absorb_settled(core::mem::take(&mut sink));
+                let members = members?;
                 let at = members.locate(num, idx, 0, &mut sink)?;
                 self.stated_at(&members.data, at)
             }
             XrefEntry::Offset { offset, .. } if !self.is_encrypted() => {
-                let (parsed, _) = self.parse_windowed(offset, &mut ctx, &mut sink)?;
+                let missed = Missed::new();
+                let (parsed, _) = self.parse_windowed(offset, &missed, &mut sink)?;
                 let end = match &parsed.object {
                     Object::Stream(stream) => stream.data_start,
                     _ => parsed.end_offset,
                 };
-                let view = self.buffer.view();
+                let view = self.buffer.view(&missed);
                 let window = view.window(offset, end.saturating_sub(offset))?;
                 let mut lexer = Lexer::new(window.bytes());
                 lexer.seek(window.local(offset)?);
@@ -2609,7 +2690,7 @@ impl CosDocument {
     ///
     /// A verdict the source could not supply the bytes for is a miss for this
     /// load, which is then not published, and the next read asks again.
-    fn scanner_may_answer(&self, entry: Option<XrefEntry>, ctx: &mut ResolveCtx) -> bool {
+    fn scanner_may_answer(&self, entry: Option<XrefEntry>, ctx: &ResolveCtx) -> bool {
         if !self.buffer.is_streamed() {
             return true;
         }
@@ -2618,8 +2699,8 @@ impl CosDocument {
         }
         match self.verdict() {
             Ok(level) => level != LadderLevel::Trust,
-            Err(_) => {
-                ctx.note_miss();
+            Err(miss) => {
+                ctx.note_miss(miss);
                 false
             }
         }
@@ -2640,14 +2721,23 @@ impl CosDocument {
     /// Never built for a buffered document: one that reached here with no
     /// index is one the eager pass found nothing wrong with, and inventing a
     /// scan for it would repair objects the buffered path reads as null.
-    fn repair_index(&self, sink: &mut WarningSink) -> Option<Arc<ScanIndex>> {
+    ///
+    /// None is a miss for this load where the source could not supply every
+    /// byte.
+    fn repair_index(&self, ctx: &ResolveCtx, sink: &mut WarningSink) -> Option<Arc<ScanIndex>> {
         if let Some(scan) = self.scan.read_lock().clone() {
             return Some(scan);
         }
         if !self.buffer.is_streamed() {
             return None;
         }
-        let buffer = fetch_whole(&self.buffer, sink)?;
+        let buffer = match fetch_whole(&self.buffer, sink) {
+            Ok(buffer) => buffer,
+            Err(miss) => {
+                ctx.note_miss(miss);
+                return None;
+            }
+        };
         let index = ScanIndex::build(&buffer, &self.names);
         sink.add_steps(index.steps());
         let index = Arc::new(index);
@@ -2670,13 +2760,16 @@ impl CosDocument {
     ///
     /// A document opened from a buffer gets the whole buffer as its window and
     /// takes one pass, exactly as it always did.
+    ///
+    /// Bytes that are not here yet are noted in `missed` rather than swallowed,
+    /// so nothing publishes a null the host could still fix.
     fn parse_windowed(
         &self,
         offset: u64,
-        ctx: &mut ResolveCtx,
+        missed: &Missed,
         sink: &mut WarningSink,
     ) -> Option<(ParsedIndirect, Vec<Warning>)> {
-        let view = self.buffer.view();
+        let view = self.buffer.view(missed);
         let mut want = limits::OBJECT_WINDOW;
         let mut ceiling = self.head_ceiling(offset);
         loop {
@@ -2684,12 +2777,7 @@ impl CosDocument {
                 Some(end) => want.min(end.saturating_sub(offset)).max(1),
                 None => want,
             };
-            let Some(window) = view.window(offset, asked) else {
-                // The bytes are not here yet. Recorded rather than swallowed,
-                // so nothing publishes a null the host could still fix.
-                ctx.note_miss();
-                return None;
-            };
+            let window = view.window(offset, asked)?;
             let reaches_end = window.end() >= self.buffer.len();
             let local_at = window.local(offset)?;
             let mut local = WarningSink::new();
@@ -2743,7 +2831,7 @@ impl CosDocument {
         sink: &mut WarningSink,
     ) -> Option<(Object, u64)> {
         count::touched(num);
-        let (parsed, warnings) = self.parse_windowed(offset, ctx, sink)?;
+        let (parsed, warnings) = self.parse_windowed(offset, ctx.noted(), sink)?;
         if parsed.reference.num != num {
             return None;
         }
@@ -2807,6 +2895,9 @@ impl CosDocument {
     ) -> (Object, u64) {
         count::touched(num);
         let Some(stm) = self.object_stream(stream_num, ctx, sink) else {
+            if ctx.missed() {
+                return (Object::Null, 0);
+            }
             sink.warn_at(
                 self.entry_offset(stream_num),
                 Some(ObjRef::new(num, 0)),
@@ -2841,6 +2932,10 @@ impl CosDocument {
     }
 
     /// The decompressed object stream `num`, decoded at most once.
+    ///
+    /// `None` too where something that it is read from is not here, which is
+    /// then noted in `ctx`: read without that it would hold fewer objects than
+    /// it does, or none, and would hold no more for as long as it was kept.
     pub(crate) fn object_stream(
         &self,
         num: u32,
@@ -2850,6 +2945,24 @@ impl CosDocument {
         if let Some(stm) = self.objstm.get(num) {
             return Some(stm);
         }
+        let said = sink.mark();
+        let (parsed, missed) = ctx.apart(|ctx| self.parse_object_stream(num, ctx, sink));
+        if missed {
+            sink.take_back(said);
+            return None;
+        }
+        let kept = self.objstm.publish(num, Arc::new(parsed?));
+        sink.settle(said);
+        Some(kept)
+    }
+
+    /// Object stream `num` read from the bytes, within the load `ctx` is of.
+    fn parse_object_stream(
+        &self,
+        num: u32,
+        ctx: &mut ResolveCtx,
+        sink: &mut WarningSink,
+    ) -> Option<ObjStm> {
         let container = self.load(num, ctx, sink);
         let stream = container.as_stream()?;
         let r = self.ref_of(num);
@@ -2858,7 +2971,7 @@ impl CosDocument {
         // comes round to that load, which is the end of it.
         let data = self.decrypted_within(r, stream, ctx, sink);
         let decoded = self.decode_within(&data, &stream.dict, ctx, sink, true);
-        let decoded = decoded.ok()?;
+        let decoded = decoded.ok().filter(|_| !ctx.missed())?;
         self.objstm.count_decode();
 
         let n = self
@@ -2873,8 +2986,13 @@ impl CosDocument {
             )
             .as_int()
             .and_then(|v| u64::try_from(v).ok());
-        let parsed = ObjStm::parse(decoded, n, first, sink, self.entry_offset(num));
-        Some(self.objstm.publish(num, Arc::new(parsed)))
+        Some(ObjStm::parse(
+            decoded,
+            n,
+            first,
+            sink,
+            self.entry_offset(num),
+        ))
     }
 
     fn encrypt_num(&self) -> Option<u32> {
@@ -2884,16 +3002,25 @@ impl CosDocument {
             .map(|r| r.num)
     }
 
-    fn extract_encrypt(&mut self, work: Option<&Work>) {
+    /// Reads how the document is encrypted, or says what range the source could
+    /// not supply for it: a document whose encryption is not here is not one
+    /// that has none, and would be read as that for as long as it was open.
+    fn extract_encrypt(&mut self, work: Option<&Work>) -> Result<(), SourceMiss> {
         let Some(entry) = self.trailer.get(Name::ENCRYPT).cloned() else {
-            return;
+            return Ok(());
         };
         let (dict, reference) = match entry {
             Object::Dict(dict) => (Some(dict), None),
             Object::Ref(r) => {
-                let object = self
-                    .get_with(r, work)
-                    .unwrap_or_else(|_| Arc::new(Object::Null));
+                let (mut ctx, mut sink) = (ResolveCtx::new(), WarningSink::new());
+                let object = self.load(r.num, &mut ctx, &mut sink);
+                if let Some(work) = work {
+                    sink.steps().tally(work);
+                }
+                self.absorb(sink);
+                if let Some(miss) = ctx.noted().get() {
+                    return Err(miss.clone());
+                }
                 (object.as_dict().cloned(), Some(r))
             }
             _ => (None, None),
@@ -2906,6 +3033,7 @@ impl CosDocument {
                 &self.names,
             ));
         }
+        Ok(())
     }
 
     /// What is in the object streams that the scan found (7.5.7), and where.
@@ -2952,7 +3080,7 @@ impl CosDocument {
 }
 
 /// Every byte of a document, fetching them when it is a streamed one and
-/// saying so first.
+/// saying so first, or the range its source could not supply.
 ///
 /// The declaration is the point (ruling 10). A streamed open that quietly
 /// pulled the whole source would satisfy every functional test and destroy the
@@ -2960,16 +3088,16 @@ impl CosDocument {
 /// apart. Warned once: a second whole-file operation on the same document
 /// fetches nothing, so warning again would report an operation that did not
 /// happen.
-fn fetch_whole(backing: &Backing, sink: &mut WarningSink) -> Option<Arc<[u8]>> {
+fn fetch_whole(backing: &Backing, sink: &mut WarningSink) -> Result<Arc<[u8]>, SourceMiss> {
     let declare = backing.is_streamed() && !backing.whole_fetched();
     // The fetch is attempted before it is declared, because a declaration of
     // something that did not happen is worse than none: a host reading the
     // warnings would see a whole-file read it was never asked for.
-    let all = backing.materialise().ok()?;
+    let all = backing.materialise()?;
     if declare {
         sink.warn(0, WarningKind::WholeFileFetched);
     }
-    Some(all)
+    Ok(all)
 }
 
 /// What a linearized file (Annex F) promises about its own head.
@@ -3030,6 +3158,15 @@ enum HintState {
     Read(Arc<PageHints>),
 }
 
+/// Where Annex F's hint tables that would not describe their file were looked
+/// for, which what is said of them names.
+enum RefusedHints {
+    /// At the offset the parameters give.
+    At(u64),
+    /// In this hint stream.
+    Of(ObjRef),
+}
+
 /// Where Annex F's hint tables say each page's objects are (F.4.1, F.4.2).
 ///
 /// Byte ranges and nothing else. The tables name *where to look*; what is
@@ -3065,14 +3202,16 @@ struct PageHints {
 /// the same walker every other section goes through; and every object it
 /// names still passes `parse_at`'s `N G obj` check at load. A file whose head
 /// does not hold up falls back to the generic path with a typed warning
-/// rather than failing (rulings 1 and 2).
+/// rather than failing (rulings 1 and 2), and one whose head is not here
+/// without any, which `missed` notes.
 fn linearized_open(
     backing: &Backing,
     names: &DocNames,
     shift: u64,
     sink: &mut WarningSink,
+    missed: &Missed,
 ) -> Option<(XrefBuild, Linearized)> {
-    let view = backing.view();
+    let view = backing.view(missed);
     let len = backing.len();
     // The first object is read, and its keys looked up, against a table of
     // the probe's own. The document keeps nothing of it — only the numbers
@@ -3174,7 +3313,7 @@ fn linearized_open(
             // points at the main table at the end of the file, and following
             // it is the one thing that would put a tail read in a head-only
             // open.
-            let built = xref::build_head(backing.view(), section, names, &mut scratch);
+            let built = xref::build_head(backing.view(missed), section, names, &mut scratch);
             if built.sections > 0
                 && !built.table.is_empty()
                 && root_locatable(&built.table, &built.trailer)
@@ -3193,7 +3332,9 @@ fn linearized_open(
                 ));
             }
         }
-        sink.warn(0, WarningKind::LinearizedParametersUnusable);
+        if missed.get().is_none() {
+            sink.warn(0, WarningKind::LinearizedParametersUnusable);
+        }
         return None;
     }
 }

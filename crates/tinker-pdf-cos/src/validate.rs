@@ -853,8 +853,8 @@ fn repair_tier(kind: WarningKind) -> Tier {
 
 /// Whether a leniency the reader performed is a defect in the *file*.
 ///
-/// Two are not, and both say something about this build rather than about the
-/// document:
+/// Three are not, and say something about this build, or about how the file came
+/// to it, rather than about the document:
 ///
 /// - [`WarningKind::ImageCodecNotDecoded`] is 7.4.9 working. A JPEG stays a
 ///   JPEG until something wants pixels, and asking a DCT stream for bytes is
@@ -863,10 +863,14 @@ fn repair_tier(kind: WarningKind) -> Tier {
 ///   CMap and this build did not compile its table in. The file is right; the
 ///   binary is short. [`WarningKind::PredefinedCMapUnknown`] — no such CMap —
 ///   stays a defect, because that one is the document's.
+/// - [`WarningKind::WholeFileFetched`] is a streamed file asked for whole, which
+///   the validator itself does.
 fn is_a_defect(kind: WarningKind) -> bool {
     !matches!(
         kind,
-        WarningKind::ImageCodecNotDecoded | WarningKind::PredefinedCMapApproximate(_)
+        WarningKind::ImageCodecNotDecoded
+            | WarningKind::PredefinedCMapApproximate(_)
+            | WarningKind::WholeFileFetched
     )
 }
 

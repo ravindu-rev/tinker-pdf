@@ -6,6 +6,7 @@
 //! and parses with an empty sink is a file that obeyed 7.2 and 7.3.
 
 use core::fmt;
+use core::ops::Range;
 
 use crate::appearance::RichTextFault;
 use crate::font::ProgramKey;
@@ -819,6 +820,19 @@ pub struct WarningSink {
     dropped: u64,
     capped: bool,
     steps: ParseSteps,
+    /// The runs of `warnings` that are of something kept, apart and in order:
+    /// nobody reads it again, so nobody warns of it again, and they stand
+    /// whatever comes of the read they were met in.
+    settled: Vec<Range<usize>>,
+}
+
+/// Where a [`WarningSink`] stood, for what is said after it to be settled or
+/// taken back: by default, before anything was.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Mark {
+    at: usize,
+    dropped: u64,
+    capped: bool,
 }
 
 impl WarningSink {
@@ -889,7 +903,77 @@ impl WarningSink {
     /// Removes and returns the retained warnings. The cap state is unaffected:
     /// the cap bounds total production, not what any one caller drained.
     pub fn take(&mut self) -> Vec<Warning> {
+        self.settled.clear();
         core::mem::take(&mut self.warnings)
+    }
+
+    /// Where the sink stands now.
+    pub(crate) fn mark(&self) -> Mark {
+        Mark {
+            at: self.warnings.len(),
+            dropped: self.dropped,
+            capped: self.capped,
+        }
+    }
+
+    /// Settles what was said since `mark`: what it was said of is kept.
+    pub(crate) fn settle(&mut self, mark: Mark) {
+        let before = self.settled.partition_point(|run| run.start < mark.at);
+        self.settled.truncate(before);
+        if mark.at < self.warnings.len() {
+            self.settled.push(mark.at..self.warnings.len());
+        }
+    }
+
+    /// Takes back what was said since `mark` but for what is settled: what it was
+    /// said of is read again, and is warned of then.
+    pub(crate) fn take_back(&mut self, mark: Mark) {
+        let before = self.settled.partition_point(|run| run.start < mark.at);
+        let runs = self.settled.split_off(before);
+        let said = self.warnings.split_off(mark.at.min(self.warnings.len()));
+        for run in runs {
+            let from = self.warnings.len();
+            let run = run.start.saturating_sub(mark.at)..run.end.saturating_sub(mark.at);
+            self.warnings.extend(said.get(run).unwrap_or_default());
+            self.settled.push(from..self.warnings.len());
+        }
+        let stays = self.warnings.get(mark.at..).unwrap_or_default();
+        if !stays
+            .iter()
+            .any(|said| said.kind == WarningKind::WarningCapReached)
+        {
+            (self.capped, self.dropped) = (mark.capped, mark.dropped);
+        }
+    }
+
+    /// Everything `other` holds, what it has read included, settled here where it is
+    /// there.
+    pub(crate) fn append(&mut self, mut other: WarningSink) {
+        let at = self.warnings.len();
+        let runs = core::mem::take(&mut other.settled);
+        self.add_steps(other.steps);
+        self.extend(other.take());
+        let end = self.warnings.len();
+        for run in runs {
+            let run = at + run.start..end.min(at + run.end);
+            if run.start < run.end {
+                self.settled.push(run);
+            }
+        }
+    }
+
+    /// What is said of the read that this sink is of, and not of something that it
+    /// met and that is kept: the same whether another read had met that before.
+    pub(crate) fn unsettled(&self) -> impl Iterator<Item = &Warning> {
+        let mut runs = self.settled.iter().peekable();
+        self.warnings
+            .iter()
+            .enumerate()
+            .filter_map(move |(at, said)| {
+                while runs.next_if(|run| run.end <= at).is_some() {}
+                let is_settled = runs.peek().is_some_and(|run| run.start <= at);
+                (!is_settled).then_some(said)
+            })
     }
 
     /// Number of retained warnings.
@@ -974,6 +1058,86 @@ mod tests {
         sink.warn(1, WarningKind::MissingEndobj);
         assert_eq!(sink.warnings()[0].object, Some(r));
         assert_eq!(sink.warnings()[1].object, None);
+    }
+
+    /// Where what `sink` holds was said, and where what is not settled of it was.
+    fn said(sink: &WarningSink) -> (Vec<u64>, Vec<u64>) {
+        let all = sink.warnings().iter().map(|said| said.offset);
+        let unsettled = sink.unsettled().map(|said| said.offset);
+        (all.collect(), unsettled.collect())
+    }
+
+    /// A read that is given up takes back what it said and nothing that it met and
+    /// that is kept, however deep in it that was met.
+    #[test]
+    fn what_is_settled_stands_when_a_read_is_taken_back() {
+        let mut sink = WarningSink::new();
+        sink.warn(1, WarningKind::DoubledSign);
+        let read = sink.mark();
+        sink.warn(2, WarningKind::DoubledSign);
+        let met = sink.mark();
+        sink.warn(3, WarningKind::DoubledSign);
+        let within = sink.mark();
+        sink.warn(4, WarningKind::DoubledSign);
+        sink.settle(within);
+        assert_eq!(said(&sink), (vec![1, 2, 3, 4], vec![1, 2, 3]));
+        sink.settle(met);
+        sink.warn(5, WarningKind::DoubledSign);
+        let last = sink.mark();
+        sink.warn(6, WarningKind::DoubledSign);
+        assert_eq!(said(&sink), (vec![1, 2, 3, 4, 5, 6], vec![1, 2, 5, 6]));
+        sink.take_back(last);
+        assert_eq!(said(&sink), (vec![1, 2, 3, 4, 5], vec![1, 2, 5]));
+        sink.take_back(read);
+        assert_eq!(said(&sink), (vec![1, 3, 4], vec![1]));
+        sink.settle(Mark::default());
+        assert_eq!(said(&sink), (vec![1, 3, 4], vec![]));
+    }
+
+    /// What is taken back counts for nothing against the cap, and a cap that was met
+    /// in what stands is met.
+    #[test]
+    fn a_read_taken_back_gives_its_room_back() {
+        let mut sink = WarningSink::new();
+        let flood = |sink: &mut WarningSink| {
+            for _ in 0..limits::MAX_WARNINGS + 5 {
+                sink.warn(0, WarningKind::DoubledSign);
+            }
+        };
+        flood(&mut sink);
+        assert!(sink.is_capped() && sink.dropped() > 0);
+        sink.take_back(Mark::default());
+        assert_eq!((sink.len(), sink.dropped()), (0, 0));
+        assert!(!sink.is_capped());
+        sink.warn(1, WarningKind::DoubledSign);
+        let met = sink.mark();
+        flood(&mut sink);
+        sink.settle(met);
+        let dropped = sink.dropped();
+        sink.take_back(Mark::default());
+        assert_eq!(sink.len(), limits::MAX_WARNINGS - 1);
+        assert_eq!((sink.is_capped(), sink.dropped()), (true, dropped));
+    }
+
+    /// A sink added to another is settled there where it was, and brings what it has
+    /// read.
+    #[test]
+    fn a_sink_added_to_another_is_settled_as_it_was() {
+        let mut other = WarningSink::new();
+        other.lexed();
+        other.warn(2, WarningKind::DoubledSign);
+        let met = other.mark();
+        other.warn(3, WarningKind::DoubledSign);
+        other.settle(met);
+        other.warn(4, WarningKind::DoubledSign);
+        let mut sink = WarningSink::new();
+        sink.lexed();
+        sink.warn(1, WarningKind::DoubledSign);
+        sink.append(other);
+        assert_eq!(said(&sink), (vec![1, 2, 3, 4], vec![1, 2, 4]));
+        assert_eq!(sink.steps.tokens, 2);
+        sink.take_back(Mark::default());
+        assert_eq!(said(&sink), (vec![3], vec![]));
     }
 
     #[test]

@@ -28,7 +28,6 @@ use super::{
 };
 use crate::annotations::{AnnotationFlags, MAX_ANNOTATION_BYTES};
 use crate::annots::{blend_of, AppearanceDevice, Placement};
-use crate::cache::Fill;
 use crate::copies::{followed, value, Copies};
 use crate::fonts::Faces;
 use crate::measure::name_of;
@@ -515,19 +514,25 @@ impl OnPage {
 
     /// The checksums of the stream's data as they are in the file, and decoded:
     /// 13.6.6 does not say which of the two is meant.
-    fn digests(&self, sitting: &mut Sitting<'_>) -> &[Option<Digest>; 2] {
-        self.digests.get_or_init(|| {
-            let Some(stream) = self.stream else {
-                return [None; 2];
-            };
-            let (doc, work) = (sitting.doc, sitting.op.work().map(|work| &**work));
-            let of = |data: Vec<u8>| md5(&data);
-            *sitting.scenes.digests.entry(stream).or_insert_with(|| {
-                let stored = doc.stream_raw(stream).ok().map(of);
-                let decoded = doc.stream_decoded_counted(stream, work).ok();
-                [stored, decoded.map(of)]
-            })
-        })
+    fn digests(&self, sitting: &mut Sitting<'_>) -> [Option<Digest>; 2] {
+        if let Some(kept) = self.digests.get() {
+            return *kept;
+        }
+        let Some(stream) = self.stream else {
+            return [None; 2];
+        };
+        let (doc, work) = (sitting.doc, sitting.op.work().map(|work| &**work));
+        let of = |data: Vec<u8>| md5(&data);
+        let digests = *sitting.scenes.digests.entry(stream).or_insert_with(|| {
+            let stored = doc.stream_raw(stream).ok().map(of);
+            let decoded = doc.stream_decoded_counted(stream, work).ok();
+            [stored, decoded.map(of)]
+        });
+        if sitting.op.may_keep() {
+            // Another render that came to them first has the same.
+            let _ = self.digests.set(digests);
+        }
+        digests
     }
 
     /// The rectangle the annotation is drawn within, as an axis-aligned box in
@@ -601,7 +606,7 @@ impl OnPage {
             let (ready, _) = cache.artwork(key, op.work().map(|work| &**work), || {
                 let made = self.staged(&key, places.side, sitting);
                 let bytes = made.as_ref().map_or(0, |staged| staged.bytes());
-                Fill::Keep(made, bytes)
+                op.fill(made, bytes)
             });
             return ready.map(Some);
         }
@@ -617,7 +622,7 @@ impl OnPage {
         *kept = None;
         let made = self.staged(&key, places.side, sitting);
         let bytes = made.as_ref().map_or(0, |staged| staged.bytes());
-        if bytes <= scene::MAX_DECODED_BYTES / self.count {
+        if op.may_keep() && bytes <= scene::MAX_DECODED_BYTES / self.count {
             *kept = Some((key, made.clone()));
         }
         made.map(Some)

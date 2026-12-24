@@ -13,7 +13,7 @@ use tinker_pdf_cos::{
     ToUnicodeError,
 };
 
-use crate::glyph_match::{locked, OutlineMatching, Steps, MAX_MATCH_STEPS};
+use crate::glyph_match::{locked, Lookups, OutlineMatching, Steps, MAX_MATCH_STEPS};
 use crate::resources::{drawn_otherwise, read_font, Operation};
 use crate::{fonts, subset, Parallelism};
 
@@ -103,12 +103,13 @@ pub enum CorrectionOutcome {
 
 impl OutlineMatches {
     /// What the glyphs `doc` shows are among those `known` holds of it.
-    pub(crate) fn of(doc: &Arc<CosDocument>, known: &OutlineMatching) -> OutlineMatches {
+    pub(crate) fn of(doc: &Arc<CosDocument>, known: &Arc<OutlineMatching>) -> OutlineMatches {
         // What a locked document's fonts say would not hold of it once a
         // password is given.
         if locked(doc) {
             return OutlineMatches::default();
         }
+        let known = &Lookups::of(known, doc);
         let op = Operation::new(None).reporting_no_glyphs();
         let shown = subset::collect(doc, &op, Parallelism::Serial, true);
         let name = |bytes: &Vec<u8>| String::from_utf8_lossy(bytes).into_owned();

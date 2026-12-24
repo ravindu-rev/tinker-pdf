@@ -17,7 +17,7 @@ use tinker_pdf_content::{
 use tinker_pdf_cos::{
     decode_text_string, first_numbers_at, font as cos_font, limits, pages as cos_pages, Cached,
     CosDocument, CosError, Counting, DecodedStreams, Dict, Filled, Flights, MultipleMasterInstance,
-    Name, ObjRef, Object, ProgramKey, Rect, Resolve, WarningKind,
+    Name, ObjRef, Object, ProgramKey, ReadSince, Rect, Resolve, WarningKind,
 };
 use tinker_pdf_filters::{
     ccitt_decode, jbig2_decode, jpeg_decode_as, jpeg_decode_strips_sized, jpeg_decode_wide,
@@ -45,7 +45,7 @@ use crate::cache::{
 };
 use crate::content_filter::without;
 use crate::fonts::{self, Faces, FontProvider, FontRequest};
-use crate::glyph_match::{Answers, FaceOutlines, Lookups, OutlineMatching, Steps};
+use crate::glyph_match::{Answers, FaceOutlines, Lookups, Steps};
 use crate::matching::{self, GlyphMatch};
 use crate::optional::OptionalContent;
 use crate::stats::{self, Counter, Work};
@@ -1659,6 +1659,9 @@ pub(crate) struct Operation {
     /// renders in place of keeping it for the render alone. `None` keeps
     /// everything the render's own, as it always was.
     cache: Option<Arc<DocumentCache>>,
+    /// What the operation has read of its document, which what it makes may be
+    /// kept by ([`cache::may_keep`]).
+    read: Option<ReadSince>,
     /// Whether the operation is under the no-cache hint
     /// ([`Operation::uncached`]).
     uncached: bool,
@@ -1730,6 +1733,7 @@ impl Operation {
             magnification: 1.0,
             optional: Arc::default(),
             cache: None,
+            read: None,
             uncached: false,
             parallelism: Parallelism::Serial,
             quiet_glyphs: false,
@@ -1882,6 +1886,7 @@ impl Operation {
             magnification: 1.0,
             optional: Arc::default(),
             cache: None,
+            read: None,
             uncached: false,
             parallelism: Parallelism::Serial,
             quiet_glyphs: false,
@@ -1940,10 +1945,26 @@ impl Operation {
     }
 
     /// This operation, keeping what it computes in the document's cache
-    /// where the document has one.
-    pub(crate) fn with_cache(mut self, cache: Option<&Arc<DocumentCache>>) -> Operation {
+    /// where the document has one, as far as what is `read` from here on lets it.
+    pub(crate) fn with_cache(
+        mut self,
+        cache: Option<&Arc<DocumentCache>>,
+        read: Option<ReadSince>,
+    ) -> Operation {
         self.cache = cache.cloned();
+        self.read = read;
         self
+    }
+
+    /// Whether what the operation makes may be kept past it ([`cache::may_keep`]).
+    pub(crate) fn may_keep(&self) -> bool {
+        cache::may_keep(self.read.as_ref())
+    }
+
+    /// What the operation answers a fill of the document's cache with, for a
+    /// `value` whose payload is `bytes` ([`Fill::of`]).
+    pub(crate) fn fill<V>(&self, value: V, bytes: u64) -> Fill<V> {
+        Fill::of(self.read.as_ref(), value, bytes)
     }
 
     /// This operation under the no-cache hint where `uncached` is true
@@ -3983,9 +4004,9 @@ impl PageResources {
                     Ok(bytes) => {
                         let key = IccKey::srgb(bytes);
                         let held = key.held();
-                        Fill::Keep(Some(key), held)
+                        self.op.fill(Some(key), held)
                     }
-                    Err(_) => Fill::Keep(None, 0),
+                    Err(_) => self.op.fill(None, 0),
                 }
             });
             let Some(profile) = profile else {
@@ -4036,7 +4057,7 @@ impl PageResources {
             let bytes = u64::try_from(bytes)
                 .unwrap_or(u64::MAX)
                 .saturating_add(profile.held());
-            Fill::Keep(compiled, bytes)
+            self.op.fill(compiled, bytes)
         });
         self.count(if hit {
             Counter::IccTransformHits
@@ -5909,9 +5930,8 @@ impl FontSource for PageResources {
         if found.type3 || found.font.stated_text(code).is_some() {
             return None;
         }
-        let look_up = |among: &OutlineMatching, steps: &Steps| {
-            self.read_by_outline(&found, code, among, steps)
-        };
+        let look_up =
+            |among: &Lookups, steps: &Steps| self.read_by_outline(&found, code, among, steps);
         match found.object {
             Some(object) => lookups.of_object(object, code, look_up),
             None => lookups.of_direct(&found.read_by_outline, code, look_up),
@@ -6081,7 +6101,7 @@ impl FontSource for PageResources {
         let Some(key) = capture.key else {
             return;
         };
-        if capture.repaired {
+        if capture.repaired || !self.op.may_keep() {
             return;
         }
         let words = capture
@@ -7037,6 +7057,9 @@ impl GlyphSource for PageResources {
         let (Some(cache), Some(font)) = (self.op.cache(), self.mask_font(key.font_id)) else {
             return;
         };
+        if !self.op.may_keep() {
+            return;
+        }
         let kept = cache::MaskKey::of(key, font);
         let bytes = mask.coverage_bytes().saturating_add(kept.held());
         cache.offer_mask(
@@ -7219,7 +7242,7 @@ impl GlyphSource for PageResources {
             // had reported before it.
             let serving = self.serving(self.op.clone());
             let Some(drawn) = self.drawn_cell(&dict, reference, request, Some(&serving)) else {
-                return Fill::Keep(None, 0);
+                return self.op.fill(None, 0);
             };
             // A cancelled render's cell holds what it drew before it stopped,
             // which is not the cell its key names: it serves this fill alone.
@@ -7233,7 +7256,7 @@ impl GlyphSource for PageResources {
                 return Fill::Once(Some(cell));
             }
             let bytes = cell.bytes().saturating_add(key_bytes);
-            Fill::Keep(Some(cell), bytes)
+            self.op.fill(Some(cell), bytes)
         });
         let cell = kept?;
         cell.say_again(self);
@@ -7787,7 +7810,7 @@ impl PageResources {
             let (frame, _) = cache.frame(key, work, || {
                 let (entry, frame) = decode();
                 learnt.set(Some(entry));
-                Fill::Keep(frame, key_bytes)
+                self.op.fill(frame, key_bytes)
             });
             match frame {
                 Some(frame) => {
@@ -7812,7 +7835,7 @@ impl PageResources {
                 _ => decode().0,
             };
             let bytes = entry.bytes().saturating_add(key_bytes);
-            Fill::Keep(entry, bytes)
+            self.op.fill(entry, bytes)
         });
         self.count(if decoded.get() {
             Counter::ImageMisses

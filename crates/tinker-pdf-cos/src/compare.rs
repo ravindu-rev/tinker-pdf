@@ -35,6 +35,7 @@ use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::resolve::Resolve;
+use crate::source::Missed;
 use crate::warn::WarningSink;
 
 /// Where two values part, as [`CosDocument::difference`] finds it.
@@ -176,7 +177,7 @@ impl Stored for CosDocument {
 
     fn lies(&self, r: ObjRef) -> Option<Range<u64>> {
         let object = CosDocument::get(self, r).ok()?;
-        Some(self.stream_range(r, object.as_stream()?))
+        self.stream_range(r, object.as_stream()?, &Missed::new())
     }
 }
 

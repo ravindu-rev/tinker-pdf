@@ -168,7 +168,7 @@ pub mod xps;
 use std::sync::{Arc, Mutex};
 
 use tinker_pdf_content::{interpret, Matrix, TextDevice};
-use tinker_pdf_cos::{outline as cos_outline, pages as cos_pages, settings, Resolve};
+use tinker_pdf_cos::{outline as cos_outline, pages as cos_pages, settings, ReadSince, Resolve};
 
 /// The read surface's own projections (ruling 11), and the argument for them.
 ///
@@ -3888,17 +3888,23 @@ impl Document {
     /// Every page, in document order.
     #[must_use]
     pub fn pages(&self) -> Vec<Page> {
-        cos_pages::collect(&self.inner)
-            .into_iter()
-            .map(|inner| Page {
-                doc: self.inner.clone(),
-                inner,
-                fonts: self.fonts.clone(),
-                outlines: Arc::clone(&self.outlines),
-                cache: self.cache.clone(),
-                proofs: Arc::default(),
-            })
-            .collect()
+        let read = self.inner.misses().from_now();
+        let pages = cos_pages::collect(&self.inner).into_iter();
+        let is_whole = read.is_whole();
+        pages.map(|inner| self.page_of(inner, is_whole)).collect()
+    }
+
+    /// The page that `inner` is, read whole or without some of its bytes.
+    fn page_of(&self, inner: cos_pages::Page, is_whole: bool) -> Page {
+        Page {
+            doc: Arc::clone(&self.inner),
+            inner,
+            is_whole,
+            fonts: self.fonts.clone(),
+            outlines: Arc::clone(&self.outlines),
+            cache: self.cache.clone(),
+            proofs: Arc::default(),
+        }
     }
 
     /// One page by zero-based index.
@@ -3931,15 +3937,9 @@ impl Document {
         // page: on a streamed document opened through Annex F's head-only
         // path, the rest of the page tree is the rest of the file, and asking
         // for page one would spend all of it.
+        let read = self.inner.misses().from_now();
         let inner = cos_pages::at_counted(&self.inner, index, work)?;
-        Some(Page {
-            doc: Arc::clone(&self.inner),
-            inner,
-            fonts: self.fonts.clone(),
-            outlines: Arc::clone(&self.outlines),
-            cache: self.cache.clone(),
-            proofs: Arc::default(),
-        })
+        Some(self.page_of(inner, read.is_whole()))
     }
 
     /// The document's logical structure tree (14.7.2).
@@ -4870,6 +4870,9 @@ fn through_destination(
 pub struct Page {
     doc: Arc<CosDocument>,
     inner: cos_pages::Page,
+    /// Whether all of what it was read from was here, for a streamed document:
+    /// what is made of a page that is short of something is that page's alone.
+    is_whole: bool,
     fonts: Option<Arc<fonts::Faces>>,
     /// The document's: what the page's glyphs are looked up among by their
     /// outlines, where a text extraction reads them so.
@@ -4884,6 +4887,12 @@ pub struct Page {
 }
 
 impl Page {
+    /// What is read of the page's document from here on, where what is made of
+    /// it may be kept past the call that reads it ([`cache::may_keep`]).
+    fn read_from_now(&self) -> Option<ReadSince> {
+        self.is_whole.then(|| self.doc.misses().from_now())
+    }
+
     /// Zero-based position in the document.
     #[must_use]
     pub fn index(&self) -> u32 {
@@ -5245,7 +5254,7 @@ impl Page {
         resources::Operation::rendering(work, usage)
             .with_layers(layers.clone())
             .at_magnification(magnification)
-            .with_cache(self.cache.as_ref())
+            .with_cache(self.cache.as_ref(), self.read_from_now())
     }
 
     /// The configuration `options` names where the document has no such

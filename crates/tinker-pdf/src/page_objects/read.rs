@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use tinker_pdf_content::objects::{
     self as drawn, ClipSource, ColourSetBy, ObjectDevice, Objects, SetOperator, StreamObjects,
@@ -68,8 +68,8 @@ pub(super) struct Shared {
     /// asks.
     pub(super) uses: Uses,
     /// What the structure tree claims of the pages, read when one is first asked
-    /// for its paragraphs.
-    claims: OnceLock<Claims>,
+    /// for its paragraphs, once a reading had all of its bytes.
+    claims: Mutex<Option<Arc<Claims>>>,
 }
 
 impl Shared {
@@ -79,9 +79,18 @@ impl Shared {
     }
 
     /// What the document's structure tree claims of its pages.
-    pub(super) fn claims(&self) -> &Claims {
-        let read = || Claims::of(structure::bind_counted(&self.view, self.work()));
-        self.claims.get_or_init(read)
+    fn claims(&self) -> Arc<Claims> {
+        let mut kept = self.claims.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(claims) = &*kept {
+            return Arc::clone(claims);
+        }
+        let read = self.view.misses().from_now();
+        let claims = Claims::of(structure::bind_counted(&self.view, self.work()));
+        let claims = Arc::new(claims);
+        if read.is_whole() {
+            *kept = Some(Arc::clone(&claims));
+        }
+        claims
     }
 
     /// Whether the elements that claim `sequences`, which `page` shows, may say something
@@ -143,12 +152,19 @@ pub(super) struct Source {
     pub(super) content: cos_pages::Contents,
     /// The interpreter's own objects, whose spans are of that content.
     pub(super) read: Objects,
+    /// What the structure tree claims of the pages, as this one was told it.
+    claims: OnceLock<Arc<Claims>>,
     /// Its paragraphs, found when they are first asked for, and what each was read
     /// from.
     paragraphs: OnceLock<(Vec<Paragraph>, Vec<Found>)>,
 }
 
 impl Source {
+    /// What the document's structure tree claims of its pages.
+    pub(super) fn claims(&self) -> &Claims {
+        self.claims.get_or_init(|| self.shared.claims())
+    }
+
     /// What the form at `path` draws, or for no place at all the page's own
     /// content; `None` where there is no form, or one that was passed over.
     pub(super) fn drawn_by(&self, path: &[usize]) -> Option<&StreamObjects> {
@@ -222,7 +238,7 @@ impl Reader {
                 revision: editor.revision(),
                 work: editor.work().cloned(),
                 uses: Uses::default(),
-                claims: OnceLock::new(),
+                claims: Mutex::default(),
             }),
         })
     }
@@ -236,7 +252,7 @@ impl Reader {
                 revision: 0,
                 work: None,
                 uses: Uses::default(),
-                claims: OnceLock::new(),
+                claims: Mutex::default(),
             }),
         }
     }
@@ -337,6 +353,7 @@ impl Reader {
                 page,
                 content,
                 read,
+                claims: OnceLock::new(),
                 paragraphs: OnceLock::new(),
             }),
         }

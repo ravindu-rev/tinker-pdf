@@ -65,7 +65,8 @@ use std::sync::{Arc, Condvar, MutexGuard, PoisonError};
 use std::thread::{self, ThreadId};
 
 use tinker_pdf_cos::{
-    fill_open, limits, Accountant, Counter, Dict, Entries, Ledger, ObjRef, Object, OpenFill, Work,
+    fill_open, limits, Accountant, Counter, Dict, Entries, Ledger, ObjRef, Object, OpenFill,
+    ReadSince, Work,
 };
 
 use tinker_pdf_color::icc::{Conversion, Proof, ProofDisplay, ProofError, Transforms};
@@ -132,12 +133,35 @@ pub(crate) const ENTRY_BYTES: u64 = tinker_pdf_cos::accountant::ENTRY_BYTES;
 /// What a fill answered.
 pub(crate) enum Fill<V> {
     /// A value to keep, its payload `bytes` charged beside [`ENTRY_BYTES`]:
-    /// every later request for the key is handed it, while it fits.
+    /// every later request for the key is handed it, while it fits. Made by
+    /// [`Fill::of`], since it is not every value that may be kept.
     Keep(V, u64),
     /// A value for this request alone: nothing is kept, and the next request
     /// for the key computes it again — a cell a cancelled render drew, which
-    /// is not the cell its key names.
+    /// is not the cell its key names, or what was made of a streamed document
+    /// some of whose bytes had not arrived.
     Once(V),
+}
+
+impl<V> Fill<V> {
+    /// `value`, its payload `bytes`, made of what was `read`: kept where
+    /// [`may_keep`] says so.
+    pub(crate) fn of(read: Option<&ReadSince>, value: V, bytes: u64) -> Fill<V> {
+        if may_keep(read) {
+            Fill::Keep(value, bytes)
+        } else {
+            Fill::Once(value)
+        }
+    }
+}
+
+/// Whether what is made of what was `read` of a document may serve another than
+/// who read it: only where all of it was here. What had not arrived read as
+/// nothing, and does not once the host has fetched it
+/// (`docs/design/streaming-open.md`, *The store*). `None` for what was read of a
+/// page that was itself read so.
+pub(crate) fn may_keep(read: Option<&ReadSince>) -> bool {
+    read.is_some_and(ReadSince::is_whole)
 }
 
 /// A document's cache. See the module documentation.

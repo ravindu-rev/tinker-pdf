@@ -33,11 +33,12 @@
 //! it is the most hostile conforming source that can be written, and the
 //! determinism suite runs over it.
 
+use core::cell::OnceCell;
 use core::fmt;
 use core::ops::Range;
 use core::time::Duration;
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use crate::store::{LockExt, MutexExt};
@@ -74,6 +75,70 @@ impl fmt::Display for SourceMiss {
 }
 
 impl std::error::Error for SourceMiss {}
+
+/// The first range that one read wanted and did not get, noted by every
+/// window that is asked for on its behalf ([`Backing::view`]).
+///
+/// A read that has it set read less than there is, so that nothing it found
+/// may be kept: the bytes are only not here yet.
+pub(crate) type Missed = OnceCell<SourceMiss>;
+
+/// How many ranges a document's source has not supplied so far, on every
+/// thread, counted where they are asked for.
+///
+/// For whoever keeps something made of a document past the call that made it:
+/// where the count has moved since the first read for it, some of what was
+/// read may have been null for want of its bytes, and what was made of it is
+/// that call's answer and no other's. It is the same handle however often it is
+/// copied, and stays at zero for a document whose bytes are all in hand.
+///
+/// **Plumbing, not the surface**: those that keep something are this crate and
+/// the facade.
+#[doc(hidden)]
+#[derive(Clone, Debug, Default)]
+pub struct Misses(Option<Arc<AtomicU64>>);
+
+impl Misses {
+    /// The count now, to be held against a later one.
+    #[must_use]
+    pub fn so_far(&self) -> u64 {
+        let count = self.0.as_ref();
+        count.map_or(0, |count| count.load(Ordering::Relaxed))
+    }
+
+    /// What is read of the document from here on.
+    #[must_use]
+    pub fn from_now(&self) -> ReadSince {
+        ReadSince {
+            misses: self.clone(),
+            before: self.so_far(),
+        }
+    }
+
+    /// One more range that did not come.
+    fn count(&self, _: &SourceMiss) {
+        if let Some(count) = &self.0 {
+            count.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
+/// What has been read of a document since [`Misses::from_now`]: what a reader
+/// asks before it keeps or warns of what it found.
+#[doc(hidden)]
+#[derive(Clone, Debug, Default)]
+pub struct ReadSince {
+    misses: Misses,
+    before: u64,
+}
+
+impl ReadSince {
+    /// Whether every range asked for since then, on whatever thread, has come.
+    #[must_use]
+    pub fn is_whole(&self) -> bool {
+        self.misses.so_far() == self.before
+    }
+}
 
 /// A document's bytes, as ranges a host can answer.
 ///
@@ -513,6 +578,8 @@ pub(crate) struct ChunkCache {
     whole: OnceLock<Arc<[u8]>>,
     /// Whether that has happened, readable without materialising it.
     fetched_whole: AtomicBool,
+    /// The ranges the source has not supplied.
+    misses: Misses,
 }
 
 impl Backing {
@@ -530,6 +597,7 @@ impl Backing {
             chunks: RwLock::new(BTreeMap::new()),
             whole: OnceLock::new(),
             fetched_whole: AtomicBool::new(false),
+            misses: Misses(Some(Arc::default())),
         })
     }
 
@@ -608,6 +676,14 @@ impl Backing {
         }
     }
 
+    /// The count of the ranges that did not come, of which bytes in hand have none.
+    pub(crate) fn misses(&self) -> Misses {
+        match self {
+            Backing::Whole(_) | Backing::Segments(_) => Misses::default(),
+            Backing::Chunked(cache) => cache.misses.clone(),
+        }
+    }
+
     /// The bytes of `range`, clamped to the document.
     pub(crate) fn window(&self, range: Range<u64>) -> Result<Arc<[u8]>, SourceMiss> {
         match self {
@@ -648,7 +724,8 @@ impl Backing {
                 let start = range.start.min(cache.len);
                 let end = range.end.min(cache.len).max(start);
                 let mut bytes = Vec::new();
-                cache.gather(start, end, &mut bytes)?;
+                let read = cache.gather(start, end, &mut bytes);
+                read.inspect_err(|miss| cache.misses.count(miss))?;
                 Ok(bytes)
             }
             Backing::Segments(segments) => {
@@ -699,15 +776,16 @@ impl Backing {
         }
     }
 
-    /// This backing as bytes a windowed reader can walk.
+    /// This backing as bytes a windowed reader can walk, which notes in
+    /// `missed` the first window that it does not get.
     ///
     /// The whole-buffer arm borrows rather than copies, which is what keeps a
     /// document opened from bytes at exactly the cost it always had; the
     /// segmented arm borrows each segment the same way.
-    pub(crate) fn view(&self) -> Bytes<'_> {
+    pub(crate) fn view<'a>(&'a self, missed: &'a Missed) -> Bytes<'a> {
         match self {
             Backing::Whole(bytes) => Bytes::Whole(bytes),
-            Backing::Chunked(_) => Bytes::Streamed(self),
+            Backing::Chunked(_) => Bytes::Streamed(self, missed),
             Backing::Segments(segments) => Bytes::Segmented(segments),
         }
     }
@@ -880,7 +958,8 @@ impl ChunkCache {
             while slots.next_if(Option::is_none).is_some() {
                 past += 1;
             }
-            chunks.extend(self.run(index, past)?);
+            let run = self.run(index, past);
+            chunks.extend(run.inspect_err(|miss| self.misses.count(miss))?);
             index = past;
         }
         let mut out = Vec::with_capacity((end - start) as usize);
@@ -899,7 +978,8 @@ impl ChunkCache {
         if let Some(whole) = self.whole.get() {
             return Ok(Arc::clone(whole));
         }
-        let all = self.read_whole()?;
+        let read = self.read_whole();
+        let all = read.inspect_err(|miss| self.misses.count(miss))?;
         // The bytes are set before the flag, so a reader that sees the flag
         // finds them. Another thread's whole, set first, is kept.
         let _ = self.whole.set(Arc::clone(&all));
@@ -933,8 +1013,9 @@ impl ChunkCache {
 pub(crate) enum Bytes<'a> {
     /// Every byte, in hand.
     Whole(&'a [u8]),
-    /// A chunk cache, which pays for what the walk asks for.
-    Streamed(&'a Backing),
+    /// A chunk cache, which pays for what the walk asks for, and where the
+    /// first window it does not have is noted.
+    Streamed(&'a Backing, &'a Missed),
     /// Every byte, in hand as segments: a window inside one is that segment,
     /// borrowed whole as the whole-buffer arm borrows the buffer, and one
     /// across a seam is gathered.
@@ -981,13 +1062,13 @@ impl Bytes<'_> {
     pub(crate) fn len(&self) -> u64 {
         match self {
             Bytes::Whole(buf) => buf.len() as u64,
-            Bytes::Streamed(backing) => backing.len(),
+            Bytes::Streamed(backing, _) => backing.len(),
             Bytes::Segmented(segments) => segments.len,
         }
     }
 
     /// A window of at least `want` bytes from `at`, or `None` when the bytes
-    /// are not available.
+    /// are not available, which the walk's owner then has noted.
     ///
     /// The whole-buffer arm ignores `want` and hands back everything, which is
     /// what keeps that path free of any new cost or any new behaviour. The
@@ -1002,13 +1083,19 @@ impl Bytes<'_> {
                 base: 0,
                 held: Held::Borrowed(buf),
             }),
-            Bytes::Streamed(backing) => {
+            Bytes::Streamed(backing, missed) => {
                 let end = at.saturating_add(want).min(backing.len());
-                let bytes = backing.window(at..end).ok()?;
-                Some(Window {
-                    base: at,
-                    held: Held::Owned(bytes),
-                })
+                match backing.window(at..end) {
+                    Ok(bytes) => Some(Window {
+                        base: at,
+                        held: Held::Owned(bytes),
+                    }),
+                    Err(miss) => {
+                        // The first one stays: it is what the read waits for.
+                        let _ = missed.set(miss);
+                        None
+                    }
+                }
             }
             Bytes::Segmented(segments) => {
                 let Some((start, part)) = segments.holding(at) else {
@@ -1517,7 +1604,8 @@ mod tests {
                         whole.read_transient(range.clone()).ok(),
                         "the transient read {range:?} over {cut:?}"
                     );
-                    let view = segmented.view();
+                    let missed = Missed::new();
+                    let view = segmented.view(&missed);
                     let window = view.window(start, width).expect("every byte is in hand");
                     match window.local(start) {
                         Some(local) => {
@@ -1557,7 +1645,7 @@ mod tests {
         assert_eq!(none.window(0..10).ok().as_deref(), Some(&[][..]));
         assert_eq!(none.whole(), &[][..]);
         assert!(none
-            .view()
+            .view(&Missed::new())
             .window(0, 4)
             .is_some_and(|w| w.bytes().is_empty()));
     }

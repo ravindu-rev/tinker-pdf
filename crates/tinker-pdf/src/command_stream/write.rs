@@ -527,13 +527,13 @@ fn write_cell(
     writer.finish(None).0
 }
 
-/// The page `list` is of, as a render reads it.
-fn page_record(list: &DisplayList) -> PageRecord {
+/// The page `list` is of, as a render reads it with `resources`.
+fn page_record(list: &DisplayList, resources: &PageResources) -> PageRecord {
     let page = list.page();
     PageRecord {
         crop: page.crop_box(),
         rotation: page.rotation(),
-        group: list.resources().page_group_space(&page.inner),
+        group: resources.page_group_space(&page.inner),
         usage: list.usage(),
         index: page.index(),
         unit: page.user_unit(),
@@ -546,8 +546,10 @@ fn page_record(list: &DisplayList) -> PageRecord {
 /// is not retained interprets the page into the writer as a render
 /// interprets it.
 pub(crate) fn write_list(list: &DisplayList) -> (Vec<u8>, Tables) {
-    let page = page_record(list);
+    let shown = list.page();
+    let resources = list.resources_anew();
     if list.is_retained() {
+        let page = page_record(list, list.resources());
         let mut writer = Writer::new(Held::Borrowed(list.resources()), list.usage(), 0);
         for event in list.content() {
             writer.event(event);
@@ -561,13 +563,6 @@ pub(crate) fn write_list(list: &DisplayList) -> (Vec<u8>, Tables) {
         // A stream is the drawing of its page at magnification 1: an
         // appearance `/NoRotate` moves in a render at 1 is interpreted into the
         // writer where that puts it.
-        let shown = list.page();
-        let placed = PageResources::new_in(
-            &shown.doc,
-            &shown.inner,
-            shown.fonts.as_ref(),
-            shown.operation(None, list.usage(), list.layers(), list.magnification()),
-        );
         for annotation in list.annotation_layers() {
             let Some(kept) = annotation.plain() else {
                 continue;
@@ -582,14 +577,14 @@ pub(crate) fn write_list(list: &DisplayList) -> (Vec<u8>, Tables) {
                     writer.end_annotation();
                 }
                 Some(appearance) => {
-                    let mut device = Interpreting::new(&mut writer, &placed);
+                    let mut device = Interpreting::new(&mut writer, &resources);
                     device.annotation(annotation.index, annotation.widget);
                     annots::draw_prepared(
                         &shown.doc,
                         appearance,
                         shown.fonts.as_ref(),
                         &mut device,
-                        placed.operation(),
+                        resources.operation(),
                         list.placement(1.0),
                     );
                     device.close();
@@ -598,14 +593,8 @@ pub(crate) fn write_list(list: &DisplayList) -> (Vec<u8>, Tables) {
         }
         return writer.finish(Some(page));
     }
-    let shown = list.page();
+    let page = page_record(list, &resources);
     let content = cos_pages::content_bytes(&shown.doc, &shown.inner);
-    let resources = PageResources::new_in(
-        &shown.doc,
-        &shown.inner,
-        shown.fonts.as_ref(),
-        shown.operation(None, list.usage(), list.layers(), list.magnification()),
-    );
     let mut writer = Writer::new(Held::Borrowed(&resources), list.usage(), 0);
     {
         let mut device = Interpreting::new(&mut writer, &resources);

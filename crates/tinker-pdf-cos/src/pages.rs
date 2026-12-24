@@ -610,7 +610,7 @@ fn indexed(doc: &CosDocument) -> Option<Arc<PageIndex>> {
 /// nowhere and warned about not at all, so the next call walks again once the
 /// host has supplied the bytes.
 fn build(doc: &CosDocument, work: Option<&Work>) -> Arc<PageIndex> {
-    let misses = doc.misses();
+    let read = doc.misses().from_now();
     let pages = collect_walked(doc, limits::MAX_PAGES, work);
     let claimed = doc
         .catalog()
@@ -618,7 +618,7 @@ fn build(doc: &CosDocument, work: Option<&Work>) -> Arc<PageIndex> {
         .and_then(|tree| doc.get(tree).ok())
         .and_then(|node| integer_at(doc, node.as_dict()?, Name::COUNT));
     let index = Arc::new(PageIndex::new(pages));
-    if doc.misses() != misses {
+    if !read.is_whole() {
         return index;
     }
     if claimed.is_some_and(|claimed| u64::try_from(claimed).ok() != Some(index.pages.len() as u64))
@@ -744,8 +744,11 @@ fn tally_entries(work: Option<&Work>, n: usize) {
     }
 }
 
-/// [`collect_upto_counted`]'s walk, which the index is built by.
+/// [`collect_upto_counted`]'s walk, which the index is built by. One that
+/// missed some of the tree says nothing of it: the next one meets what this one
+/// met.
 fn collect_walked(doc: &CosDocument, limit: usize, work: Option<&Work>) -> Vec<Page> {
+    let read = doc.misses().from_now();
     let mut pages = Vec::new();
     let mut walked = Walked::default();
     if limit == 0 {
@@ -771,8 +774,13 @@ fn collect_walked(doc: &CosDocument, limit: usize, work: Option<&Work>) -> Vec<P
         &mut pages,
         work,
     );
-    if walked.is_cut() {
-        doc.warn(WarningKind::PageTreeTruncated);
+    if read.is_whole() {
+        for node in walked.rounds() {
+            doc.warn_object(*node, WarningKind::PageTreeCycle);
+        }
+        if walked.is_cut() {
+            doc.warn(WarningKind::PageTreeTruncated);
+        }
     }
     pages
 }
@@ -800,9 +808,6 @@ fn walk(
     if !walked.enter(node) {
         // 7.7.3.2: the tree is a tree. A node under itself is a cycle, and
         // following it duplicates pages forever.
-        if walked.is_first_round(node) {
-            doc.warn_object(node, WarningKind::PageTreeCycle);
-        }
         return;
     }
 
@@ -1015,10 +1020,13 @@ fn linearized_first_page(doc: &CosDocument, work: Option<&Work>) -> Option<Page>
 /// leaf with its own `/MediaBox` and `/Resources`; anything else declines with
 /// a typed warning naming what was found, and the tree walk runs. Hints
 /// accelerate and never decide (`docs/design/streaming-open.md`).
+///
+/// A page that is not there for want of its bytes is no fault of the tables'.
 fn hinted_page(doc: &CosDocument, index: u32, work: Option<&Work>) -> Option<Page> {
     let reference = doc.hinted_page_object(index)?;
+    let read = doc.misses().from_now();
     let page = page_alone(doc, reference, index, work);
-    if page.is_none() {
+    if page.is_none() && read.is_whole() {
         doc.warn_object(reference, WarningKind::LinearizedPageHintRejected);
     }
     page
@@ -1057,11 +1065,15 @@ pub fn at_counted(doc: &CosDocument, index: u32, work: Option<&Work>) -> Option<
     if let Some(built) = indexed(doc) {
         return copied(&built, index, work);
     }
+    let read = doc.misses().from_now();
     match descend(doc, index, work) {
         Descent::Found(page) => return Some(page),
         Descent::Absent => return None,
-        Descent::Lied(node) => doc.warn_object(node, WarningKind::PageCountMismatch),
-        Descent::Past => {}
+        // A kid whose bytes are not here counts none.
+        Descent::Lied(node) if read.is_whole() => {
+            doc.warn_object(node, WarningKind::PageCountMismatch);
+        }
+        Descent::Lied(_) | Descent::Past => {}
     }
     let wanted = (index as usize).checked_add(1)?;
     collect_upto_counted(doc, wanted, work)

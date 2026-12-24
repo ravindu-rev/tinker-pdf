@@ -18,8 +18,10 @@ use crate::object::ObjRef;
 pub(crate) struct Walked {
     /// The nodes on the way down to the one it stands at.
     way: HashSet<u32>,
-    /// The nodes it came back to from under themselves.
+    /// The nodes it came back to from under themselves, each once.
     round: HashSet<u32>,
+    /// Those, in the order it met them in.
+    rounds: Vec<ObjRef>,
     /// The lists of kids it has followed.
     followed: HashSet<u32>,
     /// How many kids it has followed of lists it had followed.
@@ -32,7 +34,11 @@ impl Walked {
     /// Steps down to `node`: `false` for one already on the way, which would
     /// be followed for ever.
     pub(crate) fn enter(&mut self, node: ObjRef) -> bool {
-        self.way.insert(node.num)
+        let is_new = self.way.insert(node.num);
+        if !is_new && self.round.insert(node.num) {
+            self.rounds.push(node);
+        }
+        is_new
     }
 
     /// Steps back up from `node`.
@@ -40,10 +46,10 @@ impl Walked {
         self.way.remove(&node.num);
     }
 
-    /// Whether `node`, which it did not enter, is one it comes back to for the
-    /// first time: what there is to tell of a node is told once.
-    pub(crate) fn is_first_round(&mut self, node: ObjRef) -> bool {
-        self.round.insert(node.num)
+    /// The nodes it did not enter, for it stood under them: each once, which is
+    /// how often there is something to tell of it.
+    pub(crate) fn rounds(&self) -> &[ObjRef] {
+        &self.rounds
     }
 
     /// Whether the walk goes on to the `count` kids of `list`, the object they
@@ -89,9 +95,9 @@ mod tests {
     fn a_way_that_comes_round_ends() {
         let mut walked = Walked::default();
         assert!(walked.enter(at(2)) && walked.enter(at(3)));
-        for first in [true, false] {
+        for _ in 0..2 {
             assert!(!walked.enter(at(2)));
-            assert_eq!(walked.is_first_round(at(2)), first);
+            assert_eq!(walked.rounds(), [at(2)]);
         }
         walked.leave(at(3));
         assert!(walked.enter(at(3)));

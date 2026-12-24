@@ -31,7 +31,7 @@ use crate::lexer::{is_regular, is_whitespace};
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::parse::parse_indirect_at;
-use crate::source::SourceMiss;
+use crate::source::{Missed, SourceMiss};
 use crate::streams::resolve_extent_in;
 use crate::warn::{ParseSteps, Warning, WarningKind, WarningSink};
 use crate::xref::XrefEntry;
@@ -569,7 +569,7 @@ impl CosDocument {
             let at = self.ref_of(num);
             let object = self.get(at);
             if let Some(stream) = object.as_deref().ok().and_then(Object::as_stream) {
-                self.stream_range(at, stream);
+                self.stream_range(at, stream, &Missed::new());
             }
         }
     }

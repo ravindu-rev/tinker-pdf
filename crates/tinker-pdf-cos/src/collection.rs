@@ -22,6 +22,7 @@ use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::outline::{attachments_specified, Attachment};
 use crate::resolve::Resolve;
+use crate::source::ReadSince;
 use crate::text_string::{decode_text_string, parse_date, Date};
 use crate::warn::WarningKind;
 
@@ -425,6 +426,8 @@ pub(crate) struct Reading<'a, R: ?Sized> {
     doc: &'a R,
     /// How much of that is left.
     left: Cell<usize>,
+    /// Whether all of what was read was here.
+    read: ReadSince,
 }
 
 impl<'a, R: Resolve + ?Sized> Reading<'a, R> {
@@ -432,6 +435,7 @@ impl<'a, R: Resolve + ?Sized> Reading<'a, R> {
         Reading {
             doc,
             left: Cell::new(MOST_READ),
+            read: doc.document().misses().from_now(),
         }
     }
 
@@ -446,10 +450,13 @@ impl<'a, R: Resolve + ?Sized> Reading<'a, R> {
         left.map(|_| ())
     }
 
-    /// Says that some of the document's portfolio could not be read, once.
+    /// Says that some of the document's portfolio could not be read, once, where
+    /// it is not that its bytes have not arrived.
     fn broken(&self) {
-        let doc = self.doc.document();
-        doc.warn_once(None, WarningKind::PortfolioBroken);
+        if self.read.is_whole() {
+            let doc = self.doc.document();
+            doc.warn_once(None, WarningKind::PortfolioBroken);
+        }
     }
 
     fn value(&self, dict: &Dict, key: &[u8]) -> std::sync::Arc<Object> {

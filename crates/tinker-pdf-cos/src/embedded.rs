@@ -212,10 +212,16 @@ pub fn embedded_file_data<R: Resolve + ?Sized>(
     doc: &R,
     stream: ObjRef,
 ) -> Result<EmbeddedFileData, CosError> {
+    let read = doc.document().misses().from_now();
     let data = doc.stream_decoded(stream)?;
     let info = embedded_file_info(doc, stream).unwrap_or_default();
     let checksum = info.check(&data);
-    let warn = |kind| doc.document().warn_once(Some(stream), kind);
+    let warn = |kind| {
+        // Bytes that have not arrived are no other than those the checksum is of.
+        if read.is_whole() {
+            doc.document().warn_once(Some(stream), kind);
+        }
+    };
     if checksum == FileChecksum::Differs {
         warn(WarningKind::EmbeddedFileChecksum);
     }

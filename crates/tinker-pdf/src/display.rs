@@ -120,12 +120,13 @@ use tinker_pdf_content::{
     interpret, replay, Device, Event, Glyph, GraphicsState, Group, ImageRef, MarkedProps,
     MaskGroup, Matrix, PathSegment,
 };
-use tinker_pdf_cos::pages as cos_pages;
+use tinker_pdf_cos::{pages as cos_pages, ReadSince};
 use tinker_pdf_pool::{on_worker, Executor, MAX_THREADS};
 use tinker_pdf_raster::image::{image_bounds_in, Transform};
 use tinker_pdf_render::{DisplayRecorder, PixelFrame, Renderer};
 
 use crate::annots::{self, AppearanceDevice, Kinds, Placement, Recorded};
+use crate::cache::may_keep;
 use crate::optional::OptionalContent;
 use crate::resources::PageResources;
 use crate::stats::Counter;
@@ -158,8 +159,12 @@ pub struct DisplayList {
     /// replay does not do again.
     interpreted_repairs: Vec<(String, String)>,
     /// Whether the calls are kept: false when recording them passed
-    /// `MAX_DISPLAY_LIST_BYTES`, and every render is then a direct one.
+    /// `MAX_DISPLAY_LIST_BYTES`.
     retained: bool,
+    /// What has been read of the document since the recording began. The calls
+    /// and what is kept of the resources they draw with serve only while all of
+    /// it was here ([`may_keep`]).
+    read: Option<ReadSince>,
     /// The usage the list was recorded for, whose optional-content states
     /// the recorded calls carry; a render naming another draws the direct
     /// way.
@@ -287,6 +292,7 @@ impl Page {
         proof: Option<&SoftProof>,
         uncached: bool,
     ) -> DisplayList {
+        let read = self.read_from_now();
         let content = cos_pages::content_bytes(&self.doc, &self.inner);
         // The recording is an operation of its own, binding the usage's
         // states and keeping what it computes in the document's cache where
@@ -334,6 +340,7 @@ impl Page {
                 interpreted_missing: Vec::new(),
                 interpreted_repairs: Vec::new(),
                 retained: false,
+                read,
                 usage,
                 budget_spent,
                 layers: layers.clone(),
@@ -353,6 +360,7 @@ impl Page {
             interpreted_missing,
             interpreted_repairs,
             retained: true,
+            read,
             usage,
             budget_spent,
             layers: layers.clone(),
@@ -404,6 +412,7 @@ pub(crate) fn not_retained(page: &Page) -> DisplayList {
         interpreted_missing: Vec::new(),
         interpreted_repairs: Vec::new(),
         retained: false,
+        read: page.read_from_now(),
         usage: None,
         budget_spent: false,
         layers,
@@ -451,7 +460,7 @@ impl DisplayList {
     pub fn vector_data(&self, options: &VectorOptions) -> VectorPage {
         let page = self.page();
         let mut device = VectorDevice::new(options);
-        if self.retained {
+        if self.is_retained() {
             replay(&self.content, &mut device);
             if options.annotations {
                 // Resources of this read's own over the list's caches, for an
@@ -468,13 +477,7 @@ impl DisplayList {
                 }
             }
         } else {
-            let resources = PageResources::new_in(
-                &page.doc,
-                &page.inner,
-                page.fonts.as_ref(),
-                page.operation(None, self.usage, &self.layers, self.magnification)
-                    .proofing(self.proof.as_ref()),
-            );
+            let resources = self.resources_anew();
             let content = cos_pages::content_bytes(&page.doc, &page.inner);
             interpret(&content, Matrix::IDENTITY, &mut device, &resources);
             if options.annotations {
@@ -547,7 +550,7 @@ impl DisplayList {
             Some(handing) => handing.on(op),
             None => op,
         };
-        if !self.retained || options.usage != self.usage {
+        if !self.is_retained() || options.usage != self.usage {
             // On the caller: a page asked for in bands asks its list for
             // them, and a list that keeps nothing, or another usage's
             // states, draws it the direct way.
@@ -1065,7 +1068,7 @@ impl DisplayList {
     }
 
     /// The magnification the list's states were bound at: 1 for the lists a
-    /// caller asks for, which a command stream is written at.
+    /// caller asks for.
     pub(crate) fn magnification(&self) -> f64 {
         self.magnification
     }
@@ -1073,6 +1076,16 @@ impl DisplayList {
     /// The resources a replay resolves names in.
     pub(crate) fn resources(&self) -> &PageResources {
         &self.resources
+    }
+
+    /// The page's resources read anew for what the list was recorded for: what a
+    /// list that is not retained interprets the page with.
+    pub(crate) fn resources_anew(&self) -> PageResources {
+        let page = &self.page;
+        let op = page
+            .operation(None, self.usage, &self.layers, self.magnification)
+            .proofing(self.proof.as_ref());
+        PageResources::new_in(&page.doc, &page.inner, page.fonts.as_ref(), op)
     }
 
     /// What the recording's interpretation could not resolve.
@@ -1110,14 +1123,17 @@ impl DisplayList {
     /// is one call and so is a full-page image.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.content.len()
+        match self.is_retained() {
+            true => self.content.len(),
+            false => 0,
+        }
     }
 
     /// Whether the list holds no calls: a page whose content made none, or a
     /// list that is not retained.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.content.is_empty()
+        self.len() == 0
     }
 
     /// Whether the list holds the page's calls. False when recording them
@@ -1127,9 +1143,13 @@ impl DisplayList {
     /// [`DisplayList::to_svg`] interprets the page again, exactly as
     /// [`Page::render`] and [`Page::to_svg`] do: the same output, at a direct
     /// render's cost.
+    ///
+    /// False too from the first time that bytes a streamed document was asked
+    /// for since the recording began had not arrived: what the list holds may
+    /// lack what was in them, and a list recorded once they have come does not.
     #[must_use]
     pub fn is_retained(&self) -> bool {
-        self.retained
+        self.retained && may_keep(self.read.as_ref())
     }
 }
 
@@ -1593,7 +1613,7 @@ impl core::fmt::Debug for DisplayList {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("DisplayList")
             .field("page", &self.page.index())
-            .field("retained", &self.retained)
+            .field("retained", &self.is_retained())
             .field("usage", &self.usage)
             .field("calls", &self.content.len())
             .field("annotations", &self.annotations.len())
@@ -1720,7 +1740,7 @@ impl DisplayList {
                 drawn: None,
             })),
         };
-        if !self.retained || options.usage != self.usage {
+        if !self.is_retained() || options.usage != self.usage {
             return whole();
         }
         let proof = self.page.proofed(options).proof;

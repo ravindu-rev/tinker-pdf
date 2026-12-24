@@ -225,6 +225,8 @@ pub use sign::{
     Timestamper, ValidationData,
 };
 pub use source::{ByteSource, CountingSource, ShreddedSource, SliceSource, SourceMiss, CHUNK_SIZE};
+#[doc(hidden)]
+pub use source::{Misses, ReadSince};
 pub use templates::PageTemplate;
 pub use text_string::{decode_text_string, encode_text_string, parse_date, Date};
 pub use tiff_embed::{tiff_image, tiff_image_directory, tiff_pages, TiffImageData, TiffRoute};

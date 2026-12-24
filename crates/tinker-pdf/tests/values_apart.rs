@@ -5,17 +5,22 @@
 //! array in an object of its own ([`apart`]), and holds what the engine makes of the twin to
 //! what it makes of the document ([`readings`]). A reader that sees a value only where the
 //! value stands in its dictionary fails here, under the name of the reading that misses it.
+//!
+//! The same readings hold what is read of a document that arrives in parts to what is read
+//! of the whole of it.
 
 mod annotation_support;
+mod arriving_support;
 mod region_support;
 mod render_support;
 mod written_support;
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
 use std::path::{Path, PathBuf};
 
+use arriving_support::without_each_part;
 use render_support::{curvy_font, raw_pdf, raw_stream, SpotSpaces};
 use tinker_pdf::bookmarks::{self, GenerateOptions};
 use tinker_pdf::form_actions::{
@@ -35,14 +40,16 @@ use tinker_pdf::typeset::{TextFont, TextStyle};
 use tinker_pdf::write::{ContentPolicy, Standard14Programs};
 use tinker_pdf::{
     annotate, clean, field_flags, impose, outline_text, redact, structure, trim, write,
-    BilevelCodec, Bitmap, ContinuousCodec, Date, Dict, Document, DocumentEditor, ExportOptions,
-    Field, FieldKind, FlattenPolicy, HtmlBox, ImagePolicy, ImageRecoding, InferenceOptions,
-    LayerBase, LayerEntry, LayerMembership, LayerPolicy, MarkInfo, MathOptions, Merge,
-    MergeOptions, Name, NewField, NewFieldKind, NewLayerConfiguration, ObjRef, Object, OpenOptions,
-    PageArrangement, PageMode, PageTransition, Rect, RenderOptions, Sanitise, SaveOptions,
-    SvgOptions, TableOptions, TableSource, TransitionStyle, VisualOptions, WriteMode, WriteOptions,
+    BilevelCodec, Bitmap, CacheLimits, ContinuousCodec, Date, Dict, Document, DocumentEditor,
+    ExportOptions, Field, FieldKind, FlattenPolicy, HtmlBox, ImagePolicy, ImageRecoding,
+    InferenceOptions, LayerBase, LayerEntry, LayerMembership, LayerPolicy, MarkInfo, MathOptions,
+    Merge, MergeOptions, Name, NewField, NewFieldKind, NewLayerConfiguration, ObjRef, Object,
+    OpenOptions, PageArrangement, PageMode, PageTransition, Rect, RenderOptions, Sanitise,
+    SaveOptions, SvgOptions, TableOptions, TableSource, TransitionStyle, VisualOptions, WriteMode,
+    WriteOptions,
 };
 use tinker_pdf_cos::form::needs_appearances;
+use tinker_pdf_cos::WarningKind;
 use written_support::Handed;
 
 /// The twin of the document `bytes` is: each value of its dictionaries and arrays is an
@@ -1132,6 +1139,57 @@ fn a_page_draws_the_same_with_its_values_apart() {
 #[test]
 fn a_document_of_everything_reads_the_same_with_its_values_apart() {
     read_the_same(vec![("everything".to_owned(), of_everything())]);
+}
+
+/// **What had not arrived is remembered by nothing.** The document of everything is read
+/// by every reader while a part of it has not come, whichever part that is, and by every
+/// reader again once it has: what they read then is what they read of the whole file, for
+/// all that the document has kept in between, its cache with it; and it has warned of what
+/// the whole file warns of.
+#[test]
+fn a_document_reads_the_same_once_all_of_it_has_come() {
+    reads_the_same_in_parts(&of_everything());
+}
+
+/// So does one that is written to be read in parts, its objects in object streams.
+#[test]
+fn a_linearized_document_reads_the_same_once_all_of_it_has_come() {
+    let linearized = opened(&of_everything()).editor().save(&WriteOptions {
+        mode: WriteMode::Rewrite,
+        linearize: true,
+        object_streams: true,
+        ..WriteOptions::default()
+    });
+    written_support::authored("everything, linearized", linearized.as_slice());
+    reads_the_same_in_parts(&linearized);
+}
+
+/// Holds what is read of the document `bytes` is, once a part of it that was asked for
+/// before has come, to what is read of all of it, for each of its parts.
+fn reads_the_same_in_parts(bytes: &[u8]) {
+    let mut options = OpenOptions::default();
+    options.cache_limits = Some(CacheLimits::new(64 << 20));
+    let warned = |document: &Document| {
+        let said = document.cos().warnings().into_iter();
+        let said = said.filter(|said| said.kind != WarningKind::WholeFileFetched);
+        let said = said.map(|said| format!("{:?} of {:?}", said.kind, said.object));
+        said.collect::<BTreeSet<String>>()
+    };
+    let whole = Document::open_with(bytes.to_vec(), &options).expect("it opens");
+    // What a document has warned of by the time it is validated is told as such.
+    let [first, again] = [readings(&whole), readings(&whole)];
+    let mut short = 0;
+    let opened = without_each_part(bytes, &options, |document, source| {
+        short += usize::from(!differences(&first, &readings(document)).is_empty());
+        let early = warned(document);
+        let untrue: Vec<_> = early.difference(&warned(&whole)).cloned().collect();
+        assert_eq!(untrue, [""; 0], "without {:?}", source.lacks);
+        source.come();
+        let differ = differences(&again, &readings(document));
+        assert_eq!(differ, [""; 0], "once {:?} had come", source.lacks);
+        assert_eq!(warned(document), warned(&whole), "{:?}", source.lacks);
+    });
+    assert!(opened >= 3 && short >= 3, "{opened} opened, {short} short");
 }
 
 /// A wrong value is found wherever it stands, and told as the same fault.

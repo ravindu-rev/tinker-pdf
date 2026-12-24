@@ -202,7 +202,7 @@ impl DisplayList {
             parallelism: Parallelism::Serial,
             ..options.clone()
         };
-        if !self.retained {
+        if !self.is_retained() {
             return self.whole_into(&serial, rows, sink);
         }
         if options.usage != self.usage {

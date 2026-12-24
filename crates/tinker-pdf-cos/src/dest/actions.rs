@@ -566,9 +566,6 @@ impl Resolver<'_> {
             let own = self.doc.object_named(&item);
             if let Some(action) = own {
                 if !walked.enter(action) {
-                    if walked.is_first_round(action) {
-                        self.doc.warn_once(own, WarningKind::ActionCycle);
-                    }
                     continue;
                 }
                 steps.push(Step::Leave(action));
@@ -594,6 +591,9 @@ impl Resolver<'_> {
                 let items = items.iter().rev().cloned();
                 steps.extend(items.map(|item| Step::Perform(item, list)));
             }
+        }
+        for action in walked.rounds() {
+            self.doc.warn_once(Some(*action), WarningKind::ActionCycle);
         }
         if walked.is_cut() {
             self.doc.warn_once(None, WarningKind::ActionsTruncated);

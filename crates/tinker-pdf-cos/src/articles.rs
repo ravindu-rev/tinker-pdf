@@ -50,6 +50,7 @@ pub struct Bead {
 /// gives no rectangle is left out, with a [`WarningKind::BeadUnplaced`].
 #[must_use]
 pub fn article_threads(doc: &CosDocument) -> Vec<ArticleThread> {
+    let read = doc.misses().from_now();
     let Some(catalog) = doc.catalog() else {
         return Vec::new();
     };
@@ -64,6 +65,7 @@ pub fn article_threads(doc: &CosDocument) -> Vec<ArticleThread> {
         pages: pages.collect(),
         met: HashSet::new(),
         left: MOST_SAID,
+        faults: Vec::new(),
     };
     let mut once = HashSet::new();
     let threads = listed.iter().filter_map(|thread| {
@@ -71,7 +73,7 @@ pub fn article_threads(doc: &CosDocument) -> Vec<ArticleThread> {
         let is_another = itself.is_none_or(|thread| once.insert(thread.num));
         let thread = doc.resolve(thread);
         let Some(thread) = thread.as_dict().filter(|_| is_another) else {
-            doc.warn(WarningKind::ArticleBroken);
+            walk.faults.push(None);
             return None;
         };
         Some(ArticleThread {
@@ -79,7 +81,15 @@ pub fn article_threads(doc: &CosDocument) -> Vec<ArticleThread> {
             beads: walk.beads(thread),
         })
     });
-    threads.collect()
+    let threads = threads.collect();
+    // Of threads that have not all arrived, there is nothing to say.
+    for fault in walk.faults.into_iter().filter(|_| read.is_whole()) {
+        match fault {
+            Some(bead) => doc.warn_object(bead, WarningKind::BeadUnplaced),
+            None => doc.warn(WarningKind::ArticleBroken),
+        }
+    }
+    threads
 }
 
 /// The way through a document's beads, each of which belongs to one thread.
@@ -89,6 +99,9 @@ struct Walk<'d> {
     met: HashSet<u32>,
     /// What is left of [`MOST_SAID`].
     left: usize,
+    /// What there is to say of what it met, in the order it met it in: that the
+    /// bead is on no page, or that a thread is broken.
+    faults: Vec<Option<ObjRef>>,
 }
 
 impl Walk<'_> {
@@ -136,12 +149,12 @@ impl Walk<'_> {
             };
             match self.placed(dict) {
                 Some(bead) => beads.push(bead),
-                None => self.doc.warn_object(bead, WarningKind::BeadUnplaced),
+                None => self.faults.push(Some(bead)),
             }
             at = self.named(dict, next);
         };
         if !comes_round {
-            self.doc.warn(WarningKind::ArticleBroken);
+            self.faults.push(None);
         }
         beads
     }

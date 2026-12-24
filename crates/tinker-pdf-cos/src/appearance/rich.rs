@@ -14,6 +14,7 @@ use crate::object::{Dict, ObjRef, Object};
 use crate::page_content::{PageContent, INITIAL};
 use crate::pages::{self, Rect};
 use crate::resolve::Resolve;
+use crate::source::ReadSince;
 use crate::warn::WarningKind;
 use crate::write::{StreamData, Written};
 
@@ -203,6 +204,8 @@ pub fn rich_text_of(text: &str, version: (u8, u8)) -> String {
 pub(crate) struct RichText {
     text: String,
     default_style: String,
+    /// What was read for its look, the text first.
+    read: ReadSince,
 }
 
 impl RichText {
@@ -210,6 +213,7 @@ impl RichText {
     /// view that has somebody to set it.
     pub(crate) fn of(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Option<RichText> {
         doc.rich_texts()?;
+        let read = doc.document().misses().from_now();
         // One that is there and is no text is one that cannot be read.
         let text = match dict.get(doc.intern(key))? {
             value if doc.resolve(value).is_null() => return None,
@@ -223,6 +227,7 @@ impl RichText {
         Some(RichText {
             text,
             default_style: default_style.unwrap_or_default(),
+            read,
         })
     }
 
@@ -268,7 +273,7 @@ impl RichText {
         };
         let set = laid(setting.face, &asked)
             .and_then(|laid| laid.drawn(asked.doc, frame, frame.y0, None, objects));
-        set.map_err(|fault| tell(asked.doc, None, fault, plain))
+        set.map_err(|fault| self.tell(asked.doc, None, fault, plain))
             .ok()
     }
 
@@ -340,7 +345,7 @@ impl RichText {
             Ok(set) => set,
             Err(fault) => {
                 let first = paragraphs(value).next().filter(|_| one_line);
-                tell(doc, layout.field, fault, first.unwrap_or(value));
+                self.tell(doc, layout.field, fault, first.unwrap_or(value));
                 return None;
             }
         };
@@ -358,14 +363,16 @@ impl RichText {
             objects: objects.made,
         })
     }
-}
 
-/// Has the document say why the rich text of `of` is not what a look shows, where `plain`, which
-/// it shows in its place, has any words: one that has none is no more than there is in that.
-pub(super) fn tell(doc: &dyn Resolve, of: Option<ObjRef>, fault: RichTextFault, plain: &str) {
-    if fault != RichTextFault::Empty || has_words(plain) {
-        let fault = WarningKind::RichText(fault);
-        doc.document().warn_once(of, fault);
+    /// Has the document say why this, the rich text of `of`, is not what a look shows, where
+    /// `plain`, which it shows in its place, has any words: one that has none is no more than
+    /// there is in that. Of a text whose bytes have not arrived there is nothing to say.
+    fn tell(&self, doc: &dyn Resolve, of: Option<ObjRef>, fault: RichTextFault, plain: &str) {
+        let is_more = fault != RichTextFault::Empty || has_words(plain);
+        if is_more && self.read.is_whole() {
+            let fault = WarningKind::RichText(fault);
+            doc.document().warn_once(of, fault);
+        }
     }
 }
 

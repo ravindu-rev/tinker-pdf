@@ -16,6 +16,7 @@ use crate::limits;
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object, StreamObj};
 use crate::repair::Searches;
+use crate::source::Missed;
 use crate::store::{LockExt, ResolveCtx};
 use crate::warn::{WarningKind, WarningSink};
 use crate::work::Work;
@@ -364,7 +365,7 @@ impl CosDocument {
             let mut resolve = |o: &Object| self.resolve_in(o, &mut ctx, &mut resolved);
             build_chain(dict, &self.names, &mut resolve, 0, sink)
         };
-        sink.extend(resolved.take());
+        sink.append(resolved);
         chain
     }
 
@@ -380,8 +381,8 @@ impl CosDocument {
     pub fn stream_raw_encrypted(&self, r: ObjRef) -> Result<&[u8], CosError> {
         let object = self.get(r)?;
         let stream = object.as_stream().ok_or(CosError::NotAStream(r))?;
-        let range = self.stream_range(r, stream);
-        Ok(slice_range(self.buffer.whole(), &range))
+        let range = self.stream_range(r, stream, &Missed::new());
+        Ok(slice_range(self.buffer.whole(), &range.unwrap_or_default()))
     }
 
     /// The stream's bytes, decrypted, with no filter applied.
@@ -394,7 +395,10 @@ impl CosDocument {
     pub fn stream_raw(&self, r: ObjRef) -> Result<Vec<u8>, CosError> {
         let object = self.get(r)?;
         let stream = object.as_stream().ok_or(CosError::NotAStream(r))?;
-        Ok(self.decrypted_bytes(r, stream))
+        let mut sink = WarningSink::new();
+        let data = self.decrypted_within(r, stream, &mut ResolveCtx::new(), &mut sink);
+        self.absorb(sink);
+        Ok(data)
     }
 
     /// The stream's bytes, decrypted and run through its `/Filter` chain.
@@ -476,15 +480,17 @@ impl CosDocument {
         let object = self.get(r)?;
         let stream = object.as_stream().ok_or(CosError::NotAStream(r))?;
         let mut dropped = WarningSink::new();
+        let mut ctx = ResolveCtx::new();
+        ctx.push(r.num);
         let kept = self.stream_ranges.read_lock().get(&r.num).cloned();
-        let range = match kept {
-            Some(range) => range,
-            None => self
-                .windowed_extent(r, stream, &mut dropped)
-                .unwrap_or(stream.data_start..stream.data_start),
+        let range = kept.or_else(|| self.windowed_extent(r, stream, ctx.noted(), &mut dropped));
+        let data = match range {
+            Some(range) => self.decrypted_in(r, stream, &range, &mut ctx, &mut dropped),
+            None => Vec::new(),
         };
-        let data = self.decrypted_in(r, stream, &range, &mut ResolveCtx::new(), &mut dropped);
-        self.decode_with(&data, &stream.dict, r.num, &mut dropped)
+        let out = self.decode_within(&data, &stream.dict, &mut ctx, &mut dropped, true);
+        self.absorb_settled(dropped);
+        out
     }
 
     /// The bytes an image codec should be handed: decoded through every
@@ -541,6 +547,10 @@ impl CosDocument {
     /// document's warnings and counted into `work`, and what the chain
     /// tolerated appended to `tolerated` where the caller asks for it. With the
     /// bytes, whether nothing was recorded of the chain.
+    ///
+    /// A stream whose bytes are not here, or what tells how to read them, is of
+    /// no bytes for this read, and nothing is said of it: its chain has not run,
+    /// and will say what there is when it does.
     fn chain_read(
         &self,
         r: ObjRef,
@@ -552,19 +562,21 @@ impl CosDocument {
         let stream = object.as_stream().ok_or(CosError::NotAStream(r))?;
         let mut sink = WarningSink::new();
         sink.set_context(Some(r));
-        let data = self.decrypted_bytes(r, stream);
-        let out = self.decode_chain(&data, &stream.dict, r.num, &mut sink, warn_undecoded);
-        if let Some(tolerated) = tolerated {
-            tolerated.extend(
-                sink.warnings()
-                    .iter()
-                    .filter_map(|warning| match warning.kind {
-                        WarningKind::Filter(filter) => Some(filter),
-                        _ => None,
-                    }),
-            );
+        let mut ctx = ResolveCtx::new();
+        ctx.push(r.num);
+        let data = self.decrypted_within(r, stream, &mut ctx, &mut sink);
+        let out = self.decode_within(&data, &stream.dict, &mut ctx, &mut sink, warn_undecoded);
+        if ctx.missed() {
+            self.absorb_settled(sink);
+            return Ok((Vec::new(), false));
         }
-        let is_whole = sink.is_empty();
+        if let Some(tolerated) = tolerated {
+            tolerated.extend(sink.unsettled().filter_map(|warning| match warning.kind {
+                WarningKind::Filter(filter) => Some(filter),
+                _ => None,
+            }));
+        }
+        let is_whole = sink.unsettled().next().is_none();
         self.absorb(sink);
         count_run(work, r, &out);
         out.map(|data| (data, is_whole))
@@ -578,7 +590,9 @@ impl CosDocument {
         num: u32,
         sink: &mut WarningSink,
     ) -> Result<Vec<u8>, CosError> {
-        self.decode_chain(data, dict, num, sink, true)
+        let mut ctx = ResolveCtx::new();
+        ctx.push(num);
+        self.decode_within(data, dict, &mut ctx, sink, true)
     }
 
     /// `data`, stored under `dict`, with its whole `/Filter` chain undone;
@@ -589,7 +603,8 @@ impl CosDocument {
     /// cap each warn, and a truncated decode compared as if whole could make
     /// two different streams look alike. The warnings go nowhere: a comparison
     /// that changed what [`CosDocument::warnings`] reports would make the
-    /// document's answer depend on whether it had been compared.
+    /// document's answer depend on whether it had been compared. A filter that
+    /// the source could not supply is none that was run either.
     ///
     /// A decode counts into `work` when the operation is counting; a stream
     /// with no `/Filter` is its stored bytes, and runs no chain.
@@ -603,29 +618,21 @@ impl CosDocument {
         if dict.get(Name::FILTER).is_none() {
             return Some(data.to_vec());
         }
-        let mut sink = WarningSink::new();
-        let decoded = self.decode_with(data, dict, r.num, &mut sink);
+        let (mut ctx, mut sink) = (ResolveCtx::new(), WarningSink::new());
+        ctx.push(r.num);
+        let decoded = self.decode_within(data, dict, &mut ctx, &mut sink, true);
+        let is_exact = !ctx.missed() && sink.unsettled().next().is_none();
+        self.absorb_settled(sink);
         count_run(work, r, &decoded);
-        decoded.ok().filter(|_| sink.is_empty())
+        decoded.ok().filter(|_| is_exact)
     }
 
-    /// The chain, with `warn_undecoded` deciding whether stopping at an image
-    /// codec is worth saying so.
-    fn decode_chain(
-        &self,
-        data: &[u8],
-        dict: &Dict,
-        num: u32,
-        sink: &mut WarningSink,
-        warn_undecoded: bool,
-    ) -> Result<Vec<u8>, CosError> {
-        let mut ctx = ResolveCtx::new();
-        ctx.push(num);
-        self.decode_within(data, dict, &mut ctx, sink, warn_undecoded)
-    }
-
-    /// [`CosDocument::decode_chain`] within the load `ctx` is of, for a stream that a
-    /// load decodes to read an object out of it (7.5.7).
+    /// The chain that `dict` states run on `data`, within the load `ctx` is of,
+    /// with `warn_undecoded` deciding whether stopping at an image codec is
+    /// worth saying so.
+    ///
+    /// Nothing is run where `ctx` has missed: `data` is then not the stream's, or
+    /// what was read of `dict` is not its chain.
     pub(crate) fn decode_within(
         &self,
         data: &[u8],
@@ -641,7 +648,10 @@ impl CosDocument {
             let mut resolve = |o: &Object| self.resolve_in(o, ctx, &mut resolved);
             build_chain(dict, &self.names, &mut resolve, 0, sink)
         };
-        sink.extend(resolved.take());
+        sink.append(resolved);
+        if ctx.missed() {
+            return Ok(Vec::new());
+        }
         let limits = filters::Limits::new(limits::MAX_DECODED_STREAM);
         match filters::apply_chain(data, &chain, &limits) {
             Ok(filters::ChainOutput::Bytes(decoded)) => {
@@ -666,16 +676,8 @@ impl CosDocument {
         }
     }
 
-    /// The raw bytes, run through the decryptor unless 7.6.2 exempts them.
-    pub(crate) fn decrypted_bytes(&self, r: ObjRef, stream: &StreamObj) -> Vec<u8> {
-        let mut sink = WarningSink::new();
-        let data = self.decrypted_within(r, stream, &mut ResolveCtx::new(), &mut sink);
-        self.absorb(sink);
-        data
-    }
-
-    /// [`CosDocument::decrypted_bytes`] within the load `ctx` is of, which reads
-    /// whether the stream is exempt.
+    /// The raw bytes, run through the decryptor unless 7.6.2 exempts them, which
+    /// is read within the load `ctx` is of; and none where they are not here.
     pub(crate) fn decrypted_within(
         &self,
         r: ObjRef,
@@ -683,8 +685,10 @@ impl CosDocument {
         ctx: &mut ResolveCtx,
         sink: &mut WarningSink,
     ) -> Vec<u8> {
-        let range = self.stream_range(r, stream);
-        self.decrypted_in(r, stream, &range, ctx, sink)
+        match self.stream_range(r, stream, ctx.noted()) {
+            Some(range) => self.decrypted_in(r, stream, &range, ctx, sink),
+            None => Vec::new(),
+        }
     }
 
     /// The bytes of `range`, the stream's extent, run through the decryptor
@@ -697,10 +701,11 @@ impl CosDocument {
         ctx: &mut ResolveCtx,
         sink: &mut WarningSink,
     ) -> Vec<u8> {
+        let is_sealed = self.encrypted() && self.stream_is_encrypted(&stream.dict, ctx, sink);
         // One window over the extent rather than the whole document: this is
         // the read a page render spends most of its bytes on, and it is the
         // one the byte budgets measure.
-        let view = self.buffer.view();
+        let view = self.buffer.view(ctx.noted());
         let want = range.end.saturating_sub(range.start);
         let Some(window) = view.window(range.start, want) else {
             // Ruling 2: bytes that could not be fetched decode to nothing
@@ -712,7 +717,7 @@ impl CosDocument {
             None => return Vec::new(),
         };
         let raw = slice_range(window.bytes(), &local);
-        if !self.encrypted() || !self.stream_is_encrypted(&stream.dict, ctx, sink) {
+        if !is_sealed {
             return raw.to_vec();
         }
         self.decryptor().decrypt_stream(r, raw)
@@ -808,13 +813,17 @@ impl CosDocument {
     /// would report the window's end as the stream's -- silently truncating
     /// the data and warning about a length nobody wrote. A document opened
     /// from a buffer gets the whole buffer and takes one pass.
+    ///
+    /// `None` where the bytes are not here yet, which `missed` notes: an extent
+    /// computed without them would be cached as this stream's for good.
     fn windowed_extent(
         &self,
         r: ObjRef,
         stream: &StreamObj,
+        missed: &Missed,
         sink: &mut WarningSink,
     ) -> Option<Range<u64>> {
-        let view = self.buffer.view();
+        let view = self.buffer.view(missed);
         let slack = limits::MAX_STREAM_EOL_SKIP as u64 + b"endstream".len() as u64;
         let mut want = match stream.len_hint {
             Some(declared) => declared.saturating_add(slack),
@@ -826,11 +835,7 @@ impl CosDocument {
                 Some(end) => want.min(end.saturating_sub(stream.data_start)).max(1),
                 None => want,
             };
-            let Some(window) = view.window(stream.data_start, asked) else {
-                // The bytes are not here yet, and an extent computed without
-                // them would be cached as this stream's for good.
-                return None;
-            };
+            let window = view.window(stream.data_start, asked)?;
             let reaches_end = window.end() >= self.buffer.len();
             let local_start = window.local(stream.data_start)?;
             let mut scratch = WarningSink::new();
@@ -866,28 +871,32 @@ impl CosDocument {
     ///
     /// Recovery scans the buffer and warns, and neither should happen twice
     /// for the same stream just because a caller read it twice.
-    pub(crate) fn stream_range(&self, r: ObjRef, stream: &StreamObj) -> Range<u64> {
+    ///
+    /// `None` where the bytes that tell it are not here, which `missed` notes.
+    /// A miss never publishes: an extent measured over bytes that were not
+    /// available would be remembered as this stream's, and the read that
+    /// happens after the host supplies them would get the miss's answer.
+    pub(crate) fn stream_range(
+        &self,
+        r: ObjRef,
+        stream: &StreamObj,
+        missed: &Missed,
+    ) -> Option<Range<u64>> {
         if let Some(range) = self.stream_ranges.read_lock().get(&r.num) {
-            return range.clone();
+            return Some(range.clone());
         }
         let mut sink = WarningSink::new();
-        // A miss never publishes: an extent measured over bytes that were not
-        // available would be remembered as this stream's, and the read that
-        // happens after the host supplies them would get the miss's answer.
-        let Some(range) = self.windowed_extent(r, stream, &mut sink) else {
-            self.absorb(sink);
-            return stream.data_start..stream.data_start;
-        };
+        let range = self.windowed_extent(r, stream, missed, &mut sink)?;
         let mut cache = self.stream_ranges.write_lock();
         // Another thread may have computed the same extent meanwhile; its
         // warnings are already recorded, so this one's are dropped.
         if let Some(existing) = cache.get(&r.num) {
-            return existing.clone();
+            return Some(existing.clone());
         }
         cache.insert(r.num, range.clone());
         drop(cache);
         self.absorb(sink);
-        range
+        Some(range)
     }
 }
 

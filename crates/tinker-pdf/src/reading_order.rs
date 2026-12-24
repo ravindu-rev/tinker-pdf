@@ -1332,12 +1332,13 @@ impl Batch {
         Some(Page {
             doc: Arc::clone(&self.doc),
             inner,
+            // Read for its text and rules, never rendered, so nothing it
+            // computes is a render's to keep.
+            is_whole: false,
+            cache: None,
             fonts: self.fonts.clone(),
             // Read with no text option, so no glyph by its outline.
             outlines: std::sync::Arc::default(),
-            // Read for its text and rules, never rendered, so nothing it
-            // computes is a render's to keep.
-            cache: None,
             proofs: std::sync::Arc::default(),
         })
     }
@@ -1459,6 +1460,8 @@ pub(crate) fn glyph_blocks(
     let page = Page {
         doc: Arc::clone(doc),
         inner: page.clone(),
+        // Nothing of it is kept.
+        is_whole: false,
         fonts: None,
         outlines: std::sync::Arc::default(),
         cache: None,

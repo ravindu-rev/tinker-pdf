@@ -285,9 +285,25 @@ fetched with one read (*One read per run of missing chunks*, below). Every
 internal read
 goes through a window accessor; the parse layer (`parse_indirect_at`,
 `lexer.rs`, `streams::resolve_extent`) keeps taking `&[u8]` — bytes in,
-values out, per ruling 8. A miss never publishes: no `Object::Null` enters
-the store because a range was absent, or a retry would deterministically
-read a wrong value the first arrival baked in.
+values out, per ruling 8.
+
+**What had not arrived is remembered by nothing**, or a retry would
+deterministically read a wrong value the first arrival baked in. Each load
+notes the first range that it, or anything it read on its way, did not get
+(`ResolveCtx::missed`). One that missed reads as null for that call, whatever
+it parsed, publishes nothing, and takes back what it warned of for want of
+those bytes. Nothing made of several reads is kept either where one of them
+missed: not a cross-reference table or an object stream's index, a page index
+or a hint table, nor in the facade an entry of the document's cache, what a
+glyph was found to be by its outline, a page's soft proof, or the calls of a
+display list, which draws the direct way from then on. Whoever makes such a
+thing asks the source's count of misses before it reads and again after
+(`CosDocument::misses`), so a miss on another thread in between costs that the
+thing is made again and nothing else.
+
+What a call hands back is the caller's, and holds what it read: a `Page`, a
+page's objects, a render in progress. Where a miss came while it was made, the
+document is asked for it again.
 
 ### What stays whole-file, and says so
 
@@ -374,11 +390,23 @@ Ruling 4's contract extends, not bends: the same bytes and the same query
 sequence produce the same values, warnings, and fingerprints regardless of
 chunking, ordering, or how many misses occurred on the way. The warning
 contract allows warnings to *arrive* lazily after open
-(`CosDocument::warnings` documents this).
+(`CosDocument::warnings` documents this), and none of them says of the document
+what is only so because a part of it had not arrived.
 `crates/tinker-pdf/tests/streaming_determinism.rs` holds the rest: every
 fixture renders from a buffer, from a `SliceSource` and from a
 `ShreddedSource` that splits every read adversarially, and each streamed
 render must equal the buffered one.
+
+Three suites hold the misses, each by opening a file without one of its parts
+after another, asking everything of it, and asking again once the part has
+come. In `crates/tinker-pdf-cos/tests/streaming.rs`
+(`what_had_not_arrived_is_remembered_by_nothing`) files of each kind, sealed
+and linearized ones and object streams among them, answer for every object
+nothing but what the whole file holds or null; in
+`crates/tinker-pdf/tests/values_apart.rs` a document with something of
+everything is read by every reader; and in
+`crates/tinker-pdf/tests/streaming_kept.rs` a page, a display list and a reader
+of its objects that a caller had from before answer as those of the whole file.
 
 ## Milestones
 
@@ -775,9 +803,13 @@ more:
 
 #### A miss, to a host that cannot fetch
 
-The engine never turns a miss into a value. A load that missed reads as null for
-that call and is not published, so the next call asks again, and an open that
-missed is `OpenError::SourceUnavailable`. That is right for a host
+The engine never turns a miss into a value it keeps. A load that missed reads as
+null for that call and is not published, so the next call asks again. An open
+that missed any of what it opens by — a cross-reference section, the encryption
+dictionary, or the whole file where it has to be repaired — is
+`OpenError::SourceUnavailable`, naming the first range it lacked; a miss in the
+head of a linearized file alone sends the open to the tail, as a head that is
+none does. That is right for a host
 that goes and fetches the range, and wrong for one with nowhere to fetch it
 from: a CLI that printed a page count after a failed read would print the count
 of a page tree that was partly null.
@@ -1238,7 +1270,7 @@ pass, so it is that of the whole writer for the same objects in the same order.
 
 | Risk | Mitigation |
 |---|---|
-| A miss half-poisons state (a `Null` cached because bytes were absent) | Invariant stated and tested: `SourceMiss` propagates, never converts to a value; the store publishes only completed parses (`a_miss_never_publishes_a_null_the_host_could_still_fix`, `crates/tinker-pdf-cos/tests/streaming.rs`) |
+| A miss half-poisons state (a `Null` cached because bytes were absent) | Invariant stated and tested (*The store*, above): what a load missed is noted by the load and what is made of several is held to the source's count, so only what was read whole is kept, by the object store and by every cache over it (`what_had_not_arrived_is_remembered_by_nothing`, `a_document_reads_the_same_once_all_of_it_has_come`, `what_is_kept_is_kept_of_what_was_whole`) |
 | Hint tables lie (attacker-controlled) and misdirect reads | Hints accelerate, never decide: `parse_at`'s header check stays mandatory; a failed check falls back to the generic path with a typed warning; all digit/width fields bounds-checked as `limits.rs` does elsewhere |
 | Deferred validation makes `ladder_level()` access-pattern-dependent | The provisional/completed split is explicit API, both documented; the completion call restores the eager answer, and a test asserts provisional-then-complete equals whole-buffer open (`completing_validation_restores_the_verdict_a_buffer_would_have_given`) |
 | Byte budgets rot as the open path evolves | Budgets are committed constants in `streaming_open.rs`, checked by CI's tests on every pull request |

@@ -29,6 +29,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock, RwLockReadGuard, RwLoc
 use crate::accountant::{Accountant, Entries, ObjectLedger};
 use crate::limits;
 use crate::object::Object;
+use crate::source::{Missed, SourceMiss};
 
 /// Poison-safe locking.
 ///
@@ -189,16 +190,16 @@ impl SlotStore {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ResolveCtx {
     stack: Vec<u32>,
-    /// Whether a range the load needed was not available.
+    /// The first range the resolve needed that was not available.
     ///
     /// **A miss never publishes.** An object whose bytes could not be fetched
     /// reads as null, because 7.3.10 says a missing object is null and ruling
     /// 2 says degrade rather than fail -- but that null must not enter the
     /// store, or every later read of the slot would get the miss's answer
     /// forever, including the read that happens after the host has supplied
-    /// the bytes. The flag is set where the window was refused and checked
-    /// where the value would be published.
-    missed: bool,
+    /// the bytes. It is noted where the window was refused and asked for
+    /// where a value would be published.
+    missed: Missed,
 }
 
 impl ResolveCtx {
@@ -211,13 +212,31 @@ impl ResolveCtx {
     }
 
     /// Records that a range this load needed was not available.
-    pub(crate) fn note_miss(&mut self) {
-        self.missed = true;
+    pub(crate) fn note_miss(&self, miss: SourceMiss) {
+        // The first one stays: it is what the resolve waits for.
+        let _ = self.missed.set(miss);
+    }
+
+    /// Where the windows that are asked for on this resolve's behalf note a miss.
+    pub(crate) fn noted(&self) -> &Missed {
+        &self.missed
     }
 
     /// Whether anything in this resolve has missed.
     pub(crate) fn missed(&self) -> bool {
-        self.missed
+        self.missed.get().is_some()
+    }
+
+    /// Runs `body`, and says beside what it gives whether anything has missed in it,
+    /// whatever the resolve had missed before.
+    pub(crate) fn apart<T>(&mut self, body: impl FnOnce(&mut ResolveCtx) -> T) -> (T, bool) {
+        let before = self.missed.take();
+        let value = body(self);
+        let missed = self.missed();
+        if let Some(before) = before {
+            self.missed = Missed::from(before);
+        }
+        (value, missed)
     }
 
     pub(crate) fn depth(&self) -> usize {
@@ -290,6 +309,20 @@ mod tests {
             assert!(!ctx.contains(2));
         });
         assert_eq!(ctx.depth(), 0);
+    }
+
+    /// A load inside another knows whether itself has missed, and the resolve goes on
+    /// naming what it missed first.
+    #[test]
+    fn a_miss_is_of_the_load_it_happened_in() {
+        let mut ctx = ResolveCtx::new();
+        let (_, missed) = ctx.apart(|ctx| ctx.note_miss(SourceMiss::at(3..5)));
+        assert!(missed && ctx.missed());
+        let (_, missed) = ctx.apart(|ctx| assert!(!ctx.missed(), "a load begins with none"));
+        assert!(!missed && ctx.missed());
+        let (_, missed) = ctx.apart(|ctx| ctx.note_miss(SourceMiss::at(7..9)));
+        assert!(missed);
+        assert_eq!(ctx.noted().get(), Some(&SourceMiss::at(3..5)));
     }
 
     #[test]

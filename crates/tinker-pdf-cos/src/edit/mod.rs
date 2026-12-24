@@ -503,9 +503,15 @@ impl DocumentEditor {
             Some(Written::Stream(stream)) if stream.dict.get(Name::FILTER).is_some() => {
                 let mut sink = crate::warn::WarningSink::new();
                 sink.set_context(Some(r));
+                let read = self.doc.misses().from_now();
                 let dict = self.with_direct_filters(&stream.dict);
+                if !read.is_whole() {
+                    // What its filters are is not here: without them what is
+                    // stored would be taken for what the stream holds.
+                    return Some((Vec::new(), false));
+                }
                 let decoded = self.doc.decode_with(&stream.data, &dict, r.num, &mut sink);
-                let is_whole = sink.is_empty();
+                let is_whole = sink.unsettled().next().is_none();
                 self.doc.absorb(sink);
                 crate::streams::count_run(work, r, &decoded);
                 decoded.ok().map(|data| (data, is_whole))

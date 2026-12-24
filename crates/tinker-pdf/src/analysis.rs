@@ -195,7 +195,8 @@ fn read(list: &DisplayList, options: &RenderOptions) -> (PageAnalysis, Option<Re
         return read(&list_for(list.page(), options), options);
     }
     let page = list.page();
-    let resources = list.resources();
+    let anew = (!list.is_retained()).then(|| list.resources_anew());
+    let resources = anew.as_ref().unwrap_or(list.resources());
     let mut analyser = Analyser::new(resources, page.crop_box());
     // The page's own pixels, for what is an image with a sample on each.
     let view = page.view(options, None);
@@ -211,7 +212,7 @@ fn read(list: &DisplayList, options: &RenderOptions) -> (PageAnalysis, Option<Re
     let kinds = annots::Kinds::of(options);
     // A list whose parts' answers depend on a part these options leave out
     // is answered by interpreting the page, as a render of them draws it.
-    if list.is_retained() && list.parts_replay_alike(options) {
+    if anew.is_none() && list.parts_replay_alike(options) {
         if options.content {
             replay(list.content(), &mut analyser);
         }

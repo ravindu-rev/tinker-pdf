@@ -92,7 +92,7 @@ impl<'p> Elements<'p> {
         shown: Shown,
         goes: BTreeMap<usize, BaseDirection>,
     ) -> Elements<'p> {
-        let claims = page.source.shared.claims();
+        let claims = page.source.claims();
         Elements {
             editor,
             page,

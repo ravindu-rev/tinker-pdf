@@ -309,7 +309,7 @@ impl<'p> Standing<'p> {
         if go[usize::from(!rtl)] > 0 {
             return None;
         }
-        let claims = self.page.source.shared.claims();
+        let claims = self.page.source.claims();
         let holder = claims.holder(first).filter(|holder| holder.is_paragraph)?;
         let place = holder.place?;
         // What another page shows of it goes the way it did.

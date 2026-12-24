@@ -12,8 +12,9 @@ use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
 use tinker_pdf_cos::{
-    ByteSource, CosDocument, CountingSource, DocumentBuilder, LadderLevel, Name, ObjRef, Object,
-    ShreddedSource, SliceSource, SourceMiss, WarningKind, XrefEntry, CHUNK_SIZE,
+    pages, AuthLevel, ByteSource, CosDocument, CountingSource, DocumentBuilder, DocumentEditor,
+    Encryption, LadderLevel, Name, ObjRef, Object, OpenError, ShreddedSource, SliceSource,
+    SourceMiss, WarningKind, WriteMode, WriteOptions, XrefEntry, CHUNK_SIZE,
 };
 
 /// A minimal, honest document: a catalog, an empty page tree, a classic table.
@@ -520,43 +521,16 @@ fn a_miss_never_publishes_a_null_the_host_could_still_fix() {
 /// fillers, so the open reads none of them.
 #[test]
 fn a_count_that_missed_keeps_no_page_index() {
-    let filler = |len: usize| {
-        let mut body = format!("<< /Length {len} >>\nstream\n").into_bytes();
-        body.extend(std::iter::repeat_n(b'x', len));
-        body.extend_from_slice(b"\nendstream");
-        body
-    };
     let chunk = CHUNK_SIZE as usize;
-    let bodies: Vec<Vec<u8>> = vec![
+    let bodies = [
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
         b"<< /Type /Pages /Count 2 /Kids [4 0 R 5 0 R] >>".to_vec(),
-        filler(3 * chunk),
+        filler(3),
         b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] >>".to_vec(),
         b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 100] >>".to_vec(),
-        filler(3 * chunk),
+        filler(3),
     ];
-    let mut bytes = b"%PDF-1.7\n".to_vec();
-    let mut offsets = Vec::new();
-    for (at, body) in bodies.iter().enumerate() {
-        offsets.push(bytes.len());
-        bytes.extend_from_slice(format!("{} 0 obj\n", at + 1).as_bytes());
-        bytes.extend_from_slice(body);
-        bytes.extend_from_slice(b"\nendobj\n");
-    }
-    let table = bytes.len();
-    bytes.extend_from_slice(
-        format!("xref\n0 {}\n0000000000 65535 f \n", bodies.len() + 1).as_bytes(),
-    );
-    for offset in &offsets {
-        bytes.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
-    }
-    bytes.extend_from_slice(
-        format!(
-            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF\n",
-            bodies.len() + 1
-        )
-        .as_bytes(),
-    );
+    let (bytes, offsets, table) = by_hand(&bodies);
     let hole = (offsets[3] / chunk * chunk) as u64..((offsets[5] / chunk + 1) * chunk) as u64;
     assert!(
         offsets[2] < hole.start as usize && (hole.end as usize) < table,
@@ -578,6 +552,602 @@ fn a_count_that_missed_keeps_no_page_index() {
         tinker_pdf_cos::pages::count(&doc),
         2,
         "fed, the next count walks again rather than reading a kept index"
+    );
+}
+
+/// A stream of `chunks` chunks of nothing that anything refers to, which parts
+/// what stands before it from what stands after.
+fn filler(chunks: usize) -> Vec<u8> {
+    stream("", &vec![b'x'; chunks * CHUNK_SIZE as usize])
+}
+
+/// A stream whose dictionary holds `entries` beside its length.
+fn stream(entries: &str, data: &[u8]) -> Vec<u8> {
+    let mut body = format!("<< {entries} /Length {} >>\nstream\n", data.len()).into_bytes();
+    body.extend_from_slice(data);
+    body.extend_from_slice(b"\nendstream");
+    body
+}
+
+/// `bodies` as the objects of a file, numbered from 1 and in this order, and
+/// where each begins.
+fn body_of(bodies: &[Vec<u8>]) -> (Vec<u8>, Vec<usize>) {
+    let mut bytes = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    for (at, body) in bodies.iter().enumerate() {
+        offsets.push(bytes.len());
+        bytes.extend_from_slice(format!("{} 0 obj\n", at + 1).as_bytes());
+        bytes.extend_from_slice(body);
+        bytes.extend_from_slice(b"\nendobj\n");
+    }
+    (bytes, offsets)
+}
+
+/// [`body_of`] with a table (7.5.4) after it, the first object the catalog; and
+/// where that begins.
+fn by_hand(bodies: &[Vec<u8>]) -> (Vec<u8>, Vec<usize>, usize) {
+    let (mut bytes, offsets) = body_of(bodies);
+    let (table, size) = (bytes.len(), bodies.len() + 1);
+    bytes.extend_from_slice(format!("xref\n0 {size}\n0000000000 65535 f \n").as_bytes());
+    for offset in &offsets {
+        bytes.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    let trailer = format!("trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF\n");
+    bytes.extend_from_slice(trailer.as_bytes());
+    (bytes, offsets, table)
+}
+
+/// A file whose objects 4 to 63 are in object stream 3 (7.5.7), which no filter
+/// makes shorter than its three chunks, and one of which spells a number twice
+/// signed; and where the stream begins.
+fn a_file_of_an_object_stream() -> (Vec<u8>, usize) {
+    let mut at = String::new();
+    let mut members = String::new();
+    for number in 4..64 {
+        at.push_str(&format!("{number} {} ", members.len()));
+        let value = if number == 40 { "--7" } else { "7" };
+        members.push_str(&format!(
+            "<< /Is {number} /Has {value} /Says ({}) >> ",
+            "s".repeat(180)
+        ));
+    }
+    let entries = format!("/Type /ObjStm /N 60 /First {}", at.len());
+    let (mut bytes, offsets) = body_of(&[
+        b"<< /Type /Catalog /Pages 2 0 R /Members [4 0 R 63 0 R] >>".to_vec(),
+        b"<< /Type /Pages /Count 0 /Kids [] >>".to_vec(),
+        stream(&entries, format!("{at}{members}").as_bytes()),
+        filler(2),
+    ]);
+    // Number 4 is a member of the stream, so that the filler has the number after
+    // the last of them.
+    let from = offsets[3];
+    bytes.splice(from..from + b"4 0 obj".len(), *b"64 0 obj");
+    let table = bytes.len();
+    let mut rows = vec![0, 0, 0, 0, 0, 0, 0];
+    let mut row = |kind: u8, second: usize, third: usize| {
+        rows.push(kind);
+        rows.extend_from_slice(&(second as u32).to_be_bytes());
+        rows.extend_from_slice(&(third as u16).to_be_bytes());
+    };
+    for offset in &offsets[..3] {
+        row(1, *offset, 0);
+    }
+    for index in 0..60 {
+        row(2, 3, index);
+    }
+    row(1, from, 0);
+    row(1, table, 0);
+    let xref = stream("/Type /XRef /Size 66 /W [1 4 2] /Root 1 0 R", &rows);
+    bytes.extend_from_slice(b"65 0 obj\n");
+    bytes.extend_from_slice(&xref);
+    bytes.extend_from_slice(format!("\nendobj\nstartxref\n{table}\n%%EOF\n").as_bytes());
+    (bytes, offsets[2])
+}
+
+/// A file with a stream whose length, filter and parameters are objects in chunks
+/// of their own, and one whose length is not what its reference says.
+fn a_file_of_values_apart() -> Vec<u8> {
+    // Two rows of three columns, each stated by what it adds to the one above it
+    // (7.4.4.4), in a block that is stored as it is and in hexadecimal digits.
+    let coded = |length: &str| {
+        let dict = format!("<< /Length {length} /Filter 6 0 R /DecodeParms [null 8 0 R] >>");
+        [dict.as_bytes(), b"\nstream\n", CODED, b"\nendstream"].concat()
+    };
+    const CODED: &[u8] = b"7801 01 0800 F7FF 02010203 02010101 0048000E>";
+    let length = CODED.len().to_string();
+    by_hand(&[
+        b"<< /Type /Catalog /Pages 2 0 R /Has [3 0 R 10 0 R] >>".to_vec(),
+        b"<< /Type /Pages /Count 0 /Kids [] >>".to_vec(),
+        coded("4 0 R"),
+        length.into_bytes(),
+        filler(2),
+        b"[/ASCIIHexDecode /FlateDecode]".to_vec(),
+        filler(2),
+        b"<< /Predictor 12 /Columns 3 >>".to_vec(),
+        filler(2),
+        coded("11 0 R"),
+        b"9".to_vec(),
+        filler(2),
+    ])
+    .0
+}
+
+/// A file one of whose objects is not where its table has it, which only a scan
+/// of the whole of it finds.
+fn a_file_with_a_misplaced_object() -> Vec<u8> {
+    let (mut bytes, offsets, table) = by_hand(&[
+        b"<< /Type /Catalog /Pages 2 0 R /Has 4 0 R >>".to_vec(),
+        b"<< /Type /Pages /Count 0 /Kids [] >>".to_vec(),
+        filler(2),
+        b"<< /Is /Found >>".to_vec(),
+        filler(2),
+    ]);
+    let stated = format!("{:010} 00000 n", offsets[3]);
+    let at = table
+        + bytes[table..]
+            .windows(stated.len())
+            .position(|row| row == stated.as_bytes())
+            .expect("its row");
+    let elsewhere = format!("{:010} 00000 n", offsets[3] + 5);
+    bytes.splice(at..at + stated.len(), elsewhere.into_bytes());
+    bytes
+}
+
+/// Twenty pages, each with content of its own and every one with the first's
+/// font.
+fn twenty_pages() -> CosDocument {
+    let mut builder = DocumentBuilder::new();
+    builder.add_base_font(b"F0", b"Helvetica");
+    for index in 0..20 {
+        builder.add_page(200.0, 100.0 + index as f64, |page| {
+            for line in 0..60 {
+                let said = format!("line {line} of page {index}, {}", line * index * 7919);
+                page.text(b"F0", 1.0, 10.0, 90.0 - line as f64, &said);
+            }
+        });
+    }
+    CosDocument::open(built("twenty pages", builder)).expect("it opens")
+}
+
+/// The key every sealed file here opens with.
+const PASSWORD: &str = "open me";
+
+/// How they are sealed.
+fn encryption() -> Encryption {
+    Encryption {
+        user_password: PASSWORD.to_string(),
+        owner_password: "own me".to_string(),
+        permissions: -1,
+        entropy: std::array::from_fn(|at| at as u8),
+    }
+}
+
+/// [`twenty_pages`] saved as `options` say, sealed or not.
+#[track_caller]
+fn saved(label: &str, options: WriteOptions, is_sealed: bool) -> Vec<u8> {
+    let editor = DocumentEditor::new(Arc::new(twenty_pages()));
+    let bytes = editor.save(&WriteOptions {
+        encryption: is_sealed.then(encryption),
+        ..options
+    });
+    if is_sealed {
+        let key = written_support::Key::Password(PASSWORD);
+        let bytes = bytes.clone();
+        written_support::authored(label, written_support::Locked { bytes, key });
+    } else {
+        written_support::authored(label, &bytes);
+    }
+    bytes
+}
+
+/// An update appended to [`twenty_pages`] that turns the first of them, and a
+/// filler beside, so that the table it chains to is in a chunk that nothing of the
+/// update is in; and where that table is.
+fn an_updated_file() -> (Vec<u8>, u64) {
+    let document = Arc::new(twenty_pages());
+    let table = document.last_startxref();
+    let mut editor = DocumentEditor::new(Arc::clone(&document));
+    assert!(editor.rotate_page(0, 90));
+    let apart = editor.allocate();
+    let mut dict = tinker_pdf_cos::Dict::new();
+    dict.insert(Name::LENGTH, Object::Int(3 * CHUNK_SIZE as i64));
+    let data = vec![b'x'; 3 * CHUNK_SIZE as usize];
+    editor.put_stream(apart, tinker_pdf_cos::StreamData { dict, data });
+    let bytes = editor.save(&WriteOptions {
+        mode: WriteMode::Incremental,
+        compress: false,
+        ..WriteOptions::default()
+    });
+    written_support::authored("an update", &bytes);
+    (bytes, table)
+}
+
+/// Every kind of file whose parts lie apart, and how each is told by.
+fn files_of_parts() -> Vec<(&'static str, Vec<u8>)> {
+    let plain = || WriteOptions {
+        mode: WriteMode::Rewrite,
+        object_streams: false,
+        ..WriteOptions::default()
+    };
+    let front = || WriteOptions {
+        linearize: true,
+        ..plain()
+    };
+    let packed = || WriteOptions {
+        object_streams: true,
+        ..plain()
+    };
+    vec![
+        ("an object stream", a_file_of_an_object_stream().0),
+        ("values apart", a_file_of_values_apart()),
+        ("a misplaced object", a_file_with_a_misplaced_object()),
+        ("packed", saved("packed", packed(), false)),
+        ("sealed", saved("sealed", plain(), true)),
+        (
+            "sealed and packed",
+            saved("sealed and packed", packed(), true),
+        ),
+        ("linearized", saved("linearized", front(), false)),
+        (
+            "linearized, sealed",
+            saved("linearized, sealed", front(), true),
+        ),
+        ("updated", an_updated_file().0),
+    ]
+}
+
+/// `object` as `doc` spells it: two documents number their names each in its own
+/// order.
+fn spelled(doc: &CosDocument, object: &Object) -> String {
+    let name = |name: &Name| {
+        let bytes = doc.name_bytes(*name).expect("it is one of the document's");
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
+    let dict = |dict: &tinker_pdf_cos::Dict| {
+        let entries = dict
+            .iter()
+            .map(|(key, value)| format!("/{} {}", name(key), spelled(doc, value)));
+        entries.collect::<Vec<_>>().join(" ")
+    };
+    match object {
+        Object::Name(value) => format!("/{}", name(value)),
+        Object::Array(items) => {
+            let items = items.iter().map(|item| spelled(doc, item));
+            format!("[{}]", items.collect::<Vec<_>>().join(" "))
+        }
+        Object::Dict(entries) => format!("<<{}>>", dict(entries)),
+        Object::Stream(stream) => format!(
+            "<<{}>> of {:?} at {}",
+            dict(&stream.dict),
+            stream.len_hint,
+            stream.data_start
+        ),
+        other => format!("{other:?}"),
+    }
+}
+
+/// What `doc` answers of each of its objects up to `last`: the object, and where
+/// it is a stream what is stored of it and what that decodes to.
+fn asked(doc: &CosDocument, last: u32) -> Vec<[String; 3]> {
+    let answer = |number: u32| {
+        let r = ObjRef::new(number, 0);
+        let object = doc.get(r).expect("a read never fails");
+        let read = |data: Result<Vec<u8>, _>| match data {
+            Ok(data) => String::from_utf8_lossy(&data).into_owned(),
+            Err(tinker_pdf_cos::CosError::NotAStream(_)) => String::new(),
+            Err(other) => panic!("object {number}: {other}"),
+        };
+        [
+            spelled(doc, &object),
+            read(doc.stream_raw(r)),
+            read(doc.stream_decoded(r)),
+        ]
+    };
+    (1..=last).map(answer).collect()
+}
+
+/// What `doc` warns of, in no order.
+fn told(doc: &CosDocument) -> Vec<String> {
+    let mut said: Vec<String> = doc.warnings().iter().map(|w| format!("{w:?}")).collect();
+    said.sort();
+    said
+}
+
+/// Opens what `source` has, with the password where it wants one.
+fn opened(source: &Arc<Fed>) -> Result<CosDocument, OpenError> {
+    let doc = CosDocument::open_source(Arc::clone(source) as Arc<dyn ByteSource>)?;
+    if doc.is_encrypted() {
+        let level = doc.authenticate(PASSWORD).expect("its password");
+        assert_eq!(level, AuthLevel::User);
+    }
+    Ok(doc)
+}
+
+/// **Arrival is not an input**, whatever has not arrived. Every file is opened
+/// without each of its chunks, each two of them in a row and each of its ends, and
+/// asked for all it has. Each answer is what the whole file gives, or null, or a
+/// stream of nothing; and once the host has fed the hole, the same document gives
+/// every one of the whole file's, and has warned of what the whole file warns of,
+/// once each. (A sealed file is opened without each of its chunks alone: every
+/// open of one works its key out.)
+///
+/// Where the hole is in what an open reads, the open says so instead, by the range
+/// it wants, and has asked for nothing that is not in the hole.
+#[test]
+fn what_had_not_arrived_is_remembered_by_nothing() {
+    for (label, bytes) in files_of_parts() {
+        let len = bytes.len() as u64;
+        let buffered = CosDocument::open(bytes.clone()).expect("it opens");
+        let last = buffered.xref().max_number();
+        let source = Arc::new(Fed::new(bytes.clone()));
+        source.feed(0..len);
+        let whole = opened(&source).expect("it opens");
+        let (every, warned) = (asked(&whole, last), told(&whole));
+        let page_count = pages::count(&whole);
+
+        let chunks = len.div_ceil(CHUNK_SIZE);
+        assert!(chunks > 4, "{label}: {chunks} chunks");
+        let kinds = if whole.is_encrypted() { 1 } else { 3 };
+        let holes = (0..chunks).flat_map(|from| {
+            let holes = [from..from + 1, from..from + 2, from..chunks];
+            holes.into_iter().take(kinds)
+        });
+        let (mut refused, mut nulls) = (0, 0);
+        for hole in holes {
+            let hole = hole.start * CHUNK_SIZE..(hole.end * CHUNK_SIZE).min(len);
+            let source = Arc::new(Fed::new(bytes.clone()));
+            source.feed(0..hole.start);
+            source.feed(hole.end..len);
+            let doc = match opened(&source) {
+                Ok(doc) => doc,
+                Err(OpenError::SourceUnavailable(miss)) => {
+                    refused += 1;
+                    assert!(
+                        hole.contains(&miss.needed.start) && miss.needed.end <= len,
+                        "{label} without {hole:?} wants {miss}"
+                    );
+                    let wanted = source.take_missed();
+                    let is_in_it = |range: &Range<u64>| hole.contains(&range.start);
+                    assert!(wanted.iter().all(is_in_it), "{label}: {hole:?}, {wanted:?}");
+                    continue;
+                }
+                Err(other) => panic!("{label} without {hole:?}: {other}"),
+            };
+            for (at, (got, want)) in asked(&doc, last).iter().zip(&every).enumerate() {
+                let is_so =
+                    |part: usize, nothing: &str| got[part] == want[part] || got[part] == nothing;
+                assert!(
+                    is_so(0, "Null") && is_so(1, "") && is_so(2, ""),
+                    "{label} without {hole:?}: object {} is {got:?} for {want:?}",
+                    at + 1
+                );
+                nulls += usize::from(got != want);
+            }
+            let _ = pages::at(&doc, 7);
+            let _ = pages::count(&doc);
+            source.feed(hole.clone());
+            assert_eq!(asked(&doc, last), every, "{label} once {hole:?} was fed");
+            assert_eq!(pages::count(&doc), page_count, "{label}, {hole:?}");
+            assert_eq!(told(&doc), warned, "{label} once {hole:?} was fed");
+        }
+        assert!(refused > 0 && nulls > 0, "{label}: {refused}, {nulls}");
+    }
+}
+
+/// A file that its readers have something to say of: a page tree that comes round
+/// on itself and counts itself wrong, a thread that leads nowhere through a bead with
+/// no rectangle, a portfolio with a column of no known kind, and an attachment that is
+/// not what it says it is; each beside a sound one, and all in chunks apart.
+fn a_file_to_speak_of() -> Vec<u8> {
+    let page = |width: u32| {
+        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} 100] >>").into_bytes()
+    };
+    by_hand(&[
+        b"<< /Type /Catalog /Pages 2 0 R /Threads [8 0 R 9 0 R] /Collection 15 0 R >>".to_vec(),
+        b"<< /Type /Pages /Count 3 /Kids [4 0 R 5 0 R 6 0 R] >>".to_vec(),
+        filler(2),
+        page(200),
+        page(300),
+        b"<< /Type /Pages /Parent 2 0 R /Kids [2 0 R] >>".to_vec(),
+        filler(2),
+        b"<< /F 10 0 R >>".to_vec(),
+        b"<< /F 12 0 R >>".to_vec(),
+        b"<< /N 11 0 R /V 11 0 R /P 4 0 R /R [0 0 10 10] >>".to_vec(),
+        b"<< /N 10 0 R /V 10 0 R /P 5 0 R /R [0 0 10 10] >>".to_vec(),
+        b"<< /N 13 0 R /P 4 0 R >>".to_vec(),
+        b"<< /P 5 0 R /R [0 0 10 10] >>".to_vec(),
+        filler(2),
+        b"<< /Type /Collection /Schema 16 0 R /Folders 17 0 R >>".to_vec(),
+        b"<< /A << /Subtype /Size /N (Size) >> /B << /Subtype /Heard /N (Of) >> >>".to_vec(),
+        b"<< /ID 0 /Name (root) /Child 18 0 R >>".to_vec(),
+        b"<< /ID 1 /Name (one) /Parent 17 0 R >>".to_vec(),
+        filler(2),
+        stream("/Type /EmbeddedFile /Params 22 0 R", b"abc"),
+        stream("/Type /EmbeddedFile /Params 22 0 R", b"abcd"),
+        // The sum is the one that RFC 1321 has of the three letters.
+        b"<< /Size 3 /CheckSum <900150983CD24FB0D6963F7D28E17F72> >>".to_vec(),
+        filler(2),
+    ])
+    .0
+}
+
+/// What the readers of `doc` find: its pages, its threads, its portfolio and its
+/// attachments.
+fn found(doc: &CosDocument) -> Vec<String> {
+    let file = |number| {
+        let stream = ObjRef::new(number, 0);
+        format!(
+            "{:?}",
+            tinker_pdf_cos::embedded::embedded_file_data(doc, stream)
+        )
+    };
+    let pages: Vec<ObjRef> = pages::collect(doc)
+        .iter()
+        .map(|page| page.reference)
+        .collect();
+    vec![
+        format!("{:?}", pages::at(doc, 1).map(|page| page.media_box)),
+        format!("{pages:?} of {}", pages::count(doc)),
+        format!("{:?}", tinker_pdf_cos::articles::article_threads(doc)),
+        format!("{:?}", tinker_pdf_cos::collection::portfolio(doc)),
+        file(20),
+        file(21),
+    ]
+}
+
+/// What there is to say of a document is said of what it holds, by each of its
+/// readers once all that it reads is here, and by none of them of what is not here
+/// yet: a page, a bead or a checksum that has not arrived is no fault of the file's.
+#[test]
+fn nothing_is_said_of_what_has_not_arrived() {
+    let bytes = a_file_to_speak_of();
+    let len = bytes.len() as u64;
+    let kinds = |doc: &CosDocument| {
+        let kinds = doc
+            .warnings()
+            .into_iter()
+            .map(|said| (said.kind, said.object));
+        let mut kinds: Vec<_> = kinds.collect();
+        kinds.sort_by_key(|said| format!("{said:?}"));
+        kinds.dedup();
+        kinds
+    };
+    let buffered = CosDocument::open(bytes.clone()).expect("it opens");
+    let every = found(&buffered);
+    let of = |number| Some(ObjRef::new(number, 0));
+    let mut said = vec![
+        (WarningKind::PageCountMismatch, None),
+        (WarningKind::PageTreeCycle, of(2)),
+        (WarningKind::BeadUnplaced, of(12)),
+        (WarningKind::ArticleBroken, None),
+        (WarningKind::PortfolioBroken, None),
+        (WarningKind::EmbeddedFileChecksum, of(21)),
+        (WarningKind::EmbeddedFileSize, of(21)),
+    ];
+    said.sort_by_key(|said| format!("{said:?}"));
+    assert_eq!(kinds(&buffered), said);
+
+    let mut short = 0;
+    for from in 0..len.div_ceil(CHUNK_SIZE) {
+        let hole = from * CHUNK_SIZE..((from + 1) * CHUNK_SIZE).min(len);
+        let source = Arc::new(Fed::new(bytes.clone()));
+        source.feed(0..hole.start);
+        source.feed(hole.end..len);
+        let Ok(doc) = opened(&source) else {
+            continue;
+        };
+        short += usize::from(found(&doc) != every);
+        let early = kinds(&doc);
+        assert!(
+            early.iter().all(|kind| said.contains(kind)),
+            "without {hole:?} it said {early:?}"
+        );
+        source.feed(hole.clone());
+        assert_eq!(found(&doc), every, "once {hole:?} was fed");
+        assert_eq!(kinds(&doc), said, "once {hole:?} was fed");
+    }
+    assert!(short >= 4, "each of the four parts was missed: {short}");
+}
+
+/// The objects of a stream that has arrived in part are none of them known, and
+/// all of them are once it is here; what is odd about one of them is said then,
+/// and once.
+#[test]
+fn an_object_stream_that_arrives_in_part_holds_what_it_holds() {
+    let (bytes, at) = a_file_of_an_object_stream();
+    let hole = (at as u64 / CHUNK_SIZE + 1) * CHUNK_SIZE;
+    let hole = hole..hole + CHUNK_SIZE;
+    let source = Arc::new(Fed::new(bytes.clone()));
+    source.feed(0..hole.start);
+    source.feed(hole.end..bytes.len() as u64);
+    let doc = opened(&source).expect("it opens");
+    let member = |number: u32| spelled(&doc, &doc.get(ObjRef::new(number, 0)).expect("it reads"));
+    for number in [4, 40, 63] {
+        assert_eq!(member(number), "Null", "object {number}");
+    }
+    assert_eq!(
+        told(&doc),
+        [""; 0],
+        "there is nothing to say of what is not here"
+    );
+    source.feed(hole);
+    for number in [4, 40, 63, 40] {
+        assert!(
+            member(number).starts_with(&format!("<</Is Int({number}) /Has ")),
+            "object {number} is {}",
+            member(number)
+        );
+    }
+    let kinds: Vec<WarningKind> = doc.warnings().iter().map(|w| w.kind).collect();
+    assert_eq!(kinds, [WarningKind::DoubledSign]);
+}
+
+/// An update's file whose first table has not arrived is not opened by the
+/// update's alone: what the update did not write would read as null for as long as
+/// the document was open. The refusal names the table, and the open after that
+/// finds everything.
+#[test]
+fn an_open_without_the_first_table_says_so() {
+    let (bytes, table) = an_updated_file();
+    let hole = table / CHUNK_SIZE * CHUNK_SIZE;
+    let hole = hole..hole + CHUNK_SIZE;
+    let source = Arc::new(Fed::new(bytes.clone()));
+    source.feed(0..hole.start);
+    source.feed(hole.end..bytes.len() as u64);
+    let refusal = opened(&source)
+        .map(|_| ())
+        .expect_err("a table is not here");
+    let OpenError::SourceUnavailable(miss) = refusal else {
+        panic!("{refusal}");
+    };
+    assert!(hole.contains(&miss.needed.start), "{miss}");
+    source.feed(hole);
+    let doc = opened(&source).expect("it opens");
+    assert_eq!(pages::count(&doc), 20);
+}
+
+/// A sealed file whose `/Encrypt` dictionary has not arrived is not opened as one
+/// that is not sealed.
+#[test]
+fn an_open_without_the_encryption_dictionary_says_so() {
+    // The dictionary is written last, just before the table: a file is looked for in
+    // which a chunk ends between where the two begin.
+    let sealed = |padding: usize| {
+        let mut editor = DocumentEditor::new(Arc::new(twenty_pages()));
+        let r = editor.allocate();
+        let dict = tinker_pdf_cos::Dict::new();
+        let data = vec![b'x'; 256 * padding];
+        editor.put_stream(r, tinker_pdf_cos::StreamData { dict, data });
+        let bytes = editor.save(&WriteOptions {
+            mode: WriteMode::Rewrite,
+            object_streams: false,
+            compress: false,
+            encryption: Some(encryption()),
+            ..WriteOptions::default()
+        });
+        let buffered = CosDocument::open(bytes.clone()).expect("it opens");
+        let encrypt = buffered.intern(b"Encrypt");
+        let r = buffered.trailer().get_ref(encrypt).expect("it is sealed");
+        let Some(XrefEntry::Offset { offset, .. }) = buffered.xref().get(r.num) else {
+            panic!("the dictionary is an object of its own");
+        };
+        let hole = offset / CHUNK_SIZE * CHUNK_SIZE;
+        let hole = hole..hole + CHUNK_SIZE;
+        (!hole.contains(&buffered.last_startxref())).then_some((bytes, hole))
+    };
+    let (bytes, hole) = (0..CHUNK_SIZE as usize / 256)
+        .find_map(sealed)
+        .expect("a chunk ends in one of the dictionaries");
+    let key = written_support::Key::Password(PASSWORD);
+    let locked = bytes.clone();
+    written_support::authored("sealed", written_support::Locked { bytes: locked, key });
+    let source = Arc::new(Fed::new(bytes.clone()));
+    source.feed(0..hole.start);
+    source.feed(hole.end..bytes.len() as u64);
+    let refusal = opened(&source).map(|_| ()).expect_err("it is not here");
+    assert!(
+        matches!(&refusal, OpenError::SourceUnavailable(miss) if hole.contains(&miss.needed.start)),
+        "{refusal}"
     );
 }
 

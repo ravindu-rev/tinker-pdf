@@ -18,7 +18,7 @@ use super::{
     Type42Route,
 };
 use crate::glyph_match::{
-    Answer, FaceOutlines, OutlineMatching, OwnGathering, OwnGlyphs, Steps, Texts, GLYPH_STEPS,
+    Answer, FaceOutlines, Lookups, OwnGathering, OwnGlyphs, Steps, Texts, GLYPH_STEPS,
 };
 use crate::outline_matches::MatchedFont;
 use crate::{fontlist, fonts, stats};
@@ -181,7 +181,7 @@ impl PageResources {
         &self,
         found: &ScopeFont,
         code: u32,
-        among: &OutlineMatching,
+        among: &Lookups,
         steps: &Steps,
     ) -> Answer {
         let program = self.program(found.id)?;
@@ -196,7 +196,7 @@ impl PageResources {
         own: &OwnProgram<'_>,
         found: &ScopeFont,
         code: u32,
-        among: &OutlineMatching,
+        among: &Lookups,
         steps: &Steps,
     ) -> Answer {
         steps.take(own.choosing(&found.font, code));
@@ -330,7 +330,7 @@ pub(crate) fn read_font(
     op: &Operation,
     font: ObjRef,
     codes: &BTreeSet<u32>,
-    among: &OutlineMatching,
+    among: &Lookups,
     steps: &Steps,
 ) -> Option<(MatchedFont, bool)> {
     let scope = PageResources::over(doc, None, None, op.clone());

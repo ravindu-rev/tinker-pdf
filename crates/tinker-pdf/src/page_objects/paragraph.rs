@@ -382,7 +382,7 @@ pub(super) fn paragraphs(page: &PageObjects) -> (Vec<Paragraph>, Vec<Found>) {
         objects.filter(|(_, _, object)| matches!(object.kind, ObjectKind::Text(_)))
     };
     let shared = &page.source.shared;
-    let claims = shared.claims();
+    let claims = page.source.claims();
     let sequences = shown.all();
     let claimed = claims.on(page.index(), &sequences);
 

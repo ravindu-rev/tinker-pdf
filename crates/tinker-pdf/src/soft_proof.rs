@@ -12,10 +12,10 @@
 use std::sync::Arc;
 
 use tinker_pdf_color::icc::{IccError, Intent, Proof, ProofDisplay, ProofError};
-use tinker_pdf_cos::ObjRef;
+use tinker_pdf_cos::{ObjRef, ReadSince};
 use tinker_pdf_render::ProofUnavailable;
 
-use crate::cache::{Fill, IccKey, ProfileKey, ProofKey};
+use crate::cache::{may_keep, Fill, IccKey, ProfileKey, ProofKey};
 use crate::{Page, RenderOptions, RenderWarning};
 
 /// A soft proof compiled from an output device's ICC profile: a grey, an RGB
@@ -135,9 +135,11 @@ impl Page {
                 return proofed.clone();
             }
         }
+        let read = self.read_from_now();
+        let read = read.as_ref();
         let proofed = match crate::output_intents::proofing(self, asked.subtype.as_deref()) {
             Err((condition, reason)) => Proofed::unavailable(condition, reason),
-            Ok((profile, condition)) => match self.compile_proof(profile, asked.display) {
+            Ok((profile, condition)) => match self.compile_proof(profile, asked.display, read) {
                 Ok(proof) => Proofed {
                     proof: Some(SoftProof { proof }),
                     unavailable: None,
@@ -145,8 +147,10 @@ impl Page {
                 Err(error) => Proofed::unavailable(condition, ProofUnavailable::Refused(error)),
             },
         };
-        if let Ok(mut kept) = self.proofs.lock() {
-            *kept = Some((asked.clone(), proofed.clone()));
+        if may_keep(read) {
+            if let Ok(mut kept) = self.proofs.lock() {
+                *kept = Some((asked.clone(), proofed.clone()));
+            }
         }
         proofed
     }
@@ -154,24 +158,25 @@ impl Page {
     /// The proof the ICC profile stream `profile` compiles to at `display`:
     /// through the document's cache where it keeps one, its bytes digested
     /// and the proof compiled once a document; a stream that will not decode
-    /// holds no profile.
+    /// holds no profile. `read` is what the proof is read by.
     fn compile_proof(
         &self,
         profile: ObjRef,
         display: ProofDisplay,
+        read: Option<&ReadSince>,
     ) -> Result<Arc<Proof>, ProofError> {
-        let read = || self.doc.stream_decoded_counted(profile, None).ok();
+        let decoded = || self.doc.stream_decoded_counted(profile, None).ok();
         let Some(cache) = self.cache.as_ref() else {
-            let bytes = read().ok_or(ProofError::Profile(IccError::NotAProfile))?;
+            let bytes = decoded().ok_or(ProofError::Profile(IccError::NotAProfile))?;
             return Proof::new(&bytes, display).map(Arc::new);
         };
-        let (key, _) = cache.profile(ProfileKey(profile), None, || match read() {
+        let (key, _) = cache.profile(ProfileKey(profile), None, || match decoded() {
             Some(bytes) => {
                 let key = IccKey::srgb(Arc::new(bytes));
                 let held = key.held();
-                Fill::Keep(Some(key), held)
+                Fill::of(read, Some(key), held)
             }
-            None => Fill::Keep(None, 0),
+            None => Fill::of(read, None, 0),
         });
         let key = key.ok_or(ProofError::Profile(IccError::NotAProfile))?;
         let (proof, _) = cache.proof(
@@ -183,7 +188,8 @@ impl Page {
             || {
                 let proof = Proof::new(&key.shared(), display).map(Arc::new);
                 let bytes = proof.as_ref().map_or(0, |proof| proof.bytes_bound());
-                Fill::Keep(
+                Fill::of(
+                    read,
                     proof,
                     u64::try_from(bytes)
                         .unwrap_or(u64::MAX)
