@@ -1635,6 +1635,22 @@ impl PendingLine {
         let across = self.frame.across(anchor) - self.frame.across(self.origin);
         across.abs() > size.max(1.0) * 0.5
     }
+
+    /// Whether no glyph of it reads as anything but white space.
+    fn is_blank(&self) -> bool {
+        let blank = |c: &TextChar| c.text.chars().all(char::is_whitespace);
+        self.chars.iter().all(blank)
+    }
+
+    /// Where its glyphs start and end along `frame`, and the largest size of
+    /// them.
+    fn reach(&self, frame: Frame) -> (f64, f64, f64) {
+        let nothing = (f64::INFINITY, f64::NEG_INFINITY, 0.0f64);
+        self.chars.iter().fold(nothing, |(start, end, size), c| {
+            let (from, to) = frame.extent(&c.quad, c.quad.bounds());
+            (start.min(from), end.max(to), size.max(c.size))
+        })
+    }
 }
 
 struct PendingLine {
@@ -1796,18 +1812,10 @@ impl TextDevice {
         let spans = SpanTexts::of(texts, &self.lines);
         // Each line, and whether it is horizontal and measured on the page's
         // own axes ([`Frame::Page`]), which option 9 asks of a block's lines.
-        let lines: Vec<(TextLine, bool)> = self
-            .lines
+        let lines: Vec<(TextLine, bool)> = without_blank_lines(self.lines, &spans)
             .into_iter()
             .filter_map(|pending| {
-                if pending.chars.is_empty() {
-                    return None;
-                }
                 let text: String = pending.chars.iter().map(|c| c.text.as_str()).collect();
-                let blank = text.chars().all(char::is_whitespace);
-                if blank && !spans.unread_on(&pending.chars) {
-                    return None;
-                }
                 let quad = enclosing(pending.chars.iter().map(|c| c.quad))?;
                 let size = pending.chars.iter().map(|c| c.size).fold(0.0f64, f64::max);
                 let rtl = match spans.read_for(&pending.chars) {
@@ -1915,6 +1923,62 @@ impl TextDevice {
             }
         }
     }
+}
+
+/// `lines` without those that draw white space alone, which no reader misses,
+/// but for one whose span's text would go with it ([`SpanTexts::unread_on`]).
+///
+/// **A space drawn by itself between two parts of a right-to-left line is that
+/// line's.** A producer that sets such a line in reading order goes back past
+/// a word it has drawn, and the glyph it goes back to starts a line of the
+/// device's own: `שלום`, then the space to its left, then `עולם`, each in a
+/// text object of its own, are three. Ruling 14's reading joins the words
+/// again by where they stand, and has no space to read between them unless the
+/// line before keeps it. In left-to-right text the pen goes on through the
+/// space, so nothing is asked of a line neither side of which holds a
+/// right-to-left letter.
+fn without_blank_lines(lines: Vec<PendingLine>, spans: &SpanTexts<'_>) -> Vec<PendingLine> {
+    let mut kept: Vec<PendingLine> = Vec::with_capacity(lines.len());
+    // The lines of white space since the last one kept.
+    let mut spaces: Vec<PendingLine> = Vec::new();
+    for line in lines.into_iter().filter(|line| !line.chars.is_empty()) {
+        if line.is_blank() && !spans.unread_on(&line.chars) {
+            spaces.push(line);
+            continue;
+        }
+        let spaces = std::mem::take(&mut spaces);
+        if let Some(before) = kept.last_mut().filter(|_| !spaces.is_empty()) {
+            if (before.holds_rtl || line.holds_rtl) && lead_on(before, &spaces, &line) {
+                let chars = spaces.into_iter().flat_map(|space| space.chars);
+                before.chars.extend(chars);
+            }
+        }
+        kept.push(line);
+    }
+    kept
+}
+
+/// Whether `spaces` lead from the line `before` them to the one `after` them:
+/// all on one baseline, each beside what is before it, give or take half an em
+/// and overlapping it by no more than half of the shorter of the two.
+fn lead_on(before: &PendingLine, spaces: &[PendingLine], after: &PendingLine) -> bool {
+    let frame = before.frame;
+    let (mut start, mut end, mut size) = before.reach(frame);
+    spaces.iter().chain([after]).all(|next| {
+        let (from, to, its_size) = next.reach(frame);
+        size = size.max(its_size);
+        let gap = (from - end).max(start - to);
+        let overlap = end.min(to) - start.max(from);
+        let shorter = (end - start).min(to - from);
+        start = start.min(from);
+        end = end.max(to);
+        before.wmode == WritingMode::Horizontal
+            && next.wmode == WritingMode::Horizontal
+            && !before.is_turned_from(next.direction)
+            && !before.is_off(next.origin, size)
+            && gap <= size.max(1.0) * 0.5
+            && overlap <= shorter * 0.5
+    })
 }
 
 /// `lines`, a block the gap rule made whose lines are all horizontal and on
@@ -5542,6 +5606,100 @@ mod tests {
             [(1, false)],
             "the text stands on the first line"
         );
+    }
+
+    /// **A space drawn by itself between two parts of a right-to-left line is
+    /// that line's.** Words wider than three ems, each and the space between
+    /// them a text object, in reading order: the pen goes back further than a
+    /// line lets it at every one, and the space ends the line before it, on
+    /// the page's axes and under a quarter turn, however many there are.
+    /// Beside left-to-right text alone, off the baseline, further than half an
+    /// em from either word, over the word before it, or with nothing after it
+    /// the space is no part of a line, as before.
+    #[test]
+    fn a_space_alone_between_two_right_to_left_words_stays_with_the_first() {
+        let quarter = Matrix {
+            a: 0.0,
+            b: 1.0,
+            c: -1.0,
+            d: 0.0,
+            e: 0.0,
+            f: 0.0,
+        };
+        // Eight of the text from `x` on, or a space there.
+        let run = |text: &str, x: f64, y: f64| -> Vec<Glyph> {
+            let count = if text == " " { 1 } else { 8 };
+            (0..count)
+                .map(|n| glyph(text, x + 5.0 * f64::from(n), y, 10.0))
+                .collect()
+        };
+        let read = |runs: &[Vec<Glyph>], turn: &Matrix| -> Vec<String> {
+            let mut device = TextDevice::new();
+            let state = GraphicsState::new(Matrix::IDENTITY);
+            for run in runs {
+                for glyph in run {
+                    let transform = glyph.transform.then(turn);
+                    let glyph = Glyph {
+                        transform,
+                        ..glyph.clone()
+                    };
+                    device.show_glyph(&glyph, &state);
+                }
+                device.end_text();
+            }
+            let page = device.finish();
+            page.lines().iter().map(|line| line.text.clone()).collect()
+        };
+        let (alef, bet) = ("\u{5D0}", "\u{5D1}");
+        for turn in [Matrix::IDENTITY, quarter] {
+            for (first, second) in [(alef, bet), (alef, "b"), ("a", bet)] {
+                let runs = [
+                    run(first, 300.0, 700.0),
+                    run(" ", 295.0, 700.0),
+                    run(second, 255.0, 700.0),
+                ];
+                assert_eq!(
+                    read(&runs, &turn),
+                    [format!("{} ", first.repeat(8)), second.repeat(8)]
+                );
+            }
+        }
+        let on_the_page = |runs: &[Vec<Glyph>]| read(runs, &Matrix::IDENTITY);
+        let two = [
+            run(alef, 300.0, 700.0),
+            run(" ", 295.0, 700.0),
+            run(" ", 290.0, 700.0),
+            run(bet, 250.0, 700.0),
+        ];
+        assert_eq!(
+            on_the_page(&two),
+            [format!("{}  ", alef.repeat(8)), bet.repeat(8)]
+        );
+
+        for (why, first, (space, height), second) in [
+            ("left to right", "a", (295.0, 700.0), Some(("b", 255.0))),
+            ("off the baseline", alef, (295.0, 690.0), Some((bet, 255.0))),
+            (
+                "far from the first",
+                alef,
+                (289.0, 700.0),
+                Some((bet, 249.0)),
+            ),
+            (
+                "far from the second",
+                alef,
+                (295.0, 700.0),
+                Some((bet, 249.0)),
+            ),
+            ("over the first", alef, (302.0, 700.0), Some((bet, 262.0))),
+            ("with nothing after it", alef, (295.0, 700.0), None),
+        ] {
+            let mut runs = vec![run(first, 300.0, 700.0), run(" ", space, height)];
+            runs.extend(second.map(|(text, x)| run(text, x, 700.0)));
+            let mut words = vec![first.repeat(8)];
+            words.extend(second.map(|(text, _)| text.repeat(8)));
+            assert_eq!(on_the_page(&runs), words, "{why}");
+        }
     }
 
     /// **The glyphs a span held are laid out as any are**, so their lines

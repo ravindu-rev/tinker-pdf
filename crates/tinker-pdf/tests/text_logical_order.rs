@@ -492,6 +492,38 @@ fn a_right_to_left_line_opening_with_a_bracketed_latin_run_reads_as_written() {
     );
 }
 
+/// **A space that is a run of its own between two words of a right-to-left line
+/// is read between them.** Each run is a text object, as many producers write
+/// one, and each word wider than the three ems the pen may go back in a line,
+/// so what comes after a word, the space by itself among it, begins a line to
+/// the device. The words read the same drawn in reading order and from the left,
+/// and a space after the last one is none of the text.
+#[test]
+fn a_space_drawn_by_itself_between_two_words_of_a_right_to_left_line_is_read() {
+    let words = [
+        format!("{TAPUCHIM}{HET_VAV}"),
+        format!("{HET_VAV}{TAPUCHIM}"),
+    ];
+    let cells = |text: &str, from: usize| -> Vec<Stroke> {
+        visual(&reversed(text))
+            .into_iter()
+            .map(|(ch, x)| (ch, x + from as f64 * ADVANCE))
+            .collect()
+    };
+    let read = format!("{} {}", words[0], words[1]);
+    let mut runs = vec![
+        cells(&words[0], 10),
+        cells(" ", 9),
+        cells(&words[1], 1),
+        cells(" ", 0),
+    ];
+    assert_eq!(extract_lines(pieces_page(&runs)), [(read.clone(), true)]);
+    runs.pop();
+    assert_eq!(extract_lines(pieces_page(&runs)), [(read.clone(), true)]);
+    runs.reverse();
+    assert_eq!(extract_lines(pieces_page(&runs)), [(read, true)]);
+}
+
 /// **Brackets that are no pair as typed keep a left-to-right line's
 /// direction** — ruling 14's bracket tie-break.
 ///

@@ -949,6 +949,19 @@ left-to-right text is collected as before
 (`a_cut_at_a_word_spaces_stretch_is_mended_where_the_line_reads_left_to_right`,
 `a_cut_at_a_word_spaces_stretch_stays_where_the_line_would_not_read_left_to_right`).
 
+A line that draws white space alone is no line of the page and is left out, but
+where it leads from one part of a right-to-left line to the next. A producer that
+writes each run of such a line as a text object of its own, in reading order,
+goes back past every word it has drawn; after a word wider than three ems
+whatever follows, a space by itself too, begins a line to the device. Such a space
+ends the line before it where that one, the space and the line after it stand on
+one baseline, each beside what comes before it give or take half an em, and
+either of the two lines holds a right-to-left letter (`without_blank_lines`); the
+words are then joined below with the space between them. In left-to-right text the
+pen goes on through the space and nothing is asked
+(`a_space_alone_between_two_right_to_left_words_stays_with_the_first`,
+`a_space_drawn_by_itself_between_two_words_of_a_right_to_left_line_is_read`).
+
 Writing mode and directionality are separate properties: `TextLine::wmode`
 is the font's 9.7.4.3 wmode, `TextLine::rtl` is counted from the characters
 themselves, because vertical Japanese and right-to-left Arabic are not the

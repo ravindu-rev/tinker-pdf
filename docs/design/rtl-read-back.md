@@ -270,23 +270,22 @@ frame.
 
 **What it reads.** A turned line reads as the line unturned, character for
 character, but where a gap lies exactly on a threshold, which the turned sums
-can resolve otherwise. The case conserves and reads whole, as its twin does:
-the line that opens with `25٪` is stated, turned and unturned (*A page that
-says how it reads*). One such sentence under a half turn reads whole by such
-a tie: its first `2` stands exactly three ems back from the word before it,
-which the turned sums put past `backwards`'s threshold and the page's `x` does
-not, so under the turn the writer draws its first word space with its word;
-unturned, the rules' drawing sets the space alone, which a reader drops,
-`كتاب25٪`, and the read-back searches on to a drawing that reads the words
-(*A reading held to the line's words*), so the twin reads whole too. Each
-turned row reads as its
-unturned twin: the punctuation shape under `rotate(12deg)`, whose climbing
-baseline the page's axes would cut every half an em up the page, reads whole
-as its twin does under a reading held to its words; and the squeezed Hebrew
-blocks of `a_line_nothing_reads_right_on_the_page_is_searched_in_its_runs_space`,
-turned a quarter and three quarters, conserve, hold their order and find
-every word, as unturned, in both builds. A Latin line under a quarter turn
-reads whole. No committed document holds turned text.
+can resolve otherwise. The case conserves and reads whole, as its twin does: the
+line that opens with `25٪` is stated, turned and unturned (*A page that says how
+it reads*). One such sentence under a half turn reads whole by such a tie: its
+first `2` stands exactly three ems back from the word before it, which the
+turned sums put past `backwards`'s threshold and the page's `x` does not, so
+under the turn the writer draws its first word space with its word; unturned,
+the rules' drawing sets the space alone, and a space that leads from one part of
+a right-to-left line to the next is read (`without_blank_lines`), so the twin
+reads whole too. Each turned row reads as its unturned twin: the punctuation
+shape under `rotate(12deg)`, whose climbing baseline the page's axes would cut
+every half an em up the page, reads whole as its twin does under a reading held
+to its words; and the squeezed Hebrew blocks of
+`a_line_nothing_reads_right_on_the_page_is_searched_in_its_runs_space`, turned a
+quarter and three quarters, conserve, hold their order and find every word, as
+unturned, in both builds. A Latin line under a quarter turn reads whole. No
+committed document holds turned text.
 
 A page that does not state the line reads it in its paragraph, turned or not
 (*A right-to-left paragraph read across its lines*).
