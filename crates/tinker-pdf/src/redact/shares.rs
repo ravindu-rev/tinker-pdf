@@ -8,6 +8,8 @@ use tinker_pdf_cos::{DocumentEditor, DrawnItem, Holders, ObjRef};
 use crate::drawers::{Drawers, Way};
 use crate::page_objects::write::{is_drawn_too, named_streams};
 
+use super::elsewhere::Elsewhere;
+
 /// What the pages of a document share, as its editor has it.
 ///
 /// Worked out of the whole document, and so once for all the pages that are redacted one
@@ -24,6 +26,8 @@ pub(super) struct Shares {
     /// The elements of its structure tree by what they have, read the first time that
     /// anything went that one may.
     pub(super) holders: Option<Holders>,
+    /// What the document says beside its pages, once that was asked.
+    pub(super) elsewhere: Option<Elsewhere>,
 }
 
 impl Shares {
@@ -37,6 +41,7 @@ impl Shares {
             repeated: pages.filter(|page| !met.insert(*page)).collect(),
             drawers: None,
             holders: None,
+            elsewhere: None,
         }
     }
 

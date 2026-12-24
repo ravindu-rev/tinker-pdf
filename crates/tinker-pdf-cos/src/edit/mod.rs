@@ -79,7 +79,7 @@ pub use articles::ArticleError;
 pub use collection::PortfolioError;
 pub use docops::{byte_file_name, pdf_date, PageLabelError, PageLabelRange};
 #[doc(hidden)]
-pub use emptied::{DrawnItem, Holders};
+pub use emptied::{DrawnItem, Holders, Unsaid};
 pub use external::InternaliseError;
 pub use files::{AttachError, Detached, EmbeddedFile};
 pub use flatten::{FlattenPolicy, FlattenUsage, Flattened, KeptAnnotation, WhyKept};

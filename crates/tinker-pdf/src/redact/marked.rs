@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use tinker_pdf_content::{write_operation, GraphicsState, Operation, Token, Tokenizer};
-use tinker_pdf_cos::{Dict, DocumentEditor, Name, ObjRef, Object, Resolve};
+use tinker_pdf_cos::{decode_text_string, Dict, DocumentEditor, Name, ObjRef, Object, Resolve};
 
 use crate::content_filter::{CameTo, Drawn, DrawnFilter, Flat, How, Mark, Objects, Running};
 
@@ -403,6 +403,8 @@ pub(super) struct Told {
     /// The content of elements that something went of, by its number in the stream
     /// (14.7.4.2), and whether that was all of it.
     pub(super) items: BTreeMap<i64, bool>,
+    /// What the sequences said was their text (14.9.4).
+    pub(super) said: Vec<String>,
 }
 
 impl Told {
@@ -430,6 +432,7 @@ pub(super) fn telling(
         let written = data.get(sequence.at.clone()).unwrap_or_default();
         if fate.lost && quiet_of(editor, &table, written).is_some() {
             told.quiet.push(at);
+            told.said.extend(text_in(editor, &table, written));
         }
         let number = operation(written).and_then(|(list, _)| number_of(editor, &table, &list));
         if let Some(number) = number.filter(|_| !sequence.is_point) {
@@ -448,6 +451,37 @@ pub(super) fn telling(
     told
 }
 
+/// The `/ActualText` of the property list of the operation `written` (14.9.4).
+fn text_in(editor: &DocumentEditor, table: &Dict, written: &[u8]) -> Option<String> {
+    let key = b"ActualText";
+    let (operands, _) = operation(written)?;
+    let text = match operands.last()? {
+        Token::Name(name) => {
+            let list = Resolve::resolve_key(editor, table, editor.intern(name));
+            let text = Resolve::resolve_key(editor, list.as_dict()?, editor.intern(key));
+            text.as_string()?.bytes.clone()
+        }
+        _ => match value_in(&operands, key)? {
+            [Token::String(text)] => text.clone(),
+            _ => return None,
+        },
+    };
+    Some(decode_text_string(&text))
+}
+
+/// The value of `key` in the dictionary that `operands` end with.
+fn value_in<'a>(operands: &'a [Token], key: &[u8]) -> Option<&'a [Token]> {
+    let mut rest = operands.get(opening(operands)? + 1..operands.len() - 1)?;
+    while let Some((name, after)) = rest.split_first() {
+        let (value, after) = after.split_at(value_length(after));
+        if matches!(name, Token::Name(name) if name == key) {
+            return Some(value);
+        }
+        rest = after;
+    }
+    None
+}
+
 /// The `/MCID` of the property list that `operands` end with (14.7.4.2).
 fn number_of(editor: &DocumentEditor, table: &Dict, operands: &[Token]) -> Option<i64> {
     let key = b"MCID";
@@ -456,21 +490,13 @@ fn number_of(editor: &DocumentEditor, table: &Dict, operands: &[Token]) -> Optio
             let list = Resolve::resolve_key(editor, table, editor.intern(name));
             Resolve::resolve_key(editor, list.as_dict()?, editor.intern(key)).as_int()
         }
-        Token::DictClose => {
-            let mut rest = operands.get(opening(operands)? + 1..operands.len() - 1)?;
-            while let Some((name, after)) = rest.split_first() {
-                let (value, after) = after.split_at(value_length(after));
-                if matches!(name, Token::Name(name) if name == key) {
-                    let [Token::Number(number)] = value else {
-                        return None;
-                    };
-                    let is_whole = number.fract() == 0.0 && number.abs() < 1e15;
-                    return is_whole.then_some(*number as i64);
-                }
-                rest = after;
+        Token::DictClose => match value_in(operands, key)? {
+            [Token::Number(number)] => {
+                let is_whole = number.fract() == 0.0 && number.abs() < 1e15;
+                is_whole.then_some(*number as i64)
             }
-            None
-        }
+            _ => None,
+        },
         _ => None,
     }
 }

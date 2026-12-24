@@ -6,7 +6,7 @@
 //! pixel.
 
 use tinker_pdf::redact::{
-    LineArtMode, RedactionOptions, RedactionReport, RedactionWarning, TextMode,
+    LineArtMode, RedactionOptions, RedactionReport, RedactionWarning, Residue, TextMode,
 };
 use tinker_pdf::{Document, RenderOptions};
 
@@ -387,7 +387,8 @@ fn a_mask_and_a_pattern_keep_what_shows_beside_the_rectangle() {
 /// The icon of a note is as large on the screen however far the page is zoomed. Its text and
 /// its images are cut where any zoom shows them under the rectangle; its paths where the
 /// page as it is does, so that a note that hangs above the rectangle and to the left of it
-/// keeps its icon in every mode.
+/// keeps its icon in every mode. One that is under the rectangle goes with all that it is,
+/// and is asked to stay here.
 #[test]
 fn the_icon_of_a_note_is_judged_at_its_own_size() {
     let icon = form("20.31007 20 160 160 re f", "");
@@ -407,7 +408,14 @@ fn the_icon_of_a_note_is_judged_at_its_own_size() {
         let before = Document::open(file.clone()).expect("it opens");
         for (mode, stays) in MODES.into_iter().zip([true, covered, touched]) {
             let named = format!("{what} in {mode:?}");
-            let (after, report) = cut(&named, &file, mode);
+            let options = RedactionOptions {
+                leave: Residue {
+                    annotations: true,
+                    ..Residue::NONE
+                },
+                ..with(mode)
+            };
+            let (after, report) = redacted(&named, &file, &[AREA], &options);
             assert_eq!(streams(&after).contains("31007"), stays, "{named}");
             assert_eq!(report.paths, usize::from(!stays), "{named}");
             let (within, beside) = differing(&before, &after, AREA);

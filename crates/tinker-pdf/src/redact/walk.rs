@@ -7,7 +7,7 @@
 //! and which need one of their own ([`super::settle`]).
 
 use std::cell::OnceCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -18,6 +18,7 @@ use super::cells::{resolve_tiling_cell, Lattice};
 use super::images::{under, Covered, Readers};
 use super::marked::Sequences;
 use super::procedures::GoneGlyphs;
+use super::words::Words;
 use super::{
     carries, cut_stream, fonts_in, form_box, form_matrix, note, placement_key, quad_meets_rect,
     resolve_mask_group, resolve_xobject, scrub_image, state_key, AppearanceAt, GoneBy, ImageMode,
@@ -54,11 +55,13 @@ pub(super) struct Frame {
     gone_by: Rc<GoneBy>,
     /// What the images are read in, for every frame.
     readers: Rc<Readers>,
+    /// Whether the words are read of what is drawn.
+    pub(super) is_read: bool,
 }
 
 impl Frame {
     /// The rectangles `areas` for what stands as it is on a page that shows the box `page`,
-    /// what is under them treated as `options` say.
+    /// what is under them treated as `options` say. Its words are read where any are to go.
     pub(super) fn page(areas: &[Redaction], page: Bounds, options: &RedactionOptions) -> Frame {
         Frame {
             views: vec![Matrix::IDENTITY],
@@ -69,6 +72,15 @@ impl Frame {
             options: *options,
             gone_by: Rc::default(),
             readers: Rc::default(),
+            is_read: options.text == TextMode::Remove && options.leave.asks_for_words(),
+        }
+    }
+
+    /// One in which nothing is measured, and everything is read.
+    fn read(page: Bounds) -> Frame {
+        Frame {
+            is_read: true,
+            ..Frame::page(&[], page, &RedactionOptions::default())
         }
     }
 
@@ -135,6 +147,7 @@ impl Frame {
             },
             gone_by: Rc::default(),
             readers: Rc::clone(&self.readers),
+            is_read: false,
         }
     }
 
@@ -306,6 +319,8 @@ pub(super) struct StreamCut {
     pub(super) uses: Vec<Named>,
     /// Its marked-content sequences.
     pub(super) marks: Sequences,
+    /// Its words, where they are read.
+    pub(super) words: Words,
     /// What it took out: glyphs, paths and inline images (8.9.7), each of which is a change
     /// that has to be written, or what it was of stays in the file.
     pub(super) taken: RedactionReport,
@@ -320,6 +335,7 @@ impl StreamCut {
             data: Vec::new(),
             uses: Vec::new(),
             marks: Sequences::default(),
+            words: Words::default(),
             taken: RedactionReport {
                 images: usize::from(!covered.is_nothing()),
                 ..RedactionReport::default()
@@ -333,11 +349,13 @@ impl StreamCut {
         self.taken.took()
     }
 
-    /// The memory it is held in.
+    /// The memory it is held in, or about that: its words are of what is written in its data,
+    /// and count where they take more than that does.
     fn held(&self) -> usize {
         let places = |used: &Named| used.at.len() * size_of::<Range<usize>>();
         let uses = self.uses.iter().map(|used| used.name.len() + places(used));
-        self.data.len() + uses.sum::<usize>() + self.marks.held() + self.covered.held()
+        let written = self.data.len().max(self.words.held());
+        written + uses.sum::<usize>() + self.marks.held() + self.covered.held()
     }
 }
 
@@ -440,6 +458,8 @@ pub(super) struct Walk {
     /// The memory every cut held in [`Drawn::cuts`] takes, against
     /// [`MAX_FORM_COPY_BYTES`].
     held: usize,
+    /// The words that everything met shows as it is met.
+    pub(super) shown: BTreeSet<u64>,
 }
 
 impl Walk {
@@ -459,7 +479,15 @@ impl Walk {
             scrubbed: HashSet::new(),
             gone: GoneGlyphs::default(),
             held: 0,
+            shown: BTreeSet::new(),
         }
+    }
+
+    /// Of one that shows the box `page` and of which nothing goes: for its words.
+    pub(super) fn reading(page: Bounds) -> Walk {
+        let mut walk = Walk::new(&[], page, &RedactionOptions::default());
+        walk.frames[PAGE] = Frame::read(page);
+        walk
     }
 
     /// The frame of a root that is seen at each of `views`, and at every size there about
@@ -473,10 +501,12 @@ impl Walk {
             options,
             gone_by,
             readers,
+            is_read,
             ..
         } = &self.frames[PAGE];
         let (areas, gone_by) = (Rc::clone(areas), Rc::clone(gone_by));
         let (page, options, readers) = (*page, *options, Rc::clone(readers));
+        let is_read = *is_read;
         *self.by_views.entry(key).or_insert_with(|| {
             self.frames.push(Frame {
                 views,
@@ -487,6 +517,7 @@ impl Walk {
                 options,
                 gone_by,
                 readers,
+                is_read,
             });
             self.frames.len() - 1
         })
@@ -885,6 +916,7 @@ impl Walk {
             goes_by,
             marks,
             gone,
+            words,
             ..
         } = cut_stream(
             editor,
@@ -896,6 +928,7 @@ impl Walk {
             &mut report.warnings,
         );
         self.gone.join(gone);
+        self.shown.extend(&words.shown);
         for warning in &pass.warnings {
             note(&mut report.warnings, warning.clone());
         }
@@ -904,6 +937,7 @@ impl Walk {
             data,
             uses: uses.iter().map(|used| used.named.clone()).collect(),
             marks,
+            words,
             taken: RedactionReport {
                 warnings: Vec::new(),
                 ..pass

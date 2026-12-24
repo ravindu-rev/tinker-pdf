@@ -11,6 +11,7 @@ use super::marked::{quieted, telling, Fate, Quieted, Told};
 use super::residue::{has_private_data, shed_form, Residue};
 use super::shares::Shares;
 use super::walk::{Drawn, Placement, StreamCut, Walk, PAGE};
+use super::words::Words;
 use super::{
     cut_stream, fonts_in, note, plain_stream_dict, resolve_mask_group, resolve_xobject,
     scrub_image, Named, RedactionReport, RedactionWarning, StreamPass, XObjectUse,
@@ -44,9 +45,16 @@ pub(super) struct Fates {
     of: Vec<Fate>,
     /// Whether anything went of what something is painted with, or seen through.
     is_paint_lost: bool,
+    /// The words of them all.
+    pub(super) words: Words,
 }
 
 impl Fates {
+    /// Whether anything went of what `node` draws.
+    pub(super) fn has_lost(&self, node: usize) -> bool {
+        self.of.get(node).is_some_and(|fate| fate.lost)
+    }
+
     /// Whether anything went of what any of them draws.
     fn have_lost(&self) -> bool {
         self.of.iter().any(|fate| fate.lost)
@@ -66,10 +74,15 @@ impl Fates {
             });
             fate.unwrap_or_default()
         });
+        let mut words = Words::default();
+        for cut in walk.nodes.iter().filter_map(cut_of) {
+            words.join(&cut.words);
+        }
         let of = own.collect();
         let mut fates = Fates {
             of,
             is_paint_lost: false,
+            words,
         };
         // What draws each, and how.
         let mut drawers: Vec<Vec<(usize, Way)>> = vec![Vec::new(); walk.nodes.len()];
@@ -158,6 +171,8 @@ pub(super) struct Settling<'a> {
     /// What elements of the structure tree may have of the streams that stay the objects
     /// they were and that something went of, and whether that was all of it.
     pub(super) items: BTreeMap<DrawnItem, bool>,
+    /// What was said to be the text of something that went.
+    pub(super) said: Vec<String>,
 }
 
 impl Settling<'_> {
@@ -334,6 +349,10 @@ impl Settling<'_> {
             })
             .collect();
 
+        for outcome in &outcomes {
+            self.said.extend(outcome.told.said.iter().cloned());
+        }
+
         let unchanged = |outcome: &Outcome| {
             let is_cut = entry.cuts.get(outcome.cut).is_some_and(StreamCut::removed);
             let is_said = outcome.is_told_of || !outcome.told.is_nothing();
@@ -494,6 +513,7 @@ impl Settling<'_> {
                 report: pass,
                 uses,
                 mut marks,
+                words,
                 ..
             } = cut_stream(
                 self.editor,
@@ -506,6 +526,7 @@ impl Settling<'_> {
             );
             marks.follows(&joined.cut.marks);
             joined.cut.marks = marks;
+            joined.cut.words.follows(words);
             joined.cut.data = data;
             joined.cut.uses = uses.into_iter().map(|used| used.named).collect();
             joined.cut.taken.count(&pass);
@@ -555,6 +576,7 @@ impl Settling<'_> {
                 })
                 .collect();
             let told = self.telling(entry, &cut, &entry.nodes, fates);
+            self.said.extend(told.said.iter().cloned());
             let is_said = !told.is_nothing() || self.is_told_of(entry, &entry.nodes, fates);
             if cut.removed() || !renames.is_empty() || is_said {
                 let at = match target {

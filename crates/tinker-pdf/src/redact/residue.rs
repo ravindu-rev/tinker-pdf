@@ -19,6 +19,18 @@ pub struct Residue {
     /// its thumbnail (12.3.4), and the file that such a form stands for or is a copy of
     /// (8.10.4, 14.11.7).
     pub private_data: bool,
+    /// The annotations that are all under the rectangles, and every link that a rectangle is
+    /// over any of, which has no words that could be cut (12.5). Left, one says what it says
+    /// beside what it shows, but for what [`Residue::annotation_text`] is of.
+    pub annotations: bool,
+    /// What an annotation says for itself, which something went of that it shows: the text of
+    /// a note, plain and formatted (Table 166, Table 172). And the words that went off a page
+    /// and that no page shows any more, wherever another annotation says them.
+    pub annotation_text: bool,
+    /// The value of a field, that it had and that it is reset to, where something went of
+    /// what one of its widgets shows; and any field's that says a word which no page shows any
+    /// more, with what the choices of one are and what it is called to its user (12.7.4).
+    pub field_values: bool,
 }
 
 impl Residue {
@@ -26,13 +38,24 @@ impl Residue {
     pub const NONE: Residue = Residue {
         structure: false,
         private_data: false,
+        annotations: false,
+        annotation_text: false,
+        field_values: false,
     };
     /// Everything is left. The rectangles are redacted, and what the document says of what
     /// was under them stays in it.
     pub const ALL: Residue = Residue {
         structure: true,
         private_data: true,
+        annotations: true,
+        annotation_text: true,
+        field_values: true,
     };
+
+    /// Whether anything goes by the words it says.
+    pub(super) fn asks_for_words(&self) -> bool {
+        !(self.annotation_text && self.field_values)
+    }
 }
 
 /// What a redaction took out of the places that said beside the rectangles what was under
@@ -46,6 +69,12 @@ pub struct Scrubbed {
     /// How many entries went that other programs keep their own data by, a thumbnail among
     /// them.
     pub private_data: usize,
+    /// How many annotations went, the windows of others not among them.
+    pub annotations: usize,
+    /// How many entries of annotations say less, or nothing.
+    pub annotation_text: usize,
+    /// How many entries of fields do.
+    pub field_values: usize,
 }
 
 impl Scrubbed {
@@ -53,6 +82,9 @@ impl Scrubbed {
         self.marks += other.marks;
         self.elements += other.elements;
         self.private_data += other.private_data;
+        self.annotations += other.annotations;
+        self.annotation_text += other.annotation_text;
+        self.field_values += other.field_values;
     }
 }
 
@@ -82,7 +114,7 @@ pub(super) fn shed_page(editor: &DocumentEditor, page: &mut Dict) -> usize {
 }
 
 /// Takes the entries `keys` out of `dict`, and says how many there were.
-fn shed(editor: &DocumentEditor, dict: &mut Dict, keys: &[&[u8]]) -> usize {
+pub(super) fn shed(editor: &DocumentEditor, dict: &mut Dict, keys: &[&[u8]]) -> usize {
     let keys: Vec<Name> = keys.iter().map(|key| editor.intern(key)).collect();
     let stays = |(key, _): &&(Name, Object)| !keys.contains(key);
     let left: Dict = dict.iter().filter(stays).cloned().collect();

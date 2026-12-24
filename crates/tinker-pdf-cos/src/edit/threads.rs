@@ -9,6 +9,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use super::fields::Fields;
 use super::structure::{Gone, Now};
 use super::{without, DocumentEditor};
 use crate::appearance::MARKUP;
@@ -226,11 +227,12 @@ impl DocumentEditor {
             Some(page) => page,
             None => self.page_of_annotation(own.parent?)?,
         };
-        let removed = self.take_from(page, |_, members| {
+        let asked = |_: usize, members: &[(Id, Ties)]| {
             let first = Id::from(r);
             let listed = members.iter().any(|(id, _)| *id == first);
             (listed && own.kind != Kind::Widget).then(|| vec![first])
-        })?;
+        };
+        let removed = self.take_from(page, asked, |_| false)?;
         self.leave_structure(self.elements_of(&removed.tagged));
         self.let_go_of(removed.files);
         Some(removed.objects)
@@ -271,7 +273,8 @@ impl DocumentEditor {
 
         let (mut gone, mut files, mut tagged) = (BTreeMap::new(), Vec::new(), Vec::new());
         for (page, indices, ids) in asked {
-            let mut removed = self.take_from(page, |_, _| Some(ids)).unwrap_or_default();
+            let removed = self.take_from(page, |_, _| Some(ids), |_| false);
+            let mut removed = removed.unwrap_or_default();
             files.append(&mut removed.files);
             tagged.append(&mut removed.tagged);
             gone.extend(indices.into_iter().map(|at| (at, removed.places.clone())));
@@ -279,6 +282,61 @@ impl DocumentEditor {
         self.leave_structure(self.elements_of(&tagged));
         self.let_go_of(files);
         Some(gone)
+    }
+
+    /// The objects of the annotations that go where those at `places` of the list of the page
+    /// `page` do ([`DocumentEditor::take_annotations`]).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn annotations_with(&self, page: ObjRef, places: &[usize]) -> Vec<ObjRef> {
+        let Some((_, dict)) = self.dictionary_at(page) else {
+            return Vec::new();
+        };
+        let members = self.members(&self.annotations_of(&dict));
+        let asked = places.iter().filter_map(|at| members.get(*at));
+        let asked: Vec<Id> = asked.map(|(id, _)| *id).collect();
+        let gone = threads(&members, &asked, |_| true);
+        let its = members.iter().filter(|(id, _)| gone.contains(id));
+        its.filter_map(|(_, ties)| ties.own).collect()
+    }
+
+    /// Removes the annotations at `places` of the list of the page `page` as
+    /// [`DocumentEditor::remove_annotations`] does, and widgets with them, as one is where it
+    /// is flattened ([`DocumentEditor::flatten`]): its field goes out of the form with the last
+    /// that is on a page, and with that an `/XFA`. Returns how many have left the page, the
+    /// windows of others not among them.
+    ///
+    /// Plumbing, hidden as [`DocumentEditor::record_copy`] is and for its reason: a redaction
+    /// asks for whatever is under a rectangle.
+    #[doc(hidden)]
+    pub fn take_annotations(&mut self, page: ObjRef, places: &[usize]) -> usize {
+        let Some((_, dict)) = self.dictionary_at(page) else {
+            return 0;
+        };
+        let list = self.annotations_of(&dict);
+        let members = self.members(&list);
+        let asked = places.iter().filter_map(|at| members.get(*at));
+        let widgets = asked.clone().filter(|(_, ties)| ties.kind == Kind::Widget);
+        let widgets: HashSet<u32> = widgets
+            .filter_map(|(_, ties)| Some(ties.own?.num))
+            .collect();
+        let asked: Vec<Id> = asked.map(|(id, _)| *id).collect();
+        let fields = match widgets.is_empty() {
+            true => Fields::default(),
+            false => self.fields_of_the_form(),
+        };
+        let is_field = |num: u32| widgets.contains(&num) && fields.has_more(num);
+        let Some(removed) = self.take_from(page, |_, _| Some(asked), is_field) else {
+            return 0;
+        };
+        self.leave_structure(self.elements_of(&removed.tagged));
+        self.let_go_of(removed.files);
+        if !widgets.is_empty() {
+            self.leave_form(&fields, &widgets);
+        }
+        let is_window = |ties: &Ties| ties.kind == Kind::Window;
+        let gone = removed.places.iter().filter_map(|at| members.get(*at));
+        gone.filter(|(_, ties)| !is_window(ties)).count()
     }
 
     /// Deletes those of `files`, which annotations that are no more attached, that nothing
@@ -290,11 +348,13 @@ impl DocumentEditor {
     }
 
     /// Removes from the page `page` those that `asked` has of how many it lists and of its
-    /// annotations, and what goes with them.
+    /// annotations, and what goes with them. The object of one that `is_more` has is
+    /// something else as well, and stays that.
     fn take_from(
         &mut self,
         page: ObjRef,
         asked: impl FnOnce(usize, &[(Id, Ties)]) -> Option<Vec<Id>>,
+        is_more: impl Fn(u32) -> bool,
     ) -> Option<Removed> {
         let (page, dict) = self.dictionary_at(page)?;
         let list = self.annotations_of(&dict);
@@ -336,7 +396,9 @@ impl DocumentEditor {
                 continue;
             };
             self.remove_look(r);
-            self.delete(r);
+            if !is_more(r.num) {
+                self.delete(r);
+            }
             removed.objects.push(r);
         }
         Some(removed)
@@ -1234,5 +1296,49 @@ mod tests {
         change(&mut editor, 7, "<< /Subtype /Text >>");
         assert_eq!(listed(&editor, FIRST), [5, 7, 8]);
         assert!(editor.dictionary_at(r(6)).is_none());
+    }
+
+    /// A widget is taken with its field where that has no other, and out of it where it has;
+    /// and one that others are under as well is a field yet, and no widget.
+    #[test]
+    fn a_widget_that_is_taken_leaves_the_form() {
+        let mut editor = editor(
+            ["5 0 R 7 0 R 9 0 R 12 0 R 13 0 R", "8 0 R 10 0 R"],
+            &[
+                // 5 to 13.
+                "<< /Subtype /Widget /FT /Tx /T (own) >>",
+                "<< /FT /Tx /T (two) /Kids [7 0 R 8 0 R] >>",
+                "<< /Subtype /Widget /Parent 6 0 R >>",
+                "<< /Subtype /Widget /Parent 6 0 R >>",
+                "<< /Subtype /Widget /FT /Tx /T (over) /Kids [10 0 R] >>",
+                "<< /Subtype /Widget /T (under) /Parent 9 0 R >>",
+                "<< /Fields [5 0 R 6 0 R 9 0 R] /XFA (anew) >>",
+                "<< /Subtype /Text /Popup 13 0 R >>",
+                "<< /Subtype /Popup /Parent 12 0 R >>",
+            ],
+        );
+        let [form, subtype] = [&b"AcroForm"[..], b"Subtype"].map(|key| editor.intern(key));
+        editor.update_catalog(|catalog| {
+            catalog.insert(form, Object::Ref(r(11)));
+        });
+        let names = |editor: &DocumentEditor| -> Vec<String> {
+            let fields = editor.fields().into_iter();
+            fields.map(|field| field.name).collect()
+        };
+        assert_eq!(names(&editor), ["own", "two", "over.under"]);
+
+        // The note goes with its window, which is no other annotation.
+        assert_eq!(editor.take_annotations(FIRST, &[0, 1, 2, 3, 7]), 4);
+        assert_eq!(listed(&editor, FIRST), Vec::<u32>::new());
+        assert_eq!(listed(&editor, SECOND), [8, 10]);
+        assert_eq!(names(&editor), ["two", "over.under"]);
+        let there = |num| editor.dictionary_at(r(num)).map(|(_, dict)| dict);
+        assert!(there(5).is_none() && there(7).is_none());
+        assert!(there(9).is_some_and(|field| !field.contains_key(subtype)));
+
+        assert_eq!(editor.take_annotations(SECOND, &[0, 1]), 2);
+        assert_eq!(names(&editor), Vec::<String>::new());
+        let has_form = |catalog: Dict| catalog.contains_key(form);
+        assert!(!editor.catalog().is_some_and(has_form));
     }
 }

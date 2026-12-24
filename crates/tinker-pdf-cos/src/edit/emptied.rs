@@ -15,12 +15,21 @@ use super::{without, DocumentEditor};
 use crate::limits;
 use crate::object::{Dict, ObjRef, Object};
 use crate::resolve::Resolve;
-use crate::text_string::encode_text_string;
+use crate::text_string::{decode_text_string, encode_text_string};
 
 /// Something that is drawn and that an element may have: the marked content of a page or of
 /// another stream, by the number of that and the content's own (14.7.4.2), or an object as a
 /// whole (14.7.4.3), which has none.
 pub type DrawnItem = (u32, Option<i64>);
+
+/// What the elements of a structure tree said of what is drawn no longer.
+#[derive(Clone, Debug, Default)]
+pub struct Unsaid {
+    /// How many of them say no words any more, or went.
+    pub elements: usize,
+    /// What they had for its text (14.9.4).
+    pub texts: Vec<String>,
+}
 
 /// How many elements of a tree are read, and how many kids of theirs.
 const MOST_ELEMENTS: usize = 1 << 18;
@@ -68,11 +77,13 @@ enum Kind {
     Part,
     /// One that is told by its description.
     Figure,
+    /// One that is there for an annotation (14.8.4.4.2).
+    Annot,
     Other,
 }
 
 /// The types that are one of those.
-const KINDS: [(&[u8], Kind); 22] = [
+const KINDS: [(&[u8], Kind); 23] = [
     (b"H1", Kind::Heading(1)),
     (b"H2", Kind::Heading(2)),
     (b"H3", Kind::Heading(3)),
@@ -95,6 +106,7 @@ const KINDS: [(&[u8], Kind); 22] = [
     (b"WP", Kind::Part),
     (b"Figure", Kind::Figure),
     (b"Formula", Kind::Figure),
+    (b"Annot", Kind::Annot),
 ];
 
 /// One kid of an element.
@@ -311,7 +323,7 @@ impl DocumentEditor {
     }
 
     /// Has the structure tree say no more of the items `lost` than is left of them: of one
-    /// that is `true` nothing is. Returns how many elements say no words any more, or went.
+    /// that is `true` nothing is. Returns what they said.
     ///
     /// What says in words what they are goes from the elements that have them, and from those
     /// around these; a `Figure` or a `Formula`, which is told by its description, is given
@@ -323,6 +335,8 @@ impl DocumentEditor {
     /// - a heading without which the next would stand more than a level below the one before;
     /// - the first element of a tree that nothing is left in.
     ///
+    /// An `Annot` that is left with something and with no annotation is a `Span`.
+    ///
     /// Plumbing, hidden as [`DocumentEditor::record_copy`] is and for its reason: that
     /// something is drawn no longer is the redaction's to know.
     #[doc(hidden)]
@@ -330,9 +344,10 @@ impl DocumentEditor {
         &mut self,
         holders: &mut Holders,
         lost: &BTreeMap<DrawnItem, bool>,
-    ) -> usize {
+    ) -> Unsaid {
+        let mut unsaid = Unsaid::default();
         let Some((root, tree)) = self.structure_root() else {
-            return 0;
+            return unsaid;
         };
         let mut having: BTreeMap<ObjRef, BTreeSet<DrawnItem>> = BTreeMap::new();
         let mut told: BTreeSet<ObjRef> = BTreeSet::new();
@@ -351,14 +366,15 @@ impl DocumentEditor {
             }
         }
         if told.is_empty() {
-            return 0;
+            return unsaid;
         }
 
         // What is left in each.
         let mut left: BTreeMap<ObjRef, (Dict, Vec<Object>)> = BTreeMap::new();
         let mut references: Vec<ObjRef> = Vec::new();
         for (element, gone) in &having {
-            let Some((_, dict)) = self.dictionary_at(*element).filter(|_| !gone.is_empty()) else {
+            let Some((_, mut dict)) = self.dictionary_at(*element).filter(|_| !gone.is_empty())
+            else {
                 continue;
             };
             let page = holders
@@ -376,6 +392,16 @@ impl DocumentEditor {
                 !item
             });
             let fewer = before - kids.len();
+            let place = holders.places.get_mut(&element.num);
+            if let Some(place) = place.filter(|place| place.kind == Kind::Annot) {
+                let is_there =
+                    |kid: &Object| matches!(self.kid(kid, page), Some(Kid::Item((_, None))));
+                if !kids.iter().any(is_there) {
+                    place.kind = Kind::Other;
+                    let span = Object::Name(self.intern(b"Span"));
+                    dict.insert(self.intern(b"S"), span);
+                }
+            }
             let around: Vec<ObjRef> = holders.around(element.num).collect();
             for element in around.iter().chain([element]) {
                 if let Some(place) = holders.places.get_mut(&element.num) {
@@ -440,7 +466,9 @@ impl DocumentEditor {
             }
         }
 
-        let mut count = 0;
+        for element in removed.values() {
+            unsaid.texts.extend(self.text_of_element(element));
+        }
         let words = IN_WORDS.map(|key| self.intern(key));
         let version = self.text_version();
         for element in &told {
@@ -455,6 +483,7 @@ impl DocumentEditor {
             if !words.iter().any(|key| dict.contains_key(*key)) {
                 continue;
             }
+            unsaid.texts.extend(self.text_of_element(&dict));
             for key in words {
                 dict = without(&dict, key);
             }
@@ -463,7 +492,7 @@ impl DocumentEditor {
                 let not_said = encode_text_string(NOT_SAID, version);
                 dict.insert(self.intern(b"Alt"), Object::String(not_said));
             }
-            count += 1;
+            unsaid.elements += 1;
             match left.get_mut(element) {
                 Some((held, _)) => *held = dict,
                 None => {
@@ -476,7 +505,7 @@ impl DocumentEditor {
                 self.put_kids(element, &dict, kids);
             }
         }
-        count += removed.len();
+        unsaid.elements += removed.len();
 
         self.forget_lost(root, &tree, lost);
         let ids = removed.values().filter_map(|element| {
@@ -500,7 +529,13 @@ impl DocumentEditor {
         }
         bare.retain(|element| standing.contains(&element.num) && !removed.contains(&element.num));
         holders.kept.append(&mut bare);
-        count
+        unsaid
+    }
+
+    /// What `element` has for the text of its content.
+    fn text_of_element(&self, element: &Dict) -> Option<String> {
+        let text = Resolve::resolve_key(self, element, self.intern(b"ActualText"));
+        text.as_string().map(|text| decode_text_string(&text.bytes))
     }
 
     /// `element` and the elements that stand in it, however deep, that are not in `out` yet.
@@ -808,7 +843,11 @@ mod tests {
         ] {
             let mut editor = of(&TAGGED);
             let mut holders = editor.holders();
-            assert_eq!(editor.leave_items(&mut holders, &lost), count, "{lost:?}");
+            let unsaid = editor.leave_items(&mut holders, &lost);
+            assert_eq!(unsaid.elements, count, "{lost:?}");
+            let had = WHOLE.contains(" Two") && !tree(&editor).contains(" Two");
+            let texts = if had { vec!["Two"] } else { Vec::new() };
+            assert_eq!(unsaid.texts, texts, "{lost:?}");
             let mut expected = WHOLE.to_owned();
             for (from, to) in changes {
                 assert_eq!(expected.matches(from).count(), 1, "{from}");
@@ -840,7 +879,7 @@ mod tests {
         let left = "5:; 0 [- - - - - - - -] 2 [-];";
         let mut at_once = of(&TAGGED);
         let mut holders = at_once.holders();
-        assert_eq!(at_once.leave_items(&mut holders, &all), 12);
+        assert_eq!(at_once.leave_items(&mut holders, &all).elements, 12);
         assert_eq!(tree(&at_once).trim(), left);
         assert!(holders.is_empty());
         let mut one_by_one = of(&TAGGED);
@@ -863,10 +902,8 @@ mod tests {
         round[8] = "<< /Type /StructElem /S /Span /P 8 0 R /K [1 6 0 R 9 0 R 8 0 R] >>";
         let mut editor = of(&round);
         let mut holders = editor.holders();
-        assert_eq!(
-            editor.leave_items(&mut holders, &page(&[(1, true), (7, true)])),
-            3
-        );
+        let gone = page(&[(1, true), (7, true)]);
+        assert_eq!(editor.leave_items(&mut holders, &gone).elements, 3);
 
         for root in [
             "",
@@ -881,7 +918,8 @@ mod tests {
             let mut editor = of(&objects);
             let mut holders = editor.holders();
             assert!(holders.is_empty(), "{root}");
-            assert_eq!(editor.leave_items(&mut holders, &page(&[(1, true)])), 0);
+            let unsaid = editor.leave_items(&mut holders, &page(&[(1, true)]));
+            assert_eq!((unsaid.elements, unsaid.texts), (0, Vec::new()));
             assert!(!editor.is_dirty(), "{root}");
         }
 
@@ -902,8 +940,57 @@ mod tests {
         assert!(!holders.has((3, Some(last + 1))));
         // The last that is read has more in it, and so it stays, and what it is in.
         let all: Vec<(i64, bool)> = (0..=last).map(|mcid| (mcid, true)).collect();
-        assert_eq!(editor.leave_items(&mut holders, &page(&all)), 0);
+        assert_eq!(editor.leave_items(&mut holders, &page(&all)).elements, 0);
         let (_, element) = editor.dictionary_at(ObjRef::new(21, 0)).expect("the first");
         assert_eq!(editor.kids_of(&element), [Object::Ref(ObjRef::new(22, 0))]);
+    }
+
+    /// An annotation is an element's as a whole, which is there for it or is not: a link that
+    /// has no text goes, one that has is a link yet, and an `Annot` is a `Span` then.
+    #[test]
+    fn an_element_loses_its_annotation() {
+        let annotation = |key: u32| format!("<< /Subtype /Link /StructParent {key} >>");
+        let [one, two, three] = [0, 1, 2].map(annotation);
+        let mut editor = of(&[
+            "<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 4 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /StructParents 3 \
+             /Annots [10 0 R 11 0 R 12 0 R] >>",
+            "<< /Type /StructTreeRoot /K 5 0 R /ParentTree << /Nums [0 6 0 R 1 7 0 R 2 9 0 R \
+             3 [7 0 R 9 0 R]] >> >>",
+            "<< /Type /StructElem /S /Document /P 4 0 R /K [8 0 R 7 0 R 9 0 R] >>",
+            "<< /Type /StructElem /S /Link /P 8 0 R /K << /Type /OBJR /Obj 10 0 R >> >>",
+            "<< /Type /StructElem /S /Link /P 5 0 R /K [0 << /Type /OBJR /Obj 11 0 R >>] >>",
+            "<< /Type /StructElem /S /P /P 5 0 R /K 6 0 R >>",
+            "<< /Type /StructElem /S /Annot /P 5 0 R /K [1 << /Type /OBJR /Obj 12 0 R >>] >>",
+            &one,
+            &two,
+            &three,
+        ]);
+        let page = ObjRef::new(3, 0);
+        let kind = |editor: &DocumentEditor, num: u32| {
+            let (_, element) = editor.dictionary_at(ObjRef::new(num, 0))?;
+            let kind = element.get(editor.intern(b"S"))?.as_name()?;
+            let kind = Resolve::name_bytes(editor, kind)?;
+            let kids = editor.kids_of(&element).len();
+            Some(format!("{} {kids}", String::from_utf8_lossy(&kind)))
+        };
+        let mut holders = editor.holders();
+        for (at, left) in [
+            (0, [None, Some("Link 2"), None, Some("Annot 2")]),
+            (0, [None, Some("Link 1"), None, Some("Annot 2")]),
+            (0, [None, Some("Link 1"), None, Some("Span 1")]),
+        ] {
+            let gone = editor.annotations_with(page, &[at]);
+            let gone = gone.iter().map(|annotation| ((annotation.num, None), true));
+            editor.leave_items(&mut holders, &gone.collect());
+            assert_eq!(editor.take_annotations(page, &[at]), 1);
+            let is = [6, 7, 8, 9].map(|num| kind(&editor, num));
+            assert_eq!(is, left.map(|left| left.map(str::to_owned)));
+        }
+        let (_, root) = editor.dictionary_at(ObjRef::new(4, 0)).expect("the root");
+        let parents = root.get_dict(editor.intern(b"ParentTree")).expect("a tree");
+        let parents = parents.get_array(editor.intern(b"Nums")).expect("a leaf");
+        assert_eq!(parents.len(), 2, "the page's alone");
     }
 }

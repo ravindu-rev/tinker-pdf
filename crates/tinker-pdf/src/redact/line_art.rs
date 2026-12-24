@@ -37,7 +37,7 @@ use crate::content_filter::{
 /// How much of a rectangle, in points, is not asked for on each side: what reaches no
 /// further than that into one only touches it, and what is no further than that beside
 /// one is covered by it.
-const SLIVER: f64 = 0.001;
+pub(super) const SLIVER: f64 = 0.001;
 
 /// How far a chord may be from its curve, in points, where [`MOST_CHORDS`] are enough.
 const FLATNESS: f64 = 0.01;

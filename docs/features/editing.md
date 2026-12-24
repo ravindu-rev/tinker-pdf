@@ -3880,6 +3880,32 @@ string spells them, in its revisions and in what a viewer finds in it.
   `/PieceInfo` of the page, of the document and of a form that something went of (14.5), the
   page's `/Thumb` (12.3.4), and the file that such a form stands for or is a proof of (`/Ref`
   and `/OPI`; 8.10.4, 14.11.7; `redact/residue.rs`).
+- **`annotations`**: one whose `/Rect` is all under the rectangles together goes whole, with
+  its window and what answers it, with what the structure tree has of it, and a widget with its
+  field where that has no other. So does a link where a rectangle is over any of the regions
+  that a click follows it in (12.5.6.5), for it has no words that could be cut. Any other is cut
+  as the content is, and stays (`annotations_outside_the_areas_are_unchanged`;
+  `redact/annotated.rs`).
+- **`annotation_text`**: one that stays and that something went of which it shows says `[…]` for
+  its `/Contents` and has no `/RC`, and so does one whose words a viewer writes by itself, a free
+  text or the caption of a line without an appearance, where a rectangle is over any of its
+  `/Rect`. Every other annotation of the document says `[…]` for each word that went, in its
+  `/Contents`, its `/RC`, its `/Subj` and its `/T`.
+- **`field_values`**: a field has no value and no default any more where something went of what
+  one of its widgets shows, a button none of its captions and icons, and a box is not ticked. The
+  value of any other goes that says a word which went, and its choices, its `/TU` and its
+  captions say `[…]` for that.
+
+What is said on another page, or on none, is told by its words, for no rectangle is there. A
+word of two characters or more is one that went once a letter of it did, and so are two that
+stood side by side where one of them did and the two tell something, as a first name and a
+surname do. It is looked for in any case and with or without its accents, run together with
+others in a name as well, and in both halves where a hyphen had parted it at the end of a line;
+and what the page had in `/ActualText` for something that went counts as shown there. It goes
+as soon as no page of the document shows it any more
+(`a_word_is_said_as_long_as_a_page_shows_it`, `a_word_that_stood_for_what_went_goes_elsewhere_too`;
+`redact/words.rs`, `redact/elsewhere.rs`). `TextMode::Keep` and `TextMode::Invisible` leave the
+annotations, and all that says words elsewhere, as they are: the words are on the page yet.
 
 Nothing of this is looked at where nothing went. What is not looked for are words that are no
 text: those that a path draws or a picture shows where no rectangle is.
@@ -4683,7 +4709,6 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
 | An annotation without `/AP` whose dictionary has an entry that is present and not what its table says — coordinates or colours that are not finite numbers within Annex C's real limit or not the count Table 175, 177, 178, 180 or 182 asks for, an `/RD` Table 177 forbids, a dash 8.4.3.6 refuses or that is longer than one is read to be, a `/BS /S` Table 166 does not name, an `/LE` name Table 176 does not list, a negative `/LLE` or `/LLO`, a `/CA`, `/ca` or `/LL` that is not a number, a `/Q` other than 0, 1 or 2, a negative `/DA` size, a movie's `/Rotate` or a screen's `/R` that is no quarter turn, a `/Poster` that refers to no image, an `/I` that is no form XObject with a size, an `/IF` name Table 247 does not list, a `/3DV` that names no view of its artwork, a `/BE` whose `/S` Table 167 does not name or whose `/I` is not a number, a `/Cap` that is no boolean and under a true one a `/CP` Table 175 does not name or a `/CO` that is not two numbers, a `/Sy` Table 180 does not name | no appearance is synthesised (`a_malformed_entry_declines_the_appearance`) | what would be drawn from what is left is a shape the producer did not write: one bad element of `/L` re-paired moves every later coordinate, and a forbidden `/RD` read past puts the shape somewhere else. Declining repairs nothing, so no warning is emitted; the annotation is left as it came | 12.5.6 |
 | Drawing the words of a Type 3 glyph's procedure as they were, at a use that no rectangle covers, where the glyph goes at another and they cannot become outlines that are the same for every use: in a face that this build has no outlines for, in a text object that `outline_text` leaves, shown without a text object of their own, or by text that sets two states which they go by | they go from the procedure, and so from every use; what else it draws stays, and `RedactionWarning::LostGlyph` names the font (`a_glyph_that_is_shown_in_two_ways_loses_its_words`) | the procedure is the font's: every use of the glyph on every page runs it, and it is not to say what a covered use drew ([ruling 23](../rulings.md), H-11). A glyph for each use would be another code in every string that shows it, in a font that has 256 | 9.6.5 |
 | Measuring a glyph procedure that shows glyphs whose procedures show glyphs, past `MAX_PLACEMENTS` streams for one use | the use is removed as though covered, and `RedactionWarning::UnboundedProcedure` names the font and counts the uses (`a_glyph_procedure_that_shows_its_own_glyph_ends_and_errs_toward_removal`). It names the font as well whenever what the procedure draws past where the budget stopped is in no group named for it, whatever removed the use — the glyph's own box included (`a_covered_use_whose_measurement_ran_out_says_so`); a mask's group that the budget cut short, or left nothing to measure with, is named `PatternOrMask` by the state that sets it (`a_group_after_a_naming_that_spent_the_budget_is_named`). What was not measured loses its words as the rest of the procedure does | a procedure can show its own glyph, and a face that branches makes the measurement exponential; the budget is per use (`every_use_of_a_glyph_has_a_budget_of_its_own`), so only such a face reaches it | ruling 1 |
-| Removing an annotation's own text — `/Contents`, a rich-text `/RC`, a field's `/V` — when its appearance is cut | left as it was; only what the annotation draws is cut | what a redaction measures is what a page draws, and these have no position to compare with a rectangle. Deleting an annotation outright is the caller's decision, through the editor | 12.5 |
 | Subsetting a program `tinker_pdf_font::subset` or `subset_type1` will not rebuild — a CFF whose charstrings can be neither renumbered nor flattened without guessing, a Type 1 program refused by one of `Type1Refusal`'s names, bytes that are no sfnt, CFF or Type 1 program | the program is written through exactly as it arrived, `UntouchedReason::ProgramNotRebuildable` | ruling 2: a document that renders is worth more than one that is small | [fonts](fonts.md) |
 | A subset that comes out no smaller than the face | whole face, `SubsetNotSmaller` (`a_subset_that_is_no_smaller_is_refused_and_named`) | the face is both smaller and the one the producer tested — the same reason the builder refuses it | [fonts](fonts.md) |
 | Subsetting a font any of whose shown codes resolved only by 9.6.6.4's **closing guess** — read the code as the glyph index — or only by the name the program's `post` table gives the glyph | whole face, `CodeNotMapped` (`a_font_whose_codes_resolve_only_by_guess_is_left_whole_and_reported`) | the guess is not a statement the font made, and two readers are free to guess differently; a glyph dropped on one guess is a glyph the other reader draws and no longer has; and a subset carries no `post` table, so one read by it would leave a reader the guess | 9.6.5.4, 9.6.6.4 |

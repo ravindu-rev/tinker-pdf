@@ -399,6 +399,164 @@ fn structure() -> Vec<Case> {
     ]
 }
 
+/// What the annotations of the page say, and the fields of the form: of what is under the
+/// rectangle, and wherever they say the words (12.5, 12.7).
+fn annotations_and_fields() -> Vec<Case> {
+    let annotated =
+        |list: &str, objects: &[Vec<u8>]| page(SHOWN, "", &format!("/Annots [{list}]"), objects);
+    let own = |after: u32| format!("{} 0 R", OWN + after);
+    // One that shows the words itself, in what it looks like, which is the object after it.
+    let shown_by = |entries: &str, more: &[Vec<u8>]| {
+        let annotation = format!(
+            "<< /Type /Annot /Rect [0 0 200 200] /AP << /N {} >> {entries} >>",
+            own(1)
+        );
+        let look = form(SHOWN, "/Resources << /Font << /F0 5 0 R >> >>");
+        let mut objects = vec![annotation.into_bytes(), look];
+        objects.extend_from_slice(more);
+        page("", "", &format!("/Annots [{}]", own(0)), &objects)
+    };
+    let of_a_form = |file: &[u8], fields: &str| {
+        let with = format!("<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [{fields}] >> >>");
+        replaced(file, "<< /Type /Catalog /Pages 2 0 R >>", &with)
+    };
+    let field = |entries: &str| {
+        let widget = format!("<< /Type /Annot /Subtype /Widget /Rect [20 20 90 40] {entries} >>");
+        of_a_form(&annotated(&own(0), &[widget.into_bytes()]), &own(0))
+    };
+    let rich = "<body xmlns=\"http://www.w3.org/1999/xhtml\"><p>Zo&#xEB; Qu<b>i</b>ll</p></body>";
+    vec![
+        case(
+            "a link on them",
+            annotated(
+                &format!(
+                    "<< /Type /Annot /Subtype /Link /Rect [15 145 100 160] /Contents {UTF_16} \
+                     /A << /S /URI /URI (http://example.com/?of=Quill) >> >>"
+                ),
+                &[],
+            ),
+        ),
+        case(
+            "a link of two lines, one of which is under the rectangle",
+            annotated(
+                "<< /Type /Annot /Subtype /Link /Rect [15 90 100 160] \
+                 /QuadPoints [15 160 100 160 15 145 100 145 15 105 100 105 15 90 100 90] \
+                 /A << /S /URI /URI (http://example.com/?of=Quill) >> >>",
+                &[],
+            ),
+        ),
+        case(
+            "a note on them, its window and an answer to it",
+            annotated(
+                &format!("{} {} {}", own(0), own(1), own(2)),
+                &[
+                    format!(
+                        "<< /Type /Annot /Subtype /Text /Rect [20 145 38 163] /T {PDF_DOC} \
+                         /Contents {UTF_16} /Popup {} >>",
+                        own(1)
+                    )
+                    .into_bytes(),
+                    format!(
+                        "<< /Type /Annot /Subtype /Popup /Rect [100 20 190 60] /Parent {} >>",
+                        own(0)
+                    )
+                    .into_bytes(),
+                    format!(
+                        "<< /Type /Annot /Subtype /Text /Rect [20 145 38 163] /IRT {} \
+                         /Contents {UTF_8} >>",
+                        own(0)
+                    )
+                    .into_bytes(),
+                ],
+            ),
+        ),
+        case(
+            "the text of a stamp that shows them",
+            shown_by(&format!("/Subtype /Stamp /Contents {UTF_16}"), &[]),
+        ),
+        case(
+            "the formatted text of one that writes them",
+            shown_by(
+                &format!("/Subtype /FreeText /DA (/F0 10 Tf) /RC {}", own(2)),
+                &[raw_stream("", rich.as_bytes())],
+            ),
+        ),
+        case(
+            "the text of one that looks like nothing",
+            annotated(
+                &format!(
+                    "<< /Type /Annot /Subtype /FreeText /Rect [20 120 190 160] \
+                     /DA (/F0 10 Tf) /Contents {UTF_16} >>"
+                ),
+                &[],
+            ),
+        ),
+        case(
+            "a note elsewhere that quotes them",
+            annotated(
+                &format!(
+                    "<< /Type /Annot /Subtype /Text /Rect [20 20 38 38] \
+                     /Contents (Ask about zoe-quill's bay) /T {PDF_DOC} /Subj {UTF_8} >>"
+                ),
+                &[],
+            ),
+        ),
+        case(
+            "the formatted text of a note elsewhere",
+            annotated(
+                &format!(
+                    "<< /Type /Annot /Subtype /Text /Rect [20 20 38 38] /RC ({}) >>",
+                    rich.replace('(', "\\(")
+                ),
+                &[],
+            ),
+        ),
+        case(
+            "the value of the field that shows them",
+            of_a_form(
+                &shown_by(
+                    &format!("/Subtype /Widget /FT /Tx /T (of) /V {UTF_16} /DV {UTF_8}"),
+                    &[],
+                ),
+                &own(0),
+            ),
+        ),
+        case(
+            "the value of a field elsewhere",
+            field(&format!(
+                "/FT /Tx /T (of) /V {UTF_16} /DV {PDF_DOC} /TU {UTF_8}"
+            )),
+        ),
+        case(
+            "the choices of a field elsewhere",
+            field(&format!(
+                "/FT /Ch /T (of) /V [{PDF_DOC}] /Opt [[(1) {UTF_16}] {UTF_8} (Bay)]"
+            )),
+        ),
+        case(
+            "the captions of a button elsewhere",
+            field(&format!(
+                "/FT /Btn /Ff 65536 /T (of) /MK << /CA {PDF_DOC} /RC {UTF_16} /AC {UTF_8} >>"
+            )),
+        ),
+        case(
+            "the value of a field that is on no page",
+            of_a_form(
+                &page(
+                    SHOWN,
+                    "",
+                    "",
+                    &[
+                        format!("<< /FT /Tx /T (of) /Kids [{}] >>", own(1)).into_bytes(),
+                        format!("<< /T (whom) /Parent {} /V {UTF_16} >>", own(0)).into_bytes(),
+                    ],
+                ),
+                &own(0),
+            ),
+        ),
+    ]
+}
+
 /// `file`, a [`page`], with a structure tree of `elements`, each in the root or, as it says
 /// itself, in another. The first is the object after those that `file` has and the root, and
 /// `parents` is what the tree of the parents has (14.7.4.4).
@@ -587,6 +745,7 @@ fn no_residue_anywhere() {
     leaves_no_residue(marked_content());
     leaves_no_residue(kept_beside());
     leaves_no_residue(structure());
+    leaves_no_residue(annotations_and_fields());
 }
 
 /// What no reader comes to goes with what the redaction takes out, however that is asked
@@ -930,4 +1089,192 @@ fn a_tagged_page_passes_what_it_passed() {
         assert_eq!(new, [""; 0], "{what}");
         assert_eq!(places(&after, &all[gone]), BTreeSet::new(), "{what}");
     }
+}
+
+/// `object` as it would be written, whatever its document calls its names.
+fn spelled(cos: &CosDocument, object: &Object) -> String {
+    let named = |name| {
+        let name = cos.name_bytes(name).unwrap_or_default();
+        format!("/{}", String::from_utf8_lossy(&name))
+    };
+    match object {
+        Object::Name(name) => named(*name),
+        Object::Array(items) => {
+            let items: Vec<String> = items.iter().map(|item| spelled(cos, item)).collect();
+            format!("[{}]", items.join(" "))
+        }
+        Object::Dict(dict) => {
+            let entries = dict.iter();
+            let entries: BTreeSet<String> = entries
+                .map(|(key, value)| format!("{} {}", named(*key), spelled(cos, value)))
+                .collect();
+            format!("<<{}>>", entries.into_iter().collect::<Vec<_>>().join(" "))
+        }
+        Object::Stream(stream) => spelled(cos, &Object::Dict(stream.dict.clone())),
+        other => format!("{other:?}"),
+    }
+}
+
+/// An annotation that no rectangle is over and that says nothing of what went is what it was,
+/// one that a rectangle is only over the box of as well: a link whose regions are beside it,
+/// and a stamp that shows nothing under it.
+#[test]
+fn annotations_outside_the_areas_are_unchanged() {
+    let look = OWN + 5;
+    let objects = [
+        "<< /Type /Annot /Subtype /Link /Rect [15 40 100 60] /Contents (The bay) \
+         /A << /S /URI /URI (http://example.com/bay) >> >>"
+            .to_string(),
+        "<< /Type /Annot /Subtype /Link /Rect [15 90 100 190] \
+         /QuadPoints [15 190 100 190 15 170 100 170 15 105 100 105 15 90 100 90] >>"
+            .to_string(),
+        "<< /Type /Annot /Subtype /Text /Rect [150 20 168 38] /T (Ann) /Contents (Bay?) >>"
+            .to_string(),
+        format!(
+            "<< /Type /Annot /Subtype /Stamp /Rect [0 0 200 200] /AP << /N {look} 0 R >> \
+             /Contents (Seen by Ann) >>"
+        ),
+        "<< /Type /Annot /Subtype /Widget /FT /Tx /T (of) /V (Bay) /Rect [120 80 190 99] >>"
+            .to_string(),
+    ];
+    let mut objects: Vec<Vec<u8>> = objects.map(String::into_bytes).to_vec();
+    let resources = "/Resources << /Font << /F0 5 0 R >> >>";
+    objects.push(form("BT /F0 10 Tf 20 20 Td (Seen) Tj ET", resources));
+    let list: Vec<String> = (0..5).map(|at| format!("{} 0 R", OWN + at)).collect();
+    let file = page(
+        SHOWN,
+        "",
+        &format!("/Annots [{}]", list.join(" ")),
+        &objects,
+    );
+    let before = Document::open(&file[..]).expect("it opens");
+    let (after, report) = redacted("beside", &file, &[AREA], &RedactionOptions::default());
+    assert_eq!(report.glyphs, 9);
+    assert_eq!(report.scrubbed, Scrubbed::default());
+    for num in OWN..=look {
+        let [was, is] = [&before, &after].map(|document| {
+            let (cos, at) = (document.cos(), ObjRef::new(num, 0));
+            let object = cos.get(at).expect("it is there");
+            (spelled(cos, &object), cos.stream_decoded(at).ok())
+        });
+        assert_eq!(is, was, "object {num}");
+    }
+}
+
+/// Two pages that show `lines`, one each, the second with a note on it that says `said`.
+fn two_pages(lines: [&str; 2], said: &str) -> Vec<u8> {
+    let page = |contents: u32, entries: &str| {
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents {contents} 0 R \
+             /Resources << /Font << /F0 5 0 R >> >> {entries} >>"
+        )
+    };
+    let shows = |line: &str| raw_stream("", format!("BT /F0 10 Tf 20 150 Td {line} ET").as_bytes());
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Count 2 /Kids [3 0 R 8 0 R] >>".to_vec(),
+        page(4, "").into_bytes(),
+        shows(lines[0]),
+    ];
+    objects.extend(face());
+    let note = format!(
+        "/Annots [<< /Type /Annot /Subtype /Text /Rect [20 20 38 38] /Contents ({said}) >>]"
+    );
+    objects.extend([page(9, &note).into_bytes(), shows(lines[1])]);
+    raw_pdf(&objects)
+}
+
+/// What the note of the second page says once the pages `redacted` are, one after another.
+fn note_after(file: &[u8], pages: &[u32]) -> String {
+    let mut editor = Document::open(file).expect("it opens").editor();
+    for page in pages {
+        let area = Redaction {
+            area: rect(AREA),
+            mark: false,
+        };
+        redact::apply(&mut editor, *page, &[area]).expect("the page");
+    }
+    let saved = editor.save(&WriteOptions::default());
+    let document = rewritten("a note", file, saved);
+    let page = document.page(1).expect("the second page");
+    let note = page.annotations().into_iter().next();
+    note.and_then(|note| note.contents).unwrap_or_default()
+}
+
+/// A word is said elsewhere as long as a page shows it, and no longer. And two that each are
+/// shown yet, and nowhere side by side any more, are no more said so.
+#[test]
+fn a_word_is_said_as_long_as_a_page_shows_it() {
+    let both = "(Zo\\353 Quill) Tj";
+    let one = two_pages([both, "(Quill) Tj"], "Quill and zoe");
+    assert_eq!(note_after(&one, &[]), "Quill and zoe");
+    assert_eq!(note_after(&one, &[0]), "Quill and [\u{2026}]");
+    assert_eq!(note_after(&one, &[1]), "Quill and zoe");
+    assert_eq!(note_after(&one, &[1, 0]), "[\u{2026}] and [\u{2026}]");
+    assert_eq!(note_after(&one, &[0, 1]), "[\u{2026}] and [\u{2026}]");
+
+    let apart = "(Quill or Zo\\353) Tj";
+    let aside = two_pages([both, apart], "Ask Zo\\353 Quill, or Quill of Zo\\353");
+    let left = "Ask [\u{2026}], or Quill of Zo\u{eb}";
+    assert_eq!(note_after(&aside, &[0]), left);
+
+    // One letter of a word that goes is all of it, and a word that is cut at the end of a line
+    // is one as well.
+    let part = two_pages(
+        ["165 0 Td (Zanzibar) Tj", "() Tj"],
+        "Zanzibar, zan or zibar",
+    );
+    assert_eq!(note_after(&part, &[0]), "[\u{2026}], zan or zibar");
+    let cut = "(Zanzi-) Tj 0 -12 Td (bar) Tj";
+    let cut = two_pages([cut, "() Tj"], "Zanzibar and zanzi or bar");
+    assert_eq!(
+        note_after(&cut, &[0]),
+        "[\u{2026}] and [\u{2026}] or [\u{2026}]"
+    );
+}
+
+/// What a page says it shows, where that is not what it shows, is said by it: what stood for
+/// the words that went goes elsewhere too.
+#[test]
+fn a_word_that_stood_for_what_went_goes_elsewhere_too() {
+    let shows = format!("/Span << /ActualText {PDF_DOC} >> BDC (#%) Tj EMC");
+    let file = two_pages([&shows, "() Tj"], "Zo\\353 Quill");
+    assert_eq!(note_after(&file, &[]), "Zo\u{eb} Quill");
+    assert_eq!(note_after(&file, &[0]), "[\u{2026}]");
+}
+
+/// Left where a caller has it, what the annotations and the fields say is what it was, and
+/// counted by its kind where it is not.
+#[test]
+fn each_kind_is_left_by_its_own_switch() {
+    let note = format!("<< /Type /Annot /Subtype /Text /Rect [20 20 38 38] /Contents {UTF_16} >>");
+    let link = "<< /Type /Annot /Subtype /Link /Rect [15 145 100 160] >>";
+    let value = format!("<< /FT /Tx /T (of) /V {UTF_16} >>").into_bytes();
+    let file = page(SHOWN, "", &format!("/Annots [{note} {link}]"), &[value]);
+    let with = format!("<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [{OWN} 0 R] >> >>");
+    let file = replaced(&file, "<< /Type /Catalog /Pages 2 0 R >>", &with);
+    let scrubbed = |leave: Residue| {
+        let options = RedactionOptions {
+            leave,
+            ..RedactionOptions::default()
+        };
+        let (_, report) = redacted("a switch", &file, &[AREA], &options);
+        let Scrubbed {
+            annotations,
+            annotation_text,
+            field_values,
+            ..
+        } = report.scrubbed;
+        [annotations, annotation_text, field_values]
+    };
+    assert_eq!(scrubbed(Residue::NONE), [1, 1, 1]);
+    assert_eq!(scrubbed(Residue::ALL), [0, 0, 0]);
+    let but = |change: fn(&mut Residue)| {
+        let mut leave = Residue::NONE;
+        change(&mut leave);
+        scrubbed(leave)
+    };
+    assert_eq!(but(|leave| leave.annotations = true), [0, 1, 1]);
+    assert_eq!(but(|leave| leave.annotation_text = true), [1, 0, 1]);
+    assert_eq!(but(|leave| leave.field_values = true), [1, 1, 0]);
 }

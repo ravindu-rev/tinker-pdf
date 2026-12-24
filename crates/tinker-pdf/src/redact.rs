@@ -27,7 +27,8 @@
 //! page can show (12.5.5) — each of `/N`, `/R` and `/D`, every state of each,
 //! those of a hidden annotation too, since a viewer switches states and a flag
 //! with no edit to the file. An annotation loses what is under the rectangle and
-//! stays.
+//! stays, but for one that is all under it, and a link that is under any of it
+//! ([`annotated`]).
 //!
 //! An image goes whole as soon as a rectangle touches it, at every place that
 //! draws it ([`scrub_image`]), or a caller has it lose the samples that are under one, and
@@ -118,6 +119,11 @@
 //! other programs and earlier states of the file keep of the page ([`residue`]). It goes with
 //! what it says, unless a caller has the place left as it is ([`Residue`]).
 //!
+//! An annotation says in its own dictionary what it shows ([`annotated`]), and anything else
+//! may speak of what went: on another page, or on none. That is told by the words alone. Those
+//! that went off a page ([`words`]), and that no page shows any more, go wherever the document
+//! says them ([`elsewhere`]).
+//!
 //! # What cannot be measured is named
 //!
 //! A redaction that silently fails to redact is worse than one that refuses: the
@@ -137,14 +143,14 @@
 //! it is asked not to, so the ordinary way of writing a redacted document out does not carry
 //! them ([`crate::SubsetOutcome::removed`] tells). Saving through
 //! [`tinker_pdf_cos::DocumentEditor::save`] does not run it.
-//!
-//! Nor an annotation's own text — `/Contents`, a rich-text `/RC`, a field's `/V` —
-//! which no page draws and which has no position to compare with a rectangle.
 
+mod annotated;
 mod cells;
+mod elsewhere;
 mod images;
 mod line_art;
 mod marked;
+mod markup;
 mod overlay;
 mod procedures;
 mod residue;
@@ -153,10 +159,11 @@ mod shares;
 mod showings;
 mod state;
 mod walk;
+mod words;
 
 use std::borrow::Cow;
 use std::cell::OnceCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::ops::Range;
 use std::sync::{Arc, OnceLock};
@@ -178,7 +185,9 @@ use crate::annotations::AnnotationFlags;
 use crate::annots::{flags_of, Placement};
 use crate::content_filter::{bounds_of, corners, meet, Bounds, EVERYWHERE};
 use crate::drawers::{Drawers, Way};
+use annotated::{silence, under, Under};
 use cells::resolve_tiling_cell;
+use elsewhere::Elsewhere;
 use images::{inline_blanked, Covered};
 use line_art::{nib_of_state, shading_box, Drawing, Nib, Paths};
 use marked::{opening, quieted, telling, Fate, Part, Sequences};
@@ -192,6 +201,7 @@ use state::{state_key, GoneBy, Parts, StateKey};
 #[cfg(test)]
 use tinker_pdf_cos::CosDocument;
 use walk::{Depth, Frame, Walk, Within, OF_THE_PAGE, PAGE};
+use words::{Reading, Words};
 
 /// What a redaction covers and how it is marked.
 #[derive(Clone, Copy, Debug)]
@@ -271,7 +281,8 @@ pub enum LineArtMode {
 pub enum TextMode {
     /// All of it stays, and nothing is said of it. The words under a rectangle can still be
     /// searched for, copied and read out of the file, where a mark is over them as well: a
-    /// page whose text is kept is marked and not redacted.
+    /// page whose text is kept is marked and not redacted. So nothing that says the words
+    /// elsewhere goes either, nor does an annotation.
     Keep,
     /// Every glyph goes that any of a rectangle covers and that is drawn invisibly, in text
     /// rendering mode 3 (9.3.6): the words that lie behind the picture of a scanned page. The
@@ -280,7 +291,8 @@ pub enum TextMode {
     /// The words that can be seen stay in the file under the rectangles, and so do those
     /// that are hidden by anything else: by what is painted over them, by a clip, a layer that
     /// is off or a colour. A glyph of a Type 3 font is painted in every mode, and stays with
-    /// all that its procedure draws.
+    /// all that its procedure draws. The annotations stay, and what the document says of the
+    /// words anywhere else.
     Invisible,
     /// Every glyph goes that any of a rectangle covers.
     #[default]
@@ -1005,6 +1017,7 @@ fn apply_reading(
         uses,
         marks: sequences,
         gone,
+        mut words,
         ..
     } = cut_stream(
         editor,
@@ -1052,6 +1065,19 @@ fn apply_reading(
         .map(|appearance| walk.appearance(editor, appearance, rotation, &resources, &mut report))
         .collect();
 
+    // What an annotation says and is beside what it looks like goes with the words.
+    let removes_words = options.text == TextMode::Remove;
+    let asked = (areas, &appearances[..]);
+    let Under {
+        gone: under,
+        mut silent,
+        mut spoken,
+        said,
+    } = match removes_words {
+        true => under(editor, reference, asked, &options.leave),
+        false => Under::default(),
+    };
+
     let mut settling = Settling {
         editor,
         walk: &walk,
@@ -1061,11 +1087,19 @@ fn apply_reading(
         written: Vec::new(),
         picture: None,
         items: BTreeMap::new(),
+        said,
     };
     let (targets, fates) = settling.settle();
     let Settling {
-        written, mut items, ..
+        written,
+        mut items,
+        mut said,
+        ..
     } = settling;
+    let looks = appearances.iter().zip(&shown).filter(|_| removes_words);
+    let looks = looks.filter(|(_, node)| node.is_some_and(|node| fates.has_lost(node)));
+    silent.extend(looks.map(|(look, _)| look.annotation));
+    spoken.extend(silent.iter().filter_map(|at| at.object()));
     let copies = appearances
         .into_iter()
         .zip(shown)
@@ -1093,7 +1127,7 @@ fn apply_reading(
         false => sequences.fates(drawn, false),
     };
     let is_image_gone = walk.scrubbed().next().is_some();
-    let is_any_lost = is_image_gone || became.iter().any(|fate| fate.lost);
+    let is_any_lost = is_image_gone || became.iter().any(|fate| fate.lost) || !spoken.is_empty();
     if is_any_lost && !options.leave.structure {
         shares.read_holders(editor);
     }
@@ -1102,10 +1136,18 @@ fn apply_reading(
     let told = telling(editor, &resources, marks_of, (&became, &is_held));
     let quiet = quieted(editor, &resources, marks_of, &told);
     report.scrubbed.marks += told.quiet.len();
+    said.extend(told.said);
     let its = told.items.iter();
     items.extend(its.map(|(number, is_gone)| ((reference.num, Some(*number)), *is_gone)));
     if !options.leave.structure {
         items.extend(walk.scrubbed().map(|image| ((image, None), true)));
+        let mut are = |annotations: Vec<ObjRef>, is_gone: bool| {
+            let its = annotations.iter();
+            items.extend(its.map(|annotation| ((annotation.num, None), is_gone)));
+        };
+        let gone = editor.annotations_with(reference, &under);
+        are(spoken, false);
+        are(gone, true);
     }
     let (mut data, scope) = with_names(editor, data, &resources, &renames, quiet);
 
@@ -1136,14 +1178,37 @@ fn apply_reading(
     if let Some(scope) = scope {
         dict.insert(Name::RESOURCES, Object::Dict(scope));
     }
-    let is_private_seen_to = report.took() && !options.leave.private_data;
+    let is_any_gone = report.took() || !under.is_empty() || !silent.is_empty();
+    let is_private_seen_to = is_any_gone && !options.leave.private_data;
     if is_private_seen_to {
         report.scrubbed.private_data += shed_page(editor, &mut dict);
     }
     editor.put_stated(reference, Object::Dict(dict));
 
+    silence(
+        editor,
+        reference,
+        &silent,
+        (&options.leave, &mut report.scrubbed),
+    );
     if let Some(holders) = shares.holders.as_mut().filter(|_| !items.is_empty()) {
-        report.scrubbed.elements += editor.leave_items(holders, &items);
+        let left = editor.leave_items(holders, &items);
+        report.scrubbed.elements += left.elements;
+        said.extend(left.texts);
+    }
+    if !under.is_empty() {
+        report.scrubbed.annotations += editor.take_annotations(reference, &under);
+    }
+    words.join(&fates.words);
+    for said in &said {
+        words.loses(said);
+    }
+    if options.leave.asks_for_words() && removes_words && words.missing().next().is_some() {
+        let elsewhere = shares
+            .elsewhere
+            .get_or_insert_with(|| Elsewhere::read(editor));
+        let went = (reference, &words);
+        elsewhere.scrub(editor, went, &options.leave, &mut report.scrubbed);
     }
     let is_shared_yet = !walk.gone.is_empty();
     if is_shared_yet {
@@ -1154,7 +1219,7 @@ fn apply_reading(
     }
     // What went was named by something, and earlier states of the document may have left it
     // behind before that; and a save writes every object there is, named or not.
-    if report.took() {
+    if is_any_gone {
         editor.shed_loose();
     }
 
@@ -1164,6 +1229,38 @@ fn apply_reading(
         editor.leave_note(shares);
     }
     Some(report)
+}
+
+/// The words that the page `reference` shows, each by what stands for it.
+fn words_of(editor: &mut DocumentEditor, reference: ObjRef) -> BTreeSet<u64> {
+    let Some(page) = EditorPage::read(editor, reference) else {
+        return BTreeSet::new();
+    };
+    let resources = &page.resources;
+    let fonts = fonts_in(editor, resources);
+    let mut walk = Walk::reading(EVERYWHERE);
+    let begins = walk.root(PAGE);
+    let frame = &walk.frames[PAGE];
+    let content = &page.content;
+    let mut said = Vec::new();
+    let pass = cut_stream(
+        editor, resources, content, frame, &fonts, &begins, &mut said,
+    );
+    let within = Within {
+        begins,
+        frame: PAGE,
+        depth: Depth::default(),
+        named_in: OF_THE_PAGE,
+        cell: None,
+    };
+    let mut report = RedactionReport::default();
+    walk.uses(editor, resources, &pass.uses, &within, &mut report);
+    for look in appearances_on(editor, reference) {
+        walk.appearance(editor, &look, 0, resources, &mut report);
+    }
+    let mut shown = walk.shown;
+    shown.extend(pass.words.shown);
+    shown
 }
 
 /// The object the redacted content of a page is written in, whose streams were
@@ -1810,6 +1907,7 @@ fn cut_stream(
     };
     let of_paint = OnceCell::new();
     let (mut drop, mut gone) = (HashSet::new(), GoneGlyphs::default());
+    let mut of_glyphs = Words::default();
     for glyph in &procedures.found {
         // Per use: one glyph's procedures cannot spend another's.
         let mut budget = Budget::of_one_use();
@@ -1831,8 +1929,12 @@ fn cut_stream(
         if removed {
             drop.insert(glyph.index);
         }
+        let said = std::mem::take(&mut budget.drawn.words);
         if drawn || glyph.covered {
+            of_glyphs.loses_all(said);
             gone.takes(budget.drawn, &glyph.font_name);
+        } else {
+            of_glyphs.join(&said);
         }
         // Named when the use was removed because the measurement could not
         // finish, not because anything was found under a rectangle — wider
@@ -1850,7 +1952,9 @@ fn cut_stream(
         }
     }
     if drop.is_empty() && paths.is_none() {
-        return StreamPass { gone, ..first };
+        let mut first = StreamPass { gone, ..first };
+        first.words.join(&of_glyphs);
+        return first;
     }
     let mut again = Procedures {
         drop,
@@ -1860,6 +1964,7 @@ fn cut_stream(
     // What the paths were judged by was asked in the pass that judged them.
     last.goes_by |= first.goes_by;
     last.gone = gone;
+    last.words.join(&of_glyphs);
     last
 }
 
@@ -2105,6 +2210,7 @@ fn draws_under(
         report: pass,
         uses,
         shows_text,
+        words,
         ..
     } = rewrite(
         content,
@@ -2119,6 +2225,7 @@ fn draws_under(
         note(warnings, warning);
     }
     budget.drawn.says |= shows_text;
+    budget.drawn.words.join(&words);
     let mut drawn = pass.glyphs > 0 || pass.images > 0;
     drawn |= measure.paints && paths.found().is_some();
 
@@ -2248,6 +2355,15 @@ enum AnnotationAt {
     Object(ObjRef),
     /// Written into `/Annots` itself, at this index.
     Inline(usize),
+}
+
+impl AnnotationAt {
+    fn object(self) -> Option<ObjRef> {
+        match self {
+            AnnotationAt::Object(object) => Some(object),
+            AnnotationAt::Inline(_) => None,
+        }
+    }
 }
 
 /// One appearance stream an annotation on the page can show, and where
@@ -2479,7 +2595,16 @@ pub(crate) fn show_instead(
         }
         annotation.insert(ap_key, Object::Dict(ap));
     }
+    put_annotations(editor, page, edited)
+}
 
+/// Writes the annotations `edited` of the page `page` where each is, and returns the objects
+/// that were written.
+fn put_annotations(
+    editor: &mut DocumentEditor,
+    page: ObjRef,
+    edited: Vec<(AnnotationAt, Dict)>,
+) -> Vec<ObjRef> {
     let mut written = Vec::new();
     let mut inline = Vec::new();
     for (at, annotation) in edited {
@@ -3026,11 +3151,21 @@ impl Pen {
             let (_, _, w1) = selected.font.vertical_metrics(code.cid);
             return w1 / 1000.0 * self.size + self.char_spacing + word;
         }
-        let width = match self.font.as_ref().and_then(|f| f.glyph_space) {
-            Some(space) => code.width * space.matrix.a,
-            None => code.width / 1000.0,
-        };
-        (width * self.size + self.char_spacing + word) * self.horizontal_scale
+        (self.width(code) + self.char_spacing + word) * self.horizontal_scale
+    }
+
+    /// How far a glyph itself goes along the run, without the spacing after it and before the
+    /// run is scaled.
+    fn width(&self, code: &tinker_pdf_cos::DecodedCode) -> f64 {
+        let selected = self.font.as_ref();
+        if let Some(selected) = selected.filter(|f| f.font.is_vertical()) {
+            let (_, _, w1) = selected.font.vertical_metrics(code.cid);
+            return w1 / 1000.0 * self.size;
+        }
+        match selected.and_then(|f| f.glyph_space) {
+            Some(space) => code.width * space.matrix.a * self.size,
+            None => code.width / 1000.0 * self.size,
+        }
     }
 
     /// The box one glyph occupies, as four corners in unscaled text space,
@@ -3198,6 +3333,8 @@ struct StreamPass {
     marks: Sequences,
     /// What the glyphs that went of it were drawn by.
     gone: GoneGlyphs,
+    /// Its words, where they are read.
+    words: Words,
 }
 
 /// Rewrites a content stream that begins in the state `begins`, with redacted glyphs
@@ -3233,6 +3370,7 @@ fn rewrite(
         goes_by: Parts::NONE,
         shows_text: false,
         marks: Sequences::default(),
+        reading: frame.is_read.then(Reading::new),
     };
     // What the font in force is called names one of the stream's own to the renderer; and
     // where that has none, it is what it was where it was set.
@@ -3252,6 +3390,7 @@ fn rewrite(
         shows_text,
         marks,
         paths,
+        reading,
         ..
     } = cutter;
     report.paths_left = paths.left;
@@ -3281,6 +3420,7 @@ fn rewrite(
         shows_text,
         marks,
         gone: GoneGlyphs::default(),
+        words: reading.map_or_else(Words::default, Reading::finish),
     }
 }
 
@@ -3312,6 +3452,8 @@ struct Cutter<'a> {
     shows_text: bool,
     /// The marked-content sequences there are so far.
     marks: Sequences,
+    /// Its text so far, where that is read.
+    reading: Option<Reading>,
 }
 
 /// The glyphs a text object has shown that are a clip from its end on (9.3.6), which what is
@@ -3351,6 +3493,9 @@ impl Cutter<'_> {
             let words = self.words.gathered();
             words.went |= cut.removed > 0;
             words.stays |= cut.shows;
+        }
+        if let Some(reading) = &mut self.reading {
+            reading.shows(bytes, &self.pen, &cut.gone);
         }
         self.marks.came(Fate {
             lost: cut.went,
@@ -3527,8 +3672,14 @@ impl Filter for Cutter<'_> {
             b"BT" => {
                 self.pen.set_line(Matrix::IDENTITY);
                 self.words.begin();
+                if let Some(reading) = &mut self.reading {
+                    reading.begins_text();
+                }
             }
             b"ET" => {
+                if let Some(reading) = &mut self.reading {
+                    reading.ends_text();
+                }
                 if self.ends_text(edits) {
                     return;
                 }
@@ -3788,6 +3939,8 @@ fn emit_array(out: &mut Vec<u8>, runs: &[Run], thousandth: f64) {
 struct Cut {
     runs: Vec<Run>,
     removed: usize,
+    /// Whether each of its glyphs went, up to the last that did.
+    gone: Vec<bool>,
     /// Whether a glyph went that is not known to be blank.
     went: bool,
     /// Whether one stays.
@@ -3825,6 +3978,7 @@ fn redact_string(bytes: &[u8], pen: &Pen, seen: &Frame, procedures: &mut Procedu
     let whole = |warning: Option<RedactionWarning>| Cut {
         runs: vec![Run::Text(bytes.to_vec())],
         removed: 0,
+        gone: Vec::new(),
         went: false,
         shows: !bytes.is_empty(),
         warning,
@@ -3853,6 +4007,7 @@ fn redact_string(bytes: &[u8], pen: &Pen, seen: &Frame, procedures: &mut Procedu
             return Cut {
                 runs: Vec::new(),
                 removed: left,
+                gone: Vec::new(),
                 went: left > 0,
                 shows: false,
                 warning: None,
@@ -3905,10 +4060,11 @@ fn redact_string(bytes: &[u8], pen: &Pen, seen: &Frame, procedures: &mut Procedu
     let mut runs: Vec<Run> = Vec::new();
     let mut kept: Vec<u8> = Vec::new();
     let mut gap = 0.0f64;
-    let mut removed = 0usize;
+    let mut gone: Vec<bool> = Vec::new();
     let (mut went, mut shows) = (false, false);
 
-    for ((code, (quad, advance)), origin) in codes.iter().zip(&boxes).zip(&origins) {
+    let placed = codes.iter().zip(&boxes).zip(&origins);
+    for (at, ((code, (quad, advance)), origin)) in placed.enumerate() {
         let is_blank = !code.text.is_empty() && code.text.chars().all(char::is_whitespace);
         let mut inside = seen.covers(quad);
 
@@ -3955,7 +4111,8 @@ fn redact_string(bytes: &[u8], pen: &Pen, seen: &Frame, procedures: &mut Procedu
         }
 
         if inside {
-            removed += 1;
+            gone.resize(at, false);
+            gone.push(true);
             went |= !is_blank;
             if !kept.is_empty() {
                 runs.push(Run::Text(std::mem::take(&mut kept)));
@@ -3981,7 +4138,8 @@ fn redact_string(bytes: &[u8], pen: &Pen, seen: &Frame, procedures: &mut Procedu
 
     Cut {
         runs,
-        removed,
+        removed: gone.iter().filter(|gone| **gone).count(),
+        gone,
         went,
         shows,
         warning: None,

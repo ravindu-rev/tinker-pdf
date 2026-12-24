@@ -19,6 +19,7 @@ use tinker_pdf_render::MAX_PATTERN_DEPTH;
 use super::cells::resolve_tiling_cell;
 use super::marked::Unsaid;
 use super::showings::{look, Found, Shown};
+use super::words::Words;
 use super::{
     draws_under, fonts_in, note, plain_stream_dict, scrub_image, Budget, ImageMode, Measure, Pen,
     RedactionOptions, RedactionReport, RedactionWarning,
@@ -43,6 +44,8 @@ pub(super) struct DrawnBy {
     /// object, or was not measured whole. A glyph that is painted, or drawn as an image that
     /// is written into its procedure, is a letter's shape.
     pub(super) says: bool,
+    /// The words of the text it shows.
+    pub(super) words: Words,
 }
 
 /// What the glyphs were drawn by that went, each with what the text calls its font.

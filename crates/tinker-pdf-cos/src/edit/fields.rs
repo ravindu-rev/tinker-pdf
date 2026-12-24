@@ -74,6 +74,13 @@ impl Fields {
         Some(above.r)
     }
 
+    /// Whether the object `num` has others under it: it is a field for them too, whatever
+    /// else it is.
+    pub(super) fn has_more(&self, num: u32) -> bool {
+        let node = self.at.get(&num).and_then(|at| self.nodes.get(*at));
+        node.is_some_and(|node| node.kids > 0)
+    }
+
     /// Which of the nodes are no more once those that `leave` are no widgets: they
     /// themselves, where they have nothing under them, and whatever is left with nothing.
     fn gone(&self, leave: &HashSet<u32>) -> HashSet<usize> {
