@@ -1483,6 +1483,14 @@ impl Validator<'_> {
             }
         }
 
+        let mut packed: BTreeMap<u32, Vec<(u32, u32)>> = BTreeMap::new();
+        for (num, entry) in &merged {
+            if let RawEntry::InStream { container, index } = *entry {
+                packed.entry(container).or_default().push((*num, index));
+            }
+        }
+        let mut misplaced: BTreeMap<u32, Vec<(ObjRef, DefectKind)>> = BTreeMap::new();
+
         let merged_entries: Vec<(u32, RawEntry)> =
             merged.iter().map(|(num, entry)| (*num, *entry)).collect();
         for (num, entry) in merged_entries {
@@ -1518,7 +1526,17 @@ impl Validator<'_> {
                         reached.insert(num);
                     }
                 }
-                RawEntry::InStream { container, index } => self.in_stream(num, container, index),
+                RawEntry::InStream { container, .. } => {
+                    // A container is read where the first entry that names it
+                    // stands, for all of them: one holds as many objects as
+                    // its writer liked, and its numbers are read whole.
+                    if let Some(members) = packed.remove(&container) {
+                        misplaced.extend(self.in_container(container, &members));
+                    }
+                    for (r, kind) in misplaced.remove(&num).unwrap_or_default() {
+                        self.report(Some(r), None, kind);
+                    }
+                }
             }
         }
     }
@@ -1676,90 +1694,111 @@ impl Validator<'_> {
         }
     }
 
-    /// One type-2 entry: the container is real and carries this object at the
-    /// index the table names.
+    /// The type-2 entries that name `container`, each an object's number and
+    /// the index the table gives it: the container is real and carries that
+    /// object at that index. What is wrong of each, by its number.
     ///
     /// 7.5.7's prologue is read here rather than through `objstm`, which
     /// recovers pairs by lexing until they stop making sense. A container
     /// whose `/N` is a lie is exactly what that recovery hides.
-    fn in_stream(&mut self, num: u32, container: u32, index: u32) {
-        let r = ObjRef::new(num, 0);
+    fn in_container(
+        &self,
+        container: u32,
+        members: &[(u32, u32)],
+    ) -> Vec<(u32, Vec<(ObjRef, DefectKind)>)> {
+        count::container();
         let holder = ObjRef::new(container, 0);
-        let Ok(object) = self.doc.get(holder) else {
-            self.report(Some(r), None, DefectKind::ObjStmNotAStream { container });
-            return;
+        let every = |kind: DefectKind| {
+            let each = members.iter();
+            each.map(|&(num, _)| (num, vec![(ObjRef::new(num, 0), kind)]))
+                .collect()
         };
-        let obj_stm = self.doc.intern(b"ObjStm");
-        let is_container = object
-            .as_stream()
-            .and_then(|s| s.dict.get_name(Name::TYPE))
-            .is_some_and(|kind| kind == obj_stm);
-        if !is_container {
-            self.report(Some(r), None, DefectKind::ObjStmNotAStream { container });
-            return;
-        }
 
-        let dict = object.as_dict().cloned().unwrap_or_default();
+        let obj_stm = self.doc.intern(b"ObjStm");
+        let object = self.doc.get(holder).ok();
+        let stream = object.as_deref().and_then(Object::as_stream);
+        let Some(dict) = stream
+            .map(|stream| &stream.dict)
+            .filter(|dict| dict.get_name(Name::TYPE) == Some(obj_stm))
+        else {
+            return every(DefectKind::ObjStmNotAStream { container });
+        };
         let (count, first) = match (dict.get_int(Name::N), dict.get_int(Name::FIRST)) {
             (Some(n), Some(first)) if n >= 0 && first >= 0 => (n as u64, first as u64),
-            _ => {
-                self.report(Some(r), None, DefectKind::ObjStmHeaderMissing { container });
-                return;
-            }
+            _ => return every(DefectKind::ObjStmHeaderMissing { container }),
         };
-        if u64::from(index) >= count {
-            self.report(
-                Some(r),
-                None,
-                DefectKind::ObjStmIndexOutOfRange { container, index },
-            );
-            return;
-        }
 
-        let Ok(data) = self.doc.stream_decoded(holder) else {
-            self.report(Some(holder), None, DefectKind::StreamDoesNotDecode);
-            return;
+        // Decoded only for an entry the count lets through.
+        let is_there = |index: u32| u64::from(index) < count;
+        let data = match members.iter().any(|&(_, index)| is_there(index)) {
+            true => self.doc.stream_decoded(holder).ok(),
+            false => Some(Vec::new()),
         };
         let first = usize::try_from(first).unwrap_or(usize::MAX);
-        if first > data.len() {
-            self.report(
-                Some(r),
-                None,
-                DefectKind::ObjStmOffsetOutOfRange { container },
-            );
-            return;
-        }
+        let pairs = integers(
+            data.as_deref()
+                .and_then(|data| data.get(..first))
+                .unwrap_or(&[]),
+        );
 
-        let pairs = integers(data.get(..first).unwrap_or_default());
-        let wanted = usize::try_from(index).unwrap_or(usize::MAX);
-        match (pairs.get(wanted * 2), pairs.get(wanted * 2 + 1)) {
-            (Some(found), Some(at)) => {
-                if *found != i64::from(num) {
-                    self.report(
-                        Some(r),
-                        None,
-                        DefectKind::ObjStmNumberMismatch {
-                            container,
-                            found: u32::try_from(*found).unwrap_or(u32::MAX),
-                        },
-                    );
+        let mut out = Vec::new();
+        for &(num, index) in members {
+            let r = ObjRef::new(num, 0);
+            let mut wrong = Vec::new();
+            let wanted = usize::try_from(index)
+                .unwrap_or(usize::MAX)
+                .saturating_mul(2);
+            let pair = (pairs.get(wanted), pairs.get(wanted.saturating_add(1)));
+            match (&data, pair) {
+                _ if !is_there(index) => {
+                    wrong.push((r, DefectKind::ObjStmIndexOutOfRange { container, index }));
                 }
-                let body = first.saturating_add(usize::try_from(*at).unwrap_or(usize::MAX));
-                if body >= data.len() {
-                    self.report(
-                        Some(r),
-                        None,
-                        DefectKind::ObjStmOffsetOutOfRange { container },
-                    );
+                (None, _) => wrong.push((holder, DefectKind::StreamDoesNotDecode)),
+                (Some(data), _) if first > data.len() => {
+                    wrong.push((r, DefectKind::ObjStmOffsetOutOfRange { container }));
                 }
+                (Some(data), (Some(found), Some(at))) => {
+                    if *found != i64::from(num) {
+                        let found = u32::try_from(*found).unwrap_or(u32::MAX);
+                        wrong.push((r, DefectKind::ObjStmNumberMismatch { container, found }));
+                    }
+                    let body = first.saturating_add(usize::try_from(*at).unwrap_or(usize::MAX));
+                    if body >= data.len() {
+                        wrong.push((r, DefectKind::ObjStmOffsetOutOfRange { container }));
+                    }
+                }
+                _ => wrong.push((r, DefectKind::ObjStmIndexOutOfRange { container, index })),
             }
-            _ => self.report(
-                Some(r),
-                None,
-                DefectKind::ObjStmIndexOutOfRange { container, index },
-            ),
+            if !wrong.is_empty() {
+                out.push((num, wrong));
+            }
         }
+        out
     }
+}
+
+/// How many containers a validation read the numbers of, which the unit tests
+/// hold.
+#[cfg(test)]
+pub(crate) mod count {
+    std::thread_local! {
+        static CONTAINERS: core::cell::Cell<u64> = const { core::cell::Cell::new(0) };
+    }
+
+    /// One container's numbers read.
+    pub(crate) fn container() {
+        CONTAINERS.with(|containers| containers.set(containers.get() + 1));
+    }
+
+    /// The containers read on this thread since the last call.
+    pub(crate) fn take() -> u64 {
+        CONTAINERS.with(core::cell::Cell::take)
+    }
+}
+
+#[cfg(not(test))]
+mod count {
+    pub(super) fn container() {}
 }
 
 /// The names the semantic rules need beyond the pre-interned set.
@@ -3734,6 +3773,48 @@ mod tests {
                  validator that exists to catch them"
             );
         }
+    }
+
+    /// A container's numbers are read once, however many objects it holds,
+    /// and each object is held to its own place all the same.
+    #[test]
+    fn a_container_is_read_once_for_all_that_is_in_it() {
+        let names = crate::name::NameTable::new();
+        let mut objects = crate::write::ObjectSet::new();
+        for num in 1..=300 {
+            objects.insert(num, Object::Int(i64::from(num)));
+        }
+        let options = crate::write::WriteOptions {
+            object_streams: true,
+            compress: false,
+            ..crate::write::WriteOptions::default()
+        };
+        let bytes = crate::write::rewrite(&objects, &Dict::new(), &options, &names);
+        let misplaced = |bytes: Vec<u8>| {
+            let doc = CosDocument::open(bytes).expect("it opens");
+            count::take();
+            let defects = validate(&doc);
+            assert_eq!(count::take(), 1, "one container, read once");
+            let of_entries = defects.into_iter().filter(|defect| {
+                matches!(
+                    defect.kind,
+                    DefectKind::ObjStmNumberMismatch { .. }
+                        | DefectKind::ObjStmOffsetOutOfRange { .. }
+                )
+            });
+            let numbers = of_entries.map(|defect| defect.object.map(|r| r.num));
+            numbers.collect::<Vec<_>>()
+        };
+        assert_eq!(misplaced(bytes.clone()), []);
+
+        // Objects 7 and 200 under other numbers than the table's, in place.
+        let mut bytes = bytes;
+        for (own, other) in [(&b" 7 "[..], &b" 8 "[..]), (b" 200 ", b" 201 ")] {
+            let at = bytes.windows(own.len()).position(|at| at == own);
+            let at = at.expect("the number before its offset");
+            bytes[at..at + own.len()].copy_from_slice(other);
+        }
+        assert_eq!(misplaced(bytes), [Some(7), Some(200)]);
     }
 
     #[test]
