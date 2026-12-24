@@ -49,10 +49,10 @@ not of the options it lists
 are named in `field_flags`.
 
 **Creating.** `DocumentEditor::add_field(&NewField)` makes a text field, a
-check box, a radio group, a choice field (a combo box or a list box) or a push
-button, and the field is a field at once: `fields()` in the same editor finds it
-and `fill_field` fills it, because both walk the tree through the editor's own
-overlay. A field of one widget is merged with it
+check box, a radio group, a choice field (a combo box or a list box), a push
+button or a signature field, and the field is a field at once: `fields()` in the
+same editor finds it and `fill_field` fills it, because both walk the tree through
+the editor's own overlay. A field of one widget is merged with it
 (12.7.3.3); a radio group is one field whose `/Kids` are a widget per
 button, each on whatever page the caller put it. Every widget is added to
 its page's `/Annots`, carries `/P` and `/F 4` (Print), and has an appearance
@@ -734,9 +734,14 @@ assumption.
 
 On `Document`: `form_fields()` returns the typed `Field` model —
 `name`, `kind`, `value`, `default`, `flags` (with `is_read_only()` /
-`is_required()`), `widgets`, `options`, `max_len`, `default_appearance`,
+`is_required()`), `widgets`, `options`, `selected`, `top_index`, `max_len`,
+`rich_value`, `default_style`, `default_appearance`,
 and `scripts` (a `FieldScripts` of the four `/AA` sources, each a
-`Script::Source` or `Script::Oversize`). `calculation_order()`,
+`Script::Source` or `Script::Oversize`). `Field::{exported_value,
+exported_default}` are what form data have of one, `export_of` is what an option
+of it is exported as, and `option_of` and `option_exported_as` find the option of
+a text and of an export value. `field_look(widget)` and `button_face(widget)` read
+how a widget looks and what a push button shows. `calculation_order()`,
 `document_scripts()` and `catalog_scripts()` surface `/CO` and the
 document's own scripts; `script_summary()` counts what those walkers see —
 the fields' `/AA` scripts, `/CO`, `/Names /JavaScript` and the catalog's
@@ -753,7 +758,8 @@ more than one surface under one total. `page_templates()` lists the document's
 Mutation goes through `Document::editor()`, a `DocumentEditor`:
 `add_field`, `add_fields`, `unique_field_name`, `spawn_page`, which answers a
 `SpawnedPage` or a `SpawnError`, `fill_field`, `set_field_values`, `set_field_value`,
-`set_checkbox`, `select_radio`, `reset_form`, `reset_fields`, `transaction`, `recalculate`,
+`set_checkbox`, `select_radio`, `select_options`, `fill_rich_text`, `reset_form`,
+`reset_fields`, `perform`, `transaction`, `recalculate`,
 and `set_calculated_values` for a host that computes values itself.
 `add_field` takes a `NewField` — a fully qualified name, a `NewFieldKind`
 (`Text`, `Checkbox`, `Radio` with its `RadioButton`s, `Choice`, `ListBox` and
@@ -769,8 +775,8 @@ Form data lives in the facade module `tinker_pdf::form_data`:
 to_xfdf}`, `apply(editor, &data)`, the types `FormData`, `FieldData`,
 `FormDataWarning` and `FormDataError`, and the readers' budget
 `MAX_FORM_DATA_BYTES`. Both halves cross the C ABI and every binding
-([bindings](bindings.md)): `add_field` as four calls, one per
-`NewFieldKind` arm (`tpdf_editor_add_text_field`, `_add_checkbox`,
+([bindings](bindings.md)): `add_field` as four calls, for the kinds `Text`,
+`Checkbox`, `Radio` and `Choice` (`tpdf_editor_add_text_field`, `_add_checkbox`,
 `_add_radio_group`, `_add_choice_field`), and form data as an owned
 `TpdfFormData` — read from FDF or XFDF, taken from a document, or built a
 field at a time; written back as either; applied with
@@ -803,7 +809,9 @@ for copy in fill_each(&template, &table) {
 
 What an action sends is in `tinker_pdf::form_actions`, beside what the actions of a document
 say ([document model](document-model.md)): `submission(&editor, &action, &sender)` with a
-`Sender`, the `Submission` it makes and a `SubmitError`.
+`Sender`, the `Submission` it makes and a `SubmitError`. So is what one takes in:
+`import_data(&mut editor, &file)`, which answers with `ImportedData`, or with the
+`FormDataError` of a file that is no FDF file.
 
 `recalculate_under` takes a `ScriptPolicy`; `formatted_value`, `keystroke`
 and `validate` take one too, and are the format event and the two event entry
@@ -938,7 +946,8 @@ on a reset, and the fonts of its `/DR` are the editor's.
 
 `crates/tinker-pdf/tests/form_creation.rs` covers creation, on a file with
 no form and on `testdata/form-fields.pdf`:
-each of the four kinds created, found by `fields()` in the same editor,
+a text field, a check box, a radio group and a choice field created, found by
+`fields()` in the same editor,
 filled through `fill_field`, saved incrementally and as a rewrite, reopened,
 read back with its value and held clean by the strict validator; rendered
 blank where it holds nothing and inked where it holds something, the tick

@@ -19,7 +19,7 @@ Forward-looking work lives only in the [roadmap](ROADMAP.md) and its
 | [features/rendering.md](features/rendering.md) | colour, functions, shadings, patterns, transparency, optional content |
 | [features/writing.md](features/writing.md) | rewrite, incremental update, object streams, encrypt-on-save, linearization |
 | [features/editing.md](features/editing.md) | page surgery, annotations, flattening, redaction |
-| [features/forms.md](features/forms.md) | field tree, fill, transactions, calculations |
+| [features/forms.md](features/forms.md) | field tree, creation, fill, form data, batches, submission, transactions, calculations |
 | [features/creation.md](features/creation.md) | `DocumentBuilder`: pages, text, images, patterns, barcodes, outlines |
 | [features/signatures.md](features/signatures.md) | verifying what each signature proves, and signing on an incremental save |
 | [features/pdfa.md](features/pdfa.md) | ISO 19005: the validator, its coverage, and the writer's archival profile |
