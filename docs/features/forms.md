@@ -203,6 +203,15 @@ not one to tick on a script's word. `reset_form` restores `/DV`
 into `/V` and removes `/V` where there is no `/DV` (12.7.5.3) — "never
 filled" and "filled with nothing" are different states.
 
+**Page templates.** A document may have pages under a name, for others to be made of
+them (12.7.7; 12.7.6 in ISO 32000-1): its names dictionary has the ones it shows under
+`/Pages`, and those it does not under `/Templates`. `Document::page_templates()` lists
+both, a `PageTemplate` for each with its name, the object it is, and which page it is, or
+none where it is hidden. That is told by the page tree, so one that is filed under
+`/Templates` and shown all the same is not hidden, and an entry that is no page is left
+out (`templates_are_listed`). `DocumentEditor::page_templates()` lists them as the
+document is edited.
+
 **Exchanging form data: FDF and XFDF** (`tinker_pdf::form_data`). Both
 directions, through one model: a `FormData` is a list of `FieldData` —
 a fully qualified name and the `FieldValue` the field-tree reader already
@@ -461,7 +470,8 @@ does not look at `/OpenAction`, a page's `/AA`, an annotation's `/AA` or
 viewer runs. `DocumentEditor::sanitise` sweeps every object for that reason
 ([editing](editing.md)). Each of the
 three has a `_within` sibling taking a `ScriptBudget`, for a caller reading
-more than one surface under one total.
+more than one surface under one total. `page_templates()` lists the document's
+`PageTemplate`s, and a `DocumentEditor`'s its own.
 
 Mutation goes through `Document::editor()`, a `DocumentEditor`:
 `add_field`, `fill_field`, `set_field_values`, `set_field_value`,
@@ -636,6 +646,9 @@ small to past it by `hostile_input.rs`'s
 returns; a nameless entry is neither read nor imported; and a unit test
 beside the writer counts that writing names back into a tree compares each
 partial name with one sibling at most.
+
+`crates/tinker-pdf/tests/page_templates.rs` lists the templates of a document from both
+trees, the hidden ones marked by the page tree, and of one whose pages an editor has moved.
 
 `crates/tinker-pdf/tests/shaped_forms.rs`, run in the default build and in a
 `--no-default-features` build (where the registry pair swap places), holds up

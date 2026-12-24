@@ -84,6 +84,7 @@ pub mod security;
 pub mod settings;
 pub mod sign;
 pub mod source;
+pub mod templates;
 pub mod text_string;
 pub mod tiff_embed;
 pub mod transition;
@@ -212,6 +213,7 @@ pub use sign::{
     Timestamper, ValidationData,
 };
 pub use source::{ByteSource, CountingSource, ShreddedSource, SliceSource, SourceMiss, CHUNK_SIZE};
+pub use templates::PageTemplate;
 pub use text_string::{decode_text_string, encode_text_string, parse_date, Date};
 pub use tiff_embed::{tiff_image, tiff_image_directory, tiff_pages, TiffImageData, TiffRoute};
 /// The host's randomness, which a public-key encrypted save draws its seed,

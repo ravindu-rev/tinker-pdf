@@ -164,8 +164,7 @@ rows. Form JavaScript has its own tier, next.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-18.1 | build | Page templates read: the `/Templates` and `/Pages` name trees, hidden and visible templates listed. | `crates/tinker-pdf-cos/src/trees.rs`, `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/page_templates.rs` (new) | `page_templates.rs` (new) `templates_are_listed`: fixtures list their named templates, hidden ones marked. | — |
-| AN-18.2 | build | Spawning: a template instantiated as a new page, its fields renamed by 12.7.6's scheme. | `crates/tinker-pdf-cos/src/edit/page_ops.rs`, `crates/tinker-pdf/tests/page_templates.rs` (new), `docs/features/forms.md` | `spawned_fields_are_named_and_fill_independently`: a template spawned twice gives fields named by the scheme that fill independently. | AN-18.1 |
+| AN-18.2 | build | Spawning: a template instantiated as a new page, its fields renamed by 12.7.6's scheme. | `crates/tinker-pdf-cos/src/edit/page_ops.rs`, `crates/tinker-pdf/tests/page_templates.rs` (new), `docs/features/forms.md` | `spawned_fields_are_named_and_fill_independently`: a template spawned twice gives fields named by the scheme that fill independently. | — |
 
 ## AN-19 — Submit, reset and import as payloads
 

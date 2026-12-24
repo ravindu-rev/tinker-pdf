@@ -56,6 +56,7 @@ mod signing;
 mod space;
 mod stamp;
 mod structure;
+mod templates;
 #[cfg(test)]
 mod tests;
 mod threads;

@@ -565,6 +565,8 @@ pub use tinker_pdf_cos::appearance::{StandIn, StandInAsked, StandIns};
 /// Why [`write::append`]'s reopen read the whole document again rather than
 /// its update alone ([`Appended::full_open`]).
 pub use tinker_pdf_cos::FullOpen;
+/// The page templates of a document (12.7.7), as [`Document::page_templates`] lists them.
+pub use tinker_pdf_cos::PageTemplate;
 /// Writing: creation, editing and saving.
 ///
 /// Without these on the facade a caller depending only on this crate could
@@ -4191,6 +4193,16 @@ impl Document {
     #[must_use]
     pub fn layer_tree(&self, configuration: Option<usize>) -> LayerTree {
         layers::tree_of(&self.inner, configuration)
+    }
+
+    /// The pages that the document has under a name, for others to be made of them (12.7.7):
+    /// its page templates, those that it shows before those that are hidden, each by its
+    /// name.
+    ///
+    /// An editor lists its own, [`DocumentEditor::page_templates`].
+    #[must_use]
+    pub fn page_templates(&self) -> Vec<PageTemplate> {
+        tinker_pdf_cos::templates::page_templates(&self.inner)
     }
 
     /// The document's interactive form fields (12.7).
