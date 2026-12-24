@@ -2660,38 +2660,32 @@ impl core::fmt::Display for OpenError {
 
 impl std::error::Error for OpenError {}
 
-/// What a **reflowable** document needs decided before it has any pages.
+/// What a document is opened with: above all, what a **reflowable** one needs
+/// decided before it has any pages.
 ///
-/// Every field is ignored by a PDF, a CBZ and an XPS, which have their own page
-/// geometry and always did — except [`OpenOptions::fonts`], which is where a
-/// font provider goes for *any* document and is on this type because for a book
-/// it decides more than glyphs.
+/// A PDF, a comic and an XPS have a page geometry of their own, and ignore
+/// [`OpenOptions::page`] and [`OpenOptions::font_size`]. Of every other field its
+/// own words say which documents it is for.
 ///
-/// # Why this exists at `open` and not later
+/// # Why this is stated at `open` and not later
 ///
 /// A PDF page is fixed and a reflowable book is not, so somebody has to choose
-/// the box a book is laid out into — and that choice decides how many pages
-/// there are. Three facts made every later seam wrong:
+/// the box a book is laid out into, and that choice decides how many pages
+/// there are. No later call can make it:
 ///
-/// 1. [`RenderOptions`] is a parameter of [`Page::render`], so it arrives
+/// 1. [`RenderOptions`] is a parameter of [`Page::render`], which comes
 ///    **after** pagination; its `scale` is a resolution and not a page box.
-/// 2. [`Document::with_fonts`] is a builder that arrives **after** `open`.
-/// 3. Line breaking needs advance widths, so a book laid out at `open` with no
-///    provider is laid out with metrics the render then does not use.
-///
-/// A `with_fonts` that silently does not change the pagination is exactly the
-/// invisible partial implementation gap 31 exists to prevent, so the late path
-/// warns by name — [`ArchiveWarning::FontsAttachedAfterPagination`] — and this
-/// is where a provider goes if it is to decide anything.
+/// 2. [`Document::with_fonts`] comes **after** `open`, and lines are broken by
+///    advance widths: a book opened with no provider is laid out by widths that
+///    a render with one then does not use. A provider attached late changes no
+///    page and is warned of by name
+///    ([`ArchiveWarning::FontsAttachedAfterPagination`]); one that is to decide
+///    anything goes here.
 ///
 /// **For a reflowable EPUB the page count is a function of these numbers and is
 /// not a property of the file.** Two hosts that pass different boxes get
 /// different books, on purpose, and [`ArchiveReport::layout`] is where a caller
 /// reads back which numbers produced the page count it is holding.
-///
-/// `mutool draw` takes `-W`, `-H` and `-S` for exactly these three fields,
-/// separately from its render resolution. Agreeing with the implementation gap
-/// 28 is removing is evidence the seam is in the right place.
 ///
 /// ```no_run
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
