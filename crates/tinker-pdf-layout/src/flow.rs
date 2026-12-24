@@ -1467,6 +1467,7 @@ impl<M: Metrics> Builder<'_, M> {
         if let Some(pass) = self.cell.take() {
             pass.apply(&mut style);
         }
+        style.take_content_heights(containing);
         if let Some(pass) = self.flex_pass.take() {
             pass.apply(&mut style);
         }
@@ -6810,13 +6811,14 @@ fn replaced_box(node: &BoxNode, style: &Consumed, containing: f64) -> Option<(f6
         }
         .max(0.0)
     };
+    let (height, min_height, max_height) = style.content_heights(containing);
     Some(replaced_size(
         *intrinsic,
         match style.width {
             Size::Auto => None,
             Size::Length(length) => Some(to_content(resolve_length(length, containing))),
         },
-        match style.height {
+        match height {
             // §10.5: a percentage height against a containing block whose own
             // height is `auto` *"is treated as `auto`"*, and at this point in
             // the pass every ancestor's height is still being accumulated. The
@@ -6827,11 +6829,11 @@ fn replaced_box(node: &BoxNode, style: &Consumed, containing: f64) -> Option<(f6
         },
         (
             crate::style::min_length(style.min_width, Some(containing)).map(to_content),
-            crate::style::min_length(style.min_height, None),
+            crate::style::min_length(min_height, None),
         ),
         (
             crate::style::max_length(style.max_width, Some(containing)).map(to_content),
-            crate::style::max_length(style.max_height, None),
+            crate::style::max_length(max_height, None),
         ),
     ))
 }

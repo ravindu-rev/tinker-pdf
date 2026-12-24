@@ -130,6 +130,9 @@ pub struct Consumed {
     pub list_style_position: ListStylePosition,
     /// `box-sizing`.
     pub box_sizing: BoxSizing,
+    /// What `height`, `min_height` and `max_height` are of: `box-sizing` as well, until
+    /// they are the content box's ([`Consumed::take_content_heights`]).
+    pub height_sizing: BoxSizing,
     /// `width`.
     pub width: Size,
     /// `height`.
@@ -498,6 +501,7 @@ pub fn consume(style: &ComputedStyle) -> Consumed {
         list_style_type: *list_style_type,
         list_style_position: *list_style_position,
         box_sizing: *box_sizing,
+        height_sizing: *box_sizing,
         width: *width,
         height: *height,
         margin: *margin,
@@ -677,6 +681,41 @@ impl Consumed {
             MarginValue::Length(LengthPercentage::Px(px)) => px,
             MarginValue::Length(LengthPercentage::Percent(percent)) => containing * percent / 100.0,
         }
+    }
+
+    /// `height`, `min-height` and `max-height` of the content box: less the padding and
+    /// the border over and under it, where `box-sizing: border-box` states them with
+    /// those (`css-sizing-3` §3.3). A padding is a percentage of `containing`.
+    #[must_use]
+    pub fn content_heights(&self, containing: f64) -> (Size, MinSize, MaxSize) {
+        let (mut height, mut least, mut most) = (self.height, self.min_height, self.max_height);
+        if self.height_sizing == BoxSizing::BorderBox {
+            let edges = self.padding_px(Side::Top, containing)
+                + self.padding_px(Side::Bottom, containing)
+                + self.border_width.top
+                + self.border_width.bottom;
+            let inside = |length: &mut LengthPercentage| {
+                if let LengthPercentage::Px(px) = length {
+                    *px = (*px - edges).max(0.0);
+                }
+            };
+            if let Size::Length(length) = &mut height {
+                inside(length);
+            }
+            if let MinSize::Length(length) = &mut least {
+                inside(length);
+            }
+            if let MaxSize::Length(length) = &mut most {
+                inside(length);
+            }
+        }
+        (height, least, most)
+    }
+
+    /// Has it state [`Consumed::content_heights`], as what lays a box out takes them.
+    pub fn take_content_heights(&mut self, containing: f64) {
+        (self.height, self.min_height, self.max_height) = self.content_heights(containing);
+        self.height_sizing = BoxSizing::ContentBox;
     }
 
     /// Works out what of it is a percentage of its containing block's width, for a

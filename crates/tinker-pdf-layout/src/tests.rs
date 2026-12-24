@@ -11,11 +11,11 @@
 
 use tinker_pdf_css::cascade::ComputedStyle;
 use tinker_pdf_css::property::{
-    AlignContent, AlignItems, AlignSelf, BorderStyle, BoxSizing, Clear, Color, ColumnCount,
-    ColumnFill, ColumnSpan, ColumnWidth, Direction, Display, FlexDirection, FlexWrap, Float, Gap,
-    Hyphens, Inset, JustifyContent, LengthPercentage, LineHeight, ListStyleType, MarginValue,
-    MaxSize, MinSize, OverflowWrap, PageBreak, PageBreakInside, Position, Side, Sides, Size,
-    TextAlign, UnicodeBidi, VerticalAlign, Visibility, WhiteSpace, ZIndex,
+    AlignContent, AlignItems, AlignSelf, BorderCollapse, BorderStyle, BoxSizing, Clear, Color,
+    ColumnCount, ColumnFill, ColumnSpan, ColumnWidth, Direction, Display, FlexDirection, FlexWrap,
+    Float, Gap, Hyphens, Inset, JustifyContent, LengthPercentage, LineHeight, ListStyleType,
+    MarginValue, MaxSize, MinSize, Overflow, OverflowWrap, PageBreak, PageBreakInside, Position,
+    Side, Sides, Size, TextAlign, UnicodeBidi, VerticalAlign, Visibility, WhiteSpace, ZIndex,
 };
 
 use crate::flex;
@@ -6741,6 +6741,107 @@ fn box_sizing_measures_the_max_width_from_the_border_box_as_well() {
     // whole and the content is seventy.
     assert_eq!(make(BoxSizing::ContentBox), 130.0);
     assert_eq!(make(BoxSizing::BorderBox), 100.0);
+}
+
+/// `css-sizing-3` §3.3: `box-sizing` is of the heights as it is of the widths, on every
+/// kind of box that states one. Of a hundred points thirty are the paddings and borders
+/// here, and fifty where the paddings are a tenth of the two hundred points round them.
+#[test]
+fn box_sizing_measures_the_heights_from_the_border_box() {
+    let with = |state: &dyn Fn(&mut ComputedStyle)| {
+        [BoxSizing::ContentBox, BoxSizing::BorderBox].map(|sizing| {
+            let mut style = tinted(block());
+            style.box_sizing = sizing;
+            style.padding = Sides::all(LengthPercentage::Px(10.0));
+            style.border_width = Sides::all(5.0);
+            style.border_style = Sides::all(BorderStyle::Solid);
+            state(&mut style);
+            style
+        })
+    };
+    let height = |tree: &BoxNode| {
+        let laid = run(tree, 200.0, 400.0);
+        laid.pages[0].boxes[0].height
+    };
+    let block_of = |style: ComputedStyle| {
+        height(&BoxNode::element(
+            block(),
+            vec![BoxNode::element(style, lines_of("abc"))],
+        ))
+    };
+    let of = |state: &dyn Fn(&mut ComputedStyle)| with(state).map(block_of);
+    assert_eq!(of(&|_| {}), [66.0, 66.0]);
+    assert_eq!(of(&|style| style.height = basis(100.0)), [130.0, 100.0]);
+    assert_eq!(
+        of(&|style| style.min_height = min_px(100.0)),
+        [130.0, 100.0]
+    );
+    let clipped = |style: &mut ComputedStyle| {
+        style.max_height = max_px(40.0);
+        style.overflow_x = Overflow::Hidden;
+        style.overflow_y = Overflow::Hidden;
+    };
+    assert_eq!(of(&clipped), [66.0, 40.0]);
+    let percent = |style: &mut ComputedStyle| {
+        style.height = basis(100.0);
+        style.padding = Sides::all(LengthPercentage::Percent(10.0));
+    };
+    assert_eq!(of(&percent), [150.0, 100.0]);
+    // Its edges alone are higher than what it states.
+    assert_eq!(of(&|style| style.height = basis(20.0)), [66.0, 66.0]);
+
+    // An item of a flex container, along it and across it, and the container.
+    for direction in [FlexDirection::Row, FlexDirection::Column] {
+        for state in [
+            &(|style: &mut ComputedStyle| style.height = basis(100.0)) as &dyn Fn(&mut _),
+            &|style: &mut ComputedStyle| style.min_height = min_px(100.0),
+        ] {
+            let items = with(state).map(|style| {
+                let item = BoxNode::element(style, vec![text("a")]);
+                let container = flex_container(direction, FlexWrap::NoWrap);
+                height(&BoxNode::element(container, vec![item]))
+            });
+            assert_eq!(items, [130.0, 100.0], "{direction:?}");
+        }
+    }
+    let centred = with(&|style| {
+        style.display = Display::Flex;
+        style.align_items = AlignItems::Center;
+        style.height = basis(100.0);
+    });
+    let top = |style| {
+        let container = BoxNode::element(style, vec![para("a")]);
+        placed(&run(&container, 200.0, 400.0), "a").1
+    };
+    assert_eq!(centred.map(top), [59.0, 44.0]);
+
+    // Each of two cells has half of the border between them.
+    let cells = with(&|style| {
+        style.display = Display::TableCell;
+        style.height = basis(100.0);
+    });
+    let cells = cells.map(|style| {
+        let mut table = styled(Display::Table);
+        table.border_collapse = BorderCollapse::Collapse;
+        let row = |body| row_of(vec![BoxNode::element(style.clone(), vec![text(body)])]);
+        height(&BoxNode::element(table, vec![row("a"), row("b")]))
+    });
+    assert_eq!(cells, [127.5, 100.0]);
+
+    // A picture is as wide as its height has it, floated and in the flow.
+    for float in [Float::None, Float::Left] {
+        let pictures = with(&|style| {
+            style.height = basis(55.0);
+            style.float = float;
+        });
+        let pictures = pictures.map(|style| {
+            let picture = BoxNode::replaced(style, WIDE);
+            let laid = run(&BoxNode::element(block(), vec![picture]), 400.0, 400.0);
+            let picture = only_replaced(&laid, 0);
+            (picture.width, picture.height)
+        });
+        assert_eq!(pictures, [(220.0, 55.0), (100.0, 25.0)], "{float:?}");
+    }
 }
 
 /// §10.4: a percentage `max-width` is a percentage of the containing block.
