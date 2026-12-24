@@ -7,16 +7,22 @@
 //! subordinates its group has.
 
 mod look_support;
+mod pdfa_support;
 mod render_support;
 mod written_support;
 
 use look_support::{pdf_file, stream_object};
 use tinker_pdf::annotate::{self, AnnotateError, Fault};
-use tinker_pdf::review::{self, Comment, Filter, Review, SortBy, SortKey, State, StateModel};
+use tinker_pdf::review::{
+    self, Comment, Filter, Review, SortBy, SortKey, State, StateModel, Summary, SummaryError,
+};
+use tinker_pdf::typeset::{TextFont, TextStyle};
 use tinker_pdf::write::{append, AppendOptions};
 use tinker_pdf::{
-    Annotation, AnnotationKind, AnnotationPayload, Date, Document, FlattenPolicy, NotDrawn,
-    RenderOptions, RenderPartError, StampPlacement, SvgOptions, Usage,
+    Action, Annotation, AnnotationKind, AnnotationPayload, ArchivalLevel, ArchivalPart,
+    ArchivalProfile, Date, DestKind, Destination, DeviceSpace, Document, DocumentBuilder,
+    FlattenPolicy, LabelStyle, NotDrawn, PageLabelRange, ReadingDirection, RenderOptions,
+    RenderPartError, StampPlacement, StructKid, SvgOptions, Usage, ViewerPreferences,
 };
 use tinker_pdf_cos::{DocumentEditor, ObjRef, Object, WriteMode, WriteOptions};
 
@@ -73,7 +79,7 @@ fn threads() -> Vec<u8> {
         "<< /Type /Pages /Count 3 /Kids [3 0 R 4 0 R 5 0 R] >>".to_owned(),
         page(annots(6..=19)),
         page(String::new()),
-        page(annots(20..=23)),
+        page(annots(20..=23)).replacen("/Page ", "/Page /Rotate 90 ", 1),
         // The first page: a thread, whose first comment is the primary of a group.
         square("/T (Ada) /Contents (Is this the right figure?)"), // 6
         note("Ben", "It is not.", "/IRT 6 0 R"),                  // 7
@@ -705,5 +711,418 @@ fn comments_filter_and_sort() {
             comment.annotation.contents.clone().expect("a letter")
         });
         assert_eq!(said.collect::<String>(), *expected, "{filter:?}\n{order:?}");
+    }
+}
+
+/// How large the pages of a summary are here, and how much of them is left free.
+const SIZE: (f64, f64) = (320.0, 400.0);
+const MARGIN: f64 = 30.0;
+
+/// A committed face, whole.
+fn face() -> TextFont {
+    let path = "../tinker-pdf-font/data/liberation/LiberationSans-Regular.ttf";
+    let path = format!("{}/{path}", env!("CARGO_MANIFEST_DIR"));
+    TextFont::new(std::fs::read(path).expect("a committed face")).expect("a face")
+}
+
+/// A summary in the face, small, on pages of the size.
+fn summary() -> Summary {
+    let mut summary = Summary::new(&TextStyle::new(&face(), 8.0));
+    summary.heading = Some(("Comments".into(), TextStyle::new(&face(), 14.0)));
+    summary.size = Some(SIZE);
+    summary.margins = [MARGIN; 4];
+    summary
+}
+
+/// What page `index` says, line by line, each with where it is.
+fn lines(document: &Document, index: u32) -> Vec<(String, (f64, f64, f64, f64))> {
+    let text = document.page(index).expect("the page").text();
+    let lines = text.lines().into_iter().map(|line| {
+        let drawn = line.chars.iter().filter(|c| !c.inserted);
+        let bounds = drawn.map(|c| c.quad.bounds());
+        let around = bounds.reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)));
+        (
+            line.text.trim_end().to_owned(),
+            around.expect("a line of something"),
+        )
+    });
+    lines.collect()
+}
+
+/// A link: the lines that are in it, one after the other, and where it goes, the page and
+/// what of it is at the upper left corner of the window.
+type Linked = (String, u32, (Option<f64>, Option<f64>));
+
+/// The links of page `index` from its top, and what it says outside of them.
+fn linked(document: &Document, index: u32) -> (Vec<Linked>, Vec<String>) {
+    let mut lines = lines(document, index);
+    let links = document.page(index).expect("the page").links();
+    let links = links.iter().map(|link| {
+        let rect = &link.rect;
+        let inside = |(x0, y0, x1, y1): (f64, f64, f64, f64)| {
+            let near = 0.01;
+            x0 > rect.x0 - near && x1 < rect.x1 + near && y0 > rect.y0 - near && y1 < rect.y1 + near
+        };
+        let mut said = Vec::new();
+        lines.retain(|(line, at)| {
+            let of_it = inside(*at);
+            said.extend(of_it.then(|| line.clone()));
+            !of_it
+        });
+        let Some(Action::GoTo(Destination::Explicit {
+            page_index: Some(page),
+            kind: DestKind::Xyz { left, top, .. },
+            ..
+        })) = link.target
+        else {
+            panic!("{said:?} goes to {:?}", link.target);
+        };
+        (said.join(" / "), page, (left, top))
+    });
+    let links = links.collect();
+    (links, lines.into_iter().map(|(line, _)| line).collect())
+}
+
+/// **A summary has every comment once, and each goes to its place**: with its page, who made
+/// it, what it is, what it says and the states it is in, the replies to it under it. Its
+/// link goes to the corner of what begins the thread, on the page the summary names, which
+/// is where that is once the pages of the summary are in the document, before it or after.
+#[test]
+fn the_summary_lists_every_comment_once() {
+    let file = threads();
+    let document = Document::open(file.clone()).expect("the fixture opens");
+    let count = review::of(&document).comments.len();
+    // What each says, its page, and the corner of what begins its thread, as the page is
+    // shown: the last is turned by a quarter.
+    let (square, note, turned) = ((40.0, 80.0), (10.0, 190.0), (10.0, 170.0));
+    let listed = [
+        (
+            "Ada, Square / Is this the right figure? / Ben: Completed; Cyd: Rejected",
+            0,
+            square,
+        ),
+        ("Ben / It is not. / Ada: Accepted", 0, square),
+        ("Ada / Then please change it.", 0, square),
+        ("Cyd / I will do it.", 0, square),
+        ("Eve, Text / And this one?", 0, note),
+        ("Ada, Text / An answer to nothing", 2, turned),
+        ("Ben, Text / To the other page", 2, turned),
+        ("Eve / To that", 2, turned),
+        ("Ben, 2026-03-01 00:00, Text / Accepted", 2, turned),
+    ];
+    assert_eq!(listed.len(), count);
+    for index in [0, 1, 3] {
+        let mut editor = document.editor();
+        let inserted = summary().insert(&mut editor, index).expect("comments");
+        assert_eq!(inserted.comments, count);
+        assert_eq!((inserted.missing, inserted.unread), (vec![], None));
+        let pages = inserted.pages;
+        assert_eq!(pages, index..index + 1);
+        let expected: Vec<Linked> = listed
+            .iter()
+            .map(|(said, page, (left, top))| {
+                let page = page + if *page >= index { 1 } else { 0 };
+                let said = format!("Page {}, {said}", page + 1);
+                (said, page, (Some(*left), Some(*top)))
+            })
+            .collect();
+        for saved in saved("a summary", &file, &editor) {
+            assert_eq!(saved.page_count(), 4);
+            let (links, others) = linked(&saved, index);
+            assert_eq!(links, expected, "before page {index}");
+            assert_eq!(
+                others,
+                ["Comments"],
+                "nothing but the heading is no comment"
+            );
+            // The comments are those there were, and a reply is further in than what it
+            // answers.
+            assert_eq!(review::of(&saved).comments.len(), count);
+            let starts = saved.page(index).expect("the summary").links();
+            let starts: Vec<f64> = starts.iter().map(|link| link.rect.x0 - MARGIN).collect();
+            assert_eq!(starts, [0.0, 18.0, 36.0, 18.0, 0.0, 0.0, 0.0, 18.0, 0.0]);
+        }
+    }
+}
+
+/// The threads a summary has are those the filter admits a comment of, whole, in the order
+/// that is asked for; and what a page, a kind and a state are called is the caller's to say.
+#[test]
+fn a_summary_is_of_the_threads_and_in_the_order_asked_for() {
+    let document = Document::open(comments_to_choose_from()).expect("the fixture opens");
+    let listed = |change: &dyn Fn(&mut Summary)| {
+        let mut summary = summary();
+        summary.heading = None;
+        change(&mut summary);
+        let mut editor = document.editor();
+        let inserted = summary.insert(&mut editor, 3).expect("comments");
+        let made = Document::open(editor.save(&WriteOptions::default())).expect("it opens");
+        let (links, others) = linked(&made, 3);
+        assert_eq!((links.len(), others.len()), (inserted.comments, 0));
+        links.into_iter().map(|(said, ..)| said).collect::<Vec<_>>()
+    };
+    let by_ben = |summary: &mut Summary| {
+        summary.filter.authors = vec!["Ben".into()];
+        summary.order = vec![SortBy::descending(SortKey::Date)];
+    };
+    let ink = "Page 3, Ben, 2026-03-06 00:00, Ink / g / Ada: Rejected; Ben: Accepted";
+    let thread = [
+        "Page 1, Ada, 2026-03-04 10:00Z, Text / a / Ben: Rejected; Cyd: Marked",
+        "Page 1, Ben, 2026-03-05 00:00 / b",
+    ];
+    assert_eq!(listed(&by_ben), [ink, thread[0], thread[1]]);
+
+    let in_german = |summary: &mut Summary| {
+        by_ben(summary);
+        summary.filter.replies = Some(false);
+        summary.page = "S. {}".into();
+        summary.kinds = vec![(AnnotationKind::Ink, "Skizze".into())];
+        summary.states = vec![
+            (State::Rejected, "abgelehnt".into()),
+            (State::Accepted, "angenommen".into()),
+        ];
+    };
+    let ink = "S. 3, Ben, 2026-03-06 00:00, Skizze / g / Ada: abgelehnt; Ben: angenommen";
+    assert_eq!(listed(&in_german), [ink]);
+    // A group says once what it is, by its primary, and a time in its own zone.
+    let caret = |summary: &mut Summary| summary.filter.kinds = vec![AnnotationKind::StrikeOut];
+    let caret = listed(&caret);
+    assert_eq!(caret, ["Page 2, Ada, 2026-03-04 12:00+02:00, Caret / d"]);
+}
+
+/// A comment that a page has no more room for starts the next, and one longer than a page
+/// goes on over as many as it takes, a link on each; and the number a page is called by is
+/// the one it has when they are all in the document, or its label.
+#[test]
+fn a_long_summary_goes_on_from_page_to_page() {
+    let mut builder = DocumentBuilder::new();
+    for _ in 0..9 {
+        builder.add_page(SIZE.0, SIZE.1, |_| {});
+    }
+    let file = builder.finish();
+    let plain = Document::open(file.clone()).expect("a built document opens");
+    let mut editor = plain.editor();
+    let words = |count: usize| vec!["words"; count].join(" ");
+    let long = format!("{}\n{}", words(700), words(700));
+    for page in 0..9u32 {
+        let said = if page == 4 { long.clone() } else { words(60) };
+        let note = Annotation::text((40.0, 300.0, 60.0, 320.0), &said);
+        annotate::add(&mut editor, page, &note).expect("a note");
+    }
+    let [reviewed, _] = saved("nine pages of comments", &file, &editor);
+    for labelled in [false, true] {
+        let mut editor = reviewed.editor();
+        if labelled {
+            let range = PageLabelRange {
+                first_page: 0,
+                style: LabelStyle::RomanLower,
+                prefix: None,
+                start: 1,
+            };
+            editor.set_page_labels(&[range]).expect("writable");
+        }
+        let inserted = summary().insert(&mut editor, 2).expect("comments");
+        let count = inserted.pages.len();
+        assert!(count > 3, "{count} pages");
+        let [made, _] = saved("a long summary", reviewed.cos().bytes(), &editor);
+        assert_eq!(made.page_count() as usize, 9 + count);
+
+        // The parts of one comment, put together.
+        let mut comments: Vec<(u32, Vec<String>, usize)> = Vec::new();
+        for page in inserted.pages {
+            let (links, others) = linked(&made, page);
+            assert_eq!(others.len(), usize::from(page == 2), "{others:?}");
+            for (said, to, _) in links {
+                let said = said.split(" / ").map(str::to_owned);
+                match comments.last_mut().filter(|(last, ..)| *last == to) {
+                    Some((_, all, parts)) => {
+                        all.extend(said);
+                        *parts += 1;
+                    }
+                    None => comments.push((to, said.collect(), 1)),
+                }
+            }
+        }
+        assert_eq!(comments.len(), 9);
+        let labels = made.page_labels();
+        for (place, (to, said, parts)) in (0u32..).zip(&comments) {
+            let page = if place < 2 {
+                place
+            } else {
+                place + count as u32
+            };
+            assert_eq!(*to, page);
+            let called = match labels.get(page as usize) {
+                Some(label) => label.clone(),
+                None => (page + 1).to_string(),
+            };
+            let (about, said) = said.split_first().expect("what is said of it");
+            assert_eq!(*about, format!("Page {called}, Text"));
+            let expected = if place == 4 { words(1400) } else { words(60) };
+            assert_eq!(said.join(" "), expected);
+            assert_eq!(*parts > 1, place == 4, "{parts} parts of {place}");
+        }
+    }
+}
+
+/// Read from the right, the comments start at the right, and the replies as far in from
+/// there.
+#[test]
+fn a_summary_of_a_right_to_left_document_is_mirrored() {
+    let mut builder = DocumentBuilder::new();
+    builder.add_page(SIZE.0, SIZE.1, |_| {});
+    let file = builder.finish();
+    let document = Document::open(file.clone()).expect("a built document opens");
+    let mut editor = document.editor();
+    let preferences = ViewerPreferences {
+        direction: Some(ReadingDirection::RightToLeft),
+        ..ViewerPreferences::default()
+    };
+    assert!(editor.set_viewer_preferences(&preferences));
+    let note = Annotation::text((40.0, 300.0, 60.0, 320.0), "שלום");
+    let note = annotate::add(&mut editor, 0, &note).expect("a note");
+    annotate::add(&mut editor, 0, &Annotation::reply(note, "תודה")).expect("a reply");
+    let mut summary = summary();
+    (summary.heading, summary.page) = (None, "{}".into());
+    summary.insert(&mut editor, 1).expect("comments");
+    let [made, _] = saved("a summary from the right", &file, &editor);
+    let ends = lines(&made, 1);
+    let ends: Vec<(&str, f64)> = ends
+        .iter()
+        .map(|(said, (_, _, right, _))| (said.as_str(), SIZE.0 - MARGIN - right))
+        .collect();
+    for ((said, end), (expected, start)) in
+        ends.iter()
+            .zip([("1, Text", 0.0), ("שלום", 0.0), ("1", 18.0), ("תודה", 18.0)])
+    {
+        assert_eq!(*said, expected);
+        assert!((end - start).abs() < 0.5, "{said} ends at {end}");
+    }
+    assert_eq!(ends.len(), 4);
+}
+
+/// The summary of a tagged document is in its structure, where it is read, and breaks none
+/// of the rules that kept: a list in which the replies to a comment are one of their own.
+#[test]
+fn a_summary_is_tagged_in_a_tagged_document() {
+    let mut builder = DocumentBuilder::new();
+    builder.set_language("en");
+    builder.add_base_font(b"F", b"Helvetica");
+    for page in 0..2 {
+        builder.add_page(SIZE.0, SIZE.1, |drawn| {
+            drawn.tagged(b"P", |drawn| {
+                drawn.text(b"F", 12.0, 40.0, 40.0, &format!("Page {page}"));
+            });
+        });
+    }
+    let file = builder.finish();
+    let document = Document::open(file.clone()).expect("a built document opens");
+    let mut editor = document.editor();
+    let mut add = |page: u32, comment: Annotation| {
+        annotate::add(&mut editor, page, &comment).expect("a comment")
+    };
+    let first = add(0, Annotation::text((40.0, 300.0, 60.0, 320.0), "First"));
+    let reply = add(0, Annotation::reply(first, "Reply"));
+    add(0, Annotation::reply(reply, "To that"));
+    add(0, Annotation::reply(first, "Another"));
+    add(1, Annotation::text((40.0, 300.0, 60.0, 320.0), "Second"));
+    let kinds = |document: &Document| {
+        let findings = document.validate_pdfua().findings.into_iter();
+        let kinds = findings.map(|finding| format!("{:?}", finding.kind));
+        kinds.collect::<Vec<_>>()
+    };
+    let [reviewed, _] = saved("a tagged document of comments", &file, &editor);
+
+    summary().insert(&mut editor, 1).expect("comments");
+    let [made, _] = saved("a tagged summary", &file, &editor);
+    assert_eq!(kinds(&made), kinds(&reviewed));
+    let tree = made.structure().expect("a tree");
+    assert!(tree.warnings.is_empty(), "{:?}", tree.warnings);
+    let read = tree.text_for_page(1, &made.page(1).expect("the summary").text());
+    assert_eq!((read.orphans, read.warnings.len()), (0, 0));
+    let mut order = Vec::new();
+    outline_of(&tree.kids, &mut order);
+    let expected = "Document( P L( Caption LI( LBody( P( Link+ ) L( LI( LBody( P( Link+ ) \
+                    L( LI( LBody( P( Link+ ) ) ) ) ) ) LI( LBody( P( Link+ ) ) ) ) ) ) \
+                    LI( LBody( P( Link+ ) ) ) ) P )";
+    assert_eq!(order.join(" "), expected);
+}
+
+/// Each element of the tree, those in it between a pair of brackets, a `+` after one that
+/// holds an annotation.
+fn outline_of(kids: &[StructKid], out: &mut Vec<String>) {
+    for kid in kids {
+        let StructKid::Element(element) = kid else {
+            continue;
+        };
+        let mut kids = element.kids.iter();
+        let annotated = kids.any(|kid| matches!(kid, StructKid::Object(_)));
+        let mut inside = Vec::new();
+        outline_of(&element.kids, &mut inside);
+        let mark = if annotated { "+" } else { "" };
+        let open = if inside.is_empty() { "" } else { "(" };
+        out.push(format!("{}{mark}{open}", element.standard_type));
+        if !inside.is_empty() {
+            out.extend(inside);
+            out.push(")".to_owned());
+        }
+    }
+}
+
+/// A summary drawn into a document that claims to be PDF/A leaves it one.
+#[test]
+fn a_summary_keeps_an_archival_claim() {
+    let mut builder = DocumentBuilder::archival(ArchivalProfile {
+        part: ArchivalPart::Two,
+        level: Some(ArchivalLevel::B),
+        destination_profile: pdfa_support::srgb_like(),
+        destination_space: DeviceSpace::Rgb,
+        output_condition: "Custom".to_owned(),
+        language: None,
+    });
+    builder.add_page(SIZE.0, SIZE.1, |page| page.raw(b"0 0 1 rg 9 9 9 9 re f"));
+    let file = builder.finish_archival().expect("nothing is refused");
+    let document = Document::open(file.clone()).expect("a built document opens");
+    let mut editor = document.editor();
+    let mut note = Annotation::square((40.0, 300.0, 60.0, 320.0));
+    note.colour = Some(vec![0.0, 0.0, 1.0]);
+    annotate::add(&mut editor, 0, &note).expect("a square");
+    summary().insert(&mut editor, 1).expect("a comment");
+    for made in saved("an archival summary", &file, &editor) {
+        let verdict = made.validate_pdfa();
+        assert!(verdict.findings.is_empty(), "{:?}", verdict.findings);
+    }
+}
+
+/// What cannot be made is refused by name, and changes nothing.
+#[test]
+fn a_summary_that_cannot_be_made_is_refused() {
+    let document = Document::open(comments_to_choose_from()).expect("the fixture opens");
+    let refused = |summary: &Summary, index: u32| {
+        let mut editor = document.editor();
+        let refusal = summary.insert(&mut editor, index).expect_err("refused");
+        assert!(!editor.is_dirty(), "{refusal}");
+        refusal
+    };
+    let none = refused(&summary(), 4);
+    assert!(
+        matches!(none, SummaryError::NoSuchPlace { index: 4, pages: 3 }),
+        "{none}"
+    );
+    let mut of_nobody = summary();
+    of_nobody.filter.authors = vec!["Nobody".into()];
+    assert!(matches!(refused(&of_nobody, 0), SummaryError::NoComments));
+    for (size, margin, indent) in [
+        ((320.0, 60.0), 30.0, 18.0),
+        ((62.0, 400.0), 30.0, 18.0),
+        ((320.0, 400.0), f64::NAN, 18.0),
+        ((320.0, 400.0), 30.0, f64::INFINITY),
+    ] {
+        let mut small = summary();
+        (small.size, small.margins, small.indent) = (Some(size), [margin; 4], indent);
+        assert!(
+            matches!(refused(&small, 0), SummaryError::NoRoom),
+            "{size:?}"
+        );
     }
 }

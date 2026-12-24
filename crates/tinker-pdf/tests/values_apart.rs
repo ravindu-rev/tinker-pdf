@@ -21,8 +21,9 @@ use tinker_pdf::form_data::{self, FormData};
 use tinker_pdf::geometry::{self, Insets, PaperSize, Resize};
 use tinker_pdf::portfolio::{PortfolioDetail, PortfolioValue, PortfolioView};
 use tinker_pdf::recolour::{self, DeviceSpace, RecolourOptions};
-use tinker_pdf::review::{self, State};
+use tinker_pdf::review::{self, State, Summary};
 use tinker_pdf::thumbnails::{self, ThumbnailOptions};
+use tinker_pdf::typeset::{TextFont, TextStyle};
 use tinker_pdf::write::{ContentPolicy, Standard14Programs};
 use tinker_pdf::{
     annotate, clean, impose, outline_text, redact, structure, trim, write, BilevelCodec, Bitmap,
@@ -1102,6 +1103,13 @@ const EDITS: &[Edit] = &[
             done.push(review::set_state(editor, comment, "Ada", State::Completed, date).is_ok());
         }
         told(&done)
+    }),
+    ("put its comments on pages", |_, editor| {
+        let face = "../tinker-pdf-font/data/liberation/LiberationSans-Regular.ttf";
+        let face = Path::new(env!("CARGO_MANIFEST_DIR")).join(face);
+        let face = TextFont::new(std::fs::read(face).expect("a committed face"));
+        let style = TextStyle::new(&face.expect("a face"), 8.0);
+        told(&Summary::new(&style).insert(editor, 1))
     }),
     ("take the first page out", |_, editor| {
         told(&editor.delete_page(0))

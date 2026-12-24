@@ -10,7 +10,8 @@
 //! that the group's primary is, and a note that says that a user accepted a comment, or
 //! marked it, is a [`StateChange`] of that comment: neither is one of its own.
 //!
-//! [`Review::select`] picks some of the comments, in an order.
+//! [`Review::select`] picks some of the comments, in an order, and [`Summary`] sets them on
+//! pages of the document.
 //!
 //! A reply is an annotation as others are: [`Annotation::reply`] makes one and
 //! [`annotate::add`] writes it. [`set_state`] has a user set the state of a comment.
@@ -49,8 +50,10 @@ use crate::annotations::{read_one, Annotation, AnnotationKind, AnnotationPayload
 use crate::{Document, Page, MAX_ANNOTATION_BYTES};
 
 mod select;
+mod summary;
 
 pub use select::{Filter, SortBy, SortKey};
+pub use summary::{InsertedSummary, Summary, SummaryError};
 
 /// The comments of a document, or of a page of one.
 #[derive(Clone, Debug, Default, PartialEq)]

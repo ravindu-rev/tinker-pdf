@@ -14,8 +14,9 @@ use tinker_pdf_content::{hyphen_join, TextLine};
 use crate::compare::read::{no_space_between, Line, Spaced};
 use crate::export::{ExportBlock, ExportOptions, ExportWarning, Inline};
 use crate::math::MathElement;
+use crate::placing::view_from;
 use crate::reading_order::{runs_across, InferenceOptions, Role};
-use crate::{CharFlags, DestKind, Document, OutlineEntry, Target};
+use crate::{CharFlags, Document, OutlineEntry, Target};
 
 /// The levels a heading can have, from 1.
 const LEVELS: u8 = 6;
@@ -241,25 +242,10 @@ fn said(content: &[Inline]) -> String {
     words.join(" ")
 }
 
-/// The place of what is in `bounds` on the page `page`, in its default user space:
-/// the upper left corner of it, as the page is shown, is at that of the window.
-fn from(document: &Document, page: u32, (x0, y0, x1, y1): (f64, f64, f64, f64)) -> Target {
+/// The place of what is in `bounds` on the page `page`, in its default user space.
+fn from(document: &Document, page: u32, bounds: (f64, f64, f64, f64)) -> Target {
     let turned = document.page(page).map_or(0, |page| page.rotation());
-    let (left, top) = match turned {
-        90 => (x0, y0),
-        180 => (x1, y0),
-        270 => (x1, y1),
-        _ => (x0, y1),
-    };
-    let there = |at: f64| Some(at).filter(|at| at.is_finite());
-    Target::Page {
-        index: page,
-        view: DestKind::Xyz {
-            left: there(left),
-            top: there(top),
-            zoom: None,
-        },
-    }
+    view_from(page, turned, bounds)
 }
 
 /// A block of a page that may be a heading by how it is set.

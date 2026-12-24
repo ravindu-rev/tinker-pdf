@@ -1,6 +1,8 @@
 //! Where on a page something is put, and how large: worked out one way for all
 //! that puts something on one.
 
+use tinker_pdf_cos::{DestKind, Target};
+
 /// How large something is on a page.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Scale {
@@ -117,4 +119,24 @@ pub(crate) fn turn(degrees: f64) -> (f64, f64) {
         },
         |(_, turn)| turn,
     )
+}
+
+/// Where what is in `bounds` of page `index`, in its default user space, is gone to: the
+/// upper left corner of it, as a page that its `/Rotate` turns by `turned` is shown, is at
+/// that of the window.
+pub(crate) fn view_from(index: u32, turned: u16, bounds: (f64, f64, f64, f64)) -> Target {
+    let (x0, y0, x1, y1) = bounds;
+    let (left, top) = match turned {
+        90 => (x0, y0),
+        180 => (x1, y0),
+        270 => (x1, y1),
+        _ => (x0, y1),
+    };
+    let there = |at: f64| Some(at).filter(|at| at.is_finite());
+    let view = DestKind::Xyz {
+        left: there(left),
+        top: there(top),
+        zoom: None,
+    };
+    Target::Page { index, view }
 }

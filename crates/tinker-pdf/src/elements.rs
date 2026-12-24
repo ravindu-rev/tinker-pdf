@@ -71,6 +71,18 @@ pub(crate) fn insert(editor: &mut DocumentEditor, element: &Element, before: u32
     true
 }
 
+/// Has the annotations of `pages` gone through in the order the structure has them
+/// (12.5.1).
+pub(crate) fn tab_as_read(editor: &mut DocumentEditor, pages: &[ObjRef]) {
+    let (tabs, by_structure) = (editor.intern(b"Tabs"), editor.intern(b"S"));
+    for page in pages {
+        if let Some(Object::Dict(mut dict)) = editor.get(*page) {
+            dict.insert(tabs, Object::Name(by_structure));
+            editor.put(*page, Object::Dict(dict));
+        }
+    }
+}
+
 /// The `Document` element that is all the tree directly holds.
 fn document_element(editor: &DocumentEditor, tree: &Dict) -> Option<(ObjRef, Dict)> {
     let kids = kids_of(editor, tree);

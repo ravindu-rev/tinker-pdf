@@ -1585,7 +1585,8 @@ left free, how deep the entries go and how far apart they are.
   nowhere no link.
 - **A long title** goes on under where it started, clear of the numbers. An
   entry the page has no more room for starts the next, and one longer than a
-  page is broken between its lines, each part a link. A title is one line of
+  page is broken between its lines, each part a link, as the heading above the
+  entries is where that is longer than a page. A title is one line of
   the outline: line ends and controls in it are spaces. An entry with no title
   is left out, and those under it take its place.
 - **The dots** are a dashed line with round ends (8.4.3.6), in columns down the
@@ -3283,6 +3284,34 @@ of the `/Subtype`, or by the state of a model that a comment was put in last, wh
 What is alike by the first of them is in order by the next, and what is alike by all stays
 as the threads have it. A comment that names nobody or has no date comes last either way.
 
+**A summary of the comments**: `review::Summary::insert(&mut editor, index)` sets the
+comments a document has on pages of its own, and puts those before page `index` or after the
+last (`the_summary_lists_every_comment_once`). Every comment is in it once, thread after
+thread, a reply under what it answers and `indent` points further in, never past the middle.
+
+- Above what a comment says stands a line about it: its page, by its label or, where the
+  document has none, by its number with the pages of the summary counted; who made it; when,
+  as ISO 8601 writes a date, in the zone that it states; and what it is about (`/Subj`) or,
+  for one that begins a thread and does not say, the name of its `/Subtype`.
+- Below it stand the states that users have set it to, `Ada: Accepted`, but for the one that
+  every comment begins in.
+- All of that is a link to the comment that begins the thread, its upper left corner at that
+  of the window however its page is turned: a page shows no reply by itself.
+
+`Summary`'s fields say what each is set in, what stands above the first, how large the pages
+are and how much of them is free, and what a page, a kind and a state are called.
+`Summary::filter` and `Summary::order` are those of `Review::select`: a thread is listed
+where the filter admits a comment of it, and then all of it is, in the order that the
+comments that begin the threads are in
+(`a_summary_is_of_the_threads_and_in_the_order_asked_for`). A comment that a page has no
+more room for starts the next, and one longer than a page is broken between its lines, a
+link on each part (`a_long_summary_goes_on_from_page_to_page`). In a document that reads
+from right to left the comments start at the right. In a tagged one the summary is a list
+(`L`), the replies to a comment a list of their own in its item, and in one that claims to
+be PDF/A it is drawn as that allows or refused. `SummaryError` says why there is none, and
+`InsertedSummary` which pages it is on, how many comments they have, the characters no font
+had, and the first page that a review had no room for.
+
 What the comments of one review take is bounded by `MAX_ANNOTATION_BYTES`: their text, a
 kilobyte for each annotation read and 32 bytes for each that is listed. A page the rest
 does not do for is not read, nor any after it, and `Review::unread` names it;
@@ -4210,10 +4239,11 @@ its optional content is — `remove_annotation_appearance()`, `annotation_object
 that nothing has once one does not attach them any more.
 
 `review::{of, of_page, over, over_page, set_state, Review, Comment, Subordinate,
-StateChange, State, StateModel, Filter, SortBy, SortKey}` are on the facade: the comments of
-a document or a page, as it is or as an editor has it, in their threads, and the state each
-user has them in. `Review`'s `threads()`, `replies()` and `find()` go through them and its
-`select()` picks some in an order; `Comment`'s `author()`, `date()`, `states()`,
+StateChange, State, StateModel, Filter, SortBy, SortKey, Summary, InsertedSummary,
+SummaryError}` are on the facade: the comments of a document or a page, as it is or as an
+editor has it, in their threads, and the state each user has them in. `Review`'s
+`threads()`, `replies()` and `find()` go through them, its `select()` picks some in an order
+and `Summary::insert()` sets them on pages; `Comment`'s `author()`, `date()`, `states()`,
 `state_of()`, `state()` and `is_in()` read one; over
 `tinker_pdf_cos::{answers, Answer}`, which says which annotations of a page answer others,
 and `Date::unix_seconds()`.
@@ -5019,9 +5049,15 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
   colours of those that are drawn, and of no reply, in a render of each usage, a display
   list, SVG and a patch that takes the comment off the page, placed on another page and
   flattened. A table of filters and orders has, for each, the letters of the comments it
-  picks out of seven, one of which names nobody, one has no date and one is a group. In
-  `review/tests.rs`, tables: the states of Table 171, the latest of a user's states over
-  orders of dates, what answers what, and the pages a budget does for.
+  picks out of seven, one of which names nobody, one has no date and one is a group. A
+  summary put before the first page, between two and after the last has the lines the test
+  states for every comment, and its links, by their rectangles and where they go, are one a
+  comment, to the corner of what begins the thread on the page the line names; one of a
+  comment of fourteen hundred words has all of them over its pages, each page linked, and
+  names every page by the number or the label it has in the saved file; and a tagged and an
+  archival document with one break no rule they kept. In `review/tests.rs`, tables: the
+  states of Table 171, the latest of a user's states over orders of dates, what answers
+  what, and the pages a budget does for.
 - `crates/tinker-pdf/tests/annotation_editing.rs` — annotations made through
   `annotate`, each said three ways: as the model has it, as the dictionary its
   tables give it, and as colours at points of the page worked out by hand.

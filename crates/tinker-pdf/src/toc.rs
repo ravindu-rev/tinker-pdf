@@ -22,15 +22,14 @@ use std::ops::Range;
 
 use tinker_pdf_cos::build::{DocumentBuilder, LineCap, PageBuilder, Path, PathStyle, Stroke};
 use tinker_pdf_cos::outline::{self, OutlineItem};
-use tinker_pdf_cos::viewer::{self, ReadingDirection};
 use tinker_pdf_cos::{
     encode_text_string, pages, Action, ArchivalRefusal, CosDocument, Destination, Dict,
     DocumentEditor, Name, ObjRef, Object, OpenError, PageLabelError, Rect, Resolver,
 };
 
 use crate::elements::{self, Element, Kid};
-use crate::stamps::profile_of;
-use crate::typeset::{BaseDirection, BoxLine, Line, TextBox, TextStyle};
+use crate::sheets::{self, Area, Laid, NotMade, Piece, Sheets};
+use crate::typeset::{BaseDirection, BoxLine, Line, TextStyle};
 use crate::Alignment;
 
 /// How far apart the dots of a leader are, in parts of the entries' size.
@@ -152,6 +151,16 @@ impl core::fmt::Display for TocError {
 
 impl std::error::Error for TocError {}
 
+impl From<NotMade> for TocError {
+    fn from(why: NotMade) -> TocError {
+        match why {
+            NotMade::NoRoom => TocError::NoRoom,
+            NotMade::Refused(refusals) => TocError::Refused(refusals),
+            NotMade::Unreadable(error) => TocError::Unreadable(error),
+        }
+    }
+}
+
 /// One entry of the contents.
 struct Entry {
     title: String,
@@ -163,17 +172,12 @@ struct Entry {
     goes_to: Option<(Name, Object)>,
 }
 
-/// An entry, or as much of a long one as a page has room for, on that page.
-struct Row {
-    entry: usize,
-    /// Where the box its title fills starts, from the left of the page, and
-    /// how far down the page's area.
-    left: f64,
-    top: f64,
-    title: TextBox,
-    /// Whether the title ends here, and the number and its leader with it.
-    last: bool,
-}
+/// What a text on a page of the contents is: the title of the entry with this place, or the
+/// heading.
+type Of = Option<usize>;
+
+/// A page of the contents, laid.
+type Sheet = Vec<Laid<Of>>;
 
 /// The number of the page an entry goes to, set.
 struct Number {
@@ -183,20 +187,9 @@ struct Number {
     space: Line,
 }
 
-/// One page of the contents, laid.
-#[derive(Default)]
-struct Sheet {
-    heading: Option<TextBox>,
-    rows: Vec<Row>,
-}
-
-/// The part of a page the contents are laid in, and how.
-struct Area {
-    left: f64,
-    /// Its upper edge, from the page's bottom.
-    top: f64,
-    width: f64,
-    height: f64,
+/// Where the contents are laid, and how.
+struct Setting {
+    area: Area,
     /// What is left free for the numbers, the space before them included.
     numbers: f64,
     /// Whether the numbers are at the left and the titles start at the right.
@@ -275,21 +268,29 @@ impl TableOfContents {
         // Laid for one page of contents, and again for as many as that comes
         // to while the widest number they could have grows. It grows with how
         // many digits it has, and is never taken back, so this ends.
-        let mirrored = self.mirrored(&view);
+        let direction = self.styles.first().map(|style| style.direction);
+        let mirrored = sheets::is_mirrored(direction.unwrap_or(BaseDirection::Auto), &view);
+        let area = Area::within(size, self.margins)
+            .filter(|_| self.indent.is_finite() && self.spacing.is_finite());
+        let area = area.ok_or(TocError::NoRoom)?;
         let mut count = 1;
         let mut numbers = 0.0f64;
         let mut laid: Option<(f64, Vec<Sheet>)> = None;
-        let (area, sheets) = loop {
+        let (setting, sheets) = loop {
             let wanted = self.room_for_numbers(&entries, &numbered(count), labels.is_empty());
             numbers = numbers.max(wanted);
-            let area = self.area(size, numbers, mirrored).ok_or(TocError::NoRoom)?;
+            let setting = Setting {
+                area,
+                numbers,
+                mirrored,
+            };
             let sheets = match laid.take() {
                 Some((room, sheets)) if room == numbers => sheets,
-                _ => self.lay(&entries, &area).ok_or(TocError::NoRoom)?,
+                _ => self.lay(&entries, &setting).ok_or(TocError::NoRoom)?,
             };
             let came_to = u32::try_from(sheets.len()).unwrap_or(u32::MAX);
             if came_to == count {
-                break (area, sheets);
+                break (setting, sheets);
             }
             count = came_to;
             laid = Some((numbers, sheets));
@@ -301,38 +302,24 @@ impl TableOfContents {
             .collect();
 
         let tagged = elements::has_tree(editor);
-        let mut builder = match profile_of(&view) {
-            Some(profile) => DocumentBuilder::archival(profile),
-            None => DocumentBuilder::new(),
+        let drawing = Drawing {
+            entries: &entries,
+            numbers: &numbers,
+            setting: &setting,
+            size: self.styles.first().map_or(0.0, |style| style.size),
+            tagged,
         };
-        let mut missing: Vec<char> = Vec::new();
-        for sheet in &sheets {
-            let mut page = builder.begin_page(size.0, size.1);
-            let drawing = Drawing {
-                entries: &entries,
-                numbers: &numbers,
-                area: &area,
-                size: self.styles.first().map_or(0.0, |style| style.size),
-                tagged,
-            };
-            if !drawing.draw(&mut builder, &mut page, sheet) {
-                return Err(match builder.refusals() {
-                    [] => TocError::NoRoom,
-                    refusals => TocError::Refused(refusals.to_vec()),
-                });
-            }
-            builder.push_page(page);
-            let lines = sheet.rows.iter().map(|row| row.title.missing());
-            let heading = sheet.heading.iter().map(TextBox::missing);
-            missing.extend(heading.chain(lines).flatten());
-        }
+        let made = sheets::made(&view, size, &sheets, |builder, page, sheet| {
+            drawing.draw(builder, page, sheet)
+        })?;
+        let texts = sheets.iter().flatten();
+        let mut missing: Vec<char> = texts.flat_map(|laid| laid.text.missing()).collect();
         for number in numbers.iter().flatten() {
             missing.extend(number.digits.missing());
         }
         let mut seen = BTreeSet::new();
         missing.retain(|c| seen.insert(*c));
 
-        let made = CosDocument::open(builder.finish()).map_err(TocError::Unreadable)?;
         editor.transaction(|editor| {
             editor
                 .shift_page_labels(index, count)
@@ -343,7 +330,7 @@ impl TableOfContents {
                 .ok_or(TocError::NoSuchPlace { index, pages: had })?;
             let placed = Placed {
                 entries: &entries,
-                area: &area,
+                setting: &setting,
                 sheets: &sheets,
                 pages: &pages,
                 index,
@@ -352,7 +339,7 @@ impl TableOfContents {
             if tagged {
                 placed.tag(editor, held);
             }
-            Ok(())
+            Ok::<(), TocError>(())
         })?;
         Ok(InsertedContents {
             pages: index..index + count,
@@ -373,7 +360,7 @@ impl TableOfContents {
         for ((level, item), reference) in OutlineItem::flatten(&items).into_iter().zip(references) {
             under.truncate(level as usize);
             let depth = under.last().copied().unwrap_or(0);
-            let title = tidy(&item.title);
+            let title = sheets::on_one_line(&item.title);
             under.push(depth + u32::from(!title.is_empty()));
             if title.is_empty() || self.levels.is_some_and(|levels| depth >= levels) {
                 continue;
@@ -392,18 +379,6 @@ impl TableOfContents {
     /// The style of the entries `depth` levels in.
     fn style(&self, depth: u32) -> Option<&TextStyle> {
         self.styles.get(depth as usize).or(self.styles.last())
-    }
-
-    /// Whether the entries read from the right.
-    fn mirrored(&self, view: &CosDocument) -> bool {
-        match self.styles.first().map(|style| style.direction) {
-            Some(BaseDirection::RightToLeft) => true,
-            Some(BaseDirection::LeftToRight) => false,
-            Some(BaseDirection::Auto) | None => {
-                let preferences = viewer::viewer_preferences(view);
-                preferences.direction == Some(ReadingDirection::RightToLeft)
-            }
-        }
     }
 
     /// How wide the column of the numbers is, and the space before it: as
@@ -446,113 +421,46 @@ impl TableOfContents {
         }
     }
 
-    /// The part of a page of `size` the margins leave.
-    fn area(&self, size: (f64, f64), numbers: f64, mirrored: bool) -> Option<Area> {
-        let [left, bottom, right, top] = self.margins;
-        let area = Area {
-            left,
-            top: size.1 - top,
-            width: size.0 - left - right,
-            height: size.1 - top - bottom,
-            numbers,
-            mirrored,
-        };
-        let numbers = [
-            left,
-            area.top,
-            area.width,
-            area.height,
-            self.indent,
-            self.spacing,
-        ];
-        let sound = numbers.iter().all(|value| value.is_finite());
-        (sound && area.width > 0.0 && area.height > 0.0).then_some(area)
-    }
-
-    /// How far in an entry `depth` levels in starts.
-    fn start(&self, depth: u32, area: &Area) -> f64 {
-        (f64::from(depth) * self.indent).clamp(0.0, area.width / 2.0)
-    }
-
     /// Lays the entries on as many pages as they take. `None` where a line of
     /// one has no room on a page to itself.
-    fn lay(&self, entries: &[Entry], area: &Area) -> Option<Vec<Sheet>> {
-        let alignment = if area.mirrored {
+    fn lay(&self, entries: &[Entry], setting: &Setting) -> Option<Vec<Sheet>> {
+        let alignment = if setting.mirrored {
             Alignment::Right
         } else {
             Alignment::Left
         };
-        let mut sheets = Vec::new();
-        let mut sheet = Sheet::default();
-        // How far down the page the next line may start.
-        let mut down = 0.0;
+        let area = &setting.area;
+        let mut sheets = Sheets::new(area.height);
+        let mut apart = 0.0;
         if let Some((heading, style)) = &self.heading {
-            let filled = style.fill(heading, area.width, area.height, alignment);
-            if filled.overflow().is_some() {
-                return None;
-            }
-            down = filled.height() + style.size;
-            sheet.heading = Some(filled);
+            let heading = Piece {
+                text: heading,
+                style,
+                left: area.left,
+                width: area.width,
+                alignment,
+            };
+            sheets.add(None, 0.0, &[heading])?;
+            apart = style.size;
         }
         for (index, entry) in entries.iter().enumerate() {
-            let style = self.style(entry.depth)?;
-            let start = self.start(entry.depth, area);
-            let width = area.width - start - area.numbers;
-            let left = area.left + if area.mirrored { area.numbers } else { start };
-            let whole = style.fill(&entry.title, width, area.height, alignment);
-            let apart = if sheet.rows.is_empty() {
-                0.0
-            } else {
-                self.spacing
+            let start = area.start(entry.depth, self.indent);
+            let title = Piece {
+                text: &entry.title,
+                style: self.style(entry.depth)?,
+                left: area.left
+                    + if setting.mirrored {
+                        setting.numbers
+                    } else {
+                        start
+                    },
+                width: area.width - start - setting.numbers,
+                alignment,
             };
-            let fits = whole.overflow().is_none();
-            let mut top = down + apart;
-            // One that a page of its own holds is not broken.
-            if fits && top + whole.height() > area.height {
-                sheets.push(std::mem::take(&mut sheet));
-                top = 0.0;
-            }
-            if fits {
-                down = top + whole.height();
-                sheet.rows.push(Row {
-                    entry: index,
-                    left,
-                    top,
-                    title: whole,
-                    last: true,
-                });
-                continue;
-            }
-            let mut from = 0;
-            loop {
-                let height = area.height - top;
-                let part = style.fill_from(&entry.title, from, width, height, alignment);
-                let next = part.overflow();
-                if part.lines().is_empty() {
-                    // Nothing goes on a page there is nothing on: none will.
-                    if top == 0.0 {
-                        return None;
-                    }
-                } else {
-                    down = top + part.height();
-                    sheet.rows.push(Row {
-                        entry: index,
-                        left,
-                        top,
-                        title: part,
-                        last: next.is_none(),
-                    });
-                }
-                let Some(next) = next else {
-                    break;
-                };
-                from = next;
-                sheets.push(std::mem::take(&mut sheet));
-                top = 0.0;
-            }
+            sheets.add(Some(index), apart, &[title])?;
+            apart = self.spacing;
         }
-        sheets.push(sheet);
-        Some(sheets)
+        Some(sheets.pages())
     }
 }
 
@@ -574,9 +482,9 @@ impl Number {
     /// table to whoever reads the page by where things are. With a space that
     /// starts where the title ends, and the number drawn on after it in the
     /// same text object, they are one line.
-    fn beside(&self, [from, to]: [f64; 2], area: &Area) -> (Line, f64) {
-        let side = area.numbers_at();
-        if area.mirrored {
+    fn beside(&self, [from, to]: [f64; 2], setting: &Setting) -> (Line, f64) {
+        let side = setting.numbers_at();
+        if setting.mirrored {
             let space = from - self.space.width() - side;
             (self.digits.clone().beside(&self.space, space), side)
         } else {
@@ -586,21 +494,21 @@ impl Number {
     }
 }
 
-impl Area {
+impl Setting {
     /// The side of the area the numbers stand at.
     fn numbers_at(&self) -> f64 {
         if self.mirrored {
-            self.left
+            self.area.left
         } else {
-            self.left + self.width
+            self.area.left + self.area.width
         }
     }
 
-    /// From where to where along the page a line of `row` is, and how far up
+    /// From where to where along the page a line of `laid` is, and how far up
     /// the page its baseline.
-    fn line(&self, row: &Row, line: &BoxLine) -> ([f64; 2], f64) {
-        let from = row.left + line.x();
-        let baseline = self.top - row.top - line.baseline();
+    fn line(&self, laid: &Laid<Of>, line: &BoxLine) -> ([f64; 2], f64) {
+        let from = laid.left + line.x();
+        let baseline = self.area.top - laid.top - line.baseline();
         ([from, from + line.width()], baseline)
     }
 }
@@ -610,7 +518,7 @@ struct Drawing<'a> {
     entries: &'a [Entry],
     /// The number of each entry's page.
     numbers: &'a [Option<Number>],
-    area: &'a Area,
+    setting: &'a Setting,
     /// The size the dots are measured by, one for every line, so that they
     /// stand in columns.
     size: f64,
@@ -623,20 +531,21 @@ impl Drawing<'_> {
     /// the same way), and then the leaders.
     fn draw(&self, builder: &mut DocumentBuilder, page: &mut PageBuilder, sheet: &Sheet) -> bool {
         let mut mark = 0;
-        if let Some(heading) = &sheet.heading {
-            self.open(page, "Caption", &mut mark);
-            let corner = [1.0, 0.0, 0.0, 1.0, self.area.left, self.area.top];
-            if !heading.draw(builder, page, corner) {
-                return false;
-            }
-            self.close(page);
-        }
         let mut leaders = Path::new();
-        for row in &sheet.rows {
-            let linked = self.entries.get(row.entry);
+        for laid in sheet {
+            let Some(place) = laid.of else {
+                self.open(page, "Caption", &mut mark);
+                let corner = self.setting.area.corner(laid);
+                if !laid.text.draw(builder, page, corner) {
+                    return false;
+                }
+                self.close(page);
+                continue;
+            };
+            let linked = self.entries.get(place);
             let linked = linked.is_some_and(|entry| entry.goes_to.is_some());
             let mut content = Vec::new();
-            let Some(drawn) = self.row(builder, &mut content, row, leaders) else {
+            let Some(drawn) = self.row(builder, &mut content, (place, laid), leaders) else {
                 return false;
             };
             leaders = drawn;
@@ -660,35 +569,35 @@ impl Drawing<'_> {
         drawn
     }
 
-    /// Writes the text of `row`, each line as it stands on the page from left
-    /// to right, and adds its dots to `leaders`. `None` where the builder
-    /// refuses a line.
+    /// Writes the title `row`, the entry `place`'s, each line as it stands on
+    /// the page from left to right, and adds its dots to `leaders`. `None`
+    /// where the builder refuses a line.
     fn row(
         &self,
         builder: &mut DocumentBuilder,
         out: &mut Vec<u8>,
-        row: &Row,
+        (place, row): (usize, &Laid<Of>),
         leaders: Path,
     ) -> Option<Path> {
-        let corner = [1.0, 0.0, 0.0, 1.0, row.left, self.area.top - row.top];
-        let (last, before) = row.title.lines().split_last()?;
+        let corner = self.setting.area.corner(row);
+        let (last, before) = row.text.lines().split_last()?;
         if !before.iter().all(|line| line.write(builder, out, corner)) {
             return None;
         }
-        let number = self.numbers.get(row.entry).and_then(Option::as_ref);
+        let number = self.numbers.get(place).and_then(Option::as_ref);
         let Some(number) = number.filter(|_| row.last) else {
             return last.write(builder, out, corner).then_some(leaders);
         };
-        let (ends, baseline) = self.area.line(row, last);
-        let (line, at) = number.beside(ends, self.area);
-        let place = [1.0, 0.0, 0.0, 1.0, at, baseline];
-        let side = self.area.numbers_at();
+        let (ends, baseline) = self.setting.line(row, last);
+        let (line, at) = number.beside(ends, self.setting);
+        let beside = [1.0, 0.0, 0.0, 1.0, at, baseline];
+        let side = self.setting.numbers_at();
         let width = number.digits.width();
-        let (drawn, between) = if self.area.mirrored {
-            let drawn = line.write(builder, out, place) && last.write(builder, out, corner);
+        let (drawn, between) = if self.setting.mirrored {
+            let drawn = line.write(builder, out, beside) && last.write(builder, out, corner);
             (drawn, [side + width, ends[0]])
         } else {
-            let drawn = last.write(builder, out, corner) && line.write(builder, out, place);
+            let drawn = last.write(builder, out, corner) && line.write(builder, out, beside);
             (drawn, [ends[1], side - width])
         };
         drawn.then(|| self.leader(leaders, between, baseline))
@@ -699,9 +608,9 @@ impl Drawing<'_> {
     /// that are clear of both.
     fn leader(&self, leaders: Path, [from, to]: [f64; 2], baseline: f64) -> Path {
         let (clear, pitch) = (CLEAR * self.size, PITCH * self.size);
-        let side = self.area.numbers_at();
+        let side = self.setting.numbers_at();
         let ends = [from + clear - side, to - clear - side];
-        let (near, far) = if self.area.mirrored {
+        let (near, far) = if self.setting.mirrored {
             (ends[0], ends[1])
         } else {
             (-ends[1], -ends[0])
@@ -710,7 +619,7 @@ impl Drawing<'_> {
         if last < first {
             return leaders;
         }
-        let towards = if self.area.mirrored { pitch } else { -pitch };
+        let towards = if self.setting.mirrored { pitch } else { -pitch };
         let y = baseline + DOT * self.size / 2.0;
         // Half a step past the last dot, which a length the dots just fill
         // could lose.
@@ -738,7 +647,7 @@ impl Drawing<'_> {
 /// The contents, on the pages of the document they were put in.
 struct Placed<'a> {
     entries: &'a [Entry],
-    area: &'a Area,
+    setting: &'a Setting,
     sheets: &'a [Sheet],
     pages: &'a [ObjRef],
     /// The place of the first of the pages.
@@ -747,7 +656,7 @@ struct Placed<'a> {
 
 /// What the structure of a tagged document has to hold of the contents.
 struct Held {
-    heading: Option<Kid>,
+    heading: Vec<Kid>,
     /// The marked content of each entry, and its links.
     entries: Vec<Vec<Kid>>,
 }
@@ -757,24 +666,23 @@ impl Placed<'_> {
     /// content and which annotations each is.
     fn link(&self, editor: &mut DocumentEditor) -> Held {
         let mut held = Held {
-            heading: None,
+            heading: Vec::new(),
             entries: self.entries.iter().map(|_| Vec::new()).collect(),
         };
         for ((place, sheet), page) in (self.index..).zip(self.sheets).zip(self.pages) {
             let page = *page;
-            let mut mcid = 0;
-            if sheet.heading.is_some() {
-                held.heading = Some(Kid::Content { page, mcid });
-                mcid += 1;
-            }
-            for row in &sheet.rows {
-                let entry = self.entries.get(row.entry);
-                let (Some(entry), Some(held)) = (entry, held.entries.get_mut(row.entry)) else {
+            for (mcid, laid) in (0..).zip(sheet) {
+                let content = Kid::Content { page, mcid };
+                let Some(at) = laid.of else {
+                    held.heading.push(content);
                     continue;
                 };
-                held.push(Kid::Content { page, mcid });
-                mcid += 1;
-                let Some(link) = self.annotation(editor, row, entry) else {
+                let entry = self.entries.get(at);
+                let (Some(entry), Some(held)) = (entry, held.entries.get_mut(at)) else {
+                    continue;
+                };
+                held.push(content);
+                let Some(link) = self.annotation(editor, laid, entry) else {
                     continue;
                 };
                 if let Some(annotation) = editor.add_annotation(place, link) {
@@ -786,18 +694,18 @@ impl Placed<'_> {
     }
 
     /// The link `row` is, from its title to the side its number is at.
-    fn annotation(&self, editor: &DocumentEditor, row: &Row, entry: &Entry) -> Option<Dict> {
+    fn annotation(&self, editor: &DocumentEditor, row: &Laid<Of>, entry: &Entry) -> Option<Dict> {
         let (key, target) = entry.goes_to.as_ref()?;
-        let lines = row.title.lines().iter();
-        let ends = lines.map(|line| self.area.line(row, line).0);
+        let lines = row.text.lines().iter();
+        let ends = lines.map(|line| self.setting.line(row, line).0);
         let title = ends.reduce(|[a, b], [c, d]| [a.min(c), b.max(d)])?;
         let mut across = title;
         if entry.page.is_some() {
-            let side = self.area.numbers_at();
+            let side = self.setting.numbers_at();
             across = [across[0].min(side), across[1].max(side)];
         }
-        let top = self.area.top - row.top;
-        let corners = [across[0], top - row.title.height(), across[1], top];
+        let top = self.setting.area.top - row.top;
+        let corners = [across[0], top - row.text.height(), across[1], top];
         let name = |bytes: &[u8]| Object::Name(editor.intern(bytes));
         let mut link = Dict::new();
         link.insert(Name::TYPE, name(b"Annot"));
@@ -819,10 +727,10 @@ impl Placed<'_> {
     /// before the pages they stand before.
     fn tag(&self, editor: &mut DocumentEditor, held: Held) {
         let mut kids = Vec::new();
-        if let Some(heading) = held.heading {
+        if !held.heading.is_empty() {
             kids.push(Kid::Element(Element {
                 role: b"Caption",
-                kids: vec![heading],
+                kids: held.heading,
             }));
         }
         let mut entries = self.entries.iter().zip(held.entries).peekable();
@@ -830,14 +738,7 @@ impl Placed<'_> {
         let contents = Element { role: b"TOC", kids };
         let after = (self.index..).nth(self.pages.len()).unwrap_or(u32::MAX);
         elements::insert(editor, &contents, after);
-        for page in self.pages {
-            if let Some(Object::Dict(mut dict)) = editor.get(*page) {
-                // 12.5.1: the links are gone through as the structure has them.
-                let order = Object::Name(editor.intern(b"S"));
-                dict.insert(editor.intern(b"Tabs"), order);
-                editor.put(*page, Object::Dict(dict));
-            }
-        }
+        elements::tab_as_read(editor, self.pages);
     }
 }
 
@@ -944,34 +845,9 @@ fn target(
     }
 }
 
-/// `title` on one line: each run of spaces, line ends and other controls in it
-/// a space, and none at its ends.
-fn tidy(title: &str) -> String {
-    let apart = |c: char| c == ' ' || c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
-    let words = title.split(apart).filter(|word| !word.is_empty());
-    words.collect::<Vec<_>>().join(" ")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_title_is_one_line() {
-        for (title, line) in [
-            ("Part One", "Part One"),
-            (
-                "  1\tIntroduction\r\nand scope ",
-                "1 Introduction and scope",
-            ),
-            ("a\u{2028}b\u{2029}c\u{0}d", "a b c d"),
-            // A space that is no plain one is the title's own.
-            ("10\u{a0}km\u{3000}", "10\u{a0}km\u{3000}"),
-            (" \n ", ""),
-        ] {
-            assert_eq!(tidy(title), line, "{title:?}");
-        }
-    }
 
     /// An entry with no title is none, and those under it are under what it is
     /// under; the levels are counted without it.
@@ -1029,18 +905,20 @@ trailer\n<< /Size 12 /Root 1 0 R >>\n%%EOF\n"
     #[test]
     fn leaders_stand_in_columns() {
         for mirrored in [false, true] {
-            let area = Area {
-                left: 50.0,
-                top: 700.0,
-                width: 300.0,
-                height: 600.0,
+            let setting = Setting {
+                area: Area {
+                    left: 50.0,
+                    top: 700.0,
+                    width: 300.0,
+                    height: 600.0,
+                },
                 numbers: 30.0,
                 mirrored,
             };
             let drawing = Drawing {
                 entries: &[],
                 numbers: &[],
-                area: &area,
+                setting: &setting,
                 size: 10.0,
                 tagged: false,
             };
