@@ -215,20 +215,16 @@ FT-29.8, FT-29.9.
 801–900: ED-23.1, ED-23.2, ED-23.3, ED-23.4, ED-23.5, ED-29.1, ED-29.2,
 ED-29.3, ED-29.4.
 
-901–1000: ED-35.1, ED-35.2, ED-35.3, ED-35.4, ED-36a.1, ED-36a.2, ED-36b.1,
-ED-36b.2, ED-36b.3, ED-36a.3, ED-36c.1, ED-36c.2, ED-36d.1, ED-36d.2, ED-36d.3,
-ED-36e.1, ED-36e.2, ED-36e.3, ED-36e.4, ED-36e.5, ED-36f.1, ED-36f.2, ED-37.1,
-ED-37.2, ED-37.4, ED-37.5, ED-37.6, ED-37.7, ED-37.3, ED-37.8, ED-38.1,
-ED-38.2, ED-38.3, ED-40.1, ED-40.2, ED-40.3, ED-43.2, ED-43.3, ED-44.1,
-ED-44.2, ED-44.3, ED-44.4, ED-44.5, ED-44.6, ED-44.8, AN-07.1, AN-07.2,
-AN-07.3, AN-07.4.
+901–1000: ED-36c.1, ED-36c.2, ED-36d.1, ED-36d.2, ED-36d.3, ED-36e.1, ED-36e.2,
+ED-36e.3, ED-36e.4, ED-36e.5, ED-37.6, ED-37.7, ED-37.8, ED-38.1, ED-38.2,
+ED-38.3, ED-40.1, ED-40.2, ED-40.3, AN-07.3, AN-07.4.
 
 1001–1030: SU-12.25, SU-12.26, SU-12.27, SU-12.28, SU-12.29, SU-12.30,
 SU-12.31, SU-12.32, SU-12.33, SU-12.34, SU-12.4, SU-12.11, SU-12.35, SU-12.36,
 SU-12.37, SU-12.38, SU-12.39, SU-12.40, SU-12.22, SU-12.41, SU-12.42, SU-12.43,
 SU-12.44, SU-12.10, SU-12.45, SU-12.46, SU-12.47, SU-12.48, SU-12.50, SU-12.70,
 SU-12.54, SU-12.74, SU-12.56, SU-12.57, SU-12.62, SU-12.58, SU-12.60, SU-12.68,
-SU-12.63, SU-12.65.
+SU-12.63, SU-12.65, SU-12.64, SU-12.69.
 
 **The end phase.** First the full test and gate run on every target, each
 failure traced to the step that wrote it and each moved pin decided by
