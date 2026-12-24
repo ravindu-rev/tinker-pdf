@@ -110,6 +110,8 @@ struct FloatCursor {
     /// Whether any of it has been drawn at all. A float that begins below this
     /// page is not started; one that began above it and is still going is.
     started: bool,
+    /// Whether the page that it is beside had no room for all of it.
+    held: bool,
 }
 
 /// The part of one band a page draws, in band-local coordinates.
@@ -624,13 +626,19 @@ fn beside(
             // is broken exactly where a float taller than a page is.
             let fits = float.bottom <= top + height + EPSILON;
             if float.pushable && !fits && float.bottom - float.top <= height + EPSILON {
+                cursor.held = true;
                 continue;
             }
             cursor.started = true;
         }
-        // A float continuing onto this page starts at the top of it, and
-        // everything after it keeps the spacing the column gave it.
-        let shift = -(float.items[start].y - top).min(0.0);
+        // A float continuing onto this page, or held back from the one before,
+        // starts at the top of it, and everything after it keeps the spacing the
+        // column gave it. One that is above the top of the first page is there by
+        // its own offset or its own margin, and stays there.
+        let shift = match start > 0 || cursor.held {
+            true => -(float.items[start].y - top).min(0.0),
+            false => 0.0,
+        };
         let offset = shift - top;
         while cursor.next < float.items.len() {
             let item = &float.items[cursor.next];

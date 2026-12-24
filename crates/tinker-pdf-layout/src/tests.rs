@@ -4690,6 +4690,31 @@ fn sticky_is_relative_because_a_page_does_not_scroll() {
     assert_eq!(laid_out(Position::Sticky), laid_out(Position::Relative));
 }
 
+/// §9.6 and §9.5: a box out of the flow that an offset or a margin of its own puts
+/// above the top of the first page is there, as a relatively positioned one is, and
+/// not at the top edge.
+#[test]
+fn a_box_above_the_first_pages_top_stays_there() {
+    let mut raised = floated(Float::Left, 40.0);
+    raised.margin.top = px(-5.0);
+    for (style, place) in [
+        (
+            placed_at(Position::Absolute, Some(-8.0), Some(3.0), None),
+            (3.0, -8.0),
+        ),
+        (
+            placed_at(Position::Relative, Some(-8.0), Some(3.0), None),
+            (3.0, -8.0),
+        ),
+        (raised, (0.0, -5.0)),
+    ] {
+        let raised = BoxNode::element(style, vec![text("up")]);
+        let tree = BoxNode::element(block(), vec![raised, para("a")]);
+        let laid = run(&tree, 200.0, 400.0);
+        assert_eq!(placed(&laid, "up"), place);
+    }
+}
+
 /// §9.6: an absolutely positioned box is **out of flow**, so the content after
 /// it closes up over the space it would have taken.
 #[test]
