@@ -148,7 +148,7 @@ use tinker_pdf_svg::transform::{concat, invert, rotation, IDENTITY};
 use super::math_face::{grown, Grown};
 use super::read::PX_TO_PT;
 use super::tagging::{
-    ancestry, draw_figure, figure_orders, table_cells, tag_runs, writing_modes, Tagging,
+    ancestry, draw_figure, figure_orders, table_cells, tag_runs, writing_modes, written, Tagging,
 };
 use super::typeface::{EmbeddedFace, FaceSet, Wanted};
 use super::xhtml::Dom;
@@ -5347,7 +5347,7 @@ pub fn draw_page(
     };
     let pages = std::slice::from_ref(laid);
     let figures = figure_orders(dom, pages);
-    let cells = table_cells(dom, pages, pictures);
+    let cells = table_cells(dom, &written(dom, pages, pictures));
     let modes = writing_modes(dom, pages, &BTreeMap::new());
     let none = std::collections::BTreeSet::new();
     let tagging = Tagging {

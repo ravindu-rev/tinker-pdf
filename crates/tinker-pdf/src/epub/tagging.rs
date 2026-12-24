@@ -129,26 +129,23 @@ pub(crate) fn writing_modes(
     )
 }
 
-/// Every `<th>` and `<td>` of a content document that carries an `id` **and
-/// is written**, by that id, the first such cell winning where a document
-/// repeats one — which is the set a cell's `headers` may name and the cells
-/// that are written with an `/ID`.
+/// The elements of a content document that are **written**, not merely there.
 ///
-/// **Written, not merely present.** A cell is opened as a structure element
-/// only when something drawn sits inside it, the way [`tag_runs`] and
-/// [`draw_figure`] decide it: a painted run that is not generated content,
-/// or a registered picture that is not an `alt=""` artifact. An empty header
-/// cell, or one `display: none` took out of the layout, is never opened and
-/// so carries no `/ID`, and a `/Headers` entry naming it would be an
-/// identifier no element has (Table 349). The source's own cells used to be
-/// the set, which is what wrote those. Nesting does not refuse a cell here:
-/// the XML reader stops at `MAX_XML_DEPTH` levels, below the depth the
-/// builder refuses an element at.
-pub(crate) fn table_cells(
+/// An element is opened as a structure element only when something drawn sits
+/// inside it, the way [`tag_runs`] and [`draw_figure`] decide it: a painted
+/// run that is not generated content, or a registered picture that is not an
+/// `alt=""` artifact. What stands in the document's head, an empty header
+/// cell and an element `display: none` took out of the layout are never
+/// opened. A picture's own element is a `/Figure` whatever its name, and is
+/// not among them; nor are a formula's elements that draw nothing, which are
+/// opened by the source ([`tag_mathml`]). Nesting refuses none of them: the
+/// XML reader stops at `MAX_XML_DEPTH` levels, below the depth the builder
+/// refuses an element at.
+pub(crate) fn written(
     dom: &Dom,
     pages: &[LayoutPage],
     pictures: &[(u32, Vec<u8>)],
-) -> BTreeMap<String, usize> {
+) -> BTreeSet<usize> {
     let mut drawn: BTreeSet<usize> = BTreeSet::new();
     for page in pages {
         for run in page.runs.iter().filter(|run| run.painted && !run.generated) {
@@ -171,9 +168,21 @@ pub(crate) fn table_cells(
             }
         }
     }
+    drawn
+}
+
+/// Every `<th>` and `<td>` of a content document that carries an `id` **and
+/// is [`written`]**, by that id, the first such cell winning where a
+/// document repeats one — which is the set a cell's `headers` may name and the
+/// cells that are written with an `/ID`. A `/Headers` entry that names any
+/// other would be an identifier no element has (Table 349).
+pub(crate) fn table_cells(dom: &Dom, written: &BTreeSet<usize>) -> BTreeMap<String, usize> {
     let mut out = BTreeMap::new();
-    for (at, node) in dom.nodes.iter().enumerate() {
-        if !node.is_html() || !matches!(node.name.as_str(), "th" | "td") || !drawn.contains(&at) {
+    for &at in written {
+        let Some(node) = dom.nodes.get(at) else {
+            continue;
+        };
+        if !node.is_html() || !matches!(node.name.as_str(), "th" | "td") {
             continue;
         }
         if let Some(id) = node.id.as_deref().filter(|id| !id.is_empty()) {
@@ -1059,11 +1068,11 @@ pub(crate) struct Roles {
     pub unmapped: usize,
 }
 
-/// Registers a `/RoleMap` entry (14.7.3) for every element name of a content
-/// document whose standard type is not its own spelling, and returns the
-/// names it registered — the ones [`Tagging::tag`] then writes as
-/// themselves — and how many it could not, because the document's role map
-/// was full (`DocumentBuilder::map_role` stops at the entries one dictionary
+/// Registers a `/RoleMap` entry (14.7.3) for the name of each of `elements`,
+/// what of a content document is [`written`], whose standard type is not its
+/// own spelling, and returns the names it registered — the ones
+/// [`Tagging::tag`] then writes as themselves — and how many it could not,
+/// because the document's role map was full (`DocumentBuilder::map_role` stops at the entries one dictionary
 /// can carry to this engine's reader). Those are written as their standard
 /// type, the way a refused standard name is, and are counted so the caller
 /// can say so.
@@ -1083,7 +1092,11 @@ pub(crate) struct Roles {
 /// (ISO 32000-2 14.8.6.2) sends each name used to `/Span` of the PDF 1.7
 /// namespace. PDF 2.0 asks for no such mapping of MathML; a reader that knows
 /// the standard types and no other finds one.
-pub(crate) fn register_roles(builder: &mut DocumentBuilder, dom: &Dom) -> Roles {
+pub(crate) fn register_roles(
+    builder: &mut DocumentBuilder,
+    dom: &Dom,
+    elements: &BTreeSet<usize>,
+) -> Roles {
     let mut out = BTreeSet::new();
     let mut unmapped: BTreeSet<&str> = BTreeSet::new();
     let namespaces = dom.has_formula().then(|| {
@@ -1094,7 +1107,7 @@ pub(crate) fn register_roles(builder: &mut DocumentBuilder, dom: &Dom) -> Roles 
     });
     let (mathml, standard_namespace) = namespaces.unwrap_or_default();
     let mut mapped: BTreeSet<&str> = BTreeSet::new();
-    for node in &dom.nodes {
+    for (at, node) in dom.nodes.iter().enumerate() {
         if let (true, Some(mathml), Some(standard)) = (node.is_mathml(), mathml, standard_namespace)
         {
             if mapped.insert(node.name.as_str())
@@ -1105,7 +1118,10 @@ pub(crate) fn register_roles(builder: &mut DocumentBuilder, dom: &Dom) -> Roles 
             }
             continue;
         }
-        if out.contains(&node.name) || unmapped.contains(node.name.as_str()) {
+        if !elements.contains(&at)
+            || out.contains(&node.name)
+            || unmapped.contains(node.name.as_str())
+        {
             continue;
         }
         let standard = structure_type(&node.name);

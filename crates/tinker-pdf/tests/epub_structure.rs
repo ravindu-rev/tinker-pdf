@@ -1253,6 +1253,25 @@ fn every_element_keeps_its_name_and_says_what_it_is() {
     assert_eq!(kind("em"), Some("Span".to_string()));
     assert_eq!(kind("strong"), Some("Span".to_string()));
     assert_eq!(kind("sub"), Some("Span".to_string()), "a subscript is text");
+
+    // And the map says it of what the tree holds, not of the head's elements.
+    let cos = doc.cos();
+    let catalog = cos.catalog().expect("a catalog");
+    let root = cos.resolve_key(&catalog, cos.intern(b"StructTreeRoot"));
+    let root = root.as_dict().expect("a structure tree");
+    let map = cos.resolve_key(root, cos.intern(b"RoleMap"));
+    let mut mapped: Vec<String> = Vec::new();
+    for (name, _) in map.as_dict().expect("a role map").iter() {
+        let name = cos.name_bytes(*name).expect("a name");
+        mapped.push(String::from_utf8_lossy(&name).into_owned());
+    }
+    mapped.sort();
+    let elements = tree.elements().into_iter();
+    let held = elements.filter(|element| element.raw_type != element.standard_type);
+    let mut held: Vec<String> = held.map(|element| element.raw_type.clone()).collect();
+    held.sort();
+    held.dedup();
+    assert_eq!(mapped, held);
 }
 
 /// What each XHTML element of that fixture is among ISO 32000-1 14.8.4's

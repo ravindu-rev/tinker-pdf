@@ -1310,7 +1310,8 @@ anything else to `/Span`. **The name is kept where the type would lose it**:
 an element whose standard type is not its own spelling is written as itself
 — `/S /em`, `/S /section` — with a `/RoleMap` entry (14.7.3) saying what it
 is, so `<em>` and `<strong>` are two names a reader can tell apart and two
-`/Span`s to a reader that knows only the standard set
+`/Span`s to a reader that knows only the standard set. What the tree does not
+hold, such as the elements of a document's head, has no such entry
 (`every_element_keeps_its_name_and_says_what_it_is`). A list marker is an
 `/Artifact` (§14.8.2.2) and stays out of the tree, which is what keeps text
 conservation an equality; the list's attributes say what its markers do. So

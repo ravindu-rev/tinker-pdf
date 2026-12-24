@@ -2303,8 +2303,11 @@ fn write_chapters<R: read::Resources + ?Sized>(
                 .filter(|(rect, _, _)| tagging::is_link_rect(*rect))
                 .map(|(_, _, element)| *element),
         );
+        let written = tagged
+            .map(|reading| tagging::written(&reading.dom, &chapter.pages, &pictures[spine_at]))
+            .unwrap_or_default();
         let cells = tagged
-            .map(|reading| tagging::table_cells(&reading.dom, &chapter.pages, &pictures[spine_at]))
+            .map(|reading| tagging::table_cells(&reading.dom, &written))
             .unwrap_or_default();
         // The direction each element declares, over the whole chapter, so
         // both halves of an element broken over a page declare alike.
@@ -2317,7 +2320,7 @@ fn write_chapters<R: read::Resources + ?Sized>(
             mathml,
             unmapped,
         } = tagged
-            .map(|reading| tagging::register_roles(builder, &reading.dom))
+            .map(|reading| tagging::register_roles(builder, &reading.dom, &written))
             .unwrap_or_default();
         if unmapped > 0 {
             warnings.push(ArchiveWarning::ElementNamesUnmapped {
