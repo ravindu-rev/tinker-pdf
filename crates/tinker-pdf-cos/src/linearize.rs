@@ -1593,7 +1593,7 @@ mod tests {
             permissions: -1,
             entropy: [7u8; 48],
         };
-        crate::write::build_encryption(&request, &NameTable::new())
+        crate::write::sealing::build_encryption(&request, &NameTable::new())
             .expect("R6 builds from any entropy")
             .1
     }

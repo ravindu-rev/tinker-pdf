@@ -434,8 +434,8 @@ bytes: `DocumentBuilder::finish`, `finish_reporting` and `finish_archival`
 `save_timestamped` (`crates/tinker-pdf-cos/src/edit/signing.rs:38`, `:97`);
 `tinker_pdf::write::save` (`crates/tinker-pdf/src/write.rs:351`);
 `write::incremental_update` and `linearize::linearize`
-(`crates/tinker-pdf-cos/src/write.rs:824`,
-`crates/tinker-pdf-cos/src/linearize.rs:144`); `tpdf_editor_save` and
+(`crates/tinker-pdf-cos/src/write/update.rs`,
+`crates/tinker-pdf-cos/src/linearize.rs`); `tpdf_editor_save` and
 `tpdf_builder_finish` (`crates/tinker-pdf-ffi/src/lib.rs:2822`, `:4537`);
 and the CLI's commands, which all write through `write_saved`
 (`tools/tpdf/src/writing.rs:556`). The pairings keep a name that is not a

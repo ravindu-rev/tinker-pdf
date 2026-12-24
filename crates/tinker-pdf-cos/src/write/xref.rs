@@ -1,0 +1,304 @@
+//! Cross-reference information as a write states it: the classic table (7.5.4)
+//! and the stream that places what is in a container (7.5.8).
+
+use std::collections::BTreeMap;
+
+use super::ready::write_entry;
+use super::{ObjectSet, StreamData, Written};
+use crate::name::{Name, NameTable};
+use crate::object::{Dict, Object};
+
+/// One row of a cross-reference stream, before it is packed into `/W` fields.
+///
+/// Named rather than written as a tuple because the three forms are 7.5.8.2's
+/// three types and the middle field means something different in each: a byte
+/// offset in type 1 and a container's object number in type 2.
+enum Row {
+    /// Type 0: free. Object zero always is; nothing else here ever is.
+    Free,
+    /// Type 1: at this byte offset in the file.
+    AtOffset(u64),
+    /// Type 2: the k-th object of the container.
+    InStream(usize),
+}
+
+/// Writes a cross-reference stream (7.5.8).
+///
+/// Needed rather than preferred once objects live in containers: a classic
+/// table has only "free" and "at this offset", and no way to say "object N is
+/// the k-th in stream M".
+#[allow(clippy::too_many_arguments)]
+pub(super) fn write_xref_stream(
+    out: &mut Vec<u8>,
+    offsets: &[(u32, u64)],
+    packed: &[u32],
+    container: u32,
+    trailer: &Dict,
+    objects: &ObjectSet,
+    names: &NameTable,
+) {
+    // Every object that has an offset, not just the container. `/Encrypt` is
+    // numbered above it, and sizing from the container alone left that object
+    // with no entry at all: the file reopened as unencrypted with zero pages
+    // while its content was genuinely ciphertext, which is unrecoverable.
+    let highest_written = offsets
+        .iter()
+        .map(|(num, _)| *num)
+        .max()
+        .unwrap_or(container)
+        .max(container);
+    // The stream is an object as well, and it takes the next number after
+    // everything already written — not `container + 1`, which is the number
+    // `/Encrypt` takes on an encrypted rewrite. Those two collided, so such a
+    // file carried **two objects numbered the same**, and the reason nothing
+    // noticed is that neither of them is found by number: a reader reaches the
+    // stream through `startxref` and `/Encrypt` through the trailer. The dense
+    // table hid it further, by resolving the collision in favour of whichever
+    // branch it tested first.
+    let stream_number = highest_written.saturating_add(1);
+    let size = stream_number.saturating_add(1);
+
+    // One row per object that exists, in a map, and then `/Index` subsections
+    // over the runs — the same device `write_classic_xref` has always used,
+    // spelled the way 7.5.8.2 Table 17 spells it.
+    //
+    // This used to write `0..size` densely and look up each number by scanning
+    // `offsets` and `packed`. Two defects in one loop. The scans made it
+    // quadratic in the object count, which is invisible until a file is large.
+    // The density made it unbounded in the highest object *number*, which is a
+    // different thing entirely: `pdfjs/test/pdfs/bug1980958.pdf` holds four
+    // objects and numbers the last of them `i32::MAX`, so the loop ran two
+    // thousand million times and `Vec::with_capacity(size * 8)` asked for
+    // seventeen gigabytes to hold the result.
+    //
+    // A reader that ignores `/Index` reads the default `[0 Size]` and gets the
+    // wrong rows, so this is not a free choice — but `/Index` is not optional
+    // to support either, and this engine's own reader has honoured it since
+    // the cross-reference stream reader was written.
+    let mut rows: BTreeMap<u32, Row> = BTreeMap::new();
+    // Object zero heads the free list, and 7.5.8.2 keeps that requirement from
+    // the classic table.
+    rows.insert(0, Row::Free);
+    for (num, offset) in offsets {
+        rows.insert(*num, Row::AtOffset(*offset));
+    }
+    for (index, num) in packed.iter().enumerate() {
+        // A packed object is only in a container if it has no offset of its
+        // own; an object written twice would be a defect upstream of here, and
+        // the offset is the entry a reader can act on.
+        rows.entry(*num).or_insert(Row::InStream(index));
+    }
+    rows.insert(stream_number, Row::AtOffset(out.len() as u64));
+
+    // Three bytes of offset covers 16 MB; four covers 4 GB, which is past
+    // what any single PDF should be.
+    let mut data = Vec::with_capacity(rows.len() * 8);
+    let mut index_pairs: Vec<(u32, u32)> = Vec::new();
+    for (num, row) in &rows {
+        match index_pairs.last_mut() {
+            Some((first, count)) if *first + *count == *num => *count += 1,
+            _ => index_pairs.push((*num, 1)),
+        }
+        match row {
+            Row::Free => {
+                data.push(0);
+                data.extend_from_slice(&[0, 0, 0, 0]);
+                data.extend_from_slice(&[255, 255]);
+            }
+            Row::AtOffset(offset) => {
+                data.push(1);
+                data.extend_from_slice(&(*offset as u32).to_be_bytes());
+                data.extend_from_slice(&0u16.to_be_bytes());
+            }
+            Row::InStream(index) => {
+                data.push(2);
+                data.extend_from_slice(&container.to_be_bytes());
+                data.extend_from_slice(&(*index as u16).to_be_bytes());
+            }
+        }
+    }
+
+    let mut dict = Dict::new();
+
+    // 7.5.8.2: a file with a cross-reference stream has no `trailer` keyword,
+    // so /Root and the rest live in the stream's own dictionary.
+    //
+    // The caller's trailer goes in *first*. It is the trailer of the document
+    // this one was built from, and it carries that document's /Size — which
+    // is smaller than this one's, because the container and this stream are
+    // both new objects. Merging it afterwards silently overwrote the correct
+    // /Size with the stale one, and a reader that trusts /Size then drops
+    // every entry past it: the container became unreachable, every packed
+    // object read as null, and the file opened with no pages at all.
+    for (key, value) in trailer.iter() {
+        dict.insert(*key, value.clone());
+    }
+    for (key, value) in objects.trailer_hints.iter() {
+        dict.insert(*key, value.clone());
+    }
+
+    // The three the writer owns, and which no inherited value may override.
+    dict.insert(Name::TYPE, Object::Name(names.intern(b"XRef")));
+    dict.insert(Name::SIZE, Object::Int(i64::from(size)));
+    dict.insert(
+        Name::W,
+        Object::Array(vec![Object::Int(1), Object::Int(4), Object::Int(2)]),
+    );
+    // 7.5.8.2 Table 17: which object numbers the rows above describe. Its
+    // default is `[0 Size]`, which is what this stream used to be — and what
+    // made its cost a function of the highest object number rather than of the
+    // object count.
+    dict.insert(
+        Name::INDEX,
+        Object::Array(
+            index_pairs
+                .iter()
+                .flat_map(|(first, count)| {
+                    [
+                        Object::Int(i64::from(*first)),
+                        Object::Int(i64::from(*count)),
+                    ]
+                })
+                .collect(),
+        ),
+    );
+    // A stale /Prev would point at a revision this file does not contain.
+    let dict = crate::edit::without(&dict, Name::PREV);
+
+    // Not compressed: a cross-reference stream is what a reader finds *first*,
+    // by offset, before it knows anything about filters, and its entries are
+    // already packed into fixed-width fields.
+    write_entry(
+        out,
+        stream_number,
+        &Written::Stream(StreamData { dict, data }),
+        names,
+        // 7.6.2: a cross-reference stream is never encrypted — a reader finds
+        // it before it knows there is an /Encrypt dictionary to look for.
+        None,
+    );
+}
+
+/// Writes a classic cross-reference table (7.5.4).
+///
+/// Entries are grouped into contiguous subsections, which is what makes an
+/// incremental update's table small: only the objects that changed appear.
+pub(super) fn write_classic_xref(out: &mut Vec<u8>, offsets: &[(u32, u64)]) {
+    let rows: Vec<ClassicRow> = offsets
+        .iter()
+        .map(|&(num, offset)| ClassicRow {
+            num,
+            offset,
+            gen: 0,
+        })
+        .collect();
+    write_classic_rows(out, &rows);
+}
+
+/// One in-use row of a classic table: an object, where its `N G obj` header
+/// is, and the generation that header states.
+#[derive(Clone, Copy)]
+pub(super) struct ClassicRow {
+    pub(super) num: u32,
+    pub(super) offset: u64,
+    pub(super) gen: u16,
+}
+
+/// [`write_classic_xref`] over rows in ascending number order, each stating
+/// its own generation: an object this writer serialises is generation zero,
+/// and one an update leaves where it lies keeps the generation its header
+/// gives ([`Standing`]).
+pub(super) fn write_classic_rows(out: &mut Vec<u8>, offsets: &[ClassicRow]) {
+    out.extend_from_slice(b"xref\n");
+
+    if offsets.is_empty() {
+        // A table with only the free head; the specification requires object
+        // zero to exist and be free.
+        out.extend_from_slice(b"0 1\n0000000000 65535 f \n");
+        return;
+    }
+
+    // 7.5.4: object zero is the head of the free list, and it is not optional.
+    // The run-merging below writes it as part of a subsection that starts at
+    // one; a document whose lowest object number is two or more — which is
+    // every rewrite of a file that had a free slot low down — used to get no
+    // free head at all. Seventy-two corpus files produced such a table, and
+    // this engine's own reader never looked: the strict validator is what
+    // found it.
+    if offsets.first().is_some_and(|row| row.num > 1) {
+        out.extend_from_slice(
+            b"0 1
+0000000000 65535 f 
+",
+        );
+    }
+
+    let mut index = 0usize;
+    while index < offsets.len() {
+        let start = match offsets.get(index) {
+            Some(row) => row.num,
+            None => break,
+        };
+
+        // Find how far the run of consecutive numbers extends.
+        let mut end = index;
+        while let (Some(a), Some(b)) = (offsets.get(end), offsets.get(end + 1)) {
+            if b.num.saturating_sub(a.num) == 1 {
+                end += 1;
+            } else {
+                break;
+            }
+        }
+
+        let count = end - index + 1;
+        // Object zero heads the free list, so a run starting at 1 must
+        // include it or readers reject the table.
+        if start == 1 {
+            out.extend_from_slice(format!("0 {}\n", count + 1).as_bytes());
+            out.extend_from_slice(b"0000000000 65535 f \n");
+        } else {
+            out.extend_from_slice(format!("{start} {count}\n").as_bytes());
+        }
+
+        for row in offsets.get(index..=end).unwrap_or_default() {
+            // 7.5.4: exactly twenty bytes per entry, including the trailing
+            // two-character end-of-line.
+            let (offset, gen) = (row.offset, row.gen);
+            out.extend_from_slice(format!("{offset:010} {gen:05} n \n").as_bytes());
+        }
+
+        index = end + 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_cross_reference_table_always_has_its_free_head() {
+        let mut out = Vec::new();
+        write_classic_xref(&mut out, &[(1, 100), (2, 200)]);
+        let text = String::from_utf8_lossy(&out);
+
+        assert!(text.starts_with("xref\n0 3\n"), "got {text}");
+        assert!(text.contains("0000000000 65535 f \n"), "the free head");
+        assert!(text.contains("0000000100 00000 n \n"), "object one");
+
+        // Every entry is exactly twenty bytes.
+        for line in text.lines().skip(2) {
+            if line.ends_with(" n ") || line.ends_with(" f ") {
+                assert_eq!(line.len() + 1, 20, "entry {line:?} is not 20 bytes");
+            }
+        }
+    }
+
+    #[test]
+    fn non_consecutive_objects_become_separate_subsections() {
+        let mut out = Vec::new();
+        write_classic_xref(&mut out, &[(1, 10), (2, 20), (7, 70)]);
+        let text = String::from_utf8_lossy(&out);
+        assert!(text.contains("0 3\n"), "the first run, with the free head");
+        assert!(text.contains("7 1\n"), "and a second subsection: {text}");
+    }
+}

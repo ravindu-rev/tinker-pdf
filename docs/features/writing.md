@@ -973,7 +973,7 @@ of the page before the edit, by the rectangle the edit changed
 
 ## Verified
 
-In-module tests in `crates/tinker-pdf-cos/src/write.rs` pin the load-bearing
+In-module tests in `crates/tinker-pdf-cos/src/write/` pin the load-bearing
 invariants by name: `an_incremental_update_preserves_the_original_bytes_exactly`,
 `an_update_over_an_unchainable_document_writes_no_prev`,
 `edit/tests.rs`'s `an_update_section_is_written_without_copying_the_original`

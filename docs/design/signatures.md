@@ -274,10 +274,10 @@ object, 7.3.10 — is `None`.
 ## Design
 
 **What it builds on.** Three seams carry it. First: `incremental_update`
-(`crates/tinker-pdf-cos/src/write.rs`) appends after the original bytes, adding a newline only
+(`crates/tinker-pdf-cos/src/write/update.rs`) appends after the original bytes, adding a newline only
 when the base lacks one, and `an_incremental_save_keeps_the_original_bytes`
 (`crates/tinker-pdf-cos/src/edit/tests.rs`) and
-`an_incremental_update_preserves_the_original_bytes_exactly` (`write.rs`) assert
+`an_incremental_update_preserves_the_original_bytes_exactly` (`write/update.rs`) assert
 `starts_with(original)` — the byte-identical prefix a signature needs;
 `a_signature_survived_by_an_incremental_update_covers_a_revision` checks what the *reader*
 makes of the result. Second: each `Revision` (`crates/tinker-pdf-cos/src/xref.rs`) carries the
