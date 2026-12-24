@@ -468,6 +468,16 @@ pub(crate) fn inherited_in<R: Resolve + ?Sized>(
     None
 }
 
+/// What kind of field `at` is, or is a widget of. `None` for one of no type.
+pub(crate) fn kind_in<R: Resolve + ?Sized>(doc: &R, at: ObjRef) -> Option<FieldKind> {
+    let [kind, flags] = [&b"FT"[..], b"Ff"].map(|key| doc.intern(key));
+    let kind = inherited_in(doc, at, kind, |kind| kind.as_name().is_some())?;
+    let flags = inherited_in(doc, at, flags, |flags| flags.as_int().is_some());
+    let flags = flags.and_then(|flags| doc.resolve(&flags).as_int());
+    let kind = doc.resolve(&kind).as_name()?;
+    Some(classify(doc, kind, flags.unwrap_or(0)))
+}
+
 /// Reads the field at `reference` and those under it, unless it is under
 /// itself, where following it again would never end.
 fn walk<R: Resolve + ?Sized>(

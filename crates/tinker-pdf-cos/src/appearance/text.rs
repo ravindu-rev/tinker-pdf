@@ -15,13 +15,13 @@ use super::paint::op;
 use super::typeface::{form_font, Line, Typeface};
 
 /// How far below the top of a box its first baseline is, in sizes.
-pub(super) const RISE: f64 = 0.85;
+pub(crate) const RISE: f64 = 0.85;
 /// How far one baseline is below the last, in sizes.
-pub(super) const LEADING: f64 = 1.15;
+pub(crate) const LEADING: f64 = 1.15;
 /// How far below the last baseline a line's descenders reach, in sizes.
 pub(super) const FALL: f64 = 0.25;
 /// How high a capital stands, in sizes: what centres one line in a bar.
-pub(super) const CAPITAL: f64 = 0.72;
+pub(crate) const CAPITAL: f64 = 0.72;
 
 /// How high `count` lines set at a size of one are, from the top of the first
 /// to the foot of the last.

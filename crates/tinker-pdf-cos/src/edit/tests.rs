@@ -1,4 +1,5 @@
 use super::*;
+use crate::appearance::{ButtonFace, FieldBorder, FieldBorderStyle, FieldLook};
 use crate::build::DocumentBuilder;
 use crate::form;
 use crate::pages::{self, Rect};
@@ -1721,6 +1722,239 @@ fn resetting_removes_a_value_that_has_no_default() {
     let saved = reopen(&editor, WriteMode::Incremental);
     assert_eq!(field_named(&saved, "name").value, form::FieldValue::None);
     assert!(!field_named(&saved, "agree").value.is_on());
+}
+
+/// The look a field is created with is read back as it was given, off each widget, before
+/// and after it is saved; one that says nothing is written nowhere.
+#[test]
+fn a_look_reads_back_as_it_was_given() {
+    let place = Rect {
+        x0: 10.0,
+        y0: 20.0,
+        x1: 60.0,
+        y1: 40.0,
+    };
+    let button = |export: &str| RadioButton {
+        export: export.to_owned(),
+        page: 0,
+        rect: place,
+    };
+    let kinds = [
+        NewFieldKind::Text {
+            page: 0,
+            rect: place,
+            value: Some("Ada".to_owned()),
+            max_len: None,
+        },
+        NewFieldKind::Checkbox {
+            page: 0,
+            rect: place,
+            export: "Yes".to_owned(),
+            checked: true,
+        },
+        NewFieldKind::Radio {
+            buttons: vec![button("a"), button("b")],
+            selected: None,
+        },
+        NewFieldKind::PushButton {
+            page: 0,
+            rect: place,
+            face: ButtonFace::Caption("Send".to_owned()),
+        },
+        NewFieldKind::Choice {
+            page: 0,
+            rect: place,
+            options: vec!["one".to_owned()],
+            combo: true,
+            editable: false,
+            value: None,
+        },
+    ];
+    let bordered = |width: f64, style: FieldBorderStyle| FieldLook {
+        background: Some(vec![0.25, 0.5, 1.0]),
+        border: Some(FieldBorder {
+            colour: vec![0.0, 1.0, 0.5, 0.125],
+            width,
+            style,
+        }),
+        text: vec![1.0],
+    };
+    let looks = [
+        FieldLook::default(),
+        FieldLook {
+            text: vec![0.0, 0.123456, 1.0],
+            ..FieldLook::default()
+        },
+        FieldLook {
+            border: Some(FieldBorder::new(vec![1.0, 0.0, 0.0])),
+            ..FieldLook::default()
+        },
+        bordered(0.0, FieldBorderStyle::Solid),
+        bordered(2.5, FieldBorderStyle::Dashed(vec![3.0, 1.5])),
+        bordered(1.0, FieldBorderStyle::Beveled),
+        bordered(1.0, FieldBorderStyle::Inset),
+        bordered(1.0, FieldBorderStyle::Underline),
+    ];
+    let doc = form_document();
+    let mut editor = DocumentEditor::new(Arc::clone(&doc));
+    let mut made = Vec::new();
+    for (index, look) in looks.iter().enumerate() {
+        for (kind, spec) in kinds.iter().enumerate() {
+            let mut spec = NewField::new(format!("look{index}.kind{kind}"), spec.clone());
+            spec.look = look.clone();
+            editor.add_field(&spec).expect("created");
+            made.push((spec.name, look));
+        }
+    }
+    let saved = reopen(&editor, WriteMode::Incremental);
+    for (name, look) in made {
+        let fields = editor.fields();
+        let field = fields.iter().find(|field| field.name == name).expect("it");
+        for widget in &field.widgets {
+            assert_eq!(editor.field_look(*widget).as_ref(), Some(look), "{name}");
+            let read = FieldLook::of(&saved, *widget);
+            assert_eq!(read.as_ref(), Some(look), "{name}, saved");
+            let object = saved.get(*widget).expect("a widget");
+            let dict = object.as_dict().expect("one");
+            let says =
+                dict.contains_key(saved.intern(b"MK")) || dict.contains_key(saved.intern(b"BS"));
+            let is_push = name.ends_with("kind3");
+            let has_box = look.background.is_some() || look.border.is_some();
+            assert_eq!(says, has_box || is_push, "{name}");
+        }
+    }
+    assert_eq!(editor.field_look(ObjRef::new(9999, 0)), None);
+}
+
+/// What a look cannot be is refused, and a push button's icon that nothing is drawn by, each
+/// before anything is written.
+#[test]
+fn a_look_that_cannot_be_written_is_refused() {
+    let doc = form_document();
+    let mut editor = DocumentEditor::new(Arc::clone(&doc));
+    let place = Rect {
+        x0: 10.0,
+        y0: 20.0,
+        x1: 60.0,
+        y1: 40.0,
+    };
+    let caption = NewFieldKind::PushButton {
+        page: 0,
+        rect: place,
+        face: ButtonFace::Caption(String::new()),
+    };
+    let mut refused = |look: FieldLook| {
+        let mut spec = NewField::new("a", caption.clone());
+        spec.look = look;
+        let refused = editor.add_field(&spec);
+        assert!(!editor.is_dirty(), "{:?}", spec.look);
+        refused
+    };
+    for colour in [
+        vec![],
+        vec![0.0, 0.0],
+        vec![0.0; 5],
+        vec![1.5],
+        vec![-0.1, 0.0, 0.0],
+        vec![f64::NAN],
+    ] {
+        let looks = [
+            FieldLook {
+                text: colour.clone(),
+                ..FieldLook::default()
+            },
+            FieldLook {
+                background: Some(colour.clone()),
+                ..FieldLook::default()
+            },
+            FieldLook {
+                border: Some(FieldBorder::new(colour)),
+                ..FieldLook::default()
+            },
+        ];
+        for look in looks {
+            assert_eq!(refused(look), Err(AddFieldError::ColourUnusable));
+        }
+    }
+    let (solid, dashed) = (FieldBorderStyle::Solid, FieldBorderStyle::Dashed);
+    for (width, style) in [
+        (-1.0, solid.clone()),
+        (f64::INFINITY, solid),
+        (1.0, dashed(vec![])),
+        (1.0, dashed(vec![0.0, 0.0])),
+        (1.0, dashed(vec![1e-9])),
+        (1.0, dashed(vec![3.0, -1.0])),
+    ] {
+        let border = FieldBorder {
+            colour: vec![0.0],
+            width,
+            style,
+        };
+        let look = FieldLook {
+            border: Some(border),
+            ..FieldLook::default()
+        };
+        assert_eq!(refused(look), Err(AddFieldError::BorderUnusable));
+    }
+    for num in [1, 3, 9999] {
+        let icon = ObjRef::new(num, 0);
+        let spec = NewFieldKind::PushButton {
+            page: 0,
+            rect: place,
+            face: ButtonFace::Icon(icon),
+        };
+        let refused = editor.add_field(&NewField::new("a", spec));
+        assert_eq!(refused, Err(AddFieldError::IconUnusable(icon)));
+        assert!(!editor.is_dirty());
+    }
+}
+
+/// A field that is filled keeps the box its widget says it has, and its text the way round
+/// that `/R` has it.
+#[test]
+fn a_filled_field_keeps_the_box_of_its_widget() {
+    let doc = form_document();
+    let mut editor = DocumentEditor::new(Arc::clone(&doc));
+    let name = |editor: &DocumentEditor| {
+        let fields = editor.fields().into_iter();
+        fields
+            .into_iter()
+            .find(|field| field.name == "name")
+            .expect("the field")
+    };
+    let widget = name(&editor).widgets[0];
+    let Some(Object::Dict(mut dict)) = editor.get(widget) else {
+        panic!("a widget");
+    };
+    let mut looks = Dict::new();
+    looks.insert(editor.intern(b"R"), Object::Int(180));
+    looks.insert(editor.intern(b"BG"), Object::Array(vec![Object::Real(0.5)]));
+    looks.insert(editor.intern(b"BC"), Object::Array(vec![Object::Int(0)]));
+    dict.insert(editor.intern(b"MK"), Object::Dict(looks));
+    editor.put(widget, Object::Dict(dict));
+    assert!(editor.set_field_value("name", "Ada"));
+
+    let saved = reopen(&editor, WriteMode::Incremental);
+    let object = saved.get(widget).expect("the widget");
+    let looks = saved.resolve_key(object.as_dict().expect("one"), saved.intern(b"AP"));
+    let normal = looks
+        .as_dict()
+        .and_then(|looks| looks.get_ref(saved.intern(b"N")));
+    let normal = normal.expect("a look");
+    let content = saved.stream_decoded(normal).expect("it decodes");
+    let content = String::from_utf8_lossy(&content).into_owned();
+    assert!(content.starts_with("q\n0.5 g\n0 0 "), "{content}");
+    assert!(content.contains("0 G\n1 w\n0.5 0.5 "), "{content}");
+    assert!(content.contains("(Ada) Tj"), "{content}");
+    let form = saved.get(normal).expect("a form");
+    let matrix = form
+        .as_dict()
+        .and_then(|form| form.get_array(saved.intern(b"Matrix")));
+    let matrix = matrix
+        .expect("a matrix")
+        .iter()
+        .filter_map(Object::as_number);
+    assert_eq!(matrix.take(4).collect::<Vec<_>>(), [-1.0, 0.0, 0.0, -1.0]);
 }
 
 /// A push button has no value to reset, a signature field none before it is signed, and a

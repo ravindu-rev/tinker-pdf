@@ -33,15 +33,15 @@ enum Medium {
 
 /// A box a picture is drawn in after a turn by quarters: its size as the
 /// picture has it, and the matrix that carries that onto the page.
-struct Turned {
-    width: f64,
-    height: f64,
-    matrix: [f64; 6],
+pub(super) struct Turned {
+    pub(super) width: f64,
+    pub(super) height: f64,
+    pub(super) matrix: [f64; 6],
 }
 
 impl Turned {
     /// `rect`, what is in it turned counter-clockwise by `quarters`.
-    fn of(rect: Rect, quarters: u8) -> Self {
+    pub(super) fn of(rect: Rect, quarters: u8) -> Self {
         let Rect { x0, y0, x1, y1 } = rect;
         let (across, up) = (x1 - x0, y1 - y0);
         let (width, height, matrix) = match quarters % 4 {
@@ -74,7 +74,7 @@ impl Turned {
     /// Draws the XObject `named`, whose own box is `picture`, scaled by `scale`,
     /// what is left over of this one shared by `share`: the parts of it at the
     /// left and under the picture.
-    fn show(
+    pub(super) fn show(
         &self,
         named: &Object,
         picture: Rect,
@@ -158,7 +158,7 @@ fn framed(
 
 /// A number of degrees that is a whole number of quarter turns, as how many of
 /// them, none where there is no entry.
-fn quarters_in(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Result<u8, Malformed> {
+pub(super) fn quarters_in(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Result<u8, Malformed> {
     match *doc.resolve_key(dict, doc.intern(key)) {
         Object::Null => Ok(0),
         Object::Int(degrees) if degrees % 90 == 0 => {
@@ -216,21 +216,33 @@ pub(super) fn movie(
     Some(())
 }
 
-/// How a screen's icon is fitted to its box (12.7.7.3.2 Table 247), every entry
-/// at its default where there is no `/IF`.
-struct Fit {
+/// How the icon of a screen or a push button is fitted to its box (12.7.7.3.2
+/// Table 247), every entry at its default where there is no `/IF`.
+pub(super) struct Fit {
     /// Whether an icon smaller than its box is scaled up, and one that is
     /// larger down.
     grows: bool,
     shrinks: bool,
     in_proportion: bool,
-    share: (f64, f64),
+    pub(super) share: (f64, f64),
     /// Whether the box is all of the annotation's, its border's room too.
-    whole: bool,
+    pub(super) whole: bool,
+}
+
+impl Default for Fit {
+    fn default() -> Self {
+        Self {
+            grows: true,
+            shrinks: true,
+            in_proportion: true,
+            share: (0.5, 0.5),
+            whole: false,
+        }
+    }
 }
 
 impl Fit {
-    fn of(doc: &dyn Resolve, looks: &Dict) -> Result<Self, Malformed> {
+    pub(super) fn of(doc: &dyn Resolve, looks: &Dict) -> Result<Self, Malformed> {
         let fit = dict_in(doc, looks, b"IF")?.unwrap_or_default();
         let (grows, shrinks) = match name_of(doc, &fit, b"SW")?.as_deref() {
             None | Some(b"A") => (true, true),
@@ -262,7 +274,7 @@ impl Fit {
     }
 
     /// The scales that fit an icon `size` in a box `room`.
-    fn scale(&self, size: (f64, f64), room: (f64, f64)) -> (f64, f64) {
+    pub(super) fn scale(&self, size: (f64, f64), room: (f64, f64)) -> (f64, f64) {
         let (x, y) = (room.0 / size.0, room.1 / size.1);
         // Too large is past the box either way, and too small inside it both.
         let changes = if x < 1.0 || y < 1.0 {
@@ -281,7 +293,7 @@ impl Fit {
 /// The box the form XObject `form` draws in, on the space it is drawn in: its
 /// `/BBox` carried by its `/Matrix` and the smallest upright rectangle around
 /// that (8.10.1, 12.5.5).
-fn box_of(doc: &dyn Resolve, form: &Object) -> Result<Rect, Malformed> {
+pub(super) fn box_of(doc: &dyn Resolve, form: &Object) -> Result<Rect, Malformed> {
     let object = doc.resolve(form);
     let dict = object.as_dict().ok_or(Malformed)?;
     if name_of(doc, dict, b"Subtype")?.as_deref() != Some(b"Form") {

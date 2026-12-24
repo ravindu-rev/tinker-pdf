@@ -39,10 +39,10 @@ state rather than an absence), and choice options come from `/Opt` in both
 its string and `[export, display]` forms (12.7.4.4).
 
 **Creating.** `DocumentEditor::add_field(&NewField)` makes a text field, a
-check box, a radio group or a choice field (a combo box or a list box), and
-the field is a field at once: `fields()` in the same editor finds it and
-`fill_field` fills it, because both walk the tree through the editor's own
-overlay. A text, check box or choice field is merged with its one widget
+check box, a radio group, a choice field (a combo box or a list box) or a push
+button, and the field is a field at once: `fields()` in the same editor finds it
+and `fill_field` fills it, because both walk the tree through the editor's own
+overlay. A field of one widget is merged with it
 (12.7.3.3); a radio group is one field whose `/Kids` are a widget per
 button, each on whatever page the caller put it. Every widget is added to
 its page's `/Annots`, carries `/P` and `/F 4` (Print), and has an appearance
@@ -63,6 +63,21 @@ back as a radio group. Everything that can refuse is checked before anything
 is written, inside a transaction, and each refusal is an `AddFieldError`
 naming what was wrong.
 
+**A push button** (12.7.4.2.2) shows a `ButtonFace`: a caption, an icon, or both
+with the caption below the icon, above it, to its right, to its left or on it, which
+are the seven values of `/MK`'s `/TP` (12.5.6.19 Table 189). An icon is a form
+XObject of the editor's or the document's, or an image XObject, which is given a form
+that draws it, since Table 189 has every icon be one. It has no value, so no `/V` and
+no `/DV`. What a click does is the widget's `/A` to say, which `add_field` does not
+write. `Document::button_face`, and the editor's, read a face back off a widget.
+
+**The look of a field** is `NewField::look`: a ground (`/MK /BG`), a border in its own
+colour, width and style (`/MK /BC` and `/BS`), and the colour of its text or its mark
+(`/DA`), for a field of any type. `Document::field_look`, and the editor's, read it off
+a widget. A look that says nothing is not written. How the box, what is in it and a push
+button's face are drawn is
+[the design of the looks](../design/annotation-looks.md#a-fields-widget).
+
 **The `/DA` font is found through the editor.** `text_appearance` reads the
 `/DA` font dictionary through the editor's view, so a field created and
 filled in one editor is laid out against the `/Helv` the editor added, and
@@ -73,7 +88,8 @@ against those (`a_font_the_editor_adds_is_measured_by_its_own_widths`).
 with no matching appearance shows only in viewers that regenerate, which is
 why filled forms so often print blank. So every fill rebuilds the widget's
 `/AP` — a form XObject sized to the widget's `/Rect` at the origin, which
-is what 12.5.5's mapping expects — and clears `/NeedAppearances` (12.7.2)
+is what 12.5.5's mapping expects, with the ground and the border the widget's
+`/MK` has and turned as its `/R` does — and clears `/NeedAppearances` (12.7.2)
 rather than setting it. Layout honours the `/DA` font, size and colour
 (replayed verbatim, so an operator this build does not interpret still
 comes out right), `/Q` quadding, multiline wrap, auto-size for `Tf 0`, and
@@ -629,7 +645,9 @@ discovery, cyclic trees, script surfacing including the stream form and the
 oversize refusal), in `fill.rs` (the `/DA` split and its names' escapes,
 quadding and where it is inherited from, multiline, auto-size shrink, comb
 cells and their overflow, escaping, UTF-16BE values, what an appearance has
-of the `/DR`, `/MaxLen` and ReadOnly refusals), and in `script.rs`
+of the `/DR`, the box a value is set in, `/MaxLen` and ReadOnly refusals), in
+`appearance/field.rs` and `face.rs` (each style of border, each turn, the room of a
+caption and an icon under each `/TP`, what a malformed entry reads as), and in `script.rs`
 (arithmetic through the AF helpers, each excluded construct refused by name,
 the inert `app.*` stubs, the policy defaults, and the document-level name
 table — arity, frames, recursion, the function cap and a hostile document
@@ -661,7 +679,11 @@ and the selected radio button counted against the frames beside them;
 initial values restored by a reset; a dotted name creating its ancestors
 once; the `/DR` font joined or added exactly once; the auto-size that proves
 the `/DA` font is read through the editor; and every `AddFieldError` leaving
-the editor clean.
+the editor clean. `crates/tinker-pdf/tests/field_types.rs` covers each type a field
+can be made as: a push button of every layout, with a form and with an image for its
+icon, and a ground and a border on a field of every type, each saved both ways, held
+clean, read back as it was given, and drawn with its caption, its icon, its border and
+its ground where the layout has them.
 
 `crates/tinker-pdf/tests/form_data.rs` covers the exchange: export then
 import reproduces every terminal field's value,

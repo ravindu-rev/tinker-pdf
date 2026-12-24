@@ -7,7 +7,9 @@ use crate::object::{Dict, ObjRef, Object};
 use crate::pages::Rect;
 use crate::write::StreamData;
 
-use super::paint::{circle, inset, op};
+use super::field::{operator, FieldBox, FILLING, STROKING};
+use super::paint::{boxed, circle, inset, op};
+use super::placed::IDENTITY;
 
 /// Which mark a button's on appearance draws (12.7.4.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,87 +21,105 @@ pub(crate) enum ButtonStyle {
     Radio,
 }
 
-/// The normal appearance of one state of a check box or radio button, in a
-/// `width` by `height` box at the origin.
+/// The normal appearance of one state of a check box or radio button, in
+/// `place`, its mark in `colour`.
 ///
 /// A widget's appearance is mapped onto its `/Rect` by 12.5.5, so the box is
 /// the widget's own size at the origin — the convention
 /// [`crate::fill::text_appearance`] uses for a text field, and the one every
-/// producer writes for a widget. Both states draw the frame, so an unticked
-/// box still shows where it is; only the on state draws the mark.
+/// producer writes for a widget. Both states draw the box, so an unticked one
+/// still shows where it is; only the on state draws the mark. A box with
+/// neither a ground nor a border of its own is drawn in a black frame.
 ///
 /// Drawn with paths rather than a ZapfDingbats glyph, which is the other
 /// convention: a glyph needs a font in the form's `/DR` and a reader that can
 /// draw it, and a path needs neither.
 pub(crate) fn button(
     doc: &CosDocument,
-    width: f64,
-    height: f64,
+    place: &FieldBox,
     style: ButtonStyle,
+    colour: &[f64],
     on: bool,
 ) -> StreamData {
-    let (w, h) = (width.max(0.0), height.max(0.0));
-    let side = w.min(h);
-    let border = (side * 0.06).clamp(0.5, 1.5);
+    let is_round = style == ButtonStyle::Radio;
     let mut content = Vec::new();
-    op(&mut content, &[0.0], b"G");
-    op(&mut content, &[border], b"w");
-    match style {
-        ButtonStyle::Check => {
-            let whole = Rect {
-                x0: 0.0,
-                y0: 0.0,
-                x1: w,
-                y1: h,
-            };
-            let frame = inset(whole, border / 2.0);
-            op(
-                &mut content,
-                &[frame.x0, frame.y0, frame.x1 - frame.x0, frame.y1 - frame.y0],
-                b"re",
-            );
-            content.extend_from_slice(b"S\n");
-            if on {
+    let room = if place.is_plain() {
+        frame(&mut content, place.whole(), is_round)
+    } else {
+        place.draw(&mut content, is_round);
+        place.inside()
+    };
+    if on {
+        let (w, h) = (room.x1 - room.x0, room.y1 - room.y0);
+        let side = w.min(h);
+        // The frame is stroked in black before it.
+        let is_set = place.is_plain() && *colour == [0.0];
+        match style {
+            ButtonStyle::Check => {
                 // A tick: down to a foot a third of the way along, then up to
                 // the top right.
+                if !is_set {
+                    op(&mut content, colour, operator(colour, STROKING));
+                }
                 op(&mut content, &[(side * 0.12).max(0.5)], b"w");
                 content.extend_from_slice(b"1 J\n1 j\n");
-                op(&mut content, &[w * 0.22, h * 0.52], b"m");
-                op(&mut content, &[w * 0.42, h * 0.26], b"l");
-                op(&mut content, &[w * 0.78, h * 0.76], b"l");
+                let at = |x: f64, y: f64| [room.x0 + w * x, room.y0 + h * y];
+                op(&mut content, &at(0.22, 0.52), b"m");
+                op(&mut content, &at(0.42, 0.26), b"l");
+                op(&mut content, &at(0.78, 0.76), b"l");
                 content.extend_from_slice(b"S\n");
             }
-        }
-        ButtonStyle::Radio => {
-            let (cx, cy) = (w / 2.0, h / 2.0);
-            let r = (side / 2.0 - border / 2.0).max(0.0);
-            circle(&mut content, cx, cy, r);
-            content.extend_from_slice(b"S\n");
-            if on {
-                op(&mut content, &[0.0], b"g");
-                circle(&mut content, cx, cy, r * 0.5);
+            ButtonStyle::Radio => {
+                op(&mut content, colour, operator(colour, FILLING));
+                let (cx, cy) = ((room.x0 + room.x1) / 2.0, (room.y0 + room.y1) / 2.0);
+                circle(&mut content, cx, cy, side / 4.0);
                 content.extend_from_slice(b"f\n");
             }
         }
     }
 
+    let (w, h) = place.size();
     let mut dict = Dict::new();
     dict.insert(Name::TYPE, Object::Name(doc.intern(b"XObject")));
     dict.insert(doc.intern(b"Subtype"), Object::Name(doc.intern(b"Form")));
     dict.insert(
         doc.intern(b"BBox"),
-        Object::Array(vec![
-            Object::Int(0),
-            Object::Int(0),
-            Object::Real(w),
-            Object::Real(h),
-        ]),
+        Object::Array([0.0, 0.0, w, h].map(Object::Real).to_vec()),
     );
+    if place.matrix() != IDENTITY {
+        let matrix = place.matrix().map(Object::Real);
+        dict.insert(doc.intern(b"Matrix"), Object::Array(matrix.to_vec()));
+    }
     dict.insert(Name::RESOURCES, Object::Dict(Dict::new()));
     StreamData {
         dict,
         data: content,
     }
+}
+
+/// Draws the frame of a button's box that has no look of its own, and returns the room a
+/// mark has: the box, or the square round a round one's line.
+fn frame(content: &mut Vec<u8>, whole: Rect, is_round: bool) -> Rect {
+    let (w, h) = (whole.x1 - whole.x0, whole.y1 - whole.y0);
+    let side = w.min(h);
+    let border = (side * 0.06).clamp(0.5, 1.5);
+    op(content, &[0.0], b"G");
+    op(content, &[border], b"w");
+    if is_round {
+        let (cx, cy) = (w / 2.0, h / 2.0);
+        let r = (side / 2.0 - border / 2.0).max(0.0);
+        circle(content, cx, cy, r);
+        content.extend_from_slice(b"S\n");
+        return Rect {
+            x0: cx - r,
+            y0: cy - r,
+            x1: cx + r,
+            y1: cy + r,
+        };
+    }
+    boxed(content, inset(whole, border / 2.0));
+    content.extend_from_slice(b"S\n");
+    whole
 }
 
 /// A visible signature's normal appearance (12.7.4.5, 12.5.5), in a `width`

@@ -2,12 +2,16 @@
 //! (12.7).
 
 use super::{without, DocumentEditor};
-use crate::appearance::{self, ButtonStyle};
+use crate::appearance::{
+    self, operator, ButtonFace, ButtonStyle, FieldBorderStyle, FieldBox, FieldLook, Icon, FILLING,
+};
+use crate::build::{number, FormXObject};
 use crate::name::Name;
-use crate::object::{Dict, ObjRef, Object};
+use crate::object::{Dict, ObjRef, Object, PdfString};
 use crate::pages::Rect;
 use crate::resolve::Resolve;
 use crate::text_string::{decode_text_string, encode_text_string};
+use crate::write::{write_own_real, written_real, StreamData};
 use crate::{fill, form};
 
 /// Why a field could not be filled at all (12.7.4.3).
@@ -138,6 +142,20 @@ impl DocumentEditor {
     #[must_use]
     pub fn fields_within(&self, budget: &mut form::ScriptBudget) -> Vec<form::Field> {
         form::fields_in(self, budget)
+    }
+
+    /// How `widget`, one of a field's, looks as this editor has it:
+    /// [`FieldLook::of`].
+    #[must_use]
+    pub fn field_look(&self, widget: ObjRef) -> Option<FieldLook> {
+        FieldLook::of(self, widget)
+    }
+
+    /// What `widget`, a push button's, shows as this editor has it:
+    /// [`ButtonFace::of`].
+    #[must_use]
+    pub fn button_face(&self, widget: ObjRef) -> Option<ButtonFace> {
+        ButtonFace::of(self, widget)
     }
 
     /// Fills a text or choice field, rebuilding its appearance.
@@ -653,6 +671,26 @@ impl DocumentEditor {
     /// Rewrites a text field's appearance for a value already stored,
     /// returning the widgets it could not draw.
     fn regenerate_text(&mut self, field: &form::Field, value: &str) -> Vec<SkippedWidget> {
+        self.draw_widgets(field, |editor, _, place, layout| {
+            fill::text_appearance_in(editor, place, value, layout)
+        })
+    }
+
+    /// Rewrites a push button's appearance for the face its widgets state,
+    /// returning those it could not draw.
+    fn regenerate_face(&mut self, field: &form::Field) -> Vec<SkippedWidget> {
+        self.draw_widgets(field, |editor, widget, place, layout| {
+            appearance::push_button(editor, place, widget, layout)
+        })
+    }
+
+    /// Gives each widget of `field` the appearance `drawn` makes of it in its
+    /// box, returning those that have none to draw in.
+    fn draw_widgets(
+        &mut self,
+        field: &form::Field,
+        drawn: impl Fn(&DocumentEditor, &Dict, &FieldBox, &fill::TextLayout<'_>) -> StreamData,
+    ) -> Vec<SkippedWidget> {
         // Read through the overlay: a widget, a form or a `/DR` font this
         // editor has changed or added is drawn as it now is.
         let resources = form::default_resources_in(self);
@@ -674,22 +712,22 @@ impl DocumentEditor {
                 });
                 continue;
             };
+            let object = self.get(*widget);
+            let dict = object.as_ref().and_then(Object::as_dict);
+            let dict = dict.cloned().unwrap_or_default();
+            let place = FieldBox::of(self, &dict, rect);
             let da = fill::appearance_string_in(self, field, *widget);
-            let stream = fill::text_appearance_in(
-                &*self,
-                rect,
-                value,
-                &fill::TextLayout {
-                    da: &da,
-                    quadding,
-                    multiline,
-                    comb,
-                    resources: resources.as_ref(),
-                    // Ruling 10: a character the `/DA` font cannot draw is
-                    // reported against the field it was written into.
-                    field: Some(field.reference),
-                },
-            );
+            let layout = fill::TextLayout {
+                da: &da,
+                quadding,
+                multiline,
+                comb,
+                resources: resources.as_ref(),
+                // Ruling 10: a character the `/DA` font cannot draw is
+                // reported against the field it was written into.
+                field: Some(field.reference),
+            };
+            let stream = drawn(self, &dict, &place, &layout);
             let form_ref = self.allocate();
             self.put_stream(form_ref, stream);
             self.set_normal_appearance(*widget, Object::Ref(form_ref));
@@ -874,6 +912,19 @@ pub enum NewFieldKind {
         /// The export value of the button that starts selected, if any.
         selected: Option<String>,
     },
+    /// A push button (12.7.4.2.2), merged with its one widget. It has no value:
+    /// what pressing it does is its widget's `/A` to say (12.6.4), and it is
+    /// made without one.
+    PushButton {
+        /// The zero-based page the widget is drawn on.
+        page: u32,
+        /// Where on that page, in default user space.
+        rect: Rect,
+        /// What it shows. An icon is an XObject of this editor's or of the
+        /// document's: a form, such as [`DocumentEditor::add_form`] writes, or
+        /// an image, such as [`DocumentEditor::add_image`] does.
+        face: ButtonFace,
+    },
     /// A choice field (12.7.4.4), merged with its one widget: a combo box or
     /// a list box.
     Choice {
@@ -909,14 +960,17 @@ pub struct NewField {
     /// Pushbutton, Combo and Edit — are [`NewFieldKind`]'s to set and are
     /// refused here.
     pub flags: i64,
-    /// The `/DA` font size of a text or choice field; `0` auto-sizes
-    /// (12.7.4.3).
+    /// The `/DA` font size of a text or choice field, or of a push button's
+    /// caption; `0` auto-sizes (12.7.4.3).
     pub font_size: f64,
+    /// How each of its widgets looks. A check box or a radio button that is
+    /// given neither a background nor a border is drawn in a black frame.
+    pub look: FieldLook,
 }
 
 impl NewField {
-    /// A field of `kind` named `name`, with no flags of the caller's and an
-    /// auto-sized font.
+    /// A field of `kind` named `name`, with no flags of the caller's, an
+    /// auto-sized font and the look a field has that says nothing of one.
     #[must_use]
     pub fn new(name: impl Into<String>, kind: NewFieldKind) -> NewField {
         NewField {
@@ -924,7 +978,21 @@ impl NewField {
             kind,
             flags: 0,
             font_size: 0.0,
+            look: FieldLook::default(),
         }
+    }
+
+    /// Its `/DA` (12.7.3.3), in the form's default font.
+    fn default_appearance(&self) -> Object {
+        let font = String::from_utf8_lossy(DEFAULT_FONT);
+        let mut out = format!("/{font} {} Tf", number(self.font_size)).into_bytes();
+        for component in &self.look.text {
+            out.push(b' ');
+            write_own_real(&mut out, *component);
+        }
+        out.push(b' ');
+        out.extend_from_slice(operator(&self.look.text, FILLING));
+        Object::String(PdfString::literal(out))
     }
 }
 
@@ -965,6 +1033,14 @@ pub enum AddFieldError {
     FlagsContradictKind,
     /// A font size that is negative or not a number.
     FontSizeUnusable,
+    /// A colour that is not one, three or four numbers from zero to one.
+    ColourUnusable,
+    /// A border with a width that is negative or not a number, or with dashes
+    /// that are none, or negative, or all of no length (8.4.3.6).
+    BorderUnusable,
+    /// A push button's icon that is no form XObject with a box of some size,
+    /// and no image XObject.
+    IconUnusable(ObjRef),
     /// The document has no catalog to hang a form on.
     NoCatalog,
 }
@@ -988,6 +1064,18 @@ impl core::fmt::Display for AddFieldError {
                 f.write_str("the flags contradict the kind of field")
             }
             AddFieldError::FontSizeUnusable => f.write_str("the font size is not usable"),
+            AddFieldError::ColourUnusable => {
+                f.write_str("a colour is not one, three or four numbers from 0 to 1")
+            }
+            AddFieldError::BorderUnusable => {
+                f.write_str("the border's width or dash is not usable")
+            }
+            AddFieldError::IconUnusable(icon) => {
+                write!(
+                    f,
+                    "{icon} is no form and no image XObject to draw an icon by"
+                )
+            }
             AddFieldError::NoCatalog => f.write_str("the document has no catalog"),
         }
     }
@@ -1032,12 +1120,48 @@ fn usable_export(export: &str) -> Result<(), AddFieldError> {
     Ok(())
 }
 
+/// Whether all `look` says can be written, and read back as it was.
+fn usable_look(look: &FieldLook) -> Result<(), AddFieldError> {
+    let is_colour = |colour: &Vec<f64>| {
+        matches!(colour.len(), 1 | 3 | 4) && colour.iter().all(|v| (0.0..=1.0).contains(v))
+    };
+    let border = look.border.as_ref();
+    let edge = border.map(|border| &border.colour);
+    let colours = [Some(&look.text), look.background.as_ref(), edge];
+    if !colours.into_iter().flatten().all(is_colour) {
+        return Err(AddFieldError::ColourUnusable);
+    }
+    let Some(border) = border else {
+        return Ok(());
+    };
+    let is_length = |v: &f64| v.is_finite() && *v >= 0.0;
+    let is_drawn = match &border.style {
+        FieldBorderStyle::Dashed(dashes) => {
+            dashes.iter().all(is_length) && dashes.iter().any(|v| written_real(*v) > 0.0)
+        }
+        _ => true,
+    };
+    if is_drawn && is_length(&border.width) {
+        Ok(())
+    } else {
+        Err(AddFieldError::BorderUnusable)
+    }
+}
+
 /// One widget a new field places: its page, its rectangle and, for a button,
 /// the state it turns on.
 struct Placement<'a> {
     page: ObjRef,
     rect: Rect,
     export: Option<&'a str>,
+}
+
+/// What a new field is drawn with, once it is in the tree.
+enum Shown {
+    /// The text of its value.
+    Value(String),
+    /// A push button's face.
+    Face,
 }
 
 impl DocumentEditor {
@@ -1080,6 +1204,7 @@ impl DocumentEditor {
         if !spec.font_size.is_finite() || spec.font_size < 0.0 {
             return Err(AddFieldError::FontSizeUnusable);
         }
+        usable_look(&spec.look)?;
         let placements = self.placements(&spec.kind)?;
 
         let below = format!("{}.", spec.name);
@@ -1104,22 +1229,17 @@ impl DocumentEditor {
         let parent = self.field_ancestors(ancestors);
         let parent = parent.map_err(AddFieldError::AncestorIsTerminal)?;
         let field_ref = self.allocate();
-        let da = Object::String(crate::object::PdfString::literal(
-            format!(
-                "/{} {} Tf 0 g",
-                String::from_utf8_lossy(DEFAULT_FONT),
-                crate::build::number(spec.font_size)
-            )
-            .into_bytes(),
-        ));
+        let da = spec.default_appearance();
+        // A mark is black without one, and its size its box's.
+        let mark_da = (spec.look.text != FieldLook::default().text).then(|| da.clone());
         let version = self.text_version();
 
         let mut widgets: Vec<(ObjRef, ObjRef)> = Vec::new();
-        let mut text_value: Option<String> = None;
+        let mut shown: Option<Shown> = None;
         match &spec.kind {
             NewFieldKind::Text { value, max_len, .. } => {
                 let place = placements.first().ok_or(AddFieldError::RectUnusable)?;
-                let mut dict = self.widget_dict(place);
+                let mut dict = self.widget_dict(place, &spec.look);
                 self.field_entries(&mut dict, b"Tx", last, parent, spec.flags);
                 dict.insert(self.intern(b"DA"), da);
                 if let Some(max) = max_len {
@@ -1132,7 +1252,7 @@ impl DocumentEditor {
                 }
                 self.put(field_ref, Object::Dict(dict));
                 widgets.push((field_ref, place.page));
-                text_value = Some(value.clone().unwrap_or_default());
+                shown = Some(Shown::Value(value.clone().unwrap_or_default()));
             }
             NewFieldKind::Choice {
                 options,
@@ -1149,7 +1269,7 @@ impl DocumentEditor {
                 if *editable {
                     flags |= FF_EDIT;
                 }
-                let mut dict = self.widget_dict(place);
+                let mut dict = self.widget_dict(place, &spec.look);
                 self.field_entries(&mut dict, b"Ch", last, parent, flags);
                 dict.insert(self.intern(b"DA"), da);
                 let opt = options
@@ -1164,7 +1284,7 @@ impl DocumentEditor {
                 }
                 self.put(field_ref, Object::Dict(dict));
                 widgets.push((field_ref, place.page));
-                text_value = Some(value.clone().unwrap_or_default());
+                shown = Some(Shown::Value(value.clone().unwrap_or_default()));
             }
             NewFieldKind::Checkbox { checked, .. } => {
                 let place = placements.first().ok_or(AddFieldError::RectUnusable)?;
@@ -1174,13 +1294,15 @@ impl DocumentEditor {
                 } else {
                     self.intern(b"Off")
                 };
-                let mut dict = self.widget_dict(place);
+                let mut dict = self.widget_dict(place, &spec.look);
                 self.field_entries(&mut dict, b"Btn", last, parent, spec.flags);
+                if let Some(da) = mark_da {
+                    dict.insert(self.intern(b"DA"), da);
+                }
                 dict.insert(self.intern(b"V"), Object::Name(state));
                 dict.insert(self.intern(b"DV"), Object::Name(state));
                 dict.insert(self.intern(b"AS"), Object::Name(state));
-                let ap = self.button_states(place.rect, ButtonStyle::Check, export);
-                dict.insert(self.intern(b"AP"), Object::Dict(ap));
+                self.button_states(&mut dict, place, ButtonStyle::Check, &spec.look);
                 self.put(field_ref, Object::Dict(dict));
                 widgets.push((field_ref, place.page));
             }
@@ -1193,22 +1315,34 @@ impl DocumentEditor {
                 for place in &placements {
                     let widget = self.allocate();
                     let export = self.intern(place.export.unwrap_or("Off").as_bytes());
-                    let mut dict = self.widget_dict(place);
+                    let mut dict = self.widget_dict(place, &spec.look);
                     dict.insert(self.intern(b"Parent"), Object::Ref(field_ref));
                     let shown = if export == state { export } else { off };
                     dict.insert(self.intern(b"AS"), Object::Name(shown));
-                    let ap = self.button_states(place.rect, ButtonStyle::Radio, export);
-                    dict.insert(self.intern(b"AP"), Object::Dict(ap));
+                    self.button_states(&mut dict, place, ButtonStyle::Radio, &spec.look);
                     self.put(widget, Object::Dict(dict));
                     kids.push(Object::Ref(widget));
                     widgets.push((widget, place.page));
                 }
                 let mut dict = Dict::new();
                 self.field_entries(&mut dict, b"Btn", last, parent, spec.flags | FF_RADIO);
+                if let Some(da) = mark_da {
+                    dict.insert(self.intern(b"DA"), da);
+                }
                 dict.insert(self.intern(b"V"), Object::Name(state));
                 dict.insert(self.intern(b"DV"), Object::Name(state));
                 dict.insert(Name::KIDS, Object::Array(kids));
                 self.put(field_ref, Object::Dict(dict));
+            }
+            NewFieldKind::PushButton { face, .. } => {
+                let place = placements.first().ok_or(AddFieldError::RectUnusable)?;
+                let mut dict = self.widget_dict(place, &spec.look);
+                self.field_entries(&mut dict, b"Btn", last, parent, spec.flags | FF_PUSHBUTTON);
+                dict.insert(self.intern(b"DA"), da);
+                self.face_entries(&mut dict, face)?;
+                self.put(field_ref, Object::Dict(dict));
+                widgets.push((field_ref, place.page));
+                shown = Some(Shown::Face);
             }
         }
 
@@ -1216,16 +1350,16 @@ impl DocumentEditor {
         for (widget, page) in widgets {
             self.append_to_page_annots(page, widget);
         }
-        if let Some(value) = text_value {
+        if let Some(shown) = shown {
             // Drawn by the fill layer's own path, from the field as the tree
             // walk reads it back: what `fields()` says about the field is what
             // the appearance was laid out from.
-            if let Some(field) = self
-                .fields()
-                .into_iter()
-                .find(|field| field.reference == field_ref)
-            {
-                self.regenerate_text(&field, &value);
+            let mut fields = self.fields().into_iter();
+            if let Some(field) = fields.find(|field| field.reference == field_ref) {
+                match shown {
+                    Shown::Value(value) => self.regenerate_text(&field, &value),
+                    Shown::Face => self.regenerate_face(&field),
+                };
             }
         }
         Ok(field_ref)
@@ -1264,6 +1398,12 @@ impl DocumentEditor {
             } => {
                 usable_export(export)?;
                 Ok(vec![place(*page, *rect, Some(export.as_str()))?])
+            }
+            NewFieldKind::PushButton { page, rect, face } => {
+                if let Some(icon) = face.icon() {
+                    Icon::of(self, icon).ok_or(AddFieldError::IconUnusable(icon))?;
+                }
+                Ok(vec![place(*page, *rect, None)?])
             }
             NewFieldKind::Radio { buttons, selected } => {
                 if buttons.is_empty() {
@@ -1309,8 +1449,9 @@ impl DocumentEditor {
         }
     }
 
-    /// A widget annotation's own entries (12.5.2, 12.5.6.19).
-    fn widget_dict(&self, place: &Placement<'_>) -> Dict {
+    /// A widget annotation's own entries (12.5.2, 12.5.6.19), with those of
+    /// `look` where it has any.
+    fn widget_dict(&self, place: &Placement<'_>, look: &FieldLook) -> Dict {
         let mut dict = Dict::new();
         dict.insert(Name::TYPE, Object::Name(self.intern(b"Annot")));
         dict.insert(
@@ -1330,7 +1471,70 @@ impl DocumentEditor {
         // screen.
         dict.insert(self.intern(b"F"), Object::Int(4));
         dict.insert(self.intern(b"P"), Object::Ref(place.page));
+
+        let numbers = |of: &[f64]| Object::Array(of.iter().copied().map(Object::Real).collect());
+        let mut looks = Dict::new();
+        if let Some(border) = &look.border {
+            looks.insert(self.intern(b"BC"), numbers(&border.colour));
+            let (name, dashes) = match &border.style {
+                FieldBorderStyle::Solid => (b"S", None),
+                FieldBorderStyle::Dashed(dashes) => (b"D", Some(dashes)),
+                FieldBorderStyle::Beveled => (b"B", None),
+                FieldBorderStyle::Inset => (b"I", None),
+                FieldBorderStyle::Underline => (b"U", None),
+            };
+            let mut style = Dict::new();
+            style.insert(self.intern(b"W"), Object::Real(border.width));
+            style.insert(self.intern(b"S"), Object::Name(self.intern(name)));
+            if let Some(dashes) = dashes {
+                style.insert(self.intern(b"D"), numbers(dashes));
+            }
+            dict.insert(self.intern(b"BS"), Object::Dict(style));
+        }
+        if let Some(background) = &look.background {
+            looks.insert(self.intern(b"BG"), numbers(background));
+        }
+        if !looks.is_empty() {
+            dict.insert(self.intern(b"MK"), Object::Dict(looks));
+        }
         dict
+    }
+
+    /// Has `widget`, a push button's, show `face` (Table 189): its caption, its
+    /// icon and where the one is beside the other. An image is drawn by a form
+    /// of its own, as large as it has samples.
+    fn face_entries(&mut self, widget: &mut Dict, face: &ButtonFace) -> Result<(), AddFieldError> {
+        let key = self.intern(b"MK");
+        let mut looks = widget.get_dict(key).cloned().unwrap_or_default();
+        if let Some(caption) = face.caption() {
+            let caption = encode_text_string(caption, self.text_version());
+            looks.insert(self.intern(b"CA"), Object::String(caption));
+        }
+        if let Some(icon) = face.icon() {
+            let drawn = Icon::of(self, icon).and_then(|kind| match kind {
+                Icon::Form => Some(icon),
+                Icon::Image(width, height) => {
+                    let (w, h) = (number(width), number(height));
+                    let content = format!("q\n{w} 0 0 {h} 0 0 cm\n/Im0 Do\nQ\n");
+                    let mut images = Dict::new();
+                    images.insert(self.intern(b"Im0"), Object::Ref(icon));
+                    let mut resources = Dict::new();
+                    resources.insert(self.intern(b"XObject"), Object::Dict(images));
+                    let form = FormXObject {
+                        bbox: [0.0, 0.0, width, height],
+                        matrix: None,
+                        group: None,
+                        content: content.as_bytes(),
+                    };
+                    self.add_form(&form, resources)
+                }
+            });
+            let drawn = drawn.ok_or(AddFieldError::IconUnusable(icon))?;
+            looks.insert(self.intern(b"I"), Object::Ref(drawn));
+        }
+        looks.insert(self.intern(b"TP"), Object::Int(face.position()));
+        widget.insert(key, Object::Dict(looks));
+        Ok(())
     }
 
     /// A field dictionary's own entries (12.7.3.1 Table 226).
@@ -1358,22 +1562,28 @@ impl DocumentEditor {
         }
     }
 
-    /// A button widget's `/AP`: an `/N` dictionary with the on state under
-    /// `export` and `/Off` beside it (12.7.4.2.3).
-    fn button_states(&mut self, rect: Rect, style: ButtonStyle, export: Name) -> Dict {
-        let (w, h) = (rect.x1 - rect.x0, rect.y1 - rect.y0);
-        let on = self.allocate();
-        let stream = appearance::button(&self.doc, w, h, style, true);
-        self.put_stream(on, stream);
-        let off = self.allocate();
-        let stream = appearance::button(&self.doc, w, h, style, false);
-        self.put_stream(off, stream);
+    /// Gives `widget`, a check box's or a radio button's in `place`, its `/AP`:
+    /// an `/N` dictionary with the on state under its export value and `/Off`
+    /// beside it (12.7.4.2.3).
+    fn button_states(
+        &mut self,
+        widget: &mut Dict,
+        place: &Placement<'_>,
+        style: ButtonStyle,
+        look: &FieldLook,
+    ) {
+        let drawn = FieldBox::of(self, widget, place.rect);
         let mut states = Dict::new();
-        states.insert(export, Object::Ref(on));
-        states.insert(self.intern(b"Off"), Object::Ref(off));
+        let export = place.export.unwrap_or("Off");
+        for (state, is_on) in [(export, true), ("Off", false)] {
+            let form = self.allocate();
+            let stream = appearance::button(&self.doc, &drawn, style, &look.text, is_on);
+            self.put_stream(form, stream);
+            states.insert(self.intern(state.as_bytes()), Object::Ref(form));
+        }
         let mut ap = Dict::new();
         ap.insert(self.intern(b"N"), Object::Dict(states));
-        ap
+        widget.insert(self.intern(b"AP"), Object::Dict(ap));
     }
 
     /// The fields directly beneath `parent`, or the form's `/Fields` when

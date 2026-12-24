@@ -559,6 +559,12 @@ pub use tinker_pdf_content::{Black, Cull};
 /// [`AnnotationAppearance::kind`] says, [`annotate::set_appearance`] sets and
 /// [`Page::render_annotation_appearance`] draws.
 pub use tinker_pdf_cos::appearance::AppearanceKind;
+/// How a field's widget looks and what a push button shows (12.5.6.19): what
+/// [`NewField`] has a field made with, and what [`Document::field_look`] and
+/// [`Document::button_face`] read of one.
+pub use tinker_pdf_cos::appearance::{
+    ButtonFace, CaptionPlace, FieldBorder, FieldBorderStyle, FieldLook,
+};
 /// Faces for the text of the appearances an editor draws, for the characters no font
 /// of the document's and no standard one has: what [`DocumentEditor::set_stand_ins`]
 /// takes, what it is asked and what it answers with. [`Document::editor`]'s editors
@@ -4215,6 +4221,24 @@ impl Document {
     #[must_use]
     pub fn form_fields(&self) -> Vec<Field> {
         tinker_pdf_cos::fields(&self.inner)
+    }
+
+    /// How `widget`, one of a field's ([`Field::widgets`]), looks: its ground and its
+    /// border, and the colour of what is in it. `None` where it is no dictionary.
+    ///
+    /// An editor reads its own, [`DocumentEditor::field_look`].
+    #[must_use]
+    pub fn field_look(&self, widget: ObjRef) -> Option<FieldLook> {
+        FieldLook::of(&*self.inner, widget)
+    }
+
+    /// What `widget`, a push button's, shows: its caption and its icon. `None` where it is
+    /// no push button's.
+    ///
+    /// An editor reads its own, [`DocumentEditor::button_face`].
+    #[must_use]
+    pub fn button_face(&self, widget: ObjRef) -> Option<ButtonFace> {
+        ButtonFace::of(&*self.inner, widget)
     }
 
     /// Opens a public-key-encrypted document with the caller's key (7.6.5).

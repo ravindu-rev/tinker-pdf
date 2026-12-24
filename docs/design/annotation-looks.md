@@ -29,12 +29,14 @@ document (H-66).
   a `/Border`'s rounded corners (12.5.2, 12.5.4).
 - **A line's caption** (12.5.6.7) and a dimension's (12.5.6.9), and a free text's
   callout and its typewriter (12.5.6.6).
+- **The box of a form field's widget**, and a push button's face (12.5.6.19).
 
 ## Non-goals
 
 - **An appearance a file already has.** What a file draws from its own `/AP` is
   never replaced by a look.
-- **A look for `Widget` and for `TrapNet`** ([below](#what-has-no-look)).
+- **A look for `TrapNet`, or for a `Widget` apart from its field**
+  ([below](#what-has-no-look)).
 - **A medium.** A poster stands where a movie would play. Nothing here plays
   one, or reads a still out of one.
 
@@ -508,12 +510,52 @@ upper right quarter of the caret's box: its foot at half the box's height, nine
 tenths of the quarter high, or nine tenths of its width wide where that is less,
 and in the middle of its width.
 
+## A field's widget
+
+A widget (12.5.6.19) shows its field: its value, its state, what a button says.
+The [form filler](../features/forms.md) draws it when the field is made or its
+value is set, and draws it in the box this section has.
+
+**The box** is as large as `/Rect`, from the origin. `/MK`'s `/R` turns what is
+in it, by quarters and counter-clockwise: it is laid out in the box as it then
+stands, which an odd number of quarters has as wide as `/Rect` is high, and the
+form's `/Matrix` turns that. The ground is `/MK`'s `/BG` over all of the box, and
+the border its `/BC` at the width, the dash and in the style `/BS` or `/Border`
+gives, one unit and solid without either, just inside the edges, its
+[bands](#borders) in it. A radio button's are the largest circle in the box and a
+ring just inside that. Without the colour there is neither: `/BS` alone draws
+nothing. A colour is written as the `g`, `rg` or `k` that its one, three or four
+numbers are of. A field shows its value whatever its widget says of the look of it,
+so what is not as its table has it be is here as though it were not said, where any
+other look is then not drawn.
+
+**What is in it.** Text stands two units in from the edges, or twice as far as the
+border and its bands go where that is more, and is clipped there. A mark, a check
+box's tick or a radio button's dot, is anywhere inside the border, in the colour of
+the field's `/DA`; a check box or a radio button that has neither a ground nor a
+border has a black frame, so that one that is off still shows where it is.
+
+**A push button's face** is `/MK`'s `/CA`, set as the field's `/DA` says, and its
+`/I`, as `/TP` has the one beside the other. An icon is drawn as `/IF` fits it, as a
+[screen's](#posters) is, inside the border or, by `/FB`, in all of the box.
+
+- Below the icon and above it, the caption has a strip as high as its lines, 1.15 of
+  the size each, at the foot or the head of the room text has; to its right and its
+  left, a column as wide as its longest line there, and two units between the two.
+  The icon has the rest of its own room.
+- On the icon, or alone, the caption has all of the room text has, as an icon alone
+  has all of its own.
+- Its lines are where `/CA` breaks them, each in the middle and all of them in the
+  middle together by the height of their capitals; one longer than its room begins
+  where that does. In a font that writes columns, the columns are from the right.
+- A `/DA` that leaves the size open has it be the largest that fits, a line by itself
+  to its capitals, from one to twelve units, and beside an icon in no more than half
+  of the room.
+
 ## What has no look
 
-- **`Widget`** (12.5.6.19). A field's widget shows the field: its value, its
-  state, its button. 12.7 says how, and the [form filler](../features/forms.md)
-  draws it when the value is set. A picture made from the annotation alone would
-  say something about the field that the field does not.
+- **`Widget`** (12.5.6.19), from the annotation alone: it would say something
+  about the field that the field does not.
 - **`TrapNet`** (12.5.6.21). A trap network's appearance *is* its traps —
   14.11.6.2: a form "containing graphics objects for painting the required
   traps" — worked out from the colours that meet on the page and the inks they

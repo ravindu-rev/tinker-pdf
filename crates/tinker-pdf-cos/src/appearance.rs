@@ -103,7 +103,9 @@ mod caret;
 mod cloud;
 mod entries;
 mod extent;
+mod face;
 mod faces;
+mod field;
 mod free_text;
 mod icons;
 mod lettering;
@@ -129,6 +131,8 @@ mod widget;
 #[cfg(test)]
 pub(crate) mod tests;
 
+pub use face::{ButtonFace, CaptionPlace};
+pub use field::{FieldBorder, FieldBorderStyle, FieldLook};
 pub use own::{StandIn, StandInAsked, StandIns};
 pub use placed::{form_space, streams_of, AppearanceKind};
 pub use turned::{turned, Turned};
@@ -136,11 +140,14 @@ pub(crate) use widget::{button, signature, ButtonStyle};
 
 pub(crate) use art::{Art, Frame};
 pub(crate) use entries::{blend_of, rect_of};
+pub(crate) use face::{push_button, Icon};
+pub(crate) use field::{operator, FieldBox, FILLING};
 pub(crate) use placed::{
     box_and_matrix, corners, covering, fit, is_blank, matrix_of, normal_form, painted_by,
     stands_in, then, unsaid, Matrix, PaintedBy, IDENTITY,
 };
 pub(crate) use redrawn::{asked, is_described, is_own, look_of, Asked};
+pub(crate) use text::{CAPITAL, LEADING, RISE};
 
 use entries::{drawable, opacity_of, quads_of};
 use extent::Extent;
@@ -157,7 +164,8 @@ use paint::Point;
 /// caller sees.
 ///
 /// - `Widget` (12.5.6.19): a field's, which the form filler builds from its
-///   value (`fill.rs`), not from the annotation.
+///   value (`fill.rs`), in the box its `/MK` describes, not from the annotation
+///   alone.
 /// - `TrapNet` (12.5.6.21): its appearance is the traps themselves,
 ///   14.11.6.2's "graphics objects for painting the required traps", worked
 ///   out from the page and the inks it prints in, and printed over

@@ -205,16 +205,20 @@ pub(super) fn color_of(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Entry<[f64
         return Ok(None);
     };
     let n: Vec<f64> = n.iter().map(|v| v.clamp(0.0, 1.0)).collect();
-    match n.as_slice() {
-        [] => Ok(None),
-        [g] => Ok(Some([*g, *g, *g])),
-        [r, g, b] => Ok(Some([*r, *g, *b])),
-        [c, m, y, k] => Ok(Some([
-            (1.0 - c) * (1.0 - k),
-            (1.0 - m) * (1.0 - k),
-            (1.0 - y) * (1.0 - k),
-        ])),
-        _ => Err(Malformed),
+    if n.is_empty() {
+        return Ok(None);
+    }
+    rgb_of(&n).map(Some).ok_or(Malformed)
+}
+
+/// The colour that one number is as a grey, three as an RGB one or four as a CMYK
+/// one, as RGB: `None` for any other count of them.
+pub(super) fn rgb_of(components: &[f64]) -> Option<[f64; 3]> {
+    match *components {
+        [g] => Some([g; 3]),
+        [r, g, b] => Some([r, g, b]),
+        [c, m, y, k] => Some([c, m, y].map(|ink| (1.0 - ink) * (1.0 - k))),
+        _ => None,
     }
 }
 

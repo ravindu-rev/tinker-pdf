@@ -7,6 +7,7 @@ use crate::pages::Rect;
 use crate::resolve::Resolve;
 
 use super::entries::{border_width, corner_radii, dash_of, style_name, Malformed};
+use super::field::FieldBorderStyle;
 use super::paint::{arc, inset, inset_by, op, rounded, Point, ROOT_HALF};
 
 /// Table 166's `/S`, a dashed line being a solid one that has a dash.
@@ -48,6 +49,36 @@ impl Border {
         })
     }
 
+    /// No border.
+    pub(super) fn none() -> Self {
+        Self {
+            width: 0.0,
+            dash: None,
+            radii: (0.0, 0.0),
+            style: Style::Line,
+        }
+    }
+
+    /// As [`Border::of`], and a solid line one unit wide where what they say is
+    /// not what their tables have it be.
+    pub(super) fn or_a_line(doc: &dyn Resolve, annotation: &Dict) -> Self {
+        Self::of(doc, annotation).unwrap_or(Self {
+            width: 1.0,
+            ..Self::none()
+        })
+    }
+
+    /// Its style, as a field's widget is said to have one.
+    pub(super) fn field_style(&self) -> FieldBorderStyle {
+        match (self.style, &self.dash) {
+            (Style::Line, None) => FieldBorderStyle::Solid,
+            (Style::Line, Some(dash)) => FieldBorderStyle::Dashed(dash.clone()),
+            (Style::Beveled, _) => FieldBorderStyle::Beveled,
+            (Style::Inset, _) => FieldBorderStyle::Inset,
+            (Style::Underline, _) => FieldBorderStyle::Underline,
+        }
+    }
+
     /// The border `/BS` or `/Border` gives, and no line with neither.
     pub(super) fn stated(doc: &dyn Resolve, annotation: &Dict) -> Result<Self, Malformed> {
         let is_absent = |key: &[u8]| doc.resolve_key(annotation, doc.intern(key)).is_null();
@@ -79,7 +110,7 @@ impl Border {
 
     /// How far in from the box's edges the border goes: its width, and the band
     /// inside it that a beveled or an inset one has.
-    fn depth(&self) -> f64 {
+    pub(super) fn depth(&self) -> f64 {
         match self.style {
             Style::Beveled | Style::Inset => 2.0 * self.width,
             Style::Line | Style::Underline => self.width,

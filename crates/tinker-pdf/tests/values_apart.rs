@@ -197,6 +197,14 @@ fn readings(document: &Document) -> Readings {
     say("configurations", told(&document.layer_configurations()));
     say("layer tree", told(&document.layer_tree(None)));
     say("fields", told(&document.form_fields()));
+    for widget in document
+        .form_fields()
+        .iter()
+        .flat_map(|field| &field.widgets)
+    {
+        say("field look", told(&document.field_look(*widget)));
+        say("button face", told(&document.button_face(*widget)));
+    }
     say("needs looks", told(&needs_appearances(document.cos())));
     say("calculation order", told(&document.calculation_order()));
     say("scripts", told(&document.document_scripts()));
@@ -422,7 +430,7 @@ fn of_everything() -> Vec<u8> {
         (
             3,
             "<< /Type /Page /Parent 2 0 R /Contents 70 0 R /StructParents 0 /Tabs /S \
-             /Annots [31 0 R 32 0 R 34 0 R 35 0 R 36 0 R 37 0 R 38 0 R 49 0 R] \
+             /Annots [31 0 R 32 0 R 34 0 R 35 0 R 36 0 R 37 0 R 38 0 R 49 0 R 52 0 R] \
              /UserUnit 1.5 /B [45 0 R] /Thumb 97 0 R /Dur 4 \
              /Trans << /Type /Trans /S /Fly /D 2.5 /M /O /Di /None /SS 0.5 /B true >> \
              /VP [<< /Type /Viewport /BBox [0 0 150 150] /Name (Plan) \
@@ -502,7 +510,7 @@ fn of_everything() -> Vec<u8> {
         ),
         (
             30,
-            "<< /Fields [31 0 R 32 0 R 33 0 R 34 0 R 35 0 R 38 0 R 48 0 R] \
+            "<< /Fields [31 0 R 32 0 R 33 0 R 34 0 R 35 0 R 38 0 R 48 0 R 52 0 R] \
              /NeedAppearances true /DA (/F1 10 Tf 0 g) /Q 1 /SigFlags 3 /CO [35 0 R] \
              /DR << /Font << /F1 60 0 R /ZaDb 61 0 R >> /ProcSet [/PDF /Text] >> >>",
         ),
@@ -587,6 +595,13 @@ fn of_everything() -> Vec<u8> {
         ),
         (50, "<< /Type /OCG /Name (Shown) /Intent /View /Usage << /Print << /PrintState /ON >> >> >>"),
         (51, "<< /Type /OCG /Name (Hidden) /Intent [/View /Design] >>"),
+        (
+            52,
+            "<< /Type /Annot /Subtype /Widget /FT /Btn /Ff 65536 /T (send) /F 4 /P 3 0 R \
+             /Rect [150 60 250 90] /DA (/F1 8 Tf 0 0 1 rg) /BS << /W 1 /S /B >> \
+             /MK << /R 180 /BC [0 0.5 0] /BG [0.9] /CA (Send) /I 90 0 R /TP 5 \
+             /IF << /SW /B /S /A /A [0 1] /FB true >> >> >>",
+        ),
         (
             60,
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 65 /LastChar 67 \

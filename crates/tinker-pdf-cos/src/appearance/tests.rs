@@ -1297,7 +1297,7 @@ pub(super) fn form_doc_saying(entries: &str, fonts: &str, objects: &[&str]) -> C
     CosDocument::open(out).expect("the form fixture opens")
 }
 
-const HELVETICA: &str = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica \
+pub(super) const HELVETICA: &str = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica \
                          /Encoding /WinAnsiEncoding >>";
 
 pub(super) fn helvetica_form() -> CosDocument {

@@ -17,6 +17,7 @@ use tinker_pdf_shape::bidi::{reorder, BaseDirection, Paragraph};
 use tinker_pdf_shape::shape::{itemize, Run, ShapedRun, Shaper, VRT2};
 use tinker_pdf_shape::{ColumnMetrics, Orientation, Plans, ShapedGlyph, Tag};
 
+use crate::appearance::{FieldBox, CAPITAL, LEADING, RISE};
 use crate::build::{close_array, number};
 use crate::doc::CosDocument;
 use crate::font::{self, Font, FontKind, ProgramKey};
@@ -73,6 +74,33 @@ fn operators(da: &[u8]) -> (Vec<u8>, f64, Vec<u8>) {
         joined = b"0 g".to_vec();
     }
     (font, size, joined)
+}
+
+/// The colour `da`, a default appearance (12.7.3.3), sets its text in: the operands of its
+/// last `g`, `rg` or `k` (8.6.8), `None` where it sets none or one in another space.
+pub(crate) fn colour_of(da: &[u8]) -> Option<Vec<f64>> {
+    let mut colour = None;
+    let mut operators = Operators::new(da);
+    while let Next::Operator(operator) = operators.next() {
+        let count = match operator.name {
+            b"g" => 1,
+            b"rg" => 3,
+            b"k" => 4,
+            b"cs" | b"sc" | b"scn" => 0,
+            _ => continue,
+        };
+        let numbers = operators
+            .operands()
+            .iter()
+            .filter_map(|token| match token.kind {
+                TokenKind::Int(value) => Some(value as f64),
+                TokenKind::Real(value) => Some(value),
+                _ => None,
+            });
+        let numbers: Vec<f64> = numbers.map(|value| value.clamp(0.0, 1.0)).collect();
+        colour = (count > 0 && numbers.len() == count).then_some(numbers);
+    }
+    colour
 }
 
 /// `da`, a default appearance (12.7.3.3), with each default resource it names
@@ -946,6 +974,221 @@ fn write_code(out: &mut Vec<u8>, placed: &Placed) {
     );
 }
 
+/// The font a field's text is set in, the size and the colour (12.7.3.3), and what of the
+/// text it could not draw. An appearance is measured with it, then written, and then
+/// [`FieldText::finish`]ed.
+pub(crate) struct FieldText<'a> {
+    /// What the `/DA`, and the appearance's own content, call the font.
+    name: Vec<u8>,
+    font: Option<Font>,
+    /// The font as its glyphs are written, `None` where a character is written as a byte.
+    shapeable: Option<Shapeable>,
+    /// Zero where the `/DA` leaves it open, until the text is fitted.
+    size: f64,
+    colour: Vec<u8>,
+    resources: Option<&'a Dict>,
+    field: Option<ObjRef>,
+    refused: Option<WarningKind>,
+    unwritable: Vec<char>,
+}
+
+/// A line of a field's text, as it is set.
+pub(crate) struct FieldLine<'t> {
+    text: &'t str,
+    shaped: Option<ShapedLine>,
+    /// How long it is, in thousandths of its size.
+    advance: f64,
+}
+
+impl<'a> FieldText<'a> {
+    /// Text set as `layout` says, in the font of the form's `/DR` that its `/DA` names.
+    ///
+    /// The font is found **through the view**, so an editor that has just added one to
+    /// `/DR` — which is what [`crate::edit::DocumentEditor::add_field`] does for `/Helv`
+    /// when a form has none — draws with its metrics rather than with the half-an-em guess
+    /// a font that cannot be found gets; and so is everything the font reaches, its
+    /// descriptor, widths and program.
+    pub(crate) fn of<R: Resolve + ?Sized>(doc: &R, layout: &TextLayout<'a>) -> FieldText<'a> {
+        let (name, size, colour) = operators(layout.da);
+        let dict = layout
+            .resources
+            .and_then(|dr| doc.resolve_key(dr, doc.intern(b"Font")).as_dict().cloned())
+            .and_then(|fonts| {
+                let font = doc.resolve_key(&fonts, doc.intern(&name));
+                font.as_dict().cloned()
+            });
+        let font = dict.as_ref().map(|dict| font::read_in(doc, dict));
+        // Whether the text can be shaped and written as glyphs rather than as bytes. Bytes
+        // are right for the `/Helv` most forms name.
+        let shaping = dict
+            .as_ref()
+            .zip(font.as_ref())
+            .map_or(Shaping::No, |(dict, font)| Shapeable::of(doc, dict, font));
+        let (shapeable, refused) = match shaping {
+            Shaping::Yes(shapeable) => (Some(shapeable), None),
+            Shaping::No => (None, None),
+            Shaping::Refused(kind) => (None, Some(kind)),
+        };
+        FieldText {
+            name,
+            font,
+            shapeable,
+            size,
+            colour,
+            resources: layout.resources,
+            field: layout.field,
+            refused,
+            unwritable: Vec::new(),
+        }
+    }
+
+    /// The size it is set at, zero before it is fitted where the `/DA` leaves it open.
+    pub(crate) fn size(&self) -> f64 {
+        self.size
+    }
+
+    /// Whether its lines are columns, which run down, each at the left of the one before it
+    /// (9.7.4.3).
+    pub(crate) fn is_vertical(&self) -> bool {
+        self.shapeable.as_ref().is_some_and(Shapeable::vertical)
+    }
+
+    /// Has a font that writes columns write bytes along a line.
+    fn lie_down(&mut self) {
+        if self.is_vertical() {
+            self.shapeable = None;
+        }
+    }
+
+    /// `text` as one line, at the size it is drawn at, which a face shaped through its AAT
+    /// tables is tracked at by its `trak`, or at none, untracked.
+    ///
+    /// A line the shaped path declines — only ever a simple font's, needing a glyph no byte
+    /// reaches — is written as bytes.
+    fn line<'t>(&self, text: &'t str, size: Option<f64>) -> FieldLine<'t> {
+        let font = self.font.as_ref();
+        let shaped = self
+            .shapeable
+            .as_ref()
+            .zip(font)
+            .and_then(|(shapeable, font)| shapeable.line(font, text, size));
+        let advance = match &shaped {
+            Some(shaped) => shaped.advance,
+            None => width_of(font, text),
+        };
+        FieldLine {
+            text,
+            shaped,
+            advance,
+        }
+    }
+
+    /// Each of `texts` as a line, at the size of the `/DA` or, where that leaves it open, at
+    /// the one that fits: `fit` answers which, for how long the longest of them is at a
+    /// size of one.
+    ///
+    /// They are shaped before they are placed, because quadding and fitting measure the runs
+    /// that are about to be drawn: a joined Arabic word is narrower than its letters by
+    /// enough to see. To fit, they are shaped at no size, and fitted again to the lines
+    /// shaped at the size found, at most three times, so what is drawn is what was measured
+    /// at the size it is drawn at. Nothing but `trak` reads the size, so a face without one
+    /// fits once.
+    pub(crate) fn lines<'t>(
+        &mut self,
+        texts: &[&'t str],
+        fit: impl Fn(f64) -> f64,
+    ) -> Vec<FieldLine<'t>> {
+        let set = |text: &Self, size: Option<f64>| -> Vec<FieldLine<'t>> {
+            texts.iter().map(|line| text.line(line, size)).collect()
+        };
+        if self.size > 0.0 {
+            return set(self, Some(self.size));
+        }
+        let mut lines = set(self, None);
+        self.size = fit(longest(&lines));
+        for attempt in 0..3 {
+            lines = set(self, Some(self.size));
+            let again = fit(longest(&lines));
+            if again >= self.size || attempt == 2 {
+                break;
+            }
+            self.size = again;
+        }
+        lines
+    }
+
+    /// How long `line` is.
+    pub(crate) fn length(&self, line: &FieldLine<'_>) -> f64 {
+        line.advance / 1000.0 * self.size
+    }
+
+    /// Begins its text object, in its font and its colour.
+    pub(crate) fn begin(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(b"BT\n");
+        write_name(out, &self.name);
+        out.extend_from_slice(format!(" {:.2} Tf\n", self.size).as_bytes());
+        out.extend_from_slice(&self.colour);
+        out.push(b'\n');
+    }
+
+    /// Writes `line` from `(x, y)`: along its baseline there, or down a column whose middle
+    /// and head they are.
+    pub(crate) fn write(&mut self, out: &mut Vec<u8>, line: &FieldLine<'_>, x: f64, y: f64) {
+        let is_vertical = self.is_vertical();
+        let Some((shaped, font)) = line.shaped.as_ref().zip(self.font.as_ref()) else {
+            out.extend_from_slice(format!("1 0 0 1 {x:.2} {y:.2} Tm\n(").as_bytes());
+            escape(out, line.text, &mut self.unwritable);
+            out.extend_from_slice(b") Tj\n");
+            return;
+        };
+        for c in &shaped.unwritable {
+            if !self.unwritable.contains(c) {
+                self.unwritable.push(*c);
+            }
+        }
+        if is_vertical {
+            write_column(out, font, &shaped.glyphs, x, y, self.size);
+        } else {
+            write_shaped(out, font, shaped, x, y, self.size);
+        }
+    }
+
+    /// The form XObject of `content`, drawn in `place`, once all of its text is written:
+    /// what could not be is told of (ruling 10).
+    pub(crate) fn finish<R: Resolve + ?Sized>(
+        self,
+        doc: &R,
+        place: &FieldBox,
+        content: Vec<u8>,
+    ) -> StreamData {
+        let refused = self.refused.as_slice();
+        report(doc.document(), self.field, refused, &self.unwritable);
+        finish_appearance(doc, place, content, self.resources)
+    }
+}
+
+/// How long the longest of `lines` is at a size of one.
+fn longest(lines: &[FieldLine<'_>]) -> f64 {
+    let advances = lines.iter().map(|line| line.advance);
+    advances.fold(0.0f64, f64::max) / 1000.0
+}
+
+/// Clips what follows to `room`, so that a value too long for it is cut off there and is not
+/// drawn across the page.
+pub(crate) fn clip(out: &mut Vec<u8>, room: Rect) {
+    let (x, y) = (number(room.x0), number(room.y0));
+    let (w, h) = (room.x1 - room.x0, room.y1 - room.y0);
+    out.extend_from_slice(format!("{x} {y} {w:.2} {h:.2} re W n\n").as_bytes());
+}
+
+/// The size at which lines are set that nothing gives one: `most`, which their room has for
+/// them across, or less where the longest of them, `longest` at a size of one, would not fit
+/// `along` it; from one to twelve.
+pub(crate) fn fitted(most: f64, along: f64, longest: f64) -> f64 {
+    let by_length = if longest > 0.0 { along / longest } else { most };
+    most.min(by_length).clamp(1.0, 12.0)
+}
+
 /// How a text field lays its value out.
 ///
 /// A struct rather than five more parameters: the call had grown to eight,
@@ -983,298 +1226,141 @@ pub fn text_appearance(
     value: &str,
     layout: &TextLayout<'_>,
 ) -> StreamData {
-    text_appearance_in(doc, rect, value, layout)
+    text_appearance_in(doc, &FieldBox::plain(rect), value, layout)
 }
 
-/// [`text_appearance`] through a view.
-///
-/// The `/DA` font is found **through the view**, so an editor that has just
-/// added a font to `/DR` — which is what
-/// [`crate::edit::DocumentEditor::add_field`] does for `/Helv` when a form
-/// has none — draws with its metrics rather than with the half-an-em guess a
-/// font that cannot be found gets; and so is everything the font reaches, its
-/// descriptor, widths and program.
+/// [`text_appearance`] through a view, in the box of a widget: its ground and its border
+/// are drawn first, and the text inside them.
 pub(crate) fn text_appearance_in<R: Resolve + ?Sized>(
     doc: &R,
-    rect: Rect,
+    place: &FieldBox,
     value: &str,
     layout: &TextLayout<'_>,
 ) -> StreamData {
     let TextLayout {
-        da,
         quadding,
         multiline,
-        comb,
-        resources,
-        field,
+        ..
     } = *layout;
-    let (font_name, mut size, colour) = operators(da);
-    let (w, h) = (rect.x1 - rect.x0, rect.y1 - rect.y0);
+    let comb = layout.comb.filter(|cells| *cells > 0);
+    let mut text = FieldText::of(doc, layout);
+    if comb.is_some() {
+        // A vertical comb would need its cells down the box rather than across it, and
+        // 12.7.4.3 describes cells across; so it is written as bytes under a vertical font.
+        text.lie_down();
+    }
+    let is_vertical = text.is_vertical();
+    let room = place.room();
+    let (wide, high) = (room.x1 - room.x0, room.y1 - room.y0);
 
-    let font_dict = resources
-        .and_then(|dr| doc.resolve_key(dr, doc.intern(b"Font")).as_dict().cloned())
-        .and_then(|fonts| {
-            let font = doc.resolve_key(&fonts, doc.intern(&font_name));
-            font.as_dict().cloned()
-        });
-    let font = font_dict.as_ref().map(|dict| font::read_in(doc, dict));
-    // Milestone 8: whether this field's value can be shaped and written as
-    // glyphs rather than as bytes. `None` keeps every line on the single-byte
-    // path this module has always had, which is still right for the `/Helv`
-    // most forms name.
-    let mut refusals: Vec<WarningKind> = Vec::new();
-    let shapeable = match font_dict
-        .as_ref()
-        .zip(font.as_ref())
-        .map_or(Shaping::No, |(dict, font)| Shapeable::of(doc, dict, font))
-    {
-        Shaping::Yes(shapeable) => Some(shapeable),
-        Shaping::No => None,
-        Shaping::Refused(kind) => {
-            refusals.push(kind);
-            None
-        }
-    };
-    // A vertical comb would need its cells down the box rather than across
-    // it, and 12.7.4.3 describes cells across; so a comb field keeps the
-    // single-byte path under a vertical font, as it did before columns.
-    let shapeable = shapeable.filter(|s| !(s.vertical() && comb.is_some_and(|n| n > 0)));
-    let column = shapeable.as_ref().is_some_and(Shapeable::vertical);
-
-    // 12.7.3.3: two units of padding on each side is the convention, and
-    // matching it is what keeps a regenerated appearance from jumping.
-    const PAD: f64 = 2.0;
-    let inner_w = (w - PAD * 2.0).max(0.0);
-    let inner_h = (h - PAD * 2.0).max(0.0);
-
-    let lines: Vec<&str> = if multiline {
+    let texts: Vec<&str> = if multiline {
         value.split('\n').collect()
     } else {
         // A single-line field shows one line whatever the value contains.
         vec![value.lines().next().unwrap_or(value)]
     };
-
-    // Shaped before quadding and auto-sizing, because both measure the runs
-    // that are about to be drawn. Measuring one way and drawing another is
-    // the two-paths-disagree failure `metrics.rs` warns about, and a joined
-    // Arabic word is narrower than its letters by enough to see.
-    //
-    // Each line is shaped at the size it is drawn at, which a face shaped
-    // through its AAT tables is tracked at by its `trak`: the `/DA`'s size,
-    // or, auto-sized, the size the lines fit at — found from the lines shaped
-    // at no size, and fitted again to the lines shaped at it, at most three
-    // times, so what is drawn is what was measured at the size it is drawn
-    // at. Nothing but `trak` reads the size, so a face without one fits once.
-    //
-    // A line the shaped path declines — only ever a simple font's, needing a
-    // glyph no byte reaches — is `None` here and keeps the single-byte path.
-    let shape_at = |size: Option<f64>| -> Vec<Option<ShapedLine>> {
-        lines
-            .iter()
-            .map(|line| {
-                shapeable
-                    .as_ref()
-                    .zip(font.as_ref())
-                    .and_then(|(shapeable, font)| shapeable.line(font, line, size))
-            })
-            .collect()
-    };
-    let widths_of = |shaped: &[Option<ShapedLine>]| -> Vec<f64> {
-        lines
-            .iter()
-            .zip(shaped.iter())
-            .map(|(line, shaped)| match shaped {
-                Some(shaped) => shaped.advance,
-                None => width_of(font.as_ref(), line),
-            })
-            .collect()
-    };
-    // Auto-size. The height budget is what makes it legible; the width
-    // budget is what keeps it inside the box.
-    let fit = |widths: &[f64]| -> f64 {
-        let widest = widths.iter().copied().fold(0.0f64, f64::max) / 1000.0;
-        if column {
-            // A column's length is its advance and its breadth is an em, so
-            // the two budgets swap axes: the longest column must fit the
-            // height, and the columns side by side the width.
-            let by_length = if widest > 0.0 {
-                inner_h / widest
-            } else {
-                inner_h
-            };
-            let by_breadth = inner_w / (lines.len() as f64).max(1.0) / 1.15;
-            by_length.min(by_breadth).clamp(1.0, 12.0)
+    let lines = text.lines(&texts, |longest| {
+        // A column's length is its advance and its breadth is an em, so the two swap axes:
+        // the longest column must fit the height, and the columns side by side the width.
+        let (along, across) = if is_vertical {
+            (high, wide)
         } else {
-            let by_height = if multiline {
-                inner_h / (lines.len() as f64).max(1.0) / 1.15
-            } else {
-                inner_h * 0.72
-            };
-            let by_width = if widest > 0.0 {
-                inner_w / widest
-            } else {
-                by_height
-            };
-            by_height.min(by_width).clamp(1.0, 12.0)
-        }
-    };
-    let auto = size <= 0.0;
-    let mut shaped = shape_at((!auto).then_some(size));
-    let mut widths = widths_of(&shaped);
-    if auto {
-        size = fit(&widths);
-        for attempt in 0..3 {
-            shaped = shape_at(Some(size));
-            widths = widths_of(&shaped);
-            let refit = fit(&widths);
-            if refit >= size || attempt == 2 {
-                break;
-            }
-            size = refit;
-        }
-    }
-    let mut unwritable: Vec<char> = Vec::new();
-    for line in shaped.iter().flatten() {
-        for c in &line.unwritable {
-            if !unwritable.contains(c) {
-                unwritable.push(*c);
-            }
-        }
-    }
+            (wide, high)
+        };
+        let most = if multiline || is_vertical {
+            across / (texts.len() as f64).max(1.0) / LEADING
+        } else {
+            across * CAPITAL
+        };
+        fitted(most, along, longest)
+    });
+    let size = text.size();
+    let leading = size * LEADING;
 
-    let leading = size * 1.15;
     let mut content = Vec::new();
+    place.draw(&mut content, false);
     // 12.7.4.3: the marked-content pair is how a viewer recognises a
     // regenerated field appearance as its own rather than as page content.
     content.extend_from_slice(b"/Tx BMC\nq\n");
-    // Clipped to the box, so an over-long value is cut off rather than
-    // spilling across the page.
-    content.extend_from_slice(format!("{PAD} {PAD} {inner_w:.2} {inner_h:.2} re W n\n").as_bytes());
-    content.extend_from_slice(b"BT\n");
-    write_name(&mut content, &font_name);
-    content.extend_from_slice(format!(" {size:.2} Tf\n").as_bytes());
-    content.extend_from_slice(&colour);
-    content.push(b'\n');
+    clip(&mut content, room);
+    text.begin(&mut content);
 
-    // 12.7.4.3: a comb field divides its width into /MaxLen equal cells and
-    // centres one character in each. Laid out as ordinary text it drifts out
-    // of the printed boxes it exists to sit inside, character by character,
-    // which is the whole reason the flag is there.
-    if let Some(cells) = comb.filter(|n| *n > 0) {
-        let cell = inner_w / cells as f64;
-        let line = lines.first().copied().unwrap_or("");
-        for (index, ch) in line.chars().take(cells as usize).enumerate() {
-            let mut text = String::new();
-            text.push(ch);
-            // Each cell is shaped on its own, and that is the right answer
-            // rather than a shortcut: a comb field draws one character per
-            // printed box, so a joining script's letters are in the isolated
-            // form in one whatever their neighbours are.
-            let cell_shaped = shapeable
-                .as_ref()
-                .zip(font.as_ref())
-                .and_then(|(shapeable, font)| shapeable.line(font, &text, Some(size)));
-            let width = cell_shaped
-                .as_ref()
-                .map_or_else(|| width_of(font.as_ref(), &text), |line| line.advance)
-                / 1000.0
-                * size;
-            // Centred in its cell, which is what makes the column line up
-            // whatever the character is.
-            let x = PAD + cell * index as f64 + (cell - width) / 2.0;
-            let y = (h - size * 0.72) / 2.0;
-
-            match (&cell_shaped, font.as_ref()) {
-                (Some(cell_shaped), Some(font)) => {
-                    for c in &cell_shaped.unwritable {
-                        if !unwritable.contains(c) {
-                            unwritable.push(*c);
-                        }
-                    }
-                    write_shaped(&mut content, font, cell_shaped, x, y, size);
-                }
-                _ => {
-                    content.extend_from_slice(format!("1 0 0 1 {x:.2} {y:.2} Tm\n").as_bytes());
-                    content.push(b'(');
-                    escape(&mut content, &text, &mut unwritable);
-                    content.extend_from_slice(b") Tj\n");
-                }
-            }
+    if let Some(cells) = comb {
+        // 12.7.4.3: a comb field divides its width into /MaxLen equal cells and centres one
+        // character in each. Laid out as ordinary text it drifts out of the printed boxes it
+        // exists to sit inside, character by character, which is the whole reason the flag
+        // is there.
+        let cell = wide / cells as f64;
+        let line = texts.first().copied().unwrap_or("");
+        let y = middle_baseline(room, size);
+        for (index, c) in line.chars().take(cells as usize).enumerate() {
+            // Each cell is shaped on its own, and that is the right answer rather than a
+            // shortcut: a comb field draws one character per printed box, so a joining
+            // script's letters are in the isolated form in one whatever their neighbours
+            // are.
+            let c = c.to_string();
+            let line = text.line(&c, Some(size));
+            // Centred in its cell, which is what makes the column line up whatever the
+            // character is.
+            let x = room.x0 + cell * index as f64 + (cell - text.length(&line)) / 2.0;
+            text.write(&mut content, &line, x, y);
         }
-
-        content.extend_from_slice(b"ET\nQ\nEMC\n");
-        report(doc.document(), field, &refusals, &unwritable);
-        return finish_appearance(doc, content, w, h, resources);
-    }
-
-    if column {
-        for (index, line) in shaped.iter().enumerate() {
-            let (Some(line), Some(font)) = (line, font.as_ref()) else {
-                continue;
-            };
-            let length = line.advance / 1000.0 * size;
-            // Columns run right to left, the first at the right, which is
-            // how vertical text is set; a single line is centred across the
-            // box. A glyph is drawn displaced by minus its position vector
-            // (9.7.4.3), whose horizontal half is half its width, so a pen on
-            // the column's centre line centres every glyph on it.
+    } else if is_vertical {
+        for (index, line) in lines.iter().enumerate() {
+            let length = text.length(line);
+            // Columns run right to left, the first at the right, which is how vertical text
+            // is set; a single line is centred across the box. A glyph is drawn displaced by
+            // minus its position vector (9.7.4.3), whose horizontal half is half its width,
+            // so a pen on the column's centre line centres every glyph on it.
             let x = if multiline {
-                PAD + inner_w - (index as f64 + 0.5) * leading
+                room.x1 - (index as f64 + 0.5) * leading
             } else {
-                w / 2.0
+                (room.x0 + room.x1) / 2.0
             };
-            // /Q, read down the column: 0 starts at the top, 1 centres the
-            // column in the box, 2 ends it at the bottom.
+            // /Q, read down the column: 0 starts at the top, 1 centres the column in the
+            // box, 2 ends it at the bottom.
             let top = match quadding {
-                1 => (h + length) / 2.0,
-                2 => PAD + length,
-                _ => h - PAD,
-            }
-            .min(h - PAD);
-            write_column(&mut content, font, &line.glyphs, x, top, size);
+                1 => (room.y0 + room.y1 + length) / 2.0,
+                2 => room.y0 + length,
+                _ => room.y1,
+            };
+            text.write(&mut content, line, x, top.min(room.y1));
         }
-        content.extend_from_slice(b"ET\nQ\nEMC\n");
-        report(doc.document(), field, &refusals, &unwritable);
-        return finish_appearance(doc, content, w, h, resources);
-    }
-
-    for (index, line) in lines.iter().enumerate() {
-        let line_width = widths.get(index).copied().unwrap_or(0.0) / 1000.0 * size;
-        // 12.7.4.3: /Q is 0 left, 1 centred, 2 right.
-        let x = match quadding {
-            1 => PAD + (inner_w - line_width) / 2.0,
-            2 => PAD + inner_w - line_width,
-            _ => PAD,
-        }
-        .max(PAD);
-
-        let y = if multiline {
-            // Multiline runs from the top down.
-            rect_top_baseline(inner_h, size) - index as f64 * leading + PAD
-        } else {
-            // A single line is centred vertically, which is what a viewer
-            // does and what makes a regenerated field sit where it did.
-            (h - size * 0.72) / 2.0
-        };
-
-        match shaped
-            .get(index)
-            .and_then(Option::as_ref)
-            .zip(font.as_ref())
-        {
-            Some((shaped, font)) => write_shaped(&mut content, font, shaped, x, y, size),
-            None => {
-                content.extend_from_slice(format!("1 0 0 1 {x:.2} {y:.2} Tm\n").as_bytes());
-                content.push(b'(');
-                escape(&mut content, line, &mut unwritable);
-                content.extend_from_slice(b") Tj\n");
-            }
+    } else {
+        for (index, line) in lines.iter().enumerate() {
+            let x = quadded(quadding, room, text.length(line));
+            let y = if multiline {
+                // Multiline runs from the top down.
+                let first = (high - size * RISE).max(0.0);
+                first - index as f64 * leading + room.y0
+            } else {
+                // A single line is centred vertically, which is what a viewer does and what
+                // makes a regenerated field sit where it did.
+                middle_baseline(room, size)
+            };
+            text.write(&mut content, line, x, y);
         }
     }
 
     content.extend_from_slice(b"ET\nQ\nEMC\n");
-    report(doc.document(), field, &refusals, &unwritable);
-    finish_appearance(doc, content, w, h, resources)
+    text.finish(doc, place, content)
+}
+
+/// Where along `room` a line `length` long starts by `/Q` (12.7.4.3): 0 is left, 1 centred,
+/// 2 right. One longer than the room is starts where that does.
+pub(crate) fn quadded(quadding: i64, room: Rect, length: f64) -> f64 {
+    let wide = room.x1 - room.x0;
+    match quadding {
+        1 => room.x0 + (wide - length) / 2.0,
+        2 => room.x0 + wide - length,
+        _ => room.x0,
+    }
+    .max(room.x0)
+}
+
+/// The baseline of a line by itself in the middle of `room`, by its capitals.
+fn middle_baseline(room: Rect, size: f64) -> f64 {
+    (room.y0 + room.y1 - size * CAPITAL) / 2.0
 }
 
 /// What this appearance could not do, against the field it could not do it to
@@ -1351,37 +1437,25 @@ fn used_of<R: Resolve + ?Sized>(doc: &R, defaults: &Dict, content: &[u8]) -> Dic
     resources
 }
 
-/// Wraps a field's operators in the form XObject that carries them, with what they use
-/// of `resources`, the form's `/DR`.
+/// Wraps a field's operators in the form XObject that carries them, in the box of its
+/// widget, with what they use of `resources`, the form's `/DR`.
 fn finish_appearance<R: Resolve + ?Sized>(
     doc: &R,
+    place: &FieldBox,
     content: Vec<u8>,
-    w: f64,
-    h: f64,
     resources: Option<&Dict>,
 ) -> StreamData {
+    let (w, h) = place.size();
     let mut dict = Dict::new();
     dict.insert(Name::TYPE, Object::Name(doc.intern(b"XObject")));
     dict.insert(doc.intern(b"Subtype"), Object::Name(doc.intern(b"Form")));
     dict.insert(
         doc.intern(b"BBox"),
-        Object::Array(vec![
-            Object::Int(0),
-            Object::Int(0),
-            Object::Real(w),
-            Object::Real(h),
-        ]),
+        Object::Array([0.0, 0.0, w, h].map(Object::Real).to_vec()),
     );
     dict.insert(
         doc.intern(b"Matrix"),
-        Object::Array(vec![
-            Object::Int(1),
-            Object::Int(0),
-            Object::Int(0),
-            Object::Int(1),
-            Object::Int(0),
-            Object::Int(0),
-        ]),
+        Object::Array(place.matrix().map(Object::Real).to_vec()),
     );
     if let Some(dr) = resources {
         let used = used_of(doc, dr, &content);
@@ -1392,11 +1466,6 @@ fn finish_appearance<R: Resolve + ?Sized>(
         dict,
         data: content,
     }
-}
-
-/// Where the first baseline of a multiline field sits.
-fn rect_top_baseline(inner_h: f64, size: f64) -> f64 {
-    (inner_h - size * 0.85).max(0.0)
 }
 
 /// The rectangle of a widget annotation.
@@ -1801,6 +1870,65 @@ trailer\n<< /Size 21 /Root 1 0 R >>\n%%EOF\n";
             },
         ));
         assert!(content.contains(" re W n"), "a clip is set: {content}");
+    }
+
+    /// The colour of a default appearance is its last, in as many numbers as it has.
+    #[test]
+    fn a_default_appearance_has_a_colour() {
+        for (da, colour) in [
+            (&b"/Helv 0 Tf 0 g"[..], Some(vec![0.0])),
+            (b"0.25 0.5 1 rg /F 9 Tf", Some(vec![0.25, 0.5, 1.0])),
+            (b"1 g /F 9 Tf 0 1 1 .5 k", Some(vec![0.0, 1.0, 1.0, 0.5])),
+            (b"/F 9 Tf 2 g", Some(vec![1.0])),
+            (b"/F 9 Tf", None),
+            (b"1 g /Cs1 cs 0.5 scn", None),
+            (b"0.5 0.5 rg", None),
+            (b"", None),
+        ] {
+            assert_eq!(colour_of(da), colour, "{}", String::from_utf8_lossy(da));
+        }
+    }
+
+    /// A widget's ground and border are drawn before the section a viewer replaces the text
+    /// in (12.7.3.3), and the text stands inside them as `/R` has it turned.
+    #[test]
+    fn a_value_is_set_in_the_box_of_its_widget() {
+        let doc = doc();
+        let layout = TextLayout {
+            da: b"/Helv 10 Tf 0 g",
+            quadding: 0,
+            multiline: false,
+            comb: None,
+            resources: None,
+            field: None,
+        };
+        let drawn = |looks: &str| {
+            let widget = crate::appearance::tests::parsed(&doc, &format!("<< {looks} >>"));
+            let place = FieldBox::of(&doc, &widget, rect());
+            text_appearance_in(&doc, &place, "Ada", &layout)
+        };
+        let plain = text_appearance(&doc, rect(), "Ada", &layout);
+        assert_eq!(drawn("").data, plain.data);
+        assert_eq!(drawn("").dict, plain.dict);
+
+        // A line of one unit leaves the text where it is without.
+        let bordered = drawn("/MK << /BG [1 1 0] /BC [1 0 0] >>");
+        let ground = "q\n1 1 0 rg\n0 0 100 20 re\nf\n1 0 0 RG\n1 w\n0.5 0.5 99 19 re\nS\nQ\n";
+        assert_eq!(text_of(&bordered), ground.to_owned() + &text_of(&plain));
+        let deep = text_of(&drawn("/MK << /BC [0] >> /BS << /W 2 /S /B >>"));
+        assert!(deep.contains("/Tx BMC\nq\n8 8 84.00 4.00 re W n\n"));
+        assert!(deep.contains("1 0 0 1 8.00 6.40 Tm"));
+
+        let turned = drawn("/MK << /R 90 >>");
+        let numbers = |key: &[u8]| {
+            let numbers = turned.dict.get_array(doc.intern(key)).expect("numbers");
+            let numbers = numbers.iter().filter_map(Object::as_number);
+            numbers.collect::<Vec<f64>>()
+        };
+        assert_eq!(numbers(b"BBox"), [0.0, 0.0, 20.0, 100.0]);
+        assert_eq!(numbers(b"Matrix"), [0.0, 1.0, -1.0, 0.0, 100.0, 0.0]);
+        assert!(text_of(&turned).contains("2 2 16.00 96.00 re W n\n"));
+        assert!(text_of(&turned).contains("1 0 0 1 2.00 46.40 Tm"));
     }
 
     #[test]
