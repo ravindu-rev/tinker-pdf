@@ -221,6 +221,39 @@ edited is in it, saved in either way and opened again
   trailer, where its objects are and how far its streams go. What the data of a stream
   decodes to and what the objects mean are for the validators to say.
 
+**A structure tree checked and repaired.** `structure::check(&document)` holds the shape
+of a document's structure tree to what 14.7 and 14.8 ask of one, and
+`structure::repair(&mut editor)` mends what it finds. Each `StructureFault` names the
+element that it is of, by its object and its type, and what is wrong with it, a
+`StructureFaultKind`:
+
+| What is wrong | What it is made |
+| --- | --- |
+| `Parent`: its `/P` is not the element that has it among its kids | it says that one |
+| `Cycle`: it has among its kids one that it is in itself, or itself | it has it no longer |
+| `Repeated`: it has among its kids one that has another place in the tree | the kid stays with the element that its `/P` names, where that has it, and otherwise where it is first |
+| `Missing`: it has among its kids an object that is not there | it has it no longer |
+| `RowSpan`, `ColumnSpan`: a cell goes past the last row of its table, past its last column, or over a cell that comes down from a row above | it ends before that |
+| `ShortRow`: the cells of a row leave columns of its table empty | it gets a `TD` with nothing in it for each |
+| `Attribute`: what it, or a class of the class map, says for a `/RowSpan`, `/ColSpan`, `/Headers`, `/Scope`, `/Summary` or `/Short` of a table is no value of it | the one it can only mean, `/Row` for `/row` and 2 for 2.0, or none |
+| `Header`: it names a header cell that the document does not have | it names it no longer |
+
+A table is as many columns wide as most of its rows are, the greater number where two
+are as many, and wider where one of its rows has more cells than that. A cell is in the
+first column that none before it in its row has and none that comes down from above, and
+the rows of the parts of a table, its head, its body and its foot, are those of one
+table. A table that has something else in it than these and captions is not judged by
+its rows and columns, since nothing says what that is to them.
+
+An attribute is mended where it is stated: in the element's `/A`, an attribute object
+that others share being copied into it, or in the class map. Nothing but what changes is
+written, so a tree with nothing wrong is saved byte for byte as it would have been
+(`structure_repairs_hold_to_known_defects`), and one that was mended has nothing wrong
+with it, and every element it had once
+(`a_mended_tree_has_nothing_wrong_with_it`). Where a tree has more elements or is deeper
+than `Document::structure` reads, `StructureCheck::is_whole` is false, and its tables and
+the headers of its cells are left.
+
 **Rolled back to a revision.** `Document::roll_back(n)` is an editor over the
 document as revision n left it ([opening](opening.md) says what a revision is),
 with every later save undone. What those saves appended is left out, which is
@@ -4128,6 +4161,7 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
 
 | What | How it shows | Why | See |
 | --- | --- | --- | --- |
+| Mending a `/ParentTree` that does not have what the structure tree has | `StructureWarning::ParentTreeDisagreement` says so, and `structure::repair` leaves it as it is | which of the two is right is told by the content of the page, which a repair of the tree does not read. **Not permanent**: [ROADMAP](../ROADMAP.md) SD-08 | 14.7.4.4 |
 | Repairing an encrypted document that no password has opened, or one whose source cannot supply all of it | `RepairError::Locked`, `SourceUnavailable` | what its object streams have is found by reading them, and a repair that left them out would lose it | [opening](opening.md) |
 | Redacting a run whose `Tf` named a font the resources in scope do not have | left whole, `UnknownFont` (`a_run_whose_font_is_not_in_scope_is_left_uncut_and_reported`) | no metrics at all, so no glyph can be placed. Permanent | — |
 | Redacting a run whose text rendering matrix is not finite | left whole, `UnmeasurableFrame` (`a_non_finite_text_matrix_is_left_uncut_and_reported`) | a position that is not a number cannot be compared with a rectangle. Permanent. The whole showing operand is left, never half of it | — |
@@ -4198,7 +4232,10 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
   open finds and each that only reading its objects does, repaired before it is edited:
   every edit is in what is saved, in a rewrite and in an update, and what is saved is
   read as it is written. The mode that refuses a repair names each damage, in hand and
-  streamed, and refuses no sound document, committed fixtures among them.
+  streamed, and refuses no sound document, committed fixtures among them. A structure
+  tree with each thing that can be wrong with one is told of it by name and mended to the
+  tree the test states, object for object, and arbitrary trees have nothing wrong with
+  them once they are mended.
 - `crates/tinker-pdf-cos/tests/revisions.rs` — a document rolled back to each
   revision of files saved one to three times, over seven layouts of the first
   save, is that revision's bytes, rewrites as a fresh open of them does and

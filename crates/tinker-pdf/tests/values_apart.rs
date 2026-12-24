@@ -19,11 +19,11 @@ use tinker_pdf::geometry::{self, Insets, PaperSize, Resize};
 use tinker_pdf::recolour::{self, DeviceSpace, RecolourOptions};
 use tinker_pdf::thumbnails::{self, ThumbnailOptions};
 use tinker_pdf::{
-    clean, impose, outline_text, redact, trim, write, BilevelCodec, Bitmap, ContinuousCodec, Dict,
-    Document, DocumentEditor, ExportOptions, FieldKind, FlattenPolicy, ImagePolicy, ImageRecoding,
-    InferenceOptions, MathOptions, Merge, MergeOptions, Name, NewField, NewFieldKind, ObjRef,
-    Object, OpenOptions, PageTransition, Rect, RenderOptions, Sanitise, SaveOptions, SvgOptions,
-    TableOptions, TableSource, TransitionStyle, WriteMode, WriteOptions,
+    clean, impose, outline_text, redact, structure, trim, write, BilevelCodec, Bitmap,
+    ContinuousCodec, Dict, Document, DocumentEditor, ExportOptions, FieldKind, FlattenPolicy,
+    ImagePolicy, ImageRecoding, InferenceOptions, MathOptions, Merge, MergeOptions, Name, NewField,
+    NewFieldKind, ObjRef, Object, OpenOptions, PageTransition, Rect, RenderOptions, Sanitise,
+    SaveOptions, SvgOptions, TableOptions, TableSource, TransitionStyle, WriteMode, WriteOptions,
 };
 use tinker_pdf_cos::form::needs_appearances;
 use written_support::Handed;
@@ -212,6 +212,7 @@ fn readings(document: &Document) -> Readings {
     say("accessibility", told(&document.validate_pdfua().findings));
     say("printing", told(&document.validate_pdfx().findings));
     say("structure", told(&document.structure()));
+    say("structure check", told(&structure::check(document)));
     let export = document.export(&ExportOptions::default());
     say("export", told(&export));
     say("markdown", export.markdown());
@@ -826,6 +827,37 @@ fn of_many_faults() -> Vec<u8> {
     raw_pdf(&bodies)
 }
 
+/// A document whose structure tree has something wrong with it of every kind that is mended.
+fn of_a_broken_tree() -> Vec<u8> {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /MarkInfo << /Marked true >> /StructTreeRoot 5 0 R >>",
+        "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /StructParents 0 \
+         /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>",
+        "",
+        "<< /Type /StructTreeRoot /K [6 0 R 7 0 R 99 0 R] /ParentTree << /Nums [0 [7 0 R]] >> \
+         /ClassMap << /Wide << /O /Table /ColSpan 2 >> /Odd << /O /Table /Scope /column >> >> >>",
+        "<< /S /Sect /P 5 0 R /K [7 0 R 8 0 R 6 0 R] >>",
+        "<< /S /P /P 6 0 R /Pg 3 0 R /K 0 >>",
+        "<< /S /Table /P 7 0 R /K [9 0 R 10 0 R 14 0 R 16 0 R] >>",
+        "<< /S /TR /P 8 0 R /K [11 0 R 12 0 R] >>",
+        "<< /S /TR /P 8 0 R /K [13 0 R] >>",
+        "<< /S /TH /P 9 0 R /ID (h1) /A << /O /Table /Scope /row /RowSpan 5 >> >>",
+        "<< /S /TD /P 9 0 R /C /Wide /A [<< /O /Table /Headers [(h1) (h9)] >> 0] >>",
+        "<< /S /TD /P 10 0 R /A << /O /Table /ColSpan 4 >> >>",
+        "<< /S /TR /P 8 0 R /K 15 0 R >>",
+        "<< /S /TD /P 14 0 R >>",
+        "<< /S /TR /P 8 0 R /K [17 0 R] >>",
+        "<< /S /TD /P 16 0 R /C [/Wide 0] /A << /O /Table /Headers (h1) >> >>",
+    ];
+    let mut bodies: Vec<Vec<u8>> = objects.map(|body| body.as_bytes().to_vec()).to_vec();
+    bodies[3] = raw_stream(
+        "",
+        b"/P << /MCID 0 >> BDC BT /F1 12 Tf 20 100 Td (a) Tj ET EMC",
+    );
+    raw_pdf(&bodies)
+}
+
 /// Every committed document reads, draws and is judged as its twin is.
 #[test]
 fn a_committed_document_reads_the_same_with_its_values_apart() {
@@ -1018,6 +1050,9 @@ const EDITS: &[Edit] = &[
         let is_set = editor.set_page_transition(0, Some(&fade));
         told(&(is_set, editor.set_page_duration(0, None)))
     }),
+    ("mend the structure tree", |_, editor| {
+        told(&structure::repair(editor))
+    }),
     ("take the files out", |document, editor| {
         let files = document.attachments();
         let files = files
@@ -1071,6 +1106,30 @@ fn an_edit_does_the_same_with_the_values_apart() {
             out.extend(differ.map(|line| format!("{label}: {line}")));
         }
     }
+    assert!(out.is_empty(), "{} differ:\n{}", out.len(), out.join("\n"));
+}
+
+/// What is wrong with a structure tree is found and mended the same.
+#[test]
+fn a_structure_tree_is_mended_the_same_with_the_values_apart() {
+    let bytes = of_a_broken_tree();
+    let twin = apart("a broken tree", &bytes);
+    let [one, other] = [&bytes, &twin].map(|bytes| {
+        let document = opened(bytes);
+        let found = structure::check(&document);
+        assert_eq!(found.faults.len(), 11, "{found:#?}");
+        let mut editor = document.editor();
+        assert_eq!(structure::repair(&mut editor), found);
+        let saved = rewrite(&editor);
+        let held = Handed::from(&saved).with_copies(editor.copies());
+        let document = written_support::rewritten("a mended tree", bytes, held);
+        let left = structure::check(&document);
+        assert!(left.faults.is_empty() && left.is_whole, "{left:#?}");
+        let mut out = vec![("what was wrong".to_owned(), told(&found))];
+        out.extend(readings(&document));
+        out
+    });
+    let out = differences(&one, &other);
     assert!(out.is_empty(), "{} differ:\n{}", out.len(), out.join("\n"));
 }
 

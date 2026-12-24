@@ -1,13 +1,18 @@
 //! A damaged document repaired before it is edited, and one refused for what would
 //! have to be (`docs/features/editing.md`, *Repaired before it is edited*).
 
+mod render_support;
 mod written_support;
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use proptest::prelude::*;
+use render_support::{raw_pdf, raw_stream};
+use tinker_pdf::structure::{self, StructureFaultKind};
 use tinker_pdf::{
-    Document, DocumentBuilder, Encryption, LadderLevel, Object, OpenError, OpenOptions,
-    RepairError, SliceSource, WarningKind, WriteMode, WriteOptions,
+    Document, DocumentBuilder, DocumentEditor, Encryption, LadderLevel, ObjRef, Object, OpenError,
+    OpenOptions, RepairError, SliceSource, WarningKind, WriteMode, WriteOptions,
 };
 
 /// What is on each page of [`sound`].
@@ -306,4 +311,605 @@ fn an_object_that_was_taken_out_is_there_again() {
     let repaired = document.repaired().expect("it has objects");
     assert_eq!(repaired.editor().get(at), Some(Object::Int(7)));
     assert_eq!(texts(&repaired), TEXTS);
+}
+
+/// A page with twelve marked sequences and a structure tree: `root` is what its root has
+/// beside its type, and `elements` are the objects from 6 on.
+fn tagged(root: &str, elements: &[&str]) -> Vec<u8> {
+    let marks: String = (0..12)
+        .map(|mark| format!("/P << /MCID {mark} >> BDC 0 0 1 1 re f EMC\n"))
+        .collect();
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R /MarkInfo << /Marked true >> \
+           /StructTreeRoot 5 0 R >>"
+            .to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 99 99] /Contents 4 0 R >>".to_vec(),
+        raw_stream("", marks.as_bytes()),
+        format!("<< /Type /StructTreeRoot {root} >>").into_bytes(),
+    ];
+    objects.extend(elements.iter().map(|element| element.as_bytes().to_vec()));
+    raw_pdf(&objects)
+}
+
+/// The object `num`, as a file states it.
+fn at(num: u32) -> ObjRef {
+    ObjRef { num, gen: 0 }
+}
+
+/// A tree with something wrong with it, what that is, and the tree it is mended to.
+struct Mended {
+    how: &'static str,
+    /// What the root has, and has once it is mended.
+    root: [&'static str; 2],
+    is: Vec<&'static str>,
+    faults: Vec<(Option<u32>, &'static str, StructureFaultKind)>,
+    /// The elements, and those that are added after them.
+    becomes: Vec<&'static str>,
+}
+
+/// Each thing that can be wrong with a tree.
+fn mended() -> Vec<Mended> {
+    use StructureFaultKind::{
+        Attribute, ColumnSpan, Cycle, Header, Missing, Parent, Repeated, RowSpan, ShortRow,
+    };
+    let attribute = |key: &str| Attribute {
+        key: key.to_string(),
+    };
+    vec![
+        Mended {
+            how: "a parent that is another element, none, or nothing",
+            root: ["/K [6 0 R]"; 2],
+            is: vec![
+                "<< /S /Document /P 5 0 R /K [7 0 R 8 0 R 9 0 R 10 0 R] /Pg 3 0 R >>",
+                "<< /S /Sect /P 8 0 R /K 0 >>",
+                "<< /S /P /K 1 >>",
+                "<< /S /P /P 99 0 R /K 2 >>",
+                // 7.3.10: an element, and its parent, by a reference to a reference.
+                "11 0 R",
+                "<< /S /P /P 12 0 R /K 3 >>",
+                "6 0 R",
+            ],
+            faults: vec![
+                (
+                    Some(7),
+                    "Sect",
+                    Parent {
+                        stated: Some(at(8)),
+                        is: at(6),
+                    },
+                ),
+                (
+                    Some(8),
+                    "P",
+                    Parent {
+                        stated: None,
+                        is: at(6),
+                    },
+                ),
+                (
+                    Some(9),
+                    "P",
+                    Parent {
+                        stated: Some(at(99)),
+                        is: at(6),
+                    },
+                ),
+            ],
+            becomes: vec![
+                "<< /S /Document /P 5 0 R /K [7 0 R 8 0 R 9 0 R 10 0 R] /Pg 3 0 R >>",
+                "<< /S /Sect /P 6 0 R /K 0 >>",
+                "<< /S /P /K 1 /P 6 0 R >>",
+                "<< /S /P /P 6 0 R /K 2 >>",
+                "11 0 R",
+                "<< /S /P /P 12 0 R /K 3 >>",
+                "6 0 R",
+            ],
+        },
+        Mended {
+            how: "elements that are in themselves",
+            root: ["/K 6 0 R"; 2],
+            is: vec![
+                "<< /S /Document /P 5 0 R /K [7 0 R 6 0 R] /Pg 3 0 R >>",
+                "<< /S /Sect /P 6 0 R /K [0 8 0 R 5 0 R] >>",
+                "<< /S /P /P 7 0 R /K [1 6 0 R 2] >>",
+            ],
+            faults: vec![
+                (Some(6), "Document", Cycle { kid: at(6) }),
+                (Some(7), "Sect", Cycle { kid: at(5) }),
+                (Some(8), "P", Cycle { kid: at(6) }),
+            ],
+            becomes: vec![
+                "<< /S /Document /P 5 0 R /K [7 0 R] /Pg 3 0 R >>",
+                "<< /S /Sect /P 6 0 R /K [0 8 0 R] >>",
+                "<< /S /P /P 7 0 R /K [1 2] >>",
+            ],
+        },
+        Mended {
+            how: "kids that are nothing",
+            root: ["/K [6 0 R 99 0 R]", "/K [6 0 R]"],
+            is: vec![
+                "<< /S /Document /P 5 0 R /K [98 0 R 7 0 R 0 8 0 R] /Pg 3 0 R >>",
+                "<< /S /P /P 6 0 R /K 97 0 R >>",
+                "null",
+            ],
+            faults: vec![
+                (Some(5), "StructTreeRoot", Missing { kid: at(99) }),
+                (Some(6), "Document", Missing { kid: at(98) }),
+                (Some(6), "Document", Missing { kid: at(8) }),
+                (Some(7), "P", Missing { kid: at(97) }),
+            ],
+            becomes: vec![
+                "<< /S /Document /P 5 0 R /K [7 0 R 0] /Pg 3 0 R >>",
+                "<< /S /P /P 6 0 R >>",
+                "null",
+            ],
+        },
+        Mended {
+            how: "elements in two places",
+            root: ["/K [6 0 R 7 0 R]"; 2],
+            is: vec![
+                // The second is where its `/P` says, and the third where it is first.
+                "<< /S /Sect /P 5 0 R /K [8 0 R 9 0 R 0 9 0 R] /Pg 3 0 R >>",
+                "<< /S /Sect /P 5 0 R /K 10 0 R /Pg 3 0 R >>",
+                "<< /S /P /P 7 0 R /K 1 >>",
+                "<< /S /P /P 6 0 R /K 2 >>",
+                "[8 0 R 3 9 0 R]",
+            ],
+            faults: vec![
+                (Some(6), "Sect", Repeated { kid: at(8) }),
+                (Some(6), "Sect", Repeated { kid: at(9) }),
+                (Some(7), "Sect", Repeated { kid: at(9) }),
+            ],
+            becomes: vec![
+                "<< /S /Sect /P 5 0 R /K [9 0 R 0] /Pg 3 0 R >>",
+                "<< /S /Sect /P 5 0 R /K [8 0 R 3] /Pg 3 0 R >>",
+                "<< /S /P /P 7 0 R /K 1 >>",
+                "<< /S /P /P 6 0 R /K 2 >>",
+                "[8 0 R 3 9 0 R]",
+            ],
+        },
+        Mended {
+            how: "cells that span what is not there, and rows that end early",
+            root: ["/K 6 0 R"; 2],
+            is: vec![
+                "<< /S /Table /P 5 0 R /K [7 0 R 8 0 R 9 0 R 17 0 R] /Pg 3 0 R >>",
+                "<< /S /TR /P 6 0 R /K [10 0 R 11 0 R] >>",
+                "<< /S /TR /P 6 0 R /K [12 0 R 13 0 R 14 0 R] >>",
+                "<< /S /TR /P 6 0 R /K 15 0 R >>",
+                // Three columns, and it says four.
+                "<< /S /TH /P 7 0 R /K 0 /A << /O /Table /ColSpan 2 >> >>",
+                "<< /S /TH /P 7 0 R /K 1 /A [<< /O /Layout /Width 9 >> 16 0 R] >>",
+                "<< /S /TD /P 8 0 R /K 2 >>",
+                // Three rows are left, and it says four.
+                "<< /S /TD /P 8 0 R /K 3 /A << /RowSpan 4 /O /Table >> >>",
+                "<< /S /TD /P 8 0 R /K 4 >>",
+                // The one before it comes down into its second column.
+                "<< /S /TD /P 9 0 R /K 5 /A << /O /Table /ColSpan 2 >> >>",
+                "<< /O /Table /ColSpan 2 /Scope /Column >>",
+                "<< /S /TR /P 6 0 R /K [18 0 R 19 0 R] >>",
+                "<< /S /TD /P 17 0 R /K 6 >>",
+                "<< /S /TD /P 17 0 R /K 7 >>",
+            ],
+            faults: vec![
+                (Some(11), "TH", ColumnSpan { stated: 2, fits: 1 }),
+                (Some(13), "TD", RowSpan { stated: 4, fits: 3 }),
+                (Some(15), "TD", ColumnSpan { stated: 2, fits: 1 }),
+                (
+                    Some(9),
+                    "TR",
+                    ShortRow {
+                        filled: 2,
+                        columns: 3,
+                    },
+                ),
+            ],
+            becomes: vec![
+                "<< /S /Table /P 5 0 R /K [7 0 R 8 0 R 9 0 R 17 0 R] /Pg 3 0 R >>",
+                "<< /S /TR /P 6 0 R /K [10 0 R 11 0 R] >>",
+                "<< /S /TR /P 6 0 R /K [12 0 R 13 0 R 14 0 R] >>",
+                "<< /S /TR /P 6 0 R /K [15 0 R 20 0 R] >>",
+                "<< /S /TH /P 7 0 R /K 0 /A << /O /Table /ColSpan 2 >> >>",
+                "<< /S /TH /P 7 0 R /K 1 /A [<< /O /Layout /Width 9 >> \
+                 << /O /Table /ColSpan 1 /Scope /Column >>] >>",
+                "<< /S /TD /P 8 0 R /K 2 >>",
+                "<< /S /TD /P 8 0 R /K 3 /A << /RowSpan 3 /O /Table >> >>",
+                "<< /S /TD /P 8 0 R /K 4 >>",
+                "<< /S /TD /P 9 0 R /K 5 /A << /O /Table /ColSpan 1 >> >>",
+                "<< /O /Table /ColSpan 2 /Scope /Column >>",
+                "<< /S /TR /P 6 0 R /K [18 0 R 19 0 R] >>",
+                "<< /S /TD /P 17 0 R /K 6 >>",
+                "<< /S /TD /P 17 0 R /K 7 >>",
+                "<< /Type /StructElem /S /TD /P 9 0 R >>",
+            ],
+        },
+        Mended {
+            how: "a table too narrow for the cells of one of its rows",
+            root: ["/K 6 0 R /ClassMap << /Wide [<< /O /Table /ColSpan 3 >> 0] >>"; 2],
+            is: vec![
+                "<< /S /Table /P 5 0 R /K [<< /S /Caption /K 0 >> 7 0 R 8 0 R] /Pg 3 0 R >>",
+                "<< /S /THead /P 6 0 R /K 9 0 R >>",
+                "<< /S /TBody /P 6 0 R /K [10 0 R 11 0 R] >>",
+                "<< /S /TR /P 7 0 R /K 12 0 R >>",
+                "<< /S /TR /P 8 0 R /K [13 0 R 14 0 R] >>",
+                "<< /S /TR /P 8 0 R /K [15 0 R 16 0 R] >>",
+                // Its class says three.
+                "<< /S /TH /P 9 0 R /K 1 /C /Wide >>",
+                "<< /S /TD /P 10 0 R /K 2 >>",
+                "<< /S /TD /P 10 0 R /K 3 >>",
+                "<< /S /TD /P 11 0 R /K 4 >>",
+                "<< /S /TD /P 11 0 R /K 5 >>",
+            ],
+            faults: vec![(Some(12), "TH", ColumnSpan { stated: 3, fits: 2 })],
+            becomes: vec![
+                "<< /S /Table /P 5 0 R /K [<< /S /Caption /K 0 >> 7 0 R 8 0 R] /Pg 3 0 R >>",
+                "<< /S /THead /P 6 0 R /K 9 0 R >>",
+                "<< /S /TBody /P 6 0 R /K [10 0 R 11 0 R] >>",
+                "<< /S /TR /P 7 0 R /K 12 0 R >>",
+                "<< /S /TR /P 8 0 R /K [13 0 R 14 0 R] >>",
+                "<< /S /TR /P 8 0 R /K [15 0 R 16 0 R] >>",
+                "<< /S /TH /P 9 0 R /K 1 /C /Wide /A << /O /Table /ColSpan 2 >> >>",
+                "<< /S /TD /P 10 0 R /K 2 >>",
+                "<< /S /TD /P 10 0 R /K 3 >>",
+                "<< /S /TD /P 11 0 R /K 4 >>",
+                "<< /S /TD /P 11 0 R /K 5 >>",
+            ],
+        },
+        Mended {
+            how: "a row with more cells than the others are wide",
+            root: ["/K 6 0 R"; 2],
+            is: vec![
+                // A table by what its namespace says of its type.
+                "<< /S /Grid /NS 12 0 R /P 5 0 R /K [7 0 R 8 0 R << /S /TR >>] /Pg 3 0 R >>",
+                "<< /S /TR /P 6 0 R /K [9 0 R] >>",
+                "<< /S /TR /P 6 0 R /K [10 0 R 11 0 R] >>",
+                "<< /S /TD /P 7 0 R /K 0 >>",
+                "<< /S /TD /P 8 0 R /K 1 >>",
+                "<< /S /TD /P 8 0 R /K 2 >>",
+                "13 0 R",
+                "<< /Type /Namespace /NS (urn:grid) /RoleMapNS << /Grid /Table >> >>",
+            ],
+            faults: vec![
+                (
+                    Some(7),
+                    "TR",
+                    ShortRow {
+                        filled: 1,
+                        columns: 2,
+                    },
+                ),
+                (
+                    None,
+                    "TR",
+                    ShortRow {
+                        filled: 0,
+                        columns: 2,
+                    },
+                ),
+            ],
+            becomes: vec![
+                "<< /S /Grid /NS 12 0 R /P 5 0 R /K [7 0 R 8 0 R << /S /TR /K [\
+                 << /Type /StructElem /S /TD >> << /Type /StructElem /S /TD >>] >>] \
+                 /Pg 3 0 R >>",
+                "<< /S /TR /P 6 0 R /K [9 0 R 14 0 R] >>",
+                "<< /S /TR /P 6 0 R /K [10 0 R 11 0 R] >>",
+                "<< /S /TD /P 7 0 R /K 0 >>",
+                "<< /S /TD /P 8 0 R /K 1 >>",
+                "<< /S /TD /P 8 0 R /K 2 >>",
+                "13 0 R",
+                "<< /Type /Namespace /NS (urn:grid) /RoleMapNS << /Grid /Table >> >>",
+                "<< /Type /StructElem /S /TD /P 7 0 R >>",
+            ],
+        },
+        Mended {
+            how: "attributes of a table with no value of theirs",
+            root: [
+                "/K 6 0 R /ClassMap << /Side << /O /Table /Scope /row >> >>",
+                "/K 6 0 R /ClassMap << /Side << /O /Table /Scope /Row >> >>",
+            ],
+            is: vec![
+                "<< /S /Table /P 5 0 R /K [7 0 R 8 0 R] /Pg 3 0 R \
+                 /A << /O /Table /Summary 7 /Short (Rain) >> >>",
+                "<< /S /TR /P 6 0 R /K [9 0 R 10 0 R] >>",
+                "<< /S /TR /P 6 0 R /K [11 0 R 12 0 R] >>",
+                "<< /S /TH /P 7 0 R /K 0 /ID (month) /C /Side \
+                 /A << /O /Table /Scope /col /RowSpan 1.0 >> >>",
+                "<< /S /TH /P 7 0 R /K 1 /ID (rain) /A << /O /Table /Scope /All /ColSpan 0 >> >>",
+                "<< /S /TD /P 8 0 R /K 2 /ID (march) /A << /O /Table /Headers (month) >> >>",
+                "<< /S /TD /P 8 0 R /K 3 \
+                 /A << /O /Table /Headers [(rain) 4 (march) (snow)] >> >>",
+            ],
+            faults: vec![
+                (None, "Side", attribute("Scope")),
+                (Some(6), "Table", attribute("Summary")),
+                (Some(9), "TH", attribute("RowSpan")),
+                (Some(9), "TH", attribute("Scope")),
+                (Some(10), "TH", attribute("ColSpan")),
+                (Some(10), "TH", attribute("Scope")),
+                (Some(11), "TD", attribute("Headers")),
+                (Some(12), "TD", attribute("Headers")),
+                (
+                    Some(12),
+                    "TD",
+                    Header {
+                        id: b"march".to_vec(),
+                    },
+                ),
+                (
+                    Some(12),
+                    "TD",
+                    Header {
+                        id: b"snow".to_vec(),
+                    },
+                ),
+            ],
+            becomes: vec![
+                "<< /S /Table /P 5 0 R /K [7 0 R 8 0 R] /Pg 3 0 R \
+                 /A << /O /Table /Short (Rain) >> >>",
+                "<< /S /TR /P 6 0 R /K [9 0 R 10 0 R] >>",
+                "<< /S /TR /P 6 0 R /K [11 0 R 12 0 R] >>",
+                "<< /S /TH /P 7 0 R /K 0 /ID (month) /C /Side \
+                 /A << /O /Table /Scope /Column /RowSpan 1 >> >>",
+                "<< /S /TH /P 7 0 R /K 1 /ID (rain) /A << /O /Table >> >>",
+                "<< /S /TD /P 8 0 R /K 2 /ID (march) /A << /O /Table /Headers [(month)] >> >>",
+                "<< /S /TD /P 8 0 R /K 3 /A << /O /Table /Headers [(rain)] >> >>",
+            ],
+        },
+    ]
+}
+
+/// Each defect of a tree is told by its name and the element it is of and mended, and what
+/// is saved says of its elements what a tree without it does; a tree that has none is left
+/// what it is, byte for byte (14.7.2, 14.8.5.7).
+#[test]
+fn structure_repairs_hold_to_known_defects() {
+    for Mended {
+        how,
+        root,
+        is,
+        faults,
+        becomes,
+    } in mended()
+    {
+        let input = tagged(root[0], &is);
+        let document = Document::open(input.clone()).expect(how);
+        let found = structure::check(&document);
+        let told: Vec<(Option<u32>, &str, StructureFaultKind)> = found
+            .faults
+            .iter()
+            .map(|fault| {
+                let element = fault.element.map(|element| element.num);
+                (element, &*fault.name, fault.kind.clone())
+            })
+            .collect();
+        assert_eq!(told, faults, "{how}");
+        assert!(found.is_whole, "{how}");
+        // Each is told in words that are its own.
+        let said: BTreeSet<String> = found.faults.iter().map(ToString::to_string).collect();
+        assert_eq!(said.len(), faults.len(), "{how}: {said:?}");
+
+        let mut editor = document.editor();
+        assert_eq!(structure::repair(&mut editor), found, "{how}");
+        let expected = Document::open(tagged(root[1], &becomes)).expect(how);
+        for mode in [WriteMode::Incremental, WriteMode::Rewrite] {
+            let options = WriteOptions {
+                mode,
+                ..WriteOptions::default()
+            };
+            let saved = written_support::rewritten(how, &input, editor.save(&options));
+            assert_eq!(structure::check(&saved).faults, [], "{how} {mode:?}");
+            let tree = |document: &Document| format!("{:#?}", document.structure());
+            assert_eq!(tree(&saved), tree(&expected), "{how} {mode:?}");
+        }
+        // Object for object, the elements are those of the tree without it.
+        let mut sound = expected.editor();
+        for num in 5..=sound.document().max_object_number() {
+            let (is, becomes) = (written(&editor, at(num)), written(&sound, at(num)));
+            assert_eq!(is, becomes, "{how}: {num}");
+        }
+        assert_eq!(structure::check(&expected).faults, [], "{how}");
+        let found = structure::repair(&mut sound);
+        assert!(found.faults.is_empty() && found.is_whole, "{how}");
+        assert!(!sound.is_dirty(), "{how}");
+        for mode in [WriteMode::Incremental, WriteMode::Rewrite] {
+            let options = WriteOptions {
+                mode,
+                ..WriteOptions::default()
+            };
+            let untouched = expected.editor().save(&options);
+            assert!(sound.save(&options) == untouched, "{how} {mode:?}");
+        }
+    }
+}
+
+/// The object `at` as text, the entries of each dictionary by their keys.
+fn written(editor: &DocumentEditor, at: ObjRef) -> String {
+    fn text(editor: &DocumentEditor, object: &Object) -> String {
+        let name = |name| {
+            let bytes = editor.document().name_bytes(name).expect("it has one");
+            format!("/{}", String::from_utf8_lossy(&bytes))
+        };
+        match object {
+            Object::Name(of) => name(*of),
+            Object::String(string) => format!("({})", String::from_utf8_lossy(&string.bytes)),
+            Object::Ref(at) => format!("{} {} R", at.num, at.gen),
+            Object::Array(items) => {
+                let items: Vec<String> = items.iter().map(|item| text(editor, item)).collect();
+                format!("[{}]", items.join(" "))
+            }
+            Object::Dict(dict) => {
+                let entries = dict.iter();
+                let mut entries: Vec<String> = entries
+                    .map(|(key, value)| format!("{} {}", name(*key), text(editor, value)))
+                    .collect();
+                entries.sort();
+                format!("<< {} >>", entries.join(" "))
+            }
+            other => format!("{other:?}"),
+        }
+    }
+    let object = editor.get(at).expect("it is there");
+    text(editor, &object)
+}
+
+/// A document with no structure tree, and one whose tree is written in the catalog.
+#[test]
+fn a_tree_that_is_none_or_no_object_is_gone_through() {
+    let none = Document::open(sound(false)).expect("it opens");
+    let mut editor = none.editor();
+    assert!(structure::check(&none).is_whole);
+    assert!(structure::repair(&mut editor).faults.is_empty());
+    assert!(!editor.is_dirty());
+
+    let direct = raw_pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R /MarkInfo << /Marked true >> \
+           /StructTreeRoot << /Type /StructTreeRoot /K [4 0 R 4 0 R] >> >>"
+            .to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 99 99] >>".to_vec(),
+        b"<< /S /P >>".to_vec(),
+    ]);
+    let mut editor = Document::open(direct).expect("it opens").editor();
+    let found = structure::repair(&mut editor);
+    // There is no object for the `/P` of the element to name.
+    let told: Vec<_> = found.faults.iter().map(|fault| &fault.kind).collect();
+    assert_eq!(told, [&StructureFaultKind::Repeated { kid: at(4) }]);
+    let saved = Document::open(editor.save(&WriteOptions::default())).expect("it opens");
+    assert!(structure::check(&saved).faults.is_empty());
+    assert_eq!(saved.structure().expect("it has one").elements().len(), 1);
+}
+
+/// What an arbitrary element has among its kids.
+#[derive(Clone, Debug)]
+enum Kid {
+    /// The element of this place, the root for 0 and nothing past the last.
+    Element(usize),
+    Mark(u32),
+    /// One that is written in it, with these.
+    Inside(&'static str, Vec<usize>),
+}
+
+#[derive(Clone, Debug)]
+struct Element {
+    kind: &'static str,
+    parent: Option<usize>,
+    kids: Vec<Kid>,
+    /// Its columns and rows, and the header it names.
+    spans: Option<(i64, i64)>,
+    header: Option<usize>,
+}
+
+fn element() -> impl Strategy<Value = Element> {
+    // Mostly what a table is of, so that some are.
+    let kind = prop::sample::select(&["Table", "TR", "TR", "TH", "TD", "TD", "TBody", "P"][..]);
+    let inside = (
+        prop::sample::select(&["TR", "TD", "P"][..]),
+        prop::collection::vec(0..16usize, 0..3),
+    );
+    let kid = prop_oneof![
+        6 => (0..16usize).prop_map(Kid::Element),
+        1 => (0..12u32).prop_map(Kid::Mark),
+        1 => inside.prop_map(|(kind, kids)| Kid::Inside(kind, kids)),
+    ];
+    (
+        kind,
+        prop::option::of(0..16usize),
+        prop::collection::vec(kid, 0..5),
+        prop::option::of((-1..5i64, -1..5i64)),
+        prop::option::of(0..16usize),
+    )
+        .prop_map(|(kind, parent, kids, spans, header)| Element {
+            kind,
+            parent,
+            kids,
+            spans,
+            header,
+        })
+}
+
+impl Element {
+    /// It as an object, the element of the place 0 being the root.
+    fn text(&self, id: usize) -> String {
+        let of = |place: usize| format!("{} 0 R", place + 5);
+        let mut out = format!("<< /S /{} /Pg 3 0 R /ID ({id}) /K [", self.kind);
+        for kid in &self.kids {
+            out += &match kid {
+                Kid::Element(place) => of(*place),
+                Kid::Mark(mark) => mark.to_string(),
+                Kid::Inside(kind, kids) => {
+                    let kids: Vec<String> = kids.iter().map(|kid| of(*kid)).collect();
+                    format!("<< /S /{kind} /K [{}] >>", kids.join(" "))
+                }
+            };
+            out.push(' ');
+        }
+        out.push(']');
+        if let Some(parent) = self.parent {
+            out += &format!(" /P {}", of(parent));
+        }
+        out += " /A [<< /O /Table";
+        if let Some((columns, rows)) = self.spans {
+            out += &format!(" /ColSpan {columns} /RowSpan {rows}");
+        }
+        if let Some(header) = self.header {
+            out += &format!(" /Headers [({header})]");
+        }
+        out + " >>] >>"
+    }
+
+    fn elements(&self) -> Vec<usize> {
+        let kids = self.kids.iter();
+        kids.flat_map(|kid| match kid {
+            Kid::Element(place) => vec![*place],
+            Kid::Mark(_) => Vec::new(),
+            Kid::Inside(_, kids) => kids.clone(),
+        })
+        .collect()
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 256, ..ProptestConfig::default() })]
+
+    /// Whatever is wrong with a tree, once it is mended nothing is, and each element that
+    /// was in it is there once.
+    #[test]
+    fn a_mended_tree_has_nothing_wrong_with_it(
+        first in prop::collection::vec(1..16usize, 1..4),
+        elements in prop::collection::vec(element(), 1..15),
+    ) {
+        let named: Vec<String> = first.iter().map(|place| format!("{} 0 R", place + 5)).collect();
+        let texts: Vec<String> = (1..).zip(&elements).map(|(id, one)| one.text(id)).collect();
+        let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+        let input = tagged(&format!("/K [{}]", named.join(" ")), &texts);
+
+        let mut reached = BTreeSet::new();
+        let mut next = first;
+        while let Some(place) = next.pop() {
+            let one = place.checked_sub(1).and_then(|at| elements.get(at));
+            if let Some(one) = one.filter(|_| reached.insert(place)) {
+                next.extend(one.elements());
+            }
+        }
+
+        let document = Document::open(input).unwrap();
+        let mut editor = document.editor();
+        let found = structure::repair(&mut editor);
+        prop_assert!(found.is_whole);
+        prop_assert_eq!(editor.is_dirty(), !found.faults.is_empty());
+        let bytes = editor.save(&WriteOptions {
+            mode: WriteMode::Incremental,
+            ..WriteOptions::default()
+        });
+        let saved = Document::open(bytes).unwrap();
+        prop_assert_eq!(structure::check(&saved).faults, []);
+        let tree = saved.structure().unwrap();
+        let elements_are = tree.elements().into_iter();
+        let mut is: Vec<usize> = elements_are
+            .filter_map(|one| usize::try_from(one.reference?.num).ok()?.checked_sub(5))
+            .filter(|place| *place <= elements.len())
+            .collect();
+        is.sort_unstable();
+        prop_assert_eq!(is, reached.into_iter().collect::<Vec<_>>());
+    }
 }

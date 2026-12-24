@@ -25,6 +25,9 @@
 //!
 //! Feature documentation: `docs/features/content-and-text.md`.
 
+mod repair;
+pub use repair::{check, repair, StructureCheck, StructureFault, StructureFaultKind};
+
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
