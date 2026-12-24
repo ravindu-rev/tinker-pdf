@@ -442,6 +442,274 @@ fn whitened(samples: &[u8], gone: &[bool]) -> Vec<u8> {
     samples.iter().zip(gone).map(of).collect()
 }
 
+/// Where an image stands in the test of the modes, the box it is clipped to, whether it stays
+/// where every image goes that is touched, and whether it does where one goes that is seen
+/// under a rectangle.
+type Stands = (Placed, [f64; 4], bool, bool);
+
+/// **Fixtures with known clips keep exactly the images each mode should**: images that the
+/// page draws, that are written into its content, that a form draws under the clip and one
+/// whose `/BBox` is the clip, and that an appearance, a mask's group and a cell clip
+/// themselves.
+#[test]
+fn each_image_mode_keeps_its_survivors() {
+    const AREA: [f64; 4] = [40.0, 40.0, 100.0, 100.0];
+    let size = (8, 8);
+    let upright = |x: f64, y: f64, side: f64| [side, 0.0, 0.0, side, x, y];
+    // On its corner, about the point (120, 120): it reaches the corner of the rectangle
+    // where that is 40 or more.
+    let on_corner = |half: f64| [half, half, -half, half, 120.0, 120.0 - half];
+    let page = [0.0, 0.0, 200.0, 200.0];
+    let cases: [Stands; 11] = [
+        // Beside it, as near as can be.
+        (upright(120.0, 120.0, 30.0), page, true, true),
+        (upright(100.0, 40.0, 30.0), page, true, true),
+        // Under it, all of it and a corner.
+        (upright(50.0, 50.0, 20.0), page, false, false),
+        (upright(90.0, 90.0, 40.0), page, false, false),
+        // Clipped away, all of it and all that is under it, but for the last point.
+        (
+            upright(50.0, 50.0, 20.0),
+            [0.0, 0.0, 30.0, 30.0],
+            false,
+            true,
+        ),
+        (
+            upright(80.0, 50.0, 40.0),
+            [100.0, 0.0, 200.0, 200.0],
+            false,
+            true,
+        ),
+        (
+            upright(80.0, 50.0, 40.0),
+            [99.0, 0.0, 200.0, 200.0],
+            false,
+            false,
+        ),
+        // A box that touches it, and not what is under it.
+        (
+            upright(20.0, 20.0, 40.0),
+            [0.0, 0.0, 200.0, 45.0],
+            false,
+            false,
+        ),
+        // Turned: beside it, a corner under it, and that corner clipped away, by a box that
+        // the rectangle and the image both reach.
+        (on_corner(30.0), page, false, true),
+        (on_corner(45.0), page, false, false),
+        (on_corner(45.0), [90.0, 40.0, 200.0, 94.0], false, true),
+    ];
+    let said = |index: usize| 100 + index as u8;
+    let of = |index: usize| {
+        let keys = "/Width 8 /Height 8 /BitsPerComponent 8 /ColorSpace /DeviceGray";
+        image(keys, &[said(index); 64])
+    };
+    let numbers = |values: &[f64]| -> String {
+        let values = values.iter().map(|value| format!("{value} "));
+        values.collect()
+    };
+    let clip = |[x0, y0, x1, y1]: [f64; 4]| numbers(&[x0, y0, x1 - x0, y1 - y0]) + "re W n ";
+    let draw = |placed: &Placed| numbers(placed) + "cm /Im0 Do ";
+    // The entries of the page and its content, the objects that draw the images, and the
+    // number of the first of those: one a case in each, and as many images after them.
+    let count = cases.len() as u32;
+    let own = |index: usize| {
+        let number = FIRST + count + index as u32;
+        format!("/Resources << /XObject << /Im0 {number} 0 R >> >>")
+    };
+    let each = |of: &dyn Fn(usize, &Stands) -> String| -> String {
+        cases
+            .iter()
+            .enumerate()
+            .map(|(index, case)| of(index, case))
+            .collect()
+    };
+    let named = |key: &str, first: u32| {
+        let names = (0..count).map(|index| format!("/N{index} {} 0 R ", first + index));
+        format!("/{key} << {} >>", names.collect::<String>())
+    };
+    let hex = |index: usize| format!("{:02x}", said(index)).repeat(64);
+    let forms = |of: &dyn Fn(usize, &Stands) -> Vec<u8>| -> Vec<Vec<u8>> {
+        cases
+            .iter()
+            .enumerate()
+            .map(|(index, case)| of(index, case))
+            .collect()
+    };
+    let within = |index: usize, (placed, seen, ..): &Stands| {
+        form(&(clip(*seen) + &draw(placed)), &own(index))
+    };
+    let ways: [(&str, String, String, Vec<Vec<u8>>); 7] = [
+        (
+            "on the page",
+            each(&|index, (placed, seen, ..)| {
+                format!("q {}{}cm /N{index} Do Q\n", clip(*seen), numbers(placed))
+            }),
+            format!("/Resources << {} >>", named("XObject", FIRST + count)),
+            forms(&|_, _| b"null".to_vec()),
+        ),
+        (
+            "written into it",
+            each(&|index, (placed, seen, ..)| {
+                format!(
+                    "q {}{}cm BI /W 8 /H 8 /BPC 8 /CS /G /F /AHx ID {}> EI Q\n",
+                    clip(*seen),
+                    numbers(placed),
+                    hex(index)
+                )
+            }),
+            String::new(),
+            forms(&|_, _| b"null".to_vec()),
+        ),
+        (
+            "in a form",
+            each(&|index, (_, seen, ..)| format!("q {}/N{index} Do Q\n", clip(*seen))),
+            format!("/Resources << {} >>", named("XObject", FIRST)),
+            forms(&|index, (placed, ..)| form(&draw(placed), &own(index))),
+        ),
+        (
+            "in the box of a form",
+            each(&|index, _| format!("/N{index} Do\n")),
+            format!("/Resources << {} >>", named("XObject", FIRST)),
+            forms(&|index, ([a, b, c, d, e, f], [x0, y0, x1, y1], ..)| {
+                let moved = draw(&[*a, *b, *c, *d, e - 10.0, *f]);
+                let seen = numbers(&[x0 - 10.0, *y0, x1 - 10.0, *y1]);
+                let keys = format!(
+                    "/Type /XObject /Subtype /Form /BBox [{seen}] /Matrix [1 0 0 1 10 0] {}",
+                    own(index)
+                );
+                raw_stream(&keys, moved.as_bytes())
+            }),
+        ),
+        (
+            "in an appearance",
+            String::new(),
+            {
+                let annotation = |index: u32| {
+                    format!(
+                        "<< /Type /Annot /Subtype /Stamp /Rect [0 0 200 200] /F 4 \
+                         /AP << /N {} 0 R >> >> ",
+                        FIRST + index
+                    )
+                };
+                format!(
+                    "/Annots [{}]",
+                    (0..count).map(annotation).collect::<String>()
+                )
+            },
+            forms(&within),
+        ),
+        (
+            "in the group of a mask",
+            each(&|index, _| format!("q /G{index} gs 0 0 200 200 re f Q\n")),
+            {
+                let state = |index: u32| {
+                    let mask = format!("<< /S /Luminosity /G {} 0 R >>", FIRST + index);
+                    format!("/G{index} << /SMask {mask} >> ")
+                };
+                let states = (0..count).map(state).collect::<String>();
+                format!("/Resources << /ExtGState << {states} >> >>")
+            },
+            forms(&within),
+        ),
+        (
+            "in a cell",
+            "/Pattern cs ".to_string()
+                + &each(&|index, _| format!("/N{index} scn 0 0 200 200 re f\n")),
+            format!("/Resources << {} >>", named("Pattern", FIRST)),
+            forms(&|index, (placed, seen, ..)| {
+                let keys = format!(
+                    "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 \
+                     /BBox [0 0 200 200] /XStep 200 /YStep 200 {}",
+                    own(index)
+                );
+                raw_stream(&keys, (clip(*seen) + &draw(placed)).as_bytes())
+            }),
+        ),
+    ];
+    for (way, content, entries, drawers) in ways {
+        let objects = drawers.into_iter().chain((0..cases.len()).map(of));
+        let file = sheet(&content, &entries, &objects.collect::<Vec<_>>());
+        for mode in [
+            ImageMode::Keep,
+            ImageMode::Blank,
+            ImageMode::Remove,
+            ImageMode::RemoveUnlessInvisible,
+        ] {
+            let what = format!("{way}, {mode:?}");
+            let options = RedactionOptions {
+                images: mode,
+                line_art: LineArtMode::Keep,
+                ..RedactionOptions::default()
+            };
+            let (after, report) = redacted(&what, &file, &[AREA], &options);
+            let images = images(&after);
+            assert_eq!(images.len(), cases.len(), "{what}");
+            let mut taken = 0;
+            for (index, (placed, _, stays, stays_unseen)) in cases.iter().enumerate() {
+                let gone = covered(*placed, size, &[AREA]);
+                let in_part = gone.iter().filter(|gone| !**gone).count();
+                let expected = match mode {
+                    ImageMode::Blank => in_part,
+                    ImageMode::Remove if !stays => 0,
+                    ImageMode::RemoveUnlessInvisible if !stays_unseen => 0,
+                    _ => 64,
+                };
+                let samples = images.iter().flat_map(|image| &image.samples);
+                let left = samples.filter(|sample| **sample == said(index)).count();
+                assert_eq!(left, expected, "{what}: {index}");
+                taken += usize::from(expected < 64);
+            }
+            assert_eq!(report.images, taken, "{what}");
+            let is_named = way == "in a cell" && mode == ImageMode::Blank;
+            assert_eq!(
+                report.warnings.is_empty(),
+                !is_named,
+                "{what}: {:?}",
+                report.warnings
+            );
+        }
+    }
+}
+
+/// A form that is drawn twice at one place, under a clip that hides what it draws and under
+/// none, draws it once where it can be seen: the second is no place it was measured at.
+#[test]
+fn an_image_is_seen_where_any_place_shows_it() {
+    let own = "/Resources << /XObject << /Im0 6 0 R >> >>";
+    let entries = "/Resources << /XObject << /Fm0 5 0 R >> >>";
+    let options = RedactionOptions {
+        images: ImageMode::RemoveUnlessInvisible,
+        ..RedactionOptions::default()
+    };
+    let inline = "BI /W 1 /H 1 /BPC 8 /CS /G ID a EI";
+    let (hidden, shown) = ("q 0 0 9 9 re W n /Fm0 Do Q", "/Fm0 Do");
+    for (draws, content, goes) in [
+        ("/Im0 Do", [hidden, hidden].join(" "), false),
+        ("/Im0 Do", [hidden, shown].join(" "), true),
+        ("/Im0 Do", [shown, hidden].join(" "), true),
+        (inline, [hidden, hidden].join(" "), false),
+        (inline, [hidden, shown].join(" "), true),
+        (inline, [shown, hidden].join(" "), true),
+    ] {
+        let of_form = form(&format!("q 50 0 0 50 100 100 cm {draws} Q"), own);
+        let file = sheet(&content, entries, &[of_form, gray_of((4, 4), "").0]);
+        let area = [110.0, 110.0, 120.0, 120.0];
+        let what = format!("{content}: {draws}");
+        let (after, report) = redacted(&what, &file, &[area], &options);
+        assert_eq!(
+            (report.images, report.warnings.len()),
+            (usize::from(goes), 0),
+            "{what}"
+        );
+        let blank = images(&after)
+            .iter()
+            .filter(|image| image.samples == [255])
+            .count();
+        assert_eq!(blank > 0, goes, "{what}");
+    }
+}
+
 /// **Each place that draws an image loses what is under the rectangles there**, and no more:
 /// two places that lose something else draw two images, one that loses nothing the image as
 /// it was, and so does another page.

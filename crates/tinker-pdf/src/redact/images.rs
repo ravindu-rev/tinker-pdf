@@ -240,22 +240,33 @@ fn part_within(sides: &[Side]) -> Covered {
     }
 }
 
-/// What of the unit square, which `placed` maps into the page's space, is under `area`,
-/// seen at every size about the point `about` where there is one. All of it where the matrix
-/// is of numbers that place nothing.
-pub(super) fn under(placed: &Matrix, area: Rect, about: Option<(f64, f64)>) -> Covered {
+/// What of the unit square is under `area`, a box of the page: it is drawn by the matrix of
+/// `drawn` into a space of which the box beside that is seen, and `view` maps that space into
+/// the page's, seen there at every size about the point `about` where there is one. All of it
+/// where the matrices are of numbers that place nothing.
+pub(super) fn under(
+    (ctm, seen): (&Matrix, Bounds),
+    view: &Matrix,
+    area: Rect,
+    about: Option<(f64, f64)>,
+) -> Covered {
+    let placed = ctm.then(*view);
     if !placed.is_finite() {
         return Covered::Whole;
     }
-    let mut sides = [Side::NONE; 4];
+    let mut sides = [Side::NONE; 8];
     match about {
-        None => sides = sides_of([area.x0, area.y0, area.x1, area.y1], placed),
+        None => {
+            let area = [area.x0, area.y0, area.x1, area.y1];
+            sides[..4].copy_from_slice(&sides_of(area, &placed));
+        }
         Some(point) => {
-            if let Some(about) = sides_about(point, area, placed) {
+            if let Some(about) = sides_about(point, area, &placed) {
                 sides[..2].copy_from_slice(&about);
             }
         }
     }
+    sides[4..].copy_from_slice(&sides_of(seen, ctm));
     part_within(&sides)
 }
 
@@ -658,6 +669,7 @@ impl Cutter<'_> {
     /// Its samples are no tokens, and end where the interpreter says. One that nothing goes
     /// of is written back byte for byte.
     pub(super) fn cuts_image(&mut self, operation: &ContentOperation<'_>, edits: &mut Edits) {
+        self.reads(self.frame.image_goes_by());
         let span = operation.inline_image().unwrap_or_default();
         let covered = self.frame.goes_of_image(&self.pen);
         let blank = Cow::Borrowed(blank_inline_image(span));
@@ -698,6 +710,7 @@ impl Cutter<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::content_filter::EVERYWHERE;
 
     const EVERYTHING: Rect = Rect {
         x0: f64::MIN,
@@ -708,6 +721,12 @@ mod tests {
 
     fn rect([x0, y0, x1, y1]: [f64; 4]) -> Rect {
         Rect { x0, y0, x1, y1 }
+    }
+
+    /// What of the unit square, which `placed` maps onto the page, all of it seen, is under
+    /// `area`.
+    fn on_page(placed: &Matrix, area: Rect, about: Option<(f64, f64)>) -> Covered {
+        under((placed, EVERYWHERE), &Matrix::IDENTITY, area, about)
     }
 
     /// Which samples of a picture of `size` go, row by row from the top.
@@ -729,9 +748,10 @@ mod tests {
         }
     }
 
-    /// Every sample that has a point under the rectangle goes, and none of those that are
-    /// well beside it, however the image is turned, skewed and flipped and at whatever size
-    /// about a point it is seen.
+    /// Every sample that has a point under the rectangle that is seen goes, and none of those
+    /// that are well beside it or out of sight, however the image is turned, skewed and
+    /// flipped, at whatever size about a point it is seen, and however what it is drawn in
+    /// stands on the page.
     #[test]
     fn a_sample_goes_where_any_of_it_is_under_the_rectangle() {
         let mut number = numbers();
@@ -749,15 +769,29 @@ mod tests {
             let (x, y) = (within(50.0), within(50.0));
             let area = rect([x, y, x + 5.0 + within(4.0), y + 9.0 + within(8.0)]);
             let about = (round % 2 == 1).then(|| (within(50.0), within(50.0)));
-            let gone = gone(&under(&placed, area, about), size);
-            // How far beside the rectangle a point is, at the size at which that is least.
+            let (mut view, mut seen) = (Matrix::IDENTITY, EVERYWHERE);
+            if round % 3 == 2 {
+                let (x, y) = (within(50.0), within(50.0));
+                seen = [x, y, x + 25.0 + within(9.0), y + 25.0 + within(9.0)];
+                (view.a, view.b, view.c, view.d) = (0.6, 0.8, -0.8, 0.6);
+                (view.e, view.f) = (within(9.0), within(9.0));
+            }
+            let gone = gone(&under((&placed, seen), &view, area, about), size);
+            // How far beside the box a point is.
+            let outside = |(x, y): (f64, f64), [x0, y0, x1, y1]: Bounds| {
+                let beside = |at: f64, low: f64, high: f64| (low - at).max(at - high);
+                beside(x, x0, x1).max(beside(y, y0, y1))
+            };
+            // How far beside the rectangle or out of sight one is, at the size at which that
+            // is least.
             let beside = |(u, v): (f64, f64)| {
-                let (x, y) = placed.apply(u, v);
+                let drawn = placed.apply(u, v);
+                let (x, y) = view.apply(drawn.0, drawn.1);
                 let at = |size: f64| {
                     let from = about.unwrap_or((0.0, 0.0));
-                    let (x, y) = (from.0 + (x - from.0) * size, from.1 + (y - from.1) * size);
-                    let beside = |at: f64, low: f64, high: f64| (low - at).max(at - high);
-                    beside(x, area.x0, area.x1).max(beside(y, area.y0, area.y1))
+                    let on = (from.0 + (x - from.0) * size, from.1 + (y - from.1) * size);
+                    let area = [area.x0, area.y0, area.x1, area.y1];
+                    outside(on, area).max(outside(drawn, seen))
                 };
                 let sizes = 1..if about.is_some() { 4000 } else { 2 };
                 let sizes =
@@ -772,7 +806,8 @@ mod tests {
                         (u, 1.0 - (row as f64 + 0.01 + y * 0.245) / size.1 as f64)
                     });
                     let nearest = points.map(beside).fold(f64::INFINITY, f64::min);
-                    let what = format!("{round}: {placed:?} {area:?} {about:?} {row} {column}");
+                    let what =
+                        format!("{round}: {placed:?} {seen:?} {area:?} {about:?} {row} {column}");
                     assert!(*is_gone || nearest > -0.01, "{what}: {nearest} and stays");
                     // The points are no further apart than this, turned as they are.
                     let apart = 60.0 * 0.5 / size.1 as f64;
@@ -796,31 +831,39 @@ mod tests {
             e: 7.0,
             f: 3.0,
         };
-        let covered = under(&placed, rect([10.0, 5.0, 16.0, 9.0]), None);
+        let covered = on_page(&placed, rect([10.0, 5.0, 16.0, 9.0]), None);
         // Three points a sample across and two up: from the second column and the first row.
         let mut expected = vec![vec![false; 10]; 10];
         for row in &mut expected[7..9] {
             row[1..3].fill(true);
         }
         assert_eq!(gone(&covered, (10, 10)), expected);
-        assert_eq!(under(&placed, EVERYTHING, None), Covered::Whole);
-        let beside = under(&placed, rect([37.0, 0.0, 90.0, 90.0]), None);
+        assert_eq!(on_page(&placed, EVERYTHING, None), Covered::Whole);
+        let beside = on_page(&placed, rect([37.0, 0.0, 90.0, 90.0]), None);
         assert!(beside.is_nothing(), "{beside:?}");
         let inside = rect([0.0, 0.0, 40.0, 30.0]);
-        assert_eq!(under(&placed, inside, Some((8.0, 8.0))), Covered::Whole);
+        assert_eq!(on_page(&placed, inside, Some((8.0, 8.0))), Covered::Whole);
+        // As far as the image can be seen: up to the rectangle, and one sample into it.
+        for (to, count) in [(10.0, 0), (12.0, 2)] {
+            let seen = (&placed, [0.0, 0.0, to, 90.0]);
+            let area = rect([10.0, 5.0, 16.0, 9.0]);
+            let covered = under(seen, &Matrix::IDENTITY, area, None);
+            let gone = gone(&covered, (10, 10));
+            assert_eq!(gone.concat().iter().filter(|gone| **gone).count(), count);
+        }
         let nowhere = Matrix {
             a: f64::NAN,
             ..placed
         };
-        assert_eq!(under(&nowhere, inside, None), Covered::Whole);
+        assert_eq!(on_page(&nowhere, inside, None), Covered::Whole);
         let far = Matrix {
             e: f64::INFINITY,
             ..placed
         };
-        assert_eq!(under(&far, inside, None), Covered::Whole);
+        assert_eq!(on_page(&far, inside, None), Covered::Whole);
 
-        let mut both = under(&placed, rect([10.0, 5.0, 16.0, 9.0]), None);
-        both.join(under(&placed, rect([7.0, 3.0, 9.0, 4.0]), None));
+        let mut both = on_page(&placed, rect([10.0, 5.0, 16.0, 9.0]), None);
+        both.join(on_page(&placed, rect([7.0, 3.0, 9.0, 4.0]), None));
         expected[9][0] = true;
         assert_eq!(gone(&both, (10, 10)), expected);
         both.join(Covered::Whole);

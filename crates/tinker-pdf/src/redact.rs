@@ -31,7 +31,7 @@
 //!
 //! An image goes whole as soon as a rectangle touches it, at every place that
 //! draws it ([`scrub_image`]), or a caller has it lose the samples that are under one, and
-//! no more ([`ImageMode`], [`images`]).
+//! no more, or stay where what is under one is clipped away ([`ImageMode`], [`images`]).
 //!
 //! Text goes unless a caller has it stay ([`TextMode`]), which is a page that is marked.
 //!
@@ -146,6 +146,7 @@ use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
 use tinker_pdf_content::filter::{self, Edits, Filter, Operations};
+use tinker_pdf_content::interpret::skip_inline_image;
 use tinker_pdf_content::{
     write_number, write_operation, write_token, GraphicsState, LineCap, LineJoin, Operation, Token,
     Tokenizer, MAX_SAVED_STATES,
@@ -247,6 +248,9 @@ pub enum TextMode {
 /// object as much as one that is written in the content.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ImageMode {
+    /// Every image stays, and none is looked at: a picture of words under a rectangle can be
+    /// taken out of the file as it was, where a mark is over it as well.
+    Keep,
     /// What is under the rectangles is blanked, to the sample: every sample that any of a
     /// rectangle covers is white, or of no ink, and lets nothing be seen in the masks of the
     /// image, and every other is as it was. It is written without loss, whatever it was
@@ -261,6 +265,14 @@ pub enum ImageMode {
     /// is redacted, however far from every rectangle.
     #[default]
     Remove,
+    /// An image goes whole, as with [`ImageMode::Remove`], where a rectangle covers any of it
+    /// that can be seen, and stays where all that is covered is clipped away.
+    ///
+    /// So what a clip hides under a rectangle stays in the file, for whoever takes the image
+    /// out of it. What can be seen is told by the box around each clip: one that lets less be
+    /// seen than its box, an image behind another thing and one that is painted without
+    /// opacity are taken to be seen.
+    RemoveUnlessInvisible,
 }
 
 /// What a redaction does with what stands under its rectangles, for [`apply_with`].
@@ -1475,7 +1487,8 @@ fn carrying_procedures<R: Resolve + ?Sized>(doc: &R, font: &Dict) -> GlyphProced
                     let content = procs
                         .get_ref(*name)
                         .and_then(|r| doc.stream_decoded(r).ok());
-                    if let Some(content) = content.filter(|c| carries(c, TextMode::Remove)) {
+                    let every = RedactionOptions::default();
+                    if let Some(content) = content.filter(|c| carries(c, &every)) {
                         out.insert(code, Arc::from(content.as_slice()));
                     }
                 }
@@ -1489,22 +1502,28 @@ fn carrying_procedures<R: Resolve + ?Sized>(doc: &R, font: &Dict) -> GlyphProced
 
 /// Whether content shows text, draws an image, or paints with a pattern or
 /// a graphics state that might: an operator this module would have to
-/// measure, or name ([`unread`]), were it in a page. Text is none in the `mode` that keeps
-/// it.
+/// measure, or name ([`unread`]), were it in a page. What the `options` keep is none.
 ///
 /// `scn` and `SCN` count only with a name last, which is a pattern
 /// (8.6.6.2) — a colour's components are numbers, and a glyph that sets one
 /// draws nothing more than its paths. `gs` always names a state, and the
 /// state may set a mask.
-fn carries(content: &[u8], mode: TextMode) -> bool {
+fn carries(content: &[u8], options: &RedactionOptions) -> bool {
+    let (text, images) = (options.text, options.images);
     let mut tokens = Tokenizer::new(content);
     let mut named = false;
     while let Some(token) = tokens.next_token() {
         match token {
             Token::Operator(op) => {
                 match op.as_slice() {
-                    b"Tj" | b"TJ" | b"'" | b"\"" if mode != TextMode::Keep => return true,
-                    b"Do" | b"BI" | b"gs" => return true,
+                    b"Tj" | b"TJ" | b"'" | b"\"" if text != TextMode::Keep => return true,
+                    b"BI" if images != ImageMode::Keep => return true,
+                    // 8.9.7: the samples are not tokens.
+                    b"BI" => {
+                        let consumed = skip_inline_image(tokens.rest());
+                        tokens.seek(tokens.position().saturating_add(consumed));
+                    }
+                    b"Do" | b"gs" => return true,
                     b"scn" | b"SCN" if named => return true,
                     _ => {}
                 }
@@ -1548,9 +1567,8 @@ fn unread(
         let pattern = match op.as_slice() {
             // 8.9.7: the samples are not tokens.
             b"BI" => {
-                let consumed = tinker_pdf_content::interpret::skip_inline_image(tokens.rest());
-                let at = tokens.position();
-                tokens.seek(at.saturating_add(consumed));
+                let consumed = skip_inline_image(tokens.rest());
+                tokens.seek(tokens.position().saturating_add(consumed));
                 false
             }
             b"scn" | b"SCN" => true,
@@ -1568,7 +1586,7 @@ fn unread(
             };
             if fresh {
                 let drawn = tiling_cell(editor, scope, name);
-                if drawn.is_some_and(|content| carries(&content, frame.options.text)) {
+                if drawn.is_some_and(|content| carries(&content, &frame.options)) {
                     note(
                         warnings,
                         RedactionWarning::PatternOrMask {

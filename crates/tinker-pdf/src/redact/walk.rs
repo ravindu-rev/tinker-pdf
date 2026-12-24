@@ -141,21 +141,36 @@ impl Frame {
     /// What goes of an image that is drawn in the state `pen`, by the mode that is asked
     /// for.
     pub(super) fn goes_of_image(&self, pen: &Pen) -> Covered {
-        match self.options.images {
-            ImageMode::Blank => self.covered(pen.ctm),
-            ImageMode::Remove if self.covers_unit_square(pen.ctm) => Covered::Whole,
-            ImageMode::Remove => Covered::nothing(),
+        let is_gone = match self.options.images {
+            ImageMode::Keep => false,
+            ImageMode::Blank => return self.covered(pen.ctm, EVERYWHERE),
+            ImageMode::Remove => self.covers_unit_square(pen.ctm),
+            ImageMode::RemoveUnlessInvisible => {
+                let seen = pen.clip.map(|seen| self.covered(pen.ctm, seen));
+                seen.is_some_and(|seen| !seen.is_nothing())
+            }
+        };
+        match is_gone {
+            true => Covered::Whole,
+            false => Covered::nothing(),
         }
     }
 
-    /// What of an image that is drawn into the unit square under `ctm` (8.9.5.1) is under
-    /// a rectangle, anywhere it is seen.
-    fn covered(&self, ctm: Matrix) -> Covered {
+    /// What an image goes by of the state that it is drawn in, beside its transform.
+    pub(super) fn image_goes_by(&self) -> Parts {
+        match self.options.images {
+            ImageMode::RemoveUnlessInvisible => Parts::CLIP,
+            _ => Parts::NONE,
+        }
+    }
+
+    /// What of an image that is drawn into the unit square under `ctm` (8.9.5.1), and seen
+    /// within the box `seen` of the root's space, is under a rectangle, anywhere it is seen.
+    fn covered(&self, ctm: Matrix, seen: Bounds) -> Covered {
         let mut covered = Covered::nothing();
         for view in &self.views {
-            let placed = ctm.then(*view);
             for area in self.areas.iter() {
-                covered.join(under(&placed, *area, self.about));
+                covered.join(under((&ctm, seen), view, *area, self.about));
             }
         }
         covered
@@ -556,7 +571,7 @@ impl Walk {
         let (views, is_measured) = lattice.map_or((Vec::new(), false), |lattice| {
             lattice.tiles(&bases, &painter.areas, &mut entry.tiles)
         });
-        if !is_measured && carries(&entry.content, painter.options.text) {
+        if !is_measured && carries(&entry.content, &painter.options) {
             note(
                 &mut report.warnings,
                 RedactionWarning::PatternOrMask {
@@ -912,7 +927,12 @@ impl Walk {
     /// `used`.
     fn goes_by(&self, used: &XObjectUse, child: Option<usize>) -> Parts {
         let Some(node) = child else {
-            return Parts::NONE;
+            // An image among them, that is not a stream here.
+            let parts = match used.named.way {
+                Way::Invoked => self.frames[PAGE].image_goes_by(),
+                _ => Parts::NONE,
+            };
+            return parts.but(used.pen.own);
         };
         let stream = self.nodes.get(node).map(|node| node.stream);
         let stream = stream.and_then(|stream| self.streams.get(stream));

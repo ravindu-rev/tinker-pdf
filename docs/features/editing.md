@@ -3562,6 +3562,17 @@ multiplied by an opacity already (`an_image_that_cannot_be_read_goes_whole_and_i
 An inline image is blanked where it is written
 (`an_inline_image_is_blanked_where_it_is_covered`).
 
+`ImageMode::RemoveUnlessInvisible` scrubs an image whole as well, and only where a rectangle
+covers any of it that can be seen: one that is covered no further than it is clipped away
+stays, and so does one that is turned and stands beside the rectangles, though the box around
+it does not (`each_image_mode_keeps_its_survivors`). So what a clip hides under a rectangle
+stays in the file, for whoever takes the image out of it. What can be seen is told by the box
+around each clip, which can be more than the clip lets be seen and never less, and an image
+behind another thing, or painted without opacity, is taken to be seen. One that a form draws
+goes where any place that draws the form shows it
+(`an_image_is_seen_where_any_place_shows_it`). `ImageMode::Keep` looks at none, so a picture
+of words stays in the file as it was, under a mark as well.
+
 *A caller can ask for less.* `redact::apply_with` takes `RedactionOptions`, whose every
 mode removes unless something is asked to stay by its name. With `TextMode::Keep` all of
 the text stays, wherever the page draws it, and no run is said to be left whole: the
