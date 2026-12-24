@@ -186,6 +186,24 @@ pub enum FormDataWarning {
     Unnamed,
 }
 
+/// What is not read, after the name of the field it was met in where there is one.
+impl core::fmt::Display for FormDataWarning {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let (field, what) = match self {
+            FormDataWarning::NotRead { what, field } => (field.as_str(), what.as_str()),
+            FormDataWarning::ValueUnreadable { field } => (field.as_str(), "its value"),
+            FormDataWarning::TreeCut { field } => {
+                (field.as_str(), "what is beneath it, which is no tree,")
+            }
+            FormDataWarning::Unnamed => ("", "a field without a name"),
+        };
+        if !field.is_empty() {
+            write!(f, "{field}: ")?;
+        }
+        write!(f, "{what} is not read")
+    }
+}
+
 /// Why a form data file could not be read, or written.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -1234,5 +1252,32 @@ mod tests {
             .collect();
         assert_eq!(groups.len(), 50);
         assert!(groups.iter().all(|group| group.kids.nodes.len() == 100));
+    }
+
+    #[test]
+    fn a_warning_names_what_is_not_read() {
+        let field = || "address.street".to_string();
+        let not_read = |field: String| FormDataWarning::NotRead {
+            what: "/AP".into(),
+            field,
+        };
+        let said = [
+            not_read(field()),
+            not_read(String::new()),
+            FormDataWarning::ValueUnreadable { field: field() },
+            FormDataWarning::TreeCut { field: field() },
+            FormDataWarning::Unnamed,
+        ]
+        .map(|warning| warning.to_string());
+        assert_eq!(
+            said,
+            [
+                "address.street: /AP is not read",
+                "/AP is not read",
+                "address.street: its value is not read",
+                "address.street: what is beneath it, which is no tree, is not read",
+                "a field without a name is not read",
+            ]
+        );
     }
 }

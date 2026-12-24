@@ -153,18 +153,6 @@ rows. Form JavaScript has its own tier, next.
 | AN-19.2 | build | The rest of the submit flags: coordinates, incremental appends, annotations and canonical dates. | `crates/tinker-pdf/src/form_actions.rs` (new), `crates/tinker-pdf/tests/submit.rs` (new) | `every_flag_shapes_the_payload`: each flag's payload equals the test's computation. | AN-19.1, AN-08.3 |
 | AN-19.3 | build | Reset with field lists, and import data applied from an FDF the host supplies. | `crates/tinker-pdf/src/form_actions.rs` (new), `crates/tinker-pdf/tests/submit.rs` (new) | `reset_and_import`: values after reset and import equal the test's computation. | AN-19.1 |
 
-## AN-21 — Batch filling and forms from data
-
-**Batch filling and forms from data**: fill a template from many CSV or JSON rows into many outputs or one; create a form from a JSON description
-
-**Exit criterion.** N rows produce N documents whose field values equal the rows; `tpdf forms fill` and `reset` runs it on `testdata/` fixtures
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| AN-21.3 | build | `tpdf forms fill` and `reset`. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | Both commands run over `testdata/` fixtures to the facade's output. | — |
-
 ## AN-22 — Form data export and aggregation
 
 **Form data export and aggregation**: every field with type, options and flags to CSV, JSON or XML; many returned copies merged into one table

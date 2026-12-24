@@ -423,7 +423,7 @@ const RENAMED_LISTED: usize = 20;
 /// What came of each file joined: under what is `said` of each already, each name
 /// of it that is another now, up to [`RENAMED_LISTED`] of a kind, and all it had
 /// that the joined document has not.
-fn merged_lines(mut said: Vec<Vec<String>>, merged: &Merged) -> Vec<String> {
+pub(crate) fn merged_lines(mut said: Vec<Vec<String>>, merged: &Merged) -> Vec<String> {
     // In the order each kind of name first comes, a document.
     let mut kinds: Vec<Vec<&Renamed>> = Vec::new();
     let mut known: HashMap<(usize, &NameKind), usize> = HashMap::new();
@@ -1301,9 +1301,9 @@ pub(crate) fn optimise(options: &Options) -> Result<Vec<String>, String> {
     Ok(lines)
 }
 
-/// The options `outline-text`, `recolour` and `trim` write with: what nothing names any
-/// more is not written.
-fn collected() -> WriteOptions {
+/// The options `outline-text`, `recolour`, `trim`, `forms fill` and `forms reset` write
+/// with: what nothing names any more is not written.
+pub(crate) fn collected() -> WriteOptions {
     WriteOptions {
         garbage_collect: true,
         ..rewrite()
@@ -1811,7 +1811,8 @@ fn entropy(options: &Options) -> Result<[u8; 48], String> {
     Ok(bytes)
 }
 
-fn stem(path: &str) -> String {
+/// What the file at `path` is called, without what that ends in.
+pub(crate) fn stem(path: &str) -> String {
     Path::new(path)
         .file_stem()
         .map_or_else(|| "page".to_string(), |s| s.to_string_lossy().into_owned())

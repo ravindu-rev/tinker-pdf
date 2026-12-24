@@ -1234,9 +1234,9 @@ so the caps are properties of inputs, not of machines.
   and its write commands `create`, `merge`, `convert`, `split`, `collate`, `rotate`,
   `encrypt`, `decrypt`, `attach`, `stamp`, `overlay`, `impose`, `sanitise`, `clean`,
   `repair`, `outline-text`, `recolour`, `trim`, `optimise`, `redact`, `header-footer`,
-  `bates`, `watermark`, `annots remove`, `annots flatten`, `forms flatten`, `bake`,
-  `attachments add`,
-  `attachments remove`, `bookmarks set`, `labels set`, `metadata set` and `barcode`.
+  `bates`, `watermark`, `annots remove`, `annots flatten`, `forms fill`, `forms reset`,
+  `forms flatten`, `bake`, `attachments add`, `attachments remove`, `bookmarks set`,
+  `labels set`, `metadata set` and `barcode`.
   `check --strict` runs the validator and exits by its verdict; `probe` is what the
   corpus runner spawns, and its record carries the strict pass.
   `render` writes `<stem>-NNNN.png` through `Bitmap::to_png`, or the portable
@@ -1265,19 +1265,20 @@ so the caps are properties of inputs, not of machines.
   `optimise` those of a save by each preset, with what each flag puts in the place of a
   preset's, `redact` those of its redaction in each mode, with what went and what was left,
   `annots flatten`, `forms flatten` and `bake` those of its flattening, each with what
-  stays and why, `barcode` those of each symbology as the facade draws it, and
-  `bookmarks set`, `labels set` and `metadata set` what each one's `get` then prints. The
-  image flags are held the same way: no
-  flag leaves every stream as stored, `--images flate --bilevel g4` gives back
-  exactly the samples written, and so does `--bilevel jbig2-symbols` of a page
-  of print, naming the stream of its letters; `--max-ppi 36` halves a 72 ppi
-  image and names the one-bit image it would not resample, `--resample` and
-  `--threshold-ppi` bring the image to each filter's size or leave it, and
-  `--images jpeg` writes `DCTDecode` with the tables named, from a file or by a
-  preset's name, whose samples `--jpeg-optimised` and `--jpeg-progressive` leave
-  as they are in a smaller file. What a writer would ignore is refused with
-  nothing written — a flag it does not take, `--password` on an input that is
-  not encrypted, and a page or a split piece the list names twice.
+  stays and why, `forms fill` those of its filling, a copy, a row at a time and all rows
+  in one document, `forms reset` those of its reset, `barcode` those of each symbology as
+  the facade draws it, and `bookmarks set`, `labels set` and `metadata set` what each one's
+  `get` then prints. The image flags are held the same way: no flag leaves every
+  stream as stored, `--images flate --bilevel g4` gives back exactly the samples
+  written, and so does `--bilevel jbig2-symbols` of a page of print, naming the
+  stream of its letters; `--max-ppi 36` halves a 72 ppi image and names the
+  one-bit image it would not resample, `--resample` and `--threshold-ppi` bring
+  the image to each filter's size or leave it, and `--images jpeg` writes
+  `DCTDecode` with the tables named, from a file or by a preset's name, whose
+  samples `--jpeg-optimised` and `--jpeg-progressive` leave as they are in a
+  smaller file. What a writer would ignore is refused with nothing written — a
+  flag it does not take, `--password` on an input that is not encrypted, and a
+  page or a split piece the list names twice.
 - **`pdfcmp`** (`tools/pdfcmp`): the canonical perceptual comparator. Gates
   on the fraction of pixels where any channel moves more than a threshold —
   a glyph moving one pixel barely moves a mean, so the metric is changed

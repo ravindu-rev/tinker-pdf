@@ -427,6 +427,19 @@ of a push button is an object of the document's, which a text has no name for: i
 given to the `NewField` that is read. `field_flags::named` lists the flags that a
 field of a type may have, by those names.
 
+**On the command line** (`tools/tpdf/src/forms.rs`). `tpdf forms fill` fills a form with
+what each `--field NAME=VALUE` gives, or with what a file has that `--data` names: an
+`.fdf` or an `.xfdf` file is one copy's, and a `.csv` or a `.json` file is a table, whose
+rows are a file each, `<stem>-NNNN.pdf` by the number of the row, or with `--join` one
+document, its names and its outline as `merge` has them. A row that is refused is named
+with the field and the reason, and the others are written, unless they are to be joined
+(`a_row_that_is_refused_is_named`). `tpdf forms reset` performs a reset-form action: of every
+field, of those that `--field` names, or with `--exclude` of all but those. With
+`--calculate` either runs the calculations of the form before it saves, and each widget
+that could not be drawn is named. Both save as every writing command does
+([editing](editing.md)) and leave out what nothing names any more, so that what a field
+showed before is not in the file.
+
 **Transactions.** `DocumentEditor::transaction` snapshots the editor's
 whole mutable state — overlay, deletions, page order, trailer entries and the
 object-number counter — runs a closure, and restores everything on `Err`. A closure
@@ -872,7 +885,9 @@ the copies are named, are asserted besides. A form of a field of every type is m
 description there, with every key one may have, saved, held clean and read back to what the
 description says of each: its value, its flags, its options, its widgets' pages, boxes and
 looks. The units beside the code read RFC 4180 rule by rule, hold each defect of a table and of
-a description to its line, and fill a table to its bounds and past them.
+a description to its line, and fill a table to its bounds and past them. The tests of
+`tools/tpdf/src/forms.rs` hold each file that `forms fill` and `forms reset` write of
+`testdata/form-fields.pdf` to the facade's, byte for byte.
 
 `crates/tinker-pdf/tests/page_templates.rs` lists the templates of a document from both
 trees, the hidden ones marked by the page tree, and of one whose pages an editor has moved.

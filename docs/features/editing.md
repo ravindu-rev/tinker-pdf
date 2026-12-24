@@ -4324,7 +4324,8 @@ every flag it would ignore (`what_cannot_be_asked_of_it_is_refused`). `attachmen
 they were where no flag gives another. `attachments remove` is `detach_files`,
 of the file that `--name` names or of `--all`, and says which of them something
 else in the document still has. (`attachments list` and `attachments extract`
-are [document-model](document-model.md)'s.)
+are [document-model](document-model.md)'s, and `forms fill` and `forms reset`
+[forms](forms.md)'s.)
 `create` alone edits nothing: it makes a document of the text of its pages
 ([creation](creation.md)). Every other one saves through `write::save` as a
 rewrite and takes `--font-policy subset|keep`, defaulting to the facade's
@@ -4332,9 +4333,10 @@ subset, or to the preset's under `optimise`, and printing the report above, a
 program left whole named with its reason; the image policy is there too, off unless asked
 ([writing](writing.md)), but with `redact`, which codes nothing anew. `split`, `outline-text`,
 `recolour`, `trim --area`, `redact`, `annots remove`,
-`attachments remove` and the three that flatten set `garbage_collect`, the
-option that the documentation of what each calls pairs with it, and `merge`, `convert --insert` and `collate` of two
-files `deduplicate_streams`, which writes once what two files both hold
+`attachments remove`, `forms fill`, `forms reset` and the three that flatten set
+`garbage_collect`, the option that the documentation of what each calls pairs with it, and
+`merge`, `convert --insert`, `collate` of two files and `forms fill --join`
+`deduplicate_streams`, which writes once what two files both hold
 (`a_merge_writes_a_resource_its_pages_share_once`). The size `split --by size`
 keeps within is that of the files it writes, whatever flags it is given. Each of
 these asks the editor before it writes whether the save would undo an encryption,

@@ -28,6 +28,7 @@ mod compare;
 #[cfg(test)]
 mod doubled_peak;
 mod flatten;
+mod forms;
 mod grep;
 mod images;
 mod redact;
@@ -201,6 +202,12 @@ takes the image flags too):
                            [--number LIST] [--subtype LIST] [--all]
   tpdf annots flatten <file.pdf> --out FILE [--page N | --pages LIST]
                            [--usage USAGE] [--covering]
+  tpdf forms fill <form.pdf> --out FILE --field NAME=VALUE... [--calculate]
+  tpdf forms fill <form.pdf> --out FILE|DIR --data FILE [--calculate]
+                           [--join [--renaming numbered|named]
+                                   [--outline joined|per-document]]
+  tpdf forms reset <file.pdf> --out FILE [--field NAME... [--exclude]]
+                           [--calculate]
   tpdf forms flatten <file.pdf> --out FILE [--page N | --pages LIST]
                            [--usage USAGE] [--covering]
   tpdf bake     <file.pdf> --out FILE [--page N | --pages LIST]
@@ -416,13 +423,13 @@ writing options:
   --threshold-ppi N
                with --max-ppi, only images finer than N pixels an inch
   --renaming numbered|named
-               with merge and --insert, what a name is called that an earlier
-               file has for something else: itself with a number after it (the
-               default), or with the name of its file before it
+               with merge, --insert and --join, what a name is called that an
+               earlier file has for something else: itself with a number after
+               it (the default), or with the name of its file before it
   --outline joined|per-document
-               with merge and --insert, the files' outlines as one, in the
-               order of the pages (the default), or each under an item of its
-               own, called what its file is
+               with merge, --insert and --join, the files' outlines as one, in
+               the order of the pages (the default), or each under an item of
+               its own, called what its file is
   --page-size W,H
                with convert, how large in points the pages are that a file
                which states no size, a book, an HTML page or Markdown, is laid
@@ -499,6 +506,22 @@ writing options:
                those that a print has, or only those that a screen shows
   --covering   with the same, the ones that lie over an annotation that stays
                too, which then lies over them
+  --field NAME=VALUE
+               with forms fill, what a field is given, once for each: a text; what
+               an option reads or is exported as; the state of a button, or `true`
+               or `false` for a check box. A list box is given each of several
+               with a --field of its own
+  --field NAME with forms reset, a field, once for each, and by the name of a
+               group all that are in it (default every one)
+  --data FILE  with forms fill, what the fields are given: a .csv file, whose first
+               line names them and each later one is a copy; a .json file, a list
+               of objects, one for each copy, or the object of one; or an .fdf or
+               .xfdf file, which has one copy's
+  --join       with forms fill and a .csv or .json file, one document of all the
+               copies rather than a file for each. A field of any but the first
+               has another name there, as --renaming says
+  --calculate  with forms fill and forms reset, what the form works out worked out
+               then
   --header-left, --header-center, --header-right TEXT,
   --footer-left, --footer-center, --footer-right TEXT
                with header-footer and bates, what stands at the top and at the
@@ -618,7 +641,8 @@ writing options:
                with trim, the part of each page that is kept: a rectangle, two
                of its corners in points of the page's default user space, or one
                of the page's boxes
-  --exclude    with trim --area, that part taken out rather than kept
+  --exclude    with trim --area, that part taken out rather than kept; with
+               forms reset, every field but those that --field names
   --auto       with trim, the crop box of each page set to what the page draws,
                and nothing taken out
   --margin M|LEFT,BOTTOM,RIGHT,TOP
@@ -948,6 +972,14 @@ the outline says beside it, such as a script that an entry runs, is named on sta
 error. The title, the author and the rest are in a file twice where it has a packet of
 XMP, and `metadata set` changes the one it is given and says that the other may differ.
 
+`forms fill` writes a form with its fields filled in and drawn so. Of a table each
+row is a file, `<stem>-NNNN.pdf` by its number, in the directory that `--out` is, or
+with `--join` a copy among the others in one document. Where a row has nothing for a
+field, that is as the form has it. A row that names a field there is none of, or gives
+one what it does not take, is listed and nothing is written of it, nor of any other
+where they are to be joined. `forms reset` gives the fields the values they began with
+in the form, and none to those that began without.
+
 `clean` changes nothing that is drawn or read: it writes the content of every
 page, and of every stream the pages name, plainly, with every `q` given its
 `Q`, without the colours nothing is painted in, and with what a page's content
@@ -1119,6 +1151,8 @@ fn main() -> ExitCode {
         "redact" => writing::print(&options, redact::redact(&options)),
         "annots remove" => writing::print(&options, annots::remove(&options)),
         "annots flatten" => writing::print(&options, flatten::annotations(&options)),
+        "forms fill" => writing::print(&options, forms::fill(&options)),
+        "forms reset" => writing::print(&options, forms::reset(&options)),
         "forms flatten" => writing::print(&options, flatten::forms(&options)),
         "bake" => writing::print(&options, flatten::bake(&options)),
         "attachments add" => writing::print(&options, attachments::add(&options)),
@@ -1143,7 +1177,7 @@ const FAMILIES: [(&str, &[&str]); 6] = [
     ("annots", &["list", "remove", "flatten"]),
     ("attachments", &["list", "add", "remove", "extract"]),
     ("bookmarks", &["get", "set"]),
-    ("forms", &["flatten"]),
+    ("forms", &["fill", "reset", "flatten"]),
     ("labels", &["get", "set"]),
     ("metadata", &["get", "set"]),
 ];
@@ -1343,7 +1377,8 @@ struct Options {
     area: Option<TrimArea>,
     /// `--margin M`, for `trim`: how far around that box, or around what a page draws.
     margins: Option<TrimMargins>,
-    /// `--exclude`, for `trim`: that part taken out rather than kept.
+    /// `--exclude`, for `trim`: that part taken out rather than kept; and for `forms
+    /// reset`, every field but those named.
     exclude: bool,
     /// `--auto`, for `trim`: the crop box set to what the page draws.
     auto: bool,
@@ -1391,6 +1426,8 @@ struct Options {
     settings: settings::Settings,
     /// The flags of `redact`: what goes, and from where.
     redaction: redact::Redaction,
+    /// The flags of `forms fill` and `forms reset`: what the fields of a form are given.
+    forms: forms::Forms,
     /// `--files`, with `images --out`: each image written as the file the
     /// facade hands back (`Page::image_files`) rather than its samples;
     /// `--out` alone writes the samples.
@@ -1406,11 +1443,11 @@ struct Options {
     /// `--roll-back N`, for `revisions`: the one every later one is undone to,
     /// from 1.
     roll_back: Option<u32>,
-    /// `--renaming`, for `merge` and `--insert`: what a name is called that an
-    /// earlier file has for something else. The facade's default, numbered.
+    /// `--renaming`, for `merge`, `--insert` and `--join`: what a name is called that
+    /// an earlier file has for something else. The facade's default, numbered.
     renaming: Renaming,
-    /// `--outline per-document`, for `merge` and `--insert`: each file's outline
-    /// under an item of its own (`OutlineMode::PerDocument`) rather than joined,
+    /// `--outline per-document`, for `merge`, `--insert` and `--join`: each file's
+    /// outline under an item of its own (`OutlineMode::PerDocument`) rather than joined,
     /// the default.
     per_document: bool,
     /// `--insert FILE`, for `convert`: the file whose pages are put in.
@@ -1605,6 +1642,7 @@ impl Options {
             assembly: writing::Assembly::default(),
             settings: settings::Settings::default(),
             redaction: redact::Redaction::default(),
+            forms: forms::Forms::default(),
             as_files: false,
             given: Vec::new(),
             extract: None,
@@ -2130,7 +2168,8 @@ impl Options {
                 _ if arg.starts_with("--") => {
                     let known = options.furniture.take(arg, &mut value)?
                         || options.assembly.take(arg, &mut value)?
-                        || options.settings.take(command, arg, &mut value)?;
+                        || options.settings.take(command, arg, &mut value)?
+                        || options.forms.take(arg, &mut value)?;
                     if !known {
                         return Err(format!("unknown option `{arg}`"));
                     }
@@ -7705,6 +7744,7 @@ mod tests {
             (&["annots", "list", "a.pdf"], "annots list", &["a.pdf"]),
             (&["annots", "remove", "list"], "annots remove", &["list"]),
             (&["forms", "flatten", "bake"], "forms flatten", &["bake"]),
+            (&["forms", "fill", "a.pdf"], "forms fill", &["a.pdf"]),
             (&["bake", "a.pdf"], "bake", &["a.pdf"]),
             (&["list", "annots"], "list", &["annots"]),
         ] {

@@ -1,0 +1,779 @@
+//! `tpdf forms fill` and `tpdf forms reset`: the fields of a form given values, and given
+//! back those they began with.
+//!
+//! Wrappers over the facade (ruling 11). `fill` is [`form_batch`]'s: a copy of the form with
+//! the values the command line has or a file of form data, or one for each row of a table,
+//! each in a file of its own or all of them in one document. `reset` performs what a button
+//! of a form does it by, [`Action::ResetForm`]. Each saves as every writing command does
+//! (`writing`'s documentation) and sets [`WriteOptions::garbage_collect`]: what a field
+//! showed before is not left in the file.
+//!
+//! Neither writes less than it was asked for. A field that is not there, or refuses what it
+//! is given, is told of, and nothing of that copy is written; the other rows of a table are,
+//! each under its own number, but where they are to be one document.
+
+use std::collections::BTreeSet;
+use std::fmt::Display;
+use std::path::Path;
+
+use tinker_pdf::form_actions::{ActionTarget, Applied, FieldSelection, Performed};
+use tinker_pdf::form_batch::{self, fill_each, join, Filled, FormTable};
+use tinker_pdf::form_data::{read_fdf, read_xfdf, FieldData, FormData, FormDataError};
+use tinker_pdf::{
+    Action, Document, DocumentEditor, FieldValue, FillRejection, MergeOptions, OutlineMode,
+    SkippedWidget, WriteOptions,
+};
+
+use crate::annots::is_given;
+use crate::writing::{
+    check, collected, merged_lines, needs_out, only_input, open_input, pages, plural, save_to,
+    stem, takes,
+};
+use crate::Options;
+
+/// The flags of this module's commands, as they were given.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Forms {
+    /// `--data FILE`: what `fill` puts in, a copy or a table of them.
+    data: Option<String>,
+    /// `--field`, once for each: `NAME=VALUE` with `fill`, `NAME` with `reset`.
+    fields: Vec<String>,
+}
+
+impl Forms {
+    /// Reads `flag` if it is one of these, `value` being what gives the argument after it.
+    /// Returns whether it is.
+    pub(crate) fn take(
+        &mut self,
+        flag: &str,
+        mut value: impl FnMut() -> Result<String, String>,
+    ) -> Result<bool, String> {
+        match flag {
+            "--data" => self.data = Some(value()?),
+            "--field" => self.fields.push(value()?),
+            // Whether one was given is read from the flags there were.
+            "--join" | "--calculate" => {}
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+}
+
+/// What `fill` puts into a form.
+enum Values {
+    /// The values of one copy.
+    Copy(FormData),
+    /// Those of a copy for each row.
+    Rows(FormTable),
+}
+
+/// The values of `file`, by what its name ends in.
+fn values_in(file: &str) -> Result<Values, String> {
+    let ending = Path::new(file).extension().unwrap_or_default();
+    let ending = ending.to_string_lossy().to_lowercase();
+    if !["csv", "json", "fdf", "xfdf"].contains(&ending.as_str()) {
+        return Err(format!(
+            "`--data {file}`: a table is a .csv or a .json file, and the data of one copy an \
+             .fdf or an .xfdf file"
+        ));
+    }
+    let bytes = std::fs::read(file).map_err(|e| format!("reading {file}: {e}"))?;
+    let is_none = |why: &dyn Display| format!("{file}: {why}");
+    let table = |read: fn(&str) -> Result<FormTable, form_batch::ImportError>| {
+        let text = std::str::from_utf8(&bytes).map_err(|_| format!("{file} is not UTF-8"))?;
+        read(text).map(Values::Rows).map_err(|no| is_none(&no))
+    };
+    let data = |read: fn(&[u8]) -> Result<FormData, FormDataError>| {
+        read(&bytes).map(Values::Copy).map_err(|no| is_none(&no))
+    };
+    match ending.as_str() {
+        "csv" => table(FormTable::from_csv),
+        "json" => table(FormTable::from_json),
+        "fdf" => data(read_fdf),
+        _ => data(read_xfdf),
+    }
+}
+
+/// What each `--field NAME=VALUE` gives, and where a name is there several times all that it
+/// is given, for a list box that takes several.
+fn values_of(fields: &[String]) -> Result<FormData, String> {
+    let mut given: Vec<(&str, Vec<String>)> = Vec::new();
+    for field in fields {
+        let (name, value) = field
+            .split_once('=')
+            .ok_or_else(|| format!("`--field {field}` is not `NAME=VALUE`"))?;
+        match given.iter_mut().find(|(there, _)| *there == name) {
+            Some((_, values)) => values.push(value.to_owned()),
+            None => given.push((name, vec![value.to_owned()])),
+        }
+    }
+    let fields = given.into_iter().map(|(name, mut values)| FieldData {
+        name: name.to_owned(),
+        value: match values.pop() {
+            Some(only) if values.is_empty() => FieldValue::Text(only),
+            last => FieldValue::Many(values.into_iter().chain(last).collect()),
+        },
+    });
+    Ok(FormData {
+        fields: fields.collect(),
+        ..FormData::default()
+    })
+}
+
+/// A form that is filled in, and where what comes of it goes.
+struct Job<'a> {
+    options: &'a Options,
+    path: &'a str,
+    form: &'a Document,
+    out: &'a str,
+    write: WriteOptions,
+}
+
+/// `tpdf forms fill <form.pdf> --out FILE --field NAME=VALUE... | --data FILE [--calculate]`:
+/// the form with those values; and of a table, a form for each row in the directory `--out`,
+/// `<stem>-NNNN.pdf` by the number of the row, or with `--join` a document of all of them.
+pub(crate) fn fill(options: &Options) -> Result<Vec<String>, String> {
+    const COMMAND: &str = "forms fill";
+    const JOINING: [&str; 2] = ["--renaming", "--outline"];
+    let own = ["--data", "--field", "--join", "--calculate"];
+    takes(options, COMMAND, &[&own[..], &JOINING].concat())?;
+    let is_joined = is_given(options, "--join");
+    if let Some(flag) = JOINING.iter().find(|flag| is_given(options, flag)) {
+        if !is_joined {
+            return Err(format!(
+                "{flag} says how copies are joined, and needs --join"
+            ));
+        }
+    }
+    let values = match (&options.forms.data, &options.forms.fields[..]) {
+        (Some(file), []) => values_in(file)?,
+        (None, fields @ [_, ..]) => Values::Copy(values_of(fields)?),
+        (Some(_), _) => return Err("choose one of --field and --data".to_string()),
+        (None, []) => {
+            return Err(format!(
+                "{COMMAND} needs what is filled in, --field NAME=VALUE or --data FILE"
+            ))
+        }
+    };
+    let what = match (&values, is_joined) {
+        (Values::Rows(_), false) => "DIR",
+        (Values::Rows(_), true) | (Values::Copy(_), false) => "FILE",
+        (Values::Copy(_), true) => {
+            return Err("--join is of the rows of a table, and there is one copy".to_string())
+        }
+    };
+    let out = needs_out(options, COMMAND, what)?;
+    let path = only_input(options, COMMAND)?;
+    let form = open_input(path, options)?;
+    let write = WriteOptions {
+        // What every copy has, a face or a picture, is written once.
+        deduplicate_streams: is_joined,
+        ..collected()
+    };
+    let inputs = [(path, form.is_encrypted())];
+    check(&form.editor(), &write, &inputs, "filling it in")?;
+    let job = Job {
+        options,
+        path,
+        form: &form,
+        out,
+        write,
+    };
+    match values {
+        Values::Copy(data) => job.copy(&data),
+        Values::Rows(table) if table.is_empty() => Err("there is no row to fill in".to_string()),
+        Values::Rows(table) if is_joined => job.joined(&table),
+        Values::Rows(table) => job.each(&table),
+    }
+}
+
+impl Job<'_> {
+    /// One copy, with `data`.
+    fn copy(&self, data: &FormData) -> Result<Vec<String>, String> {
+        let path = self.path;
+        let filled = self.finished(form_batch::fill(self.form, data));
+        let (mut filled, said) = filled.map_err(|no| format!("{path}: {no}"))?;
+        let count = plural(data.fields.len(), "field", "fields");
+        let mut lines = vec![format!("  {path}: {count} filled in")];
+        let left = data.warnings.iter().map(ToString::to_string);
+        lines.extend(left.chain(said).map(|line| format!("    {line}")));
+        lines.extend(self.save(&mut filled.editor, self.out)?);
+        Ok(lines)
+    }
+
+    /// A file for each row of `table`.
+    fn each(&self, table: &FormTable) -> Result<Vec<String>, String> {
+        let mut lines = vec![self.of(table)];
+        let (mut written, mut refused) = (0, Vec::new());
+        for (at, filled) in fill_each(self.form, table).enumerate() {
+            match self.finished(filled) {
+                Ok((mut filled, said)) => {
+                    if written == 0 {
+                        let out = self.out;
+                        std::fs::create_dir_all(out).map_err(|e| format!("creating {out}: {e}"))?;
+                    }
+                    let file = format!("{}/{}.pdf", self.out, self.called(at));
+                    lines.extend(
+                        said.iter()
+                            .map(|line| format!("    row {}: {line}", at + 1)),
+                    );
+                    lines.extend(self.save(&mut filled.editor, &file)?);
+                    written += 1;
+                }
+                Err(no) => refused.push(format!("  row {}: {no}", at + 1)),
+            }
+        }
+        match refused.is_empty() {
+            true => Ok(lines),
+            false => Err(self.refused(written, &refused)),
+        }
+    }
+
+    /// One document of the copies for all the rows of `table`.
+    fn joined(&self, table: &FormTable) -> Result<Vec<String>, String> {
+        let (mut said, mut refused) = (Vec::new(), Vec::new());
+        let copies = fill_each(self.form, table).enumerate();
+        let copies = copies.filter_map(|(at, filled)| match self.finished(filled) {
+            // One that is not joined to the others goes no further, but its row is looked at.
+            Ok(_) if !refused.is_empty() => None,
+            Ok((mut filled, lines)) => {
+                filled.name = self.called(at);
+                said.push(lines);
+                Some(filled)
+            }
+            Err(no) => {
+                refused.push(format!("  row {}: {no}", at + 1));
+                None
+            }
+        });
+        let options = MergeOptions {
+            renaming: self.options.renaming,
+            outline: match self.options.per_document {
+                // The first is called what its copy is.
+                true => OutlineMode::PerDocument {
+                    first: String::new(),
+                },
+                false => OutlineMode::Joined,
+            },
+        };
+        let joined = join(copies, options);
+        if !refused.is_empty() {
+            return Err(self.refused(0, &refused));
+        }
+        let mut joined = joined.map_err(|no| format!("{}: {no}", self.path))?;
+        let of_each = said.into_iter().zip(&joined.copies).enumerate();
+        let of_each = of_each.map(|(at, (said, copy))| {
+            let place = format!("page {}", copy.pages.start + 1);
+            let first = match copy.pages.len() {
+                1 => place,
+                count => format!("{}, from {place}", pages(count)),
+            };
+            let first = format!("  row {}: {first}", at + 1);
+            let said = said.into_iter().map(|line| format!("    {line}"));
+            std::iter::once(first).chain(said).collect()
+        });
+        let mut lines = vec![self.of(table)];
+        lines.extend(merged_lines(of_each.collect(), &joined.merged));
+        lines.extend(self.save(&mut joined.editor, self.out)?);
+        Ok(lines)
+    }
+
+    /// The form, and how many rows there are for it.
+    fn of(&self, table: &FormTable) -> String {
+        format!("  {}: {}", self.path, plural(table.len(), "row", "rows"))
+    }
+
+    /// What the copy for the row at `at` is called, as a file and among the others.
+    fn called(&self, at: usize) -> String {
+        format!("{}-{:04}", stem(self.path), at + 1)
+    }
+
+    fn save(&self, editor: &mut DocumentEditor, out: &str) -> Result<Vec<String>, String> {
+        save_to(self.options, editor, out, self.write.clone())
+    }
+
+    /// `filled` with what its form works out worked out where that is asked for, and what
+    /// there is to say of it.
+    fn finished(
+        &self,
+        filled: Result<Filled, FillRejection>,
+    ) -> Result<(Filled, Vec<String>), String> {
+        let mut filled = filled.map_err(|no| no.to_string())?;
+        let said = finished(self.options, &mut filled.editor, &filled.skipped)?;
+        Ok((filled, said))
+    }
+
+    /// That the rows `refused` were, where so many others are `written`.
+    fn refused(&self, written: usize, refused: &[String]) -> String {
+        let written = match written {
+            0 => "nothing is written".to_string(),
+            count => format!("{} written", plural(count, "is", "are")),
+        };
+        let count = plural(refused.len(), "row is refused", "rows are refused");
+        format!(
+            "{}: {count}, and {written}:\n{}",
+            self.path,
+            refused.join("\n")
+        )
+    }
+}
+
+/// `tpdf forms reset <file.pdf> --out FILE [--field NAME...] [--exclude] [--calculate]`: the
+/// fields named, or all but those, or every one, with the values they began with.
+pub(crate) fn reset(options: &Options) -> Result<Vec<String>, String> {
+    const COMMAND: &str = "forms reset";
+    takes(options, COMMAND, &["--field", "--exclude", "--calculate"])?;
+    let named = options.forms.fields.iter().cloned();
+    let named: Vec<ActionTarget> = named.map(ActionTarget::Field).collect();
+    let fields = match (named.is_empty(), options.exclude) {
+        (true, false) => FieldSelection::All,
+        (true, true) => return Err("--exclude leaves out what --field names".to_string()),
+        (false, false) => FieldSelection::Only(named),
+        (false, true) => FieldSelection::AllBut(named),
+    };
+    let out = needs_out(options, COMMAND, "FILE")?;
+    let path = only_input(options, COMMAND)?;
+    let doc = open_input(path, options)?;
+    let mut editor = doc.editor();
+    let write = collected();
+    let inputs = [(path, doc.is_encrypted())];
+    check(&editor, &write, &inputs, "resetting it")?;
+    let done = match editor.perform(Action::ResetForm(fields)) {
+        Performed::Applied(done) => done,
+        _ => Applied::default(),
+    };
+    let missing = done.missing.iter().filter_map(|target| match target {
+        ActionTarget::Field(name) => Some(format!("`{name}`")),
+        _ => None,
+    });
+    let missing: Vec<String> = missing.collect();
+    if !missing.is_empty() {
+        return Err(format!(
+            "{path}: there is no field {}",
+            missing.join(" and no ")
+        ));
+    }
+    let said =
+        finished(options, &mut editor, &done.skipped).map_err(|no| format!("{path}: {no}"))?;
+    let count = plural(done.changed.len(), "field has", "fields have");
+    let mut lines = vec![format!("  {path}: {count} another value")];
+    lines.extend(said.iter().map(|line| format!("    {line}")));
+    lines.extend(save_to(options, &mut editor, out, write)?);
+    Ok(lines)
+}
+
+/// Works out what the form of `editor` works out, where `--calculate` asks for it, and says
+/// how much that was and which of its widgets, with those `skipped` before, could not be
+/// drawn with what they are to show.
+fn finished(
+    options: &Options,
+    editor: &mut DocumentEditor,
+    skipped: &[SkippedWidget],
+) -> Result<Vec<String>, String> {
+    let mut skipped = skipped.to_vec();
+    let mut lines = Vec::new();
+    if is_given(options, "--calculate") {
+        let done = editor.recalculate().map_err(|no| no.to_string())?;
+        skipped.extend(done.skipped);
+        lines.push(format!(
+            "{} worked out",
+            plural(done.changed.len(), "field is", "fields are")
+        ));
+        let again = done.cascades_cut.iter();
+        lines.extend(again.map(|name| {
+            format!("{name} has what another field's script gave it, and not its own")
+        }));
+    }
+    let mut seen = BTreeSet::new();
+    skipped.retain(|skipped| seen.insert(skipped.widget));
+    let skipped = skipped.iter();
+    lines.extend(skipped.map(|skipped| format!("widget {skipped}, so it shows what it did")));
+    Ok(lines)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::writing::tests::{fixture, held, parse, reopen, scratch, write};
+    use crate::written_support::rewritten;
+    use tinker_pdf::write::{save, SaveOptions};
+    use tinker_pdf::{Renaming, WriteMode};
+
+    /// Three copies of the form fixture, as a table of either kind.
+    const CSV: &str = "name,agree,colour,notes\r\n\
+                       Ada,true,red,\"Before noon, or after\"\r\n\
+                       Charles,false,,\r\n\
+                       Grace,On,blue,\r\n";
+    const JSON: &str = r#"[
+        {"name": "Ada", "agree": true, "colour": "red", "notes": "Before noon, or after"},
+        {"name": "Charles", "agree": false},
+        {"name": "Grace", "agree": "On", "colour": "blue"}
+    ]"#;
+
+    /// What is said of the one widget of the form fixture that lies nowhere.
+    const LEFT: &str = "widget 7 0 R: no usable /Rect (12.5.2), so it shows what it did";
+
+    /// What `editor` is as the facade saves it for these commands.
+    fn saved(editor: &mut DocumentEditor, deduplicate_streams: bool) -> Vec<u8> {
+        let write = WriteOptions {
+            mode: WriteMode::Rewrite,
+            garbage_collect: true,
+            deduplicate_streams,
+            ..WriteOptions::default()
+        };
+        let options = SaveOptions {
+            write,
+            ..SaveOptions::default()
+        };
+        save(editor, &options).bytes
+    }
+
+    /// What the field `name` of the file at `path` has.
+    fn value(path: &str, name: &str) -> FieldValue {
+        let fields = reopen(path, None).form_fields();
+        let field = fields.into_iter().find(|field| field.name == name);
+        field.unwrap_or_else(|| panic!("{name}")).value
+    }
+
+    fn text(text: &str) -> FieldValue {
+        FieldValue::Text(text.to_owned())
+    }
+
+    /// **`fill` writes what the facade does**, byte for byte: a copy with the values of its
+    /// flags or of a file of form data, one for each row of a table, and one document of
+    /// them all under either way of naming and of joining outlines.
+    #[test]
+    fn fill_writes_what_the_facade_does() {
+        let dir = scratch("forms-fill");
+        let source = fixture("form-fields.pdf");
+        let form = reopen(&source, None);
+        let fields = ["name=Ada", "agree=On", "colour=blue"];
+        let data = values_of(&fields.map(str::to_owned)).expect("the values");
+        let fdf = write(&dir, "one.fdf", &data.to_fdf());
+        let xfdf = data.to_xfdf().expect("it can be written");
+        let xfdf = write(&dir, "one.XFDF", xfdf.as_bytes());
+        let out = format!("{dir}/out.pdf");
+        let given: Vec<&str> = fields
+            .iter()
+            .flat_map(|field| ["--field", *field])
+            .collect();
+        for args in [&given[..], &["--data", &fdf], &["--data", &xfdf]] {
+            let args = [&[source.as_str(), "--out", &out], args].concat();
+            let lines = fill(&parse(&args)).expect("it is filled in");
+            let mut filled = form_batch::fill(&form, &data).expect("it is filled in");
+            let written = std::fs::read(&out).expect("the output");
+            assert!(written == saved(&mut filled.editor, false), "{args:?}");
+            held("the form, filled in", (&source, None), &out, None);
+            assert_eq!(value(&out, "name"), text("Ada"));
+            let said = [
+                format!("  {source}: 3 fields filled in"),
+                format!("    {LEFT}"),
+                format!("wrote {out} (1 page, {} bytes)", written.len()),
+            ];
+            assert_eq!(lines[..3], said);
+        }
+
+        let tables = [("rows.csv", CSV), ("rows.json", JSON)];
+        let tables = tables.map(|(name, table)| write(&dir, name, table.as_bytes()));
+        let table = FormTable::from_csv(CSV).expect("a table");
+        for (at, rows) in tables.iter().enumerate() {
+            let out = format!("{dir}/of-{at}");
+            let args = [&source, "--data", rows, "--out", &out];
+            let lines = fill(&parse(&args)).expect("they are filled in");
+            assert_eq!(lines[0], format!("  {source}: 3 rows"));
+            for (row, filled) in fill_each(&form, &table).enumerate() {
+                let file = format!("{out}/form-fields-000{}.pdf", row + 1);
+                let mut filled = filled.expect("it is filled in");
+                let written = std::fs::read(&file).expect(&file);
+                assert!(written == saved(&mut filled.editor, false), "{file}");
+                held(&file, (&source, None), &file, None);
+                assert_eq!(value(&file, "name"), text(["Ada", "Charles", "Grace"][row]));
+                assert!(lines.contains(&format!("    row {}: {LEFT}", row + 1)));
+            }
+            assert_eq!(std::fs::read_dir(&out).expect("the directory").count(), 3);
+        }
+
+        for (args, renaming, per_document, second) in [
+            (&[][..], Renaming::Numbered, false, "name_2"),
+            (
+                &["--renaming", "named", "--outline", "per-document"],
+                Renaming::Named,
+                true,
+                "form-fields-0002_name",
+            ),
+        ] {
+            let args = [&[source.as_str(), "--data", &tables[0], "--join"], args].concat();
+            let args = [&args[..], &["--out", &out]].concat();
+            let lines = fill(&parse(&args)).expect("they are joined");
+            let copies = fill_each(&form, &table).enumerate().map(|(row, filled)| {
+                let mut filled = filled.expect("it is filled in");
+                filled.name = format!("form-fields-000{}", row + 1);
+                filled
+            });
+            let outline = match per_document {
+                true => OutlineMode::PerDocument {
+                    first: "form-fields-0001".to_owned(),
+                },
+                false => OutlineMode::Joined,
+            };
+            let joined = join(copies, MergeOptions { renaming, outline });
+            let mut joined = joined.expect("they are joined");
+            let written = std::fs::read(&out).expect("the output");
+            assert!(written == saved(&mut joined.editor, true), "{args:?}");
+            held("three copies of the form", (&source, None), &out, None);
+            assert_eq!(reopen(&out, None).page_count(), 3);
+            assert_eq!(value(&out, second), text("Charles"));
+            assert_eq!(
+                lines[1..3],
+                ["  row 1: page 1".to_owned(), format!("    {LEFT}")]
+            );
+            let renamed = lines.iter().any(|line| line.contains(second));
+            assert!(renamed, "{lines:?}");
+        }
+    }
+
+    /// A list box is given each of several, and a field that is worked out is where that is
+    /// asked for.
+    #[test]
+    fn several_are_selected_and_totals_are_worked_out() {
+        let dir = scratch("forms-calculate");
+        let widget = "/Type /Annot /Subtype /Widget /F 4";
+        let bodies = [
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R 6 0 R 7 0 R 8 0 R] \
+             /CO [7 0 R] /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 4 0 R >> >> >> >>"
+                .to_owned(),
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_owned(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 99 99] /Resources << >> \
+             /Annots [5 0 R 6 0 R 7 0 R 8 0 R] >>"
+                .to_owned(),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+                .to_owned(),
+            format!("<< {widget} /FT /Tx /T (net) /Rect [0 0 40 9] /DV (10) >>"),
+            format!("<< {widget} /FT /Tx /T (tax) /Rect [0 10 40 19] /DV (2) >>"),
+            format!(
+                "<< {widget} /FT /Tx /T (total) /Rect [0 20 40 29] /AA << /C << /S /JavaScript \
+                 /JS (AFSimple_Calculate(\"SUM\", new Array(\"net\", \"tax\"));) >> >> >>"
+            ),
+            format!(
+                "<< {widget} /FT /Ch /Ff 2097152 /T (days) /Rect [50 0 90 40] \
+                 /Opt [(Monday) (Tuesday) (Friday)] >>"
+            ),
+        ];
+        let bodies = bodies.map(String::into_bytes);
+        let source = write(&dir, "total.pdf", &crate::tests::file_of(&bodies));
+        let out = format!("{dir}/out.pdf");
+        let days = ["--field", "days=Monday", "--field", "days=Friday"];
+        let several = FieldValue::Many(vec!["Monday".to_owned(), "Friday".to_owned()]);
+        for (calculate, total, first) in [
+            (&[][..], FieldValue::None, 1),
+            (&["--calculate"], text("42"), 2),
+        ] {
+            let args = [
+                &source, "--field", "net=40", "--field", "tax=2", "--out", &out,
+            ];
+            let args = [&args[..], &days, calculate].concat();
+            let lines = fill(&parse(&args)).expect("it is filled in");
+            assert_eq!(value(&out, "days"), several);
+            assert_eq!(value(&out, "total"), total);
+            assert!(lines[first].starts_with("wrote "), "{lines:?}");
+            assert_eq!(lines[0], format!("  {source}: 3 fields filled in"));
+            held("a form with its total", (&source, None), &out, None);
+        }
+        // What the fields began with is worked out as anything else is.
+        let again = format!("{dir}/again.pdf");
+        let lines = reset(&parse(&[&out, "--calculate", "--out", &again]));
+        let lines = lines.expect("it is reset");
+        assert_eq!(value(&again, "total"), text("12"));
+        assert_eq!(
+            lines[..2],
+            [
+                format!("  {out}: 3 fields have another value"),
+                "    1 field is worked out".to_owned()
+            ]
+        );
+    }
+
+    /// **`reset` writes what the facade does**, byte for byte: the fields named, all but
+    /// those, and every one.
+    #[test]
+    fn reset_writes_what_the_facade_does() {
+        let dir = scratch("forms-reset");
+        let source = fixture("form-fields.pdf");
+        let mut editor = reopen(&source, None).editor();
+        for (name, value) in [("name", "Ada"), ("notes", "Before noon"), ("agree", "On")] {
+            editor.fill_field(name, value).expect(name);
+        }
+        let bytes = saved(&mut editor, false);
+        let before = std::fs::read(&source).expect("the fixture");
+        rewritten("the form, filled in", before, &bytes);
+        let source = write(&dir, "filled.pdf", &bytes);
+        let named = |names: &[&str]| -> Vec<ActionTarget> {
+            let names = names.iter().map(|name| (*name).to_owned());
+            names.map(ActionTarget::Field).collect()
+        };
+        let out = format!("{dir}/out.pdf");
+        for (args, fields, count, values) in [
+            (&[][..], FieldSelection::All, "3 fields have", [None; 2]),
+            (
+                &["--field", "name", "--field", "colour"],
+                FieldSelection::Only(named(&["name", "colour"])),
+                "1 field has",
+                [None, Some("Before noon")],
+            ),
+            (
+                &["--exclude", "--field", "name"],
+                FieldSelection::AllBut(named(&["name"])),
+                "2 fields have",
+                [Some("Ada"), None],
+            ),
+        ] {
+            let args = [&[source.as_str(), "--out", &out], args].concat();
+            let lines = reset(&parse(&args)).expect("it is reset");
+            let mut editor = reopen(&source, None).editor();
+            editor.reset_fields(&fields);
+            let written = std::fs::read(&out).expect("the output");
+            assert!(written == saved(&mut editor, false), "{args:?}");
+            held("the form, reset", (&source, None), &out, None);
+            assert_eq!(lines[0], format!("  {source}: {count} another value"));
+            for (name, has) in ["name", "notes"].into_iter().zip(values) {
+                assert_eq!(
+                    value(&out, name),
+                    has.map_or(FieldValue::None, text),
+                    "{args:?}"
+                );
+            }
+        }
+    }
+
+    /// A row that is refused is named, and is not written; those beside it are, but where
+    /// all of them are to be one document.
+    #[test]
+    fn a_row_that_is_refused_is_named() {
+        let dir = scratch("forms-refused-row");
+        let source = fixture("form-fields.pdf");
+        let rows = "name,agree\nAda,true\nCharles,perhaps\nGrace,false\n";
+        let rows = write(&dir, "rows.csv", rows.as_bytes());
+        let out = format!("{dir}/out");
+        let args = [&source, "--data", &rows, "--out", &out];
+        let refused = "row 2: agree: the field does not accept that value";
+        assert_eq!(
+            fill(&parse(&args)).expect_err("a row is refused"),
+            format!("{source}: 1 row is refused, and 2 are written:\n  {refused}")
+        );
+        let written = std::fs::read_dir(&out).expect("the directory");
+        let written = written.map(|file| file.expect("a file").file_name());
+        let written: BTreeSet<_> = written.collect();
+        let of = |row| format!("form-fields-000{row}.pdf").into();
+        assert_eq!(written, BTreeSet::from([of(1), of(3)]));
+
+        let one = format!("{dir}/out.pdf");
+        let args = [&source, "--join", "--data", &rows, "--out", &one];
+        assert_eq!(
+            fill(&parse(&args)).expect_err("a row is refused"),
+            format!("{source}: 1 row is refused, and nothing is written:\n  {refused}")
+        );
+        assert!(!Path::new(&one).exists());
+    }
+
+    /// Nothing is written where the flags say nothing, or two things, or what the form has
+    /// not, nor over a file that is encrypted.
+    #[test]
+    fn nothing_is_written_of_what_is_refused() {
+        let dir = scratch("forms-refused");
+        let source = fixture("form-fields.pdf");
+        let out = format!("{dir}/out");
+        let table = write(&dir, "rows.csv", CSV.as_bytes());
+        let short = write(&dir, "short.csv", b"name,agree\nAda\n");
+        let empty = write(&dir, "empty.csv", b"name,agree\n");
+        let latin = write(&dir, "latin.csv", b"name\n\xe9\n");
+        let other = write(&dir, "rows.txt", CSV.as_bytes());
+        let absent = format!("{dir}/absent.json");
+        type Command = fn(&Options) -> Result<Vec<String>, String>;
+        for (command, args, says) in [
+            (
+                fill as Command,
+                &[][..],
+                "forms fill needs what is filled in, --field NAME=VALUE or --data FILE".to_owned(),
+            ),
+            (
+                fill,
+                &["--field", "name=Ada", "--data", &table],
+                "choose one of --field and --data".to_owned(),
+            ),
+            (
+                fill,
+                &["--field", "name"],
+                "`--field name` is not `NAME=VALUE`".to_owned(),
+            ),
+            (
+                fill,
+                &["--field", "age=36"],
+                format!("{source}: age: no such field"),
+            ),
+            (
+                fill,
+                &["--field", "name=Ada", "--join"],
+                "--join is of the rows of a table, and there is one copy".to_owned(),
+            ),
+            (
+                fill,
+                &["--data", &table, "--renaming", "named"],
+                "--renaming says how copies are joined, and needs --join".to_owned(),
+            ),
+            (
+                fill,
+                &["--data", &short],
+                format!("{short}: line 2: a row of 1 values, where there are 2 columns"),
+            ),
+            (
+                fill,
+                &["--data", &empty],
+                "there is no row to fill in".to_owned(),
+            ),
+            (fill, &["--data", &latin], format!("{latin} is not UTF-8")),
+            (fill, &["--data", &absent], format!("reading {absent}: ")),
+            (
+                fill,
+                &["--data", &other],
+                format!("`--data {other}`: a table is a .csv or a .json file"),
+            ),
+            (
+                fill,
+                &["--field", "name=Ada", "--pages", "1"],
+                "forms fill takes no --pages".to_owned(),
+            ),
+            (
+                reset,
+                &["--exclude"],
+                "--exclude leaves out what --field names".to_owned(),
+            ),
+            (
+                reset,
+                &["--field", "name", "--field", "age", "--field", "sex"],
+                format!("{source}: there is no field `age` and no `sex`"),
+            ),
+            (
+                reset,
+                &["--data", &table],
+                "forms reset takes no --data".to_owned(),
+            ),
+        ] {
+            let args = [&[source.as_str(), "--out", &out], args].concat();
+            let error = command(&parse(&args)).expect_err("it is refused");
+            assert!(error.starts_with(&says), "{error}");
+        }
+        let locked = fixture("encrypted-aes256.pdf");
+        let args = [&locked, "--password", "open-sesame", "--out", &out];
+        for (command, args) in [
+            (
+                fill as Command,
+                [&args[..], &["--field", "name=Ada"]].concat(),
+            ),
+            (reset, args.to_vec()),
+        ] {
+            let error = command(&parse(&args)).expect_err("it would be written open");
+            assert!(error.contains(&locked), "{error}");
+        }
+        assert!(!Path::new(&out).exists());
+    }
+}
