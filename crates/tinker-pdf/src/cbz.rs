@@ -2477,6 +2477,10 @@ fn plan_image<'a>(
             if header.width == 0 || header.height == 0 || jpx_space(&header).is_none() {
                 return Some(placeholder(PageDefect::Undecodable));
             }
+            // 7.4.9 has the filter read a file, which says what its colours are. A
+            // codestream that came without one is put in it where a file can say
+            // what one of so many components is read as.
+            let data = tinker_pdf_filters::jp2_file(&data).map_or(data, Cow::Owned);
             Some(Plan {
                 name: name.to_owned(),
                 size: Some((f64::from(header.width), f64::from(header.height))),
@@ -2612,7 +2616,8 @@ fn jpx_space(header: &JpxHeader) -> Option<ImageColorSpace<'static>> {
     }
 }
 
-/// A JPEG 2000 page's image: the file's own bytes under `/JPXDecode`.
+/// A JPEG 2000 page's image: the file's own bytes under `/JPXDecode`, or a bare
+/// codestream's in a file of their own.
 ///
 /// `bits_per_component` and `color_space` are the decode's description, from
 /// the header, and [`ImageFilter::Jpx`] is why neither reaches the dictionary:

@@ -196,15 +196,18 @@ been decoded.
 
 **A JPEG 2000 file is the argument at its simplest.** 7.4.9 has a `/JPXDecode`
 stream be a whole file, so the entry's bytes *are* the image stream and are
-placed untouched, as a bare codestream's are, which readers take too. Only the header is read at open —
-`tinker_pdf_filters::jpx_header`, which is every stage of the decoder before
-tier-2 — for the page's size and to refuse, as a named placeholder, a file
-whose declared structure the decoder would refuse anyway; damage inside the
-packets is found when the page is drawn, as it is for any PDF's JPX stream.
-The image dictionary carries **no `/ColorSpace` and no `/BitsPerComponent`**:
-Table 89 lets a JPX image omit both, and a `/ColorSpace` would override the
-JP2's own `colr` box. A channel a `cdef` box types as opacity is dropped with
-`ArchiveWarning::DegradedImage`, since a page is painted over nothing.
+placed untouched. A bare codestream's go into the boxes of a JP2 file, not one
+of them changed, which say that one component is grey and three are sRGB; one
+of another number, which such a file could not say the colours of, goes in as
+it is. Only the header is read at open — `tinker_pdf_filters::jpx_header`,
+which is every stage of the decoder before tier-2 — for the page's size and to
+refuse, as a named placeholder, a file whose declared structure the decoder
+would refuse anyway; damage inside the packets is found when the page is
+drawn, as it is for any PDF's JPX stream. The image dictionary carries **no
+`/ColorSpace` and no `/BitsPerComponent`**: Table 89 lets a JPX image omit
+both, and a `/ColorSpace` would override the JP2's own `colr` box. A channel a
+`cdef` box types as opacity is dropped with `ArchiveWarning::DegradedImage`,
+since a page is painted over nothing.
 
 **And a TIFF is four more of the same argument.** Four of TIFF 6.0's codings
 already have a `/Filter` name, so a single-strip file of any of them is placed
@@ -570,9 +573,10 @@ let bitmap = doc.page(0).expect("a page").render(&RenderOptions::default());
   page and inside Annex I's JP2 boxes as a `.jp2` one
   (`tests/cbz/make-jpx.py`);
   `a_jpeg_2000_page_is_placed_as_jpxdecode_and_draws_the_samples_t800_publishes`
-  asserts each page's image is `/JPXDecode` over the entry's bytes with no
-  `/ColorSpace` or `/BitsPerComponent`, and that each renders to J.10.5's nine
-  published samples — an expected picture no decoder here produced.
+  asserts each page's image is `/JPXDecode` over the entry's bytes, the bare
+  codestream's in a JP2 file, with no `/ColorSpace` or `/BitsPerComponent`, and
+  that each renders to J.10.5's nine published samples — an expected picture no
+  decoder here produced.
   `7zz-bcj2.cb7`, 7-Zip 26.02's own BCJ2 folder from its Linux build, joins
   it; BCJ2 is held to `x86.bin` in `tinker-pdf-archive`'s `tests/coders.rs`.
   `py7zr-bzip2.cb7` and `py7zr-ppmd.cb7` join it too, and the PPMd model is

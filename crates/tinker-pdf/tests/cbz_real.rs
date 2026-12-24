@@ -915,7 +915,8 @@ fn jpx_images(document: &Document) -> Vec<(tinker_pdf::Dict, Vec<u8>)> {
 }
 
 /// **A JPEG 2000 page reaches the document as its own bytes under
-/// `/JPXDecode`, and draws the samples T.800 publishes.**
+/// `/JPXDecode`, in a file where they came without one, and draws the samples
+/// T.800 publishes.**
 ///
 /// `python-jpx.cbz` is CPython's `zipfile` over T.800 Annex J.10's 100-byte
 /// codestream twice (`tests/cbz/make-jpx.py`): bare as `page1.j2k`, and inside
@@ -925,7 +926,8 @@ fn jpx_images(document: &Document) -> Vec<(tinker_pdf::Dict, Vec<u8>)> {
 /// Three claims, in the order they would fail:
 ///
 /// - **the pass-through**: each page's image XObject is `/JPXDecode`, its
-///   stream is the entry's bytes exactly, and its dictionary states **no**
+///   stream is the entry's bytes exactly, those of the bare codestream inside
+///   the boxes that 7.4.9 has the filter read, and its dictionary states **no**
 ///   `/ColorSpace` and **no** `/BitsPerComponent` — Table 89 lets a JPX image
 ///   omit both, and a `/ColorSpace` would override the JP2's own `colr` box;
 /// - **the geometry**: each page is 1 x 9 points, J.10.1's `Xsiz` and `Ysiz`,
@@ -981,9 +983,12 @@ fn a_jpeg_2000_page_is_placed_as_jpxdecode_and_draws_the_samples_t800_publishes(
     let images = jpx_images(&document);
     assert_eq!(images.len(), 2, "one /JPXDecode image per page");
     let cos = document.cos();
-    for ((name, entry), (dict, stream)) in entries.iter().zip(&images) {
+    let wrapped = tinker_pdf_filters::jp2_file(&entries[0].1).expect("a file of a codestream");
+    assert!(wrapped.ends_with(&entries[0].1), "its bytes are all there");
+    let placed = [&wrapped, &entries[1].1];
+    for (((name, _), of), (dict, stream)) in entries.iter().zip(placed).zip(&images) {
         assert!(
-            stream == entry,
+            stream == of,
             "{name}: the /JPXDecode stream is the entry's bytes, untouched"
         );
         assert_eq!(
