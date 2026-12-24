@@ -6,7 +6,7 @@ mod written_support;
 
 use render_support::{raw_pdf, raw_stream};
 use tinker_pdf::portfolio::{
-    Portfolio, PortfolioDetail, PortfolioError, PortfolioField, PortfolioFieldKind,
+    self, Portfolio, PortfolioDetail, PortfolioError, PortfolioField, PortfolioFieldKind,
     PortfolioFolder, PortfolioSort, PortfolioValue, PortfolioView,
 };
 use tinker_pdf::{
@@ -805,4 +805,72 @@ fn a_portfolio_that_cannot_be_is_refused() {
         assert_eq!(editor.move_portfolio_file(file, folder), Err(refusal));
     }
     assert!(!editor.is_dirty());
+}
+
+/// Every file of a portfolio is written out byte for byte under the path that its folders
+/// make, and whatever a document calls them, that is one in the directory.
+#[test]
+fn files_extract_under_their_folders() {
+    let extracted = |document: &Document| -> Vec<(String, Vec<u8>)> {
+        let files = document.portfolio_files();
+        let data = files.iter().map(|file| {
+            let stream = file.file.stream.expect("it has one");
+            document.embedded_file_data(stream).expect("it reads").data
+        });
+        portfolio::paths(&files).into_iter().zip(data).collect()
+    };
+
+    let document = Document::open(plain()).expect("it opens");
+    let (_, files) = built();
+    let data = |name: &str| {
+        let mut files = files.iter().filter(|(file, _)| file.name == name);
+        files.next().expect("it is attached").0.data.clone()
+    };
+    for mode in MODES {
+        let saved = Document::open(save(&build(&document), mode)).expect("it opens");
+        assert_eq!(
+            extracted(&saved),
+            [
+                ("Море/Old/tide.csv".to_string(), data("<12>tide.csv")),
+                ("Море/tide.csv".to_string(), data("<1>tide.csv")),
+                (
+                    "Letters/an answer.txt".to_string(),
+                    data("<2>an answer.txt")
+                ),
+                ("notes.txt".to_string(), data("notes.txt")),
+            ],
+            "{mode:?}"
+        );
+    }
+
+    // Folders in folders by names that no writer of these gives one, and files whose own
+    // names are paths.
+    let folders = [
+        "<< /ID 0 /Name (All) /Child 6 0 R >>",
+        "<< /ID 1 /Name (..) /Child 7 0 R /Next 8 0 R >>",
+        "<< /ID 2 /Name (/etc) >>",
+        "<< /ID 3 /Name (C:) /Next 9 0 R >>",
+        "<< /ID 4 /Name (c?) >>",
+    ];
+    let files = [
+        ("(<1>a)", "/UF (../../a.txt)"),
+        ("(<2>b)", "/UF (/etc/b.txt)"),
+        ("(<3>c)", "/UF (C:\\\\c.txt)"),
+        ("(<4>c)", "/UF (nul.txt)"),
+        ("(<5>d)", "/UF (..)"),
+    ];
+    let bytes = raw_portfolio("<< /Folders 5 0 R >>", &folders, &files);
+    let hostile = Document::open(bytes).expect("it opens");
+    let named: Vec<(String, Vec<u8>)> = [
+        "folder/a.txt",
+        "folder/_etc/b.txt",
+        "C_/c.txt",
+        "c_ (2)/_nul.txt",
+        "attachment",
+    ]
+    .iter()
+    .enumerate()
+    .map(|(at, path)| (path.to_string(), format!("file {at}").into_bytes()))
+    .collect();
+    assert_eq!(extracted(&hostile), named);
 }

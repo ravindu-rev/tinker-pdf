@@ -96,7 +96,7 @@ usage:
                           [--number LIST] [--subtype LIST] [--password P]
   tpdf attachments list <file.pdf>... [--name NAME | --page N | --pages LIST]
                           [--number LIST] [--password P]
-  tpdf attachments extract <file.pdf> --out DIR
+  tpdf attachments extract <file.pdf> --out DIR [--folders]
                           [--name NAME | --page N | --pages LIST]
                           [--number LIST] [--password P]
   tpdf objects <file.pdf> [--object N [--stream [--raw]]] [--password P]
@@ -459,6 +459,8 @@ writing options:
   --replace    with attachments add, the file takes the place of the one of
                its name, whose type and description it has where no flag gives
                it others
+  --folders    with attachments extract, each file of a portfolio in a
+               directory for every folder that it is in
   --stamp FILE, --stamp-page N, --under
                with stamp, watermark and overlay, the document whose pages are
                drawn, with the first two which page (default 1), and beneath
@@ -1824,6 +1826,8 @@ impl Options {
                 "--attach" => options.attach = Some(value()?),
                 "--name" => options.name = Some(value()?),
                 "--replace" => options.replace = true,
+                // Whether it was given is read from the flags there were.
+                "--folders" => {}
                 "--mime" => options.mime = Some(value()?),
                 "--description" => options.description = Some(value()?),
                 "--stamp" => options.stamp = Some(value()?),

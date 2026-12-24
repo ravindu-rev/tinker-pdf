@@ -274,7 +274,10 @@ is read.
 one that an annotation attaches by that annotation's number on its page: its file name,
 its type, its size, its dates and its description. `tpdf attachments extract --out DIR`
 writes them out, and says of each whose bytes are not those its checksum is of
-(`tools/tpdf/src/attachments.rs`, `files_are_extracted_as_the_facade_reads_them`).
+(`tools/tpdf/src/attachments.rs`, `files_are_extracted_as_the_facade_reads_them`). With
+`--folders` each file of a portfolio is in a directory for every folder that it is in,
+by the paths of `portfolio::paths` ([editing](editing.md), "Portfolios"), and a folder
+that is there already is not written into (`a_portfolio_is_extracted_into_its_folders`).
 `--name` narrows either to the document's file of that name, and `--page` and
 `--number` to those that annotations attach. What a document calls a file is any text
 at all, so what is written has a name of `extract`'s own making: its last part, with `_`

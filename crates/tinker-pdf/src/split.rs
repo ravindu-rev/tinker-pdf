@@ -275,14 +275,14 @@ pub fn by_outline(document: &Document) -> Result<Split, SplitError> {
     let mut names = Names::default();
     if *first > 0 {
         let mut before = Piece::between(0, *first);
-        before.name = names.give(before.name);
+        before.name = names.give(&before.name);
         split.pieces.push(before);
     }
     let after: Vec<u32> = starts.iter().skip(1).map(|(page, _)| *page).collect();
     let after = after.into_iter().chain([count]);
     for ((from, name), after) in starts.into_iter().zip(after) {
         let mut piece = Piece::between(from, after.max(from.saturating_add(1)));
-        piece.name = names.give(name);
+        piece.name = names.give(&name);
         split.pieces.push(piece);
     }
     Ok(split)
@@ -410,9 +410,10 @@ impl Piece {
     }
 }
 
-/// The names given to the pieces of one document.
+/// The names given to files that lie beside each other, such as the pieces of
+/// one document.
 #[derive(Default)]
-struct Names {
+pub(crate) struct Names {
     /// Each as [`compared`] has it.
     given: BTreeSet<String>,
     /// How often each that was asked for again was, by the same.
@@ -421,15 +422,22 @@ struct Names {
 
 impl Names {
     /// `name`, with a number behind it where it is given already.
-    fn give(&mut self, name: String) -> String {
-        let key = compared(&name);
+    pub(crate) fn give(&mut self, name: &str) -> String {
+        self.give_before(name, "")
+    }
+
+    /// `name` with `extension` behind it, and with a number between the two
+    /// where that is given already.
+    pub(crate) fn give_before(&mut self, name: &str, extension: &str) -> String {
+        let whole = format!("{name}{extension}");
+        let key = compared(&whole);
         if self.given.insert(key.clone()) {
-            return name;
+            return whole;
         }
         let number = self.again.entry(key).or_insert(1);
         loop {
             *number += 1;
-            let numbered = format!("{name} ({number})");
+            let numbered = format!("{name} ({number}){extension}");
             if self.given.insert(compared(&numbered)) {
                 return numbered;
             }
@@ -466,7 +474,7 @@ const DEVICES: [&str; 6] = ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"];
 
 /// `title` as the name of a file on every system, or nothing where none of it
 /// can be one.
-fn file_name(title: &str) -> Option<String> {
+pub(crate) fn file_name(title: &str) -> Option<String> {
     // Windows leaves out what stands at the end of these, and a name that
     // begins with a dot is one that other systems hide.
     let edges = [' ', '.'];
@@ -604,7 +612,7 @@ mod tests {
                 "\u{3bf}\u{3b4}\u{3bf}\u{3c2} (2)",
             ),
         ] {
-            assert_eq!(names.give(name.to_string()), given);
+            assert_eq!(names.give(name), given);
         }
     }
 }

@@ -91,18 +91,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-12.4 | build | Split by barcode separator pages: pages whose decoded barcode (ED-50) matches a value start a piece. | `crates/tinker-pdf/src/split.rs`, `crates/tinker-pdf/tests/split.rs` | `barcode_separators_split`: generated documents with barcode separator pages split into the expected pieces. | ED-12.1, ED-50 |
 | ED-12.5b | build | `tpdf split --by barcode`, with the value a separator page's barcode has, beside `count`, `outline`, `size` and `blank`. | `tools/tpdf/src/writing/assembly.rs`, `tools/tpdf/src/main.rs` | A CLI test runs it over a generated document to the facade's pieces. | ED-12.4 |
 
-## ED-21 — Portfolios
-
-**Portfolios**: the `/Collection` schema, item metadata, folders, sort, initial document and view mode read, created, edited and extracted
-
-**Exit criterion.** a portfolio built and re-read yields its schema, folders and files byte for byte
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-21.3 | build | Extraction of a portfolio's files with their folder paths, from the facade and the CLI. | `crates/tinker-pdf/src/lib.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/portfolio.rs` (new), `docs/features/editing.md` | `files_extract_under_their_folders`: every file extracts byte for byte under its folder path. | — |
-
 ## ED-23 — Document comparison, visual
 
 **Document comparison, visual**: pixel and vector overlay diff with colour coding, thresholds, shifted-page alignment and ignored regions

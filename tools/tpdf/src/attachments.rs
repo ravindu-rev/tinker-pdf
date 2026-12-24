@@ -12,12 +12,17 @@
 //! `list` reads no file, and prints what the document says of each. `extract` hands over the
 //! bytes there are, and says so where they are not those the document's checksum is of. The
 //! names it writes them under are its own ([`safe`]): what a document calls a file is any
-//! text at all, and leads neither out of the directory nor over a file that is in it.
+//! text at all, and leads neither out of the directory nor over a file that is in it. With
+//! `--folders` the files of a portfolio (12.3.5) are under the folders they are in, by the
+//! paths that [`portfolio::paths`] makes of those.
 
 use std::collections::{BTreeSet, HashMap};
 use std::io::Write;
 
-use tinker_pdf::{AnnotationPayload, Date, Detached, Document, FileChecksum, ObjRef, WriteOptions};
+use tinker_pdf::portfolio::{self, PortfolioFile};
+use tinker_pdf::{
+    AnnotationPayload, Attachment, Date, Detached, Document, FileChecksum, ObjRef, WriteOptions,
+};
 
 use crate::annots::{each, is_asked, is_given, place};
 use crate::writing::{
@@ -35,9 +40,31 @@ struct Held {
     /// How a line begins that is about it: its name, or the annotation that attaches it.
     by: String,
     filename: Option<String>,
+    /// The names of the folders it is in, the first the one that the others are in.
+    folders: Vec<String>,
     description: Option<String>,
     /// Its bytes, where the document names any.
     stream: Option<ObjRef>,
+}
+
+impl Held {
+    /// The file as a portfolio has one, so far as it says where it goes.
+    fn placed(&self) -> PortfolioFile {
+        let filename = self.filename.clone().unwrap_or_default();
+        PortfolioFile {
+            folder: None,
+            path: self.folders.clone(),
+            name: filename.clone(),
+            details: Vec::new(),
+            file: Attachment {
+                name: filename.clone(),
+                filename,
+                description: None,
+                stream: self.stream,
+                size: None,
+            },
+        }
+    }
 }
 
 /// The files the flags ask for: the document's own, and those that annotations of the pages
@@ -62,12 +89,13 @@ fn asked(options: &Options, doc: &Document, of: &[u32]) -> Result<Vec<Held>, Str
 
 /// The document's own files, or the ones that are filed under `name`.
 fn own(doc: &Document, name: Option<&str>) -> Vec<Held> {
-    let files = doc.attachments().into_iter();
-    let files = files.filter(|file| name.is_none_or(|name| name == file.name));
+    let files = doc.portfolio_files().into_iter();
+    let files = files.filter(|file| name.is_none_or(|name| name == file.file.name));
     files
-        .map(|file| Held {
+        .map(|PortfolioFile { file, path, .. }| Held {
             by: format!("{:?}", file.name),
             filename: Some(file.filename),
+            folders: path,
             description: file.description,
             stream: file.stream,
         })
@@ -91,6 +119,7 @@ fn attached(options: &Options, doc: &Document, of: &[u32]) -> Result<Vec<Held>, 
                 files.push(Held {
                     by: place(index, at),
                     filename: file.and_then(|file| file.name.clone()),
+                    folders: Vec::new(),
                     description: file.and_then(|file| file.description.clone()),
                     stream: file.and_then(|file| file.embedded),
                 });
@@ -233,16 +262,17 @@ pub(crate) fn remove(options: &Options) -> Result<Vec<String>, String> {
     Ok(lines)
 }
 
-/// `tpdf attachments extract <file.pdf> --out DIR [--name NAME | --page N | --pages LIST
-/// [--number LIST]]`: the files the flags ask for, each written into the directory
-/// under a name of its own.
+/// `tpdf attachments extract <file.pdf> --out DIR [--folders] [--name NAME | --page N |
+/// --pages LIST [--number LIST]]`: the files the flags ask for, each written into the
+/// directory under a name of its own, and with `--folders` in a directory there for each
+/// folder that a portfolio has it in.
 ///
 /// One the document does not carry, or cannot be read, is named with why, and is an error
 /// where it is the one that `--name` asks for. A file that is already in the directory is
-/// never written over, and then nothing is written.
+/// never written over nor a folder that is there written into, and then nothing is written.
 pub(crate) fn extract(options: &Options) -> Result<Vec<String>, String> {
     const COMMAND: &str = "attachments extract";
-    let own = [&WHICH[..], &["--out", "--quiet", "--password"]].concat();
+    let own = [&WHICH[..], &["--folders", "--out", "--quiet", "--password"]].concat();
     if let Some(flag) = options
         .given
         .iter()
@@ -262,15 +292,21 @@ pub(crate) fn extract(options: &Options) -> Result<Vec<String>, String> {
         return Ok(vec![format!("{path}: no files")]);
     }
 
-    let mut names = Names::default();
-    let named: Vec<String> = files
-        .iter()
-        .map(|file| format!("{out}/{}", names.of(file.filename.as_deref())))
-        .collect();
-    if let Some(there) = named
-        .iter()
-        .find(|file| std::fs::symlink_metadata(file).is_ok())
-    {
+    let named: Vec<String> = if is_given(options, "--folders") {
+        portfolio::paths(&files.iter().map(Held::placed).collect::<Vec<_>>())
+    } else {
+        let mut names = Names::default();
+        let files = files.iter();
+        files
+            .map(|file| names.of(file.filename.as_deref()))
+            .collect()
+    };
+    // What is made in the directory: a file, or the folder that everything of a path is in.
+    let mut firsts = named.iter().map(|path| {
+        let first = path.split('/').next().unwrap_or(path);
+        format!("{out}/{first}")
+    });
+    if let Some(there) = firsts.find(|first| std::fs::symlink_metadata(first).is_ok()) {
         return Err(format!(
             "{there} is there already, and nothing is written over: give another --out DIR"
         ));
@@ -278,8 +314,9 @@ pub(crate) fn extract(options: &Options) -> Result<Vec<String>, String> {
     std::fs::create_dir_all(out).map_err(|e| format!("creating {out}: {e}"))?;
     let mut lines = Vec::new();
     let mut written = 0;
-    for (file, to) in files.iter().zip(&named) {
+    for (file, place) in files.iter().zip(&named) {
         crate::sound()?;
+        let to = format!("{out}/{place}");
         let read = file.stream.map(|r| doc.embedded_file_data(r));
         let read = match read {
             Some(Ok(read)) => read,
@@ -295,10 +332,14 @@ pub(crate) fn extract(options: &Options) -> Result<Vec<String>, String> {
                 continue;
             }
         };
+        if let Some((folders, _)) = place.rsplit_once('/') {
+            let folders = format!("{out}/{folders}");
+            std::fs::create_dir_all(&folders).map_err(|e| format!("creating {folders}: {e}"))?;
+        }
         let mut open = std::fs::OpenOptions::new();
         open.write(true)
             .create_new(true)
-            .open(to)
+            .open(&to)
             .and_then(|mut to| to.write_all(&read.data))
             .map_err(|e| format!("writing {to}: {e}"))?;
         written += 1;
@@ -401,7 +442,8 @@ mod tests {
     use crate::writing::tests::{fixture, held, parse, reopen, scratch, write};
     use crate::written_support::authored;
     use std::path::Path;
-    use tinker_pdf::{DocumentBuilder, EmbeddedFile};
+    use tinker_pdf::portfolio::{Portfolio, PortfolioFolder};
+    use tinker_pdf::{DocumentBuilder, EmbeddedFile, Object, PdfString};
 
     /// What `attachments list` prints of the one file that `args` name.
     fn listed(args: &[&str]) -> Vec<String> {
@@ -718,6 +760,130 @@ mod tests {
         }
         assert_eq!(entries(&dir), ["in", "odd.pdf"]);
         assert_eq!(entries(&format!("{dir}/in")), ["here"]);
+    }
+
+    /// Every file that is in `dir`, by its path from there, with its bytes.
+    fn tree(dir: &str) -> Vec<(String, Vec<u8>)> {
+        let mut files = Vec::new();
+        let mut left = vec![String::new()];
+        while let Some(at) = left.pop() {
+            for name in entries(&format!("{dir}{at}")) {
+                let path = format!("{at}/{name}");
+                match std::fs::read(format!("{dir}{path}")) {
+                    Ok(bytes) => files.push((path[1..].to_string(), bytes)),
+                    Err(_) => left.push(path),
+                }
+            }
+        }
+        files.sort();
+        files
+    }
+
+    /// The files of a portfolio go under the folders they are in, whatever those are
+    /// called, and a folder that is there already is left alone.
+    #[test]
+    fn a_portfolio_is_extracted_into_its_folders() {
+        let dir = scratch("attachments-folders");
+        let mut builder = DocumentBuilder::new();
+        builder.add_page(100.0, 100.0, |_| {});
+        let plain = authored("one page", builder.finish());
+        let mut editor = plain.editor();
+        let folder = |id: u32, name: &str, folders| PortfolioFolder {
+            id: Some(id),
+            folders,
+            ..PortfolioFolder::new(name)
+        };
+        let inner = vec![folder(3, "2024", Vec::new())];
+        let folders = vec![folder(1, "Tides", inner), folder(2, "Letters", Vec::new())];
+        let portfolio = Portfolio {
+            folders: Some(folder(0, "All", folders)),
+            ..Portfolio::default()
+        };
+        editor.set_portfolio(Some(&portfolio)).expect("it is one");
+        for (id, name) in [(0, "a.txt"), (1, "a.txt"), (2, "b.txt"), (3, "a.txt")] {
+            let file = EmbeddedFile {
+                name: PortfolioFolder::file_name(id, name),
+                filename: name.to_string(),
+                data: format!("{name} in {id}").into_bytes(),
+                ..EmbeddedFile::default()
+            };
+            editor.attach_file(&file).expect("attached");
+        }
+        let bytes = editor.save(&WriteOptions::default());
+        let document = authored("a portfolio", bytes.clone());
+        let path = write(&dir, "portfolio.pdf", &bytes);
+        let out = format!("{dir}/in/here");
+        let lines = extract(&parse(&[&path, "--folders", "--out", &out])).expect("written");
+        assert_eq!(
+            lines,
+            [
+                format!("{path}: 4 files written to {out}"),
+                format!("  \"<0>a.txt\": wrote {out}/a.txt (10 bytes)"),
+                format!("  \"<1>a.txt\": wrote {out}/Tides/a.txt (10 bytes)"),
+                format!("  \"<2>b.txt\": wrote {out}/Letters/b.txt (10 bytes)"),
+                format!("  \"<3>a.txt\": wrote {out}/Tides/2024/a.txt (10 bytes)"),
+            ]
+        );
+        let at = |path: &str, bytes: &str| (path.to_string(), bytes.as_bytes().to_vec());
+        assert_eq!(
+            tree(&out),
+            [
+                at("Letters/b.txt", "b.txt in 2"),
+                at("Tides/2024/a.txt", "a.txt in 3"),
+                at("Tides/a.txt", "a.txt in 1"),
+                at("a.txt", "a.txt in 0"),
+            ]
+        );
+        // One of them, and all of them beside each other.
+        let one = format!("{dir}/one");
+        let args = [&path, "--folders", "--name", "<3>a.txt", "--out", &one];
+        extract(&parse(&args)).expect("written");
+        assert_eq!(tree(&one), [at("Tides/2024/a.txt", "a.txt in 3")]);
+        let flat = format!("{dir}/flat");
+        extract(&parse(&[&path, "--out", &flat])).expect("written");
+        assert_eq!(entries(&flat), ["a-2.txt", "a-3.txt", "a.txt", "b.txt"]);
+
+        // A folder that is there is not written into.
+        std::fs::remove_file(format!("{out}/a.txt")).expect("removed");
+        let before = tree(&out);
+        let refused = extract(&parse(&[&path, "--folders", "--out", &out]));
+        assert_eq!(
+            refused,
+            Err(format!(
+                "{out}/Tides is there already, and nothing is written over: give another --out DIR"
+            ))
+        );
+        assert_eq!(tree(&out), before);
+
+        // Names that no writer gives a folder.
+        let mut editor = document.editor();
+        for (folder, name) in [
+            ("Child", &b"../../up"[..]),
+            ("Child/Child", b".."),
+            ("Child/Next", b"/etc"),
+        ] {
+            let path = format!("/Root/Collection/Folders/{folder}/Name");
+            let name = Object::String(PdfString::literal(name.to_vec()));
+            editor.set_entry(&path, name).expect("it has one");
+        }
+        let bytes = editor.save(&WriteOptions::default());
+        let path = write(&dir, "hostile.pdf", &bytes);
+        let out = format!("{dir}/in/there");
+        extract(&parse(&[&path, "--folders", "--out", &out])).expect("written");
+        assert_eq!(
+            tree(&out),
+            [
+                at("_.._up/a.txt", "a.txt in 1"),
+                at("_.._up/folder/a.txt", "a.txt in 3"),
+                at("_etc/b.txt", "b.txt in 2"),
+                at("a.txt", "a.txt in 0"),
+            ]
+        );
+        assert_eq!(entries(&format!("{dir}/in")), ["here", "there"]);
+        assert_eq!(
+            entries(&dir),
+            ["flat", "hostile.pdf", "in", "one", "portfolio.pdf"]
+        );
     }
 
     /// Nothing is written on a guess, nor for a flag that would be ignored.

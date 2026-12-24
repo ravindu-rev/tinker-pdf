@@ -44,7 +44,8 @@ PDF is this merge at an index, since every format opens as a PDF, and mail merge
 - **A source's signatures.** A signature signs the bytes of its own file, and no
   copy of it says anything of another.
 - **Document parts** (`/DPartRoot`) and **portfolios** (`/Collection`): a
-  source's are reported and not carried. SD-14 and ED-21 read them.
+  source's are reported and not carried. SD-14 reads the first, and
+  `Document::portfolio` the second.
 
 ## Design
 
@@ -425,7 +426,7 @@ so is an outline deeper or longer than `Document::outline` reads.
 ### What the rows that wait on this one take from it
 
 - **AN-21** takes `append` of one form's copies and the field policy.
-- **ED-21** and **SD-14** take the two entries reported here and not carried.
+- **SD-14** takes the document parts, which are reported here and not carried.
 
 ## Milestones
 

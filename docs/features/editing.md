@@ -906,6 +906,14 @@ opened first stays that. `set_portfolio_details(file, &details)` is what its ite
 was handed over, and every file byte for byte
 (`a_built_portfolio_re_reads_byte_for_byte`).
 
+`portfolio::paths(&files)` says where the files go in a directory that they are written
+into: for each a path from there, the names of its folders and its own. What a document
+calls these is any text at all, so every part of a path is made a name that a file can
+have on every system, as the names of a split document's pieces are: `..`, the letter of a
+drive, a separator, a device's name and a full stop at the front lead nowhere. A file has
+its extension, and no two have one path, nor one that of a folder: the later has a number
+(`files_extract_under_their_folders`, `a_path_leads_to_one_file_and_nowhere_else`).
+
 **Sanitising.** `sanitise(&Sanitise) -> SanitiseReport` takes out what the
 four switches name: `javascript` (every JavaScript action — `/S
 /JavaScript`, a `javascript:` URI, a `/Rendition` carrying `/JS` — plus
