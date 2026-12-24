@@ -1508,6 +1508,40 @@ pub struct TextDevice {
     /// against ([`CharFlags::CLIPPED`], [`CharFlags::CLIP_UNKNOWN`]) and a
     /// device beside this one reads ([`TextDevice::clip`]).
     clips: ClipStack,
+    /// What says which part of the page a marked sequence is of, where a
+    /// reader knows ([`TextDevice::ending_lines_with`]).
+    part_of: Option<PartOf>,
+}
+
+/// The part of a page that a marked sequence, a `(stream, /MCID)` pair, is of,
+/// by a number of its own; `None` where that is not known.
+type PartOf = Box<dyn FnMut((u64, u32)) -> Option<u64> + Send>;
+
+/// Where a line stands among the marked sequences and the parts of its page
+/// ([`TextDevice::ending_lines_with`]).
+#[derive(Clone, Copy, Default)]
+struct Within {
+    /// The last sequence one of its glyphs is in.
+    sequence: Option<(u64, u32)>,
+    /// The part of the page it is of: the last one asked about that is known.
+    /// It is asked once a glyph of a second sequence would go on with the line.
+    part: Option<u64>,
+}
+
+impl Within {
+    /// A line whose first glyph is in `sequence`, of which nothing was asked.
+    fn of(sequence: Option<(u64, u32)>) -> Within {
+        Within {
+            sequence,
+            part: None,
+        }
+    }
+
+    /// The part of the page it is of, asked of `part_of` where that has not
+    /// been.
+    fn part_by(self, part_of: &mut PartOf) -> Option<u64> {
+        self.part.or_else(|| part_of(self.sequence?))
+    }
 }
 
 /// How many warnings of one kind a page keeps: a page whose font is unknown
@@ -1712,6 +1746,8 @@ struct PendingLine {
     /// holds one.
     ends: Option<(End, End)>,
     font_id: u64,
+    /// The marked sequence and the part of the page it stands in.
+    within: Within,
     /// Whether an `ET` closed the text object this line was collected in.
     ///
     /// Not a line break by itself — see [`TextDevice::end_text`] — but the next
@@ -1748,6 +1784,50 @@ impl TextDevice {
             keep_artifacts: true,
             ..TextDevice::default()
         }
+    }
+
+    /// This device, each line of it ending with the part of the page it is in.
+    ///
+    /// `part_of` tells the part a marked sequence, a `(stream, /MCID)` pair
+    /// (14.7.4.2), is of, where that is known. A glyph of another part than the
+    /// last one before it on its line whose part is known begins a line of its
+    /// own, and takes nothing over from the line before, neither its word nor
+    /// where its spacing left the pen: a part reads as it would if the others
+    /// were not there. A glyph of no sequence, or of one whose part is not
+    /// known, stays with what is before it.
+    ///
+    /// It is for a reader that knows more of a page than its glyphs show. Two
+    /// cells of a table that stand less than half an em apart, or in one text
+    /// object, are one line to the device, and only the structure tree says that
+    /// they are two. A page is asked about only where the glyphs of a second
+    /// sequence would go on with a line.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn ending_lines_with(
+        mut self,
+        part_of: impl FnMut((u64, u32)) -> Option<u64> + Send + 'static,
+    ) -> TextDevice {
+        self.part_of = Some(Box::new(part_of));
+        self
+    }
+
+    /// Where the line being built stands once a glyph in `sequence` goes on with
+    /// it; `None` where that glyph is of another part of the page than the line,
+    /// or no line is being built.
+    fn going_on(&mut self, sequence: Option<(u64, u32)>) -> Option<Within> {
+        let line = self.current.as_ref()?.within;
+        let Some(own) = sequence.filter(|own| line.sequence != Some(*own)) else {
+            return Some(line);
+        };
+        let Some(part_of) = &mut self.part_of else {
+            return Some(line);
+        };
+        let (before, part) = (line.part_by(part_of), part_of(own));
+        let is_another = before.is_some() && part.is_some() && before != part;
+        (!is_another).then_some(Within {
+            sequence: Some(own),
+            part: part.or(before),
+        })
     }
 
     /// The clip in force, as the device accumulates it from the calls it
@@ -1812,7 +1892,8 @@ impl TextDevice {
         let spans = SpanTexts::of(texts, &self.lines);
         // Each line, and whether it is horizontal and measured on the page's
         // own axes ([`Frame::Page`]), which option 9 asks of a block's lines.
-        let lines: Vec<(TextLine, bool)> = without_blank_lines(self.lines, &spans)
+        let part_of = &mut self.part_of;
+        let lines: Vec<(TextLine, bool)> = without_blank_lines(self.lines, &spans, part_of)
             .into_iter()
             .filter_map(|pending| {
                 let text: String = pending.chars.iter().map(|c| c.text.as_str()).collect();
@@ -1917,6 +1998,7 @@ impl TextDevice {
                     before.ends = End::joined(before.ends, line.ends);
                     before.holds_rtl |= line.holds_rtl;
                     before.holds_ltr |= line.holds_ltr;
+                    before.within = line.within;
                     before.chars.extend(line.chars);
                 }
                 _ => self.lines.push(line),
@@ -1936,8 +2018,13 @@ impl TextDevice {
 /// again by where they stand, and has no space to read between them unless the
 /// line before keeps it. In left-to-right text the pen goes on through the
 /// space, so nothing is asked of a line neither side of which holds a
-/// right-to-left letter.
-fn without_blank_lines(lines: Vec<PendingLine>, spans: &SpanTexts<'_>) -> Vec<PendingLine> {
+/// right-to-left letter; nor is a space part of a line that goes on in another
+/// part of the page, as `part_of` tells them ([`TextDevice::ending_lines_with`]).
+fn without_blank_lines(
+    lines: Vec<PendingLine>,
+    spans: &SpanTexts<'_>,
+    part_of: &mut Option<PartOf>,
+) -> Vec<PendingLine> {
     let mut kept: Vec<PendingLine> = Vec::with_capacity(lines.len());
     // The lines of white space since the last one kept.
     let mut spaces: Vec<PendingLine> = Vec::new();
@@ -1948,7 +2035,10 @@ fn without_blank_lines(lines: Vec<PendingLine>, spans: &SpanTexts<'_>) -> Vec<Pe
         }
         let spaces = std::mem::take(&mut spaces);
         if let Some(before) = kept.last_mut().filter(|_| !spaces.is_empty()) {
-            if (before.holds_rtl || line.holds_rtl) && lead_on(before, &spaces, &line) {
+            if (before.holds_rtl || line.holds_rtl)
+                && lead_on(before, &spaces, &line)
+                && are_of_one_part(before, &spaces, &line, part_of)
+            {
                 let chars = spaces.into_iter().flat_map(|space| space.chars);
                 before.chars.extend(chars);
             }
@@ -1956,6 +2046,23 @@ fn without_blank_lines(lines: Vec<PendingLine>, spans: &SpanTexts<'_>) -> Vec<Pe
         kept.push(line);
     }
     kept
+}
+
+/// Whether the lines from `before` to `after` are of one part of the page, those
+/// left out whose part `part_of` does not know.
+fn are_of_one_part(
+    before: &PendingLine,
+    spaces: &[PendingLine],
+    after: &PendingLine,
+    part_of: &mut Option<PartOf>,
+) -> bool {
+    let Some(part_of) = part_of else {
+        return true;
+    };
+    let lines = [before].into_iter().chain(spaces).chain([after]);
+    let mut parts = lines.filter_map(|line| line.within.part_by(part_of));
+    let first = parts.next();
+    parts.all(|part| Some(part) == first)
 }
 
 /// Whether `spaces` lead from the line `before` them to the one `after` them:
@@ -3039,6 +3146,15 @@ impl TextDevice {
                 (elsewhere || disjoint, word, rest)
             }
         };
+        // A line ends with the part of the page it is in, and what is of
+        // another begins afresh ([`TextDevice::ending_lines_with`]).
+        let goes_on = !starts_new_line || word.is_some() || rest;
+        let within = goes_on.then(|| self.going_on(shown.sequence)).flatten();
+        let (starts_new_line, word, rest) = match within {
+            Some(_) => (starts_new_line, word, rest),
+            None => (true, None, false),
+        };
+        let within = within.unwrap_or(Within::of(shown.sequence));
 
         if starts_new_line {
             // The rest of a line is measured in the frame of the line it is
@@ -3059,6 +3175,7 @@ impl TextDevice {
                 origin: anchor,
                 pen: frame.along(anchor),
                 font_id: glyph.font_id,
+                within,
                 closed: false,
                 stretched: None,
                 holds_ltr: word == Some(Strong::LeftToRight),
@@ -3087,6 +3204,7 @@ impl TextDevice {
             }
             line.origin = anchor;
             line.font_id = glyph.font_id;
+            line.within = within;
             line.closed = false;
             let bounds = quad.bounds();
             let (nearest, furthest) = line.frame.extent(&quad, bounds);
@@ -4097,6 +4215,196 @@ mod tests {
             .iter()
             .map(|line| line.text.clone())
             .collect()
+    }
+
+    /// The lines `device` makes of `objects`, text objects on one baseline under
+    /// `Tc` and `Tw` of `spacing`, each glyph its text, its place and the marked
+    /// sequence it is in; and the sequences whose part was asked about, in
+    /// order. Sequences 1 and 2 are of one part of the page, 3 is of another,
+    /// and nothing is known of any other.
+    fn in_parts(
+        device: TextDevice,
+        objects: &[&[(&str, f64, Option<u32>)]],
+        spacing: (f64, f64),
+    ) -> (Vec<String>, Vec<u32>) {
+        let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let notes = Arc::clone(&asked);
+        let mut device = device.ending_lines_with(move |(stream, mcid)| {
+            assert_eq!(stream, 7, "a sequence is asked about with its stream");
+            notes.lock().expect("no panic held it").push(mcid);
+            match mcid {
+                1 | 2 => Some(10),
+                3 => Some(30),
+                _ => None,
+            }
+        });
+        let mut state = GraphicsState::new(Matrix::IDENTITY);
+        (state.text.char_spacing, state.text.word_spacing) = spacing;
+        for object in objects {
+            for (text, x, sequence) in *object {
+                let props = MarkedProps {
+                    mcid: *sequence,
+                    stream: 7,
+                    ..MarkedProps::default()
+                };
+                device.begin_marked_content(b"Span", true, None, Some(&props));
+                device.show_glyph(&glyph(text, *x, 700.0, 10.0), &state);
+                device.end_marked_content();
+            }
+            device.end_text();
+        }
+        let lines = read_lines(device);
+        let asked = std::mem::take(&mut *asked.lock().expect("no panic held it"));
+        (lines, asked)
+    }
+
+    /// **A line ends with the part of the page it is in**
+    /// ([`TextDevice::ending_lines_with`]), in one text object as over several,
+    /// whichever of a part's sequences a glyph is in. A glyph of no sequence, or
+    /// of one whose part is not known, stays with what is before it, and the
+    /// part before it is still the one that what comes after is held to. A
+    /// page is asked about only where a second sequence would go on with a line.
+    #[test]
+    fn a_line_ends_with_the_part_of_the_page_it_is_in() {
+        let read = |objects: &[&[_]]| in_parts(TextDevice::new(), objects, (0.0, 0.0));
+        let row = [
+            ("a", 0.0, None),
+            ("b", 5.0, Some(1)),
+            ("c", 10.0, Some(2)),
+            ("d", 15.0, None),
+            ("e", 20.0, Some(4)),
+            ("f", 25.0, Some(3)),
+            ("g", 30.0, Some(4)),
+            ("h", 35.0, Some(1)),
+        ];
+        assert_eq!(read(&[&row]).0, ["abcde", "fg", "h"]);
+        let each: Vec<&[_]> = row.chunks(1).collect();
+        assert_eq!(read(&each).0, ["abcde", "fg", "h"]);
+
+        let of_one = [
+            ("a", 0.0, Some(1)),
+            ("b", 5.0, Some(4)),
+            ("c", 10.0, Some(2)),
+            ("d", 15.0, Some(5)),
+        ];
+        assert_eq!(
+            read(&[&of_one]),
+            (vec!["abcd".to_owned()], vec![1, 4, 2, 5])
+        );
+        let unknown = [("a", 0.0, Some(4)), ("b", 5.0, Some(5))];
+        assert_eq!(read(&[&unknown]).0, ["ab"]);
+        let one = [("a", 0.0, Some(1)), ("b", 5.0, Some(1))];
+        assert_eq!(read(&[&one]), (vec!["ab".to_owned()], vec![]));
+        let (near, far) = ([("a", 0.0, Some(1))], [("b", 30.0, Some(3))]);
+        assert_eq!(
+            read(&[&near, &far]),
+            (vec!["a".to_owned(), "b".to_owned()], vec![])
+        );
+    }
+
+    /// No space is put in where a part ends, one the page draws there stays,
+    /// and a part of white space alone is left out, as a line of it is.
+    #[test]
+    fn no_space_is_put_in_where_a_part_ends_and_none_alone_is_one() {
+        let read = |object: &[_]| {
+            let options = ExtractionOptions {
+                insert_spaces: true,
+                ..ExtractionOptions::default()
+            };
+            in_parts(TextDevice::with_options(&options), &[object], (0.0, 0.0)).0
+        };
+        let (one, too, other) = (Some(1), Some(2), Some(3));
+        assert_eq!(read(&[("a", 0.0, one), ("b", 8.0, too)]), ["a b"]);
+        assert_eq!(read(&[("a", 0.0, one), ("b", 8.0, other)]), ["a", "b"]);
+        let drawn = [("a", 0.0, one), (" ", 5.0, one), ("b", 10.0, other)];
+        assert_eq!(read(&drawn), ["a ", "b"]);
+        let between = [("a", 0.0, one), (" ", 5.0, other), ("b", 10.0, one)];
+        assert_eq!(read(&between), ["a", "b"]);
+        assert!(read(&[(" ", 0.0, one), (" ", 5.0, other)]).is_empty());
+    }
+
+    /// **A part reads as it would if the others were not there.** Whether the pen
+    /// is carried over a stretched space, or between spaced letters, into a
+    /// right-to-left one goes by what the line holds before it. A left-to-right
+    /// word of another part beside it, however near, has no say in it: `ב` is
+    /// read with the `א` it follows, and not cut from it for the `a.` or the `a`
+    /// that ends where they begin. And a piece cut at a word space's stretch is
+    /// not put back on the line of another part.
+    #[test]
+    fn a_part_of_a_line_is_read_as_if_the_others_were_not_there() {
+        let (alef, bet) = ("\u{5D0}", "\u{5D1}");
+        // The lines, and those of the same page all of whose text is of one part.
+        let read = |objects: &[&[(&'static str, f64, u32)]], spacing: (f64, f64)| {
+            [3, 2].map(|second| {
+                let objects: Vec<Vec<_>> = objects
+                    .iter()
+                    .map(|object| {
+                        let own = |mcid| if mcid == 1 { mcid } else { second };
+                        let glyphs = object.iter();
+                        glyphs
+                            .map(|(text, x, of)| (*text, *x, Some(own(*of))))
+                            .collect()
+                    })
+                    .collect();
+                let objects: Vec<&[_]> = objects.iter().map(Vec::as_slice).collect();
+                in_parts(TextDevice::new(), &objects, spacing).0
+            })
+        };
+        let word: &[_] = &[("a", 0.0, 1), (".", 5.0, 1)];
+        let after = [[(alef, 10.0, 3)], [(" ", 15.0, 3)], [(bet, 28.0, 3)]];
+        assert_eq!(
+            read(&[word, &after[0], &after[1], &after[2]], (0.0, 8.0)),
+            [
+                vec!["a.".to_owned(), format!("{alef} {bet}")],
+                vec![format!("a.{alef} "), bet.to_owned()],
+            ]
+        );
+        // Past half an em, where the letter spacing left the pen.
+        let after = [[(alef, 11.0, 3)], [(bet, 22.0, 3)]];
+        assert_eq!(
+            read(&[&[("a", 0.0, 1)], &after[0], &after[1]], (6.0, 0.0)),
+            [
+                vec!["a".to_owned(), format!("{alef}{bet}")],
+                vec!["a".to_owned(), alef.to_owned(), bet.to_owned()],
+            ]
+        );
+        let word: &[_] = &[("a", 0.0, 1), (" ", 5.0, 1)];
+        let after: &[_] = &[(bet, 18.0, 3), (" ", 23.0, 3), ("c", 36.0, 3)];
+        assert_eq!(
+            read(&[word, after], (0.0, 8.0)),
+            [
+                vec!["a ".to_owned(), format!("{bet} c")],
+                vec![format!("a {bet} c")],
+            ]
+        );
+    }
+
+    /// A space drawn by itself between two right-to-left words is the first
+    /// one's where all three are of one part of the page, or of none that is
+    /// known, and is left out where one of them is of another.
+    #[test]
+    fn a_space_alone_between_two_parts_is_of_neither() {
+        let (alef, bet) = ("\u{5D0}", "\u{5D1}");
+        let run = |text: &'static str, x: f64, of: u32| -> Vec<(&'static str, f64, Option<u32>)> {
+            let places = (0..if text == " " { 1 } else { 8 }).map(|n| x + 5.0 * f64::from(n));
+            places.map(|x| (text, x, Some(of))).collect()
+        };
+        let read = |[first, space, second]: [u32; 3]| {
+            let runs = [
+                run(alef, 300.0, first),
+                run(" ", 295.0, space),
+                run(bet, 255.0, second),
+            ];
+            let runs = runs.each_ref().map(Vec::as_slice);
+            in_parts(TextDevice::new(), &runs, (0.0, 0.0)).0
+        };
+        let words = |between: &str| [format!("{}{between}", alef.repeat(8)), bet.repeat(8)];
+        for of in [[1, 1, 1], [1, 2, 1], [1, 4, 2], [4, 5, 4]] {
+            assert_eq!(read(of), words(" "), "{of:?}");
+        }
+        for of in [[1, 1, 3], [1, 3, 3], [1, 3, 2], [1, 4, 3]] {
+            assert_eq!(read(of), words(""), "{of:?}");
+        }
     }
 
     /// The lines of a page whose text objects are `objects`, each glyph

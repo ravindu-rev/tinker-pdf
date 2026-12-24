@@ -711,7 +711,7 @@ fn no_left_to_right_page_moves() {
     // either directory moves them, which is the point.
     assert_eq!(
         (pages, lines),
-        (60, 458),
+        (60, 488),
         "the pages and lines compared moved"
     );
     // None of them holds a right-to-left character, so reading each line in

@@ -5426,7 +5426,9 @@ impl Page {
     /// [`TextOptions::content_order`] every line's characters are in the order
     /// the content stream showed them, which is what [`Page::text`] returned
     /// before ruling 14. Either way an `/ActualText` on a marked-content
-    /// property list stands where the glyphs it encloses do (14.9.4). The
+    /// property list stands where the glyphs it encloses do (14.9.4), and in a
+    /// tagged document a line ends with the table cell it is in, however near
+    /// the next cell's text stands (`docs/design/structured-text.md`). The
     /// extraction options each change what is read only where they ask
     /// (`docs/design/extraction-options.md`): [`TextOptions::unmapped`] keeps a
     /// glyph whose code maps to no text as a character standing for its code
@@ -5471,19 +5473,19 @@ impl Page {
         // unless the caller reads the glyphs (14.9.4).
         if options.content_order {
             text_order::flag_overprinted_copies(&mut page);
-            let unstated = text_order::sequences_without_language(&page);
             let declared = structure::declarations(
                 &self.doc,
                 self.inner.reference,
                 &std::collections::BTreeSet::new(),
-                &unstated,
+                &text_order::sequences_without_language(&page),
+                &std::collections::BTreeSet::new(),
             );
             self.state_languages(&mut page, &declared.languages);
             if !options.ignore_actual_text {
                 text_order::state_in_content_order(&mut page);
             }
         } else {
-            self.put_in_logical_order_reading(&mut page, options.ignore_actual_text);
+            self.put_in_logical_order_reading(&mut page, options.ignore_actual_text, true);
         }
         page
     }
@@ -5515,21 +5517,27 @@ impl Page {
     /// declare one (`structure::declarations`), which is looked up
     /// only for a page with a line that holds a right-to-left character.
     pub(crate) fn put_in_logical_order(&self, page: &mut TextPage) {
-        self.put_in_logical_order_reading(page, false);
+        self.put_in_logical_order_reading(page, false, true);
     }
 
     /// [`Page::put_in_logical_order`], every unit read as drawn and no
     /// `/ActualText` placed where `as_drawn` says so
-    /// ([`TextOptions::ignore_actual_text`]).
-    fn put_in_logical_order_reading(&self, page: &mut TextPage, as_drawn: bool) {
+    /// ([`TextOptions::ignore_actual_text`]), and the lines of one table cell
+    /// kept apart from those of another only where `in_cells` does, as the
+    /// device that read them ended them with their cells
+    /// ([`Page::ending_lines_with_cells`]) or not.
+    fn put_in_logical_order_reading(&self, page: &mut TextPage, as_drawn: bool, in_cells: bool) {
         // Read before the order, off the characters as the device drew them.
         text_order::flag_overprinted_copies(page);
-        let sequences = text_order::sequences_read(page);
+        let read = text_order::sequences_read(page);
+        let nothing = std::collections::BTreeSet::new();
+        let celled = if in_cells { &read } else { &nothing };
         let unstated = text_order::sequences_without_language(page);
+        let page_itself = self.inner.reference;
         let declarations =
-            structure::declarations(&self.doc, self.inner.reference, &sequences, &unstated);
+            structure::declarations(&self.doc, page_itself, &read, &unstated, celled);
         self.state_languages(page, &declarations.languages);
-        let declared = Some(text_order::Declared::BySequence(&declarations.directions));
+        let declared = Some(text_order::Declared::BySequence(&declarations));
         if as_drawn {
             text_order::into_logical_order_as_drawn(page, declared);
         } else {
@@ -5589,7 +5597,8 @@ impl Page {
             self.text_operation(options, work),
         );
 
-        let mut device = TextDevice::with_options(&options.extraction(self.crop_box()));
+        let device = TextDevice::with_options(&options.extraction(self.crop_box()));
+        let mut device = self.ending_lines_with_cells(device);
         // Text is reported in PDF user space, y upward, which is the space the
         // page's own boxes are in; a device transform is the renderer's job.
         interpret(&content, Matrix::IDENTITY, &mut device, &resources);
@@ -5601,6 +5610,16 @@ impl Page {
             device.warn(TextWarning::UnknownFont { name });
         }
         device.finish_held()
+    }
+
+    /// `device`, each line of it ending with the table cell the structure tree has
+    /// it in (`docs/design/structured-text.md`, "A line ends with its table cell"):
+    /// for every reading of the page's text but one that infers what it says of
+    /// itself, which is not to be told of the cells it states.
+    pub(crate) fn ending_lines_with_cells(&self, device: TextDevice) -> TextDevice {
+        let page = self.inner.reference;
+        let mut cells = structure::PageCells::new(Arc::clone(&self.doc), page);
+        device.ending_lines_with(move |sequence| Some(structure::part_of(cells.of(sequence)?)))
     }
 
     /// One reading of the page's text as `options` asks, counting into `work`

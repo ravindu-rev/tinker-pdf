@@ -89,7 +89,8 @@ impl Shared {
         page: ObjRef,
         sequences: &BTreeSet<Sequence>,
     ) -> BTreeMap<Sequence, BaseDirection> {
-        structure::declarations(&self.view, page, sequences, &BTreeSet::new()).directions
+        let nothing = BTreeSet::new();
+        structure::declarations(&self.view, page, sequences, &nothing, &nothing).directions
     }
 
     /// The text of `page` in the blocks the region segmentation has it in, each the

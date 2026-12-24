@@ -24,7 +24,7 @@ use epub_support::book::{faces_book, styled_book};
 use epub_support::conservation::{conservation, conservation_in_logical_order};
 use epub_support::reading::{check, read, rep, word, Case, Expect, AR, AR8, HE, HEP};
 use epub_support::typeface::covering;
-use tinker_pdf::{ArchiveWarning, Document, TextOptions};
+use tinker_pdf::{ArchiveWarning, Document, TextOptions, WriteOptions};
 use tinker_pdf_shape::unicode::{bidi_class, BidiClass};
 
 /// Whether a face the fallback lookup gives draws the Hebrew, the Greek and
@@ -2939,16 +2939,19 @@ fn a_spaced_slice_is_one_text_object_only_where_its_line_reads_it_whole() {
 /// pieces.**
 ///
 /// With `border-spacing: 0` and no padding a table's cells touch on one
-/// baseline, and a reader of the page reads the row as one line. Written as
-/// one text object, the inside of the Arabic or Hebrew cell's spaced slice
-/// would draw the cell's line up to the `abc (x).` cell beside it, and
-/// ruling 14 would read the two as one line whose right-to-left letters are
-/// the more — `أصبحنا نعرف.abc (x)` — where in pieces the Latin cell reads
-/// whole. A right-to-left slice of a left-to-right paragraph on a line that
-/// holds another paragraph's text is left in pieces, as a left-to-right
-/// slice inside right-to-left text is; with `bundled-fonts` the Hebrew cell
-/// is set a point and a half from the Latin one, which the reader joins as
-/// it does a touching one, and so does the writer's line.
+/// baseline, and a reader that does not go by the structure tree reads the row
+/// as one line. Written as one text object, the inside of the Arabic or Hebrew
+/// cell's spaced slice would draw the cell's line up to the `abc (x).` cell
+/// beside it, and ruling 14 would read the two as one line whose right-to-left
+/// letters are the more — `أصبحنا نعرف.abc (x)` — where in pieces the Latin
+/// cell reads whole. A right-to-left slice of a left-to-right paragraph on a
+/// line that holds another paragraph's text is left in pieces, as a
+/// left-to-right slice inside right-to-left text is; with `bundled-fonts` the
+/// Hebrew cell is set a point and a half from the Latin one, which such a
+/// reader joins as it does a touching one, and so does the writer's line.
+///
+/// Read with the tree each cell is a line of its own, so the row is read
+/// without it too, as such a reader reads it.
 #[test]
 fn a_right_to_left_cell_touching_a_left_to_right_one_is_left_in_pieces() {
     for style in [
@@ -2971,13 +2974,23 @@ fn a_right_to_left_cell_touching_a_left_to_right_one_is_left_in_pieces() {
                 "a right to left cell touching a left to right one is left in pieces",
                 Document::open(bytes).expect("the book opens"),
             );
-            let text = doc.page(0).expect("a page").text().plain_text();
-            let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
-            for whole in ["abc (x).", cell] {
-                assert!(
-                    words.contains(whole),
-                    "`{style}`, {body}: {whole:?} is not read whole in {text:?}"
-                );
+            let mut editor = doc.editor();
+            editor
+                .remove_entry("/Root/StructTreeRoot")
+                .expect("the book is tagged");
+            let untagged = written_support::authored(
+                "a right to left cell touching a left to right one, without its tree",
+                editor.save(&WriteOptions::default()),
+            );
+            for (how, doc) in [("with its tree", &doc), ("without its tree", &untagged)] {
+                let text = doc.page(0).expect("a page").text().plain_text();
+                let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                for whole in ["abc (x).", cell] {
+                    assert!(
+                        words.contains(whole),
+                        "`{style}`, {body}: {how} {whole:?} is not read whole in {text:?}"
+                    );
+                }
             }
         }
     }
@@ -5251,12 +5264,12 @@ fn a_drawing_that_sets_more_glyphs_over_others_than_the_rules_is_not_taken() {
 /// as typed** (the edges of V1's class).
 ///
 /// The read-back reads together the runs a reader reads as one line
-/// (`paint::page_lines`), and a gap between two runs parts them where it is
-/// wide in a reader's ems on the page (`paint::along_the_line`). Under
-/// `scaleX(0.5)` a Latin cell `abc (x).` and a right-to-left one `10px` apart
-/// at `word-spacing: 1em` are one line to a reader and two in their runs'
-/// ems, and the page reads the row in order, the right-to-left cell whole
-/// after the Latin one, in either build.
+/// (`paint::page_lines`): a gap between two runs parts them where it is wide
+/// in a reader's ems on the page (`paint::along_the_line`), and so does the end
+/// of a table cell. Under `scaleX(0.5)` a Latin cell `abc (x).` and a
+/// right-to-left one `10px` apart at `word-spacing: 1em` stand near enough on
+/// the page to be one line, and not in their runs' ems; each reads whole on a
+/// line of its own, in either build.
 ///
 /// Under `scaleX(2)` two right-to-left cells `6px` apart are parted on the
 /// page and not in their runs, and each is read back alone: each reads as
@@ -5269,12 +5282,12 @@ fn two_cells_are_read_back_as_a_reader_parts_them_on_the_page() {
         (
             "he",
             "<td>abc (x).</td><td>שלום עולם</td>",
-            "abc (x).שלום עולם\n",
+            "abc (x).\nשלום עולם\n",
         ),
         (
             "ar",
             "<td>abc (x).</td><td>كتاب مدرسة</td>",
-            "abc (x).كتاب مدرسة\n",
+            "abc (x).\nكتاب مدرسة\n",
         ),
     ] {
         let style =

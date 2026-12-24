@@ -22,8 +22,8 @@ use std::sync::Arc;
 use tinker_pdf_cos::{Dict, DocumentEditor, Name, ObjRef, Object, Resolve};
 
 use super::{
-    read_role_map, role_in_namespace, role_of, MAX_KIDS, MAX_STRUCTURE_DEPTH,
-    MAX_STRUCTURE_ELEMENTS, MAX_STRUCTURE_VALUES,
+    read_role_map, standard_type, MAX_KIDS, MAX_STRUCTURE_DEPTH, MAX_STRUCTURE_ELEMENTS,
+    MAX_STRUCTURE_VALUES,
 };
 use crate::content_filter::without;
 use crate::Document;
@@ -346,10 +346,7 @@ fn kind_of<R: Resolve + ?Sized>(
     let raw = raw.as_deref().unwrap_or_default();
     let namespace = dict.get(doc.intern(b"NS"));
     let namespace = namespace.and_then(|namespace| doc.object_named(namespace));
-    match namespace.and_then(|namespace| role_in_namespace(doc, raw, namespace)) {
-        Some(role) => role.kind,
-        None => role_of(roles, raw).0.to_vec(),
-    }
+    standard_type(doc, raw, namespace, roles)
 }
 
 impl Tree {

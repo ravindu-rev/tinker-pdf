@@ -531,18 +531,21 @@ the refusal in words: the family a PNG cannot carry, the listing's reason an
 image did not decode, the fax parameters a TIFF cannot state, or what no JBIG2
 file or PNG frames.
 
-**The text device.** Glyphs become `TextChar`s with a device-space `Quad`
-each (9.4.4), grouped into `TextLine`s by baseline continuation and
-`TextBlock`s by vertical proximity. An `ET` is *not* a line break — a
-producer that emits one text object per styled span writes one paragraph as
-many `BT … ET` pairs on one baseline, so a line closed by `ET` is resumed
-when the next glyph continues within half an em of where the pen stopped,
-while a real gap on the same baseline (two table cells) stays two lines.
-An em is the glyph's size on the page, the expansion of its text rendering
-matrix (9.4.4), so a transform that scales one axis more than the other
-widens or narrows a gap against it: the EPUB writer, which reads each line it
-draws back through this device, reads it under the matrix the page draws it
-under ([epub](epub.md)).
+**The text device.** Glyphs become `TextChar`s with a device-space `Quad` each
+(9.4.4), grouped into `TextLine`s by baseline continuation and `TextBlock`s by
+vertical proximity. An `ET` is *not* a line break — a producer that emits one
+text object per styled span writes one paragraph as many `BT … ET` pairs on one
+baseline, so a line closed by `ET` is resumed when the next glyph continues
+within half an em of where the pen stopped, while a real gap on the same
+baseline (two table cells) stays two lines. In a tagged document a line ends
+with its table cell as well, however near the next one's text stands and whether
+or not one text object draws both, since there the page says where a cell ends
+(`docs/design/structured-text.md`, "A line ends with its table cell"). An em is
+the glyph's size on the page, the expansion of its text rendering matrix
+(9.4.4), so a transform that scales one axis more than the other widens or
+narrows a gap against it: the EPUB writer, which reads each line it draws back
+through this device, reads it under the matrix the page draws it under
+([epub](epub.md)).
 
 **Per-character flags** (`docs/design/structured-text.md`). Each
 `TextChar` carries `TextChar::flags`, a `CharFlags` bit set — `contains`,
@@ -2791,24 +2794,24 @@ each field in the template's order — its name, the rectangle it was read
 from, its text and its rows — beside what reading them had to report, and
 `TemplateValues::get(name)` is the text of the first field so named.
 
-A value's text is its region's **rows**. The text device cuts a line at the
-gap a text object's end leaves, so a table's cells drawn as text objects of
-their own, or a currency and its amount, are lines apart, and a row is the
-lines on one baseline: a horizontal line whose first and last characters'
-origins are within half its size of each other across the page's `y` joins
-the first row before it whose first line is such a line with its baseline —
-its first character's origin's `y` — within half the larger of the two
-lines' sizes of its own; every other line, a vertical or a turned one, is a
-row of its own. A row's lines are put in order along it, by their left
-edges, or by their right edges from the right where its first line reads
-right to left; each line's text has the white space at its ends left out and
-the lines left empty are dropped, the rest joined by a space; and the rows,
-in the order the page reads their first lines, are joined by line feeds, a
-row of nothing but white space left out. A region holding no character reads
-as the empty text (`templates.rs`'s `named_regions_return_the_generated_values`:
-six invoices with generated values at fixed places, each value under its
-name, the address's two lines joined by a line feed and the total's currency
-and amount, two text objects on one baseline, by a space).
+A value's text is its region's **rows**. The text device cuts a line at the gap
+a text object's end leaves, so a table's cells drawn as text objects of their
+own, or a currency and its amount, are lines apart, as a tagged table's cells
+are however they are drawn, and a row is the lines on one baseline: a horizontal
+line whose first and last characters' origins are within half its size of each
+other across the page's `y` joins the first row before it whose first line is
+such a line with its baseline — its first character's origin's `y` — within half
+the larger of the two lines' sizes of its own; every other line, a vertical or a
+turned one, is a row of its own. A row's lines are put in order along it, by
+their left edges, or by their right edges from the right where its first line
+reads right to left; each line's text has the white space at its ends left out
+and the lines left empty are dropped, the rest joined by a space; and the rows,
+in the order the page reads their first lines, are joined by line feeds, a row
+of nothing but white space left out. A region holding no character reads as the
+empty text (`templates.rs`'s `named_regions_return_the_generated_values`: six
+invoices with generated values at fixed places, each value under its name, the
+address's two lines joined by a line feed and the total's currency and amount,
+two text objects on one baseline, by a space).
 
 **Column guides.** `.columns(name, TextRect, &[x, …])` is a field split at
 `x` positions in default user space, so a table-like block drawn without

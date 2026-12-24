@@ -372,6 +372,25 @@ impl Tagging<'_> {
             .find_map(|element| self.modes.get(element).copied())
     }
 
+    /// The table cell the reader finds `run`'s characters in, the nearest
+    /// element of its chain that is written as a `TH` or a `TD`, by its number,
+    /// and `None` within where they are in none; `None` for a run no element
+    /// holds, of which the reader learns nothing.
+    pub(crate) fn cell(&self, run: &TextRun) -> Option<Option<u64>> {
+        let chain = ancestry(self.dom, run.anchor);
+        let is_cell = |element: &&usize| {
+            let node = self.dom.nodes.get(**element);
+            node.is_some_and(|node| {
+                !node.is_mathml() && matches!(structure_type(&node.name), "TH" | "TD")
+            })
+        };
+        if chain.is_empty() || run.generated {
+            return None;
+        }
+        let cell = chain.iter().rev().find(is_cell);
+        Some(cell.and_then(|cell| u64::try_from(*cell).ok()))
+    }
+
     /// A cell's identifier and a table's or cell's Table 349 attributes, from
     /// the HTML attributes that say the same things: `id`, `headers`, `scope`,
     /// `colspan`, `rowspan` and `summary`.

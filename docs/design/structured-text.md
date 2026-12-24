@@ -50,7 +50,7 @@ and 14.9.2 for natural language.
 - **Shadings, images and glyph outlines as vector blocks.** An image is FT-17's
   image block; a shading paints no path; a glyph is a character.
 - **Any change to the order of lines or blocks** (ruling 14), or to which
-  glyphs are one line.
+  glyphs are one line but where a line ends with its table cell (below).
 
 ## Design
 
@@ -63,6 +63,7 @@ and 14.9.2 for natural language.
 | clipped | the text device, from the clip it accumulates | a rectangle test per glyph |
 | synthetic bold from a copy | the facade's `text_order`, after the device | a bounded sweep per block (below) |
 | language | the device's marked-content scopes; the facade's structure lookup and the catalog | one `/ParentTree` lookup per stream holding a sequence, each element read once |
+| the table cell a line ends with | the text device, which asks the facade's structure lookup | the elements of the sequences that would share a line, each read once |
 | block alignment | `tinker-pdf-content`'s `text.rs`, when the blocks are made | linear in the lines |
 | inserted space | FT-17's option, already | none by default |
 | vector blocks, their merging and flags; underline and strike-out on characters | only the model | none |
@@ -212,15 +213,15 @@ A character's language is the innermost statement 14.9.2 gives for it:
 3. else the catalog's `/Lang`, the document's language;
 4. else none: 14.9.2 calls the language unknown.
 
-The text device keeps a stack of the open scopes' `/Lang` beside its
-`/MCID` stack (`MarkedProps::lang`, which every property list already
-carries), and stamps the innermost on each character. The facade then fills
-the characters the device left without one: each sequence's element is found
-through the `/StructParents` of its stream and the `/ParentTree`, one entry
-looked up a stream and each element read once, by the walk
-`structure::declarations` makes for ruling 14's directions, which returns
-each sequence's language beside its direction, so one lookup serves both; a
-`/Lang` an element names indirectly is decoded once however many name it. The
+The text device keeps a stack of the open scopes' `/Lang` beside its `/MCID`
+stack (`MarkedProps::lang`, which every property list already carries), and
+stamps the innermost on each character. The facade then fills the characters
+the device left without one: each sequence's element is found through the
+`/StructParents` of its stream and the `/ParentTree`, one entry looked up a
+stream and each element read once, by the walk `structure::declarations` makes
+for ruling 14's directions, which returns each sequence's language beside its
+direction and its table cell (below), so one lookup serves them all; a `/Lang`
+an element names indirectly is decoded once however many name it. The
 catalog's `/Lang` is read once a page. An empty `/Lang` is a statement — the
 language unknown — and is kept as the empty tag, which stops the search: a
 character inside `/Lang ()` does not take the catalog's language. A tag is
@@ -232,6 +233,48 @@ font name and a size (`serialize.rs`'s `spans`), and cutting it where the
 language changes would move version-1 spans. A span's language is its first
 character's, and a character whose language differs from its span's carries
 its own in the output (below), so no statement is lost.
+
+### A line ends with its table cell
+
+The text device makes lines of where glyphs stand: a text object that begins
+within half an em of where the one before it stopped goes on with its line,
+and inside one text object any gap to the right does. Two cells of a table
+without padding stand closer than that, and a producer that draws a row in one
+text object makes one line of its cells however wide the columns are. In a
+tagged document the page says that they are two texts, since each cell is an
+element of its own, a `TH` or a `TD` (14.8.4.3.4). So a glyph of another cell
+than the last one before it on its line begins a line of its own there
+(`tinker-pdf-content`'s `TextDevice::ending_lines_with`, which the facade
+tells the cells, `Page::ending_lines_with_cells`).
+
+- **The cell of a glyph** is the nearest `TH` or `TD` that its sequence's
+  element is or is in along `/P`, once its namespace's `/RoleMapNS` and the
+  tree's `/RoleMap` have said what the element is. A cell of a table inside a
+  cell is the inner one. Text in no cell, a caption or what stands beside a
+  table, is parted from a cell's as two cells' are from each other.
+- **A cell is read by itself.** What begins a line there takes nothing over
+  from the one before it: no space is put in between them, and what the line
+  before holds has no say in how the pen is carried over a stretched word
+  space ([rtl-read-back](rtl-read-back.md)). So a cell reads as it would alone
+  on the page, whatever its neighbour says and however near it stands. A cell
+  of white space alone gives no line, as any such line does.
+- **No other element ends a line.** Spans, links and a list item's label share
+  one, and a producer that puts each word in a paragraph of its own would have
+  its lines cut to pieces.
+- **What is not known says nothing.** A glyph in no sequence, in one that no
+  element claims, or in one whose elements do not lead to the root of the
+  tree, stays with what is before it.
+- **Nothing joins two cells after that.** Ruling 14 puts the pieces of a
+  right-to-left line that the content stream split together again, and reads a
+  line in the paragraph it is of, within one cell alone.
+
+The tree is asked only where the glyphs of a second sequence would go on with
+a line, and nothing of it is read before; for right-to-left lines, which are
+put in order afterwards, the walk that finds the languages and ruling 14's
+directions finds the cells as well. A page read as an untagged reader sees it,
+`TableOptions::hide_structure` or the reading order's
+`InferenceOptions::hide_structure`, is told of no cell: the tree would hand
+the inference part of the answer it is measured against.
 
 ### Block alignment
 

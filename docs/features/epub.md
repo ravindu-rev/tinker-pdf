@@ -562,8 +562,8 @@ would draw a line up to its neighbour that ruling 14 reads worse
 (`a_spaced_slice_is_one_text_object_only_where_its_line_reads_it_whole`). So
 does a right-to-left slice of a left-to-right paragraph on a line that holds
 another paragraph's text too — table cells set touching
-(`border-spacing: 0; padding: 0`), which a reader reads as one line
-(`paint::sharing_a_line`;
+(`border-spacing: 0; padding: 0`), which a reader that does not go by the
+structure tree reads as one line (`paint::sharing_a_line`;
 `a_right_to_left_cell_touching_a_left_to_right_one_is_left_in_pieces`).
 
 **Each line is read back** (`paint::Fonts::set_readings`). Every rule above
@@ -576,22 +576,25 @@ stand-in's as its `/W` rounds it, fed to a `TextDevice` and read in logical
 order — and holds what it reads to the line's own text, white space aside.
 Where they differ it draws each run another way in turn, then two at a time,
 up to 128 readings a line (`paint::READINGS_PER_LINE`): a run's neutrals in
-the other order, or its spaced slice whole, in a text object at each change
-of resource, whole with the white space at its right end drawn at the end of
-its stretch, against what is drawn next, or — a word space styled apart, a
-run of its own — at the middle of its stretch, so that the gap either side of
-it is half the stretch; whole with the white space at its left end drawn at
-the end of its stretch, against the glyph after it, so that its box does not
-reach what is drawn before the slice (`paint::Cut::Hugged`); and, a
-right-to-left run of more than one word, each word a text object written in
-reading order, every glyph where the rules draw it (`paint::Cut::Reading`).
-The first that reads the line right is drawn. A line every run of which
-that draws something its elements declare alike (above, tagged output) is
-read in that direction, as the reader will read it, and others off the
-line (`paint::Fonts::declared_of`): read back off the line, a
-right-to-left line that opens with stops before a styled pair,
-`?!(<b>בראשית</b>) עולם`, would be drawn another way, which the reader,
-reading the direction declared, reads `(!?בראשית) עולם`
+the other order, or its spaced slice whole, in a text object at each change of
+resource, whole with the white space at its right end drawn at the end of its
+stretch, against what is drawn next, or — a word space styled apart, a run of
+its own — at the middle of its stretch, so that the gap either side of it is
+half the stretch; whole with the white space at its left end drawn at the end
+of its stretch, against the glyph after it, so that its box does not reach
+what is drawn before the slice (`paint::Cut::Hugged`); and, a right-to-left
+run of more than one word, each word a text object written in reading order,
+every glyph where the rules draw it (`paint::Cut::Reading`). The first that
+reads the line right is drawn. In a tagged book a line ends with its table
+cell, as the reader ends it (`paint::Fonts::cells`, from the elements the
+page's runs are tagged into), so each cell is read back by itself however near
+the next one stands. A line every run of which that draws something its
+elements declare alike (above, tagged output) is read in that direction, as
+the reader will read it, and others off the line
+(`paint::Fonts::declared_of`): read back off the line, a right-to-left line
+that opens with stops before a styled pair, `?!(<b>בראשית</b>) עולם`, would be
+drawn another way, which the reader, reading the direction declared, reads
+`(!?בראשית) עולם`
 (`a_line_is_read_back_in_the_direction_its_structure_declares`).
 
 **A line no drawing tried reads right states its text** (14.9.4): it is

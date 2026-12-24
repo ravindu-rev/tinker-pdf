@@ -30,6 +30,7 @@ use super::reflow::{Laid, Line, Moved, Put};
 use super::setting::Set;
 use super::stretch::{written, Stating, Stood};
 use super::{PageObject, PageObjects, ShownGlyph};
+use crate::structure::Declarations;
 use crate::{DocumentEditor, Quad};
 
 /// How many of the other things drawn between two runs of a paragraph are looked at by
@@ -1265,10 +1266,12 @@ impl<'h, 'p> Hosts<'h, 'p> {
         };
         let ways = orders.map(|order| way(order, &BTreeSet::new()));
         let ways: Vec<Way> = ways.into_iter().flatten().collect();
-        let said = goes.filter(|_| back.declared.is_empty()).map(|goes| {
-            let all = std::iter::once(home).chain(&ways);
-            all.map(move |way| (way, Some(goes)))
-        });
+        let said = goes
+            .filter(|_| back.declared.directions.is_empty())
+            .map(|goes| {
+                let all = std::iter::once(home).chain(&ways);
+                all.map(move |way| (way, Some(goes)))
+            });
         let unsaid = ways.iter().map(|way| (way, None));
         for (way, goes) in unsaid.chain(said.into_iter().flatten()) {
             let way = Way {
@@ -1317,14 +1320,17 @@ impl<'h, 'p> Hosts<'h, 'p> {
         let claims: BTreeMap<usize, Claim> = crate::sort::map(claims);
         let sequences = claims.values().filter_map(|claim| claim.sequence);
         let source = &page.source;
-        let declared = source
+        let directions = source
             .shared
             .directions(source.page.reference, &crate::sort::set(sequences));
         ReadBack {
             stream: self.stream,
             kinds: &self.kinds,
             claims,
-            declared,
+            declared: Declarations {
+                directions,
+                ..Declarations::default()
+            },
             lines: &self.lines,
             whole: &self.whole,
             plain: &self.plain,

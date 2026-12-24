@@ -7,7 +7,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use tinker_pdf_content::objects::{ObjectKind, TextRun};
 use tinker_pdf_content::{Device, Glyph, GraphicsState, MarkedProps, Matrix, TextDevice};
-use tinker_pdf_shape::bidi::BaseDirection;
 use tinker_pdf_shape::unicode::default_ignorable;
 
 use super::carry::Stream;
@@ -16,6 +15,7 @@ use super::cuts::{Item, Puts};
 use super::hosts::{Kinds, Way};
 use super::reflow::Line;
 use super::setting::Set;
+use crate::structure::Declarations;
 use crate::text_order::{into_logical_order_knowing, Declared, Readings};
 
 /// How many of the objects drawn between two runs of a paragraph are looked through for
@@ -36,8 +36,9 @@ pub(super) struct ReadBack<'r, 's> {
     pub(super) kinds: &'r Kinds<'s>,
     /// Its runs, in the order they are drawn, and what claims each.
     pub(super) claims: BTreeMap<usize, Claim>,
-    /// Which way the elements over its marked content say that goes.
-    pub(super) declared: BTreeMap<Sequence, BaseDirection>,
+    /// Which way the elements over its marked content say that goes. They are all in one
+    /// table cell or in none, as the paragraph is, so none is told.
+    pub(super) declared: Declarations,
     /// Its lines, by their numbers.
     pub(super) lines: &'r BTreeMap<usize, Line>,
     /// Those that are left as they were.

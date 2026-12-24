@@ -1176,6 +1176,22 @@ pub(crate) fn role_in_namespace<R: Resolve + ?Sized>(
     })
 }
 
+/// The type `raw` stands for, of an element in `namespace` or in none, after
+/// the namespace's `/RoleMapNS` or, where that does not map it, `roles`, the
+/// tree's `/RoleMap`: what
+/// [`StructElement::standard_type`](crate::StructElement::standard_type) has.
+pub(crate) fn standard_type<R: Resolve + ?Sized>(
+    doc: &R,
+    raw: &[u8],
+    namespace: Option<ObjRef>,
+    roles: &BTreeMap<Vec<u8>, Vec<u8>>,
+) -> Vec<u8> {
+    match namespace.and_then(|namespace| role_in_namespace(doc, raw, namespace)) {
+        Some(role) => role.kind,
+        None => role_of(roles, raw).0.to_vec(),
+    }
+}
+
 /// The `/RoleMapNS` entry of the namespace dictionary `namespace` for the type
 /// `kind`, looked up where the document holds it.
 ///
@@ -1258,40 +1274,47 @@ pub(crate) struct Declarations {
     /// `/Lang` (14.9.2): the tag as the file writes it, an empty one kept as
     /// the statement that the language is unknown.
     pub(crate) languages: BTreeMap<(u64, u32), Arc<str>>,
+    /// The table cell each sequence asked for stands in, where its element can
+    /// be read: the number of the nearest `TH` or `TD`, the element itself or
+    /// an ancestor of it (14.8.4.3.4), and `None` where it is in no cell. A
+    /// line of text never goes on from one cell into another, nor out of one
+    /// (`docs/design/structured-text.md`, "A line ends with its table cell").
+    pub(crate) cells: BTreeMap<(u64, u32), Option<u64>>,
 }
 
 /// The directions [`Declarations::directions`] holds for `directions_for`,
-/// and the languages each of `languages_for` is in where its structure element
+/// the languages each of `languages_for` is in where its structure element
 /// states one (`docs/design/structured-text.md`, "Language"): the element's
 /// own `/Lang` or the nearest ancestor's along `/P`, since a language stated
-/// for an element applies to all it holds.
+/// for an element applies to all it holds; and the table cells
+/// [`Declarations::cells`] holds for `cells_for`.
 ///
-/// One lookup serves both: each sequence's element is found once through the
-/// `/StructParents` of its stream and the `/ParentTree` (14.7.4.4), one entry
-/// looked up a stream. Each element's answer is kept for the sequences that
-/// share it or an ancestor, so each is read once a walk, and no more of them
-/// than one document may yield ([`MAX_STRUCTURE_ELEMENTS`]) a walk. A `/Lang`
-/// an element names indirectly is decoded once however many elements name it,
-/// so a long string shared by every element is copied once. Past a walk's
-/// budget, a sequence whose element is not yet read declares nothing.
+/// One lookup serves them all: each sequence's element is found once through
+/// the `/StructParents` of its stream and the `/ParentTree` (14.7.4.4), one
+/// entry looked up a stream. Each element's answer is kept for the sequences
+/// that share it or an ancestor, so each is read once a walk, and no more of
+/// them than one document may yield ([`MAX_STRUCTURE_ELEMENTS`]) a walk. A
+/// `/Lang` an element names indirectly is decoded once however many elements
+/// name it, so a long string shared by every element is copied once. Past a
+/// walk's budget, a sequence whose element is not yet read declares nothing.
 pub(crate) fn declarations(
     doc: &CosDocument,
     page: ObjRef,
     directions_for: &BTreeSet<(u64, u32)>,
     languages_for: &BTreeSet<(u64, u32)>,
+    cells_for: &BTreeSet<(u64, u32)>,
 ) -> Declarations {
     let mut out = Declarations::default();
-    let sequences: BTreeSet<(u64, u32)> = directions_for.union(languages_for).copied().collect();
+    let asked = [directions_for, languages_for, cells_for].into_iter();
+    let sequences = crate::sort::set(asked.flatten().copied());
     if sequences.is_empty() {
         return out;
     }
     let Some(root) = tree_root(doc) else {
         return out;
     };
+    let mut parents = Parents::of(Arc::clone(&root), page);
     let Some(root) = root.as_dict() else {
-        return out;
-    };
-    let Some(mut parents) = Parents::of(doc, root, page) else {
         return out;
     };
     let class_map = doc.resolve_key(root, doc.intern(b"ClassMap"));
@@ -1299,8 +1322,9 @@ pub(crate) fn declarations(
     let mut known: BTreeMap<ObjRef, Option<BaseDirection>> = BTreeMap::new();
     let mut budget = MAX_STRUCTURE_ELEMENTS;
     let mut languages = Languages::new();
+    let mut cells = (!cells_for.is_empty()).then(|| Cells::new(doc, root));
     for &(at, mcid) in &sequences {
-        let Some(element) = parents.holder((at, mcid)) else {
+        let Some(element) = parents.holder(doc, (at, mcid)) else {
             continue;
         };
         if directions_for.contains(&(at, mcid)) {
@@ -1311,6 +1335,11 @@ pub(crate) fn declarations(
         if languages_for.contains(&(at, mcid)) {
             if let Some(lang) = languages.of(doc, element) {
                 out.languages.insert((at, mcid), lang);
+            }
+        }
+        if let Some(cells) = cells.as_mut().filter(|_| cells_for.contains(&(at, mcid))) {
+            if let Some(cell) = cells.of(doc, element) {
+                out.cells.insert((at, mcid), cell);
             }
         }
     }
@@ -1325,51 +1354,58 @@ fn tree_root(doc: &CosDocument) -> Option<Arc<Object>> {
 
 /// The structure element that holds each marked-content sequence of a page, by the
 /// `/StructParents` of the stream it is numbered in and the `/ParentTree` (14.7.4.4).
-struct Parents<'d> {
-    doc: &'d CosDocument,
+struct Parents {
+    /// The structure tree's root.
+    root: Arc<Object>,
     page: ObjRef,
-    /// The tree, or what names it.
-    parent_tree: &'d Object,
-    /// The stream last asked about, as the interpreter names one, and its entry of the
-    /// tree: one is looked up a stream, of sequences asked for in their order.
-    stream: Option<(u64, Option<Object>)>,
+    /// The key each stream asked about says is its own in the tree, by the stream, as
+    /// the interpreter names one.
+    keys: BTreeMap<u64, Option<i64>>,
+    /// The entries of the tree read, by their keys: each is looked up once, however
+    /// many streams say it is theirs and however their sequences alternate.
+    entries: BTreeMap<i64, Option<Arc<Object>>>,
 }
 
-impl<'d> Parents<'d> {
-    /// Those of `page` under `root`, the structure tree root of `doc`; `None` where that
-    /// has no parent tree.
-    fn of(doc: &'d CosDocument, root: &'d Dict, page: ObjRef) -> Option<Parents<'d>> {
-        Some(Parents {
-            doc,
+impl Parents {
+    /// Those of `page` under `root`, the root of its document's structure tree.
+    fn of(root: Arc<Object>, page: ObjRef) -> Parents {
+        Parents {
+            root,
             page,
-            parent_tree: root.get(doc.intern(b"ParentTree"))?,
-            stream: None,
-        })
+            keys: BTreeMap::new(),
+            entries: BTreeMap::new(),
+        }
     }
 
-    fn holder(&mut self, (at, mcid): (u64, u32)) -> Option<ObjRef> {
-        if self.stream.as_ref().map(|(stream, _)| *stream) != Some(at) {
-            self.stream = Some((at, self.entry(at)));
-        }
-        let (_, entry) = self.stream.as_ref()?;
+    /// The element that holds what `mcid` marks in the stream `at` of `doc`.
+    fn holder(&mut self, doc: &CosDocument, (at, mcid): (u64, u32)) -> Option<ObjRef> {
+        let page = self.page;
+        let key = *self
+            .keys
+            .entry(at)
+            .or_insert_with(|| struct_parents(doc, page, at));
+        let (key, root) = (key?, &self.root);
+        let entry = self.entries.entry(key).or_insert_with(|| {
+            let tree = root.as_dict()?.get(doc.intern(b"ParentTree"))?;
+            number_tree_lookup_of(doc, tree, key)
+        });
         let items = entry.as_ref()?.as_array()?;
         items.get(usize::try_from(mcid).ok()?)?.as_objref()
     }
+}
 
-    /// The entry of the page's own content, or of the form the stream `at` is.
-    fn entry(&self, at: u64) -> Option<Object> {
-        let holder = match at {
-            0 => self.page,
-            form => ObjRef {
-                num: u32::try_from(form >> 16).ok()?,
-                gen: u16::try_from(form & 0xffff).unwrap_or(0),
-            },
-        };
-        let object = self.doc.get(holder).ok()?;
-        let key = self.doc.intern(b"StructParents");
-        let key = self.doc.resolve_key(object.as_dict()?, key).as_int()?;
-        number_tree_lookup_of(self.doc, self.parent_tree, key)
-    }
+/// The `/StructParents` of `page`, or of the form the stream `at` is.
+fn struct_parents(doc: &CosDocument, page: ObjRef, at: u64) -> Option<i64> {
+    let holder = match at {
+        0 => page,
+        form => ObjRef {
+            num: u32::try_from(form >> 16).ok()?,
+            gen: u16::try_from(form & 0xffff).unwrap_or(0),
+        },
+    };
+    let object = doc.get(holder).ok()?;
+    let key = doc.intern(b"StructParents");
+    doc.resolve_key(object.as_dict()?, key).as_int()
 }
 
 /// Whether the structure elements that hold `sequences`, each a `(stream, /MCID)` pair on
@@ -1380,18 +1416,15 @@ impl<'d> Parents<'d> {
 /// It is answered by the `/ParentTree`, each element read once, and so without the tree,
 /// which is read for as many pages as it has. What the parent tree does not have may.
 pub(crate) fn may_say(doc: &CosDocument, page: ObjRef, sequences: &BTreeSet<(u64, u32)>) -> bool {
-    let root = tree_root(doc);
-    let Some(root) = root.as_deref().and_then(Object::as_dict) else {
+    let Some(root) = tree_root(doc) else {
         return false;
     };
-    let mut parents = Parents::of(doc, root, page);
+    let mut parents = Parents::of(root, page);
     let around = doc.intern(b"P");
     let says = [&b"ActualText"[..], b"Alt", b"E"].map(|key| doc.intern(key));
     let mut passed: BTreeSet<ObjRef> = BTreeSet::new();
     sequences.iter().any(|sequence| {
-        let own = parents
-            .as_mut()
-            .and_then(|parents| parents.holder(*sequence));
+        let own = parents.holder(doc, *sequence);
         let mut at = own;
         while let Some(element) = at.filter(|at| passed.insert(*at)) {
             let object = doc.get(element).ok();
@@ -1478,6 +1511,127 @@ impl Languages {
             self.known.insert(reference, found.clone());
         }
         found
+    }
+}
+
+/// The table cells a walk of structure elements has found ([`declarations`]).
+struct Cells {
+    /// `/RoleMap` (14.7.3).
+    roles: BTreeMap<Vec<u8>, Vec<u8>>,
+    /// Whether each type met, in the namespace it was met in, is a cell's.
+    kinds: BTreeMap<(Name, Option<ObjRef>), bool>,
+    /// Each element's answer, and each ancestor's the walk passed.
+    known: BTreeMap<ObjRef, Option<Option<u64>>>,
+    /// The elements this walk may still read.
+    budget: usize,
+}
+
+impl Cells {
+    /// A walk of the tree under `root`, the structure tree root of `doc`, that
+    /// has read no element, with a whole budget.
+    fn new(doc: &CosDocument, root: &Dict) -> Cells {
+        Cells {
+            roles: read_role_map(doc, root),
+            kinds: BTreeMap::new(),
+            known: BTreeMap::new(),
+            budget: MAX_STRUCTURE_ELEMENTS,
+        }
+    }
+
+    /// The cell `element` of `doc` is or is in ([`Declarations::cells`]), kept for
+    /// it and for each element the walk passed on the way, whose answer it is
+    /// too. `None` where that cannot be told: where the parents end before the
+    /// tree's root, at an object that is no element or in a cycle. Each element
+    /// read costs one of [`MAX_STRUCTURE_ELEMENTS`]; a walk the budget ends
+    /// keeps nothing and tells nothing.
+    fn of(&mut self, doc: &CosDocument, element: ObjRef) -> Option<Option<u64>> {
+        let parent = doc.intern(b"P");
+        let mut passed: BTreeSet<ObjRef> = BTreeSet::new();
+        let mut at = element;
+        let found = loop {
+            if let Some(answer) = self.known.get(&at) {
+                break *answer;
+            }
+            if !passed.insert(at) {
+                break None;
+            }
+            self.budget = self.budget.checked_sub(1)?;
+            let object = doc.get(at).ok();
+            let Some(dict) = object.as_deref().and_then(Object::as_dict) else {
+                break None;
+            };
+            let is_cell = self.is_cell(doc, dict);
+            if is_cell == Some(true) {
+                break Some(Some(u64::from(at.num)));
+            }
+            match dict.get_ref(parent) {
+                Some(above) => at = above,
+                // The root, which has no type, is where the parents end.
+                None => break is_cell.is_none().then_some(None),
+            }
+        };
+        for reference in passed {
+            self.known.insert(reference, found);
+        }
+        found
+    }
+
+    /// Whether the element `dict` is a `TH` or a `TD`, once the role maps have
+    /// said what its type is; `None` for a dictionary that states no type.
+    fn is_cell(&mut self, doc: &CosDocument, dict: &Dict) -> Option<bool> {
+        let mut held = None;
+        let raw = value(doc, dict, b"S", &mut held)?.as_name()?;
+        let namespace = dict.get(doc.intern(b"NS"));
+        let namespace = namespace.and_then(|namespace| doc.object_named(namespace));
+        let roles = &self.roles;
+        let is_cell = self.kinds.entry((raw, namespace)).or_insert_with(|| {
+            let raw = doc.name_bytes(raw);
+            let kind = standard_type(doc, raw.as_deref().unwrap_or_default(), namespace, roles);
+            matches!(&*kind, b"TH" | b"TD")
+        });
+        Some(*is_cell)
+    }
+}
+
+/// What stands for `cell` ([`Declarations::cells`]) where a page is read in parts
+/// ([`tinker_pdf_content::TextDevice::ending_lines_with`]), each a number: its own, and
+/// nought, which is no object's (7.3.10), for what is in no cell.
+pub(crate) fn part_of(cell: Option<u64>) -> u64 {
+    cell.unwrap_or(0)
+}
+
+/// The table cells of one page, asked about while its text is read
+/// ([`crate::Page::ending_lines_with_cells`]): nothing of the structure tree is
+/// read before the first sequence is asked about.
+pub(crate) struct PageCells {
+    doc: Arc<CosDocument>,
+    page: ObjRef,
+    /// The tree's, once one was asked about; none where the document has no tree.
+    tree: Option<Option<(Parents, Cells)>>,
+}
+
+impl PageCells {
+    /// Those of `page` in `doc`.
+    pub(crate) fn new(doc: Arc<CosDocument>, page: ObjRef) -> PageCells {
+        PageCells {
+            doc,
+            page,
+            tree: None,
+        }
+    }
+
+    /// The cell that `sequence` is in ([`Declarations::cells`]), and `None` where
+    /// that cannot be told.
+    pub(crate) fn of(&mut self, sequence: (u64, u32)) -> Option<Option<u64>> {
+        let doc: &CosDocument = &self.doc;
+        let page = self.page;
+        let tree = self.tree.get_or_insert_with(|| {
+            let root = tree_root(doc)?;
+            let cells = Cells::new(doc, root.as_dict()?);
+            Some((Parents::of(root, page), cells))
+        });
+        let (parents, cells) = tree.as_mut()?;
+        cells.of(doc, parents.holder(doc, sequence)?)
     }
 }
 
@@ -4058,9 +4212,9 @@ trailer\n<< /Size 4 /Root 1 0 R >>\n%%EOF\n"
              /A << /O /Layout /WritingMode /RlTb >> >>\nendobj\n",
         );
         let doc = document("/ParentTree 6 0 R /K [319 0 R 10 0 R]", &objects);
-        let sequences = BTreeSet::from([(0, 0), (0, 1)]);
+        let (sequences, none) = (BTreeSet::from([(0, 0), (0, 1)]), BTreeSet::new());
         assert_eq!(
-            declarations(&doc, ObjRef::new(3, 0), &sequences, &BTreeSet::new()).directions,
+            declarations(&doc, ObjRef::new(3, 0), &sequences, &none, &none).directions,
             BTreeMap::from([((0, 1), BaseDirection::RightToLeft)])
         );
     }
@@ -4089,5 +4243,92 @@ trailer\n<< /Size 4 /Root 1 0 R >>\n%%EOF\n"
         );
         assert_eq!(known.len(), 3);
         assert_eq!(budget, 0);
+    }
+
+    /// **The cell a sequence is in is the nearest one its elements say**: the element
+    /// itself, one round it, the inner of two tables' and one that a role map or a
+    /// namespace's makes a cell. A caption and what stands beside the table are in none.
+    /// Where the elements do not lead to the tree's root nothing is said: one under itself,
+    /// one without a parent, one whose parent is no element or is not there, and a sequence
+    /// that no element claims. Only the sequences asked for are answered.
+    #[test]
+    fn the_cell_of_a_sequence_is_the_nearest_its_elements_say() {
+        let element = |at: u32, kind: &str, parent: &str, more: &str| {
+            format!("{at} 0 obj\n<< /Type /StructElem /S /{kind} {parent} {more} >>\nendobj\n")
+        };
+        let objects = [
+            "6 0 obj\n<< /Nums [0 [10 0 R 11 0 R 12 0 R 13 0 R 14 0 R 15 0 R 16 0 R\n\
+             17 0 R 18 0 R 19 0 R 20 0 R null 10 0 R]] >>\nendobj\n"
+                .to_owned(),
+            element(30, "Table", "/P 5 0 R", ""),
+            element(31, "TR", "/P 30 0 R", ""),
+            element(10, "TD", "/P 31 0 R", ""),
+            element(40, "TH", "/P 31 0 R", ""),
+            element(41, "P", "/P 40 0 R", ""),
+            element(11, "Span", "/P 41 0 R", ""),
+            element(42, "Table", "/P 40 0 R", ""),
+            element(43, "TR", "/P 42 0 R", ""),
+            element(12, "TD", "/P 43 0 R", ""),
+            element(13, "Zelle", "/P 31 0 R", ""),
+            element(14, "cell", "/P 31 0 R", "/NS 50 0 R"),
+            "50 0 obj\n<< /Type /Namespace /NS (urn:cells) /RoleMapNS << /cell /TH >> >>\nendobj\n"
+                .to_owned(),
+            element(15, "Caption", "/P 30 0 R", ""),
+            element(16, "P", "/P 5 0 R", ""),
+            element(17, "P", "/P 17 0 R", ""),
+            element(18, "P", "", ""),
+            element(19, "P", "/P 51 0 R", ""),
+            "51 0 obj\n[30 0 R]\nendobj\n".to_owned(),
+            element(20, "P", "/P 99 0 R", ""),
+        ]
+        .concat();
+        let root = "/ParentTree 6 0 R /RoleMap << /Zelle /TD >> /K [30 0 R 16 0 R]";
+        let doc = document(root, &objects);
+        let asked: BTreeSet<(u64, u32)> = (0..12).map(|mcid| (0, mcid)).collect();
+        let none = BTreeSet::new();
+        let declared = declarations(&doc, ObjRef::new(3, 0), &none, &none, &asked);
+        let said = [
+            (0, Some(10)),
+            (1, Some(40)),
+            (2, Some(12)),
+            (3, Some(13)),
+            (4, Some(14)),
+            (5, None),
+            (6, None),
+        ];
+        assert_eq!(
+            declared.cells,
+            BTreeMap::from(said.map(|(mcid, cell)| ((0, mcid), cell)))
+        );
+        assert!(declared.directions.is_empty() && declared.languages.is_empty());
+        let unasked = declarations(&doc, ObjRef::new(3, 0), &asked, &asked, &none);
+        assert!(unasked.cells.is_empty());
+        // Asked one at a time, in whatever order, the same is said of each.
+        let mut cells = PageCells::new(doc, ObjRef::new(3, 0));
+        let said = asked.iter().rev();
+        let said = said.filter_map(|sequence| Some((*sequence, cells.of(*sequence)?)));
+        assert_eq!(said.collect::<BTreeMap<_, _>>(), declared.cells);
+    }
+
+    /// Each element read on the way to a cell costs one of the budget, one read before
+    /// costs nothing, and a walk the budget ends keeps nothing and tells nothing.
+    #[test]
+    fn a_walk_to_a_cell_the_budget_ends_keeps_nothing() {
+        let doc = document(
+            "/K [32 0 R]",
+            "30 0 obj\n<< /Type /StructElem /S /Span /P 31 0 R >>\nendobj\n\
+31 0 obj\n<< /Type /StructElem /S /P /P 32 0 R >>\nendobj\n\
+32 0 obj\n<< /Type /StructElem /S /TD /P 5 0 R >>\nendobj\n",
+        );
+        let root = doc.get(ObjRef::new(5, 0)).expect("the root");
+        let mut cells = Cells::new(&doc, root.as_dict().expect("a dictionary"));
+        cells.budget = 2;
+        assert_eq!(cells.of(&doc, ObjRef::new(30, 0)), None);
+        assert!(cells.known.is_empty());
+        cells.budget = 3;
+        for element in [30, 31, 32] {
+            assert_eq!(cells.of(&doc, ObjRef::new(element, 0)), Some(Some(32)));
+        }
+        assert_eq!((cells.known.len(), cells.budget), (3, 0));
     }
 }

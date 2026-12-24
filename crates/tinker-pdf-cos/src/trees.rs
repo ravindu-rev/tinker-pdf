@@ -103,7 +103,8 @@ pub fn name_tree_lookup_of<R: Resolve + ?Sized>(
     tree: &Object,
     key: &[u8],
 ) -> Option<Object> {
-    Search::new(doc, Wanted::Name(key)).of(tree)
+    let found = Search::new(doc, Wanted::Name(key)).of(tree)?;
+    Some(Arc::unwrap_or_clone(found))
 }
 
 /// Finds one entry of a number tree, descending by `/Limits` (7.9.7), as
@@ -112,17 +113,18 @@ pub fn name_tree_lookup_of<R: Resolve + ?Sized>(
 /// page's.
 #[must_use]
 pub fn number_tree_lookup(doc: &CosDocument, root: ObjRef, key: i64) -> Option<Object> {
-    number_tree_lookup_of(doc, &Object::Ref(root), key)
+    number_tree_lookup_of(doc, &Object::Ref(root), key).map(Arc::unwrap_or_clone)
 }
 
 /// [`number_tree_lookup`] for `tree`, the value a dictionary has the tree by: a
-/// reference to its root, or the root itself.
+/// reference to its root, or the root itself. An entry that is an object of its own is
+/// not copied: any number of keys may name it.
 #[must_use]
 pub fn number_tree_lookup_of<R: Resolve + ?Sized>(
     doc: &R,
     tree: &Object,
     key: i64,
-) -> Option<Object> {
+) -> Option<Arc<Object>> {
     Search::new(doc, Wanted::Number(key)).of(tree)
 }
 
@@ -159,7 +161,7 @@ impl<'s, R: Resolve + ?Sized> Search<'s, R> {
         }
     }
 
-    fn of(mut self, tree: &Object) -> Option<Object> {
+    fn of(mut self, tree: &Object) -> Option<Arc<Object>> {
         match tree {
             Object::Dict(root) => self.node(root, 0),
             Object::Ref(root) => {
@@ -171,14 +173,14 @@ impl<'s, R: Resolve + ?Sized> Search<'s, R> {
         }
     }
 
-    fn node(&mut self, node: &Dict, depth: u32) -> Option<Object> {
+    fn node(&mut self, node: &Dict, depth: u32) -> Option<Arc<Object>> {
         let doc = self.doc;
         // A leaf: a flat [key value key value] array. A root that is a
         // one-level tree may carry /Kids as well, so a miss here looks there.
         let mut held = None;
         for pair in listed(doc, node, self.leaf, &mut self.met, &mut held).chunks_exact(2) {
             if self.place_of(&pair[0]) == Some(Ordering::Equal) {
-                return Some(doc.resolve(&pair[1]).as_ref().clone());
+                return Some(doc.resolve(&pair[1]));
             }
         }
         if depth >= limits::MAX_NEST_DEPTH {
@@ -741,7 +743,8 @@ trailer\n<< /Size 9 /Root 1 0 R >>\n%%EOF\n";
         let both = [(3, text(b"three")), (5, text(b"five"))];
         assert_eq!(number_tree_of(&doc, numbers), both);
         for (key, value) in both {
-            assert_eq!(number_tree_lookup_of(&doc, numbers, key), Some(value));
+            let found = number_tree_lookup_of(&doc, numbers, key);
+            assert_eq!(found.as_deref(), Some(&value));
         }
         assert_eq!(number_tree_lookup_of(&doc, numbers, 4), None);
 
@@ -787,6 +790,10 @@ trailer\n<< /Size 18 /Root 1 0 R >>\n%%EOF\n";
         for key in [0, 4, 15, 40] {
             assert!(number_tree_lookup_of(&doc, &root, key).is_some(), "{key}");
         }
+        // An entry that is an object of its own is that object and no copy of it.
+        let forty = number_tree_lookup_of(&doc, &root, 40).expect("an entry");
+        let object = doc.get(ObjRef::new(17, 0)).expect("its object");
+        assert!(Arc::ptr_eq(&forty, &object));
     }
 
     /// `objects`, numbered from three, after a catalog and an empty page tree.

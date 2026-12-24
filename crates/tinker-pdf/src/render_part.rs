@@ -417,7 +417,7 @@ impl Page {
         let appearance = annots::prepare(&self.doc, scope, &dict, AppearanceKind::Normal, &op)
             .map_err(|why| RenderPartError::AnnotationNotDrawn { index, why })?;
         let placement = annots::Placement::new(1.0, self.inner.rotation);
-        let mut device = TextDevice::new();
+        let mut device = self.ending_lines_with_cells(TextDevice::new());
         let missing =
             annots::read_prepared(&self.doc, &appearance, None, &mut device, &op, placement);
         for name in missing {

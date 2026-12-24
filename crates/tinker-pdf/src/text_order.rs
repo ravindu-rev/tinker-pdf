@@ -9,6 +9,10 @@
 //! both the same way, because it never trusts the stream's order for a line
 //! that holds a right-to-left character — including for where the line ends:
 //!
+//! The device ends a line of a tagged page with the table cell it is in, where
+//! the structure tree says which that is ([`crate::Page::ending_lines_with_cells`]),
+//! and no reading of the lines goes from one cell into another.
+//!
 //! 0. **A line the stream's order cut is one line again.** A right-to-left
 //!    word drawn in reading order as several text objects, inside a
 //!    left-to-right line, reaches `TextDevice` as pieces on one baseline,
@@ -135,6 +139,7 @@ use tinker_pdf_shape::bidi::{
 };
 use tinker_pdf_shape::unicode::{bidi_class, BidiClass};
 
+use crate::structure::Declarations;
 use crate::Parallelism;
 
 pub(crate) mod paragraph;
@@ -728,16 +733,19 @@ fn row_baseline(line: &TextLine) -> Option<f64> {
 
 /// What a page says of the direction its lines are read in (ISO 32000-2
 /// §14.8.5.4.2): each marked sequence's, by `(stream, /MCID)`, where its
-/// structure element declares one (`structure::declarations`); or one
-/// for every line, the EPUB read-back's, which reads one drawn line whose
-/// every run its structure declares alike.
+/// structure element declares one (`structure::declarations`), beside the
+/// table cell it is in; or one for every line, the EPUB read-back's, which
+/// reads one drawn line whose every run its structure declares alike.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Declared<'a> {
     /// Each sequence's, where its element declares one.
-    BySequence(&'a BTreeMap<(u64, u32), BaseDirection>),
+    BySequence(&'a Declarations),
     /// One for every line.
     Every(BaseDirection),
 }
+
+/// The table cell a piece of text is in, by its number, or none.
+type Cell = Option<u64>;
 
 impl Declared<'_> {
     /// The direction `chars` are read in: the one every character of them
@@ -747,6 +755,7 @@ impl Declared<'_> {
             Declared::Every(direction) => Some(direction),
             Declared::BySequence(declared) => {
                 let mut found = None;
+                let declared = &declared.directions;
                 for c in chars.iter().filter(|c| !c.text.trim().is_empty()) {
                     let direction = c.mcid.and_then(|mcid| declared.get(&(c.stream, mcid)))?;
                     if found.is_some_and(|seen| seen != *direction) {
@@ -756,6 +765,20 @@ impl Declared<'_> {
                 }
                 found
             }
+        }
+    }
+
+    /// The table cell each of `lines` is in ([`Declarations::cells`]): the one
+    /// its first character is in that is known to be in one or in none. Nothing
+    /// for a page that says of no sequence which cell it is in.
+    fn cells(self, lines: &[TextLine]) -> Vec<Option<Cell>> {
+        match self {
+            Declared::BySequence(Declarations { cells, .. }) if !cells.is_empty() => {
+                let of = |c: &TextChar| cells.get(&(c.stream, c.mcid?)).copied();
+                let line = |line: &TextLine| line.chars.iter().find_map(of);
+                lines.iter().map(line).collect()
+            }
+            _ => Vec::new(),
         }
     }
 }
@@ -854,6 +877,10 @@ fn in_logical_order(
     as_drawn: bool,
 ) -> (usize, Vec<InParagraph>) {
     let mut changed = 0usize;
+    let cells_of = |lines: &[TextLine]| match declared {
+        Some(declared) => declared.cells(lines),
+        None => Vec::new(),
+    };
     let mut in_paragraphs = Vec::new();
     // The stated texts are read beside the blocks as they change, so they
     // are taken out of the page for the walk and put back after it: a page
@@ -869,7 +896,8 @@ fn in_logical_order(
     let blocks = page.blocks_mut();
     let mut reads: Vec<Vec<Option<Read>>> = Vec::with_capacity(blocks.len());
     for block in blocks.iter_mut() {
-        let (joined, read) = rejoin_split_lines(&mut block.lines, &rtl);
+        let cells = cells_of(&block.lines);
+        let (joined, read) = rejoin_split_lines(&mut block.lines, &rtl, &cells);
         changed += joined;
         reads.push(read);
     }
@@ -912,7 +940,9 @@ fn in_logical_order(
                 (how, direction)
             })
             .unzip();
-        read_in_paragraphs(lines, &mut how, texts, &directions, &mut in_paragraphs);
+        let cells = cells_of(lines);
+        let declared = (directions.as_slice(), cells.as_slice());
+        read_in_paragraphs(lines, &mut how, texts, declared, &mut in_paragraphs);
         for ((line, how), direction) in lines.iter_mut().zip(how).zip(directions) {
             if put_in_order(line, how, texts, direction) {
                 changed += 1;
@@ -1876,8 +1906,14 @@ fn search(visual: &[&str], declared: Option<BaseDirection>) -> DrawnReading {
 /// and that a group joined on its own would have read in part anyway.
 ///
 /// `stated` says which spans' texts hold a right-to-left character
-/// ([`stated_rtl`]), which a piece holding a glyph of one holds.
-fn rejoin_split_lines(lines: &mut Vec<TextLine>, stated: &[bool]) -> (usize, Vec<Option<Read>>) {
+/// ([`stated_rtl`]), which a piece holding a glyph of one holds; and `cells`
+/// which table cell the piece at each place is in, where the page says so: the
+/// pieces of a line are of one cell, however near the next one's text stands.
+fn rejoin_split_lines(
+    lines: &mut Vec<TextLine>,
+    stated: &[bool],
+    cells: &[Option<Cell>],
+) -> (usize, Vec<Option<Read>>) {
     // First, where each chain starts, whether it holds a right-to-left
     // character, and where each of its groups starts: read off the pieces
     // where they lie, nothing moved yet.
@@ -1888,28 +1924,30 @@ fn rejoin_split_lines(lines: &mut Vec<TextLine>, stated: &[bool]) -> (usize, Vec
     let mut group: Option<(Reach, bool)> = None;
     for (at, line) in lines.iter().enumerate() {
         let rtl = holds_rtl(&line.chars, stated);
+        let cell = cells.get(at).copied().flatten();
         if let (Some(reached), Some(chain)) = (reach.as_mut(), chains.last_mut()) {
-            if let Some(along) = continues_on_page(reached, line) {
-                reached.grow(lines.get(chain.start..=at).unwrap_or_default(), along);
+            if let Some(along) = continues_on_page(reached, line, cell) {
+                reached.grow(lines.get(chain.start..=at).unwrap_or_default(), along, cell);
                 chain.holds |= rtl;
                 let from = chain.groups.last().copied().unwrap_or(chain.start);
                 let grouped = match group.as_mut() {
-                    Some((gathered, holds)) if *holds || rtl => continues_on_page(gathered, line)
-                        .is_some_and(|along| {
-                            gathered.grow(lines.get(from..=at).unwrap_or_default(), along);
+                    Some((gathered, holds)) if *holds || rtl => {
+                        continues_on_page(gathered, line, cell).is_some_and(|along| {
+                            gathered.grow(lines.get(from..=at).unwrap_or_default(), along, cell);
                             *holds |= rtl;
                             true
-                        }),
+                        })
+                    }
                     _ => false,
                 };
                 if !grouped {
                     chain.groups.push(at);
-                    group = Some((Reach::of(line), rtl));
+                    group = Some((Reach::of(line, cell), rtl));
                 }
                 continue;
             }
         }
-        let started = Reach::of(line);
+        let started = Reach::of(line, cell);
         group = Some((started.clone(), rtl));
         reach = Some(started);
         chains.push(Chain {
@@ -2058,11 +2096,13 @@ struct Reach {
     size: f64,
     /// Whether the chain's first piece is vertical, which nothing continues.
     vertical: bool,
+    /// The table cell the chain is in, once a piece of it says which.
+    cell: Option<Cell>,
 }
 
 impl Reach {
-    /// The reach of a chain of one piece, `line`.
-    fn of(line: &TextLine) -> Reach {
+    /// The reach of a chain of one piece, `line`, in `cell`.
+    fn of(line: &TextLine, cell: Option<Cell>) -> Reach {
         let found = found_baseline(&line.chars);
         let axis = found.unwrap_or((1.0, 0.0));
         Reach {
@@ -2072,12 +2112,14 @@ impl Reach {
             first: line.chars.first().map(|c| c.origin),
             size: line.size,
             vertical: line.wmode == WritingMode::Vertical,
+            cell,
         }
     }
 
     /// The reach of the chain `chain` once its last piece, whose extent along
-    /// `axis` is `along`, has joined it.
-    fn grow(&mut self, chain: &[TextLine], along: (f64, f64)) {
+    /// `axis` is `along` and which is in `cell`, has joined it.
+    fn grow(&mut self, chain: &[TextLine], along: (f64, f64), cell: Option<Cell>) {
+        self.cell = self.cell.or(cell);
         self.span = (self.span.0.min(along.0), self.span.1.max(along.1));
         let Some(piece) = chain.last() else {
             return;
@@ -2101,11 +2143,20 @@ impl Reach {
     }
 }
 
-/// Whether `next` is the rest of the chain whose [`Reach`] is `reach`, and if
-/// it is, `next`'s extent along that chain's baseline. See
+/// Whether two pieces of text may be of one line or of one paragraph by the
+/// table cells they are in: not where the page says that these are two.
+fn may_share(one: Option<Cell>, other: Option<Cell>) -> bool {
+    match (one, other) {
+        (Some(one), Some(other)) => one == other,
+        _ => true,
+    }
+}
+
+/// Whether `next`, in `cell`, is the rest of the chain whose [`Reach`] is
+/// `reach`, and if it is, `next`'s extent along that chain's baseline. See
 /// [`rejoin_split_lines`].
-fn continues_on_page(reach: &Reach, next: &TextLine) -> Option<(f64, f64)> {
-    if reach.vertical || next.wmode == WritingMode::Vertical {
+fn continues_on_page(reach: &Reach, next: &TextLine, cell: Option<Cell>) -> Option<(f64, f64)> {
+    if reach.vertical || next.wmode == WritingMode::Vertical || !may_share(reach.cell, cell) {
         return None;
     }
     let (Some(first), Some(other)) = (reach.first, next.chars.first()) else {
@@ -2443,17 +2494,18 @@ fn holds_stated(line: &TextLine, stated: Stated<'_>) -> bool {
 }
 
 /// Reads the lines of a block their page sets as paragraphs ([`Paragraphs`])
-/// each in its own: `how` holds each line's reading alone and `declared` the
-/// direction its page declares, and a line that its paragraph would draw
-/// otherwise than from the order it reads in alone is given the order the
-/// paragraph draws it from ([`Round::order`]), and noted in `otherwise`. Read
-/// from the first line of a paragraph to the last, each with the lines before
-/// it as they were read and the lines after it as they read alone.
+/// each in its own: `how` holds each line's reading alone, `declared` the
+/// direction its page declares and `cells` the table cell it is in. A line that
+/// its paragraph would draw otherwise than from the order it reads in alone is
+/// given the order the paragraph draws it from ([`Round::order`]), and noted in
+/// `otherwise`. Read from the first line of a paragraph to the last, each with
+/// the lines before it as they were read and the lines after it as they read
+/// alone.
 fn read_in_paragraphs(
     lines: &[TextLine],
     how: &mut [How],
     stated: Stated<'_>,
-    declared: &[Option<BaseDirection>],
+    (declared, cells): (&[Option<BaseDirection>], &[Option<Cell>]),
     otherwise: &mut Vec<InParagraph>,
 ) {
     if lines.len() < 2 || !how.iter().any(|how| matches!(how, How::Units(_))) {
@@ -2480,7 +2532,7 @@ fn read_in_paragraphs(
             })
         })
         .collect();
-    for paragraph in Paragraphs::of(lines, &directions).iter() {
+    for paragraph in Paragraphs::of(lines, &directions, cells).iter() {
         let mut texts: Vec<String> = paragraph
             .iter()
             .map(|at| {
@@ -3075,8 +3127,45 @@ mod tests {
             line(vec![ch(ALEF, 0.0, 5.0)], true),
             line(vec![ch(BET, 15.0, 5.0)], true),
         ];
-        assert_eq!(rejoin_split_lines(&mut lines, &[]).0, 0);
+        assert_eq!(rejoin_split_lines(&mut lines, &[], &[]).0, 0);
         assert_eq!(lines.len(), 2);
+    }
+
+    /// Three pieces that meet are one line of one cell, or of a page that says
+    /// nothing of cells, and the pieces of two cells are of two lines, however
+    /// near they stand: a piece whose cell is not known goes with those before
+    /// it, and what comes after it is held to the cell they are in.
+    #[test]
+    fn pieces_of_two_cells_stay_apart_however_near_they_stand() {
+        let pieces = [(BET, 10.0), (ALEF, 5.0), (GIMEL, 0.0)];
+        let joined = |cells: &[Option<Cell>]| -> Vec<String> {
+            let mut lines: Vec<TextLine> = pieces
+                .iter()
+                .map(|(text, x)| line(vec![ch(text, *x, 5.0)], true))
+                .collect();
+            rejoin_split_lines(&mut lines, &[], cells);
+            let text = |line: &TextLine| line.chars.iter().map(|c| c.text.as_str()).collect();
+            lines.iter().map(text).collect()
+        };
+        let one = |at: u64| Some(Some(at));
+        let whole = [BET, ALEF, GIMEL].concat();
+        for cells in [
+            vec![],
+            vec![one(7); 3],
+            vec![Some(None); 3],
+            vec![None, one(7), None],
+        ] {
+            assert_eq!(joined(&cells), [whole.as_str()], "{cells:?}");
+        }
+        let last_apart = [[BET, ALEF].concat(), GIMEL.to_owned()];
+        for cells in [
+            vec![one(7), one(7), one(8)],
+            vec![one(7), None, one(8)],
+            vec![one(7), one(7), Some(None)],
+            vec![Some(None), None, one(7)],
+        ] {
+            assert_eq!(joined(&cells), last_apart, "{cells:?}");
+        }
     }
 
     #[test]
@@ -3087,7 +3176,7 @@ mod tests {
             line(vec![ch(ALEF, 0.0, 5.0)], true),
             line(vec![lower], true),
         ];
-        assert_eq!(rejoin_split_lines(&mut lines, &[]).0, 0);
+        assert_eq!(rejoin_split_lines(&mut lines, &[], &[]).0, 0);
     }
 
     /// **A line drawn twice is two lines, not one line of each letter
@@ -3130,7 +3219,7 @@ mod tests {
             line(vec![ch(BET, 15.0, 5.0), ch(ALEF, 10.0, 5.0)], true),
             line(vec![ch(QAMATS, 17.0, 0.0)], true),
         ];
-        assert_eq!(rejoin_split_lines(&mut lines, &[]).0, 1);
+        assert_eq!(rejoin_split_lines(&mut lines, &[], &[]).0, 1);
         assert_eq!(lines.len(), 1);
     }
 
@@ -3354,7 +3443,7 @@ mod tests {
             }
             let mut kept = lines.clone();
             let mut reread = lines;
-            let joined = rejoin_split_lines(&mut kept, &[]).0;
+            let joined = rejoin_split_lines(&mut kept, &[], &[]).0;
             assert_eq!(joined, rejoin_by_rereading(&mut reread));
             assert_eq!(format!("{kept:?}"), format!("{reread:?}"));
             joins += joined;
@@ -3451,7 +3540,7 @@ mod tests {
             line(vec![ch("c", 5.0, 5.0), ch(")", 10.0, 5.0)], false),
         ];
         let collected = format!("{lines:?}");
-        assert_eq!(rejoin_split_lines(&mut lines, &[]).0, 0);
+        assert_eq!(rejoin_split_lines(&mut lines, &[], &[]).0, 0);
         assert_eq!(format!("{lines:?}"), collected);
     }
 
@@ -3464,7 +3553,7 @@ mod tests {
             line(vec![ch("c", 10.0, 5.0)], false),
             line(vec![ch("b", 5.0, 5.0)], false),
         ];
-        assert_eq!(rejoin_split_lines(&mut lines, &[]).0, 0);
+        assert_eq!(rejoin_split_lines(&mut lines, &[], &[]).0, 0);
         assert_eq!(lines.len(), 3);
     }
 

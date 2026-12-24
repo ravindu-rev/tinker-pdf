@@ -616,6 +616,9 @@ page, in the text device's lines and blocks:
   drawing a row across both at once — are two chains of lines, and a row of
   cells is none. The lines so chained are the **column**, its edges the
   furthest their ink reaches at each end.
+- **One table cell**, or none, where the page's structure tree says which each
+  line is in ([structured-text](structured-text.md), "A line ends with its table
+  cell"): a cell is no rest of the one above it in its column.
 - **One direction**, each line's as it reads by itself or as its page declares
   it, so a line read the other way ends one paragraph and the line after it
   starts another. A line that holds no letter of the direction it is read in,
@@ -730,5 +733,5 @@ reads otherwise in its paragraph than by itself.
 | Which elements are atomic inlines is decided twice, by layout and by the writer, and the two drift | Decided once: layout records each atomic inline on its page (`Page::atomics`), and the writer sets its stand-ins from that record |
 | A left-to-right page moves | `visual_lines` touches no line without a right-to-left character; `no_left_to_right_page_moves` and the determinism fingerprints hold that |
 | A block's own transform paints over its neighbours, so `apart` never holds for a widened block | The case pins each paragraph at the glyphs over others its transforms paint (`Expect::Drawing`), so a glyph drawn over another for any other reason fails it |
-| A paragraph's context joins two columns or two cells | A line continues only the nearest line above it that lies over it, the only one of its row that does, which ended for want of room and shares its size, direction and step; `two_columns_side_by_side_are_two_paragraphs` holds two columns drawn row by row apart |
+| A paragraph's context joins two columns or two cells | A line continues only the nearest line above it that lies over it, the only one of its row that does, which ended for want of room and shares its size, direction and step, and is in its cell where the page says which that is; `two_columns_side_by_side_are_two_paragraphs` holds two columns drawn row by row apart |
 | Lines that are no paragraph lie as one, and a line that read right by itself is read otherwise | A line keeps the reading its paragraph draws too; one it does not is read again only in a paragraph of three lines, for a sign set back after its number, or where nothing draws the line alone; and the writer states each line of its own that its paragraph turns |

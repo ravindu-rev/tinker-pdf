@@ -20,6 +20,8 @@
 //!   the two, and is the one line of its row that does: two columns drawn row
 //!   by row are two chains of lines, and a row of cells is none. The lines so
 //!   chained are the column, and its edges the furthest their ink reaches.
+//! - **One table cell**, or none, where the page's structure tree says which
+//!   each line is in.
 //! - **One direction**, each line's as it is read alone, or as its page
 //!   declares it. A line holding no letter of the direction it is read in,
 //!   whose page does not declare it, is in no paragraph: a number has no
@@ -58,7 +60,7 @@ use tinker_pdf_layout::unicode::{line_break_class, Class};
 use tinker_pdf_shape::bidi::{draws, logical_order, order_in_paragraph, BaseDirection, Context};
 use tinker_pdf_shape::unicode::{bidi_class, bracket, BidiClass};
 
-use super::{extent, found_baseline, is_mark, INSERTED_SPACE_GAP};
+use super::{extent, found_baseline, is_mark, may_share, Cell, INSERTED_SPACE_GAP};
 
 /// How many characters of its paragraph a line is read with, at either end:
 /// two or three lines of a book's column, past which the text says nothing of
@@ -189,12 +191,17 @@ pub(super) struct Paragraphs {
 
 impl Paragraphs {
     /// The paragraphs of a block's `lines`, each read in the direction at its
-    /// place in `directions`, or in no paragraph where that is `None`.
+    /// place in `directions`, or in no paragraph where that is `None`, and in
+    /// the table cell at its place in `cells`, where the page says so.
     ///
     /// Sorting aside, linear in the lines: each looks through at most
     /// [`LOOK_BACK`] above it, and a column's edges are read once for all of
     /// its lines.
-    pub(super) fn of(lines: &[TextLine], directions: &[Option<BaseDirection>]) -> Paragraphs {
+    pub(super) fn of(
+        lines: &[TextLine],
+        directions: &[Option<BaseDirection>],
+        cells: &[Option<Cell>],
+    ) -> Paragraphs {
         let lies: Vec<Option<Lie>> = lines
             .iter()
             .zip(directions)
@@ -209,20 +216,26 @@ impl Paragraphs {
                 });
             let mut paragraph: Vec<usize> = Vec::new();
             let mut last: Option<&Lie> = None;
-            // The first step between two lines of the paragraph.
+            // The first step between two lines of the paragraph, and the cell
+            // it is in, once a line of it says which.
             let mut step: Option<f64> = None;
+            let mut cell: Option<Cell> = None;
             for (at, lie) in &column {
                 let down = last.map(|above| above.height - lie.height);
+                let own = cells.get(*at).copied().flatten();
                 let goes_on = last.is_some_and(|above| continues(above, lie, edges))
+                    && may_share(cell, own)
                     && match (step, down) {
                         (Some(step), Some(down)) => (down - step).abs() <= GIVE * step,
                         _ => true,
                     };
                 if goes_on {
                     step = step.or(down);
+                    cell = cell.or(own);
                 } else {
                     found.push(std::mem::take(&mut paragraph));
                     step = None;
+                    cell = own;
                 }
                 paragraph.push(*at);
                 last = Some(lie);
@@ -586,7 +599,7 @@ fn signs_before_numbers(visual: &[&str], order: &[usize]) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{into_logical_order_noting, Declared, Readings};
+    use super::super::{into_logical_order_noting, Cell, Declared, Readings};
     use super::{
         add_line, adrift, said, signs_before_numbers, Paragraphs, Round, CONTEXT, LOOK_BACK,
     };
@@ -687,7 +700,7 @@ mod tests {
     /// The paragraphs of `lines`, every one read in `direction`.
     fn found(lines: &[TextLine], direction: BaseDirection) -> Vec<Vec<usize>> {
         let directions = vec![Some(direction); lines.len()];
-        Paragraphs::of(lines, &directions)
+        Paragraphs::of(lines, &directions, &[])
             .iter()
             .map(<[usize]>::to_vec)
             .collect()
@@ -872,11 +885,47 @@ mod tests {
             for middle in [Some(other), None] {
                 let mut directions = vec![Some(direction); 5];
                 directions[2] = middle;
-                let paragraphs: Vec<Vec<usize>> = Paragraphs::of(&lines, &directions)
+                let paragraphs: Vec<Vec<usize>> = Paragraphs::of(&lines, &directions, &[])
                     .iter()
                     .map(<[usize]>::to_vec)
                     .collect();
                 assert_eq!(paragraphs, [vec![0, 1], vec![3, 4]], "{middle:?}");
+            }
+        }
+    }
+
+    /// **A cell is no rest of the one above it**: four lines that would be one
+    /// paragraph are two where their page puts the first two in one cell and
+    /// the others in the next, or outside the table. A line whose cell the page
+    /// does not say goes on with the one above it.
+    #[test]
+    fn a_paragraph_is_of_one_table_cell() {
+        for direction in [RightToLeft, LeftToRight] {
+            let lines: Vec<TextLine> = (0..4)
+                .map(|at| row(direction, 0.0, 500.0 - 12.0 * f64::from(at), 10.0, FULL))
+                .collect();
+            let found = |cells: &[Option<Cell>]| -> Vec<Vec<usize>> {
+                Paragraphs::of(&lines, &[Some(direction); 4], cells)
+                    .iter()
+                    .map(<[usize]>::to_vec)
+                    .collect()
+            };
+            let (one, next) = (Some(Some(1)), Some(Some(2)));
+            for whole in [
+                vec![],
+                vec![one; 4],
+                vec![Some(None); 4],
+                vec![one, None, one, one],
+            ] {
+                assert_eq!(found(&whole), [[0, 1, 2, 3]], "{whole:?}");
+            }
+            for parted in [
+                [one, one, next, next],
+                [one, one, Some(None), Some(None)],
+                [Some(None), None, next, next],
+            ] {
+                let wanted: &[Vec<usize>] = &[vec![0, 1], vec![2, 3]];
+                assert_eq!(found(&parted), wanted, "{parted:?}");
             }
         }
     }

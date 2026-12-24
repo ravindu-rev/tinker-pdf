@@ -222,6 +222,11 @@ impl Observed {
             resources::Operation::new(work.cloned()),
         );
         let mut observer = Observer::new(keep_artifacts);
+        // A reading of what the page draws, whatever its structure says, is
+        // not told of the cells that states.
+        if !keep_artifacts {
+            observer.text = page.ending_lines_with_cells(observer.text);
+        }
         observer.colors = colors.then(Vec::new);
         interpret(&content, Matrix::IDENTITY, &mut observer, &resources);
         for name in resources.missing_fonts() {
@@ -240,7 +245,7 @@ impl Observed {
             ..
         } = observer;
         let mut text = text.finish();
-        page.put_in_logical_order_reading(&mut text, as_drawn);
+        page.put_in_logical_order_reading(&mut text, as_drawn, !keep_artifacts);
         // Past the cap a page's rules are not read at all, rather than read
         // up to an arbitrary first part of the content stream; and its fills
         // the same way, so a shading the cap happened to keep is not read
@@ -291,10 +296,9 @@ pub(crate) fn read_model(page: &Page, options: &TextOptions) -> (TextPage, HeldB
         None,
         page.text_operation(options, None),
     );
-    let mut observer = Observer::with(
-        TextDevice::with_options(&options.extraction(page.crop_box())),
-        Some(Painted::default()),
-    );
+    let text = TextDevice::with_options(&options.extraction(page.crop_box()));
+    let text = page.ending_lines_with_cells(text);
+    let mut observer = Observer::with(text, Some(Painted::default()));
     interpret(&content, Matrix::IDENTITY, &mut observer, &resources);
     for name in resources.missing_fonts() {
         observer.text.warn(TextWarning::UnknownFont { name });
@@ -337,10 +341,8 @@ pub(crate) fn read_inked(page: &Page) -> Inked {
             .reporting_no_glyphs()
             .measuring_own_outlines(),
     );
-    let mut observer = Observer::with(
-        TextDevice::with_options(&options.extraction(page.crop_box())),
-        None,
-    );
+    let text = TextDevice::with_options(&options.extraction(page.crop_box()));
+    let mut observer = Observer::with(page.ending_lines_with_cells(text), None);
     (observer.thickest, observer.shortest) = (f64::INFINITY, BAR_MIN_LENGTH);
     interpret(&content, Matrix::IDENTITY, &mut observer, &resources);
     let Observer {

@@ -156,6 +156,7 @@ use super::xhtml::Dom;
 // imported above under that name and is a different thing: layout's is a
 // measurement and this one is a position on a page.
 use crate::shaping::Placed;
+use crate::structure::{part_of, Declarations};
 
 /// How many codes one overflow font holds: 32 through 255.
 ///
@@ -1934,6 +1935,11 @@ pub struct Fonts<'a> {
     /// in where every run of it is declared alike. See
     /// [`Fonts::set_readings_tagged`].
     declared: RefCell<BTreeMap<RunKey, bool>>,
+    /// The table cell the page being drawn's structure has each run in, or
+    /// that it is in none ([`super::tagging::Tagging::cell`]): the reader ends
+    /// a line with its cell, however near the next one's text stands. Empty
+    /// for a page that is not tagged, whose cells no reader is told of.
+    cells: RefCell<BTreeMap<RunKey, Option<u64>>>,
     /// Each span of the page being drawn that states its text, by the place
     /// of its first run in the page's list: the place of its last, and the
     /// text the runs drawn from the one to the other draw, as typed. See
@@ -1967,6 +1973,7 @@ impl<'a> Fonts<'a> {
             overflow_reads: RefCell::new(BTreeMap::new()),
             readings: RefCell::new(crate::text_order::Readings::default()),
             declared: RefCell::new(BTreeMap::new()),
+            cells: RefCell::new(BTreeMap::new()),
             stated: RefCell::new(BTreeMap::new()),
         }
     }
@@ -2231,7 +2238,8 @@ impl<'a> Fonts<'a> {
     /// [`Fonts::set_readings`], for a page tagged into `tagging`'s structure,
     /// which declares the direction of what it draws: each line every run
     /// of which is declared alike is read back in that direction, as the
-    /// reader will read it ([`Fonts::read_back`]).
+    /// reader will read it ([`Fonts::read_back`]), and one line ends with the
+    /// table cell it is in, as the reader ends it.
     pub(crate) fn set_readings_tagged(
         &self,
         runs: &[TextRun],
@@ -2251,6 +2259,10 @@ impl<'a> Fonts<'a> {
                     .iter()
                     .filter_map(|run| tagging.declared(run).map(|rtl| (run_key(run), rtl))),
             )
+        });
+        *self.cells.borrow_mut() = tagging.map_or_else(BTreeMap::new, |tagging| {
+            let of = |run: &&TextRun| tagging.cell(run).map(|cell| (run_key(run), cell));
+            crate::sort::map(painted.iter().filter_map(of))
         });
         let order: BTreeMap<RunKey, usize> = crate::sort::map(
             painted
@@ -2277,7 +2289,8 @@ impl<'a> Fonts<'a> {
         // Each line that reads right by itself, as it is drawn or as its runs
         // state it.
         let mut kept: Vec<ReadRight> = Vec::new();
-        for mut line in page_lines(&painted, &|run| self.along(run)) {
+        let cell_of = |run: &TextRun| self.cells.borrow().get(&run_key(run)).copied();
+        for mut line in page_lines(&painted, &|run| self.along(run), &cell_of) {
             if !line
                 .iter()
                 .any(|run| run.text.chars().any(undoes_its_levels))
@@ -2525,8 +2538,22 @@ impl<'a> Fonts<'a> {
         if kept.is_empty() {
             return Vec::new();
         }
-        let mut device = tinker_pdf_content::TextDevice::new();
-        let mut declared: BTreeMap<(u64, u32), BaseDirection> = BTreeMap::new();
+        let sequence_at = |place: usize| u32::try_from(place).unwrap_or(u32::MAX);
+        let cells = {
+            let known = self.cells.borrow();
+            let content = runs.iter().enumerate();
+            let content = content.filter(|(_, run)| run.painted && !run.generated);
+            crate::sort::map(content.filter_map(|(place, run)| {
+                Some(((0, sequence_at(place)), *known.get(&run_key(run))?))
+            }))
+        };
+        let parts = cells.clone();
+        let mut device = tinker_pdf_content::TextDevice::new()
+            .ending_lines_with(move |sequence| Some(part_of(*parts.get(&sequence)?)));
+        let mut declared = Declarations {
+            cells,
+            ..Declarations::default()
+        };
         for (place, run) in runs.iter().enumerate().filter(|(_, run)| run.painted) {
             let (begins, ends) = self.stated(place);
             if let Some(text) = begins {
@@ -2539,13 +2566,13 @@ impl<'a> Fonts<'a> {
             if run.generated {
                 begin(&mut device, b"Artifact", None);
             } else {
-                let sequence = u32::try_from(place).unwrap_or(u32::MAX);
+                let sequence = sequence_at(place);
                 if let Some(rtl) = self.declared.borrow().get(&run_key(run)) {
                     let direction = match rtl {
                         true => BaseDirection::RightToLeft,
                         false => BaseDirection::LeftToRight,
                     };
-                    declared.insert((0, sequence), direction);
+                    declared.directions.insert((0, sequence), direction);
                 }
                 let props = tinker_pdf_content::MarkedProps {
                     mcid: Some(sequence),
@@ -6161,13 +6188,13 @@ fn one_embedded_face(
 
 /// The runs of `painted`, a page's, on a line that holds the text of more
 /// than one paragraph ([`holds_two_paragraphs`]), a line as [`page_lines`]
-/// finds it.
+/// finds it for a reader that knows nothing of the page's table cells.
 fn sharing_a_line(
     painted: &[&TextRun],
     along: &dyn Fn(&TextRun) -> f64,
 ) -> std::collections::BTreeSet<RunKey> {
     crate::sort::set(
-        page_lines(painted, along)
+        page_lines(painted, along, &|_| None)
             .into_iter()
             .filter(|line| holds_two_paragraphs(line.iter().copied()))
             .flatten()
@@ -6180,11 +6207,14 @@ fn sharing_a_line(
 /// no more than half an em past where the ones left of it end — as
 /// `TextDevice` asks of a glyph that continues a line after a text object's
 /// end, so that two table cells half a point apart are one line, as they are
-/// to it — each line left to right. Found by sorting, so that a page of many
-/// runs costs its sort.
+/// to it — each line left to right. A line ends with its table cell where
+/// `cell_of` says which its runs are in, as the reader of a tagged page ends
+/// it ([`crate::Page::ending_lines_with_cells`]). Found by sorting, so that a
+/// page of many runs costs its sort.
 fn page_lines<'r>(
     painted: &[&'r TextRun],
     along: &dyn Fn(&TextRun) -> f64,
+    cell_of: &dyn Fn(&TextRun) -> Option<Option<u64>>,
 ) -> Vec<Vec<&'r TextRun>> {
     let mut order: Vec<&TextRun> = painted.to_vec();
     crate::sort::by(&mut order, |a, b| {
@@ -6214,15 +6244,21 @@ fn page_lines<'r>(
         let mut line: Vec<&TextRun> = Vec::new();
         let mut end = f64::NEG_INFINITY;
         let mut size = 0.0f64;
+        let mut cell = None;
         for run in row {
             // The gap in a reader's ems on the page: the wider of the two
             // runs' measures of it, so that no line a reader joins is parted.
             let gap = (run.x - end) * along(run).max(line.last().map_or(1.0, |last| along(last)));
-            if !line.is_empty() && gap > size.max(run.font_size) * RESUMED_WITHIN {
+            let own = cell_of(run);
+            let is_parted = gap > size.max(run.font_size) * RESUMED_WITHIN
+                || (cell.is_some() && own.is_some() && cell != own);
+            if !line.is_empty() && is_parted {
                 lines.push(std::mem::take(&mut line));
                 end = f64::NEG_INFINITY;
                 size = 0.0;
+                cell = None;
             }
+            cell = own.or(cell);
             end = end.max(run.x + run.width);
             size = size.max(run.font_size);
             line.push(run);
@@ -8300,8 +8336,9 @@ impl Gaps {
 
 /// Whether `runs`, the runs of one line, hold the text of more than one
 /// paragraph ([`TextRun::paragraph`]): table cells set touching on one
-/// baseline, `border-spacing: 0` and no padding, which a reader of the page
-/// reads as one line. Generated runs and runs nobody paints are no one's.
+/// baseline, `border-spacing: 0` and no padding, which a reader that does not
+/// go by the structure tree reads as one line. Generated runs and runs nobody
+/// paints are no one's.
 fn holds_two_paragraphs<'r>(runs: impl Iterator<Item = &'r TextRun>) -> bool {
     let mut first: Option<usize> = None;
     for run in runs.filter(|run| run.painted && !run.generated) {
@@ -9637,8 +9674,8 @@ fn leading_mark_at(start: f64, letter_spacing: f64, font_size: f64) -> f64 {
 /// another paragraph's text, a table cell touching the next, is left in
 /// pieces too: whole, a table with no `dir` whose cell `abc (x).` touches a
 /// right-to-left cell (`border-spacing: 0; padding: 0`) would draw what a
-/// right-to-left paragraph draws for `أصبحنا نعرف.abc (x)`, and read so
-/// ([`joins_its_inside`]).
+/// right-to-left paragraph draws for `أصبحنا نعرف.abc (x)`, and a reader that
+/// does not go by the structure tree would read it so ([`joins_its_inside`]).
 ///
 /// # Where the letter a mark rides on is drawn
 ///
@@ -10101,11 +10138,11 @@ fn plan_coded(
 ///
 /// Nor, where its paragraph is left to right, a right-to-left slice of a
 /// run on a line that holds another paragraph's text too (`shared`,
-/// [`sharing_a_line`]): table cells set touching, which a reader reads as
-/// one line. Whole, the Arabic or Hebrew cell of a table with no `dir`
-/// touching a cell `abc (x).` at `word-spacing: 1em` would draw the row what
-/// a right-to-left paragraph draws for `أصبحنا نعرف.abc (x)`, and read so;
-/// in its pieces the row reads whole
+/// [`sharing_a_line`]): table cells set touching, which a reader that does
+/// not go by the structure tree reads as one line. Whole, the Arabic or Hebrew
+/// cell of a table with no `dir` touching a cell `abc (x).` at
+/// `word-spacing: 1em` would draw the row what a right-to-left paragraph draws
+/// for `أصبحنا نعرف.abc (x)`, and read so; in its pieces the row reads whole
 /// (`a_right_to_left_cell_touching_a_left_to_right_one_is_left_in_pieces`).
 /// A right-to-left paragraph's slice on such a line is one object, since
 /// there the row reads whole either way and a right-to-left table at
