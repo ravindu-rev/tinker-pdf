@@ -30,6 +30,7 @@ mod annotations;
 mod articles;
 mod basis;
 mod boxes;
+mod collection;
 mod dests;
 mod docops;
 mod external;
@@ -70,6 +71,7 @@ pub use forms::{
 };
 
 pub use articles::ArticleError;
+pub use collection::PortfolioError;
 pub use docops::{byte_file_name, pdf_date, PageLabelError, PageLabelRange};
 pub use external::InternaliseError;
 pub use files::{AttachError, Detached, EmbeddedFile};

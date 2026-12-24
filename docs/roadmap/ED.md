@@ -101,8 +101,7 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-21.2 | build | Portfolios created and edited: schema fields, item metadata, folders and files added, moved and removed. | `crates/tinker-pdf-cos/src/collection.rs` (new), `crates/tinker-pdf-cos/src/edit/docops.rs`, `crates/tinker-pdf/tests/portfolio.rs` (new) | `a_built_portfolio_re_reads_byte_for_byte`: a portfolio built, saved and re-read yields its schema, folders and files byte for byte, and validates strictly. | — |
-| ED-21.3 | build | Extraction of a portfolio's files with their folder paths, from the facade and the CLI. | `crates/tinker-pdf/src/lib.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/portfolio.rs` (new), `docs/features/editing.md` | `files_extract_under_their_folders`: every file extracts byte for byte under its folder path. | ED-21.2 |
+| ED-21.3 | build | Extraction of a portfolio's files with their folder paths, from the facade and the CLI. | `crates/tinker-pdf/src/lib.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/portfolio.rs` (new), `docs/features/editing.md` | `files_extract_under_their_folders`: every file extracts byte for byte under its folder path. | — |
 
 ## ED-23 — Document comparison, visual
 

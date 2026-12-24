@@ -160,8 +160,8 @@ pub use edit::{
 pub use edit::{
     ArticleError, AttachError, DeletedObject, Detached, EmbeddedFile, EntryHolder, FlattenPolicy,
     FlattenUsage, Flattened, InternaliseError, KeptAnnotation, MetadataSync, PageLabelError,
-    PageLabelRange, PathStep, Removal, RemovedEntry, Sanitise, SanitiseReport, SaveRefusal,
-    WhyKept,
+    PageLabelRange, PathStep, PortfolioError, Removal, RemovedEntry, Sanitise, SanitiseReport,
+    SaveRefusal, WhyKept,
 };
 // The object graph on the editor: by path, compared, and copied from one
 // document to another.

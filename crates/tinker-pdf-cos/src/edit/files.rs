@@ -378,7 +378,7 @@ impl DocumentEditor {
     }
 
     /// Every entry of the tree of files, for one that is to be written anew.
-    fn files_to_change(&self) -> Result<Vec<(Vec<u8>, Object)>, AttachError> {
+    pub(super) fn files_to_change(&self) -> Result<Vec<(Vec<u8>, Object)>, AttachError> {
         if self.catalog().is_none() {
             return Err(AttachError::NoCatalog);
         }
@@ -391,7 +391,10 @@ impl DocumentEditor {
 
     /// Writes the tree of files anew with `entries`, and with none of them takes it out of
     /// the names dictionary.
-    fn file_entries(&mut self, entries: Vec<(Vec<u8>, Object)>) -> Result<(), AttachError> {
+    pub(super) fn file_entries(
+        &mut self,
+        entries: Vec<(Vec<u8>, Object)>,
+    ) -> Result<(), AttachError> {
         let old = self.files_tree();
         let root = if entries.is_empty() {
             None
@@ -436,7 +439,7 @@ impl DocumentEditor {
     }
 
     /// The dictionary that `value` is, with the object that it is where it is one.
-    fn dictionary_that_is(&self, value: &Object) -> Option<(Option<ObjRef>, Dict)> {
+    pub(super) fn dictionary_that_is(&self, value: &Object) -> Option<(Option<ObjRef>, Dict)> {
         match value {
             Object::Dict(dict) => Some((None, dict.clone())),
             other => {
@@ -642,7 +645,7 @@ impl DocumentEditor {
     }
 
     /// What `value`, which is of the object `holder` or of one that is not known, refers to.
-    fn referred(&self, value: &Object, holder: Option<ObjRef>) -> Vec<ObjRef> {
+    pub(super) fn referred(&self, value: &Object, holder: Option<ObjRef>) -> Vec<ObjRef> {
         let mut out = Vec::new();
         refs_in(value, &mut out, 0);
         // An object of the file that names one the file does not have names nothing, though
@@ -673,12 +676,12 @@ impl DocumentEditor {
 }
 
 /// Whether the file that a tree has under `key` is the one that is called `name`.
-fn is_name(key: &[u8], name: &str) -> bool {
+pub(super) fn is_name(key: &[u8], name: &str) -> bool {
     decode_text_string(key) == name
 }
 
 /// Which of `entries` is filed under `name`, and what it has there.
-fn filed<'e>(
+pub(super) fn filed<'e>(
     entries: &'e [(Vec<u8>, Object)],
     name: &str,
 ) -> Result<(usize, &'e Object), AttachError> {

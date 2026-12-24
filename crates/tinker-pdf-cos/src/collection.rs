@@ -327,7 +327,9 @@ pub fn portfolio<R: Resolve + ?Sized>(doc: &R) -> Option<Portfolio> {
         view: view.unwrap_or_default(),
         initial: reading.text(&value(b"D")),
         sort: reading.sort(value(b"Sort").as_dict()),
-        folders: reading.folders(&collection, &fields),
+        folders: reading
+            .folders(&collection, &fields)
+            .map(|folders| folders.root),
         fields,
     })
 }
@@ -345,6 +347,7 @@ pub fn portfolio_files<R: Resolve + ?Sized>(doc: &R) -> Vec<PortfolioFile> {
         .as_ref()
         .map_or_else(Vec::new, |collection| reading.fields(collection));
     let folders = collection.and_then(|collection| reading.folders(&collection, &fields));
+    let folders = folders.map(|folders| folders.root);
     let folders = folders
         .as_ref()
         .map_or_else(Vec::new, PortfolioFolder::placed);
@@ -400,6 +403,13 @@ pub(crate) fn in_folder(name: &str) -> Option<(u32, &str)> {
         return None;
     }
     Some((id.parse().ok()?, rest))
+}
+
+/// The folders of a document, and the object that each of them is.
+pub(crate) struct Folders {
+    pub(crate) root: PortfolioFolder,
+    /// In the order of [`PortfolioFolder::flatten`].
+    pub(crate) objects: Vec<ObjRef>,
 }
 
 /// One folder whose others are being read: what [`Reading::folders`] keeps instead of the
@@ -581,30 +591,30 @@ impl<'a, R: Resolve + ?Sized> Reading<'a, R> {
 
     /// The folders of `collection`, each once: its `/Folders`, what the `/Child` of each
     /// names and what comes after that by `/Next`.
-    fn folders(&self, collection: &Dict, fields: &[PortfolioField]) -> Option<PortfolioFolder> {
+    pub(crate) fn folders(&self, collection: &Dict, fields: &[PortfolioField]) -> Option<Folders> {
         let doc = self.doc;
         let named = |dict: &Dict, key: &[u8]| doc.object_named(dict.get(doc.intern(key))?);
         let root = named(collection, b"Folders")?;
-        let (mut read, mut seen) = (0, HashSet::new());
+        let (mut objects, mut seen) = (Vec::new(), HashSet::new());
         let mut ids = HashSet::new();
         // The folders on the way down to the one that is read, the root's first.
         let mut open: Vec<Open> = Vec::new();
         let mut at = Some(root);
         loop {
-            let folder = at.take().and_then(|r| {
+            let read = at.take().and_then(|r| {
                 let object = doc.get(r).ok();
                 let is_new = seen.insert(r.num);
-                let fits = read < limits::MAX_TREE_ENTRIES
+                let fits = objects.len() < limits::MAX_TREE_ENTRIES
                     && open.len() <= limits::MAX_NEST_DEPTH as usize;
                 let dict = object.as_deref().and_then(Object::as_dict);
                 let dict = dict.filter(|_| is_new && fits);
                 if dict.is_none() {
                     self.broken();
                 }
-                dict.cloned()
+                Some((r, dict?.clone()))
             });
-            if let Some(dict) = folder {
-                read += 1;
+            if let Some((r, dict)) = read {
+                objects.push(r);
                 open.push(Open {
                     folder: self.folder(&dict, fields, &mut ids),
                     // What stands beside the root is in no folder.
@@ -619,7 +629,10 @@ impl<'a, R: Resolve + ?Sized> Reading<'a, R> {
             loop {
                 let done = open.pop()?;
                 let Some(above) = open.last_mut() else {
-                    return Some(done.folder);
+                    return Some(Folders {
+                        root: done.folder,
+                        objects,
+                    });
                 };
                 above.folder.folders.push(done.folder);
                 if done.next.is_some() {

@@ -88,7 +88,9 @@ pub struct Sanitise {
     pub actions: bool,
     /// Every embedded file (7.11.4): `/Names /EmbeddedFiles`, and the `/EF`
     /// and `/RF` of every file specification — a file attachment
-    /// annotation's among them, which keeps its name and loses its bytes.
+    /// annotation's among them, which keeps its name and loses its bytes. With
+    /// them goes the catalog's `/Collection` (12.3.5), which says how they are
+    /// listed and in which folders.
     pub embedded_files: bool,
     /// The document information dictionary (14.3.3) — the trailer's `/Info`,
     /// and the catalog's where a producer put one there — and every
@@ -119,7 +121,8 @@ pub enum Removal {
     XfaForm,
     /// An outward-reaching action ([`Sanitise::actions`]), by its `/S`.
     Action(Vec<u8>),
-    /// `/Names /EmbeddedFiles`: the attachment tree.
+    /// `/Names /EmbeddedFiles`: the attachment tree; or `/Collection`, how a
+    /// portfolio lists what is in it.
     EmbeddedFileTree,
     /// A file specification's `/EF` or `/RF`, or an embedded file stream.
     EmbeddedFile,
@@ -288,6 +291,7 @@ struct Keys {
     acro_form: Name,
     javascript: Name,
     embedded_files: Name,
+    collection: Name,
     co: Name,
     xfa: Name,
     action: Name,
@@ -521,6 +525,9 @@ impl Sweep<'_> {
             }
             Role::AcroForm if what.javascript && key == keys.xfa => return Some(Removal::XfaForm),
             Role::Catalog if what.metadata && key == keys.info => return Some(Removal::Info),
+            Role::Catalog if what.embedded_files && key == keys.collection => {
+                return Some(Removal::EmbeddedFileTree)
+            }
             _ => {}
         }
         if what.metadata && key == keys.metadata {
@@ -675,6 +682,7 @@ impl DocumentEditor {
             acro_form: intern(b"AcroForm"),
             javascript: intern(b"JavaScript"),
             embedded_files: intern(b"EmbeddedFiles"),
+            collection: intern(b"Collection"),
             co: intern(b"CO"),
             xfa: intern(b"XFA"),
             action: intern(b"Action"),
@@ -896,6 +904,7 @@ mod tests {
                 acro_form: i(b"AcroForm"),
                 javascript: i(b"JavaScript"),
                 embedded_files: i(b"EmbeddedFiles"),
+                collection: i(b"Collection"),
                 co: i(b"CO"),
                 xfa: i(b"XFA"),
                 action: i(b"Action"),

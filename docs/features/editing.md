@@ -883,6 +883,29 @@ rewrite writes an unreferenced object unless it is garbage-collected and an old
 outline's titles are content. What a node *points at* (a file specification, a
 label dictionary) is left, since the replacement may point at it too.
 
+**Portfolios.** `set_portfolio(Some(&portfolio))` makes the document a portfolio
+(12.3.5), or changes the one it is into that; with `None` it is none any longer, and its
+files stay attached. A change is made to what `Document::portfolio()` reads
+([document-model](document-model.md)) and handed back:
+
+- A folder is known by its number, so one that is given another name or put into another
+  folder keeps its files. One without a number is new, and gets the least that no folder
+  has and no file's name says. One that is left out is deleted, and no file may be in it
+  by then.
+- A field that is left out takes with it what the files list under it. One that files
+  have something under stays of its kind.
+- What a portfolio says beyond what is read of it stays where it is, such as the colours
+  it is shown in and the picture of a folder (`a_portfolio_is_changed_where_it_is`).
+
+Its files are the attached files. One comes in by `attach_file`, under the name that
+`PortfolioFolder::file_name(id, name)` gives a file of that folder, and goes by
+`detach_file`. `move_portfolio_file(file, folder)` files one in another folder, `None`
+being the one that everything is in, and returns the name it has then; the file that is
+opened first stays that. `set_portfolio_details(file, &details)` is what its item
+(7.11.6) lists of it, each a value of its field's kind. What is written reads back as it
+was handed over, and every file byte for byte
+(`a_built_portfolio_re_reads_byte_for_byte`).
+
 **Sanitising.** `sanitise(&Sanitise) -> SanitiseReport` takes out what the
 four switches name: `javascript` (every JavaScript action — `/S
 /JavaScript`, a `javascript:` URI, a `/Rendition` carrying `/JS` — plus
@@ -890,8 +913,9 @@ four switches name: `javascript` (every JavaScript action — `/S
 ones that leave the document, send its data or play media: `/Launch`,
 `/URI`, `/SubmitForm`, `/ImportData`, `/GoToR`, `/GoToE`, `/Sound`,
 `/Movie`, `/Rendition`, `/RichMediaExecute`; navigation inside it stays),
-`embedded_files` (`/Names /EmbeddedFiles` and every file specification's
-`/EF` and `/RF`) and `metadata` (`/Info` and every `/Metadata` stream).
+`embedded_files` (`/Names /EmbeddedFiles`, every file specification's
+`/EF` and `/RF`, and the `/Collection` that says how the files are listed) and
+`metadata` (`/Info` and every `/Metadata` stream).
 `Sanitise::ALL` is the four.
 
 It is **a sweep over every object the editor has**, not the form's script
@@ -3653,7 +3677,8 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `set_art_box()`,
 `set_bleed_box()`, `set_page_labels()`, `shift_page_labels()`,
 `attach_file()`, `attached_file()`, `replace_attached_file()`, `detach_file()`,
-`detach_files()`, `embed_file()`, `set_outline()`, `set_article_threads()`,
+`detach_files()`, `embed_file()`, `set_portfolio()`, `set_portfolio_details()`,
+`move_portfolio_file()`, `set_outline()`, `set_article_threads()`,
 `set_title()`, `set_author()`, `set_subject()`, `set_keywords()`,
 `set_creator()`, `set_producer()`, `set_creation_date()`,
 `set_modification_date()`, `set_trapped()`, `set_xmp_metadata()`,
@@ -4212,6 +4237,8 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
 | A second attachment under a name already filed | `AttachError::NameTaken`, nothing written | two entries under one key is a tree a reader resolves by whichever it reaches first | 7.9.6 |
 | An attached file read back, replaced or detached by a name nothing is filed under; read back or replaced by one that two are | `AttachError::NotAttached`, `AttachError::NameShared`, nothing written | which of two files is meant is not to be told by the name they share; `detach_file` takes both out, since both are what the name says | 7.9.6 |
 | Reading back an attached file that is not in the document, or whose stream is missing or cannot be decoded | `AttachError::Unreadable` | a specification may name a file outside the document, and no bytes are made up for one; it can be replaced and detached all the same | 7.11.3 |
+| A portfolio with two fields of one key, two folders of one number, or two of one name in one folder; one without a folder that a file is in; one sorted by a field that it has not; a folder's name that no file can have; and what is listed of a file and is not of its field's kind | `PortfolioError`, nothing written (`a_portfolio_that_cannot_be_is_refused`) | a reader takes a field by its key and a folder by its number, and which of two was meant is the caller's to say; a file whose folder is gone is in none | 12.3.5, 7.11.6 |
+| A portfolio shown by a navigator, where the document has none | `PortfolioError::NoNavigator`, nothing written | a navigator is a program that the document carries, and none is made here | 12.3.5 |
 | A MIME type that cannot be a name, or a date 7.9.4 cannot spell | `AttachError::MimeType`, `AttachError::Date`; `set_creation_date` returns `None` | a `/Subtype` with a space in it is not a MIME type, and a year of five digits is not a PDF date | 7.9.4 |
 | A language that has not the shape of a language tag, such as `en_US` | `set_language` returns false, nothing written (`a_language_that_is_none_is_refused`) | `/Lang` is a tag of BCP 47, and a reader makes nothing of what is none; an empty one is written, since it says that the language is not known | 14.9.2.2 |
 | A viewer preference page range from page 0 or backwards, or zero copies | `set_viewer_preferences` returns false (`ViewerPreferences::is_writable`) | Table 147 numbers pages from 1; which of two numbers the caller meant is theirs to say | 12.2 |
@@ -4837,6 +4864,12 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
   strict validator, which must find nothing. Replacement deletes the old
   structure; every refusal leaves the editor as it was; every setter on one
   editor composes through the catalog.
+- `crates/tinker-pdf/tests/portfolio.rs` — a portfolio with a field of every kind,
+  folders in folders and files in them reads back as it was handed over by both save
+  modes, every file byte for byte, and one handed back as it reads is the same; files
+  and folders put in, moved, renamed and taken out, a field gone with what was listed
+  under it, and what is not read of a portfolio still there; every one that cannot be
+  refused by name with nothing written; and a sanitised document that is none.
 - `crates/tinker-pdf/tests/attachments.rs` — an attached file read back,
   updated and deleted, each saved both ways, reopened and held to the strict
   validator, with a rewrite's bytes searched for what was replaced or deleted;
