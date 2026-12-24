@@ -32,6 +32,8 @@
 //! An image goes whole as soon as a rectangle touches it, at every place that
 //! draws it ([`scrub_image`]).
 //!
+//! Text goes unless a caller has it stay ([`TextMode`]), which is a page that is marked.
+//!
 //! A path goes whole as well, one that the rectangles cover, or one that they touch, or
 //! none: a caller says which ([`LineArtMode`]), and [`line_art`] where a path is.
 //!
@@ -222,11 +224,25 @@ pub enum LineArtMode {
     Touched,
 }
 
+/// What becomes of the text under the rectangles of a redaction (9.4).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextMode {
+    /// All of it stays, and nothing is said of it. The words under a rectangle can still be
+    /// searched for, copied and read out of the file, where a mark is over them as well: a
+    /// page whose text is kept is marked and not redacted.
+    Keep,
+    /// Every glyph goes that any of a rectangle covers.
+    #[default]
+    Remove,
+}
+
 /// What a redaction does with what stands under its rectangles, for [`apply_with`].
 ///
 /// By default it removes: a mode that leaves something there is asked for by its name.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RedactionOptions {
+    /// What becomes of the text.
+    pub text: TextMode,
     /// What becomes of the paths.
     pub line_art: LineArtMode,
 }
@@ -1299,7 +1315,7 @@ fn carrying_procedures<R: Resolve + ?Sized>(doc: &R, font: &Dict) -> GlyphProced
                     let content = procs
                         .get_ref(*name)
                         .and_then(|r| doc.stream_decoded(r).ok());
-                    if let Some(content) = content.filter(|c| carries(c)) {
+                    if let Some(content) = content.filter(|c| carries(c, TextMode::Remove)) {
                         out.insert(code, Arc::from(content.as_slice()));
                     }
                 }
@@ -1313,20 +1329,22 @@ fn carrying_procedures<R: Resolve + ?Sized>(doc: &R, font: &Dict) -> GlyphProced
 
 /// Whether content shows text, draws an image, or paints with a pattern or
 /// a graphics state that might: an operator this module would have to
-/// measure, or name ([`unread`]), were it in a page.
+/// measure, or name ([`unread`]), were it in a page. Text is none in the `mode` that keeps
+/// it.
 ///
 /// `scn` and `SCN` count only with a name last, which is a pattern
 /// (8.6.6.2) — a colour's components are numbers, and a glyph that sets one
 /// draws nothing more than its paths. `gs` always names a state, and the
 /// state may set a mask.
-fn carries(content: &[u8]) -> bool {
+fn carries(content: &[u8], mode: TextMode) -> bool {
     let mut tokens = Tokenizer::new(content);
     let mut named = false;
     while let Some(token) = tokens.next_token() {
         match token {
             Token::Operator(op) => {
                 match op.as_slice() {
-                    b"Tj" | b"TJ" | b"'" | b"\"" | b"Do" | b"BI" | b"gs" => return true,
+                    b"Tj" | b"TJ" | b"'" | b"\"" if mode != TextMode::Keep => return true,
+                    b"Do" | b"BI" | b"gs" => return true,
                     b"scn" | b"SCN" if named => return true,
                     _ => {}
                 }
@@ -1390,7 +1408,7 @@ fn unread(
             };
             if fresh {
                 let drawn = tiling_cell(editor, scope, name);
-                if drawn.is_some_and(|content| carries(&content)) {
+                if drawn.is_some_and(|content| carries(&content, frame.options.text)) {
                     note(
                         warnings,
                         RedactionWarning::PatternOrMask {
@@ -3456,8 +3474,8 @@ fn redact_string(bytes: &[u8], pen: &Pen, seen: &Frame, procedures: &mut Procedu
 
     // No rectangle, nothing to be uncertain about: a refusal warning says
     // "this run was not tested against your rectangles", and with no
-    // rectangles that sentence has no content.
-    if seen.is_empty() {
+    // rectangles that sentence has no content. Nor where all text stays.
+    if seen.is_empty() || seen.options.text == TextMode::Keep {
         return whole(None);
     }
 
@@ -5731,7 +5749,7 @@ trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n";
         let content = b"q 1 0 0 1 0 0 cm ) ) ) >> BI garbage EI Q";
         let pass = rewrite(
             content,
-            &Frame::page(&[second_word()], EVERYWHERE),
+            &Frame::page(&[second_word()], EVERYWHERE, &RedactionOptions::default()),
             &[&fonts],
             &Pen::default(),
             &mut Procedures::default(),

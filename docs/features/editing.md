@@ -3536,9 +3536,16 @@ appearance draws is scrubbed the same way
 (`an_inline_image_a_form_draws_under_a_redaction_is_scrubbed`).
 An image already blank is not counted again.
 
+*A caller can ask for less.* `redact::apply_with` takes `RedactionOptions`, whose every
+mode removes unless something is asked to stay by its name. With `TextMode::Keep` all of
+the text stays, wherever the page draws it, and no run is said to be left whole: the
+marks are drawn, and the words under them are searched for, copied and read out of the
+file as before, which is a page that is marked and not one that is redacted
+(`text_none_marks_only`).
+
 *A path goes whole or stays whole.* The bar of a chart, a signature and a word drawn as
 the outlines of its letters say what text does, and `RedactionOptions::line_art` says
-what becomes of them (`redact::apply_with`). `LineArtMode::Covered`, which `redact::apply`
+what becomes of them. `LineArtMode::Covered`, which `redact::apply`
 does, removes a path that the rectangles cover together, all of it or all that its clip
 lets be seen of it. One that is seen beside them as well — a frame around a word, a rule
 through it, the ground of the page — stays, with what of it is under them, and
@@ -4016,8 +4023,8 @@ for piece in by_outline(&document)?.pieces {
 asking `check_save` of what has been put in so far, and `finish()` — with
 `MergeOptions`, `Renaming`, `OutlineMode`, `MergeError`, `Merged`, `Renamed`,
 `NameKind`, `MergeWarning` and `MergeWarningKind`.
-`redact::{Redaction, RedactionOptions, LineArtMode, RedactionReport, RedactionWarning,
-apply, apply_with}`
+`redact::{Redaction, RedactionOptions, TextMode, LineArtMode, RedactionReport,
+RedactionWarning, apply, apply_with}`
 and the two caps `redact::{MAX_PLACEMENTS, MAX_FORM_COPY_BYTES}` live in the facade
 (`apply` is `apply_with` with the default `RedactionOptions`, which remove, and both
 return `Option<RedactionReport>`, `None` for a page that does not
@@ -5088,7 +5095,8 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
   that shows its own glyph ending; every use with a budget of its own; a
   procedure's text in a font no scope has reported; and a glyph in a form
   drawn twice measured at each placement.
-- What becomes of paths is in `crates/tinker-pdf/tests/redact_line_art.rs`: paths and
+- What becomes of paths, and that text stays that is asked to, is in
+  `crates/tinker-pdf/tests/redact_line_art.rs`: paths and
   shadings each known by a number, filled, stroked, clipped, turned, through a clip and as
   one, in a form drawn once and twice, in an appearance, in a mask's group and in a cell,
   each asked for in the streams of the saved file and every pixel beside the rectangle

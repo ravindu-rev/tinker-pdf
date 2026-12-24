@@ -45,19 +45,23 @@ pub(super) struct Frame {
     page: Bounds,
     /// What [`Frame::line_art`] says.
     line_art: OnceCell<Vec<Bounds>>,
+    /// What becomes of what is under them.
+    pub(super) options: RedactionOptions,
     /// What was found of the streams that are measured, for every frame.
     gone_by: Rc<GoneBy>,
 }
 
 impl Frame {
-    /// The rectangles `areas` for what stands as it is on a page that shows the box `page`.
-    pub(super) fn page(areas: &[Redaction], page: Bounds) -> Frame {
+    /// The rectangles `areas` for what stands as it is on a page that shows the box `page`,
+    /// what is under them treated as `options` say.
+    pub(super) fn page(areas: &[Redaction], page: Bounds, options: &RedactionOptions) -> Frame {
         Frame {
             views: vec![Matrix::IDENTITY],
             about: None,
             areas: areas.iter().map(Redaction::rect).collect(),
             page,
             line_art: OnceCell::new(),
+            options: *options,
             gone_by: Rc::default(),
         }
     }
@@ -327,8 +331,6 @@ pub(super) struct Walk {
     placed: HashMap<PlacedAt, usize>,
     /// The placements that are being followed, each drawn by the one before.
     open: Vec<usize>,
-    /// What becomes of line art.
-    art: LineArtMode,
     /// The frames met, each once.
     pub(super) frames: Vec<Frame>,
     by_views: HashMap<ViewsKey, usize>,
@@ -358,8 +360,10 @@ impl Walk {
             nodes: Vec::new(),
             placed: HashMap::new(),
             open: Vec::new(),
-            art: options.line_art,
-            frames: vec![Frame::page(areas, page), Frame::page(&[everything], page)],
+            frames: vec![
+                Frame::page(areas, page, options),
+                Frame::page(&[everything], page, options),
+            ],
             by_views: HashMap::from([((vec![placement_key(Matrix::IDENTITY)], None), PAGE)]),
             scrubbed: HashSet::new(),
             held: 0,
@@ -374,10 +378,12 @@ impl Walk {
         let Frame {
             areas,
             page,
+            options,
             gone_by,
             ..
         } = &self.frames[PAGE];
-        let (areas, page, gone_by) = (Rc::clone(areas), *page, Rc::clone(gone_by));
+        let (areas, gone_by) = (Rc::clone(areas), Rc::clone(gone_by));
+        let (page, options) = (*page, *options);
         *self.by_views.entry(key).or_insert_with(|| {
             self.frames.push(Frame {
                 views,
@@ -385,6 +391,7 @@ impl Walk {
                 areas,
                 page,
                 line_art: OnceCell::new(),
+                options,
                 gone_by,
             });
             self.frames.len() - 1
@@ -500,7 +507,7 @@ impl Walk {
         let (views, is_measured) = lattice.map_or((Vec::new(), false), |lattice| {
             lattice.tiles(&bases, &painter.areas, &mut entry.tiles)
         });
-        if !is_measured && carries(&entry.content) {
+        if !is_measured && carries(&entry.content, painter.options.text) {
             note(
                 &mut report.warnings,
                 RedactionWarning::PatternOrMask {
@@ -769,9 +776,10 @@ impl Walk {
     /// The state that the content of the page begins in, or the appearance that `frame` is
     /// of.
     pub(super) fn root(&self, frame: usize) -> Pen {
+        let frame = &self.frames[frame];
         Pen {
-            clip: self.frames[frame].shown(),
-            art: self.art,
+            clip: frame.shown(),
+            art: frame.options.line_art,
             ..Pen::default()
         }
     }

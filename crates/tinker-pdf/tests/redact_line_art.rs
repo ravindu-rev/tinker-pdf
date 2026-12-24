@@ -1,17 +1,20 @@
-//! ED-36b: what becomes of the paths under a rectangle, by the mode that is asked for.
+//! ED-36b: what becomes of the paths and of the text under a rectangle, by the mode that
+//! is asked for.
 //!
 //! Each fixture draws a path that is known by a number no other has, so whether it is still
 //! in the file is read out of the streams, and what is seen of the page is compared pixel by
 //! pixel.
 
-use tinker_pdf::redact::{LineArtMode, RedactionOptions, RedactionReport, RedactionWarning};
-use tinker_pdf::Document;
+use tinker_pdf::redact::{
+    LineArtMode, RedactionOptions, RedactionReport, RedactionWarning, TextMode,
+};
+use tinker_pdf::{Document, RenderOptions};
 
 mod redact_support;
 mod render_support;
 mod written_support;
-use redact_support::{differing, form, redacted, sheet, streams, FIRST};
-use render_support::raw_stream;
+use redact_support::{differing, form, marked, redacted, sheet, streams, FIRST};
+use render_support::{curvy_font_objects, raw_stream};
 
 const AREA: [f64; 4] = [60.0, 60.0, 140.0, 140.0];
 
@@ -129,7 +132,10 @@ fn page(content: &str) -> Vec<u8> {
 }
 
 fn with(line_art: LineArtMode) -> RedactionOptions {
-    RedactionOptions { line_art }
+    RedactionOptions {
+        line_art,
+        ..RedactionOptions::default()
+    }
 }
 
 /// The page redacted under [`AREA`].
@@ -406,6 +412,79 @@ fn the_icon_of_a_note_is_judged_at_its_own_size() {
             assert_eq!(report.paths, usize::from(!stays), "{named}");
             let (within, beside) = differing(&before, &after, AREA);
             assert_eq!(within + beside > 0, !stays, "{named}");
+        }
+    }
+}
+
+/// Text that is kept is kept wherever the page draws it, and reads as it did under the
+/// marks: in the page, in a form, in a cell and in an appearance. What else is under the
+/// rectangle goes as its own mode has it, and no run is said to be left that was asked to
+/// be.
+#[test]
+fn text_none_marks_only() {
+    let fonts = "/Resources << /Font << /F0 5 0 R >> >>";
+    let words = |words: &str| format!("BT /F0 10 Tf 62 100 Td ({words}) Tj ET");
+    let cell = raw_stream(
+        &format!(
+            "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 200 200] \
+             /XStep 200 /YStep 200 {fonts}"
+        ),
+        words("tiled").as_bytes(),
+    );
+    let mut objects = curvy_font_objects();
+    objects.extend([
+        form(&words("formed"), fonts),
+        cell,
+        b"<< /Type /Annot /Subtype /Stamp /F 4 /Rect [0 0 200 200] /AP << /N 11 0 R >> >>".to_vec(),
+        form(&words("stamped"), fonts),
+    ]);
+    let content = format!(
+        "{} /Fm Do /Pattern cs /Pt scn 0 0 200 200 re f 0 g 70.31007 70 20 20 re f \
+         BT /None 10 Tf 70 80 Td (unknown) Tj ET",
+        words("said")
+    );
+    let entries = "/Annots [10 0 R] /Resources << /Font << /F0 5 0 R >> /XObject << /Fm 8 0 R >> \
+         /Pattern << /Pt 9 0 R >> >>";
+    let file = sheet(&content, entries, &objects);
+    let before = Document::open(file.clone()).expect("it opens");
+    let text = |document: &Document| {
+        let page = document.page(0).expect("a page");
+        page.text().plain_text()
+    };
+    assert!(text(&before).contains("said") && text(&before).contains("formed"));
+
+    let every = ["(said)", "(formed)", "(tiled)", "(stamped)", "(unknown)"];
+    for (mode, left) in [
+        (TextMode::Keep, &every[..]),
+        (TextMode::Remove, &every[4..]),
+    ] {
+        let options = RedactionOptions {
+            text: mode,
+            ..RedactionOptions::default()
+        };
+        let (after, report) = marked("text that is kept", &file, &[AREA], &options);
+        let streams = streams(&after);
+        let is_left: Vec<&str> = every
+            .into_iter()
+            .filter(|word| streams.contains(word))
+            .collect();
+        assert_eq!(is_left, left, "{mode:?}");
+        assert!(!streams.contains("31007"), "the path goes in either");
+        assert_eq!(report.paths, 1, "{mode:?}");
+        let page = after.page(0).expect("a page");
+        let marked = page.render(&RenderOptions::default());
+        for y in 60..140 {
+            let row = &marked.data[y * marked.stride..];
+            let covered = &row[60 * marked.components()..140 * marked.components()];
+            let is_black = covered
+                .chunks(marked.components())
+                .all(|pixel| pixel[..3] == [0, 0, 0]);
+            assert!(is_black, "{mode:?}: row {y}");
+        }
+        if mode == TextMode::Keep {
+            assert_eq!(text(&after), text(&before));
+            assert_eq!((report.operations, report.glyphs), (0, 0));
+            assert_eq!(report.warnings, Vec::new());
         }
     }
 }

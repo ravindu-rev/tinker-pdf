@@ -51,7 +51,27 @@ pub fn redacted(
     areas: &[[f64; 4]],
     options: &RedactionOptions,
 ) -> (Document, RedactionReport) {
-    let mark = false;
+    done(what, file, (areas, false), options)
+}
+
+/// The same with a mark over each of `areas`.
+#[track_caller]
+pub fn marked(
+    what: &str,
+    file: &[u8],
+    areas: &[[f64; 4]],
+    options: &RedactionOptions,
+) -> (Document, RedactionReport) {
+    done(what, file, (areas, true), options)
+}
+
+#[track_caller]
+fn done(
+    what: &str,
+    file: &[u8],
+    (areas, mark): (&[[f64; 4]], bool),
+    options: &RedactionOptions,
+) -> (Document, RedactionReport) {
     let areas = areas.iter().map(|area| Redaction {
         area: rect(*area),
         mark,
