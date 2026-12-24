@@ -250,6 +250,10 @@ fn exercise(bytes: Vec<u8>) {
 
     let _ = doc.ladder_level();
     let _ = doc.warnings();
+    // Every object, for the first that is read otherwise than it is written; and
+    // the file read again by its objects alone, whatever its tables say of them.
+    let _ = doc.first_repair();
+    let _ = doc.repaired();
     // Ruling 13's validator reads the cross-reference sections out of the
     // bytes itself, which is a second parser over hostile input and belongs
     // here for exactly that reason.
@@ -301,6 +305,9 @@ fn exercise(bytes: Vec<u8>) {
         // array of them, dictionaries or streams, with values the file chose.
         let _ = tree.element_by_id(b"x");
     }
+    // The same graph held to what 14.7 asks of a tree, and the cells of its tables
+    // laid out by the rows and columns that the file says they span.
+    let _ = tinker_pdf::structure::check(&doc);
     // The signature reader indexes the raw file buffer with offsets the
     // document supplies, which is the shape ruling 1 exists for. Digesting
     // each one exercises the span arithmetic as well as the parse.

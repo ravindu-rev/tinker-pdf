@@ -8,7 +8,7 @@
 //!
 //! # What this target checks, and what it does not
 //!
-//! **Only that the code did not panic, hang, or exhaust memory.** Eleven
+//! **Only that the code did not panic, hang, or exhaust memory.** Thirteen
 //! calls, every one discarded. A document whose xref was repaired *wrongly* —
 //! pointing at the wrong objects, losing a page, resolving a reference to the
 //! wrong generation — opens without a panic and passes. So a run that
@@ -45,6 +45,10 @@ fuzz_target!(|data: &[u8]| {
     // merged table, so it is a second cross-reference parser over the same
     // arbitrary bytes and needs the same guarantee.
     let _ = tinker_pdf_cos::validate(&doc);
+    // Every object, for the first that is read otherwise than it is written; and
+    // the bytes read again by the objects in them, whatever the tables say.
+    let _ = doc.first_repair();
+    let _ = doc.repaired();
 
     // Bounded, because a fuzzer will happily produce a file claiming millions
     // of pages and the point is to find panics, not to time out.

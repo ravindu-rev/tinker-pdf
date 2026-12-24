@@ -59,6 +59,9 @@ fuzz_target!(|data: &[u8]| {
         let _ = tree.element_count();
         let _ = tree.text_for_page(0, &page.text()).plain_text();
     }
+    // The same graph held to what 14.7 asks of a tree, and the cells of its tables
+    // laid out by the rows and columns that the input says they span.
+    let _ = tinker_pdf::structure::check(&doc);
     // The page's formulas, the ones its structure tree states and then all of
     // them by where its glyphs and bars stand, each written in both forms:
     // boxes the input places, compared with one another, and elements nested
