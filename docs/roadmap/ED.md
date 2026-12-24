@@ -198,18 +198,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-29.3 | build | The journal saved beside the file with the identity of the bytes it belongs to, and reloaded only when they match. | `crates/tinker-pdf-cos/src/edit/journal.rs` (new), `crates/tinker-pdf-cos/tests/journal.rs` (new) | `a_journal_round_trips`: a saved journal reloads and undoes as before; against any other bytes it is refused by a typed error. | ED-29.2 |
 | ED-29.4 | test | A property test of random operation sequences: every sequence undone to its start saves byte-identically to the original. | `crates/tinker-pdf-cos/tests/journal.rs` (new) | `random_sequences_undo_to_the_original` runs a fixed number of proptest cases and finds no failure. | ED-29.3 |
 
-## ED-32 — Check and repair on demand
-
-**Check and repair on demand**: force a repair, a throw-on-repair mode so an edit is never lost to a late repair, a structure-tree check and repair (parents, cycles, spans, table attributes)
-
-**Exit criterion.** a damaged fixture forced through repair before editing keeps every edit; structure-tree repairs held to fixtures with known defects; `tpdf repair` runs it on `testdata/` fixtures
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-32.3 | build | `tpdf repair`, with the structure check as an option. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | `tpdf repair` runs over `testdata/` fixtures to the facade's output. | ED-32.1, ED-32.2 |
-
 ## ED-35 — Type 3 glyph procedures rewritten under redaction
 
 **Type 3 glyph procedures rewritten under redaction** (redaction clause (a))

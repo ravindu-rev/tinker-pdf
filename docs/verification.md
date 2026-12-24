@@ -1231,7 +1231,7 @@ so the caps are properties of inputs, not of machines.
   and `attachments extract`, `objects`, `revisions`, `compare`, `check` and `probe`,
   and its write commands `create`, `merge`, `convert`, `split`, `collate`, `rotate`,
   `encrypt`, `decrypt`, `attach`, `stamp`, `overlay`, `impose`, `sanitise`, `clean`,
-  `outline-text`, `recolour`, `trim`, `header-footer`, `bates`, `watermark`,
+  `repair`, `outline-text`, `recolour`, `trim`, `header-footer`, `bates`, `watermark`,
   `annots remove`, `annots flatten`, `forms flatten`, `bake`, `attachments add`,
   `attachments remove`, `bookmarks set`, `labels set`, `metadata set` and `barcode`.
   `check --strict` runs the validator and exits by its verdict; `probe` is what the
@@ -1254,7 +1254,8 @@ so the caps are properties of inputs, not of machines.
   a stamp's text over or under the page's, and each thing `sanitise` takes out
   gone from every stream — each of its flags alone taking out only what it
   names, and no flag at all refused — `clean` writing the bytes the facade's
-  cleaning saves, whole and a flag at a time, `outline-text` those its
+  cleaning saves, whole and a flag at a time, `repair` those of the document the
+  facade repairs, naming what was wrong, `outline-text` those its
   conversion does, in the faces it is given, `recolour` those of the facade's
   recolouring to each space, with the output intents and without them, `trim` those
   of its trimming to a rectangle and to boxes of the page, and of its auto-crop,

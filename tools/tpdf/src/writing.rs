@@ -1,8 +1,8 @@
 //! The write half: `merge`, `convert`, `split`, `collate`, `rotate`,
 //! `encrypt`, `decrypt`, `attach`, `stamp`, `overlay`, `impose`, `sanitise`,
-//! `clean`, `outline-text`, `recolour`, `trim`, `header-footer`, `bates` and
-//! `watermark` — the commands that write a document out again — and `create`,
-//! which writes one that was not there. `header-footer`, `bates` and
+//! `clean`, `repair`, `outline-text`, `recolour`, `trim`, `header-footer`,
+//! `bates` and `watermark` — the commands that write a document out again — and
+//! `create`, which writes one that was not there. `header-footer`, `bates` and
 //! `watermark` are in a module of their own, [`furniture`], and `collate`,
 //! `overlay` and `impose` are in [`assembly`].
 //!
@@ -15,6 +15,7 @@
 //! [`DocumentEditor::attach_file`],
 //! [`DocumentEditor::import_pages_as_forms`] with [`DocumentEditor::stamp`],
 //! [`DocumentEditor::sanitise`], [`tinker_pdf::clean::apply`],
+//! [`Document::repaired`] with [`tinker_pdf::structure::repair`],
 //! [`tinker_pdf::outline_text::apply`], [`tinker_pdf::recolour::apply`],
 //! [`tinker_pdf::trim::apply`] or [`tinker_pdf::trim::auto_crop`], or
 //! none at all for the two that only change the cipher — and saves through
@@ -954,6 +955,85 @@ pub(crate) fn clean(options: &Options) -> Result<Vec<String>, String> {
     }
     lines.extend(save_to(options, &mut editor, out, rewrite())?);
     Ok(lines)
+}
+
+/// How many of the things that were wrong with a file, or with its structure tree,
+/// `repair` lists before it counts the rest: a file whose streams all say the wrong
+/// length has as many as it has streams.
+const REPAIRS_LISTED: usize = 20;
+
+/// `tpdf repair <file.pdf> [--structure] --out FILE`: a file that is read as it is
+/// written, of one that is not.
+///
+/// Where anything of the file is read otherwise than it is written
+/// ([`Document::first_repair`]) the document that is written is the one that has every
+/// object where the file has it ([`Document::repaired`]), and what was wrong is listed.
+/// Where nothing is, the tables are right, and they are kept: what a revision took out
+/// is said in them alone.
+///
+/// With `--structure` its structure tree is mended too
+/// ([`tinker_pdf::structure::repair`]), and what was wrong with that is listed by the
+/// element it was wrong with.
+pub(crate) fn repair(options: &Options) -> Result<Vec<String>, String> {
+    takes(options, "repair", &["--structure"])?;
+    let out = needs_out(options, "repair", "FILE")?;
+    let path = only_input(options, "repair")?;
+    let doc = open_input(path, options)?;
+    let inputs = [(path, doc.is_encrypted())];
+    check(&doc.editor(), &rewrite(), &inputs, "repairing it")?;
+
+    let first = doc
+        .first_repair()
+        .map_err(|miss| format!("{path}: {miss}"))?;
+    let mut lines = Vec::new();
+    let mut editor = match first {
+        None => {
+            lines.push(format!("  {path}: nothing to repair"));
+            doc.editor()
+        }
+        Some(_) => {
+            let warnings = doc.warnings().into_iter();
+            let repairs: Vec<_> = warnings
+                .filter(|warning| warning.kind.is_a_repair())
+                .collect();
+            let count = plural(repairs.len(), "thing", "things");
+            lines.push(format!("  {path}: {count} repaired"));
+            lines.extend(listed(&repairs));
+            let repaired = doc
+                .repaired()
+                .map_err(|refusal| format!("{path}: {refusal}"))?;
+            repaired.editor()
+        }
+    };
+    if options.structure {
+        let check = tinker_pdf::structure::repair(&mut editor);
+        lines.push(match check.faults.len() {
+            0 => "  structure: nothing to mend".to_string(),
+            count => format!("  structure: {} mended", plural(count, "thing", "things")),
+        });
+        lines.extend(listed(&check.faults));
+        if !check.is_whole {
+            lines.push(
+                "    it is larger than is read, and its tables were left as they are".to_string(),
+            );
+        }
+    }
+    lines.extend(save_to(options, &mut editor, out, rewrite())?);
+    Ok(lines)
+}
+
+/// The first [`REPAIRS_LISTED`] of `things`, a line each, and how many more there are.
+fn listed<T: std::fmt::Display>(things: &[T]) -> Vec<String> {
+    let first = things.iter().take(REPAIRS_LISTED);
+    let mut lines: Vec<String> = first.map(|thing| format!("    {thing}")).collect();
+    if let Some(more) = things
+        .len()
+        .checked_sub(REPAIRS_LISTED)
+        .filter(|more| *more > 0)
+    {
+        lines.push(format!("    ... and {more} more"));
+    }
+    lines
 }
 
 /// `tpdf outline-text <file.pdf> [--fonts PATH] [--metric-matching on|off]
@@ -3159,6 +3239,7 @@ pub(crate) mod tests {
             ("stamp", stamp(&with(&["--stamp", &plain]))),
             ("sanitise", sanitise(&with(&["--javascript"]))),
             ("clean", clean(&with(&[]))),
+            ("repair", repair(&with(&[]))),
             ("outline-text", outline_text(&with(&[]))),
             ("recolour", recolour(&with(&["--to", "gray"]))),
             ("trim", trim(&with(&["--auto"]))),
@@ -3335,6 +3416,10 @@ pub(crate) mod tests {
                     &source, "--auto", "--region", "0,0,9,9", "--layout", "--out", &out,
                 ]))),
                 "trim takes no --region",
+            ),
+            (
+                refused(repair(&parse(&[&source, "--pages", "1", "--out", &out]))),
+                "repair takes no --pages",
             ),
         ] {
             assert_eq!(got, want);
@@ -3862,6 +3947,127 @@ pub(crate) mod tests {
                  sequences ended, 1 page set apart"
                     .to_string(),
             ]
+        );
+    }
+
+    /// **`repair` writes what the facade does**: of a file whose end is lost, and its
+    /// tables with it, the document that has every object where the file has it, byte for
+    /// byte as the facade saves that, and what was wrong listed. A file with nothing wrong is
+    /// the one that any other command writes.
+    #[test]
+    fn repair_writes_the_bytes_the_facade_does() {
+        let dir = scratch("repair");
+        let out = format!("{dir}/out.pdf");
+        for name in [
+            "simple-text.pdf",
+            "annotations.pdf",
+            "form-fields.pdf",
+            "outline-3level.pdf",
+        ] {
+            let source = fixture(name);
+            let whole = reopen(&source, None);
+            let lines = repair(&parse(&[&source, "--out", &out])).expect(name);
+            assert_eq!(lines[0], format!("  {source}: nothing to repair"));
+            assert!(
+                std::fs::read(&out).expect(name) == saved(whole.editor()),
+                "{name}"
+            );
+
+            let bytes = std::fs::read(&source).expect(name);
+            let end = b"startxref";
+            let cut = bytes.windows(end.len()).rposition(|at| at == end);
+            let damaged = write(&dir, name, &bytes[..cut.expect(name)]);
+            let document = reopen(&damaged, None);
+            let first = document.first_repair().expect(name).expect("it is damaged");
+            let count = document.warnings();
+            let count = count
+                .iter()
+                .filter(|warning| warning.kind.is_a_repair())
+                .count();
+            let lines = repair(&parse(&[&damaged, "--out", &out])).expect(name);
+            assert_eq!(
+                lines[..2],
+                [
+                    format!("  {damaged}: {} repaired", plural(count, "thing", "things")),
+                    format!("    {first}"),
+                ]
+            );
+            let repaired = document.repaired().expect(name);
+            assert!(
+                std::fs::read(&out).expect(name) == saved(repaired.editor()),
+                "{name}"
+            );
+            held("a repaired file", (&damaged, None), &out, None);
+            let now = reopen(&out, None);
+            assert_eq!(now.first_repair(), Ok(None), "{name}");
+            assert_eq!(texts(&now), texts(&whole), "{name}");
+        }
+
+        let locked = fixture("permissions-noprint.pdf");
+        let refused = repair(&parse(&[&locked, "--password", "owner", "--out", &out]));
+        let why = format!("{locked} is encrypted, and a rewrite would write it decrypted");
+        assert!(refused.is_err_and(|refused| refused.starts_with(&why)));
+    }
+
+    /// What the facade writes of `editor`, as a command writes it.
+    fn saved(mut editor: DocumentEditor) -> Vec<u8> {
+        let options = SaveOptions {
+            write: rewrite(),
+            ..SaveOptions::default()
+        };
+        save(&mut editor, &options).bytes
+    }
+
+    /// `repair --structure` mends the structure tree as the facade does, and says what was
+    /// wrong with which element; without the flag the tree is what it was.
+    #[test]
+    fn repair_mends_a_structure_tree_where_it_is_asked_to() {
+        let dir = scratch("repair-structure");
+        let out = format!("{dir}/out.pdf");
+        let source = fixture("formats/book.epub");
+        let tagged = format!("{dir}/tagged.pdf");
+        convert(&parse(&[&source, "--out", &tagged])).expect("it is converted");
+        let lines = repair(&parse(&[&tagged, "--structure", "--out", &out])).expect("it is sound");
+        assert_eq!(lines[1], "  structure: nothing to mend");
+
+        // An element that says it is in itself.
+        let document = reopen(&tagged, None);
+        let tree = document.structure().expect("it is tagged");
+        let mut elements = tree.elements().into_iter();
+        let element = elements.rfind(|element| element.reference.is_some());
+        let element = element.and_then(|element| element.reference);
+        let element = element.expect("it has elements");
+        let mut editor = document.editor();
+        let parent = format!("{} {} R/P", element.num, element.gen);
+        let stated = editor.set_entry(&parent, Object::Ref(element));
+        assert!(stated.expect("it is there").is_some());
+        let damaged = write(&dir, "damaged.pdf", &editor.save(&rewrite()));
+        let document = reopen(&damaged, None);
+        let faults = tinker_pdf::structure::check(&document).faults;
+        assert_eq!(faults.len(), 1);
+
+        let lines =
+            repair(&parse(&[&damaged, "--structure", "--out", &out])).expect("it is mended");
+        assert_eq!(
+            lines[..3],
+            [
+                format!("  {damaged}: nothing to repair"),
+                "  structure: 1 thing mended".to_string(),
+                format!("    {}", faults[0]),
+            ]
+        );
+        let mut editor = document.editor();
+        tinker_pdf::structure::repair(&mut editor);
+        assert!(std::fs::read(&out).expect("the output") == saved(editor));
+        held("a mended structure", (&damaged, None), &out, None);
+        assert!(tinker_pdf::structure::check(&reopen(&out, None))
+            .faults
+            .is_empty());
+
+        repair(&parse(&[&damaged, "--out", &out])).expect("it is written");
+        assert_eq!(
+            tinker_pdf::structure::check(&reopen(&out, None)).faults,
+            faults
         );
     }
 

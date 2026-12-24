@@ -4031,7 +4031,12 @@ flag at all is refused, since the facade's `Sanitise::default()` is nothing),
 `CleanOptions` field and none of them the default, which is all four
 (`clean_writes_the_bytes_the_facade_does`), `outline-text` is `outline_text::apply`
 with the faces of `--fonts` and `--metric-matching`
-(`outline_text_writes_the_bytes_the_facade_does`), `recolour` is
+(`outline_text_writes_the_bytes_the_facade_does`), `repair` is a save of
+`Document::repaired`, or, where `first_repair` finds nothing, of the document as it
+is, whose tables are right then and are kept, with `structure::repair` before it where
+`--structure` asks for that, and what was wrong listed, up to twenty things and then
+how many more there are (`repair_writes_the_bytes_the_facade_does`,
+`repair_mends_a_structure_tree_where_it_is_asked_to`), `recolour` is
 `recolour::apply` to the space of `--to gray|rgb|cmyk`, with
 `--remove-output-intents` the option of that name
 (`recolour_writes_the_bytes_the_facade_does`), `trim` is `trim::apply` to what

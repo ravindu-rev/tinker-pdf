@@ -5,7 +5,7 @@
 //! failure; it is the thing a corpus runner invokes, so every capability the
 //! runner needs has to be reachable from here; and its write half (`writing`)
 //! is how a person merges, converts, splits, rotates, encrypts, decrypts,
-//! attaches to, stamps, sanitises, cleans, recolours, trims and puts headers,
+//! attaches to, stamps, sanitises, cleans, repairs, recolours, trims and puts headers,
 //! footers, Bates numbers and watermarks on a document, draws its text as outlines, and
 //! makes one out of the text of its pages, without writing Rust either — each a
 //! wrapper over the facade (ruling 11), with the two refusals of its own that
@@ -174,6 +174,7 @@ takes the image flags too):
                            [--update | --remove]
   tpdf clean    <file.pdf> --out FILE [--normalise] [--balance] [--colours]
                            [--isolate]
+  tpdf repair   <file.pdf> --out FILE [--structure]
   tpdf outline-text <file.pdf> --out FILE [--fonts PATH]
                            [--metric-matching on|off]
   tpdf recolour <file.pdf> --to gray|rgb|cmyk --out FILE
@@ -584,6 +585,11 @@ writing options:
                metadata get, --xmp alone prints the one there is
   --clear LIST with metadata set, what is taken out, by the names of the flags,
                `title,author,xmp`
+  --structure  with repair, the structure tree mended too: elements that say
+               they are in another than they are in, are in two or in themselves,
+               kids that are not there, cells that go past the rows and columns
+               of their table, rows that end before it does, and attributes of a
+               table that are none
   --normalise, --balance, --colours, --isolate
                with clean, only what is named of the four it does by default:
                every operator on a line of its own in its shortest form; every
@@ -898,6 +904,15 @@ page, and of every stream the pages name, plainly, with every `q` given its
 `Q`, without the colours nothing is painted in, and with what a page's content
 leaves set or open closed at its end. It prints how much of each it did.
 
+`repair` makes a file that is read as it is written of one that is not. Every
+object is read, and where any of it, or of the tables that say where it is, had
+to be repaired to be read, the tables are left aside, each object is taken from
+where the file has it, and what was wrong is listed. Every other command reads a
+damaged file too; what it does not find out is what is wrong with what it had no
+need to read. Of a file with nothing wrong the tables are kept. `--structure`
+holds its structure tree to what a structure tree is, too, and lists what was
+wrong with that by the element it was wrong with.
+
 `outline-text` draws the text of every page, and of all that the pages draw, as
 the outlines of its glyphs: the file shows the same, reads as no text and holds
 no font but those its form fields are filled in with. Text whose font the file
@@ -1030,6 +1045,7 @@ fn main() -> ExitCode {
         "bates" => writing::print(&options, writing::bates(&options)),
         "watermark" => writing::print(&options, writing::watermark(&options)),
         "clean" => writing::print(&options, writing::clean(&options)),
+        "repair" => writing::print(&options, writing::repair(&options)),
         "outline-text" => writing::print(&options, writing::outline_text(&options)),
         "recolour" => writing::print(&options, writing::recolour(&options)),
         "trim" => writing::print(&options, writing::trim(&options)),
@@ -1245,6 +1261,8 @@ struct Options {
     /// `--javascript`, `--actions`, `--embedded-files` and `--metadata`, for
     /// `sanitise`, each one field; `--all` is `Sanitise::ALL`.
     sanitise: Sanitise,
+    /// `--structure`, for `repair`: the structure tree is mended too.
+    structure: bool,
     /// `--normalise`, `--balance`, `--colours` and `--isolate`, for `clean`, each
     /// one field; none of them is all of them.
     clean: CleanOptions,
@@ -1485,6 +1503,7 @@ impl Options {
             stamp_page: 0,
             under: false,
             sanitise: Sanitise::default(),
+            structure: false,
             clean: CleanOptions::NONE,
             to: None,
             remove_output_intents: false,
@@ -1823,6 +1842,7 @@ impl Options {
                 "--embedded-files" => options.sanitise.embedded_files = true,
                 "--metadata" => options.sanitise.metadata = true,
                 "--all" => options.sanitise = Sanitise::ALL,
+                "--structure" => options.structure = true,
                 "--normalise" => options.clean.normalise = true,
                 "--balance" => options.clean.balance = true,
                 "--colours" => options.clean.colours = true,
