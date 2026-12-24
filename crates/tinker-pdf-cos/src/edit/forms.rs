@@ -918,7 +918,13 @@ impl DocumentEditor {
                 field.selected = form::places_of(&field, &field.default, Vec::new());
                 self.say_places(&mut dict, &field.selected, field.flags);
             }
-            let is_as_it_was = field.value == field.default
+            // A button with no value is off (12.7.4.2.4).
+            let is_off = matches!(
+                field.kind,
+                form::FieldKind::Checkbox | form::FieldKind::Radio
+            ) && !field.value.is_on()
+                && !field.default.is_on();
+            let is_as_it_was = (is_off || field.value == field.default)
                 && before == (field.selected.clone(), dict.get(rv).cloned());
             if !is_as_it_was {
                 applied.changed.push(field.reference);

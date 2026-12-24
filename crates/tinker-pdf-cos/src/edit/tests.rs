@@ -1962,6 +1962,25 @@ fn resetting_removes_a_value_that_has_no_default() {
     assert!(!field_named(&saved, "agree").value.is_on());
 }
 
+/// A button with no value is off (12.7.4.2.4): one that says so has no other value once
+/// that is taken out of it, and one that is on has.
+#[test]
+fn a_reset_changes_no_button_that_stays_off() {
+    let doc = form_document();
+    let mut editor = DocumentEditor::new(Arc::clone(&doc));
+    let agree = field_named(&doc, "agree").reference;
+    for (is_on, changed) in [(false, vec![]), (true, vec![agree]), (false, vec![])] {
+        assert!(editor.set_checkbox("agree", is_on));
+        assert_eq!(editor.reset(&FieldSelection::All).changed, changed);
+        let fields = editor.fields();
+        let field = fields.iter().find(|field| field.name == "agree");
+        assert_eq!(
+            field.map(|field| &field.value),
+            Some(&form::FieldValue::None)
+        );
+    }
+}
+
 /// 12.7.5.3 Table 238: a reset may be of some of the fields, or of all but some.
 #[test]
 fn only_the_fields_listed_are_reset() {
