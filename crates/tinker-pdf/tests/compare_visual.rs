@@ -5,11 +5,12 @@
 mod written_support;
 
 use tinker_pdf::{
-    page_objects, Bitmap, CompressedImage, DeviceSpace, Document, DocumentBuilder, ExtGState,
-    FormXObject, Function, IgnoredRegion, ImageColorSpace, ImageData, OverlayColours, Page,
-    PixelFormat, PixelRegion, RenderOptions, Shading, ShadingPattern, SoftMask, TilingPattern,
-    TilingType, TransparencyGroup, VisualObject, VisualObjectChange, VisualObjectKind,
-    VisualObjectPlace, VisualOptions, VisualRegion, VisualSide, WriteOptions,
+    page_objects, Bitmap, CompareError, ComparedDocument, CompressedImage, DeviceSpace, Document,
+    DocumentBuilder, DocumentError, ExtGState, FormXObject, Function, IgnoredRegion,
+    ImageColorSpace, ImageData, OverlayColours, Page, PixelFormat, PixelRegion, RenderOptions,
+    Shading, ShadingPattern, SoftMask, TilingPattern, TilingType, TransparencyGroup,
+    VisualComparison, VisualObject, VisualObjectChange, VisualObjectKind, VisualObjectPlace,
+    VisualOptions, VisualPair, VisualRegion, VisualSide, WriteOptions,
 };
 
 /// Four sides: the left one, the bottom, the right one and the top.
@@ -1675,4 +1676,204 @@ fn the_overlay_frames_what_is_not_the_same() {
         overlay.data == expected.data,
         "the pictures are not the same"
     );
+}
+
+/// A page of a book that a test makes: which words are on it, none where that is nought, and
+/// whether one of its lines is another.
+type Leaf = (u64, bool);
+
+/// A document of pages of 22 lines of words, all of it `by` further to the right and down than
+/// where the test has it, over what `ground` draws.
+fn book(pages: &[Leaf], by: (f64, f64), ground: &str) -> Document {
+    const WORDS: [&str; 12] = [
+        "rent", "of", "the", "landlord", "garden", "in", "a", "year", "and", "house", "payable",
+        "quarters",
+    ];
+    let mut builder = with_face();
+    for (words, is_changed) in pages {
+        builder.add_page(300.0, 400.0, |page| {
+            page.raw(ground.as_bytes());
+            let mut seed = words.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            for line in 0..if *words == 0 { 0 } else { 22 } {
+                let word = |_| {
+                    seed ^= seed << 13;
+                    seed ^= seed >> 7;
+                    seed ^= seed << 17;
+                    WORDS[(seed % 12) as usize]
+                };
+                let mut words = (0..7).map(word).collect::<Vec<_>>().join(" ");
+                if *is_changed && line == 11 {
+                    words = "This line alone is another".to_string();
+                }
+                let (x, y) = (30.0 + by.0, 360.0 - 15.0 * f64::from(line) - by.1);
+                page.text(b"F1", 10.0, x, y, &words);
+            }
+        });
+    }
+    written_support::authored("a book", builder.finish())
+}
+
+/// Which pages of two documents were compared with which, and whether they are the same.
+fn pairs(comparison: &VisualComparison) -> Vec<(Option<u32>, Option<u32>, bool)> {
+    let pair = |pair: &VisualPair| match pair {
+        VisualPair::Compared(page) => (Some(page.old.page), Some(page.new.page), page.is_same()),
+        VisualPair::Removed(page) => (Some(*page), None, false),
+        VisualPair::Added(page) => (None, Some(*page), false),
+        other => panic!("{other:?}"),
+    };
+    comparison.pages.iter().map(pair).collect()
+}
+
+/// **A page is compared with the page that it was**, whatever was put in before it or taken out:
+/// a page that only one of two documents has is said to be that, a page with one other line is
+/// compared with the one it was, and pages that have nothing in common are compared one after the
+/// other.
+#[test]
+fn documents_are_compared_page_by_page() {
+    let is = |of_old: u32, of_new: u32| (Some(of_old), Some(of_new), true);
+    let changed = |of_old: u32, of_new: u32| (Some(of_old), Some(of_new), false);
+    let removed = |page: u32| (Some(page), None, false);
+    let added = |page: u32| (None, Some(page), false);
+    let plain = |pages: &[u64]| {
+        pages
+            .iter()
+            .map(|words| (*words, false))
+            .collect::<Vec<Leaf>>()
+    };
+    // The ground of a slide, which is on every page, and what is written on it.
+    let slide = "0.1 0.15 0.3 rg 0 0 300 400 re f 1 g\n";
+    for (ground, old, new, expected) in [
+        (
+            "",
+            plain(&[1, 2, 3]),
+            plain(&[1, 2, 3]),
+            vec![is(0, 0), is(1, 1), is(2, 2)],
+        ),
+        // One put in, one changed and one taken out.
+        (
+            "",
+            plain(&[1, 2, 3, 4, 5]),
+            vec![(1, false), (9, false), (2, false), (3, true), (5, false)],
+            vec![
+                is(0, 0),
+                added(1),
+                is(1, 2),
+                changed(2, 3),
+                removed(3),
+                is(4, 4),
+            ],
+        ),
+        // As many pages, one further on.
+        (
+            slide,
+            plain(&[1, 2, 3, 4]),
+            plain(&[2, 3, 4, 5]),
+            vec![removed(0), is(1, 0), is(2, 1), is(3, 2), added(3)],
+        ),
+        (
+            "",
+            plain(&[1, 2]),
+            plain(&[9, 1]),
+            vec![added(0), is(0, 1), removed(1)],
+        ),
+        (
+            slide,
+            plain(&[1, 2]),
+            plain(&[9, 1]),
+            vec![added(0), is(0, 1), removed(1)],
+        ),
+        ("", plain(&[1]), plain(&[2]), vec![changed(0, 0)]),
+        // Blank pages, and none at all.
+        (
+            "",
+            plain(&[0, 0, 1]),
+            plain(&[0, 1]),
+            vec![is(0, 0), removed(1), is(2, 1)],
+        ),
+        ("", plain(&[1]), plain(&[0, 1]), vec![added(0), is(0, 1)]),
+    ] {
+        let [old, new] = [old, new].map(|pages| book(&pages, (0.0, 0.0), ground));
+        let options = aligned(1.0, 0.0);
+        let found = old.compare_visually(&new, &options).expect("both are read");
+        assert_eq!(pairs(&found), expected);
+        assert_eq!(
+            found.is_same(),
+            expected.iter().all(|(_, _, is_same)| *is_same)
+        );
+        // Each pair is what the two pages are found to be.
+        for pair in &found.pages {
+            if let VisualPair::Compared(page) = pair {
+                let (one, other) = (old.page(page.old.page), new.page(page.new.page));
+                let (one, other) = one.zip(other).expect("the pages");
+                assert_eq!(*page, one.compare_visually(&other, &options));
+            }
+        }
+        // And the other way round.
+        let back = new.compare_visually(&old, &options).expect("both are read");
+        let turned = expected
+            .iter()
+            .map(|(old, new, is_same)| (*new, *old, *is_same));
+        let mut turned: Vec<_> = turned.collect();
+        let mut back = pairs(&back);
+        // What only one of the two has is in no order with what only the other has.
+        turned.sort_unstable();
+        back.sort_unstable();
+        assert_eq!(back, turned);
+    }
+
+    // More pages on the one side that have nothing in common with the other's: as many pairs as
+    // there can be.
+    let old = book(&plain(&[1, 2]), (0.0, 0.0), "");
+    let new = book(&plain(&[6, 7, 8]), (0.0, 0.0), "");
+    let found = old
+        .compare_visually(&new, &aligned(1.0, 0.0))
+        .expect("both are read");
+    let both = pairs(&found)
+        .iter()
+        .filter(|pair| pair.0.is_some() && pair.1.is_some())
+        .count();
+    assert_eq!((found.pages.len(), both), (3, 2));
+    // A page that lies a little further on is the page it was, in whole points and in parts of
+    // one, up to half as far as there is between a pixel and the next.
+    let old = book(&plain(&[1, 2, 3, 4]), (0.0, 0.0), "");
+    for by in [(7.4, -5.2), (-4.5, 1.5), (3.0, 9.0)] {
+        let new = [(1, false), (8, false), (2, false), (3, true), (4, false)];
+        let new = book(&new, by, "");
+        let found = old
+            .compare_visually(&new, &aligned(1.0, 12.0))
+            .expect("both are read");
+        let expected = [is(0, 0), added(1), is(1, 2), changed(2, 3), is(3, 4)];
+        assert_eq!(pairs(&found), expected, "{by:?}");
+    }
+
+    // A page of another size is the page it was, and is not the same.
+    let sheet = |sizes: &[(f64, f64)]| {
+        let mut builder = DocumentBuilder::new();
+        for (at, (width, height)) in sizes.iter().enumerate() {
+            builder.add_page(*width, *height, |page| {
+                page.raw(format!("{} 30 25 40 re f", 20 + 40 * at).as_bytes());
+            });
+        }
+        written_support::authored("sheets", builder.finish())
+    };
+    let old = sheet(&[(200.0, 100.0), (200.0, 100.0), (200.0, 100.0)]);
+    let new = sheet(&[(200.0, 100.0), (220.0, 100.0), (200.0, 100.0)]);
+    let found = old
+        .compare_visually(&new, &VisualOptions::default())
+        .expect("both are read");
+    assert_eq!(pairs(&found), [is(0, 0), changed(1, 1), is(2, 2)]);
+
+    let path = format!(
+        "{}/../../testdata/encrypted-aes256.pdf",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let locked = Document::open(std::fs::read(path).expect("the fixture")).expect("it opens");
+    for (one, other, document) in [
+        (&locked, &old, ComparedDocument::Old),
+        (&old, &locked, ComparedDocument::New),
+    ] {
+        let refused = one.compare_visually(other, &VisualOptions::default());
+        let error = DocumentError::PasswordRequired;
+        assert_eq!(refused, Err(CompareError::Unreadable { document, error }));
+    }
 }

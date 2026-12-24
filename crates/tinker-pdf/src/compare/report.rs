@@ -223,7 +223,7 @@ fn write_change(change: &ComparisonChange, mut each: impl FnMut(&str)) {
 
 /// `text` with each control character as U+FFFD, so that it is one line and
 /// tells a terminal nothing.
-fn printed(text: &str) -> std::borrow::Cow<'_, str> {
+pub(super) fn printed(text: &str) -> std::borrow::Cow<'_, str> {
     if text.contains(char::is_control) {
         text.replace(char::is_control, "\u{FFFD}").into()
     } else {

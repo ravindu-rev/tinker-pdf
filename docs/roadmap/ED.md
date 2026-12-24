@@ -91,18 +91,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-12.4 | build | Split by barcode separator pages: pages whose decoded barcode (ED-50) matches a value start a piece. | `crates/tinker-pdf/src/split.rs`, `crates/tinker-pdf/tests/split.rs` | `barcode_separators_split`: generated documents with barcode separator pages split into the expected pieces. | ED-12.1, ED-50 |
 | ED-12.5b | build | `tpdf split --by barcode`, with the value a separator page's barcode has, beside `count`, `outline`, `size` and `blank`. | `tools/tpdf/src/writing/assembly.rs`, `tools/tpdf/src/main.rs` | A CLI test runs it over a generated document to the facade's pieces. | ED-12.4 |
 
-## ED-23 — Document comparison, visual
-
-**Document comparison, visual**: pixel and vector overlay diff with colour coding, thresholds, shifted-page alignment and ignored regions
-
-**Exit criterion.** generated pairs with known differences report exactly those regions; identical renders report none; `tpdf compare --visual` runs it on `testdata/` fixtures
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-23.5 | build | `tpdf compare --visual` and a fingerprint of one overlay. | `tools/tpdf/src/compare.rs`, `crates/tinker-pdf/tests/determinism.rs`, `docs/features/rendering.md` | `tpdf compare --visual` runs over `testdata/` fixture pairs to the facade's report; the fingerprint holds on every K-07 target. | ED-23.2, ED-23.3, ED-23.4, K-07 |
-
 ## ED-25 — Image recompression remainder
 
 **Image recompression remainder**: (1) images stored through an image codec recoded, once the read side hands their samples in their own colour space; (2) images drawn only by a pattern cell, a Type 3 glyph or a soft mask resampled; average and bicubic resampling and a threshold resolution beside the box filter

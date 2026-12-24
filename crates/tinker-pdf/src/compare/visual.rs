@@ -7,13 +7,18 @@
 //! ([`VisualOptions::align`]). [`regions`] groups the pixels that differ, and [`overlay`] makes a
 //! picture of them ([`Page::compare_overlaid`]). Everything that is worked out from pixels is
 //! worked out in integers (ruling 4). [`objects`] compares what the pages draw, laid on each
-//! other in the same way ([`VisualOptions::objects`]).
+//! other in the same way ([`VisualOptions::objects`]). [`documents`] compares two documents so,
+//! page by page ([`Document::compare_visually`](crate::Document::compare_visually)), each with
+//! the page that [`pairs`] has it be.
 
+mod documents;
 mod objects;
 mod overlay;
+mod pairs;
 mod regions;
 mod shift;
 
+pub use documents::{VisualComparison, VisualPair, VISUAL_COMPARISON_FORMAT_VERSION};
 pub use objects::{
     VisualObject, VisualObjectChange, VisualObjectKind, VisualObjectPlace, VisualObjects,
 };
@@ -378,15 +383,7 @@ impl<'a> Compared<'a> {
             unit: 1.0,
             clamp: Clamp::Area,
         };
-        let mut render = RenderOptions {
-            format: PixelFormat::Rgb8,
-            allow_cmyk: false,
-            region: None,
-            transparent: false,
-            premultiplied: false,
-            destination: None,
-            ..options.render.clone()
-        };
+        let mut render = whole(&options.render, PixelFormat::Rgb8);
         for _ in 0..MOST_SCALED {
             let (asked, applied) = both.scales(&render);
             render.scale = applied;
@@ -593,6 +590,19 @@ fn touched(page: &Page, scale: f64, region: &IgnoredRegion) -> [i64; 4] {
         (one.0.max(other.0) - NOTHING).ceil() as i64,
         one.1.max(other.1).ceil() as i64,
     ]
+}
+
+/// `render`, for a page that is drawn whole and opaque, in light and as `format` has it.
+fn whole(render: &RenderOptions, format: PixelFormat) -> RenderOptions {
+    RenderOptions {
+        format,
+        allow_cmyk: false,
+        region: None,
+        transparent: false,
+        premultiplied: false,
+        destination: None,
+        ..render.clone()
+    }
 }
 
 /// A count of pixels as a place among them.

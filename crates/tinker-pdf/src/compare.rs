@@ -26,8 +26,9 @@ mod visual;
 pub use marks::ChangeMark;
 pub use report::{ComparisonFormat, COMPARISON_FORMAT_VERSION};
 pub use visual::{
-    IgnoredRegion, OverlayColours, VisualObject, VisualObjectChange, VisualObjectKind,
-    VisualObjectPlace, VisualObjects, VisualOptions, VisualPage, VisualRegion, VisualSide,
+    IgnoredRegion, OverlayColours, VisualComparison, VisualObject, VisualObjectChange,
+    VisualObjectKind, VisualObjectPlace, VisualObjects, VisualOptions, VisualPage, VisualPair,
+    VisualRegion, VisualSide, VISUAL_COMPARISON_FORMAT_VERSION,
 };
 
 /// The most words deleted and inserted that the search for the fewest goes

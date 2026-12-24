@@ -487,9 +487,10 @@ pub use command_stream::{
 pub use compare::{
     ChangeClass, ChangeFormat, ChangeMark, ChangeRegion, ChangeSide, CompareError, CompareWarning,
     ComparedDocument, Comparison, ComparisonChange, ComparisonFormat, IgnoredRegion,
-    OverlayColours, VisualObject, VisualObjectChange, VisualObjectKind, VisualObjectPlace,
-    VisualObjects, VisualOptions, VisualPage, VisualRegion, VisualSide, COMPARISON_FORMAT_VERSION,
-    MAX_COMPARED_WORDS, MAX_EDITS_SEARCHED,
+    OverlayColours, VisualComparison, VisualObject, VisualObjectChange, VisualObjectKind,
+    VisualObjectPlace, VisualObjects, VisualOptions, VisualPage, VisualPair, VisualRegion,
+    VisualSide, COMPARISON_FORMAT_VERSION, MAX_COMPARED_WORDS, MAX_EDITS_SEARCHED,
+    VISUAL_COMPARISON_FORMAT_VERSION,
 };
 /// A page rendered in bands into a sink ([`Page::render_into`]), and the
 /// sink that writes a PNG as the bands arrive.

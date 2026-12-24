@@ -14153,6 +14153,149 @@ fn a_comparison_is_the_same_bytes_on_every_target() {
     );
 }
 
+// ---- two documents compared by their pictures (ED-23.5) ---------------------------
+
+/// What `an_overlay_of_two_pages_is_the_same_on_every_target` hashes: the comparison
+/// as JSON, then as text, then the picture of the pages that differ. Recorded from
+/// the first target it runs on, which prints what to paste, and held on every other.
+const OVERLAY_OF_TWO_PAGES: &str =
+    "97b753fe430ed3630f33f1c58781c46234274cc9715cff880b35fa01f96f55e4";
+
+/// **Where two versions of a page look different, and the picture of it, are the same
+/// on every target** (ED-23.5, `docs/features/rendering.md`, "Two pages compared by
+/// their pictures"): a sheet is put in before the two pages of a document, and the
+/// first of them has all that is on it a little further on, a figure that is another,
+/// a curve in another colour, a square elsewhere, a picture that is gone, one that
+/// came, and a date that is not compared. The report has which pages are compared,
+/// how far the one was found to be shifted, each region and each thing. The text is
+/// drawn with a committed face, so each build makes the same.
+///
+/// Before it hashes, it holds the pairs, the shift and the things to what was done,
+/// and the picture to have each of its three colours.
+#[test]
+fn an_overlay_of_two_pages_is_the_same_on_every_target() {
+    use tinker_pdf::{ComparisonFormat, IgnoredRegion, ImageData, VisualOptions, VisualPair};
+
+    let version = |is_new: bool| {
+        let mut builder = DocumentBuilder::new();
+        assert!(builder.add_embedded_font(b"F0", b"LiberationSans", &hinted_face()));
+        let samples: Vec<u8> = (0..48u8).map(|at| at.wrapping_mul(37)).collect();
+        let picture = ImageData::Rgb8 {
+            width: 4,
+            height: 4,
+            data: &samples,
+        };
+        assert!(builder.add_image(b"Im0", &picture));
+        let line = |page: &mut tinker_pdf::PageBuilder, y: f64, text: &str| {
+            page.text(b"F0", 9.0, 20.0, y, text);
+        };
+        if is_new {
+            builder.add_page(200.0, 150.0, |page| {
+                line(page, 70.0, "A sheet put in before")
+            });
+        }
+        builder.add_page(200.0, 150.0, |page| {
+            let (moved, figure, date, square, curve) = if is_new {
+                (
+                    "1 0 0 1 3.4 -2.3 cm\n",
+                    "950",
+                    "3 April",
+                    60,
+                    "0.7 0.2 0.5 RG",
+                )
+            } else {
+                ("", "900", "12 March", 20, "0.2 0.6 0.4 RG")
+            };
+            page.raw(moved.as_bytes());
+            line(page, 130.0, &format!("The rent is {figure} pounds a year"));
+            line(page, 118.0, "and is payable on the first day");
+            line(page, 106.0, "of each quarter, in advance.");
+            page.text(b"F0", 9.0, 150.0, 130.0, date);
+            page.raw(format!("0.1 0.3 0.7 rg {square} 70 20 20 re f\n").as_bytes());
+            page.raw(format!("3 w {curve} 20 20 m 60 80 120 5 180 50 c S\n").as_bytes());
+            if is_new {
+                page.image(b"Im0", 140.0, 70.0, 24.0, 24.0);
+            } else {
+                page.image(b"Im0", 100.0, 72.0, 30.0, 18.0);
+            }
+        });
+        builder.add_page(200.0, 150.0, |page| {
+            line(page, 130.0, "The garden is for both houses.");
+            line(page, 118.0, "Each of them cuts half of it.");
+        });
+        Document::open(built("a version of the compared document", builder)).expect("it opens")
+    };
+    let (old, new) = (version(false), version(true));
+    let mut options = VisualOptions {
+        align: 8.0,
+        objects: true,
+        ignored: vec![IgnoredRegion {
+            page: Some(0),
+            rect: (145.0, 126.0, 196.0, 140.0),
+        }],
+        ..VisualOptions::default()
+    };
+    options.render.scale = 1.5;
+
+    let comparison = old.compare_visually(&new, &options).expect("both are read");
+    let [VisualPair::Added(0), VisualPair::Compared(changed), VisualPair::Compared(same)] =
+        &comparison.pages[..]
+    else {
+        panic!("{comparison:?}");
+    };
+    assert_eq!((changed.old.page, changed.new.page), (0, 1));
+    assert_eq!((same.old.page, same.new.page), (1, 2));
+    assert!(
+        same.is_same() && !changed.regions.is_empty(),
+        "{comparison:?}"
+    );
+    let (across, down) = changed.shift;
+    let near = |found: f64, by: f64| (found - by).abs() * 1.5 < 1.0 / 32.0;
+    assert!(near(across, 3.4) && near(down, 2.3), "{:?}", changed.shift);
+    let objects = changed.objects.as_ref().expect("they were asked for");
+    let changes = objects.changes.iter();
+    let mut found: Vec<_> = changes
+        .map(|c| format!("{:?} {:?}", c.change, c.kind))
+        .collect();
+    found.sort_unstable();
+    let done = [
+        "Added Image",
+        "Added Text(\"5\")",
+        "Altered Path",
+        "Moved Path",
+        "Removed Image",
+        "Removed Text(\"0\")",
+    ];
+    assert_eq!(found, done);
+
+    let pages = old.page(0).zip(new.page(1)).expect("the pages");
+    let (page, overlay) = pages.0.compare_overlaid(&pages.1, &options);
+    assert_eq!(&page, changed);
+    let colours = options.colours;
+    for colour in [colours.old, colours.new, colours.both] {
+        let count = overlay
+            .data
+            .chunks_exact(3)
+            .filter(|pixel| **pixel == colour)
+            .count();
+        assert!(count > 20, "{count} of {colour:?}");
+    }
+
+    let mut hashed = comparison.serialize(ComparisonFormat::Json).into_bytes();
+    hashed.extend_from_slice(comparison.serialize(ComparisonFormat::Text).as_bytes());
+    hashed.extend_from_slice(&overlay.width.to_be_bytes());
+    hashed.extend_from_slice(&overlay.height.to_be_bytes());
+    hashed.extend_from_slice(&overlay.data);
+    let hash = sha(&hashed);
+    assert_eq!(
+        hash, OVERLAY_OF_TWO_PAGES,
+        "the comparison is not what it was. If two targets disagree, this is a \
+         determinism bug; if what is compared, how it is written or how a page is \
+         drawn changed on purpose, look at the picture first, then paste:\n\n\
+         const OVERLAY_OF_TWO_PAGES: &str = \"{hash}\";\n"
+    );
+}
+
 // ---- a document with pages laid on its pages (ED-10) ------------------------------
 
 /// What `an_overlaid_document_is_the_same_on_every_target` hashes: the saved

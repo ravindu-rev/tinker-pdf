@@ -221,7 +221,7 @@ fn step(left: i64, last: Option<(i64, i64)>) -> i64 {
 
 /// The shifts of no more than `most` that have what is in `new` most alike to what is in `old`,
 /// the ink of a picture's rows or columns, and none.
-fn nearest(old: &[u64], new: &[u64], most: u32) -> Vec<i64> {
+pub(super) fn nearest(old: &[u64], new: &[u64], most: u32) -> Vec<i64> {
     let side = old.len().max(new.len()).max(1);
     let most = place(most).min(side).min(MOST_STEPS / side / 4);
     let most = i64::try_from(most).unwrap_or(0);

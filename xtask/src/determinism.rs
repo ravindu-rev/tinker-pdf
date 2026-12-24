@@ -654,6 +654,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "a_comparison_is_the_same_bytes_on_every_target",
     },
+    // ED-23.5: two versions of one document compared by their pictures, by the report
+    // in both its forms and the picture of the pages that differ.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "an_overlay_of_two_pages_is_the_same_on_every_target",
+    },
     // The shaper's own fingerprints.
     Fingerprint {
         file: "crates/tinker-pdf-shape/tests/fingerprints.rs",

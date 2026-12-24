@@ -113,6 +113,12 @@ usage:
                           [--password P]
   tpdf compare --text <old.pdf> <new.pdf> | <file.pdf> --revision N
                           [--json | --mark old|new --out FILE] [--password P]
+  tpdf compare --visual <old.pdf> <new.pdf> | <file.pdf> --revision N
+                          [--json] [--out DIR] [--dpi D] [--threshold N]
+                          [--gap G] [--align A]
+                          [--ignore [PAGE:]X0,Y0,X1,Y1]... [--objects]
+                          [--no-annotations] [--fonts PATH]
+                          [--metric-matching on|off] [--password P]
   tpdf check   <file.pdf>... [--strict] [--pdfa] [--pdfua] [--pdfx]
   tpdf grep    <needle> <file.pdf>... [--case-sensitive] [--whole-word]
                           [--ignore-diacritics] [--keep-lines] [--keep-paragraphs]
@@ -263,6 +269,31 @@ options:
   --text       with compare, the words of the two in reading order: those
                inserted, deleted, replaced, moved, and set in another font,
                size or colour, each with the pages it is on
+  --visual     with compare, how the pages of the two look: drawn and laid on
+               each other, the regions that differ, each with its rectangle in
+               points. The pages are paired in their order, those that look
+               alike together, and one that only one of the two has is said to
+               be inserted or deleted. --dpi is what they are drawn at (default
+               144), and into --out DIR goes a PNG of each page that differs:
+               the new page in grey, and on it what only the old one has in
+               red, what only the new one has in green, and what is not the
+               same on the two in orange. Text in a face that a file does not
+               carry is seen where --fonts has one for it, as by render; what
+               is not drawn is told at the end of the report
+  --threshold N
+               with compare --visual, how far a pixel's red, green or blue may
+               be off, of 255, and be the same (default 8)
+  --gap G      with compare --visual, how far apart in points two pixels that
+               differ may be and be one region (default 4)
+  --align A    with compare --visual, how much further on in points all of a
+               page may be and be the same (default 0)
+  --ignore [PAGE:]X0,Y0,X1,Y1
+               with compare --visual, a rectangle that is not compared, on that
+               page of the old file or on every page, corners in points of the
+               page's default user space
+  --objects    with compare --visual, what the pages draw compared too: the
+               paths, images and runs of text that were added, removed, moved
+               or altered, each with a frame round it in the PNG
   --revision N with compare and one file, revision N of it as the old one and
                the file as the new one
   --mark old|new
@@ -1536,6 +1567,8 @@ struct Options {
     font_size: Option<f64>,
     /// `--text`, for `compare`: the words of the two documents.
     words: bool,
+    /// `compare --visual` and what is its own.
+    looks: compare::Looks,
     /// `--revision N`, for `compare`: the one of its one file that is the old
     /// document, from 1.
     revision: Option<u32>,
@@ -1730,6 +1763,7 @@ impl Options {
             page_size: None,
             font_size: None,
             words: false,
+            looks: compare::Looks::default(),
             revision: None,
             mark: None,
         };
@@ -2241,7 +2275,8 @@ impl Options {
                     );
                 }
                 _ if arg.starts_with("--") => {
-                    let known = options.furniture.take(arg, &mut value)?
+                    let known = options.looks.take(command, arg, &mut value)?
+                        || options.furniture.take(arg, &mut value)?
                         || options.assembly.take(arg, &mut value)?
                         || options.saving.take(arg, &mut value)?
                         || options.settings.take(command, arg, &mut value)?

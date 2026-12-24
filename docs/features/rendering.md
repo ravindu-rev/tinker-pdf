@@ -3126,6 +3126,49 @@ that draws more than is read of one has the rest counted in
 a frame of a pixel round it: in `old`'s colour where the old page has it, in `new`'s
 where the new one does, and in `both`'s where it was altered.
 
+`Document::compare_visually(&new, &VisualOptions)` compares two documents so, page by
+page (`compare/visual/documents.rs`). It answers with a `VisualComparison`, whose
+`pages` have each page of either once and in order: `VisualPair::Compared` holds what
+`Page::compare_visually` says of a page of each, and `Removed` and `Added` a page that
+only the old document has, or only the new one. Which page is compared with which is
+read from small grey pictures of them (`compare/visual/pairs.rs`), a pixel a point and
+1024 pixels at most on the longer side, in which sixteen rows are taken together. Ink is
+what is not as light as the paper, which is white, or as light as more than half of the
+page is, so the ground of a slide is none. The pages at the beginning and at the end that
+are the same in the pictures are pairs. The others are paired in their order, in that way
+of all there are by which the pairs count the most together: each a sixteenth of what the
+same page twice counts, whatever is on it, and beside that as much as the two have of
+their ink in common, nothing where that is less than three quarters of it. Where a shift
+is looked for, that is counted as the two lie and as they do where their columns and
+rows have the most ink in common, to a quarter of a pixel across. So a page that was put
+in or taken out is said to be that and does not have every page after it differ, and
+pages that have nothing in common are compared one after the other, as far as both
+documents have some there. No more than 2^31 pixels are looked at for it: where there
+would be more, pages are looked at that are about as far on in the one document as in the
+other. An encrypted document that was not opened is a `CompareError`, as
+`Document::compare_text` has it.
+
+`VisualComparison::serialize` writes the comparison out in the two forms a comparison of
+the text has. `ComparisonFormat::Json` is one object, `tinker-pdf/visual-comparison` with
+`VISUAL_COMPARISON_FORMAT_VERSION`, a page a line, with all that a `VisualPage` holds.
+`ComparisonFormat::Text` is lines to be read, a page's number and what became of it and
+beneath it the sizes, the shift, the regions and the things that differ, or `nothing
+changed`. Numbers have three decimals at most in both.
+
+`tpdf compare --visual <old.pdf> <new.pdf>` compares two files so from the command line, a
+wrapper over these calls (ruling 11), and `tpdf compare --visual <file.pdf> --revision N`
+a file with a revision of it. It prints the `Text` report, or the `Json` one with
+`--json`. `--dpi` is what the pages are drawn at, 144 unless given; `--threshold`,
+`--gap`, `--align`, `--objects` and `--ignore [PAGE:]X0,Y0,X1,Y1`, once for each
+rectangle and the page counted from 1, are the options above, and `--no-annotations`,
+`--fonts` and `--metric-matching` what they are to `render`. `--out DIR` writes the
+picture of each page that is not the same, `{stem}-{page}.png` by the name of the new file
+and the page's number in it as `render` names a page, and says so beneath the report. The
+status is 0 when the two look the same, 1 when they do not, and 2 when they were not
+compared or a picture was not written; `--quiet` leaves only the status. What is not
+drawn is not compared, as text in a face that is neither in the file nor found: that is
+a warning at the end of the report, and `--objects` compares such text all the same.
+
 ## API
 
 The facade is the whole public surface (ruling 11): `Page::render` takes a
@@ -3176,6 +3219,8 @@ says — `render`, the `RenderOptions` both are drawn with; `threshold`; `gap`;
 its `RenderWarning`s, the `scale` and `gap` used, the `shift` found, the `regions`,
 each a `VisualRegion`, and where they were asked for the `objects`, a
 `VisualObjects`. `Page::compare_overlaid` returns the picture beside it.
+`Document::compare_visually` takes the same options for two documents and returns a
+`VisualComparison` of `VisualPair`s, or a `CompareError`.
 
 **Counted work.** With `RenderOptions::stats` on, a render counts the steps it
 takes and hands them back as `Bitmap::stats`, an `Option<Stats>` that is
@@ -4130,7 +4175,14 @@ walk as it stops a replay, and a host may stop stepping and drop the render
   `what_is_painted_another_way_is_altered`, `what_differs_in_an_object_is_told_alone`,
   `what_is_moved_together_is_told_so` and `things_are_compared_as_the_pages_are_laid`
   hold the rest of the rule above, and `the_overlay_frames_what_is_not_the_same` the
-  frames, pixel by pixel.
+  frames, pixel by pixel. `documents_are_compared_page_by_page` puts pages in, takes
+  them out and changes them, and holds which are compared with which; `pairs.rs` holds
+  the way they are paired to every way there is, for lists of up to six, and
+  `documents.rs` the two reports to their bytes. `tools/tpdf/src/compare.rs`'s
+  `the_visual_report_is_the_facades_over_the_fixtures` holds what `tpdf compare
+  --visual` prints and writes to the facade's over pairs of the committed fixtures, and
+  `determinism.rs`'s `an_overlay_of_two_pages_is_the_same_on_every_target` hashes a
+  report and a picture.
 - Page walks: `crates/tinker-pdf/tests/guards.rs`'s
   `a9_page_walks_are_the_serial_walk_at_2_3_4_and_7_threads` holds every page
   of a text, an image and an annotated document walked on 2, 3, 4 and 7

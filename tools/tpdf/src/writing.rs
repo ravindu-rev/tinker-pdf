@@ -1774,7 +1774,7 @@ pub(crate) fn open_input(path: &str, options: &Options) -> Result<Document, Stri
 }
 
 /// Refuses a `--password` that opened nothing of `doc`, which is not encrypted.
-fn password_used(path: &str, doc: &Document, options: &Options) -> Result<(), String> {
+pub(crate) fn password_used(path: &str, doc: &Document, options: &Options) -> Result<(), String> {
     match options.password.is_some() && !doc.is_encrypted() {
         true => Err(format!(
             "{path} is not encrypted, so --password opens nothing; the passwords a new \
