@@ -4115,6 +4115,24 @@ fn a_stray_cell_outside_a_table_gets_an_anonymous_table() {
     );
 }
 
+/// The same for a block that has nothing in it but internal table boxes, as a
+/// `table` has not that a book's style makes a block: they are the rows of a
+/// table and not the words of a line.
+#[test]
+fn a_block_of_nothing_but_rows_gets_an_anonymous_table() {
+    let rows = vec![
+        row_of(vec![cell_of("a"), cell_of("b")]),
+        row_of(vec![cell_of("c"), cell_of("d")]),
+    ];
+    let laid = run(&BoxNode::element(block(), rows), 300.0, 400.0);
+    assert_eq!(laid.text(), "abcd");
+    let runs = &laid.pages[0].runs;
+    let [a, b, c, d] = [&runs[0], &runs[1], &runs[2], &runs[3]];
+    assert_eq!([a.y, c.y], [b.y, d.y], "two cells to a row");
+    assert_eq!([a.x, b.x], [c.x, d.x], "and two to a column");
+    assert!(a.y < c.y && a.x < b.x);
+}
+
 /// The eight steps [`table::generate`] performs are the eight [`table::Step`]
 /// names, and a ninth added without a place in the order fails here.
 #[test]

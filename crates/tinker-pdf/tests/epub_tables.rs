@@ -247,6 +247,28 @@ fn a_row_outside_a_table_still_lays_out() {
     );
 }
 
+/// A `<table>` that a book's style makes a block, to have it scroll where it is
+/// wider than its column, is a block round an anonymous table (§17.2.1's rule 9
+/// again): every cell stands where it does in the table by itself.
+#[test]
+fn a_table_that_is_a_block_keeps_its_rows_and_columns() {
+    let table = |style: &str| {
+        format!(
+            "<table style=\"{style}\">\n<thead>\n<tr><th>name</th>\n<th>use</th></tr>\n</thead>\n\
+             <tbody>\n<tr><td>a longer name</td>\n<td>one</td></tr>\n\
+             <tr><td>b</td>\n<td>two</td></tr>\n</tbody>\n</table><p>after</p>"
+        )
+    };
+    let places = |style: &str| {
+        let (_, _, laid) = engine(&table(style), 400.0, 800.0);
+        let place = |run: &TextRun| (run.text.clone(), run.x, run.y);
+        runs(&laid).into_iter().map(place).collect::<Vec<_>>()
+    };
+    let [as_a_block, by_itself] = [places("display: block; overflow-x: auto"), places("")];
+    assert_eq!(as_a_block, by_itself);
+    assert_eq!(by_itself.len(), 7);
+}
+
 // ---- the attributes ------------------------------------------------------------
 
 /// `colspan` reaches layout off the markup.

@@ -2734,7 +2734,10 @@ impl<M: Metrics> Builder<'_, M> {
                 self.split_inlines(written, depth, None, &mut flattened)?;
                 let children = flattened.nodes.as_slice();
                 let styles: Vec<Consumed> = children.iter().map(|c| self.consumed(c)).collect();
-                let any_block = styles.iter().any(|s| !s.is_none() && s.is_block_level());
+                // An internal table box has no table round it here, and the
+                // anonymous one that it gets (§17.2.1 rule 9) is block-level.
+                let is_block = |s: &Consumed| s.is_block_level() || s.is_internal_table();
+                let any_block = styles.iter().any(|s| !s.is_none() && is_block(s));
                 if !any_block {
                     let all = 0..children.len();
                     let content = (content_x, content_width);
