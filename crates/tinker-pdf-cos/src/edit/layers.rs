@@ -90,6 +90,9 @@ pub(super) enum OwnLayer {
 }
 
 impl OwnLayer {
+    /// Every one there is.
+    pub(super) const ALL: [OwnLayer; 3] = [OwnLayer::Hidden, OwnLayer::Print, OwnLayer::Screen];
+
     /// What a reader calls it.
     fn name(self) -> &'static [u8] {
         match self {

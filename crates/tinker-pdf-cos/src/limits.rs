@@ -170,6 +170,12 @@ pub const MAX_PAGE_CONTENT: usize = 4 * MAX_DECODED_STREAM;
 /// ([`MAX_DECODED_STREAM`]) takes, so that an operation that replaces one can be undone.
 pub const MAX_JOURNAL_BYTES: usize = 2 * MAX_DECODED_STREAM;
 
+/// Cap on what the objects of a journal's file ([`crate::DocumentEditor::resume`]) take in
+/// memory beside the bytes in it, which they take once: a dictionary, an array and a place
+/// in a map are many times as large as what says there is one. An editor writes no journal
+/// that would come to more, and reads none.
+pub const MAX_JOURNAL_STRUCTURE: usize = 4 * MAX_DECODED_STREAM;
+
 /// Cap on the bytes of the name a caller gives an operation in a journal
 /// ([`crate::DocumentEditor::operation`]); a longer one is cut.
 pub const MAX_OPERATION_NAME: usize = 255;

@@ -10,12 +10,14 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use super::journal::{JournalError, Reader, Stored, Writer};
 use super::looks::{stand_alike, Look};
 use super::shared::{Part, Shared, SharedSet, Weigh};
 use super::DocumentEditor;
 use crate::appearance::{asked, is_described, is_own, normal_form, turned, Asked, Turned};
 use crate::doc::CosDocument;
 use crate::object::{Dict, ObjRef, Object};
+use crate::pages::Rect;
 use crate::resolve::Resolve;
 
 /// What a look is a look of: an annotation as it was.
@@ -77,6 +79,96 @@ pub(super) struct Bases {
     forms: Shared<SharedSet>,
 }
 
+impl Stored for Asked {
+    /// One that is not whole is like no other, whatever its digest is.
+    fn write(&self, out: &mut Writer<'_>) -> Result<(), JournalError> {
+        let digest = self.digest();
+        out.flag(digest.is_some());
+        out.bytes(&digest.unwrap_or_default());
+        Ok(())
+    }
+
+    fn read(from: &mut Reader<'_>) -> Result<Self, JournalError> {
+        let is_whole = from.flag()?;
+        let digest = from.array()?;
+        Ok(Asked::of_digest(is_whole.then_some(digest)))
+    }
+}
+
+impl Stored for Turned {
+    fn write(&self, out: &mut Writer<'_>) -> Result<(), JournalError> {
+        let Turned { rect, cos, sin } = self;
+        for real in [rect.x0, rect.y0, rect.x1, rect.y1, *cos, *sin] {
+            out.real(real);
+        }
+        Ok(())
+    }
+
+    fn read(from: &mut Reader<'_>) -> Result<Self, JournalError> {
+        Ok(Turned {
+            rect: Rect {
+                x0: from.real()?,
+                y0: from.real()?,
+                x1: from.real()?,
+                y1: from.real()?,
+            },
+            cos: from.real()?,
+            sin: from.real()?,
+        })
+    }
+}
+
+impl Stored for Basis {
+    fn write(&self, out: &mut Writer<'_>) -> Result<(), JournalError> {
+        let Basis {
+            annotation,
+            opened,
+            form,
+            turned,
+            own,
+            theirs,
+        } = self;
+        annotation.write(out)?;
+        out.flag(*opened);
+        form.write(out)?;
+        turned.write(out)?;
+        own.write(out)?;
+        theirs.write(out)
+    }
+
+    fn read(from: &mut Reader<'_>) -> Result<Self, JournalError> {
+        Ok(Basis {
+            annotation: Dict::read(from)?,
+            opened: from.flag()?,
+            form: Stored::read(from)?,
+            turned: Stored::read(from)?,
+            own: Asked::read(from)?,
+            theirs: Asked::read(from)?,
+        })
+    }
+}
+
+impl Bases {
+    /// Writes to a journal's file what these have that `was` has not.
+    pub(super) fn write_after(&self, was: &Self, out: &mut Writer<'_>) -> Result<(), JournalError> {
+        // Which annotations a form is the look of is told by each of them.
+        out.changes(&was.of, &self.of)
+    }
+
+    /// Makes these what [`Bases::write_after`] was called on.
+    pub(super) fn read_after(&mut self, from: &mut Reader<'_>) -> Result<(), JournalError> {
+        from.each_change(|_, annotation, basis: Option<Arc<Basis>>| {
+            let annotation = ObjRef::new(annotation, 0);
+            match basis {
+                Some(basis) => self.set_shared(annotation, basis),
+                None if self.of.contains_key(&annotation.num) => self.forget(annotation),
+                None => return Err(JournalError::Damaged),
+            }
+            Ok(())
+        })
+    }
+}
+
 impl Weigh for Basis {
     fn weight(&self) -> usize {
         self.annotation.weight()
@@ -96,13 +188,17 @@ impl Part for Bases {
 
 impl Bases {
     pub(super) fn set(&mut self, annotation: ObjRef, basis: Basis) {
+        self.set_shared(annotation, Arc::new(basis));
+    }
+
+    fn set_shared(&mut self, annotation: ObjRef, basis: Arc<Basis>) {
         self.forget(annotation);
         if let Some(form) = basis.form {
             let mut shown = self.forms.remove(&form.num).unwrap_or_default();
             shown.insert(annotation.num);
             self.forms.insert(form.num, shown);
         }
-        self.of.insert(annotation.num, Arc::new(basis));
+        self.of.insert(annotation.num, basis);
     }
 
     pub(super) fn forget(&mut self, annotation: ObjRef) {
@@ -398,7 +494,6 @@ mod tests {
     use super::*;
     use crate::appearance::tests::parsed;
     use crate::appearance::Art;
-    use crate::pages::Rect;
     use crate::write::WriteOptions;
     use crate::written_support::authored;
 

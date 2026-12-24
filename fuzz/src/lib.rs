@@ -19,6 +19,7 @@ pub mod edits;
 pub mod glyf;
 pub mod hinting;
 pub mod jbig2_encode;
+pub mod journal;
 pub mod jpx;
 pub mod markup;
 pub mod objects;

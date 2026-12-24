@@ -215,11 +215,17 @@ impl CosDocument {
     /// [`RevisionError::SourceUnavailable`] on a streamed document.
     pub fn at_revision(&self, number: u32) -> Result<CosDocument, RevisionError> {
         let end = self.revision_end(number)?;
-        let revision = CosDocument::open_backing(self.buffer.front(end), None)?;
-        if revision.encrypt_params() == self.encrypt_params() {
-            revision.inherit_security(self);
+        Ok(self.front(end)?)
+    }
+
+    /// The document the first `end` bytes of this one are, unlocked as far as this one is
+    /// where both state one encryption.
+    pub(crate) fn front(&self, end: u64) -> Result<CosDocument, OpenError> {
+        let front = CosDocument::open_backing(self.buffer.front(end), None)?;
+        if front.encrypt_params() == self.encrypt_params() {
+            front.inherit_security(self);
         }
-        Ok(revision)
+        Ok(front)
     }
 
     /// The document rolled back to revision `number`: an editor over what

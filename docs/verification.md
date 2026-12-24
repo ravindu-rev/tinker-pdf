@@ -276,7 +276,7 @@ costs, hatching no decoder would draw as symbols, letters over every edge, each
 template, and an adaptive pixel outside its field. The same file replays each
 to what it was written for, and some of its prefixes and single-byte
 inversions. `command_stream`, `cos_document`, `cos_object`,
-`content_tokenizer`, `content_objects`, `page_objects`, `paragraph_edit`,
+`content_tokenizer`, `content_objects`, `page_objects`, `paragraph_edit`, `journal`,
 `icc_profile` and `zip_archive` are covered by the signature check above or
 have no gate to fail at.
 
@@ -410,6 +410,15 @@ that set every text backwards passes it; `paragraph_edits.rs`,
 `text_directions.rs` and `text_columns.rs` hold edited paragraphs to typeset ones
 and read them back. `fuzz_seeds.rs` runs the same checks on stable over its seeds
 as over those of `page_objects`.
+
+**`journal` asserts that a journal that was read is one.** It is written again and
+read as the same journal, over the same document, every state it is undone to is
+there again as it is done again, and an edit made from any state can be undone. A
+writer and a reader that both left something out pass it;
+`crates/tinker-pdf-cos/tests/journal.rs` holds what a journal of every operation
+gives back to the saves that were made before it was written.
+`crates/tinker-pdf-cos/tests/journal_seeds.rs` writes its seeds and runs the same
+checks on stable over them whole, cut and changed.
 
 `cff_subset` and `type1_subset` are the strongest targets and still not
 exempt: each fuzzes a *writer*, and its round trip goes through **this

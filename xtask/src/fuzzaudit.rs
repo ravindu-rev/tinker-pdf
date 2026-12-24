@@ -259,6 +259,10 @@ const UNSIGNED: &[(&str, &str)] = &[
          they stand and the pixels over them",
     ),
     (
+        "journal",
+        "a journal's states, which in a file stand after the head that has its signature",
+    ),
+    (
         "jpx_codestream",
         "a structured generator: the body chooses a codestream's markers, packets and code-block data",
     ),

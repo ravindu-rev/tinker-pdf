@@ -924,8 +924,9 @@ pub use tinker_pdf_cos::{
     PictureFormat,
 };
 /// What is in the journal of an editor ([`DocumentEditor::journal`]): the operations done
-/// with it, each by its name and with the objects it touched.
-pub use tinker_pdf_cos::{Journal, JournalEntry};
+/// with it, each by its name and with the objects it touched; and why one is not written as
+/// a file ([`DocumentEditor::save_journal`]) or not read ([`Document::resume`]).
+pub use tinker_pdf_cos::{Journal, JournalEntry, JournalError};
 /// A place in a document's object graph, `/Root/Pages/Kids/0`, which
 /// [`DocumentEditor::object_at`], [`DocumentEditor::entry_at`],
 /// [`DocumentEditor::set_entry`] and [`DocumentEditor::remove_entry`] take as
@@ -4510,6 +4511,42 @@ impl Document {
     #[must_use]
     pub fn editor(&self) -> DocumentEditor {
         stand_ins::with_build_faces(DocumentEditor::new(self.inner.clone()))
+    }
+
+    /// The editor whose journal `journal` is, gone on with: one that
+    /// [`DocumentEditor::save_journal`] wrote beside the bytes this document was opened from.
+    ///
+    /// It stands where that editor stood, with every edit it had made, and undoes and does
+    /// again what that would have. What it edits is the file that one was opened over,
+    /// whichever update of it this document is. Like [`Document::editor`]'s, it draws the
+    /// text of an appearance in a face of this build's where it needs one.
+    ///
+    /// ```
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// use tinker_pdf::Document;
+    ///
+    /// # let mut builder = tinker_pdf::DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let file = builder.finish();
+    /// let document = Document::open(file.clone())?;
+    /// let mut editor = document.editor();
+    /// editor.keep_journal();
+    /// editor.rotate_page(0, 90);
+    /// // Both are kept, and the session is over.
+    /// let journal = editor.save_journal(&file)?;
+    ///
+    /// let mut editor = Document::open(file)?.resume(&journal)?;
+    /// assert_eq!(editor.undo().as_deref(), Some("rotate_page"));
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    /// Those of [`DocumentEditor::resume`]: [`JournalError::OtherBytes`] for a journal of any
+    /// other bytes, and one of the rest for one that is not read.
+    pub fn resume(&self, journal: &[u8]) -> Result<DocumentEditor, JournalError> {
+        let resumed = DocumentEditor::resume(self.inner.clone(), journal)?;
+        Ok(stand_ins::with_build_faces(resumed))
     }
 
     /// A map for copying this document's objects and pages into another's

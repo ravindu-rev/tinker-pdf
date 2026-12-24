@@ -34,6 +34,7 @@ icc_profile	611	257	512
 inflate	327	3	512
 jbig2	379	17	512
 jbig2_encode	337	9	512
+journal	2657	1025	512
 jpeg	557	209	512
 jpx	336	13	512
 jpx_codestream	453	65	512

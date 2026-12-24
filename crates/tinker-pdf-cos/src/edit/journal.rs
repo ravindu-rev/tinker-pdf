@@ -21,6 +21,7 @@
 //! ([`limits::MAX_JOURNAL_BYTES`]), and what is furthest from where the editor stands is
 //! let go for it.
 
+mod file;
 mod listing;
 
 use std::borrow::Cow;
@@ -32,6 +33,8 @@ use super::shared::Part;
 use super::{DocumentEditor, EditCheckpoint};
 use crate::limits;
 
+pub use file::JournalError;
+pub(super) use file::{Reader, Stored, Writer};
 pub use listing::{Journal, JournalEntry};
 
 /// What an editor that keeps a journal holds of its operations.

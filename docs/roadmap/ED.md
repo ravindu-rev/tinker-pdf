@@ -149,8 +149,8 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-29.3 | build | The journal saved beside the file with the identity of the bytes it belongs to, and reloaded only when they match. | `crates/tinker-pdf-cos/src/edit/journal.rs` (new), `crates/tinker-pdf-cos/tests/journal.rs` (new) | `a_journal_round_trips`: a saved journal reloads and undoes as before; against any other bytes it is refused by a typed error. | ED-29.2 |
 | ED-29.4 | test | A property test of random operation sequences: every sequence undone to its start saves byte-identically to the original. | `crates/tinker-pdf-cos/tests/journal.rs` (new) | `random_sequences_undo_to_the_original` runs a fixed number of proptest cases and finds no failure. | ED-29.3 |
+| ED-29.4b | test | The `journal` target's session: its committed seeds replayed and then mutated under `cargo fuzz` for twenty seconds, at its row of `fuzz/limits.tsv`. *Note:* The target, its seeds and its stable replay (`crates/tinker-pdf-cos/tests/journal_seeds.rs`) are in the tree and `cargo xtask fuzz` type-checks them; only the run needs a nightly toolchain and `cargo-fuzz`. | `fuzz/fuzz_targets/journal.rs` | A local run of `docs/verification.md`'s loop over `journal` with `-max_total_time=20` ends without a crash, a timeout or an allocation past its limits; recorded here. | — |
 
 ## ED-38 — Streaming write
 

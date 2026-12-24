@@ -88,7 +88,7 @@ pub use flatten::{FlattenPolicy, FlattenUsage, Flattened, KeptAnnotation, WhyKep
 pub use graft::GraftMap;
 #[doc(hidden)]
 pub use journal::Entered;
-pub use journal::{Journal, JournalEntry};
+pub use journal::{Journal, JournalEntry, JournalError};
 pub use layers::{LayerUsage, PageElement, PrintElement};
 pub use metadata::MetadataSync;
 pub use paths::{EntryHolder, ObjectPath, ObjectPathError, PathStep};

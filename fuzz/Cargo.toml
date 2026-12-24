@@ -169,6 +169,12 @@ test = false
 doc = false
 
 [[bin]]
+name = "journal"
+path = "fuzz_targets/journal.rs"
+test = false
+doc = false
+
+[[bin]]
 name = "render_page"
 path = "fuzz_targets/render_page.rs"
 test = false

@@ -35,7 +35,7 @@ pub(super) trait Part: Clone {
 }
 
 /// Bytes one shared value takes beside what is in it: its two counts.
-const COUNTS: usize = 2 * size_of::<usize>();
+pub(super) const COUNTS: usize = 2 * size_of::<usize>();
 
 /// How many bytes a value takes outside its own place.
 pub(super) trait Weigh {
@@ -173,6 +173,9 @@ impl<V> Default for Shared<V> {
 }
 
 impl<V> Shared<V> {
+    /// Bytes a node of such a map takes, with its counts.
+    pub(super) const NODE: usize = COUNTS + size_of::<Node<V>>();
+
     pub(super) fn len(&self) -> usize {
         self.len
     }
@@ -444,7 +447,7 @@ fn beyond<V: Part>(one: Side<'_, V>, two: Side<'_, V>, level: u32) -> usize {
         return 0;
     }
     let own = if one.height == level {
-        COUNTS + size_of::<Node<V>>()
+        Shared::<V>::NODE
     } else {
         0
     };
@@ -546,6 +549,10 @@ impl Overlay {
     pub(super) fn map(&self) -> &Shared<Arc<Written>> {
         &self.0
     }
+
+    pub(super) fn map_mut(&mut self) -> &mut Shared<Arc<Written>> {
+        &mut self.0
+    }
 }
 
 /// A set of numbers, as [`Shared`] is a map.
@@ -584,6 +591,10 @@ impl SharedSet {
     /// The map it is.
     pub(super) fn map(&self) -> &Shared<()> {
         &self.0
+    }
+
+    pub(super) fn map_mut(&mut self) -> &mut Shared<()> {
+        &mut self.0
     }
 }
 
@@ -705,7 +716,7 @@ mod tests {
     /// where what was asked for changes nothing.
     #[test]
     fn a_copy_shares_what_neither_has_written() {
-        let node = COUNTS + size_of::<Node<Arc<Vec<u32>>>>();
+        let node = Shared::<Arc<Vec<u32>>>::NODE;
         let mut map = Shared::default();
         for key in 0..5000 {
             map.insert(key, Arc::new(vec![key]));

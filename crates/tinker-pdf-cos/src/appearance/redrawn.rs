@@ -37,6 +37,14 @@ impl PartialEq for Asked {
 }
 
 impl Asked {
+    /// What gives `digest` as [`Asked::digest`].
+    pub(crate) fn of_digest(digest: Option<[u8; 32]>) -> Self {
+        Asked {
+            digest: digest.unwrap_or_default(),
+            whole: digest.is_some(),
+        }
+    }
+
     /// What two that are the same have in common; `None` for one that is not whole.
     pub(crate) fn digest(&self) -> Option<[u8; 32]> {
         self.whole.then_some(self.digest)

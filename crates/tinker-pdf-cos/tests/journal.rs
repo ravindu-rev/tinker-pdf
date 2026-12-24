@@ -24,13 +24,13 @@ use tinker_pdf_cos::form::flags;
 use tinker_pdf_cos::{
     limits, pages, parse_object_at, Action, ArticleThread, Bead, ChoiceOption, CosDocument, Date,
     DestKind, DeveloperExtension, Dict, DigestAlgorithm, DocumentEditor, EmbeddedFile, Encryption,
-    FlattenPolicy, FormXObject, Given, GraftMap, ImageData, JournalEntry, LabelStyle,
-    LayerMembership, LayerPolicy, LayerUsage, MarkInfo, Metadata, NewField, NewFieldKind,
-    NewLayerConfiguration, ObjRef, Object, OutlineEntry, PageArrangement, PageBoundary, PageForm,
-    PageLabelRange, PageLayout, PageMode, PageTransition, Rect, Resolve, Sanitise, ScriptPolicy,
-    SignRefused, Signer, SigningRequest, SigningTarget, StampPlacement, StreamData, Target,
-    TimestampRequest, Timestamper, TransitionStyle, Trapped, ValidationData, ViewerPreferences,
-    WarningSink, WriteMode, WriteOptions,
+    FlattenPolicy, FormXObject, Given, GraftMap, ImageData, Journal, JournalEntry, JournalError,
+    LabelStyle, LayerMembership, LayerPolicy, LayerUsage, MarkInfo, Metadata, NewField,
+    NewFieldKind, NewLayerConfiguration, ObjRef, Object, OutlineEntry, PageArrangement,
+    PageBoundary, PageForm, PageLabelRange, PageLayout, PageMode, PageTransition, Rect, Resolve,
+    Sanitise, ScriptPolicy, SignRefused, Signer, SigningRequest, SigningTarget, StampPlacement,
+    StreamData, Target, TimestampRequest, Timestamper, TransitionStyle, Trapped, ValidationData,
+    ViewerPreferences, WarningSink, WriteMode, WriteOptions,
 };
 
 // ---- the document ------------------------------------------------------------
@@ -1987,4 +1987,329 @@ fn a_journal_says_what_it_holds_and_what_it_let_go() {
     assert!(left.bytes <= all.bytes / 2);
     assert_eq!(left.done.len() as u64 + left.forgotten, 4);
     assert_eq!(left.done, all.done[all.done.len() - left.done.len()..]);
+}
+
+// ---- a journal's file --------------------------------------------------------------
+
+/// What `editor` is told by and lists of its journal, but for what a file has not: how many
+/// objects each map brought in, and what the journal takes in memory.
+fn kept(editor: &DocumentEditor) -> (State, Option<Journal>) {
+    let mut state = State::of(editor);
+    let (before, rest) = state.counts.split_once("grafted: ").expect("it is counted");
+    let rest = rest.trim_start_matches(|digit: char| digit.is_ascii_digit());
+    state.counts = format!("{before}{rest}");
+    let mut journal = editor.journal();
+    if let Some(journal) = &mut journal {
+        journal.bytes = 0;
+    }
+    (state, journal)
+}
+
+/// Holds `other` to be `editor` in what it is and in whatever it is undone to and done again
+/// to, and leaves both where they were.
+#[track_caller]
+fn go_on_alike(editor: &mut DocumentEditor, other: &mut DocumentEditor, when: &str) {
+    let alike = |editor: &DocumentEditor, other: &DocumentEditor, at: &str| {
+        let ((state, journal), (is, listed)) = (kept(editor), kept(other));
+        is.is(&state, &format!("{when}, {at}"));
+        assert_eq!(listed, journal, "{when}, {at}");
+    };
+    alike(editor, other, "as it stands");
+    let mut undone = 0;
+    while let Some(name) = editor.undo() {
+        assert_eq!(other.undo().as_ref(), Some(&name), "{when}");
+        alike(editor, other, "undone");
+        undone += 1;
+    }
+    assert_eq!(other.undo(), None, "{when}");
+    let mut redone = 0;
+    while let Some(name) = editor.redo() {
+        assert_eq!(other.redo().as_ref(), Some(&name), "{when}");
+        alike(editor, other, "done again");
+        redone += 1;
+    }
+    assert_eq!(other.redo(), None, "{when}");
+    for _ in undone..redone {
+        assert_eq!(editor.undo(), other.undo(), "{when}");
+    }
+}
+
+/// The journal of every operation reads back as the journal it was, beside the file that was
+/// opened and beside an update of it: the editor stands where the first one stood, saves
+/// what it saved, and undoes and does again what that would have. So does that of a session,
+/// part of which is undone. Beside any other bytes it is refused.
+#[test]
+fn a_journal_round_trips() {
+    let elsewhere = other();
+    for row in operations() {
+        let Row {
+            name,
+            of,
+            before,
+            run,
+        } = row;
+        let document = opened(of);
+        let mut editor = DocumentEditor::new(Arc::clone(&document));
+        let made = before(&mut editor).expect("the document has something for it");
+        editor.keep_journal();
+        assert!(run(&mut editor, &made), "{name} was not taken");
+
+        if name == "note_encrypted_source" {
+            // What came out of an encrypted document is not written beside one that is none.
+            let refused = editor.save_journal(document.bytes());
+            assert_eq!(refused, Err(JournalError::WouldDecrypt));
+            continue;
+        }
+        let file = editor.save_journal(document.bytes()).expect(name);
+        assert_eq!(editor.save_journal(document.bytes()).as_ref(), Ok(&file));
+        let mut resumed = DocumentEditor::resume(Arc::clone(&document), &file).expect(name);
+        assert_eq!(
+            resumed.save_journal(document.bytes()).as_ref(),
+            Ok(&file),
+            "{name}"
+        );
+        go_on_alike(&mut editor, &mut resumed, name);
+        let refused = DocumentEditor::resume(Arc::clone(&elsewhere), &file).err();
+        assert_eq!(refused, Some(JournalError::OtherBytes), "{name}");
+
+        // An update of the file is another file, and the one there was is in front of it.
+        let updated = editor.save(&update());
+        let file = editor.save_journal(&updated).expect(name);
+        let beside = Arc::new(CosDocument::open(updated).expect("it opens"));
+        let mut resumed = DocumentEditor::resume(beside, &file).expect(name);
+        go_on_alike(&mut editor, &mut resumed, name);
+        let refused = DocumentEditor::resume(document, &file).err();
+        assert_eq!(refused, Some(JournalError::OtherBytes), "{name}");
+    }
+
+    let mut rows: BTreeMap<&str, Row> = BTreeMap::new();
+    rows.extend(operations().into_iter().map(|row| (row.name, row)));
+    let document = opened(furnished);
+    let mut editor = DocumentEditor::new(Arc::clone(&document));
+    editor.keep_journal();
+    let steps = [
+        "add_annotation",
+        "update_annotation",
+        "graft_page",
+        "set_field_values",
+        "delete_page",
+        "flatten",
+        "sanitise",
+        "set_info",
+    ];
+    for step in steps {
+        assert!((rows[step].run)(&mut editor, &[]), "{step} was not taken");
+    }
+    for undone in [0, 3, steps.len() - 3] {
+        for _ in 0..undone {
+            assert!(editor.undo().is_some());
+        }
+        let file = editor.save_journal(document.bytes()).expect("a journal");
+        let mut resumed = DocumentEditor::resume(Arc::clone(&document), &file).expect("read");
+        go_on_alike(&mut editor, &mut resumed, "a session");
+    }
+}
+
+/// An editor that resumes goes on as the first would have: with the same operations it comes
+/// to the same documents, the numbers it hands out and the looks it draws included.
+#[test]
+fn an_editor_that_resumes_edits_as_the_first_would() {
+    let mut rows: BTreeMap<&str, Row> = BTreeMap::new();
+    rows.extend(operations().into_iter().map(|row| (row.name, row)));
+    let document = opened(furnished);
+    let mut editor = DocumentEditor::new(Arc::clone(&document));
+    editor.keep_journal();
+    for step in ["redraw_annotation", "add_annotation", "remove_annotation"] {
+        assert!((rows[step].run)(&mut editor, &[]), "{step} was not taken");
+    }
+    let file = editor.save_journal(document.bytes()).expect("a journal");
+    let mut resumed = DocumentEditor::resume(document, &file).expect("it is read");
+    for step in [
+        "update_annotation",
+        "add_annotations",
+        "flatten",
+        "insert_page",
+        "recalculate",
+    ] {
+        for editor in [&mut editor, &mut resumed] {
+            assert!((rows[step].run)(editor, &[]), "{step} was not taken");
+        }
+        kept(&resumed).0.is(&kept(&editor).0, step);
+    }
+    go_on_alike(&mut editor, &mut resumed, "gone on with");
+}
+
+/// A journal is not written of an editor that keeps none or is within an operation, nor
+/// beside bytes that do not begin with the file that was opened: another document, or a
+/// rewrite of this one, linearized or not.
+#[test]
+fn a_journal_is_written_beside_its_own_bytes_alone() {
+    let document = opened(furnished);
+    let file = document.bytes();
+    let mut editor = DocumentEditor::new(Arc::clone(&document));
+    assert_eq!(editor.save_journal(file), Err(JournalError::NotKept));
+    editor.keep_journal();
+    rotate(&mut editor, 0);
+    let within = editor.operation("not ended", |editor| editor.save_journal(file));
+    assert_eq!(within, Err(JournalError::Unfinished));
+    let linearized = WriteOptions {
+        linearize: true,
+        ..WriteOptions::default()
+    };
+    for bytes in [
+        editor.save(&WriteOptions::default()),
+        editor.save(&linearized),
+        other().bytes().to_vec(),
+        file[..file.len() - 1].to_vec(),
+        Vec::new(),
+    ] {
+        let refused = editor.save_journal(&bytes);
+        assert_eq!(refused, Err(JournalError::OtherBytes));
+    }
+    // One that holds what no reader would take back is not written.
+    let many = vec![Object::Null; limits::MAX_ARRAY_LEN + 1];
+    editor.put(SQUARE, Object::Array(many));
+    assert_eq!(editor.save_journal(file), Err(JournalError::TooLarge));
+}
+
+/// An editor over an earlier revision of a file keeps a journal of that, beside the revision
+/// or beside the whole file, and resumes as one that has left the rest out.
+#[test]
+fn a_journal_of_an_earlier_revision_is_of_that() {
+    let first = opened(furnished);
+    let mut editor = DocumentEditor::new(first);
+    let _ = editor.set_title("Later");
+    let whole = editor.save(&update());
+    let whole = Arc::new(CosDocument::open(whole).expect("it opens"));
+    let mut back = whole.roll_back(1).expect("the first revision");
+    back.keep_journal();
+    let left = back.save(&update());
+    let unedited = back.save_journal(whole.bytes()).expect("a journal");
+    let resumed = DocumentEditor::resume(Arc::clone(&whole), &unedited).expect("it is read");
+    assert_eq!(
+        resumed.save(&update()),
+        left,
+        "it still leaves out what came after"
+    );
+    rotate(&mut back, 0);
+    let file = back.save_journal(whole.bytes()).expect("a journal");
+    let mut resumed = DocumentEditor::resume(whole, &file).expect("it is read");
+    go_on_alike(&mut back, &mut resumed, "rolled back");
+}
+
+/// The journal of an encrypted document is encrypted under its key: nothing that was taken
+/// out of it is in the file, and nobody reads it who has not opened the document. One that
+/// would hold such things in the clear is not written.
+#[test]
+fn the_journal_of_an_encrypted_document_is_encrypted() {
+    let clear = DocumentEditor::new(opened(furnished));
+    let encryption = Encryption {
+        user_password: "open".to_owned(),
+        owner_password: String::new(),
+        permissions: -4,
+        entropy: [9; 48],
+    };
+    let sealed = clear.save(&WriteOptions {
+        encryption: Some(encryption),
+        ..WriteOptions::default()
+    });
+    let open = |password: Option<&str>| {
+        let document = CosDocument::open(sealed.clone()).expect("it opens");
+        if let Some(password) = password {
+            document.authenticate(password).expect("it is the password");
+        }
+        Arc::new(document)
+    };
+    let document = open(Some("open"));
+    let mut editor = DocumentEditor::new(Arc::clone(&document));
+    editor.keep_journal();
+    let secret = b"nobody is to read this";
+    for text in [&secret[..], b"and this is over it"] {
+        let dict = Dict::new();
+        let data = text.to_vec();
+        editor.put_stream(at(11), StreamData { dict, data });
+        editor.set_info(b"Said", &String::from_utf8_lossy(text));
+    }
+    let file = editor.save_journal(&sealed).expect("a journal");
+    let has = |file: &[u8], text: &[u8]| file.windows(text.len()).any(|at| at == text);
+    assert!(has(&editor.journal_states().expect("the states"), secret));
+    assert!(!has(&file, secret) && !has(&file, b"Said"));
+    let mut resumed = DocumentEditor::resume(document, &file).expect("it is read");
+    go_on_alike(&mut editor, &mut resumed, "encrypted");
+    let refused = DocumentEditor::resume(open(None), &file).err();
+    assert_eq!(refused, Some(JournalError::Locked));
+
+    // The journal of one that nobody has unlocked is of what it is locked.
+    let mut locked = DocumentEditor::new(open(None));
+    locked.keep_journal();
+    rotate(&mut locked, 0);
+    let file = locked.save_journal(&sealed).expect("a journal");
+    let mut resumed = DocumentEditor::resume(open(None), &file).expect("it is read");
+    go_on_alike(&mut locked, &mut resumed, "locked");
+    let refused = DocumentEditor::resume(open(Some("open")), &file).err();
+    assert_eq!(refused, Some(JournalError::Locked));
+
+    // What came out of an encrypted document is not written beside one that is not.
+    let document = opened(furnished);
+    let mut editor = DocumentEditor::new(Arc::clone(&document));
+    editor.keep_journal();
+    editor.note_encrypted_source();
+    let refused = editor.save_journal(document.bytes());
+    assert_eq!(refused, Err(JournalError::WouldDecrypt));
+    assert!(editor.undo().is_some());
+    let refused = editor.save_journal(document.bytes());
+    assert_eq!(
+        refused,
+        Err(JournalError::WouldDecrypt),
+        "it can be done again"
+    );
+}
+
+/// Whatever is not a journal's file as it was written is refused, and why is told: one cut
+/// short, one with any byte of it changed, one of another version, and what is none.
+#[test]
+fn whatever_is_not_a_journal_is_refused() {
+    let document = opened(twice);
+    let sealed = DocumentEditor::new(Arc::clone(&document)).save(&WriteOptions {
+        encryption: Some(Encryption {
+            user_password: String::new(),
+            owner_password: "own".to_owned(),
+            permissions: -4,
+            entropy: [9; 48],
+        }),
+        ..WriteOptions::default()
+    });
+    let encrypted = CosDocument::open(sealed).expect("it opens");
+    encrypted.authenticate("").expect("it has no password");
+    for document in [document, Arc::new(encrypted)] {
+        let mut editor = DocumentEditor::new(Arc::clone(&document));
+        editor.keep_journal();
+        rotate(&mut editor, 0);
+        let _ = editor.set_title("After");
+        let file = editor.save_journal(document.bytes()).expect("a journal");
+        let read = |file: &[u8]| DocumentEditor::resume(Arc::clone(&document), file).err();
+        assert_eq!(read(&file), None);
+        for end in 0..file.len() {
+            let expected = match end {
+                0..15 => JournalError::NotAJournal,
+                _ => JournalError::Damaged,
+            };
+            assert_eq!(read(&file[..end]), Some(expected), "to {end}");
+        }
+        for at in 0..file.len() {
+            let mut changed = file.clone();
+            changed[at] ^= 1;
+            let expected = match at {
+                0..15 => JournalError::NotAJournal,
+                15 => JournalError::Version(0),
+                16 => JournalError::Locked,
+                17..57 => JournalError::OtherBytes,
+                _ => JournalError::Damaged,
+            };
+            assert_eq!(read(&changed), Some(expected), "{at}");
+        }
+        let longer = [&file[..], &[0; 16]].concat();
+        assert_eq!(read(&longer), Some(JournalError::Damaged));
+        assert_eq!(read(document.bytes()), Some(JournalError::NotAJournal));
+    }
 }

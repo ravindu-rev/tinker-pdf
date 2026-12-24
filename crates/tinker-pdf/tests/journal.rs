@@ -30,8 +30,9 @@ use tinker_pdf::watermark::{Watermark, WatermarkSource};
 use tinker_pdf::write::ContentPolicy;
 use tinker_pdf::{
     annotate, bates, clean, outline_text, redact, trim, write, Annotation, DestKind, Document,
-    DocumentBuilder, DocumentEditor, FieldKind, FieldValue, Merge, MergeOptions, OutlineEntry,
-    PageBoundary, Rect, SaveOptions, StampPlacement, Stamps, Target, WriteMode, WriteOptions,
+    DocumentBuilder, DocumentEditor, FieldKind, FieldValue, JournalError, Merge, MergeOptions,
+    OutlineEntry, PageBoundary, Rect, SaveOptions, StampPlacement, Stamps, Target, WriteMode,
+    WriteOptions,
 };
 
 /// A pass over a document that changes something.
@@ -444,6 +445,48 @@ fn a_snapshot_leaves_the_editor_as_it_was() {
     written_support::authored("a snapshot", snapshot.bytes);
     assert_eq!(editor.undo().as_deref(), Some("write::save"));
     assert!(saves(&editor) == was, "which undoing it takes back");
+}
+
+/// The editor a document makes of a journal goes on as the one it is of would: it undoes and
+/// does again what that did, and draws text in the faces of this build, where it carries any,
+/// as every editor of a document does.
+#[test]
+fn a_document_goes_on_from_its_journal() {
+    let file = report("a report", 3, false).cos().bytes().to_vec();
+    let open = || Document::open(file.clone()).expect("it opens");
+    let mut first = open().editor();
+    first.keep_journal();
+    headed(&mut first);
+    marked(&mut first);
+    noted(&mut first);
+    assert_eq!(first.undo().as_deref(), Some("annotate::add"));
+    let journal = first.save_journal(&file).expect("it is of this file");
+
+    let mut again = open().resume(&journal).expect("it is of this file");
+    // What it takes in memory is another number: the one of the file shares nothing with the
+    // document it was opened over.
+    let entries = |editor: &DocumentEditor| editor.journal().map(|all| (all.done, all.undone));
+    assert_eq!(entries(&again), entries(&first));
+    assert!(saves(&again) == saves(&first));
+    let in_greek = || {
+        let rect = (20.0, 20.0, 180.0, 60.0);
+        Annotation::free_text(rect, "\u{3b1}\u{3b2}\u{3b3}", "/Helv 12 Tf 0 g")
+    };
+    for editor in [&mut first, &mut again] {
+        annotate::add(editor, 1, &in_greek()).expect("a text");
+    }
+    assert!(
+        saves(&again) == saves(&first),
+        "both draw it in the same face"
+    );
+    while let Some(undone) = first.undo() {
+        assert_eq!(again.undo(), Some(undone));
+        assert!(saves(&again) == saves(&first));
+    }
+    assert_eq!(again.undo(), None);
+
+    let other = report("another report", 2, false).resume(&journal);
+    assert!(matches!(other, Err(JournalError::OtherBytes)));
 }
 
 /// What is entered by the value that holds the editor: a merge and a pass, for as long as

@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use super::basis::{Bases, Basis};
+use super::journal::{JournalError, Reader, Stored, Writer};
 use super::layers::OwnLayer;
 use super::save::refs_in;
 use super::shared::{Overlay, Part, Shared, SharedSet, Weigh};
@@ -79,11 +80,91 @@ impl Spare {
         Some(number)
     }
 
+    /// Writes to a journal's file what these are, where they are not `was`: the numbers by
+    /// their turns, which say the rest.
+    fn write_after(&self, was: &Self, out: &mut Writer<'_>) -> Result<(), JournalError> {
+        out.changes(&was.numbers, &self.numbers)
+    }
+
+    /// Makes these what [`Spare::write_after`] was called on.
+    fn read_after(&mut self, from: &mut Reader<'_>) -> Result<(), JournalError> {
+        let mut changes: Vec<(u32, Option<u32>)> = Vec::new();
+        from.each_change(|_, turn, number| {
+            changes.push((turn, number));
+            Ok(())
+        })?;
+        // A number that has another turn now has none before it is given that.
+        for (turn, number) in &changes {
+            match self.numbers.remove(turn) {
+                Some(gone) => drop(self.turns.remove(&gone)),
+                None if number.is_none() => return Err(JournalError::Damaged),
+                None => {}
+            }
+        }
+        for (turn, number) in changes {
+            let Some(number) = number else {
+                continue;
+            };
+            self.numbers.insert(turn, number);
+            if self.turns.insert(number, turn).is_some() {
+                return Err(JournalError::Damaged);
+            }
+        }
+        Ok(())
+    }
+
     /// Takes `number` out, which something else is written under.
     fn withdraw(&mut self, number: u32) {
         if let Some(turn) = self.turns.remove(&number) {
             self.numbers.remove(&turn);
         }
+    }
+}
+
+impl Stored for BTreeMap<OwnLayer, ObjRef> {
+    fn write(&self, out: &mut Writer<'_>) -> Result<(), JournalError> {
+        for layer in OwnLayer::ALL {
+            self.get(&layer).copied().write(out)?;
+        }
+        Ok(())
+    }
+
+    fn read(from: &mut Reader<'_>) -> Result<Self, JournalError> {
+        let mut layers = BTreeMap::new();
+        for layer in OwnLayer::ALL {
+            layers.extend(Option::<ObjRef>::read(from)?.map(|group| (layer, group)));
+        }
+        Ok(layers)
+    }
+}
+
+impl Drawings {
+    /// Writes to a journal's file what these have that `was` has not.
+    pub(super) fn write_after(&self, was: &Self, out: &mut Writer<'_>) -> Result<(), JournalError> {
+        let Drawings {
+            of,
+            objects,
+            drawn,
+            spare,
+            layers,
+            bases,
+        } = self;
+        out.changes(&was.of, of)?;
+        out.changes(&was.objects, objects)?;
+        out.changes(was.drawn.map(), drawn.map())?;
+        spare.write_after(&was.spare, out)?;
+        out.change(&was.layers, layers)?;
+        bases.write_after(&was.bases, out)
+    }
+
+    /// Makes these what [`Drawings::write_after`] was called on.
+    pub(super) fn read_after(&mut self, from: &mut Reader<'_>) -> Result<(), JournalError> {
+        from.changes(&mut self.of)?;
+        from.changes(&mut self.objects)?;
+        from.changes(self.drawn.map_mut())?;
+        self.spare.read_after(from)?;
+        from.change(&mut self.layers)?;
+        self.bases.read_after(from)
     }
 }
 
@@ -213,16 +294,21 @@ impl Drawings {
     /// Lets go of `objects`, and of what is drawn that they refer to: it is reached
     /// through them.
     pub(super) fn let_go(&mut self, mut objects: Vec<u32>, overlay: &Overlay) {
+        // An annotation's are gone through once, however many of them go.
+        let mut gone: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
         while let Some(object) = objects.pop() {
             let Some(annotation) = self.of.remove(&object) else {
                 continue;
             };
             self.drawn.remove(&object);
-            if let Some(mut objects) = self.objects.remove(&annotation) {
-                Arc::make_mut(&mut objects).retain(|other| *other != object);
-                self.objects.insert(annotation, objects);
-            }
+            gone.entry(annotation).or_default().insert(object);
             objects.extend(named_by(overlay.get(&object)));
+        }
+        for (annotation, gone) in gone {
+            if let Some(mut held) = self.objects.remove(&annotation) {
+                Arc::make_mut(&mut held).retain(|object| !gone.contains(object));
+                self.objects.insert(annotation, held);
+            }
         }
     }
 }

@@ -2628,6 +2628,35 @@ the document it saves, and is an entry where they do. `write::snapshot` writes t
 bytes and takes back what its passes did, for saving in the middle of a session: an editor
 that goes on after one still has its fonts whole (`a_snapshot_leaves_the_editor_as_it_was`).
 
+**A journal beside its file.** `save_journal(file)` writes the journal as a file of its own,
+and `Document::resume(&journal)` makes an editor of it that stands where the first one
+stood, saves the bytes that one would, and undoes and does again what it would have
+(`a_journal_round_trips`, over every operation there is). The faces `set_stand_ins()` gave,
+which objects a `GraftMap` has brought in and what the journal may hold are the session's own
+and are not in it.
+
+*It belongs to bytes.* `file` is what the document was opened from, or an update of that
+which the editor saved, signed or not; the journal states its length and its SHA-256, and
+beside any other bytes it is refused as `JournalError::OtherBytes`. Every state is of changes
+to the file that was opened, and an update has all of that in front, so the editor that
+resumes edits that file again. A rewrite has nothing of what was there before it, so no
+journal is written beside one: the file that was opened is kept with its journal, which has
+the state the document is in as well as the ones before it.
+
+*It holds what was taken out*, by deleting, sanitising or redacting, so it goes only to who
+may have that. Of an encrypted document that was opened with its password the states are
+encrypted under a key derived from the document's own, and nobody reads or makes one without
+it (`the_journal_of_an_encrypted_document_is_encrypted`); one that would hold what came out
+of an encrypted document in the clear is refused as `JournalError::WouldDecrypt`. Any other
+is in the clear, as its document is.
+
+*It is somebody's file.* What is not as it was written is refused by its digest, and what an
+attacker wrote with a digest that agrees is read within the bounds an object of a document
+is, with `limits::MAX_JOURNAL_STRUCTURE` on what it all takes beside its own bytes, which a
+journal that is written is held to as well. What it says can then only be a state that some
+document is edited to: `fuzz/fuzz_targets/journal.rs` reads states of any bytes, and holds
+the editor to undoing, doing again and editing from each.
+
 **Copies.** `record_copy(copy, source)` records that an object the editor
 writes is a copy of one of the document's own, and `copies()` hands the
 records back by ascending number, in the editor's numbers, which every save
@@ -4274,8 +4303,8 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `set_trailer_entry()`, `set_info()`,
 `view()`,
 `transaction()`, `checkpoint()`, `restore()`, `keep_journal()`, `end_journal()`,
-`limit_journal()`, `undo()`, `redo()`, `operation()`, `journal()`, `page_refs()`,
-`page_count()`,
+`limit_journal()`, `undo()`, `redo()`, `operation()`, `journal()`, `save_journal()`,
+`resume()`, `page_refs()`, `page_count()`,
 `page_ref()`,
 `delete_page()`,
 `move_page()`, `rotate_page()`, `set_crop_box()`, `insert_page()`,
@@ -5375,8 +5404,11 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
   document that has something for each: what three kinds of save write before it and after
   it is what they write once it is undone and once it is done again, and once it is called
   anew. A session of many operations goes back through every state it was in and forward
-  again; a journal holds no more than it may, and what is let go for that; and the sources
-  are read for an operation without a row or an entry. `crates/tinker-pdf/tests/journal.rs`
+  again; a journal holds no more than it may, and what is let go for that; its file reads
+  back as the journal it was, beside its own bytes and no others, and one cut short or
+  changed anywhere is refused; and the sources are read for an operation without a row or an
+  entry. `crates/tinker-pdf-cos/tests/journal_seeds.rs` replays the seeds of the fuzz
+  target. `crates/tinker-pdf/tests/journal.rs`
   holds passes of the engine's to being one entry each, and all of them to beginning one.
   `edit/shared.rs` holds its maps to a plain map through runs of writes, and what a copy of
   one costs to the nodes and values it does not share.

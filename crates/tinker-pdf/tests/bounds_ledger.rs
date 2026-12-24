@@ -1022,6 +1022,7 @@ const FUZZ_GEN_DOCUMENT: &str = include_str!("../../../fuzz/src/document.rs");
 const FUZZ_GEN_EDITS: &str = include_str!("../../../fuzz/src/edits.rs");
 const FUZZ_GEN_GLYF: &str = include_str!("../../../fuzz/src/glyf.rs");
 const FUZZ_GEN_JBIG2_ENCODE: &str = include_str!("../../../fuzz/src/jbig2_encode.rs");
+const FUZZ_GEN_JOURNAL: &str = include_str!("../../../fuzz/src/journal.rs");
 const FUZZ_GEN_JPX: &str = include_str!("../../../fuzz/src/jpx.rs");
 const FUZZ_GEN_MARKUP: &str = include_str!("../../../fuzz/src/markup.rs");
 const FUZZ_GEN_OBJECTS: &str = include_str!("../../../fuzz/src/objects.rs");
@@ -5680,6 +5681,32 @@ fn fuzz_paths() -> Vec<FuzzPath> {
                 (FUZZ_GEN_EDITS, "const MAX_LISTS: usize = 4;"),
                 (FUZZ_GEN_EDITS, "const MAX_EDITS: usize = 6;"),
             ],
+        ),
+        written(
+            "journal",
+            vec![
+                buffer(
+                    Value(tinker_pdf_cos::limits::MAX_JOURNAL_STRUCTURE as u128),
+                    1,
+                    2,
+                    "what the states come to beside their own bytes, at the cap they are read \
+                     within, in the editor they make and in the one that reads them again",
+                ),
+                buffer(
+                    Input,
+                    1,
+                    8 + 4,
+                    "the states written again, the bytes in them held by both editors, and a \
+                     save of each kind for each of the states that are gone through",
+                ),
+                buffer(
+                    Value(1 << 12),
+                    PARSED,
+                    3,
+                    "the fixed document, under 4 KiB, opened once for each reader (estimate)",
+                ),
+            ],
+            vec![(FUZZ_GEN_JOURNAL, "const MAX_STEPS: usize = 8;")],
         ),
         written(
             "paragraph_edit",
