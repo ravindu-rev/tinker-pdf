@@ -3,6 +3,7 @@
 
 use super::boxes::{height, width, ALIKE, COMB_CELL};
 use super::ink::{middle, Line};
+use super::labels::CLOSE;
 use super::net::{Part, IN_LINE};
 use super::sweep::{last_holding, nearest, Rect, Way};
 use super::{Kind, Sheet, Spot};
@@ -17,25 +18,25 @@ const SHORTEST: (f64, f64) = (1.0, 1.5);
 pub(super) const ON_LINE: f64 = 20.0;
 
 /// How far after a line a text may be and say what it is for, in ems.
-const AFTER: f64 = 1.0;
+pub(super) const AFTER: f64 = 1.0;
 
 /// How far under a line its caption may be, in ems, and how much of what the page prints
 /// the line of a caption may be as long as.
-const CAPTION: f64 = 0.6;
+pub(super) const CAPTION: f64 = 0.6;
 const CAPTIONED: f64 = 0.75;
 
 /// How far over a line its question may be, in ems.
 pub(super) const OVER_LINE: f64 = 2.5;
 
 /// The least and the most between two lines that are written on together, in ems.
-const TOGETHER: (f64, f64) = (1.0, 3.0);
+pub(super) const TOGETHER: (f64, f64) = (1.0, 3.0);
 
 /// How much more room than under it there is over a line that a text and the next line
 /// follow, turn by turn.
 const TURNS: f64 = 1.5;
 
 /// How far past a line's ends a text over or under it may reach, in ems.
-const PAST: f64 = 1.0;
+pub(super) const PAST: f64 = 1.0;
 
 /// How far the foot of a text that stands on a line may be from it, in ems.
 const STANDS: f64 = 0.4;
@@ -139,6 +140,8 @@ impl Sheet {
                 out.push(Spot {
                     kind: Kind::Text,
                     rect: (line.from, line.hi, line.to, line.hi + room),
+                    drawn: candidate.rect(),
+                    line: true,
                     named: Vec::new(),
                     panel: false,
                 });
@@ -393,6 +396,8 @@ impl Sheet {
         Some(Spot {
             kind: Kind::Comb(u32::try_from(run.len()).ok()?),
             rect: (first.from - half, first.hi, last.to + half, first.hi + room),
+            drawn: (first.from, first.lo, last.to, first.hi),
+            line: true,
             named: Vec::new(),
             panel: false,
         })
@@ -417,6 +422,8 @@ impl Sheet {
             Some(Spot {
                 kind: Kind::Comb(tray.cells),
                 rect: (tray.from, foot, tray.to, top),
+                drawn: (tray.line.from, tray.line.lo, tray.line.to, top),
+                line: false,
                 named: Vec::new(),
                 panel: false,
             })
@@ -492,7 +499,7 @@ impl Sheet {
                 p.rect.0 >= line.from - PAST * em && p.rect.2 <= line.to + PAST * em
             })
         };
-        let together = self.together(candidates, rooms);
+        let together = self.together(candidates, rooms, &before);
         let turns = self.turns(candidates, rooms, &over, &under);
 
         let mut order: Vec<usize> = (0..candidates.len()).collect();
@@ -571,21 +578,50 @@ impl Sheet {
     }
 
     /// Which of `candidates` have another over or under them that begins and ends where they
-    /// do, a line of writing away, with nothing between the two.
-    fn together(&self, candidates: &[Candidate], rooms: &[Option<f64>]) -> Vec<bool> {
+    /// do, a line of writing away, with nothing between the two. One with a text close `before`
+    /// it begins where that does as well: the next line of an answer may begin under it.
+    fn together(
+        &self,
+        candidates: &[Candidate],
+        rooms: &[Option<f64>],
+        before: &[Option<(Next, f64)>],
+    ) -> Vec<bool> {
+        let phrases = &self.text.phrases;
+        let mut lead: Vec<Option<usize>> = vec![None; candidates.len()];
+        let mut follow: Vec<Option<usize>> = vec![None; phrases.len()];
+        for (at, candidate) in candidates.iter().enumerate() {
+            let close = match before.get(at).copied().flatten() {
+                Some((Next::Phrase(text), gap)) if gap <= CLOSE * self.em => Some(text),
+                _ => None,
+            };
+            let text = candidate.on.or(close);
+            if let (Some(lead), Some(text)) = (lead.get_mut(at), text) {
+                *lead = Some(text);
+                if let Some(follow) = follow.get_mut(text) {
+                    *follow = Some(at);
+                }
+            }
+        }
         let rects: Vec<Rect> = candidates.iter().map(Candidate::rect).collect();
         let around = self.around(candidates);
         let over = around.nearest(Way::Over, &rects, 0.0);
         let mut out = vec![false; candidates.len()];
         for (at, over) in over.into_iter().enumerate() {
-            let Some((Next::Line(other), gap)) = over else {
-                continue;
+            let other = match over {
+                Some((Next::Line(other), _)) => Some(other),
+                Some((Next::Phrase(text), _)) => follow.get(text).copied().flatten(),
+                _ => None,
             };
+            let Some(other) = other else { continue };
             let (Some(a), Some(b)) = (candidates.get(at), candidates.get(other)) else {
                 continue;
             };
             let near = IN_LINE * self.pt;
-            let same = (a.line.from - b.line.from).abs() <= near
+            let text = lead.get(other).copied().flatten();
+            let text = text.and_then(|text| phrases.get(text));
+            let begins = |from: f64| (a.line.from - from).abs() <= near;
+            let gap = b.line.lo - a.line.hi;
+            let same = (begins(b.line.from) || text.is_some_and(|text| begins(text.rect.0)))
                 && (a.line.to - b.line.to).abs() <= near
                 && TOGETHER.0 * self.em <= gap
                 && gap <= TOGETHER.1 * self.em;

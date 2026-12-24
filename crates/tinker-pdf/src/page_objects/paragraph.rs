@@ -616,6 +616,11 @@ const JOINT_CONTEXT: usize = 16;
 /// the space the break between two lines stood for.
 pub(super) type Origin = Option<(usize, usize)>;
 
+/// The text `lines` are read as together, a soft hyphen in it where a break put one.
+pub(crate) fn together(lines: &[String]) -> String {
+    joined(lines).0
+}
+
 /// The text `lines` are read as together, and which of their characters each of its
 /// own is.
 pub(super) fn joined(lines: &[String]) -> (String, Vec<Origin>) {
@@ -670,7 +675,7 @@ fn hangul(c: char) -> bool {
 
 /// Whether `c` is of a script that has no spaces between words and breaks beside
 /// any letter.
-pub(super) fn ideographic(c: char) -> bool {
+pub(crate) fn ideographic(c: char) -> bool {
     is_east_asian(c) && !is_extended_pictographic(c) && !hangul(c)
 }
 

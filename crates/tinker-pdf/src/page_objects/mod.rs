@@ -73,6 +73,7 @@ pub use edits::{edit_paragraphs, ParagraphEdit, WhichParagraph};
 pub use faces::FaceWarning;
 pub use insert::ObjectCopy;
 pub(crate) use leaves::{Leaf, Leaves};
+pub(crate) use paragraph::{ideographic, together};
 pub use paragraph::{Paragraph, ParagraphElement, ParagraphLine, ParagraphRun};
 pub use placeholders::{
     replace_placeholders, Placeholder, PlaceholderAlign, PlaceholderPlace, Replaced,

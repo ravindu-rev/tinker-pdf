@@ -9,6 +9,7 @@ use super::frame::{printed, Frame};
 use super::ink::{middle, Line};
 use super::net::{Bound, Cell};
 use super::sweep::{nearest, Rect, Way};
+use crate::page_objects::ideographic;
 use crate::reading_order::{runs_across, InferredOrder};
 
 /// How many dots in a row are a line to write on rather than the end of a sentence left
@@ -20,6 +21,9 @@ const LOW_LINE_GAP: f64 = 0.15;
 
 /// The widest white between two dots of a leader, in ems of their size.
 const LEADER_GAP: f64 = 1.0;
+
+/// The widest white within a phrase, in ems: an ideographic space, whose ends may be rounded.
+const WITHIN: f64 = 1.01;
 
 /// The size of the text of a page that has none, in points.
 const NO_TEXT: f64 = 10.0;
@@ -238,6 +242,8 @@ pub(super) struct Phrase {
     pub size: f64,
     /// What it says, in the order it is read, with one space between two words.
     pub text: String,
+    /// How wide its first word is, or its first character where its script has no spaces.
+    pub first: f64,
     /// The cell its characters are in.
     pub cell: Option<usize>,
 }
@@ -357,7 +363,7 @@ impl Phrases {
                 let mut cuts = g.draws || (here != cell && !open.is_empty());
                 if end.is_finite() && g.rect.0 - end > INSERTED_SPACE_GAP * g.size {
                     let (between, wall) = parted.next().unwrap_or((None, false));
-                    let wide = g.rect.0 - end > glyphs.em.max(g.size);
+                    let wide = g.rect.0 - end > WITHIN * glyphs.em.max(g.size);
                     cuts |= wide || wall || between != here;
                 }
                 if cuts {
@@ -390,6 +396,18 @@ fn phrase(
             .filter_map(|(at, _)| glyph(*at))
             .map(|g| g.rect),
     )?;
+    let mut first: Option<f64> = None;
+    for (at, n) in &glyphs {
+        let Some(g) = glyph(*at) else { continue };
+        if first.is_some_and(|end| g.rect.0 - end > INSERTED_SPACE_GAP * g.size) {
+            break;
+        }
+        first = Some(first.map_or(g.rect.2, |end| end.max(g.rect.2)));
+        let c = row.source.chars.get(*n);
+        if c.is_some_and(|c| c.text.chars().next().is_some_and(ideographic)) {
+            break;
+        }
+    }
     crate::sort::by_key(&mut glyphs, |(_, n)| *n);
     let mut text = String::new();
     let mut size = 0.0f64;
@@ -417,6 +435,7 @@ fn phrase(
         rect,
         size,
         text,
+        first: first.map_or(0.0, |end| end - rect.0),
         cell,
     })
 }

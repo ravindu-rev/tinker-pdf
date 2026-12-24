@@ -1,6 +1,6 @@
 //! The four sheets: what is on each, and which of it is to be filled in.
 
-use super::{Kind, Op, Rect, Script, Sheet, BALLOT, HEIGHT, LIGHT, TINT, WIDTH};
+use super::{Construction, Kind, Op, Rect, Script, Sheet, BALLOT, HEIGHT, LIGHT, TINT, WIDTH};
 
 const LEFT: f64 = 36.0;
 const RIGHT: f64 = WIDTH - 36.0;
@@ -31,6 +31,25 @@ impl Sheet {
             self.place(Kind::Text, (from, foot, to, y), Some(&label));
             y = foot - self.vary(7.0, 14.0);
         }
+
+        // A text over two lines before a box, the second in line with the first at its
+        // beginning or at its end.
+        let (high, second) = (2.6 * em + self.vary(4.0, 10.0), self.next_field());
+        let first = self.begun(100.0);
+        let foot = y - high;
+        let line = foot + high / 2.0;
+        let end = self.print(LEFT, line + 0.075 * em, &first);
+        let x = if self.vary(0.0, 1.0) < 0.5 {
+            LEFT
+        } else {
+            end - self.wide(&second, em)
+        };
+        self.print(x, line - 1.075 * em, &second);
+        let from = end + self.vary(0.5, 3.0) * em;
+        let rect = (from, foot, from + 190.0, y);
+        let label = self.together(&first, &second);
+        self.place(Kind::Text, rect, Some(&label));
+        y = foot - self.vary(8.0, 12.0);
 
         // Two on one line, a unit after the second.
         let (high, a, b) = (self.vary(15.0, 20.0), self.next_field(), self.next_field());
@@ -172,6 +191,12 @@ impl Sheet {
                     let from = end + self.vary(0.2, 1.2) * em;
                     let to = from + self.vary(120.0, 260.0);
                     self.writing(from, to, line, Some(&label));
+                    if row == 1 {
+                        // Its answer goes on over a line that begins under it.
+                        let step = self.vary(1.7, 2.3) * em;
+                        y -= step;
+                        self.writing(LEFT, to, line - step, Some(&label));
+                    }
                 }
                 2 => {
                     let from = end + 0.5 * em;
@@ -290,7 +315,7 @@ impl Sheet {
                 left -= 1.15 * em;
                 self.print(LEFT + side + 0.6 * em, left, &second);
                 left += 1.15 * em;
-                format!("{long} {second}")
+                self.together(&long, &second)
             } else {
                 self.print(LEFT + side + 0.6 * em, left, &first);
                 first
@@ -434,6 +459,8 @@ impl Sheet {
         // Statements to agree with or not: a square under each heading.
         let side = row.min(20.0);
         let (yes, no) = (self.next_option(), self.next_option());
+        // Or one in the middle of each box, where a light ground can show it.
+        let within = self.vary(0.0, 1.0) < 0.5 && self.construction != Construction::Ground;
         let wide = self.holding(&yes, side).max(self.holding(&no, side));
         let rows = self.cells(right, y, &[130.0, wide, wide], &[row; 4]);
         for (n, cells) in rows.into_iter().enumerate() {
@@ -449,7 +476,15 @@ impl Sheet {
                 let (w, h) = (cell.2 - cell.0, cell.3 - cell.1);
                 let square = w.max(h) <= 24.0 && (w - h).abs() <= 0.25 * w.max(h);
                 let kind = if square { Kind::Check } else { Kind::Text };
-                self.place(kind, cell, Some(&format!("{statement} {head}")));
+                let label = format!("{statement} {head}");
+                if within {
+                    let side = 0.75 * em;
+                    let (x, foot) = ((cell.0 + cell.2 - side) / 2.0, (cell.1 + cell.3 - em) / 2.0);
+                    self.ops.push(Op::Box(cell));
+                    self.square(x, foot, side, &label);
+                } else {
+                    self.place(kind, cell, Some(&label));
+                }
             }
         }
         y = foot - self.vary(14.0, 18.0);
@@ -763,6 +798,22 @@ impl Sheet {
     fn prose_of(&mut self, x: f64, y: f64, n: usize, most: usize) {
         let text: String = self.words.prose[n % 6].chars().take(most).collect();
         self.print(x, y, text.trim());
+    }
+
+    /// The first line of a text that goes on: a field's, and as much prose after it as `wide`
+    /// has room for.
+    fn begun(&mut self, wide: f64) -> String {
+        let first = self.next_field();
+        format!("{first} {}", self.cut(3, wide))
+    }
+
+    /// What two lines of one text say together: a script that has no spaces has none where a
+    /// line ends.
+    fn together(&self, first: &str, second: &str) -> String {
+        match self.script {
+            Script::DownThePage => format!("{first}{second}"),
+            _ => format!("{first} {second}"),
+        }
     }
 
     /// As much of a line of prose as `wide` has room for, no word of it cut.

@@ -138,7 +138,7 @@ page around it are drawn over or stamped with, not what is in it.
 
 | What an empty box is | When |
 | --- | --- |
-| the cell of a **comb** | it is 6 to 28 points wide, at least 8 high and no wider than 1.6 times its height, and beside it in its row, no further off than half its width, is one of the same size to within a tenth |
+| the cell of a **comb** | it is 6 to 28 points wide, at least 8 high and no wider than 1.6 times its height, and beside it in its row, no further off than half its width, is one of the same size, both to within a tenth |
 | a **comb** by itself | ticks from its foot or its head part it into equal cells of that size |
 | a **square to tick** | its sides are 5 to 24 points and within a quarter of each other |
 | a **place for text** | it is at least 8 points high and 12 wide, and not a frame round the page, both wider and higher than three quarters of it |
@@ -172,6 +172,10 @@ grid that has text is a place to write only where
 A form may also set each text over the box it is about, row by row. A column whose
 texts and empty boxes take turns from the top, a text first, in rows that are all text
 or all empty, has no values: each of its texts heads the box under it.
+
+A box may stand in another: a square to tick in the middle of a table's cell. The outer
+one, where there is nothing else in it, counts as empty in its grid, and the texts that
+would name it name the one inside.
 
 So the empty right-hand column of a page of questions is found, and the rows under
 a heading, and the one empty column of an order form; a missing price is not, nor
@@ -212,7 +216,9 @@ on, by one of these:
   ems over it;
 - **another such line** over or under it: lines that begin and end together, one
   to three ems apart with nothing between them, are written on together, and one
-  line of a run of them is enough to say what they are for;
+  line of a run of them is enough to say what they are for. A line with a text close
+  before it begins where the text does as well, since the next line of its answer may
+  begin under what is asked;
 - **a text and another line under it**, turn by turn: two lines that begin together
   with one text between them, which leaves half as much room again over the lower
   line as there is over the text, since a caption stands close under its line and a
@@ -248,57 +254,82 @@ twice finds nothing the second time.
 
 The page's lines are taken in the inferred reading order
 ([reading-order](reading-order.md)), which cuts a line that runs across a gap
-between columns, and is computed in the frame above, so that a turned page has one
-too. Each line is cut into **phrases** where white wider than an em, a box or a
-line to write on stands in it. A phrase with no letter and no digit names nothing.
+between columns, and is computed in the frame above, so that a turned page has
+one too. Each line is cut into **phrases** where white wider than an em, a box
+or a line to write on stands in it. A phrase with no letter and no digit names
+nothing and is looked past: the sign in a box, the stroke between a day and a
+month.
 
 A place is named by the first of these that there is:
 
-1. the caption in its box;
-2. in a grid, the text before it in its row and the one that heads its column,
-   both where there are both;
-3. the phrase before it on its line, no more than two ems away;
-4. the phrase over it, or the caption under a line to write on;
-5. the phrase before it on its line, no more than twenty ems away;
-6. what names the place before it or over it, for one with nothing between them:
-   the next line of an answer, the month after the day.
+1. the caption in its box; or in a grid, the text before it in its row and the
+   one that heads its column, both where there are both. The text before it is
+   the nearest that has a letter, where one has: what is wanted of *Apples* at
+   *12.50* is a number of apples;
+2. the text before it on its line, no more than two ems away;
+3. the phrase over it, or the caption under a line to write on;
+4. the text before it on its line, no more than twenty ems away;
+5. what names the place before it, no more than three ems away: the month after
+   the day;
+6. the text after it that begins within an em of its end: the unit of an amount;
+7. what names the place that is over it and begins with it, a line of writing
+   away, or the one before it on its line, no more than twenty ems away: the
+   next line of an answer.
 
-Nothing may stand between a phrase and what it names, and of two that are as near
-the one that is read later before the place names it. The phrase over a place
-begins where it does or stands within its width, and is no more than 1.2 ems over
-a box, or two and a half over a line.
+Nothing may stand between a text and what it names, and of two that are as near
+the one that is read later before the place names it. A box with a line of text
+in it and nothing else stands for its text. The phrase over a place begins where
+it does, within an em, or stands within its width or in the middle of it, and is
+no more than 1.2 ems over a box, or two and a half over a line. Of several over
+one place it is the one that begins with it, and there is none where no one
+does. A phrase that names a place on its own line is over another only where the
+two begin together, and is a caption of none.
 
-A text between two lines may be the caption of the upper one or the question over
-the lower one, and which is nearer does not say: a line leaves more room over it
-than under it. So lines and texts that take turns down the page are read as one
-run. Its texts are captions where the last line has one under it and the first has
-none over it at the distance the others stand; otherwise each is over its line.
+A text between two lines may be the caption of the upper one or the question
+over the lower one, and which is nearer does not say: a line leaves more room
+over it than under it. So lines and texts that take turns down the page are read
+as one run. Its texts are what is asked for, each over its line, where the first
+of them ends in a colon or a question mark. Otherwise they are captions where
+each stands as close under its line as the caption of a line by itself does, or
+where the last line has one under it and the first has none over it at the
+distance the others stand; and each is over its line where they are not.
 
-**A square to tick** is named by the phrase after it. Where a line of squares
-begins with a phrase and ends with a square, each is named by the phrase before
-it, or, where several follow one phrase, by the heads over them: the phrases of
-one line above, one over each. A phrase that leads into a line of named squares
-asks the question they answer, and stands before each of their names: *Married?*
-and *Yes*.
+**The squares to tick** of a row are named together: a row is squares and
+phrases on one line, with nothing between any of them and the next. One that
+begins with a square has the text of each after it, no more than three ems away.
+So has one that begins with a phrase and ends with one: the first phrase asks
+the question that the others answer, and stands before each of them, *Married?*
+and *Yes*. In a row that begins with a phrase and ends with a square, each is
+named by the phrase before it, or, where several follow one phrase, by that and
+by the **head** over each: the phrase over it, or over the square that is over
+it in its column. A square with no phrase in its row is named by its head alone,
+and one without a head by a text over it or before it, as any other place is.
 
-A label that was broken over several lines is read whole: a line of the block that
-the reading order has it in joins the one above it when they begin together, no
-other place is named by it, and its first word would not have fitted on that line.
-A label is given as it is printed, without the colon at its end. A place that
-nothing names is reported without one.
+A label that was broken over several lines is read whole. The line over a
+phrase, or under it, is of one text with it where it is in the same box, in the
+same size, no more than 0.4 of an em of white away and in line with it at either
+end or in the middle; where it names nothing by itself; and where the upper of
+the two did not end there: with a colon, with its sentence, or with room left
+for the first word of the lower. The break stands for a space in a script that
+sets one between words, and a hyphen that it put in a word is left out. A label
+is given as it is printed, without the colon at its end, and cut at a word where
+it is longer than 256 characters. A place that nothing names is reported without
+one.
 
 Places are listed in rows down the page, each row in the direction the page is
 read: the order in which `/Tabs` `/R` has a reader visit them (12.5.1).
 
 ### Names
 
-A field's name is its label in lower case, each run of what is no letter, digit or
-combining mark written as one `_`, none at either end, cut at the last of them
-within 40 characters. So it holds no full stop, which would make a group of it
+A field's name is its label in lower case, each run of what is no letter, digit
+or combining mark written as one `_`, none at either end, cut at the last of
+them within 40 characters. A character that is not seen, a joiner or a soft
+hyphen, is left out. So it holds no full stop, which would make a group of it
 (ISO 32000-1 12.7.3.2), nothing that a script, a spreadsheet or a web form reads
 as its own, and the letters of whatever script the form is in. A place without a
-label is `text` or `check`. A name that is taken, on the page or in the document,
-is followed by `_2`, `_3` and so on.
+label is `text` or `check`. A name that is taken, by another place of the page
+or by a field or a group of fields at the root of the document's form, is
+followed by `_2`, `_3` and so on.
 
 ### Fields
 

@@ -744,6 +744,14 @@ with underscores, dots and characters. Each place is given in default user space
 way it is written in, on a page that is turned, whose crop box begins anywhere, or whose
 text runs from the right or down the page. They are listed in rows down the page.
 
+Each place has the text that says what it is for, by where that stands and in the order the
+page is read: before it, over it, in its box, under a line, after a square to tick, or in a
+grid the texts of its row and of its column together, *Apples Quantity*. It is read whole
+where it goes on over several lines, and a square's has the question that it answers in it,
+*Married? Yes*. From it the place has a name for a field, its letters and digits in whatever
+script they are in, `first_name`, that no other place of the page has and no field of the
+document.
+
 What looks like such a place and is none is told apart by what the page has beside it: the
 cell of a table by the values of its column, a separator and an underlined word by what
 stands on the line and round it, and a frame, a panel, a chart's bars and its keys, a
@@ -831,11 +839,12 @@ for copy in fill_each(&template, &table) {
 
 The places of a flat form are found by `Page::detected_fields()`, which answers with
 `form_detect::DetectedFields`: each `DetectedField` has its `DetectedKind` (`Text`, `Comb` or
-`CheckBox`), its rectangle and its turn, and a `DetectionWarning` says what was not read.
+`CheckBox`), its rectangle, its turn, its label where the page has one, and a name. A
+`DetectionWarning` says what was not read.
 
 ```rust
 for field in page.detected_fields().fields {
-    println!("{:?} at {:?}", field.kind, field.rect);
+    println!("{}: {:?} at {:?}", field.name, field.kind, field.rect);
 }
 ```
 
@@ -1082,7 +1091,9 @@ each drawn in every way a box can be drawn, turned every way a page can be, and 
 that runs from the left, from the right and down the page, with crop boxes and `/UserUnit`s
 of several sorts. The places it finds are held to the floor of
 [the design](../design/form-detection.md), over all the forms, over each group of them, over
-each kind of place, on each form by itself and for each sort of thing that is no place. The
+each kind of place, on each form by itself and for each sort of thing that is no place; and
+so are their labels, each to the text that the generator put there for its place. Each name
+is the one its label makes, once on a page, and never one that the document's form has. The
 units beside the code hold what lines close in, what lies over a point and what stands next
 to a box to a search of every rectangle there is.
 

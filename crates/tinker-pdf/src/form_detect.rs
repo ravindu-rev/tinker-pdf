@@ -19,8 +19,9 @@
 //! seen on its four sides (`grounds`); what is in a box, and in those beside it, tells one
 //! that is to be filled in from a cell of a table (`boxes`). The lines that are left are
 //! written on where the page says so beside them (`lines`). Some forms draw the same lines
-//! and squares with characters, which are read as what they draw (`text`), and a text
-//! beside a place says what it is for (`labels`).
+//! and squares with characters, which are read as what they draw (`text`). The text beside
+//! a place, over it or in it says what it is for (`labels`), and makes a name for a field
+//! there (`names`).
 //!
 //! No two things are compared but those an index finds near each other (`sweep`), and
 //! no arithmetic is done that a target may round otherwise, so a page gives the same
@@ -32,6 +33,7 @@ mod grounds;
 mod ink;
 mod labels;
 mod lines;
+mod names;
 mod net;
 mod sweep;
 mod text;
@@ -45,6 +47,7 @@ use crate::{annots, Page, VectorOptions};
 use boxes::Holds;
 use frame::Frame;
 use ink::{middle, Ink};
+use names::Names;
 use net::{Cell, Part, Tray};
 use sweep::{last_holding, Rect};
 use text::{Glyphs, Phrases};
@@ -88,6 +91,14 @@ pub struct DetectedField {
     /// The way it is written in: how far its lines are turned from the page's `x` axis,
     /// counter-clockwise, in degrees. 0, 90, 180 or 270.
     pub rotation: u16,
+    /// The text of the page that says what it is for, read whole where it goes on over
+    /// several lines and without the colon at its end: *First name*, or *Married? Yes* of a
+    /// square that answers a question. `None` where nothing says it.
+    pub label: Option<String>,
+    /// A name for a field made of it, from its label: the letters and digits of that in lower
+    /// case, each run of anything else between them one `_`. `text` or `check` without a
+    /// label. No field of the document has it, and no other place of the page.
+    pub name: String,
 }
 
 /// Why a page, or part of one, was not read for fields (ruling 10).
@@ -116,8 +127,8 @@ pub struct DetectedFields {
 
 impl Page {
     /// The places the page leaves to be filled in by hand, inferred from what it draws:
-    /// boxes, lines to write on, combs and squares to tick (see the module documentation of
-    /// [`form_detect`](crate::form_detect)).
+    /// boxes, lines to write on, combs and squares to tick, each with the text that says what
+    /// it is for (see the module documentation of [`form_detect`](crate::form_detect)).
     ///
     /// A place that a widget annotation of the page already stands on is not among them,
     /// nor is one with anything in it.
@@ -137,11 +148,25 @@ impl Page {
         let taken = annots::widget_rects(&self.doc, &self.inner);
         let taken = taken.iter().map(|r| (r.x0, r.y0, r.x1, r.y1));
         let taken: Vec<Rect> = taken.map(|rect| sheet.frame.rect(rect)).collect();
-        for spot in sheet.spots(&taken) {
+        let spots = sheet.spots(&taken);
+        if spots.is_empty() {
+            return out;
+        }
+        // The names in use at the root of the form, where those of the places go.
+        let fields = tinker_pdf_cos::fields(&self.doc).into_iter();
+        let roots = fields.filter_map(|field| Some(field.name.split('.').next()?.to_owned()));
+        let mut names = Names::beside(crate::sort::set(roots));
+        for (spot, label) in spots {
+            let without = match spot.kind {
+                Kind::Square => "check",
+                Kind::Text | Kind::Comb(_) => "text",
+            };
             out.fields.push(DetectedField {
                 kind: sheet.kind(&spot),
                 rect: sheet.frame.rect_back(spot.rect),
                 rotation: u16::from(sheet.frame.quarters) * 90,
+                name: names.give(label.as_deref(), without),
+                label,
             });
         }
         out
@@ -160,7 +185,12 @@ enum Kind {
 #[derive(Clone, Debug)]
 struct Spot {
     kind: Kind,
+    /// Where it is written in.
     rect: Rect,
+    /// What the page draws for it: the box it is in, or its line.
+    drawn: Rect,
+    /// Whether that is a line, with the place over it.
+    line: bool,
     /// The cells whose texts name it, where a grid or its own box says so.
     named: Vec<usize>,
     /// Whether only a text that names it tells it from a panel: nothing but its colour
@@ -260,17 +290,34 @@ impl Sheet {
         net::smallest_around(&self.cells, points)
     }
 
-    /// The places of the page that none of `taken` stands on, in the order they are
-    /// filled in.
-    fn spots(&self, taken: &[Rect]) -> Vec<Spot> {
+    /// The places of the page that none of `taken` stands on, each with its label, in the
+    /// order they are filled in.
+    fn spots(&self, taken: &[Rect]) -> Vec<(Spot, Option<String>)> {
         let mut out = self.box_spots();
-        let named = self.named(&out);
-        let mut named = named.into_iter();
-        out.retain(|spot| named.next().unwrap_or(false) || !spot.panel);
+        if out.iter().any(|spot| spot.panel) {
+            let mut labels = self.labels(&out).into_iter();
+            out.retain(|spot| labels.next().flatten().is_some() || !spot.panel);
+        }
         // A line in a box that is a place itself, or on the edge of one, is no other.
         let boxes: Vec<Rect> = out.iter().map(|spot| spot.rect).collect();
-        out.extend(apart(self.line_spots(), &boxes));
-        in_rows(apart(out, taken))
+        let lines = self.line_spots();
+        let free = apart(&lines, &boxes).into_iter();
+        out.extend(
+            lines
+                .into_iter()
+                .zip(free)
+                .filter(|(_, free)| *free)
+                .map(|(line, _)| line),
+        );
+        // A place with a field names the next line of its answer all the same.
+        let labels = self.labels(&out);
+        let free = apart(&out, taken).into_iter();
+        let out = out.into_iter().zip(labels).zip(free);
+        in_rows(
+            out.filter(|(_, free)| *free)
+                .map(|(spot, _)| spot)
+                .collect(),
+        )
     }
 
     fn kind(&self, spot: &Spot) -> DetectedKind {
@@ -284,9 +331,9 @@ impl Sheet {
     }
 }
 
-/// Those of `spots` that have their middle in none of `others`, and hold the middle of
+/// Whether each of `spots` has its middle in none of `others`, and holds the middle of
 /// none.
-fn apart(spots: Vec<Spot>, others: &[Rect]) -> Vec<Spot> {
+fn apart(spots: &[Spot], others: &[Rect]) -> Vec<bool> {
     let rects: Vec<Rect> = spots.iter().map(|spot| spot.rect).collect();
     let holding = |rects: &[Rect], points: &[Rect]| {
         let points = points.iter().map(|rect| {
@@ -322,21 +369,22 @@ fn apart(spots: Vec<Spot>, others: &[Rect]) -> Vec<Spot> {
         }
         left = next;
     }
-    let kept = spots.into_iter().zip(free).filter(|(_, free)| *free);
-    kept.map(|(spot, _)| spot).collect()
+    free
 }
 
-/// `spots` in rows down the page, each row along it.
-fn in_rows(mut spots: Vec<Spot>) -> Vec<Spot> {
-    crate::sort::by(&mut spots, |a, b| {
+/// `spots`, with what belongs to each, in rows down the page, each row along it.
+fn in_rows<T: Clone>(mut spots: Vec<(Spot, T)>) -> Vec<(Spot, T)> {
+    crate::sort::by(&mut spots, |(a, _), (b, _)| {
         let down = middle(b.rect).1.total_cmp(&middle(a.rect).1);
         down.then(a.rect.0.total_cmp(&b.rect.0))
     });
-    let rows = net::runs(&spots, |first, spot| middle(spot.rect).1 >= first.rect.1);
+    let rows = net::runs(&spots, |(first, _), (spot, _)| {
+        middle(spot.rect).1 >= first.rect.1
+    });
     let mut out = Vec::with_capacity(spots.len());
     for row in rows {
         let mut row = row.to_vec();
-        crate::sort::by(&mut row, |a, b| {
+        crate::sort::by(&mut row, |(a, _), (b, _)| {
             let along = a.rect.0.total_cmp(&b.rect.0);
             along.then(b.rect.3.total_cmp(&a.rect.3))
         });

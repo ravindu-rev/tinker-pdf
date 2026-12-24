@@ -6,12 +6,15 @@
 
 mod flat_form_support;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use flat_form_support::{forms, page_of, Form, Kind, Place};
+mod written_support;
+
+use flat_form_support::{form, forms, page_of, Construction, Form, Kind, Place, Script, Sort};
 use tinker_pdf::form_detect::{DetectedField, DetectedFields, DetectedKind, DetectionWarning};
 use tinker_pdf::tables::MAX_TABLE_RULES;
-use tinker_pdf::Document;
+use tinker_pdf::{Document, NewField, NewFieldKind, Rect, WriteOptions};
+use written_support::rewritten;
 
 /// The floor, in a hundred, over any set of the forms, on every form by itself, and the most
 /// of a sort of thing that is no place that may be taken for one.
@@ -76,15 +79,40 @@ fn detected(bytes: Vec<u8>) -> DetectedFields {
     page.detected_fields()
 }
 
-/// The groups a form is counted in.
-fn groups(form: &Form) -> [String; 5] {
+/// What the places of one kind are called.
+fn sort_of(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Text => "places for text",
+        Kind::Comb(_) => "combs",
+        Kind::Check => "squares",
+    }
+}
+
+/// The groups a form is counted in, the last of them itself.
+fn groups(form: &Form) -> [String; 6] {
     [
         "all".to_owned(),
         format!("{:?}", form.sort),
         format!("{:?}", form.construction),
         format!("turned {}", form.turn * 90),
         format!("{:?}", form.script),
+        form.name(),
     ]
+}
+
+/// Those of `tallies` that are below the floor, each as the `share` it is.
+fn below(share: &str, tallies: &BTreeMap<String, Tally>) -> Vec<String> {
+    let short = tallies.iter().filter(|(group, tally)| {
+        // A form's name says all of what it is one of.
+        let floor = if group.contains(", ") {
+            FORM_FLOOR
+        } else {
+            FLOOR
+        };
+        !tally.meets(floor)
+    });
+    let short = short.map(|(group, tally)| format!("{share} of {group}: {tally:?}"));
+    short.collect()
 }
 
 /// **The places of the generated forms are found with recall and precision at or above the
@@ -103,7 +131,7 @@ fn candidates_are_found() {
         let (found, extra) = matched(&form, &detected.fields);
 
         let of_form = form.name();
-        for group in groups(&form).into_iter().chain([of_form.clone()]) {
+        for group in groups(&form) {
             let (recall, precision) = (
                 recall.entry(group.clone()).or_default(),
                 precision.entry(group).or_default(),
@@ -117,15 +145,8 @@ fn candidates_are_found() {
             extra.iter().for_each(|_| precision.add(false));
         }
         for (place, found) in form.places.iter().zip(&found) {
-            let kind = match place.kind {
-                Kind::Text => "places for text",
-                Kind::Comb(_) => "combs",
-                Kind::Check => "squares",
-            };
-            recall
-                .entry(kind.to_owned())
-                .or_default()
-                .add(found.is_some());
+            let kind = sort_of(place.kind).to_owned();
+            recall.entry(kind).or_default().add(found.is_some());
             if found.is_none() {
                 wrong.push(format!("{of_form}: not found: {place:?}"));
             }
@@ -155,19 +176,8 @@ fn candidates_are_found() {
         }
     }
 
-    let mut short = Vec::new();
-    for (name, tallies) in [("recall", &recall), ("precision", &precision)] {
-        for (group, tally) in tallies {
-            let floor = if group.contains(", ") {
-                FORM_FLOOR
-            } else {
-                FLOOR
-            };
-            if !tally.meets(floor) {
-                short.push(format!("{name} of {group}: {tally:?}"));
-            }
-        }
-    }
+    let mut short = below("recall", &recall);
+    short.extend(below("precision", &precision));
     for (sort, tally) in &traps {
         if tally.right * 100 > tally.all * TRAPS {
             short.push(format!("{sort} taken for a place: {tally:?}"));
@@ -179,6 +189,127 @@ fn candidates_are_found() {
         short.join("\n"),
         wrong.join("\n")
     );
+}
+
+/// The name `label` makes, by the design's own words for it: its letters and digits in lower
+/// case, in words with a low line between them, as many of the words as forty characters have
+/// room for; and without one, what the place is.
+fn made(label: Option<&str>, kind: DetectedKind) -> String {
+    let label = label.unwrap_or_default().to_lowercase();
+    let words = label.split(|c: char| !c.is_alphanumeric());
+    let mut name = String::new();
+    for word in words.filter(|word| !word.is_empty()) {
+        let longer = [name.as_str(), word].join(if name.is_empty() { "" } else { "_" });
+        if longer.chars().count() > 40 {
+            break;
+        }
+        name = longer;
+    }
+    let without = match kind {
+        DetectedKind::CheckBox => "check",
+        _ => "text",
+    };
+    if name.is_empty() {
+        without.to_owned()
+    } else {
+        name
+    }
+}
+
+/// **The labels of the places on the generated forms are found at or above the design's
+/// floor**: over all of them, over those of each sheet, construction, turn and script, over
+/// the places of each kind, and on each form, a place that is not found having none that is
+/// right. Every field's name is the one its label makes, followed by a number where another
+/// has it already.
+#[test]
+fn labels_name_their_fields() {
+    let mut labels: BTreeMap<String, Tally> = BTreeMap::new();
+    let mut wrong: Vec<String> = Vec::new();
+    for form in forms() {
+        let fields = detected(form.bytes.clone()).fields;
+        let (found, _) = matched(&form, &fields);
+        let of_form = form.name();
+        for (place, at) in form.places.iter().zip(found) {
+            let label = at.map(|at| fields[at].label.as_deref());
+            let right = label == Some(place.label.as_deref());
+            let kind = sort_of(place.kind).to_owned();
+            for group in groups(&form).into_iter().chain([kind]) {
+                labels.entry(group).or_default().add(right);
+            }
+            if !right {
+                wrong.push(format!("{of_form}: {:?}, not {label:?}", place.label));
+            }
+        }
+
+        let mut given: BTreeSet<&str> = BTreeSet::new();
+        let mut times: BTreeMap<String, usize> = BTreeMap::new();
+        for field in &fields {
+            let name = made(field.label.as_deref(), field.kind);
+            let times = times.entry(name.clone()).or_default();
+            *times += 1;
+            let name = match *times {
+                1 => name,
+                n => format!("{name}_{n}"),
+            };
+            assert_eq!(field.name, name, "{of_form}: {field:?}");
+            assert!(given.insert(&field.name), "{of_form}: {name} twice");
+        }
+    }
+    let short = below("labels", &labels);
+    assert!(
+        short.is_empty(),
+        "below the floor:\n{}\n\nof these:\n{}",
+        short.join("\n"),
+        wrong.join("\n")
+    );
+}
+
+/// **A name that the document's form has in use is given to no place**: a field's, or that of
+/// a group of them.
+#[test]
+fn a_name_in_use_is_given_to_no_place() {
+    let form = form(
+        Sort::BoxesAndCombs,
+        Construction::Stroked,
+        0,
+        Script::LeftToRight,
+        1,
+    );
+    let names = |bytes: Vec<u8>| -> Vec<String> {
+        let fields = detected(bytes).fields.into_iter();
+        fields.map(|field| field.name).collect()
+    };
+    let before = names(form.bytes.clone());
+    let mut editor = Document::open(form.bytes.clone())
+        .expect("the form opens")
+        .editor();
+    let corner = |n: f64| Rect {
+        x0: 2.0 + 12.0 * n,
+        y0: 2.0,
+        x1: 12.0 + 12.0 * n,
+        y1: 12.0,
+    };
+    for (n, name) in [before[0].clone(), format!("{}.first", before[1])]
+        .into_iter()
+        .enumerate()
+    {
+        let kind = NewFieldKind::Text {
+            page: 0,
+            rect: corner(n as f64),
+            value: None,
+            max_len: None,
+        };
+        editor
+            .add_field(&NewField::new(&name, kind))
+            .expect("the field is added");
+    }
+    let saved = editor.save(&WriteOptions::default());
+    rewritten("a form with two fields", &form.bytes, &saved);
+    let mut expected = before;
+    for name in expected.iter_mut().take(2) {
+        name.push_str("_2");
+    }
+    assert_eq!(names(saved), expected);
 }
 
 /// A box to write in, drawn in the page's lower left corner, and where it is.

@@ -61,17 +61,27 @@ pub(super) struct Holds {
     parent: Option<usize>,
     /// Its phrases, in the order they are read.
     pub phrases: Vec<usize>,
+    /// The cells that are in no smaller one than it.
+    boxes: Vec<usize>,
     /// Whether anything else is in it.
     other: bool,
 }
 
 impl Holds {
     fn empty(&self) -> bool {
-        self.phrases.is_empty() && !self.other
+        self.phrases.is_empty() && self.boxes.is_empty() && !self.other
     }
 
     fn text(&self) -> bool {
-        !self.phrases.is_empty() && !self.other
+        !self.phrases.is_empty() && self.boxes.is_empty() && !self.other
+    }
+
+    /// The one box it holds, where it holds nothing else.
+    fn only(&self) -> Option<usize> {
+        match self.boxes.as_slice() {
+            [only] if self.phrases.is_empty() && !self.other => Some(*only),
+            _ => None,
+        }
     }
 }
 
@@ -139,7 +149,8 @@ struct Grids<'a> {
     /// turns, each text heading the box under it.
     values: Vec<bool>,
     turns: Vec<bool>,
-    /// For each cell, the text before it in its row with none but empty ones between.
+    /// For each cell, the text before it in its row with none but empty ones between, or, where
+    /// that has no letter, the nearest before that with one: an amount is of what its row is.
     text_before: Vec<Option<usize>>,
     /// The colour each cell is filled with, or `None` for that of what it stands on.
     fills: Vec<Option<Colour>>,
@@ -214,12 +225,14 @@ impl<'a> Grids<'a> {
         for at in order {
             let before = out.next(Way::Before, at);
             let text = before.and_then(|before| {
+                let further = out.text_before.get(before).copied().flatten();
                 if sheet.holds_text(before) {
-                    Some(before)
-                } else if sheet.holds_nothing(before) {
-                    out.text_before.get(before).copied().flatten()
+                    let further = further.filter(|_| !sheet.has_letters(before));
+                    further
+                        .filter(|further| sheet.has_letters(*further))
+                        .or(Some(before))
                 } else {
-                    None
+                    further.filter(|_| sheet.to_fill(before))
                 }
             });
             if let Some(slot) = out.text_before.get_mut(at) {
@@ -252,10 +265,10 @@ impl<'a> Grids<'a> {
         (gap <= BESIDE * self.sheet.pt).then_some(next)
     }
 
-    /// Whether the cell right beside `at` that way is there and has nothing in it.
+    /// Whether the cell right beside `at` that way is there and may be filled in.
     fn empty(&self, way: Way, at: usize) -> bool {
         self.next(way, at)
-            .is_some_and(|next| self.sheet.holds_nothing(next))
+            .is_some_and(|next| self.sheet.to_fill(next))
     }
 
     /// Whether the cells at `a` and `b` are filled with one colour, of their own.
@@ -329,7 +342,7 @@ impl<'a> Grids<'a> {
                     if n % 2 == 0 {
                         sheet.holds_text(at)
                     } else {
-                        sheet.holds_nothing(at)
+                        sheet.to_fill(at)
                     }
                 };
                 let mut beside = [Way::Before, Way::After].into_iter();
@@ -411,7 +424,9 @@ impl Sheet {
             let Some(parent) = parent.and_then(|rank| order.get(rank)).copied() else {
                 continue;
             };
-            fill(&mut out, parent);
+            if let Some(holds) = out.get_mut(parent) {
+                holds.boxes.push(*at);
+            }
             if let Some(holds) = out.get_mut(*at) {
                 holds.parent = Some(parent);
             }
@@ -489,8 +504,22 @@ impl Sheet {
         self.holds.get(at).is_some_and(Holds::empty)
     }
 
-    fn holds_text(&self, at: usize) -> bool {
+    pub(super) fn holds_text(&self, at: usize) -> bool {
         self.holds.get(at).is_some_and(Holds::text)
+    }
+
+    /// Whether what is printed in a cell has a letter in it.
+    fn has_letters(&self, at: usize) -> bool {
+        let phrases = self.holds.get(at).map(|holds| holds.phrases.iter());
+        let phrases = phrases.into_iter().flatten();
+        let mut phrases = phrases.filter_map(|at| self.text.phrases.get(*at));
+        phrases.any(|phrase| phrase.text.chars().any(char::is_alphabetic))
+    }
+
+    /// Whether a cell is empty, or holds nothing but one box that is.
+    fn to_fill(&self, at: usize) -> bool {
+        let only = self.holds.get(at).and_then(Holds::only);
+        self.holds_nothing(only.unwrap_or(at))
     }
 
     /// What stands next to each cell, of those that are in the same one.
@@ -543,9 +572,18 @@ impl Sheet {
         let bars: Vec<(f64, f64)> = self.bars.iter().map(|bar| middle(*bar)).collect();
         let bars = self.ink.colours(&bars).into_iter().map(bytes);
         let bars: BTreeSet<[u8; 3]> = crate::sort::set(bars);
-        // The empty boxes that are to be filled in, with the cells that name them.
+        // The empty boxes that are to be filled in, with the cells that name them: one that
+        // stands by itself in a box of a grid is named as that is.
         let names: Vec<Option<Vec<usize>>> = (0..self.cells.len())
-            .map(|at| self.holds_nothing(at).then(|| grids.names(at)).flatten())
+            .map(|at| {
+                let own = self.holds_nothing(at).then(|| grids.names(at)).flatten()?;
+                let around = self.holds.get(at)?.parent;
+                let around = around.filter(|around| {
+                    let holds = self.holds.get(*around);
+                    holds.and_then(Holds::only) == Some(at)
+                });
+                Some(around.and_then(|around| grids.names(around)).unwrap_or(own))
+            })
             .collect();
         let mut out = Vec::new();
         let mut used = vec![false; self.cells.len()];
@@ -573,6 +611,8 @@ impl Sheet {
             out.extend(kind.map(|kind| Spot {
                 kind,
                 rect: cell.rect,
+                drawn: cell.rect,
+                line: false,
                 named: named.clone(),
                 panel: grids.panel(at),
             }));
@@ -634,7 +674,7 @@ impl Sheet {
             (back == at
                 && to_fill(next)
                 && (!ground || grids.filled_alike(at, next))
-                && gap <= w / 2.0
+                && gap <= w / 2.0 * (1.0 + ALIKE)
                 && alike(w, width(b))
                 && alike(h, height(b))
                 && (a.1 - b.1).abs() <= ALIKE * h
@@ -730,6 +770,8 @@ impl Sheet {
         Some(Spot {
             kind: Kind::Comb(u32::try_from(run.len()).ok()?),
             rect: (middle(a).0 - half, all.1, middle(b).0 + half, all.3),
+            drawn: all,
+            line: false,
             named: names.get(first)?.clone()?,
             panel: false,
         })
@@ -778,10 +820,13 @@ impl Sheet {
         for at in texts {
             let full =
                 row_full.get(rows.of(at)) == Some(&true) || under_full.get(at) == Some(&true);
-            if let (Some(rect), false) = (rooms.get(at).copied().flatten(), full) {
+            let room = rooms.get(at).copied().flatten().zip(self.cells.get(at));
+            if let (Some((rect, cell)), false) = (room, full) {
                 out.push(Spot {
                     kind: Kind::Text,
                     rect,
+                    drawn: cell.rect,
+                    line: false,
                     named: vec![at],
                     panel: false,
                 });
