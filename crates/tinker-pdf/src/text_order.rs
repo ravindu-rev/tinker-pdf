@@ -983,6 +983,7 @@ fn keep_stated_on_first_line(
                 for (span, glyphs) in here {
                     dropped.entry(span).or_default().push(glyphs);
                 }
+                line.chars = between_words(std::mem::take(&mut line.chars));
                 line.text = line.chars.iter().map(|c| c.text.as_str()).collect();
                 if let Some(quad) = line.chars.iter().map(|c| c.quad).reduce(enclose) {
                     line.quad = quad;
@@ -1024,6 +1025,31 @@ fn keep_stated_on_first_line(
         keep
     });
     dropped
+}
+
+/// `chars`, a line's in the order it reads in, once its spans' texts stand for
+/// their glyphs, without the spaces put in between two words
+/// ([`TextChar::inserted`]) that are between two no longer: one at the line's
+/// end, where a span that says nothing was, and one next to white space, which a
+/// span's text can begin or end with.
+fn between_words(chars: Vec<TextChar>) -> Vec<TextChar> {
+    let ends_put_in = |kept: &[TextChar]| kept.last().is_some_and(|last| last.inserted);
+    let mut kept: Vec<TextChar> = Vec::with_capacity(chars.len());
+    for c in chars {
+        if c.inserted {
+            let ends = |before: &TextChar| before.text.ends_with(char::is_whitespace);
+            if kept.last().is_none_or(ends) {
+                continue;
+            }
+        } else if c.text.starts_with(char::is_whitespace) && ends_put_in(&kept) {
+            kept.pop();
+        }
+        kept.push(c);
+    }
+    if ends_put_in(&kept) {
+        kept.pop();
+    }
+    kept
 }
 
 /// What a page states for its glyphs (14.9.4): each span's text
@@ -1218,7 +1244,7 @@ fn state_in_place(line: &mut TextLine, stated: Stated<'_>) -> bool {
             }
         }
     }
-    line.chars = out;
+    line.chars = between_words(out);
     line.text = line.chars.iter().map(|c| c.text.as_str()).collect();
     true
 }
@@ -2587,7 +2613,7 @@ fn put_in_order(
                 None => out.extend(cluster.iter().filter_map(|at| chars.get(*at)).cloned()),
             }
         }
-        line.chars = out;
+        line.chars = between_words(out);
         line.text = line.chars.iter().map(|c| c.text.as_str()).collect();
         return true;
     }
@@ -3607,6 +3633,92 @@ mod tests {
             ]
         );
         assert!(chars.iter().all(|c| c.stated == Some(0)));
+    }
+
+    /// **A space put in between two words is left out where a span's text brings one**
+    /// (FT-17.7), whichever way the line reads: beside a text that ends or begins in
+    /// white space there is one, beside a span that says nothing there is one between its
+    /// neighbours and none at the line's end, and beside any other text it stays.
+    #[test]
+    fn a_space_put_in_is_left_out_beside_a_stated_one() {
+        let put_in = |x: f64| TextChar {
+            inserted: true,
+            ..ch(" ", x, 5.0)
+        };
+        let of = |text: &str, x: f64| TextChar {
+            stated: Some(0),
+            ..ch(text, x, 5.0)
+        };
+        let read = |chars: Vec<TextChar>, text: &str, in_order: bool| {
+            let rtl = chars.iter().any(|c| c.text == ALEF);
+            let line = line(chars, rtl);
+            let mut page = TextPage::default();
+            page.stated = vec![text.to_owned()];
+            page.blocks_mut().push(TextBlock {
+                quad: line.quad,
+                lines: vec![line],
+                align: None,
+            });
+            if in_order {
+                into_logical_order(&mut page, None);
+            } else {
+                state_in_content_order(&mut page);
+            }
+            page.lines()
+                .iter()
+                .map(|line| line.text.clone())
+                .collect::<Vec<_>>()
+        };
+        let last = || vec![ch("a", 0.0, 5.0), put_in(5.0), of("b", 10.0)];
+        let first = || vec![of("b", 0.0), put_in(5.0), ch("a", 10.0, 5.0)];
+        let within = || {
+            let mut chars = last();
+            chars.extend([put_in(15.0), ch("c", 20.0, 5.0)]);
+            chars
+        };
+        for in_order in [false, true] {
+            for (chars, text, expected) in [
+                (last(), "x", "a x"),
+                (last(), " x", "a x"),
+                (last(), "", "a"),
+                (first(), "x", "x a"),
+                (first(), "x ", "x a"),
+                (first(), "x\u{A0}", "x\u{A0}a"),
+                (first(), "", "a"),
+                (within(), " x ", "a x c"),
+                (within(), "", "a c"),
+            ] {
+                assert_eq!(
+                    read(chars, text, in_order),
+                    [expected],
+                    "{text:?}, {in_order}"
+                );
+            }
+        }
+        // Drawn from the left, `ALEF` and the span on its right: the span is read first.
+        let hebrew = || vec![ch(ALEF, 0.0, 5.0), put_in(5.0), of(BET, 10.0)];
+        for text in ["\u{5D2}\u{5D3} ", "\u{5D2}\u{5D3}"] {
+            let expected = format!("\u{5D2}\u{5D3} {ALEF}");
+            assert_eq!(read(hebrew(), text, true), [expected], "{text:?}");
+        }
+        let hebrew = || vec![of(BET, 0.0), put_in(5.0), ch(ALEF, 10.0, 5.0)];
+        for text in [" \u{5D2}\u{5D3}", "\u{5D2}\u{5D3}"] {
+            let expected = format!("{ALEF} \u{5D2}\u{5D3}");
+            assert_eq!(read(hebrew(), text, true), [expected], "{text:?}");
+        }
+
+        // A span on two lines is read on the first: what it leaves of the second begins
+        // with what is drawn there.
+        let mut page = TextPage::default();
+        page.stated = vec!["one two".to_owned()];
+        let under = vec![of("t", 0.0), put_in(5.0), ch("z", 10.0, 5.0)];
+        page.blocks_mut().push(TextBlock {
+            quad: under[0].quad,
+            lines: vec![line(vec![of("o", 0.0)], false), line(under, false)],
+            align: None,
+        });
+        into_logical_order(&mut page, None);
+        assert_eq!(page.plain_text(), "one two\nz\n");
     }
 
     /// **An outer span's text stands on the glyphs its inner spans state**

@@ -834,7 +834,8 @@ in that span too, so a span's text, which replaces what the span encloses,
 never takes the space after the span; no character of a span's text stands on
 an inserted space, and a box option leaves one the gap it spans. Nothing is
 inserted where a line breaks, on a vertical line, next to white space a glyph
-drew, or across an artifact scope's edge, where the line is broken. So
+drew or a span's text begins or ends with (`text_order.rs`'s `between_words`),
+or across an artifact scope's edge, where the line is broken. So
 `[(Hello) -300 (World)] TJ` reads `Hello World` and a kern of a tenth of an em
 adds nothing; a line turned on the page is measured in its own frame; and on a
 right-to-left line the space stands between the same two glyphs, and ruling 14

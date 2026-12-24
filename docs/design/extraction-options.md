@@ -244,14 +244,18 @@ does not know, and its room is a gap. What is added is:
   draws.
 
 Nothing is inserted where a line breaks, on a vertical line, or beside a glyph
-an artifact scope drops. The threshold is under the narrowest word space of
-the common text faces — a quarter to a third of an em — and over a kern or a
-tracking adjustment, which stays under a tenth of an em, so a producer that
-positions its words with `TJ` reads as words and its kerning does not split
-them. A right-to-left line takes its space between the same two glyphs, and
-ruling 14 then reads it in its place. Fixture and known answer (FT-17.7):
-`[(Hello) -300 (World)] TJ` at a known size reads `Hello World`, the space's
-quad spanning the gap; `-100` and a drawn space add nothing.
+an artifact scope drops. A space beside a span is taken out again once the
+span's text stands there, in the order the line reads in, where that text has
+white space of its own on that side, or where it says nothing and leaves two
+spaces beside each other or one at the line's end. The threshold is under the
+narrowest word space of the common text faces — a quarter to a third of an
+em — and over a kern or a tracking adjustment, which stays under a tenth of an
+em, so a producer that positions its words with `TJ` reads as words and its
+kerning does not split them. A right-to-left line takes its space between the
+same two glyphs, and ruling 14 then reads it in its place. Fixture and known
+answer (FT-17.7): `[(Hello) -300 (World)] TJ` at a known size reads
+`Hello World`, the space's quad spanning the gap; `-100` and a drawn space add
+nothing.
 
 ### 4. Ignore `/ActualText`
 
