@@ -14,6 +14,7 @@
 //! | Behind `/JPXDecode`, under parts 2 to 4, and not a JP2 file that says its colour once and one depth for all its components | Its samples (ISO 19005-2 6.2.8.3) |
 //! | Behind `/JPXDecode`, of samples that are written so and that its file says are of no device: luminance and colour differences, say | Refused: no image dictionary says that of samples |
 //! | Behind `/JPXDecode`, of another number of colours than one, three or four | Refused (ISO 19005-2 6.2.8.3) |
+//! | Behind `/JPXDecode`, its colours stated in no space that a reader of the filter has to know, CIEJab for one | Refused (ISO 32000-1 7.4.9) |
 //! | Of sixteen bits a sample, under part 1 | Refused: that part has eight at the most (6.2.4) |
 //! | With a soft mask, under part 1 | Refused: that part has no transparency (6.4) |
 //! | In a device colour that is not the destination profile's | Refused (6.2.3.3) |
@@ -28,6 +29,7 @@ use super::{
     jpeg_shape, ArchivalPart, ArchivalProfile, ArchivalRefusal, CompressedImage, DeviceSpace,
     DocumentBuilder, ImageColorSpace, ImageData, ImageFilter, SoftMask,
 };
+use crate::jpx_embed::states_a_known_colour;
 use crate::limits::MAX_DECODED_STREAM;
 
 /// Hands `write` the image that a document under `profile` has for `image`, and
@@ -97,8 +99,10 @@ pub(super) fn admitted<T>(
                 data: &samples,
                 ..held
             };
-        } else {
+        } else if states_a_known_colour(held.data) {
             placed = Some(header.colour);
+        } else {
+            return Err(ArchivalRefusal::ImageColour);
         }
     }
     if first && held.bits_per_component > 8 {
@@ -509,6 +513,26 @@ mod tests {
         for part in PARTS {
             let two = codestream(2, 8);
             assert_eq!(held(part, &placed(&two)), Err(ArchivalRefusal::ImageColour));
+        }
+    }
+
+    /// **A colour that a reader of the filter need not know does not go in**
+    /// (ISO 32000-1 7.4.9): T.801's 19, CIEJab, and a number that no table has. The
+    /// others of its Table M.25 that it has to know do, as the file they are.
+    #[test]
+    fn a_colour_that_a_reader_need_not_know_is_refused() {
+        let refused = Err(ArchivalRefusal::ImageColour);
+        for (space, is_known) in [(14, true), (19, false), (20, true), (21, true), (99, false)] {
+            let data = file(3, 8, space, &[]);
+            for part in PARTS {
+                let image = held(part, &placed(&data));
+                let filter = image.map(|image| image.expect("an image").filter);
+                let wanted = match is_known && part != ArchivalPart::One {
+                    true => Ok(Some(ImageFilter::Jpx)),
+                    false => refused.clone(),
+                };
+                assert_eq!(filter, wanted, "{part:?}: EnumCS {space}");
+            }
         }
     }
 

@@ -13,6 +13,7 @@
 //! | A codestream of four components, or of signed samples | decode: a JP2 file has no name for the first, and says nothing of what the second's zero is |
 //! | A JPX file (ITU-T T.801 Annex M) with more in it than a JP2 file has: other codestreams, layers composed, a transparent colour | decode: the picture this engine reads is one of what such a file has to show, and another reader may show another |
 //! | A file whose colours are stated in no space that a reader of `/JPXDecode` has to know | refused |
+//! | One of the last three to be decoded whose colours only their file can say: luminance and colour differences, or a space that no device has | refused |
 //! | Of another number of colour channels, or whose colours are multiplied by its opacity | refused |
 //!
 //! Its opacity channel, if it has one, is written as a soft mask beside it:
@@ -47,7 +48,8 @@ pub enum JpxImageError {
     Unread(JpxRefusal),
     /// It has this many colour channels, which no device colour space has.
     Channels(u8),
-    /// It is in a colour space that a reader of `/JPXDecode` need not know.
+    /// It is in a colour space that a reader of `/JPXDecode` need not know, or in
+    /// one that no device has while its file cannot go in to say so.
     Colour(JpxColour),
     /// Its colours are multiplied by its opacity already, and a soft mask would
     /// multiply them again.
@@ -166,7 +168,7 @@ pub fn jpx_image(bytes: &[u8], limits: &Limits) -> Result<JpxImageData, JpxImage
         channels => return Err(JpxImageError::Channels(channels)),
     };
     let is_stated = header.colour != JpxColour::Unstated;
-    if is_stated && !jpx_colours(bytes).iter().any(is_known) {
+    if is_stated && !states_a_known_colour(bytes) {
         return Err(JpxImageError::Colour(header.colour));
     }
     let (data, route) = if !header.plain {
@@ -178,6 +180,14 @@ pub fn jpx_image(bytes: &[u8], limits: &Limits) -> Result<JpxImageData, JpxImage
     } else {
         (Vec::new(), JpxRoute::Decoded)
     };
+    // Its samples are written in the space of a device, and these are of none.
+    let is_of_no_device = matches!(
+        header.colour,
+        JpxColour::Sycc | JpxColour::EYcc | JpxColour::Other
+    );
+    if route == JpxRoute::Decoded && is_of_no_device {
+        return Err(JpxImageError::Colour(header.colour));
+    }
     let whole = header.opacity || route == JpxRoute::Decoded;
     let request = JpxRequest {
         discard: if whole { 0 } else { header.levels },
@@ -208,16 +218,18 @@ pub fn jpx_image(bytes: &[u8], limits: &Limits) -> Result<JpxImageData, JpxImage
     })
 }
 
-/// Whether a reader of `/JPXDecode` has to know the colours of `spec` (ISO 32000-1
-/// 7.4.9): those of JPX baseline (ITU-T T.801 M.9.2.4) but CIEJab, and CMYK.
-fn is_known(spec: &JpxColourSpec<'_>) -> bool {
-    match *spec {
+/// Whether a reader of `/JPXDecode` has to know one of the colours that the JPEG 2000
+/// file `bytes` states (ISO 32000-1 7.4.9): those of JPX baseline (ITU-T T.801
+/// M.9.2.4) but CIEJab, and CMYK.
+pub(crate) fn states_a_known_colour(bytes: &[u8]) -> bool {
+    let is_known = |spec: &JpxColourSpec<'_>| match *spec {
         JpxColourSpec::Profile(_) => true,
         // CMYK, CIELab, sRGB, its grey, sYCC, e-sRGB, ROMM-RGB and e-sYCC.
         JpxColourSpec::Enumerated { space, .. } => {
             matches!(space, 12 | 14 | 16..=18 | 20 | 21 | 24)
         }
-    }
+    };
+    jpx_colours(bytes).iter().any(is_known)
 }
 
 #[cfg(test)]
@@ -265,6 +277,15 @@ mod tests {
     fn boxed(name: &[u8; 4], body: &[u8]) -> Vec<u8> {
         let length = u32::try_from(body.len() + 8).expect("a small box");
         [&length.to_be_bytes()[..], name, body].concat()
+    }
+
+    /// Three components in a JP2 file whose `colr` box has `space` for its `EnumCS`
+    /// (I.5.3.3).
+    fn in_space(space: u8) -> Vec<u8> {
+        let mut file = coded(3, JpxColour::Srgb, JpxContainer::Jp2);
+        let colr = file.windows(4).position(|name| name == b"colr");
+        file[colr.expect("a colour") + 4 + 3 + 3] = space;
+        file
     }
 
     /// **A JP2 file is the stream, byte for byte, and a codestream is that file's
@@ -316,6 +337,29 @@ mod tests {
         }
     }
 
+    /// **Colours that only the file says are not written without it**: luminance and
+    /// colour differences, and a space that no device has, are refused where the
+    /// image would go in as its samples, which the dictionary calls a device's.
+    #[test]
+    fn samples_of_no_device_do_not_go_in_without_their_file() {
+        for (space, of_no_device) in [
+            (16, None),
+            (18, Some(JpxColour::Sycc)),
+            (20, Some(JpxColour::Other)),
+            (24, Some(JpxColour::EYcc)),
+        ] {
+            let file = in_space(space);
+            let whole = jpx_image(&file, &CAP).map(|image| image.route());
+            assert_eq!(whole, Ok(JpxRoute::PassedThrough), "EnumCS {space}");
+            // A `comp` box behind the codestream (T.801 M.11.10).
+            let composed = [file, boxed(b"comp", &[0; 8])].concat();
+            let taken = jpx_image(&composed, &CAP).map(|image| image.route());
+            let refused = |colour| Err(JpxImageError::Colour(colour));
+            let wanted = of_no_device.map_or(Ok(JpxRoute::Decoded), refused);
+            assert_eq!(taken, wanted, "EnumCS {space}");
+        }
+    }
+
     /// Two components, a colour space that no reader of a document has to know,
     /// and bytes that are neither shape are refused by name; and an image cut
     /// short does not pass for a whole one.
@@ -337,10 +381,7 @@ mod tests {
             (21, true),
             (24, true),
         ] {
-            let mut other = coded(3, JpxColour::Srgb, JpxContainer::Jp2);
-            let colr = other.windows(4).position(|name| name == b"colr");
-            other[colr.expect("a colour") + 4 + 3 + 3] = space;
-            let taken = jpx_image(&other, &CAP).map(|image| image.route());
+            let taken = jpx_image(&in_space(space), &CAP).map(|image| image.route());
             let wanted = match is_known {
                 true => Ok(JpxRoute::PassedThrough),
                 false => Err(JpxImageError::Colour(JpxColour::Other)),

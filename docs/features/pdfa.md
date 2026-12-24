@@ -137,9 +137,10 @@ states its colour in one specification and one depth for all its components (ISO
 no `/JPXDecode`, it is its samples, deflated. What no other writing would mend is
 refused: more than eight bits a sample and a soft mask under part 1; a device
 colour that is not the destination profile's, which a JPEG's frame header and a
-JPEG 2000 file's colour specification say of them; and samples that would have to
-go in as a device's where that specification says they are luminance and colour
-differences.
+JPEG 2000 file's colour specification say of them; samples that would have to go
+in as a device's where that specification says they are luminance and colour
+differences; and a JPEG 2000 file whose colours are stated in no space that a
+reader of `/JPXDecode` has to know (ISO 32000-1 7.4.9).
 
 So a PDF/A is made of picture files of any format with `add_image_pages`
 ([creation](creation.md), *Pages from pictures*). At level A a picture's page has
@@ -210,7 +211,7 @@ parse; and the output intents' and the colour spaces' ICC profiles.
 | A transparent `/ExtGState`, a form `/Group` or an image's own soft mask under part 1 | `ArchivalRefusal::Transparency` | part 1 admits no transparency at all, so the alpha, the blend mode, the soft mask of either and the group are each refused | 6.4 |
 | A device colour the destination profile cannot reproduce | `ArchivalRefusal::DeviceColour` | `DeviceRGB` under a CMYK output intent is a colour nobody can reproduce; grey is admitted under any, being a value on the neutral axis | 6.2.3.3 |
 | An image of more than eight bits a sample, under part 1 | `ArchivalRefusal::SampleDepth` | its `/BitsPerComponent` is 1, 2, 4 or 8, PDF 1.4 having no other, and in fewer bits its samples would be others | 6.2.4 |
-| A JPEG 2000 image that is not taken as its file and whose file says that its samples are of no device, sYCC for one; and one of another number of colours than one, three or four | `ArchivalRefusal::ImageColour` | an image dictionary has no name for such samples, and as a device's they would be drawn in other colours | 6.2.4 |
+| A JPEG 2000 image that is not taken as its file and whose file says that its samples are of no device, sYCC for one; one whose colours are stated in no space that a reader of `/JPXDecode` has to know, CIEJab for one; and one of another number of colours than one, three or four | `ArchivalRefusal::ImageColour` | an image dictionary has no name for such samples, and as a device's they would be drawn in other colours; and what a reader need not know it need not draw | 6.2.4 |
 | An `/Info` entry other than `/ModDate`, under part 4 | `ArchivalRefusal::InfoEntry` | ISO 19005-4 leaves the document information dictionary one entry | 6.1.3 |
 | An `/Info` date this crate's own parser cannot read | `ArchivalRefusal::InfoEntry` | 6.7.3 requires the dictionary and the packet to agree, and a date nobody can parse has nothing to agree with | 6.7.3 |
 | A conformance level the part does not define, or none where the part requires one | `ArchivalRefusal::LevelNotInPart`, `LevelMissing` | part 4 is the only part where declaring no level is correct | 6.7.11 |

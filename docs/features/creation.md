@@ -444,19 +444,20 @@ decoded to `MAX_DECODED_STREAM` bytes at the most, or to what `within(most)` say
 | TIFF otherwise, JPEG XR, GIF, WebP, BMP | its samples |
 
 What is not the file's own coded bytes is written deflated, or as a fax, and
-loses nothing; `passed_through()` says which of the two a picture is. The opacity
-of a picture is a soft mask beside it — a PNG's alpha channel, and the alphas a
-palette's `tRNS` gives its entries but where they are no more than one range of
-them that nothing shows, which is a colour key (8.9.6.4) — and a JPEG 2000
-file's too, since whoever
-draws the image passes over the one inside it (Table 89, `/SMaskInData`). A
-picture that is damaged is refused, a document that held it would say nothing of
-what is missing, and so is one no document holds: a lossless or a hierarchical
-JPEG, one of two components, JPEG 2000 whose colours are multiplied by its opacity
-or are stated in no space that a reader of `/JPXDecode` has to know (7.4.9), and a
-JBIG2 page with something in it that this engine does not draw (`PictureError`). An
-ICC profile that a file embeds is not carried: the image is in the device space of
-its components. A JPEG 2000 file keeps the colours it states.
+loses nothing; `passed_through()` says which of the two a picture is. The
+opacity of a picture is a soft mask beside it — a PNG's alpha channel, and the
+alphas a palette's `tRNS` gives its entries but where they are no more than one
+range of them that nothing shows, which is a colour key (8.9.6.4) — and a JPEG
+2000 file's too, since whoever draws the image passes over the one inside it
+(Table 89, `/SMaskInData`). A picture that is damaged is refused, a document
+that held it would say nothing of what is missing, and so is one no document
+holds: a lossless or a hierarchical JPEG, one of two components, JPEG 2000 whose
+colours are multiplied by its opacity or are stated in no space that a reader of
+`/JPXDecode` has to know (7.4.9), or which is written as its samples while its
+file says they are of no device, sYCC for one, and a JBIG2 page with something
+in it that this engine does not draw (`PictureError`). An ICC profile that a
+file embeds is not carried: the image is in the device space of its components.
+A JPEG 2000 file keeps the colours it states.
 
 **Pages from pictures.** `add_image_pages(&file, &ImagePages)` adds a page for each
 picture of a `PictureFile`, in the file's order: a page as large as the picture is
