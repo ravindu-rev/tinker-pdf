@@ -1512,7 +1512,11 @@ fn edge_of(quad: Quad, toward: Option<Quad>) -> Quad {
     };
     let (x0, y0, x1, y1) = toward.bounds();
     let centre = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
-    let distance = |q: &Quad| (q.ll.0 - centre.0).hypot(q.ll.1 - centre.1);
+    // By its square, which no two targets round apart (ruling 4).
+    let distance = |q: &Quad| {
+        let (x, y) = (q.ll.0 - centre.0, q.ll.1 - centre.1);
+        x * x + y * y
+    };
     if distance(&start) < distance(&end) {
         start
     } else {

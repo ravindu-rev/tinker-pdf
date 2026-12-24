@@ -3,6 +3,7 @@
 //! places are in.
 
 use tinker_pdf_math::geo::{Position, System};
+use tinker_pdf_math::{to_degrees, to_radians};
 
 use super::{GeoMeasure, Registration, SystemKind};
 use crate::measure::Viewport;
@@ -200,7 +201,7 @@ impl GeoMeasure {
             system.clone().and_then(|system| {
                 let there: Option<Vec<[f64; 2]>> = places
                     .iter()
-                    .map(|place| system.coordinates(place.map(f64::to_radians)))
+                    .map(|place| system.coordinates(place.map(to_radians)))
                     .collect();
                 there
                     .and_then(|there| Affine::fit(&points, &there))
@@ -305,7 +306,7 @@ impl Georeference {
         } else {
             let coordinates = self.projected_at(x, y)?;
             let place = self.system()?.place(coordinates);
-            place.map(|place| place.map(f64::to_degrees))
+            place.map(|place| place.map(to_degrees))
         };
         place.map(on_the_globe).ok_or(GeoError::OffTheMap)
     }
@@ -324,7 +325,7 @@ impl Georeference {
             let point = self.position_of_registered(place);
             return point.ok_or(GeoError::OffTheMap);
         }
-        let coordinates = self.system()?.coordinates(place.map(f64::to_radians));
+        let coordinates = self.system()?.coordinates(place.map(to_radians));
         self.position_of_projected(coordinates.ok_or(GeoError::OffTheMap)?)
     }
 
@@ -338,7 +339,7 @@ impl Georeference {
     /// understood; and [`GeoError::NoTransformation`] where the definition
     /// does not say the way.
     pub fn wgs84_at(&self, x: f64, y: f64) -> Result<[f64; 2], GeoError> {
-        let [latitude, longitude] = self.place_at(x, y)?.map(f64::to_radians);
+        let [latitude, longitude] = self.place_at(x, y)?.map(to_radians);
         let there = self.system()?.datum().to_wgs84(Position {
             latitude,
             longitude,
@@ -346,7 +347,7 @@ impl Georeference {
         });
         let there = there.ok_or(GeoError::NoTransformation)?;
         Ok(on_the_globe(
-            [there.latitude, there.longitude].map(f64::to_degrees),
+            [there.latitude, there.longitude].map(to_degrees),
         ))
     }
 
@@ -361,7 +362,7 @@ impl Georeference {
             return Err(GeoError::OffTheMap);
         }
         let datum = self.system()?.datum();
-        let [latitude, longitude] = place.map(f64::to_radians);
+        let [latitude, longitude] = place.map(to_radians);
         // The map's places lie on its own ellipsoid, and this one at whatever
         // height over WGS 84's leaves it there.
         let mut height = 0.0;
@@ -376,7 +377,7 @@ impl Georeference {
             found = [there.latitude, there.longitude];
             height -= there.height;
         }
-        self.position_of(on_the_globe(found.map(f64::to_degrees)))
+        self.position_of(on_the_globe(found.map(to_degrees)))
     }
 
     fn is_geographic(&self) -> bool {

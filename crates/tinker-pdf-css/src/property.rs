@@ -7002,8 +7002,7 @@ fn rgb_function(arguments: &[ComponentValue]) -> Option<Color> {
 /// `hsl()` to RGB, `css-color-4` §7's own algorithm.
 ///
 /// No transcendental anywhere in it — it is comparison, multiplication and
-/// subtraction — so `cargo xtask libm` has nothing to object to even though
-/// this crate is not on the pixel-path list.
+/// subtraction — so `cargo xtask libm` has nothing to object to.
 fn hsl_function(arguments: &[ComponentValue]) -> Option<Color> {
     let values = colour_arguments(arguments);
     if values.len() != 3 && values.len() != 4 {

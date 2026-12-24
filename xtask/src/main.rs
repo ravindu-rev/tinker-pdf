@@ -18,7 +18,7 @@ xtask — repository chores
 
 usage:
   cargo xtask dag       check the crate dependency graph against the declared one
-  cargo xtask libm      check that no pixel path calls the platform's libm
+  cargo xtask libm      check that no pixel or number is the platform's libm's
   cargo xtask oracles   check that every program this repository spawns is
                         written down with a reason (ruling 13)
   cargo xtask vendor    check vendored data against THIRDPARTY.md and deny.toml
@@ -552,8 +552,8 @@ fn quiet(task: &str, outcome: Result<(), String>) -> ExitCode {
 /// out of. Not `math`, because there is no transcendental in CSS at all — the
 /// arithmetic is unit conversion, percentage resolution and `css-color-4` §7's
 /// HSL-to-RGB, every one of which is multiply, divide, compare and subtract,
-/// so ruling 4's `cargo xtask libm` rule has nothing here to object to even
-/// though this crate is not on `PIXEL_PATHS`. Not `font`, because `@font-face`
+/// so ruling 4's `cargo xtask libm` rule has nothing here to object to. Not
+/// `font`, because `@font-face`
 /// **names** a face and does not read one, and because the element side of
 /// matching arrives through a five-method trait rather than through anything
 /// that knows what a glyph is. Not `filters`, because nothing in a stylesheet
@@ -604,9 +604,8 @@ fn quiet(task: &str, outcome: Result<(), String>) -> ExitCode {
 ///
 /// Not one of them is transcendental, and not one is even a `sqrt` — which
 /// would have been fine anyway, since IEEE 754 requires `sqrt` to be correctly
-/// rounded and every target agrees about it. `cargo xtask libm` would have
-/// nothing to object to here even if this crate were on `PIXEL_PATHS`, which
-/// it is not, and the same sentence was true of `css` one milestone earlier.
+/// rounded and every target agrees about it. `cargo xtask libm` has nothing to
+/// object to here, as it has nothing to in `css`.
 /// Taking the edge anyway would have been the failure this file's own history
 /// records from the other direction: an edge in a manifest that nothing needs.
 ///
@@ -1286,16 +1285,31 @@ const PIXEL_PATHS: &[&str] = &[
     "tinker-pdf-font",
 ];
 
-/// Folders of other crates held to the same: `tinker-pdf`'s page objects, whose
-/// numbers are written into the file an edit saves, to their last place.
-const PIXEL_FOLDERS: &[&str] = &["tinker-pdf/src/page_objects"];
+/// The other crates whose numbers leave the engine, held to the same: what is written into a
+/// file, breaks a line or a page, or is told to a caller. A control point or a colour that two
+/// targets round apart makes two documents of one, as a pixel makes two pages.
+const NUMBER_PATHS: &[&str] = &[
+    FACADE,
+    "tinker-pdf-3d",
+    "tinker-pdf-barcode",
+    "tinker-pdf-cos",
+    "tinker-pdf-css",
+    "tinker-pdf-filters",
+    "tinker-pdf-layout",
+    "tinker-pdf-shape",
+];
+
+/// The crate in which `.cos()` is no cosine: a document hands out its objects under that name.
+/// A cosine there is told by the sine beside it.
+const FACADE: &str = "tinker-pdf";
 
 /// Method calls that are not correctly rounded, and so differ between
 /// platforms. Spelled with the dot so `f.exp()` matches and a local named
-/// `exp` does not.
+/// `exp` does not; [`platform_calls`] looks for `f64::exp` as well.
 const FORBIDDEN: &[&str] = &[
     ".sin()",
     ".cos()",
+    ".sin_cos()",
     ".tan()",
     ".asin()",
     ".acos()",
@@ -1304,6 +1318,9 @@ const FORBIDDEN: &[&str] = &[
     ".sinh()",
     ".cosh()",
     ".tanh()",
+    ".asinh()",
+    ".acosh()",
+    ".atanh()",
     ".exp()",
     ".exp2()",
     ".exp_m1()",
@@ -1313,6 +1330,7 @@ const FORBIDDEN: &[&str] = &[
     ".log2()",
     ".log10()",
     ".powf(",
+    ".powi(",
     ".cbrt()",
     ".hypot(",
     ".to_radians()",
@@ -1320,39 +1338,63 @@ const FORBIDDEN: &[&str] = &[
     ".mul_add(",
 ];
 
+/// The calls in the shipped code of `text` that a platform rounds in its own way, each with the
+/// number of its line. `in_facade` is whether the text is of the [`FACADE`].
+///
+/// Tests may compare against the platform — that is how the maths crate proves it agrees with
+/// one. Only shipped code is bound.
+fn platform_calls(text: &str, in_facade: bool) -> Vec<(usize, &'static str)> {
+    let shipped = text.split("#[cfg(test)]").next().unwrap_or(text);
+    let mut out = Vec::new();
+    for (line, code) in shipped.lines().enumerate() {
+        let code = code.split("//").next().unwrap_or(code);
+        for call in FORBIDDEN.iter().copied() {
+            let name = call.trim_matches(|c| "().".contains(c));
+            let is_a_method = code.contains(call) && !(in_facade && name == "cos");
+            let is_named = ["f64::", "f32::"].iter().any(|of| {
+                code.split(of).skip(1).any(|after| {
+                    let after = after.strip_prefix(name);
+                    after.is_some_and(|after| {
+                        !after.starts_with(|c: char| c == '_' || c.is_alphanumeric())
+                    })
+                })
+            });
+            if is_a_method || is_named {
+                out.push((line + 1, call));
+            }
+        }
+    }
+    out
+}
+
+/// Whether `file`, a path under a crate's `src`, is a module of its tests: a `tests.rs`, or a
+/// file of a folder `tests`.
+fn is_of_tests(file: &Path) -> bool {
+    file.file_name().is_some_and(|name| name == "tests.rs")
+        || file.components().any(|part| part.as_os_str() == "tests")
+}
+
 fn check_libm() -> Result<(), Vec<String>> {
     let root = repo_root();
     let mut problems = Vec::new();
 
-    let crates = PIXEL_PATHS.iter().map(|name| format!("{name}/src"));
-    let folders = PIXEL_FOLDERS.iter().map(|folder| folder.to_string());
-    for folder in crates.chain(folders) {
+    for name in PIXEL_PATHS.iter().chain(NUMBER_PATHS) {
         let mut files = Vec::new();
-        collect_rust_files(&root.join("crates").join(folder), &mut files);
+        collect_rust_files(&root.join("crates").join(name).join("src"), &mut files);
 
         for file in files {
+            let shown = file.strip_prefix(&root).unwrap_or(&file);
+            if is_of_tests(shown) {
+                continue;
+            }
             let Ok(text) = std::fs::read_to_string(&file) else {
                 continue;
             };
-            // Tests may compare against the platform — that is how the maths
-            // crate proves it agrees with one. Only shipped code is bound.
-            let shipped = text.split("#[cfg(test)]").next().unwrap_or(&text);
-
-            for (number, line) in shipped.lines().enumerate() {
-                let code = line.split("//").next().unwrap_or(line);
-                for call in FORBIDDEN {
-                    if code.contains(call) {
-                        let shown = file
-                            .strip_prefix(&root)
-                            .unwrap_or(&file)
-                            .display()
-                            .to_string();
-                        problems.push(format!(
-                            "{shown}:{}: `{call}` is not correctly rounded, so it differs between platforms; use tinker_pdf_math (ruling 4)",
-                            number + 1
-                        ));
-                    }
-                }
+            for (line, call) in platform_calls(&text, *name == FACADE) {
+                let shown = shown.display();
+                problems.push(format!(
+                    "{shown}:{line}: `{call}` is not correctly rounded, so it differs between platforms; use tinker_pdf_math (ruling 4)"
+                ));
             }
         }
     }
@@ -2457,6 +2499,43 @@ fn check_dag() -> Result<(), Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A call that a platform rounds in its own way is told by its line, as a method and by its
+    /// path, in shipped code alone; a document's `cos` is no cosine.
+    #[test]
+    fn a_call_of_the_platforms_libm_is_told_by_its_line() {
+        let text = "let a = x.sqrt().abs(); // not x.sin()\n\
+                    let (s, c) = t.sin_cos();\n\
+                    let p = f64::powf(x, 2.4) + editor.cos().len() as f64;\n\
+                    let e = f64::EPSILON + f64::exp_smooth(x) + xs.map(f32::exp).sum();\n\
+                    #[cfg(test)]\n\
+                    let q = x.ln();\n";
+        let elsewhere = [
+            (2, ".sin_cos()"),
+            (3, ".cos()"),
+            (3, ".powf("),
+            (4, ".exp()"),
+        ];
+        assert_eq!(platform_calls(text, false), elsewhere);
+        let facade = [(2, ".sin_cos()"), (3, ".powf("), (4, ".exp()")];
+        assert_eq!(platform_calls(text, true), facade);
+        assert_eq!(
+            platform_calls("let c = f64::cos(x);", true),
+            [(1, ".cos()")]
+        );
+        // A crate is on one of the lists, so that each is read once.
+        assert!(PIXEL_PATHS.iter().all(|name| !NUMBER_PATHS.contains(name)));
+    }
+
+    /// A crate's tests kept in files of their own are its tests all the same.
+    #[test]
+    fn a_file_of_tests_is_no_shipped_code() {
+        let is_of = |path: &str| is_of_tests(Path::new(path));
+        assert!(is_of("crates/tinker-pdf-3d/src/raster/tests.rs"));
+        assert!(is_of("crates/tinker-pdf-filters/src/jpx/tests/colour.rs"));
+        assert!(!is_of("crates/tinker-pdf/src/geo/georeference.rs"));
+        assert!(!is_of("crates/tinker-pdf/src/latest.rs"));
+    }
 
     /// `corpus-run`'s usage text names the timeout `RunArgs::default` sets:
     /// both read [`corpus::DEFAULT_TIMEOUT_SECONDS`], and no placeholder is

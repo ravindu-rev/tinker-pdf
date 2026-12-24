@@ -592,8 +592,9 @@ impl TextObject {
         });
         let to = to_user.then(&upright);
         let points = corners(bounds).map(|(x, y)| to.apply(x, y));
-        let across = pen * upright.a.hypot(upright.c);
-        let up = pen * upright.b.hypot(upright.d);
+        let long = |x: f64, y: f64| (x * x + y * y).sqrt();
+        let across = pen * long(upright.a, upright.c);
+        let up = pen * long(upright.b, upright.d);
         if let Some([x0, y0, x1, y1]) = bounds_of(points) {
             let bounds = [x0 - across, y0 - up, x1 + across, y1 + up];
             self.boxes.push((bounds, self.paths));

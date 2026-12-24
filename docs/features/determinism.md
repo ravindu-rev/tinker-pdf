@@ -28,9 +28,9 @@ chased:
   correctly rounded by the standard and may be used freely; only the
   transcendental family diverges between libms, and last-ulp differences
   become visible pixels after quantization. `cargo xtask libm`, part of
-  `cargo xtask check`, fails if a pixel-path crate calls a platform
-  transcendental, or the facade's page objects do, whose numbers are
-  written into the files they edit.
+  `cargo xtask check`, fails if a crate calls a platform transcendental whose
+  pixels or numbers leave the engine: those that draw, and those that write a
+  file, break a line or a page, or answer a caller.
 - **No environment-dependent behavior**: no locale-sensitive parsing, no
   hash-map iteration order on any output path, no time or randomness in the
   render path. Where a step count or level count is computed from geometry,

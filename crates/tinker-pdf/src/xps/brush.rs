@@ -30,6 +30,7 @@
 //! different things about a document and collapsing them would make the report
 //! useless for the one question it exists to answer.
 
+use tinker_pdf_color::{srgb_decode, srgb_transfer};
 use tinker_pdf_cos::{DeviceSpace, Function, Shading};
 
 use super::markup::{self, Node};
@@ -449,26 +450,6 @@ fn sc_rgb(values: &str) -> Result<Colour, BrushError> {
         rgb: components.map(srgb_transfer),
         alpha,
     })
-}
-
-/// IEC 61966-2-1's transfer function inverted: sRGB to linear light.
-fn srgb_decode(encoded: f64) -> f64 {
-    let value = encoded.clamp(0.0, 1.0);
-    if value <= 0.040_45 {
-        value / 12.92
-    } else {
-        ((value + 0.055) / 1.055).powf(2.4)
-    }
-}
-
-/// IEC 61966-2-1's transfer function, linear light to sRGB.
-fn srgb_transfer(linear: f64) -> f64 {
-    let value = linear.clamp(0.0, 1.0);
-    if value <= 0.003_130_8 {
-        value * 12.92
-    } else {
-        1.055 * value.powf(1.0 / 2.4) - 0.055
-    }
 }
 
 // ---- 15.1, brushes ----------------------------------------------------------

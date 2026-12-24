@@ -1985,8 +1985,7 @@ impl Bitmap {
     // ---- The toolbox (`docs/design/bitmap-toolbox.md`) ----------------------
     //
     // Each is one call into `tinker_pdf_raster::toolbox`, where the arithmetic
-    // is, because that crate is on `cargo xtask libm`'s pixel paths and this
-    // one is not (ruling 4). Every map acts on straight colour — a
+    // is, beside that of the canvas. Every map acts on straight colour — a
     // premultiplied bitmap is straightened a pixel at a time and premultiplied
     // again — never writes an alpha byte or a row's padding, and changes
     // nothing on a bitmap that is not a picture, `to_png`'s condition; every

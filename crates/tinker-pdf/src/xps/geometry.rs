@@ -43,6 +43,8 @@
 //! [`GeometryError::Exhausted`] is a different answer entirely — one of the
 //! document's work totals is spent — and it refuses the package.
 
+use tinker_pdf_math::{atan2, cos, sin, tan, to_radians};
+
 use super::markup::{self, Budget, Node, Trouble};
 
 /// One drawing step, in the four shapes PDF 8.5.2 has operators for.
@@ -690,8 +692,8 @@ fn arc_to(
         return Some(vec![Segment::Line([to.0, to.1])]);
     }
 
-    let phi = rotation.to_radians();
-    let (sin_p, cos_p) = phi.sin_cos();
+    let phi = to_radians(rotation);
+    let (sin_p, cos_p) = (sin(phi), cos(phi));
     let dx = (from.0 - to.0) / 2.0;
     let dy = (from.1 - to.1) / 2.0;
     let x1 = cos_p * dx + sin_p * dy;
@@ -737,7 +739,7 @@ fn arc_to(
     let steps = (delta.abs() / std::f64::consts::FRAC_PI_2).ceil().max(1.0);
     let steps = steps.min(4.0) as usize;
     let step = delta / steps as f64;
-    let alpha = 4.0 / 3.0 * (step / 4.0).tan();
+    let alpha = 4.0 / 3.0 * tan(step / 4.0);
     let mut out = Vec::with_capacity(steps);
     for index in 0..steps {
         let t1 = theta + step * index as f64;
@@ -763,7 +765,7 @@ fn arc_to(
 }
 
 fn on_ellipse(cx: f64, cy: f64, rx: f64, ry: f64, sin_p: f64, cos_p: f64, t: f64) -> (f64, f64) {
-    let (sin_t, cos_t) = t.sin_cos();
+    let (sin_t, cos_t) = (sin(t), cos(t));
     (
         cx + rx * cos_p * cos_t - ry * sin_p * sin_t,
         cy + rx * sin_p * cos_t + ry * cos_p * sin_t,
@@ -771,25 +773,19 @@ fn on_ellipse(cx: f64, cy: f64, rx: f64, ry: f64, sin_p: f64, cos_p: f64, t: f64
 }
 
 fn tangent(rx: f64, ry: f64, sin_p: f64, cos_p: f64, t: f64) -> (f64, f64) {
-    let (sin_t, cos_t) = t.sin_cos();
+    let (sin_t, cos_t) = (sin(t), cos(t));
     (
         -rx * cos_p * sin_t - ry * sin_p * cos_t,
         -rx * sin_p * sin_t + ry * cos_p * cos_t,
     )
 }
 
+/// The angle from `u` to `v`, more than minus half a turn and at most half a turn.
 fn angle(u: (f64, f64), v: (f64, f64)) -> f64 {
-    let dot = u.0 * v.0 + u.1 * v.1;
-    let magnitude = (u.0 * u.0 + u.1 * u.1).sqrt() * (v.0 * v.0 + v.1 * v.1).sqrt();
-    if magnitude == 0.0 {
-        return 0.0;
-    }
-    let sign = if u.0 * v.1 - u.1 * v.0 < 0.0 {
-        -1.0
-    } else {
-        1.0
-    };
-    sign * (dot / magnitude).clamp(-1.0, 1.0).acos()
+    let along = u.0 * v.0 + u.1 * v.1;
+    let across = u.0 * v.1 - u.1 * v.0;
+    // Half a turn is one forward, and none at all is none, whichever zeros these are.
+    atan2(across + 0.0, along + 0.0)
 }
 
 /// A byte scanner over the abbreviated grammar.
