@@ -244,6 +244,26 @@ fn a_b_element_is_bold_and_a_span_told_to_be_bold_is_the_same() {
     let _ = broken;
 }
 
+/// **`<sup>` and `<sub>` are the styles HTML §15.3.4 states for them**: smaller letters
+/// raised or lowered from the line, whose own `line-height` is no part of theirs.
+///
+/// The mismatch is the same markup with neither, which sets a power and a formula's index
+/// as digits of the word they follow.
+#[test]
+fn sup_and_sub_are_the_styles_that_html_states_for_them() {
+    let style = "p { font-size: 20px; line-height: 60px }";
+    let stated = ".up { vertical-align: super } .down { vertical-align: sub } \
+                  .up, .down { line-height: normal; font-size: smaller }";
+    let elements = "<p>m<sup>2</sup> of H<sub>2</sub>O</p><p>after</p>";
+    let spans = r#"<p>m<span class="up">2</span> of H<span class="down">2</span>O</p><p>after</p>"#;
+    same(
+        "raised and lowered",
+        lay(style, elements),
+        lay(&format!("{style} {stated}"), spans),
+        lay(style, spans),
+    );
+}
+
 /// **A `<table>` with a `<tbody>` and one without are the same table**
 /// (`css-tables-3` §3: the missing row group is generated).
 #[test]

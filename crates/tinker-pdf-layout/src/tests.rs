@@ -6775,6 +6775,176 @@ fn a_tall_top_aligned_box_grows_the_line_downward() {
     assert!(close(ys[1] - ys[0], 9.0), "{ys:?}");
 }
 
+/// An inline box at its own size and alignment round `children`.
+fn span_at(size: f64, align: VerticalAlign, children: Vec<BoxNode>) -> BoxNode {
+    let mut style = base();
+    style.display = Display::Inline;
+    style.font_size = size;
+    style.vertical_align = align;
+    BoxNode::element(style, children)
+}
+
+/// §10.8.1 is of the inline box and not of the text in it: `vertical-align` is no inherited
+/// property, so that the text itself says nothing, and goes where its box does.
+#[test]
+fn the_text_in_an_inline_box_stands_where_the_box_does() {
+    for align in [
+        VerticalAlign::Baseline,
+        VerticalAlign::Sub,
+        VerticalAlign::Super,
+        VerticalAlign::Top,
+        VerticalAlign::TextTop,
+        VerticalAlign::Middle,
+        VerticalAlign::Bottom,
+        VerticalAlign::TextBottom,
+        VerticalAlign::Length(LengthPercentage::Px(3.0)),
+    ] {
+        let inside = inline_at("b", 5.0, VerticalAlign::Baseline);
+        let tree = BoxNode::element(block(), vec![text("a"), span_at(5.0, align, vec![inside])]);
+        let ys = baselines(&run(&tree, 400.0, 400.0), 0);
+        assert!(
+            close(ys[1] - ys[0], shift_of(5.0, align)),
+            "{align:?}: {ys:?}"
+        );
+    }
+}
+
+/// §10.8.1 states each value against the **parent box**, which in a box of another size is
+/// not the paragraph, and what is in two boxes is moved by both.
+///
+/// The outer box is of twenty points and raised by a third of the paragraph's ten. In it
+/// `sub` is a fifth of twenty; `text-top` takes a five-point box's four points of ascent to
+/// the sixteen of the outer box; and `middle` is five points up, half of its x-height, and
+/// one and a half down again.
+#[test]
+fn an_inline_box_is_aligned_by_the_box_that_it_is_in() {
+    let raised = -10.0 / 3.0;
+    for (align, shift) in [
+        (VerticalAlign::Baseline, 0.0),
+        (VerticalAlign::Sub, 4.0),
+        (VerticalAlign::Super, -20.0 / 3.0),
+        (VerticalAlign::TextTop, 4.0 - 16.0),
+        (VerticalAlign::TextBottom, 4.0 - 1.0),
+        (VerticalAlign::Middle, -5.0 + 1.5),
+    ] {
+        let inner = span_at(
+            5.0,
+            align,
+            vec![inline_at("c", 5.0, VerticalAlign::Baseline)],
+        );
+        let outer = span_at(
+            20.0,
+            VerticalAlign::Super,
+            vec![inline_at("b", 20.0, VerticalAlign::Baseline), inner],
+        );
+        let tree = BoxNode::element(block(), vec![text("a"), outer, text("d")]);
+        let ys = baselines(&run(&tree, 400.0, 400.0), 0);
+        assert!(close(ys[1] - ys[0], raised), "{align:?}: {ys:?}");
+        assert!(close(ys[2] - ys[0], raised + shift), "{align:?}: {ys:?}");
+        assert!(close(ys[3], ys[0]), "what follows is on the line: {ys:?}");
+    }
+}
+
+/// §10.8.1's aligned subtree: a box that is aligned with an edge of the line goes there with
+/// all that is in it, and the edge meets the highest or the lowest of that.
+///
+/// Five-point text is four and a half over its baseline and one and a half under. With a
+/// neighbour raised by four in the same box they are eight and a half over and one and a half
+/// under together, on a line of nine and three.
+#[test]
+fn what_is_in_a_box_aligned_with_an_edge_goes_there_as_one() {
+    let small = |body| inline_at(body, 5.0, VerticalAlign::Baseline);
+    let raised = || {
+        let align = VerticalAlign::Length(LengthPercentage::Px(4.0));
+        span_at(5.0, align, vec![small("c")])
+    };
+    let shifts = |outer: BoxNode| {
+        let tree = BoxNode::element(block(), vec![text("a"), outer]);
+        let ys = baselines(&run(&tree, 400.0, 400.0), 0);
+        [ys[1] - ys[0], ys[2] - ys[0]]
+    };
+    let top = shifts(span_at(5.0, VerticalAlign::Top, vec![small("b"), raised()]));
+    assert!(close(top[0], -0.5) && close(top[1], -4.5), "{top:?}");
+    let bottom = shifts(span_at(
+        5.0,
+        VerticalAlign::Bottom,
+        vec![small("b"), raised()],
+    ));
+    assert!(
+        close(bottom[0], 1.5) && close(bottom[1], -2.5),
+        "{bottom:?}"
+    );
+    // One in the other is aligned with the line itself, and not with what it is in.
+    let lowest = span_at(5.0, VerticalAlign::Bottom, vec![small("c")]);
+    let both = shifts(span_at(5.0, VerticalAlign::Top, vec![small("b"), lowest]));
+    assert!(close(both[0], -4.5) && close(both[1], 1.5), "{both:?}");
+}
+
+/// §10.8.1 of a box that is no inline one (§9.2.2): it goes to the edge of the line that it
+/// is aligned with, and is raised with the box it is in.
+///
+/// A twenty-point line is eighteen over its baseline and six under, and a ten-point block
+/// twelve high with its baseline nine down.
+#[test]
+fn an_atomic_box_stands_where_its_alignment_has_it() {
+    let set = |align: VerticalAlign, round: Option<VerticalAlign>| {
+        let mut atomic = inline_block(Some(30.0), "b");
+        atomic.style.vertical_align = align;
+        let atomic = match round {
+            Some(round) => span_at(20.0, round, vec![atomic]),
+            None => atomic,
+        };
+        let line = inline_at("a", 20.0, VerticalAlign::Baseline);
+        let laid = run(&BoxNode::element(block(), vec![line, atomic]), 400.0, 400.0);
+        let page = &laid.pages[0];
+        let (a, b) = (&page.runs[0], &page.runs[1]);
+        let block = &page.atomics[0];
+        assert!(close(b.y, block.y + 9.0), "the text goes with its block");
+        assert!(close(block.unit.y, b.y), "and so does the line's unit");
+        (a.y, block.y, block.y + block.height)
+    };
+    let (baseline, over, _) = set(VerticalAlign::Baseline, None);
+    assert!(close(baseline, 18.0) && close(over, 9.0));
+    let (baseline, over, _) = set(VerticalAlign::Top, None);
+    assert!(close(baseline, 18.0) && close(over, 0.0), "{over}");
+    let (_, _, under) = set(VerticalAlign::Bottom, None);
+    assert!(close(under, 24.0), "{under}");
+    // Raised by a length in a box that is lowered by two: seven up, five down.
+    let up = VerticalAlign::Length(LengthPercentage::Px(7.0));
+    let down = VerticalAlign::Length(LengthPercentage::Px(-2.0));
+    let (baseline, over, _) = set(up, Some(down));
+    assert!(close(over, baseline - 9.0 - 5.0), "{baseline} {over}");
+}
+
+/// §9.2.1.1 breaks an inline box round a block in it and does not end it: the text on both
+/// sides of the block still stands where the box has it, and still carries the bidi level
+/// that the box opens. The block itself has neither.
+#[test]
+fn an_inline_box_that_a_block_breaks_is_still_round_its_text() {
+    let mut inner = span_at(
+        10.0,
+        VerticalAlign::Super,
+        vec![
+            text("b"),
+            BoxNode::element(block(), vec![text("c")]),
+            text("d"),
+        ],
+    );
+    inner.style.unicode_bidi = UnicodeBidi::Isolate;
+    let outer = span_at(10.0, VerticalAlign::Super, vec![inner, text("e")]);
+    let tree = BoxNode::element(block(), vec![text("a"), outer, text("f")]);
+    let laid = run(&tree, 400.0, 400.0);
+    let runs = &laid.pages[0].runs;
+    let read: Vec<&str> = runs.iter().map(|run| run.text.as_str()).collect();
+    assert_eq!(read, ["a", "b", "c", "d", "e", "f"]);
+    let step = 10.0 / 3.0;
+    assert!(close(runs[0].y - runs[1].y, 2.0 * step), "before the block");
+    assert!(close(runs[5].y - runs[3].y, 2.0 * step), "after it");
+    assert!(close(runs[5].y - runs[4].y, step), "in the outer box alone");
+    let levels: Vec<usize> = runs.iter().map(|run| run.embeddings.len()).collect();
+    assert_eq!(levels, [0, 1, 0, 1, 0, 0]);
+}
+
 // ---- §17.5.3, `vertical-align` on a table cell ------------------------------
 
 /// A cell at its own font size and alignment.

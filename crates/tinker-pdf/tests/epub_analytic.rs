@@ -415,6 +415,39 @@ fn a_br_inside_an_inline_box_breaks_the_line_the_box_is_in() {
     assert_eq!(both, ["aa bbb", "ccc dd"]);
 }
 
+/// **`vertical-align` moves an inline box with all that is in it**, and the line is as high as
+/// that takes — CSS 2.2 §10.8.1. The property is not inherited, so the text in the box says
+/// nothing of it, and a box in the box is moved from there: six up and two down again. A
+/// percentage is of the box's own `line-height`.
+#[test]
+fn vertical_align_moves_an_inline_box_and_what_is_in_it() {
+    let laid = column(
+        &document(
+            "<p>one</p>\
+             <p>a<span class=\"up\">b<i class=\"down\">c</i>d</span>e<b>f</b></p>\
+             <p>two</p>",
+        ),
+        &sheet(
+            "p { font-size: 20px; line-height: 30px } b { vertical-align: -20% } \
+             .up { vertical-align: 6px } .down { vertical-align: -0.1em }",
+        ),
+        MEASURE,
+    );
+    let read: Vec<&str> = laid.iter().map(|line| line.text.as_str()).collect();
+    assert_eq!(read, ["one", "a", "b", "c", "d", "e", "f", "two"]);
+    let of = |at: usize| laid[at].y - laid[1].y;
+    for (at, wanted) in [(2, -6.0), (3, -4.0), (4, -6.0), (5, 0.0), (6, 6.0)] {
+        close(of(at), wanted, read[at]);
+    }
+    // The line reaches six further up for the raised box and six further down for the
+    // lowered one than a line of thirty.
+    close(laid[1].y - laid[0].y, 30.0 + 6.0, "the line over it");
+    close(laid[7].y - laid[1].y, 30.0 + 6.0, "the line under it");
+    for pair in laid[1..7].windows(2) {
+        close(pair[1].x, pair[0].x + pair[0].width, "one after another");
+    }
+}
+
 /// **Two `<br>`s in a row leave an empty line, a trailing one leaves none,
 /// and one alone is a line** — CSS 2.2 §9.4.2: a line box with no text and
 /// no other content is zero-height *unless it ends in a preserved newline*.

@@ -228,6 +228,19 @@ big {
   font-size: 1.17em;
 }
 
+sub {
+  vertical-align: sub;
+}
+
+sup {
+  vertical-align: super;
+}
+
+sub, sup {
+  line-height: normal;
+  font-size: smaller;
+}
+
 mark {
   background-color: #ffff00;
   color: #000000;

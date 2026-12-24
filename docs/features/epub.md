@@ -131,6 +131,16 @@ inline — is not white space to `css-text-3` §4.1.1's collapsing: the space
 after one does not follow the one before it and is not at a line's start, so
 a word either side of an inline block or a picture keeps its space
 (`Collapser::passed_atomic`).
+**`vertical-align`** (§10.8.1) puts an inline-level box by the box it is in, with all that
+is in it: a box in a raised box is raised from there, `super`, `sub` and `middle` go by
+the size of the letters round them and `text-top` and `text-bottom` by their font, and
+what is in a box that is aligned with the `top` or the `bottom` of its line goes there as
+one, whose highest or lowest edge meets the line's. The line is as high as all of that
+takes. A box that a block inside it breaks is on both sides of the block what it was.
+`<sup>` and `<sub>` are HTML §15.3.4's `super` and `sub` in `smaller` letters
+(`an_inline_box_is_aligned_by_the_box_that_it_is_in`,
+`what_is_in_a_box_aligned_with_an_edge_goes_there_as_one`,
+`sup_and_sub_are_the_styles_that_html_states_for_them`).
 Line breaking is **UAX #14** over vendored Unicode 17.0.0 data, checked
 against every case of Unicode's own `LineBreakTest.txt`
 (`tinker-pdf-unicode/tests/uax14_conformance.rs`). **No line breaks inside a

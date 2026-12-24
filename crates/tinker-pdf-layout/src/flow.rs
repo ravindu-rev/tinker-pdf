@@ -60,7 +60,7 @@
 //! ordinary book right and every negative margin wrong, and a negative margin
 //! is what a book uses to pull a drop cap up.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -853,6 +853,8 @@ struct Builder<'a, M: Metrics> {
     /// painter's UAX #9. Bounded by UAX #9's own depth, past which X1 ignores
     /// an embedding anyway ([`MAX_EMBEDDING_DEPTH`]).
     embeddings: EmbeddingStack,
+    /// How many aligned subtrees the inline boxes met so far have begun ([`Subtree`]).
+    subtrees: usize,
     /// Whether this is a trial whose lines are measured and thrown away
     /// ([`Builder::measure_content`]).
     trial: bool,
@@ -1300,6 +1302,120 @@ struct Piece {
     /// and run made under the same ones ([`EmbeddingStack::shared`]). See
     /// [`TextRun::embeddings`].
     embeddings: Arc<[Embedding]>,
+    /// Where it stands on its line.
+    level: Level,
+}
+
+/// Where an inline-level box stands on its line, CSS 2.2 §10.8.1.
+///
+/// `vertical-align` puts a box by the one it is **in**, so what stands in several inline
+/// boxes is moved by each of them: this is what they come to.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Level {
+    /// How far its baseline is below the line's, or below that of the root of the
+    /// `subtree` it is in.
+    shift: f64,
+    subtree: Option<Subtree>,
+}
+
+/// An inline-level box that is aligned with an edge of its line, `vertical-align`'s `top`
+/// or `bottom`, and all that is in it but for another such box: §10.8.1's aligned
+/// subtree, which goes to that edge as one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Subtree {
+    /// Which of them it is, of all that the layout has met ([`Builder::subtrees`]).
+    id: usize,
+    /// Whether it is the bottom of the line that it is aligned with.
+    bottom: bool,
+}
+
+/// The aligned subtrees that have something on a line, in the order they were met.
+#[derive(Default)]
+struct OnLine {
+    /// Each with how far it reaches above the baseline of its root, and below it.
+    met: Vec<(Subtree, f64, f64)>,
+    /// Where in `met` a subtree is, by its number.
+    places: BTreeMap<usize, usize>,
+}
+
+impl OnLine {
+    /// Something of `subtree` reaches `over` and `under` the baseline of its root.
+    fn reach(&mut self, subtree: Subtree, over: f64, under: f64) {
+        let next = self.met.len();
+        let place = *self.places.entry(subtree.id).or_insert(next);
+        match self.met.get_mut(place) {
+            Some((_, above, below)) => {
+                *above = above.max(over);
+                *below = below.max(under);
+            }
+            None => self.met.push((subtree, over, under)),
+        }
+    }
+
+    /// How far the baseline of a subtree's root is below that of a line which reaches
+    /// `above` its own baseline and `below` it.
+    fn baseline(&self, subtree: Subtree, above: f64, below: f64) -> f64 {
+        let place = self.places.get(&subtree.id);
+        match place.and_then(|&place| self.met.get(place)) {
+            Some((_, _, under)) if subtree.bottom => below - under,
+            Some((_, over, _)) => over - above,
+            None => 0.0,
+        }
+    }
+}
+
+/// The box that an inline-level box is in: an inline box, or the block container that the
+/// lines are of.
+#[derive(Clone, Copy)]
+struct Around<'a> {
+    style: &'a Consumed,
+    level: Level,
+}
+
+/// An inline box whose content is being gathered ([`Builder::open_inline`]).
+#[derive(Clone, Copy)]
+struct OpenInline {
+    level: Level,
+    /// Whether it opened a bidi level.
+    embedded: bool,
+}
+
+/// A block container's children, each inline box that has a block in it taken apart
+/// ([`Builder::split_inlines`]).
+#[derive(Default)]
+struct Flattened<'n> {
+    nodes: Vec<&'n BoxNode>,
+    /// The inline boxes that were taken apart, each with the one that it was in.
+    broken: Vec<(&'n BoxNode, Option<usize>)>,
+    /// Beside each of the nodes, the innermost of the broken boxes that it was in; or
+    /// nothing beside any, where no box was taken apart.
+    within: Vec<Option<usize>>,
+}
+
+impl<'n> Flattened<'n> {
+    fn push(&mut self, node: &'n BoxNode, within: Option<usize>) {
+        if !self.broken.is_empty() {
+            self.within.resize(self.nodes.len(), None);
+            self.within.push(within);
+        }
+        self.nodes.push(node);
+    }
+
+    /// The innermost of the broken boxes that the node at `at` was in.
+    fn within(&self, at: usize) -> Option<usize> {
+        self.within.get(at).copied().flatten()
+    }
+
+    /// The broken box `within` and those that it was in, the outermost first.
+    fn chain(&self, mut within: Option<usize>) -> Vec<usize> {
+        let mut chain = Vec::new();
+        while let Some(broken) = within {
+            chain.push(broken);
+            within = self.broken.get(broken).and_then(|(_, outer)| *outer);
+        }
+        chain.reverse();
+        chain
+    }
 }
 
 /// [`Builder::embeddings`]: the levels the inline boxes being gathered open,
@@ -1450,6 +1566,7 @@ pub(crate) fn build<M: Metrics>(
         paragraphs: 0,
         inside_marker: None,
         embeddings: EmbeddingStack::default(),
+        subtrees: 0,
         trial: false,
         measured: None,
         measure: None,
@@ -2613,26 +2730,23 @@ impl<M: Metrics> Builder<'_, M> {
                 // §9.2.1.1: an inline box holding a block-level box is split
                 // round it, which is this container's child list with that
                 // inline box's children standing in its place.
-                let children = self.split_inlines(written, depth, false)?;
-                let children = children.as_slice();
+                let mut flattened = Flattened::default();
+                self.split_inlines(written, depth, None, &mut flattened)?;
+                let children = flattened.nodes.as_slice();
                 let styles: Vec<Consumed> = children.iter().map(|c| self.consumed(c)).collect();
                 let any_block = styles.iter().any(|s| !s.is_none() && s.is_block_level());
                 if !any_block {
-                    return self.inline_content(
-                        children,
-                        style,
-                        block,
-                        content_x,
-                        content_width,
-                        depth,
-                    );
+                    let all = 0..children.len();
+                    let content = (content_x, content_width);
+                    return self.inline_context(&flattened, all, style, block, content, depth);
                 }
                 // §9.2.1.1: block-level and inline-level siblings, so the runs
                 // of inline content are wrapped in anonymous block boxes. The
                 // anonymous box inherits nothing of its own — it is not an
                 // element — so its line boxes take the container's own
                 // `text-align`, `text-indent` and strut.
-                let mut run: Vec<&BoxNode> = Vec::new();
+                let mut run: Vec<usize> = Vec::new();
+                let content = (content_x, content_width);
                 // Counted as the children are walked rather than recomputed per
                 // item: `ordinal` used to scan the whole child list for each
                 // list item, which is `O(children^2)` for one long list.
@@ -2655,7 +2769,7 @@ impl<M: Metrics> Builder<'_, M> {
                         // nothing at all -- which loses a row of a book rather
                         // than misplacing it.
                         if !run.is_empty() {
-                            self.anonymous(&run, style, block, content_x, content_width, depth)?;
+                            self.anonymous(&flattened, &run, style, block, content, depth)?;
                             run.clear();
                         }
                         let end = table::misparented_run(children, index);
@@ -2681,7 +2795,7 @@ impl<M: Metrics> Builder<'_, M> {
                         // would put those words after it in every reading of
                         // the output.
                         if !run.is_empty() {
-                            self.anonymous(&run, style, block, content_x, content_width, depth)?;
+                            self.anonymous(&flattened, &run, style, block, content, depth)?;
                             run.clear();
                         }
                         self.float_box(
@@ -2696,7 +2810,7 @@ impl<M: Metrics> Builder<'_, M> {
                     }
                     if child_style.is_block_level() {
                         if !run.is_empty() {
-                            self.anonymous(&run, style, block, content_x, content_width, depth)?;
+                            self.anonymous(&flattened, &run, style, block, content, depth)?;
                             run.clear();
                         }
                         // An `inside` marker with no inline content before the
@@ -2708,11 +2822,11 @@ impl<M: Metrics> Builder<'_, M> {
                         }
                         self.block(child, content_width, content_x, depth + 1, avoid, here)?;
                     } else {
-                        run.push(child);
+                        run.push(index);
                     }
                 }
                 if !run.is_empty() {
-                    self.anonymous(&run, style, block, content_x, content_width, depth)?;
+                    self.anonymous(&flattened, &run, style, block, content, depth)?;
                 }
                 Ok(())
             }
@@ -2751,6 +2865,7 @@ impl<M: Metrics> Builder<'_, M> {
             atomic: None,
             generated: false,
             embeddings: Arc::default(),
+            level: Level::default(),
         });
         self.lines(&pieces, style, block, content_x, content_width)
     }
@@ -2763,10 +2878,11 @@ impl<M: Metrics> Builder<'_, M> {
     /// so the caller's run of inline content ends at the block and a new one
     /// begins after it: the content before and after are anonymous block boxes
     /// of their own, and the block is a block between them. The text keeps its
-    /// own computed style and anchor, which are what an inline box gives its
-    /// content; what is lost is the inline box's own box — a background,
-    /// border or horizontal margin on the `<span>` — which this build does not
-    /// draw on an inline box in any case.
+    /// own computed style and anchor, and each child is kept with the boxes
+    /// that it was in, which its parts of the line are still in
+    /// ([`Builder::inline_context`]); what is lost is the inline box's own box — a
+    /// background, border or horizontal margin on the `<span>` — which this
+    /// build does not draw on an inline box in any case.
     ///
     /// An inline box with no such descendant is left whole, and the search
     /// that found so is linear in it and is not charged: the gather that sets
@@ -2778,21 +2894,21 @@ impl<M: Metrics> Builder<'_, M> {
         &mut self,
         children: &'n [BoxNode],
         depth: usize,
-        charged: bool,
-    ) -> Result<Vec<&'n BoxNode>, Refusal> {
-        let mut out = Vec::with_capacity(children.len());
+        within: Option<usize>,
+        out: &mut Flattened<'n>,
+    ) -> Result<(), Refusal> {
         for child in children {
-            if self.holds_block(child, depth + 1, charged)? {
-                let Content::Children(inner) = &child.content else {
-                    out.push(child);
-                    continue;
-                };
-                out.extend(self.split_inlines(inner, depth + 1, true)?);
-            } else {
-                out.push(child);
+            let splits = self.holds_block(child, depth + 1, within.is_some())?;
+            match &child.content {
+                Content::Children(inner) if splits => {
+                    let broken = out.broken.len();
+                    out.broken.push((child, within));
+                    self.split_inlines(inner, depth + 1, Some(broken), out)?;
+                }
+                _ => out.push(child, within),
             }
         }
-        Ok(out)
+        Ok(())
     }
 
     /// Whether `node` is a non-atomic inline box with an in-flow block-level
@@ -2851,37 +2967,66 @@ impl<M: Metrics> Builder<'_, M> {
     }
 
     /// One anonymous block box holding a run of inline-level siblings.
-    #[allow(clippy::too_many_arguments)]
     fn anonymous(
         &mut self,
-        run: &[&BoxNode],
+        children: &Flattened<'_>,
+        run: &[usize],
         style: &Consumed,
         block: usize,
-        content_x: f64,
-        content_width: f64,
+        content: (f64, f64),
         depth: usize,
     ) -> Result<(), Refusal> {
         self.budget.spend_box()?;
-        self.inline_content(run, style, block, content_x, content_width, depth)
+        self.inline_context(children, run.iter().copied(), style, block, content, depth)
     }
 
-    /// CSS 2.2 §9.4.2's inline formatting context: a run of inline-level
-    /// siblings, set on the lines of the box round them.
-    fn inline_content(
+    /// CSS 2.2 §9.4.2's inline formatting context: the lines of the `run` of a block
+    /// container's children, its own `style` round them, from `content`'s left edge over
+    /// its width.
+    ///
+    /// A child that was in inline boxes which a block broke is still in them, and one is
+    /// opened once for all its children that follow each other here.
+    ///
+    /// In a frame of its own, for [`Builder::text_block`]'s reason.
+    #[inline(never)]
+    fn inline_context(
         &mut self,
-        run: &[&BoxNode],
+        children: &Flattened<'_>,
+        run: impl Iterator<Item = usize>,
         style: &Consumed,
         block: usize,
-        content_x: f64,
-        content_width: f64,
+        (content_x, content_width): (f64, f64),
         depth: usize,
     ) -> Result<(), Refusal> {
         let mut pieces = Vec::new();
         self.lead_with_marker(&mut pieces);
         let mut collapser = Collapser::new();
-        for child in run {
+        let mut opened: Vec<(usize, Box<Consumed>, OpenInline)> = Vec::new();
+        for at in run {
+            let within = children.within(at);
+            if within != opened.last().map(|(broken, ..)| *broken) {
+                let chain = children.chain(within);
+                self.budget.spend_layout(opened.len() + chain.len())?;
+                let same = opened.iter().zip(&chain);
+                let same = same.take_while(|((open, ..), next)| open == *next).count();
+                for (.., open) in opened.drain(same..).rev() {
+                    self.close_inline(open);
+                }
+                for &broken in &chain[same..] {
+                    let Some((node, _)) = children.broken.get(broken) else {
+                        continue;
+                    };
+                    let own = self.consumed_apart(node);
+                    let open = self.open_inline(&own, node.anchor, around(&opened, style));
+                    opened.push((broken, own, open));
+                }
+            }
+            let Some(child) = children.nodes.get(at) else {
+                continue;
+            };
             self.gather(
                 child,
+                around(&opened, style),
                 &mut pieces,
                 &mut collapser,
                 depth + 1,
@@ -2889,15 +3034,115 @@ impl<M: Metrics> Builder<'_, M> {
                 content_width,
             )?;
         }
+        for (.., open) in opened.into_iter().rev() {
+            self.close_inline(open);
+        }
         self.lines(&pieces, style, block, content_x, content_width)
     }
 
+    /// An inline box is opened round what is gathered next, in the box `around` it: what is
+    /// in it stands where `vertical-align` puts the box, and carries the bidi level that the
+    /// box opens (`css-writing-modes-3` §2.2: one whose `unicode-bidi` is not `normal` does).
+    ///
+    /// Neither is so of a box that is no inline one. A block container's `embed` and
+    /// `isolate` do nothing and its `plaintext` is its paragraphs' (see [`Builder::line`]),
+    /// and the `vertical-align` of a cell is of the cell in its row.
+    fn open_inline(
+        &mut self,
+        style: &Consumed,
+        anchor: Option<u32>,
+        around: Around<'_>,
+    ) -> OpenInline {
+        let embedding = (!style.is_block_level())
+            .then(|| embedding_of(style, anchor))
+            .flatten()
+            .filter(|_| self.embeddings.len() < MAX_EMBEDDING_DEPTH);
+        if let Some(embedding) = embedding {
+            self.embeddings.push(embedding);
+        }
+        OpenInline {
+            level: match style.display {
+                Display::Inline => self.level_of(style, None, around),
+                _ => around.level,
+            },
+            embedded: embedding.is_some(),
+        }
+    }
+
+    /// An inline box is closed ([`Builder::open_inline`]).
+    fn close_inline(&mut self, open: OpenInline) {
+        if open.embedded {
+            self.embeddings.pop();
+        }
+    }
+
+    /// Where an inline-level box of `style` stands on its line, from where the box `around`
+    /// it does: §10.8.1's eight values. `atomic` is what is in one that is no inline box.
+    ///
+    /// Positive is **down**, because that is the direction this module's `y` runs. §10.8.1
+    /// states its lengths the other way up — a positive `vertical-align` length *raises* the
+    /// box — so the one place the sign is flipped is the arm that reads the length.
+    fn level_of(&mut self, style: &Consumed, atomic: Option<&Atomic>, around: Around<'_>) -> Level {
+        let parent = around.style;
+        // `text-top`, `text-bottom` and `middle` are stated against the **content area**,
+        // which is the font's box and not the inline box: the half-leading is part of the
+        // line's height and not part of the letters. An atomic box has no such distinction —
+        // its margin box is all there is.
+        let own = |metrics: &M| match atomic {
+            Some(atomic) => (atomic.baseline, atomic.height - atomic.baseline),
+            None => {
+                let vertical = metrics.vertical(&style.font());
+                (vertical.ascent, vertical.descent)
+            }
+        };
+        let shift = match style.vertical_align {
+            VerticalAlign::Baseline => 0.0,
+            VerticalAlign::Sub => SUB_DROP * parent.font_size,
+            VerticalAlign::Super => -SUPER_RISE * parent.font_size,
+            // *"the top of the box with the top of the parent's content area"*, which for
+            // the block container is that of §10.8.1's strut.
+            VerticalAlign::TextTop => {
+                own(self.metrics).0 - self.metrics.vertical(&parent.font()).ascent
+            }
+            VerticalAlign::TextBottom => {
+                self.metrics.vertical(&parent.font()).descent - own(self.metrics).1
+            }
+            // *"the vertical midpoint of the box with the baseline of the parent box plus
+            // half the x-height of the parent"*.
+            VerticalAlign::Middle => {
+                let (over, under) = own(self.metrics);
+                -(X_HEIGHT * parent.font_size) / 2.0 - (under - over) / 2.0
+            }
+            VerticalAlign::Length(LengthPercentage::Px(px)) => -px,
+            // A percentage is of this element's own `line-height` and `style::consume` has
+            // already resolved it to one, so this arm is unreachable rather than unhandled.
+            VerticalAlign::Length(LengthPercentage::Percent(_)) => 0.0,
+            // Aligned with the line box, which does not exist yet: [`Builder::line`] knows
+            // where it goes.
+            VerticalAlign::Top | VerticalAlign::Bottom => {
+                self.subtrees += 1;
+                return Level {
+                    shift: 0.0,
+                    subtree: Some(Subtree {
+                        id: self.subtrees,
+                        bottom: style.vertical_align == VerticalAlign::Bottom,
+                    }),
+                };
+            }
+        };
+        Level {
+            shift: around.level.shift + shift,
+            subtree: around.level.subtree,
+        }
+    }
+
     /// Collects one inline-level subtree's text, phase I applied **across**
-    /// the whole context.
+    /// the whole context. It is in the box `around` it.
     #[allow(clippy::too_many_arguments)]
     fn gather(
         &mut self,
         node: &BoxNode,
+        around: Around<'_>,
         out: &mut Vec<Piece>,
         collapser: &mut Collapser,
         depth: usize,
@@ -2950,7 +3195,7 @@ impl<M: Metrics> Builder<'_, M> {
             // block-level, so it arrives in an inline formatting context — and
             // this is where that context can give it a place on a line instead
             // of pouring its text into one.
-            let placed = self.atomic_inline(node, &style, out, depth, content_width);
+            let placed = self.atomic_inline(node, &style, around, out, depth, content_width);
             // `css-text-3` §4.1.1: the box is not white space, so a space
             // after it does not follow the one before it, and is no line's
             // first ([`Collapser::passed_atomic`]).
@@ -2962,34 +3207,32 @@ impl<M: Metrics> Builder<'_, M> {
             // its `display` is `inline`, `inline-block` or anything else the
             // block dispatch did not claim first, and every formula.
             Content::Replaced(_) | Content::Math(_) => {}
-            Content::Text(source) => self.gather_text(node, source, style, out, collapser),
+            Content::Text(source) => self.gather_text(node, source, style, around, out, collapser),
             Content::Children(children) => {
-                // `css-writing-modes-3` §2.2: an inline box whose
-                // `unicode-bidi` is not `normal` opens a level round its
-                // content, which every piece inside it carries. A block
-                // container's `embed` and `isolate` do nothing, and its
-                // `plaintext` is its paragraphs' (see [`Builder::line`]).
-                let opened = (!style.is_block_level())
-                    .then(|| embedding_of(&style, node.anchor))
-                    .flatten()
-                    .filter(|_| self.embeddings.len() < MAX_EMBEDDING_DEPTH);
-                if let Some(embedding) = opened {
-                    self.embeddings.push(embedding);
-                }
+                let open = self.open_inline(&style, node.anchor, around);
+                let inside = Around {
+                    style: &style,
+                    level: open.level,
+                };
                 let mut gathered = Ok(());
                 // An in-flow block among the children was split out before
                 // this (§9.2.1.1, [`Builder::split_inlines`]), and a float or a
                 // positioned box is taken out of the line by its own `gather`.
                 for child in children {
-                    gathered =
-                        self.gather(child, out, collapser, depth + 1, content_x, content_width);
+                    gathered = self.gather(
+                        child,
+                        inside,
+                        out,
+                        collapser,
+                        depth + 1,
+                        content_x,
+                        content_width,
+                    );
                     if gathered.is_err() {
                         break;
                     }
                 }
-                if opened.is_some() {
-                    self.embeddings.pop();
-                }
+                self.close_inline(open);
                 gathered?;
             }
         }
@@ -3004,6 +3247,7 @@ impl<M: Metrics> Builder<'_, M> {
         node: &BoxNode,
         source: &str,
         style: Box<Consumed>,
+        around: Around<'_>,
         out: &mut Vec<Piece>,
         collapser: &mut Collapser,
     ) {
@@ -3011,6 +3255,7 @@ impl<M: Metrics> Builder<'_, M> {
         if text.is_empty() {
             return;
         }
+        let level = self.level_of(&style, None, around);
         out.push(Piece {
             text,
             style: *style,
@@ -3019,6 +3264,7 @@ impl<M: Metrics> Builder<'_, M> {
             atomic: None,
             generated: false,
             embeddings: self.embeddings.shared(),
+            level,
         });
     }
 
@@ -3354,6 +3600,7 @@ impl<M: Metrics> Builder<'_, M> {
         &mut self,
         node: &BoxNode,
         style: &Consumed,
+        around: Around<'_>,
         out: &mut Vec<Piece>,
         depth: usize,
         containing: f64,
@@ -3361,7 +3608,7 @@ impl<M: Metrics> Builder<'_, M> {
         let width = self.float_width(node, style, containing, depth, false, false)?;
         self.holder = self.holds(containing);
         let atomic = self.set_apart(node, style, width, depth)?;
-        self.gather_atomic(node, style, atomic, out);
+        self.gather_atomic(node, style, around, atomic, out);
         Ok(())
     }
 
@@ -3372,6 +3619,7 @@ impl<M: Metrics> Builder<'_, M> {
         &mut self,
         node: &BoxNode,
         style: &Consumed,
+        around: Around<'_>,
         atomic: Atomic,
         out: &mut Vec<Piece>,
     ) {
@@ -3382,6 +3630,7 @@ impl<M: Metrics> Builder<'_, M> {
             order: self.order(),
             generated: false,
             embeddings: self.embeddings.shared(),
+            level: self.level_of(style, Some(&atomic), around),
             atomic: Some(atomic),
         });
     }
@@ -5752,6 +6001,7 @@ impl<M: Metrics> Builder<'_, M> {
             atomic: None,
             generated: true,
             embeddings: Arc::default(),
+            level: Level::default(),
         });
     }
 
@@ -6670,9 +6920,10 @@ impl<M: Metrics> Builder<'_, M> {
         // is met: **two of its values are defined by the line box** and the
         // line box does not exist until every other value has had its say. So
         // the shift a run knows now goes into `TextRun::y`, which [`LineBox`]
-        // documents as relative to the baseline, and the two that do not are
-        // decided below.
-        let mut aligned: Vec<(VerticalAlign, f64, f64)> = Vec::new();
+        // documents as relative to the baseline, and that of what is in a box
+        // which has one of the two is decided below.
+        let mut levels: Vec<Level> = Vec::new();
+        let mut subtrees = OnLine::default();
         // §9.2.2's atomic boxes, gathered beside the runs and given their `x`
         // in the same pass that gives the runs theirs.
         let mut boxes: Vec<(usize, InlineBox)> = Vec::new();
@@ -6714,51 +6965,16 @@ impl<M: Metrics> Builder<'_, M> {
                 Some(atomic) => (atomic.baseline, atomic.height - atomic.baseline),
                 None => (vertical.ascent + leading, vertical.descent + leading),
             };
-            // §10.8.1's `text-top` and `text-bottom` are stated against the
-            // **content area**, which is the font's box and not the inline
-            // box: the half-leading is part of the line's height and not part
-            // of the letters. An atomic box has no such distinction — its
-            // margin box is all there is — so for it the two pairs are one.
-            let (face_over, face_under) = match atomic {
-                Some(_) => (over, under),
-                None => (vertical.ascent, vertical.descent),
-            };
-            // Positive is **down**, because that is the direction this module's
-            // `y` runs. §10.8.1 states its lengths the other way up -- a
-            // positive `vertical-align` length *raises* the box -- so the one
-            // place the sign is flipped is the arm that reads the length.
-            let shift = match style.vertical_align {
-                VerticalAlign::Baseline => 0.0,
-                VerticalAlign::Sub => SUB_DROP * container.font_size,
-                VerticalAlign::Super => -SUPER_RISE * container.font_size,
-                // *"the top of the box with the top of the parent's content
-                // area"*. The parent here is the block container, because this
-                // build flattens an inline subtree into spans rather than
-                // nesting boxes -- so the parent's content area is the strut's,
-                // which is exactly what §10.8.1's strut is.
-                VerticalAlign::TextTop => face_over - strut.ascent,
-                VerticalAlign::TextBottom => strut.descent - face_under,
-                // *"the vertical midpoint of the box with the baseline of the
-                // parent box plus half the x-height of the parent"*.
-                VerticalAlign::Middle => {
-                    -(X_HEIGHT * container.font_size) / 2.0 - (face_under - face_over) / 2.0
+            let level = pieces[*index].level;
+            let shift = level.shift;
+            match level.subtree {
+                None => {
+                    above = above.max(over - shift);
+                    below = below.max(under + shift);
                 }
-                VerticalAlign::Length(LengthPercentage::Px(px)) => -px,
-                // A percentage is of this element's own `line-height` and
-                // `style::consume` has already resolved it to one, so this arm
-                // is unreachable rather than unhandled.
-                VerticalAlign::Length(LengthPercentage::Percent(_)) => 0.0,
-                // Decided below, against a line box that does not exist yet.
-                VerticalAlign::Top | VerticalAlign::Bottom => 0.0,
-            };
-            if !matches!(
-                style.vertical_align,
-                VerticalAlign::Top | VerticalAlign::Bottom
-            ) {
-                above = above.max(over - shift);
-                below = below.max(under + shift);
+                Some(subtree) => subtrees.reach(subtree, over - shift, under + shift),
             }
-            aligned.push((style.vertical_align, over, under));
+            levels.push(level);
             // An atomic box is placed, not set: no run, no glyph, and a width
             // that is the box's. Its `x` is filled in by the alignment pass
             // below, in the same order the runs are.
@@ -6781,7 +6997,7 @@ impl<M: Metrics> Builder<'_, M> {
                     InlineBox {
                         items: atomic.items.clone(),
                         blocks: atomic.blocks.clone(),
-                        dy: shift - atomic.baseline,
+                        dy: -atomic.baseline,
                         height: atomic.height,
                         unit: unit.clone(),
                     },
@@ -6831,23 +7047,20 @@ impl<M: Metrics> Builder<'_, M> {
         }
 
         // §10.8.1's `top` and `bottom` are aligned to the **line box**, which
-        // is why they could not be decided above. A box taller than the line it
-        // is aligned to grows it -- downward for `top`, upward for `bottom` --
+        // is why they could not be decided above. A subtree taller than the line
+        // it is aligned to grows it -- downward for `top`, upward for `bottom` --
         // and one pass over each is where §10.8.1 stops being an algorithm and
         // starts being a description. Growing in the other direction is what
         // keeps the aligned edge where it was put.
-        for (align, over, under) in &aligned {
-            match align {
-                VerticalAlign::Top => below = below.max(over + under - above),
-                VerticalAlign::Bottom => above = above.max(over + under - below),
-                _ => {}
+        for (subtree, over, under) in &subtrees.met {
+            match subtree.bottom {
+                false => below = below.max(over + under - above),
+                true => above = above.max(over + under - below),
             }
         }
-        for (run, (align, over, under)) in runs.iter_mut().zip(&aligned) {
-            match align {
-                VerticalAlign::Top => run.y = over - above,
-                VerticalAlign::Bottom => run.y = below - under,
-                _ => {}
+        for (run, level) in runs.iter_mut().zip(&levels) {
+            if let Some(subtree) = level.subtree {
+                run.y = subtrees.baseline(subtree, above, below) + level.shift;
             }
         }
 
@@ -6934,12 +7147,15 @@ impl<M: Metrics> Builder<'_, M> {
         // The placeholder runs carry the `x` the alignment pass computed, so
         // the boxes take it from them and the placeholders go. One pass and not
         // two, which is what keeps a box and the text beside it from ever
-        // disagreeing about where the line starts. Each box keeps its
-        // placeholder as the unit the line set for it.
+        // disagreeing about where the line starts. Its baseline is the
+        // placeholder's too, which for one that is aligned to the line box is
+        // known only now. Each box keeps its placeholder as the unit the line
+        // set for it.
         let mut boxes: Vec<InlineBox> = boxes
             .into_iter()
             .map(|(at, mut placed)| {
                 translate(&mut placed.items, &mut placed.blocks, runs[at].x, 0.0);
+                placed.dy += runs[at].y;
                 placed.unit = runs[at].clone();
                 placed
             })
@@ -8565,6 +8781,21 @@ fn words(
 /// a combining mark.
 fn word_character(c: char) -> bool {
     unicode::is_letter_or_number(c) || unicode::is_combining(c)
+}
+
+/// The box that what is gathered next is in: the innermost of the open ones, or the block
+/// container of `style`.
+fn around<'a>(opened: &'a [(usize, Box<Consumed>, OpenInline)], style: &'a Consumed) -> Around<'a> {
+    match opened.last() {
+        Some((_, style, open)) => Around {
+            style,
+            level: open.level,
+        },
+        None => Around {
+            style,
+            level: Level::default(),
+        },
+    }
 }
 
 /// The level an inline box opens round its content, from its `unicode-bidi`
